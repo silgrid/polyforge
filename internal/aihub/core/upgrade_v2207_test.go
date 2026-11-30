@@ -142,6 +142,10 @@ func TestUpgradeV2207CursorSplitOnPopulatedDB(t *testing.T) {
 			t.Fatalf("%s cursors = delivered %d / read %d, want %d / %d", member, delivered, read, old, old)
 		}
 	}
+	// The current code reads the conversations shape of a later window
+	// (v0.2.5: the group kind); this fixture carries only the messaging
+	// tables, so it applies that one window rather than the whole chain.
+	applySQLText(t, raw, loadSQLFileOf(t, sqlVer025, "upgrade.sql"))
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +179,7 @@ func TestUpgradeV2207CursorSplitOnPopulatedDB(t *testing.T) {
 		WHERE conversation_id='conv_old' AND user_id='u-alice'`); err != nil {
 		t.Fatal(err)
 	}
+	applySQLText(t, raw, loadSQLFileOf(t, sqlVer025, "rollback.sql"))
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer2207, "rollback.sql"))
 	if v := v2207Probe(t, raw); v == 0 {
 		t.Fatal("probe answers 0 (already applied) after the rollback")

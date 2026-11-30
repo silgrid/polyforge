@@ -58,6 +58,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -910,10 +911,26 @@ func TestW103S11PickerReadableProjects(t *testing.T) {
 		t.Fatalf("context = %v, want exactly e2e + w103beta", got)
 	}
 
-	// No JSON route was added beyond the private face: projects stay
-	// admin-only on /api/v1.
-	if code, body := w103Bearer(t, inst, "GET", "/api/v1/projects", key); code != http.StatusForbidden {
-		t.Fatalf("non-admin GET /api/v1/projects = %d, want 403 as today: %s", code, body)
+	// The /api/v1 project list answers the same readable set to the same
+	// non-admin key (polyforge#290: the caller's member projects).
+	code, body := w103Bearer(t, inst, "GET", "/api/v1/projects", key)
+	if code != http.StatusOK {
+		t.Fatalf("non-admin GET /api/v1/projects = %d, want 200: %s", code, body)
+	}
+	var list struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("project list answer: %v (%s)", err, body)
+	}
+	listed := map[string]bool{}
+	for _, p := range list.Items {
+		listed[p.Name] = true
+	}
+	if !reflect.DeepEqual(listed, got) {
+		t.Fatalf("non-admin GET /api/v1/projects = %v, want the context's readable set %v", listed, got)
 	}
 }
 

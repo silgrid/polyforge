@@ -1,10 +1,15 @@
 package core
 
 // messaging.go: user-to-user conversations with permanent append-only
-// history and per-user read cursors. One direct 1:1
-// conversation per sorted user pair; no group is ever created. Text is
-// bounded, secret-shaped content is refused BEFORE any conversation or
-// message write, and the anti-flood cap is per sender per process.
+// history and per-member read cursors. One direct 1:1 conversation per
+// sorted user pair, created by the pair's first message, and named group
+// conversations: the creator creates one with its first members, only the
+// creator adds more, any member may leave, and the creator alone deletes
+// it (its messages and member rows with it). Only members write (send,
+// acknowledge, add, leave, delete). Members read; an admin also reads a
+// direct conversation it is not in, never such a group. Text is bounded, secret-shaped
+// content is refused BEFORE any conversation or message write, and the
+// anti-flood cap is per sender per process.
 
 import (
 	"database/sql"
@@ -12,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/secretpat"
@@ -26,13 +32,19 @@ const (
 )
 
 // Send stores one message after the secret scan, address/bound checks and
-// the flood cap; it answers the stored row.
+// the flood cap; it answers the stored row. The address is exactly one of
+// req.To (the pair's direct conversation, created by its first message)
+// and req.ConversationID (a conversation the sender is a member of).
 func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message, error) {
 	if strings.TrimSpace(senderID) == "" {
 		return nil, Fail(api.ErrAuthUnauthorized, "", "sender required")
 	}
-	if strings.TrimSpace(req.To) == "" {
-		return nil, Fail(api.ErrCoreBadInput, "", "to (a human user id) is required")
+	byID := strings.TrimSpace(req.ConversationID) != ""
+	if byID && strings.TrimSpace(req.To) != "" {
+		return nil, Fail(api.ErrCoreBadInput, "", "to and conversation_id are exclusive: name one address")
+	}
+	if !byID && strings.TrimSpace(req.To) == "" {
+		return nil, Fail(api.ErrCoreBadInput, "", "to (a human user id) or conversation_id is required")
 	}
 	if len([]byte(req.Text)) > api.MessageTextMaxBytes {
 		return nil, Fail(api.ErrCoreTooLarge, "", "message text is %d bytes; the bound is %d", len([]byte(req.Text)), api.MessageTextMaxBytes)
@@ -50,29 +62,34 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 	if name, hit := secretpat.Scan(req.AboutWI); hit {
 		return nil, Fail(api.ErrCoreSecret, "", "message refused: secret-shaped content (%s) is never stored or sent", name)
 	}
-	// The recipient must be a human user (machines are not addresses).
-	var kind string
-	err := m.db.QueryRow(`SELECT kind FROM users WHERE id=?1`, req.To).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind != "human") {
-		return nil, Fail(api.ErrCoreNotFound, "", "to must name an existing human user (got %q)", req.To)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if req.To == senderID {
-		return nil, Fail(api.ErrCoreBadInput, "", "a direct message needs a different recipient")
-	}
-	if !m.allowSend(senderID, time.Now()) {
-		return nil, Fail(api.ErrCoreTooMany, "", "message refused: %d messages per sender per %s", sendCap, sendWindow)
+	if !byID {
+		// The recipient must be a human user (machines are not addresses).
+		if err := requireHumans(m.db, []string{req.To}, "to"); err != nil {
+			return nil, err
+		}
+		if req.To == senderID {
+			return nil, Fail(api.ErrCoreBadInput, "", "a direct message needs a different recipient")
+		}
 	}
 	tx, err := m.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	convID, err := findOrCreateDirectTx(tx, senderID, req.To)
-	if err != nil {
+	// The address resolves inside the transaction, so a send racing the
+	// group's deletion (CORE-404) or the sender's leaving (AUTH-403) is
+	// refused, never stored.
+	var convID string
+	if byID {
+		convID = req.ConversationID
+		if err := memberTx(tx, convID, senderID, "sends to"); err != nil {
+			return nil, err
+		}
+	} else if convID, err = findOrCreateDirectTx(tx, senderID, req.To); err != nil {
 		return nil, err
+	}
+	if !m.allowSend(senderID, time.Now()) {
+		return nil, Fail(api.ErrCoreTooMany, "", "message refused: %d messages per sender per %s", sendCap, sendWindow)
 	}
 	if req.ReplyTo != "" {
 		var n int
@@ -167,24 +184,322 @@ func findOrCreateDirectTx(tx *sql.Tx, a, b string) (string, error) {
 	return id, nil
 }
 
-// conversationAccess answers the conversation row and whether caller may
-// read it (member or admin).
-func (m *AdminManager) conversationAccess(callerID, convID string, isAdmin bool) error {
+// rowQuerier is the one read requireHumans needs: the database outside a
+// transaction, the transaction inside one (the single writer connection
+// must never be asked for a second statement while a transaction holds it).
+type rowQuerier interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// requireHumans refuses (CORE-404) any id that names no existing human
+// user: machines and unknown ids are never message addresses or members.
+func requireHumans(q rowQuerier, ids []string, field string) error {
+	for _, id := range ids {
+		var kind string
+		err := q.QueryRow(`SELECT kind FROM users WHERE id=?1`, id).Scan(&kind)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && kind != "human") {
+			return Fail(api.ErrCoreNotFound, "", "%s must name an existing human user (got %q)", field, id)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// memberTx refuses, inside tx, an unknown conversation (CORE-404) and a
+// caller who is not one of its members (AUTH-403, admins included: an
+// admin writes only its own conversations).
+func memberTx(tx *sql.Tx, convID, callerID, action string) error {
 	var n int
-	if err := m.db.QueryRow(`SELECT COUNT(*) FROM conversations WHERE id=?1`, convID).Scan(&n); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM conversations WHERE id=?1`, convID).Scan(&n); err != nil {
 		return err
 	}
 	if n == 0 {
 		return Fail(api.ErrCoreNotFound, "", "conversation %q", convID)
 	}
-	if isAdmin {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM conversation_members WHERE conversation_id=?1 AND user_id=?2`,
+		convID, callerID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return Fail(api.ErrAuthForbidden, "", "only a member of conversation %s %s it", convID, action)
+	}
+	return nil
+}
+
+// groupInvitees answers the distinct listed user ids other than the
+// caller, in first-listed order, refusing a blank id (CORE-400).
+func groupInvitees(callerID string, ids []string) ([]string, error) {
+	seen := map[string]bool{callerID: true}
+	out := []string{}
+	for _, id := range ids {
+		if strings.TrimSpace(id) == "" {
+			return nil, Fail(api.ErrCoreBadInput, "", "members carries a blank user id")
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// groupCreatorTx refuses, inside tx, what memberTx refuses, a direct
+// conversation (CORE-400: a pair's two members and history are fixed)
+// and a member other than the group's creator (AUTH-403).
+func groupCreatorTx(tx *sql.Tx, convID, callerID, action string) error {
+	if err := memberTx(tx, convID, callerID, action); err != nil {
+		return err
+	}
+	var kind, creator string
+	if err := tx.QueryRow(`SELECT kind, COALESCE(created_by,'') FROM conversations WHERE id=?1`, convID).
+		Scan(&kind, &creator); err != nil {
+		return err
+	}
+	if kind != api.ConversationKindGroup {
+		return Fail(api.ErrCoreBadInput, "", "conversation %s is direct: only a group's creator %s it", convID, action)
+	}
+	if creator != callerID {
+		return Fail(api.ErrAuthForbidden, "", "only the creator of group %s %s it", convID, action)
+	}
+	return nil
+}
+
+// joinGroupTx adds users to a group with both cursors at the group's
+// newest message: a new member has no unread backlog and its machines
+// are not handed the history as pending delivery.
+func joinGroupTx(tx *sql.Tx, convID string, users []string, now string) error {
+	var last int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq),0) FROM messages WHERE conversation_id=?1`, convID).Scan(&last); err != nil {
+		return err
+	}
+	for _, u := range users {
+		if _, err := tx.Exec(`INSERT INTO conversation_members(conversation_id,user_id,delivered_seq,read_seq,joined_at)
+			VALUES (?1,?2,?3,?3,?4)`, convID, u, last, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CreateGroup creates one named group conversation whose members are the
+// caller (its creator) and the listed human users, and answers its row.
+// The name is one trimmed line (blank or a control character: CORE-400;
+// over GroupNameMaxBytes: CORE-413; secret-shaped: CORE-422); the group
+// needs one member besides its creator (CORE-400) and holds at most
+// GroupMembersMax (CORE-413); a member that is no human user is CORE-404.
+// Nothing is written on a refusal.
+func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.Conversation, error) {
+	if strings.TrimSpace(callerID) == "" {
+		return nil, Fail(api.ErrAuthUnauthorized, "", "caller required")
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return nil, Fail(api.ErrCoreBadInput, "", "a group needs a name")
+	}
+	if len(name) > api.GroupNameMaxBytes {
+		return nil, Fail(api.ErrCoreTooLarge, "", "group name is %d bytes; the bound is %d", len(name), api.GroupNameMaxBytes)
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return nil, Fail(api.ErrCoreBadInput, "", "a group name is one line without control characters")
+	}
+	if pat, hit := secretpat.Scan(name); hit {
+		return nil, Fail(api.ErrCoreSecret, "", "group refused: secret-shaped name (%s) is never stored", pat)
+	}
+	invitees, err := groupInvitees(callerID, req.Members)
+	if err != nil {
+		return nil, err
+	}
+	if len(invitees) == 0 {
+		return nil, Fail(api.ErrCoreBadInput, "", "a group needs at least one member besides its creator")
+	}
+	if len(invitees)+1 > api.GroupMembersMax {
+		return nil, Fail(api.ErrCoreTooLarge, "", "a group holds at most %d members (got %d)", api.GroupMembersMax, len(invitees)+1)
+	}
+	if err := requireHumans(m.db, invitees, "members"); err != nil {
+		return nil, err
+	}
+	id, err := NewID("conv_")
+	if err != nil {
+		return nil, err
+	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	now := Now()
+	if _, err := tx.Exec(`INSERT INTO conversations(id, kind, name, created_by, created_at)
+		VALUES (?1,'group',?2,?3,?4)`, id, name, callerID, now); err != nil {
+		return nil, err
+	}
+	if err := joinGroupTx(tx, id, append([]string{callerID}, invitees...), now); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return m.conversationRow(callerID, id)
+}
+
+// AddGroupMembers adds human users to a group and answers its row. Only
+// the group's creator, while still a member, adds: an unknown
+// conversation is CORE-404, a non-member (an admin included) AUTH-403, a
+// direct conversation CORE-400, another member AUTH-403, and only then a
+// listed id that is no human user CORE-404. A listed user already in the
+// group is skipped; a new member's cursors start at the group's newest
+// message (joinGroupTx); the group stays within GroupMembersMax
+// (CORE-413). Nothing is written on a refusal.
+func (m *AdminManager) AddGroupMembers(callerID, convID string, req api.AddMembers) (*api.Conversation, error) {
+	if len(req.Members) == 0 {
+		return nil, Fail(api.ErrCoreBadInput, "", "members is required")
+	}
+	invitees, err := groupInvitees(callerID, req.Members)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := groupCreatorTx(tx, convID, callerID, "adds members to"); err != nil {
+		return nil, err
+	}
+	if err := requireHumans(tx, invitees, "members"); err != nil {
+		return nil, err
+	}
+	var count int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM conversation_members WHERE conversation_id=?1`, convID).Scan(&count); err != nil {
+		return nil, err
+	}
+	fresh := []string{}
+	for _, u := range invitees {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM conversation_members WHERE conversation_id=?1 AND user_id=?2`,
+			convID, u).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			fresh = append(fresh, u)
+		}
+	}
+	if count+len(fresh) > api.GroupMembersMax {
+		return nil, Fail(api.ErrCoreTooLarge, "", "a group holds at most %d members (got %d)", api.GroupMembersMax, count+len(fresh))
+	}
+	if err := joinGroupTx(tx, convID, fresh, Now()); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return m.conversationRow(callerID, convID)
+}
+
+// LeaveGroup removes the caller from a group: its member row (and with it
+// its cursors) goes, so it reads and writes the group no more; the
+// group's messages stay. An unknown conversation is CORE-404, a
+// non-member (an admin included) AUTH-403, a direct conversation
+// CORE-400 (a pair's history cannot be left). The creator may leave too;
+// the group then takes no new members and is deleted by nobody.
+func (m *AdminManager) LeaveGroup(callerID, convID string) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := memberTx(tx, convID, callerID, "leaves"); err != nil {
+		return err
+	}
+	var kind string
+	if err := tx.QueryRow(`SELECT kind FROM conversations WHERE id=?1`, convID).Scan(&kind); err != nil {
+		return err
+	}
+	if kind != api.ConversationKindGroup {
+		return Fail(api.ErrCoreBadInput, "", "conversation %s is direct: only a group can be left", convID)
+	}
+	if _, err := tx.Exec(`DELETE FROM conversation_members WHERE conversation_id=?1 AND user_id=?2`,
+		convID, callerID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeleteGroup deletes one group conversation for good — its messages, its
+// member rows (cursors with them), then its row — in one transaction. Only
+// its creator, while still a member, deletes: an unknown conversation is
+// CORE-404, a non-member (an admin included) AUTH-403, a direct
+// conversation CORE-400 (a pair's history is never deleted), another
+// member AUTH-403. Nothing is written on a refusal.
+func (m *AdminManager) DeleteGroup(callerID, convID string) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := groupCreatorTx(tx, convID, callerID, "deletes"); err != nil {
+		return err
+	}
+	// One statement takes every message: a reply_to never leaves its
+	// conversation (Send checks it), so no reference outlives the delete.
+	for _, q := range []string{
+		`DELETE FROM messages WHERE conversation_id=?1`,
+		`DELETE FROM conversation_members WHERE conversation_id=?1`,
+		`DELETE FROM conversations WHERE id=?1`,
+	} {
+		if _, err := tx.Exec(q, convID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Conversation answers one conversation row the caller may read
+// (conversationAccess): CORE-404 for an unknown id, AUTH-403 for anyone
+// else.
+func (m *AdminManager) Conversation(callerID, convID string, isAdmin bool) (*api.Conversation, error) {
+	if err := m.conversationAccess(callerID, convID, isAdmin); err != nil {
+		return nil, err
+	}
+	return m.conversationRow(callerID, convID)
+}
+
+func (m *AdminManager) conversationRow(callerID, convID string) (*api.Conversation, error) {
+	list, err := m.conversations(callerID, ` WHERE c.id=?2`, convID)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) != 1 {
+		return nil, Fail(api.ErrCoreNotFound, "", "conversation %q", convID)
+	}
+	return &list[0], nil
+}
+
+// conversationAccess refuses an unknown conversation (CORE-404) and a
+// caller who may not read it (AUTH-403). A member reads; an admin also
+// reads a direct conversation it is not in, but a group only as a member.
+func (m *AdminManager) conversationAccess(callerID, convID string, isAdmin bool) error {
+	var kind string
+	err := m.db.QueryRow(`SELECT kind FROM conversations WHERE id=?1`, convID).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Fail(api.ErrCoreNotFound, "", "conversation %q", convID)
+	}
+	if err != nil {
+		return err
+	}
+	if isAdmin && kind == api.ConversationKindDirect {
 		return nil
 	}
+	var n int
 	if err := m.db.QueryRow(`SELECT COUNT(*) FROM conversation_members WHERE conversation_id=?1 AND user_id=?2`,
 		convID, callerID).Scan(&n); err != nil {
 		return err
 	}
 	if n == 0 {
+		if kind == api.ConversationKindGroup {
+			return Fail(api.ErrAuthForbidden, "", "group %s is visible to its members only (admins included)", convID)
+		}
 		return Fail(api.ErrAuthForbidden, "", "conversation %s is visible to its members and admins only", convID)
 	}
 	return nil
@@ -263,25 +578,36 @@ func (m *AdminManager) Get(callerID, messageID string, isAdmin bool) (*api.Messa
 	return &msg, nil
 }
 
-// ListConversations answers the conversations the caller may see (an admin
-// sees every conversation, a member its own) with member ids, the members'
-// display names (member_names, exactly the members' scope), last seq and
-// unread count. Unread counts only the other participant's messages above the
-// caller's read cursor; the caller's own messages never count. Member-only
-// filtering for the pi-web Messages surface happens in the pi-web server.
+// ListConversations answers the conversations the caller may see (its
+// own; an admin also every direct conversation, never a group it is not
+// in) with member ids, the members' display names (member_names, exactly
+// the members' scope), a group's name and creator, last seq and unread
+// count. Unread counts only the other members' messages above the
+// caller's read cursor; the caller's own messages never count.
+// Member-only filtering for the pi-web Messages surface happens in the
+// pi-web server.
 func (m *AdminManager) ListConversations(callerID string, isAdmin bool) ([]api.Conversation, error) {
-	q := `SELECT c.id, c.kind, c.created_at, COALESCE(MAX(msg.seq),0), COALESCE(cm.read_seq,0)
+	// The join pairs each row with the caller's own member row; a row
+	// without one is another pair's direct conversation (admin only) or a
+	// group the caller is not in (nobody).
+	where := ` WHERE cm.user_id IS NOT NULL`
+	if isAdmin {
+		where += ` OR c.kind='direct'`
+	}
+	return m.conversations(callerID, where)
+}
+
+// conversations answers the conversation rows the where clause selects
+// (?1 is the caller, later placeholders are args), enriched as
+// ListConversations describes.
+func (m *AdminManager) conversations(callerID, where string, args ...any) ([]api.Conversation, error) {
+	q := `SELECT c.id, c.kind, COALESCE(c.name,''), COALESCE(c.created_by,''), c.created_at,
+		COALESCE(MAX(msg.seq),0), COALESCE(cm.read_seq,0)
 		FROM conversations c
 		LEFT JOIN messages msg ON msg.conversation_id=c.id
-		LEFT JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.user_id=?1`
-	args := []any{callerID}
-	if !isAdmin {
-		// The same join already constrains a member to its own rows; this
-		// WHERE keeps the join from degenerating for a non-member caller.
-		q += ` WHERE cm.user_id IS NOT NULL`
-	}
-	q += ` GROUP BY c.id, c.kind, c.created_at, cm.read_seq ORDER BY c.created_at ASC`
-	rows, err := m.db.Query(q, args...)
+		LEFT JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.user_id=?1` + where +
+		` GROUP BY c.id, c.kind, c.name, c.created_by, c.created_at, cm.read_seq ORDER BY c.created_at ASC`
+	rows, err := m.db.Query(q, append([]any{callerID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +616,7 @@ func (m *AdminManager) ListConversations(callerID string, isAdmin bool) ([]api.C
 	for rows.Next() {
 		var c api.Conversation
 		var read int64
-		if err := rows.Scan(&c.ID, &c.Kind, &c.CreatedAt, &c.LastSeq, &read); err != nil {
+		if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.CreatedBy, &c.CreatedAt, &c.LastSeq, &read); err != nil {
 			rows.Close()
 			return nil, err
 		}

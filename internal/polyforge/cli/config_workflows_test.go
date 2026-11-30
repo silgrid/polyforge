@@ -140,6 +140,65 @@ func TestWorkflowsReadListsBundlesAndSteps(t *testing.T) {
 	}
 }
 
+// TestWorkflowsReadListsLaneFacts pins the lane facts the read face
+// restates: a bundle's description, max_rewinds and (an epic lane's)
+// resume_reset, a step's gate, on_fail target, rewind_only and
+// model_tier — each absent from the JSON when the lane declares none.
+func TestWorkflowsReadListsLaneFacts(t *testing.T) {
+	f := newWfFixture(t, "")
+	workflowtest.WriteLane(t, f.workflowsDir, "gated", "max_rewinds: 2\ndefaults:\n  tiers: { cheap: [pi:gt-cheap] }\nsteps:\n"+
+		"  - id: build\n  - id: fix\n    rewind_only: true\n"+
+		"  - id: review\n    gate: true\n    on_fail: { target: build }\n    model_tier: cheap\n")
+	workflowtest.WriteLane(t, f.workflowsDir, "epic", "children_branch: \"epic/{seq}\"\nepic: true\nresume_reset: fix\nsteps:\n  - { id: fix }\n")
+	code, stdout, stderr := runPf(t, f.env, "--json", "workflows")
+	if code != 0 {
+		t.Fatalf("pf workflows exited %d: %s", code, stderr)
+	}
+	var raw struct {
+		Bundles []map[string]any `json:"bundles"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+		t.Fatalf("pf workflows did not print one JSON document: %v\n%s", err, stdout)
+	}
+	bundles := map[string]map[string]any{}
+	for _, b := range raw.Bundles {
+		bundles[b["name"].(string)] = b
+	}
+	steps := func(bundle string) map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, s := range bundles[bundle]["steps"].([]any) {
+			m := s.(map[string]any)
+			out[m["id"].(string)] = m
+		}
+		return out
+	}
+	only := func(what string, m map[string]any, want map[string]any, keys ...string) {
+		t.Helper()
+		for _, k := range keys {
+			w, declared := want[k]
+			got, ok := m[k]
+			switch {
+			case declared && (!ok || !reflect.DeepEqual(got, w)):
+				t.Errorf("%s %s = %v (present %v), want %v", what, k, got, ok, w)
+			case !declared && ok:
+				t.Errorf("%s declares no %s, yet the JSON carries %v", what, k, got)
+			}
+		}
+	}
+	laneKeys := []string{"description", "max_rewinds", "resume_reset"}
+	stepKeys := []string{"gate", "on_fail", "rewind_only", "model_tier"}
+	only("gated", bundles["gated"], map[string]any{"description": "test lane gated", "max_rewinds": float64(2)}, laneKeys...)
+	only("epic", bundles["epic"], map[string]any{"description": "test lane epic", "resume_reset": "fix"}, laneKeys...)
+	only("feature-full", bundles["feature-full"], map[string]any{"description": "test lane feature-full"}, laneKeys...)
+	gated := steps("gated")
+	only("gated build", gated["build"], nil, stepKeys...)
+	only("gated fix", gated["fix"], map[string]any{"rewind_only": true}, stepKeys...)
+	only("gated review", gated["review"], map[string]any{"gate": true, "on_fail": "build", "model_tier": "cheap"}, stepKeys...)
+	for id, s := range steps("feature-full") {
+		only("feature-full "+id, s, nil, stepKeys...)
+	}
+}
+
 // TestWorkflowsReadDegradesOneBrokenBundle pins that one unparseable
 // bundle is reported in bundle_errors while the others render, exit 0.
 func TestWorkflowsReadDegradesOneBrokenBundle(t *testing.T) {

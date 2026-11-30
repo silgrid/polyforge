@@ -496,6 +496,9 @@ type Daemon struct {
 	// adopt (unverified, or another Hub user): the Cell keeps serving on
 	// its effective credential. Guarded by reloadMu.
 	connNotice string
+	// keyCheck remembers the last successful identity check of a
+	// candidate credential (drain.go keyUsers). Guarded by reloadMu.
+	keyCheck keyCheckMemo
 	// ready is closed once Run reached the point where an unhosted daemon
 	// starts serving (lock held, restart reconciled): the Host serves a
 	// hosted Cell's routes only after it.

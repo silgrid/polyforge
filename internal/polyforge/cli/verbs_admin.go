@@ -189,12 +189,16 @@ var cmdProjects = &Command{
 	Group:   GroupMgmt,
 	Summary: "Project and membership management (M3), plus the hard delete",
 	Usage: "pf projects create --name N\n" +
-		"pf projects list\n" +
+		"pf projects list [--show-deactivated]\n" +
 		"pf projects get <id-or-name>\n" +
 		"pf projects patch <id-or-name> [--repos name=url[,name=url...]]\n" +
 		"pf projects members add <id-or-name> --user U --role viewer|writer|maintainer\n" +
 		"pf projects members remove <id-or-name> --user U [--user U ...]\n" +
 		"pf projects delete <id-or-name> [--yes]\n" +
+		"\n" +
+		"list is open to every key: an admin sees every project, anyone else the\n" +
+		"projects they are a member of (any role); --show-deactivated adds the\n" +
+		"deactivated ones, marked. get answers a member or an admin.\n" +
 		"\n" +
 		"delete is IRREVERSIBLE and takes no automatic backup: run `pf backup` first\n" +
 		"(it does not include the git repos — copy the server's git/ directory too).\n" +

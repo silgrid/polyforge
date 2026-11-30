@@ -13,9 +13,10 @@ package test
 //   - docs/reference/release.md (the release page): the channel beside
 //     the formal one — the green-tag source, the local-only boundary,
 //     and the green tag's residual risk carrying over unchanged;
-//   - docs/upgrade.md: one appended section, its heading the shared
-//     next-patch version (v0.2.4), moved together with the w254 sha256
-//     pin (pinned by TestW254UpgradeByteIdentical, not re-pinned here);
+//   - docs/upgrade.md: one appended section, its heading the version it
+//     shipped in (v0.2.4), moved together with the w254 sha256 pin
+//     (pinned by TestW254UpgradeByteIdentical, not re-pinned here); the
+//     newest append's version is pf123's rule, not re-pinned here;
 //   - polyforge#188 grades the channel's AIHub-side preflight: all
 //     three pages name the two lists and the two grades — the interface
 //     hits that refuse, the remaining AIHub-side hits that pass with
@@ -108,10 +109,9 @@ func TestW136DevChannelDocs(t *testing.T) {
 	if len(heads) == 0 {
 		t.Fatal("docs/upgrade.md carries no section heading")
 	}
-	last := heads[len(heads)-1]
-	if !strings.HasPrefix(last, "## v0.2.4, ") {
-		t.Fatalf("the appended section's heading %q must take the next patch of the latest tag (v0.2.4), like every section appended after one tag", last)
-	}
+	// The version of the NEWEST append is pf123's rule, read against the
+	// latest tag at run time (test/pf123_upgrade_section_version_test.go);
+	// this test pins only the channel's own section, released in v0.2.4.
 	mine := -1
 	for i, h := range heads {
 		if strings.Contains(h, "development channel") && strings.Contains(h, "polyforge#136") {
@@ -121,6 +121,9 @@ func TestW136DevChannelDocs(t *testing.T) {
 	}
 	if mine < 0 {
 		t.Fatal("docs/upgrade.md carries no section whose heading names the development channel and its ticket")
+	}
+	if !strings.HasPrefix(heads[mine], "## v0.2.4, ") {
+		t.Fatalf("the development channel's section heading %q must carry the version it shipped in (v0.2.4)", heads[mine])
 	}
 	start := strings.Index(um, heads[mine])
 	body := um[start:]

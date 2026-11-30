@@ -1502,6 +1502,91 @@ func TestW348UserChangeIsRefusedRequiringANewProfile(t *testing.T) {
 	}
 }
 
+// TestW348RotateKeyVerifiesBeforeWriting — polyforge#289: `pf cell
+// rotate-key` reads the new key from stdin and has the Host verify it
+// against the Cell's AIHub identity before anything is written: another
+// user's key and a key the Hub does not know are refused with the Cell's
+// file untouched; a same-user key lands in the file, the idle Cell takes
+// it by itself and keeps serving; no answer ever carries a key.
+func TestW348RotateKeyVerifiesBeforeWriting(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	if _, err := alpha.client.CreateProject(aihubclient.ProjectCreateRequest{Name: "alpha-only"}); err != nil {
+		t.Fatalf("create alpha-only: %v", err)
+	}
+	rawUser, err := alpha.client.CreateUser(aihubclient.UserCreateRequest{DisplayName: "w348 rotate other", Email: "w348-rotate-other@invalid", Role: "writer"})
+	if err != nil {
+		t.Fatalf("create another user: %v", err)
+	}
+	var other struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rawUser, &other); err != nil || other.ID == "" {
+		t.Fatalf("create user answer: %s (%v)", rawUser, err)
+	}
+	rawKey, err := alpha.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: other.ID, Name: "w348-rotate-other-key"})
+	if err != nil {
+		t.Fatalf("mint another user's key: %v", err)
+	}
+	var otherKey struct {
+		Plain string `json:"plain"`
+	}
+	if err := json.Unmarshal(rawKey, &otherKey); err != nil || otherKey.Plain == "" {
+		t.Fatalf("mint key answer: %s (%v)", rawKey, err)
+	}
+	h := w348NewHost(t)
+	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	cellPath := w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"alpha-only"}}})
+	h.start(30 * time.Second)
+	if out, code := h.pf("", "--profile", "alpha", "--json", "projects", "list"); code != 0 || !strings.Contains(out, "alpha-only") {
+		t.Fatalf("alpha did not serve before the rotation: exit %d (%q)", code, out)
+	}
+	before, err := os.ReadFile(cellPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotate := func(key string) (string, int) {
+		return w348Run(t, h.env(), "", key+"\n", "--json", "cell", "rotate-key", "alpha")
+	}
+
+	for _, bad := range []string{otherKey.Plain, "w348-not-a-key"} {
+		out, code := rotate(bad)
+		if code == 0 || !strings.Contains(out, "DAEMON-409") {
+			t.Fatalf("an unverifiable key must be refused DAEMON-409: exit %d (%q)", code, out)
+		}
+		if strings.Contains(out, bad) {
+			t.Fatalf("the refusal echoes the key: %q", out)
+		}
+		if after, _ := os.ReadFile(cellPath); string(after) != string(before) {
+			t.Fatalf("a refused key reached the Cell's file:\n%s", after)
+		}
+	}
+
+	rotated := w348RotatedKey(t, alpha, "w348-rotate-key")
+	out, code := rotate(rotated)
+	if code != 0 || !strings.Contains(out, `"hub_user": "usr_root"`) || !(strings.Contains(out, `"status": "pending-drain"`) || strings.Contains(out, `"status": "applied"`)) {
+		t.Fatalf("a same-user key must be verified, written and applied: exit %d (%q)", code, out)
+	}
+	if strings.Contains(out, rotated) {
+		t.Fatalf("the answer carries the key: %q", out)
+	}
+	if after, _ := os.ReadFile(cellPath); !strings.Contains(string(after), strconv.Quote(rotated)) {
+		t.Fatalf("the verified key was not written:\n%s", after)
+	}
+	w348WaitProfiles(t, h, "alpha switched to the rotated key", func(rows map[string]map[string]any) bool {
+		row := rows["alpha"]
+		if row == nil {
+			return false
+		}
+		draining, _ := row["draining"].(bool)
+		pending, _ := row["pending_change"].(string)
+		return !draining && pending == ""
+	}, 30*time.Second)
+	if out, code := h.pf("", "--profile", "alpha", "--json", "projects", "list"); code != 0 || !strings.Contains(out, "alpha-only") {
+		t.Fatalf("alpha stopped serving after the rotation: exit %d (%q)", code, out)
+	}
+}
+
 // TestW348CleanupLeavesNothingRoutable — AC5: permanent cleanup (CLI-only,
 // confirmed) deletes the removed Cell's state and every Host reference; no
 // stale route survives.

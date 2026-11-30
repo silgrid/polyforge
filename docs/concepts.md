@@ -1013,11 +1013,18 @@ heartbeat refreshes only its row's liveness, and that branch is deleted
 under the condition stated in
 [reference.md §4.3](design/polyforge-vnext/reference.md).
 
-A conversation is a permanent, append-only user-to-user 1:1 history in
-aihub: the first message creates the direct conversation, every later
-message reuses it, each member has a read cursor, and a message addresses a
-human user only (never a chat, WI, machine or broadcast). Message content
-is secret-scanned before storing. `pf watch <wi> --once` resolves a WI held
+A conversation is a permanent, append-only user-to-user history in
+aihub, direct or group. A direct conversation is the 1:1 history of a
+user pair: the first message creates it and every later message reuses
+it. A group is named: its creator creates it with its first members,
+only the creator adds more (a newcomer starts with nothing unread), any
+member may leave, and only the creator deletes it, history and all.
+Each member has its own read cursor, only members read
+and write a group (an admin also reads a direct conversation it is not
+in, never such a group), and a message addresses a human user or a
+conversation the sender belongs to (never a WI, machine or broadcast).
+Message content is secret-scanned before storing. `pf watch <wi> --once`
+resolves a WI held
 by another fresh machine through a signed, relayed progress query and shows
 `holder_machine`; stale holders answer a typed error rather than stale
 data, and nothing about a query is persisted. The asking daemon keeps the

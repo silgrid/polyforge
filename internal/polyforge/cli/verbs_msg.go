@@ -2,16 +2,21 @@ package cli
 
 // verbs_msg.go: the user-to-user messaging verbs.
 //
-//	pf msg send --to <user> --text <text> [--about-wi <wi>] [--reply-to <msg>]
+//	pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]
 //	pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
+//	pf msg members <conversation>
+//	pf msg group create --name <name> --member <user> [--member <user> ...]
+//	pf msg group add <conversation> --member <user> [--member <user> ...]
+//	pf msg group leave <conversation>
+//	pf msg group delete <conversation>
 //	pf msg ack <conversation> [--seq N]
 //	pf msg show <id>
 //	pf msg analyze <id>
 //	pf msg prompt <id>
 //	pf msg contacts
 //
-// send/list/ack/show/contacts are data-plane (direct to aihub with the
-// human's key); analyze and prompt are execution-plane (the local daemon
+// send/list/members/group/ack/show/contacts are data-plane (direct to
+// aihub with the human's key); analyze and prompt are execution-plane (the local daemon
 // runs one read-only, budget-capped task and answers its structured
 // analysis, or the execution prompt it wrote). All support --json: passthrough of
 // the server body, except contacts, whose answer pf assembles from one
@@ -35,9 +40,14 @@ import (
 var cmdMsg = &Command{
 	Name:    "msg",
 	Group:   GroupData,
-	Summary: "User-to-user messages: direct conversations with permanent, server-owned history",
-	Usage: "pf msg send --to <user> --text <text> [--about-wi <wi>] [--reply-to <msg>]\n" +
+	Summary: "User-to-user messages: direct and group conversations with permanent, server-owned history",
+	Usage: "pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n" +
 		"       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n" +
+		"       pf msg members <conversation>\n" +
+		"       pf msg group create --name <name> --member <user> [--member <user> ...]\n" +
+		"       pf msg group add <conversation> --member <user> [--member <user> ...]\n" +
+		"       pf msg group leave <conversation>\n" +
+		"       pf msg group delete <conversation>\n" +
 		"       pf msg ack <conversation> [--seq N]\n" +
 		"       pf msg show <id>\n" +
 		"       pf msg analyze <id>\n" +
@@ -46,13 +56,14 @@ var cmdMsg = &Command{
 	Setup: func(fs *flag.FlagSet) {},
 	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
 		if len(args) == 0 {
-			return fmt.Errorf("msg: expected send|list|ack|show|analyze|prompt|contacts")
+			return fmt.Errorf("msg: expected send|list|members|group|ack|show|analyze|prompt|contacts")
 		}
 		sub, rest := args[0], args[1:]
 		switch sub {
 		case "send":
 			f := subFlags(ctx, "msg send")
-			to := f.String("to", "", "recipient human user id")
+			to := f.String("to", "", "recipient human user id (its direct conversation)")
+			conv := f.String("conversation", "", "conversation id you are a member of (a group's address)")
 			text := f.String("text", "", "message text (<=4096 bytes)")
 			about := f.String("about-wi", "", "optional work-item anchor (never a route)")
 			replyTo := f.String("reply-to", "", "optional message id in the same conversation")
@@ -60,17 +71,36 @@ var cmdMsg = &Command{
 			if err != nil {
 				return err
 			}
-			if len(rest) != 0 || *to == "" || *text == "" {
-				return fmt.Errorf("msg send: --to and --text are required")
+			if *to != "" && *conv != "" {
+				return fmt.Errorf("msg send: --to and --conversation are exclusive")
 			}
-			raw, err := ctx.aihub().SendMessage(api.SendMessage{To: *to, Text: *text, AboutWI: *about, ReplyTo: *replyTo})
+			if len(rest) != 0 || (*to == "" && *conv == "") || *text == "" {
+				return fmt.Errorf("msg send: --to (or --conversation) and --text are required")
+			}
+			raw, err := ctx.aihub().SendMessage(api.SendMessage{To: *to, ConversationID: *conv, Text: *text, AboutWI: *about, ReplyTo: *replyTo})
 			if err != nil {
 				return err
 			}
 			finishAs(ctx, raw, func(m *api.Message) {
+				if *conv != "" {
+					fmt.Fprintf(ctx.Stdout, "sent %s to conversation %s\n", m.ID, m.ConversationID)
+					return
+				}
 				fmt.Fprintf(ctx.Stdout, "sent %s to %s (conversation %s)\n", m.ID, *to, m.ConversationID)
 			})
 			return nil
+		case "members":
+			if len(rest) != 1 {
+				return fmt.Errorf("msg members: expected exactly one conversation id")
+			}
+			raw, err := ctx.aihub().GetConversation(rest[0])
+			if err != nil {
+				return err
+			}
+			finishAs(ctx, raw, func(c *api.Conversation) { renderMembers(ctx.Stdout, c) })
+			return nil
+		case "group":
+			return msgGroup(ctx, rest)
 		case "list":
 			f := subFlags(ctx, "msg list")
 			conv := f.String("conversation", "", "conversation id (without it: list conversations)")
@@ -191,15 +221,109 @@ var cmdMsg = &Command{
 			// The refusal never echoes the typed action: an unknown word must
 			// not read back as if pf offered it (w93 pins that no
 			// name-resolution surface is advertised).
-			return fmt.Errorf("msg: unknown action (expected send|list|ack|show|analyze|prompt|contacts)")
+			return fmt.Errorf("msg: unknown action (expected send|list|members|group|ack|show|analyze|prompt|contacts)")
 		}
 	},
+}
+
+// msgGroup runs `pf msg group create|add|leave|delete`: its creator
+// creates a group, adds members and deletes it; any member leaves it.
+// Every answer is the server payload (--json passthrough).
+func msgGroup(ctx *Context, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("msg group: expected create|add|leave|delete")
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "create":
+		f := subFlags(ctx, "msg group create")
+		name := f.String("name", "", "group name (one line, <=128 bytes)")
+		var members stringList
+		f.Var(&members, "member", "human user id to add (repeatable; you are always a member)")
+		rest, err := parseCommandArgs(f, rest)
+		if err != nil {
+			return err
+		}
+		if len(rest) != 0 || *name == "" || len(members) == 0 {
+			return fmt.Errorf("msg group create: --name and at least one --member are required")
+		}
+		raw, err := ctx.aihub().CreateGroup(api.CreateGroup{Name: *name, Members: members})
+		if err != nil {
+			return err
+		}
+		finishAs(ctx, raw, func(c *api.Conversation) {
+			fmt.Fprintf(ctx.Stdout, "created group %s %q with %d member(s)\n", c.ID, msgText(c.Name), len(c.Members))
+		})
+		return nil
+	case "add":
+		f := subFlags(ctx, "msg group add")
+		var members stringList
+		f.Var(&members, "member", "human user id to add (repeatable)")
+		rest, err := parseCommandArgs(f, rest)
+		if err != nil {
+			return err
+		}
+		if len(rest) != 1 || len(members) == 0 {
+			return fmt.Errorf("msg group add: expected one conversation id and at least one --member")
+		}
+		raw, err := ctx.aihub().AddGroupMembers(rest[0], members)
+		if err != nil {
+			return err
+		}
+		finishAs(ctx, raw, func(c *api.Conversation) {
+			fmt.Fprintf(ctx.Stdout, "group %s now has %d member(s)\n", c.ID, len(c.Members))
+		})
+		return nil
+	case "leave":
+		if len(rest) != 1 {
+			return fmt.Errorf("msg group leave: expected exactly one conversation id")
+		}
+		payload, err := ctx.aihub().LeaveGroup(rest[0])
+		if err != nil {
+			return err
+		}
+		ctx.finishLine(payload, "left group %s\n", rest[0])
+		return nil
+	case "delete":
+		if len(rest) != 1 {
+			return fmt.Errorf("msg group delete: expected exactly one conversation id")
+		}
+		payload, err := ctx.aihub().DeleteGroup(rest[0])
+		if err != nil {
+			return err
+		}
+		ctx.finishLine(payload, "deleted group %s\n", rest[0])
+		return nil
+	default:
+		return fmt.Errorf("msg group: unknown action (expected create|add|leave|delete)")
+	}
 }
 
 func renderConversations(w interface{ Write([]byte) (int, error) }, convs []api.Conversation) {
 	fmt.Fprintf(w, "%d conversation(s)\n", len(convs))
 	for _, c := range convs {
-		fmt.Fprintf(w, "  %-20s %-6s last=%d unread=%d members=%v\n", c.ID, c.Kind, c.LastSeq, c.Unread, c.Members)
+		group := ""
+		if c.Kind == api.ConversationKindGroup {
+			group = fmt.Sprintf(" name=%q", msgText(c.Name))
+		}
+		fmt.Fprintf(w, "  %-20s %-6s last=%d unread=%d members=%v%s\n", c.ID, c.Kind, c.LastSeq, c.Unread, c.Members, group)
+	}
+}
+
+// renderMembers prints one conversation's header, then one
+// "<id>  <display name>" line per member; a group's creator is marked.
+func renderMembers(w io.Writer, c *api.Conversation) {
+	title := c.Kind
+	if c.Kind == api.ConversationKindGroup {
+		title = fmt.Sprintf("group %q", msgText(c.Name))
+	}
+	fmt.Fprintf(w, "%s %s: %d member(s)\n", c.ID, title, len(c.Members))
+	for _, id := range c.Members {
+		mark := ""
+		if c.CreatedBy != "" && id == c.CreatedBy {
+			mark = "  (creator)"
+		}
+		fmt.Fprintf(w, "  %s  %s%s\n", id, msgText(c.MemberNames[id]), mark)
 	}
 }
 

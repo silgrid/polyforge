@@ -385,7 +385,10 @@ a JSON list of strings. `pf config get` refuses all three families and points at
 `pf config list`, their one read face. `api_key` is write-only: pass it on stdin
 (`printf '%s\n' "$KEY" | pf config set api_key`; a tty prompts with echo
 off), never on argv, and no `get`/`list`/error/event ever emits the
-value. A write whose result the shared validator refuses (an unusable
+value. `pf config set api_key` writes first and the reload then judges the
+key; `pf cell rotate-key <profile>` (same stdin rule) has the Host verify
+the key against the Cell's AIHub identity before it writes, so a refused
+key never reaches the file ([commands](commands.md#pf-cell--the-hosts-cells-owner-only)). A write whose result the shared validator refuses (an unusable
 workspace, an invalid `[daemon]` value, a removal that would strand an
 in-flight job) leaves the file untouched and names the key. The
 mapping-non-empty and workspace-usability checks apply to a write that

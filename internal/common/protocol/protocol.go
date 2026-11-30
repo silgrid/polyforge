@@ -163,7 +163,10 @@ const (
 	CapConfigHostCell = "config-host-cell-v1"
 	CapCellLifecycle  = "cell-lifecycle-v1"
 	CapCellMigration  = "cell-migration-v1"
+	// CapCellRotateKey: `pf cell rotate-key <profile>` (the api key on
+	// stdin, verified by the Host before it is written).
+	CapCellRotateKey = "cell-rotate-key-v1"
 )
 
 // Capabilities is this build's capability list, in a stable order.
-var Capabilities = []string{CapCells, CapConfigHostCell, CapCellLifecycle, CapCellMigration}
+var Capabilities = []string{CapCells, CapConfigHostCell, CapCellLifecycle, CapCellMigration, CapCellRotateKey}

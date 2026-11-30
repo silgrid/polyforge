@@ -24,7 +24,7 @@ func TestVersionReportsProtocolCapabilities(t *testing.T) {
 		if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
 			t.Fatalf("pf %v: %v (%q)", argv, err, stdout.String())
 		}
-		want := map[string]bool{"cells-v1": true, "config-host-cell-v1": true, "cell-lifecycle-v1": true, "cell-migration-v1": true}
+		want := map[string]bool{"cells-v1": true, "config-host-cell-v1": true, "cell-lifecycle-v1": true, "cell-migration-v1": true, "cell-rotate-key-v1": true}
 		for _, c := range doc.Capabilities {
 			delete(want, c)
 		}

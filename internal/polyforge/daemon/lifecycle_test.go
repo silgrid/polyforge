@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,5 +98,28 @@ func TestNamedCellFileWithoutAPIKeyIsReportedNotShadowed(t *testing.T) {
 	}
 	if row := th.cell("alpha").d.profileInfo("alpha", ""); row.Reason != "" {
 		t.Fatalf("a restored file clears the notice: %+v", row)
+	}
+}
+
+// TestVerifyKeyRouteRoutesAndRefuses: POST /profiles/{profile}/verify-key
+// is a Host route — an unknown Cell is DAEMON-404, an empty key DAEMON-400
+// — and it answers the typed envelope, never the key.
+func TestVerifyKeyRouteRoutesAndRefuses(t *testing.T) {
+	th := newTestHost(t, hostCell{profile: "default", machineID: "m-def"}, hostCell{profile: "alpha", machineID: "m-alpha"})
+	post := func(profile, body string) (int, string) {
+		t.Helper()
+		resp, err := th.client("").HTTP.Post("http://daemon/profiles/"+profile+"/verify-key", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+	if code, body := post("ghost", `{"api_key":"k-secret"}`); code != http.StatusNotFound || !strings.Contains(body, "DAEMON-404") || strings.Contains(body, "k-secret") {
+		t.Fatalf("an unknown Cell: %d %s", code, body)
+	}
+	if code, body := post("alpha", `{}`); code != http.StatusBadRequest || !strings.Contains(body, "DAEMON-400") {
+		t.Fatalf("an empty key: %d %s", code, body)
 	}
 }

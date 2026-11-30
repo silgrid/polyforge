@@ -109,8 +109,8 @@ The three pillars, in features:
 **Communication** — the team stays in the loop:
 
 - **Cross-machine messaging** — `pf msg` carries permanent
-  user-to-user 1:1 conversations with read cursors, so the people
-  around the work stay in one place.
+  user-to-user conversations — 1:1 and named groups — with read
+  cursors, so the people around the work stay in one place.
 - **One place for human decisions** — every question, gate and
   failed or blocked run lands in the daemon's decision feed, shown and
   handled in pi-web's Polyforge panel (`pf watch decisions` on the

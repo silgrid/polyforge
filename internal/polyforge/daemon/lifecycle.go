@@ -8,6 +8,8 @@ package daemon
 //	POST   /profiles              {"profile"}   add or repair a Cell from its file
 //	PATCH  /profiles/{profile}                  re-apply a Cell's file (update)
 //	DELETE /profiles/{profile}                  remove a Cell (state retained)
+//	POST   /profiles/{profile}/verify-key {"api_key"}
+//	                                            verify a candidate credential (nothing changes)
 //	POST   /config/reload  + X-PF-Profile       `pf --profile P config reload`
 //
 // A change that is invalid — a bad file, a conflict with a serving Cell —
@@ -124,6 +126,7 @@ func (h *Host) lifecycleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /profiles/{profile}", h.updateProfileRoute)
 	mux.HandleFunc("DELETE /profiles/{profile}", h.removeProfileRoute)
 	mux.HandleFunc("POST /profiles/{profile}/cleanup", h.cleanupProfileRoute)
+	mux.HandleFunc("POST /profiles/{profile}/verify-key", h.verifyKeyRoute)
 	mux.HandleFunc("POST /config/reload", h.configReloadRoute)
 }
 
@@ -170,6 +173,38 @@ func (h *Host) removeProfileRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, h.profileRow(h.cell(profile)))
+}
+
+// verifyKeyRoute serves POST /profiles/{profile}/verify-key: the identity
+// check of a candidate api_key against one serving Cell (one heartbeat
+// with it, drain.go verifyCandidateKey). Nothing is written, persisted or
+// applied (the check is remembered in memory for the reload that
+// follows); the key rides the request body over the UDS and is never
+// echoed. Reach: a human session only — a step or task agent is refused
+// DAEMON-403 like every lifecycle route. A Cell with no live runtime is
+// the routing's DAEMON-404.
+func (h *Host) verifyKeyRoute(w http.ResponseWriter, r *http.Request) {
+	if h.lifecycleRefusal(w, r) {
+		return
+	}
+	var req struct {
+		APIKey string `json:"api_key"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	profile := r.PathValue("profile")
+	d, ae := h.routeTo(profile)
+	if ae != nil {
+		writeJSON(w, ae.HTTPStatus(), ae)
+		return
+	}
+	user, err := d.verifyCandidateKey(req.APIKey)
+	if err != nil {
+		writeErrOf(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cli.KeyVerifyResponse{Profile: profile, User: user})
 }
 
 // configReloadRoute serves POST /config/reload: a named profile is the

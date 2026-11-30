@@ -6,9 +6,11 @@
 // transcript sync face; Tail is the one bounded-tail reader, consumed
 // by the summarize lane's prompt (polyforge#224); ContextReader is the one
 // context-usage reader (per harness, incremental), consumed by the observe
-// module for a running step's context meter — and the package stays
-// a leaf (stdlib plus the atomicfile leaf) so both consumers can import
-// it without cycles.
+// module for a running step's context meter; Timeline is the one
+// conversation reader (per harness), consumed by the daemon's transcript
+// read face (polyforge#287) — and the package stays a leaf (stdlib plus
+// the atomicfile and wire-shape leaves) so every consumer can import it
+// without cycles.
 //
 // The observe stdout-wire parser (internal/polyforge/observe/stream.go) is
 // a DIFFERENT vocabulary (the daemon↔agent RPC record stream) and

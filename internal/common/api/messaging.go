@@ -1,23 +1,41 @@
 package api
 
 // messaging.go: the user-to-user messaging wire contract:
-// one direct conversation per user pair, permanent append-only history,
-// per-user read cursors, and the send/ack/analyze/prompt bodies.
+// one direct conversation per user pair, named group conversations,
+// permanent append-only history, per-member read cursors, and the
+// send/ack/group/analyze/prompt bodies.
 
 // Message text bound (bytes, UTF-8) — over it is CORE-413.
 const MessageTextMaxBytes = 4096
 
-// Conversation kinds. Only direct 1:1 exists; no group is ever created.
-const ConversationKindDirect = "direct"
+// Conversation kinds: a direct conversation is the one 1:1 history of a
+// user pair, created by the pair's first message; a group is a named
+// conversation its creator creates, adds members to and alone deletes,
+// and any member may leave.
+const (
+	ConversationKindDirect = "direct"
+	ConversationKindGroup  = "group"
+)
+
+// Group bounds: a group name is one line of at most GroupNameMaxBytes
+// (over it is CORE-413), and a group holds at most GroupMembersMax
+// members, its creator included (over it is CORE-413).
+const (
+	GroupNameMaxBytes = 128
+	GroupMembersMax   = 64
+)
 
 // Conversation is one member-visible conversation row. MemberNames maps
 // exactly the members' user ids to their display names:
 // the scope is membership only, with no admin branch, no directory and no
 // name resolution. A member with an empty display name keeps its key with
-// an empty value, so the key set always equals Members.
+// an empty value, so the key set always equals Members. Name and
+// CreatedBy are a group's own (absent on a direct row).
 type Conversation struct {
 	ID          string            `json:"id"`
 	Kind        string            `json:"kind"`
+	Name        string            `json:"name,omitempty"`
+	CreatedBy   string            `json:"created_by,omitempty"`
 	Members     []string          `json:"members"`
 	MemberNames map[string]string `json:"member_names"`
 	CreatedAt   string            `json:"created_at"`
@@ -37,13 +55,30 @@ type Message struct {
 	CreatedAt      string `json:"created_at"`
 }
 
-// SendMessage is the POST /api/v1/messages body. There is deliberately
-// no chat/WI/machine/broadcast address: `to` is a human user id.
+// SendMessage is the POST /api/v1/messages body. It names exactly one
+// address: `to`, a human user id (the pair's direct conversation), or
+// `conversation_id`, a conversation the sender is a member of (a group's
+// one address). There is deliberately no WI/machine/broadcast address.
 type SendMessage struct {
-	To      string `json:"to"`
-	Text    string `json:"text"`
-	AboutWI string `json:"about_wi,omitempty"`
-	ReplyTo string `json:"reply_to,omitempty"`
+	To             string `json:"to,omitempty"`
+	ConversationID string `json:"conversation_id,omitempty"`
+	Text           string `json:"text"`
+	AboutWI        string `json:"about_wi,omitempty"`
+	ReplyTo        string `json:"reply_to,omitempty"`
+}
+
+// CreateGroup is the POST /api/v1/conversations body: the group's name
+// and its human members besides the creator (the creator is always a
+// member).
+type CreateGroup struct {
+	Name    string   `json:"name"`
+	Members []string `json:"members"`
+}
+
+// AddMembers is the POST /api/v1/conversations/{id}/members body: the
+// human users a group's creator adds.
+type AddMembers struct {
+	Members []string `json:"members"`
 }
 
 // MessagePage is the conversation history answer.

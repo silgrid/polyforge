@@ -19,7 +19,7 @@ pf [--json] [--config PATH] [--server URL] [--api-key KEY] [--socket PATH]
 Global flags come before the verb; `pf --version` prints the build
 version (`pf --json version` adds the protocol `capabilities` list:
 `cells-v1`, `config-host-cell-v1`, `cell-lifecycle-v1`,
-`cell-migration-v1` — local, answerable with the daemon down; a
+`cell-migration-v1`, `cell-rotate-key-v1` — local, answerable with the daemon down; a
 development-channel build — `tools/install.sh --dev`, polyforge#136 —
 adds `commit`, the source commit the build was cut from, as one more
 field of the same machine line, omitted on a release build whose tag
@@ -95,9 +95,9 @@ One row per group, exactly as `pf help` prints it:
 
 | `pf help` group | Verbs |
 | --- | --- |
-| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg` (`send`, `list`, `ack`, `show`, `analyze`, `contacts`) |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `decisions` — the machine's decision feed —, `dismiss`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `models`, `auto`, `max`, `role` — the interactive/runner machine role, `--force` takes interactive over —, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits, automatic claims and task spawns are refused `DAEMON-409` while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the daemon restart —, `shutdown`, and `end-session` — aihub-direct, admin/maintainer), `task` (`spawn`, `list`, `show`, `cancel`), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
-| Management face (M1–M5) | `users`, `api-keys`, `projects`, `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `cell` (the Host's Cells: `list`, `add`, `update`, `repair`, `remove`, `cleanup`; owner-only, below), `config` (the one `cli.toml` writer and the daemon reload entry), `workflows` (the read-only workflow face, below) |
+| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `analyze`, `contacts`) |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `decisions` — the machine's decision feed —, `dismiss`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `models`, `auto`, `max`, `role` — the interactive/runner machine role, `--force` takes interactive over —, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits, automatic claims and task spawns are refused `DAEMON-409` while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the daemon restart —, `shutdown`, and `end-session` — aihub-direct, admin/maintainer), `task` (`spawn`, `list`, `show`, `cancel`), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
+| Management face (M1–M5) | `users`, `api-keys`, `projects`, `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `cell` (the Host's Cells: `list`, `add`, `update`, `repair`, `rotate-key`, `remove`, `cleanup`; owner-only, below), `config` (the one `cli.toml` writer and the daemon reload entry), `workflows` (the read-only workflow face, below) |
 | Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-chat-state` deletes the retired chat-subscription files the `retired chat state` row lists (`chats.json`, `chat-subs.json`, `chat-status/` and `migration/chat-subs.json.pre-migration` in the data dir, and the runtime dir's `chat-*` and `session-*.chat` files); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it); `--fix-harness-prompts` appends the native-SVG diagram-guidance block to each installed harness's existing context file that lacks that block — legacy mermaid-only guidance, which the `harness diagram guidance` row warns as `legacy`, included and left as it is — append-only and idempotent, never creating a file; it appends the concise-output guidance block too (the `harness concise guidance` row); `--fix-install-layout` links `~/.claude/skills/polyforge` to the machine's current skill (`<data-dir>/release/current/skills/polyforge` on a host, `/components/current/skills/polyforge` in the workstation image, polyforge#175) when the `claude install layout` row finds it missing or linked elsewhere — only that entry, idempotent, a no-op on a correct link; a copied directory or a missing release is left to the layout's installer (`tools/install.sh` on a host; in the image the row's fix names the components volume, never `tools/install.sh`), and it never installs `pf` or a release), `version` (the verb form of `pf --version`), `profile` (the resolved Cell and its source), `init` (a workspace's local layout) |
 | Process | `daemon` (run the work machine; `pf daemon ensure` starts it), `supervise` (run the container process supervisor — the workstation container's entry point, below), `first-boot` (run the workstation container's one-time initialization — below), `aihub` (run the aihub server on the service host, and `pf aihub init` its local first-boot initialization entry; `main.go` intercepts `pf aihub`, this verb serves `pf help aihub` only) |
 
@@ -235,16 +235,52 @@ the split), [verbs/queue.md](../../skills/polyforge/verbs/queue.md)
 
 ## `pf msg` — user-to-user messages
 
-`pf msg send --to <user> --text <text> [--about-wi <wi>] [--reply-to <msg>]`
-posts one direct message; the first message to a user creates the one 1:1
-conversation, and every later message reuses it. `pf msg list
+`pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]`
+posts one message to exactly one address (both or neither is a local
+refusal): `--to` a human user — the first message to a user creates the
+one 1:1 conversation, and every later message reuses it — or
+`--conversation` a conversation the caller is a member of (a group's one
+address; a direct conversation's id works too), where a non-member,
+an admin included, is `AUTH-403` and an unknown id `CORE-404`. `pf msg list
 [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]` lists
-the conversations the caller may see (a member its own; an admin every
-conversation, as before) or one conversation's permanent history; `--after`
+the conversations the caller may see (its own; an admin also every direct
+conversation, as before, but never a group it is not in) or one
+conversation's permanent history; `--after`
 pages forward and `--before` pages backward (the page immediately below the
 cursor, ascending). Each conversation row in the `--json` list payload
 carries `member_names`, the display-name mapping for exactly that
-conversation's members, passed through unchanged from the server. `pf msg ack <conversation>
+conversation's members, passed through unchanged from the server; `kind`
+tells a `direct` row from a `group` row, and a group row adds `name` and
+`created_by` (the human list prints a group's `name=`). Groups (polyforge#288):
+`pf msg group create --name <name> --member <user> [--member <user> ...]`
+creates a named group of the caller (its creator) and the listed human
+users (a one-line name of at most 128 bytes, at least one member besides
+the creator, at most 64 members in all; a blank or multi-line name or no
+other member is `CORE-400`, an over-bound name or group `CORE-413`, a
+secret-shaped name `CORE-422`, a member that is no human user
+`CORE-404`); `pf msg group add <conversation> --member <user> ...` adds
+members — the creator alone, while still a member (another member or a
+non-member, an admin included, `AUTH-403`; a direct conversation
+`CORE-400`; an existing member is skipped; past 64 members `CORE-413`)
+— and a newcomer's read and delivery cursors start at the group's
+newest message, so it has no unread backlog but reads the whole
+history; `pf msg group leave <conversation>` deletes the caller's member
+row (a non-member, an admin included, `AUTH-403`; a direct conversation
+cannot be left, `CORE-400`), after which it neither reads nor writes
+the group — the creator may leave too, and the group then takes no new
+members and is deleted by nobody; `pf msg group delete <conversation>`
+deletes the group for good — its messages, member rows and row — and
+only its creator may (another member or a non-member, an admin
+included, `AUTH-403`; a direct conversation `CORE-400`; an unknown id
+`CORE-404`). `pf msg members <conversation>` reads one conversation row
+the caller may see (one `<id>  <name>` line per member, the creator
+marked). A group is read by its members only: an admin who is not one
+gets `AUTH-403` from `members`, `list --conversation` and `show`, and
+its `list` leaves the group out (a direct conversation stays readable to
+an admin, as before). The create, add and `members` `--json` are the
+conversation row, `leave`'s and `delete`'s `{"ok":true}`. Unread counts
+the other members' messages above the caller's own read cursor, in a
+group as in a direct conversation. `pf msg ack <conversation>
 [--seq N]` advances only the caller's read cursor — without `--seq` it reads
 the newest sequence first, a repeated/backward ack is a no-op, and `0`/
 negative or past-the-newest is `CORE-400`. `pf msg show <id>` reads one
@@ -264,13 +300,15 @@ daemon restart). It issues one read per project, at most 4 at once, 15 s
 each, no retry; an unreadable project contributes nothing and the verb
 still exits 0, and no mapping answers `{"contacts":[]}`. Its `--json` is
 that assembled `{"contacts":[{"id","display_name"}]}`.
-Send/list/ack/show/contacts are data-plane verbs and are refused inside a
+Send/list/members/group/ack/show/contacts are data-plane verbs and are refused inside a
 workflow step; `analyze` is an execution-plane daemon POST and is refused
 there too. The daemon advances the operator's separate delivery cursor as it
-delivers; delivery never clears unread, and none of the ack, the delivery
-or the project member route is reachable by a step agent (a step holds no aihub key). `--json` is the server/daemon payload passthrough (assembled by pf for `contacts`). Messages
-address human users only — a chat id, WI, machine or broadcast is not an
-address; secret-shaped content is refused before storing (`CORE-422`), text
+delivers (group messages included); delivery never clears unread, and none
+of the ack, the delivery, the group routes (create, read one conversation,
+add, leave, delete) or the project member route is reachable by a step agent (a
+step holds no aihub key and the daemon's proxy refuses agent callers). `--json` is the server/daemon payload passthrough (assembled by pf for `contacts`). Messages
+address a human user or a conversation the sender belongs to only — a WI,
+machine or broadcast is not an address; secret-shaped content is refused before storing (`CORE-422`), text
 over 4096 bytes is `CORE-413`, and the per-sender flood cap is `CORE-429`.
 
 `pf machines rekey <machine> [--public-key <base64>|--key-file <path>]`
@@ -320,8 +358,20 @@ first. Both doors need a project maintainer or an admin; the console's
 project picker restores in place from the marked row, and the CLI is
 `pf projects restore <id-or-name>` (Pi Web's Work › 项目 view still implements
 the same hide/mark/restore, but its rail entry is hidden since polyforge#226).
-`pf projects list [--show-deactivated]` lists the active line by
-default; the flag adds the deactivated projects with their marker.
+`pf projects list [--show-deactivated]` (`GET /api/v1/projects`, any key —
+polyforge#290) lists the caller's readable projects: every project for an
+admin key, otherwise the projects the key's user is a member of (any role:
+viewer, writer or maintainer); a project-scoped key — an admin's included —
+lists at most its own project, and a user in no project gets an empty list. It lists the active
+line by default; the flag adds the deactivated projects with their marker.
+Its `--json` (`pf --json projects list`) is the server body unchanged:
+`{"items":[<project>…],"total":N}`, each item the whole project the
+`pf projects get` read answers (`id`, `name`, `description`, `status`,
+`repos`, `members` — every member's `user_id` and `role` — `created_at`,
+`updated_at`); one page of the oldest 200, `total` counting every project
+in the caller's set, deactivated ones included. No key is `AUTH-401`. Like
+every `pf projects` action it is refused inside a workflow step, and the
+daemon's proxy refuses a step or task agent, so no step agent reaches it.
 
 
 Human moves: continue = `pf resume <id>` (a paused or blocked
@@ -907,6 +957,96 @@ same session through the owner-message relay (below). A process that
 exits with **neither** a hand-off **nor** an open ask is resumed in the
 same session and reminded to end with `pf step handoff`; the third time in
 a row parks the work item blocked.
+
+## `pf watch <wi> --transcript` — a step agent's conversation
+
+```
+pf watch <wi> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--limit N] [--max-chars N] [--json]
+```
+
+Reads one step agent's conversation — the user's and the agent's
+messages, the agent's tool calls with their arguments, the tool results,
+model errors and context compactions, in order — from the work item's
+capsule on **this** machine, through the local daemon
+(`GET /jobs/{wi}/transcript`, [UDS routes](uds-routes.md)). Both step
+harnesses' session formats (pi's and Claude Code's) map onto the one
+shape below. The capsule may belong to a running work item (its held job)
+or a finished one (the capsule its aihub record names under the
+project's mapped workspace); a work item with no capsule here — it ran
+on another machine, or `pf doctor --prune-capsules` slimmed its capsule
+to `artifacts/` — answers no entries (`CORE-404`, or a capsule with no
+spawn journal: an empty `dispatches`).
+
+- **Selection.** The capsule's spawn journal lists every dispatch (one
+  step process: spawn number, step, round, harness). `--step` with
+  `--round` selects one step's round — every dispatch of that step that
+  ran in that round, a crash re-dispatch or an owner message's resume
+  included; without `--round` the step's latest round, without `--step`
+  the latest dispatch's step. `--spawn N` selects that one dispatch
+  instead (not with `--step` or `--round`). A step that was sent back and
+  ran again has one round per run. A journal line written before the
+  round was recorded carries none: select its dispatches by `--spawn`.
+- **Paging.** Entries are numbered `seq` from 1 within the selection; a
+  page holds at most `--limit` entries (default 200, at most 1000; and at
+  most 4 MiB of text) with `seq` above `--after`. `next_after` is the
+  cursor of the next page, `more` whether one exists now, `total` the
+  selection's size.
+- **Truncation.** Every text and every tool input longer than
+  `--max-chars` code points (default 4000, at most 65536) is cut to that
+  many and marked `truncated`, with its whole length in `full_chars`.
+- **A running step.** The work item's latest dispatch is read from its
+  harness's live session file — what the harness has written to disk so
+  far, a line it is still writing left out — and is marked `running`
+  while its step process is alive; poll with `--after <next_after>` to get
+  what it appended since. Every other dispatch is read from its copy in
+  the capsule's `session/` directory. A conversation that continues
+  across dispatches (a resume) is split at each resumed dispatch's start,
+  so a dispatch shows only its own part and a round shows each entry once.
+
+`--json` prints the daemon's answer verbatim; the text form prints the
+selection, one line per entry (seq, time, `role/kind`, the tool, the
+first line of the text or input) and, when there is more, the next
+page's command. The answer:
+
+```json
+{
+  "work_item": "wi_yin8t3hvIKiq",
+  "slug": "polyforge#287",
+  "dispatches": [
+    {"spawn": 1, "step": "build", "round": 1, "harness": "pi", "started_at": "2026-11-30T10:00:00.12Z"},
+    {"spawn": 2, "step": "review", "round": 1, "harness": "claude", "started_at": "2026-11-30T10:20:00.4Z"},
+    {"spawn": 3, "step": "build", "round": 2, "harness": "pi", "resume": true, "started_at": "2026-11-30T10:31:00.7Z", "running": true}
+  ],
+  "selection": {"step": "build", "round": 2, "spawns": [3]},
+  "entries": [
+    {"seq": 1, "spawn": 3, "at": "2026-11-30T10:31:00.912Z", "role": "user", "kind": "text", "text": "# This dispatch\n\nYou are resuming step `build` …", "truncated": true, "full_chars": 9120},
+    {"seq": 2, "spawn": 3, "at": "2026-11-30T10:31:04.001Z", "role": "assistant", "kind": "thinking", "text": "The review failed on …"},
+    {"seq": 3, "spawn": 3, "at": "2026-11-30T10:31:04.001Z", "role": "assistant", "kind": "tool_call", "tool": "bash", "tool_call_id": "call_49883e", "input": "{\"command\":\"go test ./internal/...\"}"},
+    {"seq": 4, "spawn": 3, "at": "2026-11-30T10:31:19.310Z", "role": "tool", "kind": "tool_result", "tool": "bash", "tool_call_id": "call_49883e", "text": "--- FAIL: TestX …", "is_error": true}
+  ],
+  "total": 4,
+  "after": 0,
+  "next_after": 4,
+  "more": false
+}
+```
+
+`role` is `user`, `assistant`, `tool` or `system`; `kind` is `text`,
+`thinking`, `tool_call` (the arguments in `input`, compact JSON text),
+`tool_result` (paired to its call by `tool_call_id`), `error` (a model or
+API error) or `compaction`. `at` is the transcript record's own
+timestamp. A dispatch whose transcript is not on this machine is marked
+`missing`. An entry carries only these fields — never a record's working
+directory, environment snapshot, request shape or a credential — while a
+tool's output is shown as the tool printed it (cut).
+
+Errors: `DAEMON-400` — `--spawn` beside `--step`/`--round`, or a value out
+of range (the CLI refuses these, and a selection flag without
+`--transcript`, before asking); `CORE-404` — no capsule of the work item on
+this machine, or the work item is unknown at aihub and holds no job here;
+`DAEMON-403` — the caller is a step process. A step agent cannot read it
+(refused by its process tree, like `--artifact`); any other local peer —
+a human session, the workstation, a task agent — can.
 
 ## `pf answer` — speak to the current step's agent
 
@@ -1647,7 +1787,21 @@ shows them (`GET /profiles`); `pf cell add <profile> --server URL
 writes `cli-<profile>.toml` (the api key on stdin only — `--api-key` is
 refused) and asks the Host to add it; `pf cell update|repair <profile>`
 re-applies a Cell's file after `pf --profile <profile> config set …` or a
-hand edit (as does `pf --profile <profile> config reload`); `pf cell remove
+hand edit (as does `pf --profile <profile> config reload`); `pf cell
+rotate-key <profile>` replaces the Cell's api key — read from stdin only
+(`--api-key` is refused; a tty prompts with echo off), it is verified by
+the Host against the Cell's AIHub identity before anything is written
+(one heartbeat with it, `POST /profiles/{profile}/verify-key`): a key the
+Hub does not verify or another Hub user's is refused `DAEMON-409`, no
+daemon to verify with `DAEMON-410`, an unknown Cell `DAEMON-404`, an empty
+stdin exits 1 — each leaving the file's old key in place; a verified key
+lands atomically in the Cell's file (`cli.toml` for `default`) and the
+Host applies the file like `pf cell update` (a same-identity rotation is
+`pending-drain` and switches by itself once the Cell is idle; a Cell that
+held no key takes it at once, `applied`). `--json` answers `{profile,
+path, hub_user, status, detail?, outcomes}` — `status` is the api key's
+reload outcome, `unchanged` when the Cell already holds that key, or
+`saved` when no daemon answered the apply — and never the key; `pf cell remove
 <profile>` stops the Cell — refused while it holds work, never `default` —
 deletes its file and keeps its state directory; `pf cell cleanup <profile>`
 prints what a permanent cleanup of a removed Cell would delete (its state
@@ -1712,10 +1866,15 @@ after the window closed. `--json` prints the manifest. The daemon refuses a pre-
 daemon-reported `workflows_dir`, `daemon_reachable`, `reason`, and per
 bundle (sorted; `_shared` is no bundle) its `source` (`builtin`; with
 `--cwd`, the workspace's own user lanes are listed too, `workspace`), its
+`description`, `max_rewinds` (the lane's rewind budget) and `resume_reset`
+(an epic lane's reset step; each absent when the lane declares none), its
 `defaults.model_candidates`
 and its steps in declared order, each with its `model_candidates` (absent
-when it declares none) and `skippable` (`true` when the lane declares the
-step `skippable: true`, else absent). A bundle the one lane loader refuses is listed only in
+when it declares none), `skippable` (`true` when the lane declares the
+step `skippable: true`, else absent), and `gate`, `on_fail` (the
+`on_fail.target` step a FAIL rewinds to), `rewind_only` and `model_tier`
+(the `defaults.tiers` name) as the lane declares them, each absent when
+undeclared. A bundle the one lane loader refuses is listed only in
 `bundle_errors` (`bundle`, `reason`: every `WFC-*` defect); the rest still render. With `--cwd`
 inside a mapped workspace it adds `workspace`, `projects` (the mapping's
 projects, in order — the `[workspace]` mapping of the Cell the invocation

@@ -1648,3 +1648,65 @@ under the calling ticket and refuses on any failure, and `merge.py` /
 server first (the v0.2.4 lease tables and routes), then the daemon:
 a daemon without the lease client refuses to open a declared interval,
 and the old capsules drained before the daemon upgrade never take one.
+
+## v0.2.5, group conversations: named groups beside direct messages (polyforge#288)
+
+Team messages gain groups. A group is a named conversation its creator
+creates with its first members (`pf msg group create --name <name>
+--member <user> …`, `POST /api/v1/conversations`); only the creator
+adds more (`pf msg group add <id> --member <user> …`, `POST
+/api/v1/conversations/{id}/members`), any member may leave (`pf msg
+group leave <id>`, `POST /api/v1/conversations/{id}/leave`, which
+deletes the leaver's member row), a member sends to it by id (`pf msg
+send --conversation <id>`, `conversation_id` in the `POST
+/api/v1/messages` body), and only its creator deletes it — its
+messages, member rows and row, for good (`pf msg group delete <id>`,
+`DELETE /api/v1/conversations/{id}`). A member added later starts with
+both cursors at the group's newest message (no unread backlog, no
+delivery replay) and still reads the whole history. Only members read
+and write a group: a non-member, an admin included, is `AUTH-403` on
+every face (add and leave too) and an admin's conversation list leaves
+the group out; an unknown conversation is `CORE-404`. A group name is
+one line of at most 128 bytes and a group holds at most 64 members.
+Direct conversations are unchanged: the same rows, the same `pf msg
+send --to`, the same wire fields, still readable by an admin — a
+conversation row only adds `name` and `created_by`, on a group.
+
+The v0.2.5 window rebuilds AIHub's `conversations` table into the
+shape that admits the group kind (`deploy/sql/v0.2.5`, applied by
+`.polyforge/deploy.sh` inside the switch window as one transaction,
+run-once by its probe — `0` once the table carries `name` and
+`created_by`). Every direct row is copied unchanged; member rows,
+cursors and messages are not touched:
+
+```sql
+-- deploy/sql/v0.2.5/upgrade.sql — group conversations (polyforge#288).
+CREATE TABLE conversations_v025 (
+  id         TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL DEFAULT 'direct' CHECK (kind IN ('direct','group')),
+  direct_key TEXT UNIQUE,
+  name       TEXT,
+  created_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  CHECK ((kind = 'direct' AND direct_key IS NOT NULL AND name IS NULL AND created_by IS NULL)
+      OR (kind = 'group' AND direct_key IS NULL AND name IS NOT NULL AND created_by IS NOT NULL))
+);
+INSERT INTO conversations_v025 (id, kind, direct_key, created_at)
+  SELECT id, kind, direct_key, created_at FROM conversations;
+DROP TABLE conversations;
+ALTER TABLE conversations_v025 RENAME TO conversations;
+```
+
+The script needs a connection with `foreign_keys` OFF — the deploy
+runner's (python's `sqlite3` default) and the `sqlite3` shell's
+default; under `foreign_keys` ON the `DROP` refuses on the first member
+row and the one transaction applies nothing. The automatic rollback of
+the same window deletes the groups created in it — their messages,
+member rows and rows — and rebuilds the direct-only table with every
+direct row unchanged.
+
+Upgrade order: the AIHub server first, then `pf`. An old `pf` keeps
+working against the new server (its direct verbs and fields are
+unchanged, a group row only adds keys); a new `pf`'s group verbs
+against an old server fail with that server's refusal (the old send
+decoder refuses `conversation_id`, the group routes answer 404 or 405).

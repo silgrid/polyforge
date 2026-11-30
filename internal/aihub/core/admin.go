@@ -1077,22 +1077,37 @@ func (m *AdminManager) ListProjectMemberContacts(projectID, callerID string, inc
 	return out, rows.Err()
 }
 
-// ListProjects returns the oldest listProjectsCap projects and the
-// total project count (the caller's object access is decided per object
-// at the business endpoints). A deactivated project is hidden unless
-// includeDeactivated is set (polyforge#30: the default lists carry the
-// active line only); the total stays the true count of every project
-// — the same page semantics a capped list already has.
-func (m *AdminManager) ListProjects(includeDeactivated bool) ([]api.Project, int, error) {
-	total, err := m.countRows("projects")
-	if err != nil {
+// ListProjects returns the oldest listProjectsCap projects of the
+// readable set and that set's total project count. readable is the
+// server's readable-project set (Server.readableProjects): nil = every
+// project (a global admin with an unscoped key), a non-nil set = exactly
+// those project ids (a member's projects, or a scoped key's one
+// project), and a non-nil EMPTY set = nothing, answered without a query.
+// A deactivated project is hidden unless includeDeactivated is set
+// (polyforge#30: the default lists carry the active line only); the
+// total stays the true count of every project in the set, deactivated
+// ones included — the same page semantics a capped list already has.
+func (m *AdminManager) ListProjects(includeDeactivated bool, readable []string) ([]api.Project, int, error) {
+	if readable != nil && len(readable) == 0 {
+		return []api.Project{}, 0, nil
+	}
+	scope, args := "1=1", []any{}
+	if readable != nil {
+		scope = "id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(readable)), ",") + ")"
+		for _, id := range readable {
+			args = append(args, id)
+		}
+	}
+	var total int
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM projects WHERE `+scope, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	filter := ""
+	filter := scope
 	if !includeDeactivated {
-		filter = " WHERE status='active'"
+		filter += " AND status='active'"
 	}
-	rows, err := m.db.Query(`SELECT id FROM projects`+filter+` ORDER BY created_at LIMIT ?1`, listProjectsCap)
+	rows, err := m.db.Query(`SELECT id FROM projects WHERE `+filter+` ORDER BY created_at LIMIT ?`,
+		append(args, listProjectsCap)...)
 	if err != nil {
 		return nil, 0, err
 	}

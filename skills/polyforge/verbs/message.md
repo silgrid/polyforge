@@ -1,27 +1,40 @@
 # message — user-to-user messages (`pf msg`)
 
-Split-plane verb: `pf msg send` / `list` / `ack` / `show` / `contacts` are data-plane
+Split-plane verb: `pf msg send` / `list` / `members` / `group` / `ack` / `show` / `contacts` are data-plane
 (the `pf` CLI talks HTTP direct to AIHub with the human's own key); `pf msg analyze`
 and `pf msg prompt` are execution-plane (the local daemon runs one explicit,
 read-only, budget-capped task and answers its structured analysis, or the
-execution prompt it wrote, to the caller only). A conversation is one direct 1:1 history per user pair: the first
-message to a user creates it and every later message reuses it. Messages
-address human users only — a chat id, work item, machine or broadcast is
-not an address.
+execution prompt it wrote, to the caller only). A conversation is either
+**direct** — one 1:1 history per user pair: the first message to a user
+creates it and every later message reuses it — or a **group**: a named
+conversation its creator creates with its first members; only the creator
+adds more, any member may leave, and only the creator deletes it (history
+and all). A group is read and written by its members only — an admin who
+is not one included. A message addresses a human user
+(`--to`) or a conversation the sender is a member of (`--conversation`) —
+a work item, machine or broadcast is not an address.
 
 ## Triggers
 
 - EN: send X a message / send a DM / reach someone / check my messages / my
   inbox / any messages for me / read that message / analyze that message /
-  turn that message into a prompt / who can I message / list my contacts
+  turn that message into a prompt / who can I message / list my contacts /
+  start a group with X and Y / add Z to the group / leave the group /
+  delete the group / post to the group / who is in this conversation
 - 中文: 给 X 发消息 / 发私信 / 联系某人 / 收信 / 看看有没有消息 / 有哪些消息 /
-  看那条消息 / 分析这条消息 / 把这条消息整理成 prompt / 我能联系谁 / 联系人列表
+  看那条消息 / 分析这条消息 / 把这条消息整理成 prompt / 我能联系谁 / 联系人列表 /
+  建群 / 拉 X 进群 / 退群 / 删群 / 解散群 / 在群里说 / 群里有谁
 
 ## Command
 
 ```
-pf msg send --to <user> --text <text> [--about-wi <wi>] [--reply-to <msg>]
+pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]
 pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
+pf msg members <conversation>
+pf msg group create --name <name> --member <user> [--member <user> ...]
+pf msg group add <conversation> --member <user> [--member <user> ...]
+pf msg group leave <conversation>
+pf msg group delete <conversation>
 pf msg ack <conversation> [--seq N]
 pf msg show <id>
 pf msg analyze <id>
@@ -29,14 +42,20 @@ pf msg prompt <id>
 pf msg contacts
 ```
 
-- `send`: `--to` names an existing human user id, `--text` is the body
-  (≤4096 bytes UTF-8), `--about-wi` is an optional work-item anchor and
-  `--reply-to` an optional message id in the same conversation.
+- `send`: exactly one address — `--to` an existing human user id (the
+  pair's direct conversation) or `--conversation` the id of a conversation
+  you are a member of (how a group is written to; a direct conversation's
+  id works too). `--text` is the body (≤4096 bytes UTF-8), `--about-wi` an
+  optional work-item anchor and `--reply-to` an optional message id in the
+  same conversation.
 - `list`: without `--conversation` it lists the conversations the caller
-  may see (a member its own; an admin every conversation, as before) with
+  may see (its own; an admin also every direct conversation, as before,
+  never a group it is not in) with
   their unread counts; with it, that conversation's messages. `--json` passes
   each conversation row's `member_names` (display names, membership scope,
-  no lookup) through unchanged. `--after` is a forward sequence
+  no lookup) through unchanged; `kind` is `direct` or `group`, and a group
+  row adds `name` and `created_by` (the human list prints `name=`).
+  `--after` is a forward sequence
   cursor, `--before` a backward one (the page immediately below it, ascending
   — the newest page is `--before <newest+1>`), and `--limit` the page size.
 - `ack <conversation> [--seq N]`: advances the caller's **read** cursor, and
@@ -46,6 +65,29 @@ pf msg contacts
   backward acknowledgment is a successful no-op: the read cursor only moves
   forward. Machine delivery is separate — delivery never clears unread.
 - `show <id>`: one message.
+- `members <conversation>`: one conversation row you may read (a member;
+  an admin also a direct one) — human output is a header, then one
+  `<id>  <name>` line per member with the group's creator marked; `--json`
+  is the row.
+- `group create --name <name> --member <user> …`: a new group of you (its
+  creator) and the listed human users. The name is one line of at most 128
+  bytes; at least one member besides you, at most 64 in all; you are always
+  a member, and a repeated id counts once. `--json` is the new row.
+- `group add <conversation> --member <user> …`: only the group's creator,
+  while still a member, adds; an existing member is skipped, and the group
+  stays within 64 members. A newcomer's read and delivery cursors start at
+  the group's newest message: no unread backlog and no replayed delivery,
+  but the whole history reads. `--json` is the updated row.
+- `group leave <conversation>`: you leave — your member row is deleted, so
+  you neither read nor write the group afterwards (its messages stay). The
+  creator may leave too; the group then takes no new members and nobody
+  can delete it. A direct conversation cannot be left. `--json` is
+  `{"ok":true}`.
+- `group delete <conversation>`: only the group's creator deletes it; its
+  messages, member rows and the group itself go for good, for every member.
+  A direct conversation is never deleted. `--json` is `{"ok":true}`.
+- Unread counts the other members' messages above your own read cursor,
+  in a group as in a direct conversation; `ack` moves only your cursor.
 - `analyze <id>`: one blocking call. The daemon spawns **one task** in the
   task lane (`verbs/task.md`) — in the message's work-item project, else the
   first mapped project — with models from `steps.<project>.task.models`
@@ -97,7 +139,8 @@ pf msg contacts
 item, so the ticket's console detail page shows it to anyone who can see
 that ticket — matched by the work item's slug OR its id, historical messages
 included. It still routes nothing: the recipient is only `--to` (a human
-user id), and an unanchored message stays in the conversation alone. Anchor
+user id) or `--conversation`, and an unanchored message stays in the
+conversation alone. Anchor
 a message only when its content belongs to the ticket and may be read by
 everyone who can see it; the anchor is stored as the raw string the sender
 gave, so a slug (`polyforge#140`) and an id (`wi_…`) both work.
@@ -118,7 +161,8 @@ sending:
   message the ticket's readers must not see.
 
 The 正文 lands in `--text`, a work-item anchor in `--about-wi`; a reference
-never becomes an address (`--to` stays a human user id).
+never becomes an address (`--to` stays a human user id, `--conversation` a
+conversation you belong to).
 
 ## Receiving side: presentation discipline (收信端呈现纪律)
 
@@ -140,13 +184,16 @@ never becomes an address (`--to` stays a human user id).
 | Code | When | What to tell the user |
 |---|---|---|
 | `CORE-400` | a message addressed to yourself, or a blank body | Address a different human user — a direct conversation needs a different recipient — and give it text. |
-| `CORE-422` | secret-shaped content in `--text` or `--about-wi` (refused before any row is written) | Remove the secret — it is never stored or sent. |
+| `CORE-400` | `group create` with a blank or multi-line name or no member besides you; `group add`, `group leave` or `group delete` on a direct conversation | Give the group a one-line name and at least one other member; a direct conversation's two members are fixed, it cannot be left and it is never deleted. Nothing was written. |
+| `CORE-413` | `group create` with a name over 128 bytes, or a group over 64 members (create or add) | Shorten the name, or keep the group within 64 members. |
+| `AUTH-403` | `send --conversation`, `members`, `list --conversation`, `show`, `group add`, `group leave` or `group delete` on a group you are not a member of (an admin included: a group is its members' only); `send --conversation` on a direct conversation you are not in (an admin reads one but never writes it); `group add` or `group delete` by a member who is not the creator (or by a creator who left) | Only members read and write a group and only its creator adds members and deletes it — ask a member (or the creator). Nothing was written. |
+| `CORE-422` | secret-shaped content in `--text`, `--about-wi` or a group name (refused before any row is written) | Remove the secret — it is never stored or sent. |
 | `CORE-413` | `--text` over 4096 bytes, or `--about-wi` over its anchor bound | Shorten it: trim the body or move detail to a linked reference. |
 | `CORE-429` | per-sender flood cap | Wait for the window to roll over before sending again. |
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
-| `AUTH-403` | `ack` of a conversation you are not a member of (admins included — an admin cannot acknowledge for someone else) | Only its members can acknowledge it — ask a member. An admin can still read it through `list --conversation` / `show`; reading never moves anyone's read cursor. |
+| `AUTH-403` | `ack` of a conversation you are not a member of (admins included — an admin cannot acknowledge for someone else) | Only its members can acknowledge it — ask a member. An admin can still read a direct conversation through `list --conversation` / `show` (never a group it is not in); reading never moves anyone's read cursor. |
 | `CORE-400` | `ack --seq` that is `0`/negative or past the conversation's newest message | Acknowledge a sequence the conversation actually has; without `--seq` the CLI uses the newest one. Nothing was written. |
-| `CORE-404` | `--to` names no existing human user, or an unknown message / conversation id (`ack` included) | Check the user id (a chat id, work item, machine or broadcast is not an address), the message id or the conversation id. |
+| `CORE-404` | `--to` or a `--member` names no existing human user, or an unknown message / conversation id (`ack`, `members` and `group` included) | Check the user id (a work item, machine or broadcast is not an address), the message id or the conversation id. |
 | `DAEMON-409` | `analyze` / `prompt` while the task lane's Host bound (`max_concurrent_tasks`) is full (N tasks already running, the limit is N; nothing is queued, no task was created) | The machine is busy — retry once a running task ends (`pf task list`). |
 | `DAEMON-400` | `analyze` / `prompt` for a project with no task model chain (neither `steps.<project>.task.models` nor `steps.<project>.default.models`) — no task was created | Configure `steps.<project>.task.models` in the workspace yaml, then retry. |
 | `DAEMON-412` | `analyze` / `prompt` of a message whose project is not mapped on this daemon (or no project is mapped at all) — no task was created | Map the project in `cli.toml` (`pf doctor` checks the mapping). |
@@ -157,16 +204,21 @@ never becomes an address (`--to` stays a human user id).
 | `dial unix …` | daemon not running (`analyze` / `prompt` only) | Nothing was analyzed or written — run `pf daemon ensure`, then retry once (or check `--socket`). |
 
 A local `pf: msg …` line (exit 1, no typed code) means a local refusal
-before any wire call — a missing `--to` / `--text`, an unknown sub-verb, a
-missing or extra message id (`show` / `analyze` / `prompt` take exactly one).
+before any wire call — a missing `--text`, neither or both of `--to` /
+`--conversation`, a `group create` without `--name` or `--member`, a
+`group add` without `--member`, an unknown sub-verb, a missing or extra
+message or conversation id (`show` / `analyze` / `prompt` / `members` /
+`group add` / `group leave` / `group delete` take exactly one).
 
 ## Notes
 
-- `send` / `list` / `ack` / `show` / `contacts` are refused inside a
-  workflow step; `analyze` and `prompt` are too. This fragment is for the interactive
-  session, not a step agent: a step holds no aihub credential, so neither
-  the ack, the delivery-cursor nor the project member entry point is
-  reachable from it.
+- `send` / `list` / `members` / `group` / `ack` / `show` / `contacts` are
+  refused inside a workflow step; `analyze` and `prompt` are too. This
+  fragment is for the interactive session, not a step agent: a step holds no
+  aihub credential and the daemon's proxy refuses agent callers, so neither
+  the ack, the delivery-cursor, the group (create / read one conversation /
+  add / leave / delete) nor the project member entry point is reachable
+  from it.
 
 Transport: like every data-plane verb this one goes through the local daemon
 to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /

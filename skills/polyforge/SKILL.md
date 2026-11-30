@@ -13,7 +13,7 @@ user's request, decide which of the 16 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`ack`/`show`/`contacts`): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
@@ -89,6 +89,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | acknowledge / mark read / 标为已读 / 确认看过消息 | `verbs/message.md` (ack; read cursor only) | AIHub |
 | read one message / 看那条消息 | `verbs/message.md` (show) | AIHub |
 | who can I message / list my contacts / 我能联系谁 / 联系人列表 | `verbs/message.md` (contacts; union of the mapped projects' human co-members) | AIHub |
+| start a group / add someone to the group / leave the group / delete the group / who is in it / 建群 / 拉人进群 / 退群 / 删群 / 解散群 / 群里有谁 | `verbs/message.md` (group create/add/leave/delete, members; post with `send --conversation`) | AIHub |
 | analyze a message / 分析这条消息 | `verbs/message.md` (analyze) | daemon |
 | turn a message into a prompt / 把这条消息整理成 prompt | `verbs/message.md` (prompt) | daemon |
 | owner-directed code work on a project repo / upgrade a library / bump the dependency / fix this bug in the repo / change the code / make it do X / refactor X / 升级 X 库 / 升级一下依赖 / 修一下这个 bug / 改一下仓里的 X / 让它支持 X / 重构一下 X | `verbs/execute-intent.md` (execution intent → execution ticket: `file create --bundle <lane>` + `submit`; the session agent never hand-executes) | AIHub + daemon |
@@ -97,6 +98,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | take over a stuck work item / its machine is dead / force takeover / 接管 / 强制接管 | `verbs/ops.md` (`pf ops end-session`, then `verbs/submit.md`) | AIHub + daemon |
 | how's it going / show progress / what step is it on / watch this one / follow it / 看看进度 / 跑到哪了 / 观察一下 / 盯着 | `verbs/watch.md` (`pf watch`) | daemon |
 | what needs me / any decisions waiting / 有什么要我处理的 / 有哪些决策 | `verbs/watch.md` (`pf watch decisions`; `pf watch dismiss` only on the human's request) | daemon |
+| what did the agent do / show the step's conversation / its tool calls / 这一步 agent 都干了什么 / 看看它的对话记录 | `verbs/watch.md` (`pf watch <wi> --transcript`) | daemon |
 | answer the question / reply to needs_input / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
 | change this step's model / give this step a different model / skip the merge step of this ticket / give the parked one another model before waking it / 改这一步的模型 / 换个模型跑这一步 / 跳过这张票的某步 / 停住的票换个模型再继续 | `verbs/override.md` (view/set/clear the per-step model chain; skip/unskip only a lane-declared skippable step) | daemon |

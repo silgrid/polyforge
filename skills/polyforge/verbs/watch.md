@@ -1,9 +1,10 @@
 # watch — watch a work item's progress and the machine's decision feed (`pf watch`)
 
 Execution-plane verb: routed to the local daemon. One command for a work
-item's snapshot, one for the machine's decision feed, one to mark feed
-entries seen. Nothing here is resident: this verb starts no watcher, keeps
-no subscription and has no wake-up line — human decisions are shown and
+item's snapshot (or one of its step agents' conversation), one for the
+machine's decision feed, one to mark feed entries seen. Nothing here is
+resident: this verb starts no watcher, keeps no subscription and has no
+wake-up line — human decisions are shown and
 handled in Pi Web's Polyforge panel, which reads the same feed. A session
 that promised the owner a follow-up starts its own monitor under SKILL.md's
 follow-up rule (`Rules for you`, rule 4); that monitor calls
@@ -18,15 +19,18 @@ you. The decision feed covers every Cell of the Host; each entry names its
 
 - EN: how's it going / show progress / what step is it on / any events /
   is it asking anything / what's the latest / keep an eye on it / what needs
-  me / any decisions waiting
+  me / any decisions waiting / what did the agent do / show the step's
+  conversation
 - 中文: 看看进度 / 跑到哪了 / 观察一下 / 到哪一步了 / 它在问我什么吗 / 最新状态 / 盯着 /
-  有什么要我处理的 / 有哪些决策
+  有什么要我处理的 / 有哪些决策 / 这一步 agent 都干了什么 / 看看它的对话记录
 
 ## Command
 
 ```
 pf watch <id> --once [--json] [--after N] [--events N] [--demand] [--artifact <relpath>]
                                      # one snapshot of a work item
+pf watch <id> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--limit N] [--max-chars N] [--json]
+                                     # one step agent's conversation, from the capsule on this machine
 pf watch decisions [--json]          # the machine's decision feed, newest first
 pf watch dismiss <id>... | --all     # mark open feed entries seen (the human's request only)
 ```
@@ -64,6 +68,22 @@ flag without `--once` is a usage error.
 `artifacts/<relpath>`, instead of the snapshot — from the local holder or
 through the signed relay of a remote one; for a work item that is not
 running it prints only the pointer.
+
+`--transcript` prints one step agent's conversation instead of the
+snapshot — its messages, its tool calls with their arguments and the
+tool results, in order — read from the work item's capsule on this
+machine (a running or a finished work item; none on another machine).
+It selects one step's round (`--step`, `--round`; default the latest
+dispatch's step and that step's latest round) or one dispatch
+(`--spawn N`, not with the other two); the answer's `dispatches` lists
+every dispatch (spawn, step, round, harness, `running`). Entries are
+numbered `seq`; a page is `--limit` entries (default 200) above
+`--after`, each text or tool input cut to `--max-chars` (default 4000)
+and marked `truncated`. A running step shows what its harness has
+written so far: repeat with `--after <next_after>` for what follows.
+`--json` is the daemon's answer (docs/reference/commands.md has its
+shape). Quote what it shows as the agent's record, not as a decision:
+the snapshot (`--once`) stays the authority on the work item's state.
 
 ## The decision feed: `pf watch decisions`
 
@@ -124,8 +144,10 @@ checked.
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `DAEMON-400` | Bad cursor | Fix the invocation. |
+| `DAEMON-400` | Bad cursor; `--transcript` with `--spawn` beside `--step`/`--round`, or a value out of range | Fix the invocation. |
 | `DAEMON-403` (`dismiss`) | Run from a step or task process tree | A step never marks the human's decisions seen; the human's session runs it. |
+| `DAEMON-403` (`--transcript`) | Run from a step process tree | A step never reads transcripts through the daemon; the human's session (or the workstation) runs it. |
+| `CORE-404` (`--transcript`) | No capsule of the work item on this machine | The conversation is on the machine that ran it; say so — never guess its content. |
 | `dial unix …` | Daemon not running | Nothing is executing here — run `pf daemon ensure`, then retry once (or check `--socket`). |
 
 Progress is never a second authority: the step fields are a live direct read of

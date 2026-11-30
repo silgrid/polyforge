@@ -222,6 +222,13 @@ type ConfigReloadResponse struct {
 	Overridden []string           `json:"overridden,omitempty"`
 }
 
+// KeyVerifyResponse is POST /profiles/{profile}/verify-key's answer: the
+// Hub user a candidate credential answers for (never the credential).
+type KeyVerifyResponse struct {
+	Profile string `json:"profile"`
+	User    string `json:"user"`
+}
+
 // ConfigMappingEntry is one proposed [workspace] section for
 // POST /config/check.
 type ConfigMappingEntry struct {
@@ -692,6 +699,32 @@ func (d *DaemonClient) DismissDecisions(ids []int64, all bool) (json.RawMessage,
 // decision chain (local holder or signed remote relay).
 func (d *DaemonClient) WatchArtifact(wi, relpath string) (json.RawMessage, error) {
 	return d.do("GET", "/jobs/"+url.PathEscape(wi)+"/artifact", "path="+url.QueryEscape(relpath), nil, nil)
+}
+
+// TranscriptQuery selects a transcript page (GET /jobs/{wi}/transcript):
+// a step's round or one dispatch (zero values = not given: the daemon's
+// defaults), the page cursor and size, and the per-field cut.
+type TranscriptQuery struct {
+	Step         string
+	Round, Spawn int64
+	After        int64
+	Limit        int
+	MaxChars     int
+}
+
+// WatchTranscript reads one page of a step agent's conversation from the
+// work item's capsule on this machine (polyforge#287).
+func (d *DaemonClient) WatchTranscript(wi string, q TranscriptQuery) (json.RawMessage, error) {
+	v := url.Values{}
+	if q.Step != "" {
+		v.Set("step", q.Step)
+	}
+	for key, n := range map[string]int64{"round": q.Round, "spawn": q.Spawn, "after": q.After, "limit": int64(q.Limit), "max_chars": int64(q.MaxChars)} {
+		if n != 0 {
+			v.Set(key, strconv.FormatInt(n, 10))
+		}
+	}
+	return d.do("GET", "/jobs/"+url.PathEscape(wi)+"/transcript", v.Encode(), nil, nil)
 }
 
 // analyzeClientTimeout bounds the one analyze (and prompt) call: the

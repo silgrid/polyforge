@@ -104,9 +104,15 @@ type workflowBundle struct {
 	Name string `json:"name"`
 	// Source is where the lane comes from: builtin (the daemon's release)
 	// or workspace (a user lane of the --cwd workspace).
-	Source   string           `json:"source"`
-	Defaults workflowDefaults `json:"defaults"`
-	Steps    []workflowStep   `json:"steps"`
+	Source string `json:"source"`
+	// Description, MaxRewinds and ResumeReset restate the lane's
+	// description, max_rewinds (its gate-FAIL rewind budget) and
+	// resume_reset (an epic lane's reset step); absent when undeclared.
+	Description string           `json:"description,omitempty"`
+	MaxRewinds  int              `json:"max_rewinds,omitempty"`
+	ResumeReset string           `json:"resume_reset,omitempty"`
+	Defaults    workflowDefaults `json:"defaults"`
+	Steps       []workflowStep   `json:"steps"`
 }
 
 type workflowDefaults struct {
@@ -117,7 +123,14 @@ type workflowDefaults struct {
 }
 
 type workflowStep struct {
-	ID              string                    `json:"id"`
+	ID string `json:"id"`
+	// Gate, OnFail, RewindOnly and ModelTier restate the lane's gate,
+	// on_fail.target (the step a FAIL rewinds to), rewind_only and
+	// model_tier (a defaults.tiers name); absent when undeclared.
+	Gate            bool                      `json:"gate,omitempty"`
+	OnFail          string                    `json:"on_fail,omitempty"`
+	RewindOnly      bool                      `json:"rewind_only,omitempty"`
+	ModelTier       string                    `json:"model_tier,omitempty"`
 	ModelCandidates []string                  `json:"model_candidates,omitempty"`
 	Effective       map[string]effectiveChain `json:"effective,omitempty"`
 	// Skippable: the lane declares the step `skippable: true`;
@@ -223,12 +236,12 @@ func fillWorkflows(doc *workflowsDoc, facts daemonFacts, ws string) map[string]*
 	for _, name := range sortedKeys(fms) {
 		fm := fms[name]
 		_, source, _ := set.Resolve(name)
-		b := workflowBundle{Name: name, Source: source, Steps: []workflowStep{}}
+		b := workflowBundle{Name: name, Source: source, Description: fm.Description, MaxRewinds: fm.MaxRewinds, ResumeReset: fm.ResumeReset, Steps: []workflowStep{}}
 		if fm.Defaults != nil {
 			b.Defaults.ModelCandidates = fm.Defaults.ModelCandidates
 		}
 		for _, s := range fm.Steps {
-			b.Steps = append(b.Steps, workflowStep{ID: s.ID, ModelCandidates: s.ModelCandidates, Skippable: s.Skippable, HumanMergeable: s.HumanMergeable})
+			b.Steps = append(b.Steps, workflowStep{ID: s.ID, Gate: s.Gate, OnFail: s.OnFailTarget, RewindOnly: s.RewindOnly, ModelTier: s.ModelTier, ModelCandidates: s.ModelCandidates, Skippable: s.Skippable, HumanMergeable: s.HumanMergeable})
 		}
 		doc.Bundles = append(doc.Bundles, b)
 	}

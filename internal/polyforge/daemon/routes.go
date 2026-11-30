@@ -166,6 +166,11 @@ func (d *Daemon) routes() *http.ServeMux {
 	// make — the composed final values and sources, `pf params`' face.
 	mux.HandleFunc("GET /jobs/{wi}/params", d.paramsViewRoute)
 	mux.HandleFunc("GET /jobs/{wi}/artifact", d.artifactRoute)
+	// the transcript read face (transcript.go, polyforge#287): a step
+	// agent's conversation read from the capsule on this machine. A step
+	// process is refused DAEMON-403 by the route itself (a GET passes the
+	// step-origin guard); any other local peer may read.
+	mux.HandleFunc("GET /jobs/{wi}/transcript", d.transcriptRoute)
 	mux.HandleFunc("GET /decisions", d.decisionsRoute)
 	mux.HandleFunc("POST /decisions/dismiss", d.decisionsDismissRoute)
 	// `pf step`, the step's one entry point (stepcall.go, workflow

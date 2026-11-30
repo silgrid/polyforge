@@ -153,15 +153,21 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/leases/{kind}/renew", s.signedMachineScoped(laneLeaseManage, leaseBodyScope, s.hLeaseRenew))
 	m.HandleFunc("POST /api/v1/leases/{kind}/release", s.signedMachineScoped(laneLeaseManage, leaseBodyScope, s.hLeaseRelease))
 	m.HandleFunc("GET /api/v1/leases/requests/{rid}", s.signedMachine(laneLeaseManage, s.hLeaseLookup))
-	// messaging: Bearer-auth user-to-user conversations with
-	// permanent history. Reachability: a step agent cannot reach them
-	// (`pf msg` is refused inside a step; step processes hold no key).
+	// messaging: Bearer-auth user-to-user conversations (direct and
+	// group) with permanent history. Reachability: a step agent cannot
+	// reach them (`pf msg` is refused inside a step; step processes hold
+	// no key and the daemon's proxy refuses agent callers).
 	m.HandleFunc("POST /api/v1/messages", s.auth(s.hSendMessage))
 	m.HandleFunc("POST /api/v1/messages/ack", s.auth(s.hAckMessage))
 	m.HandleFunc("POST /api/v1/messages/delivered", s.auth(s.hDeliveredMessage))
 	m.HandleFunc("GET /api/v1/messages/{id}", s.auth(s.hGetMessage))
 	m.HandleFunc("GET /api/v1/conversations", s.auth(s.hListConversations))
+	m.HandleFunc("POST /api/v1/conversations", s.auth(s.hCreateGroup))
+	m.HandleFunc("GET /api/v1/conversations/{id}", s.auth(s.hGetConversation))
+	m.HandleFunc("DELETE /api/v1/conversations/{id}", s.auth(s.hDeleteGroup))
 	m.HandleFunc("GET /api/v1/conversations/{id}/messages", s.auth(s.hListMessages))
+	m.HandleFunc("POST /api/v1/conversations/{id}/members", s.auth(s.hAddGroupMembers))
+	m.HandleFunc("POST /api/v1/conversations/{id}/leave", s.auth(s.hLeaveGroup))
 
 	// Memory face.
 	m.HandleFunc("POST /api/v1/memories", s.auth(s.hCreateMemory))
@@ -178,7 +184,13 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/api-keys", s.authAdmin(s.hListAPIKeys))
 	m.HandleFunc("DELETE /api/v1/api-keys/{id}", s.authAdmin(s.hRevokeAPIKey))
 	m.HandleFunc("POST /api/v1/projects", s.authAdmin(s.hCreateProject))
-	m.HandleFunc("GET /api/v1/projects", s.authAdmin(s.hListProjects))
+	// polyforge#290: the project list answers the caller's readable
+	// projects (every project for an unscoped admin, the caller's member
+	// projects otherwise — hListProjects). Reachability: a step agent
+	// cannot reach it — `pf projects` is refused inside a workflow step
+	// (cli/stepctx.go), the daemon's /aihub proxy refuses a step or task
+	// agent (DAEMON-403), and a step process holds no aihub key.
+	m.HandleFunc("GET /api/v1/projects", s.auth(s.hListProjects))
 	m.HandleFunc("GET /api/v1/projects/{id}", s.auth(s.hGetProject))
 	m.HandleFunc("PATCH /api/v1/projects/{id}", s.auth(s.hPatchProject))
 	// polyforge#30: the project deactivation doors — the maintainer/admin
@@ -1806,11 +1818,21 @@ func (s *Server) hCreateProject(w http.ResponseWriter, r *http.Request, idn *ide
 	return reply(w, http.StatusCreated, p)
 }
 
+// hListProjects serves GET /api/v1/projects: the caller's readable
+// projects, narrowed by the one readable-project rule every multi-object
+// read uses (readableProjects) — an unscoped admin key lists every
+// project, any other key the projects its user is a member of (any role)
+// within the key's project scope. Each row is the whole project, the
+// same body GET /api/v1/projects/{id} answers a reader.
 func (s *Server) hListProjects(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	// one capped page (200, no cursor); total is the true project count.
-	// include_deactivated=1 adds the deactivated projects (polyforge#30);
-	// the default hides them.
-	projects, total, err := s.Admin.ListProjects(r.URL.Query().Get("include_deactivated") == "1")
+	readable, err := s.readableProjects(idn)
+	if err != nil {
+		return err
+	}
+	// one capped page (200, no cursor); total is the true count of the
+	// caller's readable projects. include_deactivated=1 adds the
+	// deactivated projects (polyforge#30); the default hides them.
+	projects, total, err := s.Admin.ListProjects(r.URL.Query().Get("include_deactivated") == "1", readable)
 	if err != nil {
 		return err
 	}

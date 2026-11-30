@@ -299,6 +299,8 @@ func upgradeStatements(block string) []string {
 // sqlVer023 adds the memory writer columns and backfills the step
 // dispatch rows (polyforge#107; its rollback is a no-op — the columns
 // are durable provenance and never dropped).
+// sqlVer024 moves the flat split attrs keys and adds the lease tables.
+// sqlVer025 rebuilds conversations for the group kind (polyforge#288).
 const (
 	sqlVer     = "v2.4.0"
 	sqlVer250  = "v2.5.0"
@@ -310,11 +312,12 @@ const (
 	sqlVer021  = "v0.2.1"
 	sqlVer023  = "v0.2.3"
 	sqlVer024  = "v0.2.4"
+	sqlVer025  = "v0.2.5"
 )
 
 // sqlVers lists every deploy/sql version in ascending order: a pre-#149
 // database needs all of them before the current code runs on it.
-var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024}
+var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer025}
 
 // loadSQLFile reads one file of deploy/sql/v2.4.0/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }

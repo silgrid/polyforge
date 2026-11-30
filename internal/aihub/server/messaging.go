@@ -2,8 +2,16 @@ package server
 
 // messaging.go: the user-to-user messaging HTTP face.
 // All routes are Bearer-authenticated; read access is conversation member
-// or global admin. The strict send decoder refuses unknown fields, so no
-// chat/WI/machine/broadcast/bulk address exists.
+// (a global admin also reads a direct conversation it is not in, never
+// such a group), write access (send, ack, leave) member only, and adding
+// to or deleting a group its creator only.
+// The strict decoders refuse unknown fields, so a message's only addresses
+// are a human user (`to`) and a conversation the sender belongs to
+// (`conversation_id`) — no WI/machine/broadcast/bulk address exists.
+// Reachability (AGENTS.md): every route here is a Bearer route — a
+// workflow step or task agent holds no aihub key, the daemon's data-plane
+// proxy refuses agent callers (DAEMON-403) and the CLI's step guard
+// refuses `pf msg` before any wire call, so none is step-reachable.
 
 import (
 	"encoding/json"
@@ -87,6 +95,62 @@ func (s *Server) hDeliveredMessage(w http.ResponseWriter, r *http.Request, idn *
 		return err
 	}
 	if err := s.Admin.MarkDelivered(idn.UserID, req); err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// hCreateGroup creates one named group: the caller (its creator) plus the
+// body's members; it answers the conversation row.
+func (s *Server) hCreateGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	var req api.CreateGroup
+	if err := decodeBodyStrict(r, &req); err != nil {
+		return err
+	}
+	conv, err := s.Admin.CreateGroup(idn.UserID, req)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, conv)
+}
+
+// hGetConversation answers one conversation row (a member; an admin also
+// a direct one).
+func (s *Server) hGetConversation(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	conv, err := s.Admin.Conversation(idn.UserID, r.PathValue("id"), idn.Role == "admin")
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, conv)
+}
+
+// hAddGroupMembers adds the body's members to a group (its creator only)
+// and answers the conversation row.
+func (s *Server) hAddGroupMembers(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	var req api.AddMembers
+	if err := decodeBodyStrict(r, &req); err != nil {
+		return err
+	}
+	conv, err := s.Admin.AddGroupMembers(idn.UserID, r.PathValue("id"), req)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, conv)
+}
+
+// hLeaveGroup removes the caller from a group; the caller's Bearer
+// credential decides the member row, no body names a user.
+func (s *Server) hLeaveGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if err := s.Admin.LeaveGroup(idn.UserID, r.PathValue("id")); err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// hDeleteGroup deletes one group with its messages and member rows; the
+// caller's Bearer credential must be the group's creator.
+func (s *Server) hDeleteGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if err := s.Admin.DeleteGroup(idn.UserID, r.PathValue("id")); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})

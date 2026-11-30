@@ -1017,8 +1017,9 @@ func (a *StepSpawnAdapter) latestJournalEntry(stepID string) (capsule.SpawnJourn
 // SpawnParams.Journal — the same document shape the runtime lane
 // writes (at, work_item, step_id, spawn_token, pid, started_at,
 // session_handle, spawn_n, resume, transcript), plus the dispatch's
-// harness, harness_session and language (the agent
-// language its prompt named), so the B2 counter
+// harness, harness_session, language (the agent
+// language its prompt named) and round (the step round, PF_ROUND —
+// what the transcript read face selects by), so the B2 counter
 // stays continuous across both spawners and every reader (loose by
 // contract) keeps parsing.
 func (a *StepSpawnAdapter) appendSpawnJournal(p spawn.Params, stepID, token, language string, pid int, startedAt string) error {
@@ -1041,6 +1042,7 @@ func (a *StepSpawnAdapter) appendSpawnJournal(p spawn.Params, stepID, token, lan
 		HarnessSession: p.HarnessSession,
 		Language:       language,
 		Params:         p.Params,
+		Round:          p.Round,
 	}
 	blob, err := json.Marshal(entry)
 	if err != nil {

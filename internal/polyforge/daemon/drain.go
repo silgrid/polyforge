@@ -30,10 +30,13 @@ package daemon
 // of the same Hub user is set (taken at once: nothing on the Hub to drain).
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
@@ -139,11 +142,7 @@ func (d *Daemon) checkConnectionChange(newServer, newKey string) (string, error)
 		d.setConnNotice("") // the file agrees with the Cell again: an earlier notice is stale
 		return "", nil
 	}
-	user, verr := d.verifyKeyUser(newServer, newKey)
-	_, recorded := d.heartbeatSnapshot()
-	if id, ok := readIdentity(d.cfg.DataDir); ok && id.User != "" {
-		recorded = id.User
-	}
+	user, recorded, verr := d.keyUsers(newServer, newKey)
 	switch {
 	case verr != nil:
 		d.setConnNotice("the file's api_key is not adopted: its identity could not be verified (" + verr.Error() + ")")
@@ -174,6 +173,71 @@ func (d *Daemon) checkConnectionChange(newServer, newKey string) (string, error)
 		return "", &api.Error{Code: api.ErrDaemonInternal, Detail: "config reload: persist the pending change: " + err.Error()}
 	}
 	return "pending: same-identity api_key rotation drains — new submits wait, the Cell switches by itself once idle", nil
+}
+
+// keyCheckTTL is how long a successful identity check of one credential
+// stands: `pf cell rotate-key` verifies a key (POST
+// /profiles/{profile}/verify-key), writes it and asks for the reload at
+// once, and a second heartbeat signed in the same second would be
+// byte-identical — the signature covers no credential and no nonce — so
+// the Hub's anti-replay cache would refuse it (machinesign). The reload
+// reuses the check instead of signing again.
+const keyCheckTTL = time.Minute
+
+// keyCheckMemo is one successful identity check: the digest of the
+// server and credential checked (never the credential), the Hub user it
+// answered for and when.
+type keyCheckMemo struct {
+	digest [sha256.Size]byte
+	user   string
+	at     time.Time
+}
+
+// keyUsers answers the Hub user a credential answers for (verr: it could
+// not be verified) and the Hub user the Cell belongs to ("" = not known
+// yet): the recorded identity first, else the last heartbeat's. The Hub
+// user comes from one heartbeat with the credential, or from a check of
+// the same server and credential that succeeded within keyCheckTTL.
+func (d *Daemon) keyUsers(server, key string) (user, recorded string, verr error) {
+	digest := sha256.Sum256([]byte(server + "\n" + key))
+	d.reloadMu.Lock()
+	memo := d.keyCheck
+	d.reloadMu.Unlock()
+	if memo.user != "" && memo.digest == digest && time.Since(memo.at) < keyCheckTTL {
+		user = memo.user
+	} else if user, verr = d.verifyKeyUser(server, key); verr == nil && user != "" {
+		d.reloadMu.Lock()
+		d.keyCheck = keyCheckMemo{digest: digest, user: user, at: time.Now()}
+		d.reloadMu.Unlock()
+	}
+	_, recorded = d.heartbeatSnapshot()
+	if id, ok := readIdentity(d.cfg.DataDir); ok && id.User != "" {
+		recorded = id.User
+	}
+	return user, recorded, verr
+}
+
+// verifyCandidateKey runs the identity rules on a candidate credential
+// and changes nothing (no pending rotation, no notice, no persisted
+// record; only the in-memory keyCheck the reload that follows reuses):
+// the Hub user it answers for, or the refusal a reload of it would get —
+// a key the Hub does not verify, or another Hub user's. `pf cell
+// rotate-key` runs it before it writes the Cell's file.
+func (d *Daemon) verifyCandidateKey(key string) (string, error) {
+	if strings.TrimSpace(key) == "" {
+		return "", &api.Error{Code: api.ErrDaemonBadInput, Detail: "verify-key: an api_key is required; nothing was changed"}
+	}
+	if _, err := cellcfg.NormalizeServer(d.cfg.Server); err != nil {
+		return "", &api.Error{Code: api.ErrDaemonConflict, Detail: "verify-key: this Cell has no AIHub server to verify a credential against (" + err.Error() + "); nothing was changed"}
+	}
+	user, recorded, verr := d.keyUsers(d.cfg.Server, key)
+	switch {
+	case verr != nil:
+		return "", &api.Error{Code: api.ErrDaemonConflict, Detail: "verify-key: the AIHub did not verify the new api_key (" + verr.Error() + ") — an unverified key is never taken; nothing was changed"}
+	case recorded != "" && user != recorded:
+		return "", &api.Error{Code: api.ErrDaemonConflict, Detail: fmt.Sprintf("verify-key: the new api_key belongs to another Hub user (%s, the Cell's is %s) — a Cell never changes its user in place; create a new profile for that user (nothing was changed)", user, recorded)}
+	}
+	return user, nil
 }
 
 // keyAppliedOutcome is the reload outcome of a verified key taken by a

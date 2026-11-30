@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -404,5 +405,94 @@ func TestDrainSwitchWaitsForAnInFlightReload(t *testing.T) {
 	}
 	if rec, ok := readEffective(td.cfg.DataDir); !ok || rec.APIKey != "k-old" || rec.PendingAPIKey != "" {
 		t.Fatalf("the Cell must stay on the key its file names: %+v %v", rec, ok)
+	}
+}
+
+// TestVerifyCandidateKeyChangesNothing: the verify-only identity check
+// (`pf cell rotate-key` runs it before it writes) answers the Hub user of
+// a same-identity key and refuses another user's key, a key the Hub does
+// not verify and an empty one with DAEMON-409/400 — and it never records
+// a pending rotation, a notice or a new effective record, nor echoes a key.
+func TestVerifyCandidateKeyChangesNothing(t *testing.T) {
+	hub := keyUserHub(t, map[string]string{"k-old": "usr_1", "k-new": "usr_1", "k-other": "usr_2"})
+	td := newTestDaemon(t, func(c *Config) { c.Server, c.APIKey = hub.URL, "k-old" })
+	<-td.ready
+	if err := writeIdentity(td.cfg.DataDir, cellIdentity{Server: hub.URL, User: "usr_1"}); err != nil {
+		t.Fatal(err)
+	}
+	before, hadBefore := readEffective(td.cfg.DataDir)
+
+	if user, err := td.verifyCandidateKey("k-new"); err != nil || user != "usr_1" {
+		t.Fatalf("a same-identity key must verify: %q %v", user, err)
+	}
+	for _, tc := range []struct{ key, code, want string }{
+		{"k-other", api.ErrDaemonConflict, "another Hub user"},
+		{"k-unknown", api.ErrDaemonConflict, "did not verify"},
+		{"  ", api.ErrDaemonBadInput, "required"},
+	} {
+		_, err := td.verifyCandidateKey(tc.key)
+		ae, ok := err.(*api.Error)
+		if !ok || ae.Code != tc.code || !strings.Contains(ae.Detail, tc.want) {
+			t.Fatalf("key %q: want %s naming %q, got %v", tc.key, tc.code, tc.want, err)
+		}
+		if strings.Contains(ae.Detail, "k-") {
+			t.Fatalf("key %q: the refusal echoes a key: %s", tc.key, ae.Detail)
+		}
+	}
+	if td.pendingChange() != "" || td.connectionNotice() != "" {
+		t.Fatalf("a verification changed the Cell: pending %q notice %q", td.pendingChange(), td.connectionNotice())
+	}
+	if after, hadAfter := readEffective(td.cfg.DataDir); hadAfter != hadBefore || after != before {
+		t.Fatalf("a verification rewrote the effective record: %+v -> %+v", before, after)
+	}
+}
+
+// TestReloadReusesTheRotateKeyCheck: the reload that follows `pf cell
+// rotate-key`'s verification of a key reuses that check instead of
+// signing a second heartbeat — one signed in the same second would be
+// byte-identical and the Hub's anti-replay cache refuses it — while a
+// failed check is never reused.
+func TestReloadReusesTheRotateKeyCheck(t *testing.T) {
+	var beats atomic.Int32 // the candidate-key heartbeats the Hub saw
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/machines/heartbeat" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if key != "k-old" {
+			beats.Add(1)
+		}
+		if key != "k-old" && key != "k-new" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":"AUTH-401","detail":"invalid api key"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(api.MachineHeartbeatResult{MachineID: "m-test", OperatorID: "usr_1"})
+	}))
+	t.Cleanup(hub.Close)
+	td := newTestDaemon(t, func(c *Config) { c.Server, c.APIKey = hub.URL, "k-old" })
+	<-td.ready
+	if err := writeIdentity(td.cfg.DataDir, cellIdentity{Server: hub.URL, User: "usr_1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := td.verifyCandidateKey("k-unknown"); err == nil {
+		t.Fatal("an unknown key must not verify")
+	}
+	if _, err := td.checkConnectionChange(hub.URL, "k-unknown"); err == nil {
+		t.Fatal("a failed check must not be reused as a verification")
+	}
+	if n := beats.Load(); n != 2 {
+		t.Fatalf("each failed check must sign its own heartbeat: %d beats", n)
+	}
+	if user, err := td.verifyCandidateKey("k-new"); err != nil || user != "usr_1" {
+		t.Fatalf("verify: %q %v", user, err)
+	}
+	out, err := td.checkConnectionChange(hub.URL, "k-new")
+	if err != nil || !strings.Contains(out, "pending") {
+		t.Fatalf("the reload after the verification must take the rotation: %q %v", out, err)
+	}
+	if n := beats.Load(); n != 3 {
+		t.Fatalf("the reload signed another heartbeat for the key just verified: %d beats, want 3", n)
 	}
 }

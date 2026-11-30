@@ -536,10 +536,12 @@ func (c *Client) CreateProject(req ProjectCreateRequest) (json.RawMessage, error
 	return c.raw("POST", "/api/v1/projects", req)
 }
 
-// ListProjects lists projects (M3). The default view carries the
-// active line only; includeDeactivated adds the deactivated projects
-// (polyforge#30's lists-hide rule; a caller probing reachability passes
-// false and reads only whether the server answered).
+// ListProjects lists the caller's readable projects (M3; polyforge#290:
+// every project for an unscoped admin key, the key user's member projects
+// otherwise). The default view carries the active line only;
+// includeDeactivated adds the deactivated projects (polyforge#30's
+// lists-hide rule; a caller probing reachability passes false and reads
+// only whether the server answered).
 func (c *Client) ListProjects(includeDeactivated bool) (json.RawMessage, error) {
 	path := "/api/v1/projects"
 	if includeDeactivated {
@@ -801,6 +803,33 @@ func (c *Client) SendMessage(req api.SendMessage) (json.RawMessage, error) {
 // ListConversations lists the caller's conversations.
 func (c *Client) ListConversations() (json.RawMessage, error) {
 	return c.raw("GET", "/api/v1/conversations", nil)
+}
+
+// GetConversation reads one conversation row (its members included).
+func (c *Client) GetConversation(convID string) (json.RawMessage, error) {
+	return c.raw("GET", "/api/v1/conversations/"+url.PathEscape(convID), nil)
+}
+
+// CreateGroup creates one named group conversation with the caller as
+// its creator.
+func (c *Client) CreateGroup(req api.CreateGroup) (json.RawMessage, error) {
+	return c.raw("POST", "/api/v1/conversations", req)
+}
+
+// AddGroupMembers adds human users to a group (its creator only).
+func (c *Client) AddGroupMembers(convID string, members []string) (json.RawMessage, error) {
+	return c.raw("POST", "/api/v1/conversations/"+url.PathEscape(convID)+"/members", api.AddMembers{Members: members})
+}
+
+// LeaveGroup removes the caller from a group.
+func (c *Client) LeaveGroup(convID string) (json.RawMessage, error) {
+	return c.raw("POST", "/api/v1/conversations/"+url.PathEscape(convID)+"/leave", nil)
+}
+
+// DeleteGroup deletes a group with its messages and member rows (its
+// creator only).
+func (c *Client) DeleteGroup(convID string) (json.RawMessage, error) {
+	return c.raw("DELETE", "/api/v1/conversations/"+url.PathEscape(convID), nil)
 }
 
 // ProjectContacts reads one project's member face: the caller's human

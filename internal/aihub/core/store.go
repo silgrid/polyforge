@@ -80,12 +80,25 @@ CREATE TABLE IF NOT EXISTS machines (
 
 CREATE TABLE IF NOT EXISTS conversations (
   id         TEXT PRIMARY KEY,
-  kind       TEXT NOT NULL DEFAULT 'direct' CHECK (kind IN ('direct')),
-  -- sorted user-id pair: one direct conversation per pair, forever.
-  direct_key TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL
+  kind       TEXT NOT NULL DEFAULT 'direct' CHECK (kind IN ('direct','group')),
+  -- direct: the sorted user-id pair, one direct conversation per pair,
+  -- forever. NULL on a group (UNIQUE admits many NULLs).
+  direct_key TEXT UNIQUE,
+  -- group: its name and its creator, the one member who adds members
+  -- and deletes it.
+  -- NULL on a direct conversation. deploy/sql/v0.2.5/ rebuilds an
+  -- existing database's table into this shape (Open runs no migrations).
+  name       TEXT,
+  created_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  CHECK ((kind = 'direct' AND direct_key IS NOT NULL AND name IS NULL AND created_by IS NULL)
+      OR (kind = 'group' AND direct_key IS NULL AND name IS NOT NULL AND created_by IS NOT NULL))
 );
 
+-- One row per member: a direct pair's two rows come with its first
+-- message; a group's rows come at its creation and as its creator adds
+-- members, a member's leaving deletes its row, and deleting the group
+-- deletes them all.
 CREATE TABLE IF NOT EXISTS conversation_members (
   conversation_id TEXT NOT NULL REFERENCES conversations(id),
   user_id         TEXT NOT NULL REFERENCES users(id),
