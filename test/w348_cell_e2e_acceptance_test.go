@@ -2630,3 +2630,334 @@ func TestW348DaemonArgvMatchesOnlyTheDaemon(t *testing.T) {
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Appended amendment (polyforge#291): one directory may be a workspace of
+// several Cells when the projects they map there are disjoint. A capsule is
+// named <project>-<seq>, so the Cells never collide in it, and the CLI tells
+// them apart by the project the invocation names.
+// ---------------------------------------------------------------------------
+
+// w348ProfilesBody reads GET /profiles once.
+func w348ProfilesBody(t *testing.T, h *w348Host) string {
+	t.Helper()
+	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
+	if status != 200 {
+		t.Fatalf("GET /profiles: %d (%s)", status, body)
+	}
+	return body
+}
+
+// w348IndexProjects answers the projects GET /profiles' effective index
+// maps for profile in workspace (both sides symlink-resolved); ok=false when
+// the index carries no such row.
+func w348IndexProjects(t *testing.T, body, profile, workspace string) ([]string, bool) {
+	t.Helper()
+	var doc struct {
+		Index []struct {
+			Profile   string   `json:"profile"`
+			Workspace string   `json:"workspace"`
+			Projects  []string `json:"projects"`
+		} `json:"index"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatalf("GET /profiles is not a profile document: %v (%q)", err, body)
+	}
+	want := w348Physical(t, workspace)
+	for _, e := range doc.Index {
+		if e.Profile == profile && w348Physical(t, e.Workspace) == want {
+			return e.Projects, true
+		}
+	}
+	return nil, false
+}
+
+// w348Physical answers a path's symlink-resolved spelling.
+func w348Physical(t *testing.T, path string) string {
+	t.Helper()
+	p, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatalf("resolve %s: %v", path, err)
+	}
+	return p
+}
+
+// w348WantAmbiguousCwd asserts the resolver's refusal of a cwd several
+// Cells map that the invocation's project does not tell apart: exit 1,
+// DAEMON-400, and every candidate Cell named with the projects it maps
+// there (cells: profile → project).
+func w348WantAmbiguousCwd(t *testing.T, what, out string, code int, cells map[string]string) {
+	t.Helper()
+	if code != 1 || !strings.Contains(out, "DAEMON-400") {
+		t.Fatalf("%s from a directory two Cells map must be refused DAEMON-400 (exit 1); exit %d (%q)", what, code, out)
+	}
+	for profile, project := range cells {
+		if want := "Cell " + profile + " maps project(s) " + project; !strings.Contains(out, want) {
+			t.Fatalf("%s: the ambiguity refusal must name every candidate Cell and its projects (%q): %q", what, want, out)
+		}
+	}
+}
+
+// w348WantResolves asserts `pf --json profile [--project project]` run in
+// dir resolves to profile by the cwd.
+func w348WantResolves(t *testing.T, h *w348Host, dir, project, profile string) {
+	t.Helper()
+	args := []string{"--json", "profile"}
+	if project != "" {
+		args = append(args, "--project", project)
+	}
+	doc := w348JSON(t, "pf profile", w348RunWant(t, -1, h.env(), dir, args...))
+	if doc["profile"] != profile || doc["source"] != "cwd" {
+		t.Fatalf("pf profile (project %q) in %s must resolve to %s by the cwd: %v", project, dir, profile, doc)
+	}
+}
+
+// w348NoJobs asserts the Host runs no job at all: a refused command started
+// nothing.
+func w348NoJobs(t *testing.T, h *w348Host, what string) {
+	t.Helper()
+	if jobs := w348Jobs(w348StatusDoc(t, h)); len(jobs) != 0 {
+		t.Fatalf("%s started work: GET /status lists %v", what, jobs)
+	}
+}
+
+// w348SetAside lists the capsule entries under ws/capsules a recovery set
+// aside (`<name>.quarantined.<ts>`).
+func w348SetAside(t *testing.T, ws string) []string {
+	t.Helper()
+	ents, err := os.ReadDir(filepath.Join(ws, "capsules"))
+	if err != nil {
+		t.Fatalf("read %s/capsules: %v", ws, err)
+	}
+	var out []string
+	for _, e := range ents {
+		if strings.Contains(e.Name(), ".quarantined.") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// w348WantCapsule asserts wi's capsule sits under ws/capsules named
+// <project>-<seq>.
+func w348WantCapsule(t *testing.T, inst *v1Install, ws, wi, project string) {
+	t.Helper()
+	name := wiPathName(t, inst, wi)
+	if !strings.HasPrefix(name, project+"-") {
+		t.Fatalf("the capsule of %s is not named <project>-<seq> for %s: %q", wi, project, name)
+	}
+	if !w348Exists(filepath.Join(ws, "capsules", name)) {
+		t.Fatalf("the capsule %s of %s is missing under %s/capsules (entries: %v)", name, wi, ws, w113TopLevel(t, filepath.Join(ws, "capsules")))
+	}
+}
+
+// w348HoldPlan parks the fix step on an ask whose process does not answer
+// the reply itself: the reply resumes fix as the plan's next dispatch (the
+// shape a crash between the ask and the reply leaves).
+func w348HoldPlan(question string) []map[string]any {
+	return []map[string]any{
+		askAction("fix", question, nil),
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}
+}
+
+// TestW348SharedDirectoryDisjointProjectsServeBothCells — polyforge#291: the
+// default Cell maps directory shared for project e2e, alpha maps the same
+// directory for alpha-only. Both Cells serve, each index row carries its
+// projects; from cwd=shared a <project>#<seq> picks the Cell for submit and
+// answer, both capsules sit side by side under shared/capsules, and a
+// command naming no project (a bare wi_ id, projects list) is refused
+// DAEMON-400 naming both Cells and starts nothing.
+func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	w113EnsureProject(t, alpha, "alpha-only")
+	plans := t.TempDir()
+	def.planDir, alpha.planDir = plans, plans
+	wiDef := def.newWI(t, "w291 shared dir default", envelopeMicro(), nil)
+	wiAlpha := w113NewWI(t, alpha, "alpha-only", "w291 shared dir alpha", w348ParkedPlan("continue on alpha?"))
+	shared := t.TempDir()
+	h := w348NewHost(t)
+	w348WriteHostWithModel(t, h, def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
+	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: shared, projects: []string{"alpha-only"}}})
+	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
+
+	body := w348ProfilesBody(t, h)
+	rows := w348ProfilesRows(t, body)
+	for _, profile := range []string{"default", "alpha"} {
+		row := rows[profile]
+		if row == nil || row["valid"] != true || row["state"] != "serving" {
+			t.Fatalf("a directory mapped by two Cells with disjoint projects must leave %s valid and serving: %v (%s)", profile, row, body)
+		}
+		if why, _ := row["execution_disabled"].(string); why != "" {
+			t.Fatalf("%s's execution plane is closed: %q", profile, why)
+		}
+	}
+	for profile, project := range map[string]string{"default": "e2e", "alpha": "alpha-only"} {
+		got, ok := w348IndexProjects(t, body, profile, shared)
+		if !ok || len(got) != 1 || got[0] != project {
+			t.Fatalf("the index row of %s in the shared directory must carry exactly [%s]: %v (found %v, %s)", profile, project, got, ok, body)
+		}
+	}
+
+	// The project picks the Cell from the shared directory.
+	w348WantResolves(t, h, shared, "e2e", "default")
+	w348WantResolves(t, h, shared, "alpha-only", "alpha")
+
+	// No project named: the Cell is ambiguous, nothing is sent or started.
+	defBefore := def.wiStatus(t, wiDef)
+	both := map[string]string{"default": "e2e", "alpha": "alpha-only"}
+	out, code := h.pf(shared, "submit", wiDef)
+	w348WantAmbiguousCwd(t, "submit of a bare wi_ id", out, code, both)
+	out, code = h.pf(shared, "--json", "projects", "list")
+	w348WantAmbiguousCwd(t, "projects list", out, code, both)
+	out, code = h.pf(shared, "--json", "profile")
+	w348WantAmbiguousCwd(t, "pf profile", out, code, both)
+	w348NoJobs(t, h, "the refused commands")
+	if got := def.wiStatus(t, wiDef); got != defBefore {
+		t.Fatalf("the refused bare-id submit moved %s at the hub: %q -> %q", wiDef, defBefore, got)
+	}
+
+	// The <project>#<seq> slug names the Cell.
+	slugDef, slugAlpha := wiSlug(t, def, wiDef), wiSlug(t, alpha, wiAlpha)
+	if out, code := h.pf(shared, "submit", slugDef); code != 0 {
+		t.Fatalf("submit %s from the shared directory: exit %d (%q)", slugDef, code, out)
+	}
+	if out, code := h.pf(shared, "submit", slugAlpha); code != 0 {
+		t.Fatalf("submit %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
+	}
+	w348WaitJobStatus(t, h, "alpha", wiAlpha, "parked", 30*time.Second)
+	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
+	if st := def.wiStatus(t, wiDef); st != "wrapped" {
+		t.Fatalf("the default Cell's work item did not wrap: %s (log tail: %s)", st, h.logTail())
+	}
+	w348WantCapsule(t, def, shared, wiDef, "e2e")
+	w348WantCapsule(t, alpha, shared, wiAlpha, "alpha-only")
+
+	out, code = h.pf(shared, "answer", slugAlpha, "--text", "continue", "--by", "usr_root")
+	if code != 0 {
+		t.Fatalf("answer %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
+	}
+	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
+	if st := alpha.wiStatus(t, wiAlpha); st != "wrapped" {
+		t.Fatalf("alpha's work item did not wrap after the answer: %s (log tail: %s)", st, h.logTail())
+	}
+	if aside := w348SetAside(t, shared); len(aside) != 0 {
+		t.Fatalf("a Cell set a capsule of the shared directory aside: %v", aside)
+	}
+}
+
+// TestW348SharedDirectoryKill9RestoresBothCells — polyforge#291 under the
+// crash-equals-shutdown rule: with one directory mapped by two Cells
+// (disjoint projects), each Cell's work item parks mid-step on an ask, the
+// Host is killed -9 and relaunched; both jobs are restored parked in their
+// own Cells, neither Cell sets the other's capsule aside, and each answer by
+// its <project>#<seq> from the shared directory runs its item to the end.
+func TestW348SharedDirectoryKill9RestoresBothCells(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	w113EnsureProject(t, alpha, "alpha-only")
+	plans := t.TempDir()
+	def.planDir, alpha.planDir = plans, plans
+	wiDef := def.newWI(t, "w291 kill9 shared default", w348HoldPlan("hold default through the crash"), nil)
+	wiAlpha := w113NewWI(t, alpha, "alpha-only", "w291 kill9 shared alpha", w348HoldPlan("hold alpha through the crash"))
+	shared := t.TempDir()
+	h := w348NewHost(t)
+	w348WriteHostWithModel(t, h, def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
+	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: shared, projects: []string{"alpha-only"}}})
+	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
+
+	slugDef, slugAlpha := wiSlug(t, def, wiDef), wiSlug(t, alpha, wiAlpha)
+	for _, slug := range []string{slugDef, slugAlpha} {
+		if out, code := h.pf(shared, "submit", slug); code != 0 {
+			t.Fatalf("submit %s from the shared directory: exit %d (%q)", slug, code, out)
+		}
+	}
+	w348WaitJobStatus(t, h, "default", wiDef, "parked", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wiAlpha, "parked", 30*time.Second)
+	w348WantCapsule(t, def, shared, wiDef, "e2e")
+	w348WantCapsule(t, alpha, shared, wiAlpha, "alpha-only")
+
+	w348Kill9(t, h)
+	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
+
+	// Each Cell restores its own held job, in place.
+	for _, job := range []struct {
+		profile, wi string
+	}{{"default", wiDef}, {"alpha", wiAlpha}} {
+		j := w348WaitJobStatus(t, h, job.profile, job.wi, "parked", 30*time.Second)
+		if ni, _ := j["needs_input"].(bool); !ni {
+			t.Fatalf("the restored %s job lost its held question: %v", job.profile, j)
+		}
+	}
+	w348WantCapsule(t, def, shared, wiDef, "e2e")
+	w348WantCapsule(t, alpha, shared, wiAlpha, "alpha-only")
+	if aside := w348SetAside(t, shared); len(aside) != 0 {
+		t.Fatalf("a Cell's recovery set a capsule of the shared directory aside: %v (log tail: %s)", aside, h.logTail())
+	}
+
+	for _, slug := range []string{slugDef, slugAlpha} {
+		if out, code := h.pf(shared, "answer", slug, "--text", "continue", "--by", "usr_root"); code != 0 {
+			t.Fatalf("answer %s from the shared directory after the crash: exit %d (%q)", slug, code, out)
+		}
+	}
+	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
+	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
+	if st := def.wiStatus(t, wiDef); st != "wrapped" {
+		t.Fatalf("the default Cell's restored item did not wrap: %s (log tail: %s)", st, h.logTail())
+	}
+	if st := alpha.wiStatus(t, wiAlpha); st != "wrapped" {
+		t.Fatalf("alpha's restored item did not wrap: %s (log tail: %s)", st, h.logTail())
+	}
+	if aside := w348SetAside(t, shared); len(aside) != 0 {
+		t.Fatalf("a capsule of the shared directory was set aside after the answers: %v", aside)
+	}
+}
+
+// TestW348SharedDirectorySameProjectInvalidatesTheNamedCell — polyforge#291:
+// one directory and one project name exactly one Cell. The default Cell maps
+// shared for e2e and alpha maps the same directory (through a symlink) for
+// e2e too: alpha's row is invalid and its reason names the resolved
+// directory and the project, the default Cell is the baseline and still
+// serves, and the invalid Cell makes the directory ambiguous for nothing.
+func TestW348SharedDirectorySameProjectInvalidatesTheNamedCell(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	shared := t.TempDir()
+	link := filepath.Join(t.TempDir(), "shared-link")
+	if err := os.Symlink(shared, link); err != nil {
+		t.Fatal(err)
+	}
+	h := w348NewHost(t)
+	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
+	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: link, projects: []string{"e2e"}}})
+	h.start(30 * time.Second)
+
+	body := w348ProfilesBody(t, h)
+	rows := w348ProfilesRows(t, body)
+	row := rows["alpha"]
+	if row == nil {
+		t.Fatalf("the conflict report drops alpha: %s", body)
+	}
+	if valid, ok := row["valid"].(bool); !ok || valid {
+		t.Fatalf("alpha maps e2e in the default Cell's directory and must be invalid: %v", row)
+	}
+	reason, _ := row["reason"].(string)
+	want := "workspace " + w348Physical(t, shared) + " maps project(s) e2e in both Cells (a directory's project names one Cell)"
+	if !strings.Contains(reason, want) {
+		t.Fatalf("alpha's reason must name the resolved directory and the project (%q): %q", want, reason)
+	}
+	if drow := rows["default"]; drow == nil || drow["valid"] != true || drow["state"] != "serving" {
+		t.Fatalf("the default Cell is the baseline and must stay valid and serving: %v", drow)
+	}
+	if _, ok := w348IndexProjects(t, body, "alpha", shared); ok {
+		t.Fatalf("the invalid Cell still has a row in the effective index: %s", body)
+	}
+
+	if out := w348RunWant(t, -1, h.env(), "", "--json", "projects", "list"); !strings.Contains(out, "e2e") {
+		t.Fatalf("the default Cell stopped serving beside the invalid alpha: %q", out)
+	}
+	// Only the default Cell maps the directory: the cwd resolves to it.
+	w348WantResolves(t, h, shared, "", "default")
+}

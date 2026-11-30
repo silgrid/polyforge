@@ -112,7 +112,7 @@ every defect prints with its `WFC-*` code, file:line and YAML path
 | `daemon command path` | the PATH every step process runs under — its scripts, `verify.py`'s bar and its scope engine `workflows/_shared/scripts/verify-scope`, and its `pf step …` (GET /status `step_path`: with `[daemon] command_path` set, the daemon's own `pf` directory and then the key's value, each entry once — a step also gets its harness binary's directory between them; unset, the daemon process's own PATH) — shown in the detail, and `pf` and the engine's own tools resolved under it: `pf` and `git` always, `go` when a mapped workspace's `.repo/<name>` clone is a Go repo for the engine (a `stack=go` conf pin, or no pin and `go.mod` its one manifest: the engine runs `go list` there) verified on the host — a clone carrying `.polyforge/Dockerfile.verify` verifies in its container, whose image provides `go`, and the detail says so instead of asking for it; `warn` at most — never `fail`, never moves `ok` or the exit code; `skip` when the daemon is unreachable (its PATH is unknown); out of `--harness` | `warn` naming each tool that does not resolve and the PATH — a step's commands would exit 127 (its `pf step …` too) and the engine fall back to the full tier: set `[daemon] command_path` to a PATH that holds them (`pf config set command_path <dir:dir:…>`; the daemon puts its own `pf` directory in front; docs/reference/config.md), or start the daemon with them on its PATH — a toolchain only a shell profile puts on PATH is not on the daemon's |
 | `workspace mapping` | the verdict is judged per Cell, machine-wide: a Cell without a `[workspace."<path>"]` section warns — its execution plane is closed (the daemon serves its data plane only) and `pf daemon ensure` still starts because another Cell of the machine has a mapping — while any Cell has one; a machine whose no Cell has a mapping fails every mapping row with the shape guidance (the fresh-install template; `pf daemon ensure` starts the daemon only once at least one Cell has a mapping) | guidance to add the shape, plus the pointer to docs/extending.md (`pf help extensions`) (a zero-section config is the fresh-install template) |
 | `workspace dirs` | every mapped workspace pre-exists as a directory | the missing path(s), named |
-| `workspace yaml` | every mapped `.polyforge.yaml` loads, every candidate (yaml and installed bundles) is `<harness>:<model>`, every per-step key names a step of a lane of the workspace's lane set (the built-in lanes and its user lanes; see below), and no resolved step would run on a placeholder model (a first candidate `<harness>:example-…`, the shipped lanes' lane-level placeholders: a step-level or tier placeholder list is undeclared and never outranks the project default) | the refusal a claim would meet (DAEMON-414), file and key named, plus the pointer to docs/extending.md (`pf help extensions`); `warn` naming each stale per-step key — no step of a lane of the workspace's set, the retired `verify-judge` among them: it governs nothing — with the rewrite (a sub-definition's models are its dispatching step's: `verification` for the verify-judge) and the docs/upgrade.md section; `warn` naming each `<project>/<lane>/<step>` whose first resolved candidate is `example-…` with the level it came from — set `steps.<project>.default.models` (or the step's key) in the workspace yaml; `warn` naming each project param value no lane of the workspace's set declares for its step — `steps.<project>.<step-id>.params.<name>`, worded apart from a stale step key (the step exists; the param is what no lane declares): it governs nothing — declare the param in the lane's step entry (`params`) or delete the value; `warn` naming a workspace whose user lane root is unreadable (its keys are not judged; the built-in lanes still run) |
+| `workspace yaml` | every mapped `.polyforge.yaml` loads, every candidate (yaml and installed bundles) is `<harness>:<model>`, every per-step key names a step of a lane of the workspace's lane set (the built-in lanes and its user lanes; see below), and no resolved step would run on a placeholder model (a first candidate `<harness>:example-…`, the shipped lanes' lane-level placeholders: a step-level or tier placeholder list is undeclared and never outranks the project default) | the refusal a claim would meet (DAEMON-414), file and key named, plus the pointer to docs/extending.md (`pf help extensions`); `warn` naming each stale per-step key — no step of a lane of the workspace's set, the retired `verify-judge` among them: it governs nothing — with the rewrite (a sub-definition's models are its dispatching step's: `verification` for the verify-judge) and the docs/upgrade.md section; `warn` naming each `<project>/<lane>/<step>` whose first resolved candidate is `example-…` with the level it came from — set `steps.<project>.default.models` (or the step's key) in the workspace yaml; `warn` naming each project param value no lane of the workspace's set declares for its step — `steps.<project>.<step-id>.params.<name>`, worded apart from a stale step key (the step exists; the param is what no lane declares): it governs nothing — declare the param in the lane's step entry (`params`) or delete the value; `warn` naming a workspace whose user lane root is unreadable (its keys are not judged; the built-in lanes still run); `warn` (never `fail`) naming each `steps.<project>` / `tiers.<project>` key whose project no Cell of the machine maps in that directory — `N project key(s) name a project no Cell of this machine maps in that directory and govern nothing: <yaml path>: <project>` — map the project there in a Cell's `[workspace]` section or delete its keys (a claim no longer refuses such a key; a directory several Cells map is reported once) |
 | `step tiers catalog` | every candidate the user wrote — the workspace yaml's `steps.<project>.<step>.models` and `tiers.<project>.<tier>.models` lists, and cli.toml's `[summarize]` models — is named in the Host's `[step_tiers]` catalog, the machine-level recommendation list (polyforge#143; the resolved chain's lane defaults are not the user's writing and are not judged); a candidate outside it warns, never fails (the catalog is a recommendation, not an admission rule — `pf override` does not read it), a placeholder candidate does not count (the `workspace yaml` row's finding), and the strength rule is Q3's: a catalog entry without an effort covers the model at any effort, one with an effort requires the same effort; `skip` while the catalog is empty; a catalog tier no installed lane declares is information only (judged when the daemon reports its workflows dir) | `warn` naming each uncovered candidate and where it is written (`steps.<project>.<step>`, `tiers.<project>.<tier>`, `summarize.models`), with the rewrite: add it with `pf config set step_tiers.<tier> '["…"]' --host` or drop the yaml entry |
 | `workflow lanes` | the built-in lanes the daemon runs work items on (its workflows dir) and every mapped workspace's user lanes (`.polyforge/workflows/<lane>/`) load through the one lane loader under the workflow contract — the same judgement as `pf workflows validate` — and no queued work item of a mapped project is bound to a lane its workspace's lane set does not carry; `skip` while the daemon does not answer; out of `--harness` | `fail` naming every `WFC-*` defect of a built-in lane with its file:line and YAML path (a release defect; a claim on such a lane is refused); `warn` naming every defect of a user lane (`WFC-122` included: only that lane is unavailable) and listing each queued work item bound to a missing lane (`WFC-123`: a claim refuses it and it stays queued) — fix the user lane, re-bind the work item (`pf file edit <wi> --bundle <lane>`) or cancel it |
 | `harness claude` | when some resolved candidate is `claude:…`: the daemon finds the claude binary (see below) | the binary the daemon could not resolve |
@@ -137,6 +137,18 @@ every defect prints with its `WFC-*` code, file:line and YAML path
 
 Checks that cannot be proven (config unloadable, aihub unreachable) are
 reported `skip` — a skip never pretends to be a pass.
+
+A directory several Cells map (each with its own projects) is judged once
+by the directory-level rows — `workspace layout`, `workspace scratch`,
+`disk watermark`, `workspace repo clones`, `host prerequisites` — in the
+first Cell of the report that maps it (the default Cell first, then the
+named Cells by profile); a later Cell's row appends
+`a workspace several Cells map is judged once, in the first Cell's rows: <dir> (Cell <p>)`,
+or is a `skip` (`not run here: …`) when nothing is left to judge. There
+the capsule rows (`capsule retention`, `rebuildable artifacts`,
+`light verification fallbacks`) count only this Cell's capsules — by
+`capsule.json`'s project, else the `<project>-<seq>` name — and a capsule
+no Cell's project there names only in the first Cell. No row is added.
 
 **Scoped-gates readiness is the workflow's own check** (it was a doctor
 row until the verification engine moved into the workflow):
@@ -234,7 +246,9 @@ afterwards. The doctor never deletes these itself.
 ## Workspace layout (polyforge#177 — `warn` at most, never moves the exit code)
 
 Per mapped workspace that exists (a missing one is the `workspace dirs`
-fail):
+fail; `workspace layout` and `workspace scratch` judge a directory
+several Cells map once, in the first Cell's rows —
+[The checks](#the-checks)):
 
 | Check | `pass` | `warn` | `skip` |
 |---|---|---|---|
@@ -304,7 +318,12 @@ which moves the values and deletes the section), a candidate that
 is not `<harness>:<model>` (`pi:` or `claude:`; the detail names the
 entry and index), a leftover `harness` key (with the rewrite hint), a
 leftover pre-#169 top-level `models:` section (with the migration
-hint), or a project cli.toml does not map to that workspace. A per-step
+hint). A `steps.<project>` or `tiers.<project>` key whose project no Cell
+of the machine maps in that directory does not fail it (the
+directory may be several Cells' workspace; a claim reads only its own
+project's keys): it governs nothing and the check warns naming the yaml
+path and the project — map the project there in a Cell's `[workspace]`
+section or delete its keys. A per-step
 key that is no step id of the daemon's installed lanes (nor `default` or
 `task`) does not fail it: the key is stale — it governs nothing, a claim
 loads the yaml anyway — and the check warns naming each one (file and

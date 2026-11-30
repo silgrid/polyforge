@@ -322,7 +322,9 @@ Nine standing rules, binding on every polyforge session:
    The repo inventory and clone URLs always come from the aihub project
    registry; the `[workspace]` mapping of the Cell the invocation routes to
    (cli.toml for the default Cell, `cli-<profile>.toml` for a named one;
-   polyforge#17) is the only placement source.
+   polyforge#17) is the only placement source. One directory may be a
+   workspace of several Cells, each with its own projects (polyforge#291):
+   there the project you name picks the Cell, so name it every time.
 6. **No unticketed writes into `.repo/` clones (polyforge#198).** This rule binds
    interactive chat sessions only — step agents never load this skill (pi steps run
    against the daemon's own agent dir, claude steps run `--safe-mode` — and they work
@@ -404,7 +406,13 @@ pf [global flags] <verb> [verb flags] [positional args]
 - **Global flags come before the verb**: `--json`, `--config PATH`,
   `--socket PATH`, `--user ID`, `--profile NAME` (the Cell — one per AIHub
   profile — a Cell-scoped command targets; else `PF_PROFILE`, else the
-  cwd's mapped Cell, else `default`; never inferred by you), and
+  cwd's mapped Cell, else `default`; never inferred by you — in a
+  directory several Cells map, the cwd's Cell is the one mapping the
+  project the command names, so there always pass `--project` or a
+  `<project>#<seq>` slug (never a bare `wi_…` id); on the `DAEMON-400`
+  refusal `the working directory … is a workspace of N Cells …` nothing
+  was sent: ask the owner which project or Cell, never pick a
+  `--profile` yourself), and
   `--version` (print the build version and exit). Verb flags come after
   the verb word. `--server`/`--api-key` (and `PF_SERVER`/`PF_API_KEY`) are
   refused: a Cell's connection is configured (`pf config`, `pf cell`) —
@@ -430,7 +438,8 @@ pf [global flags] <verb> [verb flags] [positional args]
   2026-10-16, routed-Cell scoping polyforge#17) — aihub
   additionally gates memory by project membership (read access to search
   or read, the writer role to remember); `queue` without
-  `--project` covers all mapped projects; one daemon serves every mapped
+  `--project` covers all mapped projects (in a directory several Cells
+  map, every such Cell's, each row naming its Cell); one daemon serves every mapped
   workspace and routes capsules to `<workspace>/capsules/<project>-<seq>`
   (e.g. `capsules/polyforge-140`; no `#` in paths) by the claimed work item's
   project.

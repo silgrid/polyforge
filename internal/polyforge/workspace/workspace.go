@@ -183,10 +183,12 @@ func PathFor(workspaceRoot string) string {
 // strictly or returns a typed *Error naming the file and the reason.
 // A per-step key that is no step id of the workspace's lane set (nor
 // `default` or `task`) is stale: it governs nothing and is not refused —
-// StaleKeys names it, and `pf doctor` warns. Every
-// project key must be one of projects — the projects cli.toml maps to
-// this workspace (nil skips that check).
-func Load(workspaceRoot string, projects []string) (*Config, error) {
+// StaleKeys names it, and `pf doctor` warns. A project key is not
+// judged here: one directory may be a workspace of several Cells
+// (polyforge#291), a Cell's claim reads only its own project's keys, and
+// a key no Cell maps in this directory governs nothing — `pf doctor` and
+// `pf config set` warn about it (ProjectKeys).
+func Load(workspaceRoot string) (*Config, error) {
 	path := PathFor(workspaceRoot)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -195,13 +197,13 @@ func Load(workspaceRoot string, projects []string) (*Config, error) {
 		}
 		return nil, &Error{Path: path, Reason: fmt.Sprintf("unreadable: %v", err)}
 	}
-	return LoadBytes(raw, path, projects)
+	return LoadBytes(raw, path)
 }
 
 // LoadBytes is Load over raw, the proposed bytes of the yaml at path
 // (`pf config set` judges a write before it lands): the same strict parse.
-func LoadBytes(raw []byte, path string, projects []string) (*Config, error) {
-	cfg, reason := parse(raw, projects)
+func LoadBytes(raw []byte, path string) (*Config, error) {
+	cfg, reason := parse(raw)
 	if reason != "" {
 		return nil, &Error{Path: path, Reason: reason}
 	}
@@ -211,7 +213,7 @@ func LoadBytes(raw []byte, path string, projects []string) (*Config, error) {
 // parse walks one yaml document node by node (so every refusal names its
 // yaml path, never a Go type) and answers the flattened config or the
 // refusal reason. (nil, "") is absent-equivalent.
-func parse(raw []byte, projects []string) (*Config, string) {
+func parse(raw []byte) (*Config, string) {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
@@ -260,19 +262,14 @@ func parse(raw []byte, projects []string) (*Config, string) {
 			return nil, fmt.Sprintf("unknown top-level key %q (only `steps` and `tiers`)", kv.key)
 		}
 	}
-	var unmapped []string
 	if tiersNode != nil && !isNull(tiersNode) {
-		tiers, more, reason := tiersSection(tiersNode, projects)
+		tiers, reason := tiersSection(tiersNode)
 		if reason != "" {
 			return nil, reason
 		}
 		cfg.Tiers = tiers
-		unmapped = more
 	}
 	if stepsNode == nil || isNull(stepsNode) {
-		if len(unmapped) > 0 {
-			return nil, unmappedReason(unmapped, projects)
-		}
 		if cfg.Tiers == nil {
 			return nil, "" // a file declaring nothing governs nothing
 		}
@@ -288,9 +285,6 @@ func parse(raw []byte, projects []string) (*Config, string) {
 	cfg.Models = make(map[string]map[string][]string, len(byProject))
 	for _, pkv := range byProject {
 		project, pn := pkv.key, pkv.val
-		if projects != nil && !contains(projects, project) && !contains(unmapped, project) {
-			unmapped = append(unmapped, project)
-		}
 		where := "steps." + project
 		if isNull(pn) || (pn.Kind == yaml.MappingNode && len(pn.Content) == 0) {
 			return nil, fmt.Sprintf("%s: entry is empty — declare %s or a step id, or remove it", where, DefaultKey)
@@ -350,72 +344,83 @@ func parse(raw []byte, projects []string) (*Config, string) {
 			}
 		}
 	}
-	if len(unmapped) > 0 {
-		return nil, unmappedReason(unmapped, projects)
-	}
 	return cfg, ""
 }
 
-func unmappedReason(unmapped, projects []string) string {
-	return fmt.Sprintf("project(s) %s are not mapped to this workspace in cli.toml (it maps: %s)", strings.Join(unmapped, ", "), strings.Join(projects, ", "))
+// ProjectKeys answers every project the file keys — steps.<project> and
+// tiers.<project> — sorted (nil for a nil config). Which Cell maps a key's
+// project in this directory is the caller's judgement: the loader never
+// refuses a key for it (polyforge#291).
+func (c *Config) ProjectKeys() []string {
+	if c == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for p := range c.Models {
+		seen[p] = true
+	}
+	for p := range c.Tiers {
+		seen[p] = true
+	}
+	out := make([]string, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // tiersSection reads the `tiers:` section (workflow contract 2): a mapping
 // of project → tier name → `{ models: [...] }`, at least one tier per
 // project, `models` the only key of a tier entry (a declared-but-empty
-// list governs, like a step entry's). It answers the lists and the
-// project keys not among projects (nil skips that check).
-func tiersSection(n *yaml.Node, projects []string) (map[string]map[string][]string, []string, string) {
+// list governs, like a step entry's). It answers the lists.
+func tiersSection(n *yaml.Node) (map[string]map[string][]string, string) {
 	if n.Kind != yaml.MappingNode {
-		return nil, nil, TiersKey + ": must be a mapping of project → `{ <tier>: { models: [...] } }`"
+		return nil, TiersKey + ": must be a mapping of project → `{ <tier>: { models: [...] } }`"
 	}
 	byProject, reason := mapping(n, TiersKey)
 	if reason != "" {
-		return nil, nil, reason
+		return nil, reason
 	}
 	out := make(map[string]map[string][]string, len(byProject))
-	var unmapped []string
 	for _, pkv := range byProject {
 		project, pn := pkv.key, pkv.val
 		where := TiersKey + "." + project
-		if projects != nil && !contains(projects, project) {
-			unmapped = append(unmapped, project)
-		}
 		if isNull(pn) || (pn.Kind == yaml.MappingNode && len(pn.Content) == 0) {
-			return nil, nil, where + ": entry is empty — declare a tier (`cheap: { models: [...] }`), or remove it"
+			return nil, where + ": entry is empty — declare a tier (`cheap: { models: [...] }`), or remove it"
 		}
 		if pn.Kind != yaml.MappingNode {
-			return nil, nil, where + ": must be a mapping of tier → `{ models: [...] }`"
+			return nil, where + ": must be a mapping of tier → `{ models: [...] }`"
 		}
 		tiers, reason := mapping(pn, where)
 		if reason != "" {
-			return nil, nil, reason
+			return nil, reason
 		}
 		out[project] = make(map[string][]string, len(tiers))
 		for _, tkv := range tiers {
 			tw := where + "." + tkv.key
 			if tkv.val.Kind != yaml.MappingNode {
-				return nil, nil, tw + ": must be `{ models: [...] }`"
+				return nil, tw + ": must be `{ models: [...] }`"
 			}
 			keys, reason := mapping(tkv.val, tw)
 			if reason != "" {
-				return nil, nil, reason
+				return nil, reason
 			}
 			var mn *yaml.Node
 			for _, kv := range keys {
 				if kv.key != "models" {
-					return nil, nil, fmt.Sprintf("%s.%s: not allowed (a tier entry's one key is `models`)", tw, kv.key)
+					return nil, fmt.Sprintf("%s.%s: not allowed (a tier entry's one key is `models`)", tw, kv.key)
 				}
 				mn = kv.val
 			}
 			list, reason := modelsList(mn, tw)
 			if reason != "" {
-				return nil, nil, reason
+				return nil, reason
 			}
 			out[project][tkv.key] = list
 		}
 	}
-	return out, unmapped, ""
+	return out, ""
 }
 
 // stepEntryVal is one decoded step entry: its models list when declared

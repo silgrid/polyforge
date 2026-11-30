@@ -67,7 +67,7 @@ func TestW432TheDispatchingStepKeyGoverns(t *testing.T) {
 // never are.
 func TestW432StaleKeysLoadAndAreNamed(t *testing.T) {
 	ws := writeYaml(t, "steps:\n  e2e:\n    default: { models: [pi:d] }\n    defaults: { models: [pi:x] }\n    task: { models: [pi:t] }\n    verify-judge: { models: [pi:judge] }\n    root-cause: { models: [pi:a] }\n    fix: { models: [pi:f] }\n  b:\n    grilll: { models: [pi:g] }\n")
-	cfg, err := Load(ws, nil)
+	cfg, err := Load(ws)
 	if err != nil {
 		t.Fatalf("a yaml with stale keys loads: %v", err)
 	}

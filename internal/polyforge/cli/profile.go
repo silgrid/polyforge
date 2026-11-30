@@ -3,8 +3,17 @@ package cli
 // profile.go: the CLI's deterministic profile resolver. Every Cell-scoped
 // command resolves its Cell here, first hit wins:
 //
-//	--profile (the global flag) → PF_PROFILE → the unique cwd match in the
+//	--profile (the global flag) → PF_PROFILE → the cwd match in the
 //	Host's EFFECTIVE workspace index (GET /profiles) → default
+//
+// The cwd match (cellcfg.MatchCwd) takes the Cells whose workspace is the
+// cwd or one of its ancestors. None falls through to default, one is the
+// answer. Several — one directory mapped by more than one Cell, each with
+// its own projects (polyforge#291) — are told apart by the project the
+// invocation names (Context.bindProject / bindRef: --project, a
+// <project>#<seq> work item, a project-keyed config key); without one, or
+// when it picks no single Cell, the command is refused DAEMON-400 naming
+// every candidate Cell and its projects, and nothing is sent.
 //
 // A follow-up on a work item (answer, watch --once) resolves like every
 // other Cell-scoped command (the chat-subscription step that once came
@@ -25,6 +34,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,7 +81,11 @@ func (ctx *Context) resolveProfile(allowDisk bool) (Resolution, error) {
 	cwd, _ := os.Getwd()
 	idx, err := ctx.hostIndex()
 	if err == nil {
-		if p, hit := cellcfg.MatchCwd(idx, cwd); hit {
+		p, hit, aerr := cellcfg.MatchCwd(idx, cwd, ctx.projectHint)
+		if aerr != nil {
+			return Resolution{}, ctx.ambiguousCwd(aerr)
+		}
+		if hit {
 			return Resolution{p, ProfileSourceCwd}, nil
 		}
 		return Resolution{cellcfg.DefaultProfile, ProfileSourceDefault}, nil
@@ -80,11 +94,69 @@ func (ctx *Context) resolveProfile(allowDisk bool) (Resolution, error) {
 		return Resolution{}, indexUnreadable(err)
 	}
 	if set, lerr := LoadHostSet(""); lerr == nil {
-		if p, hit := cellcfg.MatchCwd(set.DiskIndex(), cwd); hit {
+		p, hit, aerr := cellcfg.MatchCwd(set.DiskIndex(), cwd, ctx.projectHint)
+		if aerr != nil {
+			return Resolution{}, ctx.ambiguousCwd(aerr)
+		}
+		if hit {
 			return Resolution{p, ProfileSourceDisk}, nil
 		}
 	}
 	return Resolution{cellcfg.DefaultProfile, ProfileSourceDefault}, nil
+}
+
+// ambiguousCwd is the resolver's refusal of a cwd several Cells map that
+// the invocation's project does not tell apart (polyforge#291): DAEMON-400
+// naming every candidate Cell and its projects there, exit 1, nothing
+// sent. The candidates are kept (ctx.ambiguity) for the verbs that answer
+// over every candidate Cell instead (queue, msg contacts, task list, the
+// --cwd reads, workflows validate).
+func (ctx *Context) ambiguousCwd(err error) error {
+	var ae *cellcfg.AmbiguousCwdError
+	if errors.As(err, &ae) {
+		ctx.ambiguity = ae
+	}
+	return &api.Error{Code: api.ErrDaemonBadInput, Detail: err.Error()}
+}
+
+// bindProject records the project the invocation names (--project, a
+// project-keyed config key, a file create's inferred project) as the
+// resolver's hint. A verb binds it before its first Cell-scoped request:
+// the resolution is made once per invocation. "" binds nothing; the
+// first bound project wins.
+func (ctx *Context) bindProject(project string) {
+	if p := strings.TrimSpace(project); p != "" && ctx.projectHint == "" {
+		ctx.projectHint = p
+	}
+}
+
+// bindRef binds the project a work item reference names: the
+// <project>#<seq> slug or its path-safe <project>-<seq> form (the aihub
+// resolver's two shapes). A wi_ id names no project and binds nothing —
+// in a directory several Cells map it is refused as ambiguous, never
+// probed Cell by Cell.
+func (ctx *Context) bindRef(ref string) {
+	ctx.bindProject(projectOfRef(ref))
+}
+
+// projectOfRef answers the project of a <project>#<seq> or
+// <project>-<seq> reference ("" for a wi_ id or any other shape): the
+// part before the last separator whose remainder is a sequence number.
+func projectOfRef(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || strings.HasPrefix(ref, "wi_") {
+		return ""
+	}
+	for _, sep := range []byte{'#', '-'} {
+		i := strings.LastIndexByte(ref, sep)
+		if i <= 0 || i == len(ref)-1 {
+			continue
+		}
+		if _, err := strconv.ParseUint(ref[i+1:], 10, 63); err == nil {
+			return ref[:i]
+		}
+	}
+	return ""
 }
 
 // indexUnreadable is a business command's refusal when the Host's
@@ -96,16 +168,33 @@ func indexUnreadable(cause error) error {
 }
 
 // hostIndex reads the Host's effective workspace index (an error: no Host
-// answered it). A short bound: resolution must never hang on a wedged
-// socket.
+// answered it), once per invocation: the resolution and the verbs that
+// look at the cwd's candidate Cells read the same answer. A short bound:
+// resolution must never hang on a wedged socket.
 func (ctx *Context) hostIndex() ([]cellcfg.IndexEntry, error) {
+	if ctx.index != nil {
+		return ctx.index.rows, ctx.index.err
+	}
 	d := NewDaemonClient(ctx.hostSocket())
 	d.HTTP.Timeout = 5 * time.Second
 	resp, err := d.Profiles()
-	if err != nil {
-		return nil, err
+	ctx.index = &hostIndexRead{err: err}
+	if err == nil {
+		ctx.index.rows = resp.Index
 	}
-	return resp.Index, nil
+	return ctx.index.rows, ctx.index.err
+}
+
+// hostIndexRead is one invocation's read of the Host's effective index.
+type hostIndexRead struct {
+	rows []cellcfg.IndexEntry
+	err  error
+}
+
+// explicitProfile reports whether the invocation names its Cell itself
+// (--profile or PF_PROFILE): the cwd then selects nothing.
+func (ctx *Context) explicitProfile() bool {
+	return strings.TrimSpace(ctx.FlagProfile) != "" || strings.TrimSpace(os.Getenv(profileEnv)) != ""
 }
 
 // hostSocket answers the Host's socket for this invocation: --socket >
@@ -224,4 +313,57 @@ func (ctx *Context) routedCellPlanLocal() (plan *mapping.Plan, file string, err 
 		return nil, "", err
 	}
 	return cfg.Mapping, filepath.Base(path), nil
+}
+
+// candidateCells answers the Cells an over-every-Cell verb (queue without
+// --project, msg contacts, task list, the --cwd reads) iterates: the
+// candidates of an ambiguous cwd resolution — a directory several Cells
+// map, with no project named (polyforge#291) — sorted by profile. nil
+// when the invocation resolves one Cell, cannot resolve at all (the
+// caller then meets the refusal), or runs in a step or task.
+func (ctx *Context) candidateCells() []string {
+	if ctx.Step != "" || ctx.Task != "" {
+		return nil
+	}
+	ctx.cellProfile()
+	if ctx.resolveErr == nil || ctx.ambiguity == nil {
+		return nil
+	}
+	var out []string
+	for _, c := range ctx.ambiguity.Candidates {
+		out = append(out, c.Profile)
+	}
+	return out
+}
+
+// forCell answers a copy of the invocation routed to one Cell, the way
+// --profile routes it: every client it builds carries that Cell.
+func (ctx *Context) forCell(profile string) *Context {
+	c := *ctx
+	c.FlagProfile = profile
+	c.resolved = &Resolution{Profile: profile, Source: ProfileSourceFlag}
+	c.resolveErr, c.ambiguity = nil, nil
+	return &c
+}
+
+// dirCandidates answers the Cells whose workspace is dir or one of its
+// ancestors, for the --cwd reads of an invocation that names no Cell
+// itself (no --profile, PF_PROFILE or --config, not in a step or task):
+// two or more is a directory several Cells map (polyforge#291), which
+// those reads answer over as a union naming each project's Cell. The
+// Host's effective index, else the files on disk (these reads work with
+// the daemon down); nil when neither can be read.
+func (ctx *Context) dirCandidates(dir string) []cellcfg.CwdCandidate {
+	if ctx.explicitProfile() || ctx.ConfigPath != "" || ctx.Step != "" || ctx.Task != "" {
+		return nil
+	}
+	idx, err := ctx.hostIndex()
+	if err != nil {
+		set, lerr := LoadHostSet("")
+		if lerr != nil {
+			return nil
+		}
+		idx = set.DiskIndex()
+	}
+	return cellcfg.Candidates(idx, dir)
 }

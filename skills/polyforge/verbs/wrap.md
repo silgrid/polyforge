@@ -94,6 +94,7 @@ list is empty).
 | `CORE-409` `OPEN_CHILDREN` | A work item with no bundle that has child tickets not yet terminal (an unbound parent) | Wrap, fail or cancel the children first, then wrap the parent. |
 | `CORE-409` / `CORE-410` | A work item with no bundle changed between the read and the wrap: a bundle was bound to it, or it became terminal | Check `pf file show <id>`: with a bundle it is an execution ticket (its daemon wraps it); if terminal, there is nothing to do. |
 | `HTTP-404` `… upgrade aihub first` | A work item with no bundle, and the AIHub is older than this `pf` (no wrap route for it) | AIHub must be upgraded first (it ships before the CLI); until then the ticket cannot be wrapped. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was wrapped. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 
 A `--fail` close is permanent for this work item: the CLI refuses any later
 submit of it up front (`terminal (failed)`), and only a brand-new work item

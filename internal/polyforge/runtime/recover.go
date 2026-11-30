@@ -434,7 +434,7 @@ func (r *Runtime) dispatchWorkspace(project string) (*workspace.Config, error) {
 	if err != nil {
 		return nil, unmappedProjectError(project)
 	}
-	wcfg, err := workspace.Load(ws, r.plan().ProjectsOf(ws))
+	wcfg, err := workspace.Load(ws)
 	if err != nil {
 		return nil, &api.Error{
 			Code:   api.ErrDaemonWorkspaceYaml,

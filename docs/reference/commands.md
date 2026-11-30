@@ -29,10 +29,38 @@ already names the commit).
 per AIHub identity domain ([config: Host and
 Cells](config.md#host-and-cells--clitoml-and-cli-profiletoml)). Every
 Cell-scoped command resolves its Cell deterministically, first hit wins:
-`--profile NAME` → `PF_PROFILE` → the unique Cell whose effective mapped
+`--profile NAME` → `PF_PROFILE` → the cwd: the Cells whose effective mapped
 workspace is the cwd or one of its ancestors (the Host's `GET /profiles`
-index, symlinks resolved; zero or several matches fall through) →
-`default`. No prompt, skill or model ever infers a profile. The Host's
+index — each row a profile, a workspace and the `projects` the Cell maps
+there —, symlinks resolved; none falls through) →
+`default`. One directory may be a workspace of several Cells, each with
+its own projects ([config: the repo
+mapping](config.md#workspacepath--the-repo-mapping)); there the project
+the command names picks the Cell — the one mapping that project in this
+directory, else the one candidate mapping it in any workspace. The
+project comes from `--project` (`file create`, `recall`, `remember`,
+`queue`, `task spawn`, `profile`), from a work-item reference
+`<project>#<seq>` or `<project>-<seq>` (`submit`, `answer`, `pause`,
+`resume`, `wrap`, `cancel`, `file show|edit|comment|dep|analysis`,
+`watch <wi> --once` and `--transcript`, `override`, `params`), from
+`file create`'s inferred project, and for `config get|set|unset` from a
+`steps.<project>.…` or `memory_policy.<project>.…` key; a bare `wi_…` id
+names none. Without a usable project the command is refused locally
+(exit 1, nothing sent):
+`pf: DAEMON-400: the working directory /ws is a workspace of 2 Cells (Cell alpha maps project(s) a1, a2 in /ws; Cell beta maps project(s) b1 in /ws) and this command names no project, so the command's Cell is ambiguous and nothing was sent — name the project with --project <project> or the work item as <project>#<seq>, or name the Cell with --profile <name>`
+(a project that picks none reads
+`… and project "x" picks none of them, so …`). A few verbs answer over
+every candidate Cell there instead: `queue` without `--project`,
+`msg contacts` and `task list` (a leading CELL column, `cell` on each
+`--json` row), `workflows --cwd` and `config workspace --cwd` (the union
+of the projects plus `project_cells`) and `workflows validate` (the
+directory's one lane set, `cells` in its `--json` report). The
+management verbs (`users`, `api-keys`, `machines`, `projects`, `backup`,
+`ops role`, `memory show`, `task show|cancel`) need `--profile` there;
+the Host-level verbs (`ops status|shutdown|drain|unclassified`,
+`watch decisions`, `cell`, `doctor`) are unaffected. A program that
+runs `pf` by argv passes `--profile` or `--project` / a slug and never
+relies on the cwd in such a directory. No prompt, skill or model ever infers a profile. The Host's
 effective index is the only source of the cwd step — no file on disk is
 consulted, so a removed or edited `cli-<profile>.toml` never demotes a
 command to `default` or another Cell. When that index cannot be read, a
@@ -41,7 +69,8 @@ business command fails `DAEMON-410` naming the effective workspace index
 `--profile`). `pf profile` prints the resolution and its source (`flag`,
 `env`, `cwd`, `default`; `disk` when no Host answers and the cwd matched
 the on-disk files — the local fallback of `pf profile`/`pf config` only,
-business never routes from it); it is refused inside a step or task. The CLI stamps the resolved Cell as the `X-PF-Profile`
+business never routes from it); `pf profile --project P` answers the
+Cell a command naming project `P` would reach (the same hint). It is refused inside a step or task. The CLI stamps the resolved Cell as the `X-PF-Profile`
 header on every Cell-scoped daemon request; an unknown profile fails
 explicitly (`DAEMON-404` naming the profile and its expected
 `cli-<profile>.toml`) and nothing is sent to any other Cell. Inside a step
@@ -73,7 +102,9 @@ watch decisions` lists the human decisions of every Cell, and each entry
 names its `profile`, so equal work-item literals of two Cells never share
 one. A follow-up on one work item (`pf answer <wi>`, `pf watch <wi>
 --once`) resolves its Cell like every Cell-scoped command: `--profile`,
-else `PF_PROFILE`, else the cwd's mapped Cell, else `default`.
+else `PF_PROFILE`, else the cwd's mapped Cell, else `default` — in a
+directory several Cells map, the Cell mapping the reference's project
+(`<project>#<seq>`; a `wi_…` id there is refused `DAEMON-400`).
 
 **Host-scope commands.** `pf ops status`, `pf ops max` and `pf ops auto`
 address the Host aggregate (the Host ceiling, every Cell's jobs and one
@@ -98,7 +129,7 @@ One row per group, exactly as `pf help` prints it:
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `analyze`, `contacts`) |
 | Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `decisions` — the machine's decision feed —, `dismiss`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `models`, `auto`, `max`, `role` — the interactive/runner machine role, `--force` takes interactive over —, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits, automatic claims and task spawns are refused `DAEMON-409` while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the daemon restart —, `shutdown`, and `end-session` — aihub-direct, admin/maintainer), `task` (`spawn`, `list`, `show`, `cancel`), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
 | Management face (M1–M5) | `users`, `api-keys`, `projects`, `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `cell` (the Host's Cells: `list`, `add`, `update`, `repair`, `rotate-key`, `remove`, `cleanup`; owner-only, below), `config` (the one `cli.toml` writer and the daemon reload entry), `workflows` (the read-only workflow face, below) |
-| Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-chat-state` deletes the retired chat-subscription files the `retired chat state` row lists (`chats.json`, `chat-subs.json`, `chat-status/` and `migration/chat-subs.json.pre-migration` in the data dir, and the runtime dir's `chat-*` and `session-*.chat` files); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it); `--fix-harness-prompts` appends the native-SVG diagram-guidance block to each installed harness's existing context file that lacks that block — legacy mermaid-only guidance, which the `harness diagram guidance` row warns as `legacy`, included and left as it is — append-only and idempotent, never creating a file; it appends the concise-output guidance block too (the `harness concise guidance` row); `--fix-install-layout` links `~/.claude/skills/polyforge` to the machine's current skill (`<data-dir>/release/current/skills/polyforge` on a host, `/components/current/skills/polyforge` in the workstation image, polyforge#175) when the `claude install layout` row finds it missing or linked elsewhere — only that entry, idempotent, a no-op on a correct link; a copied directory or a missing release is left to the layout's installer (`tools/install.sh` on a host; in the image the row's fix names the components volume, never `tools/install.sh`), and it never installs `pf` or a release), `version` (the verb form of `pf --version`), `profile` (the resolved Cell and its source), `init` (a workspace's local layout) |
+| Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-chat-state` deletes the retired chat-subscription files the `retired chat state` row lists (`chats.json`, `chat-subs.json`, `chat-status/` and `migration/chat-subs.json.pre-migration` in the data dir, and the runtime dir's `chat-*` and `session-*.chat` files); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it); `--fix-harness-prompts` appends the native-SVG diagram-guidance block to each installed harness's existing context file that lacks that block — legacy mermaid-only guidance, which the `harness diagram guidance` row warns as `legacy`, included and left as it is — append-only and idempotent, never creating a file; it appends the concise-output guidance block too (the `harness concise guidance` row); `--fix-install-layout` links `~/.claude/skills/polyforge` to the machine's current skill (`<data-dir>/release/current/skills/polyforge` on a host, `/components/current/skills/polyforge` in the workstation image, polyforge#175) when the `claude install layout` row finds it missing or linked elsewhere — only that entry, idempotent, a no-op on a correct link; a copied directory or a missing release is left to the layout's installer (`tools/install.sh` on a host; in the image the row's fix names the components volume, never `tools/install.sh`), and it never installs `pf` or a release), `version` (the verb form of `pf --version`), `profile` (the resolved Cell and its source; `--project P` is the project hint the cwd step uses in a directory several Cells map), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
 | Process | `daemon` (run the work machine; `pf daemon ensure` starts it), `supervise` (run the container process supervisor — the workstation container's entry point, below), `first-boot` (run the workstation container's one-time initialization — below), `aihub` (run the aihub server on the service host, and `pf aihub init` its local first-boot initialization entry; `main.go` intercepts `pf aihub`, this verb serves `pf help aihub` only) |
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
@@ -132,6 +163,12 @@ document (`pf queue` without `--project`) carries
 `"acceptance_missing": true`, `"analysis_missing": true` and
 `"analysis_unconfirmed": true` on such items (absent on every other); the
 `--project` `--json` body is the server's raw answer and carries none.
+In a directory several Cells map, `pf queue` without `--project` (and
+without `--profile`) lists every candidate Cell's merged queue, each
+through its own connection: the header reads
+`N work item(s) across Cells alpha, beta`, a leading CELL column names
+each row's Cell, every `--json` item carries `cell`, and a Cell's failed
+read fails the verb naming the Cell.
 
 **The analysis mechanism (polyforge#72).** `pf file create` of an execution
 ticket on a lane that requires acceptance, whose content has no `## 分析`
@@ -299,7 +336,12 @@ the default Cell, `cli-<profile>.toml` for a named one), read at call time (no
 daemon restart). It issues one read per project, at most 4 at once, 15 s
 each, no retry; an unreadable project contributes nothing and the verb
 still exits 0, and no mapping answers `{"contacts":[]}`. Its `--json` is
-that assembled `{"contacts":[{"id","display_name"}]}`.
+that assembled `{"contacts":[{"id","display_name"}]}`. In a directory
+several Cells map (no `--profile`) it lists every candidate Cell's
+contacts, each through its own connection, as a CELL/ID/NAME table, and
+each `--json` contact carries `cell` — a user id is one Hub's, so the
+same id under two Cells is two people; every other `msg` verb names no
+project and needs `--profile` there.
 Send/list/members/group/ack/show/contacts are data-plane verbs and are refused inside a
 workflow step; `analyze` is an execution-plane daemon POST and is refused
 there too. The daemon advances the operator's separate delivery cursor as it
@@ -433,7 +475,11 @@ does not change it; `list` never asks aihub), else `machine`; `report_tail`
 is the report's last non-empty line, trimmed, at most 200 code points (a
 longer line is `…` followed by its last 199), `""` while the task runs or for
 an empty report — never the error text and not masked. The text table keeps
-its four columns. A **running** task's `task list --json` row and its
+its four columns; in a directory several Cells map, `task list` without
+`--profile` lists every candidate Cell's tasks under a leading CELL
+column (CELL/ID/PROJECT/STATE/AGE) and each `--json` task carries `cell`,
+`spawn` picks its Cell by `--project`, and `show`/`cancel` need
+`--profile`. A **running** task's `task list --json` row and its
 `task show --json` document also carry `context` (polyforge#230): `tokens`
 — the conversation's fill, counted from the attempt's own stream with the
 same transcript fold the step lane's `context` uses (a pi `message_end`'s
@@ -1735,6 +1781,24 @@ pass the same validator the loader, daemon and doctor use; a refused
 write leaves the file untouched. `api_key` is write-only: stdin only,
 never argv, never emitted.
 
+In a directory several Cells map, a `steps.<project>.…` or
+`memory_policy.<project>.…` key selects the Cell mapping that project;
+`memory_policy.default.…`, a `[workspace]` section, a flat key and
+`list`/`reload` need `--profile` (or `--host` for a Host-only key), else
+`DAEMON-400`; `validate` and `workspace --cwd` are unaffected. A `set` of a `steps.<project>` key no Cell maps
+in that directory is written with a stderr note that it governs nothing.
+A `set` or `unset` of a `[workspace."<path>"]` section — in any Cell's
+file — is judged against the other Cells' files on disk before it is
+written: a write that would add a conflict (one directory where both
+Cells map a project, or a workspace strictly inside another Cell's) is
+refused `DAEMON-409`, exit 1, and the file is untouched —
+`config: the [workspace] mapping of <file> (Cell <profile>) would conflict with another Cell — Cell <other>: <reason>; nothing was written: …`;
+a conflict already on disk does not block a write that keeps it or
+removes part of it. A `reload` of `cli.toml` whose new mapping would
+conflict with a serving named Cell's (a hand edit, say) is refused
+`DAEMON-409` and applies nothing:
+`config reload: the [workspace] mapping conflicts with a serving Cell — Cell <profile>: <reason>; nothing was applied: …`.
+
 The running daemon applies live keys on the write (`max_concurrent_jobs`,
 `cell_max_concurrent_jobs`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`,
 `ask_auto_reply_enabled`, `ask_auto_reply_timeout`, `summarize.*`,
@@ -1785,7 +1849,11 @@ One daemon (the Host) serves one Cell per AIHub profile. `pf cell list`
 shows them (`GET /profiles`); `pf cell add <profile> --server URL
 [--model-source shared-default|DIR] [--workspace PATH --projects a,b]`
 writes `cli-<profile>.toml` (the api key on stdin only — `--api-key` is
-refused) and asks the Host to add it; `pf cell update|repair <profile>`
+refused) and asks the Host to add it — a `--workspace` that would conflict
+with another Cell's mapping on disk (a project that Cell maps in the same
+directory, or a workspace strictly inside another Cell's) is refused
+`DAEMON-409` before the file exists, as a `pf config set` of the section
+is; `pf cell update|repair <profile>`
 re-applies a Cell's file after `pf --profile <profile> config set …` or a
 hand edit (as does `pf --profile <profile> config reload`); `pf cell
 rotate-key <profile>` replaces the Cell's api key — read from stdin only
@@ -1900,7 +1968,10 @@ written step id is checked against). Every degradation is a
 field and the verb exits 0: an unreachable daemon answers
 `daemon_reachable: false`, a reason and no bundles; an invalid
 `.polyforge.yaml` keeps the bundles and puts the loader's refusal in
-`reason`. The step-key grammar is the [config page](config.md)'s. It is a
+`reason`. Without `--profile` over a directory several Cells map,
+`projects` is the union of every such Cell's projects there and
+`project_cells` maps each project to its Cell
+(`pf config workspace --cwd <dir>` answers the same way). The step-key grammar is the [config page](config.md)'s. It is a
 management verb: a step agent is refused, and it adds no daemon route.
 
 ### `pf workflows validate` — judge lanes against the workflow contract
@@ -1925,7 +1996,10 @@ that is no lane of the set — a typo, a `_`-prefixed directory such as a
 `_shared` (a workspace has no shared tree) — is `WFC-110` and exits 1. The global
 `--json`, placed before the verb (`pf --json workflows validate …`), emits
 `{ok, contract, workspace?, lane_set?, user_lanes?, lanes: [{name,
-dir, source?, ok, errors: [{code, file, line, path, message}]}]}`. It
+dir, source?, ok, errors: [{code, file, line, path, message}]}]}`. In a
+directory several Cells map, the working directory's ambiguity is no
+refusal here: the directory's one lane set is judged and the report adds
+`cells` (every Cell mapping it). It
 reads files and the daemon's `GET /status` only; it adds no daemon route. `pf
 doctor`'s `workflow lanes` row runs the same judgement over every mapped
 workspace and lists the queued work items bound to a lane their
@@ -2019,7 +2093,10 @@ the phase is `<stage>/failed` with the reason — never a credential):
    `[workspace."/workspace"]` mapping (the local project, or the
    operator-given existing project; absent in the external mode means
    no mapping). The write rides the config writer's own flock and
-   atomic write, preserving every other row.
+   atomic write, preserving every other row; a mapping that would
+   conflict with a named Cell's file beside it (the project mapped in
+   that directory, or a nesting — [config](config.md#host-and-cells--clitoml-and-cli-profiletoml))
+   fails the stage `DAEMON-409` and writes nothing.
 4. **harness** — the harness references point at `/components/current`:
    the pi agent dir's packages entry and the claude skill symlinks (a
    login, other packages and the user's own skill entries are never

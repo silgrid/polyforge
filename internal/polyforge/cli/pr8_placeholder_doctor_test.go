@@ -27,7 +27,7 @@ func TestDoctorWarnsOnAPlaceholderFirstCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, detail, _ := workspaceYamlCheck(plan, wf, true)
+	st, detail, _ := workspaceYamlCheck(plan, nil, wf, true)
 	if st != "warn" || !strings.Contains(detail, "placeholder model") || !strings.Contains(detail, "p/autopilot/sync") || !strings.Contains(detail, "p/autopilot/work") {
 		t.Fatalf("SYMPTOM: no warning on the placeholder first candidates: %s %s", st, detail)
 	}
@@ -35,7 +35,7 @@ func TestDoctorWarnsOnAPlaceholderFirstCandidate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, ".polyforge.yaml"), []byte("steps:\n  p:\n    default: { models: [pi:prov/model-a] }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, detail, _ = workspaceYamlCheck(plan, wf, true)
+	st, detail, _ = workspaceYamlCheck(plan, nil, wf, true)
 	if st != "pass" || strings.Contains(detail, "placeholder") {
 		t.Fatalf("SYMPTOM: a project default leaves a placeholder first candidate (the placeholder-only step list must be undeclared): %s %s", st, detail)
 	}

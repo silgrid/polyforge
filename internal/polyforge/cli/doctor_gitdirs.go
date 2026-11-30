@@ -96,8 +96,11 @@ const (
 
 // scanRetainedDirs lists the external git dirs and quarantined git dirs
 // under the Cell dir's git/ and the capsules, live and quarantined, of
-// every workspace of that Cell.
-func scanRetainedDirs(dataDir string, wss []string) ([]retainedDir, []string) {
+// every workspace of that Cell — of a workspace several Cells map
+// (polyforge#291), the capsules owns attributes to this Cell (by
+// capsule.json's project, else the <project>-<seq> name; nil owns
+// every capsule).
+func scanRetainedDirs(dataDir string, wss []string, owns func(ws, project string) bool) ([]retainedDir, []string) {
 	var out []retainedDir
 	var errs []string
 	gitRoot := filepath.Join(dataDir, "git")
@@ -135,17 +138,34 @@ func scanRetainedDirs(dataDir string, wss []string) ([]retainedDir, []string) {
 			}
 			d := retainedDir{Path: filepath.Join(capRoot, e.Name()), Capsule: true,
 				Quarantined: strings.Contains(e.Name(), ".quarantined.")}
-			d.Slimmed = slimmedCapsule(d.Path)
+			project := ""
 			if raw, err := os.ReadFile(filepath.Join(d.Path, capsule.CapsuleJSON)); err == nil {
 				var id capsule.Identity
 				if json.Unmarshal(raw, &id) == nil {
-					d.WI = id.WorkItemID
+					d.WI, project = id.WorkItemID, id.Project
 				}
 			}
+			if project == "" {
+				project = capsuleNameProject(e.Name())
+			}
+			if owns != nil && !owns(ws, project) {
+				continue // another Cell's capsule in a shared workspace
+			}
+			d.Slimmed = slimmedCapsule(d.Path)
 			out = append(out, statDir(d))
 		}
 	}
 	return out, errs
+}
+
+// capsuleNameProject answers the project a capsule directory's name
+// carries — <project>-<seq> (api.PathName), a set-aside scene's
+// .quarantined.<ts> suffix dropped — or "" (a wi_ fallback name).
+func capsuleNameProject(name string) string {
+	if base, _, ok := strings.Cut(name, ".quarantined."); ok {
+		name = base
+	}
+	return projectOfRef(name)
 }
 
 // slimKeeps are the only top-level entries a slimmed capsule keeps.
@@ -390,7 +410,7 @@ func cloneHoldsUnmergedWork(clone, upstream string) (reason string, keep bool) {
 // size of the reclaimable and retired ones and, with prune, slims or
 // removes those.
 func capsuleRetentionCheck(r *doctorRun, dataDir string, now time.Time) (string, string) {
-	dirs, errs := scanRetainedDirs(dataDir, r.present)
+	dirs, errs := scanRetainedDirs(dataDir, r.present, r.ownsCapsule)
 	live := map[string]bool{}
 	for _, j := range r.status.Jobs {
 		live[j.WorkItemID] = true

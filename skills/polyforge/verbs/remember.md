@@ -117,6 +117,7 @@ visibility V)`.
 | `CORE-404` | Unknown project (the server's project lookup) | The project does not exist — check `--project` (there is no default project; it must also be listed in a `[workspace]` section of the routed Cell's mapping file). |
 | `MEM-403` | You lack the writer (or maintainer) role on the project | Ask a project maintainer for the writer role; nothing was saved. |
 | `MEM-413` | Content (or the whole authority document) exceeds 1 MiB | Split the memory or trim the content. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project` names a project none of those Cells maps (`project "x" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was saved. Name a project the message lists; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 
 A local `pf: remember: ...` line (exit 1, no typed code) means a local
 refusal before any wire call — missing `--type`, missing content, a

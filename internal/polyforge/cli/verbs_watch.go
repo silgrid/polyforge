@@ -83,6 +83,7 @@ var cmdWatch = &Command{
 			return fmt.Errorf("watch: --all belongs to `pf watch dismiss`")
 		}
 		if len(args) == 1 && args[0] != "" {
+			ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 			return watchOnce(ctx, fs, args[0], asJSON)
 		}
 		if len(args) > 1 {

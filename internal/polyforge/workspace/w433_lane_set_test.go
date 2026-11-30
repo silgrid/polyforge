@@ -48,7 +48,7 @@ func TestW433UnreadableUserLaneRootKeepsTheBuiltinLanes(t *testing.T) {
 	if err := os.WriteFile(root, []byte("not a directory\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Load(ws, nil)
+	cfg, err := Load(ws)
 	if err != nil {
 		t.Fatalf("an unreadable user lane root disables only the user lanes, never the yaml: %v", err)
 	}

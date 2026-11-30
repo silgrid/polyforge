@@ -62,6 +62,7 @@ truncated regardless of `--max-bytes`:
 |---|---|---|
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
 | `MEM-404` | Unknown or invisible memory id | No such memory (or it is not visible to you) — the id comes from a `recall` hit (`items[].id`). |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | `show <id>` (a memory id names no project) in a shared directory (one directory several Cells map, each with its own projects) without `--profile` — local refusal, exit 1, nothing sent | Nothing was sent. Pass `--profile` with the Cell the owner names; if the owner did not say which Cell, ask — never pick a `--profile` yourself. |
 
 A local `pf: memory show: ...` line (exit 1, no typed code) means a local
 refusal before any wire call — a missing id, an unknown action, or an

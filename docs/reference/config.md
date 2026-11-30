@@ -107,9 +107,16 @@ one partition; `internal/polyforge/cellcfg/schema.go` owns it):
 The CLI resolves a Cell-scoped command's Cell from `--profile`, then
 `PF_PROFILE`, then the cwd matched against the Host's effective workspace
 index, then `default` ([commands: profile
-resolution](commands.md#the-invocation-shape)). A local verb that runs
-with the daemon down (`pf profile`) matches the cwd against the index
-built from these files on disk instead (source `disk`); business commands
+resolution](commands.md#the-invocation-shape)). The cwd step takes the
+Cells whose workspace is the cwd or one of its ancestors: none falls
+through to `default`, one is the answer, and several — a directory more
+than one Cell maps — are told apart by the project the command names (the
+Cell mapping that project in this directory, else the one candidate
+mapping it in any workspace); with no project, or one that picks none, the
+command is refused `DAEMON-400` naming every candidate Cell and its
+projects, and nothing is sent. A local verb that runs
+with the daemon down (`pf profile`, `pf config`) matches the cwd against the index
+built from these files on disk instead (source `disk`) by the same rule; business commands
 never route from the disk index — when the effective index cannot be read
 they fail `DAEMON-410` naming it, and nothing is sent.
 
@@ -127,13 +134,33 @@ file order. `[daemon]
 heartbeat_every` (a Go duration) is that Cell's heartbeat cadence.
 
 Identity and conflicts: a normalized server (`scheme://host:port`,
-lowercase, no trailing slash) belongs to at most one Cell, and two Cells'
-workspaces may not be the same directory or nested (compared after
-resolving symlinks). The `default` Cell is the baseline: a named Cell that
+lowercase, no trailing slash) belongs to at most one Cell, and a
+(directory, project) pair names one Cell (directories compared after
+resolving symlinks). Two Cells conflict when one's workspace is a strict
+ancestor of the other's (`workspace <a> overlaps <b>`), or when one
+directory is a workspace of both and both map a project there
+(`workspace <dir> maps project(s) <p> in both Cells (a directory's project names one Cell)`);
+the same directory with disjoint projects is valid ([below](#workspacepath--the-repo-mapping)). Nesting inside one
+Cell's own mapping is unchanged (the deepest root wins). The `default` Cell is the baseline: a named Cell that
 conflicts with it is invalid; named Cells that conflict with each other are
 all invalid, whatever the file order. An invalid named Cell is isolated and
 visible on the Host's Cell registry; an invalid Host file blocks the
-Host start.
+Host start. A reload of `cli.toml` whose new mapping would conflict with a
+serving named Cell's live mapping is refused `DAEMON-409` and applies
+nothing
+(`config reload: the [workspace] mapping conflicts with a serving Cell — Cell <profile>: <reason>; nothing was applied: …`);
+a named Cell's reload is judged by loading the whole Host set, as before.
+A write of any Cell's mapping — `pf config set|unset '[workspace."<path>"]'`
+in `cli.toml` or a `cli-<profile>.toml`, `pf cell add --workspace`, the
+workstation's first boot — is judged by the same rules against the other
+Cells' files on disk before anything lands: a write that would add a
+conflict with another Cell (a named Cell invalid on its own is not
+compared) is refused `DAEMON-409`, exit 1, and no file changes —
+`config: the [workspace] mapping of <file> (Cell <profile>) would conflict with another Cell — Cell <other>: workspace <dir> maps project(s) <p> in both Cells (…); nothing was written: …`
+(or `… workspace <a> overlaps <b> …` for a strict ancestor), one
+`Cell <other>: <reasons>` per conflicting Cell. Only the conflicts the
+write adds are refused: a conflict already on disk does not block a write
+that keeps it or removes part of it.
 
 ### Flat keys
 
@@ -180,6 +207,21 @@ claimed work item's project through the inverse mapping;
 `<workspace>/capsules/<project>-<seq>/`. Inside a section only the
 `projects` key is legal (an array of quoted strings); duplicates and
 other keys are line-named parse errors. `pf doctor` checks the mapping.
+
+One directory may be a `[workspace."<path>"]` of several Cells when the
+projects they map there are disjoint (symlinks resolved; a project both
+map there, or a workspace strictly inside another Cell's, is a conflict —
+[Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)). Capsules
+(`capsules/<project>-<seq>`), delivery branches and the yaml's
+`steps.<project>` keys are named by project, so the Cells never collide;
+the layout, the `capsules/` paths and the locking are unchanged. The Cells
+share the directory's `.repo/<name>` clones (a repo name used there must
+be the same remote for every Cell), `scratch/`, the notes file,
+`.polyforge.yaml` and the user lanes (`.polyforge/workflows/<lane>/`). A
+command run in such a directory picks its Cell by the project it names
+(above); a program that invokes `pf` (a workstation, a panel) passes
+`--profile` or `--project` / a `<project>#<seq>` slug and never relies on
+the cwd there.
 
 ### Data layout — `layout-version` and `cells/<profile>`
 
@@ -344,6 +386,14 @@ share one validator). Its scope:
 | `pf config … --host` | `cli.toml` | Host-only keys only — a Cell key is refused naming its scope; `--host` with `--profile` is a contradictory scope |
 | `pf --config PATH config …` | exactly `PATH` | the file's role comes from its name (`cli-<profile>.toml` = a named Cell); it never selects a Cell |
 
+In a directory several Cells map, the cwd names no Cell by itself: a
+`steps.<project>.…` or `memory_policy.<project>.…` key selects the Cell
+mapping that project; every other key (`memory_policy.default.…`, a
+`[workspace]` section, a flat or `[daemon]` key) and `list`, `reload`
+need `--profile` (or `--host` for a Host-only key), else `DAEMON-400`
+names the candidate Cells. `validate` and `workspace --cwd` are
+unaffected.
+
 `pf config validate` (no `--config`) validates the whole Host set: the Host
 file and each named Cell file on its own, printing every file's verdict and
 exiting 1 when any is invalid. `pf [--profile NAME] config reload` asks the
@@ -401,7 +451,7 @@ Reload classes (one class per key):
 | Class | Keys | What a reload does |
 | --- | --- | --- |
 | live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, `summarize.models`, `summarize.language`, `summarize.interval_sec`, the whole `[step_tiers]` catalog | applied in the running daemon (the summarize lane's next call uses the new table; the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; the catalog now has a daemon consumer — the dispatch-time expansion of a per-ticket capability tier — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`) take the new value too) |
-| next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
+| next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; a default-Cell mapping that would conflict with a serving named Cell's is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
 | connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits, automatic claims **and task spawns** (`DAEMON-409` naming the pending connection rotation; nothing is queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload. Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, `pf cell add`/`repair`) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
 | restart-only | `daemon_socket`, `harness_root`, `operator_agent_dir`, `python`, `container_engine` | reported pending; the running daemon keeps its value and a restart applies it |
 | CLI-only | `user_id` | never read by the daemon |
@@ -473,6 +523,9 @@ It carries no `summarize` and no `memory_policy` (cli.toml facts since,
 read through `pf config list`); a yaml still carrying either
 retired section makes it error with the file, the line and
 `pf config migrate`. An unmapped cwd answers `mapped:false` with exit 0.
+Without `--profile` over a directory several Cells map, the one yaml is
+read for the union of their projects there and the document adds
+`project_cells` (each project → its Cell).
 
 Each `steps.<project>.<id>` entry carries `declared` + `models` (a
 declared-empty list stays `declared:true` with `models: []`, never absent;
@@ -497,6 +550,9 @@ ids and the file's own keys.
 writer flock, the shared atomic writer and the strict `workspace.Load`
 preflight (before and under the flock). An absent file is created only when
 the expectation says `absent`; an unset with no file to edit is a no-op.
+A `set` of a `steps.<project>` key whose project no Cell of the Host maps
+in that directory is written and prints a stderr note: the key governs
+nothing until a Cell maps the project there.
 `models` takes a list (`'["pi:a","claude:b"]'` or `pi:a,claude:b`; an empty
 list is a declared-empty level), `skip` takes `true` or `false` (any other
 value is refused) and is refused for a step no lane of the workspace's lane
@@ -531,7 +587,9 @@ from — the project's yaml value or the lane default; a work item's `pf
 override --param` is no part of it (the `pf override` view lists those) (the
 [commands page](commands.md) has the document shape and its
 degradations). Its `write_capable` is the running daemon's own fact
-(`write_reason` names why not).
+(`write_reason` names why not). Without `--profile` over a directory
+several Cells map, `projects` is the union of their projects there and
+`project_cells` names each project's Cell.
 
 After a successful write `pf config` notifies the running daemon; there
 is no file watcher, so a hand edit needs the explicit `pf config reload`.
@@ -671,7 +729,9 @@ blocks are never compared or merged. A path without a block means the
 built-in default policy and never refuses a claim. The built-in default
 (the block `pf init <ws>` writes into cli.toml for a mapped workspace
 that has none — once, with its comment; an existing entry is never
-rewritten): record the pitfalls and root causes (symptom, cause, fix), the
+rewritten; without `--profile` it writes the block into every Cell file
+whose mapping carries the directory, each Cell's policy for it living in
+its own file): record the pitfalls and root causes (symptom, cause, fix), the
 environment and external-system facts not visible in code or git, and the
 owner's rulings and agreements; skip the process log, step output and full
 spec/plan (they live in the work item and the capsule), what code or git
@@ -778,9 +838,13 @@ and the edit-the-yaml-then-`pf resume` escape hatch.
 An ABSENT file and an EMPTY or comments-only file are both
 absent-equivalent — never an error. A file that declares anything must
 parse strictly: unknown keys at any level, duplicate keys, type
-mismatches, empty model ids, a project the cli.toml mapping does not
-route to this workspace, and duplicate model ids in one list are all
-load errors. A per-step key that is no step id of the workspace's lane
+mismatches, empty model ids and duplicate model ids in one list are all
+load errors. A `steps.<project>` or `tiers.<project>` key whose project
+this Cell does not map in that directory is no load error (the directory
+may be another Cell's workspace too): a claim reads only its own
+project's keys, and the key governs nothing for this Cell; a key no Cell
+of the machine maps there makes the `workspace yaml` row of `pf doctor`
+warn. A per-step key that is no step id of the workspace's lane
 set — the daemon's installed lanes and the workspace's own user lanes
 ([workflow contract](workflow-contract.md#user-lanes)) — nor `default` or
 `task` (a removed step's, a typo, the retired `verify-judge`) is stale,

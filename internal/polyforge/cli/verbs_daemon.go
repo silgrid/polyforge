@@ -41,6 +41,7 @@ var cmdSubmit = &Command{
 		if len(args) != 1 {
 			return fmt.Errorf("submit: expected exactly one work item id")
 		}
+		ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		var models []string
 		if fs.Lookup("models").Value.String() != "" {
 			var merr error
@@ -294,6 +295,7 @@ var cmdAnswer = &Command{
 		if len(args) != 1 {
 			return fmt.Errorf("answer: expected exactly one work item id")
 		}
+		ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		text := stringFlag(fs, "text")
 		if text == "" {
 			return fmt.Errorf("answer: --text is required")
@@ -407,6 +409,7 @@ var cmdPause = &Command{
 		if len(args) != 1 {
 			return fmt.Errorf("pause: expected exactly one work item id")
 		}
+		ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		// Merge amend: the early hub PATCH + undo dance is GONE — the
 		// pause is one atomic fenced transition now. The daemon's pause
 		// close carries Status=paused + CleanPause=true on the SAME
@@ -495,6 +498,7 @@ var cmdResume = &Command{
 		if len(args) != 1 {
 			return fmt.Errorf("resume: expected exactly one work item id")
 		}
+		ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		if _, _, err := submitPrecheck(ctx, args[0]); err != nil {
 			return err
 		}
@@ -647,6 +651,7 @@ var cmdWrap = &Command{
 		if len(args) != 1 {
 			return fmt.Errorf("wrap: expected exactly one work item id")
 		}
+		ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		reason := "wrap"
 		if boolFlag(fs, "fail") {
 			reason = "fail"

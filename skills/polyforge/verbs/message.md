@@ -133,7 +133,12 @@ pf msg contacts
   most 4 at once, 15 s each, no retry; a project the caller cannot read
   contributes nothing and is not an error, and no mapping is an empty
   answer. Human output is one `<id>  <name>` line per contact; `--json` is
-  the assembled `{"contacts":[{"id","display_name"}]}`.
+  the assembled `{"contacts":[{"id","display_name"}]}`. In a shared
+  directory (one several Cells map, each with its own projects,
+  polyforge#291; no `--profile` / `PF_PROFILE` naming one) it covers every
+  such Cell through its own connection: human output is a CELL/ID/NAME
+  table and every `--json` contact carries `cell` — a user id is one
+  Hub's, so the same id in two Cells is two people.
 
 `--about-wi` is an **anchor that publishes**: it ties the message to a work
 item, so the ticket's console detail page shows it to anyone who can see
@@ -201,6 +206,7 @@ conversation you belong to).
 | `DAEMON-500` | the prompt task ended `failed`, `capped` or `interrupted`, or completed with a blank report; the detail names the state and the task id and carries no prompt text | Read it with `pf task show <task_id>`; retry once — a retry starts a new task. |
 | `AUTH-403` / `CORE-404` | `prompt`: the daemon may not read the message's conversation, its replied-to message, or the message does not exist — no task was created and no partial prompt is built | Check the message id; only a conversation this machine's identity can read can be turned into a prompt. |
 | `DAEMON-403` | `prompt` / `analyze` route called from a workflow step or task process | Not reachable from a step or task; run it from the interactive session. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | any verb but `contacts` (`send`, `list`, `members`, `group …`, `ack`, `show`, `analyze`, `prompt` name no project) in a shared directory (one directory several Cells map, each with its own projects) without `--profile` — local refusal, exit 1, nothing sent | Nothing was sent. Pass `--profile` with the Cell the owner names (a user id is one Hub's); if the owner did not say which Cell, ask — never pick a `--profile` yourself. |
 | `dial unix …` | daemon not running (`analyze` / `prompt` only) | Nothing was analyzed or written — run `pf daemon ensure`, then retry once (or check `--socket`). |
 
 A local `pf: msg …` line (exit 1, no typed code) means a local refusal

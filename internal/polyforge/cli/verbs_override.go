@@ -44,6 +44,7 @@ var cmdOverride = &Command{
 		if len(args) != 1 {
 			return fmt.Errorf("override: expected exactly one work item id")
 		}
+		ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		name := args[0]
 		step := stringFlag(fs, "step")
 		setModels := stringFlag(fs, "models") != ""

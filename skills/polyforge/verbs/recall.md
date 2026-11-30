@@ -112,6 +112,7 @@ remain, `next: <cursor>` (the value for `--after`).
 | (no code) `recall: a query is required inside a workflow step or task …` | Browse attempted by a step or task agent — local refusal, nothing sent | Give search words: browse is the human direct-aihub path. |
 | `CORE-404` | Unknown project, or one you cannot read (same answer, by design) | The project does not exist or you are not a member — check `--project`, or ask a maintainer for membership. |
 | (no code) `recall: … mapped here: …` | `--project` is not in the `[workspace]` mapping of the Cell the invocation routes to (or that Cell has no mapping) — local refusal, exit 1, nothing sent | Use one of the listed projects (they are the routed Cell's), or add the project to a `[workspace."<path>"]` section of that Cell's file — cli.toml for the default Cell, `cli-<profile>.toml` for a named one (`pf doctor` checks the mapping). |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project` names a project none of those Cells maps (`project "x" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 
 Zero hits are **not** an error: the table simply says `0 hit(s)`. Try
 different wording or drop a tag filter before concluding nothing is stored.

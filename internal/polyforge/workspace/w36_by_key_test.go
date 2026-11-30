@@ -26,7 +26,7 @@ func TestW36StepByHumanKey(t *testing.T) {
 		"beside a skip":   "steps:\n  p:\n    merge: { by: human }\n    fix: { skip: true }\n",
 		"flow-style with": "steps:\n  p: { merge: { by: human } }\n",
 	} {
-		cfg, err := Load(writeYaml(t, body), nil)
+		cfg, err := Load(writeYaml(t, body))
 		if err != nil || cfg == nil {
 			t.Fatalf("%s: the by leaf loads: cfg %+v, err %v", name, cfg, err)
 		}
@@ -43,7 +43,7 @@ func TestW36StepByHumanKey(t *testing.T) {
 	}
 
 	// a by and a skip of the same entry are refused together
-	_, err := Load(writeYaml(t, "steps:\n  p:\n    merge: { skip: true, by: human }\n"), nil)
+	_, err := Load(writeYaml(t, "steps:\n  p:\n    merge: { skip: true, by: human }\n"))
 	if err == nil || !strings.Contains(err.Error(), "steps.p.merge") || !strings.Contains(err.Error(), "both skip and by") {
 		t.Fatalf("a step entry declaring both skip and by is refused naming both: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestW36StepByHumanKey(t *testing.T) {
 		"a bool":       "steps:\n  p:\n    merge: { by: true }\n",
 		"empty":        "steps:\n  p:\n    merge: { by: \"\" }\n",
 	} {
-		_, err := Load(writeYaml(t, body), nil)
+		_, err := Load(writeYaml(t, body))
 		if err == nil || !strings.Contains(err.Error(), "steps.p.merge.by") || !strings.Contains(err.Error(), "takes `human`") {
 			t.Fatalf("%s: a by value other than human is refused naming what it takes: %v", name, err)
 		}
@@ -62,14 +62,14 @@ func TestW36StepByHumanKey(t *testing.T) {
 
 	// the bundle-less keys take no by, exactly as they take no skip
 	for name, key := range map[string]string{"default": DefaultKey, "task": TaskKey} {
-		_, err := Load(writeYaml(t, "steps:\n  p:\n    "+key+": { by: human }\n"), nil)
+		_, err := Load(writeYaml(t, "steps:\n  p:\n    "+key+": { by: human }\n"))
 		if err == nil || !strings.Contains(err.Error(), "steps.p."+key+".by") || !strings.Contains(err.Error(), "is no step") {
 			t.Fatalf("%s: by is not allowed on the bundle-less key: %v", name, err)
 		}
 	}
 
 	// a by on a key no installed lane carries is stale, like a models key
-	cfg, err := Load(writeYaml(t, "steps:\n  p:\n    merge: { by: human }\n    fix: { models: [pi:f] }\n"), nil)
+	cfg, err := Load(writeYaml(t, "steps:\n  p:\n    merge: { by: human }\n    fix: { models: [pi:f] }\n"))
 	if err != nil {
 		t.Fatalf("the yaml loads before the stale judgment: %v", err)
 	}

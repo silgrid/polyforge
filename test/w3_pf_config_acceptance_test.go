@@ -679,14 +679,16 @@ func w3JSONDocOf(s string) string {
 }
 
 // ---------------------------------------------------------------------------
-// R11/O4b — a mapping addition is live at the next claim (DAEMON-414 gone).
+// R11/O4b — a mapping addition is live at the next claim (DAEMON-412 gone).
 // ---------------------------------------------------------------------------
 
 // TestW3ConfigReloadMappingAdditionWithoutRestart pins O4b: with the
-// workspace yaml declaring a project the start-time mapping lacks, a claim
-// is refused DAEMON-414; after a reload adds the project's mapping, claims
-// for both the existing and the added project dispatch with the daemon PID
-// unchanged.
+// workspace yaml declaring a project the start-time mapping lacks, that
+// project's claim is refused DAEMON-412 while the mapped project's claim
+// dispatches (polyforge#291 D2: a yaml key of a project this Cell does not
+// map there governs nothing for it, it no longer refuses the claim); after
+// a reload adds the project's mapping, claims for both the existing and
+// the added project dispatch with the daemon PID unchanged.
 func TestW3ConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
@@ -698,14 +700,21 @@ func TestW3ConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	d.start()
 	pid := d.cmd.Process.Pid
 
-	// Pre-reload: the yaml declares w3new, the startup mapping lacks it.
+	// Pre-reload: the yaml declares w3new, the startup mapping lacks it —
+	// the mapped project's claim is not refused for that key, w3new's is
+	// refused as unmapped.
 	pre := w113NewWI(t, inst, "e2e", "w3 o4b pre-reload", envelopeMicro())
-	preOut, preCode := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", pre)
+	d.pfWant(inst, -1, "submit", pre)
+	capPre := w113Capsule(t, inst, ws, pre)
+	w113WaitCapsule(t, capPre, 90*time.Second)
+	w113WaitCompleted(t, capPre, 120*time.Second)
+	preNew := w113NewWI(t, inst, "w3new", "w3 o4b pre-reload unmapped", envelopeMicro())
+	preOut, preCode := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", preNew)
 	if preCode == 0 {
-		t.Fatalf("a claim over a yaml-declared-but-unmapped project was accepted: %q", preOut)
+		t.Fatalf("a claim of a project the mapping lacks was accepted: %q", preOut)
 	}
-	if !strings.Contains(preOut, "DAEMON-414") {
-		t.Fatalf("the pre-reload refusal must be the DAEMON-414 mapping yaml check; got %q", preOut)
+	if !strings.Contains(preOut, "DAEMON-412") || !strings.Contains(preOut, "w3new") {
+		t.Fatalf("the pre-reload refusal must be the DAEMON-412 placement check naming w3new; got %q", preOut)
 	}
 
 	// The reload adds the project: next-claim, no restart.
@@ -782,7 +791,7 @@ func TestW3ConfigReloadRemovalInFlightRefused(t *testing.T) {
 // TestW3ConfigReloadRemovalWithoutInFlight pins R12's second scenario: a
 // mapping removal with NO in-flight job succeeds, leaves the daemon
 // running, and takes effect at the next claim (a claim for the removed
-// project is refused DAEMON-414).
+// project is refused DAEMON-412).
 func TestW3ConfigReloadRemovalWithoutInFlight(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
@@ -811,13 +820,13 @@ func TestW3ConfigReloadRemovalWithoutInFlight(t *testing.T) {
 
 	// The removal took effect at the next claim: w3new is still declared
 	// by the workspace yaml but no longer mapped, so the claim is refused
-	// DAEMON-414 (the same check the pre-reload addition scenario uses).
+	// DAEMON-412 (the same check the pre-reload addition scenario uses).
 	wi := w113NewWI(t, inst, "w3new", "w3 r12 removal took effect", envelopeMicro())
 	out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", wi)
 	if code == 0 {
 		t.Fatalf("a claim for the removed project was accepted: %q", out)
 	}
-	if !strings.Contains(out, "DAEMON-412") && !strings.Contains(out, "DAEMON-414") {
+	if !strings.Contains(out, "DAEMON-412") {
 		t.Fatalf("the post-removal claim must be refused by the mapping check; got %q", out)
 	}
 	if !strings.Contains(out, "w3new") {

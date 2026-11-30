@@ -49,8 +49,11 @@ type validateReport struct {
 	Workspace string `json:"workspace,omitempty"`
 	LaneSet   string `json:"lane_set,omitempty"`
 	// UserLanes is the judged workspace's user lane root.
-	UserLanes string       `json:"user_lanes,omitempty"`
-	Lanes     []laneReport `json:"lanes"`
+	UserLanes string `json:"user_lanes,omitempty"`
+	// Cells names every Cell mapping the judged directory when several
+	// do (polyforge#291: the lane set is the directory's, one for all).
+	Cells []string     `json:"cells,omitempty"`
+	Lanes []laneReport `json:"lanes"`
 }
 
 // runWorkflowsValidate is `pf workflows validate` (args: what follows
@@ -78,7 +81,7 @@ func runWorkflowsValidate(ctx *Context, fs *flag.FlagSet, args []string) error {
 			return err
 		}
 	} else {
-		root, m, err := laneSetRoot(ctx)
+		root, m, cells, err := laneSetRoot(ctx)
 		if err != nil {
 			return fmt.Errorf("workflows validate: %w; pass lane directories", err)
 		}
@@ -88,7 +91,7 @@ func runWorkflowsValidate(ctx *Context, fs *flag.FlagSet, args []string) error {
 			}
 		}
 		set := workflow.ForWorkspace(root, ws)
-		rep.Workspace, rep.LaneSet, rep.UserLanes = ws, root, set.User
+		rep.Workspace, rep.LaneSet, rep.UserLanes, rep.Cells = ws, root, set.User, cells
 		lanes, err := set.Lanes()
 		if err != nil {
 			return fmt.Errorf("workflows validate: the lane set %s is unreadable: %w", root, err)
@@ -156,7 +159,7 @@ func validateLaneDirs(ctx *Context, dirs []string) ([]laneReport, error) {
 			out = append(out, reportLane(workflow.SetLane{Name: filepath.Base(filepath.Clean(d)), Dir: d, Lane: lane, Errors: errs}))
 			continue
 		}
-		root, _, err := laneSetRoot(ctx)
+		root, _, _, err := laneSetRoot(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("workflows validate: %s is a user lane of %s, judged over the built-in lanes: %w", d, ws, err)
 		}
@@ -229,20 +232,36 @@ func reportLane(sl workflow.SetLane) laneReport {
 // with the daemon down, and a NoConfigLoad verb's Cfg.Mapping is empty).
 // An unreadable routed mapping is the resolver's typed or loud refusal —
 // validate never judges user lanes against a mapping it could not read.
-func laneSetRoot(ctx *Context) (string, *mapping.Plan, error) {
+//
+// In a directory several Cells map (polyforge#291) the lane set is the
+// directory's — one for every Cell mapping it — so the cwd's ambiguity is
+// no refusal here: the judgement reads through the first candidate Cell
+// and cells names every Cell that maps the directory (nil otherwise).
+func laneSetRoot(ctx *Context) (string, *mapping.Plan, []string, error) {
 	m, _, err := ctx.routedCellPlanLocal()
+	fctx := ctx
+	var cells []string
 	if err != nil {
-		return "", nil, err
+		if ctx.ambiguity == nil {
+			return "", nil, nil, err
+		}
+		for _, c := range ctx.ambiguity.Candidates {
+			cells = append(cells, c.Profile)
+		}
+		fctx = ctx.forCell(cells[0])
+		if m, _, err = fctx.routedCellPlanLocal(); err != nil {
+			return "", nil, nil, err
+		}
 	}
-	if f := readDaemonFacts(ctx); f.reachable && f.workflowsDir != "" {
-		return f.workflowsDir, m, nil
+	if f := readDaemonFacts(fctx); f.reachable && f.workflowsDir != "" {
+		return f.workflowsDir, m, cells, nil
 	}
 	home, _ := os.UserHomeDir()
 	release := filepath.Join(DataDir(home), "release", "current", "workflows")
 	if st, err := os.Stat(release); err == nil && st.IsDir() {
-		return release, m, nil
+		return release, m, cells, nil
 	}
-	return "", nil, fmt.Errorf("no lane set — the daemon does not answer and no release is installed at %s", release)
+	return "", nil, nil, fmt.Errorf("no lane set — the daemon does not answer and no release is installed at %s", release)
 }
 
 // laneMissing is one work item a claim refuses because its lane is not in

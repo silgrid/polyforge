@@ -392,8 +392,10 @@ func TestDoctorWorkspaceYamlReportsUnknownStepKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, doc = doctorStatus(t, env, "--json", "doctor")
-	if st, detail := doctorFind(t, doc, "workspace yaml"); st != "fail" || !strings.Contains(detail, "ghost are not mapped to this workspace in cli.toml (it maps: polyforge)") {
-		t.Fatalf("unmapped project: %s %q, want fail naming it", st, detail)
+	// polyforge#291 D2: a project key no Cell maps in that directory
+	// governs nothing — a warn naming it, never the claim's refusal
+	if st, detail := doctorFind(t, doc, "workspace yaml"); st != "warn" || !strings.Contains(detail, ".polyforge.yaml: ghost") || !strings.Contains(detail, "no Cell of this machine maps in that directory") {
+		t.Fatalf("unmapped project: %s %q, want warn naming it", st, detail)
 	}
 
 	env = doctorServerConfig(t, srv.URL, "k", liveDaemonSocket(t, "m-old"), "polyforge")

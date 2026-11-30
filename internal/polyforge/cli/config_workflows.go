@@ -88,16 +88,19 @@ func stepsWritable(f daemonFacts) (bool, string) {
 }
 
 type workflowsDoc struct {
-	WorkflowsDir    string                    `json:"workflows_dir"`
-	DaemonReachable bool                      `json:"daemon_reachable"`
-	Reason          string                    `json:"reason"`
-	Workspace       *string                   `json:"workspace"`
-	Projects        []string                  `json:"projects"`
-	WriteCapable    bool                      `json:"write_capable"`
-	WriteReason     string                    `json:"write_reason"`
-	Task            map[string]effectiveChain `json:"task,omitempty"`
-	Bundles         []workflowBundle          `json:"bundles"`
-	BundleErrors    []workflowBundleError     `json:"bundle_errors"`
+	WorkflowsDir    string   `json:"workflows_dir"`
+	DaemonReachable bool     `json:"daemon_reachable"`
+	Reason          string   `json:"reason"`
+	Workspace       *string  `json:"workspace"`
+	Projects        []string `json:"projects"`
+	// ProjectCells names each project's Cell when several Cells map the
+	// --cwd directory (polyforge#291: Projects is then their union).
+	ProjectCells map[string]string         `json:"project_cells,omitempty"`
+	WriteCapable bool                      `json:"write_capable"`
+	WriteReason  string                    `json:"write_reason"`
+	Task         map[string]effectiveChain `json:"task,omitempty"`
+	Bundles      []workflowBundle          `json:"bundles"`
+	BundleErrors []workflowBundleError     `json:"bundle_errors"`
 }
 
 type workflowBundle struct {
@@ -178,31 +181,55 @@ func runWorkflows(ctx *Context, fs *flag.FlagSet, args []string) error {
 		return fmt.Errorf("workflows: unexpected arguments %v (only --cwd <dir>, or `validate`)", args)
 	}
 	doc := workflowsDoc{Projects: []string{}, Bundles: []workflowBundle{}, BundleErrors: []workflowBundleError{}}
+	factsCtx := ctx
 	if cwd := stringFlag(fs, "cwd"); cwd != "" {
 		abs, err := filepath.Abs(cwd)
 		if err != nil {
 			return fmt.Errorf("workflows: %w", err)
 		}
-		// The --cwd workspace resolves against the routed Cell's mapping
-		// (profile.go's routedCellPlanLocal), never the Host file's alone:
-		// a workspace mapped only in a named Cell's file answers through
-		// that Cell (polyforge#18).
-		plan, _, err := ctx.routedCellPlanLocal()
-		if err != nil {
-			return err
-		}
-		if ws := plan.MatchWorkspace(abs); ws != "" {
+		cands := ctx.dirCandidates(abs)
+		if len(cands) > 1 {
+			// a directory several Cells map (polyforge#291): its lane set
+			// is the directory's, and the projects are every Cell's there,
+			// each named with its Cell (project_cells)
+			ws := cands[0].Workspace
 			doc.Workspace = &ws
-			doc.Projects = append(doc.Projects, plan.ProjectsOf(ws)...)
+			doc.ProjectCells = map[string]string{}
+			for _, c := range cands {
+				for _, p := range c.Projects {
+					doc.Projects = append(doc.Projects, p)
+					doc.ProjectCells[p] = c.Profile
+				}
+			}
+			factsCtx = ctx.forCell(cands[0].Profile)
+		} else {
+			// The --cwd workspace resolves against the routed Cell's
+			// mapping (profile.go's routedCellPlanLocal), never the Host
+			// file's alone: a workspace mapped only in a named Cell's file
+			// answers through that Cell (polyforge#18).
+			plan, _, err := ctx.routedCellPlanLocal()
+			if err != nil && ctx.ambiguity != nil && len(cands) == 1 {
+				// the process cwd is a shared directory and --cwd is not:
+				// the --cwd directory's own Cell answers
+				factsCtx = ctx.forCell(cands[0].Profile)
+				plan, _, err = factsCtx.routedCellPlanLocal()
+			}
+			if err != nil {
+				return err
+			}
+			if ws := plan.MatchWorkspace(abs); ws != "" {
+				doc.Workspace = &ws
+				doc.Projects = append(doc.Projects, plan.ProjectsOf(ws)...)
+			}
 		}
 	}
 	ws := ""
 	if doc.Workspace != nil {
 		ws = *doc.Workspace
 	}
-	fms := fillWorkflows(&doc, readDaemonFacts(ctx), ws)
+	fms := fillWorkflows(&doc, readDaemonFacts(factsCtx), ws)
 	if doc.Workspace != nil && doc.WorkflowsDir != "" {
-		cfg, err := workspace.Load(*doc.Workspace, doc.Projects)
+		cfg, err := workspace.Load(*doc.Workspace)
 		if err != nil {
 			doc.Reason = err.Error()
 		} else {

@@ -85,7 +85,8 @@ workspace source (polyforge#113): the config reference's
 A named Cell maps its own workspaces in its own `cli-<profile>.toml`
 (the config reference's
 [Host and Cells section](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml));
-two Cells never map the same or nested workspace.
+two Cells may map the same directory only with disjoint projects, and
+never a workspace strictly inside another Cell's.
 
 ### Daemon knobs
 

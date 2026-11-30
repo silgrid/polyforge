@@ -93,7 +93,7 @@ func TestTierPrecedence(t *testing.T) {
 
 func TestTiersSection(t *testing.T) {
 	ws := writeYaml(t, "tiers:\n  e2e:\n    cheap: { models: [\"pi:prov/glm\"] }\n    mid: { models: [] }\n")
-	cfg, err := Load(ws, nil)
+	cfg, err := Load(ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,13 +109,10 @@ func TestTiersSection(t *testing.T) {
 		{"an unprefixed candidate", "tiers:\n  e2e:\n    cheap: { models: [glm] }\n", "tiers.e2e.cheap.models[0]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if _, err := Load(writeYaml(t, c.yaml), nil); err == nil || !strings.Contains(err.Error(), c.needle) {
+			if _, err := Load(writeYaml(t, c.yaml)); err == nil || !strings.Contains(err.Error(), c.needle) {
 				t.Fatalf("want a refusal naming %q, got %v", c.needle, err)
 			}
 		})
-	}
-	if _, err := Load(writeYaml(t, "tiers:\n  elsewhere:\n    cheap: { models: [pi:a] }\n"), []string{"e2e"}); err == nil || !strings.Contains(err.Error(), "elsewhere") {
-		t.Fatalf("a project the workspace does not map is refused: %v", err)
 	}
 }
 

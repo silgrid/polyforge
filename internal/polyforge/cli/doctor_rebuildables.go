@@ -58,7 +58,7 @@ type gcCandidate struct {
 // probe-passing declared directories, listing each removed path with
 // the declaration's ref and commit.
 func rebuildablesCheck(r *doctorRun, dataDir string) (string, string) {
-	dirs, errs := scanRetainedDirs(dataDir, r.present)
+	dirs, errs := scanRetainedDirs(dataDir, r.present, r.ownsCapsule)
 	live := map[string]bool{}
 	for _, j := range r.status.Jobs {
 		live[j.WorkItemID] = true

@@ -94,6 +94,7 @@ func fileAnalysis(ctx *Context, args []string) error {
 	if len(args) != 2 {
 		return fmt.Errorf("file analysis: expected `confirm <id>` or `redo <id>` — the owner's confirmation of the auto-scheduled analysis, or a re-scheduling of a stale one (see `pf help file`)")
 	}
+	ctx.bindRef(args[1]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 	switch args[0] {
 	case "confirm":
 		return fileAnalysisConfirm(ctx, args[1])
@@ -197,7 +198,21 @@ func requiredProjectFlagErrorIn(file string) string {
 // exactly ONE project answers it — the create proceeds as if --project
 // had been passed. Every other shape asks for --project; inference never
 // ambient-picks (the #113 principle).
+//
+// A directory several Cells map (polyforge#291; no --profile/PF_PROFILE
+// naming one) infers over the union of the projects every such Cell maps
+// there: exactly one is the answer (and then names its Cell), any other
+// count asks for --project listing each project with its Cell.
 func inferProjectFromCwd(ctx *Context) (string, error) {
+	if ctx.Step == "" && ctx.Task == "" && !ctx.explicitProfile() {
+		if idx, err := ctx.hostIndex(); err == nil {
+			if cwd, err := osGetwd(); err == nil {
+				if cands := cellcfg.Candidates(idx, cwd); len(cands) > 1 {
+					return inferAcrossCells(cwd, cands)
+				}
+			}
+		}
+	}
 	plan, file, err := ctx.routedCellMapping()
 	if err != nil {
 		return "", fmt.Errorf("file create: %w", err)
@@ -225,6 +240,24 @@ func inferProjectFromCwd(ctx *Context) (string, error) {
 	return projects[0], nil
 }
 
+// inferAcrossCells is the file-create inference in a directory several
+// Cells map: the one project of the union, or the required-flag error
+// naming every project and its Cell.
+func inferAcrossCells(cwd string, cands []cellcfg.CwdCandidate) (string, error) {
+	var pairs []string
+	project := ""
+	for _, c := range cands {
+		for _, p := range c.Projects {
+			pairs = append(pairs, fmt.Sprintf("%s (Cell %s)", p, c.Profile))
+			project = p
+		}
+	}
+	if len(pairs) == 1 {
+		return project, nil
+	}
+	return "", fmt.Errorf("file create: --project is required — the working directory %s is a workspace of %d Cells mapping %d project(s) there (%s); pass --project explicitly, it names the Cell too (no default is invented)", cwd, len(cands), len(pairs), strings.Join(pairs, ", "))
+}
+
 // requireMappedProject validates a placement verb's --project (file
 // create, recall, remember) against the [workspace] mapping of the Cell
 // the invocation routes to (polyforge#113; polyforge#17: the routed
@@ -234,6 +267,9 @@ func inferProjectFromCwd(ctx *Context) (string, error) {
 // and pointing at the [workspace] shape and `pf doctor` — and nothing
 // is sent to aihub.
 func requireMappedProject(ctx *Context, verb, project string) error {
+	// the named project tells the Cells of a shared directory apart
+	// (polyforge#291); bound before the first resolution
+	ctx.bindProject(project)
 	plan, file, err := ctx.routedCellMapping()
 	if err != nil {
 		return fmt.Errorf("%s: %w", verb, err)
@@ -606,6 +642,8 @@ func fileDep(ctx *Context, args []string) error {
 			return fmt.Errorf("file dep %s: expected <blocking> <blocked> (\"A blocks B\" is `pf file dep %s A B`)", sub, sub)
 		}
 		blocking, blocked := rest[0], rest[1]
+		ctx.bindRef(blocking) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
+		ctx.bindRef(blocked)
 		if sub == "add" {
 			raw, err = ctx.aihub().AddBlocksDependency(blocking, blocked)
 		} else {
@@ -623,6 +661,7 @@ func fileDep(ctx *Context, args []string) error {
 			return fmt.Errorf("file dep list: expected exactly one work item id")
 		}
 		self = rest[0]
+		ctx.bindRef(self) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		if raw, err = ctx.aihub().DependenciesRaw(self); err != nil {
 			return err
 		}
@@ -689,6 +728,7 @@ func fileEdit(ctx *Context, args []string) error {
 	if id == "" {
 		return fmt.Errorf("file edit: work item id required")
 	}
+	ctx.bindRef(id) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 	// polyforge#77: aihub only clears parent_id (re-parenting is
 	// IMMUTABLE); a non-empty value is refused here, before the wire.
 	if parent.IsSet() && parent.Val() != "" {
@@ -757,6 +797,7 @@ func fileComment(ctx *Context, args []string) error {
 	if len(rest) != 1 {
 		return fmt.Errorf("file comment: expected exactly one work item id")
 	}
+	ctx.bindRef(rest[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 	if !body.IsSet() {
 		return fmt.Errorf("file comment: --body is required")
 	}
@@ -789,6 +830,7 @@ func fileShow(ctx *Context, args []string) error {
 	if len(rest) != 1 {
 		return fmt.Errorf("file show: expected exactly one work item id")
 	}
+	ctx.bindRef(rest[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 	raw, err := ctx.aihub().GetWorkItemRaw(rest[0])
 	if err != nil {
 		return err
@@ -1001,12 +1043,21 @@ var cmdQueue = &Command{
 				"(they filter the default list mode only)")
 		}
 		proj := stringFlag(fs, "project")
+		ctx.bindProject(proj) // --project names its Cell in a shared directory (polyforge#291)
 		// polyforge#18: the mapping this verb merges over, marks against and
 		// names in its empty-mapping refusal is the routed Cell's
 		// (profile.go's routedCellMapping), never the Host file's alone —
 		// a named Cell's queue never silently lists another Cell's
 		// projects. An unreadable routed mapping is a loud refusal, exactly
 		// like the placement verbs'.
+		if proj == "" {
+			// polyforge#291: in a directory several Cells map, the
+			// project-less queue lists every one of them, each row naming
+			// its Cell
+			if cells := ctx.candidateCells(); len(cells) > 1 {
+				return queueAcrossCells(ctx, cells, boolFlag(fs, "ready"), filter)
+			}
+		}
 		plan, mapFile, err := ctx.routedCellMapping()
 		if err != nil {
 			return err
@@ -1057,6 +1108,80 @@ var cmdQueue = &Command{
 // coverage is worse than none. Determinism: mapping declaration order,
 // then the server's own order within each project.
 func queueMerged(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.WorkItemFilter) error {
+	items, err := queueItems(ctx, m, ready, filter)
+	if err != nil {
+		return err
+	}
+	if ctx.JSON {
+		// ONE merged document; lanes_missing lists the queued items a
+		// claim refuses because their lane is not in the daemon's lane
+		// set (WFC-123; absent when there is none or the daemon is down).
+		doc := struct {
+			Items        []WIView      `json:"items"`
+			Total        int           `json:"total"`
+			LanesMissing []laneMissing `json:"lanes_missing,omitempty"`
+		}{Items: items, Total: len(items), LanesMissing: queueMissingLanes(ctx, m, items)}
+		if b, err := json.Marshal(doc); err == nil {
+			ctx.Out(b)
+		}
+		return nil
+	}
+	fmt.Fprintf(ctx.Stdout, "%d work item(s)\n", len(items))
+	renderWITable(ctx.Stdout, items)
+	renderMissingLanes(ctx, m, items)
+	return nil
+}
+
+// queueAcrossCells is queue without --project in a directory several
+// Cells map (polyforge#291): each candidate Cell's merged list (every
+// project its mapping carries, through its own connection), in Cell
+// order, each row naming its Cell — the CELL column, and `cell` on every
+// --json item. A Cell whose mapping is empty contributes nothing; a
+// Cell's read failure fails the verb naming the Cell.
+func queueAcrossCells(ctx *Context, cells []string, ready bool, filter aihubclient.WorkItemFilter) error {
+	var items []WIView
+	var missing []laneMissing
+	for _, profile := range cells {
+		cctx := ctx.forCell(profile)
+		m, _, err := cctx.routedCellMapping()
+		if err != nil {
+			return fmt.Errorf("queue: Cell %s: %w", profile, err)
+		}
+		if m.Empty() {
+			continue
+		}
+		got, err := queueItems(cctx, m, ready, filter)
+		if err != nil {
+			return fmt.Errorf("queue: Cell %s: %w", profile, err)
+		}
+		for i := range got {
+			got[i].Cell = profile
+		}
+		items = append(items, got...)
+		missing = append(missing, queueMissingLanes(cctx, m, got)...)
+	}
+	if ctx.JSON {
+		doc := struct {
+			Items        []WIView      `json:"items"`
+			Total        int           `json:"total"`
+			LanesMissing []laneMissing `json:"lanes_missing,omitempty"`
+		}{Items: items, Total: len(items), LanesMissing: missing}
+		if b, err := json.Marshal(doc); err == nil {
+			ctx.Out(b)
+		}
+		return nil
+	}
+	fmt.Fprintf(ctx.Stdout, "%d work item(s) across Cells %s\n", len(items), strings.Join(cells, ", "))
+	renderWITable(ctx.Stdout, items)
+	if len(missing) > 0 {
+		fmt.Fprintf(ctx.Stdout, "\n%s\n", missingLanesText(missing))
+	}
+	return nil
+}
+
+// queueItems reads the merged list of every project of m through ctx's
+// Cell (queueMerged's read half), marked for interaction.
+func queueItems(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.WorkItemFilter) ([]WIView, error) {
 	projects := m.Projects()
 	var items []WIView
 	for _, p := range projects {
@@ -1083,11 +1208,11 @@ func queueMerged(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.W
 			raw, err = ctx.aihub().ListWorkItemsFilteredRaw(filter)
 		}
 		if err != nil {
-			return fmt.Errorf("queue: project %s: %w", p, err)
+			return nil, fmt.Errorf("queue: project %s: %w", p, err)
 		}
 		var l itemList[WIView]
 		if err := json.Unmarshal(raw, &l); err != nil {
-			return fmt.Errorf("queue: project %s: %w", p, err)
+			return nil, fmt.Errorf("queue: project %s: %w", p, err)
 		}
 		items = append(items, l.Items...)
 	}
@@ -1096,24 +1221,7 @@ func queueMerged(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.W
 	// auto-pull wave skips it): the STATUS cell, acceptance_missing and
 	// analysis_missing — judged through the routed Cell's mapping m.
 	markNeedsInteraction(items, laneResolver(readDaemonFacts(ctx), m))
-	if ctx.JSON {
-		// ONE merged document; lanes_missing lists the queued items a
-		// claim refuses because their lane is not in the daemon's lane
-		// set (WFC-123; absent when there is none or the daemon is down).
-		doc := struct {
-			Items        []WIView      `json:"items"`
-			Total        int           `json:"total"`
-			LanesMissing []laneMissing `json:"lanes_missing,omitempty"`
-		}{Items: items, Total: len(items), LanesMissing: queueMissingLanes(ctx, m, items)}
-		if b, err := json.Marshal(doc); err == nil {
-			ctx.Out(b)
-		}
-		return nil
-	}
-	fmt.Fprintf(ctx.Stdout, "%d work item(s)\n", len(items))
-	renderWITable(ctx.Stdout, items)
-	renderMissingLanes(ctx, m, items)
-	return nil
+	return items, nil
 }
 
 // queueMissingLanes answers the queued items of items bound to a lane
@@ -1150,6 +1258,7 @@ var cmdCancel = &Command{
 		if len(args) != 1 {
 			return fmt.Errorf("cancel: expected exactly one work item id")
 		}
+		ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		raw, err := ctx.aihub().CancelWorkItem(args[0])
 		if err != nil {
 			return err

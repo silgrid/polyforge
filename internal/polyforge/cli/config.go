@@ -35,6 +35,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/polyforge/cellcfg"
 	"github.com/silgrid/polyforge/internal/polyforge/mapping"
 	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
@@ -1079,6 +1080,18 @@ func LoadHostSet(hostPath string) (*HostSet, error) {
 	if err != nil {
 		return nil, err
 	}
+	set, err := loadNamedCells(hostPath, host)
+	if err != nil {
+		return nil, err
+	}
+	set.applyConflicts()
+	return set, nil
+}
+
+// loadNamedCells builds the Host set over a loaded Host config: every named
+// Cell file next to hostPath, each judged on its own (its name, its parse,
+// its completeness). The cross-Cell conflict rules are the caller's.
+func loadNamedCells(hostPath string, host Config) (*HostSet, error) {
 	set := &HostSet{HostPath: hostPath, Dir: filepath.Dir(hostPath), Host: host}
 	files, err := cellcfg.Discover(set.Dir)
 	if err != nil {
@@ -1100,7 +1113,6 @@ func LoadHostSet(hostPath string) (*HostSet, error) {
 		}
 		set.Cells = append(set.Cells, c)
 	}
-	set.applyConflicts()
 	return set, nil
 }
 
@@ -1167,20 +1179,99 @@ func cellCompleteness(cfg Config, path string) string {
 // Cell or with another named Cell invalid (cellcfg.Conflicts: load-order
 // independent, every party of a named/named conflict).
 func (s *HostSet) applyConflicts() {
-	def := &cellcfg.Party{Profile: cellcfg.DefaultProfile, Server: s.Host.Server, Workspaces: s.Host.Mapping.Workspaces()}
-	var named []cellcfg.Party
-	for _, c := range s.Cells {
-		if c.Invalid != "" {
-			continue
-		}
-		named = append(named, cellcfg.Party{Profile: c.Profile, Server: c.Cfg.Server, Workspaces: c.Cfg.Mapping.Workspaces()})
-	}
+	def, named := s.parties()
 	bad := cellcfg.Conflicts(def, named)
 	for i := range s.Cells {
 		if why, ok := bad[s.Cells[i].Profile]; ok {
 			s.Cells[i].Invalid = why
 		}
 	}
+}
+
+// parties answers the conflict rules' parties: the default Cell (the Host
+// file) and every named Cell valid on its own, before any conflict is
+// applied.
+func (s *HostSet) parties() (*cellcfg.Party, []cellcfg.Party) {
+	def := &cellcfg.Party{Profile: cellcfg.DefaultProfile, Server: s.Host.Server, Workspaces: MappedWorkspaces(s.Host.Mapping)}
+	var named []cellcfg.Party
+	for _, c := range s.Cells {
+		if c.Invalid != "" {
+			continue
+		}
+		named = append(named, cellcfg.Party{Profile: c.Profile, Server: c.Cfg.Server, Workspaces: MappedWorkspaces(c.Cfg.Mapping)})
+	}
+	return def, named
+}
+
+// mappingWriteConflict refuses a write of the Cell file at path that would
+// give its Cell a workspace conflict with another Cell of the Host set on
+// disk (polyforge#291): one directory where both map a project, or a
+// workspace strictly inside the other's. It runs before the bytes land, so
+// a refused write leaves every file untouched — the Host start and a
+// named Cell's reload would otherwise find the conflict after the fact and
+// invalidate a Cell (the default Cell is the baseline). before and after
+// are the file's mapping as it is and as the write leaves it; only a clash
+// after has and before lacks is refused, so a write that removes part of
+// an existing conflict, or leaves one it did not add, passes. The file's
+// role comes from its name (a cli-<profile>.toml is that named Cell,
+// any other file a Host file whose named Cells sit beside it); the other
+// Cells are the parties the Host set's conflict rules compare (a named
+// Cell invalid on its own is not one). The refusal is DAEMON-409, the
+// code and wording of the default Cell's reload refusal.
+func mappingWriteConflict(path string, before, after *mapping.Plan) error {
+	if before.Equal(after) || after == nil || after.Empty() {
+		return nil
+	}
+	profile, cellFile := cellcfg.ProfileOfFile(filepath.Base(path))
+	if !cellFile || filepath.Base(path) == cellcfg.HostFileName {
+		profile = cellcfg.DefaultProfile
+	}
+	hostPath, host := path, Config{}
+	if profile != cellcfg.DefaultProfile {
+		hostPath = filepath.Join(filepath.Dir(path), cellcfg.HostFileName)
+		h, err := LoadFileConfig(hostPath)
+		if err != nil {
+			return fmt.Errorf("config: the Host file does not load, so the [workspace] mapping of %s cannot be judged against the default Cell's — nothing was written: %w", path, err)
+		}
+		host = h
+	}
+	set, err := loadNamedCells(hostPath, host)
+	if err != nil {
+		return fmt.Errorf("config: the Cell files beside %s do not load, so the [workspace] mapping of %s cannot be judged against the other Cells' — nothing was written: %w", hostPath, path, err)
+	}
+	def, named := set.parties()
+	others := named
+	if profile != cellcfg.DefaultProfile {
+		others = []cellcfg.Party{*def}
+		for _, p := range named {
+			if p.Profile != profile {
+				others = append(others, p)
+			}
+		}
+	}
+	old, cur := MappedWorkspaces(before), MappedWorkspaces(after)
+	var why []string
+	for _, o := range others {
+		had := map[cellcfg.Clash]bool{}
+		for _, c := range cellcfg.WorkspaceClashes(old, o.Workspaces) {
+			had[c] = true
+		}
+		var added []cellcfg.Clash
+		for _, c := range cellcfg.WorkspaceClashes(cur, o.Workspaces) {
+			if !had[c] {
+				added = append(added, c)
+			}
+		}
+		if len(added) > 0 {
+			why = append(why, fmt.Sprintf("Cell %s: %s", o.Profile, strings.Join(cellcfg.ClashReasons(added), "; ")))
+		}
+	}
+	if len(why) == 0 {
+		return nil
+	}
+	return &api.Error{Code: api.ErrDaemonConflict, Detail: fmt.Sprintf(
+		"config: the [workspace] mapping of %s (Cell %s) would conflict with another Cell — %s; nothing was written: a directory may be a workspace of several Cells only with disjoint projects, and no Cell's workspace may lie inside another Cell's",
+		path, profile, strings.Join(why, "; "))}
 }
 
 // Cell answers a profile's config from the set: the Host file's for
@@ -1206,17 +1297,39 @@ func (s *HostSet) CellPath(profile string) string {
 // DiskIndex is the workspace index built from the files on disk (the local
 // verbs' fallback when no Host answers; business never routes from it).
 func (s *HostSet) DiskIndex() []cellcfg.IndexEntry {
-	var out []cellcfg.IndexEntry
-	for _, ws := range s.Host.Mapping.Workspaces() {
-		out = append(out, cellcfg.IndexEntry{Profile: cellcfg.DefaultProfile, Workspace: ws})
-	}
+	out := IndexOf(cellcfg.DefaultProfile, s.Host.Mapping)
 	for _, c := range s.Cells {
 		if c.Invalid != "" {
 			continue
 		}
-		for _, ws := range c.Cfg.Mapping.Workspaces() {
-			out = append(out, cellcfg.IndexEntry{Profile: c.Profile, Workspace: ws})
-		}
+		out = append(out, IndexOf(c.Profile, c.Cfg.Mapping)...)
+	}
+	return out
+}
+
+// MappedWorkspaces answers a mapping's workspaces with their projects, in
+// declaration order (the conflict rules' face of a Cell's mapping).
+func MappedWorkspaces(m *mapping.Plan) []cellcfg.WorkspaceProjects {
+	var out []cellcfg.WorkspaceProjects
+	if m == nil {
+		return nil
+	}
+	for _, ws := range m.Workspaces() {
+		out = append(out, cellcfg.WorkspaceProjects{Path: ws, Projects: m.ProjectsOf(ws)})
+	}
+	return out
+}
+
+// IndexOf answers one Cell's rows of the workspace index: each mapped
+// workspace and the projects the Cell maps there (GET /profiles and the
+// disk index share it).
+func IndexOf(profile string, m *mapping.Plan) []cellcfg.IndexEntry {
+	var out []cellcfg.IndexEntry
+	if m == nil {
+		return nil
+	}
+	for _, ws := range m.Workspaces() {
+		out = append(out, cellcfg.IndexEntry{Profile: profile, Workspace: ws, Projects: m.ProjectsOf(ws)})
 	}
 	return out
 }

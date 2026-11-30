@@ -39,6 +39,7 @@ The argument is the work item id (`wi_` + random chars) or its slug.
 | `CORE-409` | The work item is running (an active execution) | It is being executed — use `pause`/`wrap` on the machine that runs it, not cancel. |
 | `AUTH-403` | The caller is not the reporter, a project maintainer or an admin (nor, on a blocked work item, the holding machine's current operator — the detail names that machine when one is recorded) | Ask the task owner, a maintainer or the named machine's operator. |
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was canceled. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 
 Canceling a **paused** work item needs nothing from the machine that paused
 it: its daemon notices the cancel at its next session check (within ~30s) and

@@ -210,6 +210,10 @@ type WIView struct {
 	// releases, so the parent waits until a human retries or detaches
 	// the child — it needs interaction.
 	ChildFailed bool `json:"child_failed,omitempty"`
+	// Cell is set by pf queue (never by the server) when it lists every
+	// Cell of a directory several Cells map (polyforge#291): the Cell
+	// the row's work item belongs to (a CELL column).
+	Cell string `json:"cell,omitempty"`
 }
 
 // acceptanceMissingLabel is the STATUS-cell mark of an AcceptanceMissing
@@ -378,6 +382,12 @@ func renderWITable(w io.Writer, items []WIView) {
 			landing = true
 		}
 	}
+	celled := false
+	for _, it := range items {
+		if it.Cell != "" {
+			celled = true
+		}
+	}
 	rows := make([][]string, 0, len(items))
 	for _, it := range items {
 		row := wiRow(it)
@@ -392,6 +402,9 @@ func renderWITable(w io.Writer, items []WIView) {
 		if len(insert) > 0 {
 			row = append(append(row[:last:last], insert...), row[last])
 		}
+		if celled {
+			row = append([]string{orDash(it.Cell)}, row...)
+		}
 		rows = append(rows, row)
 	}
 	headers := []string{"SLUG", "PROJECT", "STATUS", "SESSION", "PRIORITY", "BUNDLE", "GOAL"}
@@ -400,6 +413,9 @@ func renderWITable(w io.Writer, items []WIView) {
 	}
 	if waiting {
 		headers = append(headers[:len(headers)-1], "WAITING-FOR", "GOAL")
+	}
+	if celled {
+		headers = append([]string{"CELL"}, headers...)
 	}
 	printTable(w, headers, rows)
 }

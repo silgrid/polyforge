@@ -28,7 +28,7 @@ func lightFallbacksCheck(r *doctorRun) (string, string) {
 	if len(r.present) == 0 {
 		return "skip", "no mapped workspace directory exists"
 	}
-	if note := lightFallbackNote(r.present); note != "" {
+	if note := lightFallbackNote(r.present, r.ownsCapsule); note != "" {
 		return "pass", note
 	}
 	return "pass", "no live capsule's latest light verification ran full"
@@ -84,7 +84,9 @@ func lightFallbackKind(reason string) string {
 // full and answers the note naming their reasons by category ("" when none
 // did). An unreadable or unparsable result.json is
 // skipped; a light run that ran full with no tier.reasons is `unexplained`.
-func lightFallbackNote(wss []string) string {
+// Of a workspace several Cells map (polyforge#291) only the capsules owns
+// attributes to this Cell count (nil owns every capsule).
+func lightFallbackNote(wss []string, owns func(ws, project string) bool) string {
 	capsules := 0
 	kinds := map[string]int{}
 	for _, ws := range wss {
@@ -96,6 +98,9 @@ func lightFallbackNote(wss []string) string {
 		for _, e := range entries {
 			if !e.IsDir() || strings.Contains(e.Name(), ".quarantined.") {
 				continue
+			}
+			if owns != nil && !owns(ws, capsuleProject(filepath.Join(root, e.Name()))) {
+				continue // another Cell's capsule in a shared workspace
 			}
 			runs := filepath.Join(root, e.Name(), filepath.FromSlash("runtime-state/verify"))
 			latest := -1

@@ -168,6 +168,14 @@ type Config struct {
 	// ConfigPath on its own): the Host binds the Host file for default and
 	// the named file over the Host keys for a named Cell.
 	LoadFile func() (cli.Config, error)
+	// CrossCellConflict answers why a proposed mapping of this Cell would
+	// conflict with another serving Cell of the Host ("" = it would not):
+	// the cellcfg conflict rules — a strict ancestor across Cells, or one
+	// directory mapped by two Cells with a shared project (polyforge#291).
+	// The Host binds it for the default Cell, whose reload is not a
+	// LoadHostSet (a named Cell's reload is, and its conflicts invalidate
+	// it there); nil = no other Cell to judge against.
+	CrossCellConflict func(proposed *mapping.Plan) string
 	// CellTargetsSrc answers every serving Cell's target facts
 	// (runtime.CellTarget; polyforge#76), read live at every derivation:
 	// the Host binds its registry lookup, so a Cell added, removed or

@@ -63,7 +63,11 @@ per profile: `printf '%s\n' "$KEY" | pf cell add <name> --server <url>
 list` shows it), `pf --profile <name> …` addresses it, `pf cell repair
 <name>` retries a fixed file and `pf cell remove <name>` stops it (refused
 while it holds work; its state is kept — restoring the same name must
-point at the same AIHub, another AIHub needs a new name). Every AIHub business command — `pf file`,
+point at the same AIHub, another AIHub needs a new name). Two Cells may
+map the same workspace directory when their projects there are disjoint;
+a command run there names its project (`--project`, a `<project>#<seq>`
+reference) or its Cell (`--profile`), else it is refused `DAEMON-400`
+with nothing sent. Every AIHub business command — `pf file`,
 `pf queue`, `pf recall`, `pf projects`, … — goes through the running daemon
 to the Cell's configured connection, so the daemon must be up for them;
 `pf config`, `pf init`, `pf profile` and `pf doctor` work without it. With

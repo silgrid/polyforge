@@ -147,6 +147,7 @@ func taskSpawn(ctx *Context, fs *flag.FlagSet, args []string) error {
 	if strings.ContainsAny(project, "/\\") || strings.HasPrefix(project, ".") || strings.HasPrefix(project, "~") {
 		return fmt.Errorf("task spawn: %q is a filesystem path; the only selector is --project <name> of a project mapped on this daemon", project)
 	}
+	ctx.bindProject(project) // --project names its Cell in a shared directory (polyforge#291)
 	prompt := strings.TrimSpace(strings.Join(args, " "))
 	if prompt == "" {
 		return fmt.Errorf("task spawn: a prompt is required")
@@ -182,6 +183,9 @@ func taskSpawn(ctx *Context, fs *flag.FlagSet, args []string) error {
 }
 
 func taskList(ctx *Context) error {
+	if cells := ctx.candidateCells(); len(cells) > 1 {
+		return taskListAcrossCells(ctx, cells)
+	}
 	raw, err := ctx.daemon().TaskList()
 	if err != nil {
 		return err
@@ -195,6 +199,47 @@ func taskList(ctx *Context) error {
 			rows = append(rows, []string{t.ID, t.Project, string(t.State), t.Age(now).Truncate(time.Second).String()})
 		}
 		printTable(ctx.Stdout, []string{"ID", "PROJECT", "STATE", "AGE"}, rows)
+	})
+	return nil
+}
+
+// taskListAcrossCells is task list in a directory several Cells map
+// (polyforge#291): every candidate Cell's tasks, in Cell order, each row
+// naming its Cell (a CELL column; `cell` on every --json task).
+func taskListAcrossCells(ctx *Context, cells []string) error {
+	type cellTask struct {
+		task.Task
+		Cell string `json:"cell"`
+	}
+	doc := struct {
+		Tasks []cellTask `json:"tasks"`
+	}{Tasks: []cellTask{}}
+	for _, profile := range cells {
+		raw, err := ctx.forCell(profile).daemon().TaskList()
+		if err != nil {
+			return fmt.Errorf("task list: Cell %s: %w", profile, err)
+		}
+		var one struct {
+			Tasks []task.Task `json:"tasks"`
+		}
+		if err := json.Unmarshal(raw, &one); err != nil {
+			return fmt.Errorf("task list: Cell %s: %w", profile, err)
+		}
+		for _, t := range one.Tasks {
+			doc.Tasks = append(doc.Tasks, cellTask{t, profile})
+		}
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	ctx.finish(raw, func() {
+		rows := make([][]string, 0, len(doc.Tasks))
+		now := time.Now()
+		for _, t := range doc.Tasks {
+			rows = append(rows, []string{t.Cell, t.ID, t.Project, string(t.State), t.Age(now).Truncate(time.Second).String()})
+		}
+		printTable(ctx.Stdout, []string{"CELL", "ID", "PROJECT", "STATE", "AGE"}, rows)
 	})
 	return nil
 }

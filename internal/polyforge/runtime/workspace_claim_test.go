@@ -129,7 +129,6 @@ func TestWorkspaceYamlRefusalFamilies(t *testing.T) {
 		{"retired workflow_defaults section", "workflow_defaults:\n  model_candidates: [pi:a]\n"},
 		{"legacy top-level models (pre-#169 shape)", "models:\n  proj:\n    default: [a]\n"},
 		{"unknown harness", "steps:\n  proj:\n    default: { models: [pi:a], harness: codex }\n"},
-		{"project not mapped to this workspace", "steps:\n  proj:\n    default: { models: [pi:a] }\n  ghost:\n    default: { models: [pi:b] }\n"},
 		{"empty project entry", "steps:\n  proj:\n"},
 		{"empty model id", "steps:\n  proj:\n    default: { models: [\"\"] }\n"},
 		{"scalar instead of list", "steps:\n  proj:\n    default: a\n"},
@@ -152,6 +151,29 @@ func TestWorkspaceYamlRefusalFamilies(t *testing.T) {
 				t.Fatalf("%s: the refused claim materialized a capsule", c.name)
 			}
 		})
+	}
+}
+
+// TestWorkspaceYamlOtherProjectKeysDoNotRefuseTheClaim (polyforge#291
+// D2): a project key this Cell does not map in the directory — another
+// Cell's project in a shared workspace, or no Cell's — refuses nothing;
+// the claim reads its own project's keys only.
+func TestWorkspaceYamlOtherProjectKeysDoNotRefuseTheClaim(t *testing.T) {
+	hub := newFakeHub()
+	r, ws, _ := newWorkspaceTestRuntime(t, hub, "proj")
+	writeWorkspaceYaml(t, ws, "steps:\n  proj:\n    default: { models: [pi:a] }\n  other-cells-project:\n    default: { models: [pi:b] }\n")
+	cfg, err := r.LoadWorkspace("proj")
+	if err != nil {
+		t.Fatalf("another project's keys must not refuse the claim: %v", err)
+	}
+	if got := cfg.Models["proj"]["default"]; len(got) != 1 || got[0] != "pi:a" {
+		t.Fatalf("the claim's own project keys must load: %v", got)
+	}
+	if err := r.Start(context.Background(), "wi_w291other", StartOpts{}); err != nil {
+		t.Fatalf("the claim must run: %v", err)
+	}
+	if err := r.Stop(context.Background(), "wi_w291other", protocol.FinishWrapped); err != nil {
+		t.Fatalf("Stop: %v", err)
 	}
 }
 

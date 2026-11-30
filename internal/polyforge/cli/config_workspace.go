@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 
 	"github.com/silgrid/polyforge/internal/common/workflow"
+	"github.com/silgrid/polyforge/internal/polyforge/cellcfg"
 	"github.com/silgrid/polyforge/internal/polyforge/workspace"
 )
 
@@ -42,6 +43,34 @@ func runConfigWorkspace(ctx *Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("config workspace: %w", err)
 	}
+	if cands := ctx.dirCandidates(abs); len(cands) > 1 && !ctx.cfgScope.host {
+		// a directory several Cells map (polyforge#291): one yaml, every
+		// Cell's projects there, each named with its Cell (project_cells)
+		var projects []string
+		cells := map[string]string{}
+		for _, c := range cands {
+			for _, p := range c.Projects {
+				projects = append(projects, p)
+				cells[p] = c.Profile
+			}
+		}
+		out, err := readWorkspaceConfig(ctx.forCell(cands[0].Profile), cands[0].Workspace, projects)
+		if err != nil {
+			return err
+		}
+		out["project_cells"] = cells
+		return emitJSON(ctx, out)
+	}
+	if ctx.ambiguity != nil {
+		// the process cwd is a shared directory and --cwd is not: no
+		// scope was selected, so the --cwd directory's own Cell answers
+		if cands := ctx.dirCandidates(abs); len(cands) == 1 {
+			ctx = ctx.forCell(cands[0].Profile)
+			ctx.cfgScope = configScope{path: filepath.Join(filepath.Dir(DefaultConfigPath()), cellcfg.CellFileName(cands[0].Profile)), profile: cands[0].Profile}
+		} else {
+			return emitJSON(ctx, map[string]any{"mapped": false, "workspace": nil, "yaml": nil, "steps": nil, "steps_complete": false})
+		}
+	}
 	v, err := loadConfigView(ctx)
 	if err != nil {
 		return err
@@ -50,7 +79,7 @@ func runConfigWorkspace(ctx *Context, args []string) error {
 	if ws == "" {
 		return emitJSON(ctx, map[string]any{"mapped": false, "workspace": nil, "yaml": nil, "steps": nil, "steps_complete": false})
 	}
-	out, err := readWorkspaceConfig(ctx, v, ws)
+	out, err := readWorkspaceConfig(ctx, ws, v.eff.Mapping.ProjectsOf(ws))
 	if err != nil {
 		return err
 	}
@@ -68,10 +97,9 @@ type workspaceValue struct {
 	Schema map[string]any `json:"schema,omitempty"`
 }
 
-func readWorkspaceConfig(ctx *Context, v *configView, ws string) (map[string]any, error) {
-	projects := v.eff.Mapping.ProjectsOf(ws)
+func readWorkspaceConfig(ctx *Context, ws string, projects []string) (map[string]any, error) {
 	workflowsDir, stepsComplete, reason := workspaceCandidateScope(ctx)
-	cfg, err := workspace.Load(ws, projects)
+	cfg, err := workspace.Load(ws)
 	if err != nil {
 		return nil, err
 	}

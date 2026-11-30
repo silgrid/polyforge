@@ -1,8 +1,9 @@
 package daemon
 
 // profiles.go: GET /profiles — the Host's Cell registry and its EFFECTIVE
-// workspace index, the facts the CLI resolver matches a cwd against
-// (cli/profile.go). Reach: a human session only; a step or task agent's
+// workspace index (each row a Cell, a workspace and the projects the Cell
+// maps there), the facts the CLI resolver matches a cwd and a project
+// against (cli/profile.go). Reach: a human session only; a step or task agent's
 // read is refused DAEMON-403 (its Cell is the Host's ownership record, it
 // never resolves one itself).
 
@@ -94,9 +95,6 @@ func (d *Daemon) profilesRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	file := d.configFile()
 	info := d.profileInfo(cellcfg.DefaultProfile, file)
-	var idx []cellcfg.IndexEntry
-	for _, ws := range info.Workspaces {
-		idx = append(idx, cellcfg.IndexEntry{Profile: cellcfg.DefaultProfile, Workspace: ws})
-	}
+	idx := cli.IndexOf(cellcfg.DefaultProfile, d.plan())
 	writeJSON(w, http.StatusOK, cli.ProfilesResponse{Dir: filepath.Dir(file), Profiles: []cli.ProfileInfo{info}, Index: idx})
 }

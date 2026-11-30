@@ -29,6 +29,7 @@ var cmdParams = &Command{
 		if len(args) != 1 {
 			return fmt.Errorf("params: expected exactly one work item id")
 		}
+		ctx.bindRef(args[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 		raw, err := ctx.daemon().ParamsView(args[0])
 		if err != nil {
 			return err

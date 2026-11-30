@@ -562,7 +562,6 @@ func TestW079InvalidYamlRefusesWithoutClaim(t *testing.T) {
 		{"entry a scalar", "steps:\n  e2e:\n    default: abc\n", []string{"steps.e2e.default: must be `{ models: [...] }`"}},
 		{"empty model id", "steps:\n  e2e:\n    default: { models: [\"\"] }\n", nil},
 		{"legacy models as a scalar", "models: 42\n", []string{`unknown top-level key "models"`}},
-		{"project not mapped to this workspace", "steps:\n  w079ghost:\n    default: { models: [pi:a] }\n", []string{"w079ghost", "not mapped to this workspace"}},
 		{"duplicate project key", "steps:\n  e2e:\n    default: { models: [pi:a] }\n  w079dup:\n    default: { models: [pi:a] }\n  w079dup:\n    default: { models: [pi:b] }\n", []string{"w079dup"}},
 		{"duplicate list key", "steps:\n  e2e:\n    default: { models: [pi:a] }\n    default: { models: [pi:b] }\n", []string{"default"}},
 	}
@@ -610,6 +609,21 @@ func TestW079FixYamlAndResubmitIsClean(t *testing.T) {
 	}
 	if got := w079Model(t, capDir, "fix"); got != "w079-reclaimed" {
 		t.Fatalf("post-fix fix model %q, want w079-reclaimed", got)
+	}
+}
+
+// TestW079OtherProjectKeysDoNotRefuse (polyforge#291 D2): a project key
+// this Cell does not map in the workspace — another Cell's project in a
+// shared directory, or no Cell's — refuses nothing: the claim runs on its
+// own project's keys (pf doctor warns about a key no Cell maps there).
+func TestW079OtherProjectKeysDoNotRefuse(t *testing.T) {
+	inst := newV1Install(t)
+	ws := t.TempDir()
+	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-own] }\n  w079ghost:\n    default: { models: [pi:w079-other] }\n")
+	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
+	capDir := w079Run(t, d, inst, ws, w113NewWI(t, inst, "e2e", "w079 another project's keys", envelopeMicro()))
+	if got := w079Model(t, capDir, "fix"); got != "w079-own" {
+		t.Fatalf("fix model %q, want the claim's own project key (w079-own)", got)
 	}
 }
 

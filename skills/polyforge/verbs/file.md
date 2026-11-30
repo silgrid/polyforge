@@ -322,7 +322,11 @@ gets that project as the default and the create proceeds as if the flag
 had been passed. A workspace listing two or more projects errors asking
 for `--project` (never a silent pick); a cwd matching no mapped workspace
 keeps the #113 required-flag error. An explicit `--project` always
-bypasses inference byte-for-byte.
+bypasses inference byte-for-byte. In a shared directory — one several
+Cells map, each with its own projects (polyforge#291), and no
+`--profile` / `PF_PROFILE` naming one — inference runs over the union of
+the projects every such Cell maps there: exactly one is used and names
+its Cell too; any other count errors listing each project with its Cell.
 
 ### Parents and children
 
@@ -474,6 +478,8 @@ it never changes the request, the exit code or the `--json` stdout.
 | `CORE-409` `OPEN_ON_BUNDLE` | `--bundle` names a lane declaring `exclusive: true` (the shipped `integrate`) and another work item of the project on it is not wrapped, failed or canceled; `detail` names it and its status | One at a time: nothing was filed. Follow the open one (`pf watch`); one still `queued` that no machine ever claimed is yours to run (`pf submit <wi>`) or drop (`pf cancel <wi>`), as `detail` says. |
 | `CORE-409` | Create-time conflict (e.g. duplicate) | The state machine refuses this write — read `detail`. |
 | `CORE-410` | PATCH of a terminal work item (wrapped/failed/canceled) | This work item is closed and can no longer be edited — file a new one instead. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects): `show` / `edit` / `comment` / `dep` / `analysis` given a `wi_…` id (it names no project) or a slug whose project picks none of those Cells; `create` with a `--project` none of them maps — local refusal, exit 1, nothing sent | Nothing was sent. Name the work item as `<project>#<seq>` (on `create`, a `--project` the message lists); if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
+| (no code) `file create: --project is required — the working directory … is a workspace of N Cells mapping M project(s) there (…)` | `create` without `--project` in a shared directory whose Cells map several projects there in all — local refusal, exit 1, nothing sent | Pass `--project` with one of the listed projects — it names the Cell too; if the owner did not say which, ask. |
 
 A `pf:` line with no typed code means a local flag/argument mistake (exit 1
 for a sub-action's flags or arguments, e.g. `file create --bogus` or a

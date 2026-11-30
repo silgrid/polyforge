@@ -16,6 +16,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/protocol"
 	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/internal/polyforge/cellcfg"
 	"github.com/silgrid/polyforge/internal/polyforge/mapping"
 	"github.com/silgrid/polyforge/internal/version"
 )
@@ -52,6 +53,16 @@ type Context struct {
 	// index could not be read (every business request refuses with it).
 	resolved   *Resolution
 	resolveErr error
+	// projectHint is the project the invocation names (bindProject,
+	// bindRef): the resolver's cwd step tells the Cells of a shared
+	// directory apart by it (polyforge#291).
+	projectHint string
+	// ambiguity is the last ambiguous cwd resolution (nil = none): the
+	// candidate Cells the over-every-Cell verbs iterate.
+	ambiguity *cellcfg.AmbiguousCwdError
+	// index caches the invocation's read of the Host's effective index
+	// (hostIndex; nil = not read yet).
+	index *hostIndexRead
 }
 
 // aihub returns the business client: every AIHub call goes through the
@@ -135,13 +146,15 @@ func (ctx *Context) daemon() *DaemonClient {
 // cellProfile resolves (once) the Cell this invocation's Cell-scoped
 // requests go to. An invalid --profile spelling still routes the raw
 // value, so the Host refuses it explicitly; an unreadable effective index
-// is kept in resolveErr (the business clients refuse with it).
+// and an ambiguous cwd (several Cells map it and the invocation's project
+// picks none, polyforge#291) are kept in resolveErr (the business clients
+// refuse with it, nothing sent).
 func (ctx *Context) cellProfile() string {
 	if ctx.resolved == nil {
 		res, err := ctx.resolveProfile(false)
 		var ae *api.Error
 		switch {
-		case errors.As(err, &ae) && ae.Code == api.ErrDaemonGone:
+		case errors.As(err, &ae) && (ae.Code == api.ErrDaemonGone || ctx.ambiguity != nil):
 			ctx.resolveErr = err
 			res = Resolution{}
 		case err != nil:
@@ -245,7 +258,7 @@ func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	apiKeyFlag := gfs.String("api-key", "", "refused: a Cell's AIHub credential is configured, never overridden per command")
 	socketFlag := gfs.String("socket", "", "daemon unix socket (env PF_DAEMON_SOCKET)")
 	userFlag := gfs.String("user", "", "caller user id, e.g. for answer.answered_by (env PF_USER_ID)")
-	profileFlag := gfs.String("profile", "", "the Cell (profile) a Cell-scoped command targets (env PF_PROFILE; else the cwd's mapped Cell, else default)")
+	profileFlag := gfs.String("profile", "", "the Cell (profile) a Cell-scoped command targets (env PF_PROFILE; else the cwd's mapped Cell — in a directory several Cells map, the one mapping the command's project — else default)")
 	versionFlag := gfs.Bool("version", false, "print version and exit")
 
 	if err := gfs.Parse(argv); err != nil {

@@ -145,7 +145,7 @@ func stepTiersCatalogCheck(r *doctorRun) (string, string) {
 		}
 	}
 	for _, ws := range r.cfg.Mapping.Workspaces() {
-		cfg, err := workspace.Load(ws, r.cfg.Mapping.ProjectsOf(ws))
+		cfg, err := workspace.Load(ws)
 		if err != nil || cfg == nil {
 			continue // the workspace yaml row fails on it already
 		}

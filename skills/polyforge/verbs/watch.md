@@ -145,6 +145,7 @@ checked.
 | Code | When | What to tell the user |
 |---|---|---|
 | `DAEMON-400` | Bad cursor; `--transcript` with `--spawn` beside `--step`/`--round`, or a value out of range | Fix the invocation. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | `<id> --once` or `<id> --transcript` in a shared directory (one directory several Cells map, each with its own projects) with a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent; `decisions` / `dismiss` are Host-level and unaffected | Name the work item as `<project>#<seq>` (quoted); `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-403` (`dismiss`) | Run from a step or task process tree | A step never marks the human's decisions seen; the human's session runs it. |
 | `DAEMON-403` (`--transcript`) | Run from a step process tree | A step never reads transcripts through the daemon; the human's session (or the workstation) runs it. |
 | `CORE-404` (`--transcript`) | No capsule of the work item on this machine | The conversation is on the machine that ran it; say so — never guess its content. |

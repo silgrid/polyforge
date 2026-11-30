@@ -41,6 +41,7 @@ import (
 	"github.com/silgrid/polyforge/internal/polyforge/cellcfg"
 	"github.com/silgrid/polyforge/internal/polyforge/cli"
 	"github.com/silgrid/polyforge/internal/polyforge/liveconfig"
+	"github.com/silgrid/polyforge/internal/polyforge/mapping"
 	"github.com/silgrid/polyforge/internal/polyforge/runtime"
 	"github.com/silgrid/polyforge/internal/polyforge/task"
 )
@@ -244,6 +245,7 @@ func (h *Host) build(profile string, c cli.Config) (Config, error) {
 	cfg.CellTargetsSrc = h.liveCellTargets
 	if profile == cellcfg.DefaultProfile {
 		cfg.LoadFile = func() (cli.Config, error) { return cli.LoadFileConfig(hostPath) }
+		cfg.CrossCellConflict = h.defaultMappingConflict
 	} else {
 		cellPath := h.cellPath(profile)
 		cfg.LoadFile = func() (cli.Config, error) {
@@ -255,6 +257,39 @@ func (h *Host) build(profile string, c cli.Config) (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// defaultMappingConflict answers why a proposed mapping of the default
+// Cell conflicts with a serving named Cell's live mapping ("" = none):
+// the default Cell's reload refuses such a change DAEMON-409 and applies
+// nothing (polyforge#291 — at a Host start the default Cell is the
+// baseline and the named Cell would be the invalid one, so a running
+// named Cell is never made to conflict under its feet). The registry
+// lock is held only to copy the Cell pointers; every mapping read and
+// path resolution runs after it is released.
+func (h *Host) defaultMappingConflict(proposed *mapping.Plan) string {
+	type named struct {
+		profile string
+		d       *Daemon
+	}
+	var cells []named
+	h.mu.Lock()
+	for p, e := range h.cells {
+		if p != cellcfg.DefaultProfile && e.d != nil {
+			cells = append(cells, named{p, e.d})
+		}
+	}
+	h.mu.Unlock()
+	sort.Slice(cells, func(i, j int) bool { return cells[i].profile < cells[j].profile })
+	def := &cellcfg.Party{Profile: cellcfg.DefaultProfile, Workspaces: cli.MappedWorkspaces(proposed)}
+	var why []string
+	for _, c := range cells {
+		party := cellcfg.Party{Profile: c.profile, Workspaces: cli.MappedWorkspaces(c.d.plan())}
+		if reason := cellcfg.Conflicts(def, []cellcfg.Party{party})[c.profile]; reason != "" {
+			why = append(why, fmt.Sprintf("Cell %s: %s", c.profile, strings.TrimPrefix(reason, "conflicts with the default Cell: ")))
+		}
+	}
+	return strings.Join(why, "; ")
 }
 
 // defaultLive answers the default Cell's live state (nil while it has no
@@ -716,10 +751,17 @@ func (h *Host) profilesRoute(w http.ResponseWriter, r *http.Request) {
 	for _, e := range h.sortedCells() {
 		info := h.profileRow(e)
 		resp.Profiles = append(resp.Profiles, info)
-		if info.Valid {
-			for _, ws := range info.Workspaces {
-				resp.Index = append(resp.Index, cellcfg.IndexEntry{Profile: e.profile, Workspace: ws})
-			}
+		if !info.Valid {
+			continue
+		}
+		h.mu.Lock()
+		d := e.d
+		h.mu.Unlock()
+		if d != nil {
+			// each row carries the projects its Cell maps there: one
+			// directory may be a workspace of several Cells (polyforge#291)
+			// and the resolver tells them apart by project
+			resp.Index = append(resp.Index, cli.IndexOf(e.profile, d.plan())...)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

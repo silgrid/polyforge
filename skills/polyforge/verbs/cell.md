@@ -40,6 +40,15 @@ pf cell cleanup <profile> --confirm <profile>     # delete a removed Cell's stat
   else the restore is refused with the new-profile route.
 - A Cell with no `[model] source` loads and serves the data plane, with its
   execution plane disabled (the reason shows on `pf cell list`).
+- Two Cells may map the same workspace directory when the projects they
+  map there are disjoint; one project mapped there by both
+  (`workspace <dir> maps project(s) <p> in both Cells …`), or a workspace
+  strictly inside another Cell's (`workspace <a> overlaps <b>`), is a
+  conflict — a named Cell conflicting with `default` is the invalid one.
+  A write that would add such a conflict — `pf cell add --workspace`, or
+  `pf [--profile <p>] config set|unset '[workspace."<path>"]'` in any
+  Cell's file — is refused `DAEMON-409` before anything is written; the
+  owner picks disjoint projects or another directory.
 
 ## Failure branches
 
@@ -51,6 +60,7 @@ pf cell cleanup <profile> --confirm <profile>     # delete a removed Cell's stat
 | `DAEMON-409 verify-key: …` | `rotate-key`: the Hub did not verify the key, or it belongs to another Hub user | check the key; another user's key needs a new profile (`pf cell add`) |
 | `DAEMON-410 … cannot be verified` | `rotate-key` with the daemon down: nothing was written | `pf daemon ensure`, then retry |
 | `DAEMON-404 unknown profile` | `rotate-key` names a Cell no file configures, or one with no live runtime | `pf cell list`; repair or add the Cell first |
-| `DAEMON-409 … was not changed` | the file is invalid or conflicts with a serving Cell | fix the file (the registry kept serving), then `pf cell repair <profile>` |
+| `DAEMON-409 … would conflict with another Cell — Cell <other>: …; nothing was written` | `cell add --workspace` (or a `config set` of a `[workspace]` section) would put a project another Cell maps in that directory, or a workspace strictly inside another Cell's | map disjoint projects there or another directory; no file was written |
+| `DAEMON-409 … was not changed` | the file is invalid or conflicts with a serving Cell (the same AIHub; a project another Cell maps in the same directory; a workspace strictly inside another Cell's — the same directory with disjoint projects is allowed) | fix the file (the registry kept serving), then `pf cell repair <profile>` |
 | `DAEMON-409 … still configured` | cleanup of a Cell that is not removed | `pf cell remove <profile>` first |
 | `saved; no daemon answers` | the daemon is down | the Host applies the file at its next start (`pf daemon ensure`) |

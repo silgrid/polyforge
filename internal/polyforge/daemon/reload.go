@@ -99,8 +99,14 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 			return nil, d.reloadFailed(api.ErrDaemonBadInput, "config reload: "+err.Error(), nil)
 		}
 	}
-	// The mapping removal/re-route check runs before anything is applied:
-	// all-or-nothing.
+	// The cross-Cell conflict check (the default Cell's: a named Cell's
+	// reload is judged by LoadHostSet) and the mapping removal/re-route
+	// check run before anything is applied: all-or-nothing.
+	if d.cfg.CrossCellConflict != nil && !d.plan().Equal(newCfg.Mapping) {
+		if why := d.cfg.CrossCellConflict(newCfg.Mapping); why != "" {
+			return nil, d.reloadFailed(api.ErrDaemonConflict, "config reload: the [workspace] mapping conflicts with a serving Cell — "+why+"; nothing was applied: a directory may be a workspace of several Cells only with disjoint projects, and no Cell's workspace may lie inside another Cell's", []string{"[workspace]"})
+		}
+	}
 	if err := d.checkMappingRemoval(newCfg.Mapping); err != nil {
 		return nil, d.reloadFailed(api.ErrDaemonConflict, err.Error(), nil)
 	}

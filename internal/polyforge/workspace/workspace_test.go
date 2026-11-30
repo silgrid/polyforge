@@ -36,7 +36,7 @@ func writeYaml(t *testing.T, content string) string {
 // TestLoadAbsentAndEmptyAreNil pins the absent-equivalence rule: a
 // missing file and an empty/comments-only file both answer (nil, nil).
 func TestLoadAbsentAndEmptyAreNil(t *testing.T) {
-	cfg, err := Load(t.TempDir(), nil)
+	cfg, err := Load(t.TempDir())
 	if err != nil || cfg != nil {
 		t.Fatalf("absent yaml: %+v, %v; want nil, nil", cfg, err)
 	}
@@ -47,7 +47,7 @@ func TestLoadAbsentAndEmptyAreNil(t *testing.T) {
 		"empty document": "---\n",
 		"null steps":     "steps:\n",
 	} {
-		cfg, err := Load(writeYaml(t, content), nil)
+		cfg, err := Load(writeYaml(t, content))
 		if err != nil || cfg != nil {
 			t.Fatalf("%s: %+v, %v; want nil, nil (absent-equivalent)", name, cfg, err)
 		}
@@ -56,7 +56,7 @@ func TestLoadAbsentAndEmptyAreNil(t *testing.T) {
 
 // TestLoadValidGrammars pins the valid shapes and the decoded content.
 func TestLoadValidGrammars(t *testing.T) {
-	cfg, err := Load(writeYaml(t, "steps:\n  e2e:\n    default: { models: [pi:a, pi:b] }\n    code: { models: [pi:c] }\n    review: { models: [] }\n  other:\n    spec: { models: [pi:d] }\n"), nil)
+	cfg, err := Load(writeYaml(t, "steps:\n  e2e:\n    default: { models: [pi:a, pi:b] }\n    code: { models: [pi:c] }\n    review: { models: [] }\n  other:\n    spec: { models: [pi:d] }\n"))
 	if err != nil || cfg == nil {
 		t.Fatalf("valid yaml refused: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestLoadRefusals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ws := writeYaml(t, c.yaml)
-			cfg, err := Load(ws, nil)
+			cfg, err := Load(ws)
 			if err == nil {
 				t.Fatalf("invalid yaml accepted: %+v", cfg)
 			}
@@ -167,7 +167,7 @@ func TestUnreadableYamlIsTyped(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(ws, FileName), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(ws, nil); err == nil {
+	if _, err := Load(ws); err == nil {
 		t.Fatal("a directory at the yaml path must refuse")
 	}
 }
@@ -177,7 +177,7 @@ func TestUnreadableYamlIsTyped(t *testing.T) {
 // anchors let one list serve several step ids.
 func TestLoadStepKeysNeedTheInstalledSet(t *testing.T) {
 	ws := writeYaml(t, "steps:\n  e2e:\n    code: { models: &c [pi:a, pi:b] }\n    fix: { models: *c }\n    bogus: { models: *c }\n")
-	cfg, err := Load(ws, nil)
+	cfg, err := Load(ws)
 	if err != nil || len(cfg.Models["e2e"]["fix"]) != 2 {
 		t.Fatalf("the anchored lists: %+v, %v", cfg, err)
 	}
@@ -194,7 +194,7 @@ func TestLoadStepKeysNeedTheInstalledSet(t *testing.T) {
 // are.
 func TestStaleKeysOverAnEmptyWorkflowsDir(t *testing.T) {
 	empty := t.TempDir()
-	cfg, err := Load(writeYaml(t, "steps:\n  e2e:\n    default: { models: [pi:a] }\n    task: { models: [pi:a] }\n    fix: { models: [pi:a] }\n    code: { models: [pi:b] }\n"), nil)
+	cfg, err := Load(writeYaml(t, "steps:\n  e2e:\n    default: { models: [pi:a] }\n    task: { models: [pi:a] }\n    fix: { models: [pi:a] }\n    code: { models: [pi:b] }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,18 +203,22 @@ func TestStaleKeysOverAnEmptyWorkflowsDir(t *testing.T) {
 	}
 }
 
-// TestLoadProjectsMustBeMapped: a project key under steps that cli.toml
-// does not map to this workspace refuses, naming it and the mapped set;
-// nil skips the check. Model ids are trimmed on load.
-func TestLoadProjectsMustBeMapped(t *testing.T) {
-	ws := writeYaml(t, "steps:\n  e2e:\n    fix: { models: [\" pi:a \"] }\n  ghost:\n    default: { models: [pi:b] }\n")
-	_, err := Load(ws, []string{"e2e", "other"})
-	if err == nil || !strings.Contains(err.Error(), "project(s) ghost are not mapped to this workspace in cli.toml (it maps: e2e, other)") {
-		t.Fatalf("unmapped project: %v", err)
+// TestLoadDoesNotJudgeProjectKeys (polyforge#291 D2): one directory may
+// be a workspace of several Cells, so the loader keys every project and
+// refuses none for being unmapped — ProjectKeys names them for the
+// callers that judge (pf doctor, pf config set). Model ids are trimmed on
+// load.
+func TestLoadDoesNotJudgeProjectKeys(t *testing.T) {
+	ws := writeYaml(t, "steps:\n  e2e:\n    fix: { models: [\" pi:a \"] }\n  ghost:\n    default: { models: [pi:b] }\ntiers:\n  elsewhere:\n    cheap: { models: [pi:c] }\n")
+	cfg, err := Load(ws)
+	if err != nil || cfg.Models["e2e"]["fix"][0] != "pi:a" || cfg.Models["ghost"]["default"][0] != "pi:b" {
+		t.Fatalf("every project key loads: %+v, %v; want loaded with trimmed ids", cfg, err)
 	}
-	cfg, err := Load(ws, nil)
-	if err != nil || cfg.Models["e2e"]["fix"][0] != "pi:a" {
-		t.Fatalf("nil project set: %+v, %v; want loaded with trimmed ids", cfg, err)
+	if got := strings.Join(cfg.ProjectKeys(), ","); got != "e2e,elsewhere,ghost" {
+		t.Fatalf("ProjectKeys = %q", got)
+	}
+	if (*Config)(nil).ProjectKeys() != nil {
+		t.Fatal("a nil config keys no project")
 	}
 }
 
@@ -224,23 +228,14 @@ func TestLoadProjectsMustBeMapped(t *testing.T) {
 func TestLoadRefusesFirstDefectInFileOrder(t *testing.T) {
 	yaml := "steps:\n  a:\n    fix: { models: [pi:x] }\n  b:\n    fix: [x]\n  c:\n    fix: { bogus: [x] }\n  d:\n    fix: { models: [~] }\n"
 	for i := 0; i < 20; i++ {
-		_, err := Load(writeYaml(t, yaml), nil)
+		_, err := Load(writeYaml(t, yaml))
 		if err == nil || !strings.Contains(err.Error(), "steps.b.fix: must be `{ models: [...] }`") {
 			t.Fatalf("run %d: %v, want the first defect in file order (steps.b.fix)", i, err)
 		}
 	}
 	yaml = "steps:\n  e2e:\n    zz: { models: [pi:x] }\n    fix: { models: [~] }\n    aa: { models: [pi:y, pi:y] }\n"
-	if _, err := Load(writeYaml(t, yaml), nil); err == nil || !strings.Contains(err.Error(), "steps.e2e.fix.models[0]") {
+	if _, err := Load(writeYaml(t, yaml)); err == nil || !strings.Contains(err.Error(), "steps.e2e.fix.models[0]") {
 		t.Fatalf("within one project: %v, want steps.e2e.fix.models[0] first", err)
-	}
-}
-
-// TestLoadZeroProjectWorkspaceRefusesProjectKeys: a mapped workspace with
-// no projects answers a non-nil empty set, so every project key refuses.
-func TestLoadZeroProjectWorkspaceRefusesProjectKeys(t *testing.T) {
-	_, err := Load(writeYaml(t, "steps:\n  e2e:\n    fix: { models: [pi:a] }\n"), []string{})
-	if err == nil || !strings.Contains(err.Error(), "project(s) e2e are not mapped") {
-		t.Fatalf("zero-project workspace: %v", err)
 	}
 }
 
@@ -248,7 +243,7 @@ func TestLoadZeroProjectWorkspaceRefusesProjectKeys(t *testing.T) {
 // mix harnesses, the first `:` splits (the model keeps its own), and the
 // list comes back canonical.
 func TestLoadMixedHarnessChain(t *testing.T) {
-	cfg, err := Load(writeYaml(t, "steps:\n  e2e:\n    review: { models: [claude:claude-opus-5-5, \" pi : example-gateway/model-a\", \"pi:ollama/llama3:8b\"] }\n"), nil)
+	cfg, err := Load(writeYaml(t, "steps:\n  e2e:\n    review: { models: [claude:claude-opus-5-5, \" pi : example-gateway/model-a\", \"pi:ollama/llama3:8b\"] }\n"))
 	if err != nil || cfg == nil {
 		t.Fatalf("valid yaml refused: %v", err)
 	}
@@ -270,7 +265,7 @@ func TestLoadStepIDsOfARefusedBundleStillCount(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "smoke", workflow.WorkflowFile), []byte(fm), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Load(writeYaml(t, "steps:\n  e2e:\n    smoke: { models: [claude:claude-opus-5-5] }\n"), nil)
+	cfg, err := Load(writeYaml(t, "steps:\n  e2e:\n    smoke: { models: [claude:claude-opus-5-5] }\n"))
 	if err != nil || cfg == nil {
 		t.Fatalf("a yaml key of a refused bundle's step id: %+v, %v", cfg, err)
 	}
@@ -291,7 +286,7 @@ func TestWorkspaceLoadRefusesStepAttrs(t *testing.T) {
 		"under default": "steps:\n  e2e:\n    default:\n      models: [pi:a]\n      attrs: { question_batch_size: 1 }\n",
 		"under task":    "steps:\n  e2e:\n    task:\n      attrs: { x: y }\n",
 	} {
-		_, err := Load(writeYaml(t, yaml), nil)
+		_, err := Load(writeYaml(t, yaml))
 		key := map[string]string{"under default": DefaultKey, "under task": TaskKey}[name]
 		if key == "" {
 			key = "fix"

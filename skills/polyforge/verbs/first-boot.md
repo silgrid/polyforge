@@ -24,7 +24,9 @@ credential):
   `http://127.0.0.1:8420`, or the external one), the api key, the user
   id, `container_engine = "podman"`, and the
   `[workspace."/workspace"]` mapping to the project (the external mode
-  maps only a given, already-existing project — otherwise nothing).
+  maps only a given, already-existing project — otherwise nothing). A
+  named Cell's file already mapping that project there (or a nesting)
+  fails the stage `DAEMON-409` with nothing written.
 - harness — the pi packages entry and the claude skill symlinks point
   at `/components/current`, preserving a login, other packages and the
   user's own skill entries. The host installer (`tools/install.sh`)

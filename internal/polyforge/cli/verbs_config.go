@@ -110,8 +110,17 @@ func selectConfigScope(ctx *Context, args []string) ([]string, error) {
 	case host:
 		ctx.cfgScope = configScope{path: DefaultConfigPath(), host: true}
 	default:
+		// a project-keyed key names its Cell in a directory several Cells
+		// map (polyforge#291); any other key there needs --profile or --host
+		ctx.bindProject(configKeyProject(rest))
 		res, err := ctx.resolveProfile(true)
 		if err != nil {
+			if ctx.ambiguity != nil && len(rest) > 0 && (rest[0] == "validate" || rest[0] == "workspace") {
+				// validate judges every Cell file, and `workspace --cwd`
+				// answers over the Cells mapping its directory: neither
+				// needs the cwd's one Cell
+				return rest, nil
+			}
 			return nil, err
 		}
 		ctx.cfgScope = configScope{
@@ -120,6 +129,35 @@ func selectConfigScope(ctx *Context, args []string) ([]string, error) {
 		}
 	}
 	return rest, nil
+}
+
+// configKeyProject answers the project a `pf config get|set|unset` key
+// names — steps.<project>.… and memory_policy.<project>.… ("" for
+// memory_policy.default.… and every other key): the resolver's hint.
+func configKeyProject(args []string) string {
+	if len(args) < 2 {
+		return ""
+	}
+	var key string
+	switch args[0] {
+	case "get":
+		key = args[1]
+	case "set", "unset":
+		pos, _, _, _, err := parseConfigWriteArgs(args[1:])
+		if err != nil || len(pos) == 0 {
+			return ""
+		}
+		key = pos[0]
+	default:
+		return ""
+	}
+	if sk, ok := parseStepKey(key); ok {
+		return sk.project
+	}
+	if k, err := parseConfigKey(key); err == nil && k.kind == keyPolicy && k.name != workspace.DefaultKey {
+		return k.name
+	}
+	return ""
 }
 
 // checkKeyScope refuses a key the selected scope does not own: a Cell key
@@ -1069,7 +1107,8 @@ func applyConfigEdit(ctx *Context, k configKey, apply func([]byte) []byte, exp c
 
 // editConfigFileLocked runs the serialized section of a config edit: take
 // the writer flock, re-read the file, re-apply the edit, validate the
-// edited bytes and land them atomically. The lock is released (by defer,
+// edited bytes (a mapping write against the other Cells' files too) and
+// land them atomically. The lock is released (by defer,
 // on every path out — refusals included) before this returns, and the
 // no-mapping note is written under it: the caller's daemon notification
 // runs after the release.
@@ -1095,6 +1134,19 @@ func editConfigFileLocked(ctx *Context, path string, apply func([]byte) []byte, 
 	}
 	if err := ValidateConfigWrite(finalCfg, touchesMapping); err != nil {
 		return Config{}, err
+	}
+	if touchesMapping {
+		// the cross-Cell conflict rules judge the mapping before it lands
+		// (polyforge#291): a conflicting write writes nothing
+		var before *mapping.Plan
+		if curExists {
+			if curCfg, perr := ParseConfigBytes(path, curRaw); perr == nil {
+				before = curCfg.Mapping
+			}
+		}
+		if err := mappingWriteConflict(path, before, finalCfg.Mapping); err != nil {
+			return Config{}, err
+		}
 	}
 	if err := writeConfigAtomic(path, final); err != nil {
 		return Config{}, fmt.Errorf("config: write %s: %w", path, err)

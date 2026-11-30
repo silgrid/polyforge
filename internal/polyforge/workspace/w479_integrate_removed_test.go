@@ -16,13 +16,13 @@ import (
 	"testing"
 )
 
-func w479Load(t *testing.T, body string, projects ...string) (*Config, error) {
+func w479Load(t *testing.T, body string) (*Config, error) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return Load(dir, projects)
+	return Load(dir)
 }
 
 func TestW479IntegrateSectionRefused(t *testing.T) {
@@ -40,7 +40,7 @@ func TestW479IntegrateSectionRefused(t *testing.T) {
 		"a key it never took": "integrate:\n  p:\n    colour: red\n",
 		"not even a mapping":  "integrate: [p]\n",
 	} {
-		cfg, err := w479Load(t, body, "p", "q")
+		cfg, err := w479Load(t, body)
 		if err == nil || cfg != nil {
 			t.Fatalf("%s: a leftover integrate: section is refused, never ignored: cfg %+v, err %v", name, cfg, err)
 		}
@@ -63,11 +63,11 @@ func TestW479IntegrateSectionRefused(t *testing.T) {
 	}
 
 	// without the section the file loads as before
-	cfg, err := w479Load(t, steps, "p")
+	cfg, err := w479Load(t, steps)
 	if err != nil || cfg == nil || len(cfg.Models["p"]["default"]) != 1 {
 		t.Fatalf("a file without integrate: loads: %+v %v", cfg, err)
 	}
-	_, err = w479Load(t, "workflow_defaults: {}\n", "p")
+	_, err = w479Load(t, "workflow_defaults: {}\n")
 	if err == nil || !strings.Contains(err.Error(), "only `steps` and `tiers`") {
 		t.Fatalf("the top-level refusal names the two sections there are: %v", err)
 	}

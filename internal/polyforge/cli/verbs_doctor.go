@@ -8,12 +8,14 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/common/capsule"
 	"github.com/silgrid/polyforge/internal/common/harness"
 	"github.com/silgrid/polyforge/internal/common/workflow"
 	"github.com/silgrid/polyforge/internal/polyforge/cellcfg"
@@ -136,6 +138,92 @@ type doctorRun struct {
 	containerSupervised bool
 	claudeSteps         []workspace.StepResolution // set by the workspace yaml check
 	auth                doctorCheck                // set by the aihub projects check
+	// dirs is, per mapped workspace directory (symlinks resolved), every
+	// project some Cell of the machine maps there (dirProjects); firstCell
+	// is the first Cell in report order mapping it. One directory may be a
+	// workspace of several Cells (polyforge#291): a directory-level finding
+	// is judged once, in firstCell's rows, and the capsule rows look only
+	// at this Cell's own projects' capsules there.
+	dirs      map[string][]string
+	firstCell map[string]string
+}
+
+// ownsCapsule reports whether this Cell's capsule rows count a capsule of
+// project ("" = unattributed) in the workspace ws. Of a directory only
+// this Cell maps, every capsule; of one several Cells map (polyforge#291),
+// the capsules of this Cell's projects there, plus — in the first Cell of
+// the report mapping it — the ones no Cell's project there names.
+func (r *doctorRun) ownsCapsule(ws, project string) bool {
+	if r.dirs == nil {
+		return true
+	}
+	if project != "" && slices.Contains(r.cfg.Mapping.ProjectsOf(ws), project) {
+		return true
+	}
+	dir := cellcfg.ResolvePath(ws)
+	if project != "" && slices.Contains(r.dirs[dir], project) {
+		return false // another Cell's project there
+	}
+	return r.firstCell[dir] == "" || r.firstCell[dir] == r.cell
+}
+
+// capsuleProject answers the project of the capsule directory dir: its
+// capsule.json's, else its <project>-<seq> name's ("" when neither says).
+func capsuleProject(dir string) string {
+	if raw, err := os.ReadFile(filepath.Join(dir, capsule.CapsuleJSON)); err == nil {
+		var id capsule.Identity
+		if json.Unmarshal(raw, &id) == nil && id.Project != "" {
+			return id.Project
+		}
+	}
+	return capsuleNameProject(filepath.Base(dir))
+}
+
+// onceRow runs a directory-level row over the present workspaces this
+// Cell judges: a directory several Cells map (polyforge#291) is judged
+// once, in the first Cell of the report mapping it — the later Cells'
+// rows name that Cell instead (a skip when nothing is left to judge).
+func onceRow(run func(*doctorRun) (string, string)) func(*doctorRun) (string, string) {
+	return func(r *doctorRun) (string, string) {
+		if r.firstCell == nil {
+			return run(r)
+		}
+		var own, elsewhere []string
+		for _, ws := range r.present {
+			if first := r.firstCell[cellcfg.ResolvePath(ws)]; first != "" && first != r.cell {
+				elsewhere = append(elsewhere, fmt.Sprintf("%s (Cell %s)", ws, first))
+				continue
+			}
+			own = append(own, ws)
+		}
+		if len(elsewhere) == 0 {
+			return run(r)
+		}
+		note := "a workspace several Cells map is judged once, in the first Cell's rows: " + strings.Join(elsewhere, ", ")
+		if len(own) == 0 {
+			return "skip", "not run here: " + note
+		}
+		rr := *r
+		rr.present = own
+		st, detail := run(&rr)
+		return st, detail + "; " + note
+	}
+}
+
+// yamlKeyDirs answers the directory→projects union the yaml row judges
+// project keys against, limited to the directories this Cell judges first
+// (a shared directory's unmapped keys are reported once).
+func (r *doctorRun) yamlKeyDirs() map[string][]string {
+	if r.dirs == nil {
+		return nil
+	}
+	out := map[string][]string{}
+	for dir, ps := range r.dirs {
+		if r.firstCell[dir] == r.cell {
+			out[dir] = ps
+		}
+	}
+	return out
 }
 
 // doctorNeed is a check's prerequisite beyond a loadable config.
@@ -180,8 +268,8 @@ var doctorChecks = []doctorCheckSpec{
 		}
 		return "pass", fmt.Sprintf("all %d mapped workspace(s) exist as directories", len(r.present))
 	}},
-	{docChLayout, scopeCell, needMapping, func(r *doctorRun) (string, string) { return workspaceLayoutCheck(r.present).row() }},
-	{docChScratch, scopeCell, needMapping, func(r *doctorRun) (string, string) { return scratchCheck(r.present, time.Now(), r.prune).row() }},
+	{docChLayout, scopeCell, needMapping, onceRow(func(r *doctorRun) (string, string) { return workspaceLayoutCheck(r.present).row() })},
+	{docChScratch, scopeCell, needMapping, onceRow(func(r *doctorRun) (string, string) { return scratchCheck(r.present, time.Now(), r.prune).row() })},
 	{docChCapsuleRetention, scopeCell, needConfig, func(r *doctorRun) (string, string) {
 		home, _ := os.UserHomeDir()
 		return capsuleRetentionCheck(r, cellcfg.CellDir(DataDir(home), r.cell), time.Now())
@@ -190,8 +278,8 @@ var doctorChecks = []doctorCheckSpec{
 		home, _ := os.UserHomeDir()
 		return rebuildablesCheck(r, cellcfg.CellDir(DataDir(home), r.cell))
 	}},
-	{docChDisk, scopeCell, needMapping, func(r *doctorRun) (string, string) { return diskCheck(r.present).row() }},
-	{docChRepoClones, scopeCell, needMapping, func(r *doctorRun) (string, string) { return repoClonesCheck(r) }},
+	{docChDisk, scopeCell, needMapping, onceRow(func(r *doctorRun) (string, string) { return diskCheck(r.present).row() })},
+	{docChRepoClones, scopeCell, needMapping, onceRow(repoClonesCheck)},
 	{docChLightFallbacks, scopeCell, needMapping, lightFallbacksCheck},
 	{docChMemPolicy, scopeCell, needMapping, func(r *doctorRun) (string, string) { return memoryPolicyCheck(r.cfg, r.present).row() }},
 	{docChPrereqs, scopeHost, needConfig, func(r *doctorRun) (string, string) {
@@ -203,7 +291,7 @@ var doctorChecks = []doctorCheckSpec{
 	}},
 	{docChDevNull, scopeHost, needConfig, func(r *doctorRun) (string, string) { return devNullCheck(os.DevNull).row() }},
 	{docChAuditTools, scopeHost, needConfig, func(r *doctorRun) (string, string) { return auditToolsCheck(exec.LookPath).row() }},
-	{docChHostRequires, scopeCell, needMapping, hostRequiresCheck},
+	{docChHostRequires, scopeCell, needMapping, onceRow(hostRequiresCheck)},
 	{docChServer, scopeCell, needConfig, func(r *doctorRun) (string, string) {
 		if !r.sockOK {
 			return "skip", "not run: " + r.reachMsg
@@ -220,7 +308,7 @@ var doctorChecks = []doctorCheckSpec{
 	}},
 	{docChCommandPath, scopeCell, needConfig, commandPathCheck},
 	{docChYaml, scopeCell, needMapping, func(r *doctorRun) (string, string) {
-		st, detail, steps := workspaceYamlCheck(r.cfg.Mapping, r.status.WorkflowsDir, r.sockOK)
+		st, detail, steps := workspaceYamlCheck(r.cfg.Mapping, r.yamlKeyDirs(), r.status.WorkflowsDir, r.sockOK)
 		r.claudeSteps = steps
 		return st, detail
 	}},
@@ -473,8 +561,25 @@ func runDoctorChecks(ctx *Context, pruneScratch, pruneCapsules, pruneRebuildable
 		}
 	}
 	checks := []doctorCheck{{Name: docChConfig, Cell: cellcfg.DefaultProfile, Status: "pass", Detail: "loaded from " + where}}
+	// one directory may be a workspace of several Cells (polyforge#291):
+	// its directory-level findings are judged once, in the first Cell of
+	// the report that maps it
+	dirs, firstCell := dirProjects(set), map[string]string{}
+	claimDirs := func(profile string, m *mapping.Plan) {
+		for _, ws := range m.Workspaces() {
+			if d := cellcfg.ResolvePath(ws); firstCell[d] == "" {
+				firstCell[d] = profile
+			}
+		}
+	}
+	claimDirs(cellcfg.DefaultProfile, cfg.Mapping)
+	for _, cc := range set.Cells {
+		if cc.Invalid == "" {
+			claimDirs(cc.Profile, cc.Cfg.Mapping)
+		}
+	}
 
-	r := &doctorRun{cell: cellcfg.DefaultProfile, cellPath: where, cfg: cfg, anyMapped: anyMapped, prune: pruneScratch, pruneCapsules: pruneCapsules, pruneRebuildables: pruneRebuildables, fixPrompts: fixPrompts}
+	r := &doctorRun{cell: cellcfg.DefaultProfile, cellPath: where, cfg: cfg, anyMapped: anyMapped, prune: pruneScratch, pruneCapsules: pruneCapsules, pruneRebuildables: pruneRebuildables, fixPrompts: fixPrompts, dirs: dirs, firstCell: firstCell}
 	for _, ws := range cfg.Mapping.Workspaces() {
 		if st, err := os.Stat(ws); err == nil && st.IsDir() {
 			r.present = append(r.present, ws)
@@ -525,7 +630,7 @@ func runDoctorChecks(ctx *Context, pruneScratch, pruneCapsules, pruneRebuildable
 			continue
 		}
 		rr := &doctorRun{cell: cc.Profile, profile: cc.Profile, cellPath: cc.Path, cfg: cc.Cfg, anyMapped: anyMapped,
-			prune: pruneScratch, pruneCapsules: pruneCapsules, pruneRebuildables: pruneRebuildables, fixPrompts: fixPrompts}
+			prune: pruneScratch, pruneCapsules: pruneCapsules, pruneRebuildables: pruneRebuildables, fixPrompts: fixPrompts, dirs: dirs, firstCell: firstCell}
 		// the Cell file's socket is the Host file's own value (LoadCellFile
 		// copies it without the environment overlay); every read of this
 		// Cell dials the socket the invocation resolved (PF_DAEMON_SOCKET /
@@ -732,9 +837,12 @@ func daemonStatusProfile(sock string, timeout time.Duration, harnesses bool, pro
 // (steps.<project>.<step>.params.<name>) no lane of the set declares for
 // its step is a warn of its own, naming the param. Without the daemon's workflows dir the
 // per-step keys cannot be judged: a yaml that otherwise loads is a warn,
-// never a pass. It also answers every step with a `claude:` candidate (the
+// never a pass. A project key no Cell of the machine maps in that
+// directory governs nothing and is a warn too (dirs: dirProjects —
+// polyforge#291 D2, the claim no longer refuses it; a directory dirs
+// does not carry is not judged here). It also answers every step with a `claude:` candidate (the
 // "harness claude" check's subject).
-func workspaceYamlCheck(m *mapping.Plan, workflowsDir string, daemonUp bool) (string, string, []workspace.StepResolution) {
+func workspaceYamlCheck(m *mapping.Plan, dirs map[string][]string, workflowsDir string, daemonUp bool) (string, string, []workspace.StepResolution) {
 	var fails []string
 	var claudeSteps []workspace.StepResolution
 	_, bad, _ := workspace.Bundles(workflow.LaneSet{Builtin: workflowsDir}, "")
@@ -744,16 +852,21 @@ func workspaceYamlCheck(m *mapping.Plan, workflowsDir string, daemonUp bool) (st
 	}
 	sort.Strings(badBundles)
 	present, withSteps := 0, 0
-	var stale, staleParams, unjudged, placeholders []string
+	var stale, staleParams, unjudged, placeholders, unmappedKeys []string
 	for _, ws := range m.Workspaces() {
 		_, serr := os.Stat(workspace.PathFor(ws))
 		if serr == nil {
 			present++
 		}
-		cfg, err := workspace.Load(ws, m.ProjectsOf(ws))
+		cfg, err := workspace.Load(ws)
 		if err != nil {
 			fails = append(fails, err.Error())
 			continue
+		}
+		if mapped, judged := dirs[cellcfg.ResolvePath(ws)]; judged {
+			for _, p := range unmappedProjectKeys(cfg, mapped) {
+				unmappedKeys = append(unmappedKeys, fmt.Sprintf("%s: %s", workspace.PathFor(ws), p))
+			}
 		}
 		if cfg != nil && len(cfg.Models) > 0 {
 			withSteps++
@@ -819,6 +932,12 @@ func workspaceYamlCheck(m *mapping.Plan, workflowsDir string, daemonUp bool) (st
 			staleNote += "; "
 		}
 		staleNote += fmt.Sprintf("%d param value(s) set a param no lane of the set declares for its step and govern nothing: %s — declare the param in the lane's step entry (params) or delete each", len(staleParams), strings.Join(staleParams, ", "))
+	}
+	if len(unmappedKeys) > 0 {
+		if staleNote != "" {
+			staleNote += "; "
+		}
+		staleNote += fmt.Sprintf("%d project key(s) name a project no Cell of this machine maps in that directory and govern nothing: %s — map the project there in a Cell's [workspace] section or delete its keys", len(unmappedKeys), strings.Join(unmappedKeys, ", "))
 	}
 	if len(unjudged) > 0 {
 		if staleNote != "" {

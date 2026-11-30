@@ -133,6 +133,11 @@ session writes its report (`pf file edit <id> --content @file`).
   most 120 code points; empty for an empty prompt), `reporter` and
   `report_tail`, and never the full prompt or the full report — those stay
   on `pf task show`.
+  - In a shared directory (one several Cells map, each with its own
+    projects, polyforge#291; no `--profile` / `PF_PROFILE` naming one)
+    `list` covers every such Cell: the table is CELL, ID, PROJECT, STATE,
+    AGE and every `--json` task carries `cell`; a Cell's read failure fails
+    the verb naming it (`task list: Cell <name>: …`).
   - `reporter` is the spawner's display name as a human member of the
     task's project, else `machine`. Its trust is self-asserted: the id comes
     from `PF_USER_ID` (else `cli.toml` `user_id`), the same trust as a work
@@ -191,6 +196,7 @@ confirmed analysis, or the entry passes three days; the daemon writes
 | `pf: task spawn: --project <name> is required` (local, exit 1) | spawn without a project | Amend with the mapped project **name** of the workspace the errand belongs to. |
 | `pf: task spawn: "…" is a filesystem path` (local, exit 1) | the selector was a path | A path is never a selector — use the mapped project name (`pf doctor` checks the mapping). |
 | `DAEMON-412` | the project is not mapped on this daemon | Pick a project this machine maps, or fix the mapping; a task runs in the project's workspace. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | in a shared directory (one directory several Cells map, each with its own projects): `spawn --project` names a project none of those Cells maps, or `show <id>` / `cancel <id>` (a task id names no project) without `--profile` — local refusal, exit 1, nothing sent | Nothing was spawned or canceled. For spawn, name a project the message lists; show/cancel take `--profile` with the Cell the owner names (`pf task list` shows each task's CELL there) — if the owner did not say which project or Cell, ask, never pick a `--profile` yourself. |
 | `DAEMON-400` naming `steps.<project>.task.models` | neither the task list nor the project default declares a candidate | Declare `steps.<project>.task.models` (or fall back to `steps.<project>.default.models`) in the workspace yaml, then retry once. |
 | `DAEMON-400` `task spawn refused: candidate … cannot report token usage` | at least one candidate in the resolved list (`steps.<project>.task.models`, else `steps.<project>.default.models`) is on a harness that cannot report token usage — the detail names it; spawn stops at the first such candidate, even when the others report | Remove that named candidate from the list, or replace it with one whose harness reports usage: a task is hard-capped on tokens, so every listed candidate must be measurable — adding a reporting candidate alone does not help. |
 | `DAEMON-414` | the project's workspace yaml fails the strict load (a bad key, or a candidate without a `<harness>:` prefix) | Fix the file the detail names, then retry once — nothing was spawned. |

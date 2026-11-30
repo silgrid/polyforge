@@ -28,7 +28,7 @@ func TestW78WorkspaceParamsParse(t *testing.T) {
 		"      params: { image: \"reg/img:1\", aux: \"\" }\n" +
 		"    code: { models: [pi:c], params: { image: x } }\n" +
 		"    spec: { skip: true, params: { image: y } }\n"
-	cfg, err := Load(writeYaml(t, body), nil)
+	cfg, err := Load(writeYaml(t, body))
 	if err != nil || cfg == nil {
 		t.Fatalf("a step entry's params loads: cfg %+v, err %v", cfg, err)
 	}
@@ -49,7 +49,7 @@ func TestW78WorkspaceParamsParse(t *testing.T) {
 
 	// the value bound is 256 bytes: exactly 256 loads
 	at := strings.Repeat("a", workflow.MaxParamValueBytes)
-	if cfg, err := Load(writeYaml(t, "steps:\n  p:\n    fix: { params: { image: \""+at+"\" } }\n"), nil); err != nil || cfg.Params["p"]["fix"]["image"] != at {
+	if cfg, err := Load(writeYaml(t, "steps:\n  p:\n    fix: { params: { image: \""+at+"\" } }\n")); err != nil || cfg.Params["p"]["fix"]["image"] != at {
 		t.Fatalf("a 256-byte value loads: %v", err)
 	}
 
@@ -65,7 +65,7 @@ func TestW78WorkspaceParamsParse(t *testing.T) {
 		"on default":      {"steps:\n  p:\n    default: { params: { image: x } }\n", "steps.p.default.params", "is no step"},
 		"on task":         {"steps:\n  p:\n    task: { params: { image: x } }\n", "steps.p.task.params", "is no step"},
 	} {
-		_, err := Load(writeYaml(t, c.body), nil)
+		_, err := Load(writeYaml(t, c.body))
 		if err == nil || !strings.Contains(err.Error(), c.path) || !strings.Contains(err.Error(), c.why) {
 			t.Errorf("%s: refused naming %s and %q: %v", name, c.path, c.why, err)
 		}
@@ -83,7 +83,7 @@ func TestW78ComposeStepParams(t *testing.T) {
 	// project r sets fix's image to the empty string (a present value).
 	cfg, err := Load(writeYaml(t, "steps:\n"+
 		"  p:\n    fix: { params: { image: proj, ghost: g } }\n    code: { params: { image: leak } }\n"+
-		"  r:\n    fix: { params: { image: \"\" } }\n"), nil)
+		"  r:\n    fix: { params: { image: \"\" } }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestW78StaleParamKeys(t *testing.T) {
 	cfg, err := Load(writeYaml(t, "steps:\n  p:\n"+
 		"    fix: { params: { image: x, ghost: y } }\n"+
 		"    code: { models: [pi:c], params: { image: z } }\n"+
-		"    nostep: { params: { image: w } }\n"), nil)
+		"    nostep: { params: { image: w } }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

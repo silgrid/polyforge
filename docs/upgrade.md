@@ -1710,3 +1710,60 @@ working against the new server (its direct verbs and fields are
 unchanged, a group row only adds keys); a new `pf`'s group verbs
 against an old server fail with that server's refusal (the old send
 decoder refuses `conversation_id`, the group routes answer 404 or 405).
+
+## v0.2.5, one workspace directory mapped by several Cells (polyforge#291)
+
+One directory may now be a `[workspace."<path>"]` of several Cells, as
+long as the projects each Cell maps there are disjoint: the invariant is
+(physical directory, project) → one Cell, not directory → one Cell.
+Capsules (`capsules/<project>-<seq>`), delivery branches and the yaml's
+`steps.<project>` keys are named by project, so the Cells sharing a
+directory never touch each other's capsules; the layout, the
+`capsules/` paths and the locks are unchanged. The Cells of one
+directory share its `.repo/<name>` clones, `scratch/`, notes file,
+`.polyforge.yaml` and user lanes — a repository name used there must
+be the same remote for every Cell.
+
+What is still a conflict (the default Cell is the baseline, two named
+Cells are both invalid, whatever the file order): one directory
+(symlinks resolved) with a project both Cells map there — the reason
+reads `workspace <dir> maps project(s) <p> in both Cells` — a
+workspace strictly inside another Cell's, and one AIHub server. A
+write of a Cell's mapping (`pf config set|unset` of a `[workspace]`
+section in any Cell's file, `pf cell add --workspace`) that would add
+such a workspace conflict with another Cell's file on disk is refused
+DAEMON-409 before anything is written, and a reload of cli.toml whose
+mapping would conflict with a serving named Cell (a hand edit) is
+refused DAEMON-409 and applies nothing.
+
+Resolution changes with it: the cwd step of `--profile` → `PF_PROFILE`
+→ cwd → default takes every Cell whose workspace holds the cwd, and in
+a directory several Cells map the project the command names picks the
+Cell — `--project` (file create, recall, remember, queue, task spawn,
+`pf profile --project`), a `<project>#<seq>` / `<project>-<seq>`
+work item (submit, answer, pause, resume, wrap, cancel, file, watch
+--once, override, params), a project-keyed `pf config` key. A command
+naming no project there (a bare `wi_` id included) is refused
+DAEMON-400, exit 1, naming every candidate Cell and its projects —
+nothing is sent; the old "several matches fall to default" is gone.
+`pf queue`, `pf msg contacts` and `pf task list` without a project list
+every candidate Cell with a CELL column instead, `pf workflows --cwd`
+and `pf config workspace --cwd` answer the union with each project's
+Cell, and `pf init` writes the default memory_policy block into every
+Cell file mapping the directory. A caller that runs pf by argv (a
+workstation, a panel) passes `--profile` or a project, never the cwd
+alone. GET /profiles index rows gain `projects`.
+
+`.polyforge.yaml`: a `steps.<project>` / `tiers.<project>` key this
+Cell does not map in the directory no longer refuses its claims
+(DAEMON-414's "not mapped to this workspace" is gone) — it governs
+nothing for it; `pf doctor` warns about a key no Cell maps there and
+`pf config set` notes it. pf doctor judges a shared directory's
+directory-level rows once, in the first Cell mapping it, and counts
+only a Cell's own capsules there.
+
+Upgrade: the CLI and the daemon are one binary — install it once and
+restart the daemon, so no old `pf` resolves a shared directory to the
+default Cell. No configuration or database migration; an existing
+configuration keeps its meaning. Before downgrading to v0.2.4, split
+every shared directory (an older pf marks such a named Cell invalid).

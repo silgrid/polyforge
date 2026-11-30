@@ -1171,8 +1171,11 @@ func unmappedProjectError(project string) *api.Error {
 // unmapped) and strictly validate <root>/.polyforge.yaml through the
 // shared loader, its per-step keys against the step ids of the installed
 // workflows and every candidate's `<harness>:` prefix (polyforge#175)
-// — DAEMON-414 when invalid. The parsed config is nil when the
-// workspace carries no yaml (absent-equivalent: bundle defaults).
+// — DAEMON-414 when invalid. A project key that names no project of this Cell is
+// not refused: the directory may be a workspace of another Cell too
+// (polyforge#291), and the claim reads only its own project's keys. The
+// parsed config is nil when the workspace carries no yaml
+// (absent-equivalent: bundle defaults).
 // Nothing is claimed or created by it; the daemon's submit face and
 // auto-pull call it too, so a refusal reaches the operator before enqueue.
 func (r *Runtime) LoadWorkspace(project string) (*workspace.Config, error) {
@@ -1180,7 +1183,7 @@ func (r *Runtime) LoadWorkspace(project string) (*workspace.Config, error) {
 	if err != nil {
 		return nil, unmappedProjectError(project)
 	}
-	wcfg, err := workspace.Load(ws, r.plan().ProjectsOf(ws))
+	wcfg, err := workspace.Load(ws)
 	if err != nil {
 		return nil, &api.Error{
 			Code:   api.ErrDaemonWorkspaceYaml,

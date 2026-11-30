@@ -57,12 +57,12 @@ func TestMemoryPolicyMerge(t *testing.T) {
 // top-level document: it names the parse failure, not a second document.
 func TestParseTrailingContentReason(t *testing.T) {
 	for _, raw := range []string{"{steps: {}}\nfoo:\n  default:\n    skip: [a]\n", "steps:\n...\nfoo: {}\n"} {
-		_, reason := parse([]byte(raw), nil)
+		_, reason := parse([]byte(raw))
 		if !strings.Contains(reason, "content after the top-level document does not parse") || strings.Contains(reason, "second `---`") {
 			t.Fatalf("%q: reason %q", raw, reason)
 		}
 	}
-	if _, reason := parse([]byte("a: 1\n---\nb: 2\n"), nil); !strings.Contains(reason, "found a second `---` document") {
+	if _, reason := parse([]byte("a: 1\n---\nb: 2\n")); !strings.Contains(reason, "found a second `---` document") {
 		t.Fatalf("two documents: %q", reason)
 	}
 }

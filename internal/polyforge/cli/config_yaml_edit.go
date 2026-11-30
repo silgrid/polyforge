@@ -17,12 +17,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
 	"github.com/silgrid/polyforge/internal/common/workflow"
+	"github.com/silgrid/polyforge/internal/polyforge/cellcfg"
+	"github.com/silgrid/polyforge/internal/polyforge/mapping"
 	"github.com/silgrid/polyforge/internal/polyforge/workspace"
 	"gopkg.in/yaml.v3"
 )
@@ -165,11 +168,6 @@ func runWorkspaceWrite(ctx *Context, set bool, pos []string, exp configExpectati
 	edit := func(text string) string {
 		return editStepsYAML(text, sk, value, set)
 	}
-	v, err := loadConfigView(ctx)
-	if err != nil {
-		return err
-	}
-	projects := v.eff.Mapping.ProjectsOf(ws)
 	path := workspace.PathFor(ws)
 
 	// Preflight the proposed bytes before taking the writer lock. An absent
@@ -188,7 +186,7 @@ func runWorkspaceWrite(ctx *Context, set bool, pos []string, exp configExpectati
 	if !oldExists && set && !expectsAbsent(exp) {
 		return &api.Error{Code: api.ErrCoreConflict, Detail: "the workspace yaml is absent; creating it needs --expect-hash absent (or an --expect-state whose file_sha256 is null)"}
 	}
-	if err := validateWorkspaceYAML(edit(string(oldRaw)), ws, projects); err != nil {
+	if err := validateWorkspaceYAML(edit(string(oldRaw)), ws); err != nil {
 		return err
 	}
 
@@ -209,7 +207,7 @@ func runWorkspaceWrite(ctx *Context, set bool, pos []string, exp configExpectati
 		return err
 	}
 	final := edit(string(curRaw))
-	if err := validateWorkspaceYAML(final, ws, projects); err != nil {
+	if err := validateWorkspaceYAML(final, ws); err != nil {
 		return err
 	}
 	perm := os.FileMode(0o644)
@@ -219,7 +217,26 @@ func runWorkspaceWrite(ctx *Context, set bool, pos []string, exp configExpectati
 	if err := atomicfile.Write(path, []byte(final), perm); err != nil {
 		return fmt.Errorf("workspace: write %s: %w", path, err)
 	}
+	if set {
+		warnUnmappedStepProject(ctx, ws, sk.project)
+	}
 	return nil
+}
+
+// warnUnmappedStepProject notes (stderr, never a refusal) a written step
+// key whose project no Cell on disk maps in the directory ws: the key
+// governs nothing until one does (polyforge#291 D2 — the loader no longer
+// refuses such a key, since the directory may be another Cell's workspace
+// too).
+func warnUnmappedStepProject(ctx *Context, ws, project string) {
+	set, err := LoadHostSet(ctx.ConfigPath)
+	if err != nil {
+		return
+	}
+	if slices.Contains(dirProjects(set)[cellcfg.ResolvePath(ws)], project) {
+		return
+	}
+	fmt.Fprintf(ctx.Stderr, "note: project %q is mapped in %s by no Cell of this Host — the steps.%s keys govern nothing until a Cell maps it there (a [workspace.%q] projects entry)\n", project, ws, project, ws)
 }
 
 func resolveWorkspaceTarget(ctx *Context, key, wsFlag, cwdFlag string) (string, error) {
@@ -331,15 +348,56 @@ func parseModelList(raw string) ([]string, error) {
 
 // validateWorkspaceYAML runs the one strict loader over proposed bytes of
 // the yaml of the workspace ws.
-func validateWorkspaceYAML(text, ws string, projects []string) error {
-	_, err := loadWorkspaceBytes(text, ws, projects)
+func validateWorkspaceYAML(text, ws string) error {
+	_, err := loadWorkspaceBytes(text, ws)
 	return err
 }
 
 // loadWorkspaceBytes runs the one strict loader over proposed bytes of the
 // yaml of the workspace ws and returns the parsed config.
-func loadWorkspaceBytes(text, ws string, projects []string) (*workspace.Config, error) {
-	return workspace.LoadBytes([]byte(text), workspace.PathFor(ws), projects)
+func loadWorkspaceBytes(text, ws string) (*workspace.Config, error) {
+	return workspace.LoadBytes([]byte(text), workspace.PathFor(ws))
+}
+
+// dirProjects answers, per mapped workspace directory (symlinks
+// resolved), every project some Cell of the set maps there — the Host
+// file's and every valid named Cell's (polyforge#291 D2: one
+// directory may be a workspace of several Cells, and a yaml project key
+// governs exactly when one of them maps it there).
+func dirProjects(set *HostSet) map[string][]string {
+	out := map[string][]string{}
+	add := func(m *mapping.Plan) {
+		if m == nil {
+			return
+		}
+		for _, ws := range m.Workspaces() {
+			dir := cellcfg.ResolvePath(ws)
+			for _, p := range m.ProjectsOf(ws) {
+				if !slices.Contains(out[dir], p) {
+					out[dir] = append(out[dir], p)
+				}
+			}
+		}
+	}
+	add(set.Host.Mapping)
+	for _, c := range set.Cells {
+		if c.Invalid == "" {
+			add(c.Cfg.Mapping)
+		}
+	}
+	return out
+}
+
+// unmappedProjectKeys answers the project keys of cfg that are not among
+// mapped (the projects every Cell maps in the yaml's directory), sorted.
+func unmappedProjectKeys(cfg *workspace.Config, mapped []string) []string {
+	var out []string
+	for _, p := range cfg.ProjectKeys() {
+		if !slices.Contains(mapped, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // ---------------------------------------------------------------------------

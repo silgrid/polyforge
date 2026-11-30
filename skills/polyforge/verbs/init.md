@@ -125,7 +125,13 @@ the user saying "init workspace".
    Cell, `cli-<profile>.toml` for a named one — once — byte-preserving and
    atomic, through the same validator `pf config` uses; a re-run, or a
    path that already declares any entry, leaves that file byte-identical
-   (`--json`: `memory_policy` = inserted / unchanged / unmapped). An
+   (`--json`: `memory_policy` = inserted / unchanged / unmapped). Without
+   `--profile`, `PF_PROFILE`, `--host` or `--config` the block goes into
+   EVERY Cell file whose mapping carries the directory (one directory may
+   be a workspace of several Cells; each file idempotent on its own): one
+   human line per Cell file, `--json` adds
+   `cells: [{profile, path, memory_policy}]` and `memory_policy` reads
+   inserted when any Cell got its block, else unchanged. An
    unmapped workspace writes nothing to that file and the output hints to
    map it first (step 3). `pf init` never writes `.polyforge.yaml`.
 

@@ -203,6 +203,9 @@ var cmdMsg = &Command{
 			if len(rest) != 0 {
 				return fmt.Errorf("msg contacts: no arguments")
 			}
+			if cells := ctx.candidateCells(); len(cells) > 1 {
+				return contactsAcrossCells(ctx, cells)
+			}
 			plan, _, err := ctx.routedCellMapping()
 			if err != nil {
 				return err
@@ -405,6 +408,43 @@ func readContacts(ctx *Context, m *mapping.Plan) api.ProjectMemberContacts {
 		}
 	}
 	return out
+}
+
+// contactsAcrossCells is msg contacts in a directory several Cells map
+// (polyforge#291): each candidate Cell's contacts through its own
+// connection — a user id is one Hub's, so the same id in two Cells is
+// two people — every row naming its Cell (a CELL column; `cell` on every
+// --json contact).
+func contactsAcrossCells(ctx *Context, cells []string) error {
+	type cellContact struct {
+		api.ProjectMemberContact
+		Cell string `json:"cell"`
+	}
+	doc := struct {
+		Contacts []cellContact `json:"contacts"`
+	}{Contacts: []cellContact{}}
+	for _, profile := range cells {
+		cctx := ctx.forCell(profile)
+		plan, _, err := cctx.routedCellMapping()
+		if err != nil {
+			return fmt.Errorf("msg contacts: Cell %s: %w", profile, err)
+		}
+		for _, c := range readContacts(cctx, plan).Contacts {
+			doc.Contacts = append(doc.Contacts, cellContact{c, profile})
+		}
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	ctx.finish(raw, func() {
+		rows := make([][]string, 0, len(doc.Contacts))
+		for _, c := range doc.Contacts {
+			rows = append(rows, []string{c.Cell, c.ID, msgText(c.DisplayName)})
+		}
+		printTable(ctx.Stdout, []string{"CELL", "ID", "NAME"}, rows)
+	})
+	return nil
 }
 
 // renderAnalysis prints the structured analysis: type, summary, suggested

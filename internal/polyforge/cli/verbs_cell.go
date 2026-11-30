@@ -157,8 +157,15 @@ func cellAdd(ctx *Context, d *DaemonClient, args []string) error {
 		}
 		fmt.Fprintf(&b, "\n[workspace.%s]\nprojects = [%s]\n", strconv.Quote(*ws), strings.Join(quoted, ", "))
 	}
-	if _, err := ParseConfigBytes(path, []byte(b.String())); err != nil {
+	cfg, err := ParseConfigBytes(path, []byte(b.String()))
+	if err != nil {
 		return fmt.Errorf("cell add: %w", err)
+	}
+	// a --workspace another Cell maps with one of its projects, or one
+	// strictly inside another Cell's workspace, writes nothing
+	// (polyforge#291)
+	if err := mappingWriteConflict(path, nil, cfg.Mapping); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

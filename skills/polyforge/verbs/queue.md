@@ -25,7 +25,12 @@ emits one merged items array. With `--project P` the value is passed to
 aihub UNVALIDATED (mapped or not — the mapping governs placement, not
 knowledge; exactly one query). Without `--project` AND without any
 mapping the verb fails loudly with guidance to add a `[workspace]`
-section or pass `--project` — it never silently lists nothing. The
+section or pass `--project` — it never silently lists nothing. In a
+shared directory — one several Cells map, each with its own projects
+(polyforge#291), and no `--profile` / `PF_PROFILE` naming one — the form
+without `--project` (`--ready` too) covers every Cell mapping it, while
+`--project P` picks the Cell that maps P (a P none of them maps is
+refused, below). The
 plain form is the list filter (`status`:
 queued|running|paused|blocked|wrapped|failed|canceled); `--ready`
 switches to the ready queue — the claimable-now projection, ordered
@@ -53,6 +58,11 @@ document (`items`, `total`). Human mode: `N work item(s)` + a table
 unfinished blocker, a WAITING-FOR column (before GOAL) names it (`polyforge#164
 (running)`; a failed or canceled blocker keeps it waiting until the edge
 is removed — `verbs/file.md`, Dependencies).
+
+In a shared directory without `--project` the list spans Cells: the
+header reads `N work item(s) across Cells alpha, beta`, the table gains a
+leading CELL column, and every `--json` item carries `cell`; a Cell's read
+failure fails the verb naming it (`queue: Cell <name>: …`).
 
 A ticket waiting for the server landing lock (polyforge#245 epic 3/3)
 shows a LANDING column (before WAITING-FOR and GOAL): `等待合入锁 #N` with
@@ -158,11 +168,12 @@ fixed, not a judgment call.
 |---|---|---|
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
 | `CORE-400` | Bad filter value | A filter flag is malformed (an `--attr` path aihub refuses included) — read `detail` and fix the flag. |
-| `CORE-404` | Unknown project | No such project (or no access to it) — that is aihub's own answer for an explicit `--project`; read-only queries are never locally rejected. |
+| `CORE-404` | Unknown project | No such project (or no access to it) — that is aihub's own answer for an explicit `--project`; read-only queries are never locally rejected (outside a shared directory, `DAEMON-400` below). |
 | (no code) `queue: --project is required — no [workspace] mapping` | No `--project` and no mapping configured on the routed Cell | Add a `[workspace."<path>"]` section to the routed Cell's file — cli.toml for the default Cell, `cli-<profile>.toml` for a named one (the error names it; `pf doctor` checks the mapping) — or pass `--project P`. |
 | (no code) `queue: --attr "…" is not <path>=<value>` | An `--attr` with no `=` or an empty path | Nothing was sent — write it as `<path>=<value>`. |
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |
 | (no code) `queue: project P: ...` | A per-project fetch failed in merged mode | The verb fails naming the failing project — fake coverage is worse than none; retry or scope with `--project`. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project P` names a project none of those Cells maps (`project "P" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists, or drop `--project` to list every Cell there; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 | `CORE-403` `PROJECT_DEACTIVATED` (merged mode only) | A mapped project is deactivated | The default merged view skips deactivated projects entirely (polyforge#30); an explicit `--project P` still reads one (its reads keep answering). This code in merged mode means the skip's status read raced a deactivation — re-run the verb. |
 
 `DAEMON-503` naming the Cell means that Cell's AIHub is not reachable (the

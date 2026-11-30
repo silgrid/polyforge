@@ -44,6 +44,7 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub"
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
 	"github.com/silgrid/polyforge/internal/polyforge/components"
+	"github.com/silgrid/polyforge/internal/polyforge/mapping"
 )
 
 // The first-boot record's phases, in order.
@@ -446,6 +447,17 @@ func firstBootWriteConfig(o firstBootOpts, mode, apiKey, userID, project, worksp
 	// a file the shared loader would refuse
 	if _, err := parseConfigTOML(o.ConfigPath, string(proposed)); err != nil {
 		return fmt.Errorf("the proposed cli.toml does not parse: %w", err)
+	}
+	// the default Cell's workspace never lands on a named Cell's (one
+	// directory and project, or nested — polyforge#291)
+	var before *mapping.Plan
+	if cur, perr := ParseConfigBytes(o.ConfigPath, raw); perr == nil {
+		before = cur.Mapping
+	}
+	if after, perr := ParseConfigBytes(o.ConfigPath, proposed); perr == nil {
+		if err := mappingWriteConflict(o.ConfigPath, before, after.Mapping); err != nil {
+			return err
+		}
 	}
 	return writeConfigAtomic(o.ConfigPath, proposed)
 }

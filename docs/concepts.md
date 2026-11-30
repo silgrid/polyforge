@@ -210,9 +210,13 @@ disabled with a visible reason while its data plane serves. `pf ops status` /
 `pf ops max` default to the Host aggregate; an explicit `--profile`
 targets one Cell; `pf ops shutdown` always stops the whole Host. Every Cell-scoped command resolves its Cell
 deterministically in the CLI — `--profile`, then `PF_PROFILE`, then the
-unique cwd match in the Host's effective workspace index, then `default`
+cwd matched against the Host's effective workspace index, then `default`
 — and the Host routes it to exactly that Cell (a request naming no Cell is
-the default Cell's; an unknown one fails, never another Cell). A step or
+the default Cell's; an unknown one fails, never another Cell). A
+directory several Cells map is no single Cell's: there the project the
+command names picks the Cell (`--project`, a `<project>#<seq>`
+reference), and a command naming none is refused `DAEMON-400` with
+nothing sent — never a guess, never `default`. A step or
 task agent is routed by the Host's own record of which Cell runs it. The
 Cell registry is `GET /profiles`; the key partition is
 [config: Host and Cells](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml).
@@ -227,7 +231,14 @@ placement source, read per Cell — and the CLI's placement verbs
 (`file create`, `recall`, `remember`) validate their `--project` against
 the same routed Cell's mapping (polyforge#17). Every mapped directory
 must pre-exist, and `pf daemon ensure` starts the daemon only once at
-least one Cell carries a real mapping.
+least one Cell carries a real mapping. A (directory, project) pair names
+one Cell: one directory may be a workspace of several Cells when the
+projects they map there are disjoint — capsules, delivery branches and
+the yaml's `steps.<project>` keys are named by project, so they never
+collide, and the Cells share the directory's `.repo/` clones, `scratch/`,
+notes file, `.polyforge.yaml` and user lanes — while a project mapped
+there by two Cells, or a workspace strictly inside another Cell's, is a
+conflict.
 The full shape is
 [extending: workspace mapping](extending.md#workspace-mapping).
 
