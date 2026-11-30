@@ -249,10 +249,11 @@ func TestW218InstallSwitchSurvivesBsdMv(t *testing.T) {
 
 // TestInstallVersionLineCutover: tools/install.sh refuses
 // every downgrade — a latest release older than the installed pf — before
-// one byte changes, with the one named exception: any v0.2.x release over a
-// v2.20.x pf (the retired internal line's cutover to the unified product
-// line; the installer always installs the latest release, so a v2.20.x
-// machine must still cross once v0.2.1 ships).
+// one byte changes, with the one named exception: any release of the
+// unified product line (v0.2.x, v0.3.x, ...) over a v2.20.x pf (the retired
+// internal line's cutover; the installer always installs the latest
+// release, so a v2.20.x machine must still cross once v0.2.1 or v0.3.0
+// ships).
 func TestInstallVersionLineCutover(t *testing.T) {
 	installed := func(t *testing.T, in *w174Install, ver string) string {
 		t.Helper()
@@ -269,6 +270,7 @@ func TestInstallVersionLineCutover(t *testing.T) {
 		{"v2.20.22", "v0.1.9"},
 		{"v0.2.2", "v0.2.0"},
 		{"v2.19.9", "v0.2.0"},
+		{"v0.3.0", "v0.2.4"},
 	} {
 		t.Run("refused "+c.from+" -> "+c.to, func(t *testing.T) {
 			in := w174NewInstall(t)
@@ -297,7 +299,7 @@ func TestInstallVersionLineCutover(t *testing.T) {
 			}
 		})
 	}
-	for _, to := range []string{"v0.2.0", "v0.2.1"} {
+	for _, to := range []string{"v0.2.0", "v0.2.1", "v0.3.0", "v0.3.0-dev.14"} {
 		t.Run("accepted v2.20.22 -> "+to, func(t *testing.T) {
 			in := w174NewInstall(t)
 			in.release(t, to)

@@ -499,14 +499,17 @@ does not run it.
   is down — e.g. after a container or machine restart — comes back, then
   asks for the interactive machine role with `pf ops role interactive
   --if-unset` (never `--force`; bounded; an operator's explicit `pf ops role
-  runner` stands). It prints nothing, sets no environment
-  variable and never blocks the session. SessionStart fires on startup,
+  runner` stands; in a directory several Cells map, every one of them is
+  asked). It prints nothing on stdout, sets no environment variable and
+  never blocks the session; a failed role request is one diagnostic line
+  on stderr (the hook log). SessionStart fires on startup,
   resume, clear and compact.
 - **pi**: the `extensions/pf-chat.ts` extension (the name is historical) is
   listed in this package's `pi.extensions` manifest; on session start it
   runs the same `pf daemon ensure`, then `pf ops role interactive
   --if-unset`, in the
-  background — the session never waits on either.
+  background — the session never waits on either; a refused role request
+  is one warning notification.
 - **Step agents never run either adapter**: pi steps run against the
   daemon's own agent dir (no user packages, no pf-chat), claude steps run
   with `--safe-mode` (which skips hooks); both carry `PF_WI_ID`, on which the adapters

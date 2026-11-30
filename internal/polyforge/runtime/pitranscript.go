@@ -150,7 +150,7 @@ func LocateLiveTranscript(sessionsRoot, capsuleDir string, notBefore time.Time) 
 // points share (polyforge#159, dispatched by harness per #171 ruling 7):
 // pi → the harness session store's newest session file of the capsule
 // since the spawn moment; claude → its native session file under the
-// claude-config dir the caller names, by the uuid the daemon minted for
+// claude config dir the caller names (ClaudeConfigDir), by the uuid the daemon minted for
 // the dispatch (only a canonical uuid is looked up — the id may come
 // from the agent-writable spawn journal).
 func LocateTranscript(piSessionsRoot, claudeConfigDir, capsuleDir string, spawnAt time.Time, h, session string) string {
@@ -250,7 +250,7 @@ func trustedResumeTranscript(capsuleDir string, entries []capsule.SpawnJournalEn
 // read-only seal.
 func (r *Runtime) syncLiveTranscript(capsuleDir string) {
 	// the claude subagent sidecars ride the same sync
-	SyncSubagentTranscripts(r.cfg.ClaudeConfigDir(), capsuleDir)
+	SyncSubagentTranscripts(ClaudeConfigDir(), capsuleDir)
 	entries, _ := capsule.ReadSpawnJournal(capsuleDir)
 	if len(entries) == 0 {
 		return
@@ -274,7 +274,7 @@ func (r *Runtime) syncLiveTranscript(capsuleDir string) {
 	// the current dispatch's live transcript through the shared
 	// per-dispatch rule (LiveTranscript — the same resolution the
 	// summarize lane's daemon side uses, not a duplicate)
-	src := LiveTranscript(r.cfg.StepAgentSessionsDir(), r.cfg.ClaudeConfigDir(), capsuleDir, entries)
+	src := LiveTranscript(r.cfg.StepAgentSessionsDir(), ClaudeConfigDir(), capsuleDir, entries)
 	if src == "" || src == dst {
 		return
 	}

@@ -12,9 +12,8 @@ import (
 
 // TestCellModelSourceDecidesExecution: a named Cell without a declaration
 // or with an unusable one keeps its execution plane disabled with the
-// reason; a usable absolute directory opens it; shared-default copies only
-// the env block of the default Cell's claude settings into the Cell's own
-// claude config dir.
+// reason; a usable absolute directory opens it; shared-default shares the
+// default Cell's pi source and nothing of claude's (polyforge#292).
 func TestCellModelSourceDecidesExecution(t *testing.T) {
 	root := t.TempDir()
 	build := func(source string) Config {
@@ -43,19 +42,14 @@ func TestCellModelSourceDecidesExecution(t *testing.T) {
 		t.Fatalf("a usable source: %q %q", cfg.ExecutionDisabled, cfg.OperatorAgentDir)
 	}
 
-	defClaude := filepath.Join(root, "cells", "default", "claude-config")
-	if err := os.MkdirAll(defClaude, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(defClaude, "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"x"},"permissions":{"allow":["*"]}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// shared-default shares the pi source only: claude needs nothing (every
+	// Cell's claude steps run on the operator's ~/.claude, polyforge#292) —
+	// no claude-config dir is made for the Cell
 	cfg := build(cli.ModelSourceShared)
 	if cfg.ExecutionDisabled != "" {
 		t.Fatalf("shared-default: %q", cfg.ExecutionDisabled)
 	}
-	raw, err := os.ReadFile(filepath.Join(cfg.DataDir, "claude-config", "settings.json"))
-	if err != nil || !strings.Contains(string(raw), "ANTHROPIC_BASE_URL") || strings.Contains(string(raw), "permissions") {
-		t.Fatalf("only the env block may be shared: %v %s", err, raw)
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "claude-config")); !os.IsNotExist(err) {
+		t.Fatalf("a shared-default Cell got a claude-config dir: %v", err)
 	}
 }

@@ -1,8 +1,8 @@
 package core
 
-// carries: deploy/sql/v0.2.5/upgrade.sql, deploy/sql/v0.2.5/probe.sql, deploy/sql/v0.2.5/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/messaging.go, internal/aihub/core/upgrade_v025_test.go
+// carries: deploy/sql/v0.3.0/upgrade.sql, deploy/sql/v0.3.0/probe.sql, deploy/sql/v0.3.0/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/messaging.go, internal/aihub/core/upgrade_v030_test.go
 
-// upgrade_v025_test.go — the deploy/sql/v0.2.5 window SQL (group
+// upgrade_v030_test.go — the deploy/sql/v0.3.0 window SQL (group
 // conversations, polyforge#288) on a POPULATED v0.2.4-shaped database:
 // every earlier deploy/sql version applied to the pre-#149 fixture, then
 // direct conversations, member cursors and messages seeded through raw
@@ -24,10 +24,10 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// v025Probe answers probe.sql's final statement: 0 = applied.
-func v025Probe(t *testing.T, db *sql.DB) int {
+// v030Probe answers probe.sql's final statement: 0 = applied.
+func v030Probe(t *testing.T, db *sql.DB) int {
 	t.Helper()
-	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer025, "probe.sql"))
+	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer030, "probe.sql"))
 	var v int
 	if err := db.QueryRow(stmts[len(stmts)-1]).Scan(&v); err != nil {
 		t.Fatalf("probe statement failed: %v\n%s", err, stmts[len(stmts)-1])
@@ -35,13 +35,13 @@ func v025Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v025Fixture answers a populated v0.2.4-shaped database: data dir plus a
+// v030Fixture answers a populated v0.2.4-shaped database: data dir plus a
 // raw handle (foreign_keys OFF, the deploy runner's connection).
-func v025Fixture(t *testing.T) (string, *sql.DB) {
+func v030Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
 	for _, v := range sqlVers {
-		if v == sqlVer025 {
+		if v == sqlVer030 {
 			break
 		}
 		applySQLText(t, raw, loadSQLFileOf(t, v, "upgrade.sql"))
@@ -71,9 +71,9 @@ func v025Fixture(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// v025Dump answers every messaging row as text, the byte-for-byte
+// v030Dump answers every messaging row as text, the byte-for-byte
 // comparison of what the window must keep.
-func v025Dump(t *testing.T, db *sql.DB) map[string][]string {
+func v030Dump(t *testing.T, db *sql.DB) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
 	for name, q := range map[string]string{
@@ -99,7 +99,7 @@ func v025Dump(t *testing.T, db *sql.DB) map[string][]string {
 	return out
 }
 
-func v025SameDump(t *testing.T, label string, got, want map[string][]string) {
+func v030SameDump(t *testing.T, label string, got, want map[string][]string) {
 	t.Helper()
 	for table, rows := range want {
 		if len(got[table]) != len(rows) {
@@ -113,8 +113,8 @@ func v025SameDump(t *testing.T, label string, got, want map[string][]string) {
 	}
 }
 
-// v025References answers the tables a child's foreign keys name.
-func v025References(t *testing.T, db *sql.DB, child string) map[string]bool {
+// v030References answers the tables a child's foreign keys name.
+func v030References(t *testing.T, db *sql.DB, child string) map[string]bool {
 	t.Helper()
 	rows, err := db.Query(`SELECT "table" FROM pragma_foreign_key_list(?1)`, child)
 	if err != nil {
@@ -132,7 +132,7 @@ func v025References(t *testing.T, db *sql.DB, child string) map[string]bool {
 	return out
 }
 
-func v025FKClean(t *testing.T, db *sql.DB) {
+func v030FKClean(t *testing.T, db *sql.DB) {
 	t.Helper()
 	rows, err := db.Query(`PRAGMA foreign_key_check`)
 	if err != nil {
@@ -145,9 +145,9 @@ func v025FKClean(t *testing.T, db *sql.DB) {
 }
 
 func TestUpgradeV025GroupConversations(t *testing.T) {
-	dataDir, raw := v025Fixture(t)
-	before := v025Dump(t, raw)
-	if v := v025Probe(t, raw); v == 0 {
+	dataDir, raw := v030Fixture(t)
+	before := v030Dump(t, raw)
+	if v := v030Probe(t, raw); v == 0 {
 		t.Fatal("probe answers 0 (already applied) on a v0.2.4-shaped database")
 	}
 
@@ -156,35 +156,35 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	if _, err := raw.Exec(`PRAGMA foreign_keys=ON`); err != nil {
 		t.Fatal(err)
 	}
-	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer025, "upgrade.sql")); err == nil {
+	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer030, "upgrade.sql")); err == nil {
 		t.Fatal("the rebuild applied under foreign_keys ON; it must refuse as one transaction")
 	}
-	if v := v025Probe(t, raw); v == 0 || rawTableExists(t, raw, "conversations_v025") {
+	if v := v030Probe(t, raw); v == 0 || rawTableExists(t, raw, "conversations_v030") {
 		t.Fatal("a refused upgrade left part of its work behind")
 	}
-	v025SameDump(t, "after the refused upgrade", v025Dump(t, raw), before)
+	v030SameDump(t, "after the refused upgrade", v030Dump(t, raw), before)
 	if _, err := raw.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
 		t.Fatal(err)
 	}
 
 	// The runner's connection: the rebuild applies as one transaction.
-	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer025, "upgrade.sql")); err != nil {
+	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer030, "upgrade.sql")); err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}
-	if v := v025Probe(t, raw); v != 0 {
+	if v := v030Probe(t, raw); v != 0 {
 		t.Fatalf("probe answers %d (apply) after the upgrade", v)
 	}
-	v025SameDump(t, "after the upgrade", v025Dump(t, raw), before)
+	v030SameDump(t, "after the upgrade", v030Dump(t, raw), before)
 	var named int
 	if err := raw.QueryRow(`SELECT COUNT(*) FROM conversations WHERE name IS NOT NULL OR created_by IS NOT NULL`).Scan(&named); err != nil || named != 0 {
 		t.Fatalf("a direct row gained a group column: %d (%v)", named, err)
 	}
 	for _, child := range []string{"conversation_members", "messages"} {
-		if refs := v025References(t, raw, child); !refs["conversations"] || refs["conversations_v025"] {
+		if refs := v030References(t, raw, child); !refs["conversations"] || refs["conversations_v030"] {
 			t.Fatalf("%s references %v after the rebuild, want conversations", child, refs)
 		}
 	}
-	v025FKClean(t, raw)
+	v030FKClean(t, raw)
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	if err := env.Admin.DeleteGroup("u-alice", gone.ID); err != nil {
 		t.Fatalf("post-upgrade group delete: %v", err)
 	}
-	v025FKClean(t, env.DB.DB)
+	v030FKClean(t, env.DB.DB)
 	if err := env.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +244,10 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	}
 	defer raw.Close()
 	raw.SetMaxOpenConns(1)
-	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer025, "rollback.sql")); err != nil {
+	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer030, "rollback.sql")); err != nil {
 		t.Fatalf("rollback: %v", err)
 	}
-	if v := v025Probe(t, raw); v == 0 {
+	if v := v030Probe(t, raw); v == 0 {
 		t.Fatal("probe answers 0 (already applied) after the rollback")
 	}
 	for _, q := range []string{
@@ -264,12 +264,12 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	if err := raw.QueryRow(`SELECT COUNT(*) FROM messages WHERE conversation_id='conv_ab'`).Scan(&direct); err != nil || direct != 3 {
 		t.Fatalf("conv_ab messages after the rollback = %d (%v), want 3", direct, err)
 	}
-	after := v025Dump(t, raw)
-	v025SameDump(t, "after the rollback", map[string][]string{"conversations": after["conversations"]}, map[string][]string{"conversations": before["conversations"]})
+	after := v030Dump(t, raw)
+	v030SameDump(t, "after the rollback", map[string][]string{"conversations": after["conversations"]}, map[string][]string{"conversations": before["conversations"]})
 	if rawColumnExists(t, raw, "conversations", "name") || rawColumnExists(t, raw, "conversations", "created_by") {
 		t.Fatal("the rollback left a group column behind")
 	}
-	v025FKClean(t, raw)
+	v030FKClean(t, raw)
 	if _, err := raw.Exec(`INSERT INTO conversations(id, kind, direct_key, created_at)
 		VALUES ('conv_bc','direct','u-bob' || char(0) || 'u-carol','2026-11-02T00:00:00Z')`); err != nil {
 		t.Fatalf("old-shape direct insert after the rollback: %v", err)
@@ -280,20 +280,20 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	}
 
 	// Round trip: the window applies again on the rolled-back file.
-	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer025, "upgrade.sql")); err != nil {
+	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer030, "upgrade.sql")); err != nil {
 		t.Fatalf("re-upgrade after the rollback: %v", err)
 	}
-	if v := v025Probe(t, raw); v != 0 {
+	if v := v030Probe(t, raw); v != 0 {
 		t.Fatalf("probe answers %d after the re-upgrade", v)
 	}
 }
 
-// TestFreshDatabaseCarriesTheGroupShape: Open's DDL installs the v0.2.5
+// TestFreshDatabaseCarriesTheGroupShape: Open's DDL installs the v0.3.0
 // shape (the probe answers applied) and its CHECK keeps the two kinds
 // apart.
 func TestFreshDatabaseCarriesTheGroupShape(t *testing.T) {
 	env := newEnv(t)
-	if v := v025Probe(t, env.DB.DB); v != 0 {
+	if v := v030Probe(t, env.DB.DB); v != 0 {
 		t.Fatalf("a fresh database answers probe %d, want 0 (applied)", v)
 	}
 	for _, bad := range []string{

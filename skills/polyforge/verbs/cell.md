@@ -40,6 +40,9 @@ pf cell cleanup <profile> --confirm <profile>     # delete a removed Cell's stat
   else the restore is refused with the new-profile route.
 - A Cell with no `[model] source` loads and serves the data plane, with its
   execution plane disabled (the reason shows on `pf cell list`).
+  `[model] source` declares pi's credentials only: a Cell has no Claude
+  credential of its own — every Cell's claude steps run on the operator's
+  `~/.claude` (polyforge#292).
 - Two Cells may map the same workspace directory when the projects they
   map there are disjoint; one project mapped there by both
   (`workspace <dir> maps project(s) <p> in both Cells …`), or a workspace
@@ -62,5 +65,6 @@ pf cell cleanup <profile> --confirm <profile>     # delete a removed Cell's stat
 | `DAEMON-404 unknown profile` | `rotate-key` names a Cell no file configures, or one with no live runtime | `pf cell list`; repair or add the Cell first |
 | `DAEMON-409 … would conflict with another Cell — Cell <other>: …; nothing was written` | `cell add --workspace` (or a `config set` of a `[workspace]` section) would put a project another Cell maps in that directory, or a workspace strictly inside another Cell's | map disjoint projects there or another directory; no file was written |
 | `DAEMON-409 … was not changed` | the file is invalid or conflicts with a serving Cell (the same AIHub; a project another Cell maps in the same directory; a workspace strictly inside another Cell's — the same directory with disjoint projects is allowed) | fix the file (the registry kept serving), then `pf cell repair <profile>` |
+| `DAEMON-409 … conflicts with a serving Cell — Cell <other>: …` | a reload, add or repair whose mapping conflicts with what another Cell runs now (its file may say otherwise: a hand edit not yet reloaded) | map disjoint projects there or another directory, or reload the other Cell first; nothing was applied (an add leaves the Cell invalid) |
 | `DAEMON-409 … still configured` | cleanup of a Cell that is not removed | `pf cell remove <profile>` first |
 | `saved; no daemon answers` | the daemon is down | the Host applies the file at its next start (`pf daemon ensure`) |

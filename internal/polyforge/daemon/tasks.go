@@ -84,7 +84,7 @@ func (d *Daemon) newTaskManager(rtCfg *runtime.Config, limits func() supervise.D
 		runner = &task.ExecRunner{
 			PiBin:           d.cfg.PiBin,
 			ClaudeBin:       d.live.ClaudeBin,
-			ClaudeConfigDir: rtCfg.ClaudeConfigDir(),
+			ClaudeConfigDir: runtime.ClaudeConfigDir(),
 			PiAgentDir:      rtCfg.StepAgentDir(),
 			DaemonID:        d.cfg.MachineID,
 			SocketPath:      d.cfg.SocketPath,

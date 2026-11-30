@@ -26,6 +26,16 @@ import (
 
 const testSession = "0b9f6a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b"
 
+// claudeHome points HOME at a fresh dir and answers its .claude — the
+// operator config dir every claude process the daemon spawns runs on
+// (ClaudeConfigDir, polyforge#292).
+func claudeHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	return filepath.Join(home, ".claude")
+}
+
 func TestClaudeBuildCmdArgvEnv(t *testing.T) {
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
 	os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
@@ -73,11 +83,11 @@ func TestClaudeBuildCmdArgvEnv(t *testing.T) {
 		}
 	}
 	if strings.Contains(env, "CLAUDE_CONFIG_DIR=") {
-		t.Fatalf("a bare Config has no claude config dir to hard-set: %s", env)
+		t.Fatalf("the step runs on the operator's ~/.claude: no CLAUDE_CONFIG_DIR is set (polyforge#292): %s", env)
 	}
 	// polyforge#171 zero-credential injection (closing out #159's toml token):
-	// no token ever rides the env from the adapter — the settings.json
-	// authority under claude-config is claude's own business.
+	// no token ever rides the env from the adapter — the operator's
+	// ~/.claude/settings.json is claude's own business.
 	if strings.Contains(env, "ANTHROPIC_AUTH_TOKEN=tok-SENTINEL-159") {
 		t.Errorf("env carries the injected token: %s", env)
 	}
@@ -106,15 +116,15 @@ func TestClaudeBuildCmdArgvEnv(t *testing.T) {
 
 // (was polyforge#223's per-auth-mode flag): every auth mode
 // runs --safe-mode, never --bare — Claude Code 2.1.319 under --bare
-// offers Bash, Edit and Read whatever --tools names. The claude-config
-// settings.json is still read at every spawn (fresh and resume): an
-// unusable file refuses the spawn. No value from the file reaches the
-// argv, env or error.
+// offers Bash, Edit and Read whatever --tools names. The operator's
+// ~/.claude/settings.json is still read at every spawn (fresh and
+// resume): an unusable file refuses the spawn, one without an `env` key
+// is an empty block (polyforge#292: the operator's own settings often
+// carry none). No value from the file reaches the argv, env or error.
 func TestClaudeStepProfileIgnoresAuthMode(t *testing.T) {
 	const secret = "tok-SENTINEL-223"
-	root := t.TempDir()
-	cfg := &Config{HarnessRoot: root}
-	ccDir := cfg.ClaudeConfigDir()
+	ccDir := claudeHome(t)
+	cfg := &Config{HarnessRoot: t.TempDir()}
 	if err := os.MkdirAll(ccDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -154,12 +164,13 @@ func TestClaudeStepProfileIgnoresAuthMode(t *testing.T) {
 	check("empty token values", "--safe-mode", "--bare")
 	write(`{"env":{}}`)
 	check("empty env block", "--safe-mode", "--bare")
+	write(`{"model":"x","permissions":{"allow":["Bash(ls)"]}}`)
+	check("no env key", "--safe-mode", "--bare")
 
 	for body, frag := range map[string]string{
 		`{"env":{"ANTHROPIC_AUTH_TOKEN":"` + secret + `"`: "does not parse as JSON",
-		`{"model":"x"}`:                      "no `env` key",
-		`{"env":{"ANTHROPIC_AUTH_TOKEN":7}}`: "`env` string map",
-		`[]`:                                 "`env` string map",
+		`{"env":{"ANTHROPIC_AUTH_TOKEN":7}}`:              "`env` string map",
+		`[]`:                                              "`env` string map",
 	} {
 		write(body)
 		_, err := sp.buildCmd(SpawnParams{CapsuleDir: "/caps", HarnessSession: testSession})
@@ -184,7 +195,8 @@ func TestClaudeStepProfileIgnoresAuthMode(t *testing.T) {
 // polyforge#171 zero-credential injection (closing out #159's toml token)
 // + env hygiene: the adapter never injects ANTHROPIC_AUTH_TOKEN from any
 // config, and strips every inherited ANTHROPIC_* (the daemon's
-// environment) — claude-config/settings.json is the only source.
+// environment) — the operator's ~/.claude/settings.json is the only
+// environment source.
 func TestClaudeTokenPrecedence(t *testing.T) {
 	for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_SMALL_FAST_MODEL"} {
@@ -526,16 +538,18 @@ func TestHarnessSpawnerRefusesUnknownHarness(t *testing.T) {
 // by the journaled uuid) onto that dispatch's own capsule file — on a
 // resumed dispatch too (the native file is outside the capsule).
 func TestSyncLiveTranscriptClaude(t *testing.T) {
-	// polyforge#171: the locator takes the claude-config dir explicitly
-	// off the runtime config's harness root; the daemon process env is
-	// never consulted (the child env is the only place that matters).
+	// polyforge#171/#292: the locator takes the claude config dir
+	// explicitly — the operator's $HOME/.claude the step ran on; the
+	// daemon's CLAUDE_CONFIG_DIR is never consulted (the step never
+	// carries it).
 	root := t.TempDir()
+	ccDir := claudeHome(t)
 	capDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(capDir, "session"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "elsewhere"))
-	native := filepath.Join(root, "claude-config", "projects", harness.ClaudeProjectDirName(capDir), testSession+".jsonl")
+	native := filepath.Join(ccDir, "projects", harness.ClaudeProjectDirName(capDir), testSession+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(native), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -559,11 +573,11 @@ func TestSyncLiveTranscriptClaude(t *testing.T) {
 }
 
 // Inherited Claude Code session markers and switches never reach the
-// step; the adapter's own switches do — CLAUDE_CONFIG_DIR is hard-set by
-// the adapter (polyforge#171: the claude-config dir of the harness
-// root), an inherited operator value is stripped and never duplicated,
-// and NONESSENTIAL traffic is switched off (value semantics: existence
-// is ON, so "1" is the adapter's form).
+// step; the adapter's own switches do — an inherited CLAUDE_CONFIG_DIR
+// is stripped and none is set (polyforge#292: the step runs on the
+// operator's $HOME/.claude, the HOME it inherits), and NONESSENTIAL
+// traffic is switched off (value semantics: existence is ON, so "1" is
+// the adapter's form).
 func TestClaudeEnvStripsInheritedClaudeCode(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
@@ -587,10 +601,13 @@ func TestClaudeEnvStripsInheritedClaudeCode(t *testing.T) {
 			t.Fatalf("%s leaked into the step env", gone)
 		}
 	}
-	// the adapter's hard-set wins, exactly one entry (the operator's
-	// inherited value is stripped, never duplicated)
-	if v := seen["CLAUDE_CONFIG_DIR"]; len(v) != 1 || v[0] != filepath.Join(root, "claude-config") {
-		t.Fatalf("CLAUDE_CONFIG_DIR entries %v, want exactly one %q", v, filepath.Join(root, "claude-config"))
+	// the inherited value is stripped and the adapter sets none: the
+	// step's claude resolves $HOME/.claude from the inherited HOME
+	if v, ok := seen["CLAUDE_CONFIG_DIR"]; ok {
+		t.Fatalf("CLAUDE_CONFIG_DIR entries %v, want none", v)
+	}
+	if v := seen["HOME"]; len(v) != 1 || v[0] != os.Getenv("HOME") {
+		t.Fatalf("HOME entries %v, want exactly the daemon's %q", v, os.Getenv("HOME"))
 	}
 	if v := seen["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]; len(v) != 1 || v[0] != "1" {
 		t.Fatalf("NONESSENTIAL switch %v", v)
@@ -635,9 +652,8 @@ func TestClaudeBashTimeoutsInjectedWhenSettingsLacksThem(t *testing.T) {
 	clearBashTimeoutEnv(t)
 	t.Setenv(envBashDefaultTimeout, "1")
 	t.Setenv(envBashMaxTimeout, "2")
-	root := t.TempDir()
-	cfg := &Config{HarnessRoot: root}
-	ccDir := cfg.ClaudeConfigDir()
+	ccDir := claudeHome(t)
+	cfg := &Config{HarnessRoot: t.TempDir()}
 	if err := os.MkdirAll(ccDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -706,7 +722,7 @@ func TestClaudeBashTimeoutsFollowToolWindow(t *testing.T) {
 	}
 }
 
-// An operator override in the claude-config settings.json env block wins
+// An operator override in the ~/.claude/settings.json env block wins
 // key by key: the adapter adds neither key the block carries (claude
 // applies the block itself; the daemon never writes it), and an
 // inherited copy is stripped either way. A default injected next to the
@@ -716,9 +732,8 @@ func TestClaudeBashTimeoutsSettingsOverrideWins(t *testing.T) {
 	clearBashTimeoutEnv(t)
 	t.Setenv(envBashDefaultTimeout, "1")
 	t.Setenv(envBashMaxTimeout, "2")
-	root := t.TempDir()
-	cfg := &Config{HarnessRoot: root, ToolWindow: 30 * time.Minute}
-	ccDir := cfg.ClaudeConfigDir()
+	ccDir := claudeHome(t)
+	cfg := &Config{HarnessRoot: t.TempDir(), ToolWindow: 30 * time.Minute}
 	if err := os.MkdirAll(ccDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

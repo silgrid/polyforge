@@ -87,10 +87,6 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 		newKey = d.effectiveKey
 		d.reloadMu.Unlock()
 	}
-	connOutcome, err := d.checkConnectionChange(newServer, newKey)
-	if err != nil {
-		return nil, d.reloadFailed(api.ErrDaemonConflict, err.(*api.Error).Detail, []string{"server", "api_key"})
-	}
 	if newCfg.Mapping.Empty() && !d.plan().Empty() {
 		return nil, d.reloadFailed(api.ErrDaemonBadInput, "config reload: the reload would leave this Cell with no [workspace] mapping while it runs with one; restart the Host to close its execution plane", nil)
 	}
@@ -99,9 +95,10 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 			return nil, d.reloadFailed(api.ErrDaemonBadInput, "config reload: "+err.Error(), nil)
 		}
 	}
-	// The cross-Cell conflict check (the default Cell's: a named Cell's
-	// reload is judged by LoadHostSet) and the mapping removal/re-route
-	// check run before anything is applied: all-or-nothing.
+	// The cross-Cell conflict check (against every other serving Cell's
+	// live mapping; a named Cell's file is judged against the others'
+	// files by LoadHostSet too) and the mapping removal/re-route check run
+	// before anything is applied: all-or-nothing.
 	if d.cfg.CrossCellConflict != nil && !d.plan().Equal(newCfg.Mapping) {
 		if why := d.cfg.CrossCellConflict(newCfg.Mapping); why != "" {
 			return nil, d.reloadFailed(api.ErrDaemonConflict, "config reload: the [workspace] mapping conflicts with a serving Cell — "+why+"; nothing was applied: a directory may be a workspace of several Cells only with disjoint projects, and no Cell's workspace may lie inside another Cell's", []string{"[workspace]"})
@@ -109,6 +106,14 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 	}
 	if err := d.checkMappingRemoval(newCfg.Mapping); err != nil {
 		return nil, d.reloadFailed(api.ErrDaemonConflict, err.Error(), nil)
+	}
+	// The connection check is the last refusal: on success it records an
+	// adopted key or a pending rotation (effective.json), so it runs only
+	// once every side-effect-free check above has passed — a refused
+	// reload leaves no rotation behind.
+	connOutcome, err := d.checkConnectionChange(newServer, newKey)
+	if err != nil {
+		return nil, d.reloadFailed(api.ErrDaemonConflict, err.(*api.Error).Detail, []string{"server", "api_key"})
 	}
 
 	// Everything validated — apply. startup is the FILE-ONLY baseline the

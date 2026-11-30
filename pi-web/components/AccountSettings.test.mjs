@@ -4,8 +4,9 @@
 // with every field of the ticket's list (状态、来源含「共享 default」、配置根、
 // 凭据是否跟随配置目录、步骤能否使用及原因), the keychain hint (AC7) when the
 // capability says the credentials do not follow the config root, and the
-// credential form (AC6: three kinds, the gateway base URL, the write
-// targets defaulting to every Cell, 沿用交互会话的值). Expected labels come
+// credential form (AC6: three kinds, the gateway base URL; polyforge#292: one
+// target, the operator's ~/.claude — no Cell targets, no 沿用交互会话的值,
+// every Cell's claude row being that one config dir). Expected labels come
 // from the ticket's field list and the locale tables, never from the
 // implementation's own output; the sentinel in the fixture must not
 // render anywhere.
@@ -37,7 +38,7 @@ const READ = {
       harnessOrder: ["pi", "claude"],
       harnesses: {
         pi: { id: "pi", configRoot: "/h/default/step-agent", credential: "set", status: "ready", authType: "api_key", checkReason: null, source: "/home/op/.pi/agent", sourceKind: "operator", credentialsFollow: true, keychainHint: false, credentialKinds: null, credentialsFile: null, usable: true, reason: null },
-        claude: { id: "claude", configRoot: "/h/default/claude-config", credential: "set", status: "ready", authType: null, checkReason: null, source: "/home/op/.pi/agent", sourceKind: "operator", credentialsFollow: true, keychainHint: false, credentialKinds: { oauthToken: false, apiKey: false, gateway: true }, credentialsFile: "absent", usable: true, reason: null },
+        claude: { id: "claude", configRoot: "/home/op/.claude", credential: "set", status: "ready", authType: null, checkReason: null, source: "/home/op/.claude", sourceKind: "operator", credentialsFollow: true, keychainHint: false, credentialKinds: { oauthToken: false, apiKey: false, gateway: true }, credentialsFile: "absent", usable: true, reason: null },
       },
     },
     {
@@ -45,7 +46,7 @@ const READ = {
       harnessOrder: ["pi", "claude"],
       harnesses: {
         pi: { id: "pi", configRoot: "/h/beta/step-agent", credential: "unset", status: "not_ready", authType: null, checkReason: "credentials_not_configured", source: "/home/op/.pi/agent", sourceKind: "shared-default", credentialsFollow: true, keychainHint: false, credentialKinds: null, credentialsFile: null, usable: false, reason: "credentials_not_configured" },
-        claude: { id: "claude", configRoot: "/h/beta/claude-config", credential: "unset", status: "not_ready", authType: null, checkReason: null, source: "/home/op/.pi/agent", sourceKind: "shared-default", credentialsFollow: false, keychainHint: true, credentialKinds: null, credentialsFile: "present", usable: true, reason: null },
+        claude: { id: "claude", configRoot: "/home/op/.claude", credential: "unset", status: "not_ready", authType: null, checkReason: null, source: "/home/op/.claude", sourceKind: "operator", credentialsFollow: false, keychainHint: true, credentialKinds: null, credentialsFile: "present", usable: true, reason: null },
       },
     },
     {
@@ -53,7 +54,7 @@ const READ = {
       harnessOrder: ["pi", "claude"],
       harnesses: {
         pi: { id: "pi", configRoot: "/h/gamma/step-agent", credential: "set", status: "ready", authType: "api_key", checkReason: null, source: "/srv/own", sourceKind: "directory", credentialsFollow: true, keychainHint: false, credentialKinds: null, credentialsFile: null, usable: true, reason: null },
-        claude: { id: "claude", configRoot: "/h/gamma/claude-config", credential: "set", status: "ready", authType: null, checkReason: null, source: "/srv/own", sourceKind: "directory", credentialsFollow: true, keychainHint: false, credentialKinds: { oauthToken: true, apiKey: false, gateway: false }, credentialsFile: "absent", usable: true, reason: null },
+        claude: { id: "claude", configRoot: "/home/op/.claude", credential: "set", status: "ready", authType: null, checkReason: null, source: "/home/op/.claude", sourceKind: "operator", credentialsFollow: true, keychainHint: false, credentialKinds: { oauthToken: true, apiKey: false, gateway: false }, credentialsFile: "absent", usable: true, reason: null },
       },
     },
   ],
@@ -88,30 +89,68 @@ test("the claude pane shows the interactive card and both declared login command
 });
 
 test("the Cell rows carry every field of the ticket's list, per Cell (AC1)", () => {
+  // 来源含「共享 default」 (pi's alone): the shared-default Cell's pi row names
+  // the kind and the dir
+  const pi = renderPane("pi", null);
+  const piBeta = pi.slice(pi.indexOf('data-account-cell="beta"'), pi.indexOf('data-account-cell="gamma"'));
+  assert.match(piBeta, /data-source-kind="shared-default"/);
+  assert.match(piBeta, /shared default/);
+  assert.match(piBeta, /\/home\/op\/\.pi\/agent/);
   const html = renderPane("claude", null);
   assert.match(html, /data-account-cell="default"/);
   assert.match(html, /data-account-cell="beta"/);
-  // 来源含「共享 default」: the shared-default Cell's row names the kind and the dir
-  const beta = html.slice(html.indexOf('data-account-cell="beta"'));
-  assert.match(beta, /data-source-kind="shared-default"/);
-  assert.match(beta, /shared default/);
-  assert.match(beta, /\/home\/op\/\.pi\/agent/);
-  // 状态 / 配置根 / 步骤能否使用：the beta claude row is usable through its
-  // residual OAuth login (the daemon still uses it) although no env credential
-  // is set — and the row says so
-  assert.match(beta, /data-account-field="config-root">\/h\/beta\/claude-config</);
+  // polyforge#292: every Cell's claude row is the operator's ~/.claude
+  const beta = html.slice(html.indexOf('data-account-cell="beta"'), html.indexOf('data-account-cell="gamma"'));
+  assert.match(beta, /data-source-kind="operator"/);
+  assert.ok(!html.includes("claude-config"), "a claude row names a per-Cell claude-config");
+  // 状态 / 配置根 / 步骤能否使用：the beta claude row is usable through the
+  // operator's own OAuth login in ~/.claude although no env credential is
+  // set — and the row says so
+  assert.match(beta, /data-account-field="config-root">\/home\/op\/\.claude</);
   assert.match(beta, /data-account-field="status">not set</);
   assert.match(beta, /data-account-field="usable">yes</);
   // the keychain hint (AC7): the beta row's capability says the credentials
-  // do not follow the config root, so the row shows the hint
+  // do not follow the config root, so the row shows the hint — which says
+  // the steps on this machine use the Keychain login (polyforge#292), never
+  // that a step cannot see it
   assert.match(beta, /data-keychain-hint="true"/);
-  assert.match(beta, /Keychain/);
-  // the residual OAuth login is marked (Q3)
-  assert.match(beta, /Residual OAuth login/);
+  assert.match(beta, /keeps its OAuth login in the Keychain/);
+  assert.match(beta, /claude steps run on that same ~\/\.claude, so they use this login too/);
+  assert.doesNotMatch(beta, /may not see|fresh config root/, "the hint still says steps cannot see a Keychain login");
+  // the operator's OAuth login is marked (Q3), never as a per-Cell residue
+  assert.match(beta, /Operator&#x27;s Claude login/);
+  assert.match(beta, /claude steps use it when the env block holds no credential/);
+  assert.ok(!beta.includes("Residual"), "the operator's login still reads as a residual per-Cell login");
   // the default row: gateway kinds, operator source, no hint
   const def = html.slice(html.indexOf('data-account-cell="default"'), html.indexOf('data-account-cell="beta"'));
   assert.match(def, /data-source-kind="operator"/);
   assert.ok(!def.includes("data-keychain-hint"), "the following row shows no hint");
+});
+
+test("a Keychain-only login renders ready and usable, with the hint that the steps use it (polyforge#292)", () => {
+  // the row the account route builds for a macOS operator whose ~/.claude
+  // holds no env credential and no credentials file, while `claude auth
+  // status` answers logged in for that dir
+  const keychainRow = {
+    id: "claude", configRoot: "/home/op/.claude", credential: "unset", status: "ready", authType: null, checkReason: null,
+    source: "/home/op/.claude", sourceKind: "operator", credentialsFollow: false, keychainHint: true,
+    credentialKinds: { oauthToken: false, apiKey: false, gateway: false }, credentialsFile: "absent", usable: true, reason: null,
+  };
+  const read = {
+    ...READ,
+    claude: { ...READ.claude, authMethod: "claude.ai", envCredentials: { ANTHROPIC_AUTH_TOKEN: false, ANTHROPIC_BASE_URL: false, ANTHROPIC_API_KEY: false, CLAUDE_CODE_OAUTH_TOKEN: false } },
+    cells: [{ profile: "default", executionDisabled: null, probeError: null, harnessOrder: ["pi", "claude"], harnesses: { ...READ.cells[0].harnesses, claude: keychainRow } }],
+  };
+  const html = renderToStaticMarkup(h(I18nProvider, null, h(AccountHarnessPane, {
+    harness: "claude", read, capabilities: CAPS, onOpenLoginTerminal: noop,
+  })));
+  const row = html.slice(html.indexOf('data-account-cell="default"'));
+  assert.match(row, /data-account-field="status">not set · check ready</);
+  assert.match(row, /data-account-field="usable">yes</);
+  assert.ok(!row.includes('data-account-field="reason"'), "a usable row carries no failure reason");
+  assert.match(row, /data-keychain-hint="true"/);
+  assert.match(row, /so they use this login too/);
+  assert.ok(!row.includes("Operator&#x27;s Claude login"), "no credentials file: no file-login marker");
 });
 
 test("the pi pane shows its rows without the claude-only parts", () => {
@@ -127,25 +166,22 @@ test("the pi pane shows its rows without the claude-only parts", () => {
   assert.ok(!html.includes("data-account-card=" + "credential-form"), "the pi pane has no claude form");
 });
 
-test("the credential form: three kinds, the gateway base URL, targets defaulting to every Cell, 沿用交互会话的值 (AC6)", () => {
-  const bodies = [];
-  const html = renderToStaticMarkup(h(I18nProvider, null, h(ClaudeCredentialForm, {
-    cells: READ.cells,
-    onSave: (body) => bodies.push(body),
-  })));
+test("the credential form: three kinds, the gateway base URL, one target — the operator's ~/.claude (AC6, polyforge#292)", () => {
+  const html = renderToStaticMarkup(h(I18nProvider, null, h(ClaudeCredentialForm, { onSave: noop })));
   for (const kind of ["oauth-token", "api-key", "gateway"]) {
     assert.match(html, new RegExp(`value="${kind}"`), `the ${kind} kind is missing`);
   }
   // the gateway kind names its base URL in its label (the field itself renders
   // only once the kind is chosen)
   assert.match(html, /ANTHROPIC_BASE_URL/);
-  assert.match(html, /data-account-field="use-interactive"/);
-  assert.match(html, /copied server-side/);
-  // every target checkbox is on by default: interactive + both Cells
-  for (const target of ["interactive", "default", "beta"]) {
-    assert.match(html, new RegExp(`data-account-target="${target}" [^>]*checked`), `the ${target} target is not checked by default`);
-  }
-  assert.match(html, /next Cell build/, "the shared-default note is missing");
+  assert.match(html, /data-account-field="value"/);
+  // the hint names the one file the value lands in and who shares it
+  assert.match(html, /only in the native env block of the operator&#x27;s ~\/\.claude\/settings\.json/);
+  assert.match(html, /every Cell&#x27;s claude steps share/);
+  // no Cell targets, no copy of the interactive value
+  assert.ok(!html.includes("data-account-target"), "the form still offers write targets");
+  assert.ok(!html.includes("use-interactive"), "the form still offers 沿用交互会话的值");
+  assert.ok(!html.includes("claude-config"), "the form still names a per-Cell claude-config");
 });
 
 test("the pi pane renders the per-Cell step guidance of Q4: shared operator directory or the Cell's own source (review r1#5)", () => {

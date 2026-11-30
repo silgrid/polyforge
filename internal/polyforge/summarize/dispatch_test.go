@@ -105,13 +105,14 @@ func scriptBin(t *testing.T, body string) string {
 // a harness stand-in that, like the real one, writes a
 // session record unless its no-session switch is on — pi under
 // $HOME/.pi/agent/sessions/--<cwd>--/, claude under
-// $CLAUDE_CONFIG_DIR/projects/<cwd>/ — answers its one line, and no
-// session file exists afterwards.
+// ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/<cwd>/ (the dispatch sets
+// no CLAUDE_CONFIG_DIR: $HOME/.claude, polyforge#292) — answers its one
+// line, and no session file exists afterwards.
 func TestDispatchLeavesNoSession(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	cwd := filepath.Join(t.TempDir(), "summarize-cwd")
-	ccDir := t.TempDir() // no settings.json: --safe-mode
+	ccDir := filepath.Join(home, ".claude") // no settings.json: --safe-mode
 	piBin := scriptBin(t, `cat >/dev/null
 for a in "$@"; do if [ "$a" = --no-session ]; then echo summary-from-pi; exit 0; fi; done
 d="$HOME/.pi/agent/sessions/--$(pwd -P | sed 's|^/||; s|/|-|g')--"
@@ -120,7 +121,7 @@ echo summary-from-pi
 `)
 	claudeBin := scriptBin(t, `cat >/dev/null
 for a in "$@"; do if [ "$a" = --no-session-persistence ]; then echo summary-from-claude; exit 0; fi; done
-d="$CLAUDE_CONFIG_DIR/projects/$(pwd -P | sed 's|[^A-Za-z0-9]|-|g')"
+d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(pwd -P | sed 's|[^A-Za-z0-9]|-|g')"
 mkdir -p "$d" && echo '{"type":"user"}' > "$d/x.jsonl"
 echo summary-from-claude
 `)

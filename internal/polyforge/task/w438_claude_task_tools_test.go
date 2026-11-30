@@ -15,9 +15,9 @@ package task
 // be empty and no cross-session inbox. A changed argv with no recording is
 // red. The live probe (TestClaudeTaskRealProbe) runs the REAL binary; it is
 // opt-in like the step's (POLYFORGE_TEST_REAL_CLAUDE=1,
-// POLYFORGE_TEST_CLAUDE_HARNESS_ROOT naming the harness root whose
-// claude-config/settings.json it runs with, POLYFORGE_TEST_CLAUDE_RECORD=1
-// to (re)write the recordings).
+// POLYFORGE_TEST_CLAUDE_HOME naming a HOME whose .claude/settings.json env
+// block carries a token — copied into the probe's own throwaway HOME —,
+// POLYFORGE_TEST_CLAUDE_RECORD=1 to (re)write the recordings).
 
 import (
 	"bytes"
@@ -76,7 +76,7 @@ func TestClaudeTaskInitToolsEqualDeclared(t *testing.T) {
 		{"OAuth mode", `{"env":{}}`},
 		{"no settings.json", ""},
 	} {
-		ccDir := filepath.Join(t.TempDir(), "claude-config")
+		ccDir := filepath.Join(t.TempDir(), ".claude")
 		if mode.settings != "" {
 			if err := os.MkdirAll(ccDir, 0o755); err != nil {
 				t.Fatal(err)
@@ -118,7 +118,7 @@ func TestClaudeTaskInitToolsEqualDeclared(t *testing.T) {
 			}
 			if len(matched) == 0 {
 				t.Errorf("%s %s: no recorded system/init for the task's profile\n argv %q\n env  %q\nrecord one with the live probe: "+
-					"POLYFORGE_TEST_REAL_CLAUDE=1 POLYFORGE_TEST_CLAUDE_HARNESS_ROOT=<harness root> POLYFORGE_TEST_CLAUDE_RECORD=1 go test ./internal/polyforge/task -run TestClaudeTaskRealProbe",
+					"POLYFORGE_TEST_REAL_CLAUDE=1 POLYFORGE_TEST_CLAUDE_HOME=<a HOME with a token in .claude/settings.json> POLYFORGE_TEST_CLAUDE_RECORD=1 go test ./internal/polyforge/task -run TestClaudeTaskRealProbe",
 					mode.name, p.name, argv, env)
 			}
 		}
@@ -174,6 +174,13 @@ func TestClaudeTaskRunsTheStepProfile(t *testing.T) {
 	if slices.Contains(pi.Env, runtime.ClaudeNoInbox) {
 		t.Errorf("a pi task carries the claude isolation env: %q", pi.Env)
 	}
+	// no config dir is set: the task's claude runs on the operator's
+	// $HOME/.claude (polyforge#292)
+	for _, e := range cmd.Env {
+		if strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") {
+			t.Errorf("a claude task carries %s", e)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(ccDir, "settings.json"), []byte(`{not json`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -214,23 +221,30 @@ func TestClaudeTaskInitRejectsBareRecording(t *testing.T) {
 // argv/env, once per tool profile, with one tiny prompt, and requires
 // init.tools to equal the profile's declared tools, a clean context, no
 // cross-session inbox (no socket under the run's TMPDIR) and a run that
-// reached the model through the harness's own settings.json.
+// reached the model through the HOME's own settings.json (token mode: a
+// throwaway HOME seeded with the env block of POLYFORGE_TEST_CLAUDE_HOME's).
 func TestClaudeTaskRealProbe(t *testing.T) {
 	if os.Getenv("POLYFORGE_TEST_REAL_CLAUDE") != "1" {
-		t.Skip("this probe launches a REAL claude process with the harness root's credentials; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
+		t.Skip("this probe launches a REAL claude process with a token copied from POLYFORGE_TEST_CLAUDE_HOME; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
 	}
 	bin := os.Getenv("POLYFORGE_TEST_CLAUDE_BIN")
 	if bin == "" {
 		bin = "claude"
 	}
-	root := os.Getenv("POLYFORGE_TEST_CLAUDE_HARNESS_ROOT")
-	if root == "" {
-		t.Skip("set POLYFORGE_TEST_CLAUDE_HARNESS_ROOT to the harness root whose claude-config/settings.json the probe runs with")
+	src := os.Getenv(claudeinit.ProbeHomeEnv)
+	if src == "" {
+		t.Skipf("set %s to a HOME whose .claude/settings.json env block carries the probe's token", claudeinit.ProbeHomeEnv)
 	}
-	ccDir := filepath.Join(root, "claude-config")
-	if _, err := os.Stat(filepath.Join(ccDir, "settings.json")); err != nil {
-		t.Skipf("no claude-config settings.json under %s: %v", ccDir, err)
+	env, err := claudeinit.ProbeCredentialEnv(src)
+	if err != nil {
+		t.Skip(err)
 	}
+	home := t.TempDir()
+	if err := claudeinit.WriteProbeSettings(home, map[string]any{"env": env}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	ccDir := runtime.ClaudeConfigDir()
 	r := &ExecRunner{ClaudeBin: func() string { return bin }, ClaudeConfigDir: ccDir, DaemonID: "d-probe"}
 	for _, p := range claudeTaskProfiles {
 		t.Run(p.name, func(t *testing.T) {
@@ -258,7 +272,7 @@ func TestClaudeTaskRealProbe(t *testing.T) {
 				argv, env := claudeinit.Profile(cmd)
 				name := fmt.Sprintf("claude-%s-%s-%s.json", in.Version, strings.TrimLeft(argv[2], "-"), p.name)
 				if err := claudeinit.Write(claudeTaskRecordingsDir, name, argv, env, nil, initRaw, in.Version, "",
-					map[string]string{work: "/workspace", ccDir: "/claude-config", childTmp: "<runtime-dir>"}); err != nil {
+					map[string]string{work: "/workspace", ccDir: "~/.claude", home: "~", childTmp: "<runtime-dir>"}); err != nil {
 					t.Fatal(err)
 				}
 				t.Logf("recorded %s", name)

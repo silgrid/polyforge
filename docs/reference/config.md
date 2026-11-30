@@ -98,7 +98,7 @@ one partition; `internal/polyforge/cellcfg/schema.go` owns it):
 | `machine_id` | `[daemon]` | Cell | restart-only | seeds `cells/<profile>/daemon-id`; the file wins once written |
 | `heartbeat_every` | `[daemon]` | Cell | live | that Cell's heartbeat cadence (Go duration) |
 | `agent_language` | `[daemon]` | Cell | live | the language of that Cell's step agents; when unset in a named Cell, it follows the default Cell's value |
-| `source` | `[model]` | Cell | restart-only | model-credential declaration of a named Cell: `shared-default` or an absolute directory. Each named Cell has its own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`) with its own `step-agent`, `step-agent-sessions`, `claude-config` and `summarize-cwd`. `shared-default` syncs the pi minimal set (`auth.json`, `models.json`) from the default Cell's source and copies only the `env` block of the default Cell's `claude-config/settings.json` — never agents, skills, history or other settings; a directory must be absolute and carry a readable `auth.json`. No declaration, or an unusable one, keeps the Cell's execution plane disabled with the reason on `GET /status`/`GET /profiles` (its data plane still serves). The default Cell keeps syncing from the Host `operator_agent_dir`. |
+| `source` | `[model]` | Cell | restart-only | pi model-credential declaration of a named Cell: `shared-default` or an absolute directory. Each named Cell has its own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`) with its own `step-agent`, `step-agent-sessions` and `summarize-cwd`. `shared-default` syncs the pi minimal set (`auth.json`, `models.json`) from the default Cell's source; a directory must be absolute and carry a readable `auth.json`. Claude has no per-Cell credential: every Cell's claude steps run on the operator's default Claude config, `~/.claude` of the daemon's user (polyforge#292). No declaration, or an unusable one, keeps the Cell's execution plane disabled with the reason on `GET /status`/`GET /profiles` (its data plane still serves). The default Cell keeps syncing from the Host `operator_agent_dir`. |
 | `[workspace."<path>"]` | table | Cell | next-claim | the Cell's repo mapping |
 | `summarize.models` / `.language` / `.interval_sec` | `[summarize]` | Cell | live | summarize lane |
 | `[memory_policy."<path>"."<entry>"]` | table family | Cell | next-claim | wrap-summary policy |
@@ -145,11 +145,15 @@ Cell's own mapping is unchanged (the deepest root wins). The `default` Cell is t
 conflicts with it is invalid; named Cells that conflict with each other are
 all invalid, whatever the file order. An invalid named Cell is isolated and
 visible on the Host's Cell registry; an invalid Host file blocks the
-Host start. A reload of `cli.toml` whose new mapping would conflict with a
-serving named Cell's live mapping is refused `DAEMON-409` and applies
-nothing
-(`config reload: the [workspace] mapping conflicts with a serving Cell — Cell <profile>: <reason>; nothing was applied: …`);
-a named Cell's reload is judged by loading the whole Host set, as before.
+Host start. A reload of any Cell's file whose new mapping would conflict
+with another serving Cell's live mapping is refused `DAEMON-409` and
+applies nothing
+(`config reload: the [workspace] mapping conflicts with a serving Cell — Cell <profile>: <reason>; nothing was applied: …`),
+and a named Cell's add or repair over one is refused the same way and
+leaves the Cell invalid; a named Cell is judged against the other Cells'
+files (the whole Host set) as well, so a file and a running mapping that
+disagree (a hand edit not reloaded, a refused reload) refuse by the
+stricter of the two.
 A write of any Cell's mapping — `pf config set|unset '[workspace."<path>"]'`
 in `cli.toml` or a `cli-<profile>.toml`, `pf cell add --workspace`, the
 workstation's first boot — is judged by the same rules against the other
@@ -231,7 +235,7 @@ Host state — `decisions.json` (the decision feed), `daemon.lock`, the socket,
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
-`model-health.json`, `task-reports/`, `step-agent*/`, `claude-config/`,
+`model-health.json`, `task-reports/`, `step-agent*/`,
 `summarize-cwd/`); with `harness_root` set, a Cell's harness dirs live
 under `<harness_root>/cells/<profile>/`. A data dir with the pre-Cell
 layout and no `layout-version` is refused at start naming
@@ -276,7 +280,7 @@ defaults:
 | `ask_warm_window` | `--ask-warm-window` | `15m` | How long a step process that asked the owner (`pf step ask`, docs/reference/commands.md) is kept resident for the reply before the daemon ends it (stdin closed, then the signal); the step stays awaiting the owner either way and the reply resumes the session. While it waits the job holds no running slot and nothing of the dispatch is judged. Restart-only. |
 | `ask_auto_reply_enabled` | — | `true` | The Cell's switch for the daemon's automatic reply to a low-star question card (polyforge#239): a `pf step ask` card whose every row's `重点关注程度` is exactly ★ or ★★ is answered by the daemon's standing authorization after `ask_auto_reply_timeout` without an owner reply. An unquoted `true`/`false`; unset means on, an explicit `false` turns it off. Live: the next judgement reads the reloaded value. |
 | `ask_auto_reply_timeout` | — | `30m` | How long such a card waits before the automatic reply. A quoted Go duration `> 0`; a change applies at the next judgement and the deadline is still computed from the original T0 (the first moment the dispatch was seen awaiting the owner). Live. The automatic reply is recorded under the reserved author `daemon:auto-recommendation`, lists each row's 推荐选项, and is never an owner authorization (`--per-owner`, waive/rewind/force-fail, attrs). |
-| `harness_root` | `--harness-root` | `<data-dir>` | Parent root of the step harness dirs: `<root>/step-agent` (the dedicated step agent dir), `/step-agent-sessions` (pi sessions) `/claude-config` (claude's config dir; its settings.json env block is the credential authority layer) and `/summarize-cwd` (the working directory of the summarize lane's one-shot dispatches, never the daemon's `$HOME` cwd). Host-only: every Cell, the default one included, keeps its own harness dirs under `<harness_root>/cells/<profile>/` (the `[model] source` row), so the doctor's `cells` object answers each Cell's own config roots (85a2, polyforge#142). Replaces the former `--harness-sessions-root`, which is refused. |
+| `harness_root` | `--harness-root` | `<data-dir>` | Parent root of the step harness dirs: `<root>/step-agent` (the dedicated step agent dir), `/step-agent-sessions` (pi sessions) and `/summarize-cwd` (the working directory of the summarize lane's one-shot dispatches, never the daemon's `$HOME` cwd). Claude has no dir here: claude steps run on the operator's `~/.claude` ([`claude_bin`](#claude_bin)). Host-only: every Cell, the default one included, keeps its own harness dirs under `<harness_root>/cells/<profile>/` (the `[model] source` row), so the doctor's `cells` object answers each Cell's own config roots (85a2, polyforge#142). Replaces the former `--harness-sessions-root`, which is refused. |
 | `operator_agent_dir` | `--operator-agent-dir` | `~/.pi/agent` | `auth.json` and `models.json` are copied from this source; embedded worker agents/extensions are not copied from it; a configured source without readable `auth.json` refuses startup. |
 | `python` | — | `python3` on the daemon's `PATH` | The interpreter a workflow's step scripts run under — every step process gets it as `PF_PYTHON`, and a skill runs a script as `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py"` (docs/reference/workflow-contract.md, "Scripts"). The daemon resolves it once at its start — this key, else `python3` on its own `PATH` (under `pf daemon ensure` not an interactive shell's) — and asks the interpreter for its version: a missing interpreter, one that does not answer, or one older than 3.9 refuses the start (exit 78) naming the source, the path, the version and this key; a set value is never replaced by the `PATH`'s. A quoted absolute path. `pf doctor`'s `python3` row judges the same rule from the shell it runs in. Host-only, restart-only. |
 | `container_engine` | — | `docker` | The container backend a repo's verification container runs on (polyforge#159, 84-engine): `docker`, the CLI client exactly as before, or `podman` — the same container convention under podman's own semantics: a prepared image is started by its local ID (podman answers the bare digest; the backend normalizes it to `sha256:<64 hex>`), podman's `image not known` is the missing-image answer (`pf-verify-image-missing`, the run not judged, never pulled), a build's containers run under a private crun `--no-new-keyring` wrapper this backend generates and removes, and a verification container starts on the default bridge network. Exactly `"docker"` or `"podman"`, quoted; an explicit empty string and any other spelling are refused naming the key — never a silent fallback to the other engine's images and volumes. The engine is a Host capability: one per Host (a named Cell's file never carries it), no auto-detection, and the daemon resolves it once at its start and injects it into every step process as `PF_CONTAINER_ENGINE` (a step's scripts select their backend by it: unset, they keep the docker client). Restart-only: a change is reported pending and a Host restart applies it — drain the Host's runs before switching (a container of the other engine is invisible to a sweep, and the two engines' images and volumes are not interchangeable). Host-only. |
@@ -308,14 +312,25 @@ daemon's `--claude-bin` flag (tests/dev) > `claude_bin` > `claude` on
 PATH. How the binary is invoked and where its credentials live: the
 `--claude-bin` row of `pf help daemon` (`claude -p --safe-mode
 --setting-sources user` with the AGENTS.md plugin off and no
-cross-session messaging inbox, for a token in
-the claude-config settings.json env block and for an OAuth login alike;
-the daemon never manages credentials —
-`<harness-root>/claude-config/settings.json` is the authority layer; the
+cross-session messaging inbox). Every claude step — of every Cell — runs
+on the operator's default Claude config dir, `~/.claude` of the daemon's
+user (polyforge#292): the same login and `settings.json` as the
+operator's own sessions, so a token in its env block and an OAuth login
+(`claude login`) work alike; the daemon sets no `CLAUDE_CONFIG_DIR` (an
+inherited one is stripped) and never manages credentials. The step's
+context stays clean: `--safe-mode` and the flags above switch off the
+user-level `CLAUDE.md`, skills, plugins, hooks, MCP servers, custom
+commands and agents, output styles and auto-memory. What of
+`~/.claude/settings.json` still applies to a step: the env block (it
+overrides the step's environment — `pf doctor` warns when it gives one of
+the adapter's own switches another value, or sets `CLAUDE_CONFIG_DIR`),
+`permissions` (a deny or ask rule refuses the matching tool call of a
+step), `sandbox` (`pf doctor` warns when it is on), `apiKeyHelper` and the
+like. A step's native session lands in
+`~/.claude/projects/<capsule path>/` beside the operator's own. The
 guided writer is Pi Web's account page, which puts the credential into
-that file's env block through the adapter's gated write — the interactive
-session's `~/.claude/settings.json` or the checked Cells' claude-config,
-other keys kept — polyforge#142, 85a2).
+the env block of `~/.claude/settings.json` through the adapter's gated
+write, other keys kept (polyforge#142, 85a2).
 The running daemon applies a changed `claude_bin` on the reload
 (`pf config` notifies it); no restart is needed unless the daemon was
 started with an explicit `--claude-bin` flag, which pins the value and is
@@ -328,11 +343,10 @@ tool window (`--tool-window`, test/dev-only) minus one minute (`1740000`
 with the default 30-minute window), so a long `make test` runs in the
 foreground instead of hitting Claude Code's 2-minute default. The default
 never exceeds the max: a tool window of 11 minutes or less gives
-default = max. A key the claude-config settings.json env block carries
-itself wins: the daemon adds neither key that block sets (the daemon writes
-that file only as the shared-default Cell build's env-block copy — `[model]`
-source's row — never otherwise; the account page's forms are the guided
-writer, 85a2),
+default = max. A key the env block of `~/.claude/settings.json` carries
+itself wins: the daemon adds neither key that block sets (the daemon never
+writes that file; the account page's form is the guided writer, 85a2;
+`pf doctor` shows whether each key is set),
 and a default it adds next to an operator's own
 `BASH_MAX_TIMEOUT_MS` is clamped to that max. pi steps get neither Bash
 variable.
@@ -451,7 +465,7 @@ Reload classes (one class per key):
 | Class | Keys | What a reload does |
 | --- | --- | --- |
 | live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, `summarize.models`, `summarize.language`, `summarize.interval_sec`, the whole `[step_tiers]` catalog | applied in the running daemon (the summarize lane's next call uses the new table; the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; the catalog now has a daemon consumer — the dispatch-time expansion of a per-ticket capability tier — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`) take the new value too) |
-| next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; a default-Cell mapping that would conflict with a serving named Cell's is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
+| next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; a mapping that would conflict with another serving Cell's live mapping is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
 | connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits, automatic claims **and task spawns** (`DAEMON-409` naming the pending connection rotation; nothing is queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload. Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, `pf cell add`/`repair`) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
 | restart-only | `daemon_socket`, `harness_root`, `operator_agent_dir`, `python`, `container_engine` | reported pending; the running daemon keeps its value and a restart applies it |
 | CLI-only | `user_id` | never read by the daemon |
@@ -824,7 +838,11 @@ an in-flight dispatch is never killed, and the step's current model is
 located by identity in the new list (a model the edit removed falls back to
 the new list head). A file that cannot be read or validated at a dispatch
 blocks the work item with the DAEMON-414 error; fix the file and `pf resume`
-continues from the checkpoint. A manual `pf submit --models` list stays
+continues from the checkpoint. The file is validated whole, never per
+project: in a directory several Cells map (polyforge#291) the one
+`.polyforge.yaml` carries every Cell's projects, so a broken key under
+one Cell's project refuses the other Cells' claims and dispatches there
+too, until it is fixed. A manual `pf submit --models` list stays
 frozen for the work item. A switch decided by a death is announced by
 the existing `candidate_switched` event at that failure (cause: the death
 cause); a dispatch announces only `config_changed` or a switch it makes

@@ -4,9 +4,10 @@ package daemon
 // GET /status?harnesses=1 so `pf doctor` — which runs CLI-side and cannot
 // see the daemon's environment — judges what the daemon will actually
 // run: whether each binary resolves, claude's version (cached per binary
-// path + mtime), whether the credential variables are SET, the three
-// harness dirs' existence, and the claude-config settings.json env
-// block's key facts with its pairing warnings. Values are read in-memory
+// path + mtime), whether the credential variables are SET, the harness
+// dirs' existence, and the facts of the operator's ~/.claude/settings.json
+// the claude steps run on (polyforge#292: its env block keys, its
+// permission rule counts) with its warnings. Values are read in-memory
 // only and never reported; no login is attempted, no model is called.
 
 import (
@@ -73,8 +74,11 @@ type (
 // settingsEnvKeys are the env block keys the doctor reports facts about.
 // CLAUDE_CODE_OAUTH_TOKEN joined with 85a2 (polyforge#142): a setup-token
 // mint is one of the three credential kinds the account page writes and
-// shows; still set/unset only, never a value.
-var settingsEnvKeys = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"}
+// shows; the two Bash timeouts with polyforge#292 (the operator's value
+// wins over the adapter's, so the doctor shows whether one is set); still
+// set/unset only, never a value.
+var settingsEnvKeys = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR",
+	"BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"}
 
 // settingsTokenPrefix is the OAuth setup-token prefix Claude Code mints
 // (`claude setup-token`).
@@ -151,14 +155,18 @@ func (d *Daemon) harnessStatuses() map[string]harnessStatus {
 		BaseURLEnv:      setOrUnset(os.Getenv("ANTHROPIC_BASE_URL")),
 		BackgroundTasks: "disabled by the adapter (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, --tools allowlist)",
 	}
-	cl.SettingsEnv, cl.HarnessDirs, cl.SettingsWarning = d.claudeConfigFacts()
-	// claude's per-Cell facts (85a2): the claude-config dir is the config
-	// root; a residual OAuth login (.credentials.json) is marked present —
-	// the daemon still uses it, the account page does not guide it. The
-	// file is stat'ed, never read.
-	cl.ConfigRoot = filepath.Join(root, runtime.ClaudeConfigDirName)
-	cl.CredentialsFile = filePresence(filepath.Join(root, runtime.ClaudeConfigDirName, ".credentials.json"))
-	cl.Source, cl.SourceKind = pi.Source, pi.SourceKind
+	// claude's facts are the operator's (polyforge#292): every Cell's
+	// claude steps run on ~/.claude — its config root and source — and
+	// its OAuth login (.credentials.json; a macOS login lives in the
+	// Keychain instead) is stat'ed, never read.
+	ccDir := runtime.ClaudeConfigDir()
+	d.claudeConfigFacts(ccDir, &cl)
+	cl.ConfigRoot = ccDir
+	cl.CredentialsFile = "absent"
+	if ccDir != "" { // never a cwd-relative stat
+		cl.CredentialsFile = filePresence(filepath.Join(ccDir, ".credentials.json"))
+	}
+	cl.Source, cl.SourceKind = ccDir, "operator"
 	if p, err := exec.LookPath(cl.Bin); err == nil {
 		cl.Found, cl.Path = true, p
 		cl.Version, cl.VersionError = d.claudeVersion(p)
@@ -168,35 +176,42 @@ func (d *Daemon) harnessStatuses() map[string]harnessStatus {
 	return map[string]harnessStatus{"pi": pi, "claude": cl}
 }
 
-// claudeConfigFacts reads the claude-config settings.json in-memory
-// through runtime.ReadClaudeSettingsEnv, the claude spawner's own read
-// (polyforge#223). It never carries a value. Absent: all-unset facts, no
+// claudeConfigFacts fills the claude entry's settings facts from the
+// operator's ccDir/settings.json, read in-memory through
+// runtime.ReadClaudeSettingsEnv, the claude spawner's own read
+// (polyforge#223). It never carries a value. Absent: no facts, no
 // warning (nothing configured is exactly the doctor's "carries nothing"
-// verdict, and the in-repo fake-cfg tests below pin the un-configured
-// default shape). Unusable: no facts, the spawner's refusal as the
-// warning.
-func (d *Daemon) claudeConfigFacts() (map[string]string, map[string]harnessDirStatus, string) {
+// verdict). Unusable: no facts, the spawner's refusal as the warning.
+// The warnings name what in the operator's settings shapes a claude step
+// against the adapter (polyforge#292, without touching the argv): the
+// env block applies over the step's process env, so a key of the
+// adapter's own switches with another value overrides it
+// (runtime.ClaudeStepEnv); CLAUDE_CONFIG_DIR there moves the native
+// sessions away from the dir the locators read; sandbox.enabled runs the
+// steps' Bash sandboxed. The permission rule counts are facts: under
+// dontAsk a deny or ask rule refuses the step's matching tool call.
+func (d *Daemon) claudeConfigFacts(ccDir string, cl *harnessStatus) {
 	root := d.cfg.HarnessRoot
-	ccDir := filepath.Join(root, "claude-config")
-	dirs := map[string]harnessDirStatus{
+	cl.HarnessDirs = map[string]harnessDirStatus{
 		"step_agent":          {Path: filepath.Join(root, "step-agent")},
 		"step_agent_sessions": {Path: filepath.Join(root, "step-agent-sessions")},
 		"claude_config":       {Path: ccDir},
 	}
-	for k, s := range dirs {
+	for k, s := range cl.HarnessDirs {
 		st, err := os.Stat(s.Path)
-		dirs[k] = harnessDirStatus{Path: s.Path, Exists: err == nil && st.IsDir()}
+		cl.HarnessDirs[k] = harnessDirStatus{Path: s.Path, Exists: s.Path != "" && err == nil && st.IsDir()}
 	}
 	env, err := runtime.ReadClaudeSettingsEnv(ccDir)
 	if err != nil {
-		return nil, dirs, err.Error() + " — claude steps are refused until it is fixed"
+		cl.SettingsWarning = err.Error() + " — claude steps are refused until it is fixed"
+		return
 	}
 	if env == nil {
-		return nil, dirs, ""
+		return
 	}
-	facts := map[string]string{}
+	cl.SettingsEnv = map[string]string{}
 	for _, k := range settingsEnvKeys {
-		facts[k] = setOrUnset(env[k])
+		cl.SettingsEnv[k] = setOrUnset(env[k])
 	}
 	var warns []string
 	token, baseUrl := env["ANTHROPIC_AUTH_TOKEN"], env["ANTHROPIC_BASE_URL"]
@@ -204,9 +219,52 @@ func (d *Daemon) claudeConfigFacts() (map[string]string, map[string]harnessDirSt
 		warns = append(warns, "OAuth token (sk-ant-oat01-, a `claude setup-token` mint) paired with a gateway BASE_URL — that combination is rejected by Claude Code: use either the official API with no BASE_URL, or a gateway token; this is the doctor's pairing clause")
 	}
 	if env["CLAUDE_CONFIG_DIR"] != "" {
-		warns = append(warns, "the claude-config settings.json env block sets CLAUDE_CONFIG_DIR: remove it — the adapter hard-sets the step's config dir and the settings value overrides the adapter's")
+		warns = append(warns, "the env block of "+filepath.Join(ccDir, "settings.json")+" sets CLAUDE_CONFIG_DIR: remove it — claude steps run on "+ccDir+" and the daemon reads their sessions there, while the env block value would move them")
 	}
-	return facts, dirs, strings.Join(warns, "; ")
+	var overrides []string
+	for _, kv := range runtime.ClaudeStepEnv() {
+		name, want, _ := strings.Cut(kv, "=")
+		if v, ok := env[name]; ok && v != want {
+			overrides = append(overrides, name)
+		}
+	}
+	if len(overrides) > 0 {
+		warns = append(warns, "the env block of "+filepath.Join(ccDir, "settings.json")+" sets "+strings.Join(overrides, ", ")+" to another value than the claude adapter's: the env block wins over the step's environment, so claude steps lose that switch — remove the key or give it the adapter's value")
+	}
+	rules, sandbox := claudeSettingsRules(filepath.Join(ccDir, "settings.json"))
+	cl.SettingsPermissions = rules
+	if sandbox {
+		warns = append(warns, filepath.Join(ccDir, "settings.json")+" turns sandbox.enabled on: claude steps' Bash then runs in Claude Code's sandbox too, which may refuse a step's writes or network")
+	}
+	cl.SettingsWarning = strings.Join(warns, "; ")
+}
+
+// claudeSettingsRules answers the operator settings' permission rule
+// counts ({"deny": n, "ask": m}) and whether sandbox.enabled is true —
+// leniently: a key of another shape counts as absent (the spawner's own
+// read judges the file's usability).
+func claudeSettingsRules(path string) (map[string]int, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var doc struct {
+		Permissions json.RawMessage `json:"permissions"`
+		Sandbox     json.RawMessage `json:"sandbox"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil, false
+	}
+	var perms struct {
+		Deny []json.RawMessage `json:"deny"`
+		Ask  []json.RawMessage `json:"ask"`
+	}
+	_ = json.Unmarshal(doc.Permissions, &perms)
+	var sandbox struct {
+		Enabled bool `json:"enabled"`
+	}
+	_ = json.Unmarshal(doc.Sandbox, &sandbox)
+	return map[string]int{"deny": len(perms.Deny), "ask": len(perms.Ask)}, sandbox.Enabled
 }
 
 // modelsEnvRefRe matches pi's models.json environment interpolation:

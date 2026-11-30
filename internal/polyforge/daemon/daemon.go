@@ -113,11 +113,11 @@ type Config struct {
 	// claude (polyforge#159; --claude-bin / cli.toml claude_bin; default
 	// "claude").
 	ClaudeBin string
-	// HarnessRoot is the parent root of the three harness state dirs
-	// (polyforge#171: <harness-root>/step-agent, /step-agent-sessions,
-	// /claude-config). "" = the default <data-dir>; the doctor's claude
-	// entry reports the three dirs' existence and the claude-config
-	// settings.json env keys (set/unset only) off it.
+	// HarnessRoot is the parent root of the pi harness state dirs
+	// (polyforge#171: <harness-root>/step-agent, /step-agent-sessions).
+	// "" = the default <data-dir>; the doctor's claude entry reports
+	// their existence beside the operator's ~/.claude (claude's config
+	// dir, polyforge#292) and its settings.json facts (set/unset only).
 	HarnessRoot string
 	// OperatorAgentDir is the SOURCE of the dedicated step agent
 	// directory's minimal set (addendum 2, owner ruling A): the
@@ -169,12 +169,12 @@ type Config struct {
 	// the named file over the Host keys for a named Cell.
 	LoadFile func() (cli.Config, error)
 	// CrossCellConflict answers why a proposed mapping of this Cell would
-	// conflict with another serving Cell of the Host ("" = it would not):
-	// the cellcfg conflict rules — a strict ancestor across Cells, or one
-	// directory mapped by two Cells with a shared project (polyforge#291).
-	// The Host binds it for the default Cell, whose reload is not a
-	// LoadHostSet (a named Cell's reload is, and its conflicts invalidate
-	// it there); nil = no other Cell to judge against.
+	// conflict with another serving Cell's live mapping ("" = it would
+	// not): the cellcfg conflict rules — a strict ancestor across Cells,
+	// or one directory mapped by two Cells with a shared project
+	// (polyforge#291). The Host binds it for every Cell (a named Cell's
+	// file is also judged against the other files by LoadHostSet); nil =
+	// no other Cell to judge against.
 	CrossCellConflict func(proposed *mapping.Plan) string
 	// CellTargetsSrc answers every serving Cell's target facts
 	// (runtime.CellTarget; polyforge#76), read live at every derivation:
@@ -793,10 +793,10 @@ func New(cfg Config) (*Daemon, error) {
 				Params:        in.Params,
 				Interrupted:   interruptedFromCause(in.InterruptedCause),
 				StepEnded:     in.StepEnded,
-				// polyforge#171: the resume decision for claude dispatches
-				// locates the native session under the claude-config dir
-				// the spawner hard-set (never the daemon's process env).
-				ClaudeConfigDir: rtCfg.ClaudeConfigDir(),
+				// polyforge#171/#292: the resume decision for claude
+				// dispatches locates the native session under the
+				// operator's ~/.claude, the dir the step runs on.
+				ClaudeConfigDir: runtime.ClaudeConfigDir(),
 				// driver events land in the durable per-WI event log
 				// (monotonic ids); the supervision link is the WI's
 				// shared driver <-> supervisor channel
@@ -853,7 +853,7 @@ func New(cfg Config) (*Daemon, error) {
 		laneDispatcher = &summarize.ExecDispatcher{
 			PiBin:           cfg.PiBin,
 			ClaudeBin:       live.ClaudeBin,
-			ClaudeConfigDir: rtCfg.ClaudeConfigDir(),
+			ClaudeConfigDir: runtime.ClaudeConfigDir(),
 			Dir:             rtCfg.SummarizeCwdDir(),
 		}
 	}
@@ -888,7 +888,7 @@ func New(cfg Config) (*Daemon, error) {
 		effectiveKey:    cfg.APIKey,
 		pendingKey:      cfg.PendingAPIKey,
 		locateTranscript: func(capsuleDir string, entries []capsule.SpawnJournalEntry) string {
-			return runtime.LiveTranscript(rtCfg.StepAgentSessionsDir(), rtCfg.ClaudeConfigDir(), capsuleDir, entries)
+			return runtime.LiveTranscript(rtCfg.StepAgentSessionsDir(), runtime.ClaudeConfigDir(), capsuleDir, entries)
 		},
 		stepHubAllow: laneHubAllow,
 		stepHubAttrs: laneHubAttrs,
@@ -960,11 +960,11 @@ func New(cfg Config) (*Daemon, error) {
 		// F3: the live-transcript locator the monitor's per-dispatch
 		// commit-boundary sync calls.
 		LocateLive: func(capsuleDir string, spawnAt time.Time, harness, session string) string {
-			return runtime.LocateTranscript(rtCfg.StepAgentSessionsDir(), rtCfg.ClaudeConfigDir(), capsuleDir, spawnAt, harness, session)
+			return runtime.LocateTranscript(rtCfg.StepAgentSessionsDir(), runtime.ClaudeConfigDir(), capsuleDir, spawnAt, harness, session)
 		},
 		// the claude subagent sidecars ride the same sync.
 		SyncSubagents: func(capsuleDir string) {
-			runtime.SyncSubagentTranscripts(rtCfg.ClaudeConfigDir(), capsuleDir)
+			runtime.SyncSubagentTranscripts(runtime.ClaudeConfigDir(), capsuleDir)
 		},
 		// M4 wiring: the periodic session revalidation rides the monitor
 		// tick against the shared aihub client (fencing-on-use discovery —

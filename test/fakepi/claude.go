@@ -87,16 +87,24 @@ func claudeJournal(kind string, body map[string]any) {
 	_, _ = f.Write(append(raw, '\n'))
 }
 
-// claudeNativeSession answers the native session file of uuid for the
-// process cwd under the step's CLAUDE_CONFIG_DIR (polyforge#171: the
-// claude-config dir the spawner hard-set; projects/<dashed cwd>/<uuid>.
-// jsonl) — exactly the path the runtime's locator then reads by.
-func claudeNativeSession(uuid string) string {
-	root := os.Getenv("CLAUDE_CONFIG_DIR")
-	if root == "" {
-		home, _ := os.UserHomeDir()
-		root = filepath.Join(home, ".claude")
+// claudeConfigRoot answers the config dir the fake resolves the way real
+// claude does: $CLAUDE_CONFIG_DIR when set, else $HOME/.claude — a step
+// carries no CLAUDE_CONFIG_DIR (polyforge#292), so it is the daemon's
+// HOME's .claude.
+func claudeConfigRoot() string {
+	if root := os.Getenv("CLAUDE_CONFIG_DIR"); root != "" {
+		return root
 	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude")
+}
+
+// claudeNativeSession answers the native session file of uuid for the
+// process cwd under the step's config dir (claudeConfigRoot;
+// projects/<dashed cwd>/<uuid>.jsonl) — exactly the path the runtime's
+// locator then reads by.
+func claudeNativeSession(uuid string) string {
+	root := claudeConfigRoot()
 	cwd, _ := os.Getwd()
 	dashed := strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
@@ -132,13 +140,13 @@ func claudeEnvironFacts() (claudeConfigDirCount, anthropicAuthTokenCount, noness
 }
 
 // claudeSettingsEnvFacts answers the env-block facts of the settings.json
-// the step's CLAUDE_CONFIG_DIR names (what real claude applies from the
-// authority layer polyforge#171 ruling 1): which of the pairing keys
-// exist. Values are never journaled — set/unset only. An unreadable or
-// malformed settings.json: unset facts (the fake never judges what it
-// cannot read).
+// in the step's config dir (claudeConfigRoot — what real claude applies
+// from the operator's settings): which of the pairing keys exist. Values
+// are never journaled — set/unset only. An unreadable or malformed
+// settings.json: unset facts (the fake never judges what it cannot
+// read).
 func claudeSettingsEnvFacts() (authTokenSet, baseUrlSet, cfgDirSet bool) {
-	raw, err := os.ReadFile(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "settings.json"))
+	raw, err := os.ReadFile(filepath.Join(claudeConfigRoot(), "settings.json"))
 	if err != nil {
 		return
 	}
@@ -231,7 +239,8 @@ func runClaude() {
 		"bash_default_timeout_ms": os.Getenv("BASH_DEFAULT_TIMEOUT_MS"),
 		"bash_max_timeout_ms":     os.Getenv("BASH_MAX_TIMEOUT_MS"),
 		// polyforge#171 acceptance evidence: raw-environ counts (no
-		// duplicates, no injected token), the hard-set config dir value,
+		// duplicates, no injected token; no CLAUDE_CONFIG_DIR at all since
+		// polyforge#292), the inherited config dir value if any,
 		// the NONESSENTIAL switch and what the settings.json authority
 		// layer carries (set/unset only)
 		"env_count_claude_config_dir": clCfgDirCount,

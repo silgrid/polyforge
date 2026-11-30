@@ -232,10 +232,9 @@ func ClaudeProjectDirName(cwd string) string {
 // that ran in capsuleDir: <config dir>/projects/<dir of capsuleDir>/<uuid>.jsonl,
 // a non-empty regular file — or "" when id is not a canonical uuid or no
 // such file exists. configDir is EXPLICIT (polyforge#171): the caller
-// names the claude-config dir it hard-set into the child env (the
-// runtime config's ClaudeConfigDir); the locator never falls back to the
-// daemon process env (the child env is the only place CLAUDE_CONFIG_DIR
-// is ever set in production). Path stays direct concatenation (no mtime
+// names the claude config dir its steps run on (runtime.ClaudeConfigDir,
+// the operator's ~/.claude since polyforge#292); the locator never falls
+// back to the process env. Path stays direct concatenation (no mtime
 // locator, ruling 7). Only the project directory of the capsule (as
 // given, or with symlinks resolved) is consulted: a same-named file of
 // another cwd is never copied or resumed.

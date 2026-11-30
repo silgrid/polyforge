@@ -3613,10 +3613,6 @@ select.mcp-add-input {
 }
 .settings-account-form select:focus-visible,
 .settings-account-form input:not([type="checkbox"]):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
-.settings-account-form fieldset { min-width: 0; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; }
-.settings-account-form legend { padding: 0 4px; color: var(--text-muted); font-size: 11px; }
-.settings-account-checkbox { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; }
-.settings-account-checkbox input,
 .harness-apply-to input,
 .settings-model-table input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
 .settings-account-cell-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); }

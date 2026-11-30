@@ -71,10 +71,11 @@ type StepSpawnAdapter struct {
 	// every dispatch folds the step process's stdout records into the
 	// dispatch's Tracker on it. nil = no harness tracking.
 	Link *supervise.Link
-	// ClaudeConfigDir is the step claude processes' CLAUDE_CONFIG_DIR the
-	// spawner hard-set (polyforge#171: <harness-root>/claude-config). The
-	// claude resume decision locates the previous dispatch's native
-	// session explicitly under it — never by the daemon's process env.
+	// ClaudeConfigDir is the step claude processes' config dir: the
+	// operator's ~/.claude they run on (polyforge#292; the daemon binds
+	// runtime.ClaudeConfigDir()). The claude resume decision locates the
+	// previous dispatch's native session explicitly under it — never by
+	// the daemon's process env.
 	ClaudeConfigDir string
 	// PollInterval is the envelope-collection cadence (tests tighten
 	// it; default defaultEnvelopePoll).
@@ -184,8 +185,8 @@ func (a *StepSpawnAdapter) SpawnStep(ctx context.Context, sp StepSpawn) (StepRun
 		//      other than the previous dispatch's (an owner list edit, a
 		//      failover) — a session never crosses harnesses;
 		//   2. the session is gone: no journal line for the step, a claude
-		//      native session that is not on disk under the adapter's
-		//      claude-config dir, or an unreadable pi transcript;
+		//      native session that is not on disk under the steps' claude
+		//      config dir, or an unreadable pi transcript;
 		//   3. (rewind re-entry only) the previous dispatch never handed
 		//      off: the call ledger records no hand-off of it, so its
 		//      conversation ended in an infra failure rather than in the
@@ -202,9 +203,9 @@ func (a *StepSpawnAdapter) SpawnStep(ctx context.Context, sp StepSpawn) (StepRun
 			// claude resumes its NATIVE session (outside the capsule) by
 			// the uuid the daemon minted; a session that never reached
 			// disk, or an id that is not ours in shape, starts fresh.
-			// polyforge#171: the session is looked up under the
-			// claude-config dir the adapter carries (the spawner's
-			// CLAUDE_CONFIG_DIR) — never by the daemon's process env.
+			// polyforge#171/#292: the session is looked up under the
+			// claude config dir the adapter carries (the operator's
+			// ~/.claude) — never by the daemon's process env.
 			if harness.LocateClaudeSession(prev.HarnessSession, a.ClaudeConfigDir, a.WI.CapsuleDir) != "" {
 				hsession = prev.HarnessSession
 			} else {

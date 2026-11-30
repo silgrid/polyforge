@@ -419,11 +419,9 @@ func cellConfig(base Config, in cellBuildInput) (Config, error) {
 			cfg.OperatorAgentDirExplicit = false
 		case cli.ModelSourceShared:
 			// shares the default Cell's source (base carries it): the pi
-			// minimal set is synced from it like the default's, and only the
-			// env block of the default Cell's claude settings is copied
-			if err := shareDefaultClaudeEnv(in, cfg); err != nil {
-				cfg.ExecutionDisabled = "the shared model-credential source could not be copied: " + err.Error()
-			}
+			// minimal set is synced from it like the default's (claude needs
+			// nothing: every Cell's claude steps run on the operator's
+			// ~/.claude, polyforge#292)
 		default:
 			if why := unusableModelSource(c.ModelSource); why != "" {
 				cfg.ExecutionDisabled = why
@@ -534,20 +532,6 @@ func unusableModelSource(dir string) string {
 	}
 	_ = f.Close()
 	return ""
-}
-
-// shareDefaultClaudeEnv copies the env block of the default Cell's claude
-// settings into a sharing named Cell's own claude config dir.
-func shareDefaultClaudeEnv(in cellBuildInput, cfg Config) error {
-	defRoot := cellcfg.CellDir(in.hostRoot, cellcfg.DefaultProfile)
-	if in.harnessRoot != "" {
-		defRoot = filepath.Join(in.harnessRoot, cellcfg.CellsDirName, cellcfg.DefaultProfile)
-	}
-	root := cfg.HarnessRoot
-	if root == "" {
-		root = cfg.DataDir
-	}
-	return runtime.ShareClaudeEnv(filepath.Join(defRoot, runtime.ClaudeConfigDirName, "settings.json"), filepath.Join(root, runtime.ClaudeConfigDirName))
 }
 
 // cellFilePath answers the file a Cell's keys were loaded from: the Host

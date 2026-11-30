@@ -10,12 +10,14 @@ package test
 //     verbatim) through a mock pi ExtensionAPI: session_start returns at
 //     once while ensure runs in the background, then the role request
 //     follows; a failed ensure is one attempt, with no role request and
-//     no retry; only session_start is registered (no tool_call rewrite);
-//     with PF_WI_ID (a step agent) nothing registers.
+//     no retry; a refused role request is one notify warning; only
+//     session_start is registered (no tool_call rewrite); with PF_WI_ID
+//     (a step agent) nothing registers.
 //   - Claude Code: skills/polyforge/hooks/claude-session-start.sh (the
-//     REAL script): ensure first, then the role request; silent (no
-//     stdout, nothing written to $CLAUDE_ENV_FILE) and bounded whatever
-//     ensure does; PF_WI_ID makes it a no-op.
+//     REAL script): ensure first, then the role request; no stdout,
+//     nothing written to $CLAUDE_ENV_FILE, bounded whatever ensure does;
+//     a refused role request is one stderr line; PF_WI_ID makes it a
+//     no-op.
 //
 // A fake pf on PATH plays the daemon (state file "down"/"up") and
 // journals every call; nothing real is started.
@@ -57,6 +59,7 @@ case "$1" in
     ;;
   ops)
     [ "$2" = role ] || exit 2
+    if [ "${PF_ROLE:-}" = refuse ]; then echo "pf: DAEMON-400: the working directory /ws is a workspace of 2 Cells" >&2; exit 1; fi
     if [ "$state" = "up" ]; then echo "role: interactive"; exit 0; fi
     echo "pf: daemon down (connection refused)" >&2
     exit 1
@@ -82,7 +85,7 @@ if (stepAgent) { env.PF_WI_ID = "wi_step"; process.env.PF_WI_ID = "wi_step"; }
 else { delete env.PF_WI_ID; delete process.env.PF_WI_ID; }
 
 const handlers = {};
-const ui = { widget: undefined, setWidget(_k, c) { this.widget = c; } };
+const ui = { widget: undefined, notes: [], setWidget(_k, c) { this.widget = c; }, notify(m, type) { this.notes.push((type || "info") + ": " + m); } };
 // inflight counts pi.exec children not yet exited: the extension's code
 // after an awaited exec runs in the microtasks of that exit, so a
 // macrotask that sees 0 sees every follow-up exec already spawned.
@@ -109,7 +112,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mod = await import("./pf-chat.ts");
 await mod.default(pi);
 
-const verdict = { handlers: Object.keys(handlers).sort(), sessionStartMs: 0, journal: [], widget: false, sent: 0 };
+const verdict = { handlers: Object.keys(handlers).sort(), sessionStartMs: 0, journal: [], widget: false, sent: 0, notes: [] };
 if (!stepAgent) {
   const t0 = Date.now();
   await handlers["session_start"]({}, ctx);
@@ -126,6 +129,7 @@ if (!stepAgent) {
 verdict.journal = readFileSync(journalFile, "utf8").split("\n").filter((l) => l.trim() !== "");
 verdict.widget = ui.widget !== undefined;
 verdict.sent = sent;
+verdict.notes = ui.notes;
 console.log(JSON.stringify(verdict));
 process.exit(0);
 `
@@ -136,6 +140,7 @@ type w174PiVerdict struct {
 	Journal        []string `json:"journal"`
 	Widget         bool     `json:"widget"`
 	Sent           int      `json:"sent"`
+	Notes          []string `json:"notes"`
 }
 
 func w174NodeMajor(t *testing.T, nodeBin string) int {
@@ -172,7 +177,7 @@ func w174GlobalNodeModules(t *testing.T) string {
 }
 
 // w174RunPiHarness drives the real pf-chat.ts through one scenario.
-func w174RunPiHarness(t *testing.T, scenario, ensureMode string) w174PiVerdict {
+func w174RunPiHarness(t *testing.T, scenario, ensureMode string, extraEnv ...string) w174PiVerdict {
 	t.Helper()
 	nodeBin, err := exec.LookPath("node")
 	if err != nil {
@@ -209,7 +214,7 @@ func w174RunPiHarness(t *testing.T, scenario, ensureMode string) w174PiVerdict {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, nodeBin, "harness.mjs")
 	cmd.Dir = work
-	cmd.Env = append(os.Environ(), "W174_WORK="+work, "W174_SCENARIO="+scenario, "PF_ENSURE="+ensureMode)
+	cmd.Env = append(append(os.Environ(), "W174_WORK="+work, "W174_SCENARIO="+scenario, "PF_ENSURE="+ensureMode), extraEnv...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	runErr := cmd.Run()
@@ -238,6 +243,23 @@ func TestW174PfChatEnsureThenRole(t *testing.T) {
 	}
 	if v.Widget || v.Sent != 0 {
 		t.Fatalf("the extension must render no widget and never wake the agent: widget %v, sendMessage x%d", v.Widget, v.Sent)
+	}
+	if len(v.Notes) != 0 {
+		t.Fatalf("a granted role request shows nothing: %q", v.Notes)
+	}
+}
+
+// TestW174PfChatRoleRefusalIsOneWarning: a role request the daemon
+// refuses (a shared directory's DAEMON-400, say) is not swallowed: one
+// warning through the session's notify names pf's error; no retry.
+func TestW174PfChatRoleRefusalIsOneWarning(t *testing.T) {
+	v := w174RunPiHarness(t, "role-refused", "up", "PF_ROLE=refuse")
+	want := []string{"daemon ensure --timeout 30s", "ops role interactive --if-unset"}
+	if strings.Join(v.Journal, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("journal %q, want %q", v.Journal, want)
+	}
+	if len(v.Notes) != 1 || !strings.HasPrefix(v.Notes[0], "warning: ") || !strings.Contains(v.Notes[0], "DAEMON-400") {
+		t.Fatalf("a refused role request must show one warning naming pf's error: %q", v.Notes)
 	}
 }
 
@@ -269,6 +291,7 @@ const w174HookSrc = "../skills/polyforge/hooks/claude-session-start.sh"
 
 type w174HookRun struct {
 	out     string
+	stderr  string
 	code    int
 	took    time.Duration
 	journal []string
@@ -314,9 +337,11 @@ func w174RunHookWith(t *testing.T, prep func(bin string), ensureMode string, ext
 		"CLAUDE_ENV_FILE=" + envFile,
 		"TMUX_TMPDIR=" + t.TempDir(),
 	}, extraEnv...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	start := time.Now()
 	out, err := cmd.Output()
-	r := w174HookRun{out: string(out), took: time.Since(start)}
+	r := w174HookRun{out: string(out), stderr: stderr.String(), took: time.Since(start)}
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			r.code = ee.ExitCode()
@@ -352,6 +377,23 @@ func TestW174ClaudeHookEnsuresThenAsksForTheRole(t *testing.T) {
 	}
 	if r.envFile != "" {
 		t.Fatalf("the hook writes nothing to CLAUDE_ENV_FILE (no PF_CHAT_ID any more): %q", r.envFile)
+	}
+	if r.stderr != "" {
+		t.Fatalf("a granted role request logs nothing: stderr %q", r.stderr)
+	}
+}
+
+// TestW174ClaudeHookLogsARoleRefusal: a role request the daemon refuses
+// is not swallowed — one diagnostic line naming pf's error on stderr
+// (Claude Code's hook log) — while stdout stays empty and the exit 0.
+func TestW174ClaudeHookLogsARoleRefusal(t *testing.T) {
+	r := w174RunHook(t, "up", "PF_ROLE=refuse")
+	if r.code != 0 || r.out != "" {
+		t.Fatalf("a refused role request must leave the hook non-blocking and stdout empty: exit %d stdout %q", r.code, r.out)
+	}
+	lines := strings.Split(strings.TrimRight(r.stderr, "\n"), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], "ops role interactive --if-unset failed (exit 1)") || !strings.Contains(lines[0], "DAEMON-400") {
+		t.Fatalf("a refused role request must log one line naming pf's error: stderr %q", r.stderr)
 	}
 }
 

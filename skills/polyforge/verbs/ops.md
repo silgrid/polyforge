@@ -142,11 +142,17 @@ heartbeat for that role; `--force` takes the interactive role over from the
 machine that holds it (supersession, without interrupting its execution).
 It addresses one Cell, resolved like every Cell-scoped command:
 `--profile`, else `PF_PROFILE`, else the cwd's workspace, else the default
-Cell. The harness adapters already run `pf ops role interactive --if-unset`
+Cell; in a directory several Cells map, `runner`, `--force` and the bare
+read need `--profile` (`DAEMON-400` otherwise). The harness adapters already run `pf ops role interactive --if-unset`
 (never `--force`) when a session starts: `--if-unset` applies only while no
 operator ever chose a role on this machine (the choice is kept in the
 data dir across restarts), so an explicit `pf ops role
-runner` is not undone by the next start, compact or clear. Run `--force`
+runner` is not undone by the next start, compact or clear. In a directory
+several Cells map, that request asks every one of those Cells (one line
+per Cell; `--json` answers `{"cells":[…]}`); a Cell that refuses fails
+the command naming it, and the adapters report the failure (Claude
+Code: one stderr line in its hook log; pi: one warning notification)
+instead of swallowing it. Run `--force`
 only on the human's explicit request — it moves the role away from their
 other machine. A step or task process tree
 is refused (`DAEMON-403`).

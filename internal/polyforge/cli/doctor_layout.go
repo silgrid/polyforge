@@ -24,7 +24,11 @@ import (
 //     release root as a package — the image's components volume
 //     (/components/current, polyforge#175) or tools/install.sh's
 //     <data-dir>/release/current on a host — and ~/.claude/skills/polyforge
-//     is a symlink into it; anything else warns with the fix. Inside
+//     is a symlink into it — or, in the workstation's Bundle layout, a
+//     symlink to the station skill of the Bundle release this pf runs
+//     from (<release>/station/skills/polyforge beside <release>/bin/pf,
+//     linked by the workstation at its start); anything else warns with
+//     the fix. Inside
 //     the image the pre-#162 data-dir release layout is refused with a
 //     migration note (never bridged), and no fix names tools/install.sh
 //     — no image runs it.
@@ -337,7 +341,9 @@ func piLayoutCheck(agentDir, home string) doctorCheck {
 }
 
 // claudeLayoutCheck judges whether Claude Code's polyforge skill is the
-// symlink tools/install.sh creates. With fix (`pf doctor
+// symlink tools/install.sh creates, or the workstation's link to the
+// station skill of the Bundle release this pf runs from
+// (bundleStationSkill; a pass --fix-install-layout never touches). With fix (`pf doctor
 // --fix-install-layout`) a missing skill is linked and a link elsewhere
 // is repointed — only ~/.claude/skills/polyforge, and only when a
 // release skill exists behind the wanted target; a correct link is left
@@ -382,6 +388,11 @@ func claudeLayoutCheck(home string, fix bool) doctorCheck {
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(filepath.Dir(skill), target)
 		}
+		if bundle := bundleStationSkill(); bundle != "" && sameDir(target, bundle) {
+			// the workstation's Bundle layout: never repointed by --fix-install-layout
+			c.Status, c.Detail = "pass", skill+" -> "+target+" (the station skill of the workstation Bundle release this pf runs from, linked by the workstation)"
+			return c
+		}
 		switch {
 		case filepath.Clean(target) != filepath.Clean(want) && fix && relErr == nil:
 			return linkClaudeSkill(c, skill, want, "repaired (it linked to "+target+")")
@@ -400,6 +411,43 @@ func claudeLayoutCheck(home string, fix bool) doctorCheck {
 		c.Status, c.Detail = "warn", skill+" is a copied directory (the layout before polyforge#174), "+what+" — "+install
 	}
 	return c
+}
+
+// pfExecutable answers the running pf binary (a test seam).
+var pfExecutable = os.Executable
+
+// bundleStationSkill answers the station skill of the workstation Bundle
+// release this pf runs from — <release>/station/skills/polyforge when the
+// running binary, symlinks resolved, is <release>/bin/pf and that skill
+// carries a SKILL.md — else "". A Bundle release is built from one commit:
+// its bin/pf and its station skill are the same version by construction,
+// so the link needs no version read (the workstation links it at every
+// start, a Bundle switch moving it to the new release).
+func bundleStationSkill() string {
+	exe, err := pfExecutable()
+	if err != nil {
+		return ""
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil || filepath.Base(filepath.Dir(exe)) != "bin" {
+		return ""
+	}
+	skill := filepath.Join(filepath.Dir(filepath.Dir(exe)), "station", "skills", "polyforge")
+	if st, err := os.Stat(filepath.Join(skill, "SKILL.md")); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	return skill
+}
+
+// sameDir answers whether two paths name one directory, symlinks
+// resolved (a path that cannot be resolved is compared as written).
+func sameDir(a, b string) bool {
+	if ra, err := filepath.EvalSymlinks(a); err == nil {
+		a = ra
+	}
+	if rb, err := filepath.EvalSymlinks(b); err == nil {
+		b = rb
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // linkClaudeSkill points skill at want: a temp link in the same

@@ -901,16 +901,19 @@ auto_rollback() {
 }
 
 # The named version-line cutover: the unified product line
-# v0.2.x follows the retired internal v2.20.x line, so every version compare
-# below ranks a v0.2.x version above the whole retired line (VLINE_AWK maps
-# major 0 / minor 2 to major 1000). A running v2.20.x -> a v0.2.x target is
-# therefore an upgrade whose SQL plan is the tags in (running, target] by
-# that rank - the v0.2.x dirs only, never the retired v2.4.0..v2.20.x dirs
-# below the running version; every other downgrade (v0.2.2 -> v0.2.0,
-# v2.20.22 -> v0.1.9) is still a downgrade. Delete VLINE_AWK's mapping
-# together with .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x
-# release is the current line anywhere (every deployed aihub and installed
-# pf runs v0.2.x).
+# v0.2.x, v0.3.x, ... follows the retired internal v2.20.x line, so every
+# version compare below ranks a v0.2-or-later version above the whole
+# retired line (VLINE_AWK maps major 0 / minor >= 2 to major 1000, keeping
+# the minor: v0.3.0 is above every v0.2.x). A running v2.20.x -> a v0.2.x or
+# v0.3.x target is therefore an upgrade whose SQL plan is the tags in
+# (running, target] by that rank - the unified line's dirs only, never the
+# retired v2.4.0..v2.20.x dirs below the running version; every other
+# downgrade (v0.3.0 -> v0.2.4, v0.2.2 -> v0.2.0, v2.20.22 -> v0.1.9) is
+# still a downgrade. Delete VLINE_AWK's mapping together with
+# .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x release is the
+# current line anywhere (every deployed aihub and installed pf runs the
+# unified line) - and before any v1.x release, which the mapping would rank
+# below v0.2.
 # vord(a, b) -> -1 / 0 / 1 orders two release versions vX.Y.Z[-<pre>] by
 # SemVer 2.0 precedence (build metadata +... ignored): the line-mapped core
 # numerically, then a pre-release below its core release, pre-release
@@ -930,8 +933,8 @@ VLINE_AWK='function vid(x, y,  xn, yn) {
       pa = ""; i = index(a, "-"); if (i) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
       pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
       split(a, x, "."); split(b, y, ".")
-      if (x[1] + 0 == 0 && x[2] + 0 == 2) x[1] = 1000
-      if (y[1] + 0 == 0 && y[2] + 0 == 2) y[1] = 1000
+      if (x[1] + 0 == 0 && x[2] + 0 >= 2) x[1] = 1000
+      if (y[1] + 0 == 0 && y[2] + 0 >= 2) y[1] = 1000
       for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) return -1; if (x[i] + 0 > y[i] + 0) return 1 }
       if (pa == pb) return 0
       if (pa == "") return 1

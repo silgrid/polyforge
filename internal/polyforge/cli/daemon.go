@@ -364,9 +364,11 @@ type SupervisionStatus struct {
 
 // HarnessStatus is one harness's daemon-side status: binary, version,
 // and whether the credential variables are set ("set"/"unset" — never a
-// value). The claude entry also carries its harness-root layout
-// (polyforge#171: the three dirs) and the claude-config settings.json env
-// block facts (key → set/unset, never values) plus its pairing warnings.
+// value). The claude entry also carries the harness dirs (polyforge#171:
+// the pi step agent dir and session store, beside the operator's
+// ~/.claude its steps run on, polyforge#292) and the facts of that
+// ~/.claude/settings.json — env block keys (set/unset, never values) and
+// permission rule counts — plus its warnings.
 type HarnessStatus struct {
 	Bin             string                `json:"bin"`
 	Found           bool                  `json:"found"`
@@ -381,33 +383,41 @@ type HarnessStatus struct {
 	SettingsEnv     map[string]string     `json:"settings_env,omitempty"`
 	HarnessDirs     map[string]HarnessDir `json:"harness_dirs,omitempty"`
 	SettingsWarning string                `json:"settings_warning,omitempty"`
-	BackgroundTasks string                `json:"background_tasks,omitempty"`
+	// SettingsPermissions is claude's operator settings.json permission
+	// rule counts ({"deny": n, "ask": m}; polyforge#292): under dontAsk a
+	// claude step's tool call a deny or ask rule matches is refused.
+	SettingsPermissions map[string]int `json:"settings_permissions,omitempty"`
+	BackgroundTasks     string         `json:"background_tasks,omitempty"`
 	// ConfigRoot is this harness's step config dir of THIS Cell (pi: the
-	// step-agent dir; claude: the claude-config dir) — the account page's
-	// 配置根 (polyforge#142, 85a2 AC2). The daemon fills it; a value
-	// never appears.
+	// step-agent dir; claude: the operator's ~/.claude, the same for every
+	// Cell since polyforge#292) — the account page's 配置根
+	// (polyforge#142, 85a2 AC2). The daemon fills it; a value never
+	// appears.
 	ConfigRoot string `json:"config_root,omitempty"`
 	// Credential is pi's step-agent auth.json fact ("set"/"unset");
 	// claude's credential facts stay SettingsEnv (the env block).
 	Credential string `json:"credential,omitempty"`
-	// Source is the Cell's model-credential source directory (the
-	// operator agent dir the step-agent dir is synced from; a named
-	// Cell's declared directory, or the default Cell's for shared-default).
+	// Source is the harness's credential source directory: pi's is the
+	// Cell's model-credential source (the operator agent dir the
+	// step-agent dir is synced from; a named Cell's declared directory,
+	// or the default Cell's for shared-default); claude's is the
+	// operator's ~/.claude for every Cell (polyforge#292).
 	Source string `json:"source,omitempty"`
-	// SourceKind is the source's kind: "operator" (the default Cell),
-	// "shared-default", "directory" (a named Cell's declared absolute
-	// dir) or "none" (no declaration — the Cell's execution plane is
-	// closed).
+	// SourceKind is the source's kind: "operator" (the default Cell's pi,
+	// and claude always), "shared-default", "directory" (a named Cell's
+	// declared absolute dir) or "none" (no declaration — the Cell's
+	// execution plane is closed).
 	SourceKind string `json:"source_kind,omitempty"`
-	// CredentialsFile is claude's residual OAuth login fact of the Cell's
-	// claude-config dir ("present"/"absent"): a login the daemon still
-	// uses but the account page does not guide (85a2, the 2026-11-19 Q3
-	// revision). The file's contents are never read here.
+	// CredentialsFile is claude's fact of the operator's OAuth login in
+	// ~/.claude ("present"/"absent": .credentials.json; a macOS login
+	// lives in the Keychain and is not seen here). The file's contents
+	// are never read here.
 	CredentialsFile string `json:"credentials_file,omitempty"`
 }
 
-// HarnessDir is one harness dir's existence fact under the harness root
-// (polyforge#171: step_agent / step_agent_sessions / claude_config).
+// HarnessDir is one harness dir's existence fact (polyforge#171:
+// step_agent / step_agent_sessions under the harness root; claude_config
+// is the operator's ~/.claude, polyforge#292).
 type HarnessDir struct {
 	Path   string `json:"path,omitempty"`
 	Exists bool   `json:"exists"`

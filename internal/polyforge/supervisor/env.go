@@ -12,8 +12,10 @@ package supervisor
 //
 // Adding a variable is one line in daemonEnvNames (or daemonEnvPrefixes
 // for a family). Never add a credential: step harnesses take theirs from
-// their own files (claude: <harness-root>/claude-config/settings.json,
-// pi: the step agent dir's auth.json), aihub's key is in cli.toml.
+// their own files (claude: the operator's ~/.claude — its settings.json
+// env block or OAuth login; pi: the step agent dir's auth.json), aihub's
+// key is in cli.toml. CLAUDE_CONFIG_DIR is not carried: claude steps run
+// on $HOME/.claude (polyforge#292).
 
 import (
 	"regexp"

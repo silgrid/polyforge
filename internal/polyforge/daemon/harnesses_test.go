@@ -1,10 +1,11 @@
 package daemon
 
 // harnesses_test.go: the /status harness view (polyforge#159) plus the
-// polyforge#171 claude facts — the claude-config settings.json env block
-// read in-memory as set/unset ONLY (never a value — the credential must
-// not survive the JSON), the three harness dirs' existence, the pairing
-// heuristics' warnings, and the JSON never carrying a credential value.
+// polyforge#171 claude facts — the operator's ~/.claude/settings.json env
+// block (polyforge#292) read in-memory as set/unset ONLY (never a value —
+// the credential must not survive the JSON), the harness dirs' existence,
+// the heuristics' warnings, and the JSON never carrying a credential
+// value.
 
 import (
 	"encoding/json"
@@ -16,7 +17,6 @@ import (
 
 	"github.com/silgrid/polyforge/internal/polyforge/cli"
 	"github.com/silgrid/polyforge/internal/polyforge/liveconfig"
-	"github.com/silgrid/polyforge/internal/polyforge/runtime"
 )
 
 // TestHarnessStatusesNeverCarryValues: the /status harness view reports
@@ -58,20 +58,25 @@ func TestHarnessStatusesNeverCarryValues(t *testing.T) {
 	}
 }
 
-// factsProbe runs claudeConfigFacts with one harness root.
-func factsProbe(harnessRoot string) (map[string]string, map[string]harnessDirStatus, string) {
+// factsProbe runs claudeConfigFacts with one harness root and the
+// operator claude dir ccDir.
+func factsProbe(harnessRoot, ccDir string) (map[string]string, map[string]harnessDirStatus, string) {
 	d := &Daemon{cfg: Config{HarnessRoot: harnessRoot}}
-	return d.claudeConfigFacts()
+	var cl harnessStatus
+	d.claudeConfigFacts(ccDir, &cl)
+	return cl.SettingsEnv, cl.HarnessDirs, cl.SettingsWarning
 }
 
-// TestClaudeConfigFacts: the claude-config settings.json is the doctor's
-// credential authority view (polyforge#171, ruling 8) — env block facts
-// as set/unset only, the three harness dirs' existence, the pairing
-// heuristics (oat01+gateway URL rejected; CLAUDE_CONFIG_DIR override),
-// and never a value.
+// TestClaudeConfigFacts: the operator's ~/.claude/settings.json — the
+// config claude steps run on (polyforge#292) — is the doctor's credential
+// view (polyforge#171, ruling 8): env block facts as set/unset only (the
+// Bash timeouts included), the harness dirs' existence beside ~/.claude,
+// the heuristics (oat01+gateway URL rejected; CLAUDE_CONFIG_DIR; an
+// adapter switch overridden; sandbox on), the permission rule counts, and
+// never a value.
 func TestClaudeConfigFacts(t *testing.T) {
 	root := t.TempDir()
-	ccDir := filepath.Join(root, "claude-config")
+	ccDir := filepath.Join(t.TempDir(), ".claude")
 	if err := os.MkdirAll(ccDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +89,7 @@ func TestClaudeConfigFacts(t *testing.T) {
 	}
 
 	// absent settings.json: all-unset shape, no warning
-	facts, dirs, warn := factsProbe(root)
+	facts, dirs, warn := factsProbe(root, ccDir)
 	if facts != nil || warn != "" {
 		t.Fatalf("absent settings.json: facts=%v warn=%q", facts, warn)
 	}
@@ -93,19 +98,19 @@ func TestClaudeConfigFacts(t *testing.T) {
 			t.Fatalf("%s exists, want missing", name)
 		}
 	}
-	if want := filepath.Join(root, "claude-config"); dirs["claude_config"].Path != want {
-		t.Fatalf("dir path %q, want %q", dirs["claude_config"].Path, want)
+	if dirs["claude_config"].Path != ccDir || !dirs["claude_config"].Exists {
+		t.Fatalf("claude dir %+v, want the operator's %q, present", dirs["claude_config"], ccDir)
 	}
-	if dirs["claude_config"].Path == dirs["step_agent"].Path || dirs["claude_config"].Path == dirs["step_agent_sessions"].Path ||
-		dirs["step_agent"].Path == dirs["step_agent_sessions"].Path {
-		t.Fatalf("the three dirs are not siblings: %v", dirs)
+	if dirs["step_agent"].Path != filepath.Join(root, "step-agent") || dirs["step_agent_sessions"].Path != filepath.Join(root, "step-agent-sessions") {
+		t.Fatalf("the pi dirs are not under the harness root: %v", dirs)
 	}
 
 	// the gateway pair: facts set, warning raised, no value in any fact
 	const token = "sk-ant-oat01-SENTINEL-171"
 	write(fmt.Sprintf(`{"env":{"ANTHROPIC_AUTH_TOKEN":%q,"ANTHROPIC_BASE_URL":"https://gw.example"}}`, token))
-	facts, _, warn = factsProbe(root)
-	if facts["ANTHROPIC_AUTH_TOKEN"] != "set" || facts["ANTHROPIC_BASE_URL"] != "set" || facts["CLAUDE_CONFIG_DIR"] != "unset" || facts["ANTHROPIC_API_KEY"] != "unset" {
+	facts, _, warn = factsProbe(root, ccDir)
+	if facts["ANTHROPIC_AUTH_TOKEN"] != "set" || facts["ANTHROPIC_BASE_URL"] != "set" || facts["CLAUDE_CONFIG_DIR"] != "unset" || facts["ANTHROPIC_API_KEY"] != "unset" ||
+		facts["BASH_DEFAULT_TIMEOUT_MS"] != "unset" || facts["BASH_MAX_TIMEOUT_MS"] != "unset" {
 		t.Fatalf("gateway facts %v", facts)
 	}
 	if warn == "" || !strings.Contains(warn, settingsTokenPrefix) || !strings.Contains(warn, "rejected") {
@@ -121,42 +126,85 @@ func TestClaudeConfigFacts(t *testing.T) {
 
 	// the official pair (an oat token, no BASE_URL): no pairing warning
 	write(fmt.Sprintf(`{"env":{"ANTHROPIC_AUTH_TOKEN":%q}}`, token))
-	if _, _, warn := factsProbe(root); warn != "" {
+	if _, _, warn := factsProbe(root, ccDir); warn != "" {
 		t.Fatalf("official pair warns %q", warn)
 	}
 
-	// a CLAUDE_CONFIG_DIR override
+	// a CLAUDE_CONFIG_DIR in the env block would move the steps' sessions
 	write(`{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL","CLAUDE_CONFIG_DIR":"/cfg"}}`)
-	_, _, warn = factsProbe(root)
-	if warn == "" || !strings.Contains(warn, "CLAUDE_CONFIG_DIR") || !strings.Contains(warn, "overrides") {
-		t.Fatalf("override warning %q", warn)
+	_, _, warn = factsProbe(root, ccDir)
+	if warn == "" || !strings.Contains(warn, "CLAUDE_CONFIG_DIR") || !strings.Contains(warn, "remove it") || !strings.Contains(warn, ccDir) {
+		t.Fatalf("CLAUDE_CONFIG_DIR warning %q", warn)
 	}
 
 	// both heuristics at once: both warnings, joined
 	write(fmt.Sprintf(`{"env":{"ANTHROPIC_AUTH_TOKEN":%q,"ANTHROPIC_BASE_URL":"https://gw","CLAUDE_CONFIG_DIR":"/cfg"}}`, token))
-	_, _, warn = factsProbe(root)
-	for _, frag := range []string{"rejected", "CLAUDE_CONFIG_DIR", "overrides"} {
+	_, _, warn = factsProbe(root, ccDir)
+	for _, frag := range []string{"rejected", "CLAUDE_CONFIG_DIR", "remove it"} {
 		if !strings.Contains(warn, frag) {
 			t.Fatalf("double warning %q misses %q", warn, frag)
 		}
 	}
 
+	// the adapter's own switches: the same value is harmless, another one
+	// overrides the step's (the env block wins over the process env —
+	// the live probe TestClaudeStepOperatorSettingsProbe shows it), so
+	// each is named; values never
+	write(`{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","DISABLE_AUTOUPDATER":"1"}}`)
+	if _, _, warn := factsProbe(root, ccDir); warn != "" {
+		t.Fatalf("the adapter's own values warn %q", warn)
+	}
+	write(`{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL","CLAUDE_CODE_ENABLE_TASKS":"true","CLAUDE_CODE_HARBOR_KITE":"1","CLAUDE_CODE_DISABLE_BACKGROUND_TASKS":"0","CLAUDE_CODE_STARTUP_FAILURE_RESULTS":"0"}}`)
+	_, _, warn = factsProbe(root, ccDir)
+	for _, frag := range []string{"CLAUDE_CODE_ENABLE_TASKS", "CLAUDE_CODE_HARBOR_KITE", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_STARTUP_FAILURE_RESULTS", "another value than the claude adapter's"} {
+		if !strings.Contains(warn, frag) {
+			t.Fatalf("override warning %q misses %q", warn, frag)
+		}
+	}
+	if strings.Contains(warn, "true") || strings.Contains(warn, "SENTINEL") {
+		t.Fatalf("the override warning carries a value: %q", warn)
+	}
+
+	// the Bash timeouts are facts (the operator's value wins, D2), never a
+	// warning; the permission rules are counted; sandbox on warns
+	d := &Daemon{cfg: Config{HarnessRoot: root}}
+	write(`{"env":{"BASH_DEFAULT_TIMEOUT_MS":"900000"},"permissions":{"allow":["Bash"],"deny":["Read(**/.env)","WebFetch"],"ask":["Bash(git push:*)"]},"sandbox":{"enabled":true}}`)
+	var cl harnessStatus
+	d.claudeConfigFacts(ccDir, &cl)
+	if cl.SettingsEnv["BASH_DEFAULT_TIMEOUT_MS"] != "set" || cl.SettingsEnv["BASH_MAX_TIMEOUT_MS"] != "unset" {
+		t.Fatalf("Bash timeout facts %v", cl.SettingsEnv)
+	}
+	if cl.SettingsPermissions["deny"] != 2 || cl.SettingsPermissions["ask"] != 1 {
+		t.Fatalf("permission rule counts %v, want deny 2 ask 1", cl.SettingsPermissions)
+	}
+	if !strings.Contains(cl.SettingsWarning, "sandbox.enabled") || strings.Contains(cl.SettingsWarning, "BASH_") {
+		t.Fatalf("sandbox warning %q", cl.SettingsWarning)
+	}
+	// a permissions key of another shape counts as none, never an error
+	write(`{"env":{},"permissions":{"deny":"Read"},"sandbox":true}`)
+	cl = harnessStatus{}
+	d.claudeConfigFacts(ccDir, &cl)
+	if cl.SettingsPermissions["deny"] != 0 || cl.SettingsWarning != "" {
+		t.Fatalf("odd shapes: %v %q", cl.SettingsPermissions, cl.SettingsWarning)
+	}
+
 	// torn JSON: no facts, a decode warning (never a value)
 	write("{not json")
-	facts, _, warn = factsProbe(root)
+	facts, _, warn = factsProbe(root, ccDir)
 	if len(facts) != 0 || warn == "" || !strings.Contains(warn, "does not parse") || !strings.Contains(warn, "refused") {
 		t.Fatalf("torn facts %v %q", facts, warn)
 	}
-	// no `env` key: the same refusal the claude spawner gives (polyforge#223)
+	// no `env` key: an empty block (polyforge#292 — the operator's own
+	// settings often carry none), every fact unset, no warning
 	write(`{"model":"x"}`)
-	facts, _, warn = factsProbe(root)
-	if len(facts) != 0 || !strings.Contains(warn, "no `env` key") || !strings.Contains(warn, "refused") {
+	facts, _, warn = factsProbe(root, ccDir)
+	if facts["ANTHROPIC_AUTH_TOKEN"] != "unset" || warn != "" {
 		t.Fatalf("env-less facts %v %q", facts, warn)
 	}
 
 	// a set credential still never lands in any rendered fact
 	write(`{"env":{"ANTHROPIC_AUTH_TOKEN":"eyJ-SENTINEL-NOT-oat01"}}`)
-	facts, _, warn = factsProbe(root)
+	facts, _, warn = factsProbe(root, ccDir)
 	if facts["ANTHROPIC_AUTH_TOKEN"] != "set" {
 		t.Fatalf("plain token facts %v", facts)
 	}
@@ -166,7 +214,7 @@ func TestClaudeConfigFacts(t *testing.T) {
 
 	// the dirs' existence flips when they are created (daemon-held layout)
 	if err := os.MkdirAll(filepath.Join(root, "step-agent"), 0o755); err == nil {
-		if _, dirs, _ := factsProbe(root); !dirs["step_agent"].Exists {
+		if _, dirs, _ := factsProbe(root, ccDir); !dirs["step_agent"].Exists {
 			t.Fatal("the created step-agent dir is reported missing")
 		}
 	} else {
@@ -219,16 +267,20 @@ func TestPiModelsEnvRefs(t *testing.T) {
 // facts the doctor relays — pi's step-agent auth.json as set/unset (the
 // file stat'ed, never read), the config roots, the model-credential
 // source and its kind (operator / shared-default / directory / none),
-// and claude's residual OAuth login marked present/absent — with a
-// credential value never surviving the JSON. Expected kinds come from the
+// and claude's OAuth login marked present/absent — the operator's own
+// ~/.claude for every Cell since polyforge#292 — with a credential value
+// never surviving the JSON. Expected kinds come from the
 // ticket's Q1/Q2 rulings and docs/reference/config.md's [model] source
 // semantics, never from the implementation.
 func TestW85HarnessCellFacts(t *testing.T) {
 	root := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	ccDir := filepath.Join(home, ".claude")
 	if err := os.MkdirAll(filepath.Join(root, "step-agent"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, runtime.ClaudeConfigDirName), 0o755); err != nil {
+	if err := os.MkdirAll(ccDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "step-agent", "auth.json"), []byte(`{"sub2api":{"key":"sk-SENTINEL-W85"}}`), 0o600); err != nil {
@@ -247,7 +299,7 @@ func TestW85HarnessCellFacts(t *testing.T) {
 		t.Fatalf("the default Cell's source facts: %+v", pi)
 	}
 	cl := hs["claude"]
-	if cl.ConfigRoot != filepath.Join(root, runtime.ClaudeConfigDirName) || cl.CredentialsFile != "absent" {
+	if cl.ConfigRoot != ccDir || cl.CredentialsFile != "absent" || cl.Source != ccDir {
 		t.Fatalf("claude facts: %+v", cl)
 	}
 	if cl.SourceKind != "operator" {
@@ -262,14 +314,14 @@ func TestW85HarnessCellFacts(t *testing.T) {
 		t.Fatalf("a missing auth.json answers %q", got)
 	}
 
-	// a residual OAuth login in claude-config: present, its value never read
-	if err := os.WriteFile(filepath.Join(root, runtime.ClaudeConfigDirName, ".credentials.json"),
+	// the operator's OAuth login in ~/.claude: present, its value never read
+	if err := os.WriteFile(filepath.Join(ccDir, ".credentials.json"),
 		[]byte(`{"claudeAiOauth":{"accessToken":"sk-SENTINEL-W85-cred"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	hs = d.harnessStatuses()
 	if got := hs["claude"].CredentialsFile; got != "present" {
-		t.Fatalf("a residual .credentials.json answers %q", got)
+		t.Fatalf("the operator's .credentials.json answers %q", got)
 	}
 	blob, _ := json.Marshal(hs)
 	if strings.Contains(string(blob), "SENTINEL") {
@@ -293,12 +345,17 @@ func TestW85HarnessCellFacts(t *testing.T) {
 			cfg.OperatorAgentDir = filepath.Join(root, "no-model-source")
 		}
 		cfg.StartupFile = cli.Config{ModelSource: tc.modelSource}
-		got := (&Daemon{cfg: cfg}).harnessStatuses()["pi"]
+		hs := (&Daemon{cfg: cfg}).harnessStatuses()
+		got := hs["pi"]
 		if got.SourceKind != tc.wantKind {
 			t.Fatalf("[model] source %q answered kind %q, want %q", tc.modelSource, got.SourceKind, tc.wantKind)
 		}
 		if got.Source != cfg.OperatorAgentDir {
 			t.Fatalf("[model] source %q answered source %q, want %q", tc.modelSource, got.Source, cfg.OperatorAgentDir)
+		}
+		// claude is the operator's whatever the Cell declares (polyforge#292)
+		if cl := hs["claude"]; cl.ConfigRoot != ccDir || cl.Source != ccDir || cl.SourceKind != "operator" || cl.CredentialsFile != "present" {
+			t.Fatalf("[model] source %q: claude facts %+v, want the operator's %s", tc.modelSource, cl, ccDir)
 		}
 	}
 }

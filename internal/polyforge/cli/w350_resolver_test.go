@@ -196,6 +196,7 @@ func TestW291SharedCwdRoutesByProject(t *testing.T) {
 		{[]string{"remember", "--project", "b1", "--type", "fact.x", "body"}, "beta"},
 		{[]string{"task", "spawn", "--project", "b1", "look"}, "beta"},
 		{[]string{"file", "create", "--project", "a2", "--goal", "g"}, "alpha"},
+		{[]string{"ops", "end-session", "b1#4", "--reason", "stuck"}, "beta"},
 		// a project only alpha maps (elsewhere) still names alpha
 		{[]string{"queue", "--project", "a3"}, "alpha"},
 	} {
@@ -346,5 +347,44 @@ func TestW291ConfigScopeInSharedDirectory(t *testing.T) {
 	}
 	if code, stdout, stderr := runPf(t, env, "config", "validate"); strings.Contains(stdout+stderr, "DAEMON-400") {
 		t.Fatalf("config validate must not need the cwd's Cell: exit %d (%q %q)", code, stdout, stderr)
+	}
+}
+
+// TestW291SessionRoleRequestReachesEveryCell: the session-start adapters'
+// `pf ops role interactive --if-unset` in a directory two Cells map asks
+// both Cells (the human's session works with each); an explicit move —
+// runner, --force — still names its Cell and is refused, nothing sent.
+func TestW291SessionRoleRequestReachesEveryCell(t *testing.T) {
+	_, env, requests := w291Fixture(t)
+	code, stdout, stderr := runPf(t, env, "ops", "role", "interactive", "--if-unset")
+	if code != 0 || !strings.Contains(stdout, "Cell alpha") || !strings.Contains(stdout, "Cell beta") {
+		t.Fatalf("pf ops role interactive --if-unset in a shared directory: exit %d (%q %q)", code, stdout, stderr)
+	}
+	var got []string
+	for _, r := range requests() {
+		if r.method == "POST" && r.path == "/machine/role" {
+			got = append(got, r.profile)
+		}
+	}
+	if strings.Join(got, ",") != "alpha,beta" {
+		t.Fatalf("the session role request must reach every Cell of the directory, in Cell order: %v", got)
+	}
+	code, stdout, _ = runPf(t, env, "--json", "ops", "role", "interactive", "--if-unset")
+	var doc struct {
+		Cells []json.RawMessage `json:"cells"`
+	}
+	if code != 0 || json.Unmarshal([]byte(stdout), &doc) != nil || len(doc.Cells) != 2 {
+		t.Fatalf("--json answers one entry per Cell under cells: exit %d %q", code, stdout)
+	}
+	for _, argv := range [][]string{
+		{"ops", "role", "runner"},
+		{"ops", "role", "interactive", "--force"},
+		{"ops", "role", "interactive"},
+	} {
+		before := len(requests())
+		code, _, stderr := runPf(t, env, argv...)
+		if code != 1 || !strings.Contains(stderr, "DAEMON-400") || len(requests()) != before {
+			t.Fatalf("pf %v names no Cell in a shared directory: exit %d (%q), %d request(s) sent", argv, code, stderr, len(requests())-before)
+		}
 	}
 }

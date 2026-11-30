@@ -358,9 +358,9 @@ RUNNING="none"
 # version_transition_allowed <installed> <target>: succeeds unless the target
 # release is older than the installed pf. Every downgrade is refused but one:
 # the named version-line cutover from the retired internal
-# v2.20.x line to any release of the unified product line v0.2.x (the
-# installer installs the latest release, so the exception covers the whole
-# line, not only v0.2.0). A release version is vX.Y.Z or vX.Y.Z-<pre>
+# v2.20.x line to any release of the unified product line v0.2.x, v0.3.x,
+# ... (major 0, minor >= 2; the installer installs the latest release, so
+# the exception covers the whole line, not only v0.2.0). A release version is vX.Y.Z or vX.Y.Z-<pre>
 # (<pre>: dot-separated [0-9A-Za-z-] identifiers), ordered by SemVer 2.0
 # precedence: the core numerically, a pre-release below its core release,
 # pre-release identifiers one by one (numeric ones as numbers and below
@@ -397,7 +397,7 @@ version_transition_allowed() {
       return (na < nb) ? -1 : (na > nb)
     }
     BEGIN { exit (vcmp(b, a) < 0) }' && return 0
-  case "$1:$2" in v2.20.*:v0.2.*) return 0 ;; esac
+  case "$1:$2" in v2.20.*:v0.[2-9].*|v2.20.*:v0.[1-9][0-9]*.*) return 0 ;; esac
   return 1
 }
 DEVVER=""

@@ -10,7 +10,7 @@ package summarize
 // dispatched harness inherits whatever directory the daemon process
 // runs in — an untrusted workspace root for Claude Code's trust gate,
 // which then ignores every pre-authorized permissions.allow entry of
-// the settings.json the dispatch itself points CLAUDE_CONFIG_DIR at.
+// the settings.json the dispatch runs with.
 //
 // Reported failure: the claude (and, same code path, pi) one-shot
 // dispatch runs at the inherited daemon cwd, tripping the workspace
@@ -70,8 +70,8 @@ func TestDispatchRunsAtAnExplicitWorkingDirectory(t *testing.T) {
 				"cwd %q — ExecDispatcher.Dispatch leaves cmd.Dir unset, so in production "+
 				"the harness starts at the daemon's working directory (/root in the "+
 				"incident), where Claude Code's workspace-trust gate ignores every "+
-				"permissions.allow entry of the settings.json the dispatch points "+
-				"CLAUDE_CONFIG_DIR at; the dispatch must set an explicit working "+
+				"permissions.allow entry of the settings.json the dispatch runs "+
+				"with; the dispatch must set an explicit working "+
 				"directory", candidate, got)
 		}
 	}

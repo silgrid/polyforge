@@ -17,8 +17,10 @@ package summarize
 // made with exactly that profile and requires an empty tool list and no
 // cross-session inbox; a changed argv with no recording is red. The live
 // probe (TestClaudeSummarizeRealProbe) is opt-in like the step's
-// (POLYFORGE_TEST_REAL_CLAUDE=1, POLYFORGE_TEST_CLAUDE_HARNESS_ROOT naming
-// the harness root, POLYFORGE_TEST_CLAUDE_RECORD=1 to (re)write).
+// (POLYFORGE_TEST_REAL_CLAUDE=1, POLYFORGE_TEST_CLAUDE_HOME naming a HOME
+// whose .claude/settings.json env block carries a token — copied into the
+// probe's own throwaway HOME —, POLYFORGE_TEST_CLAUDE_RECORD=1 to
+// (re)write).
 
 import (
 	"bytes"
@@ -62,7 +64,7 @@ func TestClaudeSummarizeInitHasNoTools(t *testing.T) {
 		{"OAuth mode", `{"env":{}}`},
 		{"no settings.json", ""},
 	} {
-		ccDir := filepath.Join(t.TempDir(), "claude-config")
+		ccDir := filepath.Join(t.TempDir(), ".claude")
 		if mode.settings != "" {
 			if err := os.MkdirAll(ccDir, 0o755); err != nil {
 				t.Fatal(err)
@@ -96,18 +98,20 @@ func TestClaudeSummarizeInitHasNoTools(t *testing.T) {
 		}
 		if len(matched) == 0 {
 			t.Errorf("%s: no recorded system/init for the dispatch's profile\n argv %q\n env  %q\nrecord one with the live probe: "+
-				"POLYFORGE_TEST_REAL_CLAUDE=1 POLYFORGE_TEST_CLAUDE_HARNESS_ROOT=<harness root> POLYFORGE_TEST_CLAUDE_RECORD=1 go test ./internal/polyforge/summarize -run TestClaudeSummarizeRealProbe",
+				"POLYFORGE_TEST_REAL_CLAUDE=1 POLYFORGE_TEST_CLAUDE_HOME=<a HOME with a token in .claude/settings.json> POLYFORGE_TEST_CLAUDE_RECORD=1 go test ./internal/polyforge/summarize -run TestClaudeSummarizeRealProbe",
 				mode.name, argv, env)
 		}
 	}
 }
 
 // A claude dispatch carries the isolation environment (no cross-session
-// inbox) exactly once whatever the daemon inherited, and its config dir; a
-// pi dispatch carries none of it.
+// inbox) exactly once whatever the daemon inherited, and no config dir (it
+// runs on the operator's $HOME/.claude, polyforge#292; an inherited one is
+// stripped); a pi dispatch carries none of it.
 func TestClaudeSummarizeDispatchEnv(t *testing.T) {
 	t.Setenv("DISABLE_AUTOUPDATER", "0")
 	t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "inherited-token")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/inherited-config")
 	ccDir := t.TempDir()
 	d := &ExecDispatcher{ClaudeBin: func() string { return "claude" }, ClaudeConfigDir: ccDir}
 	cmd, err := d.command(context.Background(), harness.Candidate{Harness: harness.Claude, Model: "m"}, "p")
@@ -117,7 +121,12 @@ func TestClaudeSummarizeDispatchEnv(t *testing.T) {
 	if strings.Contains(strings.Join(cmd.Env, " "), "inherited-token") {
 		t.Fatalf("an inherited messaging token reached the dispatch: %q", cmd.Env)
 	}
-	for _, kv := range append(runtime.ClaudeIsolationEnv(), "CLAUDE_CONFIG_DIR="+ccDir) {
+	for _, e := range cmd.Env {
+		if strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") {
+			t.Errorf("the dispatch carries %s", e)
+		}
+	}
+	for _, kv := range runtime.ClaudeIsolationEnv() {
 		name, _, _ := strings.Cut(kv, "=")
 		n := 0
 		for _, e := range cmd.Env {
@@ -168,28 +177,34 @@ func TestClaudeSummarizeInitRejectsDefaultTools(t *testing.T) {
 }
 
 // TestClaudeSummarizeRealProbe runs the REAL Claude Code with the
-// dispatch's argv/env (token or OAuth mode, whichever the harness root's
-// claude-config holds) and one tiny prompt, plus the flags that print the
+// dispatch's argv/env (token mode: a throwaway HOME seeded with the env
+// block of POLYFORGE_TEST_CLAUDE_HOME's) and one tiny prompt, plus the flags that print the
 // init. It requires an empty init.tools, no cross-session inbox (no socket
 // under the run's TMPDIR), a run that reached the model, and that the call
 // left no session record under the config dir's projects/ (the dispatch
 // runs with --no-session-persistence).
 func TestClaudeSummarizeRealProbe(t *testing.T) {
 	if os.Getenv("POLYFORGE_TEST_REAL_CLAUDE") != "1" {
-		t.Skip("this probe launches a REAL claude process with the harness root's credentials; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
+		t.Skip("this probe launches a REAL claude process with a token copied from POLYFORGE_TEST_CLAUDE_HOME; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
 	}
 	bin := os.Getenv("POLYFORGE_TEST_CLAUDE_BIN")
 	if bin == "" {
 		bin = "claude"
 	}
-	root := os.Getenv("POLYFORGE_TEST_CLAUDE_HARNESS_ROOT")
-	if root == "" {
-		t.Skip("set POLYFORGE_TEST_CLAUDE_HARNESS_ROOT to the harness root whose claude-config/settings.json the probe runs with")
+	src := os.Getenv(claudeinit.ProbeHomeEnv)
+	if src == "" {
+		t.Skipf("set %s to a HOME whose .claude/settings.json env block carries the probe's token", claudeinit.ProbeHomeEnv)
 	}
-	ccDir := filepath.Join(root, "claude-config")
-	if _, err := os.Stat(filepath.Join(ccDir, "settings.json")); err != nil {
-		t.Skipf("no claude-config settings.json under %s: %v", ccDir, err)
+	credEnv, err := claudeinit.ProbeCredentialEnv(src)
+	if err != nil {
+		t.Skip(err)
 	}
+	home := t.TempDir()
+	if err := claudeinit.WriteProbeSettings(home, map[string]any{"env": credEnv}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	ccDir := runtime.ClaudeConfigDir()
 	cwd, childTmp := t.TempDir(), t.TempDir()
 	projDirs := []string{filepath.Join(ccDir, "projects", harness.ClaudeProjectDirName(cwd))}
 	if real, err := filepath.EvalSymlinks(cwd); err == nil && real != cwd {
@@ -236,7 +251,7 @@ func TestClaudeSummarizeRealProbe(t *testing.T) {
 			note = fmt.Sprintf("the run did not reach the model (result %q): the init precedes authentication", text)
 		}
 		if err := claudeinit.Write(claudeSummarizeRecordingsDir, name, argv, env, claudeSummarizeObserve, initRaw, in.Version, note,
-			map[string]string{cwd: "/summarize-cwd", ccDir: "/claude-config", childTmp: "<runtime-dir>"}); err != nil {
+			map[string]string{cwd: "/summarize-cwd", ccDir: "~/.claude", home: "~", childTmp: "<runtime-dir>"}); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("recorded %s", name)

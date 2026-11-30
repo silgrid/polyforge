@@ -1,8 +1,8 @@
 import "#test-env";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJiti } from "jiti";
 
@@ -16,6 +16,15 @@ const job = (wi, slug = wi, status = "running") => ({ wi, slug, status, stepAgeS
 const SECRETS = ["SECRET-TOOL-RESULT", "SECRET-THINKING", "SECRET-PROMPT", "SECRET-TOKEN", "SECRET-SYSTEM"];
 const jsonl = (records) => records.map((r) => JSON.stringify(r)).join("\n") + "\n";
 const piText = (id, text) => ({ type: "message", id, parentId: null, message: { role: "assistant", content: [{ type: "text", text }] } });
+/** A claude step's native project dir for a capsule: the operator's
+ *  ~/.claude/projects/<encoded capsule> (polyforge#292; HOME is the
+ *  test-env's temp home), removed when the test ends. */
+function claudeProjects(t, capsuleDir) {
+  const dir = join(homedir(), ".claude", "projects", lib.encodeClaudeProjectDir(capsuleDir));
+  mkdirSync(dir, { recursive: true });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
 
 function fixture(t) {
   const work = mkdtempSync(join(tmpdir(), "pf-cards-"));
@@ -284,12 +293,11 @@ test("the harness's live session file comes first; the job record's transcript i
   const old = new Date(Date.now() - 3_600_000);
   utimesSync(join(sessions, "old.jsonl"), old, old);
   writeFileSync(join(sessions, "new.jsonl"), jsonl([piText("n", "LIVE-PI")]));
-  // claude: the harness_session file under claude-config wins.
+  // claude: the harness_session file under the operator's ~/.claude/projects wins.
   const clWi = "wi_liveclaude";
   const clDir = f.capsule(clWi);
   writeFileSync(join(clDir, "runtime-state", "spawn-journal.jsonl"), jsonl([{ step_id: "code", harness: "claude", harness_session: "11bff798-b38a-4b0b-9601-814d9e471ff4", transcript: join(clDir, "session", "not-yet.jsonl") }]));
-  const projects = join(f.root, "claude-config", "projects", lib.encodeClaudeProjectDir(clDir));
-  mkdirSync(projects, { recursive: true });
+  const projects = claudeProjects(t, clDir);
   writeFileSync(join(projects, "11bff798-b38a-4b0b-9601-814d9e471ff4.jsonl"), jsonl([{ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "LIVE-CLAUDE" }] } }]));
   // A step whose live file is not there yet: only an older pi session exists → the capsule copy.
   const oldWi = "wi_stalepi01";
@@ -315,6 +323,67 @@ test("the harness's live session file comes first; the job record's transcript i
   assert.deepEqual(cards.find((c) => c.job.wi === recWi).progress, { available: false, entries: [] });
   assert.equal(lib.encodePiSessionDir("/root/a/b-c"), "--root-a-b-c--");
   assert.equal(lib.encodeClaudeProjectDir("/root/a/b_c.d"), "-root-a-b-c-d");
+});
+
+test("polyforge#292: a claude step's session is read from ~/.claude/projects/<capsule>; the data root's claude-config, other projects and ~/.claude itself are not", async (t) => {
+  const f = fixture(t);
+  const SESSION = "22bff798-b38a-4b0b-9601-814d9e471ff4";
+  const said = (text) => jsonl([{ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } }]);
+  const journal = (dir, extra = {}) => writeFileSync(join(dir, "runtime-state", "spawn-journal.jsonl"), jsonl([{ step_id: "code", harness: "claude", harness_session: SESSION, transcript: join(dir, "session", "not-yet.jsonl"), ...extra }]));
+  // the live session in the operator's ~/.claude is read, through the card and the progress face
+  const liveWi = "wi_home292";
+  const liveDir = f.capsule(liveWi);
+  journal(liveDir);
+  writeFileSync(join(claudeProjects(t, liveDir), `${SESSION}.jsonl`), said("HOME-CLAUDE"));
+  // the retired <data root>/claude-config location is no longer a source
+  const oldWi = "wi_oldcfg292";
+  const oldDir = f.capsule(oldWi);
+  journal(oldDir);
+  const oldProjects = join(f.root, "claude-config", "projects", lib.encodeClaudeProjectDir(oldDir));
+  mkdirSync(oldProjects, { recursive: true });
+  writeFileSync(join(oldProjects, `${SESSION}.jsonl`), said("OLD-CLAUDE-CONFIG"));
+  // a journal transcript naming another project's session under ~/.claude/projects is outside the roots
+  const otherWi = "wi_other292";
+  const otherDir = f.capsule(otherWi);
+  const foreign = join(homedir(), ".claude", "projects", "-some-other-project");
+  mkdirSync(foreign, { recursive: true });
+  t.after(() => rmSync(foreign, { recursive: true, force: true }));
+  writeFileSync(join(foreign, "x.jsonl"), said("OTHER-PROJECT"));
+  journal(otherDir, { harness_session: "not-there", transcript: join(foreign, "x.jsonl") });
+  // a file in ~/.claude itself is outside the roots too
+  const topWi = "wi_top292";
+  const topDir = f.capsule(topWi);
+  writeFileSync(join(homedir(), ".claude", "top.jsonl"), said("CLAUDE-HOME-TOP"));
+  t.after(() => rmSync(join(homedir(), ".claude", "top.jsonl"), { force: true }));
+  journal(topDir, { harness_session: "not-there", transcript: join(homedir(), ".claude", "top.jsonl") });
+  // a link in the capsule's own project dir that leads outside is refused by its realpath
+  const linkWi = "wi_link292";
+  const linkDir = f.capsule(linkWi);
+  const outside = join(f.work, "outside.jsonl");
+  writeFileSync(outside, said("LINKED-OUTSIDE"));
+  symlinkSync(outside, join(claudeProjects(t, linkDir), `${SESSION}.jsonl`));
+  journal(linkDir);
+  // the claude root is claude's alone: a pi journal naming a file in a capsule's claude project dir is refused
+  const piWi = "wi_pi292";
+  const piDir = f.capsule(piWi);
+  const piProjects = claudeProjects(t, piDir);
+  writeFileSync(join(piProjects, "pi.jsonl"), jsonl([piText("p", "PI-IN-CLAUDE-HOME")]));
+  writeFileSync(join(piDir, "runtime-state", "spawn-journal.jsonl"), jsonl([{ step_id: "code", harness: "pi", transcript: join(piProjects, "pi.jsonl") }]));
+
+  const wis = [liveWi, oldWi, otherWi, topWi, linkWi, piWi];
+  const cards = await lib.readPolyforgeCards(wis.map((wi) => job(wi)), new Map(), T0, f.root);
+  const texts = Object.fromEntries(cards.map((c) => [c.job.wi, c.progress.entries.map((e) => e.text)]));
+  assert.deepEqual(texts[liveWi], ["HOME-CLAUDE"]);
+  for (const wi of [oldWi, otherWi, topWi, linkWi, piWi]) {
+    assert.deepEqual(cards.find((c) => c.job.wi === wi).progress, { available: false, entries: [] }, wi);
+  }
+  for (const leaked of ["OLD-CLAUDE-CONFIG", "OTHER-PROJECT", "CLAUDE-HOME-TOP", "LINKED-OUTSIDE", "PI-IN-CLAUDE-HOME"]) {
+    assert.ok(!JSON.stringify(cards).includes(leaked), leaked);
+  }
+  const progress = await lib.readProgressSnapshot(f.root, liveDir, liveWi);
+  assert.ok(progress.lines.some((line) => line.kind === "narration" && line.text === "HOME-CLAUDE"), "the progress face reads the same session");
+  const refused = await lib.readProgressSnapshot(f.root, oldDir, oldWi);
+  assert.ok(!JSON.stringify(refused).includes("OLD-CLAUDE-CONFIG"));
 });
 
 test("a previous step's pi session written after the next step started is not its progress", async (t) => {

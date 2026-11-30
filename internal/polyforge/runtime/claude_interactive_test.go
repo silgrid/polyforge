@@ -2,10 +2,11 @@ package runtime
 
 // claude_interactive_test.go: the interactive step session against the
 // REAL Claude Code (workflow contract v2 §5.2, PR 6a). The spawner's
-// own argv/env, the real binary, the harness root's credentials, a
+// own argv/env, the real binary, a token copied into a throwaway HOME, a
 // throwaway capsule. OPT-IN like the other real-harness probes (it burns
 // model tokens): POLYFORGE_TEST_REAL_CLAUDE=1 and
-// POLYFORGE_TEST_CLAUDE_HARNESS_ROOT naming the harness root.
+// POLYFORGE_TEST_CLAUDE_HOME naming a HOME whose .claude/settings.json
+// env block carries a token (claudeProbeHome).
 //
 // What it pins (measured on Claude Code 2.1.322, 2026-11-10 — the first
 // task of PR 6a):
@@ -38,7 +39,7 @@ import (
 
 func TestClaudeInteractiveRealProbe(t *testing.T) {
 	if os.Getenv("POLYFORGE_TEST_REAL_CLAUDE") != "1" {
-		t.Skip("this probe launches a REAL claude process with the harness root's credentials; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
+		t.Skip("this probe launches a REAL claude process with a token copied from POLYFORGE_TEST_CLAUDE_HOME; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
 	}
 	if testing.Short() {
 		t.Skip("short mode: skipping the real-claude probe")
@@ -47,17 +48,11 @@ func TestClaudeInteractiveRealProbe(t *testing.T) {
 	if bin == "" {
 		bin = "claude"
 	}
-	root := os.Getenv("POLYFORGE_TEST_CLAUDE_HARNESS_ROOT")
-	if root == "" {
-		t.Skip("set POLYFORGE_TEST_CLAUDE_HARNESS_ROOT to the harness root whose claude-config/settings.json the probe runs with")
-	}
-	cfg := &Config{ClaudeBin: bin, HarnessRoot: root, MachineID: "probe"}
-	if _, err := os.Stat(filepath.Join(cfg.ClaudeConfigDir(), "settings.json")); err != nil {
-		t.Skipf("no claude-config settings.json under %s: %v", cfg.ClaudeConfigDir(), err)
-	}
+	ccDir := claudeProbeHome(t, nil, nil)
+	cfg := &Config{ClaudeBin: bin, HarnessRoot: t.TempDir(), MachineID: "probe"}
 	capDir := t.TempDir()
 	session := newProbeSession(t)
-	projDir := filepath.Join(cfg.ClaudeConfigDir(), "projects", harness.ClaudeProjectDirName(capDir))
+	projDir := filepath.Join(ccDir, "projects", harness.ClaudeProjectDirName(capDir))
 	t.Cleanup(func() {
 		if !t.Failed() {
 			os.RemoveAll(projDir)
@@ -230,7 +225,7 @@ func TestClaudeInteractiveRealProbe(t *testing.T) {
 	// (reason absorbed_mid_turn) whose commandUuid is our id, its text
 	// then inside the next request body — so a delivery proof that reads
 	// the transcript must accept either shape (or key on the text marker)
-	native := harness.LocateClaudeSession(session, cfg.ClaudeConfigDir(), capDir)
+	native := harness.LocateClaudeSession(session, ccDir, capDir)
 	if native == "" {
 		t.Fatalf("no session record for %s under %s", session, projDir)
 	}

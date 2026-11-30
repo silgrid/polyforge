@@ -31,8 +31,10 @@ import (
 // WHOLE batch of sections appended after the latest tag (polyforge#123,
 // settled Q1/Q3): empty means the default — the latest tag's next
 // patch. A ticket that names its release version sets it here, and the
-// batch must still be uniform.
-const pf123WantNextVersion = ""
+// batch must still be uniform. polyforge#286: the owner named v0.3.0
+// for the batch after v0.2.4 (the #288, #291 and #292 sections); reset
+// to "" once the v0.3.0 tag is cut.
+const pf123WantNextVersion = "v0.3.0"
 
 // pf123TagRe matches one release tag, "vX.Y.Z", nothing else.
 var pf123TagRe = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)

@@ -1,4 +1,4 @@
--- deploy/sql/v0.2.5/rollback.sql — the automatic-rollback counterpart of
+-- deploy/sql/v0.3.0/rollback.sql — the automatic-rollback counterpart of
 -- upgrade.sql (group conversations, polyforge#288).
 --
 -- deploy.sh runs this ONLY for the version applied in the same deploy run,

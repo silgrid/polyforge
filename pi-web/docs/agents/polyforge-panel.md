@@ -1109,7 +1109,19 @@ The Messages tab is the human
 inbox, laid out like Slack: the contact list is a right-hand column (never
 shrinking, flush with the panel's right edge) carrying the 单聊 and 群聊
 sections (each always rendered, with its empty placeholder; any non-`direct`
-kind is a group). On desktop its left divider is also a resize separator:
+kind is a group, and a row without `kind` — an AIHub before polyforge#288's
+groups — is direct). **A group conversation is read-only in pi-web**: its
+row and header show the group's own `name` (never a member's), it carries
+no peer, its history reads and its received messages keep Analyze and
+「@」, but the composer is replaced by a notice
+(`polyforge.messages.groupReadOnly`, `data-pf-group-read-only`) and nothing
+is ever sent into it — the send route is `pf msg send --to <user>` alone,
+and a `--to <first member>` reply would turn a group message into a private
+one. The send address is the pure `messageRecipient()` (null for a group;
+the peer kept across a list-poll blip is tied to its own conversation id),
+and `POST /api/polyforge/messages` refuses a body naming a
+`conversation`/`conversation_id` before any spawn. Post to a group with
+`pf msg send --conversation <id>`. On desktop its left divider is also a resize separator:
 `role="separator"`, focusable, `aria-valuemin`/`max`/`now`,
 dragged like the dock handle (left widens the list, right narrows it), with
 the hook's arrows (±12, Shift ±32), Home/End and Enter/double-click reset. Its
@@ -1957,13 +1969,16 @@ A session is dated by its own start, never its last write — a
 previous step's session can still be written after the next step starts: the
 first record's `timestamp` (`{"type":"session",…}`), else the ISO timestamp in
 its `<timestamp>_<uuid>.jsonl` name, else the file's mtime, with a 5 s
-clock-skew allowance; claude: `claude-config/projects/<capsule path, non-alphanumerics →
-->/<harness_session>.jsonl` — then the journal's `transcript` (the capsule's
+clock-skew allowance; claude: the operator's `~/.claude/projects/<capsule path, non-alphanumerics →
+->/<harness_session>.jsonl` (the daemon runs every claude step, every Cell, on
+its own `$HOME/.claude`, never a `CLAUDE_CONFIG_DIR` — polyforge#292) — then the journal's `transcript` (the capsule's
 `session/` copy, which the daemon completes only when the step ends: a pi copy
 holds the prompt only, a claude one is absent while the step runs). The job
 record's `transcript` is the job's first step and is never read. A candidate
-must resolve (realpath) inside the capsule or the data root; an unknown
-harness is `available:false`.
+must resolve (realpath) inside the capsule or the data root — for claude also
+that capsule's own `~/.claude/projects/<capsule path>/`, the narrowest root
+admitting its sessions and sidecars (never `~/.claude` itself, its settings
+and credentials); an unknown harness is `available:false`.
 
 **Whitelist.** Only one entry kind is ever constructed:
 assistant narration — the text blocks of pi `type:"message"` records and
@@ -3313,14 +3328,15 @@ progress. The daemon keeps each conversation's subagent transcripts beside
 the capsule transcript that first holds the conversation, in
 `<capsule>/session/<transcript stem>/subagents/`: claude's own sidecars
 (`agent-<id>.jsonl` + `.meta.json`), copied from
-`<data root>/claude-config/projects/<capsule>/<session>/subagents/` at every
+`~/.claude/projects/<capsule>/<session>/subagents/` at every
 sync of the main session, and pi's children, recorded by the driver from
 the step's stdout (`<tool call id>-<i>.jsonl` + `.meta.json`, the meta in
 claude's keys: `toolUseId`, `description`, `agentType`, `finished`, plus
 `index`, `exitCode`, `isError`). `readProgressSnapshot` finds them by the
 spawn journal (pi: each distinct spawn transcript; claude: per native
-session, its first spawn's transcript, read after the live claude-config
-directory), resolves every file inside the capsule or the data root, and
+session, its first spawn's transcript, read after the live
+`~/.claude/projects/` directory), resolves every file inside the capsule,
+the data root or (claude) the capsule's own `~/.claude/projects/` directory, and
 attaches each subagent to the first tool line of its parent call
 (`toolUseId`; a resumed claude session is read once, from its newest
 copy, so the call and its subagent show once): `description` and `agent` masked; `status` `done` / `error` once its
@@ -3513,7 +3529,7 @@ log (`<root>/events/wi-<wi>.jsonl`, up to its newest 16 MiB of whole lines).
 Each spawn's transcript: the newest spawn reads the harness's live session
 first (the card stream's `resolveTranscript`: a running pi step's capsule
 copy holds only its prompt), every earlier spawn the journal's `transcript`
-(the capsule copy), else for claude its `claude-config` session; the same
+(the capsule copy), else for claude its native `~/.claude/projects/` session; the same
 realpath containment, an unknown harness or outside/missing path is no
 transcript. A `--resume` continuation is read once: a transcript several
 spawns name (pi's resume) once, and a claude native session several spawns

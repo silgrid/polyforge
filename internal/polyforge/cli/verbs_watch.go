@@ -55,6 +55,12 @@ var cmdWatch = &Command{
 		fs.Bool("all", false, "dismiss: every open entry")
 	},
 	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
+		// --json also works in the post-position form (`pf watch <wi>
+		// --transcript --json`): mirrored into ctx.JSON so a refusal is
+		// the typed envelope too.
+		if boolFlag(fs, "json") {
+			ctx.JSON = true
+		}
 		// polyforge#224: --demand is a --once flag — an authorizing flag
 		// is never silently dropped.
 		if boolFlag(fs, "demand") && !boolFlag(fs, "once") {
@@ -63,7 +69,7 @@ var cmdWatch = &Command{
 		if err := transcriptFlagsValid(fs); err != nil {
 			return err
 		}
-		asJSON := ctx.JSON || boolFlag(fs, "json")
+		asJSON := ctx.JSON
 		if len(args) > 0 {
 			switch args[0] {
 			case "decisions":
@@ -236,23 +242,25 @@ var transcriptOnlyFlags = []string{"step", "round", "spawn", "limit", "max-chars
 // transcriptFlagsValid refuses a transcript flag without --transcript,
 // --transcript beside another read (--artifact, --demand, --events), the
 // two selections together, and an out-of-range value — never silently
-// dropped or clamped.
+// dropped or clamped. The refusal is local (nothing is sent) and typed
+// DAEMON-400, the code the daemon gives the same invocation, so a
+// --json caller gets the error envelope.
 func transcriptFlagsValid(fs *flag.FlagSet) error {
 	if !boolFlag(fs, "transcript") {
 		for _, name := range transcriptOnlyFlags {
 			if flagChanged(fs, name) {
-				return fmt.Errorf("watch: --%s belongs to --transcript (pf watch <wi> --transcript --%s ...)", name, name)
+				return badTranscriptFlags("watch: --%s belongs to --transcript (pf watch <wi> --transcript --%s ...)", name, name)
 			}
 		}
 		return nil
 	}
 	for _, name := range []string{"artifact", "demand", "events"} {
 		if flagChanged(fs, name) {
-			return fmt.Errorf("watch: --transcript reads a conversation; --%s belongs to the snapshot read (--once)", name)
+			return badTranscriptFlags("watch: --transcript reads a conversation; --%s belongs to the snapshot read (--once)", name)
 		}
 	}
 	if flagChanged(fs, "spawn") && (flagChanged(fs, "step") || flagChanged(fs, "round")) {
-		return fmt.Errorf("watch: --spawn selects one dispatch; --step/--round select a step's round — not both")
+		return badTranscriptFlags("watch: --spawn selects one dispatch; --step/--round select a step's round — not both")
 	}
 	for _, c := range []struct {
 		name     string
@@ -266,10 +274,15 @@ func transcriptFlagsValid(fs *flag.FlagSet) error {
 		{"max-chars", int64(intFlag(fs, "max-chars")), 1, protocol.TranscriptMaxMaxChars},
 	} {
 		if flagChanged(fs, c.name) && (c.val < c.min || c.val > c.max) {
-			return fmt.Errorf("watch: --%s %d is out of range [%d, %d]", c.name, c.val, c.min, c.max)
+			return badTranscriptFlags("watch: --%s %d is out of range [%d, %d]", c.name, c.val, c.min, c.max)
 		}
 	}
 	return nil
+}
+
+// badTranscriptFlags is transcriptFlagsValid's typed refusal.
+func badTranscriptFlags(format string, a ...any) error {
+	return &api.Error{Code: api.ErrDaemonBadInput, Detail: fmt.Sprintf(format, a...)}
 }
 
 // watchTranscript prints one transcript page (`pf watch <wi>

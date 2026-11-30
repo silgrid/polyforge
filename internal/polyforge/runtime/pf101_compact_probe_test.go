@@ -22,10 +22,10 @@ package runtime
 //     points Claude Code at the probe's own local fake Anthropic endpoint
 //     (no credential; the judged behaviour — the harness's request
 //     assembly across a compaction — is harness-side, not model-side);
-//     POLYFORGE_TEST_REAL_CLAUDE=1 with POLYFORGE_TEST_CLAUDE_HARNESS_ROOT
-//     (the w427 shape) copies the harness root's claude-config
-//     settings.json in-process for the real gateway — the credentials
-//     never reach a log, an artifact or the recording.
+//     POLYFORGE_TEST_REAL_CLAUDE=1 with POLYFORGE_TEST_CLAUDE_HOME
+//     (the w427 shape) copies the token env block of that HOME's
+//     .claude/settings.json in-process for the real gateway — the
+//     credentials never reach a log, an artifact or the recording.
 //   - POLYFORGE_TEST_PF101_RECORD_DIR names a directory the probes write
 //     their JSON recordings into (the binary's version line, the argv
 //     shape with the prompt elided, the verdict and a short rune-aligned
@@ -51,6 +51,7 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/internal/common/harness"
+	"github.com/silgrid/polyforge/internal/polyforge/claudeinit"
 )
 
 // pf101ClaudeCompactVerdict is what a claude session record says about
@@ -538,14 +539,14 @@ func TestPF101PiMainSessionRuleInSystemPrompt(t *testing.T) {
 // from Claude Code's own session record. Either mode:
 // POLYFORGE_TEST_PF101_FAKE_CLAUDE=1 (the probe's local fake Anthropic
 // endpoint, no credential) or POLYFORGE_TEST_REAL_CLAUDE=1 with
-// POLYFORGE_TEST_CLAUDE_HARNESS_ROOT (the w427 shape: the harness
-// root's claude-config settings.json is copied in-process for the real
+// POLYFORGE_TEST_CLAUDE_HOME (the w427 shape: the token env block of
+// that HOME's .claude/settings.json is copied in-process for the real
 // gateway; its credentials never reach a log or the recording).
 func TestPF101ClaudeCompactKeepsTheRule(t *testing.T) {
 	fake := os.Getenv("POLYFORGE_TEST_PF101_FAKE_CLAUDE") == "1"
 	real := os.Getenv("POLYFORGE_TEST_REAL_CLAUDE") == "1"
 	if !fake && !real {
-		t.Skip("set POLYFORGE_TEST_PF101_FAKE_CLAUDE=1 (local fake endpoint, no credential) or POLYFORGE_TEST_REAL_CLAUDE=1 with POLYFORGE_TEST_CLAUDE_HARNESS_ROOT (the w427 shape) to run the claude probe")
+		t.Skip("set POLYFORGE_TEST_PF101_FAKE_CLAUDE=1 (local fake endpoint, no credential) or POLYFORGE_TEST_REAL_CLAUDE=1 with POLYFORGE_TEST_CLAUDE_HOME (the w427 shape) to run the claude probe")
 	}
 	if testing.Short() {
 		t.Skip("short mode: skipping the claude probe")
@@ -572,13 +573,17 @@ func TestPF101ClaudeCompactKeepsTheRule(t *testing.T) {
 			t.Fatal(err)
 		}
 	} else {
-		root := os.Getenv("POLYFORGE_TEST_CLAUDE_HARNESS_ROOT")
-		if root == "" {
-			t.Skip("set POLYFORGE_TEST_CLAUDE_HARNESS_ROOT to the harness root whose claude-config/settings.json the probe runs with")
+		src := os.Getenv(claudeinit.ProbeHomeEnv)
+		if src == "" {
+			t.Skipf("set %s to a HOME whose .claude/settings.json env block carries the probe's token", claudeinit.ProbeHomeEnv)
 		}
-		raw, err := os.ReadFile(filepath.Join(root, "claude-config", "settings.json"))
+		env, err := claudeinit.ProbeCredentialEnv(src)
 		if err != nil {
-			t.Skipf("no claude-config settings.json under %s: %v", root, err)
+			t.Skip(err)
+		}
+		raw, err := json.Marshal(map[string]any{"env": env})
+		if err != nil {
+			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(ccDir, "settings.json"), raw, 0o600); err != nil {
 			t.Fatal(err)

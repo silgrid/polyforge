@@ -1980,8 +1980,9 @@ func TestReleaseScriptPiwebPackFailureStopsBeforeTag(t *testing.T) {
 
 // the one named version-line cutover. A v2.20.x floor (no
 // v0.2.0 on origin yet) releases exactly v0.2.0; once v0.2.0 is on origin
-// the floor is the v0.2 line's highest tag, so the retired, numerically
-// higher v2.20.x tags never decide a version again; every other floor
+// the floor is the unified line's highest tag (v0.2.x, v0.3.x, ...), so
+// the retired, numerically higher v2.20.x tags never decide a version
+// again and a v0.3.0 moves it past every v0.2.x; every other floor
 // patch-bumps as before. --verify judges a v0.2.x tag inside its line and,
 // for v0.2.0 alone, takes the highest v2.20.x tag as the previous release;
 // every other older target stays refused.
@@ -1996,6 +1997,8 @@ func TestReleaseScriptVersionLineCutover(t *testing.T) {
 		{"v2.20.x floor cuts over to exactly v0.2.0", []string{"v2.19.9", "v2.20.22"}, "v0.2.0"},
 		{"after the cutover the v0.2 line is the floor", []string{"v2.20.22", "v0.2.0"}, "v0.2.1"},
 		{"patch inside the v0.2 line", []string{"v2.20.22", "v0.2.0", "v0.2.1"}, "v0.2.2"},
+		// the unified line goes on past v0.2: a v0.3.0 on origin is the floor
+		{"a v0.3.0 on origin is the floor above every v0.2.x", []string{"v2.20.22", "v0.2.0", "v0.2.4", "v0.3.0"}, "v0.3.1"},
 		{"any other floor patch-bumps as before", []string{"v2.19.5"}, "v2.19.6"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -2027,6 +2030,7 @@ func TestReleaseScriptVersionLineCutover(t *testing.T) {
 		tag    string
 	}{
 		{"v0.2.0 is refused once v0.2.2 exists", []string{"v2.20.22", "v0.2.0", "v0.2.2"}, "v0.2.0"},
+		{"v0.2.5 is refused once v0.3.0 exists", []string{"v2.20.22", "v0.2.0", "v0.2.4", "v0.3.0"}, "v0.2.5"},
 		{"v0.1.9 below v2.20.22 is refused", []string{"v2.20.22", "v0.1.9"}, "v0.1.9"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

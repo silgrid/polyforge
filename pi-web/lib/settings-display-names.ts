@@ -6,8 +6,6 @@
 export interface DisplayName {
   /** 显示名的 i18n key；为 null 时没有翻译，调用方直接用 `id`。 */
   labelKey: string | null;
-  /** 显示名消息的参数（「Cell {name}」之类）。 */
-  params?: Record<string, string>;
   /** 原始 id，永远原样保留，作次行。 */
   id: string;
 }
@@ -35,16 +33,6 @@ export const DENY_INSTEAD_OF_PROMPTING: DisplayName = {
   labelKey: "settings.permissionDenyInstead",
   id: "denyInsteadOfPrompting",
 };
-
-/**
- * 账号页凭据写入目标的显示名：`interactive` 是交互会话，其余是各 Cell 的
- * profile（「Cell default」「Cell public」）。profile 本身是名字，仍原样出现在
- * 显示名里，次行保留完整 id。
- */
-export function accountTargetName(target: string): DisplayName {
-  if (target === "interactive") return { labelKey: "settings.accountTargetInteractive", id: target };
-  return { labelKey: "settings.accountTargetCell", params: { name: target }, id: target };
-}
 
 /** 一个插件源去掉协议与末尾分隔符后的名字段。 */
 function sourceTail(source: string): string {

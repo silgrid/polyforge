@@ -676,7 +676,10 @@ func TestParseMachineVersion(t *testing.T) {
 	if !belowSigningRelease("v2.20.7") || !belowSigningRelease("2.20.6") || !belowSigningRelease("v1.9.9") {
 		t.Error("pre-signing versions must pass the gate")
 	}
-	for _, v := range []string{"v2.20.8", "v2.20.9", "v3.0.0", "v0.2.0", "v0.2.7", "dev", "", "garbage"} {
+	if !belowSigningRelease("v0.1.9") {
+		t.Error("the public pre-unification v0.1.x line predates the signing release")
+	}
+	for _, v := range []string{"v2.20.8", "v2.20.9", "v3.0.0", "v0.2.0", "v0.2.7", "v0.3.0", "v0.3.0-dev.14", "v0.12.1", "dev", "", "garbage"} {
 		if belowSigningRelease(v) {
 			t.Errorf("belowSigningRelease(%q) = true, want false (fail closed)", v)
 		}
@@ -703,6 +706,7 @@ func TestMachineVersionSuffixOrder(t *testing.T) {
 		// The unified line (the cutover) is after it.
 		{"v0.2.0-fork.1", false},
 		{"v0.2.0-fork.10", false},
+		{"v0.3.0-fork.1", false},
 		// Malformed: fail closed.
 		{"dev", false},
 		{"v2.20.8.1", false},

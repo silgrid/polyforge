@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   direct_key TEXT UNIQUE,
   -- group: its name and its creator, the one member who adds members
   -- and deletes it.
-  -- NULL on a direct conversation. deploy/sql/v0.2.5/ rebuilds an
+  -- NULL on a direct conversation. deploy/sql/v0.3.0/ rebuilds an
   -- existing database's table into this shape (Open runs no migrations).
   name       TEXT,
   created_by TEXT REFERENCES users(id),

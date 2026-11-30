@@ -114,14 +114,14 @@ type Config struct {
 	// labels), added to every step process; nil (a bare Config, unit
 	// tests) adds none.
 	StepEnv func() StepEnv
-	// HarnessRoot is the parent root of the three harness state dirs
+	// HarnessRoot is the parent root of the harness state dirs
 	// (polyforge#171): <harness-root>/step-agent (the dedicated step
 	// agent dir), <harness-root>/step-agent-sessions (the pi steps'
-	// session store) and <harness-root>/claude-config (claude's config
-	// dir: settings.json — the single credential authority layer —
-	// plus projects/ and debug/). Resolved as --harness-root (cli.toml
-	// [daemon] harness_root) > DataDir; the Dir() derivations and
-	// stepagentdir.go hold the map.
+	// session store) and <harness-root>/summarize-cwd. Claude has none
+	// here: its steps run on the operator's $HOME/.claude
+	// (ClaudeConfigDir, polyforge#292). Resolved as --harness-root
+	// (cli.toml [daemon] harness_root) > DataDir; the Dir() derivations
+	// and stepagentdir.go hold the map.
 	HarnessRoot string
 	// OperatorAgentDir is the SOURCE of the dedicated step agent
 	// directory's minimal set (addendum 2, owner ruling A): the

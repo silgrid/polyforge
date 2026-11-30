@@ -352,6 +352,8 @@ docker compose --profile aihub exec workstation /components/current/harness/clau
 
 Logins land in pf-home (`/root/.pi/agent`, `/root/.claude`) and survive
 a re-create. Claude Code is subject to Anthropic's Commercial Terms of Service.
+Claude steps use the same login: they run on `/root/.claude`, the default
+Claude config of the daemon's user.
 
 ## Verification with podman
 

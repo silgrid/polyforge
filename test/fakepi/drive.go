@@ -667,8 +667,8 @@ func (d *driveEnv) emitToolRun(name string, ms int, hang bool) {
 // appends to the capsule copy alone, and the store carries no file for
 // it. The capsule session copy stays the resume path's source
 // (unchanged); the store file is the FRESH dispatch's live transcript.
-// A claude step's env carries no PI_CODING_AGENT_SESSION_DIR (only the
-// claude-config dir), so the store write is a no-op there, exactly as
+// A claude step's env carries no PI_CODING_AGENT_SESSION_DIR, so the
+// store write is a no-op there, exactly as
 // for a real claude dispatch.
 func (d *driveEnv) appendTranscript(rec map[string]any) {
 	d.mu.Lock()

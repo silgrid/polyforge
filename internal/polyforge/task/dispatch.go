@@ -100,8 +100,11 @@ type Runner interface {
 
 // ExecRunner runs the real harness binaries.
 type ExecRunner struct {
-	PiBin           string
-	ClaudeBin       func() string
+	PiBin     string
+	ClaudeBin func() string
+	// ClaudeConfigDir is the claude config dir whose settings.json a
+	// claude run pre-checks: the daemon binds runtime.ClaudeConfigDir(),
+	// the operator's $HOME/.claude the child itself resolves.
 	ClaudeConfigDir string
 	PiAgentDir      string
 	DaemonID        string
@@ -173,8 +176,8 @@ const (
 // the standard list and Read of the read-only one). The tool allowlist
 // replaces --permission-mode bypassPermissions: only the listed tools
 // exist (polyforge#40 code review). readOnlyTools picks the read/search-only
-// pair instead of the standard one. The claude-config settings.json is
-// still read: one that exists but is unusable refuses the run.
+// pair instead of the standard one. The operator's ~/.claude/settings.json
+// is still read: one that exists but is unusable refuses the run.
 func (r *ExecRunner) innerArgv(c harness.Candidate, readOnlyTools bool) ([]string, error) {
 	bin := r.bin(harness.Of(c.Harness))
 	claudeTools, piTools := TaskClaudeTools, TaskPiTools
@@ -200,12 +203,13 @@ func (r *ExecRunner) innerArgv(c harness.Candidate, readOnlyTools bool) ([]strin
 
 // taskEnv answers the child env: the inherited env minus every polyforge
 // marker, aihub credential and harness-context variable, plus the task's
-// own identity and the daemon-owned harness config dirs. No credential
-// value is ever added: the harness reads its own from the config dir the
-// daemon owns. A claude task also carries runtime.ClaudeIsolationEnv (the
-// command adds it with runtime.WithEnv, so an inherited copy of one of its
-// names never doubles it).
-func taskEnv(inherited []string, taskID, daemonID, socket, claudeCfg, piAgentDir string) []string {
+// own identity and pi's daemon-owned step agent dir. No credential value
+// is ever added: pi reads its own from that dir, claude from the
+// operator's $HOME/.claude (no CLAUDE_CONFIG_DIR, polyforge#292). A
+// claude task also carries runtime.ClaudeIsolationEnv (the command adds
+// it with runtime.WithEnv, so an inherited copy of one of its names never
+// doubles it).
+func taskEnv(inherited []string, taskID, daemonID, socket, piAgentDir string) []string {
 	out := make([]string, 0, len(inherited)+6)
 	for _, kv := range inherited {
 		name, _, _ := strings.Cut(kv, "=")
@@ -220,9 +224,6 @@ func taskEnv(inherited []string, taskID, daemonID, socket, claudeCfg, piAgentDir
 	out = append(out, "PF_TASK_ID="+taskID, "PF_DAEMON_ID="+daemonID)
 	if socket != "" {
 		out = append(out, "PF_DAEMON_SOCKET="+socket)
-	}
-	if claudeCfg != "" {
-		out = append(out, "CLAUDE_CONFIG_DIR="+claudeCfg)
 	}
 	if piAgentDir != "" {
 		out = append(out, "PI_CODING_AGENT_DIR="+piAgentDir)
@@ -239,7 +240,7 @@ func (r *ExecRunner) command(ctx context.Context, spec RunSpec) (*exec.Cmd, erro
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = spec.WorkDir
-	cmd.Env = taskEnv(os.Environ(), spec.TaskID, r.DaemonID, r.SocketPath, r.ClaudeConfigDir, r.PiAgentDir)
+	cmd.Env = taskEnv(os.Environ(), spec.TaskID, r.DaemonID, r.SocketPath, r.PiAgentDir)
 	// the daemon-determined scratch directories (polyforge#121): set
 	// after the inherited env is stripped of every PF_* name, so the
 	// child never inherits a stale copy

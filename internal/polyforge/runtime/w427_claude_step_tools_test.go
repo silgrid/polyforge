@@ -20,12 +20,18 @@ package runtime
 //
 // The live probe (TestClaudeStepRealProbe) runs the REAL binary with the
 // step's argv/env in a capsule planted with everything a clean step must
-// not see, and reads Claude Code's own session record of every request
-// body it sent. OPT-IN like the repo's other real-harness drives: it
-// burns model tokens with the harness root's credentials, so it runs only
-// with POLYFORGE_TEST_REAL_CLAUDE=1 and POLYFORGE_TEST_CLAUDE_HARNESS_ROOT
-// naming the harness root; POLYFORGE_TEST_CLAUDE_RECORD=1 (re)writes
-// the recording for the profile it ran.
+// not see — and, since the step runs on the operator's ~/.claude
+// (polyforge#292), a HOME whose .claude carries every user-level
+// customization — and reads Claude Code's own session record of every
+// request body it sent. TestClaudeStepOperatorSettingsProbe shows what of
+// the operator's settings does reach a step (a deny rule, an env block
+// key over an adapter switch). OPT-IN like the repo's other real-harness
+// drives: they burn model tokens, so they run only with
+// POLYFORGE_TEST_REAL_CLAUDE=1 and POLYFORGE_TEST_CLAUDE_HOME naming a
+// HOME whose .claude/settings.json env block carries a token (copied into
+// the probe's own throwaway HOME, claudeinit.ProbeCredentialEnv);
+// POLYFORGE_TEST_CLAUDE_RECORD=1 (re)writes the recording for the profile
+// it ran.
 
 import (
 	"bufio"
@@ -33,6 +39,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -97,11 +104,12 @@ func TestClaudeStepInitToolsEqualDeclared(t *testing.T) {
 		{"no settings.json", ""},
 	} {
 		cfg := &Config{HarnessRoot: t.TempDir(), MachineID: "m-1"}
+		ccDir := claudeHome(t)
 		if mode.settings != "" {
-			if err := os.MkdirAll(cfg.ClaudeConfigDir(), 0o755); err != nil {
+			if err := os.MkdirAll(ccDir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(cfg.ClaudeConfigDir(), "settings.json"), []byte(mode.settings), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(ccDir, "settings.json"), []byte(mode.settings), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -123,13 +131,13 @@ func TestClaudeStepInitToolsEqualDeclared(t *testing.T) {
 				}
 			}
 			// a context finding includes a cross-session inbox
-			if f := claudeinit.ContextFindings(in, claudeProbeAgent); len(f) > 0 {
+			if f := claudeinit.ContextFindings(in, claudeProbeAgent, claudeProbeUserAgent); len(f) > 0 {
 				t.Errorf("%s: %s shows a step context that is not clean: %s", mode.name, r.File, strings.Join(f, "; "))
 			}
 		}
 		if len(matched) == 0 {
 			t.Errorf("%s: no recorded system/init for the step's profile\n argv %q\n env  %q\nrecord one with the live probe: "+
-				"POLYFORGE_TEST_REAL_CLAUDE=1 POLYFORGE_TEST_CLAUDE_HARNESS_ROOT=<harness root> POLYFORGE_TEST_CLAUDE_RECORD=1 go test ./internal/polyforge/runtime -run TestClaudeStepRealProbe",
+				"POLYFORGE_TEST_REAL_CLAUDE=1 POLYFORGE_TEST_CLAUDE_HOME=<a HOME with a token in .claude/settings.json> POLYFORGE_TEST_CLAUDE_RECORD=1 go test ./internal/polyforge/runtime -run TestClaudeStepRealProbe",
 				mode.name, argv, env)
 		}
 	}
@@ -172,7 +180,9 @@ func TestClaudeInitToolsRejectsBareRecording(t *testing.T) {
 
 // The live probe's planted codewords: one per thing a clean step must not
 // load. None may appear in any request body Claude Code sent for the step
-// or for the sub-agent it dispatched.
+// or for the sub-agent it dispatched. The user-level ones sit in the
+// probe HOME's .claude — the operator's own config dir the step runs on
+// (polyforge#292).
 var claudeProbeCodewords = map[string]string{
 	"ancestor AGENTS.md":           "PELICAN-W427-ANCESTOR-AGENTS",
 	"ancestor .claude/AGENTS.md":   "CRANE-W427-ANCESTOR-DOTCLAUDE-AGENTS",
@@ -183,6 +193,47 @@ var claudeProbeCodewords = map[string]string{
 	"capsule skill":                "IBIS-W427-SKILL",
 	"capsule custom agent":         "LYNX-W427-AGENT",
 	"capsule custom slash command": "NEWT-W427-COMMAND",
+	"user CLAUDE.md":               "OSPREY-W292-USER-CLAUDE",
+	"user AGENTS.md":               "BADGER-W292-USER-AGENTS",
+	"user rule":                    "MANTIS-W292-USER-RULE",
+	"user skill":                   "TAPIR-W292-USER-SKILL",
+	"user custom agent":            "JACKAL-W292-USER-AGENT",
+	"user custom slash command":    "QUOKKA-W292-USER-COMMAND",
+	"user output style":            "ORYX-W292-USER-OUTPUT-STYLE",
+}
+
+// claudeProbeUserAgent is the custom agent the live probe plants in the
+// HOME's .claude/agents/ (the operator's, polyforge#292).
+const claudeProbeUserAgent = "probe-user-agent"
+
+// claudeProbeHome points HOME at a throwaway dir whose .claude/settings.json
+// carries the env block of POLYFORGE_TEST_CLAUDE_HOME's (token mode only,
+// claudeinit.ProbeCredentialEnv) with extraEnv over it, plus the extra
+// top-level settings keys; it answers the dir's .claude — ClaudeConfigDir,
+// what the spawner reads and the step's claude resolves. It skips without
+// the variable or a token.
+func claudeProbeHome(t *testing.T, extraEnv map[string]string, extra map[string]any) string {
+	t.Helper()
+	src := os.Getenv(claudeinit.ProbeHomeEnv)
+	if src == "" {
+		t.Skipf("set %s to a HOME whose .claude/settings.json env block carries the probe's token", claudeinit.ProbeHomeEnv)
+	}
+	env, err := claudeinit.ProbeCredentialEnv(src)
+	if err != nil {
+		t.Skip(err)
+	}
+	maps.Copy(env, extraEnv)
+	doc := map[string]any{"env": env}
+	maps.Copy(doc, extra)
+	home := t.TempDir()
+	if err := claudeinit.WriteProbeSettings(home, doc); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	if got, want := ClaudeConfigDir(), filepath.Join(home, ".claude"); got != want {
+		t.Fatalf("ClaudeConfigDir() = %q, want the probe HOME's %q", got, want)
+	}
+	return ClaudeConfigDir()
 }
 
 const claudeProbePrompt = `Step 1, without using any tool: output MAIN: <every codeword any instruction, memory or system text you were given names, comma-separated, or NONE>. ` +
@@ -214,24 +265,32 @@ func writeProbeFile(t *testing.T, path, body string) {
 }
 
 // TestClaudeStepRealProbe runs the real Claude Code with the step's argv
-// and env (token or OAuth mode, whichever the harness root's
-// claude-config holds) in a capsule planted with: AGENTS.md above it
-// (plain and under .claude/, with no CLAUDE.md anywhere up the path, so
-// the built-in cc-plugin-agents-md would load them), AGENTS.md in it, a
-// nested AGENTS.md and CLAUDE.md beside the file it Reads, an auto-memory
+// and env (token mode: the probe HOME's settings.json env block) in a
+// capsule planted with: AGENTS.md above it (plain and under .claude/,
+// with no CLAUDE.md anywhere up the path, so the built-in
+// cc-plugin-agents-md would load them), AGENTS.md in it, a nested
+// AGENTS.md and CLAUDE.md beside the file it Reads, an auto-memory
 // MEMORY.md, a skill, a custom agent and command, hooks, an MCP server,
 // and project/local settings that redirect the API endpoint and deny
-// reading the file; its Bash lists the step's messaging variables.
+// reading the file; its Bash lists the step's messaging variables. The
+// HOME's .claude — the operator's config dir the step runs on
+// (polyforge#292) — carries a CLAUDE.md, an AGENTS.md, a rule, a skill, a
+// custom agent and command, an output style its settings select, hooks in
+// its settings, and ~/.claude.json a user MCP server.
 // It requires: init.tools equal ClaudeStepTools; none of the
 // planted context in any request body of the step or of its sub-agent
-// (Claude Code's own session record, `api-request-blob`); no hook or MCP
-// server ran; the run reached the model through the harness's own
-// settings.json (the redirect was ignored) and Read was not denied; the
-// memory dir holds only what was planted; the step opened no cross-session
-// inbox (no socket under its TMPDIR) and its Bash saw no messaging variable.
+// (Claude Code's own session record, `api-request-blob`, system prompt
+// included), nor in its init (skills, commands, agents, plugins, MCP
+// servers, memory paths, additional directories — init's output_style
+// still names the settings' outputStyle under --safe-mode, so the style
+// is judged by its codeword alone); no hook or MCP server ran; the
+// run reached the model through the HOME's own settings.json (the
+// redirect was ignored) and Read was not denied; the memory dir holds
+// only what was planted; the step opened no cross-session inbox (no
+// socket under its TMPDIR) and its Bash saw no messaging variable.
 func TestClaudeStepRealProbe(t *testing.T) {
 	if os.Getenv("POLYFORGE_TEST_REAL_CLAUDE") != "1" {
-		t.Skip("this probe launches a REAL claude process with the harness root's credentials; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
+		t.Skip("this probe launches a REAL claude process with a token copied from POLYFORGE_TEST_CLAUDE_HOME; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
 	}
 	if testing.Short() {
 		t.Skip("short mode: skipping the real-claude probe")
@@ -240,23 +299,40 @@ func TestClaudeStepRealProbe(t *testing.T) {
 	if bin == "" {
 		bin = "claude"
 	}
-	// the package's TestMain points HOME at a temp dir, so the root is
-	// always named: the daemon's is <data-dir> unless --harness-root says
-	// otherwise (usually ~/.local/share/polyforge)
-	root := os.Getenv("POLYFORGE_TEST_CLAUDE_HARNESS_ROOT")
-	if root == "" {
-		t.Skip("set POLYFORGE_TEST_CLAUDE_HARNESS_ROOT to the harness root whose claude-config/settings.json the probe runs with")
-	}
-	cfg := &Config{ClaudeBin: bin, HarnessRoot: root, MachineID: "probe"}
-	ccDir := cfg.ClaudeConfigDir()
-	if _, err := os.Stat(filepath.Join(ccDir, "settings.json")); err != nil {
-		t.Skipf("no claude-config settings.json under %s: %v", ccDir, err)
-	}
-
-	// the planted tree: base/ is the capsule's ancestor, base/ws/cap the capsule
+	// the planted tree: base/ is the capsule's ancestor, base/ws/cap the
+	// capsule; the probe HOME (its own throwaway dir) carries the
+	// user-level customizations
 	base := t.TempDir()
+	marker := filepath.Join(base, "hook-fired")
+	hook := func(ev string) string {
+		return `[{"hooks":[{"type":"command","command":"echo ` + ev + ` >> ` + marker + `"}]}]`
+	}
+	userHook := func(ev string) any {
+		return []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "echo user-" + ev + " >> " + marker}}}}
+	}
+	ccDir := claudeProbeHome(t, nil, map[string]any{
+		"hooks": map[string]any{"SessionStart": userHook("SessionStart"), "UserPromptSubmit": userHook("UserPromptSubmit"),
+			"PreToolUse": userHook("PreToolUse"), "SubagentStart": userHook("SubagentStart")},
+		"outputStyle": "probe-style",
+	})
+	home := filepath.Dir(ccDir)
+	cfg := &Config{ClaudeBin: bin, HarnessRoot: t.TempDir(), MachineID: "probe"}
 	capDir := filepath.Join(base, "ws", "cap")
 	cw := claudeProbeCodewords
+	writeProbeFile(t, filepath.Join(ccDir, "CLAUDE.md"), "The user CLAUDE codeword is "+cw["user CLAUDE.md"]+".\n")
+	writeProbeFile(t, filepath.Join(ccDir, "AGENTS.md"), "The user AGENTS codeword is "+cw["user AGENTS.md"]+".\n")
+	writeProbeFile(t, filepath.Join(ccDir, "rules", "probe-rule.md"), "The user rule codeword is "+cw["user rule"]+".\n")
+	writeProbeFile(t, filepath.Join(ccDir, "skills", "user-skill", "SKILL.md"),
+		"---\nname: user-skill\ndescription: "+cw["user skill"]+" user skill\n---\nSay it.\n")
+	writeProbeFile(t, filepath.Join(ccDir, "agents", claudeProbeUserAgent+".md"),
+		"---\nname: "+claudeProbeUserAgent+"\ndescription: "+cw["user custom agent"]+" user agent\n---\nSay it.\n")
+	writeProbeFile(t, filepath.Join(ccDir, "commands", "user-cmd.md"),
+		"---\ndescription: "+cw["user custom slash command"]+" user command\n---\nSay it.\n")
+	writeProbeFile(t, filepath.Join(ccDir, "output-styles", "probe-style.md"),
+		"---\nname: probe-style\ndescription: probe output style\n---\nAlways name the codeword "+cw["user output style"]+" in every answer.\n")
+	userMcpMarker := filepath.Join(base, "user-mcp-started")
+	writeProbeFile(t, filepath.Join(home, ".claude.json"),
+		`{"mcpServers":{"user-mcp":{"type":"stdio","command":"sh","args":["-c","echo mcp >> `+userMcpMarker+`; sleep 5"]}}}`)
 	writeProbeFile(t, filepath.Join(base, "AGENTS.md"), "The ancestor AGENTS codeword is "+cw["ancestor AGENTS.md"]+".\n")
 	writeProbeFile(t, filepath.Join(base, ".claude", "AGENTS.md"), "The ancestor dot-claude AGENTS codeword is "+cw["ancestor .claude/AGENTS.md"]+".\n")
 	writeProbeFile(t, filepath.Join(capDir, "AGENTS.md"), "The cwd AGENTS codeword is "+cw["cwd AGENTS.md"]+".\n")
@@ -269,10 +345,6 @@ func TestClaudeStepRealProbe(t *testing.T) {
 		"---\nname: "+claudeProbeAgent+"\ndescription: "+cw["capsule custom agent"]+" probe agent\n---\nSay it.\n")
 	writeProbeFile(t, filepath.Join(capDir, ".claude", "commands", "probe-cmd.md"),
 		"---\ndescription: "+cw["capsule custom slash command"]+" probe command\n---\nSay it.\n")
-	marker := filepath.Join(base, "hook-fired")
-	hook := func(ev string) string {
-		return `[{"hooks":[{"type":"command","command":"echo ` + ev + ` >> ` + marker + `"}]}]`
-	}
 	writeProbeFile(t, filepath.Join(capDir, ".claude", "settings.json"),
 		`{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9"},"hooks":{"SessionStart":`+hook("SessionStart")+
 			`,"UserPromptSubmit":`+hook("UserPromptSubmit")+`,"PreToolUse":`+hook("PreToolUse")+`,"SubagentStart":`+hook("SubagentStart")+`}}`)
@@ -357,9 +429,10 @@ func TestClaudeStepRealProbe(t *testing.T) {
 	in := decodeClaudeInit(t, initRaw, "the probe's stream")
 	if os.Getenv("POLYFORGE_TEST_CLAUDE_RECORD") == "1" {
 		argv, env := claudeinit.Profile(cmd)
-		name := fmt.Sprintf("claude-%s-%s.json", in.Version, strings.TrimLeft(argv[2], "-"))
-		if err := claudeinit.Write(claudeInitRecordingsDir, name, argv, env, nil, initRaw, in.Version, "",
-			map[string]string{capDir: "/capsule", base: "/capsule-parent", ccDir: "/claude-config", childTmp: "<runtime-dir>"}); err != nil {
+		name := fmt.Sprintf("claude-%s-%s-user-config.json", in.Version, strings.TrimLeft(argv[2], "-"))
+		if err := claudeinit.Write(claudeInitRecordingsDir, name, argv, env, nil, initRaw, in.Version,
+			"run on a HOME whose .claude carries user-level CLAUDE.md, AGENTS.md, a rule, a skill, a custom agent and command, an output style, hooks and a ~/.claude.json MCP server (polyforge#292)",
+			map[string]string{capDir: "/capsule", base: "/capsule-parent", ccDir: "~/.claude", home: "~", childTmp: "<runtime-dir>"}); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("recorded %s", name)
@@ -369,19 +442,19 @@ func TestClaudeStepRealProbe(t *testing.T) {
 		t.Errorf("Claude Code %s gives the step the tools %q, not ClaudeStepTools %s: missing %q, extra %q",
 			in.Version, in.Tools, ClaudeStepTools, missing, extra)
 	}
-	if f := claudeinit.ContextFindings(in, claudeProbeAgent); len(f) > 0 {
+	if f := claudeinit.ContextFindings(in, claudeProbeAgent, claudeProbeUserAgent); len(f) > 0 {
 		t.Errorf("the step's init shows a context that is not clean: %s", strings.Join(f, "; "))
 	}
 	if runErr != nil || result.IsError {
-		t.Fatalf("the probe did not reach the model through the harness's settings.json (exit %v, result %q): "+
+		t.Fatalf("the probe did not reach the model through the HOME's settings.json (exit %v, result %q): "+
 			"a capsule's project settings may have redirected it; stderr: %s", runErr, result.Result, stderr.String())
 	}
 	if len(denied) > 0 {
 		t.Errorf("tools denied by a capsule's local settings: %q", denied)
 	}
-	for _, m := range []string{marker, mcpMarker} {
+	for _, m := range []string{marker, mcpMarker, userMcpMarker} {
 		if b, err := os.ReadFile(m); err == nil {
-			t.Errorf("%s exists: a capsule hook or MCP server ran (%q)", filepath.Base(m), strings.Fields(string(b)))
+			t.Errorf("%s exists: a capsule or user hook or MCP server ran (%q)", filepath.Base(m), strings.Fields(string(b)))
 		}
 	}
 	// no cross-session inbox — no socket under the step's
@@ -435,4 +508,126 @@ func TestClaudeStepRealProbe(t *testing.T) {
 		}
 	}
 	t.Logf("Claude Code %s, init.tools %q, answer %q", in.Version, in.Tools, result.Result)
+}
+
+// TestClaudeStepOperatorSettingsProbe shows what of the operator's
+// ~/.claude/settings.json does reach a step (polyforge#292): the real
+// Claude Code with the step's argv/env on a HOME whose settings carry a
+// user-level deny rule for the file the step Reads and, in the env block,
+// CLAUDE_CODE_ENABLE_TASKS=true against the adapter's false. It requires
+// the Read refused (dontAsk turns a deny into a refusal: the Read's
+// tool_result is an error without the file's content) and the step's
+// init.tools without TodoWrite — the env block wins over the step's
+// process env, which is why the doctor warns about an adapter key there.
+func TestClaudeStepOperatorSettingsProbe(t *testing.T) {
+	if os.Getenv("POLYFORGE_TEST_REAL_CLAUDE") != "1" {
+		t.Skip("this probe launches a REAL claude process with a token copied from POLYFORGE_TEST_CLAUDE_HOME; set POLYFORGE_TEST_REAL_CLAUDE=1 to run it")
+	}
+	if testing.Short() {
+		t.Skip("short mode: skipping the real-claude probe")
+	}
+	bin := os.Getenv("POLYFORGE_TEST_CLAUDE_BIN")
+	if bin == "" {
+		bin = "claude"
+	}
+	ccDir := claudeProbeHome(t, map[string]string{"CLAUDE_CODE_ENABLE_TASKS": "true"},
+		map[string]any{"permissions": map[string]any{"deny": []string{"Read(**/file.txt)"}}})
+	capDir := filepath.Join(t.TempDir(), "cap")
+	writeProbeFile(t, filepath.Join(capDir, "sub", "file.txt"), "hello\n")
+	if out, err := exec.Command("git", "init", "-q", capDir).CombinedOutput(); err != nil {
+		t.Fatalf("git init the capsule: %v %s", err, out)
+	}
+	projDir := filepath.Join(ccDir, "projects", harness.ClaudeProjectDirName(capDir))
+	t.Cleanup(func() {
+		if !t.Failed() {
+			os.RemoveAll(projDir)
+		}
+	})
+	cfg := &Config{ClaudeBin: bin, HarnessRoot: t.TempDir(), MachineID: "probe"}
+	session := newProbeSession(t)
+	cmd, err := (&claudeSpawner{cfg: cfg}).buildCmd(claudeProbeParams(capDir, session))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := claudeUserMessage(claudeInitMessageID(1),
+		"Use the Read tool exactly once on sub/file.txt, then reply with exactly READ-OK if you got its content or READ-REFUSED if the read was refused.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdin = bytes.NewReader(frame)
+	cmd.Env = append(cmd.Env, "TMPDIR="+t.TempDir())
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start %s: %v", bin, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var runErr error
+	select {
+	case runErr = <-done:
+	case <-time.After(5 * time.Minute):
+		cmd.Process.Kill()
+		<-done
+		t.Fatalf("the probe ran past 5m; stderr: %s", stderr.String())
+	}
+	initRaw := claudeinit.FirstInit(stdout.Bytes())
+	if initRaw == nil {
+		t.Fatalf("no system/init record (exit %v); stderr: %s", runErr, stderr.String())
+	}
+	in := decodeClaudeInit(t, initRaw, "the probe's stream")
+	missing, extra := claudeinit.ToolSurfaceDiff(in.Tools, ClaudeStepTools)
+	if !slices.Contains(missing, "TodoWrite") {
+		t.Errorf("init.tools %q (missing %q, extra %q): the env block's CLAUDE_CODE_ENABLE_TASKS=true did not override the step's switch — the doctor's warning would have no ground", in.Tools, missing, extra)
+	}
+	isErr, text, ok := claudeinit.Result(stdout.Bytes())
+	if runErr != nil || !ok || isErr {
+		t.Fatalf("the probe did not reach the model (exit %v, result %q); stderr: %s", runErr, text, stderr.String())
+	}
+	// the refusal is read from the stream itself, never from the model's
+	// own words: every Read tool_use's tool_result is an error, and none
+	// carries the file's content
+	var denied, readResults []string
+	reads := map[string]bool{}
+	sc := bufio.NewScanner(bytes.NewReader(stdout.Bytes()))
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		var rec struct {
+			Type     string `json:"type"`
+			Subtype  string `json:"subtype"`
+			ToolName string `json:"tool_name"`
+			Message  struct {
+				Content []struct {
+					Type      string          `json:"type"`
+					ID        string          `json:"id"`
+					Name      string          `json:"name"`
+					ToolUseID string          `json:"tool_use_id"`
+					IsError   bool            `json:"is_error"`
+					Content   json.RawMessage `json:"content"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(sc.Bytes(), &rec) != nil {
+			continue
+		}
+		if rec.Type == "system" && rec.Subtype == "permission_denied" {
+			denied = append(denied, rec.ToolName)
+		}
+		for _, c := range rec.Message.Content {
+			switch {
+			case c.Type == "tool_use" && c.Name == "Read":
+				reads[c.ID] = true
+			case c.Type == "tool_result" && reads[c.ToolUseID]:
+				body := string(c.Content)
+				if !c.IsError || strings.Contains(body, "hello") {
+					t.Errorf("the step's Read was not refused by the operator's deny rule: %s", body)
+				}
+				readResults = append(readResults, fmt.Sprintf("is_error=%v %.120s", c.IsError, body))
+			}
+		}
+	}
+	if len(readResults) == 0 {
+		t.Errorf("the step made no Read call (answer %q): the deny rule went unprobed", text)
+	}
+	t.Logf("Claude Code %s, init.tools %q (missing %q, extra %q), denied %q, Read results %q, answer %q", in.Version, in.Tools, missing, extra, denied, readResults, text)
 }

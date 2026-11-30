@@ -118,3 +118,64 @@ func TestDefaultReloadRefusesACrossCellConflict(t *testing.T) {
 		t.Fatal("a refused reload applied the mapping")
 	}
 }
+
+// TestNamedCellIsJudgedAgainstTheLiveMappings (polyforge#291 review): a
+// named Cell's reload and add are judged against what the other Cells
+// run, not only their files — the default Cell serves (ws-beta, proj)
+// while its file, edited by hand and not reloaded, no longer maps it, so a
+// named Cell mapping inside ws-beta or the same (ws-beta, proj) is refused
+// (the stricter of file and live), and a refused add leaves the new Cell
+// invalid.
+func TestNamedCellIsJudgedAgainstTheLiveMappings(t *testing.T) {
+	th := newTestHost(t, hostCell{profile: "default", machineID: "m-def"}, hostCell{profile: "alpha", machineID: "m-alpha"})
+	cfgDir := filepath.Dir(th.cfg.Set.HostPath)
+	root := filepath.Dir(cfgDir)
+	wsDef, wsAlpha, wsBeta := filepath.Join(root, "ws-default"), filepath.Join(root, "ws-alpha"), filepath.Join(root, "ws-beta")
+	if err := os.MkdirAll(filepath.Join(wsBeta, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(cfgDir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	def, ae := th.routeTo("default")
+	if ae != nil {
+		t.Fatal(ae)
+	}
+	// the default Cell moves proj to ws-beta and serves it there
+	write("cli.toml", "server = \"http://hub-default:1\"\napi_key = \"k-default\"\n\n[workspace.\""+wsBeta+"\"]\nprojects = [\"proj\"]\n")
+	if _, err := def.reloadConfig(); err != nil {
+		t.Fatalf("premise: the default reload: %v", err)
+	}
+	// a hand edit of the default file, not reloaded: the file no longer maps ws-beta
+	write("cli.toml", "server = \"http://hub-default:1\"\napi_key = \"k-default\"\n\n[workspace.\""+wsDef+"\"]\nprojects = [\"other\"]\n")
+
+	// a named reload with a workspace inside ws-beta: the files agree, the live mapping does not
+	alpha := th.cell("alpha").d
+	before := alpha.plan()
+	write("cli-alpha.toml", "server = \"http://hub-alpha:1\"\napi_key = \"k-alpha\"\n\n[workspace.\""+wsAlpha+"\"]\nprojects = [\"proj\"]\n\n[workspace.\""+filepath.Join(wsBeta, "sub")+"\"]\nprojects = [\"deep\"]\n")
+	_, err := th.applyProfile("alpha")
+	if err == nil || !strings.Contains(err.Error(), "DAEMON-409") || !strings.Contains(err.Error(), "Cell default") || !strings.Contains(err.Error(), "overlaps") {
+		t.Fatalf("a named reload conflicting with the default Cell's live mapping must be refused DAEMON-409: %v", err)
+	}
+	if !alpha.plan().Equal(before) {
+		t.Fatal("a refused named reload applied the mapping")
+	}
+	// ws-beta itself with a disjoint project reloads
+	write("cli-alpha.toml", "server = \"http://hub-alpha:1\"\napi_key = \"k-alpha\"\n\n[workspace.\""+wsAlpha+"\"]\nprojects = [\"proj\"]\n\n[workspace.\""+wsBeta+"\"]\nprojects = [\"alpha-only\"]\n")
+	if _, err := th.applyProfile("alpha"); err != nil {
+		t.Fatalf("a disjoint project in a shared directory must reload: %v", err)
+	}
+
+	// an add of (ws-beta, proj), which the default Cell serves (its file no longer maps it)
+	write("cli-beta.toml", "server = \"http://hub-beta:1\"\napi_key = \"k-beta\"\n\n[workspace.\""+wsBeta+"\"]\nprojects = [\"proj\"]\n")
+	_, err = th.applyProfile("beta")
+	if err == nil || !strings.Contains(err.Error(), "DAEMON-409") || !strings.Contains(err.Error(), "Cell default") || !strings.Contains(err.Error(), "maps project(s) proj in both Cells") {
+		t.Fatalf("an add conflicting with the default Cell's live mapping must be refused DAEMON-409: %v", err)
+	}
+	if e := th.cell("beta"); e == nil || e.d != nil || !strings.Contains(e.invalid, "conflicts with a serving Cell") {
+		t.Fatalf("a refused add must leave the Cell invalid, not serving: %+v", e)
+	}
+}

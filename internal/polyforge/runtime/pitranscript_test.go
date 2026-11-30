@@ -150,7 +150,7 @@ func TestLiveTranscriptClaudeResumedOrNotIsTheNativeSession(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(capDir, capsule.DirSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	native := filepath.Join(root, "claude-config", "projects", harness.ClaudeProjectDirName(capDir), testSession+".jsonl")
+	native := filepath.Join(root, ".claude", "projects", harness.ClaudeProjectDirName(capDir), testSession+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(native), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestLiveTranscriptClaudeResumedOrNotIsTheNativeSession(t *testing.T) {
 			Resume: resume, Transcript: sessionPathFor(capDir, "tok#2"),
 			Harness: "claude", HarnessSession: testSession,
 		}
-		if got := LiveTranscript("", filepath.Join(root, "claude-config"), capDir, []capsule.SpawnJournalEntry{e}); got != native {
+		if got := LiveTranscript("", filepath.Join(root, ".claude"), capDir, []capsule.SpawnJournalEntry{e}); got != native {
 			t.Fatalf("LiveTranscript(claude resumed=%v) = %q, want the native session %q", resume, got, native)
 		}
 	}

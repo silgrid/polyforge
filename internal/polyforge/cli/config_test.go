@@ -320,8 +320,8 @@ func TestConfigUnknownTopLevelKeyRefused(t *testing.T) {
 // former anthropic_auth_token carries NO deprecation alias. An old
 // deployment's cli.toml with the residual key fails the startup parse
 // with the unknown-key error, naming the key (never silently accepted,
-// never a migrate path): the credential authority is
-// <harness-root>/claude-config/settings.json from now on.
+// never a migrate path): claude's credential is the operator's ~/.claude
+// (polyforge#292).
 func TestConfigResidualAuthTokenRefused(t *testing.T) {
 	clearEnv(t)
 	path := writeTempConfig(t, "anthropic_auth_token = \"sk-old-SENTINEL\"\n")

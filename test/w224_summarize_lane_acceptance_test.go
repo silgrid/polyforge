@@ -349,14 +349,15 @@ func w224AwaitRun(t *testing.T, capDir, needle string, bound time.Duration) map[
 	return nil
 }
 
-// w224HarnessRoot answers a harness root whose claude-config
-// settings.json carries the credential sentinel in its env block (token
-// auth mode — the 2026-10-19 ruling's tested combination: a gateway base
-// URL, never the official URL).
-func w224HarnessRoot(t *testing.T) string {
+// w224ClaudeHome answers a daemon HOME whose .claude/settings.json — the
+// operator config dir every claude dispatch runs on (polyforge#292) —
+// carries the credential sentinel in its env block (token auth mode — the
+// 2026-10-19 ruling's tested combination: a gateway base URL, never the
+// official URL).
+func w224ClaudeHome(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	ccDir := filepath.Join(root, "cells", "default", "claude-config")
+	home := t.TempDir()
+	ccDir := filepath.Join(home, ".claude")
 	if err := os.MkdirAll(ccDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +365,7 @@ func w224HarnessRoot(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(ccDir, "settings.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return root
+	return home
 }
 
 // w224OptArgs adds daemon argv flags to a v1Daemon.
@@ -496,8 +497,8 @@ func TestW224MarkedPollArmsTheLane(t *testing.T) {
 // dispatch argv, the daemon log or any artifact.
 func TestW224FailedCallWalksToTheNextCandidate(t *testing.T) {
 	inst := newV1Install(t)
-	root := w224HarnessRoot(t)
-	d := newV1Daemon(t, inst, w224OptArgs("--claude-bin", inst.fakepiPath, "--harness-root", root))
+	home := w224ClaudeHome(t)
+	d := newV1Daemon(t, inst, w224OptArgs("--claude-bin", inst.fakepiPath), optEnv("HOME="+home))
 	w224Summarize(t, d, "pi:e2e-w224-fail", "claude:e2e-w224-claude-slow")
 	d.start()
 

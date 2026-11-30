@@ -79,17 +79,19 @@ func w85Str(t *testing.T, v any) string {
 // daemon answers it — the same wire shape the daemon's /status?harnesses=1
 // reports, plus one undeclared key carrying a sentinel: the CLI's typed
 // relay must drop it (a value-shaped string can never sneak through an
-// undeclared field).
+// undeclared field). claude's facts are the operator's ~/.claude for
+// every Cell (polyforge#292): its config root and source, kind operator.
 func w85HarnessFacts(stepAgent, claudeConfig, source, sourceKind, piCredential, claudeToken, credentialsFile string) string {
 	pi := `{"bin":"pi","found":false,"config_root":` + jsonBody(stepAgent) +
 		`,"credential":` + jsonBody(piCredential) +
 		`,"source":` + jsonBody(source) + `,"source_kind":` + jsonBody(sourceKind) +
 		`,"note":"sk-SENTINEL-W85-undeclared"}`
 	claude := `{"bin":"claude","found":false,` +
-		`"settings_env":{"ANTHROPIC_AUTH_TOKEN":` + jsonBody(claudeToken) + `,"ANTHROPIC_API_KEY":"unset","ANTHROPIC_BASE_URL":"unset","CLAUDE_CONFIG_DIR":"unset"},` +
+		`"settings_env":{"ANTHROPIC_AUTH_TOKEN":` + jsonBody(claudeToken) + `,"ANTHROPIC_API_KEY":"unset","ANTHROPIC_BASE_URL":"unset","CLAUDE_CONFIG_DIR":"unset","BASH_DEFAULT_TIMEOUT_MS":"unset","BASH_MAX_TIMEOUT_MS":"unset"},` +
+		`"settings_permissions":{"deny":1,"ask":0},` +
 		`"harness_dirs":{"step_agent":{"path":` + jsonBody(stepAgent) + `,"exists":true},"claude_config":{"path":` + jsonBody(claudeConfig) + `,"exists":true}},` +
 		`"config_root":` + jsonBody(claudeConfig) +
-		`,"source":` + jsonBody(source) + `,"source_kind":` + jsonBody(sourceKind) +
+		`,"source":` + jsonBody(claudeConfig) + `,"source_kind":"operator"` +
 		`,"credentials_file":` + jsonBody(credentialsFile) + `}`
 	return `"harnesses":{"pi":` + pi + `,"claude":` + claude + `}`
 }
@@ -158,13 +160,14 @@ func w85HostFixture(t *testing.T) (env map[string]string, gammaSource string) {
 		}
 	}
 	operatorSource := filepath.Join(dir, "operator-agent")
+	operatorClaude := filepath.Join(dir, "home", ".claude")
 	rootOf := func(profile string) string { return filepath.Join(data, "cells", profile) }
 	statusBody := func(profile, source, sourceKind, piCredential, claudeToken, credentialsFile string) string {
 		return `{"machine_id":"m-w85-` + profile + `","workflows_dir":` + jsonBody(wf) +
 			`,"command_path":` + jsonBody(bin) + `,"step_path":` + jsonBody(bin) +
 			`,"env_names":["HOME","PATH"],"jobs":[],"queue":{"pending":0,"running":0,"max_concurrent":1},"reload":{},` +
 			`"model_health":{"window":{"duration":"720h0m0s","from":"f","to":"t"},"warnings":[]},` +
-			w85HarnessFacts(filepath.Join(rootOf(profile), "step-agent"), filepath.Join(rootOf(profile), "claude-config"), source, sourceKind, piCredential, claudeToken, credentialsFile) + `}`
+			w85HarnessFacts(filepath.Join(rootOf(profile), "step-agent"), operatorClaude, source, sourceKind, piCredential, claudeToken, credentialsFile) + `}`
 	}
 	bodies := map[string]string{
 		// the default Cell's source is the operator's own agent dir
@@ -285,6 +288,19 @@ func TestW85DoctorHarnessesCells(t *testing.T) {
 	betaClaude := w85CellField(t, w85CellField(t, beta, "harnesses"), "claude")
 	if w85Str(t, betaClaude["credentials_file"]) != "present" {
 		t.Fatalf("beta claude credentials_file: %v", betaClaude["credentials_file"])
+	}
+	// claude is the operator's for every Cell (polyforge#292): one config
+	// root, kind operator, whatever the Cell's [model] source; the
+	// settings' permission rule counts are relayed
+	for _, profile := range []string{"default", "beta", "gamma"} {
+		cl := w85CellField(t, w85CellField(t, doc.Cells[profile], "harnesses"), "claude")
+		if root := w85Str(t, cl["config_root"]); !strings.HasSuffix(root, filepath.Join("home", ".claude")) ||
+			w85Str(t, cl["source"]) != root || w85Str(t, cl["source_kind"]) != "operator" {
+			t.Fatalf("%s claude facts: %v", profile, cl)
+		}
+		if perms, ok := cl["settings_permissions"].(map[string]any); !ok || perms["deny"] != float64(1) {
+			t.Fatalf("%s claude settings_permissions: %v", profile, cl["settings_permissions"])
+		}
 	}
 	// an independent-source Cell names its own directory, and its
 	// execution-disabled reason is relayed whole

@@ -47,15 +47,19 @@ import {
  *   step's `harness`, `started_at`, `harness_session` and `transcript`. The
  *   harness's live session file is read first (pi: the newest file under
  *   `<data root>/step-agent-sessions/<encoded capsule>/`, unless that
- *   session itself started before the step; claude: `<data root>/claude-config/projects/<encoded
- *   capsule>/<harness_session>.jsonl`), then the journal's `transcript` (the
+ *   session itself started before the step; claude: the operator's
+ *   `~/.claude/projects/<encoded capsule>/<harness_session>.jsonl` — the
+ *   daemon runs every claude step on its own `$HOME/.claude`, never a
+ *   `CLAUDE_CONFIG_DIR`), then the journal's `transcript` (the
  *   capsule copy, complete only once the step ends). The job record's own
  *   `transcript` is the job's first step, never the current one, so it is
  *   not a progress source.
  *
  * Every path derives from a wi id validated by its shape and found in the
- * daemon's own job record; a transcript must resolve inside the capsule or
- * the data root. Content leaves only through the entry whitelist: assistant
+ * daemon's own job record; a transcript must resolve inside the capsule,
+ * the data root or — claude — that capsule's own `~/.claude/projects/`
+ * directory (never `~/.claude` itself: its settings and credentials stay
+ * outside every allowed root). Content leaves only through the entry whitelist: assistant
  * narration text, credential-masked — never a tool call, its
  * name or command/argument, tool results, thinking, user/system prompts. Every failure degrades to an
  * absent field or `available: false`; nothing here throws to the route.
@@ -100,7 +104,7 @@ export function polyforgeDataRoot(): string {
 
 /**
  * one pf Host serves several Cells and each Cell's state
- * (runtime-state.json, events/, step-agent-sessions/, claude-config/) lives
+ * (runtime-state.json, events/, step-agent-sessions/) lives
  * under `<data root>/cells/<profile>/`, `default` first. A data root with no
  * `cells/` (the pre-Cell layout) is its own single state dir. Never throws.
  */
@@ -415,6 +419,25 @@ export function encodeClaudeProjectDir(cwd: string): string {
   return cwd.replace(/[^A-Za-z0-9]/g, "-");
 }
 
+/** A claude step's native project directory for its capsule:
+ *  `~/.claude/projects/<encoded capsule>/`, its sessions and their
+ *  `<session>/subagents/` sidecars inside. The daemon runs every claude step,
+ *  every Cell, on its own `$HOME/.claude` (an inherited CLAUDE_CONFIG_DIR
+ *  stripped), so this is `homedir()`, never Pi Web's own CLAUDE_CONFIG_DIR
+ *  (`lib/claude-config-dir.ts`). */
+function claudeStepProjectDir(capsuleDir: string): string {
+  return join(homedir(), ".claude", "projects", encodeClaudeProjectDir(capsuleDir));
+}
+
+/** The roots a harness's transcript of one capsule must resolve inside: the
+ *  capsule and the data root, and for claude only the capsule's own native
+ *  project directory — the narrowest root that admits its sessions and
+ *  sidecars, so nothing else under `~/.claude` (settings, credentials,
+ *  other projects' sessions) is ever admitted. */
+function transcriptRoots(root: string, capsuleDir: string, harness: PolyforgeHarness): string[] {
+  return harness === "claude" ? [capsuleDir, root, claudeStepProjectDir(capsuleDir)] : [capsuleDir, root];
+}
+
 /** Clock-skew allowance between the spawn journal's `started_at` and the pi
  *  session's own start stamp (one host, so only a few seconds). */
 const SESSION_START_SKEW_MS = 5_000;
@@ -461,7 +484,7 @@ async function piSessionStartMs(path: string, mtime: number): Promise<number> {
 /** The current step's transcript and harness, from the spawn journal's
  *  newest line: the harness's live session file first, then the journal's
  *  `transcript`. Undefined when no candidate resolves inside the
- *  capsule/data root or the harness is not one this reader parses. */
+ *  harness's `transcriptRoots` or the harness is not one this reader parses. */
 export async function resolveTranscript(root: string, capsuleDir: string): Promise<PolyforgeTranscriptSource | undefined> {
   const journal = await readSlice(join(capsuleDir, "runtime-state", "spawn-journal.jsonl"), (size) => size - JOURNAL_TAIL_BYTES, JOURNAL_TAIL_BYTES);
   let latest: Record<string, unknown> | undefined;
@@ -473,7 +496,7 @@ export async function resolveTranscript(root: string, capsuleDir: string): Promi
   if (harnessName !== "pi" && harnessName !== "claude") return undefined;
   const harness: PolyforgeHarness = harnessName;
   const step = asString(latest?.step_id);
-  const roots = [capsuleDir, root];
+  const roots = transcriptRoots(root, capsuleDir, harness);
   const candidates: (string | undefined)[] = [];
   if (harness === "pi") {
     // The newest session of this capsule, unless it started before the step
@@ -486,7 +509,7 @@ export async function resolveTranscript(root: string, capsuleDir: string): Promi
   } else {
     const session = asString(latest?.harness_session);
     if (session && HARNESS_SESSION_PATTERN.test(session)) {
-      candidates.push(join(root, "claude-config", "projects", encodeClaudeProjectDir(capsuleDir), `${session}.jsonl`));
+      candidates.push(join(claudeStepProjectDir(capsuleDir), `${session}.jsonl`));
     }
   }
   candidates.push(asString(latest?.transcript));
@@ -984,7 +1007,7 @@ export async function readProgressEventLog(root: string, wi: string): Promise<Po
  *  session first (`resolveTranscript`, the rule — a running pi
  *  step's capsule copy holds only its prompt); every earlier spawn reads the
  *  journal's `transcript` (the capsule copy), else, for claude, its
- *  `claude-config` session. Same realpath containment; an unknown harness
+ *  native `~/.claude/projects/` session. Same realpath containment; an unknown harness
  *  or an outside/missing path is no transcript. */
 async function spawnTranscript(root: string, capsuleDir: string, spawn: PolyforgeSpawn, newest: boolean): Promise<PolyforgeTranscriptSource | undefined> {
   if (spawn.harness !== "pi" && spawn.harness !== "claude") return undefined;
@@ -995,11 +1018,12 @@ async function spawnTranscript(root: string, capsuleDir: string, spawn: Polyforg
   }
   const candidates = [spawn.transcript];
   if (harness === "claude" && spawn.harnessSession && HARNESS_SESSION_PATTERN.test(spawn.harnessSession)) {
-    candidates.push(join(root, "claude-config", "projects", encodeClaudeProjectDir(capsuleDir), `${spawn.harnessSession}.jsonl`));
+    candidates.push(join(claudeStepProjectDir(capsuleDir), `${spawn.harnessSession}.jsonl`));
   }
+  const roots = transcriptRoots(root, capsuleDir, harness);
   for (const candidate of candidates) {
     if (!candidate || !isAbsolute(candidate)) continue;
-    const path = await realInside(candidate, [capsuleDir, root]);
+    const path = await realInside(candidate, roots);
     if (path) return { path, harness, ...(spawn.step ? { step: spawn.step } : {}) };
   }
   return undefined;
@@ -1080,11 +1104,11 @@ function subagentDirOf(transcript: string): string {
  * subagents live beside the capsule transcript that first holds it. pi: each
  * distinct spawn transcript (a resumed pi spawn names its predecessor's
  * file). claude: per native session, the session's first spawn's transcript,
- * read after the live native `<data root>/claude-config/projects/<encoded
+ * read after the live native `~/.claude/projects/<encoded
  * capsule>/<session>/subagents/` (newer while the step runs; the capsule
- * copy is what remains once claude-config is pruned).
+ * copy is what remains once claude prunes its session).
  */
-function subagentDirs(root: string, capsuleDir: string, spawns: PolyforgeSpawn[]): { dirs: string[]; harness: PolyforgeHarness; step?: string }[] {
+function subagentDirs(capsuleDir: string, spawns: PolyforgeSpawn[]): { dirs: string[]; harness: PolyforgeHarness; step?: string }[] {
   const out: { dirs: string[]; harness: PolyforgeHarness; step?: string }[] = [];
   const seen = new Set<string>();
   for (const spawn of spawns) {
@@ -1096,7 +1120,7 @@ function subagentDirs(root: string, capsuleDir: string, spawns: PolyforgeSpawn[]
       const session = spawn.harnessSession;
       if (!session || !HARNESS_SESSION_PATTERN.test(session) || seen.has(`claude\0${session}`)) continue;
       seen.add(`claude\0${session}`);
-      const dirs = [join(root, "claude-config", "projects", encodeClaudeProjectDir(capsuleDir), session, "subagents")];
+      const dirs = [join(claudeStepProjectDir(capsuleDir), session, "subagents")];
       if (spawn.transcript && isAbsolute(spawn.transcript)) dirs.push(subagentDirOf(spawn.transcript));
       out.push({ dirs, harness: "claude", ...(spawn.step ? { step: spawn.step } : {}) });
     }
@@ -1106,17 +1130,18 @@ function subagentDirs(root: string, capsuleDir: string, spawns: PolyforgeSpawn[]
 
 /** Every subagent transcript of a job (journal order of its conversation,
  *  then file name), the first directory of a conversation winning a name
- *  both hold. Each resolves inside the capsule or the data root; one
+ *  both hold. Each resolves inside its harness's `transcriptRoots`; one
  *  without a readable meta naming its parent call is not attachable and
  *  is skipped. Each source carries its conversation's spawn's step: a
  *  subagent inherits PF_STEP, so its say appends to the same step progress
  *  file its parent's card reads (polyforge#2, review r1#3). */
 async function progressSubagentSources(root: string, capsuleDir: string, spawns: PolyforgeSpawn[]): Promise<SubagentSource[]> {
   const sources: SubagentSource[] = [];
-  for (const { dirs, harness, step } of subagentDirs(root, capsuleDir, spawns)) {
+  for (const { dirs, harness, step } of subagentDirs(capsuleDir, spawns)) {
     const taken = new Set<string>();
+    const roots = transcriptRoots(root, capsuleDir, harness);
     for (const dir of dirs) {
-      const real = await realInside(dir, [capsuleDir, root]);
+      const real = await realInside(dir, roots);
       if (!real) continue;
       let names: string[];
       try {
@@ -1126,9 +1151,9 @@ async function progressSubagentSources(root: string, capsuleDir: string, spawns:
       }
       for (const name of names) {
         if (taken.has(name)) continue;
-        const path = await realInside(join(real, name), [capsuleDir, root]);
+        const path = await realInside(join(real, name), roots);
         if (!path) continue;
-        const metaPath = await realInside(join(real, name.replace(/\.jsonl$/, ".meta.json")), [capsuleDir, root]);
+        const metaPath = await realInside(join(real, name.replace(/\.jsonl$/, ".meta.json")), roots);
         const meta = metaPath ? asObject(await readJson(metaPath, SUBAGENT_META_MAX_BYTES)) : undefined;
         const callId = asString(meta?.toolUseId);
         if (!meta || !callId) continue;

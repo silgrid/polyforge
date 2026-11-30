@@ -4,11 +4,13 @@
 // pre-release identifiers; build metadata ignored) and from the ticket's
 // settled floor `0.2.4-0` — a 0.2.4-dev.N build is above its line's
 // pre-release base and below the 0.2.4 release, while 0.2.3 and every
-// 2.20.x build stay below. The line cutover (v0.2.x above v2.20.x) is the
-// repository's existing product convention, pinned here so the install card
-// and the step-tier gate share one comparator.
+// 2.20.x build stay below. The line cutover (v0.2 and every later minor of
+// major 0 above v2.20.x — the next release is v0.3.0) is the repository's
+// existing product convention, pinned here so the install card and the
+// step-tier gate share one comparator.
 import "#test-env";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { createJiti } from "jiti";
 
@@ -38,6 +40,55 @@ test("the named v0.2.x line ranks above every v2.20.x build; v0.1.x stays below"
   assert.ok(s("v0.1.9", "v2.20.12") < 0);
   assert.ok(s("v2.20.11", "v2.20.12") < 0);
   assert.ok(s("v0.2.0", "v0.2.1") < 0, "inside the v0.2 line the compare is ordinary");
+});
+
+test("every later minor of major 0 is on the unified line: v0.3.x ranks above v0.2.x and every v2.20.x build", () => {
+  const s = (...pair) => m.comparePolyforgeVersions(...pair);
+  assert.ok(s("v0.3.0", "v0.2.4") > 0, "v0.3.0 is above v0.2.4");
+  assert.ok(s("v0.3.0-dev.14", "v0.2.4") > 0, "a v0.3.0 dev build is above the v0.2.4 release");
+  assert.ok(s("v0.3.0-dev.14", "v0.3.0") < 0, "a v0.3.0 dev build is below its release");
+  assert.ok(s("v0.3.0", "v2.20.22") > 0, "v0.3.0 is above the retired v2.20.x line");
+  assert.ok(s("v0.3.0-dev.14", "v2.22.0") > 0, "and above every other major-2 floor");
+  assert.ok(s("v0.10.0", "v0.3.0") > 0, "the minor compares by number inside the line");
+  assert.ok(s("v0.1.9", "v2.20.22") < 0, "v0.1.x still ranks below v2.20.x");
+  assert.equal(m.comparePolyforgeVersionOrder("v0.3.0-dev.14", "v0.2.4"), "ahead");
+});
+
+/** Every pf floor constant the code defines (`export const *_PF_VERSION =
+ *  "<version>"` under lib/), read from the sources, so a floor added later
+ *  is covered without editing this list. */
+function pfFloorConstants() {
+  const dir = new URL("./", import.meta.url);
+  const floors = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".ts") || name.endsWith(".d.ts")) continue;
+    const source = readFileSync(new URL(name, dir), "utf8");
+    for (const match of source.matchAll(/export const ([A-Z0-9_]*_PF_VERSION) = "([^"]+)"/g)) {
+      floors.push({ file: name, name: match[1], value: match[2] });
+    }
+  }
+  return floors;
+}
+
+test("a v0.3.0 pf — dev build or release — is below none of the floors the code defines", () => {
+  const floors = pfFloorConstants();
+  const names = floors.map((floor) => floor.name);
+  // the floors this change was checked against are all found
+  for (const expected of [
+    "POLYFORGE_MINIMUM_PF_VERSION", "POLYFORGE_WORKFLOW_CARD_MINIMUM_PF_VERSION", "POLYFORGE_PARAMS_MINIMUM_PF_VERSION",
+    "POLYFORGE_CONFIG_SUMMARIZE_MINIMUM_PF_VERSION", "POLYFORGE_CONFIG_STEP_TIERS_MINIMUM_PF_VERSION", "POLYFORGE_CONFIG_PANEL_MINIMUM_PF_VERSION",
+    "POLYFORGE_OVERRIDE_MINIMUM_PF_VERSION", "POLYFORGE_MEMORY_MINIMUM_PF_VERSION", "POLYFORGE_MEMORY_WRITER_FILTER_MINIMUM_PF_VERSION",
+    "POLYFORGE_WORK_ITEMS_MINIMUM_PF_VERSION", "POLYFORGE_TASKS_MINIMUM_PF_VERSION", "POLYFORGE_MESSAGES_MINIMUM_PF_VERSION",
+    "POLYFORGE_ANALYZE_MINIMUM_PF_VERSION", "POLYFORGE_PROMPT_MINIMUM_PF_VERSION",
+  ]) {
+    assert.ok(names.includes(expected), `${expected} is defined in lib/`);
+  }
+  for (const floor of floors) {
+    for (const version of ["v0.3.0-dev.14", "v0.3.0"]) {
+      assert.equal(m.isPolyforgeVersionBelowMinimum(version, floor.value), false, `${version} is not below ${floor.name} (${floor.value}, ${floor.file})`);
+      assert.equal(m.isPolyforgeVersionBelowMinimum(version, floor.value, true), false, `${version} is not below ${floor.name} when unknown counts as below`);
+    }
+  }
 });
 
 test("the order helper: ahead / behind / equal, null when either side is unparseable", () => {

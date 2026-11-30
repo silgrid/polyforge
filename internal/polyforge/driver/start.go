@@ -98,8 +98,9 @@ type StartConfig struct {
 	// without a result (nil on a fresh claim or a deliberate stop).
 	Interrupted *InterruptedDispatch
 	StepEnded   func(context.Context) error
-	// ClaudeConfigDir is the step claude processes' CLAUDE_CONFIG_DIR: the
-	// claude resume decision locates a previous native session by it.
+	// ClaudeConfigDir is the step claude processes' config dir (the
+	// operator's ~/.claude, polyforge#292): the claude resume decision
+	// locates a previous native session by it.
 	ClaudeConfigDir string
 	Log             EventLogger        // nil = stderr only
 	Link            *supervise.Link    // nil = unsupervised

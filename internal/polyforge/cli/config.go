@@ -91,10 +91,10 @@ type Config struct {
 	UserID       string        // caller identity for answer.answered_by
 	Mapping      *mapping.Plan // the workspace→projects plan of record (non-nil; possibly empty)
 	// ClaudeBin is the daemon-side Claude Code harness setting
-	// (polyforge#159): the claude binary of claude steps. The token
-	// authority layer is <harness-root>/claude-config/settings.json's
-	// env block (polyforge#171, ruling 1) — there is NO config-file key
-	// for credentials ever again (the former anthropic_auth_token is
+	// (polyforge#159): the claude binary of claude steps. Their
+	// credential is the operator's own Claude config, ~/.claude (its
+	// settings.json env block or its OAuth login, polyforge#292) — there
+	// is NO config-file key for credentials ever again (the former anthropic_auth_token is
 	// hard-deleted, ruling 2: a residual key now fails the unknown-key
 	// parse with the startup error it deserved.
 	ClaudeBin string
@@ -537,7 +537,7 @@ type workspaceSection struct {
 // polyforge#171 ruling 2: the former anthropic_auth_token is NOT one
 // (hard-deleted, no deprecation path), so a residual key in an old
 // cli.toml fails the unknown-key error at startup, never silent
-// acceptance. Credentials live in <harness-root>/claude-config/settings.json.
+// acceptance. Claude's credential is the operator's ~/.claude (polyforge#292).
 var coreFlatKeys = map[string]bool{"server": true, "api_key": true, "daemon_socket": true, "user_id": true,
 	"claude_bin": true}
 
@@ -593,8 +593,8 @@ const (
 //     daemon_socket, user_id, claude_bin) is stored; the known keys are root-level
 //     wherever they appear outside a table that owns its keys; any other
 //     top-level key is an error — a residual anthropic_auth_token from a
-//     pre-#171 deployment hits the unknown-key refusal (the credentials now
-//     live in <harness-root>/claude-config/settings.json, ruling 1-2);
+//     pre-#171 deployment hits the unknown-key refusal (ruling 2; claude's
+//     credential is the operator's ~/.claude, polyforge#292);
 //   - one section family: `[workspace."<path>"]` (quoted key mandatory)
 //     — inside, only `projects = ["a", "b"]`;
 //   - one `[daemon]` table (at most once): its raw `key = value` lines

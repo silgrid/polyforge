@@ -269,9 +269,42 @@ func TestW344DeployAihubVersionLineCutover(t *testing.T) {
 			t.Errorf("want col_a kept (v2.20.8 not replayed) and col_b dropped (v0.2.0 applied)")
 		}
 	})
+	// the unified line goes on past v0.2.x: v0.3.0 is above every v0.2.x
+	// and every retired v2.20.x, and its SQL dir runs in the plan (v0.2.4's
+	// too when the running version is below it)
+	for _, c := range []struct {
+		from           string
+		releases       []string
+		v024AppliedToo bool
+		applied        string
+	}{
+		{"v0.2.4", []string{"v0.3.0"}, false, "applied v0.3.0 ("},
+		{"v2.20.22", []string{"v0.2.4", "v0.3.0"}, true, "applied v0.2.4 v0.3.0 ("},
+	} {
+		t.Run("accepted "+c.from+" -> v0.3.0", func(t *testing.T) {
+			d := newSQLWorldVers(t, c.from, c.releases, []sqlVer{
+				{"v0.2.4", "ALTER TABLE projects DROP COLUMN col_a;\n", "ALTER TABLE projects ADD COLUMN col_a TEXT;\n", colProbe("col_a")},
+				{"v0.3.0", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
+			}, []string{"col_a", "col_b"})
+			out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
+			if err != nil {
+				t.Fatalf("the deploy %s -> v0.3.0 MUST succeed without --force: %v\n%s", c.from, err, out)
+			}
+			if strings.Contains(out, "OLDER") || strings.Contains(out, "downgrade") {
+				t.Fatalf("%s -> v0.3.0 was treated as a downgrade:\n%s", c.from, out)
+			}
+			if !strings.Contains(out, "upgrade SQL:    "+c.applied) || dbHasCol(t, d.dbPath(), "col_b") {
+				t.Errorf("the SQL plan of %s -> v0.3.0 must apply v0.3.0\n%s", c.from, out)
+			}
+			if dbHasCol(t, d.dbPath(), "col_a") == c.v024AppliedToo {
+				t.Errorf("v0.2.4's SQL must run only when the running version is below it (from %s)\n%s", c.from, out)
+			}
+		})
+	}
 	for _, c := range []struct{ from, to string }{
 		{"v0.2.2", "v0.2.0"},
 		{"v2.20.22", "v0.1.9"},
+		{"v0.3.0", "v0.2.4"},
 	} {
 		t.Run("refused "+c.from+" -> "+c.to, func(t *testing.T) {
 			d := newDeployWorld(t, c.from)

@@ -55,6 +55,7 @@ type Init struct {
 	Agents              []string          `json:"agents"`
 	MemoryPaths         json.RawMessage   `json:"memory_paths"`
 	MessagingSocketPath string            `json:"messaging_socket_path"`
+	AdditionalDirs      []string          `json:"additional_directories"`
 	Version             string            `json:"claude_code_version"`
 }
 
@@ -184,9 +185,13 @@ func InboxFinding(in Init) string {
 
 // ContextFindings answers what of a clean session's empty context a
 // `system/init` record shows: a plugin that loads AGENTS.md, a skill or
-// command, an MCP server, the custom agent a probe planted (customAgent,
-// "" for none), an auto-memory path, a cross-session inbox.
-func ContextFindings(in Init, customAgent string) []string {
+// command, an MCP server, a custom agent a probe planted (customAgents;
+// none, or "", for none), an auto-memory path, an additional directory, a
+// cross-session inbox. Not the output style: under --safe-mode init's
+// `output_style` still echoes the settings' `outputStyle` name while the
+// style's text stays out of every request (measured on 2.1.329,
+// polyforge#292) — the live probe judges it by its codeword instead.
+func ContextFindings(in Init, customAgents ...string) []string {
 	var out []string
 	for _, p := range in.Plugins {
 		if p.Name == AgentsMDPlugin || strings.HasPrefix(p.Source, AgentsMDPlugin+"@") {
@@ -202,11 +207,16 @@ func ContextFindings(in Init, customAgent string) []string {
 	if len(in.MCPServers) > 0 {
 		out = append(out, fmt.Sprintf("%d MCP servers", len(in.MCPServers)))
 	}
-	if customAgent != "" && slices.Contains(in.Agents, customAgent) {
-		out = append(out, "the planted custom agent "+customAgent)
+	for _, a := range customAgents {
+		if a != "" && slices.Contains(in.Agents, a) {
+			out = append(out, "the planted custom agent "+a)
+		}
 	}
 	if m := strings.TrimSpace(string(in.MemoryPaths)); m != "" && m != "null" && m != "{}" {
 		out = append(out, "auto-memory paths "+m)
+	}
+	if len(in.AdditionalDirs) > 0 {
+		out = append(out, fmt.Sprintf("additional directories %q", in.AdditionalDirs))
 	}
 	if f := InboxFinding(in); f != "" {
 		out = append(out, f)
@@ -293,4 +303,48 @@ func Result(stream []byte) (isError bool, text string, ok bool) {
 		}
 	}
 	return false, "", false
+}
+
+// ProbeHomeEnv names the HOME whose .claude/settings.json env block the
+// opt-in live probes take their credential from. Every claude process the
+// daemon spawns runs on the operator's $HOME/.claude (polyforge#292), so a
+// probe points HOME at a throwaway dir seeded with that env block alone
+// (ProbeCredentialEnv): the probe never runs on, plants into or writes
+// the named HOME itself.
+const ProbeHomeEnv = "POLYFORGE_TEST_CLAUDE_HOME"
+
+// ProbeCredentialEnv answers the env block of src/.claude/settings.json
+// when it carries a token (ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY):
+// the probes run in token mode only — an OAuth login is never copied, it
+// would fork the operator's refresh chain. The error never carries a
+// value.
+func ProbeCredentialEnv(src string) (map[string]string, error) {
+	path := filepath.Join(src, ".claude", "settings.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	var doc struct {
+		Env map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("%s does not parse into an env string map", path)
+	}
+	if doc.Env["ANTHROPIC_AUTH_TOKEN"] == "" && doc.Env["ANTHROPIC_API_KEY"] == "" {
+		return nil, fmt.Errorf("%s carries no token in its env block (the probes run in token mode only)", path)
+	}
+	return doc.Env, nil
+}
+
+// WriteProbeSettings writes home/.claude/settings.json (0600) from doc.
+func WriteProbeSettings(home string, doc map[string]any) error {
+	blob, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "settings.json"), append(blob, '\n'), 0o600)
 }

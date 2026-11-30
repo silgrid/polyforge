@@ -695,8 +695,10 @@ func validPreRelease(pre string) bool {
 // release (v2.20.8-<name>.N predates v2.20.8). Any other shape fails closed.
 //
 // The named version-line cutover: the unified product line
-// v0.2.x follows the retired internal v2.20.x line, so a v0.2.x daemon is at
-// or after the signing release although it compares numerically lower.
+// v0.2.x, v0.3.x, ... follows the retired internal v2.20.x line, so a daemon
+// of major 0 / minor >= 2 is at or after the signing release although it
+// compares numerically lower (v0.1.x is the public pre-unification line and
+// predates it).
 // Delete this branch together with .polyforge/release.sh's CUTOVER_*
 // branches, once no v2.20.x release is the current line anywhere (every
 // deployed aihub and installed pf runs v0.2.x).
@@ -709,7 +711,7 @@ func belowSigningRelease(v string) bool {
 	if !ok {
 		return false
 	}
-	if got[0] == 0 && got[1] == 2 {
+	if got[0] == 0 && got[1] >= 2 {
 		return false
 	}
 	for i := range got {

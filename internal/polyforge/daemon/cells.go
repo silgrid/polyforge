@@ -243,9 +243,9 @@ func (h *Host) build(profile string, c cli.Config) (Config, error) {
 	// the whole registry's target rows beside its own Cell facts, read live
 	// at every step derivation.
 	cfg.CellTargetsSrc = h.liveCellTargets
+	cfg.CrossCellConflict = func(proposed *mapping.Plan) string { return h.mappingConflict(profile, proposed) }
 	if profile == cellcfg.DefaultProfile {
 		cfg.LoadFile = func() (cli.Config, error) { return cli.LoadFileConfig(hostPath) }
-		cfg.CrossCellConflict = h.defaultMappingConflict
 	} else {
 		cellPath := h.cellPath(profile)
 		cfg.LoadFile = func() (cli.Config, error) {
@@ -259,33 +259,39 @@ func (h *Host) build(profile string, c cli.Config) (Config, error) {
 	return cfg, nil
 }
 
-// defaultMappingConflict answers why a proposed mapping of the default
-// Cell conflicts with a serving named Cell's live mapping ("" = none):
-// the default Cell's reload refuses such a change DAEMON-409 and applies
-// nothing (polyforge#291 — at a Host start the default Cell is the
-// baseline and the named Cell would be the invalid one, so a running
-// named Cell is never made to conflict under its feet). The registry
-// lock is held only to copy the Cell pointers; every mapping read and
-// path resolution runs after it is released.
-func (h *Host) defaultMappingConflict(proposed *mapping.Plan) string {
-	type named struct {
+// mappingConflict answers why a proposed mapping of one Cell conflicts
+// with another serving Cell's live mapping ("" = none): a Cell's reload
+// refuses such a change DAEMON-409 and applies nothing, and a named
+// Cell's add or repair leaves it invalid (polyforge#291). The judgement
+// is against what the other Cells run, not their files: a file may say
+// something its Cell does not run (a hand edit not reloaded, a refused
+// reload), and a capsule is named by its project alone, so the running
+// mappings must never give one (directory, project) two Cells. A named
+// Cell's file is judged against the other files by LoadHostSet as well —
+// either refusal refuses. At a Host start the default Cell is the
+// baseline and a conflicting named Cell the invalid one, so a running
+// Cell is never made to conflict under its feet. The registry lock is
+// held only to copy the Cell pointers; every mapping read and path
+// resolution runs after it is released.
+func (h *Host) mappingConflict(profile string, proposed *mapping.Plan) string {
+	type serving struct {
 		profile string
 		d       *Daemon
 	}
-	var cells []named
+	var cells []serving
 	h.mu.Lock()
 	for p, e := range h.cells {
-		if p != cellcfg.DefaultProfile && e.d != nil {
-			cells = append(cells, named{p, e.d})
+		if p != profile && e.d != nil {
+			cells = append(cells, serving{p, e.d})
 		}
 	}
 	h.mu.Unlock()
 	sort.Slice(cells, func(i, j int) bool { return cells[i].profile < cells[j].profile })
-	def := &cellcfg.Party{Profile: cellcfg.DefaultProfile, Workspaces: cli.MappedWorkspaces(proposed)}
+	self := &cellcfg.Party{Profile: profile, Workspaces: cli.MappedWorkspaces(proposed)}
 	var why []string
 	for _, c := range cells {
 		party := cellcfg.Party{Profile: c.profile, Workspaces: cli.MappedWorkspaces(c.d.plan())}
-		if reason := cellcfg.Conflicts(def, []cellcfg.Party{party})[c.profile]; reason != "" {
+		if reason := cellcfg.Conflicts(self, []cellcfg.Party{party})[c.profile]; reason != "" {
 			why = append(why, fmt.Sprintf("Cell %s: %s", c.profile, strings.TrimPrefix(reason, "conflicts with the default Cell: ")))
 		}
 	}

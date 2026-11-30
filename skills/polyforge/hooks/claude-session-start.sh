@@ -10,10 +10,13 @@
 #    `--force` — taking the role over from another machine is the human's
 #    explicit act). `--if-unset` leaves a role an operator chose explicitly
 #    alone, across daemon restarts too (the daemon keeps it in its data dir):
-#    `pf ops role runner` is not undone by the next start, compact or clear. Bounded by `timeout` too; a refusal or a daemon that is
-#    still down is simply ignored.
+#    `pf ops role runner` is not undone by the next start, compact or clear.
+#    In a directory several Cells map, pf asks each of those Cells.
+#    Bounded by `timeout` too; a refusal or a daemon that is still down
+#    is never fatal, but it is not silent either: one diagnostic line
+#    naming pf's error goes to stderr (Claude Code's hook log).
 #
-# Both are best-effort and silent: the hook prints nothing, exits 0 and
+# Both are best-effort: the hook prints nothing on stdout, exits 0 and
 # never blocks the session. Claude Code fires SessionStart on startup,
 # resume, clear and compact.
 #
@@ -48,8 +51,13 @@ else
 fi
 
 if command -v timeout >/dev/null 2>&1; then
-	timeout 10 pf ops role interactive --if-unset </dev/null >/dev/null 2>&1 || true
+	role_err=$(timeout 10 pf ops role interactive --if-unset </dev/null 2>&1 >/dev/null)
 else
-	pf ops role interactive --if-unset </dev/null >/dev/null 2>&1 || true
+	role_err=$(pf ops role interactive --if-unset </dev/null 2>&1 >/dev/null)
+fi
+role_rc=$?
+if [ "$role_rc" -ne 0 ]; then
+	printf 'polyforge session start: pf ops role interactive --if-unset failed (exit %s), the interactive role was not requested: %s\n' \
+		"$role_rc" "$(printf '%s' "$role_err" | tr '\n' ' ' | cut -c1-400)" >&2
 fi
 exit 0

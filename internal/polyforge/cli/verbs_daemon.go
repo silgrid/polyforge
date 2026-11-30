@@ -962,6 +962,15 @@ func opsRole(ctx *Context, d *DaemonClient, args []string) error {
 	if force && rest[0] != "interactive" {
 		return fmt.Errorf("ops role: --force takes the interactive role over; it does not apply to runner")
 	}
+	// polyforge#291: in a directory several Cells map, the session-start
+	// request (interactive --if-unset) goes to each of them — the human's
+	// session there works with every one; runner, --force and the bare
+	// read still name their Cell (refused DAEMON-400 otherwise).
+	if rest[0] == "interactive" && ifUnset {
+		if cells := ctx.candidateCells(); len(cells) > 1 {
+			return opsRoleEveryCell(ctx, cells)
+		}
+	}
 	raw, err := d.MachineRole(rest[0], force, ifUnset)
 	if err != nil {
 		return err
@@ -978,6 +987,59 @@ func opsRole(ctx *Context, d *DaemonClient, args []string) error {
 		msg = fmt.Sprintf("interactive role takeover requested for Cell %s; the next heartbeat supersedes the current holder\n", d.Profile)
 	}
 	ctx.finishLine(raw, "%s", msg)
+	return nil
+}
+
+// opsRoleEveryCell is `pf ops role interactive --if-unset` in a directory
+// several Cells map: the request goes to every one of them, each line (and
+// each --json answer, under "cells") naming its Cell. A Cell that refuses
+// does not stop the others; the command then fails naming it.
+func opsRoleEveryCell(ctx *Context, cells []string) error {
+	doc := struct {
+		Cells []json.RawMessage `json:"cells"`
+	}{Cells: []json.RawMessage{}}
+	var lines, failed []string
+	var firstErr error
+	for _, profile := range cells {
+		raw, err := ctx.forCell(profile).daemon().MachineRole("interactive", false, true)
+		if err != nil {
+			failed = append(failed, fmt.Sprintf("Cell %s: %v", profile, err))
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		doc.Cells = append(doc.Cells, raw)
+		var ans struct {
+			Applied *bool `json:"applied"`
+		}
+		_ = json.Unmarshal(raw, &ans)
+		if ans.Applied != nil && !*ans.Applied {
+			lines = append(lines, fmt.Sprintf("Cell %s keeps the role an operator chose; interactive not requested (--if-unset)", profile))
+		} else {
+			lines = append(lines, fmt.Sprintf("role interactive requested for Cell %s; the next heartbeat negotiates it", profile))
+		}
+	}
+	if len(failed) > 0 {
+		var ae *api.Error
+		detail := "ops role: " + strings.Join(failed, "; ")
+		if len(lines) > 0 {
+			detail += " (" + strings.Join(lines, "; ") + ")"
+		}
+		if errors.As(firstErr, &ae) {
+			return &api.Error{Code: ae.Code, Detail: detail}
+		}
+		return errors.New(detail)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	ctx.finish(raw, func() {
+		for _, l := range lines {
+			fmt.Fprintln(ctx.Stdout, l)
+		}
+	})
 	return nil
 }
 
@@ -1109,6 +1171,7 @@ func opsEndSession(ctx *Context, args []string) error {
 	if strings.TrimSpace(*reason) == "" {
 		return fmt.Errorf("ops end-session: --reason is required (recorded in the audit event)")
 	}
+	ctx.bindRef(rest[0]) // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
 	name := wiDisplayName(ctx, rest[0])
 	if err := ctx.aihub().ForceEndSession(rest[0], strings.TrimSpace(*reason)); err != nil {
 		return err

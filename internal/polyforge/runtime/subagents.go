@@ -3,7 +3,7 @@ package runtime
 // subagents.go: the claude half — a step's subagent
 // conversations ride the main session's sync into the capsule. Claude
 // Code writes each subagent's conversation beside the native session, in
-// <claude-config>/projects/<cwd>/<uuid>/subagents/agent-<id>.jsonl (plus
+// ~/.claude/projects/<cwd>/<uuid>/subagents/agent-<id>.jsonl (plus
 // agent-<id>.meta.json: description, agent type, the parent's tool_use
 // id); harness.ClaudeSubagentFiles lists them. Every sync point that
 // copies the main session (the observe monitor's commit-boundary sync,

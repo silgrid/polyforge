@@ -436,8 +436,9 @@ which first lists what would be replaced and acts only with `--confirm`.
 `pf cell list` (or `pf ops status`) shows `execution_disabled` with the
 reason when a named Cell has no usable model-credential source: set
 `[model] source` in its `cli-<profile>.toml` to `shared-default` (reuse the
-default Cell's credentials — only the credential files and the claude
-`env` block are copied) or to an absolute directory carrying `auth.json`,
+default Cell's pi credentials — only the credential files are copied) or
+to an absolute directory carrying `auth.json` (claude steps need neither:
+every Cell's run on the operator's `~/.claude`),
 then restart the Host (a Cell disabled for having no workspace opens on
 `pf config reload` once a `[workspace]` mapping is added). Business commands
 on that Cell keep working meanwhile. While it is disabled the Cell starts

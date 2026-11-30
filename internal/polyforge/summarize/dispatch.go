@@ -10,9 +10,9 @@ package summarize
 // binary is the daemon's configured harness binary (--pi-bin /
 // --claude-bin) — the same source the step spawn uses. The claude
 // context flag follows the 2026-10-19 owner ruling: --bare in token
-// auth mode, --safe-mode in OAuth mode, picked from the harness
-// config's settings.json env block exactly the way the step spawn
-// picks it (runtime.ReadClaudeSettingsEnv + runtime.ClaudeTokenMode —
+// auth mode, --safe-mode in OAuth mode, picked from the operator's
+// ~/.claude/settings.json env block (runtime.ReadClaudeSettingsEnv +
+// runtime.ClaudeTokenMode —
 // the same functions, no second implementation; the official URL is
 // never contacted, never tested). A claude dispatch has NO tools
 // (owner ruling 2026-11-10): its prompt carries an
@@ -27,9 +27,9 @@ package summarize
 // timeout (the old bound): a hung call times out into summary_error
 // like any other failure; nothing waits on it. No credential value
 // ever appears in the dispatch argv, the daemon's logs or any artifact:
-// the settings env block is the single authority layer, applied by the
-// harness itself (the dispatch hard-sets CLAUDE_CONFIG_DIR there like
-// the step spawn does).
+// the harness reads the operator's own credential itself — like the step
+// spawn, the dispatch runs on $HOME/.claude and sets no
+// CLAUDE_CONFIG_DIR (polyforge#292).
 
 import (
 	"bytes"
@@ -72,11 +72,10 @@ const dispatchTimeout = 5 * time.Minute
 
 // ExecDispatcher dispatches through the real harness binaries (the
 // daemon's configured --pi-bin / claude_bin). ClaudeConfigDir is the
-// harness root's claude-config dir: the settings.json env block the
-// claude context flag is picked from — and the authority layer a real
-// claude applies (the dispatch hard-sets CLAUDE_CONFIG_DIR there like
-// the step spawn does; "" = no harness root, the operator's own
-// config).
+// claude config dir whose settings.json env block the claude context
+// flag is picked from: the daemon binds runtime.ClaudeConfigDir(), the
+// operator's $HOME/.claude — the dir the dispatched claude itself
+// resolves from its inherited HOME ("" = none read: OAuth mode).
 type ExecDispatcher struct {
 	PiBin string // "" = "pi"
 	// ClaudeBin answers the claude binary AT DISPATCH TIME ("" = the
@@ -114,8 +113,9 @@ func (d *ExecDispatcher) claudeBin() string {
 
 // claudeContextFlag answers the claude candidate's context flag per the
 // 2026-10-19 ruling: --bare in token auth mode (a non-empty
-// ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY in the settings env
-// block), --safe-mode in OAuth mode (no token key, or no settings file).
+// ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY in the operator's settings
+// env block), --safe-mode in OAuth mode (no token key, or no settings
+// file).
 // An unreadable/malformed settings.json is an error naming the file and
 // never carrying a value from it.
 func claudeContextFlag(ccDir string) (string, error) {
@@ -218,16 +218,14 @@ func (d *ExecDispatcher) command(ctx context.Context, c harness.Candidate, promp
 	// dispatch): the PF_* step markers, the step agent's PI_CODING_AGENT_*
 	// context (a real pi would otherwise use the step's agent dir and
 	// write its session into the step's store), and the claude markers —
-	// CLAUDE_CONFIG_DIR is hard-set below when a harness root exists, and
-	// the settings.json env block stays the only credential/endpoint
-	// source (the 2026-10-19 ruling). No credential value ever rides the
-	// env, the argv or any log.
+	// CLAUDE_CONFIG_DIR included, so claude runs on the operator's
+	// $HOME/.claude, whose settings.json env block stays the only
+	// credential/endpoint source in the environment (the 2026-10-19
+	// ruling). No credential value ever rides the env, the argv or any
+	// log.
 	cmd.Env = dispatchEnv(os.Environ())
 	if claude {
 		cmd.Env = runtime.WithEnv(cmd.Env, runtime.ClaudeIsolationEnv()...)
-		if d.ClaudeConfigDir != "" {
-			cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+d.ClaudeConfigDir)
-		}
 	}
 	return cmd, nil
 }
@@ -252,9 +250,9 @@ func (d *ExecDispatcher) workDir() (string, func(), error) {
 // context, and the claude markers (CLAUDECODE, CLAUDE_CODE_*,
 // CLAUDE_CONFIG_DIR, every inherited ANTHROPIC_*). The dispatch carries
 // no step identity — the acceptance persona discriminates on PF_WI_ID —
-// and the harness's own authority layers (the claude-config settings
-// env block, the operator's pi agent dir) govern, never an inherited
-// session's.
+// and the harness's own authority layers (the operator's
+// ~/.claude/settings.json env block, the operator's pi agent dir)
+// govern, never an inherited session's.
 func dispatchEnv(inherited []string) []string {
 	out := make([]string, 0, len(inherited))
 	for _, kv := range inherited {

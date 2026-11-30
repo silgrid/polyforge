@@ -1,7 +1,8 @@
 package core
 
-// messaging.go: user-to-user conversations with permanent append-only
-// history and per-member read cursors. One direct 1:1 conversation per
+// messaging.go: user-to-user conversations with append-only history (no
+// message is edited or removed; a direct conversation is permanent, a
+// group lives until its creator deletes it) and per-member read cursors. One direct 1:1 conversation per
 // sorted user pair, created by the pair's first message, and named group
 // conversations: the creator creates one with its first members, only the
 // creator adds more, any member may leave, and the creator alone deletes

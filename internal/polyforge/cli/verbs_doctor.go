@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -977,8 +978,9 @@ func workspaceYamlCheck(m *mapping.Plan, dirs map[string][]string, workflowsDir 
 // claudeHarnessCheck judges the Claude Code CLI the daemon would run for
 // the steps with a `claude:` candidate, from the facts the daemon
 // reports (binary, `claude --version`, set/unset only). The credential
-// judgment keys on the claude-config settings.json env block, the single
-// authority layer; its pairing warnings render as reported.
+// judgment keys on the operator's ~/.claude the steps run on
+// (polyforge#292): a credential in its settings.json env block or its
+// OAuth login; the settings warnings render as reported.
 func claudeHarnessCheck(steps []workspace.StepResolution, workflowsDir string, daemonUp bool, hs map[string]HarnessStatus) (string, string) {
 	if len(steps) == 0 {
 		if workflowsDir == "" {
@@ -1021,14 +1023,17 @@ func claudeHarnessCheck(steps []workspace.StepResolution, workflowsDir string, d
 		}
 		warn(fmt.Sprintf("version %s is older than %s or unparsable (the adapter's argv/stream contract is verified from that version on)", h.Version, min))
 	}
-	// claude steps strip every inherited ANTHROPIC_*, so only the
-	// settings.json env block can carry the step's credential; the
-	// daemon's own variables are reported, never counted. The three
-	// credential keys are the account page's three write kinds (85a2,
-	// the 2026-11-19 Q3 revision): the setup-token mint
-	// (CLAUDE_CODE_OAUTH_TOKEN), the API key and the gateway pair.
-	if h.SettingsEnv["ANTHROPIC_AUTH_TOKEN"] != "set" && h.SettingsEnv["ANTHROPIC_API_KEY"] != "set" && h.SettingsEnv["CLAUDE_CODE_OAUTH_TOKEN"] != "set" {
-		warn("no credential (ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN) in the claude-config settings.json env block — the steps' only credential source (claude steps do not inherit the daemon's ANTHROPIC_*); set it through Pi Web's account page or by hand (env block: ANTHROPIC_AUTH_TOKEN + optional ANTHROPIC_BASE_URL as the gateway pair, ANTHROPIC_API_KEY, or a CLAUDE_CODE_OAUTH_TOKEN minted by `claude setup-token` — paired, never a project-level settings file)")
+	// claude steps run on the operator's ~/.claude and strip every
+	// inherited ANTHROPIC_*, so their credential is that dir's: a key in
+	// its settings.json env block or its OAuth login; the daemon's own
+	// variables are reported, never counted. The three env keys are the
+	// account page's three write kinds (85a2, the 2026-11-19 Q3
+	// revision): the setup-token mint (CLAUDE_CODE_OAUTH_TOKEN), the API
+	// key and the gateway pair.
+	envCredential := h.SettingsEnv["ANTHROPIC_AUTH_TOKEN"] == "set" || h.SettingsEnv["ANTHROPIC_API_KEY"] == "set" || h.SettingsEnv["CLAUDE_CODE_OAUTH_TOKEN"] == "set"
+	if !envCredential && h.CredentialsFile != "present" {
+		root := cmp.Or(h.ConfigRoot, "~/.claude")
+		warn("no credential found in " + root + " — claude steps run on the operator's Claude config and use its credential (they do not inherit the daemon's ANTHROPIC_*): neither its settings.json env block carries ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN nor is an OAuth login (.credentials.json) there; run `claude login` as the daemon's user, or set the env block through Pi Web's account page or by hand (ANTHROPIC_AUTH_TOKEN + optional ANTHROPIC_BASE_URL as the gateway pair, ANTHROPIC_API_KEY, or a CLAUDE_CODE_OAUTH_TOKEN minted by `claude setup-token`); a macOS login lives in the Keychain, which this check cannot see — `claude auth status` tells")
 	}
 	if h.SettingsWarning != "" {
 		warn(h.SettingsWarning)
@@ -1041,13 +1046,14 @@ func claudeHarnessCheck(steps []workspace.StepResolution, workflowsDir string, d
 	return status, detail
 }
 
-// settingsFacts renders the claude status facts: the harness dirs and
-// the settings.json env key facts (set|unset, never values).
+// settingsFacts renders the claude status facts: the harness dirs, the
+// operator's OAuth login, and its settings.json facts — env key facts
+// (set|unset, never values) and permission rule counts.
 func settingsFacts(h HarnessStatus) string {
 	var parts []string
 	if len(h.HarnessDirs) > 0 {
 		var rows []string
-		for _, d := range [][2]string{{"step_agent", "step agent dir"}, {"step_agent_sessions", "step agent sessions"}, {"claude_config", "claude config dir"}} {
+		for _, d := range [][2]string{{"step_agent", "step agent dir"}, {"step_agent_sessions", "step agent sessions"}, {"claude_config", "operator claude dir " + cmp.Or(h.ConfigRoot, "~/.claude")}} {
 			if dir, ok := h.HarnessDirs[d[0]]; ok {
 				state := " present"
 				if !dir.Exists {
@@ -1058,14 +1064,20 @@ func settingsFacts(h HarnessStatus) string {
 		}
 		parts = append(parts, "harness dirs: "+strings.Join(rows, ", "))
 	}
+	if h.CredentialsFile != "" {
+		parts = append(parts, "OAuth login (.credentials.json) "+h.CredentialsFile)
+	}
 	if len(h.SettingsEnv) > 0 {
 		var rows []string
-		for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"} {
+		for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"} {
 			if v, ok := h.SettingsEnv[k]; ok {
 				rows = append(rows, k+" "+v)
 			}
 		}
-		parts = append(parts, "claude-config settings.json env: "+strings.Join(rows, ", "))
+		parts = append(parts, "settings.json env: "+strings.Join(rows, ", "))
+	}
+	if h.SettingsPermissions != nil {
+		parts = append(parts, fmt.Sprintf("settings.json permissions: deny %d, ask %d (a claude step's matching tool call is refused)", h.SettingsPermissions["deny"], h.SettingsPermissions["ask"]))
 	}
 	if len(parts) == 0 {
 		return ""

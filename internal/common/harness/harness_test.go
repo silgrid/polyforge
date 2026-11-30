@@ -62,14 +62,14 @@ func TestSessionIDs(t *testing.T) {
 }
 
 func TestLocateClaudeSession(t *testing.T) {
-	// polyforge#171: the locator is told the claude-config dir explicitly
-	// (the caller names the dir its spawner hard-set into the child env);
-	// the daemon's process env is never consulted.
+	// polyforge#171/#292: the locator is told the claude config dir
+	// explicitly (the caller names the operator's ~/.claude its steps run
+	// on); the process env is never consulted.
 	dir := t.TempDir()
 	capDir := "/tmp/ws/capsules/e2e-7"
 	id, _ := NewSessionID()
 	if LocateClaudeSession(id, dir, "") != "" || LocateClaudeSession(id, "", capDir) != "" {
-		t.Fatal("a missing claude-config dir or capsule locates nothing")
+		t.Fatal("a missing claude config dir or capsule locates nothing")
 	}
 	if LocateClaudeSession(id, dir, capDir) != "" {
 		t.Fatal("located a missing session")

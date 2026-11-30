@@ -152,16 +152,18 @@ below; patch bumps only — no argument means `patch`;
 owner ruling; the one named exception is the version-line cutover: a
 `v2.20.x` floor, or the existing public `v0.1.x` floor, releases exactly
 `v0.2.0`, the unified product line's first tag, after which the floor is
- the highest `v0.2.x` tag and
-`--verify` judges a `v0.2.x` tag inside that line, taking the highest
+ the highest tag of the unified line (`v0.2.x`, `v0.3.x`, …: major 0,
+minor ≥ 2 — a `v0.3.0` on origin moves it past every `v0.2.x`) and
+`--verify` judges such a tag inside that line, taking the highest
 `v2.20.x` tag (public `v0.1.x` when no retired internal tag exists) as
 `v0.2.0`'s previous release; every other version compare
-of the product ranks the `v0.2.x` line above the whole retired line:
-`tools/install.sh` accepts any `v0.2.x` release over an installed
-`v2.20.x` pf, `deploy.sh` treats a running `v2.20.x` → a `v0.2.x` target
-as an upgrade, the AIHub's unsigned-heartbeat gate counts a `v0.2.x`
-daemon as at or after the signing release `v2.20.8`, and Pi Web's pf
-capability floors count a `v0.2.x` pf as newer than every `2.20.x` floor;
+of the product ranks the unified line above the whole retired line:
+`tools/install.sh` accepts any unified-line release over an installed
+`v2.20.x` pf, `deploy.sh` treats a running `v2.20.x` → a `v0.2.x` or
+`v0.3.x` target as an upgrade (and `v0.3.0` above every `v0.2.x`), the
+AIHub's unsigned-heartbeat gate counts such a daemon as at or after the
+signing release `v2.20.8`, and Pi Web's pf capability floors count such
+a pf as newer than every `2.20.x` floor;
 it is all transition code, deleted together once no `v2.20.x` release is
 the current line anywhere — every other downgrade stays refused) is the one release entry for every artifact of a tag: it
 publishes the six payload assets — `pf-linux-amd64`, `pf-darwin-arm64`,
@@ -313,12 +315,15 @@ each publish action and refuses, with nothing more pushed, if either
 changed since its first read.
 
 The version-line cutover on the aihub component: with a `v2.20.x` server
-running, a `v0.2.x` target is an upgrade, not a downgrade — no `--force`,
+running, a `v0.2.x` or `v0.3.x` target is an upgrade, not a downgrade — no `--force`,
 and its upgrade-SQL plan is the `deploy/sql/<tag>` dirs in (running,
-target] by the line-aware rank, i.e. only the `v0.2.x` dirs, never the
+target] by the line-aware rank, i.e. only the unified line's dirs, never the
 retired `v2.4.0`…`v2.20.x` dirs below the running version. An ordinary
-downgrade (`v0.2.2` → `v0.2.0`, `v2.20.22` → `v0.1.9`) still needs
-`--force` and is still refused across a schema change.
+downgrade (`v0.3.0` → `v0.2.4`, `v0.2.2` → `v0.2.0`, `v2.20.22` → `v0.1.9`) still needs
+`--force` and is still refused across a schema change. A
+`deploy/sql/<version>` dir runs only when the target tag is that version
+or later: a pre-release target (`v0.3.0-dev.N`) sorts below `v0.3.0`, so
+it would skip `deploy/sql/v0.3.0` — deploy the AIHub at the release tag.
 
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
 precedence wherever the product compares versions — `tools/install.sh`'s

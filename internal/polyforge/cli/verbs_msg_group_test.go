@@ -181,8 +181,10 @@ func TestMsgGroupVerbsAreRefusedInsideAStep(t *testing.T) {
 		{"msg", "group", "leave", "conv_g"},
 		{"msg", "group", "delete", "conv_g"},
 	} {
-		if code, _, stderr := runPf(t, env, args...); code == 0 || stderr == "" {
-			t.Fatalf("%v must be refused inside a step", args)
+		// the refusal is the step guard's own DAEMON-403, not the absent
+		// socket's dial error (a lifted guard would still fail to dial)
+		if code, _, stderr := runPf(t, env, args...); code != 1 || !strings.Contains(stderr, "DAEMON-403") {
+			t.Fatalf("%v must be refused inside a step with DAEMON-403: exit %d %q", args, code, stderr)
 		}
 	}
 	if n := len(arec.all()); n != 0 {

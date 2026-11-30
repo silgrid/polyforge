@@ -198,8 +198,9 @@ func spawnedEnv(t *testing.T, cfg *Config, p SpawnParams) []string {
 
 // The started env obeys the env-hygiene rules on its own terms — not just
 // "equals buildCmd": a claude step inherits no ANTHROPIC_* / CLAUDECODE /
-// CLAUDE_CODE_* / CLAUDE_CONFIG_DIR (only the adapter's own switches and
-// config dir), a pi step keeps them; both lose POLYFORGE_* / PF_* except
+// CLAUDE_CODE_* / CLAUDE_CONFIG_DIR (only the adapter's own switches; no
+// config dir at all — it runs on the operator's $HOME/.claude,
+// polyforge#292), a pi step keeps them; both lose POLYFORGE_* / PF_* except
 // the adapter's markers. Only names are reported, never values. A daemon
 // started inside a Claude Code session inherits that session's messaging
 // address: it never reaches a claude step, whose own inbox
@@ -227,7 +228,7 @@ func TestSpawnStartedEnvHygiene(t *testing.T) {
 	ownPF := []string{"PF_WI_ID", "PF_DAEMON_ID", "PF_TOOL_WINDOW_MS", "PF_CAPSULE"}
 	ownClaude := []string{
 		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_STARTUP_FAILURE_RESULTS",
-		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_ENABLE_TASKS", "CLAUDE_CODE_HARBOR_KITE", "CLAUDE_CONFIG_DIR",
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_ENABLE_TASKS", "CLAUDE_CODE_HARBOR_KITE",
 	}
 	check := func(t *testing.T, env []string, claude bool) {
 		t.Helper()
@@ -248,6 +249,9 @@ func TestSpawnStartedEnvHygiene(t *testing.T) {
 			if (strings.HasPrefix(name, "CLAUDE_CODE_") || name == "CLAUDE_CONFIG_DIR") &&
 				(!slices.Contains(ownClaude, name) || val == "junk-eq") {
 				t.Errorf("inherited %s reached the claude step", name)
+			}
+			if name == "HOME" && val != os.Getenv("HOME") {
+				t.Errorf("the claude step's HOME %q is not the daemon's: it would not run on the operator's ~/.claude", val)
 			}
 		}
 		for name, n := range seen {

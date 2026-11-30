@@ -26,6 +26,8 @@ import {
   directRows,
   firstWorkItemBinding,
   groupConversations,
+  isDirectConversation,
+  messageRecipient,
   splitAnchor,
   splitWorkItemLinks,
   POLYFORGE_ANALYZE_MINIMUM_PF_VERSION,
@@ -34,6 +36,7 @@ import {
   type PolyforgePrompt,
   type PolyforgeContact,
   type PolyforgeConversation,
+  type PolyforgeLastPeer,
   type PolyforgeMessage,
   type PolyforgeProjectGroup,
 } from "@/lib/polyforge-messages-pure";
@@ -294,9 +297,10 @@ export function PolyforgeMessages({
   // A programmatic scrollTop write also fires onScroll; only a real user
   // gesture may turn reaching the bottom into an explicit acknowledgment.
   const userScrolledRef = useRef(false);
-  // The open conversation's peer is the recipient; it is captured on open so
-  // a list poll blip cannot blank a reply's recipient.
-  const [lastPeer, setLastPeer] = useState("");
+  // The open direct conversation's peer is the recipient; it is captured
+  // with that conversation's id on open, so a list poll blip cannot blank a
+  // reply's recipient — and no other conversation ever inherits it.
+  const [lastPeer, setLastPeer] = useState<PolyforgeLastPeer | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   // per-message analysis state — the messages in flight (the
   // ref is the guard, the state renders it), each message's last refusal and
@@ -376,12 +380,18 @@ export function PolyforgeMessages({
     ? conversations.find((conversation) => conversation.id === selectedConversation)
     : undefined;
   const selectedPeer = selectedRow?.peer ?? "";
-  useEffect(() => { if (selectedPeer) setLastPeer(selectedPeer); }, [selectedPeer]);
-  // The send address: the open conversation's peer, or — for a silent
-  // contact with no conversation yet — the contact's id. Neither is rendered.
-  const recipient = selectedConversation ? (selectedPeer || lastPeer) : (selectedContact?.id ?? "");
+  useEffect(() => {
+    if (selectedConversation && selectedPeer) setLastPeer({ conversation: selectedConversation, peer: selectedPeer });
+  }, [selectedConversation, selectedPeer]);
+  // The send address (messageRecipient): the open direct conversation's
+  // peer, or — for a silent contact with no conversation yet — the
+  // contact's id; null for a group, which pi-web shows read-only (a
+  // `--to <member>` would make a group reply a private message). Never
+  // rendered.
+  const recipient = messageRecipient({ selectedConversation, conversations, selectedContact, lastPeer });
+  const groupOpen = selectedRow !== undefined && !isDirectConversation(selectedRow);
   // The pane's identity: the avatar hash seed and the display name.
-  const paneSeed = selectedConversation ? selectedPeer : (selectedContact?.id ?? "");
+  const paneSeed = selectedConversation ? (selectedPeer || selectedConversation) : (selectedContact?.id ?? "");
 
   // A newly opened conversation or contact resets the composer's reply state.
   useEffect(() => { setReplyTo(null); }, [selectedConversation, selectedContact]);
@@ -427,7 +437,7 @@ export function PolyforgeMessages({
   // in-flight composer echo).
   const submit = useCallback(async (event: React.FormEvent) => {
     event.preventDefault();
-    if (sending) return;
+    if (sending || recipient === null) return;
     const attempt = { text: draftText };
     setSending(true);
     setSendError(null);
@@ -548,8 +558,10 @@ export function PolyforgeMessages({
     }
   }, [membershipBusy, onChangeMembership, t]);
 
-  // The composer: it sends to the open conversation's peer or the open
-  // silent contact (no recipient field — the header names the peer).
+  // The composer: it sends to the open direct conversation's peer or the
+  // open silent contact (no recipient field — the header names the peer).
+  // An open group gets the read-only notice instead: pi-web never posts
+  // into a group conversation.
   const composer = (
     <form onSubmit={(event) => void submit(event)} style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderTop: "1px solid var(--border)", flexShrink: 0 }}>
       {replyOriginal && (
@@ -568,7 +580,7 @@ export function PolyforgeMessages({
           style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px", fontSize: 12, resize: "vertical" }} />
       </div>
       {sendError && <div style={{ fontSize: 11, color: "#dc2626" }}>{sendError}</div>}
-      <button type="submit" disabled={sending}
+      <button type="submit" disabled={sending || recipient === null}
         style={{ alignSelf: "flex-end", background: "var(--accent)", color: "var(--bg-panel)", border: "none", borderRadius: 4, padding: "4px 12px", fontSize: 12, cursor: sending ? "default" : "pointer" }}>
         {t("polyforge.messages.send")}
       </button>
@@ -1126,7 +1138,12 @@ export function PolyforgeMessages({
         })}
       </div>
 
-      {composer}
+      {groupOpen ? (
+        <div data-pf-group-read-only="true" role="note"
+          style={{ padding: "8px 12px", borderTop: "1px solid var(--border)", flexShrink: 0, fontSize: 11, color: "var(--text-muted)" }}>
+          {t("polyforge.messages.groupReadOnly")}
+        </div>
+      ) : composer}
       {ticketMessage && ticketAnalysis && (
         <PolyforgeFileTicketDialog
           key={ticketMessage.id}

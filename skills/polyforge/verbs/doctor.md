@@ -81,8 +81,10 @@ Cell's structured `harnesses` facts from the daemon's
 `GET /status?harnesses=1` — the step harnesses' config roots, pi's
 step-agent `auth.json` as `"credential": "set"|"unset"`, the
 model-credential source and its kind (`operator`, `shared-default`,
-`directory`, `none`), claude's env-block facts as set/unset and its
-residual OAuth login as `"credentials_file": "present"|"absent"` — and
+`directory`, `none`; claude's is the operator's `~/.claude`, kind
+`operator`, for every Cell — polyforge#292), claude's env-block facts as
+set/unset, its permission rule counts (`settings_permissions`) and the
+operator's OAuth login as `"credentials_file": "present"|"absent"` — and
 the Cell's `execution_disabled` reason. A daemon that does not answer (or
 is too old for `?harnesses=1`) answers `probe_error`, never a faked fact.
 Values never appear: set/unset, names and paths only. The human report
@@ -212,7 +214,7 @@ the `--harness` family (its check reads no config and no network).
 
 | Check | `pass` | `warn` (detail carries the fix) | `skip` |
 |---|---|---|---|
-| `claude install layout` | `~/.claude/skills/polyforge` is a symlink to `<data-dir>/release/current/skills/polyforge` (inside the workstation image, polyforge#175: to `/components/current/skills/polyforge`) | a copied directory (the pre-#174 layout), a link elsewhere, no skill, or a link with no release behind it → re-run `tools/install.sh`; no skill or a link elsewhere, with a release skill behind the target, is also fixed by `pf doctor --fix-install-layout` (a copied directory and a missing release are not) — inside the image the fix names the components volume, never `tools/install.sh` | no `~/.claude` |
+| `claude install layout` | `~/.claude/skills/polyforge` is a symlink to `<data-dir>/release/current/skills/polyforge` (inside the workstation image, polyforge#175: to `/components/current/skills/polyforge`), or — the workstation's Bundle layout — to `<release>/station/skills/polyforge` of the Bundle release this pf runs from (the running pf is `<release>/bin/pf` and that skill has a `SKILL.md`; the workstation links it at every start, and `--fix-install-layout` never touches it) | a copied directory (the pre-#174 layout), a link elsewhere, no skill, or a link with no release behind it → re-run `tools/install.sh`; no skill or a link elsewhere, with a release skill behind the target, is also fixed by `pf doctor --fix-install-layout` (a copied directory and a missing release are not) — inside the image the fix names the components volume, never `tools/install.sh` | no `~/.claude` |
 | `pi install layout` | pi's settings `packages` hold the local release `<data-dir>/release/current` (inside the image, polyforge#175: the components volume's `/components/current`, and the pre-#162 `<data-dir>/release` layout refused with a migration note) | a `git:…silgrid/polyforge.git@<ver>` entry (the old clone), another polyforge checkout, no entry, or no release behind it → re-run `tools/install.sh`; inside the image the fix is the first boot's seed install into the components volume — never `tools/install.sh` | no pi agent dir |
 | `v1 harness leftovers` | no v1 artifact | any of: a pi `packages` entry whose source pins to a known v1 source (sha256 of its lower-cased owner/repo — the literal is not in the tree) or whose source names polyforge (other than the release `<data-dir>/release/current` entry `tools/install.sh` manages and the `silgrid/polyforge.git` v2 clone the `pi install layout` row already reports); a pi settings `extensions` entry that pins to a known v1 source or names the v1 bridge file `…/polyforge/index.(js|ts)` (the v2 `…/skills/polyforge/extensions/pf-chat.ts` entry is not a v1 leftover — the `pi package` row passes it); the v1 auto-loaded extension at `~/.pi/agent/extensions/polyforge`; a v1 Claude skill (`using-polyforge`, `pf-*`); a v1 Claude plugin named `polyforge` (`polyforge@…`, from any marketplace) — the detail lists each and one copy-paste command line that first backs everything up into `~/polyforge-v1-backup-<timestamp>/`, then removes them (`pi remove`, `mv`, `claude plugin uninstall`) | — |
 
@@ -356,21 +358,21 @@ per-Cell facts (polyforge#142, 85a2: the account page reads it).
 
 | Result | When | What to tell the user |
 |---|---|---|
-| `pass` | the binary resolves, the version is a verified one, the claude-config `settings.json` `env` block sets `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` | — (the detail lists every step with a claude candidate: its whole chain, each candidate's harness shown by its prefix, and the level the chain came from) |
+| `pass` | the binary resolves, the version is a verified one, and the operator's `~/.claude` holds a credential: its `settings.json` `env` block sets `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, or an OAuth login (`.credentials.json`) is there | — (the detail lists every step with a claude candidate: its whole chain, each candidate's harness shown by its prefix, and the level the chain came from; and the facts: the OAuth login present/absent, the env block's credential keys and `BASH_DEFAULT_TIMEOUT_MS` / `BASH_MAX_TIMEOUT_MS` as set/unset, the `permissions` deny/ask rule counts) |
 | `fail` | the claude binary does not resolve on the daemon's PATH | Install Claude Code and log it in (a human does this), or set `claude_bin` in cli.toml (docs/extending.md › Claude binary; `pf help extensions`). |
-| `warn` | version older than the verified minimum (2.1.296) or unparsable; neither `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` nor `CLAUDE_CODE_OAUTH_TOKEN` in the `<harness-root>/claude-config/settings.json` `env` block (the steps' only credential source); a rejected token / gateway pairing or a `CLAUDE_CONFIG_DIR` in that `env` block | Relay the note. The claude-config `settings.json` `env` block is the single credential authority (polyforge#171; the daemon reports its keys as set/unset, never values): set it through Pi Web's account page (85a2, polyforge#142: the setup-token / API-key / gateway forms write exactly this block, keeping the file's other keys) or by hand — ONE `ANTHROPIC_AUTH_TOKEN` (+ optional `ANTHROPIC_BASE_URL`), or a `CLAUDE_CODE_OAUTH_TOKEN` minted by `claude setup-token`, never `CLAUDE_CONFIG_DIR` — see docs/upgrade.md. |
+| `warn` | version older than the verified minimum (2.1.296) or unparsable; no credential in `~/.claude` (none of the three keys in its `settings.json` `env` block and no `.credentials.json` — a macOS login lives in the Keychain, which the check cannot see); a rejected token / gateway pairing; a `CLAUDE_CONFIG_DIR` in that `env` block; an `env` block key that gives one of the adapter's own switches (`CLAUDE_CODE_HARBOR_KITE`, `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_STARTUP_FAILURE_RESULTS`, `CLAUDE_CODE_ENABLE_TASKS`) another value; `sandbox.enabled` on | Relay the note. Claude steps run on the operator's `~/.claude` (polyforge#292; the daemon reports its keys as set/unset, never values): log in with `claude login` as the daemon's user, or set the `env` block through Pi Web's account page (85a2, polyforge#142: the setup-token / API-key / gateway forms write exactly this block, keeping the file's other keys) or by hand — ONE `ANTHROPIC_AUTH_TOKEN` (+ optional `ANTHROPIC_BASE_URL`), `ANTHROPIC_API_KEY`, or a `CLAUDE_CODE_OAUTH_TOKEN` minted by `claude setup-token`. The env block applies over a step's environment, so remove `CLAUDE_CONFIG_DIR` and an overriding adapter key from it (or give the key the adapter's value); turn `sandbox` off or accept that steps' Bash runs sandboxed — see docs/upgrade.md. |
 | `skip` | claude steps exist but the daemon is unreachable | Start the daemon and re-run. |
 
 Note (env hygiene, superseding V-11): claude steps strip every inherited
-`ANTHROPIC_*`, so the claude-config `settings.json` `env` block is the ONLY
-credential / endpoint source; the daemon env's `ANTHROPIC_*` are reported
-as facts in the detail but neither count as a credential nor reach a step.
-`pf daemon ensure` gives the daemon no `ANTHROPIC_*` anyway (an allow-listed
-environment, see `daemon env`). A residual OAuth login in the claude-config
-(`.credentials.json`, from before the env block was the guided way) is
-marked `credentials_file: present` in the `cells` object — the daemon still
-uses it; Pi Web's account page shows it but does not guide it (85a2, the
-2026-11-19 Q3 revision).
+`ANTHROPIC_*` and `CLAUDE_CONFIG_DIR`, so the `env` block of the
+operator's `~/.claude/settings.json` is the ONLY environment credential /
+endpoint source (the other credential is the operator's OAuth login in
+`~/.claude`, marked `credentials_file: present` in the `cells` object);
+the daemon env's `ANTHROPIC_*` are reported as facts in the detail but
+neither count as a credential nor reach a step. `pf daemon ensure` gives
+the daemon no `ANTHROPIC_*` anyway (an allow-listed environment, see
+`daemon env`). A named Cell has no Claude credential of its own
+(polyforge#292).
 
 ## Harness diagram guidance (`warn` at most, out of `--harness`)
 

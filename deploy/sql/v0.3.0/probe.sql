@@ -1,4 +1,4 @@
--- deploy/sql/v0.2.5/probe.sql — structural applied-check of upgrade.sql
+-- deploy/sql/v0.3.0/probe.sql — structural applied-check of upgrade.sql
 -- (group conversations, polyforge#288).
 -- 0 = already applied (conversations carries both name and created_by),
 -- nonzero = apply.

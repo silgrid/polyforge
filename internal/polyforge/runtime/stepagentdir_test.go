@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -361,12 +362,25 @@ func TestStepAgentDirDefaultsAndSessionsAreSeparate(t *testing.T) {
 	if rel, err := filepath.Rel(cfg.DataDir, cfg.StepAgentDir()); err != nil || strings.HasPrefix(rel, "..") {
 		t.Fatalf("the dedicated dir %s is not under the data dir %s", cfg.StepAgentDir(), cfg.DataDir)
 	}
-	// polyforge#171: the three dirs are siblings under ONE harness root.
-	if n, want := cfg.ClaudeConfigDir(), filepath.Join(cfg.HarnessRoot, ClaudeConfigDirName); n != want {
-		t.Fatalf("claude-config derivation %q, want %q", n, want)
+	// polyforge#292: claude has no dir under the harness root — every
+	// claude process runs on the operator's $HOME/.claude, whatever the
+	// root (and an inherited CLAUDE_CONFIG_DIR does not move it: the
+	// spawners strip it)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "elsewhere"))
+	if n, want := ClaudeConfigDir(), filepath.Join(home, ".claude"); n != want {
+		t.Fatalf("claude config dir %q, want the operator's %q", n, want)
 	}
-	if cfg.ClaudeConfigDir() == cfg.StepAgentSessionsDir() || cfg.StepAgentDir() == cfg.ClaudeConfigDir() {
-		t.Fatal("the harness dirs are not siblings under one root")
+	// no HOME: the account's home from the password database, the dir the
+	// claude child resolves too (Node's os.homedir()) — never "" while one
+	// exists, never a relative path
+	if u, err := user.Current(); err == nil && u.HomeDir != "" {
+		t.Setenv("HOME", "")
+		if n, want := ClaudeConfigDir(), filepath.Join(u.HomeDir, ".claude"); n != want {
+			t.Fatalf("claude config dir without HOME %q, want the account's %q", n, want)
+		}
+		t.Setenv("HOME", home)
 	}
 	// an explicit harness-root override moves the whole tree, never just
 	// one dir (polyforge#171 unification)
@@ -377,8 +391,8 @@ func TestStepAgentDirDefaultsAndSessionsAreSeparate(t *testing.T) {
 	}
 	if over.StepAgentDir() != filepath.Join(over.HarnessRoot, StepAgentDirName) ||
 		over.StepAgentSessionsDir() != filepath.Join(over.HarnessRoot, StepAgentSessionsDirName) ||
-		over.ClaudeConfigDir() != filepath.Join(over.HarnessRoot, ClaudeConfigDirName) {
-		t.Fatalf("the harness-root override did not move the three dirs: %+v", over)
+		over.SummarizeCwdDir() != filepath.Join(over.HarnessRoot, SummarizeCwdDirName) {
+		t.Fatalf("the harness-root override did not move the harness dirs: %+v", over)
 	}
 	// the sessions live OUTSIDE the dedicated agent dir, so the minimal
 	// set stays exactly the enumerated one

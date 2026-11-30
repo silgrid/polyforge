@@ -5,8 +5,8 @@
  * module also opens `node:crypto`, `node:fs` and the pi SDK, so the browser's
  * install card (`lib/polyforge-install-pure.ts`) could not reuse it. This
  * module carries exactly the pure comparison — the SemVer 2.0 core and
- * pre-release precedence, the named v0.2.x -> v2.20.x line cutover and the
- * minimum-version hint — with no import at all. `polyforge-detect.ts`
+ * pre-release precedence, the named line cutover (v0.2 and every later minor
+ * of major 0 above the retired v2.20.x line) and the minimum-version hint — with no import at all. `polyforge-detect.ts`
  * re-exports the same implementation for its old callers, so there is one
  * comparator, never a second copy.
  */
@@ -57,19 +57,22 @@ function comparePreRelease(a: string[], b: string[]): number {
   return a.length - b.length;
 }
 
-/** The named version-line cutover: the unified product line
- *  v0.2.x follows the retired internal v2.20.x line, so a v0.2.x core ranks
- *  above every 2.20.x floor (major 0 / minor 2 compares as major 1000);
- *  v0.1.x and every other core compare as before. Delete this mapping
- *  together with .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x
- *  release is the current line anywhere (every deployed aihub and installed
- *  pf runs v0.2.x) and the floors are restated on the v0.2.x line. */
+/** The named version-line cutover: the unified product line — v0.2 and
+ *  every later minor of major 0 (v0.2.x, v0.3.x, …) — follows the retired
+ *  internal v2.20.x line, so such a core ranks above every 2.20.x (and
+ *  every other major-2) floor: major 0 with minor >= 2 compares as major
+ *  1000, keeping its own minor/patch order (v0.3.0 above v0.2.4); v0.1.x
+ *  and every other core compare as before. Delete this mapping together
+ *  with .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x release
+ *  is the current line anywhere (every deployed aihub and installed pf runs
+ *  the unified line) and the floors are restated on that line. */
 function versionLineRank(core: [number, number, number]): [number, number, number] {
-  return core[0] === 0 && core[1] === 2 ? [1000, core[1], core[2]] : core;
+  return core[0] === 0 && core[1] >= 2 ? [1000, core[1], core[2]] : core;
 }
 
 /** The SemVer precedence of two pf versions (sign of a - b), line-aware (a
- *  v0.2.x version ranks above every v2.20.x version, see versionLineRank):
+ *  version of v0.2 or a later minor of major 0 ranks above every v2.20.x
+ *  version, see versionLineRank):
  *  negative when `a` is below `b`, 0 when equal, positive when above. A
  *  leading `v` is tolerated; unparseable input answers null — never a guess. */
 export function comparePolyforgeVersions(a: string | null | undefined, b: string | null | undefined): number | null {
@@ -98,8 +101,8 @@ export function isPolyforgePrerelease(value: string | null | undefined): boolean
 }
 
 /** Non-blocking minimum-version hint (pure): SemVer 2.0 precedence
- * — the X.Y.Z cores, line-aware (see versionLineRank: a
- *  v0.2.x pf is newer than every 2.20.x floor), then a pre-release below its
+ * — the X.Y.Z cores, line-aware (see versionLineRank: a pf of v0.2 or a
+ *  later minor of major 0 is newer than every 2.20.x floor), then a pre-release below its
  *  core release and pre-release identifiers by comparePreRelease, so
  *  `v0.2.0-<name>.9` is below `v0.2.0-<name>.10` (leading `v` tolerated, the
  *  hint blocks nothing). Unparseable → false, never a guess —

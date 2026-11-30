@@ -1024,8 +1024,9 @@ heartbeat refreshes only its row's liveness, and that branch is deleted
 under the condition stated in
 [reference.md §4.3](design/polyforge-vnext/reference.md).
 
-A conversation is a permanent, append-only user-to-user history in
-aihub, direct or group. A direct conversation is the 1:1 history of a
+A conversation is an append-only user-to-user history in aihub, direct
+or group — no message is edited or removed; a direct conversation is
+permanent, and a group lives until its creator deletes it. A direct conversation is the 1:1 history of a
 user pair: the first message creates it and every later message reuses
 it. A group is named: its creator creates it with its first members,
 only the creator adds more (a newcomer starts with nothing unread), any

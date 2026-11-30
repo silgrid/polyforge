@@ -122,7 +122,7 @@ func TestSpawnPiSessionDirIsWhereTheLocatorLooks(t *testing.T) {
 	if got := LocateLiveTranscript(cfg.StepAgentSessionsDir(), capsuleDir, spawnAt); got != live {
 		t.Fatalf("LocateLiveTranscript = %q, want the session pi wrote into the spawn's session dir %q", got, live)
 	}
-	if got := LocateTranscript(cfg.StepAgentSessionsDir(), cfg.ClaudeConfigDir(), capsuleDir, spawnAt, "pi", ""); got != live {
+	if got := LocateTranscript(cfg.StepAgentSessionsDir(), ClaudeConfigDir(), capsuleDir, spawnAt, "pi", ""); got != live {
 		t.Fatalf("LocateTranscript(pi) = %q, want %q", got, live)
 	}
 	// another capsule's spawn gets its own dir: the store is shared by

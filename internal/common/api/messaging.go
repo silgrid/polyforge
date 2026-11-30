@@ -2,7 +2,8 @@ package api
 
 // messaging.go: the user-to-user messaging wire contract:
 // one direct conversation per user pair, named group conversations,
-// permanent append-only history, per-member read cursors, and the
+// append-only history (a direct conversation is permanent, a group lives
+// until its creator deletes it), per-member read cursors, and the
 // send/ack/group/analyze/prompt bodies.
 
 // Message text bound (bytes, UTF-8) — over it is CORE-413.

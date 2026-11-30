@@ -154,10 +154,10 @@ server-side schema history, release by release, is
 [upgrade.md](upgrade.md). The installer never downgrades: when the latest
 release is older than the installed pf it refuses in step 1, before
 anything changes, and says which pf the machine still runs. The one
-accepted older target is the named version-line cutover — any `v0.2.x`
-release of the unified product line over an installed `v2.20.x` pf (the
-retired internal line), so a `v2.20.x` machine still crosses after
-`v0.2.1` ships; `.polyforge/release.sh` cuts the first of them, `v0.2.0`,
+accepted older target is the named version-line cutover — any release of
+the unified product line (`v0.2.x`, `v0.3.x`, …) over an installed
+`v2.20.x` pf (the retired internal line), so a `v2.20.x` machine still
+crosses after `v0.2.1` or `v0.3.0` ships; `.polyforge/release.sh` cuts the first of them, `v0.2.0`,
 from a `v2.20.x` floor. Every other downgrade (`v0.2.2` → `v0.2.0`,
 `v2.20.22` → `v0.1.9`) stays refused. A suffixed release `vX.Y.Z-<name>.N`
 is ordered by SemVer precedence: a pre-release sorts below its core release

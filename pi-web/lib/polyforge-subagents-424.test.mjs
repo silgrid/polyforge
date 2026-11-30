@@ -1,5 +1,6 @@
 // the job detail's execution progress shows each subagent a
-// step ran — claude's sidecars (live under claude-config, or the capsule
+// step ran — claude's sidecars (live under the operator's
+// ~/.claude/projects — polyforge#292 —, or the capsule
 // copy beside the conversation's transcript), pi's recorded children
 // (session/<stem>/subagents/, written by the driver from the step's stdout)
 // — as an entry on its parent tool line: description, agent, state, times
@@ -11,7 +12,7 @@ import "#test-env";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJiti } from "jiti";
 
@@ -39,7 +40,14 @@ function capsule(t, wi) {
   return { work, root, dir, journal };
 }
 
-const claudeNativeDir = (root, dir) => join(root, "claude-config", "projects", lib.encodeClaudeProjectDir(dir));
+/** A claude step's native project dir: the operator's
+ *  ~/.claude/projects/<encoded capsule> (HOME is the test-env's temp home),
+ *  removed when the test ends. */
+function claudeNativeDir(t, dir) {
+  const native = join(homedir(), ".claude", "projects", lib.encodeClaudeProjectDir(dir));
+  t.after(() => rmSync(native, { recursive: true, force: true }));
+  return native;
+}
 const allTools = (lines) => lines.filter((line) => line.kind === "tool");
 
 /** The recorded claude run as a finished step: its transcript as the
@@ -82,9 +90,9 @@ test(" AC3/AC5: a claude step's Agent call carries its subagent — description,
   assert.ok(detail.tool.output.includes("SUBAGENT_PROBE_TOKEN_253"), "the recorded Read result");
 });
 
-test(" AC5: a running claude subagent is read live from claude-config, and a resumed spawn of the same session shows it once", async (t) => {
+test(" AC5: a running claude subagent is read live from ~/.claude/projects, and a resumed spawn of the same session shows it once", async (t) => {
   const c = capsule(t, "wi_sub424b");
-  const native = claudeNativeDir(c.root, c.dir);
+  const native = claudeNativeDir(t, c.dir);
   mkdirSync(join(native, SESSION, "subagents"), { recursive: true });
   cpSync(new URL("transcript.jsonl", CLAUDE), join(native, `${SESSION}.jsonl`));
   const sidecar = readFileSync(new URL(`subagents/${CLAUDE_AGENT}.jsonl`, CLAUDE), "utf8").split("\n").filter(Boolean);
@@ -112,6 +120,30 @@ test(" AC5: a running claude subagent is read live from claude-config, and a res
   assert.equal(done.length, 1);
   assert.equal(done[0].status, "done");
   assert.deepEqual(allTools(done[0].lines).map((line) => [line.tool.name, line.tool.status]), [["Read", "ok"]]);
+  // its tool call opens from the live sidecar like any other
+  const detail = await lib.readProgressToolDetail(c.root, c.dir, allTools(done[0].lines)[0].id);
+  assert.equal(detail.available, true);
+  assert.ok(detail.tool.output.includes("SUBAGENT_PROBE_TOKEN_253"), "the live sidecar's Read result");
+});
+
+test("polyforge#292: a claude sidecar directory under ~/.claude/projects that leads outside is never read, and the data root's claude-config is no source", async (t) => {
+  const c = capsule(t, "wi_sub424g");
+  const native = claudeNativeDir(t, c.dir);
+  mkdirSync(native, { recursive: true });
+  cpSync(new URL("transcript.jsonl", CLAUDE), join(native, `${SESSION}.jsonl`));
+  // the session's subagents dir is a link to a directory outside every root
+  const outside = mkdtempSync(join(tmpdir(), "pf-sub424-outside-"));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  cpSync(new URL("subagents/", CLAUDE), outside, { recursive: true });
+  mkdirSync(join(native, SESSION));
+  symlinkSync(outside, join(native, SESSION, "subagents"));
+  // the retired <data root>/claude-config location holds a complete copy
+  const retired = join(c.root, "claude-config", "projects", lib.encodeClaudeProjectDir(c.dir), SESSION, "subagents");
+  cpSync(new URL("subagents/", CLAUDE), retired, { recursive: true });
+  c.journal([{ step_id: "build", spawn_n: 1, started_at: "2026-11-02T02:01:02.000Z", harness: "claude", harness_session: SESSION, transcript: join(c.dir, "session", "not-yet.jsonl") }]);
+  const snapshot = await lib.readProgressSnapshot(c.root, c.dir, "wi_sub424g");
+  assert.ok(allTools(snapshot.lines).some((line) => line.tool.name === "Agent"), "the live session itself is read");
+  assert.equal(snapshot.lines.flatMap((line) => line.subagents ?? []).length, 0);
 });
 
 /** A pi step whose main transcript holds the recorded subagent call and

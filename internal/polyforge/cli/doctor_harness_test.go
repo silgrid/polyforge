@@ -46,27 +46,44 @@ func TestClaudeHarnessCheck(t *testing.T) {
 			h.SettingsEnv = map[string]string{"ANTHROPIC_AUTH_TOKEN": "unset", "ANTHROPIC_API_KEY": "set"}
 			return h
 		}()}, "pass", "ANTHROPIC_API_KEY set"},
-		{"no settings credential", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus { h := ok; h.SettingsEnv = nil; return h }()}, "warn", "no credential (ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN) in the claude-config settings.json env block"},
+		{"no settings credential", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus {
+			h := ok
+			h.SettingsEnv, h.ConfigRoot, h.CredentialsFile = nil, "/home/op/.claude", "absent"
+			return h
+		}()}, "warn", "no credential found in /home/op/.claude"},
+		// polyforge#292: the operator's OAuth login alone is a credential
+		{"oauth login only", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus {
+			h := ok
+			h.SettingsEnv, h.ConfigRoot, h.CredentialsFile = nil, "/home/op/.claude", "present"
+			return h
+		}()}, "pass", "OAuth login (.credentials.json) present"},
 		// env hygiene: the daemon's own ANTHROPIC_* never reach a claude
 		// step — a daemon-env token is no credential, a daemon-env
 		// BASE_URL no hazard; both are reported only
-		{"daemon env token only", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus { h := ok; h.SettingsEnv = nil; h.AuthTokenEnv = "set"; return h }()}, "warn", "claude steps do not inherit the daemon's ANTHROPIC_*"},
+		{"daemon env token only", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus { h := ok; h.SettingsEnv = nil; h.AuthTokenEnv = "set"; return h }()}, "warn", "do not inherit the daemon's ANTHROPIC_*"},
 		{"daemon env base url", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus { h := ok; h.BaseURLEnv = "set"; return h }()}, "pass", "daemon env (claude steps do not inherit it): ANTHROPIC_AUTH_TOKEN set, ANTHROPIC_API_KEY unset, ANTHROPIC_BASE_URL set"},
 		{"settings token set", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus {
 			h := ok
 			h.AuthTokenEnv = "unset"
 			h.SettingsEnv = map[string]string{"ANTHROPIC_AUTH_TOKEN": "set", "ANTHROPIC_BASE_URL": "set", "CLAUDE_CONFIG_DIR": "unset"}
 			return h
-		}()}, "pass", "claude-config settings.json env: ANTHROPIC_AUTH_TOKEN set"},
+		}()}, "pass", "settings.json env: ANTHROPIC_AUTH_TOKEN set"},
+		{"bash timeouts and permission facts", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus {
+			h := ok
+			h.SettingsEnv = map[string]string{"ANTHROPIC_AUTH_TOKEN": "set", "BASH_DEFAULT_TIMEOUT_MS": "set", "BASH_MAX_TIMEOUT_MS": "unset"}
+			h.SettingsPermissions = map[string]int{"deny": 2, "ask": 1}
+			return h
+		}()}, "pass", "BASH_DEFAULT_TIMEOUT_MS set, BASH_MAX_TIMEOUT_MS unset; settings.json permissions: deny 2, ask 1"},
 		{"dirs reported", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus {
 			h := ok
 			h.HarnessDirs = map[string]HarnessDir{
 				"step_agent":          {Path: "/r/step-agent", Exists: true},
 				"step_agent_sessions": {Path: "/r/step-agent-sessions", Exists: true},
-				"claude_config":       {Path: "/r/claude-config", Exists: false},
+				"claude_config":       {Path: "/home/op/.claude", Exists: false},
 			}
+			h.ConfigRoot = "/home/op/.claude"
 			return h
-		}()}, "pass", "harness dirs: step agent dir present, step agent sessions present, claude config dir missing"},
+		}()}, "pass", "harness dirs: step agent dir present, step agent sessions present, operator claude dir /home/op/.claude missing"},
 		{"oat+gateway", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus {
 			h := ok
 			h.SettingsWarning = "OAuth token (sk-ant-oat01-...) paired with a gateway BASE_URL — that combination is rejected"
@@ -74,9 +91,9 @@ func TestClaudeHarnessCheck(t *testing.T) {
 		}()}, "warn", "sk-ant-oat01"},
 		{"config dir override", steps, true, map[string]HarnessStatus{"claude": func() HarnessStatus {
 			h := ok
-			h.SettingsWarning = "the claude-config settings.json env block sets CLAUDE_CONFIG_DIR: remove it — the adapter hard-sets the step's config dir and the settings value overrides the adapter's"
+			h.SettingsWarning = "the env block of /home/op/.claude/settings.json sets CLAUDE_CONFIG_DIR: remove it — claude steps run on /home/op/.claude and the daemon reads their sessions there, while the env block value would move them"
 			return h
-		}()}, "warn", "overrides the adapter's"},
+		}()}, "warn", "sets CLAUDE_CONFIG_DIR: remove it"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -207,7 +224,7 @@ func TestDoctorCandidatePrefixAndClaudeTrigger(t *testing.T) {
 
 // TestW85DoctorClaudeOauthTokenCredential (polyforge#142, 85a2, review
 // r1#7): the setup-token credential the account page writes —
-// CLAUDE_CODE_OAUTH_TOKEN in the claude-config settings.json env block —
+// CLAUDE_CODE_OAUTH_TOKEN in the operator's ~/.claude/settings.json env block —
 // counts as the step's credential: a Cell configured only through the
 // account page's setup-token form must not be warned "no credential",
 // and the detail lists the key's fact. Expected from the ticket's Q3

@@ -31,6 +31,15 @@ export interface HarnessCapabilityFacts {
   credentialsFollowConfigRoot: boolean;
 }
 
+/** The operator's claude login as the account route's `claude auth
+ * status` read it — run as a daemon claude step would (polyforge#292): the
+ * logged-in fact (null when the status was unavailable) and the config dir
+ * claude answered for. */
+export interface OperatorClaudeLogin {
+  loggedIn: boolean | null;
+  configDirectory: string | null;
+}
+
 /** One pi step-status check of a model-credential source dir. */
 export interface PiStepCheck {
   sourceDir: string;
@@ -50,6 +59,10 @@ export interface AccountHarnessRow {
   source: string | null;
   sourceKind: string | null;
   credentialsFollow: boolean;
+  /** The credentials do not follow the config dir (claude on macOS: the
+   * OAuth login lives in the Keychain, so the credentials-file fact reads
+   * absent while logged in); the steps on this machine share that ~/.claude
+   * and use the login all the same (polyforge#292). */
   keychainHint: boolean;
   credentialKinds: { oauthToken: boolean; apiKey: boolean; gateway: boolean } | null;
   credentialsFile: "present" | "absent" | null;

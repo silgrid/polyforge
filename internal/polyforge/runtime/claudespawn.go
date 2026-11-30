@@ -52,17 +52,24 @@ package runtime
 //     `pf-msg-<spawn_n>-<n>` (messageCommandID), and sendClaudeMessage
 //     reads a lone `completed` as "not delivered".
 //
-// The step's Claude Code context is daemon-owned: <harness-root>/
-// claude-config is the config dir (its settings.json env block is the
-// single credential authority layer, polyforge#159 closeout #171), so
-// the daemon hard-sets CLAUDE_CONFIG_DIR there, and switches off
-// nonessential traffic (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1).
-// It also sets the Bash tool's per-call timeouts (BASH_DEFAULT_TIMEOUT_MS,
-// BASH_MAX_TIMEOUT_MS) from the supervision tool window, each only when
-// that settings.json env block does not carry the key itself
-// (claudeBashTimeoutEnv).
+// The step runs on the operator's default Claude Code config dir,
+// $HOME/.claude (ClaudeConfigDir, polyforge#292): the same harness, login
+// and settings as the operator's own sessions, with a clean context. The
+// daemon sets no CLAUDE_CONFIG_DIR (an inherited one is stripped), so the
+// step's claude resolves that dir from the HOME it inherits. The
+// settings.json env block applies to the step as it does to any session
+// (credential, BASE_URL, model aliases, proxies, BASH_* — and it
+// overrides the process env, an adapter switch below included: the
+// doctor warns about an env block that carries one,
+// ClaudeStepEnv). Of the other settings, permissions (deny/ask refuse
+// under dontAsk), sandbox, apiKeyHelper and the like apply as well.
+// The daemon also switches off nonessential traffic
+// (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1) and sets the Bash tool's
+// per-call timeouts (BASH_DEFAULT_TIMEOUT_MS, BASH_MAX_TIMEOUT_MS) from
+// the supervision tool window, each only when that settings.json env
+// block does not carry the key itself (claudeBashTimeoutEnv).
 // The daemon never injects a credential: none ride the environment or
-// argv — the harness's own settings.json provides them.
+// argv — claude reads the operator's env block or OAuth login itself.
 //
 // One profile in every auth mode (replacing polyforge#223's
 // --bare in token mode): the tools the session really has — Claude
@@ -70,12 +77,12 @@ package runtime
 // context.
 //   - --safe-mode starts with every customization off: CLAUDE.md, skills,
 //     installed plugins, hooks, MCP servers, custom commands and agents,
-//     output styles, workflows, and auto-memory with them; it reads the
-//     credential of either auth mode (a token in the settings.json env
-//     block, or the OAuth login in the config dir). Never --bare: Claude
-//     Code 2.1.319 under --bare offers Bash, Edit and Read whatever
-//     --tools names.
-//   - --setting-sources user: <claude-config>/settings.json is the only
+//     output styles, workflows, and auto-memory with them — the
+//     operator's own ones in ~/.claude included; it reads the credential
+//     of either auth mode (a token in the settings.json env block, or the
+//     OAuth login). Never --bare: Claude Code 2.1.319 under --bare offers
+//     Bash, Edit and Read whatever --tools names.
+//   - --setting-sources user: ~/.claude/settings.json is the only
 //     settings file read, so a capsule's .claude/settings.json or
 //     settings.local.json can neither redirect the endpoint the credential
 //     is sent to nor add env, permission rules or hooks.
@@ -101,8 +108,8 @@ package runtime
 // settings flags and the environment but keeps its own context flag and
 // has no tools (internal/polyforge/summarize).
 // The settings.json is still read at every spawn (fresh and --resume): one
-// that exists but is unreadable, is not JSON or has no `env` string map
-// refuses the spawn. The real init per profile is recorded and replayed by
+// that exists but is unreadable, is not JSON or carries an `env` that is
+// not a string map refuses the spawn (no `env` key is an empty block). The real init per profile is recorded and replayed by
 // w427_claude_step_tools_test.go, whose opt-in live probe re-records it.
 //
 // Clean step context (a functional requirement, not isolation): the
@@ -139,9 +146,10 @@ const ClaudeStepTools = "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent"
 // (see the header).
 const claudeIsolationSettings = `{"enabledPlugins":{"cc-plugin-agents-md@builtin":false}}`
 
-// ClaudeSettingsArgs answers the flags that make
-// <claude-config>/settings.json the only settings file a Claude Code
-// process the daemon spawns reads, with the built-in AGENTS.md loader off.
+// ClaudeSettingsArgs answers the flags that make the user
+// settings.json (~/.claude/settings.json) the only settings file a Claude
+// Code process the daemon spawns reads, with the built-in AGENTS.md
+// loader off.
 func ClaudeSettingsArgs() []string {
 	return []string{"--setting-sources", "user", "--settings", claudeIsolationSettings}
 }
@@ -168,12 +176,20 @@ const ClaudeNoInbox = "CLAUDE_CODE_HARBOR_KITE=0"
 
 // ClaudeIsolationEnv answers the environment switches every Claude Code
 // process the daemon spawns carries: no cross-session inbox, no background
-// tasks, no autoupdater, and no nonessential traffic (the "0" value is OFF
-// for everything CLAUDE_CONFIG_DIR-side, so the existence is the semantic —
-// see the WI ruling 5).
+// tasks, no autoupdater, and no nonessential traffic (the existence is
+// the semantic — see the WI ruling 5).
 func ClaudeIsolationEnv() []string {
 	return []string{ClaudeNoInbox, "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "DISABLE_AUTOUPDATER=1",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+}
+
+// ClaudeStepEnv answers the fixed switches of a claude step's
+// environment: ClaudeIsolationEnv, the startup-failure result record and
+// TodoWrite in place of the Tasks family. A settings.json env block
+// applies over the process env, so a key of these there with another
+// value overrides the step's switch — the doctor warns about it.
+func ClaudeStepEnv() []string {
+	return append(ClaudeIsolationEnv(), "CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1", "CLAUDE_CODE_ENABLE_TASKS=false")
 }
 
 // WithEnv answers env with every entry of a name adds sets dropped and adds
@@ -203,11 +219,12 @@ var ClaudeBackgroundTools = []string{
 }
 
 // ReadClaudeSettingsEnv reads the env block of <ccDir>/settings.json —
-// the one read shared by the claude spawner (auth mode) and the daemon's
-// doctor facts. ccDir "" (no harness root) or an absent file: nil, nil.
-// A file that exists but is unreadable, is not JSON or does not decode
-// into an `env` string map is an error naming the file; the error never
-// carries a value from the file.
+// the one read shared by the claude spawner (Bash timeouts), the lanes
+// and the daemon's doctor facts. ccDir "" (no HOME) or an absent file:
+// nil, nil; a file without an `env` key: an empty block. A file that
+// exists but is unreadable, is not JSON or whose `env` is not a string
+// map is an error naming the file; the error never carries a value from
+// the file.
 func ReadClaudeSettingsEnv(ccDir string) (map[string]string, error) {
 	if ccDir == "" {
 		return nil, nil
@@ -218,7 +235,7 @@ func ReadClaudeSettingsEnv(ccDir string) (map[string]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the claude-config settings.json is unreadable (%v)", err)
+		return nil, fmt.Errorf("the claude settings.json is unreadable (%v)", err)
 	}
 	var doc struct {
 		Env map[string]string `json:"env"`
@@ -226,12 +243,12 @@ func ReadClaudeSettingsEnv(ccDir string) (map[string]string, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		var syn *json.SyntaxError
 		if errors.As(err, &syn) {
-			return nil, fmt.Errorf("the claude-config settings.json %s does not parse as JSON (offset %d)", path, syn.Offset)
+			return nil, fmt.Errorf("the claude settings.json %s does not parse as JSON (offset %d)", path, syn.Offset)
 		}
-		return nil, fmt.Errorf("the claude-config settings.json %s does not parse into an `env` string map", path)
+		return nil, fmt.Errorf("the claude settings.json %s does not parse into an `env` string map", path)
 	}
 	if doc.Env == nil {
-		return nil, fmt.Errorf("the claude-config settings.json %s does not parse into an `env` block (no `env` key; `\"env\": {}` makes it tokenless)", path)
+		return map[string]string{}, nil
 	}
 	return doc.Env, nil
 }
@@ -283,7 +300,7 @@ func claudeBashTimeouts(toolWindow time.Duration, declared bool) (defTimeout, ma
 
 // claudeBashTimeoutEnv answers the Bash timeout variables the adapter
 // adds to a claude step's environment: each of the two only when the
-// claude-config settings.json env block does not carry that key (claude
+// operator's settings.json env block does not carry that key (claude
 // applies that block itself, so the operator's value wins and the
 // daemon never writes the file). Claude raises its max to the default
 // when the default is larger, so a default injected next to an
@@ -323,7 +340,7 @@ func (s *claudeSpawner) buildCmd(p SpawnParams) (*exec.Cmd, error) {
 	if !harness.ValidSessionID(p.HarnessSession) {
 		return nil, fmt.Errorf("runtime: claude spawn without a valid session id (%q)", p.HarnessSession)
 	}
-	settings, err := ReadClaudeSettingsEnv(s.cfg.ClaudeConfigDir())
+	settings, err := ReadClaudeSettingsEnv(ClaudeConfigDir())
 	if err != nil {
 		return nil, fmt.Errorf("runtime: claude spawn refused: %w", err)
 	}
@@ -344,18 +361,9 @@ func (s *claudeSpawner) buildCmd(p SpawnParams) (*exec.Cmd, error) {
 	cmd := exec.Command(s.bin(), args...)
 	cmd.Dir = p.CapsuleDir
 	additions := append([]string{"PF_WI_ID=" + p.WorkItemID, "PF_DAEMON_ID=" + s.cfg.MachineID},
-		ClaudeIsolationEnv()...)
-	additions = append(additions, "CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1", "CLAUDE_CODE_ENABLE_TASKS=false")
+		ClaudeStepEnv()...)
 	if s.cfg.DaemonSocket != "" {
 		additions = append(additions, "PF_DAEMON_SOCKET="+s.cfg.DaemonSocket)
-	}
-	// polyforge#171: the step's config dir is where its credentials live
-	// (claude-config/settings.json's env block — the single authority
-	// layer); the adapter hard-sets it and never injects a credential of
-	// its own. Only a real root redirects (a bare Config has no claude
-	// config dir; the step runs on whatever its own HOME resolves to).
-	if ccDir := s.cfg.ClaudeConfigDir(); ccDir != "" {
-		additions = append(additions, "CLAUDE_CONFIG_DIR="+ccDir)
 	}
 	// the Bash tool's timeouts follow the supervision tool window — the
 	// step's own when its lane declares one, then default = max — unless
@@ -369,18 +377,19 @@ func (s *claudeSpawner) buildCmd(p SpawnParams) (*exec.Cmd, error) {
 	additions = append(additions, stepEnvAdditions(s.cfg, p, s.bin())...)
 	// Zero credential injection (polyforge#171, closing out #159's three-layer blind spot):
 	// the adapter NEVER injects ANTHROPIC_AUTH_TOKEN or any other
-	// credential — the settings.json env block under claude-config is
-	// the single authority layer, applied by claude itself.
+	// credential — the operator's ~/.claude (its settings.json env block,
+	// or its OAuth login) is the credential, applied by claude itself.
 	// A daemon started from inside a Claude Code session inherits that
 	// session's CLAUDECODE / CLAUDE_CODE_* markers and switches; none of
 	// them may shape the step (clean context) — only the switches the
-	// adapter sets above. CLAUDE_CONFIG_DIR is stripped the same way: it
-	// is hard-set by the adapter (an operator env value would hijack the
-	// step's config dir and would duplicate the env entry).
+	// adapter sets above. CLAUDE_CONFIG_DIR is stripped the same way
+	// (polyforge#292): the step runs on $HOME/.claude, the one dir the
+	// daemon's locators read its native session from.
 	//
 	// ANTHROPIC_*: EVERY inherited ANTHROPIC_* is stripped too, so the
-	// `env` block of <claude-config>/settings.json is the ONLY source of
-	// a claude step's credential, endpoint and model defaults. Whatever
+	// `env` block of ~/.claude/settings.json is the ONLY environment
+	// source of a claude step's credential, endpoint and model defaults
+	// (the other credential is the operator's OAuth login). Whatever
 	// the daemon inherited (e.g. the tmux server's ANTHROPIC_BASE_URL /
 	// AUTH_TOKEN / MODEL of a human's session) must not reach a step, and
 	// a variable in the process env could otherwise override or add to

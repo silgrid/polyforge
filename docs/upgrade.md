@@ -1649,7 +1649,7 @@ server first (the v0.2.4 lease tables and routes), then the daemon:
 a daemon without the lease client refuses to open a declared interval,
 and the old capsules drained before the daemon upgrade never take one.
 
-## v0.2.5, group conversations: named groups beside direct messages (polyforge#288)
+## v0.3.0, group conversations: named groups beside direct messages (polyforge#288)
 
 Team messages gain groups. A group is a named conversation its creator
 creates with its first members (`pf msg group create --name <name>
@@ -1672,16 +1672,16 @@ Direct conversations are unchanged: the same rows, the same `pf msg
 send --to`, the same wire fields, still readable by an admin — a
 conversation row only adds `name` and `created_by`, on a group.
 
-The v0.2.5 window rebuilds AIHub's `conversations` table into the
-shape that admits the group kind (`deploy/sql/v0.2.5`, applied by
+The v0.3.0 window rebuilds AIHub's `conversations` table into the
+shape that admits the group kind (`deploy/sql/v0.3.0`, applied by
 `.polyforge/deploy.sh` inside the switch window as one transaction,
 run-once by its probe — `0` once the table carries `name` and
 `created_by`). Every direct row is copied unchanged; member rows,
 cursors and messages are not touched:
 
 ```sql
--- deploy/sql/v0.2.5/upgrade.sql — group conversations (polyforge#288).
-CREATE TABLE conversations_v025 (
+-- deploy/sql/v0.3.0/upgrade.sql — group conversations (polyforge#288).
+CREATE TABLE conversations_v030 (
   id         TEXT PRIMARY KEY,
   kind       TEXT NOT NULL DEFAULT 'direct' CHECK (kind IN ('direct','group')),
   direct_key TEXT UNIQUE,
@@ -1691,10 +1691,10 @@ CREATE TABLE conversations_v025 (
   CHECK ((kind = 'direct' AND direct_key IS NOT NULL AND name IS NULL AND created_by IS NULL)
       OR (kind = 'group' AND direct_key IS NULL AND name IS NOT NULL AND created_by IS NOT NULL))
 );
-INSERT INTO conversations_v025 (id, kind, direct_key, created_at)
+INSERT INTO conversations_v030 (id, kind, direct_key, created_at)
   SELECT id, kind, direct_key, created_at FROM conversations;
 DROP TABLE conversations;
-ALTER TABLE conversations_v025 RENAME TO conversations;
+ALTER TABLE conversations_v030 RENAME TO conversations;
 ```
 
 The script needs a connection with `foreign_keys` OFF — the deploy
@@ -1705,13 +1705,25 @@ the same window deletes the groups created in it — their messages,
 member rows and rows — and rebuilds the direct-only table with every
 direct row unchanged.
 
-Upgrade order: the AIHub server first, then `pf`. An old `pf` keeps
-working against the new server (its direct verbs and fields are
-unchanged, a group row only adds keys); a new `pf`'s group verbs
-against an old server fail with that server's refusal (the old send
-decoder refuses `conversation_id`, the group routes answer 404 or 405).
+Upgrade order: to use groups, the AIHub server first, then `pf` — a
+deploy that brings groups upgrades the AIHub before anyone runs a group
+verb. An old `pf` keeps working against the new server (its direct
+verbs and fields are unchanged, a group row only adds keys). A new
+`pf` may ship before its AIHub (v0.3.0's `pf` does, while the AIHub
+stays on v0.2.4): every direct verb works against the old server (`msg
+send --to`, `list` with or without `--conversation`, `ack`, `show`),
+and the group verbs fail explicitly with that server's refusal, exit 1,
+nothing written — `group create` `HTTP-405`, `members` and `group
+add|leave|delete` `HTTP-404`, `send --conversation` `CORE-400`
+(`unknown field "conversation_id"`); `pf` has no fallback, and nothing
+else in it (the daemon, its heartbeat, `pf watch`) depends on the new
+routes. The AIHub's own upgrade must be deployed at the release tag
+whose name is this directory's (`deploy/sql/v0.3.0`): `deploy.sh` runs
+the dirs in (running, target], so a pre-release target such as
+`v0.3.0-dev.N`, which sorts below `v0.3.0`, would skip it and start the
+new server on the old table.
 
-## v0.2.5, one workspace directory mapped by several Cells (polyforge#291)
+## v0.3.0, one workspace directory mapped by several Cells (polyforge#291)
 
 One directory may now be a `[workspace."<path>"]` of several Cells, as
 long as the projects each Cell maps there are disjoint: the invariant is
@@ -1732,9 +1744,11 @@ workspace strictly inside another Cell's, and one AIHub server. A
 write of a Cell's mapping (`pf config set|unset` of a `[workspace]`
 section in any Cell's file, `pf cell add --workspace`) that would add
 such a workspace conflict with another Cell's file on disk is refused
-DAEMON-409 before anything is written, and a reload of cli.toml whose
-mapping would conflict with a serving named Cell (a hand edit) is
-refused DAEMON-409 and applies nothing.
+DAEMON-409 before anything is written, and a reload of any Cell's file
+whose mapping would conflict with what another Cell serves now (a hand
+edit) is refused DAEMON-409 and applies nothing — a named Cell's add or
+repair over such a mapping leaves it invalid, and a named Cell is judged
+against the other Cells' files as well, the stricter refusing.
 
 Resolution changes with it: the cwd step of `--profile` → `PF_PROFILE`
 → cwd → default takes every Cell whose workspace holds the cwd, and in
@@ -1750,7 +1764,11 @@ nothing is sent; the old "several matches fall to default" is gone.
 every candidate Cell with a CELL column instead, `pf workflows --cwd`
 and `pf config workspace --cwd` answer the union with each project's
 Cell, and `pf init` writes the default memory_policy block into every
-Cell file mapping the directory. A caller that runs pf by argv (a
+Cell file mapping the directory. The session-start request `pf ops
+role interactive --if-unset` there asks every candidate Cell (the
+Claude Code hook and the pi extension report a failed request instead
+of swallowing it), and `pf ops end-session <project>#<seq>` picks the
+work item's Cell like the other work-item verbs. A caller that runs pf by argv (a
 workstation, a panel) passes `--profile` or a project, never the cwd
 alone. GET /profiles index rows gain `projects`.
 
@@ -1767,3 +1785,53 @@ restart the daemon, so no old `pf` resolves a shared directory to the
 default Cell. No configuration or database migration; an existing
 configuration keeps its meaning. Before downgrading to v0.2.4, split
 every shared directory (an older pf marks such a named Cell invalid).
+
+## v0.3.0, Claude steps use the operator's default Claude config (polyforge#292)
+
+Claude Code steps — and the claude task and summarize dispatches — now
+run on the operator's default Claude config dir, `~/.claude` of the
+daemon's user: the same login and `settings.json` the operator's own
+sessions use. The daemon no longer sets `CLAUDE_CONFIG_DIR` (an
+inherited one is stripped), and `<harness-root>/cells/<profile>/claude-config`
+is neither read nor written any more; a step's native session lands in
+`~/.claude/projects/<capsule path>/`. The step's context stays clean —
+the argv is unchanged (`--safe-mode`, `--setting-sources user`, the
+AGENTS.md plugin off, the tool allowlist), so the operator's
+`CLAUDE.md`, skills, plugins, hooks, MCP servers, custom commands and
+agents, output styles and auto-memory stay out of a step. What of
+`~/.claude/settings.json` does reach a step: its `env` block (over the
+step's environment), `permissions` (a deny or ask rule refuses the
+step's matching tool call), `sandbox`, `apiKeyHelper` and the like.
+
+`pf doctor`'s claude row judges `~/.claude`: a credential in its `env`
+block or an OAuth login there passes. It warns about an `env` block key
+that gives one of the adapter's own switches another value or sets
+`CLAUDE_CONFIG_DIR`, and about `sandbox.enabled`; it shows
+`BASH_DEFAULT_TIMEOUT_MS` / `BASH_MAX_TIMEOUT_MS` as set/unset (the
+operator's value still wins over the adapter's) and the `permissions`
+deny/ask rule counts. The `cells` object's claude facts name `~/.claude`
+(kind `operator`) for every Cell and gain `settings_permissions`.
+
+A named Cell no longer has a Claude credential of its own:
+`[model] source = "shared-default"` shares pi's credentials only, and
+Pi Web's account page writes only the `env` block of `~/.claude/settings.json`
+— its Cell targets and "reuse the interactive session's value" are gone
+(a request naming `targets` or `useInteractive` is refused).
+
+Upgrade:
+
+1. Before restarting the daemon, give `~/.claude` of the daemon's user
+   the steps' credential: `claude login`, or the `env` block of
+   `~/.claude/settings.json` (Pi Web's account page, or by hand — e.g.
+   the `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_BASE_URL` pair of
+   `<harness-root>/cells/default/claude-config/settings.json`). Then
+   run `pf doctor`.
+2. Optional, while no claude step runs: copy
+   `<harness-root>/cells/*/claude-config/projects/*` into
+   `~/.claude/projects/`, so a step resumed after the upgrade finds its
+   session. Without the copy a claude step that spans the upgrade starts
+   a new conversation once, its previous transcript as a read-only
+   reference.
+3. Once claude steps run, delete the old `claude-config` dirs — keep
+   them while a rollback to v0.2.4 is possible: v0.2.4 reads its claude
+   credentials there.

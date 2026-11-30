@@ -16,9 +16,12 @@ import { probePolyforgeVersion } from "./polyforge-status";
  * HTTP faces under `app/api/polyforge/messages/**` only degrade and answer.
  *
  * The sanitizers are the only passport off this module: a conversation keeps
- * id/kind/peer/peer_name/last_seq/unread/created_at (member-only, peer
- * derived from `members`, peer_name from exactly the peer's own
- * `member_names` key), a message keeps id/seq/text/about_wi/reply_to/created_at/mine
+ * id/kind/last_seq/unread/created_at (member-only) plus, for a direct one,
+ * peer/peer_name (peer derived from `members`, peer_name from exactly the
+ * peer's own `member_names` key) or, for a group, its own `name` and no
+ * peer at all — pi-web shows a group read-only and never sends into one
+ * (the send verb is `--to <user>` alone, and a group has no single peer),
+ * a message keeps id/seq/text/about_wi/reply_to/created_at/mine
  * (mine derived from `sender_id` and the server-side pf config user id) plus
  * its own optional conversation_id — the conversation the message lives in,
  * carried by a send's answer so its client can open that conversation
@@ -108,6 +111,7 @@ import {
   POLYFORGE_ANALYZE_MINIMUM_PF_VERSION,
   POLYFORGE_PROMPT_MINIMUM_PF_VERSION,
   buildProjectGroups,
+  isDirectConversation,
   isPolyforgeConversationId,
   normalizeProjectNames,
   isPolyforgeMessageId,
@@ -209,9 +213,15 @@ export interface PolyforgeSendInput {
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/** The send refusal of a body naming a conversation: pi-web addresses a
+ *  user (`to`) alone and never posts into a conversation by id, so a group
+ *  conversation stays read-only here (never a `--to <member>` stand-in). */
+export const GROUP_SEND_REFUSAL = "pi-web sends a direct message to one user (to) only: group conversations are read-only here — post to a group with `pf msg send --conversation <id>`";
+
 export function validateSendInput(raw: unknown): ValidationResult<PolyforgeSendInput> {
   if (!raw || typeof raw !== "object") return { ok: false, error: "invalid send body" };
-  const body = raw as { to?: unknown; text?: unknown; about_wi?: unknown; reply_to?: unknown };
+  const body = raw as { to?: unknown; text?: unknown; about_wi?: unknown; reply_to?: unknown; conversation?: unknown; conversation_id?: unknown };
+  if (body.conversation !== undefined || body.conversation_id !== undefined) return { ok: false, error: GROUP_SEND_REFUSAL };
   if (!isPolyforgeRecipient(body.to)) return { ok: false, error: "recipient must be a human user id" };
   if (typeof body.text !== "string" || !body.text.trim()) return { ok: false, error: "message text is required" };
   if (Buffer.byteLength(body.text, "utf8") > MESSAGE_TEXT_MAX_BYTES) {
@@ -309,8 +319,12 @@ function num(value: unknown): number {
 }
 
 /** One conversation row, filtered to the caller's own membership. `userId`
- *  comes from pf config on the server and never reaches the browser; the peer
- *  is derived from the raw `members` list, which itself never leaves. */
+ *  comes from pf config on the server and never reaches the browser; a
+ *  direct conversation's peer is derived from the raw `members` list, which
+ *  itself never leaves. A row without `kind` (an AIHub before groups) is
+ *  direct. A group (any non-direct kind) carries its own `name` and never a
+ *  peer: its members are many, and a peer would become a `--to <member>`
+ *  send address — a group reply turned into a private message. */
 export function sanitizeConversation(raw: unknown, userId = ""): PolyforgeConversation | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
@@ -327,6 +341,10 @@ export function sanitizeConversation(raw: unknown, userId = ""): PolyforgeConver
     unread: Math.max(0, Math.trunc(num(row.unread))),
     created_at: str(row.created_at),
   };
+  if (!isDirectConversation(conversation)) {
+    conversation.name = str(row.name);
+    return conversation;
+  }
   const peer = userId ? members.find((member) => member !== userId) : "";
   if (peer) {
     conversation.peer = peer;

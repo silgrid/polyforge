@@ -854,3 +854,83 @@ func TestDoctorContainerJudgmentIsTheOneHelper(t *testing.T) {
 		t.Fatal("the marker without the container file is never container-supervised")
 	}
 }
+
+// TestClaudeLayoutCheckBundleStationSkill: in the workstation's Bundle
+// layout (<state>/components/releases/<id>/{bin/pf, station/skills/polyforge})
+// a ~/.claude/skills/polyforge link to the station skill of the release
+// this pf runs from passes — through a symlinked path too — and
+// --fix-install-layout leaves it alone; a link to another release's
+// skill, or a pf outside a Bundle release, keeps the warn.
+func TestClaudeLayoutCheckBundleStationSkill(t *testing.T) {
+	t.Setenv("POLYFORGE_DATA_DIR", "")
+	oldSeed := workstationSeedRoot
+	workstationSeedRoot = t.TempDir()
+	t.Cleanup(func() { workstationSeedRoot = oldSeed })
+	releases := filepath.Join(t.TempDir(), "components", "releases")
+	release := func(id string) (pf, skill string) {
+		t.Helper()
+		root := filepath.Join(releases, id)
+		skill = filepath.Join(root, "station", "skills", "polyforge")
+		for _, d := range []string{filepath.Join(root, "bin"), skill} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pf = filepath.Join(root, "bin", "pf")
+		for _, f := range []string{pf, filepath.Join(skill, "SKILL.md")} {
+			if err := os.WriteFile(f, []byte("x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return pf, skill
+	}
+	curPf, curSkill := release("11111111-1111-4111-8111-111111111111")
+	_, oldSkill := release("22222222-2222-4222-8222-222222222222")
+	running := func(exe string) {
+		old := pfExecutable
+		pfExecutable = func() (string, error) { return exe, nil }
+		t.Cleanup(func() { pfExecutable = old })
+	}
+	link := func(t *testing.T, target string) string {
+		t.Helper()
+		home := displayHome(t, "-", "")
+		dir := filepath.Join(home, ".claude", "skills")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(dir, "polyforge")); err != nil {
+			t.Fatal(err)
+		}
+		return home
+	}
+	t.Run("the running release's station skill passes, and the fix leaves it", func(t *testing.T) {
+		// pf reached through a symlink on PATH (~/.local/bin/pf -> the release's bin/pf)
+		onPath := filepath.Join(t.TempDir(), "pf")
+		if err := os.Symlink(curPf, onPath); err != nil {
+			t.Fatal(err)
+		}
+		running(onPath)
+		home := link(t, curSkill)
+		for _, fix := range []bool{false, true} {
+			c := claudeLayoutCheck(home, fix)
+			if c.Status != "pass" || !strings.Contains(c.Detail, "workstation Bundle release") {
+				t.Fatalf("fix=%v: got %s %q, want the Bundle pass", fix, c.Status, c.Detail)
+			}
+		}
+		if got, _ := os.Readlink(filepath.Join(home, ".claude", "skills", "polyforge")); got != curSkill {
+			t.Fatalf("--fix-install-layout repointed the Bundle link to %q", got)
+		}
+	})
+	t.Run("another release's skill warns", func(t *testing.T) {
+		running(curPf)
+		if c := claudeLayoutCheck(link(t, oldSkill), false); c.Status != "warn" || !strings.Contains(c.Detail, "links to") {
+			t.Fatalf("got %s %q, want the link-elsewhere warn", c.Status, c.Detail)
+		}
+	})
+	t.Run("a pf outside a Bundle release keeps the warn", func(t *testing.T) {
+		running(filepath.Join(t.TempDir(), "pf"))
+		if c := claudeLayoutCheck(link(t, curSkill), false); c.Status != "warn" {
+			t.Fatalf("got %s %q, want warn: this pf is not that release's", c.Status, c.Detail)
+		}
+	})
+}

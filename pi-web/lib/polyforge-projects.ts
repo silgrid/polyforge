@@ -17,11 +17,11 @@ import { polyforgePfBin } from "./polyforge-pf-bin";
  *   v0.2.1 move (the repo rule: no compat code without a deletion
  *   condition) — DELETE IT when the oldest pf this pi-web supports is
  *   v0.2.1 (the pf binary `0.2.1`, the first release whose `projects
- *   get` answers carry `status`; the v0.2.x product line's pf versions
- *   are 0.2.x — see .polyforge/deploy.sh's VLINE_AWK and
- *   lib/polyforge-detect.ts's versionLineRank); until then it keeps the
- *   view readable against a v0.2.0 pf, whose projects are all active by
- *   construction (the only state a pre-v0.2.1 database can hold).
+ *   get` answers carry `status`; the unified product line's pf versions
+ *   are v0.2 and later minors of major 0 — see .polyforge/deploy.sh's
+ *   VLINE_AWK and lib/polyforge-version.ts's versionLineRank); until then
+ *   it keeps the view readable against a v0.2.0 pf, whose projects are all
+ *   active by construction (the only state a pre-v0.2.1 database can hold).
  * The one write:
  * - `pf --json projects restore <p>` — the reversible door; a failure
  *   throws pf's typed failure (capped), the route answers it as the

@@ -120,21 +120,36 @@ func TestWatchTranscriptTextForm(t *testing.T) {
 func TestWatchTranscriptUsageErrors(t *testing.T) {
 	d := newTranscriptDaemon(t, sampleTranscript())
 	for _, tc := range []struct {
-		args []string
-		want string
+		args  []string
+		want  string
+		typed bool // the transcript refusals are DAEMON-400, as watch.md documents
 	}{
-		{[]string{"watch", "wi_1", "--once", "--step", "build"}, "--step belongs to --transcript"},
-		{[]string{"watch", "wi_1", "--once", "--limit", "5"}, "--limit belongs to --transcript"},
-		{[]string{"watch", "wi_1", "--transcript", "--artifact", "plan.md"}, "--artifact belongs to the snapshot read"},
-		{[]string{"watch", "wi_1", "--transcript", "--demand"}, "--demand"},
-		{[]string{"watch", "wi_1", "--transcript", "--spawn", "2", "--round", "1"}, "not both"},
-		{[]string{"watch", "wi_1", "--transcript", "--limit", "0"}, "--limit 0 is out of range"},
-		{[]string{"watch", "wi_1", "--transcript", "--max-chars", "70000"}, "--max-chars 70000 is out of range"},
-		{[]string{"watch", "wi_1", "--transcript", "--round", "0"}, "--round 0 is out of range"},
+		{[]string{"watch", "wi_1", "--once", "--step", "build"}, "--step belongs to --transcript", true},
+		{[]string{"watch", "wi_1", "--once", "--limit", "5"}, "--limit belongs to --transcript", true},
+		{[]string{"watch", "wi_1", "--transcript", "--artifact", "plan.md"}, "--artifact belongs to the snapshot read", true},
+		{[]string{"watch", "wi_1", "--transcript", "--demand"}, "--demand", false},
+		{[]string{"watch", "wi_1", "--transcript", "--spawn", "2", "--round", "1"}, "not both", true},
+		{[]string{"watch", "wi_1", "--transcript", "--limit", "0"}, "--limit 0 is out of range", true},
+		{[]string{"watch", "wi_1", "--transcript", "--max-chars", "70000"}, "--max-chars 70000 is out of range", true},
+		{[]string{"watch", "wi_1", "--transcript", "--round", "0"}, "--round 0 is out of range", true},
 	} {
 		code, _, stderr := runPf(t, d.env(t), tc.args...)
 		if code != 1 || !strings.Contains(stderr, tc.want) {
 			t.Errorf("%v: code=%d stderr=%q, want a usage error naming %q", tc.args, code, stderr, tc.want)
+		}
+		if tc.typed && !strings.Contains(stderr, "pf: DAEMON-400: ") {
+			t.Errorf("%v: stderr=%q, want the typed DAEMON-400 refusal", tc.args, stderr)
+		}
+	}
+	// --json: the refusal is the typed envelope on stderr, not the human line.
+	for _, args := range [][]string{
+		{"--json", "watch", "wi_1", "--transcript", "--spawn", "1", "--step", "a"},
+		{"watch", "wi_1", "--transcript", "--json", "--limit", "0"},
+	} {
+		code, _, stderr := runPf(t, d.env(t), args...)
+		var env struct{ Code, Detail string }
+		if code != 1 || json.Unmarshal([]byte(stderr), &env) != nil || env.Code != "DAEMON-400" || env.Detail == "" {
+			t.Errorf("%v: code=%d stderr=%q, want one DAEMON-400 JSON envelope", args, code, stderr)
 		}
 	}
 	if qs, _ := d.calls(); len(qs) != 0 {

@@ -71,32 +71,30 @@ package runtime
 // step-agent-sessions/<dashified-capsule-dir> (piSessionDir) and the
 // runtime's transcript locator scans that same directory.
 //
-// polyforge#171 — the harness-root map: all three harness state dirs
-// derive from ONE root (Config.HarnessRoot, resolved as --harness-root
-// — else cli.toml [daemon] harness_root — > DataDir):
+// polyforge#171 — the harness-root map: the harness state dirs derive
+// from ONE root (Config.HarnessRoot, resolved as --harness-root — else
+// cli.toml [daemon] harness_root — > DataDir):
 //
 // <harness-root>/step-agent           the dedicated pi step agent dir
 // <harness-root>/step-agent-sessions  the pi steps' session store
-// <harness-root>/claude-config        claude's config dir: settings.json
-//                                     (the single credential authority
-//                                     layer), projects/, debug/
 // <harness-root>/summarize-cwd        the summarize lane's one-shot
 //                                     dispatch working dir (empty,
 //                                     daemon-owned: no project settings
 //                                     a harness could pick up)
 //
-// What unifies is WHERE, not the shapes inside: the pi dirs keep their
-// enumerated-minimal-set/sibling logic, and the claude-config dir rides
-// claude's own env semantics (its settings env block, its per-cwd
-// projects/). Only a real root redirects: on a bare Config (unit
-// tests) the derivations answer the un-homed relative paths exactly as
-// they did under the pre-#171 data-dir map.
+// Claude Code has no dir under the root (polyforge#292): a claude step
+// runs on the operator's default Claude config dir, $HOME/.claude
+// (ClaudeConfigDir) — the same login and settings.json env block the
+// operator's own sessions use, its native sessions under projects/.
+// Only a real root redirects the pi dirs: on a bare Config (unit tests)
+// the derivations answer the un-homed relative paths exactly as they
+// did under the pre-#171 data-dir map.
 
 import (
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
@@ -107,7 +105,6 @@ import (
 const (
 	StepAgentDirName         = "step-agent"
 	StepAgentSessionsDirName = "step-agent-sessions"
-	ClaudeConfigDirName      = "claude-config"
 	SummarizeCwdDirName      = "summarize-cwd"
 )
 
@@ -149,19 +146,27 @@ func (c *Config) SummarizeCwdDir() string {
 	return filepath.Join(c.HarnessRoot, SummarizeCwdDirName)
 }
 
-// ClaudeConfigDir answers the step processes' Claude Code config dir:
-// <harness-root>/claude-config — where the settings.json env block is
-// the single credential authority layer (polyforge#171) and the
-// native claude session files land under projects/<dashed cwd>/.
-// Only a real root redirects: a bare Config (unit tests)
-// answers "", so neither the spawner injects CLAUDE_CONFIG_DIR nor a
-// locator consults a wrong path.
-func (c *Config) ClaudeConfigDir() string {
-	root := c.HarnessRoot
-	if root == "" {
-		return ""
+// ClaudeConfigDir answers the Claude Code config dir of every claude
+// process the daemon spawns (steps, tasks, summarize dispatches): the
+// operator's default one, $HOME/.claude of the daemon process
+// (polyforge#292). The children inherit that HOME and never a
+// CLAUDE_CONFIG_DIR (the spawners strip it), so claude resolves the
+// same dir: its settings.json env block and OAuth login are the
+// credential, its projects/<dashed cwd>/ holds the native sessions the
+// locators read. A daemon without HOME resolves the account's home from
+// the password database, as the claude child does (Node's os.homedir()),
+// so the locators read the dir claude writes; neither: "" (no locator
+// consults a guessed path).
+func ClaudeConfigDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		u, uerr := user.Current()
+		if uerr != nil || u.HomeDir == "" {
+			return ""
+		}
+		home = u.HomeDir
 	}
-	return filepath.Join(root, ClaudeConfigDirName)
+	return filepath.Join(home, ".claude")
 }
 
 // OperatorAgentDirDefault is the default source of the minimal set: the
@@ -497,46 +502,5 @@ func (c *Config) refreshStepAgentDir() error {
 // runtime's own copy; the daemon needs the filled values — the operator
 // agent dir and the harness-root map — before it starts the
 // runtime, to sync the dedicated directory at daemon start and to own
-// the harness-root map the Dir() derivations sell (and so a locator
-// consults the same claude-config dir the spawner sets).
+// the harness-root map the Dir() derivations sell.
 func (c *Config) FillDefaults() { c.fill() }
-
-// ShareClaudeEnv copies ONLY the `env` block of the claude settings file
-// src into dstDir/settings.json (a Cell sharing the default Cell's model
-// credentials): every other key of src — permissions, hooks, plugins,
-// private settings — stays out, and the other keys already in the
-// destination are kept. A missing src or one without an env block shares
-// nothing (nothing is written). Atomic write, 0600.
-func ShareClaudeEnv(src, dstDir string) error {
-	raw, err := os.ReadFile(src)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var in map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return fmt.Errorf("%s: %w", src, err)
-	}
-	env, ok := in["env"]
-	if !ok {
-		return nil
-	}
-	dst := filepath.Join(dstDir, "settings.json")
-	out := map[string]json.RawMessage{}
-	if cur, err := os.ReadFile(dst); err == nil {
-		if err := json.Unmarshal(cur, &out); err != nil {
-			return fmt.Errorf("%s: %w", dst, err)
-		}
-	}
-	out["env"] = env
-	blob, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dstDir, 0o700); err != nil {
-		return err
-	}
-	return atomicfile.Write(dst, append(blob, '\n'), 0o600)
-}

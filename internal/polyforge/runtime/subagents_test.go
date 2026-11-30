@@ -1,7 +1,7 @@
 package runtime
 
 // subagents_test.go: — a claude step's subagent sidecars
-// (<claude-config>/projects/<cwd>/<uuid>/subagents/agent-*.jsonl and
+// (~/.claude/projects/<cwd>/<uuid>/subagents/agent-*.jsonl and
 // .meta.json) ride the main session's sync into the capsule, beside the
 // capsule transcript that first holds the conversation
 // (session/session-<token>/subagents/), so a resumed dispatch never
@@ -65,7 +65,7 @@ func TestSyncSubagentTranscriptsClaude(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(capDir, capsule.DirSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	configDir := filepath.Join(root, "claude-config")
+	configDir := filepath.Join(root, ".claude")
 	native := nativeSidecars(t, configDir, capDir, testSession, map[string]string{
 		"agent-a01.jsonl":     "{\"type\":\"user\",\"isSidechain\":true}\n",
 		"agent-a01.meta.json": `{"description":"read note","toolUseId":"toolu_1","finished":false}`,
@@ -101,7 +101,7 @@ func TestSyncSubagentTranscriptsClaude(t *testing.T) {
 		}
 	}
 
-	// the native sidecars are gone (claude-config pruned): the capsule
+	// the native sidecars are gone (~/.claude pruned): the capsule
 	// copies stay; a second native session of the job gets its own dir
 	if err := os.RemoveAll(native); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestSyncSubagentTranscriptsRefusesForgedLines(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(capDir, capsule.DirSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	configDir := filepath.Join(root, "claude-config")
+	configDir := filepath.Join(root, ".claude")
 	nativeSidecars(t, configDir, capDir, testSession, map[string]string{"agent-a01.jsonl": "{}\n"})
 	outside := filepath.Join(root, "outside", "session-x.jsonl")
 	forged := claudeLine(capDir, "fp", testSession, false)
@@ -156,7 +156,7 @@ func TestSyncLiveTranscriptCarriesClaudeSubagents(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(capDir, capsule.DirSession), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	configDir := filepath.Join(root, "claude-config")
+	configDir := claudeHome(t) // the seal sync reads the operator's ~/.claude (polyforge#292)
 	mainNative := filepath.Join(configDir, "projects", harness.ClaudeProjectDirName(capDir), testSession+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(mainNative), 0o755); err != nil {
 		t.Fatal(err)

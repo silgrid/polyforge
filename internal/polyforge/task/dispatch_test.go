@@ -154,9 +154,11 @@ func TestExecRunnerReadOnlyToolProfile(t *testing.T) {
 func TestTaskEnvStripsMarkersAndCredentials(t *testing.T) {
 	env := taskEnv([]string{"PF_WI_ID=x", "PF_DAEMON_ID=other", "AIHUB_KEY=s", "ANTHROPIC_API_KEY=s",
 		"PI_CODING_AGENT_DIR=/inherited-agent", "CLAUDE_CONFIG_DIR=/h/.claude", "PATH=/bin", "HOME=/h"},
-		"task_1", "d", "/sock", "/claude-config", "/step-agent")
+		"task_1", "d", "/sock", "/step-agent")
 	j := strings.Join(env, "\n")
-	for _, bad := range []string{"PF_WI_ID", "PF_DAEMON_ID=other", "AIHUB_KEY", "ANTHROPIC_API_KEY", "PI_CODING_AGENT_DIR=/inherited-agent", "CLAUDE_CONFIG_DIR=/h/.claude"} {
+	// no CLAUDE_CONFIG_DIR at all: a claude task runs on the operator's
+	// $HOME/.claude like a step (polyforge#292)
+	for _, bad := range []string{"PF_WI_ID", "PF_DAEMON_ID=other", "AIHUB_KEY", "ANTHROPIC_API_KEY", "PI_CODING_AGENT_DIR=/inherited-agent", "CLAUDE_CONFIG_DIR"} {
 		if strings.Contains(j, bad) {
 			t.Fatalf("env leaks %s: %v", bad, env)
 		}
@@ -164,7 +166,7 @@ func TestTaskEnvStripsMarkersAndCredentials(t *testing.T) {
 	// HOME is the daemon user's own: a task agent's filesystem trust equals a
 	// session agent's (owner ruling 2026-10-26).
 	for _, want := range []string{"PATH=/bin", "HOME=/h", "PF_TASK_ID=task_1", "PF_DAEMON_ID=d",
-		"PF_DAEMON_SOCKET=/sock", "CLAUDE_CONFIG_DIR=/claude-config", "PI_CODING_AGENT_DIR=/step-agent"} {
+		"PF_DAEMON_SOCKET=/sock", "PI_CODING_AGENT_DIR=/step-agent"} {
 		if !strings.Contains(j, want) {
 			t.Fatalf("env missing %s in %v", want, env)
 		}

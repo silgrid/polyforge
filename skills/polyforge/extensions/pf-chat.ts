@@ -13,7 +13,9 @@
 //      another machine is the human's explicit act; `--if-unset` leaves a
 //      role an operator chose explicitly alone — the daemon keeps that choice
 //      across restarts — so `pf ops role runner` is not undone by the next
-//      session start). A refusal is ignored.
+//      session start). In a directory several Cells map, pf asks each of
+//      those Cells. A refusal is not fatal but not silent: one warning
+//      line naming pf's error is shown through the session's notify.
 // One attempt per session start; there is no retry loop.
 //
 // What it no longer does: it used to give the session a polyforge chat id
@@ -28,7 +30,7 @@
 // Step agents never load this file (the daemon runs them against its own
 // agent dir, without the user's packages); PF_WI_ID below is the second
 // fence.
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const ENSURE_MS = 40000;
 const ROLE_MS = 15000;
@@ -39,20 +41,24 @@ export default function (pi: ExtensionAPI) {
   if (process.env.PF_WI_ID) return;
   let running = false;
 
-  async function ensureThenRole() {
+  async function ensureThenRole(ctx: ExtensionContext | undefined) {
     try {
       const res = await pi.exec("pf", ["daemon", "ensure", "--timeout", "30s"], { timeout: ENSURE_MS });
       if (res.code !== 0) return;
-      await pi.exec("pf", ["ops", "role", "interactive", "--if-unset"], { timeout: ROLE_MS });
+      const role = await pi.exec("pf", ["ops", "role", "interactive", "--if-unset"], { timeout: ROLE_MS });
+      if (role.code !== 0) {
+        const why = `${role.stderr || ""}${role.stdout || ""}`.trim().replace(/\s+/g, " ").slice(0, 400) || `exit ${role.code}`;
+        ctx?.ui?.notify?.(`polyforge: pf ops role interactive --if-unset failed, the interactive role was not requested: ${why}`, "warning");
+      }
     } catch {
-      // pf missing or the daemon unreachable: nothing to do
+      // pf missing, or the session's UI gone: nothing more to do
     }
   }
 
-  pi.on("session_start", async () => {
+  pi.on("session_start", async (_event, ctx) => {
     if (running) return; // a previous session start's attempt is still in flight
     running = true;
-    void ensureThenRole().finally(() => {
+    void ensureThenRole(ctx).finally(() => {
       running = false;
     }); // not awaited: never delays the session
   });

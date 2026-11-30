@@ -316,6 +316,12 @@ func (h *Host) applyProfile(profile string) (*cli.ConfigReloadResponse, error) {
 		}
 	}
 	if ne.d != nil {
+		// LoadHostSet judged the files; the Cells serve their live mappings
+		if why := h.mappingConflict(profile, ne.d.plan()); why != "" {
+			ne.d, ne.invalid = nil, "its [workspace] mapping conflicts with a serving Cell — "+why
+		}
+	}
+	if ne.d != nil {
 		if err := h.startCell(ne); err != nil {
 			ne.d, ne.invalid = nil, fmt.Sprintf("load failure: %v", err)
 		}

@@ -30,10 +30,11 @@
 # release is v0.2.0. While origin carries no v0.2.0 and the floor is a v2.20.x
 # tag (or the public v0.1.x floor), the next version is exactly v0.2.0
 # (not a patch of that floor); once
-# v0.2.0 is on origin, the floor is the highest tag of the v0.2 line, so the
-# retired, numerically higher tags never decide a version again. Every other
-# floor patch-bumps as before. --verify judges a v0.2.x tag inside its own
-# line and, for v0.2.0 alone, takes the highest retired v2.20.x tag as the
+# v0.2.0 is on origin, the floor is the highest tag of the unified line
+# (v0.2.x, v0.3.x, ...: major 0, minor >= 2), so the retired, numerically
+# higher tags never decide a version again and a v0.3.0 on origin moves the
+# floor past every v0.2.x. Every other floor patch-bumps as before. --verify
+# judges a unified-line tag inside that line and, for v0.2.0 alone, takes the highest retired v2.20.x tag as the
 # previous release (public v0.1.x when there is no retired internal tag). This is rollback-safe transition code: delete the
 # CUTOVER_* constants and their branches once no v2.20.x release is the
 # current line anywhere (every deployed aihub and installed pf runs v0.2.x),
@@ -351,7 +352,8 @@ SUFFIX=""; UPSTREAM=""; ULS=""; TAG_RE="$SEMVER_RE"
 CUTOVER_FROM='v2.20.'   # the retired internal line's tag prefix
 CUTOVER_PUBLIC_FROM='v0.1.' # the public baseline's pre-unification line
 CUTOVER_TAG='v0.2.0'    # the unified product line's first release
-CUTOVER_LINE='v0.2.'    # the line CUTOVER_TAG opens
+# the line CUTOVER_TAG opens: v0.2.x, v0.3.x, ... (major 0, minor >= 2)
+CUTOVER_LINE_RE='^v0\.([2-9]|[1-9][0-9]+)\.'
 # GitHub rejects a release body over 125000 characters (gh release create
 # fails on it); counted in BYTES here - under UTF-8 that is the character
 # count or more, the conservative side - and always before the version is
@@ -583,7 +585,7 @@ rank_against() {
   NOTGT=""; OTHERS=0; HIGH=""
   _cmp=$(printf '%s\n' "$1" | grep -vx "$2" || true)
   if [ -z "$SUFFIX" ]; then
-    case "$2" in "$CUTOVER_LINE"*) _cmp=$(printf '%s\n' "$_cmp" | awk -v p="$CUTOVER_LINE" 'index($0, p) == 1' || true) ;; esac
+    if printf '%s\n' "$2" | grep -Eq "$CUTOVER_LINE_RE"; then _cmp=$(printf '%s\n' "$_cmp" | grep -E "$CUTOVER_LINE_RE" || true); fi
   fi
   for _t in $_cmp; do
     OTHERS=$((OTHERS + 1))
@@ -980,7 +982,7 @@ case "$(printf '%s\n' "$HEADTAGS" | grep -c . || true)" in
       # version = bump(max semver of the ORIGIN tags); local tags are ignored.
       # After the cutover the floor is the highest tag of the cutover line.
       if printf '%s\n' "$RT" | grep -qx "$CUTOVER_TAG"; then
-        FLOOR=$(printf '%s\n' "$RT" | awk -v p="$CUTOVER_LINE" 'index($0, p) == 1' | tail -1)
+        FLOOR=$(printf '%s\n' "$RT" | grep -E "$CUTOVER_LINE_RE" | tail -1)
       else
         FLOOR=$(printf '%s\n' "$RT" | tail -1)
       fi

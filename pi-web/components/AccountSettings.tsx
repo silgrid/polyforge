@@ -6,16 +6,15 @@
 // default」、配置根、凭据是否跟随配置目录（the keychain hint, AC7）、步骤能
 // 否使用及原因 — all read through the account route (one cached doctor
 // read, Q8). Claude's pane adds the credential form (AC6: the value lands
-// in the native env block of the interactive session and the checked
-// Cells; 沿用交互会话的值 is a server-side copy, the value never passes
-// through the browser) and the 「打开终端」 buttons (AC3): a declared login
+// in the native env block of the operator's ~/.claude/settings.json, the
+// one config dir the interactive session and every Cell's claude steps
+// share — polyforge#292) and the 「打开终端」 buttons (AC3): a declared login
 // command runs in a one-shot terminal embedded here (Q5: not a workspace
 // shell, never in the restore list, gone when it ends). No credential
 // value is ever displayed: the route answers set/unset only.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { AccountCellRow, AccountHarnessRow } from "@/lib/harness/account-rows";
-import { accountTargetName } from "@/lib/settings-display-names";
 import { serverErrorText } from "@/lib/server-error";
 import type { HarnessLoginCommand } from "@/lib/harness/concepts";
 import {
@@ -180,7 +179,7 @@ export function AccountHarnessPane({ harness, read, capabilities, onOpenLoginTer
           )
         ))}
       </section>
-      {harness === "claude" && <ClaudeCredentialForm cells={read?.cells ?? []} onSave={onSaveCredentials} />}
+      {harness === "claude" && <ClaudeCredentialForm onSave={onSaveCredentials} />}
     </div>
   );
 }
@@ -222,26 +221,20 @@ export function AccountClaudeCard({ claude, loaded = true }: { claude: AccountRe
   );
 }
 
-/** The claude credential form (AC6). Pure render: the shell posts. */
-export function ClaudeCredentialForm({ cells, onSave }: {
-  cells: AccountCellRow[];
+/** The claude credential form (AC6): one target, the operator's
+ *  ~/.claude/settings.json. Pure render: the shell posts. */
+export function ClaudeCredentialForm({ onSave }: {
   onSave?: (body: Record<string, unknown>) => void;
 }) {
   const { t } = useI18n();
   const [kind, setKind] = useState<CredentialKind>("api-key");
   const [value, setValue] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
-  const [useInteractive, setUseInteractive] = useState(false);
-  const [targets, setTargets] = useState<string[]>([]);
-  const allTargets = useMemo(() => ["interactive", ...cells.map((cell) => cell.profile)], [cells]);
-  const effective = targets.length > 0 ? targets : allTargets;
   const save = useCallback(() => {
-    const body: Record<string, unknown> = { kind, targets: effective };
-    if (useInteractive) body.useInteractive = true;
-    else body.value = value;
+    const body: Record<string, unknown> = { kind, value };
     if (kind === "gateway") body.baseUrl = baseUrl;
     onSave?.(body);
-  }, [kind, effective, useInteractive, value, baseUrl, onSave]);
+  }, [kind, value, baseUrl, onSave]);
   return (
     <section className="settings-general-section" data-account-card="credential-form">
       <h3 className="settings-general-heading">{t("settings.accountCredentialForm")}</h3>
@@ -253,9 +246,9 @@ export function ClaudeCredentialForm({ cells, onSave }: {
             {CREDENTIAL_KINDS.map((entry) => <option key={entry.id} value={entry.id}>{t(entry.labelKey)}</option>)}
           </select>
         </label>
-        <label data-account-value={useInteractive ? "hidden" : "required"}>
+        <label>
           <span>{t("settings.accountCredentialValue")}</span>
-          <input type="password" data-account-field="value" value={value} onChange={(event) => setValue(event.target.value)} disabled={useInteractive} autoComplete="off" />
+          <input type="password" data-account-field="value" value={value} onChange={(event) => setValue(event.target.value)} autoComplete="off" />
         </label>
         {kind === "gateway" && (
           <label>
@@ -263,32 +256,6 @@ export function ClaudeCredentialForm({ cells, onSave }: {
             <input type="text" data-account-field="base-url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
           </label>
         )}
-        <label className="settings-account-checkbox">
-          <input type="checkbox" data-account-field="use-interactive" checked={useInteractive} onChange={(event) => setUseInteractive(event.target.checked)} />
-          <span>{t("settings.accountUseInteractive")}</span>
-        </label>
-        <fieldset>
-          <legend>{t("settings.accountTargets")}</legend>
-          <p className="settings-general-description">{t("settings.accountSharedDefaultNote")}</p>
-          {allTargets.map((target) => {
-            // Display name first (`交互会话` / `Cell default`); the raw target id
-            // stays as the second line (polyforge#259 T4 AC2).
-            const name = accountTargetName(target);
-            return (
-              <label key={target} className="settings-account-checkbox">
-                <input type="checkbox" data-account-target={target} checked={effective.includes(target)} onChange={(event) => {
-                  setTargets(event.target.checked
-                    ? [...effective, target]
-                    : effective.filter((entry) => entry !== target));
-                }} />
-                <span className="settings-name-stack">
-                  <span>{name.labelKey ? t(name.labelKey, name.params) : name.id}</span>
-                  {name.labelKey && <code className="settings-secondary-id">{name.id}</code>}
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
         <ConfigDetailActions>
           <ConfigButton data-account-action="save" onClick={save}>{t("settings.accountSaveCredential")}</ConfigButton>
         </ConfigDetailActions>
