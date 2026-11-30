@@ -1,0 +1,352 @@
+// carries: v0.3.0/client/src/renderer/SessionView.tsx, v0.3.0/client/src/renderer/SessionTools.tsx, v0.3.0/client/src/renderer/session-tools.css, v0.3.0/client/src/renderer/session-view.css, v0.3.0/client/src/shared/contract.ts, v0.3.0/client/src/shared/wire.ts, v0.3.0/client/src/shared/pi-web.ts, v0.3.0/client/src/shared/workstation.ts
+import { expect, test } from '@playwright/test';
+import { agentEvent } from '../src/shared/wire.ts';
+
+type Frame = { type: string } & Record<string, unknown>;
+declare global {
+  interface Window {
+    testToolStream: { emit: (frames: Frame[]) => void; disconnect: () => void };
+  }
+}
+
+const content = (text: string) => ({ content: [{ type: 'text', text }] });
+const execution = (phase: 'start' | 'update' | 'end', id: string, name: string, fields: Record<string, unknown> = {}): Frame => ({
+  type: `tool_execution_${phase}`, toolCallId: id, toolName: name, ...fields,
+});
+
+test('Pi tool frames project bounded plain text and require an explicit outcome', () => {
+  expect(agentEvent(execution('start', '', 'read'), 'seed-pi')).toBeUndefined();
+  expect(agentEvent(execution('start', 'a', 'read\n'), 'seed-pi')).toBeUndefined();
+  expect(agentEvent(execution('end', 'a', 'read', { isError: 'false' }), 'seed-pi')).toEqual({
+    type: 'tool', phase: 'end', toolCallId: 'a', toolName: 'read', output: undefined, isError: undefined,
+  });
+  const partialResult = { content: [{ type: 'text', text: 'hello' }, { type: 'image', data: 'base64' }, { type: 'unknown' }], details: ['unused'] };
+  expect(agentEvent(execution('update', 'a', 'read', { partialResult }), 'seed-pi')).toEqual({
+    type: 'tool', phase: 'update', toolCallId: 'a', toolName: 'read', output: 'hello\n[图片]',
+  });
+  expect(agentEvent(execution('end', 'a', 'read', { result: content('x'.repeat(24_000)), isError: false }), 'seed-pi')).toMatchObject({
+    phase: 'end', isError: false, output: 'x'.repeat(16_000) + '\n…（输出已截断）',
+  });
+});
+
+test('the transcript reconciles tool snapshots and outcomes across reconnects and turns', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  let running = true;
+  const firstKey = '00000000-0000-4000-8000-000000000001';
+  const secondKey = '00000000-0000-4000-8000-000000000002';
+  const unfinishedKey = '00000000-0000-4000-8000-000000000003';
+  const olderKey = '00000000-0000-4000-8000-000000000004';
+  let tail: [string, Frame][] = [];
+  let older: [string, Frame][] = [];
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => {
+    if (!tail.length) return route.fallback();
+    const before = new URL(route.request().url()).searchParams.get('before');
+    const rows = before === tail[0][0] ? older : tail;
+    return route.fulfill({ json: { sessionId: 'seed-pi', before, context: {
+      messages: rows.map(([, row]) => row), entryIds: rows.map(([id]) => id),
+      oldestEntryId: rows[0]?.[0], hasMore: !before,
+    } } });
+  });
+  await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running } }));
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (typeof input !== 'string' || !input.includes('/api/agent/seed-pi/events?')) return originalFetch(input, init);
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const emit = (frames: Frame[]) => {
+            controller.enqueue(encoder.encode(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
+          };
+          window.testToolStream = { emit, disconnect: () => controller.close() };
+          emit([{ type: 'connected', sessionId: 'seed-pi', isStreaming: true }]);
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+    };
+  });
+  const emit = (...frames: Frame[]) => page.evaluate(events => window.testToolStream.emit(events), frames);
+  async function connect() {
+    await page.getByRole('button', { name: '设置工作站', exact: true }).click();
+    await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
+    await page.getByLabel('认证').selectOption('cookie');
+    await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+  }
+  await page.goto('/');
+  await connect();
+  await page.getByRole('button', { name: 'Pi 历史' }).click();
+  const ready = page.getByText('实时事件已连接', { exact: false });
+  await expect(ready).toBeVisible();
+  const tools = page.getByRole('region', { name: '工具活动' });
+  const cards = tools.locator('details');
+  await expect(cards).toHaveCount(0);
+
+  const firstIdentity = { toolKey: firstKey };
+  await emit({ type: 'agent_start' }, execution('start', '__proto__', 'read', firstIdentity));
+  const read = cards.filter({ hasText: 'read' });
+  await expect(read).toHaveAttribute('data-state', 'running');
+  await read.locator('summary').click();
+  await emit(execution('update', '__proto__', 'read', { ...firstIdentity, partialResult: content('line 1') }));
+  await expect(read.locator('pre')).toHaveText('line 1');
+  const snapshot = execution('update', '__proto__', 'read', { ...firstIdentity, partialResult: content('line 1\nline 2') });
+  await emit(snapshot, snapshot, execution('start', '__proto__', 'read', firstIdentity));
+  await expect(read.locator('pre')).toHaveText('line 1\nline 2');
+  await expect(cards).toHaveCount(1);
+
+  const literal = '<img src="/not-a-tool-image" onerror="alert(1)"> [link](https://example.test)';
+  await emit(execution('end', '__proto__', 'read', { ...firstIdentity, result: content(literal), isError: false }), snapshot,
+    execution('end', '__proto__', 'read', { ...firstIdentity, result: content('duplicate terminal'), isError: true }),
+    execution('update', 'no-start', 'search', { partialResult: content('before gap') }));
+  const search = cards.filter({ hasText: 'search' });
+  await expect(search).toHaveAttribute('data-state', 'running');
+  await expect(read).toHaveAttribute('data-state', 'success');
+  await expect(read.locator('pre')).toHaveText(literal);
+  await expect(read.locator('a, img')).toHaveCount(0);
+
+  await page.evaluate(() => window.testToolStream.disconnect());
+  await expect(search).toHaveAttribute('data-state', 'unknown');
+  await expect(ready).toBeVisible();
+  await expect(search.locator('summary')).toContainText('before gap');
+  await emit(execution('start', 'no-start', 'search'), execution('start', 'unfinished', 'write', { toolKey: unfinishedKey }));
+  const write = cards.filter({ hasText: 'write' });
+  await expect(write).toHaveAttribute('data-state', 'running');
+  await expect(search).toHaveAttribute('data-state', 'unknown');
+  await emit(execution('update', 'no-start', 'search', { partialResult: content('after gap') }));
+  await expect(search).toHaveAttribute('data-state', 'running');
+  await expect(search.locator('summary')).toContainText('after gap');
+  await emit(execution('end', 'no-start', 'search', { result: content('operation failed'), isError: true }),
+    execution('end', 'no-start', 'unrelated-name', { result: content('unrelated'), isError: false }),
+    execution('end', 'end-only', 'check', { result: content('no outcome') }));
+  await expect(search).toHaveAttribute('data-state', 'error');
+  await expect(cards.filter({ hasText: 'check' })).toHaveAttribute('data-state', 'unknown');
+
+  const firstResult = { type: 'tool', toolKey: firstKey, toolName: 'read', ended: true, isError: false, output: literal };
+  tail = [
+    ['first-end', firstResult],
+    ['unfinished', { type: 'tool', toolKey: unfinishedKey, toolName: 'write' }],
+    ['assistant', { type: 'text', role: 'assistant', content: 'Pi 历史回答' }],
+  ];
+  older = [
+    ['first-start', firstResult],
+    ['older', { type: 'tool', toolKey: olderKey, toolName: 'older tool', ended: true, isError: true, output: 'older failure' }],
+  ];
+  running = false;
+  await emit({ type: 'agent_settled' }, { type: 'prompt_done' });
+  await expect(write).toHaveAttribute('data-state', 'unknown');
+  await expect(page.getByText('空闲', { exact: true })).toBeVisible();
+  const loadOlder = page.getByRole('button', { name: '加载更早记录' });
+  const refresh = page.getByRole('button', { name: '刷新历史' });
+  await expect(loadOlder).toBeVisible();
+  await expect(cards).toHaveCount(4);
+  await expect(read.locator('pre')).toHaveText(literal);
+  await loadOlder.click();
+  await expect(cards).toHaveCount(5);
+  await refresh.click();
+  await expect(cards.filter({ hasText: 'older tool' })).toHaveAttribute('data-state', 'error');
+  await expect(read).toHaveCount(1);
+  await expect(loadOlder).toHaveCount(0);
+  await expect(page.getByText('Pi 历史回答', { exact: true })).toHaveCount(1);
+
+  running = true;
+  await emit({ type: 'agent_start' }, execution('start', '__proto__', 'read', { toolKey: secondKey }),
+    execution('end', '__proto__', 'read', { toolKey: secondKey, result: content('new turn'), isError: false }));
+  await expect(read).toHaveCount(2);
+  await expect(read.first().locator('pre')).toHaveText(literal);
+  await expect(read.last().locator('summary')).toContainText('new turn');
+  tail.push(['second-end', { ...firstResult, toolKey: secondKey, output: 'new turn' }]);
+  running = false;
+  await emit({ type: 'agent_settled' });
+  await expect(page.getByText('空闲', { exact: true })).toBeVisible();
+  await expect(read).toHaveCount(2);
+  const navigation = page.getByRole('complementary', { name: '会话导航' });
+  await navigation.getByRole('button', { name: 'Claude 历史' }).click();
+  await expect(page.getByText('Claude 历史回答', { exact: true })).toBeVisible();
+  await expect(cards).toHaveCount(0);
+
+  async function expectStoredTools() {
+    await expect(cards).toHaveCount(3);
+    await expect(write).toHaveAttribute('data-state', 'unknown');
+    await expect(read.first()).toHaveAttribute('data-state', 'success');
+    await expect(read.last().locator('summary')).toContainText('new turn');
+  }
+  await page.getByRole('tab', { name: 'Pi 历史' }).click();
+  await expectStoredTools();
+  await page.getByRole('button', { name: '关闭 Pi 历史', exact: true }).click();
+  const openPi = navigation.getByRole('button', { name: 'Pi 历史' });
+  await openPi.click();
+  await expectStoredTools();
+  await page.reload();
+  await connect();
+  await openPi.click();
+  await expectStoredTools();
+  await loadOlder.click();
+  await expect(cards).toHaveCount(4);
+  await expect(read).toHaveCount(2);
+});
+
+test('tool cards show readable actions, arguments, file edits, plans and grouped sub-agents', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  const key = (n: number) => `00000000-0000-4000-8000-${String(100 + n).padStart(12, '0')}`;
+  const ended = (n: number, toolName: string, fields: Record<string, unknown>) =>
+    ({ type: 'tool', toolKey: key(n), toolName, ended: true, isError: false, ...fields });
+  const subagent = (status: string, tools: { name: string; args: Record<string, unknown>; status: string }[], result: string) =>
+    ({ status, toolCount: tools.length, tools, result });
+  const rows: [string, Record<string, unknown>][] = [
+    ['u1', { role: 'user', content: '核对会话卡片', timestamp: Date.UTC(2026, 10, 30, 9, 41) }],
+    ['read', ended(1, 'read', { output: '# 升级说明', args: { path: 'docs/upgrade.md', limit: 40 } })],
+    ['bash', ended(2, 'Bash', { output: 'ok', args: { command: 'npm test\nnpm run lint', description: '运行测试' } })],
+    ['edit', ended(3, 'edit', {
+      output: 'Successfully replaced 1 block(s) in notes.md.',
+      args: { path: 'notes.md', edits: [{ oldText: 'old line', newText: 'new line' }] },
+      diff: { patch: '--- notes.md\n+++ notes.md\n@@ -1,2 +1,2 @@\n # Notes\n-old line\n+new line', added: 1, removed: 1 },
+    })],
+    // A whole-file write has no removed count; a multi-file patch shows each file's headers as headers.
+    ['write', ended(9, 'write', { output: 'Wrote new.md', args: { path: 'new.md', content: 'first\nsecond' }, diff: { patch: '@@\n+first\n+second', added: 2 } })],
+    ['patch', ended(10, 'apply_patch', { output: 'Applied', diff: {
+      patch: '--- a/a.md\n+++ b/a.md\n@@ -1 +1 @@\n-old a\n+new a\n--- a/b.md\n+++ b/b.md\n@@ -1 +1 @@\n-old b\n+new b', added: 2, removed: 2,
+    } })],
+    ['plan', ended(4, 'TodoWrite', { output: 'ok', args: { todos: [
+      { content: '核对状态文案', status: 'completed', activeForm: '核对中' },
+      { content: '检查 360px 窗格', status: 'in_progress', activeForm: '检查中' },
+      { content: '补录深色基线', status: 'pending', activeForm: '补录中' },
+    ] } })],
+    ['agent-1', ended(5, 'Agent', {
+      output: 'Async agent launched', args: { description: '文案核对', prompt: 'Check the copy.', subagent_type: 'general-purpose' },
+      agent: subagent('completed', [{ name: 'Read', args: { file_path: 'copy.md' }, status: 'success' }, { name: 'Grep', args: { pattern: '运行中' }, status: 'success' }],
+        '统一用「运行中／已完成／失败」。'),
+    })],
+    ['agent-2', ended(6, 'Agent', {
+      output: 'Async agent launched', args: { description: '深色截图比对' },
+      agent: subagent('failed', [{ name: 'Bash', args: { command: 'npm run shots' }, status: 'error' }], '缺少截图 fixtures/dark/session.png'),
+    })],
+    ['agent-3', ended(8, 'Agent', {
+      output: 'Async agent launched', args: { description: '窄屏复核' },
+      agent: subagent('running', [{ name: 'Read', args: { file_path: 'narrow.md' }, status: 'running' }], '正在展开失败记录'),
+    })],
+    ['a1', { role: 'assistant', content: '已完成核对。' }],
+  ];
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: rows.map(([, row]) => row), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0][0], hasMore: false,
+  } } }));
+  let running = true;
+  await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running } }));
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (typeof input !== 'string' || !input.includes('/api/agent/seed-pi/events?')) return originalFetch(input, init);
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const emit = (frames: Frame[]) => {
+            controller.enqueue(encoder.encode(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
+          };
+          window.testToolStream = { emit, disconnect: () => controller.close() };
+          emit([{ type: 'connected', sessionId: 'seed-pi', isStreaming: true }]);
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
+  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
+  await page.getByLabel('认证').selectOption('cookie');
+  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(page.getByText('实时事件已连接', { exact: false })).toBeVisible();
+  const tools = page.getByRole('region', { name: '工具活动' });
+  await expect(page.getByText('已完成核对。', { exact: true })).toBeVisible();
+  const emit = (...frames: Frame[]) => page.evaluate(events => window.testToolStream.emit(events), frames);
+
+  const read = tools.locator('details').filter({ hasText: '读取 docs/upgrade.md' });
+  await read.locator('summary').click();
+  const readArgs = read.getByLabel('调用参数');
+  await expect(readArgs.locator('dt')).toHaveText(['path', 'limit']);
+  await expect(readArgs.locator('dd')).toHaveText(['docs/upgrade.md', '40']);
+  await expect(read.locator('.session-tool-name')).toHaveText('工具 read');
+  await expect(tools.locator('summary').filter({ hasText: '运行 npm test …' })).toHaveCount(1);
+
+  const edit = tools.locator('details[data-kind="edit"]').filter({ hasText: 'notes.md' });
+  await expect(edit.locator('summary')).toContainText('文件编辑 · notes.md');
+  await expect(edit.getByLabel('新增 1 行，删除 1 行')).toHaveText('+1 −1');
+  await edit.locator('summary').click();
+  const diff = edit.getByLabel('文件变更');
+  await expect(diff.locator('[data-change="add"]')).toHaveText('+new line');
+  await expect(diff.locator('[data-change="remove"]')).toHaveText('-old line');
+  await expect(diff.locator('[data-change="meta"]')).toHaveText(['--- notes.md', '+++ notes.md']);
+  await expect(edit.getByLabel('调用参数')).toHaveCount(0);
+  const write = tools.locator('details[data-kind="edit"]').filter({ hasText: 'new.md' });
+  await expect(write.locator('summary')).toContainText('写入文件 · new.md');
+  await expect(write.locator('.session-tool-delta')).toHaveText('写入 2 行');
+  await expect(write.locator('.session-tool-delta [data-change]')).toHaveCount(0);
+  const patch = tools.locator('details[data-kind="edit"]').filter({ hasText: '+2 −2' });
+  await patch.locator('summary').click();
+  const files = patch.getByLabel('文件变更');
+  await expect(files.locator('[data-change="meta"]')).toHaveText(['--- a/a.md', '+++ b/a.md', '--- a/b.md', '+++ b/b.md']);
+  await expect(files.locator('[data-change="add"]')).toHaveText(['+new a', '+new b']);
+  await expect(files.locator('[data-change="remove"]')).toHaveText(['-old a', '-old b']);
+
+  // The latest plan opens by itself and counts finished items.
+  const plan = tools.locator('details[data-kind="plan"]');
+  await expect(plan).toHaveAttribute('open', '');
+  await expect(plan.locator('summary')).toContainText('计划任务');
+  await expect(plan.locator('summary')).toContainText('1 / 3 已完成');
+  await expect(plan.locator('li')).toHaveText(['核对状态文案已完成', '检查 360px 窗格进行中', '补录深色基线排队中']);
+
+  const group = tools.getByRole('region', { name: '子 Agent' });
+  await expect(group).toHaveCount(1);
+  const agents = group.locator('details[data-kind="agent"]');
+  await expect(agents).toHaveCount(3);
+  const unfinished = agents.filter({ hasText: '窄屏复核' });
+  // Loaded while a turn runs, a sub-agent saved as running is unconfirmed until the live turn reports on it.
+  await expect(unfinished.locator('.session-tool-status')).toHaveText('结果未知');
+  await expect(unfinished.locator('li')).toHaveText(['读取 narrow.md结果未知']);
+  await emit({ type: 'subagent_update', toolCallId: 'agent-3', toolName: 'Agent', toolKey: key(8),
+    agent: subagent('running', [{ name: 'Read', args: { file_path: 'narrow.md' }, status: 'running' }], '正在展开失败记录') });
+  await expect(unfinished.locator('.session-tool-status')).toHaveText('运行中');
+  await expect(unfinished.locator('li')).toHaveText(['读取 narrow.md运行中']);
+  await expect(agents.first().locator('summary')).toContainText('文案核对');
+  await expect(agents.first().locator('summary')).toContainText('工具调用 2 次');
+  await expect(agents.first().locator('.session-tool-status')).toHaveText('已完成');
+  await expect(agents.nth(1).locator('.session-tool-status')).toHaveText('失败');
+  await agents.first().locator('summary').click();
+  await expect(agents.first().locator('li')).toHaveText(['读取 copy.md已完成', '搜索 运行中已完成']);
+  await expect(agents.first().getByLabel('子 Agent 结果')).toHaveText('统一用「运行中／已完成／失败」。');
+  await expect(agents.first()).toContainText('general-purpose · Check the copy.');
+
+  // A live sub-agent joins the transcript as its own group and follows its snapshots after the call ended.
+  const live = { toolCallId: 'live-agent', toolName: 'Agent', toolKey: key(7) };
+  const snapshot = (status: string, result?: string) => ({ status, toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'running' }], ...(result ? { result } : {}) });
+  await emit({ type: 'agent_start' }, { type: 'tool_execution_start', ...live, args: { description: '后台复核', run_in_background: true } });
+  const pending = tools.locator('details').filter({ hasText: '子 Agent · 后台复核' });
+  await expect(pending).toHaveAttribute('data-state', 'running');
+  await emit({ type: 'subagent_update', ...live, agent: snapshot('running') },
+    { type: 'tool_execution_end', ...live, isError: false, result: { content: [{ type: 'text', text: 'Async agent launched' }] } });
+  const liveAgent = tools.getByRole('region', { name: '子 Agent' }).last().locator('details');
+  await expect(liveAgent.locator('summary')).toContainText('后台复核');
+  await expect(liveAgent.locator('.session-tool-status')).toHaveText('运行中');
+  await emit({ type: 'subagent_update', ...live, agent: snapshot('completed', 'Tests passed.') });
+  await expect(liveAgent.locator('.session-tool-status')).toHaveText('已完成');
+  await liveAgent.locator('summary').click();
+  await expect(liveAgent.getByLabel('子 Agent 结果')).toHaveText('Tests passed.');
+  await expect(liveAgent.locator('li')).toHaveText(['运行 npm test结果未知']);
+
+  // Once the turn ends, a sub-agent still saved as running can no longer report how it ended.
+  running = false;
+  await emit({ type: 'agent_settled' });
+  await expect(page.getByText('空闲', { exact: true })).toBeVisible();
+  await expect(unfinished.locator('.session-tool-status')).toHaveText('结果未知');
+  await expect(unfinished).toHaveAttribute('data-state', 'unknown');
+  await expect(unfinished.locator('li')).toHaveText(['读取 narrow.md结果未知']);
+  await expect(liveAgent.locator('.session-tool-status')).toHaveText('已完成');
+
+  // A later turn cannot report on an earlier turn's background sub-agent either.
+  running = true;
+  await emit({ type: 'agent_start' });
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(unfinished.locator('.session-tool-status')).toHaveText('结果未知');
+  await expect(unfinished).toHaveAttribute('data-state', 'unknown');
+  await expect(liveAgent.locator('.session-tool-status')).toHaveText('已完成');
+});

@@ -1,0 +1,268 @@
+import { randomUUID } from 'node:crypto';
+import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Adapter } from './adapters/types.ts';
+import { claudeEfforts, piEfforts, readPicks, sameModel } from './harness-options.ts';
+import type { Catalog, ModelRef, Picks } from './harness-options.ts';
+import { HttpError, record } from './http.ts';
+import { isPermissionProfile } from './permissions.ts';
+import type { PermissionProfile } from './permissions.ts';
+import { isHarness } from './store.ts';
+import type { Harness, SessionInitialOptions } from './store.ts';
+
+const harnesses = ['pi', 'claude'] as const;
+const fileName = 'session-defaults.json';
+const nativeChoice = { value: '', label: '沿用原生默认值' };
+const managedPiProvider = /^polyforge-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const effortLabels: Readonly<Record<string, string>> = {
+  off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
+};
+const permissionLabels: Record<PermissionProfile, string> = { confirm: '按需确认', workspace: '项目内授权', 'read-only': '只读' };
+type Defaults = { requested?: Picks; permissionProfile?: PermissionProfile };
+type SavedDefaults = Partial<Record<Harness, Defaults>>;
+type Field = 'model' | 'effort' | 'permission';
+type Capability = { catalog: Catalog | null; permissions: readonly PermissionProfile[]; permissionReason?: string };
+
+// Model values are opaque to the client. Pi IDs can repeat across providers.
+function modelValue(model: ModelRef): string {
+  return model.provider === undefined ? model.id : JSON.stringify([model.provider, model.id]);
+}
+
+function load(path: string): SavedDefaults {
+  let fd: number;
+  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw new HttpError(503, '无法读取工作站的会话默认值。');
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > 16 * 1024) throw new Error();
+    const data = record(JSON.parse(readFileSync(fd, 'utf8')));
+    if (!data) throw new Error();
+    const saved: SavedDefaults = {};
+    for (const harness of harnesses) {
+      if (!Object.hasOwn(data, harness)) continue;
+      const row = record(data[harness]);
+      if (!row) throw new Error();
+      const requested = row.requested === undefined ? undefined : readPicks(row.requested, harness === 'pi');
+      if ((row.requested !== undefined && !requested) ||
+          (row.permissionProfile !== undefined && !isPermissionProfile(row.permissionProfile))) throw new Error();
+      saved[harness] = { requested, permissionProfile: row.permissionProfile as Defaults['permissionProfile'] };
+    }
+    return saved;
+  } catch {
+    throw new HttpError(503, '无法读取工作站的会话默认值。');
+  } finally { closeSync(fd); }
+}
+
+/** The model saved as a harness's new-session default, if any. Throws when the defaults file is unreadable. */
+export function savedDefaultModel(state: string, harness: Harness): ModelRef | undefined {
+  return load(join(state, fileName))[harness]?.requested?.model;
+}
+
+function save(state: string, path: string, data: SavedDefaults): void {
+  const temp = join(state, `.${fileName}.${randomUUID()}`);
+  let created = false;
+  try {
+    const fd = openSync(temp, 'wx', 0o600);
+    created = true;
+    try {
+      writeFileSync(fd, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    renameSync(temp, path);
+  } catch {
+    if (created) {
+      try { rmSync(temp, { force: true }); } catch { /* preserve the write failure */ }
+    }
+    throw new HttpError(503, '无法保存工作站的会话默认值。');
+  }
+}
+
+function supportedEfforts(harness: Harness, catalog: Catalog | null, model = catalog?.defaultModel): string[] {
+  const levels = model && catalog?.models.find(row => sameModel(row, model))?.efforts;
+  return (harness === 'pi' ? piEfforts : claudeEfforts).filter(level => levels?.includes(level));
+}
+
+function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
+  return Promise.resolve().then(() => adapter.catalog?.(cwd) ?? null).catch(() => null);
+}
+
+function unsupportedEffort() {
+  return new HttpError(409, '工作站未报告当前模型支持此 Effort。');
+}
+
+function validateRuntimeEfforts(adapters: Record<Harness, Adapter>): Record<Harness, Adapter> {
+  const { pi, claude } = adapters;
+  return {
+    pi: {
+      ...pi,
+      async start(input) {
+        const { model, effort } = input.requested ?? {};
+        if (!effort) return pi.start(input);
+        // A native resume can select a transcript model instead of the catalog default.
+        const runtime = await pi.start({ ...input, requested: model ? { model } : undefined });
+        try {
+          if (!runtime.configure) throw unsupportedEffort();
+          // Pi refreshes its active model and supported levels after an options request.
+          if (!runtime.options?.().efforts) await runtime.configure({});
+          if (!piEfforts.includes(effort) || !runtime.options?.().efforts?.includes(effort)) throw unsupportedEffort();
+          input.authorizePermissionApplication?.();
+          await runtime.configure({ effort });
+          return runtime;
+        } catch (error) {
+          runtime.close();
+          throw error;
+        }
+      },
+    },
+    claude: {
+      ...claude,
+      async start(input) {
+        const { model, effort } = input.requested ?? {};
+        if (!effort) return claude.start(input);
+        const catalog = await readCatalog(claude, input.cwd);
+        const effectiveModel = model ?? catalog?.defaultModel;
+        if (!effectiveModel || !supportedEfforts('claude', catalog, effectiveModel).includes(effort)) throw unsupportedEffort();
+        input.authorizePermissionApplication?.();
+        // Claude takes Effort at launch. Bind it to the verified model.
+        return claude.start(model ? input : { ...input, requested: { model: effectiveModel, effort } });
+      },
+    },
+  };
+}
+
+function project(harness: Harness, defaults: Defaults | undefined, { catalog, permissions, permissionReason }: Capability,
+  piGatewayNames: ReadonlyMap<string, string>) {
+  const selected = defaults?.requested?.model;
+  const effort = defaults?.requested?.effort;
+  const permission = defaults?.permissionProfile;
+  const nativeModel = catalog?.models.find(row => sameModel(row, catalog.defaultModel));
+  const modelLabel = ({ name, id, provider }: ModelRef & { name?: string }) => {
+    const suffix = harness === 'pi' && provider && managedPiProvider.test(provider)
+      ? piGatewayNames.get(provider) || '第三方网关' : provider;
+    return `${name ?? id}${suffix ? ` · ${suffix}` : ''}`;
+  };
+  const models = new Map((catalog?.models ?? []).map(row => [modelValue(row), { value: modelValue(row), label: modelLabel(row) }]));
+  const model = selected ? modelValue(selected) : '';
+  if (selected && !models.has(model)) models.set(model, { value: model, label: `${modelLabel(selected)}（已保存，目录当前未报告）` });
+  const modelOptions = models.size ? [
+    { ...nativeChoice, label: nativeModel ? `沿用原生默认值 · ${modelLabel(nativeModel)}` : nativeChoice.label }, ...models.values(),
+  ] : [];
+  const efforts = supportedEfforts(harness, catalog, selected);
+  const staleEffort = effort !== undefined && !efforts.includes(effort);
+  const effortOptions = efforts.map(value => ({ value, label: effortLabels[value] ?? value }));
+  if (effort && staleEffort) {
+    effortOptions.push({ value: effort, label: `${effortLabels[effort] ?? effort}（已保存，当前不可用）` });
+  }
+  if (effortOptions.length) effortOptions.unshift(nativeChoice);
+  const permissionOptions: { value: string; label: string }[] = permissions.map(value => ({ value, label: permissionLabels[value] }));
+  if (permission && !permissions.includes(permission)) {
+    permissionOptions.push({ value: permission, label: `${permissionLabels[permission]}（已保存，当前不可用）` });
+  }
+  if (permissionOptions.length) permissionOptions.unshift(nativeChoice);
+  return {
+    harness, model, modelOptions, effort: effort ?? '', effortOptions, permission: permission ?? '', permissionOptions,
+    effortDescription: staleEffort ? '当前模型未确认支持已保存的 Effort，请更改或清除该设置。'
+      : efforts.length ? '保存值仅作为新会话的请求。实际生效档位以会话运行时为准。'
+      : !catalog ? '当前无法读取模型目录。' : !selected && !nativeModel ? '目录未报告原生默认模型，请选择一个支持 Effort 的模型。'
+      : '目录未报告当前模型的可用 Effort。',
+    permissionDescription: permissions.length ? '保存值作为新会话的权限请求。实际生效档位以运行时报告为准。'
+      : permissionReason ?? '当前适配器未报告可用的权限档。',
+  };
+}
+
+function changeDefaults(harness: Harness, field: Field, value: string, before: Defaults | undefined, { catalog, permissions, permissionReason }: Capability): Defaults {
+  const requested = { ...before?.requested };
+  let permissionProfile = before?.permissionProfile;
+  if (field === 'model') {
+    const model = value ? catalog?.models.find(row => modelValue(row) === value) : undefined;
+    if (value && !model) throw new HttpError(409, '工作站目录未报告此模型。');
+    if (model) requested.model = { id: model.id, ...(model.provider ? { provider: model.provider } : {}) };
+    else delete requested.model;
+    if (requested.effort && !supportedEfforts(harness, catalog, requested.model).includes(requested.effort)) delete requested.effort;
+  } else if (field === 'effort') {
+    if (value && !supportedEfforts(harness, catalog, requested.model).includes(value)) throw unsupportedEffort();
+    if (value) requested.effort = value;
+    else delete requested.effort;
+  } else {
+    if (value && (!isPermissionProfile(value) || !permissions.includes(value))) {
+      throw new HttpError(409, permissionReason ?? '当前适配器未报告此权限档。');
+    }
+    permissionProfile = isPermissionProfile(value) ? value : undefined;
+  }
+  return { requested: Object.keys(requested).length ? requested : undefined, permissionProfile };
+}
+
+export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames }: {
+  state: string;
+  cwd: string;
+  adapters: Record<Harness, Adapter>;
+  readPiGatewayNames?: () => ReadonlyMap<string, string>;
+}) {
+  const path = join(state, fileName);
+  let writing = Promise.resolve();
+  async function permissionFor(harness: Harness, requested?: Picks) {
+    const adapter = adapters[harness];
+    try {
+      if (adapter.permissionCapability) return await adapter.permissionCapability(cwd, requested);
+      const profiles = adapter.permissionProfiles;
+      return { profiles: profiles?.length && await adapter.available() ? profiles : [], reason: undefined };
+    } catch { return { profiles: [], reason: undefined }; }
+  }
+  function capabilities(saved: SavedDefaults) {
+    return Promise.all(harnesses.map(async harness => {
+      const [catalog, permission] = await Promise.all([
+        readCatalog(adapters[harness], cwd),
+        permissionFor(harness, saved[harness]?.requested),
+      ]);
+      return { catalog, permissions: permission.profiles, permissionReason: permission.reason };
+    }));
+  }
+  function snapshot(saved: SavedDefaults, caps: Capability[]) {
+    let piGatewayNames: ReadonlyMap<string, string> = new Map();
+    try { piGatewayNames = readPiGatewayNames?.() ?? piGatewayNames; }
+    catch { /* Connection metadata is optional for the defaults API. */ }
+    return { harnessDefaults: harnesses.map((harness, i) => project(harness, saved[harness], caps[i], piGatewayNames)) };
+  }
+  return {
+    adapters: validateRuntimeEfforts(adapters),
+    async read(verify: () => void) {
+      verify();
+      const saved = load(path);
+      const caps = await capabilities(saved);
+      verify();
+      return snapshot(saved, caps);
+    },
+    async write(input: Record<string, unknown>, verify: () => void) {
+      const { harness, field, value } = input;
+      if (Object.keys(input).length !== 3 || !isHarness(harness) || (field !== 'model' && field !== 'effort' && field !== 'permission') ||
+          typeof value !== 'string' || value.length > 2048) throw new HttpError(400, '会话默认值请求无效。');
+      verify();
+      const result = writing.then(async () => {
+        const saved = load(path);
+        const caps = await capabilities(saved);
+        verify();
+        const index = harnesses.indexOf(harness);
+        const next = changeDefaults(harness, field, value, saved[harness], caps[index]);
+        if (field === 'model' && adapters[harness].permissionCapability) {
+          const permission = await permissionFor(harness, next.requested);
+          verify();
+          if (next.permissionProfile && !permission.profiles.includes(next.permissionProfile)) {
+            throw new HttpError(409, permission.reason ?? '此模型与已保存的权限档不兼容。');
+          }
+          caps[index] = { ...caps[index], permissions: permission.profiles, permissionReason: permission.reason };
+        }
+        saved[harness] = next;
+        save(state, path, saved);
+        return { ...snapshot(saved, caps), saved: { harness, field, value } };
+      });
+      writing = result.then(() => {}, () => {});
+      return result;
+    },
+    initialOptions(harness: Harness): SessionInitialOptions | undefined {
+      return load(path)[harness];
+    },
+  };
+}

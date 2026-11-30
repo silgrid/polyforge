@@ -1,0 +1,122 @@
+.pane-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.pane-viewport { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.pane-viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pane-canvas { position: relative; }
+/* All panes are siblings so changing the split tree leaves existing SessionViews mounted. */
+.pane-placement { position: absolute; min-width: 0; min-height: 0; }
+.pane-placement:has(.pane-menu[open]) { z-index: 1; }
+.conversation-pane {
+  display: grid;
+  grid-template-rows: var(--shell-tabs-height) minmax(0, 1fr);
+  height: 100%;
+  min-width: 0;
+  background: var(--surface);
+}
+.pane-content { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; }
+.pane-content .session-view { grid-template-rows: minmax(36px, 1fr) minmax(0, auto); }
+.pane-content .session-dock { min-height: 0; overflow-y: auto; }
+.pane-content .shell-empty[data-split='true'] { justify-content: center; padding: 12px; }
+.pane-content .shell-empty[data-split='true'] h1 { font-size: 13px; font-weight: 400; }
+
+.pane-tabbar { position: relative; display: flex; min-width: 0; border-bottom: 1px solid var(--line); background: var(--chrome); }
+.pane-workspace[data-split='true'] .conversation-pane[data-selected='true'][data-session=''] .pane-tabbar { border-bottom-color: var(--accent); }
+.pane-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.pane-tab {
+  display: flex;
+  flex: 0 0 auto;
+  max-width: min(clamp(175px, 22vw, 420px), 100%);
+  padding-inline-end: 2px;
+  border-inline-end: 1px solid var(--line);
+  border-top: 2px solid transparent;
+}
+.pane-tab[data-active='true'] { background: var(--surface); border-top-color: var(--muted); }
+.conversation-pane[data-selected='true'] .pane-tab[data-active='true'] { border-top-color: var(--accent); }
+.pane-tab-select {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pane-tab-select span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-tab-select .shell-icon, .pane-tab-close .shell-icon { width: 12px; height: 12px; }
+.pane-tab-select[aria-selected='true'] { color: inherit; }
+.pane-tab-select:focus-visible, .pane-tabbar .shell-icon-button:focus-visible { outline-offset: -2px; }
+.pane-tab-close { width: 24px; min-height: 0; flex: none; color: var(--shell-dim); }
+.pane-tab-add, .pane-close, .pane-menu { align-self: center; flex: none; margin-inline: 2px; }
+.pane-close { border-inline-start: 1px solid var(--line); }
+.pane-menu summary { list-style: none; cursor: pointer; }
+.pane-menu summary::-webkit-details-marker { display: none; }
+.pane-menu[open] summary { background: var(--shell-hover); }
+.pane-menu-popover {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-end: 5px;
+  width: max-content;
+  min-width: 132px;
+  max-width: calc(100% - 10px);
+  max-height: 45dvh;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 6px 16px #17171c2b, 0 2px 4px #17171c14;
+}
+.pane-menu-popover .shell-button { width: 100%; padding-inline: 8px; }
+.pane-switcher { border-inline-end: 1px solid var(--line); }
+.pane-switcher summary { width: 36px; gap: 2px; }
+.pane-switcher summary .shell-icon:last-child { width: 9px; }
+.pane-switcher .pane-menu-popover { inset-inline: 4px auto; width: 230px; }
+.pane-switcher .pane-menu-popover .shell-button { min-height: 44px; justify-content: space-between; overflow-wrap: anywhere; }
+.pane-switcher .pane-menu-popover [aria-current] { color: var(--accent); font-weight: 650; }
+
+.pane-divider { position: relative; width: 100%; height: 100%; background: var(--chrome); touch-action: none; user-select: none; }
+.pane-divider::after { position: absolute; content: ''; background: var(--line); pointer-events: none; }
+.pane-divider[data-axis='columns'] { cursor: col-resize; }
+.pane-divider[data-axis='columns']::after { inset: 0 4px 0 5px; }
+.pane-divider[data-axis='rows'] { cursor: row-resize; }
+.pane-divider[data-axis='rows']::after { inset: 5px 0 4px; }
+.pane-divider:is(:hover, :focus-visible, :active)::after { background: var(--accent); }
+.pane-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pane-workspace:has(.pane-divider[data-axis='columns']:active) * { cursor: col-resize; user-select: none; }
+.pane-workspace:has(.pane-divider[data-axis='rows']:active) * { cursor: row-resize; user-select: none; }
+
+.pane-overflow-nav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  min-height: 28px;
+  padding: 1px 6px;
+  border-top: 1px solid var(--line);
+  background: var(--chrome);
+}
+.pane-overflow-nav .shell-button { width: 25px; min-height: 24px; }
+.pane-overflow-nav select { max-width: min(180px, 60%); padding: 1px 4px; min-height: 24px; border-color: var(--line); border-radius: 4px; background: var(--surface); font-size: 11px; }
+.pane-prev .shell-icon { transform: rotate(180deg); }
+
+.pane-session-picker { display: grid; gap: 2px; max-height: 53dvh; overflow: auto; }
+.pane-session-picker .shell-button { min-height: 42px; padding-inline: 8px; border-block-end: 1px solid var(--line); }
+.pane-session-picker .shell-button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pane-session-picker .shell-button small { display: block; color: var(--muted); }
+.pane-session-picker-footer { display: flex; justify-content: flex-end; padding-top: 10px; }
+
+.pane-workspace[data-single='true'] .pane-viewport { position: relative; overflow: hidden; }
+.pane-workspace[data-single='true'] .pane-canvas, .pane-workspace[data-single='true'] .pane-placement { position: absolute; inset: 0; }
+@media (pointer: coarse) {
+  .pane-workspace { --shell-tabs-height: 42px; }
+  .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { width: 34px; min-height: 38px; }
+}

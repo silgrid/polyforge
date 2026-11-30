@@ -1,0 +1,585 @@
+// carries: v0.3.0/workstation/service/team-messages.ts v0.3.0/workstation/service/data-scope.ts
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createTeamMessagesRoute } from '../team-messages.ts';
+import type { Pair } from '../workspace-index.ts';
+import { serveRoute, stubScope, unregistered } from './data-routes.ts';
+
+const api = '/api/team-messages';
+const groupsApi = '/api/team-groups';
+const owner = 'owner-fixture';
+const peer = 'peer-fixture';
+const otherPeer = 'contact-fixture';
+const id = 'conv_fixture';
+const groupId = 'conv_group';
+const createdAt = '2026-11-29T15:50:03.123456789Z';
+const configArgs = ['config', 'get', 'user_id'];
+const contactsArgs = ['msg', 'contacts'];
+const listArgs = ['msg', 'list'];
+const historyArgs = (conv = id) => ['msg', 'list', '--conversation', conv, '--before', '9223372036854775807', '--limit', '50'];
+const previewArgs = (conv: string) => ['msg', 'list', '--conversation', conv, '--before', '9223372036854775807', '--limit', '1'];
+const ackArgs = (conv: string, seq: number) => ['msg', 'ack', conv, '--seq', String(seq)];
+const projectArgs = (name: string) => ['projects', 'get', name];
+const sendArgs = (to: string, text: string) => ['msg', 'send', '--to', to, '--text', text];
+const groupSendArgs = (conv: string, text: string) => ['msg', 'send', '--conversation', conv, '--text', text];
+const line = (args: string[]) => JSON.stringify(args);
+const scopeUnavailable = '当前无法读取工作空间的 Cell 配置。';
+const conversation = {
+  id, kind: 'direct', members: [owner, peer], member_names: { [owner]: 'Owner', [peer]: '同行', outsider: 'private name' },
+  created_at: createdAt, last_seq: 7, unread: 3,
+};
+const group = {
+  id: groupId, kind: 'group', name: ' core team ', created_by: owner, members: [owner, peer, otherPeer],
+  member_names: { [owner]: 'Owner', [peer]: '同行', [otherPeer]: '新联系人', outsider: 'private name' }, created_at: createdAt, last_seq: 0,
+};
+const projectedGroup = {
+  id: groupId, kind: 'group', name: 'core team', members: [owner, peer, otherPeer],
+  memberNames: { [owner]: 'Owner', [peer]: '同行', [otherPeer]: '新联系人' }, createdBy: owner, unread: 0,
+};
+const received = {
+  id: 'msg_received', seq: 7, sender_id: peer, conversation_id: id, text: '  收到\n第二行  ', created_at: createdAt,
+  about_wi: 'polyforge#286', hidden: 'fixture-secret',
+};
+const sent = { id: 'msg_sent', seq: 8, sender_id: owner, conversation_id: id, text: '确认', created_at: createdAt };
+const json = (body: unknown) => ({ kind: 'json', body });
+const refuse = (code: string, detail: string) => ({ kind: 'refuse', code, detail });
+const members = (...users: string[]) => users.map(user_id => ({ user_id, role: 'writer' }));
+const baseline = {
+  config: json({ key: 'user_id', source: 'file', value: owner, hidden: 'fixture-secret' }),
+  contacts: json({ contacts: [{ id: otherPeer, display_name: ' 新联系人 ', hidden: 'fixture-secret' }] }),
+  list: json({ conversations: [conversation] }),
+  preview: json({ messages: [received], last_seq: 7 }),
+  history: json({ messages: [received, sent], last_seq: 8 }),
+  ack: json({ ok: true }),
+  send: json(sent),
+  'project:polyforge': json({ id: 'prj_1', name: 'polyforge', members: members(owner, peer, otherPeer) }),
+  'project:web': json({ id: 'prj_2', name: 'web', members: members(otherPeer) }),
+  'project:docs': json({ id: 'prj_3', name: 'docs', members: members(peer) }),
+};
+const defaultPairs = (a: string, b: string): Pair[] => [
+  { workspace: a, profile: 'fixture-cell', project: 'polyforge' },
+  { workspace: a, profile: 'fixture-cell', project: 'web' },
+  { workspace: b, profile: 'second-cell', project: 'docs' },
+];
+/** A route path for one Cell, the profile query every team-messages request carries. */
+const at = (path: string, profile = 'fixture-cell', workspace?: string) =>
+  `${path}?profile=${profile}${workspace ? `&workspace=${encodeURIComponent(workspace)}` : ''}`;
+
+async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: (a: string, b: string) => Pair[] } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'pf-team-messages-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const a = join(root, 'ws-a');
+  const b = join(root, 'ws-b');
+  const bin = join(root, "trusted pf ' $fixture.mjs");
+  await mkdir(a);
+  await mkdir(b);
+  await copyFile(new URL('./fixtures/pf-team-messages.mjs', import.meta.url), bin);
+  await chmod(bin, 0o700);
+  const pairs = (options.pairs ?? defaultPairs)(a, b);
+  const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
+  const served = await serveRoute(t, createTeamMessagesRoute(bin, scope));
+  /** Every pf call: an explicit --profile and --json, no leaked credential. */
+  const allCalls = async () => {
+    const log = await readFile(join(root, 'calls.jsonl'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    return log.trim().split('\n').filter(Boolean).map(line => {
+      const row = JSON.parse(line);
+      assert.equal(row.argv[0], '--profile');
+      assert.equal(row.argv[2], '--json');
+      assert.deepEqual(row.leakedEnv, []);
+      return { profile: row.argv[1] as string, cwd: row.cwd as string, args: row.argv.slice(3) as string[] };
+    });
+  };
+  /** The argv of the calls, each of them by fixture-cell in workspace a. */
+  const calls = async () => (await allCalls()).map(call => {
+    assert.equal(call.profile, 'fixture-cell');
+    assert.equal(call.cwd, a);
+    return call.args;
+  });
+  const waitForCall = async (match: string[], count = 1) => {
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      if ((await allCalls()).filter(call => line(call.args) === line(match)).length >= count) return;
+      await delay(20);
+    }
+    assert.fail(`fake pf did not see ${match.join(' ')}`);
+  };
+  const replies = (overrides: Record<string, unknown> = {}) =>
+    writeFile(join(root, 'replies.json'), JSON.stringify({ ...baseline, ...overrides }));
+  await replies();
+  function raw(path: string, { method = 'GET', body, messageKey = randomUUID() }:
+    { method?: string; body?: unknown; messageKey?: string | null } = {}) {
+    const headers: Record<string, string> = {};
+    if (path.startsWith(`${api}?`) && method === 'POST' && messageKey) headers['idempotency-key'] = messageKey;
+    return served.raw(path, { method, body, headers });
+  }
+  return { ...served, raw, a, b, pairs, state, calls, allCalls, waitForCall, replies, release: (name: string) => writeFile(join(root, name), '') };
+}
+
+function markAmbient(t: TestContext) {
+  for (const key of ['PF_PROFILE', 'PF_USER_ID', 'PF_STATION_PASSWORD', 'PF_API_KEY', 'PF_WI_ID', 'NODE_OPTIONS']) {
+    const previous = process.env[key];
+    process.env[key] = 'fixture-secret';
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+}
+
+test('every request names a Cell with a pair in the scope; an unreadable scope degrades the list only', async t => {
+  const f = await fixture(t);
+  for (const path of [api, `${api}?profile=--host`, `${api}?profile=fixture-cell&profile=fixture-cell`,
+    `${api}?profile=fixture-cell&cwd=/tmp`, `${api}?profile=fixture-cell&workspace=relative`]) {
+    assert.equal((await f.raw(path)).status, 400, path);
+  }
+  for (const path of [at(api, 'nobody'), at(api, 'fixture-cell', f.b), at(`${api}/${id}`, 'second-cell', f.a),
+    at(groupsApi, 'nobody')]) {
+    const res = await f.raw(path, path.startsWith(groupsApi) ? { method: 'POST', body: { name: 'x', members: [peer] } } : {});
+    assert.equal(res.status, 403, path);
+    assert.equal(res.body.error, '此 Cell 不在当前工作空间范围内。');
+  }
+  assert.deepEqual(await f.raw(at(api, 'fixture-cell', '/elsewhere')), { status: 404, body: { error: unregistered } });
+  assert.deepEqual(await f.allCalls(), []);
+
+  const unreadable = await fixture(t, { unreadable: true });
+  assert.deepEqual((await unreadable.raw(at(api))).body,
+    { owner: null, contacts: [], conversations: [], projects: [], unavailable: scopeUnavailable });
+  assert.equal((await unreadable.raw(at(`${api}/${id}`))).status, 503);
+  assert.equal((await unreadable.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' } })).status, 503);
+  assert.equal((await unreadable.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } })).status, 503);
+  assert.deepEqual(await unreadable.allCalls(), []);
+});
+
+test('projects contacts, member-only direct and group conversations, the owner and the newest page using fixed argv', async t => {
+  markAmbient(t);
+  const f = await fixture(t);
+  await f.replies({
+    contacts: json({ contacts: [{ id: owner, display_name: 'Owner' }, { id: '--profile', display_name: 'invalid' },
+      { id: 'missing-name' }, { id: otherPeer, display_name: ' 新联系人 ', email: 'fixture-secret' },
+      { id: otherPeer, display_name: 'duplicate' }] }),
+    list: json({ conversations: [conversation, group,
+      { ...conversation, id: 'conv_admin', members: ['outsider-a', 'outsider-b'] },
+      { ...group, id: 'conv_admin_group', members: ['outsider-a', 'outsider-b'] },
+      { ...group, id: 'conv_unnamed_group', name: ' ' },
+      { ...conversation, id: 'conv_invalid', members: [owner, peer, 'outsider-a'] },
+      { ...conversation, id: 'conv_no_name', members: [owner, 'unnamed'], member_names: {}, unread: undefined },
+      { ...conversation, id: 'conv_bad_unread', unread: -1 },
+    ] }),
+  });
+  const index = await f.raw(at(api));
+  assert.equal(index.status, 200);
+  // conv_no_name's preview reply belongs to another conversation, so it is dropped.
+  assert.deepEqual(index.body, {
+    owner,
+    contacts: [{ id: otherPeer, name: '新联系人' }],
+    conversations: [{ id, kind: 'direct', name: '同行', peer, unread: 3, last: { text: '收到 第二行', createdAt, mine: false } },
+      projectedGroup, { id: 'conv_no_name', kind: 'direct', name: '', peer: 'unnamed', unread: 0 }],
+    projects: [{ name: 'polyforge', members: [otherPeer] }, { name: 'web', members: [otherPeer] }],
+  });
+  const detail = await f.raw(at(`${api}/${id}`));
+  assert.equal(detail.status, 200);
+  assert.deepEqual(detail.body, { messages: [
+    { id: received.id, text: received.text, createdAt, mine: false, aboutWi: received.about_wi },
+    { id: sent.id, text: sent.text, createdAt, mine: true },
+  ], unread: 3, newestSeq: sent.seq });
+  const argv = await f.calls();
+  assert.deepEqual(argv[0], configArgs);
+  assert.deepEqual(argv.slice(1, -3).map(line).sort(), [contactsArgs, listArgs, projectArgs('polyforge'), projectArgs('web'),
+    previewArgs(id), previewArgs('conv_no_name')].map(line).sort());
+  assert.deepEqual(argv.slice(-3), [configArgs, listArgs, historyArgs()]);
+  assert.equal((await f.raw(at(`${api}/conv_admin`))).status, 404);
+  assert.equal((await f.raw(at(`${api}/conv_admin_group`))).status, 404);
+  assert.equal((await f.calls()).filter(args => line(args) === line(historyArgs())).length, 1);
+});
+
+test('reading a conversation is pure; opening it acknowledges exactly the shown sequence through POST read', async t => {
+  const f = await fixture(t);
+  const acks = async () => (await f.calls()).filter(args => args[1] === 'ack');
+  const read = at(`${api}/${id}/read`);
+  for (let i = 0; i < 2; i++) assert.equal((await f.raw(at(`${api}/${id}`))).body.unread, 3);
+  assert.deepEqual(await acks(), []);
+  await f.replies({ history: json({ messages: [] }) });
+  assert.deepEqual((await f.raw(at(`${api}/${id}`))).body, { messages: [], unread: 3 });
+  await f.replies();
+
+  const opened = await f.raw(read, { method: 'POST', body: { seq: sent.seq } });
+  assert.equal(opened.status, 200);
+  assert.deepEqual(opened.body, { unread: 0 });
+  assert.deepEqual((await f.calls()).slice(-3), [configArgs, listArgs, ackArgs(id, sent.seq)]);
+  // A message newer than the shown one stays unread until the next listing counts it.
+  assert.deepEqual((await f.raw(read, { method: 'POST', body: { seq: 6 } })).body, { unread: 3 });
+  assert.deepEqual((await acks()).at(-1), ackArgs(id, 6));
+
+  await f.replies({ ack: { kind: 'exit', body: { ok: true } } });
+  assert.deepEqual(await f.raw(read, { method: 'POST', body: { seq: sent.seq } }), { status: 502, body: { error: '当前无法标记团队会话已读。' } });
+  await f.replies({ ack: json({ ok: false }) });
+  assert.equal((await f.raw(read, { method: 'POST', body: { seq: sent.seq } })).status, 502);
+  assert.equal((await acks()).length, 4);
+
+  await f.replies({ list: json({ conversations: [{ ...conversation, unread: undefined }] }) });
+  assert.deepEqual((await f.raw(read, { method: 'POST', body: { seq: sent.seq } })).body, { unread: 0 });
+  assert.equal((await f.raw(at(`${api}/conv_other/read`), { method: 'POST', body: { seq: 1 } })).status, 404);
+  assert.equal((await acks()).length, 4);
+});
+
+test('previews are fetched once per last_seq, bounded per listing and refreshed by sends', async t => {
+  const f = await fixture(t);
+  const previews = async () => (await f.calls()).filter(args => args[2] === '--conversation' && args.at(-1) === '1');
+  assert.deepEqual((await f.raw(at(api))).body.conversations[0].last, { text: '收到 第二行', createdAt, mine: false });
+  assert.deepEqual((await f.raw(at(api))).body.conversations[0].last, { text: '收到 第二行', createdAt, mine: false });
+  assert.deepEqual(await previews(), [previewArgs(id)]);
+
+  const long = { ...received, id: 'msg_long', seq: 9, text: `${'长'.repeat(79)}\n\n界限之后` };
+  await f.replies({ list: json({ conversations: [{ ...conversation, last_seq: 9 }] }), preview: json({ messages: [long] }) });
+  assert.deepEqual((await f.raw(at(api))).body.conversations[0].last, { text: `${'长'.repeat(79)} …`, createdAt, mine: false });
+  assert.equal((await previews()).length, 2);
+
+  await f.replies({ send: json({ ...sent, seq: 10 }), list: json({ conversations: [{ ...conversation, last_seq: 10 }] }) });
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text } })).status, 200);
+  assert.deepEqual((await f.raw(at(api))).body.conversations[0].last, { text: sent.text, createdAt, mine: true });
+  assert.equal((await previews()).length, 2);
+
+  const many = Array.from({ length: 14 }, (_, i) => ({
+    ...conversation, id: `conv_many${i}`, members: [owner, `peer-${i}`], unread: i === 13 ? 1 : 0,
+  }));
+  await f.replies({ list: json({ conversations: many }) });
+  const before = (await previews()).length;
+  const listing = await f.raw(at(api));
+  assert.equal(listing.body.conversations.length, 14);
+  assert.ok(listing.body.conversations.every((row: { last?: unknown }) => row.last === undefined));
+  const fetched = (await previews()).slice(before);
+  assert.equal(fetched.length, 12);
+  assert.deepEqual(fetched.map(args => args[3]).sort()[0], 'conv_many0');
+  assert.ok(fetched.some(args => args[3] === 'conv_many13'));
+});
+
+test('project groups are the Cell\'s projects in the scope and list only human contacts', async t => {
+  const f = await fixture(t);
+  await f.replies({
+    contacts: json({ contacts: [{ id: peer, display_name: '同行' }, { id: otherPeer, display_name: '新联系人' }] }),
+    'project:polyforge': json({ id: 'prj_1', name: 'polyforge', members: [{ user_id: owner, role: 'maintainer' },
+      { user_id: peer, role: 'writer' }, { user_id: 'machine-fixture', role: 'writer' }, { user_id: otherPeer, role: 'viewer' }] }),
+    'project:web': json({ id: 'prj_2', name: 'web', members: [{ user_id: otherPeer, role: 'writer' }, { user_id: '--profile' }] }),
+    'second-cell/config': json({ key: 'user_id', source: 'file', value: owner }),
+    'second-cell/list': json({ conversations: [] }),
+  });
+  const expected = [{ name: 'polyforge', members: [peer, otherPeer] }, { name: 'web', members: [otherPeer] }];
+  assert.deepEqual((await f.raw(at(api))).body.projects, expected);
+  assert.deepEqual((await f.raw(at(api, 'fixture-cell', f.a))).body.projects, expected);
+  assert.deepEqual((await f.raw(at(api, 'second-cell', f.b))).body.projects, [{ name: 'docs', members: [peer] }]);
+  const reads = (await f.allCalls()).filter(call => call.args[0] === 'projects' || call.args[0] === 'config' && call.args[1] === 'list');
+  // Cached per Cell for two minutes; no `pf config list` reading of the mapping.
+  assert.deepEqual(reads.map(call => [call.profile, call.cwd, ...call.args]).sort(), [
+    ['fixture-cell', f.a, ...projectArgs('polyforge')], ['fixture-cell', f.a, ...projectArgs('web')],
+    ['second-cell', f.b, ...projectArgs('docs')]].sort());
+});
+
+test('unreadable project membership is explicit and leaves the inbox available', async t => {
+  for (const override of [{ 'project:polyforge': { kind: 'exit', body: {} } }, { 'project:web': json({ name: 'other', members: [] }) },
+    { 'project:web': { kind: 'bad-json' } }]) {
+    const f = await fixture(t);
+    await f.replies(override);
+    const index = await f.raw(at(api));
+    assert.equal(index.status, 200);
+    assert.equal(index.body.unavailable, undefined);
+    assert.deepEqual(index.body.projects, []);
+    assert.equal(index.body.projectsUnavailable, '当前无法读取项目成员。');
+    assert.equal(index.body.conversations[0].id, id);
+  }
+});
+
+test('invalid route, send and group fields are refused before reading the scope or spawning pf', async t => {
+  const f = await fixture(t);
+  for (const badId of ['--profile', 'conv_x%0a', 'conv_x%2fy', 'conv_']) {
+    assert.equal((await f.raw(at(`${api}/${badId}`))).status, 400);
+  }
+  assert.equal((await f.raw(at(`${api}/${id}`), { method: 'POST', body: { to: peer, text: 'hi' } })).status, 405);
+  assert.equal((await f.raw(at(`${api}/${id}/read`))).status, 405);
+  assert.equal((await f.raw(at(`${api}/--profile/read`), { method: 'POST', body: { seq: 1 } })).status, 400);
+  for (const body of [{}, { seq: 0 }, { seq: 1.5 }, { seq: '8' }, { seq: 8, profile: 'browser' }]) {
+    assert.equal((await f.raw(at(`${api}/${id}/read`), { method: 'POST', body })).status, 400);
+  }
+  assert.equal((await f.raw(at(`${api}/${id}/read`), { method: 'POST', body: { seq: 1, pad: 'x'.repeat(2048) } })).status, 413);
+  for (const body of [
+    { to: peer, text: 'hi', profile: 'browser' }, { to: peer, text: 'hi', cwd: '/tmp', command: 'msg' },
+    { to: '--to', text: 'hi' }, { to: `${peer}\n`, text: 'hi' }, { to: [peer], text: 'hi' },
+    { to: peer, text: ' \n\t' }, { to: peer, text: 'hi\0' }, { to: peer, text: '\ud800' }, { to: peer, text: '界'.repeat(1366) },
+    { conversation: '--conversation', text: 'hi' }, { to: peer, conversation: groupId, text: 'hi' }, { conversation: groupId },
+  ]) assert.equal((await f.raw(at(api), { method: 'POST', body })).status, 400, JSON.stringify(body));
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'x'.repeat(33 * 1024) } })).status, 413);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' }, messageKey: null })).status, 400);
+  for (const body of [{}, { name: ' ', members: [peer] }, { name: 'x', members: [] }, { name: 'x'.repeat(129), members: [peer] },
+    { name: 'a\nb', members: [peer] }, { name: 'x', members: ['--member'] }, { name: 'x', members: [peer, peer] },
+    { name: 'x', members: Array.from({ length: 64 }, (_, i) => `user-${i}`) }, { name: 'x', members: [peer], about: 'x' },
+    { name: 'x', members: peer }]) {
+    assert.equal((await f.raw(at(groupsApi), { method: 'POST', body })).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await f.raw(at(groupsApi))).status, 405);
+  assert.equal((await f.raw(at(groupsApi), { method: 'DELETE' })).status, 405);
+  assert.equal((await f.raw(at(`${groupsApi}/${groupId}`), { method: 'POST', body: {} })).status, 405);
+  assert.equal((await f.raw(at(`${groupsApi}/--profile`), { method: 'DELETE' })).status, 400);
+  assert.deepEqual(await f.allCalls(), []);
+  assert.deepEqual(f.state.asked, []);
+});
+
+test('absent identity and invalid history fail closed, while partial list failure is explicit', async t => {
+  const f = await fixture(t);
+  await f.replies({ config: json({ key: 'user_id', value: owner, source: 'env' }) });
+  assert.match((await f.raw(at(api))).body.unavailable, /账号/);
+  assert.equal((await f.raw(at(`${api}/${id}`))).status, 503);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' } })).status, 503);
+  assert.equal((await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } })).status, 503);
+  assert.deepEqual(await f.calls(), [configArgs, configArgs, configArgs, configArgs]);
+
+  await f.replies({ contacts: { kind: 'bad-utf8' } });
+  const partial = await f.raw(at(api));
+  assert.equal(partial.status, 200);
+  assert.match(partial.body.unavailable, /联系人/);
+  assert.deepEqual(partial.body.contacts, []);
+  assert.equal(partial.body.conversations[0].id, id);
+
+  for (const row of [
+    { ...received, conversation_id: 'conv_other' }, { ...received, sender_id: 'outsider' },
+    { ...received, sender_id: undefined }, { ...received, text: undefined }, { ...received, created_at: 'invalid' },
+  ]) {
+    await f.replies({ history: json({ messages: [row] }) });
+    const res = await f.raw(at(`${api}/${id}`));
+    assert.equal(res.status, 502);
+    assert.deepEqual(res.body, { error: '当前无法读取会话正文。' });
+  }
+});
+
+test('sends once to a verified direct peer or contact and treats text as one literal flag value', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: owner, text: 'hi' } })).status, 400);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: id, text: 'hi' } })).status, 403);
+  assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), []);
+  const text = '--profile another\n"$(literal)" @file';
+  await f.replies({ send: json({ ...sent, text, hidden: 'fixture-secret' }) });
+  const existing = await f.raw(at(api), { method: 'POST', body: { to: peer, text } });
+  assert.equal(existing.status, 200);
+  assert.deepEqual(existing.body, { conversationId: id, message: { id: sent.id, text, createdAt, mine: true } });
+  const newId = 'conv_new';
+  await f.replies({ send: json({ ...sent, conversation_id: newId, text: '@literal' }) });
+  const fresh = await f.raw(at(api), { method: 'POST', body: { to: otherPeer, text: '@literal' } });
+  assert.equal(fresh.status, 200);
+  assert.deepEqual(fresh.body, {
+    conversationId: newId, message: { id: sent.id, text: '@literal', createdAt, mine: true },
+  });
+  // A receipt in a listed group is not the direct conversation with the recipient.
+  await f.replies({ list: json({ conversations: [conversation, group] }), send: json({ ...sent, conversation_id: groupId, text: 'x' }) });
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: otherPeer, text: 'x' } })).status, 502);
+  assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'),
+    [sendArgs(peer, text), sendArgs(otherPeer, '@literal'), sendArgs(otherPeer, 'x')]);
+});
+
+test('a repeated message request shares the pending result and replays the completed receipt', async t => {
+  const f = await fixture(t);
+  const body = { to: peer, text: sent.text };
+  const messageKey = randomUUID();
+  const request = { method: 'POST', body, messageKey };
+  await f.replies({ send: { kind: 'wait', release: 'release-send', body: sent } });
+  const first = f.raw(at(api), request);
+  await f.waitForCall(sendArgs(peer, sent.text));
+  const retry = f.raw(at(api), request);
+  assert.equal((await f.raw(at(api), { ...request, body: { ...body, text: 'different' } })).status, 409);
+  await f.release('release-send');
+  const receipt = await first;
+  assert.equal(receipt.status, 200);
+  assert.deepEqual(await retry, receipt);
+  assert.deepEqual(await f.raw(at(api), request), receipt);
+  // The request ID belongs to its login session and its Cell.
+  f.switchSession('session-2');
+  await f.replies({ send: json({ ...sent, seq: 9 }) });
+  assert.equal((await f.raw(at(api), request)).status, 200);
+  assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), [sendArgs(peer, sent.text), sendArgs(peer, sent.text)]);
+});
+
+test('indeterminate writes are distinguished and never retried, including a timeout', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const failures = [
+    { kind: 'exit', body: sent }, { kind: 'bad-json' }, { kind: 'large' }, json({ ...sent, sender_id: peer }),
+    json({ ...sent, conversation_id: 'conv_other' }), json({ ...sent, text: 'different' }), { kind: 'timeout' },
+  ];
+  for (const send of failures) {
+    await f.replies({ send });
+    const request = { method: 'POST', body: { to: peer, text: sent.text }, messageKey: randomUUID() };
+    const res = await f.raw(at(api), request);
+    assert.equal(res.status, 502);
+    assert.deepEqual(res.body, { error: '无法确认消息是否已发送。请先检查会话记录。', outcomeUnknown: true });
+    assert.deepEqual(await f.raw(at(api), request), res);
+  }
+  assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), failures.map(() => sendArgs(peer, sent.text)));
+});
+
+test('same-recipient sends conflict, and logout during preflight revokes authorization', async t => {
+  const f = await fixture(t);
+  await f.replies({ send: { kind: 'wait', release: 'release-send', body: sent } });
+  const pending = f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text } });
+  await f.waitForCall(sendArgs(peer, sent.text));
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text } })).status, 409);
+  const independent = await f.raw(at(api), { method: 'POST', body: { to: 'different-recipient', text: sent.text } });
+  assert.equal(independent.status, 403);
+  await f.release('release-send');
+  assert.equal((await pending).status, 200);
+  assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), [sendArgs(peer, sent.text)]);
+
+  const listCount = (await f.calls()).filter(args => args.length === 2 && args[1] === 'list').length;
+  await f.replies({ list: { kind: 'wait', release: 'release-list', body: baseline.list.body } });
+  const held = f.raw(at(api), { method: 'POST', body: { to: peer, text: 'after logout' } });
+  await f.waitForCall(listArgs, listCount + 1);
+  f.logout();
+  await f.release('release-list');
+  assert.equal((await held).status, 401);
+  assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), [sendArgs(peer, sent.text)]);
+});
+
+test('logout after dispatch hides the raw receipt and reports unknown to the revoked session', async t => {
+  const f = await fixture(t);
+  await f.replies({ send: { kind: 'wait', release: 'release-send', body: sent } });
+  const pending = f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text } });
+  await f.waitForCall(sendArgs(peer, sent.text));
+  f.logout();
+  await f.release('release-send');
+  const outcome = await pending;
+  assert.equal(outcome.status, 401);
+  assert.deepEqual(outcome.body, { error: '工作站登录已失效，请重新登录。', outcomeUnknown: true });
+  assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), [sendArgs(peer, sent.text)]);
+});
+
+test('each Cell has its own instance: identity, previews and pf calls in its own workspace', async t => {
+  const f = await fixture(t);
+  const second = { ...conversation, id: 'conv_second', members: ['second-owner', peer] };
+  await f.replies({
+    'second-cell/config': json({ key: 'user_id', source: 'file', value: 'second-owner' }),
+    'second-cell/list': json({ conversations: [second, conversation] }),
+    'second-cell/preview': json({ messages: [{ ...received, conversation_id: 'conv_second' }] }),
+  });
+  const first = (await f.raw(at(api))).body;
+  const other = (await f.raw(at(api, 'second-cell', f.b))).body;
+  assert.equal(first.owner, owner);
+  assert.equal(other.owner, 'second-owner');
+  // The second Cell does not see the first Cell's direct conversation as its own.
+  assert.deepEqual(other.conversations.map((row: { id: string }) => row.id), ['conv_second']);
+  assert.equal(other.conversations[0].last.text, '收到 第二行');
+  await f.raw(at(api));
+  await f.raw(at(api, 'second-cell'));
+  const calls = await f.allCalls();
+  assert.ok(calls.every(call => call.cwd === (call.profile === 'second-cell' ? f.b : f.a)));
+  // One preview fetch per Cell: the second listings reuse each Cell's own cache.
+  assert.deepEqual(calls.filter(call => call.args.at(-1) === '1').map(call => [call.profile, call.args[3]]),
+    [['fixture-cell', id], ['second-cell', 'conv_second']]);
+});
+
+test('groups: the owner creates one with fixed argv, and an AIHub without groups or a refusal is reported as such', async t => {
+  const f = await fixture(t);
+  const created = { ...group, member_names: { [owner]: 'Owner', [peer]: '同行', [otherPeer]: '新联系人' } };
+  await f.replies({ 'group-create': json(created) });
+  const res = await f.raw(at(groupsApi), { method: 'POST', body: { name: ' core team ', members: [peer, otherPeer] } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { conversation: projectedGroup });
+  assert.deepEqual((await f.calls()).slice(-1), [['msg', 'group', 'create', '--name', 'core team', '--member', peer, '--member', otherPeer]]);
+  const name = '--name "$(x)"';
+  await f.raw(at(groupsApi), { method: 'POST', body: { name, members: [peer] } });
+  assert.deepEqual((await f.calls()).at(-1), ['msg', 'group', 'create', '--name', name, '--member', peer]);
+
+  assert.equal((await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [owner] } })).status, 400);
+  await f.replies({ 'group-create': refuse('CORE-404', 'user "ghost" is not a human user') });
+  assert.deepEqual(await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: ['ghost'] } }),
+    { status: 502, body: { error: 'CORE-404: user "ghost" is not a human user' } });
+  // pf's answer from an AIHub without polyforge#288: its router's untyped 405 (or a proxy's 404) on POST /api/v1/conversations.
+  for (const [code, detail] of [['HTTP-405', 'HTTP 405: Method Not Allowed\n'], ['HTTP-404', 'HTTP 404: 404 page not found\n']]) {
+    await f.replies({ 'group-create': refuse(code, detail) });
+    assert.deepEqual(await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } }),
+      { status: 501, body: { error: '此 Cell 连接的 AIHub 版本过旧，暂不支持群聊。', unsupported: true } });
+  }
+  for (const reply of [json({ ...created, created_by: peer }), json({ ok: true }), { kind: 'timeout' }]) {
+    await f.replies({ 'group-create': reply });
+    const unknown = await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } });
+    assert.equal(unknown.status, 502);
+    assert.equal(unknown.body.outcomeUnknown, true);
+  }
+});
+
+test('groups: only the creator deletes, and a deleted or left group is dropped', async t => {
+  const f = await fixture(t);
+  const deletes = async () => (await f.calls()).filter(args => args[1] === 'group');
+  await f.replies({ list: json({ conversations: [conversation, group, { ...group, id: 'conv_theirs', created_by: peer }] }),
+    'group-delete': json({ ok: true }) });
+  assert.deepEqual(await f.raw(at(`${groupsApi}/${groupId}`), { method: 'DELETE' }), { status: 200, body: { deleted: true } });
+  assert.deepEqual(await deletes(), [['msg', 'group', 'delete', groupId]]);
+  assert.deepEqual(await f.raw(at(`${groupsApi}/conv_theirs`), { method: 'DELETE' }),
+    { status: 403, body: { error: '只有群的创建者可以删除群聊。' } });
+  assert.equal((await f.raw(at(`${groupsApi}/conv_gone`), { method: 'DELETE' })).status, 404);
+  assert.equal((await f.raw(at(`${groupsApi}/${id}`), { method: 'DELETE' })).status, 400);
+  assert.equal((await deletes()).length, 1);
+
+  await f.replies({ list: json({ conversations: [group] }), 'group-delete': refuse('CORE-404', `conversation "${groupId}"`) });
+  assert.deepEqual(await f.raw(at(`${groupsApi}/${groupId}`), { method: 'DELETE' }),
+    { status: 404, body: { error: '此群聊已删除或你已不在群内。' } });
+  await f.replies({ list: json({ conversations: [group] }), 'group-delete': refuse('AUTH-403', `only the creator of group ${groupId} deletes it`) });
+  assert.deepEqual(await f.raw(at(`${groupsApi}/${groupId}`), { method: 'DELETE' }),
+    { status: 403, body: { error: `AUTH-403: only the creator of group ${groupId} deletes it` } });
+});
+
+test('group messages name every sender, members who left through the contacts and then by id', async t => {
+  const f = await fixture(t);
+  const inGroup = (sender: string, seq: number) => ({ ...received, id: `msg_${seq}`, seq, sender_id: sender, conversation_id: groupId });
+  await f.replies({
+    list: json({ conversations: [{ ...group, last_seq: 4, unread: 2 }] }),
+    contacts: json({ contacts: [{ id: peer, display_name: '同行' }, { id: 'left-member', display_name: '已退群的人' }] }),
+    preview: json({ messages: [inGroup('ghost', 4)] }),
+    history: json({ messages: [inGroup(owner, 1), inGroup(peer, 2), inGroup('left-member', 3), inGroup('ghost', 4)] }),
+  });
+  const listed = (await f.raw(at(api))).body.conversations;
+  assert.deepEqual(listed, [{ ...projectedGroup, unread: 2, last: { text: '收到 第二行', createdAt, mine: false } }]);
+  const shown = await f.raw(at(`${api}/${groupId}`));
+  assert.equal(shown.status, 200);
+  assert.deepEqual(shown.body.messages.map(({ sender, senderName, mine }: Record<string, unknown>) => [sender, senderName, mine]), [
+    [owner, 'Owner', true], [peer, '同行', false], ['left-member', '已退群的人', false], ['ghost', 'ghost', false]]);
+  assert.equal(shown.body.newestSeq, 4);
+  // The contacts are read only because some sender is no longer a member.
+  await f.replies({ list: json({ conversations: [{ ...group, last_seq: 4 }] }), history: json({ messages: [inGroup(peer, 2)] }) });
+  const before = (await f.calls()).filter(args => line(args) === line(contactsArgs)).length;
+  assert.equal((await f.raw(at(`${api}/${groupId}`))).body.messages[0].senderName, '同行');
+  assert.equal((await f.calls()).filter(args => line(args) === line(contactsArgs)).length, before);
+});
+
+test('a group pf answers 404 or 403 for is dropped from the listing and refused, and group sends use --conversation', async t => {
+  const f = await fixture(t);
+  const groups = [{ ...group, last_seq: 3, unread: 1 }, { ...group, id: 'conv_left', last_seq: 2 }];
+  await f.replies({
+    list: json({ conversations: [conversation, ...groups] }),
+    [`preview:${groupId}`]: refuse('CORE-404', `conversation "${groupId}"`),
+    'preview:conv_left': refuse('AUTH-403', 'group conv_left is visible to its members only (admins included)'),
+  });
+  assert.deepEqual((await f.raw(at(api))).body.conversations.map((row: { id: string }) => row.id), [id]);
+  await f.replies({ list: json({ conversations: groups }), history: refuse('AUTH-403', 'group is visible to its members only') });
+  assert.deepEqual(await f.raw(at(`${api}/conv_left`)), { status: 404, body: { error: '此群聊已删除或你已不在群内。' } });
+  await f.replies({ list: json({ conversations: groups }), ack: refuse('CORE-404', 'conversation') });
+  assert.equal((await f.raw(at(`${api}/${groupId}/read`), { method: 'POST', body: { seq: 3 } })).status, 404);
+
+  const message = { ...sent, conversation_id: groupId, text: 'hi team' };
+  await f.replies({ list: json({ conversations: groups }), 'send-group': json(message) });
+  const res = await f.raw(at(api), { method: 'POST', body: { conversation: groupId, text: 'hi team' } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { conversationId: groupId,
+    message: { id: sent.id, text: 'hi team', createdAt, mine: true, sender: owner, senderName: 'Owner' } });
+  assert.deepEqual((await f.calls()).at(-1), groupSendArgs(groupId, 'hi team'));
+  await f.replies({ list: json({ conversations: groups }), 'send-group': refuse('CORE-404', `conversation "${groupId}"`) });
+  assert.deepEqual(await f.raw(at(api), { method: 'POST', body: { conversation: groupId, text: 'again' } }),
+    { status: 404, body: { error: '此群聊已删除或你已不在群内。' } });
+  await f.replies({ list: json({ conversations: [conversation, ...groups] }) });
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { conversation: 'conv_unknown', text: 'x' } })).status, 404);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { conversation: id, text: 'x' } })).status, 400);
+  assert.deepEqual((await f.calls()).filter(args => args[1] === 'send').map(args => args.at(-1)), ['hi team', 'again']);
+});

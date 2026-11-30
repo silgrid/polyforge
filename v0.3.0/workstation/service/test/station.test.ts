@@ -1,0 +1,1923 @@
+// carries: v0.3.0/workstation/service/*.ts v0.3.0/client/src/shared/pi-web.ts v0.3.0/client/src/shared/wire.ts
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { constants, existsSync } from 'node:fs';
+import fs, { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { createServer, request } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { PiWeb } from '../../../client/src/shared/pi-web.ts';
+import { agentEvent, sse } from '../../../client/src/shared/wire.ts';
+import type { Adapter, RuntimeInput } from '../adapters/types.ts';
+import { readConfig } from '../config.ts';
+import { createStation } from '../station.ts';
+import { SessionStore } from '../store.ts';
+import { maxUploadBytes } from '../uploads.ts';
+
+const password = 'fixture only';
+const origin = 'https://station.test';
+const maintenanceOrigin = 'http://127.0.0.1:30143';
+const maintenancePath = '/api/workstation/maintenance';
+const authorization = { address: origin, auth: 'cookie' as const, password };
+
+type Event = Record<string, unknown>;
+
+function fakeAdapter({ available = true, onStart, isNativeBusy }: {
+  available?: boolean; onStart?: () => Promise<void>; isNativeBusy?: () => boolean;
+} = {}) {
+  const calls = { starts: [] as RuntimeInput[], prompts: [] as string[], closes: 0, aborts: 0, answers: [] as unknown[] };
+  const adapter: Adapter = {
+    available: async () => available,
+    async start(input) {
+      calls.starts.push(input);
+      await onStart?.();
+      const emit = (event: Event) => input.onEvent(event);
+      const message = (role: string, content: unknown) => emit({ type: 'message_end', message: { role, content } });
+      return {
+        options: isNativeBusy && (() => ({ busy: isNativeBusy() })),
+        async prompt(text, images = []) {
+          calls.prompts.push(text);
+          emit({ type: 'agent_start' });
+          message('user', images.length ? [...(text ? [{ type: 'text', text }] : []), ...images.map(() => ({ type: 'image' }))] : text);
+          if (text === 'hold') return;
+          if (text === 'ask') {
+            emit({ type: 'extension_ui_request', id: 'native-again', method: 'confirm', title: 'Continue?', message: 'Proceed?' });
+            return;
+          }
+          emit({ type: 'message_start', message: { role: 'assistant', content: [] } });
+          emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '收到' } });
+          message('assistant', [{ type: 'thinking', thinking: 'hidden' }, { type: 'text', text: '收到' }, { type: 'image', data: 'not-in-projection' }]);
+          emit({ type: 'agent_settled' });
+        },
+        async abort() { calls.aborts++; emit({ type: 'agent_settled', aborted: true }); },
+        async answer(id, value) {
+          calls.answers.push([id, value]);
+          emit({ type: 'extension_ui_closed', id });
+          emit({ type: 'prompt_done' });
+        },
+        close() { calls.closes++; },
+      };
+    },
+  };
+  return { adapter, calls };
+}
+
+async function setup(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'pf-station-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'work');
+  const web = join(root, 'web');
+  const state = join(root, 'state');
+  await mkdir(workspace);
+  await mkdir(web);
+  await writeFile(join(web, 'index.html'), '<!doctype html><title>fixture</title>');
+  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
+    PF_STATION_WORKSPACE: workspace, PF_STATION_WEB: web, PF_STATION_PF: join(root, 'absent-pf') });
+  // The operator registered <workspace>/project, so sessions may also start there (the directory is made per test).
+  await register(state, [join(workspace, 'project')]);
+  return { root, workspace, state, web, config };
+}
+
+async function register(state: string, paths: string[]) {
+  await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
+    workspaces: paths.map(path => ({ path, name: path.split('/').at(-1), addedAt: '2026-11-30T00:00:00.000Z' })) }), { mode: 0o600 });
+}
+
+async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adapter: Adapter, claude = adapter) {
+  const station = createStation(config, { pi: adapter, claude });
+  station.server.listen(0, '127.0.0.1');
+  t.after(() => station.close());
+  await once(station.server, 'listening');
+  const target = (station.server.address() as AddressInfo).port;
+  const seen: { host?: string; origin?: string }[] = [];
+  const proxy = createServer((incoming, outgoing) => {
+    seen.push({ host: incoming.headers.host, origin: incoming.headers.origin });
+    const upstream = request({ hostname: '127.0.0.1', port: target, path: incoming.url, method: incoming.method, headers: incoming.headers }, response => {
+      outgoing.writeHead(response.statusCode ?? 502, response.headers);
+      response.pipe(outgoing);
+    });
+    outgoing.on('close', () => upstream.destroy());
+    upstream.on('error', () => outgoing.destroy());
+    incoming.pipe(upstream);
+  });
+  proxy.listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  t.after(() => { proxy.close(); proxy.closeAllConnections(); });
+  const address = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+  const stationOrigin = config.origin.origin;
+  const fetchImpl: typeof fetch = (url, options) => new Promise((resolve, reject) => {
+    const headers = new Headers(options?.headers);
+    if (!headers.has('host')) headers.set('host', config.origin.host);
+    const target = String(url).replace(stationOrigin, address);
+    const req = request(target, { method: options?.method, headers: Object.fromEntries(headers), signal: options?.signal ?? undefined }, res => {
+      const responseHeaders = new Headers();
+      for (let i = 0; i < res.rawHeaders.length; i += 2) responseHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+      const body = options?.method === 'HEAD' ? null : Readable.toWeb(res) as ReadableStream<Uint8Array>;
+      resolve(new Response(body, { status: res.statusCode, headers: responseHeaders }));
+    });
+    req.on('error', reject);
+    req.end(options?.body);
+  });
+  const api = new PiWeb(stationOrigin, false, fetchImpl);
+  t.after(() => api.close());
+  const raw = (url: string, options?: RequestInit) => fetchImpl(stationOrigin + url, options);
+  return { api, raw, seen, server: station.server, close: station.close };
+}
+
+async function watch(api: PiWeb, id: string) {
+  const controller = new AbortController();
+  const stream = sse(await api.stream(id, 'station-test', controller.signal));
+  const next = async () => {
+    const item = await stream.next();
+    assert.equal(item.done, false);
+    return item.value as Event;
+  };
+  const until = async (type: string) => {
+    for (let i = 0; i < 12; i++) {
+      const event = await next();
+      if (event.type === type) return event;
+    }
+    assert.fail(`Missing SSE ${type}`);
+  };
+  const close = async () => { await stream.return(undefined); controller.abort(); };
+  return { next, until, close };
+}
+
+async function login(raw: Awaited<ReturnType<typeof serve>>['raw'], headers = {}) {
+  return raw('/api/web-auth', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ password }),
+  });
+}
+
+async function stationCookie(raw: Awaited<ReturnType<typeof serve>>['raw']) {
+  return (await login(raw)).headers.get('set-cookie')!.split(';', 1)[0];
+}
+
+function maintenance(raw: Awaited<ReturnType<typeof serve>>['raw'], cookie: string, action = 'enter', overrides?: Record<string, string>) {
+  return raw(maintenancePath, { method: 'POST', body: JSON.stringify({ action }), headers: {
+    cookie, origin: maintenanceOrigin, 'content-type': 'application/json', ...overrides,
+  } });
+}
+
+async function expectMaintenance(response: Response, held: boolean) {
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { maintenance: held });
+}
+
+function postAgent(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie: string, input: Event) {
+  return raw(`/api/agent/${id}`, {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(input),
+  });
+}
+
+function resume(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie = '') {
+  return postAgent(raw, id, cookie, { type: 'resume' });
+}
+
+function fork(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie: string, entryId: unknown) {
+  return postAgent(raw, id, cookie, { type: 'fork', entryId });
+}
+
+function forkAnchors(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie = '') {
+  return raw(`/api/sessions/${id}/fork-anchors`, { headers: { cookie } });
+}
+
+async function seedClaude(t: TestContext, root: string, id: string, cwd: string) {
+  // Claude's configuration is the default ~/.claude of the station's HOME.
+  const configDir = join(root, 'home', '.claude');
+  const old = process.env.HOME;
+  process.env.HOME = join(root, 'home');
+  t.after(() => {
+    if (old === undefined) delete process.env.HOME;
+    else process.env.HOME = old;
+  });
+  const project = join(configDir, 'projects', 'fixture');
+  await mkdir(project, { recursive: true });
+  const transcript = (await readFile(new URL('../adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8'))
+    .replaceAll('@SESSION@', id).replaceAll('@CWD@', cwd);
+  await writeFile(join(project, `${id}.jsonl`), transcript);
+  return { project, transcript };
+}
+
+const claudeEntry = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+test('session permission profiles validate scope and persist requested separately from active', { timeout: 10_000 }, async t => {
+  const { config, state, workspace, root } = await setup(t);
+  const cwd = join(workspace, 'project');
+  await mkdir(cwd);
+  const pi = fakeAdapter();
+  const claude = fakeAdapter();
+  const start = claude.adapter.start;
+  claude.adapter.permissionProfiles = ['confirm'];
+  claude.adapter.start = async (input) => ({ ...await start(input), permissionProfile: () => input.permissionProfile });
+  const { api, raw, close } = await serve(t, config, pi.adapter, claude.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', cwd);
+  const { id: piId } = await api.create('pi', cwd);
+  const path = (id: string) => `/api/sessions/${id}/permissions`;
+  const get = (raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie: string) => raw(path(id), { headers: { cookie } });
+  const post = (id: string, input: Event, originHeader = origin) => raw(path(id), {
+    method: 'POST', headers: { cookie, origin: originHeader, 'content-type': 'application/json' }, body: JSON.stringify(input),
+  });
+
+  assert.equal((await raw(path(id))).status, 401);
+  assert.equal((await get(raw, 'missing', cookie)).status, 404);
+  assert.equal((await post(id, { profile: 'confirm' }, 'https://other.test')).status, 403);
+  assert.equal((await post(id, { profile: 'unknown' })).status, 400);
+  assert.equal((await post(id, { profile: 'confirm', active: true })).status, 400);
+  const initial = await (await get(raw, id, cookie)).json();
+  assert.deepEqual(initial.available, ['confirm']);
+  assert.equal(initial.requested, undefined);
+  assert.equal(initial.active, undefined);
+  for (const profile of ['workspace', 'read-only']) {
+    const response = await post(id, { profile });
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).reason, /原生会话历史恢复/);
+  }
+  const piState = await (await get(raw, piId, cookie)).json();
+  assert.deepEqual(piState.available, []);
+  assert.match(piState.reason, /Pi.*项目边界/);
+  assert.equal((await post(piId, { profile: 'confirm' })).status, 409);
+  assert.equal(pi.calls.starts.length, 0);
+  assert.equal(claude.calls.starts.length, 0);
+
+  const meta = join(state, 'sessions', id, 'meta.json');
+  assert.equal(JSON.parse(await readFile(meta, 'utf8')).permissionProfile, undefined);
+  const response = await post(id, { profile: 'confirm' });
+  assert.equal(response.status, 200);
+  const pending = await response.json();
+  assert.equal(pending.requested, 'confirm');
+  assert.equal(pending.active, undefined);
+  assert.match(pending.reason, /下次启动/);
+  assert.equal(claude.calls.starts.length, 0);
+  assert.equal(JSON.parse(await readFile(meta, 'utf8')).permissionProfile, 'confirm');
+  await close();
+
+  const restarted = await serve(t, config, pi.adapter, claude.adapter);
+  const newCookie = await stationCookie(restarted.raw);
+  assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), pending);
+  assert.equal((await resume(restarted.raw, id, newCookie)).status, 200);
+  assert.equal(claude.calls.starts[0].permissionProfile, 'confirm');
+  assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), { ...initial, requested: 'confirm', active: 'confirm' });
+  assert.equal((await resume(restarted.raw, id, newCookie)).status, 200);
+  assert.equal(claude.calls.starts.length, 1);
+  claude.calls.starts[0].onExit();
+  assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), pending);
+  await rename(cwd, join(root, 'outside'));
+  await symlink(join(root, 'outside'), cwd);
+  assert.equal((await get(restarted.raw, id, newCookie)).status, 403);
+  assert.equal((await restarted.raw(path(id), { method: 'POST', headers: {
+    cookie: newCookie, 'content-type': 'application/json',
+  }, body: JSON.stringify({ profile: 'confirm' }) })).status, 403);
+  assert.equal(claude.calls.starts.length, 1);
+});
+
+test('an idle runtime that needs a restart releases its old permission profile before resuming', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const pi = fakeAdapter();
+  const start = pi.adapter.start;
+  let ready = true;
+  pi.adapter.permissionCapability = async (cwd, _requested, stateDir) => {
+    assert.equal(cwd, workspace);
+    assert.ok(stateDir?.endsWith('/runtime'));
+    return ready ? { profiles: ['read-only', 'workspace'] } : { profiles: [], reason: 'No compatible model' };
+  };
+  pi.adapter.permissionChangesRequireRestart = true;
+  pi.adapter.start = async input => ({ ...await start(input), permissionProfile: () => input.permissionProfile });
+  const { api, raw } = await serve(t, config, pi.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const path = `/api/sessions/${id}/permissions`;
+  const get = () => raw(path, { headers: { cookie } });
+  const set = (profile: string | null) => raw(path, {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ profile }),
+  });
+  assert.equal((await set('read-only')).status, 200);
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  assert.equal((await (await get()).json()).active, 'read-only');
+  ready = false;
+  const refused = await set('workspace');
+  assert.equal(refused.status, 409);
+  const failedCheck = await refused.json();
+  assert.match(failedCheck.reason, /No compatible model/);
+  assert.equal(failedCheck.requested, 'read-only');
+  assert.equal(failedCheck.active, 'read-only');
+  assert.equal(pi.calls.closes, 0);
+  ready = true;
+  const next = await set('workspace');
+  assert.equal(next.status, 200);
+  const pending = await next.json();
+  assert.equal(pending.requested, 'workspace');
+  assert.equal(pending.active, undefined);
+  assert.equal(pi.calls.closes, 1);
+  assert.equal((await resume(raw, id, cookie)).status, 409);
+  assert.equal(pi.calls.starts.length, 1);
+  pi.calls.starts[0].onExit();
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  assert.equal(pi.calls.starts[1].permissionProfile, 'workspace');
+  assert.equal((await (await get()).json()).active, 'workspace');
+  ready = false;
+  const clear = await set(null);
+  assert.equal(clear.status, 200);
+  assert.equal((await clear.json()).requested, undefined);
+  assert.equal(pi.calls.closes, 2);
+  pi.calls.starts[1].onExit();
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  assert.equal(pi.calls.starts[2].permissionProfile, undefined);
+});
+
+test('live permission changes require idle state and a current runtime receipt', { timeout: 10_000 }, async t => {
+  const { config, workspace, state } = await setup(t);
+  let nativeBusy = false;
+  const claude = fakeAdapter({ isNativeBusy: () => nativeBusy });
+  const originalStart = claude.adapter.start;
+  claude.adapter.permissionProfiles = ['confirm'];
+  const requestSent = Promise.withResolvers<void>();
+  const receipt = Promise.withResolvers<void>();
+  let controlCalls = 0;
+  claude.adapter.start = async (input) => {
+    let active: 'confirm' | undefined;
+    return {
+      ...await originalStart(input),
+      permissionProfile: () => active,
+      async configurePermissions() {
+        if (++controlCalls === 1) return; // A response without reported state cannot acknowledge the change.
+        requestSent.resolve();
+        await receipt.promise;
+        active = 'confirm';
+      },
+    };
+  };
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter, claude.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  const path = `/api/sessions/${id}/permissions`;
+  const get = () => raw(path, { headers: { cookie } });
+  const post = () => raw(path, { method: 'POST', headers: {
+    cookie, 'content-type': 'application/json',
+  }, body: JSON.stringify({ profile: 'confirm' }) });
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  nativeBusy = true;
+  assert.equal((await post()).status, 409);
+  nativeBusy = false;
+  assert.equal((await postAgent(raw, id, cookie, { type: 'prompt', message: 'hold' })).status, 200);
+  assert.equal((await post()).status, 409);
+  assert.equal((await postAgent(raw, id, cookie, { type: 'abort' })).status, 200);
+  assert.equal(controlCalls, 0);
+
+  assert.equal((await post()).status, 502);
+  assert.equal(JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8')).permissionProfile, undefined);
+  const setting = post();
+  await requestSent.promise;
+  const before = await (await get()).json();
+  assert.equal(before.requested, undefined);
+  assert.equal(before.active, undefined);
+  assert.equal((await post()).status, 409);
+  assert.equal((await resume(raw, id, cookie)).status, 409);
+  assert.equal((await postAgent(raw, id, cookie, { type: 'prompt', message: 'hello' })).status, 409);
+  receipt.resolve();
+  const response = await setting;
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ...before, requested: 'confirm', active: 'confirm' });
+  assert.equal((await post()).status, 200);
+  assert.equal(controlCalls, 2);
+});
+
+test('Pi forks keep the active native prefix, projected tool history and source across restart', { timeout: 10_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const pi = fakeAdapter();
+  const { api, raw, close } = await serve(t, config, pi.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  assert.equal((await forkAnchors(raw, id)).status, 401);
+  assert.equal((await fork(raw, id, '', '00000001')).status, 401);
+  assert.equal((await raw(`/api/sessions/${id}/fork-anchors`, { headers: { cookie, origin: 'https://other.test' } })).status, 403);
+  assert.equal((await forkAnchors(raw, 'missing', cookie)).status, 404);
+  assert.deepEqual(await (await forkAnchors(raw, id, cookie)).json(), { anchors: [] });
+  assert.equal(pi.calls.starts.length, 0);
+  const runtime = join(state, 'sessions', id, 'runtime');
+  const transcript = (await readFile(new URL('../adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
+    .replace('28df7aba-8de0-40c6-83d8-788bfa4aaff8', id).replace('/fixture/project', workspace);
+  const native = join(runtime, 'main.jsonl');
+  await writeFile(native, transcript);
+  assert.deepEqual(await (await forkAnchors(raw, id, cookie)).json(), { anchors: [
+    { entryId: '00000001', text: '第一条', imageCount: 0 },
+    { entryId: '00000006', text: '看图', imageCount: 1 },
+    { entryId: '00000007', text: '', imageCount: 1 },
+    { entryId: '00000009', text: 'tail', imageCount: 0 },
+  ] });
+  assert.equal((await fork(raw, id, cookie, '../bad')).status, 400);
+  assert.equal((await fork(raw, id, cookie, '00000003')).status, 404);
+  assert.equal((await fork(raw, id, cookie, '00000002')).status, 404);
+  const extra = join(runtime, 'ambiguous.jsonl');
+  await writeFile(extra, transcript);
+  for (const response of [await forkAnchors(raw, id, cookie), await fork(raw, id, cookie, '00000006')]) {
+    assert.equal(response.status, 409);
+    assert.doesNotMatch(JSON.stringify(await response.json()), /ambiguous\.jsonl|fixture\/project/);
+  }
+  await rm(extra);
+  assert.deepEqual(await readdir(join(state, 'sessions')), [id]);
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  const { onEvent: emit } = pi.calls.starts[0];
+  const message = (role: string, content: unknown) => emit({ type: 'message_end', message: { role, content } });
+  emit({ type: 'agent_start' });
+  message('user', '第一条');
+  const tool = { toolCallId: 'native-tool', toolName: 'Read' };
+  emit({ type: 'tool_execution_start', ...tool });
+  emit({ type: 'tool_execution_end', ...tool, result: 'kept tool output', isError: false });
+  message('assistant', '答复');
+  const across = { toolCallId: 'tool-across-anchor', toolName: 'Read' };
+  emit({ type: 'tool_execution_start', ...across });
+  assert.equal((await fork(raw, id, cookie, '00000006')).status, 409);
+  message('user', [{ type: 'text', text: '看图' }, { type: 'image', data: 'private' }]);
+  emit({ type: 'tool_execution_end', ...across, result: 'outside the fork', isError: false });
+  message('assistant', 'outside the fork');
+  emit({ type: 'agent_settled' });
+  const sourceHistory = await api.history(id);
+  const response = await fork(raw, id, cookie, '00000006');
+  assert.equal(response.status, 200);
+  const child = await response.json();
+  assert.match(child.sessionId, /^[a-f0-9-]{36}$/);
+  assert.notEqual(child.sessionId, id);
+  assert.deepEqual(child, { success: true, sessionId: child.sessionId, harness: 'pi', cwd: workspace });
+  const childFile = join(state, 'sessions', child.sessionId, 'runtime', `${child.sessionId}.jsonl`);
+  const [header, ...rows] = (await readFile(childFile, 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual([header.id, header.cwd, header.parentSession], [child.sessionId, workspace, native]);
+  assert.deepEqual(rows.map(row => row.id), ['00000001', '00000002', '00000005']);
+  const childHistory = await api.history(child.sessionId);
+  assert.deepEqual(childHistory.messages, sourceHistory.messages.slice(0, 2));
+  const [start, end, pending] = childHistory.tools;
+  assert.equal(childHistory.tools.length, 3);
+  assert.deepEqual([start, end], sourceHistory.tools.slice(0, 2));
+  // Each record keeps its paging cursor. The UI groups both by the same tool key.
+  assert.notEqual(start.entryId, end.entryId);
+  assert.equal(start.key, end.key);
+  assert.deepEqual([start.result, end.result], ['kept tool output', 'kept tool output']);
+  assert.deepEqual((await api.history(child.sessionId, end.entryId)).tools, [start]);
+  assert.equal(pending.key, sourceHistory.tools[2].key);
+  assert.equal(pending.status, 'unknown');
+  assert.equal(pending.result, undefined);
+  assert.equal(sourceHistory.tools[2].result, 'outside the fork');
+  const savedProjection = (await readFile(join(state, 'sessions', child.sessionId, 'history.jsonl'), 'utf8'))
+    .trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(savedProjection.filter(row => row.tool).map(row => [row.id, row.tool.ended]), [
+    [start.entryId, undefined], [end.entryId, true], [pending.entryId, undefined],
+  ]);
+  const rebuilt = await (await fork(raw, id, cookie, '00000009')).json();
+  assert.deepEqual((await api.history(rebuilt.sessionId)).messages.map(row => row.text), ['第一条', '答复', '看图\n[图片]', '[图片]']);
+  const first = await (await fork(raw, id, cookie, '00000001')).json();
+  assert.deepEqual((await api.history(first.sessionId)).messages, []);
+  assert.deepEqual(await (await forkAnchors(raw, first.sessionId, cookie)).json(), { anchors: [] });
+  assert.equal(pi.calls.starts.length, 1);
+  assert.equal(await readFile(native, 'utf8'), transcript);
+  assert.deepEqual(await api.history(id), sourceHistory);
+  await close();
+
+  const next = fakeAdapter();
+  const restarted = await serve(t, config, next.adapter);
+  await restarted.api.authenticate(authorization);
+  const restartCookie = await stationCookie(restarted.raw);
+  for (const session of [child, rebuilt, first]) {
+    assert.equal((await resume(restarted.raw, session.sessionId, restartCookie)).status, 200);
+    assert.equal(next.calls.starts.at(-1)?.id, session.sessionId);
+  }
+  assert.deepEqual(await restarted.api.history(child.sessionId), childHistory);
+  assert.equal((await restarted.api.list()).sessions.find(row => row.id === child.sessionId)?.title, '第一条');
+});
+
+test('Claude forks validate native UUIDs and restore the active projected prefix', { timeout: 10_000 }, async t => {
+  const { config, root, workspace } = await setup(t);
+  const adapter = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  const { project, transcript } = await seedClaude(t, root, id, workspace);
+  assert.deepEqual(await (await forkAnchors(raw, id, cookie)).json(), { anchors: [
+    { entryId: claudeEntry(2), text: '第一问\n原样', imageCount: 0 },
+    { entryId: claudeEntry(6), text: '', imageCount: 1 },
+    { entryId: claudeEntry(12), text: 'branch here', imageCount: 0 },
+  ] });
+  for (const invalid of [4, 8, 10]) assert.equal((await fork(raw, id, cookie, claudeEntry(invalid))).status, 404);
+  const child = await (await fork(raw, id, cookie, claudeEntry(12))).json();
+  assert.deepEqual(child, { success: true, sessionId: child.sessionId, harness: 'claude', cwd: workspace });
+  const copy = (await readFile(join(project, `${child.sessionId}.jsonl`), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(copy.map(row => row.uuid), [1, 2, 3, 6, 7, 9, 10, 11].map(claudeEntry));
+  assert.ok(copy.every(row => row.sessionId === child.sessionId));
+  assert.deepEqual((await api.history(child.sessionId)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看']);
+  const fresh = await (await fork(raw, id, cookie, claudeEntry(2))).json();
+  assert.deepEqual((await api.history(fresh.sessionId)).messages, []);
+  assert.ok(!(await readdir(project)).includes(`${fresh.sessionId}.jsonl`));
+  assert.equal(adapter.calls.starts.length, 0);
+  assert.equal((await resume(raw, fresh.sessionId, cookie)).status, 200);
+  assert.equal(await readFile(join(project, `${id}.jsonl`), 'utf8'), transcript);
+});
+
+test('a failed Claude fork releases its source lock and rolls back both state roots', { timeout: 10_000 }, async t => {
+  const { config, root, state, workspace } = await setup(t);
+  config.origin = new URL(maintenanceOrigin);
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate({ ...authorization, address: maintenanceOrigin });
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  const { project, transcript } = await seedClaude(t, root, id, workspace);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const originalRead = fs.readFile;
+  const sourceFile = join(project, `${id}.jsonl`);
+  const intercept = t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
+    const [path] = args;
+    if (typeof path === 'string' && path.startsWith(`${project}/`) && path !== sourceFile) {
+      entered.resolve();
+      await release.promise;
+    }
+    return originalRead(...args);
+  });
+  syncBuiltinESMExports();
+  const pending = fork(raw, id, cookie, claudeEntry(12));
+  try {
+    await Promise.race([entered.promise, pending.then(response => assert.fail(`Fork returned ${response.status} before staging`))]);
+    assert.equal((await maintenance(raw, cookie)).status, 409);
+    assert.deepEqual((await api.list()).sessions.map(session => session.id), [id]);
+    for (const input of [
+      { type: 'fork', entryId: claudeEntry(12) },
+      { type: 'prompt', message: 'too soon' },
+      { type: 'resume' },
+      { type: 'prompt', message: 'too soon', streamingBehavior: 'steer' },
+    ]) {
+      const rejected = await postAgent(raw, id, cookie, input);
+      assert.equal(rejected.status, 409);
+      assert.equal((await rejected.json()).accepted, false);
+    }
+    assert.equal(calls.starts.length, 0);
+    const bucket = join(state, 'sessions');
+    const staging = (await readdir(bucket)).filter(name => name.startsWith('.new-'));
+    assert.equal(staging.length, 1);
+    await writeFile(join(bucket, staging[0], 'meta.json'), 'injected publish failure');
+  } finally {
+    release.resolve();
+    intercept.mock.restore();
+    syncBuiltinESMExports();
+  }
+  const failed = await pending;
+  assert.equal(failed.status, 500);
+  assert.deepEqual(await failed.json(), { error: 'Workstation could not complete the request.' });
+  assert.deepEqual(await readdir(join(state, 'sessions')), [id]);
+  assert.deepEqual(await readdir(project), [`${id}.jsonl`]);
+  assert.equal(await readFile(sourceFile, 'utf8'), transcript);
+  await expectMaintenance(await maintenance(raw, cookie), true);
+  assert.equal((await fork(raw, id, cookie, claudeEntry(12))).status, 409);
+  await expectMaintenance(await maintenance(raw, cookie, 'leave'), false);
+  assert.equal((await fork(raw, id, cookie, claudeEntry(12))).status, 200);
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+});
+
+function uploadPath(id: string, name = 'fixture.bin') {
+  return `/api/sessions/${id}/uploads?name=${encodeURIComponent(name)}`;
+}
+
+function uploadOptions(cookie: string, body = Buffer.from('fixture')) {
+  return { method: 'POST', headers: { cookie, 'content-type': 'application/octet-stream' }, body };
+}
+
+function beginUpload(t: TestContext, server: Awaited<ReturnType<typeof serve>>['server'], id: string, cookie: string,
+  length?: number, stationOrigin = origin) {
+  const { promise: response, resolve, reject } = Promise.withResolvers<number>();
+  const req = request({
+    host: '127.0.0.1', port: (server.address() as AddressInfo).port, method: 'POST', path: uploadPath(id),
+    headers: {
+      host: new URL(stationOrigin).host, cookie, 'content-type': 'application/octet-stream',
+      ...(length === undefined ? { 'transfer-encoding': 'chunked' } : { 'content-length': length }),
+    },
+  }, res => {
+    res.resume();
+    resolve(res.statusCode!);
+  });
+  req.on('error', reject);
+  t.after(() => { req.destroy(); });
+  return { req, response };
+}
+
+const linuxUpload = { timeout: 10_000, skip: process.platform !== 'linux' };
+
+test('maintenance needs the workstation Origin (also HTTPS) and an active owner cookie, and expires after a lost owner', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter } = fakeAdapter();
+  const { raw } = await serve(t, config, adapter);
+  const lease = (cookie: string, action = 'enter', overrides: Record<string, string> = {}) => maintenance(raw, cookie, action, { origin, ...overrides });
+  assert.equal((await lease('')).status, 401);
+  const cookie = await stationCookie(raw);
+  const other = await stationCookie(raw);
+  assert.equal((await lease(cookie, 'enter', { origin: '' })).status, 403);
+  // The former fixed loopback origin no longer opens maintenance on an HTTPS workstation.
+  assert.equal((await lease(cookie, 'enter', { origin: maintenanceOrigin })).status, 403);
+  assert.equal((await lease(cookie, 'enter', { host: 'other.station.test' })).status, 403);
+  assert.equal((await raw(maintenancePath, { headers: { cookie, origin } })).status, 405);
+  assert.equal((await lease(cookie, 'start')).status, 400);
+
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  await expectMaintenance(await lease(cookie), true);
+  assert.equal((await lease(other)).status, 409);
+  assert.equal((await lease(other, 'leave')).status, 409);
+  now += 59_000;
+  await expectMaintenance(await lease(cookie), true);
+  assert.equal((await raw('/api/web-auth', { method: 'DELETE', headers: { cookie } })).status, 200);
+  assert.equal((await lease(cookie, 'leave')).status, 401);
+  now += 59_999;
+  assert.equal((await lease(other)).status, 409);
+  now++;
+  assert.equal((await postAgent(raw, 'new', other, { type: 'ensure_session', harness: 'pi', cwd: workspace })).status, 200);
+  await expectMaintenance(await lease(other), true);
+  await expectMaintenance(await lease(other, 'leave'), false);
+  await expectMaintenance(await lease(other, 'leave'), false);
+});
+
+test('maintenance rejects active startup, native work, turns and dialogs while keeping reads available', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  config.origin = new URL(maintenanceOrigin);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let nativeBusy = false;
+  const { adapter, calls } = fakeAdapter({ onStart: () => {
+    started.resolve();
+    return release.promise;
+  }, isNativeBusy: () => nativeBusy });
+  const { api, raw, close } = await serve(t, config, adapter);
+  await api.authenticate({ ...authorization, address: maintenanceOrigin });
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const starting = resume(raw, id, cookie);
+  try {
+    await started.promise;
+    assert.equal((await maintenance(raw, cookie)).status, 409);
+  } finally { release.resolve(); }
+  assert.equal((await starting).status, 200);
+  nativeBusy = true;
+  assert.equal((await maintenance(raw, cookie)).status, 409);
+  nativeBusy = false;
+  assert.equal((await postAgent(raw, id, cookie, { type: 'prompt', message: 'hold' })).status, 200);
+  assert.equal((await maintenance(raw, cookie)).status, 409);
+  assert.equal((await postAgent(raw, id, cookie, { type: 'abort' })).status, 200);
+
+  const stream = await watch(api, id);
+  assert.equal((await postAgent(raw, id, cookie, { type: 'prompt', message: 'ask' })).status, 200);
+  const dialog = await stream.until('extension_ui_request');
+  assert.equal((await maintenance(raw, cookie)).status, 409);
+  assert.equal((await postAgent(raw, id, cookie, { type: 'extension_ui_response', id: dialog.id, confirmed: true })).status, 200);
+  await stream.close();
+  await expectMaintenance(await maintenance(raw, cookie), true);
+  assert.equal(calls.closes, 0);
+
+  const reconnected = await watch(api, id);
+  assert.equal((await reconnected.until('connected')).isStreaming, false);
+  assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['hold', 'ask']);
+  for (const path of ['/api/sessions', `/api/sessions/${id}/fork-anchors`]) {
+    assert.equal((await raw(path, { headers: { cookie } })).status, 200);
+  }
+  assert.equal((await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } })).status, 200);
+  assert.equal((await postAgent(raw, id, cookie, { type: 'get_harness_options' })).status, 200);
+  for (const path of ['/api/settings/config', '/api/team-messages', '/api/polyforge/answer',
+    '/api/settings/claude-login', `/api/sessions/${id}/shell`]) {
+    assert.equal((await raw(path, { method: 'POST', headers: { cookie } })).status, 409, path);
+  }
+  for (const [session, input] of [[id, { type: 'resume' }], [id, { type: 'prompt', message: 'blocked' }],
+    [id, { type: 'set_harness_options', change: {} }], ['new', { type: 'ensure_session', harness: 'pi' }]] as const) {
+    const rejected = await postAgent(raw, session, cookie, input);
+    assert.equal(rejected.status, 409);
+    assert.equal((await rejected.json()).accepted, false);
+  }
+  assert.deepEqual(calls.prompts, ['hold', 'ask']);
+  await reconnected.close();
+  await close();
+  assert.equal(calls.closes, 1);
+});
+
+test('maintenance counts an upload before its body completes and rejects a new upload while held', linuxUpload, async t => {
+  const { config, workspace } = await setup(t);
+  config.origin = new URL(maintenanceOrigin);
+  const { adapter } = fakeAdapter();
+  const { raw, server } = await serve(t, config, adapter);
+  const cookie = await stationCookie(raw);
+  const created = await postAgent(raw, 'new', cookie, { type: 'ensure_session', harness: 'pi', cwd: workspace });
+  const { sessionId } = await created.json();
+  const received = once(server, 'request');
+  const { req, response } = beginUpload(t, server, sessionId, cookie, undefined, maintenanceOrigin);
+  req.write('part one');
+  await received;
+  assert.equal((await maintenance(raw, cookie)).status, 409);
+  req.end('part two');
+  assert.equal(await response, 200);
+  await expectMaintenance(await maintenance(raw, cookie), true);
+  assert.equal((await raw(uploadPath(sessionId), uploadOptions(cookie))).status, 409);
+  assert.equal((await readdir(join(workspace, '.polyforge-attachments'))).length, 1);
+});
+
+test('a session command whose body straddles maintenance is rejected before dispatch', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  config.origin = new URL(maintenanceOrigin);
+  const { adapter, calls } = fakeAdapter();
+  const { raw, server } = await serve(t, config, adapter);
+  const cookie = await stationCookie(raw);
+  const created = await postAgent(raw, 'new', cookie, { type: 'ensure_session', harness: 'pi', cwd: workspace });
+  const { sessionId } = await created.json();
+  const received = once(server, 'request');
+  const { promise: response, resolve, reject } = Promise.withResolvers<number>();
+  const req = request({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, method: 'POST',
+    path: `/api/agent/${sessionId}`, headers: { host: config.origin.host, cookie, 'content-type': 'application/json' },
+  }, res => { res.resume(); resolve(res.statusCode!); });
+  req.on('error', reject);
+  t.after(() => req.destroy());
+  req.write('{"type":"prompt",');
+  await received;
+  await expectMaintenance(await maintenance(raw, cookie), true);
+  req.end('"message":"blocked"}');
+  assert.equal(await response, 409);
+  assert.equal(calls.starts.length, 0);
+  await expectMaintenance(await maintenance(raw, cookie, 'leave'), false);
+  assert.equal((await resume(raw, sessionId, cookie)).status, 200);
+  assert.equal(calls.starts.length, 1);
+});
+
+test('maintenance waits for a workspace shell to close', {
+  timeout: 10_000,
+  skip: process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash'),
+}, async t => {
+  const { config, workspace } = await setup(t);
+  config.origin = new URL(maintenanceOrigin);
+  const { adapter } = fakeAdapter();
+  const { raw } = await serve(t, config, adapter);
+  const cookie = await stationCookie(raw);
+  const created = await postAgent(raw, 'new', cookie, { type: 'ensure_session', harness: 'pi', cwd: workspace });
+  const { sessionId } = await created.json();
+  const path = `/api/sessions/${sessionId}/shell`;
+  const open = () => raw(path, { method: 'POST', body: JSON.stringify({ cols: 80, rows: 24 }),
+    headers: { cookie, 'content-type': 'application/json' } });
+  const shell = await open();
+  assert.equal(shell.status, 200);
+  assert.equal((await maintenance(raw, cookie)).status, 409);
+  await shell.body!.cancel();
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const response = await maintenance(raw, cookie);
+    if (response.ok) {
+      await expectMaintenance(response, true);
+      assert.equal((await open()).status, 409);
+      return;
+    }
+    assert.equal(response.status, 409);
+    await delay(25);
+  }
+  assert.fail('Workspace shell did not exit');
+});
+
+test('raw attachments preserve bytes under the session cwd and concurrent same-name uploads get distinct paths', linuxUpload, async t => {
+  const { config, workspace } = await setup(t);
+  const cwd = join(workspace, 'project');
+  await mkdir(cwd);
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', cwd);
+  const cookie = await stationCookie(raw);
+  const inputs = [Buffer.from([0xff, 0, 13, 10, 128]), Buffer.alloc(0)];
+  const responses = await Promise.all(inputs.map(body => raw(uploadPath(id, '资料 + report#1&.bin'), uploadOptions(cookie, body))));
+  const paths = await Promise.all(responses.map(async response => {
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.deepEqual(Object.keys(payload), ['path']);
+    assert.match(payload.path, /^\.polyforge-attachments\/[\da-f-]{36}-资料___report_1_\.bin$/u);
+    return payload.path;
+  }));
+  assert.notEqual(paths[0], paths[1]);
+  assert.deepEqual(await Promise.all(paths.map(path => readFile(join(cwd, path)))), inputs);
+  assert.deepEqual(await readdir(workspace), ['project']);
+  assert.equal(calls.starts.length, 0);
+});
+
+test('raw attachments apply workstation auth, origin, route, filename, media type and cwd checks', linuxUpload, async t => {
+  const { config, workspace, root } = await setup(t);
+  const cwd = join(workspace, 'project');
+  const outside = join(root, 'outside');
+  await mkdir(cwd);
+  await mkdir(outside);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('claude', cwd);
+  const cookie = await stationCookie(raw);
+  const path = uploadPath(id);
+  const options = uploadOptions(cookie);
+  assert.equal((await raw(path, uploadOptions(''))).status, 401);
+  for (const headers of [{ origin: 'https://other.test' }, { 'sec-fetch-site': 'cross-site' }, { host: 'other.test' }]) {
+    assert.equal((await raw(path, { ...options, headers: { ...options.headers, ...headers } })).status, 403);
+  }
+  assert.equal((await raw(path, { headers: { cookie } })).status, 405);
+  assert.equal((await raw(uploadPath('missing'), options)).status, 404);
+  for (const headers of [{ cookie }, { cookie, 'content-type': 'application/json' }]) {
+    assert.equal((await raw(path, { ...options, headers })).status, 415);
+  }
+  for (const invalidPath of [path.split('?')[0], `${path}&name=duplicate`, ...['', '../escape', 'a\\b', 'a\0b', '文'.repeat(73)].map(name => uploadPath(id, name))]) {
+    assert.equal((await raw(invalidPath, options)).status, 400, invalidPath);
+  }
+  assert.deepEqual(await readdir(cwd), []);
+  const attachments = join(cwd, '.polyforge-attachments');
+  await symlink(outside, attachments);
+  assert.equal((await raw(path, options)).status, 409);
+  await rm(attachments);
+  await rename(cwd, join(workspace, 'moved'));
+  await symlink(outside, cwd);
+  assert.equal((await raw(path, options)).status, 403);
+  assert.deepEqual(await readdir(outside), []);
+  assert.deepEqual(await readdir(join(workspace, 'moved')), []);
+});
+
+test('raw attachments reject oversized declared and chunked bodies and accept exactly 10 MiB', linuxUpload, async t => {
+  const { config, workspace } = await setup(t);
+  const { api, raw, server } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', workspace);
+  const cookie = await stationCookie(raw);
+
+  const declared = beginUpload(t, server, id, cookie, maxUploadBytes + 1);
+  declared.req.flushHeaders();
+  assert.equal(await declared.response, 413);
+
+  const chunked = beginUpload(t, server, id, cookie);
+  chunked.req.write(Buffer.alloc(maxUploadBytes));
+  chunked.req.write(Buffer.from([1]));
+  assert.equal(await chunked.response, 413);
+  assert.deepEqual(await readdir(workspace), []);
+
+  const body = Buffer.alloc(maxUploadBytes, 0x80);
+  const options = uploadOptions(cookie, body);
+  const exact = await raw(uploadPath(id), {
+    ...options, headers: { ...options.headers, 'content-length': String(body.length) },
+  });
+  assert.equal(exact.status, 200);
+  assert.deepEqual(await readFile(join(workspace, (await exact.json()).path)), body);
+});
+
+test('raw attachment auth and cwd are checked after an in-flight body', linuxUpload, async t => {
+  const { config, root, workspace } = await setup(t);
+  const cwd = join(workspace, 'project');
+  const outside = join(root, 'outside');
+  await mkdir(cwd);
+  const { api, raw, server } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', cwd);
+
+  for (const change of ['logout', 'cwd']) {
+    const cookie = await stationCookie(raw);
+    const started = Promise.withResolvers<void>();
+    server.once('request', incoming => incoming.once('readable', () => started.resolve()));
+    const { req, response } = beginUpload(t, server, id, cookie);
+    req.write('first chunk');
+    await Promise.race([started.promise, response.then(status => assert.fail(`Upload returned ${status} before its body ended`))]);
+    if (change === 'logout') {
+      assert.equal((await raw('/api/web-auth', { method: 'DELETE', headers: { cookie } })).status, 200);
+    } else {
+      await rename(cwd, outside);
+      await symlink(outside, cwd);
+    }
+    req.end();
+    assert.equal(await response, change === 'logout' ? 401 : 403);
+    assert.deepEqual(await readdir(cwd), []);
+  }
+  assert.deepEqual(await readdir(outside), []);
+});
+
+test('raw attachment writes recheck auth after opening the exclusive file', linuxUpload, async t => {
+  const { config, workspace } = await setup(t);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', workspace);
+  const cookie = await stationCookie(raw);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const originalOpen = fs.open;
+  const intercept = t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
+    const file = await originalOpen(...args);
+    if (typeof args[1] === 'number' && args[1] & constants.O_EXCL) {
+      entered.resolve();
+      await release.promise;
+    }
+    return file;
+  });
+  syncBuiltinESMExports();
+  const pending = raw(uploadPath(id), uploadOptions(cookie));
+  try {
+    await Promise.race([entered.promise, pending.then(response => assert.fail(`Upload returned ${response.status} before opening its file`))]);
+    assert.equal((await raw('/api/web-auth', { method: 'DELETE', headers: { cookie } })).status, 200);
+  } finally {
+    release.resolve();
+    intercept.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal((await pending).status, 401);
+  const attachments = join(workspace, '.polyforge-attachments');
+  const files = await readdir(attachments);
+  assert.equal(files.length, 1);
+  assert.equal((await stat(join(attachments, files[0]))).size, 0);
+});
+
+const linuxFiles = { timeout: 10_000, skip: process.platform !== 'linux' };
+
+function sessionFilePath(id: string, route: 'files' | 'file-preview', path?: string) {
+  return `/api/sessions/${id}/${route}${path === undefined ? '' : `?path=${encodeURIComponent(path)}`}`;
+}
+
+test('session files list relative UTF-8 paths and omit unsafe names and non-regular entries', linuxFiles, async t => {
+  const { config, workspace } = await setup(t);
+  const cwd = join(workspace, 'project');
+  const sibling = join(workspace, 'sibling');
+  const folder = '资料 +#&=';
+  const name = '报告 %2e%2e +.txt';
+  await mkdir(join(cwd, folder), { recursive: true });
+  await mkdir(sibling);
+  await writeFile(join(sibling, 'private.txt'), 'outside session');
+  await writeFile(join(cwd, folder, name), '\uFEFF你好\r\nhello\t!');
+  await writeFile(join(cwd, 'empty.txt'), '');
+  await writeFile(join(cwd, 'bad\\name.txt'), 'hidden');
+  await writeFile(Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from([0xff])]), 'invalid UTF-8 name');
+  await symlink(sibling, join(cwd, 'directory-link'));
+  await symlink(join(cwd, 'empty.txt'), join(cwd, 'file-link'));
+  await symlink('/dev/null', join(cwd, 'device-link'));
+  execFileSync('mkfifo', [join(cwd, 'pipe')]);
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', cwd);
+  const headers = { cookie: await stationCookie(raw), origin, 'sec-fetch-site': 'same-origin' };
+  const list = (path?: string) => raw(sessionFilePath(id, 'files', path), { headers });
+  const preview = (path: string) => raw(sessionFilePath(id, 'file-preview', path), { headers });
+  for (const response of [await list(), await list('')]) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { path: '', entries: [
+      { name: folder, path: folder, kind: 'directory' },
+      { name: 'empty.txt', path: 'empty.txt', kind: 'file' },
+    ], truncated: false });
+  }
+  const child = `${folder}/${name}`;
+  const listing = await list(folder);
+  assert.equal(listing.status, 200);
+  assert.deepEqual(await listing.json(), { path: folder, entries: [{ name, path: child, kind: 'file' }], truncated: false });
+  const file = await preview(child);
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await file.json(), { path: child, text: '\uFEFF你好\r\nhello\t!', truncated: false });
+  assert.deepEqual(await (await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false });
+  for (const path of ['empty.txt', 'directory-link', 'directory-link/private.txt', 'missing']) {
+    assert.equal((await list(path)).status, 404, path);
+  }
+  for (const path of [folder, 'file-link', 'directory-link/private.txt', 'device-link', 'pipe', 'missing']) {
+    assert.equal((await preview(path)).status, 404, path);
+  }
+  assert.equal(calls.starts.length, 0);
+});
+
+test('session files enforce login, same origin, session cwd and strict query paths', linuxFiles, async t => {
+  const { config, root, workspace } = await setup(t);
+  const cwd = join(workspace, 'project');
+  const outside = join(root, 'outside');
+  await mkdir(cwd);
+  await mkdir(outside);
+  await writeFile(join(cwd, 'file.txt'), 'fixture');
+  const { adapter } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', cwd);
+  const cookie = await stationCookie(raw);
+  for (const route of ['files', 'file-preview'] as const) {
+    const endpoint = sessionFilePath(id, route, route === 'files' ? '' : 'file.txt');
+    assert.equal((await raw(endpoint)).status, 401);
+    for (const headers of [{ origin: 'https://other.test' }, { 'sec-fetch-site': 'cross-site' }, { host: 'other.test' }]) {
+      assert.equal((await raw(endpoint, { headers: { cookie, ...headers } })).status, 403);
+    }
+    assert.equal((await raw(endpoint, { method: 'POST', headers: { cookie } })).status, 405);
+    assert.equal((await raw(sessionFilePath('missing', route, 'file.txt'), { headers: { cookie } })).status, 404);
+    for (const path of [outside, '../outside', 'a/../file.txt', '.', 'a//b', 'a/', 'a\\b', 'C:/a', '\0', 'x'.repeat(256), 'a/'.repeat(64) + 'b']) {
+      const response = await raw(sessionFilePath(id, route, path), { headers: { cookie } });
+      assert.equal(response.status, 400, JSON.stringify(path));
+      assert.doesNotMatch(await response.text(), new RegExp(root));
+    }
+    for (const query of ['path=%2E%2E%2Foutside', 'path=%00', 'path=%ff', 'path=%E2%82', 'path=%', 'path=file.txt&pa%74h=other']) {
+      assert.equal((await raw(`/api/sessions/${id}/${route}?${query}`, { headers: { cookie } })).status, 400, query);
+    }
+  }
+  assert.equal((await raw(sessionFilePath(id, 'file-preview'), { headers: { cookie } })).status, 400);
+  assert.equal((await raw(sessionFilePath(id, 'file-preview', ''), { headers: { cookie } })).status, 400);
+  await rename(cwd, join(workspace, 'moved'));
+  await symlink(outside, cwd);
+  for (const route of ['files', 'file-preview'] as const) {
+    const response = await raw(sessionFilePath(id, route, route === 'files' ? '' : 'file.txt'), { headers: { cookie } });
+    assert.equal(response.status, 403);
+    assert.equal((await response.text()).includes(root), false);
+  }
+});
+
+test('session files bound directory scans, listing size and UTF-8 preview bytes', linuxFiles, async t => {
+  const { config, workspace } = await setup(t);
+  const busy = join(workspace, 'busy');
+  const filtered = join(workspace, 'filtered');
+  await mkdir(busy);
+  await mkdir(filtered);
+  for (let i = 0; i < 201; i++) await writeFile(join(busy, `${i}.txt`), '');
+  for (let i = 0; i < 1_001; i++) await symlink('../busy', join(filtered, String(i)));
+  const maxBytes = 64 * 1024;
+  const exact = 'a'.repeat(maxBytes - 3) + '中';
+  const prefix = 'a'.repeat(maxBytes - 1);
+  await writeFile(join(workspace, 'exact.txt'), exact);
+  await writeFile(join(workspace, 'large.txt'), `${prefix}中${'b'.repeat(maxBytes)}`);
+  await writeFile(join(workspace, 'binary.bin'), Buffer.from([0x41, 0, 0x42]));
+  await writeFile(join(workspace, 'invalid.txt'), Buffer.from([0xe2, 0x82]));
+  const { adapter } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', workspace);
+  const headers = { cookie: await stationCookie(raw) };
+  const get = (route: 'files' | 'file-preview', path: string) => raw(sessionFilePath(id, route, path), { headers });
+  const busyResponse = await get('files', 'busy');
+  assert.equal(busyResponse.status, 200);
+  const busyPage = await busyResponse.json();
+  assert.equal(busyPage.path, 'busy');
+  assert.equal(busyPage.entries.length, 200);
+  assert.equal(busyPage.truncated, true);
+  assert.deepEqual(await (await get('files', 'filtered')).json(), { path: 'filtered', entries: [], truncated: true });
+  assert.deepEqual(await (await get('file-preview', 'exact.txt')).json(), { path: 'exact.txt', text: exact, truncated: false });
+  assert.deepEqual(await (await get('file-preview', 'large.txt')).json(), { path: 'large.txt', text: prefix, truncated: true });
+  for (const path of ['binary.bin', 'invalid.txt']) assert.equal((await get('file-preview', path)).status, 415);
+});
+
+test('session files reject a preview if the named file changes during the read', linuxFiles, async t => {
+  const { config, workspace } = await setup(t);
+  const target = join(workspace, 'file.txt');
+  await writeFile(target, 'original');
+  const { adapter } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', workspace);
+  const headers = { cookie: await stationCookie(raw) };
+  const originalOpen = fs.open;
+  let replaced = false;
+  fs.open = async (...args: Parameters<typeof fs.open>) => {
+    const file = await originalOpen(...args);
+    if (!replaced && /^\/proc\/self\/fd\/\d+$/.test(String(args[0])) && args[1] === constants.O_RDONLY) {
+      replaced = true;
+      try {
+        await rename(target, join(workspace, 'original.txt'));
+        await writeFile(target, 'replacement');
+      } catch (error) {
+        await file.close();
+        throw error;
+      }
+    }
+    return file;
+  };
+  syncBuiltinESMExports();
+  t.after(() => { fs.open = originalOpen; syncBuiltinESMExports(); });
+  const response = await raw(sessionFilePath(id, 'file-preview', 'file.txt'), { headers });
+  assert.equal(replaced, true);
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: 'Session file path changed.' });
+});
+
+test('image prompts accept a valid image alone and reject invalid or oversized input before starting a runtime', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const pi = fakeAdapter();
+  const { api, raw } = await serve(t, config, pi.adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', workspace);
+  const cookie = await stationCookie(raw);
+  const image = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=' } as const;
+  const unsupported = await postAgent(raw, id, cookie, { type: 'prompt', message: '', images: [{ ...image, mimeType: 'image/jpeg' }] });
+  assert.equal(unsupported.status, 400);
+  assert.equal((await unsupported.json()).accepted, false);
+  const oversized = await postAgent(raw, id, cookie, { type: 'prompt', message: '', images: Array(5).fill(image) });
+  assert.equal(oversized.status, 413);
+  assert.equal(pi.calls.starts.length, 0);
+  const events = await watch(api, id);
+  try {
+    await events.until('connected');
+    await api.command(id, { type: 'prompt', message: '', images: [image] });
+    await events.until('agent_settled');
+    assert.equal(pi.calls.starts.length, 1);
+    assert.deepEqual(pi.calls.prompts, ['']);
+    assert.equal((await api.history(id)).messages[0]?.text, '[图片]');
+  } finally { await events.close(); }
+});
+
+test('PiWeb exercises both harnesses without starting one on create, list, history, lease or SSE', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const pi = fakeAdapter();
+  const claude = fakeAdapter();
+  const { api, raw } = await serve(t, config, pi.adapter, claude.adapter);
+  await api.authenticate(authorization);
+  assert.equal(await api.claudeAvailability(), 'available');
+  const p = await api.create('pi', workspace);
+  const c = await api.create('claude', workspace);
+  assert.deepEqual(new Set((await api.list()).sessions.map(row => row.harness)), new Set(['pi', 'claude']));
+  assert.deepEqual((await api.history(p.id)).messages, []);
+  assert.deepEqual(await api.status(p.id), { running: false, awaiting: false });
+  assert.equal((await api.jobs()).jobs, null);
+  const events = await watch(api, p.id);
+  assert.deepEqual(agentEvent(await events.next(), p.id), { type: 'connected', running: false });
+  assert.equal(pi.calls.starts.length + claude.calls.starts.length, 0);
+  await api.command(p.id, { type: 'prompt', message: '你好' });
+  assert.deepEqual(agentEvent(await events.until('message_update'), p.id), { type: 'delta', index: 0, text: '收到' });
+  await events.until('agent_settled');
+  const history = await api.history(p.id);
+  assert.deepEqual(history.messages.map(({ role, text }) => ({ role, text })), [
+    { role: 'user', text: '你好' }, { role: 'assistant', text: '收到\n[图片]' },
+  ]);
+  assert.equal((await api.history(p.id, history.messages[1].entryId)).messages[0].text, '你好');
+  const [input] = pi.calls.starts;
+  assert.equal(input.id, p.id);
+  assert.equal(input.cwd, workspace);
+  const projected = await readFile(join(input.stateDir, '..', 'history.jsonl'), 'utf8');
+  assert.doesNotMatch(projected, /not-in-projection|hidden/);
+  const claudeEvents = await watch(api, c.id);
+  assert.equal((await claudeEvents.next()).type, 'connected');
+  await api.command(c.id, { type: 'prompt', message: 'Claude' });
+  await claudeEvents.until('agent_settled');
+  assert.equal(claude.calls.starts.length, 1);
+  assert.equal((await api.status(c.id)).running, false);
+  assert.equal((await raw('/app/assets/missing.js')).status, 404);
+  assert.match(await (await raw('/app/')).text(), /<title>fixture<\/title>/);
+  await events.close();
+  await claudeEvents.close();
+});
+
+test('tool history shares cursors with text and scopes reused native IDs to a turn', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  const stream = await watch(api, id);
+  await stream.next();
+  await api.command(id, { type: 'prompt', message: 'hold' });
+  await stream.until('message_end');
+  const { onEvent, stateDir } = calls.starts[0];
+  const identity = { toolCallId: '__proto__', toolName: 'Read' };
+  onEvent({ type: 'tool_execution_start', ...identity, args: 'private-args' });
+  const first = await stream.until('tool_execution_start');
+  const pending = (await api.history(id)).tools[0];
+  assert.deepEqual(pending, { entryId: pending.entryId, key: first.toolKey, name: 'Read', status: 'unknown' });
+  onEvent({ type: 'tool_execution_update', ...identity, partialResult: 'private-partial' });
+  assert.equal((await stream.until('tool_execution_update')).toolKey, first.toolKey);
+  onEvent({ type: 'tool_execution_end', ...identity, toolName: 'Unrelated', isError: false, result: 'wrong-name' });
+  onEvent({ type: 'tool_execution_end', ...identity, isError: false, result: {
+    content: [{ type: 'image', data: 'private-image' }, { type: 'text', text: '\u0000🙂'.repeat(9_000) }],
+    details: 'private-details',
+  } });
+  assert.equal((await stream.until('tool_execution_end')).toolKey, first.toolKey);
+  onEvent({ type: 'tool_execution_end', ...identity, isError: true, result: 'duplicate-result' });
+  await api.command(id, { type: 'abort' });
+  assert.equal((await stream.until('agent_settled')).aborted, true);
+
+  await api.command(id, { type: 'prompt', message: 'hold' });
+  await stream.until('message_end');
+  onEvent({ type: 'tool_execution_end', ...identity, isError: true, result: 'second turn' });
+  const second = await stream.until('tool_execution_end');
+  assert.notEqual(second.toolKey, first.toolKey);
+  onEvent({ type: 'tool_execution_end', toolCallId: 'missing', toolName: 'Missing', isError: false });
+  const missing = await stream.until('tool_execution_end');
+  assert.equal(missing.isError, undefined);
+  onEvent({ type: 'agent_settled' });
+  await stream.until('agent_settled');
+  onEvent({ type: 'tool_execution_end', ...identity, isError: false, result: 'late-result' });
+
+  const history = await api.history(id);
+  assert.deepEqual(history.messages.map(row => row.text), ['hold', 'hold']);
+  assert.deepEqual(history.tools.map(({ key, status }) => [key, status]), [
+    [first.toolKey, 'success'], [first.toolKey, 'success'], [second.toolKey, 'error'], [missing.toolKey, 'unknown'],
+  ]);
+  const [start, end, failed, unknown] = history.tools;
+  assert.equal(failed.result, 'second turn');
+  assert.equal(unknown.result, undefined);
+  assert.equal(start.result, end.result);
+  assert.match(end.result!, /^\[图片\][\s\S]*输出已截断/);
+  assert.ok(Buffer.byteLength(JSON.stringify(end.result)) <= 4_096);
+  const projection = await readFile(join(stateDir, '..', 'history.jsonl'), 'utf8');
+  assert.ok(projection.trimEnd().split('\n').every(row => Buffer.byteLength(row) < 8 * 1024));
+  assert.doesNotMatch(projection, /private-|wrong-name|duplicate-result|late-result/);
+
+  const seen: string[] = [];
+  let before: string | undefined;
+  do {
+    const resource = before ? `/context?tail=1&before=${before}` : '?tail=1';
+    const response = await raw(`/api/sessions/${id}${resource}`, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    const { context } = await response.json();
+    assert.equal(context.entryIds.length, 1);
+    assert.equal(context.messages.length, 1);
+    assert.equal(context.oldestEntryId, context.entryIds[0]);
+    assert.ok(!seen.includes(context.oldestEntryId));
+    seen.unshift(context.oldestEntryId);
+    if (context.oldestEntryId === start.entryId) {
+      assert.equal(context.messages[0].toolKey, first.toolKey);
+      assert.equal(context.messages[0].output, end.result);
+    }
+    before = context.hasMore ? context.oldestEntryId : undefined;
+  } while (before);
+  assert.deepEqual(seen, history.entryIds);
+  await stream.close();
+});
+
+test('trusted proxy preserves public Host and Origin; cross-site writes and forged forwarding headers are refused', { timeout: 10_000 }, async t => {
+  const { config, workspace, web, root } = await setup(t);
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw, seen } = await serve(t, config, adapter);
+  assert.equal((await raw('/api/sessions')).status, 401);
+  assert.equal((await raw('/api/web-auth', { headers: { host: 'backend:30141', 'x-forwarded-host': 'station.test' } })).status, 403);
+  assert.equal((await login(raw, { origin: 'https://evil.test', 'x-forwarded-origin': origin })).status, 403);
+  const browser = { origin, 'sec-fetch-site': 'same-origin' };
+  const res = await login(raw, browser);
+  assert.equal(res.status, 200);
+  assert.deepEqual(seen.at(-1), { host: 'station.test', origin });
+  const setCookie = res.headers.get('set-cookie')!;
+  assert.match(setCookie, /HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+; Secure/);
+  const cookie = setCookie.split(';', 1)[0];
+  const command = { method: 'POST', body: JSON.stringify({ type: 'ensure_session', harness: 'pi', cwd: workspace }) };
+  for (const headers of [
+    { origin: 'https://evil.test', 'sec-fetch-site': 'cross-site' },
+    { origin: 'https://other.station.test', 'sec-fetch-site': 'same-site' },
+    { origin: 'null' },
+    { 'sec-fetch-site': 'cross-site' },
+    { 'sec-fetch-site': 'same-origin' },
+  ]) {
+    assert.equal((await raw('/api/agent/new', { ...command, headers: { 'content-type': 'application/json', cookie, ...headers } as HeadersInit })).status, 403);
+  }
+  assert.equal((await raw('/api/agent/new', { ...command, headers: { ...browser, cookie, 'content-type': 'text/plain' } })).status, 415);
+  assert.equal(calls.starts.length, 0);
+  await api.authenticate(authorization);
+  const session = await api.create('pi', workspace);
+  const response = await raw(`/api/agent/${session.id}/events`, { headers: { cookie, 'sec-fetch-site': 'same-origin' } });
+  const events = sse(response.body!);
+  assert.equal((await events.next()).done, false);
+  assert.equal((await raw('/api/web-auth', { method: 'DELETE', headers: { cookie, ...browser } })).status, 200);
+  assert.equal((await events.next()).done, true);
+  assert.equal((await raw('/api/sessions', { headers: { cookie } })).status, 401);
+  const privateFile = join(root, 'private.txt');
+  await writeFile(privateFile, 'private');
+  await symlink(privateFile, join(web, 'escape.txt'));
+  assert.equal((await raw('/app/escape.txt')).status, 404);
+});
+
+test('a refusal before any route says a write request wrote nothing, like the data routes\' refused writes', { timeout: 10_000 }, async t => {
+  const { config } = await setup(t);
+  config.origin = new URL(maintenanceOrigin);
+  const { raw } = await serve(t, config, fakeAdapter().adapter);
+  const refused = { ok: false, outcome: 'refused' };
+  // answer, override, file create, team and workspace writes: each refused before its route runs.
+  const writes: [string, string, unknown][] = [
+    ['POST', '/api/polyforge/answer', { wi: 'wi_x', profile: 'default', text: 'yes' }],
+    ['POST', '/api/polyforge/override', { wi: 'wi_x', profile: 'default', step: 'build' }],
+    ['POST', '/api/polyforge/work-items', { title: 'x' }],
+    ['POST', '/api/team-messages', { to: 'someone', text: 'x' }],
+    ['PUT', '/api/workspaces/binding', { path: '/x', profile: 'default', projects: [], expectHash: 'absent' }],
+  ];
+  const send = (method: string, path: string, body: unknown, headers: Record<string, string>) =>
+    raw(path, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } });
+  for (const [method, path, body] of writes) {
+    const anonymous = await send(method, path, body, { origin: maintenanceOrigin });
+    assert.equal(anonymous.status, 401, path);
+    assert.deepEqual(await anonymous.json(), { error: '工作站登录已失效，请重新登录。', accepted: false, ...refused }, path);
+  }
+  const foreign = await send('POST', '/api/polyforge/work-items', { title: 'x' }, { host: 'other.station.test', origin: maintenanceOrigin });
+  assert.equal(foreign.status, 403);
+  assert.deepEqual(await foreign.json(), { error: '请求的主机地址不属于此工作站。', ...refused });
+  const cookie = await stationCookie(raw);
+  for (const [method, path, body] of writes) {
+    const crossSite = await send(method, path, body, { cookie, origin: 'https://evil.test' });
+    assert.equal(crossSite.status, 403, path);
+    assert.deepEqual(await crossSite.json(), { error: '请求来源不被允许。', ...refused }, path);
+  }
+  await expectMaintenance(await maintenance(raw, cookie), true);
+  for (const [method, path, body] of writes) {
+    const held = await send(method, path, body, { cookie, origin: maintenanceOrigin });
+    assert.equal(held.status, 409, path);
+    assert.deepEqual(await held.json(), { error: '工作站正在维护，请稍后再试。', accepted: false, ...refused }, path);
+  }
+  await expectMaintenance(await maintenance(raw, cookie, 'leave'), false);
+  // A read refused before its route stays a plain error: there is no write outcome to report.
+  const read = await raw('/api/polyforge/cards', { headers: { origin: maintenanceOrigin } });
+  assert.equal(read.status, 401);
+  assert.deepEqual(await read.json(), { error: '工作站登录已失效，请重新登录。', accepted: false });
+});
+
+test('Cell creation, token rotation and removal require an operator cookie, trusted Host and explicit same Origin', async t => {
+  const { config, root, workspace } = await setup(t);
+  const bin = join(root, 'fake-pf');
+  const configHome = join(root, 'config');
+  await mkdir(join(configHome, 'polyforge'), { recursive: true });
+  await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), bin);
+  await chmod(bin, 0o700);
+  config.pf = bin;
+  const environment = { XDG_CONFIG_HOME: configHome };
+  const previous = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  Object.assign(process.env, environment);
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const { raw } = await serve(t, config, fakeAdapter().adapter);
+  const cookie = await stationCookie(raw);
+  const intent = { kind: 'cell-add', id: 'second', server: 'https://second.example.test', apiKey: 'fixture-add-key' };
+  const post = (headers: Record<string, string>) => raw('/api/settings/config', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(intent),
+  });
+  assert.equal((await post({ origin })).status, 401);
+  for (const headers of [
+    { cookie }, { cookie, origin: 'https://evil.test', 'x-forwarded-origin': origin },
+    { cookie, origin, host: 'backend:30141', 'x-forwarded-host': 'station.test' },
+    { cookie, origin, 'sec-fetch-site': 'same-site' },
+  ]) {
+    const result = await post(headers as Record<string, string>);
+    assert.equal(result.status, 403);
+    assert.doesNotMatch(await result.text(), /fixture-add-key/);
+  }
+  assert.ok(!existsSync(join(workspace, 'calls.jsonl')));
+
+  const settings = await raw('/api/settings', { headers: { cookie } });
+  assert.equal(settings.status, 200);
+  assert.equal((await settings.json()).canAddCells, true);
+  const response = await post({ cookie, origin, 'sec-fetch-site': 'same-origin' });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const body = await response.text();
+  assert.doesNotMatch(body, /fixture-add-key|apiKey|api_key/);
+  const result = JSON.parse(body);
+  assert.equal(result.kind, 'cell-add');
+  assert.equal(result.cell.id, intent.id);
+  assert.equal(result.cell.heartbeat, 'ok');
+
+  // Token rotation (polyforge#289) carries a secret as well: the same explicit Origin, and the token reaches pf on stdin only.
+  const rotation = { kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' };
+  const rotate = (headers: Record<string, string>) => raw('/api/settings/config', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(rotation),
+  });
+  for (const headers of [{ cookie }, { cookie, origin: 'https://evil.test' }, { cookie, origin, 'sec-fetch-site': 'cross-site' }]) {
+    assert.equal((await rotate(headers)).status, 403);
+  }
+  assert.ok(!existsSync(join(workspace, 'rotate-stdin.log')));
+  const rotated = await rotate({ cookie, origin, 'sec-fetch-site': 'same-origin' });
+  assert.equal(rotated.status, 200);
+  const rotatedBody = await rotated.text();
+  assert.doesNotMatch(rotatedBody, /fixture-rotated-key/);
+  assert.deepEqual(JSON.parse(rotatedBody), { kind: 'cell-rotate-key', id: 'default', status: 'pending-drain',
+    detail: 'pending: same-identity api_key rotation drains' });
+  assert.equal(await readFile(join(workspace, 'rotate-stdin.log'), 'utf8'), 'fixture-rotated-key\n');
+  const argv = (await readFile(join(workspace, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[]);
+  assert.deepEqual(argv.at(-1), ['--json', 'cell', 'rotate-key', 'default']);
+  assert.ok(!argv.flat().some(arg => arg.includes('fixture-rotated-key')));
+  // Rotation is not gated by a pf capability list: the settings read reports none, though the fake pf's version names some.
+  const after = await (await raw('/api/settings', { headers: { cookie } })).json();
+  assert.equal(after.version, 'v0.2.27');
+  assert.equal('capabilities' in after, false);
+
+  // Removing a Cell deletes its file: the same explicit Origin.
+  const remove = (id: string, headers: Record<string, string>) => raw('/api/settings/config', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ kind: 'cell-remove', id }),
+  });
+  const calls = () => readFile(join(workspace, 'calls.jsonl'), 'utf8');
+  for (const headers of [{ cookie }, { cookie, origin: 'https://evil.test' }, { cookie, origin, 'sec-fetch-site': 'cross-site' }]) {
+    assert.equal((await remove('second', headers)).status, 403);
+  }
+  const refusedDefault = await remove('default', { cookie, origin, 'sec-fetch-site': 'same-origin' });
+  assert.equal(refusedDefault.status, 400);
+  assert.match((await refusedDefault.json()).error, /默认 Cell 不能移除/);
+  assert.doesNotMatch(await calls(), /"remove"/);
+  const removed = await remove('second', { cookie, origin, 'sec-fetch-site': 'same-origin' });
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { kind: 'cell-remove', id: 'second' });
+  assert.deepEqual(JSON.parse((await calls()).trim().split('\n').at(-1)!), ['--json', 'cell', 'remove', 'second']);
+});
+
+test('a pending tool approval is refused when its project leaves the authorized workspace', { timeout: 10_000 }, async t => {
+  const { config, root, workspace } = await setup(t);
+  const cwd = join(workspace, 'project');
+  const outside = join(root, 'outside');
+  await mkdir(cwd);
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', cwd);
+  const events = await watch(api, id);
+  await events.next();
+  await api.command(id, { type: 'prompt', message: 'ask' });
+  const dialog = await events.until('extension_ui_request');
+  await rename(cwd, outside);
+  await symlink(outside, cwd);
+  const answer = { type: 'extension_ui_response', id: dialog.id, confirmed: true };
+  assert.equal((await postAgent(raw, id, cookie, answer)).status, 403);
+  assert.equal((await events.until('extension_ui_closed')).id, dialog.id);
+  assert.deepEqual(calls.answers, []);
+  assert.equal(calls.closes, 1);
+  await events.close();
+});
+
+test('concurrent prompts have one writer; reconnect replays only the active dialog', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const { adapter, calls } = fakeAdapter({ onStart: () => promise });
+  const { api } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', workspace);
+  const live = await watch(api, id);
+  assert.equal((await live.next()).type, 'connected');
+  const results = await Promise.allSettled([api.command(id, { type: 'prompt', message: 'ask' }), api.command(id, { type: 'prompt', message: 'ask' })]);
+  assert.equal(results.filter(row => row.status === 'fulfilled').length, 1);
+  assert.equal(calls.starts.length, 1);
+  assert.deepEqual(await api.status(id), { running: true, awaiting: false });
+  resolve();
+  const dialog = await live.until('extension_ui_request');
+  assert.notEqual(dialog.id, 'native-again');
+  assert.deepEqual(await api.status(id), { running: true, awaiting: true });
+  await live.close();
+  const resumed = await watch(api, id);
+  assert.deepEqual(await resumed.next(), { type: 'connected', sessionId: id, isStreaming: true });
+  assert.deepEqual(await resumed.next(), dialog);
+  await assert.rejects(api.command(id, { type: 'extension_ui_response', id: String(dialog.id), value: 'bad' }));
+  const answer = { type: 'extension_ui_response' as const, id: String(dialog.id), confirmed: false };
+  await api.command(id, answer);
+  await resumed.until('prompt_done');
+  assert.deepEqual(calls.answers, [['native-again', { confirmed: false }]]);
+  await api.command(id, { type: 'prompt', message: 'ask' });
+  const nextDialog = await resumed.until('extension_ui_request');
+  assert.notEqual(nextDialog.id, dialog.id);
+  await assert.rejects(api.command(id, answer));
+  await api.command(id, { type: 'abort' });
+  assert.equal((await resumed.until('agent_settled')).aborted, true);
+  assert.equal(calls.aborts, 1);
+  assert.equal((await api.status(id)).awaiting, false);
+  await resumed.close();
+});
+
+test('explicit resume preserves interrupted restart history and shares startup with concurrent commands', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const first = fakeAdapter();
+  const one = await serve(t, config, first.adapter);
+  await one.api.authenticate(authorization);
+  const { id } = await one.api.create('pi', workspace);
+  const stream = await watch(one.api, id);
+  await stream.next();
+  await one.api.command(id, { type: 'prompt', message: 'hold' });
+  await stream.until('message_end');
+  const { stateDir, onEvent } = first.calls.starts[0];
+  const identity = { toolCallId: 'reused', toolName: 'read' };
+  onEvent({ type: 'tool_execution_end', toolCallId: 'done', toolName: 'read', isError: false, result: 'completed before restart' });
+  await stream.until('tool_execution_end');
+  onEvent({ type: 'tool_execution_start', ...identity });
+  const unfinished = await stream.until('tool_execution_start');
+  const originalHistory = await one.api.history(id);
+  const native = join(stateDir, 'native.jsonl');
+  await writeFile(native, 'native fixture\n');
+  await stream.close();
+  await one.close();
+  assert.equal(first.calls.closes, 1);
+  const projection = join(stateDir, '..', 'history.jsonl');
+  await appendFile(projection, '{"torn":');
+  const beforeResume = await readFile(projection, 'utf8');
+  const gate = Promise.withResolvers<void>();
+  const starting = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  const second = fakeAdapter({ onStart: () => { starting.resolve(); return gate.promise; } });
+  const two = await serve(t, config, second.adapter);
+  await two.api.authenticate(authorization);
+  const cookie = await stationCookie(two.raw);
+  const lease = async () => (await two.raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } })).json();
+  const sessions = async () => (await two.raw('/api/sessions', { headers: { cookie } })).json();
+  const interrupted = { success: true, running: false, awaitingInput: false, interrupted: true };
+  assert.deepEqual(await lease(), interrupted);
+  assert.equal((await sessions()).sessions[0].interrupted, true);
+  const history = await two.api.history(id);
+  assert.deepEqual(history, originalHistory);
+  assert.deepEqual(history.messages.map(row => row.text), ['hold']);
+  assert.deepEqual(history.tools.map(({ status, result }) => [status, result]), [
+    ['success', 'completed before restart'], ['unknown', undefined],
+  ]);
+  const events = await watch(two.api, id);
+  assert.equal((await events.next()).isStreaming, false);
+  assert.equal((await resume(two.raw, id)).status, 401);
+  assert.equal((await resume(two.raw, 'missing', cookie)).status, 404);
+  assert.equal(second.calls.starts.length, 0);
+
+  const opening = resume(two.raw, id, cookie);
+  const duplicate = resume(two.raw, id, cookie);
+  await starting.promise;
+  await assert.rejects(two.api.command(id, { type: 'prompt', message: 'too early' }), /409/);
+  await two.api.command(id, { type: 'abort' });
+  assert.deepEqual(await lease(), interrupted);
+  gate.resolve();
+  for (const response of await Promise.all([opening, duplicate, resume(two.raw, id, cookie)])) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { success: true });
+  }
+  assert.equal(second.calls.starts.length, 1);
+  assert.deepEqual(second.calls.prompts, []);
+  assert.equal(second.calls.aborts, 0);
+  assert.equal(second.calls.starts[0].stateDir, stateDir);
+  assert.equal(await readFile(native, 'utf8'), 'native fixture\n');
+  assert.equal(await readFile(projection, 'utf8'), beforeResume);
+  assert.deepEqual(await two.api.history(id), history);
+  assert.deepEqual(await lease(), interrupted);
+  await events.close();
+  await two.close();
+
+  const third = fakeAdapter();
+  const three = await serve(t, config, third.adapter);
+  await three.api.authenticate(authorization);
+  const continued = await watch(three.api, id);
+  assert.equal((await continued.next()).isStreaming, false);
+  assert.equal(third.calls.starts.length, 0);
+  await three.api.command(id, { type: 'prompt', message: 'hold' });
+  await continued.until('message_end');
+  third.calls.starts[0].onEvent({ type: 'tool_execution_end', ...identity, isError: false, result: 'completed after restart' });
+  const completed = await continued.until('tool_execution_end');
+  assert.notEqual(completed.toolKey, unfinished.toolKey);
+  await three.api.command(id, { type: 'abort' });
+  await continued.until('agent_settled');
+  await three.api.command(id, { type: 'prompt', message: 'continue' });
+  await continued.until('agent_settled');
+  assert.equal(third.calls.starts[0].stateDir, stateDir);
+  assert.equal(await readFile(native, 'utf8'), 'native fixture\n');
+  const afterRestart = await three.api.history(id);
+  assert.deepEqual(afterRestart.messages.map(row => row.text), ['hold', 'hold', 'continue', '收到\n[图片]']);
+  assert.deepEqual(afterRestart.tools.slice(0, 2), history.tools);
+  assert.equal(afterRestart.tools[2].result, 'completed after restart');
+  assert.doesNotMatch(await readFile(projection, 'utf8'), /"torn"/);
+  const after = await stationCookie(three.raw);
+  assert.equal((await (await three.raw('/api/sessions', { headers: { cookie: after } })).json()).sessions[0].interrupted, false);
+  await continued.close();
+});
+
+test('resume joins prompt startup and an abort before dispatch sends no native command', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const gate = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  const { adapter, calls } = fakeAdapter({ onStart: () => gate.promise });
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const events = await watch(api, id);
+  await events.next();
+  await api.command(id, { type: 'prompt', message: 'not sent' });
+  const opening = resume(raw, id, cookie);
+  await api.command(id, { type: 'abort' });
+  gate.resolve();
+  assert.equal((await opening).status, 200);
+  assert.deepEqual(await events.next(), { type: 'prompt_done', aborted: true });
+  assert.deepEqual(calls.prompts, []);
+  assert.equal(calls.aborts, 0);
+  assert.deepEqual((await api.history(id)).messages, []);
+  await api.command(id, { type: 'prompt', message: 'after abort' });
+  await events.until('agent_settled');
+  assert.deepEqual(calls.prompts, ['after abort']);
+  assert.equal(calls.starts.length, 1);
+  await events.close();
+});
+
+test('resumed native turns use scoped permission requests and can be aborted during startup', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const gate = Promise.withResolvers<void>();
+  const starting = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  const { adapter, calls } = fakeAdapter({ onStart: () => { starting.resolve(); return gate.promise; } });
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const events = await watch(api, id);
+  await events.next();
+  const opening = resume(raw, id, cookie);
+  await starting.promise;
+  const { onEvent } = calls.starts[0];
+  const ask = () => {
+    onEvent({ type: 'agent_start' });
+    onEvent({ type: 'extension_ui_request', id: 'native-again', method: 'confirm', title: 'Continue?', message: 'Proceed?' });
+  };
+  ask();
+  const first = await events.until('extension_ui_request');
+  assert.deepEqual(await api.status(id), { running: true, awaiting: true });
+  const reconnect = await watch(api, id);
+  assert.equal((await reconnect.next()).isStreaming, true);
+  assert.deepEqual(await reconnect.next(), first);
+  const aborts = [api.command(id, { type: 'abort' }), api.command(id, { type: 'abort' })];
+  // Only the duplicate returns before the runtime is ready to receive the abort.
+  await Promise.race(aborts);
+  await assert.rejects(api.command(id, { type: 'prompt', message: 'too early' }), /409/);
+  gate.resolve();
+  assert.equal((await opening).status, 200);
+  await Promise.all(aborts);
+  assert.equal((await events.until('agent_settled')).aborted, true);
+  assert.equal(calls.aborts, 1);
+  assert.deepEqual(await api.status(id), { running: false, awaiting: false });
+
+  ask();
+  const dialog = await events.until('extension_ui_request');
+  assert.notEqual(dialog.id, first.id);
+  assert.notEqual(dialog.id, 'native-again');
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  const stale = await postAgent(raw, id, cookie, { type: 'extension_ui_response', id: first.id, confirmed: true });
+  assert.equal(stale.status, 409);
+  onEvent({ type: 'message_end', message: { role: 'assistant', content: 'native output' } });
+  await api.command(id, { type: 'extension_ui_response', id: String(dialog.id), confirmed: false });
+  await events.until('prompt_done');
+  assert.deepEqual(calls.answers, [['native-again', { confirmed: false }]]);
+  assert.deepEqual(calls.prompts, []);
+  assert.equal(calls.starts.length, 1);
+  assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['native output']);
+  assert.deepEqual(await api.status(id), { running: false, awaiting: false });
+  await events.close();
+  await reconnect.close();
+});
+
+test('failed resume releases startup without recording a prompt or changing history', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  let fail = true;
+  const { adapter, calls } = fakeAdapter({ onStart: async () => {
+    if (fail) throw new Error('private adapter diagnostic');
+  } });
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const response = await resume(raw, id, cookie);
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { error: 'Could not start the session runtime.', accepted: false });
+  const lease = await (await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } })).json();
+  assert.deepEqual(lease, { success: true, running: false, awaitingInput: false, interrupted: false });
+  fail = false;
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  assert.equal(calls.starts.length, 2);
+  assert.deepEqual(calls.prompts, []);
+  assert.deepEqual((await api.history(id)).messages, []);
+});
+
+test('a startup refusal preserves the absence of an interrupted turn', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter, calls } = fakeAdapter({ onStart: async () => { throw new Error('fixture refuses startup'); } });
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const events = await watch(api, id);
+  await events.next();
+  await api.command(id, { type: 'prompt', message: 'not sent' });
+  assert.match(String((await events.until('prompt_error')).errorMessage), /Could not start/);
+  assert.equal((await events.until('prompt_done')).interrupted, false);
+  assert.equal((await (await raw('/api/sessions', { headers: { cookie } })).json()).sessions[0].interrupted, false);
+  assert.deepEqual(calls.prompts, []);
+  await events.close();
+});
+
+test('a retiring runtime holds the writer until exit and its stale events are ignored', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter: next, calls } = fakeAdapter();
+  let old: RuntimeInput | undefined;
+  let closeCalls = 0;
+  const adapter: Adapter = {
+    available: next.available,
+    async start(input) {
+      if (old) return next.start(input);
+      old = input;
+      return {
+        async prompt() { throw new Error('fixture failure'); },
+        async abort() {},
+        close() { closeCalls++; },
+      };
+    },
+  };
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const events = await watch(api, id);
+  await events.next();
+  await api.command(id, { type: 'prompt', message: 'fail' });
+  await events.until('prompt_error');
+  assert.equal((await events.until('prompt_done')).interrupted, true);
+  assert.equal(closeCalls, 1);
+  await assert.rejects(api.command(id, { type: 'prompt', message: 'too early' }), /409/);
+  assert.equal((await resume(raw, id, cookie)).status, 409);
+  assert.equal(calls.starts.length, 0);
+  old!.onExit();
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  await api.command(id, { type: 'prompt', message: 'continue' });
+  old!.onEvent({ type: 'message_end', message: { role: 'assistant', content: 'stale' } });
+  await events.until('agent_settled');
+  assert.equal(calls.starts.length, 1);
+  assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['continue', '收到\n[图片]']);
+  await events.close();
+});
+
+test('cwd is constrained at creation and checked again before runtime startup', { timeout: 10_000 }, async t => {
+  const { config, root, workspace } = await setup(t);
+  const outside = join(root, 'work-tail');
+  const project = join(workspace, 'project');
+  await mkdir(outside);
+  await mkdir(project);
+  await symlink(outside, join(workspace, 'escape'));
+  const { adapter, calls } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter, fakeAdapter({ available: false }).adapter);
+  await api.authenticate(authorization);
+  assert.equal(await api.claudeAvailability(), 'unavailable');
+  await assert.rejects(api.create('claude', workspace), /503/);
+  await assert.rejects(api.create('pi', outside), /403/);
+  await assert.rejects(api.create('pi', join(workspace, 'escape')), /403/);
+  const { id } = await api.create('pi', project);
+  await rm(project, { recursive: true });
+  await symlink(outside, project);
+  await assert.rejects(api.command(id, { type: 'prompt', message: 'outside' }), /403/);
+  const cookie = await stationCookie(raw);
+  assert.equal((await resume(raw, id, cookie)).status, 403);
+  assert.equal((await forkAnchors(raw, id, cookie)).status, 403);
+  assert.equal((await fork(raw, id, cookie, '00000001')).status, 403);
+  assert.equal(calls.starts.length, 0);
+});
+
+test('configuration requires a password and public HTTPS, with a loopback HTTP exception', async t => {
+  const { workspace, state } = await setup(t);
+  const env = { PF_STATION_PASSWORD: password, PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: state };
+  assert.throws(() => readConfig({}), /PF_STATION_PASSWORD/);
+  assert.throws(() => readConfig(env), /PF_STATION_ORIGIN/);
+  assert.throws(() => readConfig({ ...env, PF_STATION_ORIGIN: 'http://127.0.0.1:30141', PF_STATION_HOST: '0.0.0.0' }), /PF_STATION_ORIGIN/);
+  assert.throws(() => readConfig({ ...env, PF_STATION_ORIGIN: 'https://station.test/../' }), /PF_STATION_ORIGIN/);
+  const result = readConfig({ ...env, PF_STATION_ORIGIN: 'http://127.0.0.1:30141' });
+  assert.equal(result.host, '127.0.0.1');
+  assert.equal(result.port, 30141);
+});
+
+test('sessions carry their registered workspace and the general flag; new sessions need the root or a registered workspace', { timeout: 10_000 }, async t => {
+  const { config, root, state, workspace } = await setup(t);
+  const project = join(workspace, 'project');
+  const unregistered = join(workspace, 'loose');
+  for (const dir of [join(project, 'src'), unregistered, join(root, 'outside')]) await mkdir(dir, { recursive: true });
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const general = await api.create('pi', workspace);
+  const inside = await api.create('claude', join(project, 'src'));
+  await assert.rejects(api.create('pi', unregistered), /403/);
+  await assert.rejects(api.create('pi', join(root, 'outside')), /403/);
+  await assert.rejects(api.create('pi', join(workspace, 'missing')), /403/);
+  // A session that predates a registry change keeps its cwd and lands in the unregistered group.
+  const earlier = new SessionStore(state).create('pi', unregistered);
+  const restarted = await serve(t, config, fakeAdapter().adapter);
+  const list = await (await restarted.raw('/api/sessions', { headers: { cookie } })).json();
+  const rows = new Map(list.sessions.map((row: { id: string; workspace: string | null; general: boolean }) => [row.id, [row.workspace, row.general]]));
+  assert.deepEqual(rows.get(general.id), [null, true]);
+  assert.deepEqual(rows.get(inside.id), [project, false]);
+  assert.deepEqual(rows.get(earlier.id), [null, false]);
+  assert.equal(list.defaultCwd, workspace);
+});
+
+test('workspace routes sit behind login, refuse writes during maintenance and report pf as unavailable without it', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { raw } = await serve(t, config, fakeAdapter().adapter);
+  assert.equal((await raw('/api/workspaces')).status, 401);
+  const cookie = await stationCookie(raw);
+  const index = await (await raw('/api/workspaces', { headers: { cookie } })).json();
+  assert.equal(index.root, workspace);
+  assert.deepEqual(index.workspaces, [{ path: join(workspace, 'project'), name: 'project', bindings: [] }]);
+  assert.match(index.unavailable, /工作站未找到 pf/);
+  await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
+  const add = await raw('/api/workspaces', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ path: join(workspace, 'next'), create: true }) });
+  assert.equal(add.status, 409);
+  assert.equal(existsSync(join(workspace, 'next')), false);
+  assert.equal((await raw('/api/workspaces/directories', { headers: { cookie } })).status, 200);
+});
+
+test('login cookies survive a restart in a 0600 file without the cookie or password, and a new password revokes them', { timeout: 10_000 }, async t => {
+  const { config, state } = await setup(t);
+  const first = await serve(t, config, fakeAdapter().adapter);
+  const cookie = await stationCookie(first.raw);
+  const loggedOut = await stationCookie(first.raw);
+  assert.equal((await first.raw('/api/web-auth', { method: 'DELETE', headers: { cookie: loggedOut } })).status, 200);
+  await first.close();
+  const file = join(state, 'auth-sessions.json');
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  const saved = await readFile(file, 'utf8');
+  assert.ok(!saved.includes(cookie.split('=')[1]));
+  assert.ok(!saved.includes(password));
+  assert.equal(JSON.parse(saved).sessions.length, 1);
+
+  const second = await serve(t, config, fakeAdapter().adapter);
+  assert.equal((await second.raw('/api/sessions', { headers: { cookie } })).status, 200);
+  assert.deepEqual(await (await second.raw('/api/web-auth', { headers: { cookie } })).json(), { enabled: true, authenticated: true });
+  assert.equal((await second.raw('/api/sessions', { headers: { cookie: loggedOut } })).status, 401);
+  await second.close();
+
+  const third = await serve(t, { ...config, password: 'a different password' }, fakeAdapter().adapter);
+  assert.equal((await third.raw('/api/sessions', { headers: { cookie } })).status, 401);
+  await third.close();
+  // The revocation sticks even if the old password comes back.
+  const fourth = await serve(t, config, fakeAdapter().adapter);
+  assert.equal((await fourth.raw('/api/sessions', { headers: { cookie } })).status, 401);
+});
+
+test('the station links the Bundle skill for the harness sessions at start and notes an operator entry it kept', { timeout: 10_000 }, async t => {
+  const { root, config } = await setup(t);
+  const home = join(root, 'home');
+  const skill = join(root, 'components', 'releases', '11111111-1111-4111-8111-111111111111', 'station', 'skills', 'polyforge');
+  await mkdir(skill, { recursive: true });
+  await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\n---\n');
+  // The operator keeps an own Claude skill directory; Pi has none yet.
+  await mkdir(join(home, '.claude', 'skills', 'polyforge'), { recursive: true });
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+  });
+  const { raw } = await serve(t, { ...config, skill }, fakeAdapter().adapter);
+  const cookie = await stationCookie(raw);
+  const settings = await (await raw('/api/settings', { headers: { cookie } })).json();
+  assert.match(settings.issues.skill, /^~\/\.claude\/skills\/polyforge 已存在且不是工作站建立的链接/);
+  assert.equal(await fs.readlink(join(home, '.pi', 'agent', 'skills', 'polyforge')), skill);
+  assert.equal((await fs.lstat(join(home, '.claude', 'skills', 'polyforge'))).isDirectory(), true);
+});
+
+test('an outdated Mac app or image is reported in settings and the session list, and blocks harness installs and skill links', { timeout: 10_000 }, async t => {
+  const { root, config } = await setup(t);
+  const home = join(root, 'home');
+  const skill = join(root, 'components', 'releases', '11111111-1111-4111-8111-111111111111', 'station', 'skills', 'polyforge');
+  await mkdir(skill, { recursive: true });
+  await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\n---\n');
+  await mkdir(home);
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+  });
+  const stationIssue = '需要更新 Mac 应用/工作站镜像：fixture reason。';
+  const { raw } = await serve(t, { ...config, skill, stationIssue }, fakeAdapter().adapter);
+  const cookie = await stationCookie(raw);
+  const settings = await (await raw('/api/settings', { headers: { cookie } })).json();
+  assert.equal(settings.issues.station, stationIssue);
+  assert.equal(settings.issues.skill, undefined);
+  assert.equal((await (await raw('/api/sessions', { headers: { cookie } })).json()).stationIssue, stationIssue);
+  for (const body of [{ harness: 'pi' }, { harness: 'claude' }, { harness: 'pi', action: 'update' }]) {
+    const refused = await raw('/api/harnesses', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify(body) });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), { error: stationIssue });
+  }
+  const { harnesses } = await (await raw('/api/harnesses', { headers: { cookie } })).json();
+  assert.ok(harnesses.every((row: { state: string; updateStatus?: string }) => row.state !== 'installing' && row.updateStatus === undefined));
+  await assert.rejects(fs.lstat(join(home, '.local')), { code: 'ENOENT' });
+  for (const target of [join(home, '.claude', 'skills', 'polyforge'), join(home, '.pi', 'agent', 'skills', 'polyforge')]) {
+    await assert.rejects(fs.lstat(target), { code: 'ENOENT' });
+  }
+});
+
+test('session rows report their last activity as modified: the later of the history and metadata times', { timeout: 10_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id: quiet } = await api.create('pi', workspace);
+  const { id: active } = await api.create('pi', workspace);
+  const file = (id: string, name: string) => join(state, 'sessions', id, name);
+  const at = (ms: number) => new Date(ms);
+  const earlier = Date.parse('2026-01-02T03:04:05.000Z');
+  for (const id of [quiet, active]) await fs.utimes(file(id, 'meta.json'), at(earlier), at(earlier));
+  const list = async () => {
+    const body = await (await raw('/api/sessions', { headers: { cookie } })).json();
+    assert.equal(Object.hasOwn(body, 'stationIssue'), false);
+    return new Map<string, { modified: number; createdAt: number }>(body.sessions.map((row: { id: string }) => [row.id, row]));
+  };
+  assert.equal((await list()).get(active)?.modified, earlier);
+  // A history append after the last metadata write is the session's latest activity.
+  await fs.appendFile(file(active, 'history.jsonl'), '{"id":"later","message":{"role":"user","content":[{"type":"text","text":"later"}]}}\n');
+  await fs.utimes(file(active, 'history.jsonl'), at(earlier + 60_000), at(earlier + 60_000));
+  let rows = await list();
+  assert.equal(rows.get(active)?.modified, earlier + 60_000);
+  assert.equal(rows.get(quiet)?.modified, earlier);
+  await fs.utimes(file(active, 'meta.json'), at(earlier + 120_000), at(earlier + 120_000));
+  assert.equal((await list()).get(active)?.modified, earlier + 120_000);
+  // With neither file readable the row falls back to the creation time.
+  await rm(file(quiet, 'meta.json'));
+  rows = await list();
+  assert.equal(rows.get(quiet)?.modified, rows.get(quiet)?.createdAt);
+});

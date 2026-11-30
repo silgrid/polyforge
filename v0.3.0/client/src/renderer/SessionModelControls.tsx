@@ -1,0 +1,138 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import type { CatalogModel, ModelRef } from '../shared/harness-options.ts';
+import { sameModel } from '../shared/harness-options.ts';
+import { SessionIcon } from './SessionIcon.tsx';
+import type { useSessionOptions } from './useSessionOptions.ts';
+import './session-model-controls.css';
+
+const effortNames: Record<string, string> = { off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' };
+const effortName = (value?: string) => value ? effortNames[value] ?? value : '未报告';
+const modelKey = ({ id, provider }: ModelRef) => JSON.stringify([provider, id]);
+const modelRefName = (model?: ModelRef) => model ? [model.provider, model.id].filter(Boolean).join(' / ') : '未报告';
+const findModel = (models: CatalogModel[], ref?: ModelRef) => models.find(model => sameModel(model, ref)) ??
+  models.find(model => model.resolvedModel && model.resolvedModel === ref?.id);
+
+type Row = { key: string; label: string; description?: string; choose: () => void };
+type Picker = 'model' | 'effort';
+
+export function SessionModelControls({ options, disabled, harness, onManageConnections }: {
+  options: ReturnType<typeof useSessionOptions>; disabled: boolean; harness: string; onManageConnections?: () => void;
+}) {
+  const [open, setOpen] = useState<Picker>();
+  const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const { value, saving, catalogLoading, loadCatalog, change } = options;
+  const menuId = useId();
+  const locked = disabled || saving;
+  useEffect(() => {
+    if (locked) setOpen(undefined);
+  }, [locked]);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(undefined);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+  useLayoutEffect(() => {
+    const popup = menu.current;
+    const anchor = root.current?.querySelector(`[data-picker="${open}"]`);
+    const pane = anchor?.closest('.session-view');
+    if (!open || !popup || !anchor || !pane) return;
+    const place = () => {
+      const chip = anchor.getBoundingClientRect();
+      const bounds = pane.getBoundingClientRect();
+      const width = Math.max(0, Math.min(open === 'model' ? 222 : 214, bounds.width - 16));
+      popup.style.width = `${width}px`;
+      popup.style.left = `${Math.max(bounds.left + 8, Math.min(chip.left, bounds.right - width - 8))}px`;
+      popup.style.bottom = `${window.innerHeight - chip.top + 7}px`;
+      popup.style.maxHeight = `${Math.max(0, Math.min(310, chip.top - bounds.top - 14))}px`;
+    };
+    place();
+    popup.showPopover();
+    popup.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true });
+    const resize = new ResizeObserver(place);
+    resize.observe(pane);
+    resize.observe(anchor);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener('scroll', place, true);
+      if (popup.matches(':popover-open')) popup.hidePopover();
+    };
+  }, [open]);
+
+  const catalog = value?.catalog;
+  const models = catalog?.models ?? [];
+  const requested = value?.requested;
+  const runtime = value?.runtime;
+  const active = requested?.model ?? runtime?.model ?? catalog?.defaultModel;
+  const model = findModel(models, active);
+  const efforts = runtime?.efforts && (!requested?.model || sameModel(requested.model, runtime.model)) ? runtime.efforts : model?.efforts;
+  const effort = requested?.effort ?? runtime?.effort;
+  const modelLabel = model?.name ?? active?.id ?? (options.noModels ? '暂无可用模型' : '模型 —');
+  const runtimeFact = runtime?.model ? `运行时 ${modelRefName(runtime.model)} · Effort ${effortName(runtime.effort)}` : '';
+  const modelRows = models.map(({ id, provider, name, resolvedModel }): Row => ({
+    key: modelKey({ id, provider }), label: name, description: provider ?? resolvedModel,
+    choose: () => void change({ model: provider ? { id, provider } : { id } }),
+  }));
+  const effortRows = (efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) }));
+
+  function picker(kind: Picker, name: string, caption: string, title: string, heading: string, rows: Row[], selected?: string) {
+    const expanded = kind === open;
+    const close = () => {
+      setOpen(undefined);
+      root.current?.querySelector<HTMLButtonElement>(`[data-picker="${kind}"]`)?.focus();
+    };
+    const select = (row: Row) => { close(); row.choose(); };
+    const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        close();
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
+      event.preventDefault();
+      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+      if (!buttons.length) return;
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : event.key === 'ArrowDown'
+        ? (index + 1) % buttons.length : (index < 0 ? buttons.length - 1 : (index + buttons.length - 1) % buttons.length);
+      buttons[next].focus();
+    };
+    return <div className="session-option-anchor">
+      <button className="session-chip" type="button" data-picker={kind} aria-label={name} aria-haspopup="listbox"
+        aria-expanded={expanded} aria-controls={expanded ? menuId : undefined} disabled={locked} title={title}
+        onClick={() => {
+          if (expanded) { setOpen(undefined); return; }
+          setOpen(kind);
+          // An empty catalog is read again (once the shared read expires), so models added via 管理连接 appear.
+          if (!catalog?.models.length) void loadCatalog();
+        }}><span>{caption}</span><SessionIcon name="down" /></button>
+      {expanded && <div ref={menu} popover="manual" className="session-option-menu" onKeyDown={keyDown}>
+        <div className="session-option-heading" id={`${menuId}-title`}>{heading}</div>
+        <div id={menuId} role="listbox" aria-labelledby={`${menuId}-title`} tabIndex={-1}>
+          {rows.map(row => <button type="button" role="option" aria-selected={row.key === selected} key={row.key}
+            onClick={() => select(row)}>
+            <span>{row.label}{row.description && <small>{row.description}</small>}</span>
+            {row.key === selected && <span aria-hidden="true">✓</span>}
+          </button>)}
+        </div>
+        {!rows.length && <p role="status">{catalogLoading ? '正在读取工作站目录…' : catalog === null ? '工作站模型目录不可用。关闭后可重试。'
+          : kind === 'model' ? '当前 Agent 暂无可用模型。' : active ? '当前模型未提供 Effort 档位。' : '请先选择模型。'}
+          {kind === 'model' && catalog?.models.length === 0 && onManageConnections && <button type="button" className="session-link"
+            onClick={() => { setOpen(undefined); onManageConnections(); }}>管理连接</button>}</p>}
+      </div>}
+    </div>;
+  }
+  return <div className="session-picker-group" ref={root} onBlur={event => {
+    if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(undefined);
+  }}>
+    {picker('model', '选择模型', modelLabel, [`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；'),
+      '选择模型', modelRows, active && modelKey(active))}
+    {picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,
+      !efforts?.length && catalog ? '当前模型未提供 Effort 档位' : `调整 Effort，当前为${effort ? effortName(effort) : '未设置'}`,
+      `${harness} · ${modelLabel} · Effort`, effortRows, effort)}
+  </div>;
+}

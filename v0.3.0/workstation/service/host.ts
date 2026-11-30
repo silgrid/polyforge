@@ -1,0 +1,587 @@
+import { randomUUID } from 'node:crypto';
+import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './adapters/types.ts';
+import { authorizedCwd } from './config.ts';
+import { catalogModel, sameModel, selection } from './harness-options.ts';
+import type { Catalog, Picks } from './harness-options.ts';
+import { HttpError, record } from './http.ts';
+import type { Data } from './http.ts';
+import type { PermissionProfile } from './permissions.ts';
+import { toolResultText } from './store.ts';
+import type { Session, SessionStore, ToolProjection } from './store.ts';
+import { contextUsage, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
+
+type RuntimeSlot = { starting?: Promise<Runtime>; runtime?: Runtime; retiring?: boolean };
+// `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row.
+type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean };
+type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data };
+type Dialog = { nativeId: string; event: Data; expiresAt?: number };
+type Listener = (event: Data) => void;
+
+const claudePermissionScope = '按需确认由 Claude 原生规则判定。';
+const queuePreviewItems = 20;
+const queuePreviewText = 200;
+
+export class SessionHost {
+  private slot?: RuntimeSlot;
+  private turn?: Turn;
+  private dispatching = false;
+  private delivering = false;
+  private controlling = false;
+  private catalogRead?: { result: Promise<Catalog | null>; expiresAt: number };
+  private forkLock?: { changed: boolean };
+  private closed = false;
+  private readonly listeners = new Set<Listener>();
+  private readonly dialogs = new Map<string, Dialog>();
+
+  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string) {
+    this.store = store;
+    this.session = session;
+    this.adapter = adapter;
+    this.workspace = workspace;
+  }
+
+  private readonly store: SessionStore;
+  private readonly session: Session;
+  private readonly adapter: Adapter;
+  private readonly workspace: string;
+
+  status() {
+    const running = this.turn !== undefined;
+    const awaitingInput = [...this.dialogs.values()].some(dialog => this.dialogActive(dialog));
+    // The lease carries the last usage, since an idle client does not open the event stream.
+    const { contextUsage } = this.session;
+    return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}) };
+  }
+
+  private catalog(): Promise<Catalog | null> {
+    if (this.catalogRead && this.catalogRead.expiresAt > Date.now()) return this.catalogRead.result;
+    const result = this.adapter.catalog?.(this.session.cwd).catch(() => null) ?? Promise.resolve(null);
+    const cached = { result, expiresAt: Infinity };
+    this.catalogRead = cached;
+    void result.then(value => { cached.expiresAt = value ? Date.now() + 30_000 : 0; });
+    return result;
+  }
+
+  private optionsSnapshot() {
+    const { busy, ...runtime } = this.slot?.runtime?.options?.() ?? {};
+    return {
+      requested: this.session.requested ?? {}, runtime,
+      locked: Boolean(busy || this.turn || this.dispatching || this.delivering || this.controlling ||
+        this.slot?.starting || this.slot?.retiring || this.forkLock || this.status().awaitingInput),
+    };
+  }
+
+  async permissions(verify: () => void) {
+    this.authorizeCommand();
+    const capability = await this.permissionCapability();
+    verify();
+    this.authorizeCommand();
+    return this.permissionsSnapshot(capability);
+  }
+
+  private async permissionCapability(requested = this.session.requested): Promise<PermissionCapability> {
+    if (!this.adapter.permissionCapability) return { profiles: this.adapter.permissionProfiles ?? [] };
+    try {
+      return await this.adapter.permissionCapability(this.session.cwd, requested, this.store.runtimeDir(this.session.id));
+    } catch {
+      return { profiles: [] };
+    }
+  }
+
+  private permissionsSnapshot({ profiles: available, reason: unavailableReason }: PermissionCapability) {
+    const requested = this.session.permissionProfile;
+    const runtime = this.slot?.runtime;
+    const active = this.slot?.retiring ? undefined : runtime?.permissionProfile?.();
+    let reason: string;
+    if (this.session.harness === 'pi' && !available.length) {
+      reason = unavailableReason ?? '当前 Pi 运行环境未通过项目边界的隔离检查。';
+    } else if (!available.length) {
+      reason = unavailableReason ?? '当前 Claude 适配器没有可验证的权限档位。';
+    } else {
+      const state = requested && !available.includes(requested) ? '已请求的档位当前不可用。' : requested && requested !== active
+        ? runtime && !this.slot?.retiring ? '当前运行时未确认已请求的档位。' : '将在下次启动会话时应用。' : '';
+      const scope = this.session.harness === 'pi'
+        ? '项目文件由隔离进程处理。分档控制写入和单次确认。文件工具无法执行命令或联网，模型请求仍会发送到已配置端点。'
+        : claudePermissionScope + (available.includes('workspace') || available.includes('read-only')
+          ? '项目内授权和只读仅使用隔离文件工具。模型请求仍会发送到已配置端点。'
+          : unavailableReason ?? '当前环境尚未验证项目内授权和只读的执行边界及原生会话历史恢复。');
+      reason = state + scope;
+    }
+    return { requested, active, available, reason };
+  }
+
+  async configurePermissions(profile: PermissionProfile | undefined, verify: () => void) {
+    verify();
+    this.authorizeCommand();
+    const slot = this.slot;
+    const runtime = slot?.runtime;
+    const picks = this.session.requested;
+    if (this.optionsSnapshot().locked || runtime?.permissionsBusy?.()) throw this.busy();
+    const capability = await this.permissionCapability();
+    verify();
+    this.authorizeCommand();
+    if (this.slot !== slot || this.session.requested !== picks || this.optionsSnapshot().locked || runtime?.permissionsBusy?.()) throw this.busy();
+    const snapshot = this.permissionsSnapshot(capability);
+    if (profile && !snapshot.available.includes(profile)) {
+      throw new HttpError(409, '此权限档位不可用。', { ...snapshot, accepted: false });
+    }
+    if (!profile && !snapshot.requested) return snapshot;
+    this.controlling = true;
+    try {
+      const restart = !profile || (snapshot.active !== profile && this.adapter.permissionChangesRequireRestart);
+      if (runtime && slot && restart) {
+        if (snapshot.requested !== profile) this.store.update(this.session, { permissionProfile: profile });
+        this.interrupt(slot, 'The permission profile will apply on the next launch.');
+        return this.permissionsSnapshot(capability);
+      }
+      if (runtime && profile && snapshot.active !== profile) {
+        if (!runtime.configurePermissions) {
+          throw new HttpError(409, '当前运行时无法修改权限档位。', { ...snapshot, accepted: false });
+        }
+        try {
+          await runtime.configurePermissions(profile);
+          if (this.slot !== slot || slot?.retiring || runtime.permissionProfile?.() !== profile) {
+            throw new Error('Permission profile is not active');
+          }
+        } catch {
+          throw new HttpError(502, '运行时未确认权限档位变更。', { ...this.permissionsSnapshot(capability), accepted: false });
+        }
+        // The command was authorized before sending it. Record the acknowledged result.
+      }
+      if (snapshot.requested !== profile) this.store.update(this.session, { permissionProfile: profile });
+    } finally { this.controlling = false; }
+    return this.permissionsSnapshot(capability);
+  }
+
+  async harnessOptions(includeCatalog: boolean, verify: () => void) {
+    this.authorizeCommand();
+    const catalog = includeCatalog ? await this.catalog() : undefined;
+    verify();
+    this.authorizeCommand();
+    return { ...this.optionsSnapshot(), catalog };
+  }
+
+  async configureHarness(input: unknown, verify: () => void) {
+    this.authorizeCommand();
+    if (this.optionsSnapshot().locked) throw this.busy();
+    const change = selection(input, this.session.harness === 'pi');
+    this.controlling = true;
+    try {
+      const catalog = await this.catalog();
+      verify();
+      this.authorizeCommand();
+      const slot = this.slot;
+      const runtime = slot?.runtime;
+      const observed = runtime?.options?.();
+      if (this.turn || observed?.busy || this.status().awaitingInput) throw this.busy();
+      const old = this.session.requested ?? {};
+      const model = catalogModel(catalog, change.model ?? old.model ?? observed?.model ?? catalog?.defaultModel);
+      const selected = change.model && catalog?.models.find(row => sameModel(row, change.model));
+      const efforts = observed?.efforts && (!old.model || sameModel(old.model, observed.model)) ? observed.efforts : model?.efforts;
+      if (change.model && !selected) throw new HttpError(409, '工作站目录未报告此模型。', { accepted: false });
+      if (change.effort && !efforts?.includes(change.effort)) {
+        throw new HttpError(409, '工作站未报告当前模型支持此 Effort。', { accepted: false });
+      }
+      const requested: Picks = { ...old, ...change };
+      if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
+      const profile = this.session.permissionProfile;
+      if (selected && profile && this.adapter.permissionCapability) {
+        const capability = await this.permissionCapability(requested);
+        verify();
+        this.authorizeCommand();
+        if (slot !== this.slot || this.turn || runtime?.options?.().busy || this.status().awaitingInput) throw this.busy();
+        if (!capability.profiles.includes(profile)) {
+          throw new HttpError(409, capability.reason ?? '此模型与当前权限档不兼容。', { accepted: false });
+        }
+      }
+      if (runtime) {
+        if (!runtime.configure) throw new HttpError(409, '当前运行时未报告可修改的选项。', { accepted: false });
+        try { await runtime.configure(change); }
+        catch { throw new HttpError(502, '运行时未确认选项变更。请查看当前值。', { accepted: false }); }
+        // Admission was authorized before writing to the runtime. Save the result
+        // even if the browser disconnects while the runtime acknowledges it.
+      }
+      this.store.update(this.session, { requested });
+    } finally { this.controlling = false; }
+    return this.optionsSnapshot();
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    const usage = this.session.contextUsage;
+    if (usage) listener({ type: 'context_usage', ...usage });
+    const queue = this.turn?.queue;
+    if (queue) listener(queue);
+    for (const dialog of this.dialogs.values()) if (this.dialogActive(dialog)) listener(dialog.event);
+    return () => this.listeners.delete(listener);
+  }
+
+  async resume(): Promise<void> {
+    this.authorizeCommand();
+    this.rejectDuringFork();
+    const slot = this.slot ?? {};
+    if (this.controlling || slot.retiring) throw new HttpError(409, 'Session is busy.', { accepted: false });
+    if (slot.runtime) return;
+    await (slot.starting ?? this.start(slot, this.store.runtimeDir(this.session.id)));
+  }
+
+  prompt(text: string, images: readonly ImageAttachment[] = []): void {
+    this.authorizeCommand();
+    this.rejectDuringFork();
+    const slot = this.slot ?? {};
+    if (this.turn || this.dispatching || this.delivering || this.controlling || slot.retiring || slot.starting) {
+      throw new HttpError(409, 'Session is busy.', { accepted: false });
+    }
+    const stateDir = this.store.runtimeDir(this.session.id);
+    const wasInterrupted = this.session.inFlight;
+    this.store.update(this.session, { inFlight: true });
+    const turn: Turn = { started: false, abortRequested: false, tools: new Map() };
+    this.turn = turn;
+    this.dispatching = true;
+    void this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
+  }
+
+  async deliver(text: string, mode: 'steer' | 'followUp', images: readonly ImageAttachment[]): Promise<void> {
+    this.authorizeCommand();
+    this.rejectDuringFork();
+    if (mode === 'followUp' && this.session.harness !== 'pi') {
+      throw new HttpError(400, 'Only Pi supports follow-up delivery.', { accepted: false });
+    }
+    const turn = this.turn;
+    const slot = this.slot;
+    const runtime = slot?.runtime;
+    if (!turn?.started || turn.abortRequested || !runtime?.deliver || slot?.retiring || this.delivering ||
+        this.controlling || this.status().awaitingInput) {
+      throw new HttpError(409, 'The session cannot accept a message during this turn.', { accepted: false });
+    }
+    this.delivering = true;
+    try {
+      await runtime.deliver(text, mode, images);
+    } catch {
+      throw new HttpError(502, 'The runtime did not confirm message delivery.');
+    } finally {
+      this.delivering = false;
+    }
+  }
+
+  async fork<T>(run: (verify: () => void) => Promise<T>): Promise<T> {
+    this.authorizeCommand();
+    this.rejectDuringFork();
+    const lock = { changed: false };
+    const verify = () => {
+      this.authorizeCommand();
+      if (lock.changed || this.turn || this.dispatching || this.delivering || this.controlling ||
+          this.slot?.starting || this.slot?.retiring || this.status().awaitingInput) throw this.busy();
+    };
+    verify();
+    this.forkLock = lock;
+    try { return await run(verify); }
+    finally { this.forkLock = undefined; }
+  }
+
+  private busy(): HttpError {
+    return new HttpError(409, 'Session is busy.', { accepted: false });
+  }
+
+  private rejectDuringFork(): void {
+    if (this.forkLock) throw this.busy();
+  }
+
+  authorizeCommand(): void {
+    if (this.closed) throw new HttpError(503, 'Workstation is shutting down.', { accepted: false });
+    if (authorizedCwd(this.workspace, this.session.cwd) !== this.session.cwd) {
+      throw new HttpError(403, 'Session working directory is no longer authorized.', { accepted: false });
+    }
+  }
+
+  private start(slot: RuntimeSlot, stateDir: string): Promise<Runtime> {
+    this.slot = slot;
+    slot.starting = this.initialize(slot, stateDir).finally(() => { slot.starting = undefined; });
+    return slot.starting;
+  }
+
+  private async initialize(slot: RuntimeSlot, stateDir: string): Promise<Runtime> {
+    const message = 'Could not start the session runtime.';
+    let runtime: Runtime;
+    try {
+      runtime = await this.adapter.start({
+        id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
+        permissionProfile: this.session.permissionProfile,
+        authorizePermissionApplication: () => this.authorizeCommand(),
+        onEvent: event => this.onEvent(slot, event),
+        onExit: () => this.interrupt(slot, 'Runtime exited before the prompt completed.', true),
+      });
+    } catch {
+      if (this.slot === slot && this.turn && !this.turn.started) this.slot = undefined;
+      else this.interrupt(slot, message, true);
+      throw new HttpError(502, message, { accepted: false });
+    }
+    if (this.slot !== slot || slot.retiring) {
+      this.closeRuntime(runtime);
+      throw new HttpError(502, message, { accepted: false });
+    }
+    slot.runtime = runtime;
+    return runtime;
+  }
+
+  private async dispatch(slot: RuntimeSlot, turn: Turn, text: string, images: readonly ImageAttachment[], stateDir: string, wasInterrupted: boolean): Promise<void> {
+    try {
+      const runtime = slot.runtime ?? await this.start(slot, stateDir);
+      if (this.slot !== slot || this.turn !== turn) return;
+      if (turn.abortRequested) {
+        this.finish(wasInterrupted);
+        this.publish({ type: 'prompt_done', aborted: true });
+        return;
+      }
+      turn.started = true;
+      await runtime.prompt(text, images);
+    } catch {
+      if (this.turn === turn) {
+        if (turn.started) this.interrupt(slot, 'Runtime could not complete the prompt.');
+        else {
+          this.finish(wasInterrupted);
+          this.publish({ type: 'prompt_error', errorMessage: 'Could not start the session runtime.' });
+          this.publish({ type: 'prompt_done', aborted: true, interrupted: wasInterrupted });
+        }
+      }
+    } finally {
+      this.dispatching = false;
+    }
+  }
+
+  async abort(): Promise<void> {
+    const turn = this.turn;
+    if (!turn || turn.abortRequested) return;
+    if (this.controlling) throw new HttpError(409, 'Another session command is in progress.');
+    turn.abortRequested = true;
+    if (!turn.started) return;
+    const slot = this.slot;
+    this.controlling = true;
+    try {
+      const runtime = slot?.runtime ?? await slot?.starting;
+      if (this.slot === slot && this.turn === turn) await runtime?.abort();
+    } catch {
+      turn.abortRequested = false;
+      throw new HttpError(502, 'Runtime did not confirm abort.');
+    } finally { this.controlling = false; }
+  }
+
+  async answer(id: string, input: Data): Promise<void> {
+    this.expireDialogs();
+    const dialog = this.dialogs.get(id);
+    const slot = this.slot;
+    const runtime = slot?.runtime;
+    if (!dialog || !slot || slot.retiring || !runtime?.answer) throw new HttpError(409, 'Input request is closed or unavailable.');
+    if (this.controlling) throw new HttpError(409, 'Another session command is in progress.');
+    const answer = this.validateAnswer(dialog, input);
+    try { this.authorizeCommand(); }
+    catch (error) {
+      this.interrupt(slot, 'Session working directory is no longer authorized.');
+      throw error;
+    }
+    this.controlling = true;
+    this.closeDialog(id);
+    try { await runtime.answer(dialog.nativeId, answer); }
+    catch { throw new HttpError(502, 'Runtime did not confirm the input response.'); }
+    finally { this.controlling = false; }
+  }
+
+  close(): void {
+    this.closed = true;
+    const slot = this.slot;
+    this.slot = undefined;
+    this.dialogs.clear();
+    this.listeners.clear();
+    if (slot?.runtime) this.closeRuntime(slot.runtime);
+  }
+
+  private onEvent(slot: RuntimeSlot, event: Data): void {
+    if (this.slot !== slot || slot.retiring || typeof event.type !== 'string') return;
+    if (this.forkLock && ['agent_start', 'message_end', 'extension_ui_request', 'tool_execution_start',
+      'tool_execution_update', 'tool_execution_end', 'subagent_update'].includes(event.type)) this.forkLock.changed = true;
+    try {
+      switch (event.type) {
+        case 'connected': return;
+        case 'agent_start':
+          // A runtime can report a live native turn before we send a prompt.
+          if (!this.turn?.started) {
+            const queued = this.turn;
+            if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
+            this.turn = { started: true, abortRequested: false, tools: new Map() };
+            if (queued && !queued.abortRequested) {
+              this.publish({ type: 'prompt_error', errorMessage: 'A native turn is already running. The prompt was not sent.' });
+            }
+          }
+          break;
+        case 'extension_ui_request':
+          this.openDialog(event);
+          return;
+        case 'extension_ui_closed': {
+          for (const [id, dialog] of this.dialogs) if (dialog.nativeId === event.id) this.closeDialog(id);
+          return;
+        }
+        case 'queue_update': {
+          if (!this.turn) return;
+          const texts = (value: unknown): string[] => Array.isArray(value) && value.every(item => typeof item === 'string') ? value : [];
+          const preview = (items: string[]) => items.slice(0, queuePreviewItems).map(text =>
+            text.length > queuePreviewText ? `${text.slice(0, queuePreviewText).replace(/[\uD800-\uDBFF]$/u, '')}…` : text);
+          const steering = texts(event.steering);
+          const followUp = texts(event.followUp);
+          const queue = {
+            type: 'queue_update', steeringCount: steering.length, followUpCount: followUp.length,
+            steering: preview(steering), followUp: preview(followUp),
+          };
+          this.turn.queue = queue;
+          this.publish(queue);
+          return;
+        }
+        case 'context_usage': {
+          const usage = contextUsage(event);
+          if (!usage) return;
+          if (JSON.stringify(usage) !== JSON.stringify(this.session.contextUsage)) this.store.update(this.session, { contextUsage: usage });
+          this.publish({ type: 'context_usage', ...usage });
+          return;
+        }
+        case 'tool_execution_start':
+        case 'tool_execution_update':
+        case 'tool_execution_end':
+          this.toolEvent(event);
+          return;
+        case 'subagent_update':
+          this.subagentEvent(event);
+          return;
+        case 'message_end': {
+          this.store.append(this.session.id, event.message);
+          const message = record(event.message);
+          if (!this.session.firstMessage && message?.role === 'user') {
+            const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
+            const text = blocks.map(block => record(block)).find(block => block?.type === 'text' && typeof block.text === 'string')?.text;
+            if (typeof text === 'string' && text.trim()) this.store.update(this.session, { firstMessage: text.trim().slice(0, 160) });
+          }
+          break;
+        }
+        case 'agent_settled':
+        case 'prompt_done':
+          if (this.turn?.started) this.finish();
+          break;
+      }
+      this.publish(event);
+    } catch {
+      this.interrupt(slot, 'Session could not record runtime output.');
+    }
+  }
+
+  private toolEvent(event: Data): void {
+    const turn = this.turn;
+    const { toolCallId, toolName } = event;
+    const valid = (value: unknown): value is string =>
+      typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\u0000-\u001f]/.test(value);
+    if (!turn?.started || !valid(toolCallId) || !valid(toolName)) return;
+
+    const existing = turn.tools.get(toolCallId);
+    if (existing && (existing.ended || existing.toolName !== toolName || event.type === 'tool_execution_start')) return;
+    const toolKey = existing?.toolKey ?? randomUUID();
+    // Arguments come from the first frame of a call, normally its start.
+    const { args, agent } = existing?.saved ?? { args: toolArgs(event.args), agent: undefined };
+    const tool: ToolProjection = { type: 'tool', toolKey, toolName, ...(args ? { args } : {}), ...(agent ? { agent } : {}) };
+    const ended = event.type === 'tool_execution_end';
+    const published: Data = { ...event, toolKey, args };
+    delete published.diff;
+    let saved = existing?.saved ?? tool;
+    if (ended) {
+      const isError = event.result != null && typeof event.isError === 'boolean' ? event.isError : undefined;
+      // A patch describes an applied change, so only a successful call keeps one.
+      const diff = isError === false ? toolDiff(event.diff) : undefined;
+      saved = { ...tool, ended: true, isError, output: toolResultText(event.result), ...(diff ? { diff } : {}) };
+      this.store.appendTool(this.session.id, saved);
+      Object.assign(published, { isError, diff });
+    } else if (!existing) {
+      this.store.appendTool(this.session.id, tool);
+    }
+    turn.tools.set(toolCallId, { toolKey, toolName, ended, saved, agentSaved: ended && agent !== undefined && agent.status !== 'running' });
+    this.publish(published);
+  }
+
+  private subagentEvent(event: Data): void {
+    const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) : undefined;
+    const agent = subagentProjection(event.agent);
+    if (!this.turn?.started || !call || call.toolName !== event.toolName || !agent) return;
+    call.saved = { ...call.saved, agent };
+    // A running call saves its sub-agent with its end row. A finished call records only the final state.
+    if (call.ended && !call.agentSaved && agent.status !== 'running') {
+      this.store.appendTool(this.session.id, call.saved);
+      call.agentSaved = true;
+    }
+    this.publish({ type: 'subagent_update', toolCallId: event.toolCallId, toolName: call.toolName, toolKey: call.toolKey, agent });
+  }
+
+  private finish(inFlight = false): void {
+    this.store.update(this.session, { inFlight });
+    this.turn = undefined;
+    for (const id of this.dialogs.keys()) this.closeDialog(id);
+  }
+
+  private interrupt(slot: RuntimeSlot, message: string, exited = false): void {
+    if (this.slot !== slot) return;
+    if (this.forkLock) this.forkLock.changed = true;
+    const retiring = !exited && !slot.retiring && slot.runtime;
+    if (exited) this.slot = undefined;
+    else slot.retiring = true;
+    const running = this.turn !== undefined;
+    this.turn = undefined;
+    for (const id of this.dialogs.keys()) this.closeDialog(id);
+    if (retiring) this.closeRuntime(retiring);
+    if (running) {
+      this.publish({ type: 'prompt_error', errorMessage: message });
+      this.publish({ type: 'prompt_done', aborted: true, interrupted: true });
+    }
+  }
+
+  private closeRuntime(runtime: Runtime): void {
+    try { runtime.close(); } catch { /* Runtime errors are not exposed to clients. */ }
+  }
+
+  private publish(event: Data): void {
+    for (const listener of this.listeners) listener(event);
+  }
+
+  private openDialog(event: Data): void {
+    const { id, method, title, expiresAt } = event;
+    if (typeof id !== 'string' || !id || id.length > 512 || typeof title !== 'string') return;
+    if (expiresAt !== undefined && (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now())) return;
+    if (method === 'confirm' ? typeof event.message !== 'string'
+      : method === 'select' ? !Array.isArray(event.options) || !event.options.every(option => typeof option === 'string')
+      : method !== 'input' && method !== 'editor') return;
+    this.expireDialogs();
+    for (const dialog of this.dialogs.values()) if (dialog.nativeId === id) return;
+    // Public IDs belong to this request and cannot address a later runtime generation.
+    const publicId = randomUUID();
+    const publicEvent = { ...event, id: publicId };
+    this.dialogs.set(publicId, { nativeId: id, event: publicEvent, expiresAt: expiresAt as number | undefined });
+    this.publish(publicEvent);
+  }
+
+  private closeDialog(id: string): void {
+    this.dialogs.delete(id);
+    this.publish({ type: 'extension_ui_closed', id });
+  }
+
+  private dialogActive(dialog: Dialog): boolean {
+    return dialog.expiresAt === undefined || dialog.expiresAt > Date.now();
+  }
+
+  private expireDialogs(): void {
+    for (const [id, dialog] of this.dialogs) if (!this.dialogActive(dialog)) this.closeDialog(id);
+  }
+
+  private validateAnswer(dialog: Dialog, input: Data): Data {
+    if (input.cancelled === true) return { cancelled: true };
+    const { method, options } = dialog.event;
+    if (method === 'confirm' && typeof input.confirmed === 'boolean') return { confirmed: input.confirmed };
+    if (typeof input.value === 'string' && input.value.length <= 100_000 &&
+        (method === 'input' || method === 'editor' || (method === 'select' && Array.isArray(options) && options.includes(input.value)))) {
+      return { value: input.value };
+    }
+    throw new HttpError(400, 'Input response does not match the pending request.');
+  }
+}

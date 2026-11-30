@@ -1,0 +1,54 @@
+# Build context: the repository's v0.3.0/ directory.
+FROM node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9 AS node-base
+
+FROM node-base AS web-build
+WORKDIR /build/client
+COPY client/package.json client/package-lock.json ./
+# The Web build uses Vite's platform packages and skips desktop install hooks.
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY client/vite.web.config.ts ./
+COPY client/src/ ./src/
+RUN npm run build:web
+
+FROM node-base AS workstation-base
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bash ca-certificates git python3 \
+ && rm -rf /var/lib/apt/lists/*
+# HOME lives on the state volume, so harnesses installed under ~/.local,
+# their default configuration (~/.pi/agent, ~/.claude), git and ssh state
+# survive container replacement. OpenSSH reads the passwd entry, hence usermod.
+# kiri/boot-station.sh creates HOME with mode 0700 on volumes that predate it.
+ENV PF_STATION_STATE=/var/lib/polyforge/station \
+    PF_STATION_WORKSPACE=/workspace \
+    HOME=/var/lib/polyforge/station/home \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/var/lib/polyforge/station/home/.local/bin \
+    DISABLE_AUTOUPDATER=1
+RUN usermod -d "$HOME" node \
+ && install -d -m 0700 -o node -g node "$PF_STATION_STATE" "$HOME" \
+ && install -d -m 0750 -o node -g node "$PF_STATION_WORKSPACE"
+USER node
+
+# Optional native-harness test environment. Runtime images derive from workstation-base.
+FROM workstation-base AS harnesses
+USER root
+# Keep npm's cache out of the node user's HOME on the state volume.
+RUN HOME=/root npm install --global --no-audit --no-fund \
+      @earendil-works/pi-coding-agent@1.4.0 \
+      @anthropic-ai/claude-code@2.1.326 \
+ && npm cache clean --force
+USER node
+
+FROM workstation-base AS runtime
+ENV NODE_ENV=production \
+    PF_STATION_HOST=0.0.0.0 \
+    PF_STATION_PORT=30141 \
+    PF_STATION_WEB=/opt/polyforge/web
+WORKDIR /opt/polyforge/service
+# The TypeScript service uses Node's built-ins and runs directly on Node 24.
+COPY workstation/service/package.json workstation/service/*.ts ./
+COPY workstation/service/adapters/ ./adapters/
+RUN test -s src.ts \
+ && node --input-type=module -e 'await import("./adapters/pi.ts"); await import("./adapters/claude.ts");'
+COPY --from=web-build /build/client/out/web/ ../web/
+EXPOSE 30141
+CMD ["npm", "start"]

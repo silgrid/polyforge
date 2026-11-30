@@ -1,0 +1,412 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobList, jobTranscript, parseCandidate, workflowSteps } from '../src/shared/jobs-wire.ts';
+import { httpsOrigin, PiWeb } from '../src/shared/pi-web.ts';
+import { Workstation } from '../src/shared/workstation.ts';
+
+const wi = 'wi_A1';
+const askedAt = '2026-11-10T10:00:00.000001Z';
+const at = '2026-11-10T10:00:01.000000123Z';
+const question = { id: askedAt, question: '  选哪一个？\n', step: 'build', askedAt };
+const card = (profile?: string, status = 'needs_input') => ({
+  job: { wi, slug: 'work', profile, status }, goal: '目标', currentStep: 'build', progress: { available: false, entries: [] },
+});
+const snapshot = {
+  wi, slug: 'work', workflowStatus: 'running', currentStep: 'build',
+  steps: [{ name: 'build', status: 'in_progress', startedAt: askedAt }, { name: 'test', status: 'pending' }],
+  pendingQuestion: question,
+};
+const ack = { kind: 'reply', at, askAt: askedAt, step: 'build', delivered: false, disposition: 'queued' };
+const opts = { address: 'https://work.example', auth: 'basic', password: 'mock' };
+const cardResponse = () => Response.json({ pfPresent: true, cards: [card('lab')] });
+const detailResponse = () => Response.json({ status: snapshot });
+
+function mockStation() {
+  const calls: { url: URL; init: RequestInit }[] = [];
+  const mock = {
+    calls,
+    cards: (): Response | Promise<Response> => cardResponse(),
+    running: (): Response | Promise<Response> => Response.json({ running: 2 }),
+    detail: (): Response | Promise<Response> => detailResponse(),
+    answer: (): Response | Promise<Response> => Response.json({ ok: true, ack }),
+    override: (_url: URL, _init: RequestInit): Response | Promise<Response> => Response.json({}, { status: 404 }),
+  };
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, opts.address);
+    switch (url.pathname) {
+      case '/api/web-auth': return Response.json({ enabled: true, authenticated: true });
+      case '/api/sessions': return Response.json({ sessions: [] });
+      case '/api/claude': return Response.json({ available: false });
+    }
+    calls.push({ url, init });
+    switch (url.pathname) {
+      case '/api/polyforge/cards': return mock.cards();
+      case '/api/polyforge/running': return mock.running();
+      case '/api/polyforge/watch': return mock.detail();
+      case '/api/polyforge/answer': return mock.answer();
+      case '/api/polyforge/override': return mock.override(url, init);
+      default: throw new Error('Unexpected mock path');
+    }
+  };
+  const ws = new Workstation(address => new PiWeb(httpsOrigin(address), false, fetchImpl), () => undefined);
+  const connect = async () => {
+    const reply = await ws.call('connect', opts);
+    assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);
+    return reply.value.key;
+  };
+  return { calls, mock, ws, connect };
+}
+
+function submit(key: string, profile = 'lab') {
+  return { key, wi, profile, expected: question, text: '- 保留原文\r\n\n  ' };
+}
+
+function kind(reply: Awaited<ReturnType<Workstation['call']>>) {
+  assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'kind' in reply.value);
+  return reply.value.kind;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test('cards projects explicit Cells and distinguishes empty, unsupported, unavailable and ambiguous rows', async t => {
+  const { ws, connect, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  mock.cards = () => Response.json({ pfPresent: true, cards: [card('default'), card('lab')] });
+  assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { jobs: ['default', 'lab'].map(profile => ({
+    ...card(profile).job, goal: '目标', currentStep: 'build',
+  })) } });
+  mock.cards = () => Response.json({ pfPresent: true, cards: [] });
+  assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { jobs: [] } });
+  const failures = [
+    [() => Response.json({ pfPresent: false, cards: null }), /未安装/],
+    [() => new Response('not found', { status: 404 }), /未提供/],
+    [() => Response.json({ pfPresent: true, cards: null, error: '当前无法读取运行工单。' }), /当前无法读取运行工单/],
+    [() => Response.json({ pfPresent: false, cards: null, unavailable: '当前无法读取运行工单。' }), /当前无法读取运行工单/],
+    [() => Response.json({ pfPresent: true, cards: [], error: '当前无法读取 lab 的运行工单。' }), /lab/],
+    [() => Response.json({ pfPresent: true, cards: {} }), /读取失败/],
+    [() => Response.json({ error: 'gateway' }, { status: 503 }), /后端/],
+    [() => Response.json({ pfPresent: true, cards: [card()] }), /Cell/],
+    [() => Response.json({ pfPresent: true, cards: [card('lab'), card('lab')] }), /Cell/],
+  ] as const;
+  for (const [response, reason] of failures) {
+    mock.cards = response;
+    const reply = await ws.call('jobs', { key });
+    assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'jobs' in reply.value);
+    assert.equal(reply.value.jobs, null);
+    assert.match(reply.value.reason ?? '', reason);
+  }
+  mock.cards = () => Response.json({ pfPresent: true, cards: [card(), card('lab')] });
+  const partial = await ws.call('jobs', { key });
+  assert.ok(partial.ok && partial.value && typeof partial.value === 'object' && 'jobs' in partial.value);
+  assert.deepEqual(partial.value.jobs?.map(row => row.profile), ['lab']);
+  assert.match(partial.value.reason ?? '', /Cell/);
+  // One Cell unreadable: the others' rows stay, the failure is named.
+  mock.cards = () => Response.json({ pfPresent: true, pairs: [], error: '当前无法读取 lab 的运行工单。',
+    cards: [{ ...card('default'), job: { ...card('default').job, project: 'polyforge' } }] });
+  const some = await ws.call('jobs', { key });
+  assert.ok(some.ok && some.value && typeof some.value === 'object' && 'jobs' in some.value);
+  assert.deepEqual(some.value.jobs?.map(row => [row.profile, row.project]), [['default', 'polyforge']]);
+  assert.equal(some.value.reason, '当前无法读取 lab 的运行工单。');
+});
+
+test('the running count is one light read; an unreadable count is null, never a guess', async t => {
+  const { ws, connect, calls, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  assert.deepEqual(await ws.call('runningJobs', { key }), { ok: true, value: 2 });
+  assert.deepEqual(calls.map(({ url, init }) => [init.method, url.pathname + url.search]), [['GET', '/api/polyforge/running']]);
+  for (const response of [() => Response.json({ running: null, error: '当前无法读取运行工单。' }), () => Response.json({ running: -1 }),
+    () => Response.json({ running: 1.5 }), () => new Response('not found', { status: 404 })]) {
+    mock.running = response;
+    assert.deepEqual(await ws.call('runningJobs', { key }), { ok: true, value: null });
+  }
+  assert.equal((await ws.call('runningJobs', { key: 'stale' })).ok, false);
+});
+
+test('detail pins the Cell and projects the real watch shape', async t => {
+  const { ws, connect, calls, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  assert.deepEqual(await ws.call('jobDetail', { key, profile: 'default', wi }), { ok: true, value: {
+    wi, slug: 'work', status: 'running', currentStep: 'build', question,
+    steps: [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }],
+  } });
+  assert.equal(calls[0].url.pathname + calls[0].url.search, `/api/polyforge/watch?wi=${wi}&profile=default`);
+  mock.detail = () => Response.json({ status: { ...snapshot, wi: 'wi_Other' } });
+  assert.deepEqual(await ws.call('jobDetail', { key, profile: 'default', wi }), { ok: true, value: null });
+});
+
+test('answer preflights cards and watch, reuses credentials and sends only verbatim owner text with explicit profile', async t => {
+  const { ws, connect, calls, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  for (const profile of ['lab', 'default']) {
+    calls.length = 0;
+    mock.cards = () => Response.json({ pfPresent: true, cards: [card('lab'), card('default')] });
+    const input = submit(key, profile);
+    assert.deepEqual(await ws.call('jobAnswer', input), { ok: true, value: { kind: 'ack', ack } });
+    assert.deepEqual(calls.map(({ url, init }) => [init.method, url.pathname + url.search]), [
+      ['GET', '/api/polyforge/cards'], ['GET', `/api/polyforge/watch?wi=${wi}&profile=${profile}`], ['POST', '/api/polyforge/answer'],
+    ]);
+    for (const { init } of calls) {
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.credentials, 'omit');
+      assert.equal(new Headers(init.headers).get('authorization'), `Basic ${btoa('pi:mock')}`);
+    }
+    assert.equal(new Headers(calls[2].init.headers).get('content-type'), 'application/json');
+    assert.deepEqual(JSON.parse(String(calls[2].init.body)), { wi, profile, text: input.text });
+  }
+});
+
+test('invalid inputs and stale connection keys cause no network requests', async t => {
+  const { ws, connect, calls } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  for (const patch of [
+    { wi: 'my-slug' }, { wi: `${wi}\n` }, { wi: 'wi_A?profile=lab' }, { wi: `wi_${'A'.repeat(65)}` },
+    { profile: 'Default' }, { profile: 'lab/other' }, { profile: undefined }, { profile: 'a'.repeat(33) },
+    { text: ' ' }, { text: 'text\0text' }, { text: 'text\u001b' }, { text: '字'.repeat(16_001) },
+    { expected: { ...question, id: '' } }, { expected: { ...question, id: 'id bad' } },
+    { expected: { ...question, askedAt: 1 } },
+  ]) assert.equal(kind(await ws.call('jobAnswer', { ...submit(key), ...patch })), 'refused');
+  assert.equal(kind(await ws.call('jobAnswer', submit('stale'))), 'refused');
+  assert.deepEqual(await ws.call('jobDetail', { key, wi: '../x', profile: 'lab' }), { ok: true, value: null });
+  assert.deepEqual(calls, []);
+});
+
+test('preflight blocks outdated questions, ended work, missing profile and malformed reads before any write', async t => {
+  const { ws, connect, calls, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  for (const patch of [
+    { pendingQuestion: { ...question, id: 'new-id' } },
+    { pendingQuestion: { ...question, question: question.question.trim() } },
+    { pendingQuestion: { ...question, step: 'test' } },
+    { pendingQuestion: { ...question, askedAt: '2026-11-11T10:00:00Z' } },
+    { pendingQuestion: { id: question.id, question: question.question } },
+    { pendingQuestion: undefined }, { workflowStatus: 'completed' }, { currentStep: 'test' },
+  ]) {
+    mock.detail = () => Response.json({ status: { ...snapshot, ...patch } });
+    assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'changed');
+  }
+  for (const response of [
+    () => Response.json({ status: { ...snapshot, pendingQuestion: { question: question.question } } }),
+    () => Response.json({ status: { ...snapshot, steps: ['build'] } }),
+    () => Response.json({ status: { ...snapshot, profile: 'default' } }),
+    () => Response.json({ status: snapshot, error: 'inconsistent response' }),
+    () => Response.json({ status: null, error: 'unavailable' }),
+    () => new Response('{', { headers: { 'content-type': 'application/json' } }),
+    () => new Response('login required', { status: 401 }),
+  ]) {
+    mock.detail = response;
+    assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'refused');
+  }
+  mock.detail = detailResponse;
+  mock.cards = () => Response.json({ pfPresent: true, cards: [card()] });
+  assert.equal(kind(await ws.call('jobAnswer', submit(key, 'default'))), 'refused');
+  mock.cards = () => Response.json({ pfPresent: true, cards: [card('default'), card('lab', 'wrapped')] });
+  assert.equal(kind(await ws.call('jobAnswer', submit(key, 'lab'))), 'changed');
+  assert.ok(calls.every(call => call.init.method === 'GET'));
+});
+
+test('recorded message ack remains an ack even if the current step changed after preflight', async t => {
+  const { ws, connect, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  const messageAck = { kind: 'message', at, delivered: false, disposition: 'wake', step: 'test' };
+  mock.answer = () => Response.json({ ok: true, ack: messageAck });
+  assert.deepEqual(await ws.call('jobAnswer', submit(key)), { ok: true, value: { kind: 'ack', ack: messageAck } });
+});
+
+test('an answer is refused only when the workstation marks outcome refused; anything else stays unknown', async t => {
+  const { ws, connect, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  for (const [status, error] of [
+    [409, 'DAEMON-409: the park’s agent cannot start (nothing was recorded)'],
+    [403, '工单所属项目不在当前工作空间范围内。'],
+    [404, '未找到此工单。'],
+  ] as const) {
+    mock.answer = () => Response.json({ ok: false, outcome: 'refused', error }, { status });
+    assert.deepEqual(await ws.call('jobAnswer', submit(key)), { ok: true, value: { kind: 'refused', message: error } }, String(status));
+  }
+  for (const response of [
+    () => { throw new DOMException('mock post timed out', 'TimeoutError'); },
+    () => new Response('{', { headers: { 'content-type': 'application/json' } }),
+    () => Response.json({ ok: true, ack: { kind: 'message', delivered: false } }),
+    () => Response.json({ ok: true, ack: { ...ack, delivered: 'no' } }),
+    // A familiar refusal text without the workstation's outcome is not proof that nothing was recorded.
+    () => Response.json({ ok: false, error: 'DAEMON-409: the park’s agent cannot start', reason: 'WAKE_CANNOT_START' }, { status: 409 }),
+    () => Response.json({ ok: false, error: 'Forbidden' }, { status: 403 }),
+    () => Response.json({ ok: false, outcome: 'unknown', error: '无法确认工单答复是否已记录。' }, { status: 502 }),
+    () => Response.json({ ok: false, outcome: 'refused', error: '' }, { status: 409 }),
+  ]) {
+    mock.answer = response;
+    assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'unknown');
+  }
+});
+
+test('disconnect and reconnect during preflight prevents the old POST', async t => {
+  const { ws, connect, calls, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  const started = deferred<void>();
+  const watch = deferred<Response>();
+  mock.detail = () => { started.resolve(); return watch.promise; };
+  const old = ws.call('jobAnswer', submit(key));
+  await started.promise;
+  const nextKey = await connect();
+  assert.notEqual(nextKey, key);
+  watch.resolve(detailResponse());
+  assert.equal(kind(await old), 'refused');
+  assert.ok(calls.every(call => call.init.method === 'GET'));
+  mock.detail = detailResponse;
+  assert.equal(kind(await ws.call('jobAnswer', submit(nextKey))), 'ack');
+});
+
+test('the in-flight guard prevents parallel POSTs to the same Cell/WI', async t => {
+  const { ws, connect, calls, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  const started = deferred<void>();
+  const post = deferred<Response>();
+  mock.answer = () => { started.resolve(); return post.promise; };
+  const first = ws.call('jobAnswer', submit(key));
+  await started.promise;
+  assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'refused');
+  assert.equal(calls.filter(call => call.init.method === 'POST').length, 1);
+  post.resolve(Response.json({ ok: true, ack }));
+  assert.equal(kind(await first), 'ack');
+});
+
+test('cards and watch carry the running step, open question, in-flight model and context usage', () => {
+  const context = { tokens: 68_600, window: 272_000, percent: 25.2, model: 'gpt-6.1-sol' };
+  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), question: '选哪一个？', model: 'pi:gpt-6.1-sol:high',
+    context: { ...context, asOf: 'ignored' } }] }).jobs, [
+    { wi, slug: 'work', profile: 'lab', status: 'needs_input', goal: '目标', currentStep: 'build', question: '选哪一个？',
+      model: 'pi:gpt-6.1-sol:high', context },
+  ]);
+  // Unreadable display facts are dropped; the card stays.
+  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), question: 'a\nb', model: 7, context: { tokens: -1 } }] }).jobs,
+    [{ wi, slug: 'work', profile: 'lab', status: 'needs_input', goal: '目标', currentStep: 'build' }]);
+  const receipt = { step: 'build', askedAt, recordedAt: at, deliveredAt: at };
+  const detail = jobDetail({ status: { ...snapshot, context, updatedAt: '2026-11-10T10:00:02Z',
+    declared_steps: [{ id: 'build', skippable: false }, { id: 'test' }, { id: 'merge', skippable: true }, { id: 7 }],
+    events: [{ at, kind: 'step_started', step: 'build' }, { at: 'later', kind: 'x' }],
+    replyReceipts: [receipt, { step: 'build', askedAt: 'bad', recordedAt: at }] } }, wi, 'lab');
+  assert.ok(detail);
+  assert.deepEqual(detail.declaredSteps, [{ id: 'build', skippable: false }, { id: 'test', skippable: false }, { id: 'merge', skippable: true }]);
+  assert.deepEqual(detail.events, [{ at, kind: 'step_started', step: 'build' }]);
+  assert.deepEqual(detail.replyReceipts, [receipt]);
+  assert.deepEqual(detail.context, context);
+  assert.equal(detail.updatedAt, '2026-11-10T10:00:02Z');
+  assert.deepEqual(workflowSteps(detail), [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }, { name: 'merge', status: 'pending' }]);
+});
+
+test('candidates parse the way pf does: a trailing word of the harness effort set is the effort', () => {
+  assert.deepEqual(parseCandidate('claude:claude-opus-5-5:high'), { harness: 'claude', model: 'claude-opus-5-5', effort: 'high' });
+  assert.deepEqual(parseCandidate('pi:ollama/llama3:8b'), { harness: 'pi', model: 'ollama/llama3:8b' });
+  assert.deepEqual(parseCandidate('pi:ollama/llama3:8b:off'), { harness: 'pi', model: 'ollama/llama3:8b', effort: 'off' });
+  for (const value of ['codex:gpt', 'claude:opus:off', 'pi:', 'opus', 'pi:a b']) assert.equal(parseCandidate(value), undefined, value);
+});
+
+test('dispatch view, write answer and change are validated before they reach the editor or the workstation', () => {
+  const step = { id: 'merge', skippable: true, canOverrideModels: true, skip: true, effective: ['claude:claude-opus-5-5:high'], source: 'step override' };
+  assert.deepEqual(jobDispatchView({ view: { wi, posture: 'running', steps: [step, { id: 'build', skippable: false, canOverrideModels: false,
+    status: 'done', modelOverrideReason: 'no next dispatch' }] } }, wi), { wi, posture: 'running', steps: [step,
+    { id: 'build', skippable: false, canOverrideModels: false, status: 'done', modelOverrideReason: 'no next dispatch' }] });
+  assert.equal(jobDispatchView({ view: { wi: 'wi_Other', posture: 'running', steps: [] } }, wi), null);
+  assert.equal(jobDispatchView({ view: { wi, posture: 'running', steps: [{ id: '--help' }] } }, wi), null);
+  assert.deepEqual(jobDispatchResult({ ok: true, result: { changed: true, posture: 'paused', published: false, note: 'held here', step } }),
+    { changed: true, posture: 'paused', published: false, note: 'held here', step });
+  assert.equal(jobDispatchResult({ ok: true, result: { changed: true, posture: 'running' } }), null);
+  assert.deepEqual(jobDispatchChange({ action: 'skip' }), { action: 'skip' });
+  const models = [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'max' }];
+  assert.deepEqual(jobDispatchChange({ action: 'models', models }), { action: 'models', models });
+  for (const change of [{ action: 'tier' }, { action: 'skip', models }, { action: 'models', models: [] },
+    { action: 'models', models: [{ harness: 'claude', model: 'opus', effort: 'off' }] }, { action: 'clear-models', by: 'x' }]) {
+    assert.throws(() => jobDispatchChange(change), /派发设置参数无效/, JSON.stringify(change));
+  }
+});
+
+test('dispatch settings travel through the connected workstation with the selected Cell and one validated change', async t => {
+  const { ws, connect, calls, mock } = mockStation();
+  t.after(() => ws.close());
+  const key = await connect();
+  const step = { id: 'merge', skippable: true, canOverrideModels: true, skip: true };
+  mock.override = (url, init) => init.method === 'POST'
+    ? Response.json({ ok: true, result: { changed: true, posture: 'running', published: true, step } })
+    : Response.json({ view: { wi: url.searchParams.get('wi'), posture: 'running', steps: [step] } });
+  assert.deepEqual(await ws.call('jobDispatch', { key, wi, profile: 'lab' }), { ok: true, value: { wi, posture: 'running', steps: [step] } });
+  assert.deepEqual(await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } }),
+    { ok: true, value: { changed: true, posture: 'running', published: true, step } });
+  assert.deepEqual(calls.map(({ url, init }) => [init.method, url.pathname + url.search, init.body]), [
+    ['GET', `/api/polyforge/override?wi=${wi}&profile=lab`, undefined],
+    ['POST', '/api/polyforge/override', JSON.stringify({ wi, profile: 'lab', step: 'merge', action: 'skip' })],
+  ]);
+  for (const input of [{ key, wi, profile: 'lab', step: '--help', change: { action: 'skip' } },
+    { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip', by: 'x' } }]) {
+    const reply = await ws.call('jobOverride', input);
+    assert.equal(reply.ok, false);
+  }
+  mock.override = () => Response.json({ ok: false, outcome: 'refused', error: 'DAEMON-409: skip: step merge already started' }, { status: 409 });
+  const refused = await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } });
+  assert.deepEqual(refused, { ok: false, error: 'DAEMON-409: skip: step merge already started', refused: true });
+  mock.override = () => Response.json({ ok: false, outcome: 'unknown', error: '无法确认派发设置是否已保存。请刷新派发设置核对。' }, { status: 502 });
+  const unknown = await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } });
+  assert.ok(!unknown.ok && !unknown.refused);
+  assert.match(unknown.error, /无法确认派发设置是否已保存/);
+  assert.equal(calls.length, 4);
+});
+
+test('transcript pages keep the pf timeline, skip unreadable entries and name why a transcript is unavailable', () => {
+  const page = {
+    work_item: 'wi_A1', slug: 'polyforge#287',
+    dispatches: [
+      { spawn: 1, step: 'build', round: 1, harness: 'pi', started_at: '2026-11-30T10:00:00.12Z' },
+      { spawn: 3, step: 'build', round: 2, harness: 'pi', resume: true, started_at: '2026-11-30T10:31:00.7Z', running: true },
+      { spawn: 2, step: 'review', harness: 'claude', missing: true },
+    ],
+    selection: { step: 'build', round: 2, spawns: [3] },
+    entries: [
+      { seq: 1, spawn: 3, at: '2026-11-30T10:31:00.912Z', role: 'user', kind: 'text', text: '# This dispatch', truncated: true, full_chars: 9120 },
+      { seq: 2, spawn: 3, role: 'assistant', kind: 'thinking', text: 'The review failed' },
+      { seq: 3, spawn: 3, role: 'assistant', kind: 'tool_call', tool: 'bash', tool_call_id: 'call_1', input: '{"command":"go test"}' },
+      { seq: 4, spawn: 3, role: 'tool', kind: 'tool_result', tool: 'bash', tool_call_id: 'call_1', text: '--- FAIL', is_error: true },
+      { seq: 5, spawn: 3, role: 'robot', kind: 'text', text: 'unknown role' },
+    ],
+    total: 5, after: 0, next_after: 5, more: false,
+  };
+  const read = jobTranscript({ transcript: page }, 'wi_A1');
+  assert.ok(read?.page);
+  assert.deepEqual(read.page.dispatches.map(row => [row.spawn, row.round, row.running, row.missing]),
+    [[1, 1, undefined, undefined], [3, 2, true, undefined], [2, undefined, undefined, true]]);
+  assert.deepEqual(read.page.selection, { step: 'build', round: 2, spawns: [3] });
+  assert.deepEqual(read.page.entries.map(entry => [entry.seq, entry.kind]), [[1, 'text'], [2, 'thinking'], [3, 'tool_call'], [4, 'tool_result']]);
+  assert.deepEqual(read.page.entries[0], { seq: 1, spawn: 3, role: 'user', kind: 'text', at: '2026-11-30T10:31:00.912Z',
+    text: '# This dispatch', truncated: true, fullChars: 9120 });
+  assert.deepEqual(read.page.entries[2], { seq: 3, spawn: 3, role: 'assistant', kind: 'tool_call', tool: 'bash', toolCallId: 'call_1',
+    input: '{"command":"go test"}' });
+  assert.equal(read.page.entries[3].isError, true);
+  assert.equal(read.page.nextAfter, 5);
+  assert.equal(read.page.more, false);
+
+  // Another work item's page, a broken cursor or a dispatch without its step is no page at all.
+  assert.equal(jobTranscript({ transcript: { ...page, work_item: 'wi_B2' } }, 'wi_A1'), null);
+  assert.equal(jobTranscript({ transcript: { ...page, next_after: -1 } }, 'wi_A1'), null);
+  assert.equal(jobTranscript({ transcript: { ...page, dispatches: [{ spawn: 1, harness: 'pi' }] } }, 'wi_A1'), null);
+  assert.equal(jobTranscript({ transcript: { ...page, selection: { spawns: ['3'] } } }, 'wi_A1'), null);
+  // A dispatch journaled without a round is selected by its spawn alone.
+  assert.deepEqual(jobTranscript({ transcript: { ...page, selection: { spawn: 2, spawns: [2] } } }, 'wi_A1')?.page?.selection, { spawn: 2, spawns: [2] });
+  assert.equal(jobTranscript({}, 'wi_A1'), null);
+
+  assert.deepEqual(jobTranscript({ transcript: null, unavailable: '本机无此工单的步骤记录' }, 'wi_A1'), { unavailable: '本机无此工单的步骤记录' });
+  assert.equal(jobTranscript({ transcript: null }, 'wi_A1'), null);
+  assert.equal(jobTranscript({ transcript: null, unavailable: '' }, 'wi_A1'), null);
+});

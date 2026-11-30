@@ -1,0 +1,195 @@
+// carries: v0.3.0/client/src/renderer/client-state.ts, v0.3.0/client/src/renderer/session-filter.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ClientStateStore, decodeClientState, defaultClientState, withFileTree } from '../src/renderer/client-state.ts';
+import { filterSessions, hideRules } from '../src/renderer/session-filter.ts';
+
+type Sent = { method: string; body?: Record<string, unknown>; keepalive?: boolean };
+
+/** A workstation double that merges PATCH bodies key by key, like the service. */
+function workstation(saved: Record<string, unknown> = {}) {
+  const sent: Sent[] = [];
+  const replies = { read: 200, write: 200 };
+  let release: Promise<void> | undefined;
+  const request = async (path: string, init: RequestInit) => {
+    assert.equal(path, '/api/client-state');
+    const method = init.method ?? 'GET';
+    if (method === 'GET') {
+      sent.push({ method });
+      await release;
+      if (replies.read === 0) throw new TypeError('network down');
+      return replies.read === 200 ? Response.json({ state: saved }) : Response.json({ error: 'no' }, { status: replies.read });
+    }
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    sent.push({ method, body, keepalive: init.keepalive });
+    if (replies.write !== 200) return Response.json({ error: 'no' }, { status: replies.write });
+    for (const [key, value] of Object.entries(body)) {
+      if (value === null) delete saved[key];
+      else saved[key] = value;
+    }
+    return Response.json({ state: saved });
+  };
+  return {
+    request, sent, replies, saved: () => saved,
+    hold() { let open!: () => void; release = new Promise(resolve => { open = resolve; }); return () => { release = undefined; open(); }; },
+    patches: () => sent.filter(row => row.method === 'PATCH').map(row => row.body),
+  };
+}
+
+test('only known, valid saved values are taken', () => {
+  assert.deepEqual(decodeClientState({
+    theme: 'dark', aihubTheme: 'sepia', chatFontSize: '18', chatContentWidth: 'wide', compact: true,
+    leftSidebarWidth: 300, rightSidebarWidth: -4, contactsWidth: '120',
+    conversationPanel: 'files', memoryPanel: 'drawer', paneLayout: { tree: {} }, generalSessions: ['a', 'b'],
+    fileTrees: { s1: ['', 'docs', 4], s2: 'docs' }, workflowTiers: { a: 'strong', b: 1 }, unknown: 1,
+    dataWorkspace: '/workspace/polyforge', sessionHideRules: [' Execute ', '', 7, 'execute ', 'Review'], showFilteredSessions: true,
+    sessionRecentDays: 30,
+  }), {
+    theme: 'dark', chatFontSize: '18', chatContentWidth: 'tiled', compact: true, leftSidebarWidth: 300,
+    conversationPanel: 'files', paneLayout: { tree: {} },
+    fileTrees: { s1: ['', 'docs'] }, workflowTiers: { a: 'strong' },
+    dataWorkspace: '/workspace/polyforge', sessionHideRules: ['Execute', 'execute', 'Review'], showFilteredSessions: true, sessionRecentDays: 30,
+  });
+  // The removed general-conversation list is not read back; out-of-range or relative values keep their defaults.
+  assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
+  assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});
+  assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
+  assert.deepEqual({ ...defaultClientState }.sessionRecentDays, 15);
+  assert.deepEqual(defaultClientState.sessionHideRules, []);
+  assert.deepEqual(decodeClientState(null), {});
+  assert.deepEqual(decodeClientState([]), {});
+});
+
+test('a load replaces the defaults, keeps changes made before it, and saves those', async () => {
+  const station = workstation({ theme: 'dark', chatFontSize: '18', contactsWidth: 150 });
+  const store = new ClientStateStore(station.request);
+  store.update({ compact: true });
+  await store.flush();
+  assert.deepEqual(station.patches(), [], 'nothing is saved before the saved state is known');
+  assert.equal(await store.load(), true);
+  assert.deepEqual(store.snapshot(), { ...defaultClientState, theme: 'dark', chatFontSize: '18', contactsWidth: 150, compact: true });
+  await store.flush();
+  assert.deepEqual(station.patches(), [{ compact: true }]);
+
+  store.update({ theme: 'dark', paneLayout: { tree: { kind: 'pane', id: 0, tabs: [] } } });
+  store.update({ paneLayout: { tree: { kind: 'pane', id: 0, tabs: [] } }, contactsWidth: undefined });
+  await store.flush();
+  assert.deepEqual(station.patches().at(-1), { paneLayout: { tree: { kind: 'pane', id: 0, tabs: [] } }, contactsWidth: null });
+  assert.deepEqual(station.saved(), { theme: 'dark', chatFontSize: '18', compact: true, paneLayout: { tree: { kind: 'pane', id: 0, tabs: [] } } });
+});
+
+test('changes save after a short pause, in one request per pause', async () => {
+  const station = workstation();
+  const store = new ClientStateStore(station.request);
+  await store.load();
+  for (const width of [200, 220, 240]) store.update({ leftSidebarWidth: width });
+  store.update({ theme: 'dark' });
+  assert.deepEqual(station.patches(), []);
+  await new Promise(resolve => setTimeout(resolve, 450));
+  assert.deepEqual(station.patches(), [{ leftSidebarWidth: 240, theme: 'dark' }]);
+});
+
+test('without a saved state nothing is written', async () => {
+  for (const read of [401, 404, 503, 0]) {
+    const station = workstation({ theme: 'dark' });
+    station.replies.read = read;
+    const store = new ClientStateStore(station.request);
+    assert.equal(await store.load(), false);
+    store.update({ compact: true });
+    await store.flush();
+    assert.deepEqual(store.snapshot(), { ...defaultClientState, compact: true });
+    assert.deepEqual(station.patches(), []);
+  }
+});
+
+test('a failed save is sent again with the newest values; a refused value is dropped', async () => {
+  const station = workstation();
+  const store = new ClientStateStore(station.request);
+  await store.load();
+  station.replies.write = 503;
+  store.update({ theme: 'dark' });
+  await store.flush();
+  station.replies.write = 200;
+  store.update({ compact: true });
+  await store.flush();
+  assert.deepEqual(station.patches(), [{ theme: 'dark' }, { compact: true, theme: 'dark' }]);
+  station.replies.write = 413;
+  store.update({ chatFontSize: '20' });
+  await store.flush();
+  station.replies.write = 200;
+  store.update({ chatSendKey: 'modifier' });
+  await store.flush();
+  assert.deepEqual(station.patches().at(-1), { chatSendKey: 'modifier' });
+});
+
+test('detaching saves what is pending and stops saving until the next load', async () => {
+  const station = workstation();
+  const store = new ClientStateStore(station.request);
+  await store.load();
+  store.update({ theme: 'dark' });
+  store.detach();
+  store.update({ compact: true });
+  await store.flush();
+  assert.deepEqual(station.patches(), [{ theme: 'dark' }]);
+  assert.equal(await store.load(), true);
+  await store.flush();
+  assert.deepEqual(station.patches(), [{ theme: 'dark' }, { compact: true }]);
+
+  // A load that a sign-out overtook does not apply.
+  const open = station.hold();
+  const pending = store.load();
+  store.detach();
+  open();
+  assert.equal(await pending, false);
+});
+
+test('a page being hidden sends at once with keepalive', async () => {
+  const station = workstation();
+  const store = new ClientStateStore(station.request);
+  await store.load();
+  store.update({ theme: 'dark' });
+  await store.flush(true);
+  assert.deepEqual(station.sent.at(-1), { method: 'PATCH', body: { theme: 'dark' }, keepalive: true });
+});
+
+test('saved lists stay bounded', () => {
+  const rules = hideRules([...Array.from({ length: 80 }, (_, index) => `rule-${index}`), 'x'.repeat(300)]);
+  assert.equal(rules.length, 64);
+  assert.equal(hideRules(['x'.repeat(300)])[0].length, 200);
+
+  let trees: Record<string, readonly string[]> = {};
+  for (let index = 0; index < 20; index++) trees = withFileTree(trees, `s${index}`, ['', `dir${index}`]);
+  assert.deepEqual(Object.keys(trees), Array.from({ length: 16 }, (_, index) => `s${index + 4}`));
+  trees = withFileTree(trees, 's4', Array.from({ length: 200 }, (_, index) => `p${index}`));
+  assert.equal(Object.keys(trees).at(-1), 's4');
+  assert.equal(trees.s4.length, 128);
+  const long = Array.from({ length: 128 }, (_, index) => `${'x'.repeat(300)}${index}`);
+  trees = withFileTree(trees, 'big', long);
+  assert.ok(JSON.stringify(trees).length <= 32 * 1024 || Object.keys(trees).length === 1);
+  assert.equal(Object.keys(trees).at(-1), 'big');
+});
+
+test('the session filter hides by rule and last activity, counts both, and never hides a session in use or without a last-activity time', () => {
+  const now = Date.UTC(2026, 10, 30);
+  const day = 24 * 60 * 60 * 1000;
+  const rows = [
+    { id: 'a', title: 'Execute the pinned skill entry', modified: now - day },
+    { id: 'b', title: '日常对话', modified: now - day },
+    { id: 'c', title: '旧的 EXECUTE 会话', modified: now - 20 * day },
+    { id: 'd', title: '很久以前', modified: now - 40 * day },
+    { id: 'e', title: '没有最近活动时间的会话' },
+    { id: 'f', title: 'execute 但正在用', modified: now - 40 * day },
+  ];
+  const ids = (result: { visible: { id: string }[] }) => result.visible.map(row => row.id);
+  const inUse = new Set(['f']);
+  const hidden = filterSessions(rows, { rules: ['execute'], showFiltered: false, days: 15 }, inUse, now);
+  assert.deepEqual(ids(hidden), ['b', 'e', 'f']);
+  assert.deepEqual([hidden.filtered, hidden.aged], [1, 2]);
+  const shown = filterSessions(rows, { rules: ['execute'], showFiltered: true, days: 15 }, inUse, now);
+  assert.deepEqual(ids(shown), ['a', 'b', 'e', 'f']);
+  assert.equal(shown.filtered, 1, 'the count stays while the hidden sessions are listed');
+  const all = filterSessions(rows, { rules: [], showFiltered: false, days: 0 }, new Set(), now);
+  assert.deepEqual(ids(all), ['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.deepEqual([all.filtered, all.aged], [0, 0]);
+  assert.equal(filterSessions(rows, { rules: ['EXECUTE'], showFiltered: false, days: 0 }, new Set(), now).filtered, 3, 'rules ignore case');
+});

@@ -1,0 +1,576 @@
+// carries: claude.ts fixtures/claude.mjs
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as pause } from 'node:timers/promises';
+import { test, type TestContext } from 'node:test';
+import { agentEvent } from '../../../client/src/shared/wire.ts';
+import { claude } from './claude.ts';
+import type { Runtime } from './types.ts';
+import type { PermissionProfile } from '../permissions.ts';
+
+type Frame = Record<string, any>;
+const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
+const recordings = new URL('../../../../pi-web/lib/__fixtures__/claude-2.1.319/', import.meta.url);
+const tinyGif = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } as const;
+
+async function environment(t: TestContext, replay = '', permission = '') {
+  const root = await mkdtemp(join(tmpdir(), 'pf-station-claude-'));
+  const cwd = join(root, 'working tree');
+  // The adapter and the fixture read Claude's default ~/.claude under HOME; a stale variable must not reach the child.
+  const home = join(root, 'home');
+  const stateDir = join(root, 'runtime');
+  const executable = join(root, 'claude.mjs');
+  const log = join(root, 'fixture.jsonl');
+  const vars = {
+    PF_STATION_CLAUDE: executable,
+    PF_STATION_CLAUDE_FIXTURE_LOG: log,
+    PF_STATION_CLAUDE_FIXTURE_RECORDINGS: fileURLToPath(recordings),
+    PF_STATION_CLAUDE_FIXTURE_REPLAY: replay,
+    PF_STATION_CLAUDE_FIXTURE_PERMISSION: permission,
+    PF_STATION_PASSWORD: 'fixture-workstation-password',
+    HOME: home,
+    CLAUDE_CONFIG_DIR: join(root, 'stale config'),
+    PI_CODING_AGENT_DIR: join(root, 'stale agent'),
+    CLAUDECODE: 'outer',
+    PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
+  };
+  const previous = Object.entries(vars).map(([key]) => [key, process.env[key]] as const);
+  const children: { runtime: Runtime; exit: Promise<Error | undefined> }[] = [];
+  t.after(async () => {
+    for (const { runtime, exit } of children) {
+      runtime.close();
+      await exit;
+    }
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  Object.assign(process.env, vars);
+  await mkdir(cwd);
+  await mkdir(stateDir);
+  await copyFile(fixture, executable);
+  await chmod(executable, 0o700);
+  const id = randomUUID();
+  async function launch(permissionProfile?: PermissionProfile) {
+    const events: Frame[] = [];
+    const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
+    const runtime = await claude.start({ id, cwd, stateDir, permissionProfile, onEvent: event => events.push(event), onExit });
+    children.push({ runtime, exit });
+    const event = async (type: string, from = 0) => {
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        const found = events.slice(from).find(item => item.type === type);
+        if (found) return found;
+        await pause(5);
+      }
+      assert.fail(`missing event ${type}: ${events.map(item => item.type).join(', ')}`);
+    };
+    return {
+      events, event, exit, runtime,
+      answer: (request: Frame, value: Record<string, unknown>) => runtime.answer!(request.id, value),
+      async close() { runtime.close(); assert.equal(await exit, undefined); },
+    };
+  }
+  const records = async (): Promise<Frame[]> => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  return { cwd, root, id, executable, launch, records };
+}
+
+function turns(records: Frame[]) {
+  return records.filter(row => row.kind === 'stdin').map(row => row.frame);
+}
+
+const testOptions = { timeout: 10_000 };
+
+// Claude messages carry the time the adapter observed them; the rest of the event is compared exactly.
+function untimed(event: ReturnType<typeof agentEvent>) {
+  if (event?.type !== 'message') return event;
+  const { timestamp, ...message } = event.message;
+  assert.ok(Number.isSafeInteger(timestamp) && timestamp! > 0);
+  return { ...event, message };
+}
+
+test('native default launches with bypassPermissions; confirm uses the native default receipt, preserves the host dialog, and reapplies on native resume', testOptions, async t => {
+  const h = await environment(t);
+  const live = await h.launch();
+  assert.equal(live.runtime.permissionProfile!(), undefined);
+  await live.runtime.configurePermissions!('confirm');
+  assert.equal(live.runtime.permissionProfile!(), 'confirm');
+  await live.runtime.prompt('approve');
+  const request = await live.event('extension_ui_request');
+  assert.deepEqual(request.options, ['允许一次', '拒绝']);
+  await assert.rejects(live.runtime.configurePermissions!('confirm'), /busy/);
+  await live.answer(request, { value: '允许一次' });
+  await live.event('agent_settled');
+  await live.runtime.prompt('permission-drift');
+  await live.event('agent_settled', live.events.findIndex(event => event.type === 'agent_settled') + 1);
+  assert.equal(live.runtime.permissionProfile!(), undefined);
+  await live.close();
+
+  const resumed = await h.launch('confirm');
+  assert.equal(resumed.runtime.permissionProfile!(), 'confirm');
+  await resumed.runtime.prompt('recall');
+  await resumed.event('agent_settled');
+  const records = await h.records();
+  const launches = records.filter(row => row.kind === 'launch');
+  assert.deepEqual(launches[0].args.slice(-8, -2), ['--permission-mode', 'bypassPermissions', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio']);
+  assert.deepEqual(launches[1].args.slice(-8), [
+    '--permission-mode', 'default', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--resume', h.id,
+  ]);
+  assert.ok(launches[1].resumedHistory.length > 0);
+  assert.deepEqual(turns(records.filter(row => row.pid === launches[1].pid))[0].request, { subtype: 'set_permission_mode', mode: 'default' });
+});
+
+test('reported Claude tasks block a permission change after the parent turn settles', testOptions, async t => {
+  const h = await environment(t);
+  const live = await h.launch();
+  await live.runtime.prompt('permission-background');
+  await live.event('agent_settled');
+  assert.equal(live.runtime.options!().busy, false);
+  assert.equal(live.runtime.permissionsBusy!(), true);
+  await assert.rejects(live.runtime.configurePermissions!('confirm'), /busy/);
+  const from = live.events.length;
+  await live.runtime.prompt('permission-background-done');
+  await live.event('agent_settled', from);
+  assert.equal(live.runtime.permissionsBusy!(), false);
+  await live.runtime.configurePermissions!('confirm');
+  assert.equal(live.runtime.permissionProfile!(), 'confirm');
+});
+
+for (const behavior of ['refuse', 'mismatch', 'no-echo', 'missing']) {
+  test(`Claude confirm requires a matching success receipt with the correct mode (${behavior})`, testOptions, async t => {
+    const h = await environment(t, '', behavior);
+    if (behavior === 'refuse') {
+      await assert.rejects(h.launch('confirm'), /refused/);
+      assert.deepEqual(turns(await h.records()).map(frame => frame.type), ['control_request']);
+    } else {
+      const live = await h.launch();
+      await assert.rejects(live.runtime.configurePermissions!('confirm'), /did not echo|timed out/);
+      assert.equal(live.runtime.permissionProfile!(), undefined);
+    }
+  });
+}
+
+test('one stream-json process per live session, with native history loaded by --resume after restart', testOptions, async t => {
+  const h = await environment(t);
+  assert.equal(await claude.available(), true);
+  const empty = await h.launch();
+  await empty.close();
+  const fresh = await h.launch();
+  await fresh.runtime.prompt('密语\nblue');
+  await fresh.event('agent_settled');
+  assert.deepEqual(fresh.events.map(event => untimed(agentEvent(event, h.id))).filter(Boolean), [
+    { type: 'started' },
+    { type: 'message', message: { role: 'user', text: '密语\nblue' } },
+    { type: 'snapshot', blocks: {} },
+    { type: 'delta', index: 2, text: '你好，' },
+    { type: 'delta', index: 2, text: 'echo 密语\nblue' },
+    { type: 'message', message: { role: 'assistant', text: '你好，echo 密语\nblue' } },
+    { type: 'settled', aborted: false },
+  ]);
+  const from = fresh.events.length;
+  await fresh.runtime.prompt('second');
+  await fresh.event('agent_settled', from);
+  await fresh.close();
+
+  const resume = await h.launch();
+  await resume.runtime.prompt('recall');
+  await resume.event('agent_settled');
+  assert.deepEqual(resume.events.map(event => agentEvent(event, h.id)).filter(event => event?.type === 'text-end'), [
+    { type: 'text-end', index: 2, text: '你好，remembered 密语\nblue' },
+  ]);
+  assert.deepEqual(resume.events.map(event => untimed(agentEvent(event, h.id))).filter(event => event?.type === 'message'), [
+    { type: 'message', message: { role: 'user', text: 'recall' } },
+    { type: 'message', message: { role: 'assistant', text: '你好，remembered 密语\nblue' } },
+  ]);
+  await resume.close();
+  const records = await h.records();
+  const launches = records.filter(row => row.kind === 'launch');
+  assert.deepEqual(launches.map(row => row.args.slice(-2)), [
+    ['--session-id', h.id], ['--session-id', h.id], ['--resume', h.id],
+  ]);
+  for (const launch of launches) assert.equal(launch.cwd, h.cwd);
+  assert.equal(launches[2].resumedHistory.length, 4);
+  assert.equal(launches[2].resumedHistory[0].message.content, '密语\nblue');
+  assert.equal(launches[2].resumedHistory[2].message.content, 'second');
+  assert.deepEqual(records.filter(row => row.kind === 'stdin').map(row => row.pid), [launches[1].pid, launches[1].pid, launches[2].pid]);
+});
+
+test('sends images to Claude and keeps only image markers in workstation messages', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  const png = {
+    type: 'image', mimeType: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGklEQVR4nGP4z8CAFeEQ/o9LeFTDqIZhoAEAker/AZWwmigAAAAASUVORK5CYII=',
+  } as const;
+  const gif = tinyGif;
+  const pngBlock = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.data } };
+  const gifBlock = { type: 'image', source: { type: 'base64', media_type: 'image/gif', data: gif.data } };
+  const imageMarker = { type: 'image' };
+  const text = '比较这两张图\n简短回答';
+  const textBlock = { type: 'text', text };
+  const cases = [
+    { text: '', images: [png], projected: [imageMarker], display: '[图片]' },
+    { text, images: [gif, png], projected: [textBlock, imageMarker, imageMarker], display: `${text}\n[图片]\n[图片]` },
+  ];
+  for (const c of cases) {
+    const from = s.events.length;
+    await s.runtime.prompt(c.text, c.images);
+    await s.event('agent_settled', from);
+    const event = await s.event('message_end', from);
+    assert.equal(event.message.role, 'user');
+    assert.deepEqual(event.message.content, c.projected);
+    assert.deepEqual(untimed(agentEvent(event, h.id)), { type: 'message', message: { role: 'user', text: c.display } });
+  }
+  await s.close();
+
+  const resumed = await h.launch();
+  const plain = 'text after resume';
+  await resumed.runtime.prompt(plain, []);
+  await resumed.event('agent_settled');
+  assert.equal((await resumed.event('message_end')).message.content, plain);
+  await resumed.close();
+
+  const records = await h.records();
+  const nativeMessages = [
+    { role: 'user', content: [pngBlock] },
+    { role: 'user', content: [textBlock, gifBlock, pngBlock] },
+    { role: 'user', content: plain },
+  ];
+  assert.deepEqual(turns(records).map(({ uuid, ...frame }) => frame), nativeMessages.map(message => ({ type: 'user', message })));
+  const launch = records.filter(row => row.kind === 'launch')[1];
+  assert.deepEqual(launch.args.slice(-2), ['--resume', h.id]);
+  assert.deepEqual(launch.resumedHistory.filter((row: Frame) => row.type === 'user').map((row: Frame) => row.message), nativeMessages.slice(0, 2));
+});
+
+for (const scenario of ['steer-absorbed', 'steer-queued']) {
+  test(`replays Claude 2.1.319 ${scenario} with one final settlement`, testOptions, async t => {
+    const h = await environment(t, scenario);
+    const s = await h.launch();
+    const lines = await readFile(new URL(`${scenario}/stdin.jsonl`, recordings), 'utf8');
+    const [baseText, steerText] = lines.trim().split('\n').map(line => JSON.parse(line).message.content as string);
+    await s.runtime.prompt(baseText);
+    await s.event(scenario === 'steer-absorbed' ? 'tool_execution_start' : 'message_start');
+    await assert.rejects(s.runtime.deliver!('unsupported', 'followUp'), /followUp/);
+    await s.runtime.deliver!(steerText, 'steer');
+    assert.deepEqual(await s.event('agent_settled'), { type: 'agent_settled', aborted: false });
+    await s.runtime.abort();
+    await assert.rejects(s.runtime.deliver!('idle', 'steer'), /active turn/);
+    await s.close();
+    const messages = s.events.filter(event => event.type === 'message_end').map(event => event.message);
+    assert.deepEqual(messages.filter(message => message.role === 'user').map(message => message.content), [baseText, steerText]);
+    const reply = messages.at(-1);
+    assert.equal(reply.role, 'assistant');
+    assert.match(reply.content[0].text, scenario === 'steer-absorbed' ? /STEERED/ : /QUEUED_REPLY_395/);
+    assert.deepEqual(s.events.filter(event => ['agent_start', 'agent_settled'].includes(event.type)).map(event => event.type), [
+      'agent_start', 'agent_settled',
+    ]);
+    assert.equal(s.events.at(-1)?.type, 'agent_settled');
+    const [base, steer, ...extra] = turns(await h.records());
+    assert.notEqual(base.uuid, steer.uuid);
+    assert.deepEqual(extra, []);
+  });
+}
+
+test('parallel steer receipts and permission responses stay scoped to their own IDs', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('parallel-steers');
+  const oldDialog = await s.event('extension_ui_request');
+  let firstAccepted = false;
+  const first = s.runtime.deliver!('same text', 'steer', [tinyGif]).then(() => { firstAccepted = true; });
+  const second = s.runtime.deliver!('same text', 'steer', [tinyGif]);
+  void first.catch(() => {});
+  await second;
+  const gate = await s.event('extension_ui_request', s.events.indexOf(oldDialog) + 1);
+  assert.equal(firstAccepted, false);
+  assert.equal(s.events.filter(event => event.type === 'message_end').length, 1);
+  await s.answer(gate, { value: '允许一次' });
+  await first;
+  const nextDialog = await s.event('extension_ui_request', s.events.indexOf(gate) + 1);
+  assert.equal(s.events.some(event => event.type === 'agent_settled'), false);
+  await assert.rejects(s.answer(oldDialog, { value: '允许一次' }), /no longer pending/);
+  await s.answer(nextDialog, { value: '允许一次' });
+  await s.event('agent_settled');
+  const summary = [{ type: 'text', text: 'same text' }, { type: 'image' }];
+  assert.deepEqual(s.events.filter(event => event.type === 'message_end').map(event => event.message.content), [
+    'parallel-steers', summary, summary,
+  ]);
+  const inputs = turns(await h.records());
+  const commands = inputs.filter(frame => frame.type === 'user');
+  assert.equal(new Set(commands.map(frame => frame.uuid)).size, 3);
+  for (const command of commands.slice(1)) {
+    assert.deepEqual(command.message.content, [
+      { type: 'text', text: 'same text' },
+      { type: 'image', source: { type: 'base64', media_type: tinyGif.mimeType, data: tinyGif.data } },
+    ]);
+  }
+  assert.deepEqual(inputs.filter(frame => frame.type === 'control_response').map(frame => frame.response.request_id), [
+    'second-receipt', 'after-first-result',
+  ]);
+});
+
+test('closing rejects a pending steer receipt and closes the runtime cleanly', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('parallel-steers');
+  await s.event('extension_ui_request');
+  const delivery = s.runtime.deliver!('awaiting receipt', 'steer');
+  const closing = s.close();
+  await assert.rejects(delivery, /closed before acknowledging/);
+  await closing;
+  assert.equal(s.events.some(event => event.type === 'agent_settled'), false);
+});
+
+test('interrupt does not settle a queued steer on a control or permission receipt', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('interrupt-with-steer');
+  const dialog = await s.event('extension_ui_request');
+  await s.runtime.deliver!('queued when stopped', 'steer');
+  await s.runtime.abort();
+  await assert.rejects(s.answer(dialog, { value: '允许一次' }), /no longer pending/);
+  assert.match((await s.exit)?.message ?? '', /started a queued steer after interrupt/);
+  assert.equal(s.events.some(event => event.type === 'agent_settled'), false);
+  assert.equal(s.events.filter(event => event.type === 'message_end').length, 1);
+});
+
+test('a steer needs its own receipt, an attributed result and lifecycle completion', testOptions, async t => {
+  const h = await environment(t);
+  const old = await h.launch();
+  await old.runtime.prompt('approve');
+  await old.event('extension_ui_request');
+  await assert.rejects(old.runtime.deliver!('old protocol', 'steer'), /native input tracking/);
+  await old.close();
+
+  const withoutReceipt = await h.launch();
+  await withoutReceipt.runtime.prompt('missing-steer-receipt');
+  await withoutReceipt.event('extension_ui_request');
+  await assert.rejects(withoutReceipt.runtime.deliver!('needs its own UUID', 'steer'), /Claude exited/);
+  assert.equal(withoutReceipt.events.filter(event => event.type === 'message_end').length, 1);
+  assert.equal(withoutReceipt.events.some(event => event.type === 'agent_settled'), false);
+
+  const withoutAttribution = await h.launch();
+  await withoutAttribution.runtime.prompt('missing-steer-attribution');
+  await withoutAttribution.event('extension_ui_request');
+  await withoutAttribution.runtime.deliver!('cannot confirm result', 'steer');
+  assert.match((await withoutAttribution.exit)?.message ?? '', /result did not identify the active user input/);
+  assert.equal(withoutAttribution.events.some(event => event.type === 'agent_settled'), false);
+
+  const withoutCompletion = await h.launch();
+  await withoutCompletion.runtime.prompt('missing-steer-completion');
+  await withoutCompletion.event('extension_ui_request');
+  await withoutCompletion.runtime.deliver!('cannot confirm completion', 'steer');
+  assert.match((await withoutCompletion.exit)?.message ?? '', /Claude exited/);
+  assert.equal(withoutCompletion.events.some(event => event.type === 'agent_settled'), false);
+});
+
+test('correlates Claude execution frames across parallel calls and leaves missing results unresolved', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('tool sequence');
+  await s.event('agent_settled');
+  const tools = s.events.filter(event => event.type.startsWith('tool_execution_'));
+  assert.deepEqual(tools.map(event => [event.type, event.toolCallId, event.toolName, event.isError]), [
+    ['tool_execution_start', 'toolu_a', 'Read', undefined],
+    ['tool_execution_start', 'toolu_b', 'Read', undefined],
+    ['tool_execution_start', 'toolu_task', 'Agent', undefined],
+    ['tool_execution_start', 'toolu_denied', 'Read', undefined],
+    ['tool_execution_start', 'toolu_blocked', 'Read', undefined],
+    ['tool_execution_start', 'toolu_incomplete', 'Read', undefined],
+    ['tool_execution_update', 'toolu_a', 'Read', undefined],
+    ['tool_execution_update', 'toolu_task', 'Agent', undefined],
+    ['tool_execution_end', 'toolu_b', 'Read', true],
+    ['tool_execution_end', 'toolu_a', 'Read', false],
+    ['tool_execution_end', 'toolu_task', 'Agent', false],
+    ['tool_execution_end', 'toolu_blocked', 'Read', true],
+    ['tool_execution_end', 'toolu_denied', 'Read', true],
+  ]);
+  assert.deepEqual(tools[6].partialResult, { content: [{ type: 'text', text: '已运行 2.5 秒' }] });
+  assert.deepEqual(tools[8].result, { content: [{ type: 'text', text: 'not found' }] });
+  assert.deepEqual(tools[10].result, { content: [{ type: 'text', text: 'done' }, { type: 'text', text: '[图片]' }] });
+  assert.deepEqual(tools[11].result, { content: [{ type: 'text', text: 'claude 拒绝了 Read：rule' }] });
+  assert.equal((await s.event('extension_error')).errorMessage, 'claude 拒绝了 Read：rule');
+  for (const value of [tools[7].partialResult, tools[9].result]) {
+    assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 8192);
+    const { content: [{ text }] } = value;
+    assert.ok(text.startsWith('工具🧰\n"') && text.endsWith('[tool output truncated]') && text.isWellFormed());
+  }
+  const from = s.events.length;
+  await s.runtime.prompt('after tool sequence');
+  await s.event('agent_settled', from);
+  assert.ok(!s.events.slice(from).some(event => event.type.startsWith('tool_execution_')));
+});
+
+test('projects call arguments, applied edits, sub-agents and context usage from Claude frames', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('subagent sequence');
+  await s.event('agent_settled');
+  const starts = s.events.filter(event => event.type === 'tool_execution_start');
+  assert.deepEqual(starts.map(event => [event.toolCallId, event.args?.description ?? event.args?.file_path]), [
+    ['toolu_agent', '核对文案'], ['toolu_bg', '后台复核'], ['toolu_edit', 'notes.md'], ['toolu_write', 'new.md'], ['toolu_failed', 'missing.md'],
+  ]);
+  const ends = s.events.filter(event => event.type === 'tool_execution_end');
+  assert.deepEqual(ends.map(event => [event.toolCallId, event.isError, event.diff]), [
+    ['toolu_bg', false, undefined],
+    ['toolu_agent', false, undefined],
+    ['toolu_edit', false, '@@\n # Notes\n-old line\n+new line\n tail'],
+    ['toolu_write', false, '@@\n+first\n+second'],
+    ['toolu_failed', true, undefined],
+  ]);
+
+  const updates = (id: string) => s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === id).map(event => event.agent);
+  // A foreground agent ends with its call; its frames never reach the parent's tool events.
+  assert.deepEqual(updates('toolu_agent').at(-1), {
+    status: 'completed', toolCount: 1, tools: [{ name: 'Read', args: { file_path: 'copy.md' }, status: 'success' }], result: 'Copy is consistent.',
+  });
+  assert.deepEqual(updates('toolu_agent').map(agent => agent.status), ['running', 'running', 'running', 'completed']);
+  // A background agent outlives its call's launch receipt and reports its own end.
+  assert.deepEqual(updates('toolu_bg').map(agent => agent.status), ['running', 'running', 'running', 'failed']);
+  assert.deepEqual(updates('toolu_bg').at(-1), {
+    status: 'failed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'error' }], result: 'Tests failed.',
+  });
+  const order = s.events.map(event => `${event.type}:${event.toolCallId ?? ''}`);
+  assert.ok(order.lastIndexOf('subagent_update:toolu_agent') < order.indexOf('tool_execution_end:toolu_agent'));
+  assert.ok(order.indexOf('tool_execution_end:toolu_bg') < order.lastIndexOf('subagent_update:toolu_bg'));
+
+  // The context holds the latest top-level request; a sub-agent's own requests do not count.
+  assert.deepEqual(s.events.filter(event => event.type === 'context_usage'), [{ type: 'context_usage', usedTokens: 1550, contextWindow: 200000 }]);
+  assert.ok(order.indexOf('context_usage:') < order.indexOf('agent_settled:'));
+  const projected = s.events.map(event => agentEvent(event, 'session')).filter(event => event?.type === 'tool' && event.phase === 'agent');
+  assert.equal(projected.length, 8);
+  assert.equal(agentEvent(s.events.find(event => event.type === 'context_usage'), 'session')?.type, 'usage');
+  await s.close();
+});
+
+test('host approval writes a scoped native decision only after an explicit answer', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('approve');
+  let dialog = await s.event('extension_ui_request');
+  assert.equal(agentEvent(dialog, h.id)?.type, 'dialog');
+  assert.deepEqual(dialog.options, ['允许一次', '本会话内总是允许', '拒绝']);
+  assert.match(dialog.title, /Read\nfixture\.txt/);
+  await assert.rejects(s.runtime.prompt('not accepted while busy'), /processing/);
+  await assert.rejects(s.answer(dialog, { value: 'not an option' }), /Invalid/);
+  await assert.rejects(s.answer(dialog, { behavior: 'allow' }), /Invalid/);
+  assert.equal(turns(await h.records()).length, 1);
+  await s.answer(dialog, { value: '本会话内总是允许', updatedInput: { file_path: 'not-the-request' } });
+  await assert.rejects(s.answer(dialog, { value: '允许一次' }), /no longer pending/);
+  await s.event('agent_settled');
+  assert.equal((await s.event('extension_ui_closed')).id, dialog.id);
+
+  let from = s.events.length;
+  await s.runtime.prompt('suppress');
+  dialog = await s.event('extension_ui_request', from);
+  assert.deepEqual(dialog.options, ['允许一次', '拒绝']);
+  await s.answer(dialog, { value: '允许一次' });
+  await s.event('agent_settled', from);
+
+  from = s.events.length;
+  await s.runtime.prompt('unsafe-suggestion');
+  dialog = await s.event('extension_ui_request', from);
+  assert.deepEqual(dialog.options, ['允许一次', '拒绝']);
+  await s.answer(dialog, { cancelled: true, value: '允许一次' });
+  await s.event('agent_settled', from);
+  const replies = turns(await h.records()).filter(frame => frame.type === 'control_response').map(frame => frame.response);
+  assert.deepEqual(replies, [
+    { subtype: 'success', request_id: 'native-1', response: {
+      behavior: 'allow', updatedInput: { file_path: 'fixture.txt' }, toolUseID: 'tool-1', decisionClassification: 'user_permanent',
+      updatedPermissions: [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Read', ruleContent: 'fixture.txt' }], destination: 'session' }],
+    } },
+    { subtype: 'success', request_id: 'native-2', response: {
+      behavior: 'allow', updatedInput: { file_path: 'fixture.txt' }, toolUseID: 'tool-2', decisionClassification: 'user_temporary',
+    } },
+    { subtype: 'success', request_id: 'native-3', response: {
+      behavior: 'deny', message: 'The user denied this in Workstation', toolUseID: 'tool-3', decisionClassification: 'user_reject',
+    } },
+  ]);
+});
+
+test('AskUserQuestion supports native selections, multi-select and Other as sequential dialogs', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('question');
+  const first = await s.event('extension_ui_request');
+  assert.deepEqual(first.options, ['A — Alpha', '其他…']);
+  let from = s.events.length;
+  await s.answer(first, { value: 'A — Alpha' });
+  const second = await s.event('extension_ui_request', from);
+  assert.equal(second.method, 'input');
+  await assert.rejects(s.answer(first, { value: 'A — Alpha' }), /no longer pending/);
+  from = s.events.length;
+  await s.answer(second, { value: 'X， Y' });
+  const third = await s.event('extension_ui_request', from);
+  from = s.events.length;
+  await s.answer(third, { value: '其他…' });
+  const other = await s.event('extension_ui_request', from);
+  assert.equal(other.method, 'input');
+  assert.equal(other.expiresAt, first.expiresAt);
+  assert.equal(turns(await h.records()).length, 1);
+  await s.answer(other, { value: ' W ' });
+  await s.event('agent_settled');
+  const reply = turns(await h.records())[1];
+  assert.equal(reply.response.response.behavior, 'allow');
+  assert.deepEqual(reply.response.response.updatedInput.answers, {
+    'Pick one?': 'A', 'Pick several?': 'X, Y', 'Custom choice?': 'W',
+  });
+  assert.deepEqual(s.events.filter(event => event.type === 'extension_ui_closed').map(event => event.id), [first.id, second.id, third.id, other.id]);
+});
+
+test('withdrawal and interrupt close requests without sending a permission decision', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.abort();
+  await s.runtime.prompt('withdraw');
+  const withdrawn = await s.event('extension_ui_request');
+  await s.event('agent_settled');
+  assert.equal((await s.event('extension_ui_closed')).id, withdrawn.id);
+  await assert.rejects(s.answer(withdrawn, { value: '允许一次' }), /no longer pending/);
+  const from = s.events.length;
+  await s.runtime.prompt('approve');
+  const interrupted = await s.event('extension_ui_request', from);
+  await s.runtime.abort();
+  await assert.rejects(s.answer(interrupted, { value: '允许一次' }), /no longer pending/);
+  assert.equal((await s.event('agent_settled', from)).aborted, true);
+  assert.equal((await s.event('extension_ui_closed', from)).id, interrupted.id);
+  assert.equal(s.events.some(event => event.type === 'prompt_error'), false);
+  assert.deepEqual(turns(await h.records()).map(frame => frame.type), ['user', 'user', 'control_request']);
+});
+
+test('an expired host approval denies even before its timeout callback runs', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('approve');
+  const dialog = await s.event('extension_ui_request');
+  const clock = t.mock.method(Date, 'now', () => dialog.expiresAt);
+  try {
+    await assert.rejects(s.answer(dialog, { value: '允许一次' }), /expired/);
+  } finally {
+    clock.mock.restore();
+  }
+  await s.event('agent_settled');
+  assert.equal((await s.event('extension_ui_closed')).id, dialog.id);
+  const { response } = turns(await h.records())[1];
+  assert.equal(response.response.behavior, 'deny');
+  assert.match(response.response.message, /permission timeout/);
+});
+
+test('reports native result and process errors, supports PATH lookup, rejects a missing binary', testOptions, async t => {
+  const h = await environment(t);
+  process.env.PF_STATION_CLAUDE = join(h.root, 'missing');
+  assert.equal(await claude.available(), false);
+  await assert.rejects(h.launch(), /not found/);
+  delete process.env.PF_STATION_CLAUDE;
+  await symlink(h.executable, join(h.root, 'claude'));
+  process.env.PATH = [h.root, process.env.PATH].join(delimiter);
+  assert.equal(await claude.available(), true);
+  const s = await h.launch();
+  await s.runtime.prompt('error');
+  assert.equal((await s.event('prompt_error')).errorMessage, 'fixture result error');
+  await s.event('agent_settled');
+  await s.runtime.prompt('exit');
+  assert.equal((await s.exit)?.message, 'Claude exited (17)');
+});

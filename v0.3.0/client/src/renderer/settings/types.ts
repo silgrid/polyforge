@@ -1,0 +1,217 @@
+import type { AuthMode, Availability, BindingResult, Harness, ProjectCandidates, WorkspaceAdded, WorkspaceBinding } from '../../shared/contract.ts';
+import type { InitResult, WorkspaceIndex } from '../../shared/workspaces.ts';
+import type * as nativeClaude from '../claude-account-client.ts';
+import type { HarnessSetup } from '../useHarnessSetup.ts';
+
+export type SettingsClaudeLoginTransport = Pick<typeof nativeClaude, 'readClaudeAccount' | 'readClaudeLogin' | 'updateClaudeLogin'>;
+
+export type SettingsEntry = 'general' | 'models' | 'workstation' | 'workstation-add' | 'cells' | 'workflow' | 'workspaces';
+export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
+export type SettingsChoice = { value: string; label: string };
+
+export type SettingsWorkstation = {
+  id: string;
+  name: string;
+  address: string;
+  connected: boolean;
+  local?: boolean;
+  claude?: Availability;
+};
+
+export type SettingsWorkstationInput = { name: string; address: string; auth: AuthMode; password: string };
+
+export type SettingsPreferences = {
+  theme?: 'light' | 'dark';
+  chatFontSize?: '14' | '16' | '18' | '20';
+  chatContentWidth?: 'narrow' | 'moderate' | 'tiled';
+  chatSendKey?: 'enter' | 'modifier';
+  paneMinWidth?: '280' | '320' | '380' | '440' | '640';
+  compact?: boolean;
+  notifications?: boolean;
+};
+
+export type SettingsModel = {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  contextTokens?: number;
+  imageInput?: boolean;
+  inputPrice?: number;
+  outputPrice?: number;
+  efforts?: readonly string[];
+  reasoning?: boolean;
+};
+
+export type SettingsCatalogModel = Omit<SettingsModel, 'enabled'> & { provider?: string };
+/** Pi models.json fields of one managed model. null restores Pi's default; an empty efforts list means no reasoning. */
+export type SettingsModelMetadata = Partial<{
+  contextTokens: number | null; imageInput: boolean | null; efforts: readonly string[] | null;
+  inputPrice: number | null; outputPrice: number | null;
+}>;
+export type SettingsHarnessCatalogs = Partial<Record<Harness, readonly SettingsCatalogModel[]>>;
+export type SettingsPiAuthorization = { provider: string; method: 'api-key' | 'oauth' | 'unknown' };
+
+export type SettingsModelConnection = {
+  id: string;
+  name: string;
+  harness: Harness;
+  authentication: 'claude-native' | 'pi-native' | 'third-party' | 'provider-key';
+  status?: { label: string; tone?: 'blue' | 'green' | 'amber' };
+  address?: string;
+  lastCheck?: string;
+  models?: readonly SettingsModel[];
+};
+
+export type SettingsHarnessDefaults = {
+  harness: Harness;
+  model?: string;
+  modelOptions?: readonly SettingsChoice[];
+  permission?: string;
+  permissionOptions?: readonly SettingsChoice[];
+  permissionDescription?: string;
+  effort?: string;
+  effortOptions?: readonly SettingsChoice[];
+  effortDescription?: string;
+};
+
+export type SettingsHarnessChange = {
+  harness: Harness;
+  field: 'model' | 'permission' | 'effort';
+  value: string;
+};
+
+export type SettingsWorkflow = {
+  id: string;
+  name: string;
+  title?: string;
+  workspace?: string;
+  description?: string;
+  steps: readonly { id: string; tier?: string; skippable?: boolean; gate?: boolean; rewindOnly?: boolean; candidates?: readonly string[];
+    effective?: readonly { project: string; models: readonly string[]; from: string }[] }[];
+  /** Gate rewinds (on_fail.target); empty when the lane has none. */
+  rewind: readonly { from: string; to: string }[];
+  resumeReset?: string;
+  maxRewinds?: number;
+  validation?: string;
+  configPath?: string;
+};
+
+export type SettingsCell = {
+  id: string;
+  name: string;
+  description?: string;
+  state?: string;
+  server?: string;
+  configPath?: string;
+  workspaces?: readonly string[];
+  machineId?: string;
+  running?: number;
+  pending?: number;
+  limit?: number;
+  effectiveLimit?: number;
+  draining?: boolean;
+  executionDisabled?: boolean;
+  heartbeat?: string;
+  /** Go durations set in the Cell file; null inherits pf's default; undefined is unknown. */
+  stepTimeout?: string | null;
+  stallWindow?: string | null;
+};
+export type SettingsCellTimeout = { id: string; key: 'step_timeout' | 'stall_window'; value: string | null; expected: string | null };
+export type SettingsCellInput = { id: string; server: string; apiKey: string };
+/** pf cell rotate-key's outcome (polyforge#289); the new key never comes back. */
+export type SettingsRotateStatus = 'pending-drain' | 'applied' | 'unchanged' | 'saved' | 'overridden';
+export type SettingsRotateResult = { status: SettingsRotateStatus; detail?: string };
+/** The sidebar session filter kept in the client state (../session-filter.ts). */
+export type SettingsSessionFilter = { hideRules: readonly string[]; showFiltered: boolean; recentDays: number };
+export type SettingsTier = { id: string; name: string; candidates?: readonly string[] };
+/** Why a settings area cannot be read; `station` is the workstation's failed start precondition (an outdated Mac app or image). */
+export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'workflows' | 'tiers' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station', string>>;
+type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
+export type SettingsComponentsCheck = SettingsComponentVersions & ({ kind?: undefined } | { kind: 'bundle'; upgradable: boolean });
+export type SettingsValidation = { ok: boolean; contract: number; lanes: readonly {
+  name: string; ok: boolean; errors: readonly { code: string; line?: number; path?: string }[];
+}[] };
+export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'workflows' | 'tiers' | 'connections' |
+  'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations'> & {
+  version?: string;
+  bundleVersion?: string;
+  bundlePreviousVersion?: string | null;
+  canWriteTiers?: boolean;
+  canWriteCells?: boolean;
+  issues?: SettingsIssues;
+};
+
+/**
+ * App owns data, persistence and network actions. Publish confirmed data via props.
+ * SettingsView keeps navigation and the workstation form draft local. It never receives
+ * Claude credentials. The CLI panel sends the one-time input only to its login transport.
+ */
+export type SettingsViewProps = {
+  open: boolean;
+  onClose: () => void;
+  initialPage?: SettingsEntry;
+  workstation?: SettingsWorkstation;
+  claudeLoginEnabled?: boolean;
+  claudeLoginTransport?: SettingsClaudeLoginTransport;
+  workstationAddress?: string;
+  allowWorkstationAddressChange?: boolean;
+  onConnectWorkstation?: SettingsAction<SettingsWorkstationInput>;
+  onTestWorkstation?: SettingsAction<SettingsWorkstationInput>;
+  preferences?: SettingsPreferences;
+  onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
+  onOpenOnboarding?: SettingsAction;
+  account?: { name: string; description?: string };
+  connections?: readonly SettingsModelConnection[];
+  harnessCatalogs?: SettingsHarnessCatalogs;
+  piAuthorizations?: readonly SettingsPiAuthorization[];
+  onAddConnection?: SettingsAction<import('./ConnectionForm.tsx').ConnectionDraft>;
+  onEditConnection?: SettingsAction<import('./ConnectionForm.tsx').ConnectionDraft & import('./ConnectionForm.tsx').ConnectionRef>;
+  onTestConnection?: SettingsAction<import('./ConnectionForm.tsx').ConnectionRef>;
+  onAddModel?: SettingsAction<import('./ConnectionForm.tsx').ConnectionRef & { modelId: string }>;
+  onSetModelMetadata?: SettingsAction<import('./ConnectionForm.tsx').ConnectionRef & { modelId: string } & SettingsModelMetadata>;
+  modelConnectionsError?: string;
+  onSetModelEnabled?: SettingsAction<import('./ConnectionForm.tsx').ConnectionRef & { modelId: string; enabled: boolean }>;
+  /** Writes a Pi built-in provider's API key into Pi's native auth.json. */
+  onSetProviderKey?: SettingsAction<{ provider: string; apiKey: string }>;
+  harnessSetup?: HarnessSetup;
+  harnessDefaults?: readonly SettingsHarnessDefaults[];
+  sessionDefaultsRead?: { loading: boolean; error?: string };
+  onChangeHarnessDefault?: SettingsAction<SettingsHarnessChange>;
+  workflows?: readonly SettingsWorkflow[];
+  onValidateWorkflow?: () => Promise<SettingsValidation>;
+  /** Step capability tier suggestions picked on the Workflow page, keyed by `JSON.stringify([workflow, step])`. */
+  workflowTiers?: Readonly<Record<string, string>>;
+  onSuggestWorkflowTier?: (key: string, tier: string) => void;
+  cells?: readonly SettingsCell[];
+  canAddCells?: boolean;
+  tiers?: readonly SettingsTier[];
+  issues?: SettingsIssues;
+  /** Read state of /api/settings, independent of model connections and session defaults. */
+  polyforgeSettingsRead?: { loading: boolean; error?: string; status?: number };
+  settingsLoading?: boolean;
+  settingsError?: string;
+  onRefreshSettings?: SettingsAction;
+  workstationVersion?: string;
+  bundleVersion?: string;
+  onDisconnectWorkstation?: SettingsAction;
+  onAddCell?: SettingsAction<SettingsCellInput>;
+  onSetCellLimit?: SettingsAction<{ id: string; limit: number; expected: number }>;
+  onSetCellTimeout?: SettingsAction<SettingsCellTimeout>;
+  /** Verifies and writes a Cell's new AIHub token through pf cell rotate-key. */
+  onRotateCellKey?: (input: { id: string; apiKey: string }) => Promise<SettingsRotateResult>;
+  /** Removes a Cell through pf cell remove (never default): the Host stops it and pf deletes its file. */
+  onRemoveCell?: SettingsAction<{ id: string }>;
+  sessionFilter?: SettingsSessionFilter;
+  onChangeSessionFilter?: (patch: Partial<SettingsSessionFilter>) => void;
+  /** Registered workspaces and their Cell projects (GET /api/workspaces); App owns the reads and writes. */
+  workspaces?: WorkspaceIndex;
+  workspacesRead?: { loading: boolean; error?: string };
+  /** The workspace the Polyforge page opens on, when settings open from the sidebar. */
+  focusWorkspace?: string;
+  onRefreshWorkspaces?: () => void;
+  onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
+  onBindWorkspace?: (input: WorkspaceBinding) => Promise<BindingResult>;
+  onRegisterWorkspace?: (path: string) => Promise<WorkspaceAdded>;
+  onInitWorkspace?: (path: string, profile: string | null) => Promise<InitResult>;
+  onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
+};

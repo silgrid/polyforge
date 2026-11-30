@@ -1,0 +1,204 @@
+// carries: v0.3.0/client/src/renderer/**, v0.3.0/client/src/shared/**
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+const panes = (page: Page) => page.locator('.conversation-pane');
+const message = (pane: Locator) => pane.getByRole('textbox', { name: '消息', exact: true });
+const tab = (pane: Locator, name: string) => pane.getByRole('tab', { name, exact: true });
+const sidebar = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const open = (page: Page, name: string) => sidebar(page).getByRole('button', { name }).click();
+
+async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
+  await pane.locator('summary[aria-label="窗格布局"]').click();
+  await pane.getByRole('button', { name: axis, exact: true }).click();
+}
+
+async function signIn(page: Page) {
+  const login = page.getByRole('button', { name: '设置工作站', exact: true });
+  await expect.poll(() => login.evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+  await login.click();
+  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
+  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+}
+
+test.use({ viewport: { width: 1440, height: 980 } });
+test.beforeEach(async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack' } })).ok()).toBe(true);
+  await page.goto('/');
+  await signIn(page);
+});
+
+test('1440×980 split geometry, pane selection and tab ownership survive merge', async ({ page }, testInfo) => {
+  const [left, upper, lower] = [0, 1, 2].map(index => panes(page).nth(index));
+  await expect(panes(page)).toHaveCount(1);
+  await open(page, 'Pi 历史');
+  await message(left).fill('左侧 Pi 的草稿');
+  await split(left, '左右分屏');
+  await expect(selected(page)).toHaveAttribute('data-session', '');
+  await expect(upper.getByRole('button', { name: '选择会话', exact: true })).toBeFocused();
+  await open(page, 'Claude 历史');
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  await message(upper).fill('右上 Claude 的草稿');
+  await split(upper, '上下分屏');
+  // A new session starts in a registered workspace: register one beside the seeds' and reread the sidebar.
+  expect((await page.request.post('/api/workspaces', { data: { path: '/fixture/third-pane', create: true } })).ok()).toBe(true);
+  await page.getByRole('button', { name: '刷新会话列表', exact: true }).click();
+  await expect(sidebar(page).getByTitle('/fixture/third-pane', { exact: true })).toBeVisible();
+  await lower.getByRole('button', { name: '选择会话', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '新建会话' }).getByLabel('工作空间')).toHaveValue('/fixture/work');
+  await page.getByRole('dialog', { name: '新建会话' }).getByLabel('工作空间').selectOption({ label: 'third-pane' });
+  await page.getByRole('button', { name: '创建', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await message(lower).fill('右下新会话的草稿');
+  await expect(page.getByRole('complementary', { name: '工单', exact: true })).toBeVisible();
+
+  const boxes = await panes(page).evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x, y, width, height };
+  }));
+  expect(boxes.map(box => box.width)).toEqual([640, 640, 640]);
+  expect(boxes[1].x - boxes[0].x).toBe(650);
+  expect(boxes[2].x).toBe(boxes[1].x);
+  expect(boxes[2].height).toBeCloseTo(boxes[1].height, 0);
+  expect(boxes[2].y - boxes[1].y - boxes[1].height).toBe(10);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
+  const viewport = page.getByRole('region', { name: '会话分屏区域' });
+  expect(await viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await page.screenshot({ path: testInfo.outputPath('session-splits-1440x980.png') });
+  await page.getByRole('button', { name: '向左滚动窗格', exact: true }).click();
+  await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBe(0);
+  const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+  await jump.selectOption({ label: '新会话' });
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+
+  // Selecting the sliver of the left pane must not move its button before pointerup.
+  await left.getByRole('button', { name: '总结', exact: true }).click();
+  await expect(left.getByRole('button', { name: '收起总结', exact: true })).toBeVisible();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+
+  // Creating the third-pane session expanded its project and folded the others.
+  const work = sidebar(page).getByTitle('/fixture/work', { exact: true });
+  await expect(work).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar(page).getByTitle('/fixture/third-pane', { exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await work.click();
+  await open(page, 'Pi 历史');
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await expect(page.getByRole('tab', { name: 'Pi 历史' })).toHaveCount(1);
+  await expect(page.locator('[data-session="seed-pi"]')).toHaveCount(1);
+  await expect(message(left)).toHaveValue('左侧 Pi 的草稿');
+  await jump.selectOption({ label: '新会话' });
+  await lower.getByRole('button', { name: '关闭窗格', exact: true }).click();
+  await expect(panes(page)).toHaveCount(2);
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  await expect(message(upper)).toHaveValue('右上 Claude 的草稿');
+  await tab(upper, '新会话').click();
+  await expect(message(upper)).toHaveValue('右下新会话的草稿');
+  await expect(left.getByRole('button', { name: '关闭窗格', exact: true })).toHaveCount(0);
+});
+
+test('pointer and keyboard resize tracks, extra splits stop at four, and mobile switches panes', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 2200, height: 980 });
+  const left = panes(page).nth(0);
+  const right = panes(page).nth(1);
+  await open(page, 'Pi 历史');
+  await message(left).fill('左窗格草稿');
+  await split(left, '左右分屏');
+  await open(page, 'Claude 历史');
+  await message(right).fill('右窗格草稿');
+  const columns = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="vertical"]'));
+  const initial = (await left.boundingBox())!.width;
+  await columns.press('ArrowRight');
+  await expect(columns).toHaveAttribute('aria-valuenow', '55');
+  expect((await left.boundingBox())!.width - initial).toBeGreaterThan(40);
+  const handle = (await columns.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 100, handle.y + 100, { steps: 5 });
+  await page.mouse.up();
+  expect((await left.boundingBox())!.width).toBeLessThan(initial);
+
+  await split(right, '上下分屏');
+  const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
+  const height = (await right.boundingBox())!.height;
+  await rows.press('ArrowUp');
+  await expect(rows).toHaveAttribute('aria-valuenow', '45');
+  expect((await right.boundingBox())!.height).toBeLessThan(height - 30);
+  await split(panes(page).nth(2), '上下分屏');
+  await expect(panes(page)).toHaveCount(4);
+  const rightHeights = await panes(page).evaluateAll(nodes => nodes.slice(1).map(node => node.getBoundingClientRect().height));
+  expect(Math.max(...rightHeights) - Math.min(...rightHeights)).toBeLessThan(1);
+  await selected(page).locator('summary[aria-label="窗格布局"]').click();
+  await expect(selected(page).getByRole('button', { name: '左右分屏' })).toBeDisabled();
+  await expect(selected(page).getByRole('button', { name: '上下分屏' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panes(page).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole('separator', { name: '调整窗格大小' })).toHaveCount(0);
+  const switcher = () => selected(page).locator('summary[aria-label="切换会话窗格"]');
+  await switcher().click();
+  await selected(page).getByRole('button', { name: 'Claude 历史', exact: true }).click();
+  await expect(switcher()).toBeFocused();
+  await expect(message(selected(page))).toHaveValue('右窗格草稿');
+  await switcher().click();
+  await selected(page).getByRole('button', { name: 'Pi 历史', exact: true }).click();
+  await expect(message(selected(page))).toHaveValue('左窗格草稿');
+  await expect(panes(page).filter({ visible: true })).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: testInfo.outputPath('session-splits-390x844.png') });
+});
+
+test('distinct panes stream simultaneously while focusing and splitting retain live views', async ({ page, request }) => {
+  const left = panes(page).nth(0);
+  const right = panes(page).nth(1);
+  await open(page, 'Pi 历史');
+  await message(left).fill('左侧并行测试');
+  await left.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(left.locator('[data-streaming]')).toBeVisible();
+  await split(left, '上下分屏');
+  await right.getByRole('button', { name: '选择会话', exact: true }).click();
+  await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: /Claude 历史/ }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  await expect(left.locator('[data-streaming]')).toBeVisible();
+  await message(right).fill('右侧并行测试');
+  await right.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(right.locator('[data-streaming]')).toBeVisible();
+  await expect(left.locator('[data-streaming]')).toBeVisible();
+  await message(right).fill('等待发出的右侧草稿');
+  await left.getByRole('button', { name: '总结', exact: true }).focus();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await expect(message(right)).toHaveValue('等待发出的右侧草稿');
+  for (const id of ['seed-pi', 'seed-claude']) {
+    expect((await request.post('/__fixture/release', { data: { id } })).ok()).toBe(true);
+  }
+  for (const pane of [left, right]) await expect(pane.getByText('流式回答完成', { exact: true })).toHaveCount(1);
+  const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string }[];
+  expect(trace.filter(row => row.pathname.endsWith('/events')).map(row => row.pathname).sort()).toEqual([
+    '/api/agent/seed-claude/events', '/api/agent/seed-pi/events',
+  ]);
+});
+
+test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '380' } } })).ok()).toBe(true);
+  await page.reload();
+  await signIn(page);
+  const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+  await open(page, 'Pi 历史');
+  await split(panes(page).first(), '左右分屏');
+  await expect(panes(page)).toHaveCount(2);
+  await expect(jump).toHaveCount(0);
+  const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  for (const width of await widths()) expect(width).toBeGreaterThan(380);
+  await split(selected(page), '左右分屏');
+  await expect(jump).toBeVisible();
+  expect(await widths()).toEqual([380, 380, 380]);
+});

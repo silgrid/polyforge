@@ -1,0 +1,76 @@
+{
+  "name": "polyforge-client",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Polyforge workstation desktop client",
+  "author": "Polyforge contributors",
+  "homepage": "https://github.com/silgrid/polyforge",
+  "license": "Apache-2.0",
+  "main": "out/main/index.js",
+  "desktopName": "polyforge-client.desktop",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "electron-vite build",
+    "build:web": "vite build --config vite.web.config.ts",
+    "start": "electron .",
+    "package:linux": "npm run build && electron-builder --linux deb --x64 --publish never",
+    "package:mac": "node scripts/package-mac.mjs",
+    "test:unit": "node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
+    "test:browser": "playwright test",
+    "test:e2e:workstation": "node test/workstation-e2e.mjs",
+    "test:desktop": "node test/desktop-smoke.mjs",
+    "test:legacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/legacy-smoke.mjs",
+    "test": "npm run typecheck && npm run test:unit && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "@types/node": "22.19.21",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.2.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "electron-vite": "5.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  },
+  "build": {
+    "appId": "dev.polyforge.client",
+    "productName": "Polyforge Client",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/main/**",
+      "out/preload/**",
+      "out/renderer/**"
+    ],
+    "artifactName": "polyforge-client_${version}_amd64.${ext}",
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "category": "Development",
+      "maintainer": "Polyforge contributors <support@silgrid.dev>",
+      "icon": "assets/icon.png",
+      "syncDesktopName": true
+    },
+    "mac": {
+      "target": [
+        "zip"
+      ],
+      "artifactName": "polyforge-client_${version}_mac_${arch}-adhoc.${ext}",
+      "identity": null,
+      "notarize": false
+    }
+  }
+}

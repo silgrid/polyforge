@@ -1,0 +1,34 @@
+.fork-anchors {
+  min-width: 0;
+  margin: 0;
+  padding: 4px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.fork-anchors > div {
+  max-height: min(42dvh, 320px);
+  overflow: auto;
+}
+
+.settings-form .fork-anchors label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 6px;
+  font-weight: 400;
+}
+
+.fork-anchors label:has(:checked) {
+  background: var(--tint);
+}
+
+.fork-anchors small {
+  display: block;
+}
+
+.fork-anchor-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

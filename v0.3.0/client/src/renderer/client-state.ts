@@ -1,0 +1,220 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
+import type { ShellPreferences } from './shell-preferences.ts';
+import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
+
+// The page's UI state lives on the workstation that serves it (`/api/client-state`), not in
+// browser storage: the desktop app opens workstations in memory-only profiles, so anything
+// kept in the browser is gone after a restart. Values load after sign-in and save shortly
+// after each change; the service merges the saved keys with what other windows wrote.
+export const clientStatePath = '/api/client-state';
+const saveDelayMs = 300;
+const maxFileTrees = 16;
+const maxExpandedPaths = 128;
+const maxFileTreeBytes = 32 * 1024;
+
+export type Theme = 'light' | 'dark';
+export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'closed';
+
+export type ClientState = ShellPreferences & {
+  theme: Theme;
+  aihubTheme: Theme;
+  leftSidebarWidth?: number;
+  rightSidebarWidth?: number;
+  contactsWidth?: number;
+  /** The side panel each center page shows; unset follows the page's default. */
+  conversationPanel?: SidePanelChoice;
+  memoryPanel?: SidePanelChoice;
+  workItemsPanel?: SidePanelChoice;
+  /** The last panes and tabs (see `savePaneLayout`); `restorePaneLayout` checks it against the session list. */
+  paneLayout?: unknown;
+  /** The workspace the data views' ScopePicker last picked; it falls back to it when the current session has none. */
+  dataWorkspace?: string;
+  /** Sidebar filter (see ./session-filter.ts): keywords hiding a session by name or first message, case-insensitive. */
+  sessionHideRules: readonly string[];
+  /** Lists the sessions the rules hide as well. */
+  showFilteredSessions: boolean;
+  /** Lists only sessions from the last N days; 0 lists all. */
+  sessionRecentDays: number;
+  /** Expanded directories of the file panel per session; `''` is the session's working directory. */
+  fileTrees: Readonly<Record<string, readonly string[]>>;
+  /** Step capability tier suggestions, keyed by the Workflow page. */
+  workflowTiers: Readonly<Record<string, string>>;
+};
+
+export const defaultClientState: ClientState = {
+  ...defaultPreferences, theme: 'light', aihubTheme: 'light', fileTrees: {}, workflowTiers: {},
+  sessionHideRules: [], showFilteredSessions: false, sessionRecentDays: defaultRecentDays,
+};
+
+const panelChoices = new Set<unknown>(['jobs', 'messages', 'files', 'shell', 'closed']);
+const object = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+const strings = (value: unknown): string[] | undefined =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
+
+/** Keeps the saved values this page understands; anything else stays at its default. */
+export function decodeClientState(raw: unknown): Partial<ClientState> {
+  const saved = object(raw) ?? {};
+  const result: Partial<ClientState> = {};
+  const preferences = mergePreferences(defaultPreferences, saved);
+  for (const key of Object.keys(preferences) as (keyof ShellPreferences)[]) {
+    if (Object.hasOwn(saved, key)) Object.assign(result, { [key]: preferences[key] });
+  }
+  for (const key of ['theme', 'aihubTheme'] as const) {
+    if (saved[key] === 'light' || saved[key] === 'dark') result[key] = saved[key];
+  }
+  for (const key of ['leftSidebarWidth', 'rightSidebarWidth', 'contactsWidth'] as const) {
+    const value = saved[key];
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;
+  }
+  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel'] as const) {
+    if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
+  }
+  if (object(saved.paneLayout)) result.paneLayout = saved.paneLayout;
+  if (typeof saved.dataWorkspace === 'string' && saved.dataWorkspace.startsWith('/')) result.dataWorkspace = saved.dataWorkspace;
+  const rules = strings(saved.sessionHideRules);
+  if (rules) result.sessionHideRules = hideRules(rules);
+  if (typeof saved.showFilteredSessions === 'boolean') result.showFilteredSessions = saved.showFilteredSessions;
+  const days = recentDays(saved.sessionRecentDays);
+  if (days !== undefined) result.sessionRecentDays = days;
+  const trees = object(saved.fileTrees);
+  if (trees) {
+    result.fileTrees = Object.fromEntries(Object.entries(trees).flatMap(([id, paths]) => {
+      const list = strings(paths);
+      return list ? [[id, list]] : [];
+    }));
+  }
+  const tiers = object(saved.workflowTiers);
+  if (tiers) result.workflowTiers = Object.fromEntries(Object.entries(tiers).filter(entry => typeof entry[1] === 'string')) as Record<string, string>;
+  return result;
+}
+
+/** Records one session's expanded paths as the most recent, dropping the oldest sessions past the limits. */
+export function withFileTree(trees: ClientState['fileTrees'], session: string, expanded: readonly string[]): Record<string, readonly string[]> {
+  const entries = [...Object.entries(trees).filter(([key]) => key !== session), [session, expanded.slice(-maxExpandedPaths)] as const]
+    .slice(-maxFileTrees);
+  while (entries.length > 1 && JSON.stringify(Object.fromEntries(entries)).length > maxFileTreeBytes) entries.shift();
+  return Object.fromEntries(entries);
+}
+
+function same(a: unknown, b: unknown) {
+  return Object.is(a, b) || (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null &&
+    JSON.stringify(a) === JSON.stringify(b));
+}
+
+type Request = (input: string, init: RequestInit) => Promise<Response>;
+
+export class ClientStateStore {
+  #values = defaultClientState;
+  /** Keys changed here and not yet saved. A load keeps their local value and saves it. */
+  #dirty = new Set<keyof ClientState>();
+  #synced = false;
+  #generation = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #writes = Promise.resolve();
+  #listeners = new Set<() => void>();
+  readonly #request: Request;
+
+  constructor(request: Request = (input, init) => fetch(input, init)) {
+    this.#request = request;
+  }
+
+  subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => { this.#listeners.delete(listener); };
+  };
+
+  snapshot = () => this.#values;
+
+  update(patch: Partial<ClientState>) {
+    let next: ClientState | undefined;
+    for (const key of Object.keys(patch) as (keyof ClientState)[]) {
+      if (same(this.#values[key], patch[key])) continue;
+      next ??= { ...this.#values };
+      Object.assign(next, { [key]: patch[key] });
+      this.#dirty.add(key);
+    }
+    if (!next) return;
+    this.#values = next;
+    for (const listener of this.#listeners) listener();
+    if (this.#synced) {
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => void this.flush(), saveDelayMs);
+    }
+  }
+
+  /** Reads the saved state after sign-in. Resolves false when the workstation cannot provide it; nothing is saved then. */
+  async load(): Promise<boolean> {
+    const generation = ++this.#generation;
+    this.#synced = false;
+    clearTimeout(this.#timer);
+    let saved: Partial<ClientState> | undefined;
+    try {
+      const response = await this.#request(clientStatePath, {
+        credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
+      });
+      if (response.ok) saved = decodeClientState(object(await response.json())?.state);
+    } catch { /* unavailable: keep the current values */ }
+    if (generation !== this.#generation || !saved) return false;
+    const next: ClientState = { ...defaultClientState, ...saved };
+    for (const key of this.#dirty) Object.assign(next, { [key]: this.#values[key] });
+    this.#values = next;
+    this.#synced = true;
+    for (const listener of this.#listeners) listener();
+    if (this.#dirty.size) void this.flush();
+    return true;
+  }
+
+  /** Saves what is pending and stops saving until the next successful load (sign-out, lost login). */
+  detach() {
+    void this.flush();
+    ++this.#generation;
+    this.#synced = false;
+  }
+
+  /** Sends the pending keys. `leaving` sends at once with `keepalive`, for a page that is being hidden or closed. */
+  flush(leaving = false): Promise<void> {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (!this.#synced || !this.#dirty.size) return this.#writes;
+    const keys = [...this.#dirty];
+    this.#dirty.clear();
+    const body = JSON.stringify(Object.fromEntries(keys.map(key => [key, this.#values[key] ?? null])));
+    const send = async () => {
+      let status = 0;
+      try {
+        status = (await this.#request(clientStatePath, {
+          method: 'PATCH', credentials: 'same-origin', redirect: 'error', keepalive: leaving,
+          headers: { 'content-type': 'application/json' }, body,
+        })).status;
+      } catch { /* network failure */ }
+      // A refused value (400/413) would fail again; any other failure is retried with the next save or load.
+      if ((status >= 200 && status < 300) || status === 400 || status === 413) return;
+      for (const key of keys) this.#dirty.add(key);
+    };
+    // Writes go out in order, so a later value of a key cannot be overtaken by an earlier one.
+    // A page being hidden cannot wait for an earlier write to finish.
+    const sent = leaving ? send() : this.#writes.then(send);
+    this.#writes = this.#writes.then(() => sent);
+    return sent;
+  }
+}
+
+/** One store per page, saved when the page is hidden or closed. */
+export function useClientState() {
+  const [store] = useState(() => new ClientStateStore());
+  const state = useSyncExternalStore(store.subscribe, store.snapshot);
+  useEffect(() => {
+    const leave = () => { void store.flush(true); };
+    const hidden = () => { if (document.visibilityState === 'hidden') leave(); };
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', hidden);
+      void store.flush();
+    };
+  }, [store]);
+  return [state, store] as const;
+}

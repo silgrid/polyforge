@@ -1,0 +1,244 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { errorText } from '../shared/contract.ts';
+import type { JobDetail, JobRow, Transport } from '../shared/contract.ts';
+import { workflowSteps } from '../shared/jobs-wire.ts';
+import { createJobAnswers, JobAnswerForm, JobAnswerHistory, mountJobAnswers } from './JobAnswer.tsx';
+import { call } from './transport.ts';
+import { candidateLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
+import type { DispatchClient } from './WorkStepPreview.tsx';
+
+type Read<T> = { revision: number } & ({ value: T; error?: never } | { value?: never; error: string });
+
+type Props = {
+  connectionKey?: string;
+  transport: Transport;
+  open: boolean;
+  onClose: () => void;
+  focusRequest?: { wi: string };
+  /** Opens the work item on the work page; the 「完整工单」 action is hidden without it. */
+  onOpenWorkItem?: (wi: string) => void;
+  /** The page's own workstation, whose model catalog the dispatch settings offer; unset for any other workstation. */
+  modelScope?: string;
+  icon: ReactNode;
+  closeIcon: ReactNode;
+  /** The shell's workspace signal: the list is read again when it changes (the panel itself stays). */
+  workspaceRevision?: number;
+};
+
+const jobKey = ({ wi, profile }: JobRow) => JSON.stringify([wi, profile]);
+
+const statusLabels = new Map([
+  ['awaiting_owner', '等待答复'], ['needs_input', '等待答复'], ['running', '运行中'], ['in_progress', '运行中'],
+  ['blocked', '已阻塞'], ['paused', '已暂停'], ['pending', '待处理'], ['queued', '排队中'],
+  ['done', '已完成'], ['completed', '已完成'], ['failed', '失败'], ['failed_gate', '门禁失败'], ['skipped', '已跳过'],
+]);
+
+const statusLabel = (status: string) => statusLabels.get(status) ?? (status || '未知');
+const displayRef = (slug: string) => slug.match(/#\d+$/)?.[0] ?? slug;
+const titleOf = (row: Pick<JobRow, 'slug' | 'goal'>) => row.goal ? `${displayRef(row.slug)} ${row.goal}` : row.slug;
+const projectOf = (slug: string) => slug.match(/^(.+)#\d+$/)?.[1];
+
+function Status({ status }: { status: string }) {
+  return <span className="jobs-status" data-status={status}>{statusLabel(status)}</span>;
+}
+
+function PaneIcon({ name }: { name: 'back' | 'next' | 'refresh' }) {
+  const paths = {
+    back: 'M13.5 8h-11m0 0 4.5-4.5M2.5 8 7 12.5',
+    next: 'M2.5 8h11m0 0L9 3.5M13.5 8 9 12.5',
+    refresh: 'M13.5 6a5.7 5.7 0 1 0 .1 3.8M13.5 2.5V6H10',
+  };
+  return <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
+}
+
+function PaneNote({ children, kind }: { children: ReactNode; kind?: 'error' | 'loading' }) {
+  return <div className="jobs-note" role={kind === 'error' ? 'alert' : kind === 'loading' ? 'status' : undefined}
+    data-kind={kind}>{children}</div>;
+}
+
+export function JobsPane({ connectionKey, transport, open, onClose, focusRequest, onOpenWorkItem, modelScope, icon, closeIcon,
+  workspaceRevision }: Props) {
+  const [opened, setOpened] = useState(open);
+  // Reopening the pane reads the dispatch settings again: they may have changed while it was closed.
+  const [openings, setOpenings] = useState(0);
+  const models = useDispatchModels(modelScope);
+  const [revision, setRevision] = useState(0);
+  const revisionRef = useRef(0);
+  const [listRead, setListRead] = useState<Read<{ rows: JobRow[]; reason?: string }>>();
+  const [selected, setSelected] = useState<JobRow>();
+  const [stepName, setStepName] = useState<string>();
+  const [detailRead, setDetailRead] = useState<Read<JobDetail> & { row: JobRow; startedAt: number }>();
+  const pane = useRef<HTMLElement>(null);
+  const answers = useMemo(() => connectionKey ? createJobAnswers(transport, connectionKey) : undefined, [connectionKey, transport]);
+  useLayoutEffect(() => { if (answers) return mountJobAnswers(pane.current, answers); }, [answers]);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const listElement = useRef<HTMLUListElement>(null);
+  const returnFocus = useRef<string | undefined>(undefined);
+  const consumedFocus = useRef<Props['focusRequest']>(undefined);
+  const shouldRead = open || opened;
+
+  useEffect(() => {
+    if (!open) return;
+    setOpened(true);
+    setOpenings(value => value + 1);
+  }, [open]);
+
+  useEffect(() => {
+    if (!connectionKey || !shouldRead) return;
+    let active = true;
+    void call(transport, 'jobs', { key: connectionKey }).then(
+      result => {
+        if (!active) return;
+        setListRead(result.jobs === null
+          ? { revision, error: result.reason ?? '' }
+          : { revision, value: { rows: result.jobs, reason: result.reason } });
+      },
+      error => { if (active) setListRead({ revision, error: errorText(error) }); },
+    );
+    return () => { active = false; };
+  }, [connectionKey, revision, shouldRead, transport, workspaceRevision]);
+
+  useEffect(() => {
+    if (!connectionKey || !selected) return;
+    let active = true;
+    const { wi, profile } = selected;
+    const startedAt = performance.now();
+    void call(transport, 'jobDetail', { key: connectionKey, wi, profile }).then(
+      value => {
+        if (!active) return;
+        setDetailRead(value?.wi === wi
+          ? { row: selected, revision, startedAt, value }
+          : { row: selected, revision, startedAt, error: '' });
+      },
+      error => { if (active) setDetailRead({ row: selected, revision, startedAt, error: errorText(error) }); },
+    );
+    return () => { active = false; };
+  }, [connectionKey, revision, selected, transport]);
+
+  const list = listRead?.revision === revision ? listRead : undefined;
+  const detail = detailRead?.revision === revision && detailRead.row === selected ? detailRead : undefined;
+  const value = detail?.value;
+  const question = value?.question;
+  const steps = value ? workflowSteps(value) : [];
+  const step = steps.find(item => item.name === (stepName ?? value?.currentStep)) ??
+    steps.find(item => item.name === value?.currentStep) ?? steps[0];
+  const questionStep = question?.step ?? value?.currentStep;
+  const hiddenQuestionStep = question && step && step.name !== questionStep &&
+    steps.some(item => item.name === questionStep) ? questionStep : undefined;
+  const showQuestion = Boolean(question && !hiddenQuestionStep);
+  const job = selected && jobKey(selected);
+  const row = list?.value?.rows.find(item => jobKey(item) === job) ?? selected;
+  const waiting = row?.status === 'needs_input' || row?.status === 'awaiting_owner';
+  const detailStatus = question && waiting && value?.status === 'running' ? row.status : value?.status ?? row?.status;
+  const refreshing = Boolean(connectionKey && (!list || (selected && !detail)));
+  const dispatch = useMemo<DispatchClient | undefined>(() => {
+    if (!connectionKey || !selected) return;
+    const { wi, profile } = selected;
+    return {
+      key: JSON.stringify([connectionKey, wi, profile]),
+      view: () => call(transport, 'jobDispatch', { key: connectionKey, wi, profile }),
+      save: (step, change) => call(transport, 'jobOverride', { key: connectionKey, wi, profile, step, change }),
+    };
+  }, [connectionKey, selected, transport]);
+
+  useEffect(() => {
+    if (!open || !focusRequest || focusRequest === consumedFocus.current || !list?.value) return;
+    const rows = list.value.rows.filter(row => row.wi === focusRequest.wi);
+    if (rows.length !== 1) return;
+    consumedFocus.current = focusRequest;
+    returnFocus.current = jobKey(rows[0]);
+    setDetailRead(undefined);
+    setStepName(undefined);
+    setSelected(rows[0]);
+  }, [open, focusRequest, list]);
+
+  useLayoutEffect(() => {
+    if (selected) {
+      backButton.current?.focus();
+    } else if (returnFocus.current) {
+      const row = Array.from(listElement.current?.querySelectorAll('button') ?? [])
+        .find(button => button.dataset.jobKey === returnFocus.current);
+      (row ?? refreshButton.current)?.focus();
+      returnFocus.current = undefined;
+    }
+  }, [selected]);
+
+  function refresh() { setRevision(++revisionRef.current); }
+
+  function select(row: JobRow | undefined) {
+    if (row) returnFocus.current = jobKey(row);
+    setDetailRead(undefined);
+    setStepName(undefined);
+    setSelected(row);
+  }
+
+  return <aside ref={pane} className="shell-sidepanel jobs-pane" aria-label="工单" hidden={!open}>
+    <header>
+      <h2>进行中的工单 {list?.value && <span className="jobs-count">{list.value.rows.length}</span>}</h2>
+      <div className="jobs-tools">
+        <button type="button" ref={refreshButton} className="shell-button shell-icon-button jobs-refresh"
+          aria-label="刷新工单" title="刷新工单" onClick={refresh} disabled={!connectionKey || refreshing}><PaneIcon name="refresh" /></button>
+        <button type="button" className="shell-button shell-icon-button" aria-label="关闭工单栏" title="关闭工单栏"
+          onClick={onClose}>{closeIcon}</button>
+      </div>
+    </header>
+    {!connectionKey ? <PaneNote>尚未连接工作站</PaneNote> : selected ? <>
+      <div className="jobs-body">
+        <div className="jobs-detail">
+          <button type="button" ref={backButton} className="shell-button jobs-link jobs-back" onClick={() => select(undefined)}>
+            <PaneIcon name="back" />返回列表
+          </button>
+          <h3>{titleOf({ slug: value?.slug ?? selected.slug, goal: row?.goal })}</h3>
+          <div className="jobs-detail-meta">
+            <Status status={detailStatus ?? selected.status} />
+            {onOpenWorkItem && <button type="button" className="shell-button jobs-link" onClick={() => onOpenWorkItem(selected.wi)}>
+              <PaneIcon name="next" />完整工单
+            </button>}
+          </div>
+          {!detail ? <PaneNote kind="loading">正在读取工单详情…</PaneNote>
+            : detail.error !== undefined ? <PaneNote kind="error">
+              <p>无法读取工单详情</p>{detail.error && <p>{detail.error}</p>}
+            </PaneNote> : steps.length ? <StepProgress detail={detail.value} selected={step?.name} onSelect={setStepName}
+              hiddenQuestionStep={hiddenQuestionStep} dispatch={dispatch} models={models} refresh={revision + openings} variant="pane" />
+              : <PaneNote>暂无步骤记录</PaneNote>}
+          <details className="jobs-meta">
+            <summary>工单信息</summary>
+            <dl className="jobs-fields">
+              <dt>工单</dt><dd>{value?.slug ?? selected.slug}</dd>
+              <dt>Cell</dt><dd>{selected.profile}</dd>
+              {value?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(value.currentStep)}</dd></>}
+              {row?.model && <><dt>当前派发</dt><dd>{candidateLabel(row.model)}</dd></>}
+              {value && value.status !== detailStatus && <><dt>工作流状态</dt><dd>{statusLabel(value.status)}</dd></>}
+              {row?.goal && <><dt>目标</dt><dd>{row.goal}</dd></>}
+            </dl>
+          </details>
+          <JobAnswerHistory answers={answers} target={selected} question={question} />
+        </div>
+      </div>
+      {showQuestion && question && detail && answers && <JobAnswerForm answers={answers} target={selected} question={question}
+        readStartedAt={detail.startedAt} enabled={open} canSubmit={() => revision === revisionRef.current}
+        onResult={result => { if (result.kind === 'changed') refresh(); }} />}
+    </> : <div className="jobs-body">
+      {!list ? <PaneNote kind="loading">正在读取工单列表…</PaneNote>
+        : list.error !== undefined ? <PaneNote kind="error">
+          <p>无法读取工单列表</p>{list.error && <p>{list.error}</p>}
+        </PaneNote> : list.value.rows.length === 0 ? <PaneNote>暂无活动工单</PaneNote>
+          : <>
+            {list.value.reason && <PaneNote kind="loading">{list.value.reason}</PaneNote>}
+            <ul ref={listElement} className="jobs-list">{list.value.rows.map(row => <li key={jobKey(row)}>
+              <button type="button" className="jobs-row" data-job-key={jobKey(row)} aria-label={`${row.slug} ${row.goal ?? ''}`.trim()}
+                onClick={() => select(row)}>
+                <span className="jobs-row-icon" data-status={row.status} data-question={row.question ? 'true' : undefined}>{icon}</span>
+                <span className="jobs-row-title"><span>{titleOf(row)}</span>
+                  <small>{[row.project ?? projectOf(row.slug), row.currentStep && stepLabel(row.currentStep), row.question].filter(Boolean).join(' · ')}</small>
+                </span>
+                <Status status={row.status} />
+              </button>
+            </li>)}</ul>
+          </>}
+    </div>}
+  </aside>;
+}

@@ -1,0 +1,294 @@
+import type {
+  JobAnswerResult, JobCandidate, JobContext, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
+  JobQuestion, JobReplyReceipt, JobRow, Output,
+} from './contract.ts';
+import { record } from './wire.ts';
+
+export const validWorkItem = (value: unknown): value is string => typeof value === 'string' && /^wi_[A-Za-z0-9]{1,64}$/.test(value);
+export const validProfile = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(value);
+const line = (value: unknown, max = 256): value is string =>
+  typeof value === 'string' && value.length <= max && value.trim() !== '' && !/[\u0000-\u001f\u007f]/.test(value);
+const words = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value.length <= max && value.trim() !== '' && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
+export const validOwnerText = (value: unknown): value is string => words(value, 16_000);
+const isoTime = (value: unknown): value is string => typeof value === 'string' &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+export const validStep = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(value);
+
+/** pf's closed harness set and the efforts each accepts (internal/common/harness). */
+export const harnessEfforts: Readonly<Record<JobCandidate['harness'], readonly string[]>> = {
+  pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+};
+const modelId = /^[A-Za-z0-9][A-Za-z0-9._/@+:-]{0,199}$/;
+
+/** Parse `<harness>:<model>[:<effort>]` the way pf does: a trailing word of the harness's effort set is the effort. */
+export function parseCandidate(value: string): JobCandidate | undefined {
+  const [harness, ...rest] = value.trim().split(':');
+  if (harness !== 'pi' && harness !== 'claude') return;
+  let model = rest.join(':');
+  let effort: string | undefined;
+  const last = rest.at(-1);
+  if (rest.length > 1 && last && harnessEfforts.pi.includes(last)) {
+    if (!harnessEfforts[harness].includes(last)) return;
+    effort = last;
+    model = rest.slice(0, -1).join(':');
+  }
+  return validCandidate({ harness, model, ...(effort ? { effort } : {}) }) ? { harness, model, ...(effort ? { effort } : {}) } : undefined;
+}
+
+export function validCandidate(value: unknown): value is JobCandidate {
+  const { harness, model, effort, ...rest } = record(value);
+  return (harness === 'pi' || harness === 'claude') && typeof model === 'string' && modelId.test(model) && !Object.keys(rest).length &&
+    !(model.includes(':') && harnessEfforts.pi.includes(model.slice(model.lastIndexOf(':') + 1))) &&
+    (effort === undefined || (typeof effort === 'string' && harnessEfforts[harness].includes(effort)));
+}
+
+export function jobContext(value: unknown): JobContext | undefined {
+  const { tokens, window, percent, model } = record(value);
+  const counted = (number: unknown): number is number => typeof number === 'number' && Number.isSafeInteger(number) && number >= 0;
+  const context: JobContext = {
+    ...(counted(tokens) ? { tokens } : {}), ...(counted(window) && window > 0 ? { window } : {}),
+    ...(typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 ? { percent } : {}),
+    ...(line(model) ? { model } : {}),
+  };
+  return context.tokens !== undefined || context.window !== undefined || context.model ? context : undefined;
+}
+
+/** The lane's declared steps in order, each with its recorded status (`pending` before it starts). */
+export function workflowSteps(detail: JobDetail): JobDetail['steps'] {
+  const steps = new Map<string, JobDetail['steps'][number]>();
+  for (const { id } of detail.declaredSteps ?? []) steps.set(id, { name: id, status: 'pending' });
+  for (const step of detail.steps) steps.set(step.name, step);
+  return [...steps.values()];
+}
+
+/**
+ * `GET /api/polyforge/cards`: the active jobs of every Cell in scope. Cells that could not be read are named by
+ * `unavailable` or `error`; the rows of the others still count.
+ */
+export function jobList(data: Record<string, unknown>): Output<'jobs'> {
+  const failure = [data.unavailable, data.error].find((value): value is string => words(value, 2_000));
+  if (!Array.isArray(data.cards)) {
+    return { jobs: null, reason: failure ?? (data.pfPresent === false ? '工作站未安装 Polyforge。' : '工作站的 Polyforge 工单列表读取失败。') };
+  }
+  if (data.pfPresent !== true) return { jobs: null, reason: '工作站的 Polyforge 工单列表读取失败。' };
+  const rows = new Map<string, JobRow | null>();
+  let ignored = false;
+  for (const value of data.cards) {
+    const card = record(value);
+    const { wi, slug, profile, project, status } = record(card.job);
+    // A row without its Cell cannot be answered or opened: it is hidden, never guessed.
+    if (!validWorkItem(wi) || !validProfile(profile) || !line(slug, 512) || !line(status, 64)) {
+      ignored = true;
+      continue;
+    }
+    const key = `${profile}/${wi}`;
+    if (rows.has(key)) {
+      rows.set(key, null);
+      ignored = true;
+      continue;
+    }
+    const context = jobContext(card.context);
+    rows.set(key, { wi, slug, profile, status,
+      ...(line(project, 128) ? { project } : {}),
+      ...(words(card.goal, 16_000) ? { goal: card.goal } : {}),
+      ...(line(card.currentStep) ? { currentStep: card.currentStep } : {}),
+      ...(line(card.question, 512) ? { question: card.question } : {}),
+      ...(line(card.model) ? { model: card.model } : {}),
+      ...(context ? { context } : {}),
+    });
+  }
+  const jobs = [...rows.values()].filter(row => row !== null);
+  const notes = [failure, ignored ? '有工单的 Cell 或标识无法确认，已隐藏这些工单。' : undefined].filter(Boolean);
+  if (!notes.length) return { jobs };
+  return { jobs: jobs.length ? jobs : null, reason: notes.join(' ') };
+}
+
+/** `GET /api/polyforge/running`: a count, or null when the workstation reports it cannot read its jobs. */
+export function runningCount(data: Record<string, unknown>): number | null {
+  const { running } = data;
+  return typeof running === 'number' && Number.isSafeInteger(running) && running >= 0 ? running : null;
+}
+
+export function jobQuestion(value: unknown): JobQuestion | null {
+  const { id, question, step, askedAt } = record(value);
+  if (typeof id !== 'string' || !/^[A-Za-z0-9._:#-]{1,80}$/.test(id) || !words(question, 8192)) return null;
+  if ((step !== undefined && !line(step)) || (askedAt !== undefined && !line(askedAt, 80))) return null;
+  return { id, question, ...(step !== undefined ? { step } : {}), ...(askedAt !== undefined ? { askedAt } : {}) };
+}
+
+export function jobDetail(data: Record<string, unknown>, wi: string, profile: string): JobDetail | null {
+  const status = record(data.status);
+  const { slug, workflowStatus, currentStep, pendingQuestion } = status;
+  if (data.error !== undefined || status.wi !== wi || (status.profile !== undefined && status.profile !== profile) ||
+      status.lockOnly === true || !line(slug, 512) || !line(workflowStatus, 64) || !Array.isArray(status.steps) ||
+      (currentStep !== undefined && !line(currentStep))) return null;
+  const steps: JobDetail['steps'] = [];
+  for (const step of status.steps) {
+    const { name, status } = record(step);
+    if (!line(name) || !line(status, 64)) return null;
+    steps.push({ name, status });
+  }
+  const question = pendingQuestion === undefined ? undefined : jobQuestion(pendingQuestion);
+  if (question === null) return null;
+  // The display facts below are optional: an unreadable entry is dropped, never a reason to refuse the detail.
+  const declaredSteps = Array.isArray(status.declared_steps) ? status.declared_steps.slice(0, 200).flatMap(value => {
+    const { id, skippable } = record(value);
+    return line(id) ? [{ id, skippable: skippable === true }] : [];
+  }) : [];
+  const events = Array.isArray(status.events) ? status.events.slice(-40).flatMap(value => {
+    const { at, kind, step } = record(value);
+    return isoTime(at) && line(kind, 128) ? [{ at, kind, ...(line(step) ? { step } : {}) }] : [];
+  }) : [];
+  const replyReceipts = Array.isArray(status.replyReceipts) ? status.replyReceipts.slice(-40).flatMap((value): JobReplyReceipt[] => {
+    const { step, askedAt, recordedAt, deliveredAt } = record(value);
+    return line(step) && isoTime(askedAt) && isoTime(recordedAt) && (deliveredAt === undefined || isoTime(deliveredAt))
+      ? [{ step, askedAt, recordedAt, ...(deliveredAt ? { deliveredAt } : {}) }] : [];
+  }) : [];
+  const context = jobContext(status.context);
+  return { wi, slug, status: workflowStatus, ...(currentStep !== undefined ? { currentStep } : {}), steps, ...(question ? { question } : {}),
+    ...(declaredSteps.length ? { declaredSteps } : {}), ...(events.length ? { events } : {}),
+    ...(replyReceipts.length ? { replyReceipts } : {}), ...(context ? { context } : {}),
+    ...(isoTime(status.updatedAt) ? { updatedAt: status.updatedAt } : {}) };
+}
+
+function dispatchStep(value: unknown): JobDispatchStep | undefined {
+  const { id, status, skippable, canOverrideModels, models, skip, tier, effective, source, modelOverrideReason, pending } = record(value);
+  const chain = (list: unknown): list is string[] => Array.isArray(list) && list.length <= 16 && list.every(item => line(item));
+  if (!validStep(id) || (status !== undefined && !line(status, 64)) || (models !== undefined && !chain(models)) ||
+      (effective !== undefined && !chain(effective)) || (skip !== undefined && typeof skip !== 'boolean')) return;
+  return { id, skippable: skippable === true, canOverrideModels: canOverrideModels === true,
+    ...(status !== undefined ? { status } : {}), ...(models !== undefined ? { models } : {}), ...(skip !== undefined ? { skip } : {}),
+    ...(line(tier, 64) ? { tier } : {}), ...(effective !== undefined ? { effective } : {}), ...(line(source) ? { source } : {}),
+    ...(line(modelOverrideReason, 1024) ? { modelOverrideReason } : {}), ...(pending === true ? { pending } : {}) };
+}
+
+export function jobDispatchView(data: Record<string, unknown>, wi: string): JobDispatchView | null {
+  const view = record(data.view);
+  if (view.wi !== wi || !line(view.posture, 64) || !Array.isArray(view.steps)) return null;
+  const steps = view.steps.slice(0, 200).map(dispatchStep);
+  if (steps.some(step => !step)) return null;
+  return { wi, posture: view.posture, steps: steps as JobDispatchStep[] };
+}
+
+export function jobDispatchResult(data: Record<string, unknown>): JobDispatchResult | null {
+  const result = record(data.result);
+  const step = dispatchStep(result.step);
+  if (data.ok !== true || typeof result.changed !== 'boolean' || !line(result.posture, 64) || !step) return null;
+  return { changed: result.changed, posture: result.posture, published: result.published === true, step,
+    ...(line(result.note, 1024) ? { note: result.note } : {}) };
+}
+
+/** A change sent to pf override: one action, models only for the `models` action. */
+export function jobDispatchChange(value: unknown): JobDispatchChange {
+  const { action, models, ...rest } = record(value);
+  if (Object.keys(rest).length) throw new Error('派发设置参数无效。');
+  if ((action === 'skip' || action === 'unskip' || action === 'clear-models') && models === undefined) return { action };
+  if (action === 'models' && Array.isArray(models) && models.length >= 1 && models.length <= 8 && models.every(validCandidate)) {
+    return { action, models };
+  }
+  throw new Error('派发设置参数无效。');
+}
+
+export function jobAck(data: Record<string, unknown>): Extract<JobAnswerResult, { kind: 'ack' }> | null {
+  const { kind, at, askAt, step, disposition, delivered } = record(data.ack);
+  // Pi Web substitutes { kind: 'message', delivered: false } for unreadable pf output.
+  if (data.ok !== true || (kind !== 'reply' && kind !== 'message') || typeof at !== 'string' ||
+      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(at) || !Number.isFinite(Date.parse(at))) return null;
+  if ((askAt !== undefined && !line(askAt, 80)) || (step !== undefined && !line(step)) ||
+      (disposition !== undefined && !line(disposition, 64)) || (delivered !== undefined && typeof delivered !== 'boolean')) return null;
+  return { kind: 'ack', ack: { kind, at,
+    ...(askAt !== undefined ? { askAt } : {}), ...(step !== undefined ? { step } : {}),
+    ...(disposition !== undefined ? { disposition } : {}), ...(delivered !== undefined ? { delivered } : {}),
+  } };
+}
+
+/**
+ * A refused answer: the workstation marks `outcome: 'refused'` when nothing was recorded (pf's typed refusal, a work item
+ * missing or out of scope, an unregistered workspace) and words why. Any other failure leaves the outcome unknown.
+ */
+export function jobRefusal(data: Record<string, unknown>): string | undefined {
+  const { error } = data;
+  return data.ok === false && data.outcome === 'refused' && words(error, 2_000) ? error : undefined;
+}
+
+/** One dispatch of a work item's step agent, as `pf watch --transcript` indexes them (polyforge#287). */
+export type TranscriptDispatch = {
+  spawn: number; step: string; harness: string;
+  /** Absent on journal lines written before pf recorded rounds. */
+  round?: number;
+  startedAt?: string; resume?: boolean;
+  /** The work item's current dispatch with its step process alive: more entries may follow. */
+  running?: boolean;
+  /** This machine cannot read the dispatch's record. */
+  missing?: boolean;
+};
+export type TranscriptRole = 'user' | 'assistant' | 'tool' | 'system';
+export type TranscriptKind = 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'error' | 'compaction';
+/** One timeline entry. `tool_call` carries its arguments in `input`; the other kinds carry `text`. */
+export type TranscriptEntry = {
+  seq: number; spawn: number; role: TranscriptRole; kind: TranscriptKind; at?: string;
+  text?: string; tool?: string; toolCallId?: string; input?: string; isError?: boolean;
+  /** pf cut `text` or `input`; `fullChars` is the original length in code points. */
+  truncated?: boolean; fullChars?: number;
+};
+export type TranscriptPage = {
+  dispatches: TranscriptDispatch[];
+  /** pf's resolved selection: a step's round, or the one dispatch `spawn` names. */
+  selection: { step?: string; round?: number; spawn?: number; spawns: number[] };
+  entries: TranscriptEntry[];
+  total: number;
+  /** The `seq` to ask for the next page or, while a dispatch runs, the next increment. */
+  nextAfter: number;
+  more: boolean;
+};
+/** A page, or the reason the workstation cannot read this work item's step records. */
+export type TranscriptRead = { page: TranscriptPage; unavailable?: never } | { page?: never; unavailable: string };
+
+const transcriptRoles = new Set<unknown>(['user', 'assistant', 'tool', 'system']);
+const transcriptKinds = new Set<unknown>(['text', 'thinking', 'tool_call', 'tool_result', 'error', 'compaction']);
+const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const longText = (value: unknown): value is string => typeof value === 'string' && value.length <= 300_000;
+
+function transcriptDispatch(value: unknown): TranscriptDispatch | undefined {
+  const { spawn, step, harness, round, started_at, resume, running, missing } = record(value);
+  if (!count(spawn) || !line(step) || !line(harness, 64) || (round !== undefined && !count(round))) return;
+  return { spawn, step, harness, ...(round !== undefined ? { round } : {}), ...(isoTime(started_at) ? { startedAt: started_at } : {}),
+    ...(resume === true ? { resume } : {}), ...(running === true ? { running } : {}), ...(missing === true ? { missing } : {}) };
+}
+
+function transcriptEntry(value: unknown): TranscriptEntry | undefined {
+  const { seq, spawn, role, kind, at, text, tool, tool_call_id, input, is_error, truncated, full_chars } = record(value);
+  if (!count(seq) || !seq || !count(spawn) || !transcriptRoles.has(role) || !transcriptKinds.has(kind) ||
+      (text !== undefined && !longText(text)) || (input !== undefined && !longText(input))) return;
+  return { seq, spawn, role: role as TranscriptRole, kind: kind as TranscriptKind,
+    ...(typeof at === 'string' && Number.isFinite(Date.parse(at)) ? { at } : {}),
+    ...(text !== undefined ? { text } : {}), ...(line(tool) ? { tool } : {}), ...(line(tool_call_id, 512) ? { toolCallId: tool_call_id } : {}),
+    ...(input !== undefined ? { input } : {}), ...(is_error === true ? { isError: true } : {}),
+    ...(truncated === true ? { truncated: true, ...(count(full_chars) ? { fullChars: full_chars } : {}) } : {}) };
+}
+
+/**
+ * `GET /api/polyforge/transcript`: `{ transcript }` carries pf's answer as is, `{ transcript: null, unavailable }` the reason
+ * pf could not read it. Null for anything else, including a page of another work item.
+ */
+export function jobTranscript(data: Record<string, unknown>, wi: string): TranscriptRead | null {
+  // The workstation words why, e.g. no step record of the work item on this machine.
+  if (data.transcript === null) return words(data.unavailable, 2_000) ? { unavailable: data.unavailable } : null;
+  const { work_item, dispatches, selection, entries, total, next_after, more } = record(data.transcript);
+  const { step, round, spawn, spawns } = record(selection);
+  if ((work_item !== undefined && work_item !== wi) || !Array.isArray(dispatches) || !Array.isArray(entries) ||
+      !Array.isArray(spawns) || !spawns.every(count) || !count(total) || !count(next_after) || typeof more !== 'boolean' ||
+      (step !== undefined && !line(step)) || (round !== undefined && !count(round)) || (spawn !== undefined && !count(spawn))) return null;
+  const rows = dispatches.slice(0, 1000).map(transcriptDispatch);
+  if (rows.some(row => !row)) return null;
+  // An entry this client cannot read is left out; the cursor still moves past it.
+  const timeline = entries.flatMap(value => transcriptEntry(value) ?? []);
+  return { page: {
+    dispatches: rows as TranscriptDispatch[],
+    selection: { ...(step !== undefined ? { step } : {}), ...(round !== undefined ? { round } : {}),
+      ...(spawn !== undefined ? { spawn } : {}), spawns: spawns as number[] },
+    entries: timeline, total, nextAfter: next_after, more,
+  } };
+}

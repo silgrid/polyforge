@@ -1,0 +1,85 @@
+.session-picker-group .session-option-anchor {
+  min-width: 0;
+}
+
+.session-picker-group .session-option-anchor + .session-option-anchor {
+  border-inline-start: 1px solid var(--session-line);
+}
+
+.session-view .session-option-anchor > .session-chip {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.session-option-anchor:first-child > .session-chip {
+  justify-content: space-between;
+  width: clamp(90px, 30cqw, 155px);
+}
+
+.session-option-anchor > .session-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-option-anchor > .session-chip svg { flex: none; }
+
+.session-view .session-option-anchor > .session-chip:disabled {
+  opacity: 1;
+  color: var(--session-muted);
+}
+
+.session-option-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--session-line);
+  border-radius: 7px;
+  background: var(--session-surface);
+  color: var(--session-dim);
+  box-shadow: 0 4px 15px #0003;
+  font-size: 12px;
+}
+
+.session-option-heading, .session-option-menu > p {
+  margin: 0;
+  padding: 6px 7px;
+  color: var(--session-muted);
+}
+
+.session-option-heading { font-size: 11px; }
+
+.session-view .session-option-menu [role='option'] {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.session-option-menu small {
+  display: block;
+  color: var(--session-muted);
+}
+
+.session-view .session-option-menu [role='option']:is(:hover, :focus-visible, [aria-selected='true']) {
+  background: color-mix(in srgb, var(--session-blue) 10%, var(--session-surface));
+  color: var(--session-blue);
+}
+
+@container (max-width: 390px) {
+  .session-option-anchor:first-child > .session-chip { width: clamp(68px, 25cqw, 95px); }
+}

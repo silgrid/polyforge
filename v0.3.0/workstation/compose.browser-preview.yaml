@@ -1,0 +1,19 @@
+name: polyforge-286-preview
+
+services:
+  station:
+    image: ${PF_STATION_PREVIEW_IMAGE:-polyforge-workstation-browser:286-preview}
+    pull_policy: never
+    init: true
+    ports:
+      - "127.0.0.1:${PF_STATION_PREVIEW_PORT:-30142}:30141"
+    environment:
+      PF_STATION_ORIGIN: ${PF_STATION_ORIGIN:?Set the HTTPS preview origin in the preview env file}
+      PF_STATION_PASSWORD: ${PF_STATION_PASSWORD:?Set PF_STATION_PASSWORD in the preview env file}
+    volumes:
+      - state:/var/lib/polyforge/station
+      - workspace:/workspace
+
+volumes:
+  state:
+  workspace:

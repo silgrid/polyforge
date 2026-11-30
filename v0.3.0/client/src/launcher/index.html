@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>Polyforge Client</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <section id="startup" hidden>
+        <h1 id="startup-title">客户端初始化中</h1>
+        <progress aria-labelledby="startup-title"></progress>
+      </section>
+      <section id="connection" hidden>
+        <h1>连接工作站</h1>
+        <form>
+          <label for="address">工作站地址</label>
+          <input id="address" name="address" type="url" placeholder="https://workstation.example.com" required />
+          <div class="actions">
+            <button type="submit">连接</button>
+          </div>
+        </form>
+        <div id="local-controls">
+          <button type="button" id="local" aria-describedby="local-requirements" disabled>本地工作站</button>
+          <p id="local-requirements">正在检查 Kiri 种子资源…</p>
+        </div>
+        <button type="button" id="cancel" hidden>取消连接</button>
+      </section>
+      <p role="status" id="status"></p>
+      <button type="button" id="retry" hidden>重试</button>
+    </main>
+    <script type="module" src="./index.ts"></script>
+  </body>
+</html>

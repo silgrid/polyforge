@@ -1,0 +1,78 @@
+.session-view .session-permission {
+  border-color: var(--session-line);
+  white-space: nowrap;
+}
+
+.session-view .session-permission:not(:disabled):is(:hover, [aria-expanded='true']) {
+  background: var(--session-blue-bg);
+}
+
+.session-permission .session-icon { flex: none; }
+
+.session-permission-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--session-line);
+  border-radius: 8px;
+  background: var(--session-surface);
+  color: var(--session-text);
+  box-shadow: 0 4px 15px #0003;
+}
+
+.session-permission-heading {
+  padding: 5px 7px;
+  color: var(--session-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.session-view .session-permission-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.session-view .session-permission-menu button[aria-checked='true'] { color: var(--session-blue); }
+.session-view .session-permission-menu button:is(:hover, :focus-visible) { background: var(--session-blue-bg); }
+
+.session-permission-menu small {
+  display: block;
+  color: var(--session-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.session-permission-menu em {
+  margin-inline-start: 6px;
+  color: var(--session-muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.session-permission-note {
+  margin: 0 7px 4px;
+  color: var(--session-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 390px) {
+  .session-view .session-permission[aria-haspopup='menu'] { min-width: 32px; border-color: transparent; }
+  .session-permission[aria-haspopup='menu'] > span { display: none; }
+}

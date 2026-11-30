@@ -1,0 +1,244 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+
+async function* lines(input) {
+  let buffer = '';
+  for await (const chunk of input.setEncoding('utf8')) {
+    const records = (buffer + chunk).split('\n');
+    buffer = records.pop();
+    yield* records;
+  }
+}
+
+const args = process.argv.slice(2);
+assert.equal(process.env.PF_STATION_PASSWORD, undefined);
+assert.equal(process.env.PI_WEB_PASSWORD, undefined);
+if (args.includes('--version')) {
+  console.log('1.4.0');
+  process.exit(0);
+}
+if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
+  const configDirs = ['PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR'].filter(name => Object.hasOwn(process.env, name));
+  appendFileSync(process.env.PF_STATION_PI_FIXTURE_ARGS, `${JSON.stringify({ args, configDirs })}\n`);
+}
+const arg = flag => args[args.indexOf(flag) + 1];
+assert.equal(arg('--mode'), 'rpc');
+assert.ok(args.includes('--no-approve') && args.includes('--no-mcp'));
+const isCatalog = args.includes('--no-session');
+const stateDir = isCatalog ? process.cwd() : arg('--session-dir');
+const sessionId = isCatalog ? undefined : arg('--session-id');
+const namedSessionFile = join(stateDir, `${sessionId}.jsonl`);
+const sessionFile = existsSync(namedSessionFile) ? namedSessionFile : join(stateDir, 'native.jsonl');
+let leaf = null;
+if (process.env.PF_STATION_PI_FIXTURE_TRANSCRIPT && existsSync(sessionFile)) {
+  const last = readFileSync(sessionFile, 'utf8').trim().split('\n').slice(1).at(-1);
+  if (last) leaf = JSON.parse(last).id;
+}
+
+function persistMessage(role, content) {
+  if (!process.env.PF_STATION_PI_FIXTURE_TRANSCRIPT) return;
+  const timestamp = new Date().toISOString();
+  const header = { type: 'session', version: 3, id: sessionId, timestamp, cwd: process.cwd() };
+  if (!existsSync(sessionFile)) appendFileSync(sessionFile, JSON.stringify(header) + '\n', { mode: 0o600 });
+  const id = randomBytes(4).toString('hex');
+  const entry = { type: 'message', id, parentId: leaf, timestamp, message: { role, content, timestamp: Date.now() } };
+  appendFileSync(sessionFile, JSON.stringify(entry) + '\n');
+  leaf = id;
+}
+
+const send = event => process.stdout.write(JSON.stringify(event) + '\r\n');
+const models = [
+  { provider: 'fixture', id: 'pi-standard', name: 'Pi Standard', reasoning: true, thinkingLevelMap: { xhigh: 'extra' } },
+  { provider: 'fixture', id: 'pi-fast', name: 'Pi Fast', reasoning: false },
+  { provider: 'second-fixture', id: 'pi-standard', name: 'Pi Standard on another provider', reasoning: true },
+];
+let model = models[0];
+let thinkingLevel = 'medium';
+let holding = false;
+let browserQueue;
+let steerId;
+// Pi omits contextUsage until a model has answered; the fixture reports it after 'report usage'.
+let contextUsage;
+for await (const line of lines(process.stdin)) {
+  const command = JSON.parse(line);
+  const respond = (data, error) => send({
+    id: command.id, type: 'response', command: command.type, success: error === undefined, data, error,
+  });
+  if (isCatalog) assert.ok(['get_state', 'get_available_models'].includes(command.type));
+  switch (command.type) {
+    case 'get_state':
+      respond({ sessionId, sessionFile: basename(process.cwd()) === 'wrong' ? join(process.cwd(), 'native.jsonl') : sessionFile,
+        model, thinkingLevel, isStreaming: holding });
+      break;
+    case 'get_available_models': respond({ models }); break;
+    case 'set_model': {
+      const next = models.find(candidate => command.provider === candidate.provider && command.modelId === candidate.id);
+      if (!next || holding) { respond(undefined, 'Model refused'); break; }
+      model = next;
+      thinkingLevel = model.reasoning ? 'medium' : 'off';
+      respond(model);
+      break;
+    }
+    case 'get_available_thinking_levels':
+      respond({ levels: model.reasoning ? ['off', 'minimal', 'low', 'medium', 'high', ...(model.thinkingLevelMap ? ['xhigh'] : [])] : ['off'] });
+      break;
+    case 'set_thinking_level':
+      // Simulate a runtime capability narrower than the offline catalog.
+      thinkingLevel = !model.reasoning ? 'off' : command.level === 'xhigh' ? 'high' : command.level;
+      respond();
+      break;
+    case 'prompt': {
+      if (command.message === 'handled before native run') {
+        // Submit both the handled acknowledgement and the unrelated run in one stdout write.
+        process.stdout.write([
+          { id: command.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'handled' } },
+          { type: 'agent_start' },
+          { type: 'agent_end' },
+          { type: 'agent_settled', aborted: false },
+        ].map(event => JSON.stringify(event) + '\r\n').join(''));
+        break;
+      }
+      if (command.message === 'browser-queue') {
+        browserQueue = { steering: [], followUp: [] };
+        holding = true;
+        send({ type: 'agent_start' });
+        persistMessage('user', command.message);
+        send({ type: 'message_end', message: { role: 'user', content: command.message } });
+        respond({ disposition: 'started' });
+        break;
+      }
+      if (command.message === 'hold before agent_start') {
+        holding = true;
+        respond({ disposition: 'started' });
+        break;
+      }
+      if (command.message === 'settle normally before abort') {
+        send({ type: 'agent_start' });
+        send({ type: 'agent_end' });
+        send({ type: 'agent_settled', aborted: false });
+        respond({ disposition: 'started' });
+        break;
+      }
+      if (command.message === 'exit') {
+        process.stderr.write('fixture child failed\n');
+        process.exit(11);
+      }
+      if (command.message === 'malformed') {
+        process.stdout.write('not-json\n');
+        break;
+      }
+      if (command.message === 'refuse') {
+        respond(undefined, 'fixture prompt refused');
+        break;
+      }
+      if (command.message === 'report usage') {
+        contextUsage = { tokens: 4321.4, contextWindow: 200000, percent: 2.16 };
+        send({ type: 'agent_start' });
+        send({ type: 'agent_end' });
+        send({ type: 'agent_settled', aborted: false });
+        respond({ disposition: 'started' });
+        break;
+      }
+      if (command.message === 'edit sequence') {
+        const edit = { toolCallId: 'pi-edit-1', toolName: 'edit' };
+        const write = { toolCallId: 'pi-write-1', toolName: 'write' };
+        const failed = { toolCallId: 'pi-write-2', toolName: 'write' };
+        const patch = '--- notes.md\n+++ notes.md\n@@ -1,2 +1,2 @@\n # Notes\n-old line\n+new line\n';
+        send({ type: 'agent_start' });
+        send({ type: 'tool_execution_start', ...edit, args: { path: 'notes.md', edits: [{ oldText: 'old line', newText: 'new line' }] } });
+        send({ type: 'tool_execution_end', ...edit, isError: false, result: {
+          content: [{ type: 'text', text: 'Successfully replaced 1 block(s) in notes.md.' }], details: { diff: 'display only', patch },
+        } });
+        send({ type: 'tool_execution_start', ...write, args: { path: 'new.md', content: 'first\nsecond\n' } });
+        send({ type: 'tool_execution_end', ...write, isError: false, result: { content: [{ type: 'text', text: 'Wrote new.md' }] } });
+        send({ type: 'tool_execution_start', ...failed, args: { path: 'denied.md', content: 'never' } });
+        send({ type: 'tool_execution_end', ...failed, isError: true, result: { content: [{ type: 'text', text: 'EACCES' }] } });
+        send({ type: 'agent_end' });
+        send({ type: 'agent_settled', aborted: false });
+        respond({ disposition: 'started' });
+        break;
+      }
+      if (command.message === 'tool sequence') {
+        const a = { toolCallId: 'pi-read-1', toolName: 'read' };
+        const b = { toolCallId: 'pi-read-2', toolName: 'read' };
+        const missing = { toolCallId: 'pi-incomplete', toolName: 'grep' };
+        const oversized = { content: [{ type: 'text', text: '🧰\n"'.repeat(5000) }] };
+        send({ type: 'agent_start' });
+        send({ type: 'tool_execution_start', ...a, args: { path: 'fixture-a.txt' } });
+        send({ type: 'tool_execution_start', ...b, args: { path: 'fixture-b.txt' } });
+        send({ type: 'tool_execution_update', ...a, partialResult: oversized });
+        send({ type: 'tool_execution_end', ...b, result: { content: [{ type: 'text', text: 'not found' }] }, isError: true });
+        send({ type: 'tool_execution_end', ...a, result: oversized, isError: false });
+        send({ type: 'tool_execution_start', ...missing, args: { pattern: 'fixture' } });
+        send({ type: 'agent_end' });
+        send({ type: 'agent_settled', aborted: true });
+        respond({ disposition: 'started' });
+        break;
+      }
+      // One rapid run completes before the acceptance response. Split stdout in
+      // the middle of a UTF-8 character and include a JSON-safe line separator.
+      send({ id: 'unmatched', type: 'response', command: 'prompt', success: false });
+      send({ type: 'agent_start' });
+      persistMessage('user', command.message);
+      const bytes = Buffer.from(JSON.stringify({ type: 'message_end', message: { role: 'user', content: command.message } }) + '\n');
+      const cut = bytes.indexOf(Buffer.from('你')) + 1;
+      process.stdout.write(bytes.subarray(0, cut));
+      await new Promise(done => setTimeout(done, 10));
+      process.stdout.write(bytes.subarray(cut));
+      send({ type: 'agent_end' });
+      send({ type: 'agent_settled', aborted: false });
+      respond({ disposition: 'started' });
+      break;
+    }
+    case 'steer':
+      assert.ok(holding);
+      if (browserQueue) {
+        browserQueue.steering.push(command.message);
+        send({ type: 'queue_update', ...browserQueue });
+        respond({ disposition: 'queued' });
+        break;
+      }
+      assert.equal(command.message, 'steering');
+      assert.deepEqual(command.images, [{ type: 'image', data: 'aW1hZ2U=', mimeType: 'image/png' }]);
+      steerId = command.id;
+      send({ id: 'unmatched', type: 'response', command: 'steer', success: true, data: { disposition: 'queued' } });
+      send({ type: 'queue_update', steering: ['steering'], followUp: [] });
+      break;
+    case 'follow_up':
+      assert.ok(holding);
+      if (browserQueue) {
+        browserQueue.followUp.push(command.message);
+        send({ type: 'queue_update', ...browserQueue });
+        respond({ disposition: 'queued' });
+        break;
+      }
+      assert.equal(command.message, 'refused follow-up');
+      assert.equal(command.images, undefined);
+      assert.ok(steerId && steerId !== command.id);
+      respond(undefined, 'fixture follow-up refused');
+      send({ id: steerId, type: 'response', command: 'steer', success: true, data: { disposition: 'queued' } });
+      break;
+    case 'get_session_stats':
+      respond({ sessionId, sessionFile, totalMessages: 0, ...(contextUsage ? { contextUsage } : {}) });
+      break;
+    case 'clear_queue':
+      send({ type: 'queue_update', steering: [], followUp: [] });
+      respond({ steering: [], followUp: [] });
+      break;
+    case 'abort':
+      if (holding) {
+        holding = false;
+        if (!browserQueue) send({ type: 'agent_start' });
+        browserQueue = undefined;
+        send({ type: 'agent_end' });
+        send({ type: 'agent_settled', aborted: true });
+      }
+      respond();
+      break;
+    default:
+      throw new Error(`Unexpected fixture command ${command.type}`);
+  }
+}

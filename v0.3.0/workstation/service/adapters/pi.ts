@@ -1,0 +1,569 @@
+import { execFile, spawn } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
+import { label, piEfforts, sameModel } from '../harness-options.ts';
+import type { Picks, RuntimeOptions } from '../harness-options.ts';
+import { readPi } from '../settings-service.ts';
+import { piCatalog, piRuntimeOptions } from './pi-options.ts';
+import { prepareRestrictedPi, restrictedPiCapability, restrictedPiProfiles } from './pi-restricted.ts';
+import type { RestrictedPi } from './pi-restricted.ts';
+import { argumentDiff } from '../tool-projection.ts';
+
+type RecordValue = Record<string, unknown>;
+type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
+  'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats';
+type Pending = { command: Command; resolve(response: RecordValue): void; reject(error: Error): void };
+type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean };
+type Dialog = { method: string; options: unknown; expiresAt?: number; timer?: NodeJS.Timeout };
+
+const executable = () => {
+  const name = process.env.PF_STATION_PI?.trim() || 'pi';
+  return /[\\/]/.test(name) ? resolve(name) : name;
+};
+const childEnv = () => {
+  const env = { ...process.env };
+  // Pi reads the operator's configuration from its default ~/.pi/agent only.
+  for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR']) delete env[name];
+  return env;
+};
+// Without a permission profile Pi runs natively: it loads the operator's skills (the Bundle's polyforge skill among
+// them) and has a shell whose commands run without a per-command confirmation. The restricted profiles keep neither.
+const nativeTools = ['--tools', 'read,bash,grep,find,ls,edit,write,ask_question'];
+const record = (value: unknown): RecordValue | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : undefined;
+const rpcLineLimit = 32 * 1024 * 1024;
+const toolResultLimit = 8 * 1024;
+
+function projectUserMessage(value: unknown): unknown {
+  const message = record(value);
+  if (message?.role !== 'user' || !Array.isArray(message.content) ||
+      !message.content.some(item => record(item)?.type === 'image')) return value;
+
+  const content: unknown[] = [];
+  for (const item of message.content) {
+    const block = record(item);
+    if (block?.type === 'image') content.push({ type: 'image' });
+    // Pi supplies an empty text block for image-only prompts.
+    else if (block?.type !== 'text' || block.text !== '') content.push(item);
+  }
+  return { ...message, content };
+}
+
+function projectMessageEvent(event: RecordValue): RecordValue {
+  // Pi owns the native transcript. Strip user image payloads from service events,
+  // including the message copies in run summaries and appended entries.
+  if (event.type === 'agent_end' && Array.isArray(event.messages)) {
+    return { ...event, messages: event.messages.map(projectUserMessage) };
+  }
+  if (event.type === 'entry_appended') {
+    const entry = record(event.entry);
+    if (entry?.type !== 'message') return event;
+    const message = projectUserMessage(entry.message);
+    return message === entry.message ? event : { ...event, entry: { ...entry, message } };
+  }
+  const message = projectUserMessage(event.message);
+  return message === event.message ? event : { ...event, message };
+}
+
+function boundedToolResult(result: unknown): unknown {
+  if (Buffer.byteLength(JSON.stringify(result)) <= toolResultLimit) return result;
+
+  const content = record(result)?.content;
+  let preview = typeof result === 'string' ? result.slice(0, toolResultLimit) : '';
+  if (Array.isArray(content)) {
+    for (const item of content) {
+      const block = record(item);
+      if (block?.type !== 'text' || typeof block.text !== 'string' || !block.text) continue;
+      if (preview) preview += '\n';
+      preview += block.text.slice(0, toolResultLimit - preview.length);
+      if (preview.length >= toolResultLimit) break;
+    }
+  }
+  const summary = { content: [{ type: 'text', text: '' }] };
+  do {
+    // A UTF-16 slice may land in the middle of a surrogate pair.
+    preview = preview.replace(/[\uD800-\uDBFF]$/u, '');
+    summary.content[0].text = preview ? `${preview}\n… [tool output truncated]` : '[tool output omitted: exceeds 8 KiB]';
+    if (Buffer.byteLength(JSON.stringify(summary)) <= toolResultLimit) return summary;
+    preview = preview.slice(0, Math.floor(preview.length / 2));
+  } while (true);
+}
+
+class PiRuntime implements Runtime {
+  private readonly input: RuntimeInput;
+  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly childClosed: Promise<void>;
+  private readonly pending = new Map<string, Pending>();
+  private readonly deliveries = new Set<Promise<void>>();
+  private readonly dialogs = new Map<string, Dialog>();
+  // Native arguments of calls still running, for a write's patch at its end.
+  private readonly toolInputs = new Map<string, unknown>();
+  private sequence = 0;
+  private buffer = '';
+  private stderr = '';
+  private ready = false;
+  private closing = false;
+  private failure?: Error;
+  private killTimer?: NodeJS.Timeout;
+  private running = false;
+  private turn?: Turn;
+  private stop?: Promise<void>;
+  private assistantError?: string;
+  private observed: RuntimeOptions = {};
+  private restrictedReady = false;
+  private readonly restricted?: RestrictedPi;
+
+  constructor(input: RuntimeInput, stateDir: string, binary: string, restricted?: RestrictedPi) {
+    this.input = input;
+    this.restricted = restricted;
+    this.child = spawn(restricted?.bin ?? binary, [
+      '--mode', 'rpc', '--session-dir', stateDir,
+      ...(restricted ? [] : ['--session-id', input.id]),
+      '--offline', '--no-approve', '--no-mcp', ...(restricted ? ['--no-skills'] : []), '--no-prompt-templates',
+      ...(restricted?.args ?? nativeTools),
+    ], { cwd: restricted?.cwd ?? input.cwd, env: restricted?.env ?? childEnv(), stdio: 'pipe', windowsHide: true });
+    this.child.stdout.setEncoding('utf8').on('data', (chunk: string) => this.read(chunk));
+    this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      if (!restricted) this.stderr = (this.stderr + chunk).slice(-2048);
+    });
+    this.child.once('error', error => this.shutdown(error));
+    this.child.stdin.on('error', error => this.shutdown(error));
+    this.child.stdout.on('error', error => this.shutdown(error));
+    this.child.stderr.on('error', error => this.shutdown(error));
+    const closed = Promise.withResolvers<void>();
+    this.childClosed = closed.promise;
+    this.child.once('close', async (code, signal) => {
+      clearTimeout(this.killTimer);
+      let error = this.failure;
+      if (!this.closing && (code !== 0 || !this.ready || this.running || this.turn)) {
+        const diagnostic = this.stderr.trim();
+        error = new Error(`Pi RPC exited (${signal ?? code})${diagnostic ? `: ${diagnostic}` : ''}`);
+      }
+      this.closing = true;
+      this.clear(error ?? new Error('Pi RPC exited'));
+      if (restricted) await restricted.cleanup().catch(() => {});
+      closed.resolve();
+      if (this.ready) this.input.onExit(error);
+    });
+  }
+
+  async initialize(stateDir: string) {
+    const deadline = setTimeout(() => this.shutdown(new Error('Pi RPC startup timed out')), 25_000);
+    try {
+      const response = await this.request('get_state');
+      const state = record(response.data);
+      if (state?.sessionId !== this.input.id || typeof state.sessionFile !== 'string' ||
+          (this.restricted ? state.sessionFile !== this.restricted.sessionFile : dirname(resolve(state.sessionFile)) !== stateDir)) {
+        throw new Error('Pi RPC returned a different session or session directory');
+      }
+      this.observed = piRuntimeOptions(state);
+      if (this.restricted) {
+        const commands = record((await this.request('get_commands')).data)?.commands;
+        if (!this.restrictedReady || !Array.isArray(commands) || commands.length ||
+            !sameModel(this.restricted.selected, this.observed.model) || !this.restrictedModelMatches(state)) {
+          throw new Error('Pi did not confirm the restricted tools, commands and model.');
+        }
+      }
+      if (this.input.requested) await this.configure(this.input.requested);
+      if (this.restricted) this.input.authorizePermissionApplication?.();
+      if (this.closing) throw new Error('Pi RPC closed during startup');
+      this.ready = true;
+    } catch (error) {
+      this.close();
+      if (this.restricted) await this.childClosed;
+      throw error;
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
+
+  options(): RuntimeOptions { return { ...this.observed, busy: this.running || this.observed.busy }; }
+
+  permissionProfile() { return this.ready && !this.closing && this.restrictedReady ? this.restricted?.profile : undefined; }
+
+  private restrictedModelMatches(state: unknown) {
+    const native = record(record(state)?.model);
+    const permitted = this.restricted?.models.find(model => model.provider === native?.provider && model.id === native?.id);
+    return permitted !== undefined && native?.api === 'openai-completions' && native.baseUrl === permitted.baseUrl;
+  }
+
+  async configure(picks: Picks): Promise<void> {
+    if (this.restricted && picks.model && !this.restricted.models.some(model => sameModel(model, picks.model))) {
+      throw new Error('Model is outside the restricted Pi configuration.');
+    }
+    const deadline = setTimeout(() => this.shutdown(new Error('Pi RPC options timed out')), 5000);
+    try {
+      const before = piRuntimeOptions((await this.request('get_state')).data);
+      if (this.running || this.turn || before.busy) throw new Error('Pi session is busy');
+      if (picks.model && !sameModel(picks.model, before.model)) {
+        await this.request('set_model', { provider: picks.model.provider, modelId: picks.model.id });
+      }
+      if (picks.effort) await this.request('set_thinking_level', { level: picks.effort });
+    } finally {
+      try {
+        const native = (await this.request('get_state')).data;
+        if (this.restricted && !this.restrictedModelMatches(native)) throw new Error('Pi returned an unverified model endpoint.');
+        const state = piRuntimeOptions(native);
+        this.observed = state;
+        // Active runtime capabilities can differ from the isolated workstation catalog.
+        const levels = record((await this.request('get_available_thinking_levels').catch(() => undefined))?.data)?.levels;
+        if (Array.isArray(levels)) state.efforts = piEfforts.filter(level => levels.includes(level));
+      } catch {
+        this.observed = {};
+        if (this.restricted) this.shutdown(new Error('Pi could not confirm its restricted model.'));
+      } finally { clearTimeout(deadline); }
+    }
+    if (this.restricted && this.closing) throw new Error('Pi could not confirm its restricted model.');
+    if (picks.model && !sameModel(picks.model, this.observed.model)) throw new Error('Pi did not report the selected model');
+  }
+
+  private validatePrompt(text: string): void {
+    if (this.restricted && text.trimStart().startsWith('/')) throw new Error('Slash commands are disabled in restricted Pi.');
+  }
+
+  async prompt(text: string, images?: readonly ImageAttachment[]): Promise<void> {
+    this.validatePrompt(text);
+    if (this.closing) throw new Error('Pi RPC is closed');
+    if (this.turn || this.running || this.stop) throw new Error('Pi session is busy');
+    const turn: Turn = { accepted: false, cancelRequested: false };
+    this.turn = turn;
+    this.assistantError = undefined;
+    turn.admission = this.request('prompt', { message: text, ...(images?.length ? { images } : {}) }, response => {
+      turn.accepted = true;
+      // Apply the response in wire order, including when a later event is in the same chunk.
+      const disposition = record(response.data)?.disposition;
+      if (!this.running && (turn.settled || disposition === 'handled')) {
+        this.finishPrompt(turn, turn.settled?.aborted ?? turn.cancelRequested);
+      } else if (disposition === 'started') {
+        this.running = true;
+      }
+    }).then(() => undefined, (error: Error) => {
+      if (!this.closing) {
+        this.input.onEvent({ type: 'prompt_error', errorMessage: error.message });
+        this.finishPrompt(turn);
+      }
+      throw error;
+    });
+    await turn.admission;
+  }
+
+  async deliver(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[]): Promise<void> {
+    this.validatePrompt(text);
+    if (this.closing) throw new Error('Pi RPC is closed');
+    if (this.stop) throw new Error('Pi session is stopping');
+    if (!this.running) throw new Error('Pi session is not running');
+    const delivery = this.request(mode === 'steer' ? 'steer' : 'follow_up', {
+      message: text, ...(images?.length ? { images } : {}),
+    }).then(() => undefined);
+    this.deliveries.add(delivery);
+    try {
+      await delivery;
+    } finally {
+      this.deliveries.delete(delivery);
+    }
+  }
+
+  abort(): Promise<void> {
+    if (this.stop) return this.stop;
+    if (this.closing) return Promise.reject(new Error('Pi RPC is closed'));
+    const turn = this.turn;
+    const preflight = turn && !turn.accepted ? turn : undefined;
+    if (preflight) preflight.cancelRequested = true;
+    const deliveries = [...this.deliveries];
+    const deadline = setTimeout(() => this.shutdown(new Error('Pi RPC abort timed out')), 5_000);
+    this.stop = Promise.resolve().then(async () => {
+      // Pi's interactive stop clears the native queues before aborting the run.
+      const clear = this.request('clear_queue');
+      const abort = this.request('abort');
+      for (const id of this.dialogs.keys()) {
+        this.sendDialogResponse(id, { cancelled: true });
+        this.closeDialog(id);
+      }
+      await Promise.all([clear, abort]);
+      await preflight?.admission?.catch(() => undefined);
+      // A preflight prompt can start after an abort that found no active run.
+      if (preflight && this.turn === preflight && preflight.accepted && this.running) await this.request('abort');
+      if (deliveries.length) {
+        // An RPC input handler may finish and enqueue after the first clear_queue.
+        await Promise.allSettled(deliveries);
+        await this.request('clear_queue');
+      }
+    }).finally(() => {
+      clearTimeout(deadline);
+      this.stop = undefined;
+    });
+    return this.stop;
+  }
+
+  async answer(id: string, value: RecordValue): Promise<void> {
+    const dialog = this.dialogs.get(id);
+    if (!dialog || (dialog.expiresAt !== undefined && dialog.expiresAt <= Date.now())) {
+      throw new Error('Pi input request is no longer pending');
+    }
+    let response: RecordValue;
+    if (value.cancelled === true) response = { cancelled: true };
+    else if (dialog.method === 'confirm' && typeof value.confirmed === 'boolean') response = { confirmed: value.confirmed };
+    else if (dialog.method !== 'confirm' && typeof value.value === 'string' &&
+             (dialog.method !== 'select' || (Array.isArray(dialog.options) && dialog.options.includes(value.value)))) {
+      response = { value: value.value };
+    } else throw new Error('Invalid Pi input response');
+    const sent = this.write({ type: 'extension_ui_response', id, ...response });
+    this.closeDialog(id);
+    await sent;
+  }
+
+  close(): void {
+    this.shutdown();
+  }
+
+  private shutdown(error?: Error) {
+    if (this.closing) return;
+    this.closing = true;
+    this.failure = error;
+    this.clear(error ?? new Error('Pi RPC closed'));
+    // EOF requests disposal and gives Pi time to finish writing its session.
+    this.child.stdin.end();
+    this.killTimer = setTimeout(() => this.child.kill('SIGKILL'), 3_000);
+    this.killTimer.unref();
+  }
+
+  private clear(error: Error) {
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+    for (const id of this.dialogs.keys()) this.closeDialog(id);
+  }
+
+  private write(event: RecordValue): Promise<void> {
+    if (this.closing) return Promise.reject(new Error('Pi RPC is closed'));
+    return new Promise((resolve, reject) => {
+      this.child.stdin.write(`${JSON.stringify(event)}\n`, error => error ? reject(error) : resolve());
+    });
+  }
+
+  private request(command: Command, payload: RecordValue = {}, onSuccess?: (response: RecordValue) => void): Promise<RecordValue> {
+    if (this.closing) return Promise.reject(new Error('Pi RPC is closed'));
+    const id = String(++this.sequence);
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, {
+        command, reject,
+        resolve(response) {
+          onSuccess?.(response);
+          resolve(response);
+        },
+      });
+      void this.write({ ...payload, type: command, id }).catch((error: Error) => {
+        this.shutdown(error);
+      });
+    });
+  }
+
+  private read(chunk: string) {
+    if (this.closing) return;
+    this.buffer += chunk;
+    let start = 0;
+    while (!this.closing) {
+      const end = this.buffer.indexOf('\n', start);
+      const length = (end === -1 ? this.buffer.length : end) - start;
+      if (length > rpcLineLimit) {
+        this.shutdown(new Error('Pi RPC record exceeds the size limit'));
+        return;
+      }
+      if (end === -1) break;
+      const line = this.buffer.slice(start, end).trim();
+      start = end + 1;
+      if (!line) continue;
+      let event: RecordValue | undefined;
+      try { event = record(JSON.parse(line)); } catch { /* handled below */ }
+      if (typeof event?.type !== 'string') {
+        this.shutdown(new Error('Pi RPC returned an invalid JSONL record'));
+        return;
+      }
+      this.receive(event);
+    }
+    this.buffer = this.buffer.slice(start);
+  }
+
+  private receive(event: RecordValue) {
+    if (event.type === 'response') {
+      const id = event.id;
+      const pending = typeof id === 'string' ? this.pending.get(id) : undefined;
+      if (pending && typeof id === 'string') {
+        this.pending.delete(id);
+        if (pending.command === event.command && event.success === true) pending.resolve(event);
+        else pending.reject(new Error(typeof event.error === 'string' ? event.error.slice(0, 2000) : 'Invalid Pi RPC response'));
+      }
+      return;
+    }
+    if (event.type === 'extension_ui_request') {
+      if (this.restricted) {
+        if (!this.ready && event.method === 'notify' && typeof event.message === 'string') {
+          let startup: RecordValue | undefined;
+          try { startup = record(JSON.parse(event.message)); } catch { /* not an attestation */ }
+          if (startup?.nonce === this.restricted.nonce && startup.profile === this.restricted.profile && startup.hasUI === true &&
+              Array.isArray(startup.tools) && startup.tools.length === this.restricted.tools.length &&
+              this.restricted.tools.every(tool => (startup.tools as unknown[]).includes(tool))) this.restrictedReady = true;
+          return;
+        }
+        if (!this.ready || this.restricted.profile !== 'confirm' || event.method !== 'confirm' ||
+            event.title !== 'Approve workspace write') return;
+      }
+      this.openDialog(event);
+      return;
+    }
+    if (event.type === 'tool_execution_start' || event.type === 'tool_execution_update' || event.type === 'tool_execution_end') {
+      const { toolCallId, toolName } = event;
+      if (typeof toolCallId !== 'string' || !toolCallId || typeof toolName !== 'string' || !toolName) return;
+      if (event.type === 'tool_execution_start') {
+        this.toolInputs.set(toolCallId, event.args);
+      } else if (event.type === 'tool_execution_update') {
+        if (!Object.hasOwn(event, 'partialResult')) return;
+        event = { ...event, partialResult: boundedToolResult(event.partialResult) };
+      } else {
+        if (typeof event.isError !== 'boolean' || !Object.hasOwn(event, 'result')) return;
+        const args = this.toolInputs.get(toolCallId);
+        this.toolInputs.delete(toolCallId);
+        // Pi's edit reports a unified patch in its details. A write reports none.
+        const patch = record(record(event.result)?.details)?.patch;
+        const diff = event.isError ? undefined : typeof patch === 'string' ? patch : argumentDiff(toolName, args);
+        event = { ...event, result: boundedToolResult(event.result), ...(diff ? { diff } : {}) };
+      }
+      this.input.onEvent(event);
+      return;
+    }
+    const turn = this.turn;
+    if (event.type === 'agent_start') {
+      this.running = true;
+      if (turn) turn.settled = undefined;
+      this.assistantError = undefined;
+    } else if (event.type === 'message_end') {
+      const message = record(event.message);
+      if (message?.role === 'assistant') {
+        const reported = label(message.model);
+        const provider = label(message.provider);
+        if (reported && provider && !sameModel(this.observed.model, { id: reported, provider })) {
+          this.observed = { model: { id: reported, provider } };
+        }
+        this.assistantError = message.stopReason === 'error' && typeof message.errorMessage === 'string'
+          ? message.errorMessage.slice(0, 2000) : undefined;
+      }
+    } else if (event.type === 'agent_settled') {
+      this.running = false;
+      this.observed.busy = false;
+      this.toolInputs.clear();
+      const aborted = event.aborted === true;
+      const error = this.assistantError;
+      this.assistantError = undefined;
+      if (turn) turn.settled = { aborted };
+      for (const id of this.dialogs.keys()) this.closeDialog(id);
+      if (error && !aborted) this.input.onEvent({ type: 'prompt_error', errorMessage: error });
+    }
+    this.input.onEvent(projectMessageEvent(event));
+    // A listener can submit a new prompt as soon as an independent run settles.
+    if (event.type === 'agent_settled' && turn?.accepted) this.finishPrompt(turn, event.aborted === true);
+    if (event.type === 'agent_settled') this.refreshUsage();
+  }
+
+  // Pi reports the context of the active branch only on request. A settled run is the point it changes.
+  private refreshUsage(): void {
+    if (this.closing) return;
+    this.request('get_session_stats').then(response => {
+      const usage = record(record(response.data)?.contextUsage);
+      if (!usage || this.closing) return;
+      const { tokens, contextWindow } = usage;
+      this.input.onEvent({
+        type: 'context_usage',
+        ...(typeof tokens === 'number' && Number.isFinite(tokens) ? { usedTokens: Math.round(tokens) } : {}),
+        ...(typeof contextWindow === 'number' ? { contextWindow } : {}),
+      });
+    }, () => undefined);
+  }
+
+  private finishPrompt(turn: Turn, aborted = false) {
+    if (this.turn !== turn) return;
+    this.turn = undefined;
+    for (const id of this.dialogs.keys()) this.closeDialog(id);
+    this.input.onEvent({ type: 'prompt_done', ...(aborted ? { aborted: true } : {}) });
+  }
+
+  private openDialog(event: RecordValue) {
+    const { id, method, timeout } = event;
+    if (typeof id === 'string' && typeof method === 'string' && ['confirm', 'select', 'input', 'editor'].includes(method)) {
+      if (this.dialogs.has(id)) return;
+      if (this.stop) {
+        this.sendDialogResponse(id, { cancelled: true });
+        return;
+      }
+      const dialog: Dialog = { method, options: event.options };
+      if (typeof timeout === 'number' && timeout > 0 && timeout <= 2_147_483_647) {
+        dialog.expiresAt = Date.now() + timeout;
+        dialog.timer = setTimeout(() => this.closeDialog(id), timeout);
+      }
+      this.dialogs.set(id, dialog);
+      if (dialog.expiresAt !== undefined) event = { ...event, expiresAt: dialog.expiresAt };
+    }
+    this.input.onEvent(event);
+  }
+
+  private sendDialogResponse(id: string, response: RecordValue): void {
+    void this.write({ type: 'extension_ui_response', id, ...response }).catch((error: Error) => this.shutdown(error));
+  }
+
+  private closeDialog(id: string) {
+    const dialog = this.dialogs.get(id);
+    if (!dialog) return;
+    clearTimeout(dialog.timer);
+    this.dialogs.delete(id);
+    this.input.onEvent({ type: 'extension_ui_closed', id });
+  }
+}
+
+export function createPiAdapter(select = executable as () => string | undefined): Adapter {
+  return {
+    permissionProfiles: restrictedPiProfiles,
+    permissionCapability(cwd, requested, stateDir) {
+      const binary = select();
+      return binary ? restrictedPiCapability(binary, cwd, requested, stateDir)
+        : Promise.resolve({ profiles: [], reason: '需要已安装的 Pi 1.4.0。' });
+    },
+    permissionChangesRequireRestart: true,
+    async catalog(cwd) {
+      const binary = select();
+      return binary ? piCatalog(await readPi(cwd, binary)) : null;
+    },
+    async available() {
+      const binary = select();
+      return !!binary && new Promise<boolean>(resolve => {
+        execFile(binary, ['--offline', '--version'], {
+          env: childEnv(), timeout: 5_000, killSignal: 'SIGKILL', windowsHide: true,
+        }, error => resolve(!error));
+      });
+    },
+    async start(input) {
+      const binary = select();
+      if (!binary) throw new Error('Pi executable not found.');
+      const stateDir = resolve(input.stateDir);
+      if (input.permissionProfile === undefined) {
+        const runtime = new PiRuntime(input, stateDir, binary);
+        await runtime.initialize(stateDir);
+        return runtime;
+      }
+      input.authorizePermissionApplication?.();
+      const restricted = await prepareRestrictedPi(input, stateDir, binary, input.permissionProfile);
+      let runtime: PiRuntime;
+      try {
+        input.authorizePermissionApplication?.();
+        await restricted.prepareSession();
+        input.authorizePermissionApplication?.();
+        runtime = new PiRuntime(input, stateDir, binary, restricted);
+      } catch (error) {
+        await restricted.cleanup();
+        throw error;
+      }
+      await runtime.initialize(stateDir);
+      return runtime;
+    },
+  };
+}
+
+export const pi = createPiAdapter();

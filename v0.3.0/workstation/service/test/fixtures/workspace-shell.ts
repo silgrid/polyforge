@@ -1,0 +1,34 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import type { Adapter } from '../../adapters/types.ts';
+import { readConfig } from '../../config.ts';
+import { createStation } from '../../station.ts';
+import { SessionStore } from '../../store.ts';
+
+export const fixturePassword = 'shell-fixture-password';
+type Frontend = (req: IncomingMessage, res: ServerResponse) => void;
+const adapter: Adapter = {
+  available: async () => true,
+  async start() { throw new Error('The shell fixture never starts an agent.'); },
+};
+
+export async function serveWorkspaceShellFixture(root: string, workspace: string, sessions: Map<string, string>, frontend?: Frontend) {
+  const config = readConfig({ PF_STATION_PASSWORD: fixturePassword, PF_STATION_ORIGIN: 'http://127.0.0.1',
+    PF_STATION_STATE: join(root, 'station-state'), PF_STATION_WORKSPACE: workspace });
+  const store = new SessionStore(config.state);
+  const ids = new Map([...sessions].map(([label, cwd]) => [label, store.create('pi', cwd).id]));
+  const station = createStation(config, { pi: adapter, claude: adapter });
+  if (frontend) {
+    const handler = station.server.listeners('request')[0] as Frontend;
+    station.server.off('request', handler);
+    station.server.on('request', (req, res) => {
+      if (req.url?.startsWith('/api/')) handler.call(station.server, req, res);
+      else frontend(req, res);
+    });
+  }
+  await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
+  const address = station.server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a loopback HTTP fixture.');
+  config.origin.port = String(address.port);
+  return { origin: config.origin.origin, ids, close: station.close };
+}

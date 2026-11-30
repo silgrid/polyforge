@@ -1,0 +1,433 @@
+import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, runtimeCapability, WriteRefused } from './contract.ts';
+import type { Answer, Availability, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, ImageAttachment, JobAnswerResult, JobDetail, Session } from './contract.ts';
+import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
+import { PiWeb, validId } from './pi-web.ts';
+import { agentEvent, record, sse, validRequestId } from './wire.ts';
+import { validProjectName, validWorkspacePath } from './workspace-wire.ts';
+
+const jobConnectionChanged = (): JobAnswerResult => ({ kind: 'refused', message: '工作站连接已切换，请刷新工单。' });
+const workspaceActions = new Set(['workspaces', 'workspaceDirectories', 'addWorkspace', 'renameWorkspace', 'removeWorkspace',
+  'initWorkspace', 'workspaceProjects', 'bindWorkspace']);
+
+const maxWatches = 4;
+
+type Watch = { token: string; id: string; controller: AbortController; ready: boolean; dialogs: Map<string, Dialog> };
+type Active = {
+  key: string;
+  api: PiWeb;
+  claude: Availability;
+  harnesses?: readonly HarnessInstallation[];
+  sessions: Map<string, Session>;
+  watches: Map<string, Watch>;
+  sending: Set<string>;
+};
+
+function required(value: unknown, max: number, label: string): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) {
+    throw new Error(`${label}为空或超过长度限制。`);
+  }
+  return value;
+}
+
+function promptImages(value: unknown): ImageAttachment[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 4) throw new Error('图片附件无效。');
+  return value.map(item => {
+    const { type, mimeType, data } = record(item);
+    if (type !== 'image' || typeof data !== 'string' ||
+        (mimeType !== 'image/png' && mimeType !== 'image/jpeg' && mimeType !== 'image/gif' && mimeType !== 'image/webp')) {
+      throw new Error('图片附件无效。');
+    }
+    return { type, mimeType, data };
+  });
+}
+
+function dialogAnswer(dialog: Dialog, value: unknown): Answer {
+  const answer = record(value);
+  if (answer.cancelled === true) return { cancelled: true };
+  if (dialog.method === 'confirm' && typeof answer.confirmed === 'boolean') return { confirmed: answer.confirmed };
+  if (dialog.method === 'select' && typeof answer.value === 'string' && dialog.options.includes(answer.value)) return { value: answer.value };
+  if ((dialog.method === 'input' || dialog.method === 'editor') && typeof answer.value === 'string' && answer.value.length <= 100_000) {
+    return { value: answer.value };
+  }
+  throw new Error('答复与工作站的原生请求不匹配。');
+}
+
+export class Workstation {
+  private active?: Active;
+  private pending?: PiWeb;
+  // A lost HTTP response is not permission to submit the same dialog again.
+  private readonly attemptedAnswers = new Set<string>();
+  private readonly forking = new Set<string>();
+  // Keep this across reconnects while a request to the same origin/Cell/WI is in flight.
+  private readonly answeringJobs = new Set<string>();
+
+  private answerKey(state: Active, watch: Watch, id: string) {
+    return JSON.stringify([state.api.origin, watch.id, id]);
+  }
+
+  private isCurrent(state: Active, watch: Watch) {
+    return this.active === state && state.watches.get(watch.id) === watch && !watch.controller.signal.aborted;
+  }
+
+  private watched(state: Active, id: string, token: unknown, expected?: Watch) {
+    const watch = state.watches.get(id);
+    if (!watch?.ready || watch.token !== token || (expected && watch !== expected) || !this.isCurrent(state, watch)) {
+      throw new Error('当前会话的事件流已断开或切换，请先刷新历史与状态。');
+    }
+    return watch;
+  }
+
+  constructor(private readonly makeApi: (address: string) => PiWeb, private readonly emit: (packet: EventPacket) => void) {}
+
+  close() {
+    const { active, pending } = this;
+    this.active = this.pending = undefined;
+    if (active) {
+      for (const watch of active.watches.values()) watch.controller.abort();
+      active.watches.clear();
+      active.api.close();
+    }
+    pending?.close();
+  }
+
+  async harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update') {
+    const state = this.active;
+    if (!state || state.key !== key) throw new Error('工作站连接已切换。');
+    signal.throwIfAborted();
+    const result = await state.api.harnessInstallations(signal, harness, action);
+    signal.throwIfAborted();
+    if (this.active !== state) throw new Error('工作站连接已切换。');
+    if (result.kind === 'expired') this.close();
+    else state.harnesses = result.kind === 'snapshot' ? result.harnesses : undefined;
+    return result;
+  }
+
+  async call(action: unknown, input: unknown) {
+    try {
+      return { ok: true as const, value: await this.perform(action, record(input)) };
+    } catch (error) {
+      return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcomeUnknown: true as const } : {}),
+        ...(error instanceof WriteRefused ? { refused: true as const } : {}) };
+    }
+  }
+
+  private async perform(action: unknown, input: Record<string, unknown>) {
+    if (action === 'disconnect') return this.close();
+    if (action === 'connect') return this.connect(input);
+    const state = this.active;
+    if (!state || input.key !== state.key) {
+      if (action === 'jobAnswer') return jobConnectionChanged();
+      throw new Error('工作站连接已切换。');
+    }
+    if (action === 'jobAnswer') return this.answerJob(state, input);
+    if (action === 'jobs' || action === 'runningJobs') {
+      const result = action === 'jobs' ? await state.api.jobs() : await state.api.runningJobs();
+      if (this.active !== state) throw new Error('工作站连接已切换。');
+      return result;
+    }
+    if (action === 'jobDispatch' || action === 'jobOverride') {
+      const { wi, profile, step } = input;
+      if (!validWorkItem(wi) || !validProfile(profile) || (action === 'jobOverride' && !validStep(step))) throw new Error('工单、Cell 或步骤标识无效。');
+      const result = action === 'jobDispatch' ? await state.api.jobDispatch(wi, profile)
+        : await state.api.jobOverride(wi, profile, step as string, jobDispatchChange(input.change));
+      if (this.active !== state) throw new Error('工作站连接已切换。');
+      return result;
+    }
+    if (action === 'jobDetail') {
+      if (!validWorkItem(input.wi) || !validProfile(input.profile)) return null;
+      const detail = await state.api.jobDetail(input.wi, input.profile).catch(() => null);
+      return this.active === state ? detail : null;
+    }
+    if (action === 'list') {
+      const list = await state.api.list();
+      for (const session of list.sessions) state.sessions.set(session.id, session);
+      return list;
+    }
+    if (typeof action === 'string' && workspaceActions.has(action)) {
+      const result = await this.workspaceAction(state.api, action, input);
+      if (this.active !== state) throw new Error('工作站连接已切换。');
+      return result;
+    }
+    if (action === 'unwatch') {
+      for (const watch of state.watches.values()) {
+        if (watch.token !== input.watch) continue;
+        state.watches.delete(watch.id);
+        watch.controller.abort();
+        break;
+      }
+      return;
+    }
+    const claude = effectiveClaude(state.claude, state.harnesses);
+    if (action === 'create') {
+      if (input.harness !== 'pi' && input.harness !== 'claude') throw new Error('未知 Harness。');
+      const installation = state.harnesses?.find(row => row.id === input.harness);
+      if (installation && installation.state !== 'ready') {
+        throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
+      }
+      const unsupported = runtimeCapability(input.harness, claude);
+      if (unsupported) throw new Error(unsupported);
+      const cwd = required(input.cwd, 4096, '工作目录').trim();
+      if (!cwd.startsWith('/') && !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd)) throw new Error('请输入工作站上的绝对路径。');
+      const session = await state.api.create(input.harness, cwd);
+      state.sessions.set(session.id, session);
+      return session;
+    }
+    const id = input.id;
+    const session = validId(id) ? state.sessions.get(id) : undefined;
+    if (!session) throw new Error('会话不在当前工作站的列表中。');
+    if (action === 'history') {
+      if (input.before !== undefined && !validId(input.before)) throw new Error('历史分页标识无效。');
+      return state.api.history(session.id, input.before);
+    }
+    const unsupported = runtimeCapability(session.harness, claude);
+    if (unsupported) throw new Error(unsupported);
+    if (action === 'forkAnchors' || action === 'fork') {
+      if (session.archived || session.harness === 'unknown') throw new Error('只读会话无法创建分支。');
+      if (action === 'forkAnchors') {
+        const anchors = await state.api.forkAnchors(session.id);
+        if (this.active !== state) throw new Error('工作站连接已切换。');
+        return anchors;
+      }
+      const { entryId } = input;
+      if (!validId(entryId)) throw new Error('分支锚点标识无效。');
+      const forkKey = JSON.stringify([state.api.origin, session.id]);
+      if (this.forking.has(forkKey)) throw new Error('该会话已有分支正在提交。');
+      this.forking.add(forkKey);
+      try {
+        const lease = await state.api.status(session.id);
+        if (this.active !== state) throw new Error('工作站连接已切换。');
+        if (lease.running || lease.awaiting) throw new Error('会话当前不空闲，请等到会话空闲后再创建分支。');
+        const forked = await state.api.fork(session.id, entryId, session.harness);
+        if (this.active === state) state.sessions.set(forked.id, forked);
+        return forked;
+      } finally { this.forking.delete(forkKey); }
+    }
+    switch (action) {
+      case 'status': return state.api.status(session.id);
+      case 'harnessOptions':
+      case 'configureHarness': {
+        if (session.archived) throw new Error('归档会话无法调整模型与 Effort。');
+        const result = action === 'harnessOptions' ? await state.api.harnessOptions(session.id, input.catalog === true)
+          : await state.api.configureHarness(session.id, input.change);
+        if (this.active !== state) throw new Error('工作站连接已切换。');
+        return result;
+      }
+      case 'watch': {
+        const token = input.watch;
+        if (!validId(token)) throw new Error('事件流标识无效。');
+        const previous = state.watches.get(session.id);
+        if (previous?.token === token) return;
+        // Events and unwatch are routed by token alone.
+        for (const watch of state.watches.values()) {
+          if (watch.token === token) throw new Error('事件流标识已被另一会话使用。');
+        }
+        if (!previous && state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
+        const watch: Watch = { token, id: session.id, controller: new AbortController(), ready: false, dialogs: new Map() };
+        state.watches.set(session.id, watch);
+        previous?.controller.abort();
+        void this.consume(state, watch);
+        return;
+      }
+      case 'send': {
+        const watch = this.watched(state, session.id, input.watch);
+        if (session.archived) throw new Error('归档会话无法发送。');
+        const images = promptImages(input.images);
+        const text = input.text;
+        if (typeof text !== 'string' || text.length > 100_000 || text.includes('\0') || (!text.trim() && !images.length)) {
+          throw new Error('请输入消息或添加图片。');
+        }
+        const delivery = input.delivery;
+        if (delivery !== undefined && delivery !== 'steer' && !(delivery === 'followUp' && session.harness === 'pi')) {
+          throw new Error('当前 Harness 不支持这种投递方式。');
+        }
+        if (state.sending.has(session.id)) throw new Error('消息正在提交。');
+        state.sending.add(session.id);
+        try {
+          const lease = await state.api.status(session.id);
+          this.watched(state, session.id, input.watch, watch);
+          if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new Error('会话状态已变化，请先核对当前运行状态。');
+          await state.api.command(session.id, {
+            type: 'prompt', message: text, ...(images.length ? { images } : {}), ...(delivery ? { streamingBehavior: delivery } : {}),
+          });
+        } finally { state.sending.delete(session.id); }
+        return;
+      }
+      case 'resume': {
+        this.watched(state, session.id, input.watch);
+        if (session.archived) throw new Error('归档会话无法恢复。');
+        await state.api.command(session.id, { type: 'resume' });
+        return;
+      }
+      case 'stop': {
+        if (!(await state.api.status(session.id)).running) return 'idle';
+        if (this.active !== state) throw new Error('工作站连接已切换。');
+        await state.api.command(session.id, { type: 'abort' });
+        return 'requested';
+      }
+      case 'answer': {
+        if (!validRequestId(input.requestId)) throw new Error('请求标识无效。');
+        const watch = this.watched(state, session.id, input.watch);
+        const requestId = input.requestId;
+        const attempt = this.answerKey(state, watch, requestId);
+        const pending = () => {
+          this.watched(state, session.id, input.watch, watch);
+          const dialog = watch.dialogs.get(requestId);
+          if (!dialog || (dialog.expiresAt !== undefined && dialog.expiresAt <= Date.now())) throw new Error('请求已关闭或过期。');
+          if (this.attemptedAnswers.has(attempt)) throw new Error('此请求已提交过答复，请查看会话状态。');
+          return dialog;
+        };
+        const dialog = pending();
+        const answer = dialogAnswer(dialog, input.answer);
+        const lease = await state.api.status(session.id);
+        if (!lease.awaiting || pending() !== dialog) throw new Error('工作站已不再等待此请求。');
+        this.attemptedAnswers.add(attempt);
+        await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...answer });
+        return;
+      }
+      default: throw new Error('未知工作站操作。');
+    }
+  }
+
+  private workspaceAction(api: PiWeb, action: string, input: Record<string, unknown>) {
+    const path = () => {
+      if (!validWorkspacePath(input.path)) throw new Error('工作空间路径无效。');
+      return input.path;
+    };
+    const profile = () => {
+      if (!validProfile(input.profile)) throw new Error('Cell 标识无效。');
+      return input.profile;
+    };
+    switch (action) {
+      case 'workspaces': return api.workspaces();
+      case 'workspaceDirectories': return api.workspaceDirectories(input.path === undefined ? undefined : path());
+      case 'addWorkspace': return api.addWorkspace(path(), input.create === true);
+      case 'renameWorkspace': {
+        const name = typeof input.name === 'string' ? input.name.trim() : '';
+        if (!name || name.length > 64 || /\p{Cc}/u.test(name)) throw new Error('名称须为 1–64 个字符，且不含控制字符。');
+        return api.renameWorkspace(path(), name);
+      }
+      case 'removeWorkspace': return api.removeWorkspace(path());
+      case 'initWorkspace': return api.initWorkspace(path(), input.profile === null ? null : profile());
+      case 'workspaceProjects': return api.workspaceProjects(profile());
+      case 'bindWorkspace': {
+        const { projects, expectHash } = input;
+        if (!Array.isArray(projects) || projects.length > 64 || !projects.every(validProjectName) || new Set(projects).size !== projects.length) {
+          throw new Error('项目名无效或重复。');
+        }
+        if (expectHash !== null && (typeof expectHash !== 'string' || expectHash.length > 128)) throw new Error('Cell 配置版本无效。');
+        return api.bindWorkspace({ path: path(), profile: profile(), projects, expectHash });
+      }
+      default: throw new Error('未知工作站操作。');
+    }
+  }
+
+  private async answerJob(state: Active, input: Record<string, unknown>): Promise<JobAnswerResult> {
+    const { wi, profile, text } = input;
+    const expected = jobQuestion(input.expected);
+    if (!validWorkItem(wi) || !validProfile(profile) || !expected || !validOwnerText(text)) {
+      return { kind: 'refused', message: '工单、Cell、问句标识或答复内容无效。' };
+    }
+    const key = `${state.api.origin}/${profile}/${wi}`;
+    if (this.answeringJobs.has(key) || this.answeringJobs.size >= 16) {
+      return { kind: 'refused', message: '已有工单答复正在处理，请等待并刷新工单。' };
+    }
+    this.answeringJobs.add(key);
+    const changed: JobAnswerResult = { kind: 'changed', message: '工单状态、步骤或待答问题已变化，请刷新核对。' };
+    try {
+      const { jobs, reason } = await state.api.jobs();
+      if (this.active !== state) return jobConnectionChanged();
+      const row = jobs?.find(job => job.wi === wi && job.profile === profile);
+      if (!row) return reason ? { kind: 'refused', message: reason } : changed;
+      if (row.status !== 'needs_input' && row.status !== 'running') return changed;
+
+      let detail: JobDetail | null;
+      try { detail = await state.api.jobDetail(wi, profile); } catch { detail = null; }
+      if (this.active !== state) return jobConnectionChanged();
+      if (!detail || detail.slug !== row.slug) {
+        return { kind: 'refused', message: '无法核对当前 Cell 的工单详情，请刷新后再检查。' };
+      }
+      const { question, currentStep } = detail;
+      if (detail.status !== 'running' || !question || !currentStep ||
+          !detail.steps.some(step => step.name === currentStep) ||
+          (question.step !== undefined && question.step !== currentStep) ||
+          (row.currentStep !== undefined && row.currentStep !== currentStep) ||
+          question.id !== expected.id || question.question !== expected.question ||
+          question.step !== expected.step || question.askedAt !== expected.askedAt) return changed;
+
+      // The read is a preflight only. The endpoint sends an owner message to
+      // the current step and provides no compare-and-answer operation.
+      return await state.api.jobAnswer(wi, profile, text);
+    } finally {
+      this.answeringJobs.delete(key);
+    }
+  }
+
+  private async connect(input: Record<string, unknown>) {
+    if (input.auth !== 'none' && input.auth !== 'basic' && input.auth !== 'cookie') throw new Error('未知认证方式。');
+    const address = required(input.address, 2048, '工作站地址');
+    const password = input.auth === 'none' ? '' : required(input.password, 4096, '密码');
+    const config: Config = { address, auth: input.auth, password };
+    const api = this.makeApi(config.address);
+    this.close();
+    this.pending = api;
+    try {
+      await api.authenticate(config);
+      const list = await api.list();
+      const claude = await api.claudeAvailability();
+      if (this.pending !== api) throw new Error('工作站连接已切换。');
+      const key = crypto.randomUUID();
+      this.active = {
+        key, api, claude, sessions: new Map(list.sessions.map(session => [session.id, session])),
+        watches: new Map(), sending: new Set(),
+      };
+      return { key, address: api.origin, list, claude };
+    } finally {
+      if (this.pending === api) this.pending = undefined;
+      if (this.active?.api !== api) api.close();
+    }
+  }
+
+  private async consume(state: Active, watch: Watch) {
+    const publish = (event: Event) => { if (this.isCurrent(state, watch)) this.emit({ watch: watch.token, event }); };
+    const closeStream = new AbortController();
+    const combined = AbortSignal.any([watch.controller.signal, closeStream.signal]);
+    let timeout = setTimeout(() => closeStream.abort(), 25_000);
+    try {
+      const body = await state.api.stream(watch.id, watch.token, combined);
+      for await (const event of sse(body)) {
+        if (!this.isCurrent(state, watch)) break;
+        const projected = agentEvent(event, watch.id);
+        if (projected?.type === 'connected') {
+          watch.dialogs.clear();
+          watch.ready = true;
+        }
+        if (watch.ready) {
+          clearTimeout(timeout);
+          timeout = setTimeout(() => closeStream.abort(), 75_000);
+          if (projected?.type === 'dialog') {
+            const { dialog } = projected;
+            watch.dialogs.set(dialog.id, dialog);
+            const attempted = this.attemptedAnswers.has(this.answerKey(state, watch, dialog.id));
+            publish(attempted ? { ...projected, attempted: true } : projected);
+          } else if (projected) {
+            if (projected.type === 'dialog-closed') {
+              watch.dialogs.delete(projected.id);
+              this.attemptedAnswers.delete(this.answerKey(state, watch, projected.id));
+            } else if (projected.type === 'settled') watch.dialogs.clear();
+            publish(projected);
+          }
+        }
+      }
+      watch.ready = false;
+      publish({ type: 'lost', text: '事件流已关闭。可刷新历史并重新连接会话。' });
+    } catch (error) {
+      watch.ready = false;
+      publish({ type: 'lost', text: closeStream.signal.aborted ? '等待工作站事件超时。' : errorText(error) });
+    } finally {
+      clearTimeout(timeout);
+      watch.ready = false;
+      if (state.watches.get(watch.id) === watch) state.watches.delete(watch.id);
+    }
+  }
+}

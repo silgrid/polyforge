@@ -1,0 +1,58 @@
+# Build from v0.3.0/ with --platform linux/arm64 or linux/amd64.
+# WORKSTATION_IMAGE: same-platform workstation/Containerfile runtime target.
+# --build-context pf-artifact=DIR: trusted pf binary and matching workflows/ and skills/polyforge/.
+# --build-context bundle-channel=DIR: channel.json with origin, path, publicKeyPem.
+# --build-arg PF_BUNDLE_VERSION: explicit version of the embedded Workstation Bundle.
+# HOME, the passwd home of node and PATH (with $HOME/.local/bin for harnesses
+# installed on demand) come from workstation/Containerfile; the checks below
+# refuse a WORKSTATION_IMAGE that predates them.
+ARG WORKSTATION_IMAGE
+FROM scratch AS pf-artifact
+FROM scratch AS bundle-channel
+FROM ${WORKSTATION_IMAGE}
+ARG TARGETARCH
+ARG PF_ARTIFACT_SHA256
+ARG PF_ARTIFACT_VERSION
+ARG PF_ARTIFACT_COMMIT
+ARG PF_BUNDLE_VERSION
+LABEL org.opencontainers.image.revision=$PF_ARTIFACT_COMMIT
+ENV XDG_CONFIG_HOME=/var/lib/polyforge/station/polyforge-config \
+    POLYFORGE_DATA_DIR=/var/lib/polyforge/station/polyforge-data
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends unzip \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=pf-artifact --chmod=0555 /pf /opt/polyforge/bootstrap/seed/bin/pf
+COPY --from=pf-artifact /workflows/ /opt/polyforge/bootstrap/seed/workflows/
+# The seed's station is /opt/polyforge/service: its skills/polyforge is what a Bundle ZIP carries as
+# station/skills/polyforge, linked by the station into the harnesses' skill directories.
+COPY --from=pf-artifact /skills/polyforge/ /opt/polyforge/service/skills/polyforge/
+COPY --from=bundle-channel --chmod=0444 /channel.json /opt/polyforge/bootstrap/channel.json
+COPY --chmod=0444 workstation/bundle/runtime.mjs /opt/polyforge/bootstrap/bundle.mjs
+COPY --chmod=0555 workstation/kiri/boot-station.sh /opt/polyforge/bootstrap/boot-station.sh
+RUN --network=none set -eu; \
+    case "$(uname -m):$TARGETARCH" in aarch64:arm64|x86_64:amd64) ;; *) exit 1 ;; esac; \
+    test -n "$PF_ARTIFACT_VERSION"; \
+    test -n "$PF_ARTIFACT_COMMIT"; \
+    test "${#PF_ARTIFACT_SHA256}" -eq 64; \
+    case "$PF_ARTIFACT_SHA256" in *[!0-9a-f]*) exit 1 ;; esac; \
+    seed=/opt/polyforge/bootstrap/seed; \
+    if [ -n "${PF_BUNDLE_VERSION:-}" ]; then printf '%s\n' "$PF_BUNDLE_VERSION" > "$seed/bundle-version"; fi; \
+    printf '%s  %s\n' "$PF_ARTIFACT_SHA256" "$seed/bin/pf" | sha256sum --check --strict; \
+    "$seed/bin/pf" --json version | node -e 'const info = JSON.parse(require("node:fs").readFileSync(0)); if (info.version !== process.argv[1] || info.commit !== process.argv[2]) process.exit(1)' "$PF_ARTIFACT_VERSION" "$PF_ARTIFACT_COMMIT"; \
+    test -s /opt/polyforge/service/src.ts; \
+    test -s /opt/polyforge/service/skills/polyforge/SKILL.md; \
+    test -s /opt/polyforge/web/index.html; \
+    command -v flock; \
+    ln -s /opt/polyforge/service "$seed/station"; \
+    ln -s /opt/polyforge/web "$seed/web"; \
+    ln -s /opt/polyforge/bootstrap/boot-station.sh /usr/local/bin/pf; \
+    node --input-type=module -e 'import { readChannel } from "/opt/polyforge/bootstrap/bundle.mjs"; readChannel()'; \
+    test "$HOME" = /var/lib/polyforge/station/home; \
+    test "$(getent passwd node | cut -d: -f6)" = "$HOME"; \
+    case ":$PATH:" in *:/var/lib/polyforge/station/home/.local/bin:*) ;; *) exit 1 ;; esac; \
+    test -z "${PI_CODING_AGENT_DIR+set}${CLAUDE_CONFIG_DIR+set}"; \
+    ! command -v pi; \
+    ! command -v claude
+USER node
+CMD ["/opt/polyforge/bootstrap/boot-station.sh"]

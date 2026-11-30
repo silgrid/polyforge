@@ -1,0 +1,13 @@
+# Build, install and test output of the v0.3.0 apps; none of it is tracked
+# (polyforge#286). client/ and mobile/ carry their own lists as well.
+node_modules/
+.cache/
+test-results/
+playwright-report/
+/client/out/
+/client/release/
+/client/dist/
+/mobile/dist/
+/mobile/.npm-cache/
+/mobile/ios/App/Pods/
+/mobile/ios/App/build/

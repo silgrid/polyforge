@@ -1,0 +1,56 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+// Workspace contract of the workstation service. client/src/shared/workspaces.ts
+// carries the same shapes for the renderer: the Bundle ships only this service
+// directory, so the two copies are kept in step by hand (and by the tests that
+// exercise the wire).
+// A workspace is a directory the workstation registered; its Cell/project
+// bindings are pf's [workspace."<path>"] sections, one per Cell.
+
+export type Binding = { profile: string; projects: string[] };
+export type Workspace = { path: string; name: string; bindings: Binding[] };
+export type CellState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
+/** `unreadable`: a serving or degraded Cell whose `pf config list` failed — its mappings are unknown, not absent. */
+export type CellRef = { profile: string; state: CellState; configHash: string | null; unreadable?: true };
+export type WorkspaceIndex = {
+  root: string;
+  workspaces: Workspace[];
+  /** pf mappings whose directory the workstation has not registered. */
+  unregistered: (Binding & { path: string })[];
+  cells: CellRef[];
+  /** Set when pf could not be read; bindings are then empty. */
+  unavailable?: string;
+};
+/** One (workspace, Cell, project) scope a data view reads. */
+export type Pair = { workspace: string; profile: string; project: string };
+/** One `pf init` of a workspace: `notesFile` is the notes file pf chose (AGENTS.md, else CLAUDE.md); `error` is pf's own text. */
+export type InitResult =
+  | { ok: true; profile: string | null; notesFile: string; memoryPolicy: 'inserted' | 'unchanged' | 'unmapped' }
+  | { ok: false; profile: string | null; error: string };
+
+/** The registered workspace path that equals cwd or contains it (longest wins). */
+export function matchWorkspace(list: readonly { path: string }[], cwd: string): string | undefined {
+  let best: string | undefined;
+  for (const { path } of list) {
+    if (cwd !== path && !cwd.startsWith(path.endsWith('/') ? path : `${path}/`)) continue;
+    if (best === undefined || path.length > best.length) best = path;
+  }
+  return best;
+}
+
+/**
+ * The (workspace, Cell, project) pairs a request may read; undefined when pf cannot be read. Without `workspace`,
+ * the union over every registered workspace. An unregistered `workspace` rejects with an HttpError 404 (a damaged
+ * registry with 503), which the station answers as is.
+ */
+export interface WorkspaceScope {
+  pairs(workspace?: string): Promise<Pair[] | undefined>;
+}
+
+/** A route module's handler: true when it answered the request. */
+export type RouteHandler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  ctx: { token: string; verify(): void },
+) => Promise<boolean>;

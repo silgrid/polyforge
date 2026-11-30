@@ -1,0 +1,55 @@
+# Linux workstation: the image of the Mac seed (workstation/kiri/Containerfile,
+# linux/amd64). install-workstation.sh copies this file next to its override
+# (published ports, --mount binds) and supplies the project name,
+# WORKSTATION_IMAGE, PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password.
+services:
+  station:
+    image: ${WORKSTATION_IMAGE:?Set WORKSTATION_IMAGE}
+    pull_policy: never
+    init: true
+    # The bootstrap stops the station and the pf daemon within 65 seconds.
+    stop_grace_period: 90s
+    restart: unless-stopped
+    environment:
+      PF_STATION_ORIGIN: ${PF_STATION_ORIGIN:?Set PF_STATION_ORIGIN}
+      PF_STATION_PASSWORD: ${PF_STATION_PASSWORD:?Set PF_STATION_PASSWORD}
+    volumes:
+      - state:/var/lib/polyforge/station
+      - workspace:/workspace
+    healthcheck:
+      # Ready once the bootstrap exposes the station on 30141: GET
+      # /api/web-auth with the origin's Host answers 200 and enabled:true.
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const host = new URL(process.env.PF_STATION_ORIGIN).host;
+          require('node:http').get({ host: '127.0.0.1', port: 30141, path: '/api/web-auth', headers: { host }, timeout: 4000 }, res => {
+          let body = ''; res.on('data', chunk => { body += chunk; });
+          res.on('end', () => { try { process.exit(res.statusCode === 200 && JSON.parse(body).enabled === true ? 0 : 1); } catch { process.exit(1); } });
+          }).on('timeout', function () { this.destroy(); }).on('error', () => process.exit(1));
+      interval: 5s
+      timeout: 6s
+      retries: 3
+      start_period: 120s
+
+  caddy:
+    profiles: [https]
+    image: docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    depends_on:
+      station:
+        condition: service_healthy
+    environment:
+      WORKSTATION_HTTPS_HOST: ${WORKSTATION_HTTPS_HOST:?Set WORKSTATION_HTTPS_HOST}
+    volumes:
+      - ./Caddyfile.linux:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  state:
+  workspace:
+  caddy-data:
+  caddy-config:

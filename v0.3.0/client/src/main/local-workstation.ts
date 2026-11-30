@@ -1,0 +1,360 @@
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { lstatSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { LOCAL_ORIGIN } from '../launcher/bridge.ts';
+import { KiriDeployments, isContainer, mapping, sameMapping } from './kiri-deployments.ts';
+import type { Deployment, Staged } from './kiri-deployments.ts';
+import { compareVersions } from './kiri-update-config.mjs';
+import { readyRuntime, runtimeFiles } from './kiri-runtime.ts';
+import type { Runtime } from './kiri-runtime.ts';
+import { localSecret, localSessionToken } from './local-auth.ts';
+
+const execute = promisify(execFile);
+const seedFiles = ['start.mjs', 'seed-manifest.json', 'seed.tar'];
+const startFailure = '无法启动本地工作站。请检查 Kiri 和本地工作站状态后重试。';
+const stopFailure = '无法停止本次启动的本地工作站。请检查 Kiri 中 polyforge-kiri-workstation 的状态。';
+const unavailableUpdate = '本地工作站更新不可用。此安装包缺少有效的签名更新配置。';
+const bundlePath = '/opt/polyforge/bootstrap/bundle.mjs';
+const bundleRecovery = '本地工作站 Bundle 更新结果无法确认。请在 Kiri 中检查该工作站的恢复状态。';
+const outputLimit = 8192;
+const probeBundle = `
+try {
+  require('node:fs').lstatSync(process.argv[1]);
+  process.stdout.write('present');
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+  process.stdout.write('absent');
+}
+`;
+
+// The private stdin pipe is the only input to this trusted entry point. Never
+// forward subprocess output or exception properties to the UI or the log.
+const runKiri = `
+import { pathToFileURL } from 'node:url';
+const [script, entry] = process.argv.slice(1);
+process.stdin.setEncoding('utf8');
+let input = '';
+for await (const chunk of process.stdin) input += chunk;
+const result = await (await import(pathToFileURL(script).href))[entry](JSON.parse(input));
+process.stdout.write(JSON.stringify(result) + '\\n');
+`;
+
+function childEnv() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^(NODE_|ELECTRON_)/.test(key)) delete env[key];
+  }
+  for (const key of ['PF_STATION_PASSWORD', 'DOCKER_CONFIG', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS',
+    'DOCKER_TLS_VERIFY', 'DOCKER_API_VERSION', 'DOCKER_DEFAULT_PLATFORM', 'KIRI_SOCKET']) delete env[key];
+  return env;
+}
+
+async function invokeKiri(directory: string, action: 'start' | 'switch', options: object): Promise<unknown> {
+  const command = execute(process.execPath, ['--input-type=module', '--eval', runKiri,
+    join(directory, `${action}.mjs`), `${action}Local`], {
+    cwd: directory, env: { ...childEnv(), ELECTRON_RUN_AS_NODE: '1' }, maxBuffer: 8192,
+  });
+  command.child.stdin?.on('error', () => { /* The child may exit before reading the pipe. */ }).end(JSON.stringify(options));
+  const line = (await command).stdout.replace(/\r?\n$/, '');
+  if (/[\r\n]/.test(line)) throw new Error('Invalid Kiri result.');
+  return JSON.parse(line);
+}
+
+function liveId(value: unknown) {
+  const result = value as { container: unknown; origin: unknown; url: unknown };
+  if (result?.origin !== LOCAL_ORIGIN || result.url !== `${LOCAL_ORIGIN}/app/` || !isContainer(result.container)) {
+    throw new Error('Invalid Kiri container result.');
+  }
+  return result.container;
+}
+
+function docker(runtime: Runtime, args: string[], signal?: AbortSignal) {
+  return execute(runtime.dockerPath, ['--context', 'kiri', ...args], {
+    env: childEnv(), signal, timeout: 30_000, maxBuffer: outputLimit,
+  });
+}
+
+async function verifyContext(runtime: Runtime, signal?: AbortSignal) {
+  const { stdout } = await docker(runtime, ['context', 'inspect', 'kiri', '--format', '{{.Endpoints.docker.Host}}'], signal);
+  const endpoint = stdout.trim();
+  if (!/^unix:\/\/\/[^\r\n]+$/.test(endpoint) || endpoint !== runtime.endpoint) throw new Error('Unexpected Kiri endpoint.');
+}
+
+async function stopContainer(id: string, runtime: Runtime) {
+  try {
+    await verifyContext(runtime);
+    await docker(runtime, ['container', 'stop', id]);
+  } catch {
+    throw new Error(stopFailure);
+  }
+}
+
+function bundleVersion(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 128) return false;
+  const semver = value.replace(/^v/, '');
+  try { compareVersions(semver, semver); return true; }
+  catch { return false; }
+}
+
+async function upgradeBundle(runtime: Runtime, id: string, version: string): Promise<UpdateResult> {
+  const child = spawn(runtime.dockerPath, ['--context', 'kiri', 'exec', id, 'node', bundlePath, 'upgrade', version], {
+    env: childEnv(), stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  // Drain output even if it exceeds the expected receipt size. Killing the Docker
+  // CLI during a switch would lose the result while the updater may still run.
+  let size = 0;
+  const output: Buffer[] = [];
+  child.stdout.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size <= outputLimit) output.push(chunk);
+  });
+  const [code] = await once(child, 'close');
+  if (code === null || size > outputLimit) throw new Error('Missing Bundle upgrade result.');
+  const result = JSON.parse(Buffer.concat(output).toString('utf8'));
+  if (result?.status === 'recovery-required') return { status: 'recovery-required', message: bundleRecovery };
+  if (code !== 0 || !bundleVersion(result?.version)) throw new Error('Invalid Bundle upgrade result.');
+  if (result.status === 'upgraded' && result.version === version) {
+    return { status: 'switched', message: `本地工作站已更新到 ${version}。` };
+  }
+  if (result.status === 'rolled-back') return { status: 'rolled-back', message: '本地工作站更新失败，已恢复更新前的版本。' };
+  if (result.status === 'unchanged') return { status: 'unchanged', message: '本地工作站版本未变更。' };
+  throw new Error('Unconfirmed Bundle upgrade.');
+}
+
+// Keep recovery evidence limited to the fields and enums returned by switch.mjs.
+const reasons = new Set(['ok', 'switch-in-progress', 'prepare-candidate', 'verify-previous', 'authenticate',
+  'maintenance-unconfirmed', 'maintenance-busy', 'snapshot', 'revalidate-before-stop', 'stop-previous',
+  'launch-candidate', 'health-candidate', 'recover-context', 'remove-candidate', 'verify-rollback',
+  'launch-rollback', 'health-rollback']);
+const maintenance = new Set(['not-entered', 'unknown', 'entered', 'released', 'ended']);
+
+function switchResult(value: unknown, id: string, previous: Deployment, staged: Staged) {
+  const result = value as Record<string, unknown>;
+  const status = result?.status;
+  if (result?.previousContainer !== id || !sameMapping(mapping(result.previous), previous) ||
+      (status !== 'switched' && status !== 'rolled-back' && status !== 'unchanged' && status !== 'recovery-required')) {
+    throw new Error('Unrecognized Kiri switch result.');
+  }
+  const candidate = result.candidate === undefined ? undefined : mapping(result.candidate);
+  if (candidate && (candidate.imageId !== staged.deployment.imageId || candidate.volumes.state === previous.volumes.state ||
+      candidate.volumes.state === 'polyforge-kiri-state')) throw new Error('Unexpected Kiri candidate mapping.');
+  const text = (key: string, allowed: Set<string>) => typeof result[key] === 'string' && allowed.has(result[key]) ? result[key] : undefined;
+  const evidence = { status, candidate, reason: text('reason', reasons), recoveryReason: text('recoveryReason', reasons),
+    maintenance: text('maintenance', maintenance),
+    candidateContainer: isContainer(result.candidateContainer) ? result.candidateContainer : undefined,
+    rollbackContainer: isContainer(result.rollbackContainer) ? result.rollbackContainer : undefined };
+  if (status === 'unchanged' || status === 'recovery-required') return { status, evidence };
+  const container = liveId(result);
+  const deployment = mapping(result.deployment);
+  const confirmed = status === 'switched' ? candidate : previous;
+  const expectedId = status === 'switched' ? evidence.candidateContainer : evidence.rollbackContainer;
+  if (container === id || container !== expectedId || !confirmed || !sameMapping(deployment, confirmed)) {
+    throw new Error('Unexpected running Kiri deployment.');
+  }
+  return { status, evidence, container, deployment: { ...(status === 'switched' ? staged.deployment : previous), ...deployment } };
+}
+
+export type UpdateResult = { status: 'switched' | 'rolled-back' | 'unchanged' | 'recovery-required' | 'cancelled'; message: string };
+const cancelled: UpdateResult = { status: 'cancelled', message: '' };
+type ConfirmUpdate = (version: string, signal: AbortSignal, kind: 'bundle' | 'image') => Promise<boolean>;
+type Update = { controller: AbortController; switching: boolean; done?: Promise<UpdateResult> };
+type Launch = { ready: Promise<void>; controller: AbortController; password: string; deployment: Deployment;
+  runtime?: Runtime; id?: string; update?: Update; closing?: Promise<void> };
+
+export class LocalWorkstation {
+  private launch?: Launch;
+  private readonly directory: string;
+  private readonly deployments: KiriDeployments;
+
+  constructor(resourcesPath: string, private readonly userData: string, private readonly home: string,
+    private readonly supported: boolean) {
+    this.directory = join(resourcesPath, 'kiri');
+    this.deployments = new KiriDeployments(this.directory, userData);
+  }
+
+  get busy() { return this.launch !== undefined; }
+  get running() { return !!this.launch?.id && !this.launch.closing; }
+  get updating() { return !!this.launch?.update; }
+  get canCancelUpdate() {
+    const update = this.launch?.update;
+    return !!update && !update.switching && !update.controller.signal.aborted;
+  }
+
+  unavailable(): string | null {
+    if (!this.supported) return '本地工作站需要带 Kiri 种子的 Mac ARM64 安装包。';
+    try {
+      if (!seedFiles.every(file => lstatSync(join(this.directory, file), { throwIfNoEntry: false })?.isFile())) {
+        return '此安装包缺少可用的 Kiri 种子资源。';
+      }
+      if (!runtimeFiles.every(file => lstatSync(join(this.directory, file), { throwIfNoEntry: false })?.isFile())) {
+        return '此安装包缺少可用的 Kiri 运行时资源。';
+      }
+      this.deployments.select();
+      return null;
+    } catch { return this.deployments.recoveryMessage; }
+  }
+
+  async start(): Promise<boolean> {
+    if (this.launch) throw new Error('本地工作站正在启动、运行或停止。');
+    const unavailable = this.unavailable();
+    if (unavailable) throw new Error(unavailable);
+    const { paths, deployment, reuse } = this.deployments.select();
+    const controller = new AbortController();
+    const ready = readyRuntime(this.directory, this.userData, this.home, childEnv(), controller.signal).then(async runtime => {
+      launch.runtime = runtime;
+      launch.password = await localSecret(this.userData);
+      controller.signal.throwIfAborted();
+      // Once Docker starts, wait for the owned container ID so close() can stop it safely.
+      launch.id = liveId(await invokeKiri(this.directory, 'start', { ...paths, ...runtime,
+        password: launch.password, volumes: reuse ? deployment.volumes : undefined }));
+    });
+    const launch: Launch = { ready, controller, password: '', deployment };
+    this.launch = launch;
+    try {
+      await ready;
+      return !launch.closing;
+    } catch {
+      if (launch.closing) return false;
+      launch.password = '';
+      this.launch = undefined;
+      throw new Error(startFailure);
+    }
+  }
+
+  sessionToken() {
+    const launch = this.launch;
+    if (!launch?.id || launch.closing) throw new Error('本地工作站未运行。');
+    return localSessionToken(launch.password);
+  }
+
+  update(confirm: ConfirmUpdate, phase: (text: string) => void): Promise<UpdateResult> {
+    const launch = this.launch;
+    if (!launch?.id || !launch.runtime || launch.closing || launch.update) return Promise.resolve(cancelled);
+    const update: Update = { controller: new AbortController(), switching: false };
+    launch.update = update;
+    return update.done = this.runUpdate(launch, launch.id, launch.runtime, update, confirm, phase).finally(() => {
+      launch.update = undefined;
+    });
+  }
+
+  cancelUpdate() {
+    if (this.canCancelUpdate) this.launch?.update?.controller.abort();
+  }
+
+  private async runUpdate(launch: Launch, id: string, runtime: Runtime, update: Update,
+    confirm: ConfirmUpdate, phase: (text: string) => void): Promise<UpdateResult> {
+    const signal = update.controller.signal;
+    try {
+      phase('正在检查本地工作站更新…');
+      await verifyContext(runtime, signal);
+      const { stdout } = await docker(runtime, ['exec', id, 'node', '-e', probeBundle, bundlePath], signal);
+      signal.throwIfAborted();
+      const capability = stdout.trim();
+      if (capability === 'absent') {
+        if (!this.deployments.canUpdate) return { status: 'unchanged', message: unavailableUpdate };
+        return this.runImageUpdate(launch, id, update, confirm, phase);
+      }
+      if (capability !== 'present') throw new Error('Invalid Bundle capability response.');
+      await verifyContext(runtime, signal);
+      const check = await docker(runtime, ['exec', id, 'node', bundlePath, 'check'], signal);
+      signal.throwIfAborted();
+      const { current, latest, upgradable } = JSON.parse(check.stdout);
+      if (!bundleVersion(current) || !bundleVersion(latest) || typeof upgradable !== 'boolean' || (upgradable && current === latest)) {
+        throw new Error('Invalid Bundle check result.');
+      }
+      if (!upgradable) return { status: 'unchanged', message: '当前没有可用的本地工作站 Bundle 更新。' };
+      if (!await confirm(latest, signal, 'bundle') || signal.aborted) return cancelled;
+      await verifyContext(runtime, signal);
+      signal.throwIfAborted();
+      update.switching = true;
+      phase(`正在更新本地工作站 ${latest}…`);
+      const result = await upgradeBundle(runtime, id, latest);
+      if (result.status !== 'recovery-required') return result;
+    } catch {
+      if (!update.switching) {
+        if (signal.aborted) return cancelled;
+        return { status: 'unchanged', message: '无法检查本地工作站 Bundle 更新。请检查 Kiri、网络和工作站状态后重试。' };
+      }
+    }
+    // The container has not been replaced, but it may still be recovering.
+    // Leave it available for recovery instead of stopping it during cleanup.
+    launch.id = undefined;
+    launch.password = '';
+    return { status: 'recovery-required', message: bundleRecovery };
+  }
+
+  private async runImageUpdate(launch: Launch, id: string, update: Update,
+    confirm: ConfirmUpdate, phase: (text: string) => void): Promise<UpdateResult> {
+    const signal = update.controller.signal;
+    let staged: Staged | undefined;
+    let keepArchive = false;
+    try {
+      const { deployment: previous } = this.deployments.select();
+      if (!previous.version || !sameMapping(previous, launch.deployment) || previous.sha256 !== launch.deployment.sha256 ||
+          previous.version !== launch.deployment.version || previous.source !== launch.deployment.source) {
+        throw new Error('The running and saved Kiri deployments do not match.');
+      }
+      const discovery = await this.deployments.discover(AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+      signal.throwIfAborted();
+      const version = discovery.release.version;
+      if (compareVersions(version, previous.version) <= 0) {
+        return { status: 'unchanged', message: '签名清单中的版本不高于当前本地工作站版本。' };
+      }
+      if (discovery.release.imageId === previous.imageId) {
+        return { status: 'unchanged', message: '签名清单未提供不同的工作站镜像。' };
+      }
+      if (!await confirm(version, signal, 'image') || signal.aborted) return cancelled;
+      phase(`正在下载本地工作站 ${version}…`);
+      staged = await this.deployments.stage(discovery, AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]));
+      signal.throwIfAborted();
+      keepArchive = true;
+      const attempt = this.deployments.begin(id, previous, staged);
+      update.switching = true;
+      phase(`正在切换本地工作站 ${version}…`);
+      const result = switchResult(await invokeKiri(this.directory, 'switch', { container: id,
+        ...launch.runtime, previous, manifest: staged.manifest, archive: staged.archive, password: launch.password }), id, previous, staged);
+      this.deployments.saveOutcome(attempt, result.evidence);
+      if (result.status === 'recovery-required') throw new Error('Unconfirmed Kiri deployment.');
+      this.deployments.finish(result.deployment);
+      if (result.container && result.deployment) {
+        launch.id = result.container;
+        launch.deployment = result.deployment;
+      }
+      keepArchive = result.status === 'switched';
+      if (result.status === 'switched') return { status: 'switched', message: `本地工作站已更新到 ${version}。` };
+      if (result.status === 'rolled-back') return { status: 'rolled-back', message: '本地工作站更新失败，已恢复原镜像与卷。' };
+      return { status: 'unchanged', message: '未切换本地工作站。请检查 Kiri 和工作站状态后重试。' };
+    } catch {
+      if (update.switching) {
+        // Keep pending and both generations. The old ID may be gone and none of
+        // the reported replacements is safe for the shell to stop.
+        launch.id = undefined;
+        launch.password = '';
+        return { status: 'recovery-required', message: this.deployments.recoveryMessage };
+      }
+      if (keepArchive) return { status: 'recovery-required', message: this.deployments.recoveryMessage };
+      if (signal.aborted) return cancelled;
+      return { status: 'unchanged', message: '无法检查或下载本地工作站更新。请检查网络与发布签名后重试。' };
+    } finally {
+      if (staged && !keepArchive) await staged.cleanup().catch(() => {});
+    }
+  }
+
+  close(): Promise<void> | undefined {
+    const launch = this.launch;
+    if (!launch) return;
+    this.cancelUpdate();
+    launch.controller.abort();
+    // Wait for the updater's switch or rollback result before stopping the owned
+    // container. An image update can replace the container ID.
+    return launch.closing ??= launch.ready.catch(() => {}).then(async () => {
+      await launch.update?.done;
+      if (launch.id && launch.runtime) await stopContainer(launch.id, launch.runtime);
+    }).finally(() => {
+      launch.password = '';
+      this.launch = undefined;
+    });
+  }
+}

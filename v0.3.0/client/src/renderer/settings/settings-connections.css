@@ -1,0 +1,12 @@
+.pf-settings-connection-editor fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pf-settings-connection-editor label { display: grid; gap: 4px; min-width: 0; }
+.pf-settings-connection-editor :is(input, select) { width: 100%; }
+.pf-settings-connection-form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.pf-settings-connection-address { overflow-wrap: anywhere; }
