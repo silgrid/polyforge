@@ -141,6 +141,8 @@ const ownedWindowId = () => app.evaluate(({ BrowserWindow }, origin) => BrowserW
   .find(window => window.webContents.getURL().split(/[?#]/, 1)[0] === `${origin}/app/`)?.id, origin);
 const updateFromPage = page => page.evaluate(() => window.polyforgeLocalWorkstation.update());
 const windowUrls = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => w.webContents.getURL()));
+// A host window shows only once its page has loaded (index.ts present), well after its URL commits.
+const shownUrls = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.isVisible()).map(w => w.webContents.getURL()));
 
 async function prepare(name, docker = {}) {
   scenario = join(scratch, name);
@@ -287,7 +289,8 @@ try {
   }, menuId), { label: '检查本机更新…', visible: true, enabled: true, accelerator: 'CommandOrControl+Shift+U' });
   assert.equal(await launcher.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
   assert.deepEqual(await ownedPage.evaluate(() => Object.keys(window.polyforgeLocalWorkstation).sort()),
-    ['exportData', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'revealExport', 'revealWorkspace', 'update']);
+    ['exportData', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal', 'revealExport',
+      'revealWorkspace', 'setResources', 'update']);
   assert.equal(await ownedPage.evaluate(() => {
     const frame = document.body.appendChild(document.createElement('iframe'));
     try { return typeof frame.contentWindow.polyforgeLocalWorkstation; }
@@ -515,7 +518,8 @@ try {
   await launcher.getByLabel('主机地址').fill(remoteOrigin);
   await launcher.getByLabel('密钥').fill(remoteKey);
   await launcher.getByRole('button', { name: '保存并连接' }).click();
-  await expect.poll(windowUrls).toContain(`${remoteOrigin}/app/`);
+  await expect.poll(shownUrls).toEqual([`${remoteOrigin}/app/`]);
+  await expect.poll(() => app.windows().some(window => window.url() === `${remoteOrigin}/app/`)).toBe(true);
   const remotePage = app.windows().find(window => window.url() === `${remoteOrigin}/app/`);
   assert.equal(await remotePage.evaluate(() => typeof window.polyforgeLauncher), 'undefined');
   assert.equal(await remotePage.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
@@ -619,7 +623,9 @@ try {
   launcher = await launch();
   await start(launcher);
   await click();
-  await expect(launcher.getByRole('status')).toContainText('更新结果无法确认');
+  // The candidate never stops: the switch waits its full 3 s for the removal (switch.mjs waitRemoved) on top of some
+  // 60 fixture docker processes, 4.3 s on an idle machine and 6 s under load, past the default 5 s.
+  await expect(launcher.getByRole('status')).toContainText('更新结果无法确认', { timeout: 20_000 });
   await retryButton(launcher).click();
   await expect(launcher.getByRole('status')).toContainText('更新结果无法确认');
   const evidence = await pending();

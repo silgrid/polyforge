@@ -47,7 +47,11 @@ labelled() {
   return 0
 }
 case $1 in
-  info) printf 'linux/x86_64\n' ;;
+  info)
+    [[ $2 == --format && $3 == '{{.OSType}}/{{.Architecture}} {{.NCPU}} {{.MemTotal}}' ]]
+    # The engine's CPUs and MemTotal (bytes); default 8 CPUs and 16 GiB.
+    printf 'linux/x86_64 %s %s\n' "${MOCK_NCPU:-8}" "${MOCK_MEMTOTAL:-17179869184}"
+    ;;
   image)
     [[ -z ${PF_STATION_PASSWORD+x} ]]
     case $2 in
@@ -75,7 +79,10 @@ case $1 in
       for filter in "${filters[@]}"; do
         case $filter in
           # Like Docker: a bind source or any mount destination matches.
-          volume=*) grep -Fxq -e "bind=${filter#volume=}" -e "dest=${filter#volume=}" "$item" || ok=0 ;;
+          volume=*)
+            fail ps-volume
+            grep -Fxq -e "bind=${filter#volume=}" -e "dest=${filter#volume=}" "$item" || ok=0
+            ;;
           label=com.docker.compose.project=*) [[ $(field project "$item") == "${filter#*project=}" ]] || ok=0 ;;
           label=com.docker.compose.service=*) [[ $(field service "$item") == "${filter#*service=}" ]] || ok=0 ;;
           *) exit 99 ;;
@@ -88,6 +95,12 @@ case $1 in
     [[ $2 == inspect && $3 == --format ]]
     case $4 in
       '{{.State.Status}}') [[ -f $MOCK_WORLD/containers/$5 ]] || exit 1; printf 'running\n' ;;
+      '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}')
+        # Limits as Docker reports them: 0 when unset.
+        fail limits
+        nano=$(field nano "$MOCK_WORLD/containers/$5") memory=$(field memory "$MOCK_WORLD/containers/$5")
+        printf '%s %s\n' "${nano:-0}" "${memory:-0}"
+        ;;
       *'{{.Destination}}'*)
         # The workspace binds of an old station, one `wsbind=TARGET<TAB>SOURCE` line each.
         sed -n 's/^wsbind=//p' "$MOCK_WORLD/containers/$5"
@@ -276,13 +289,18 @@ project=pf-station-$hash
 assert_line "Workstation available at http://127.0.0.1:3027/app/ (Compose project $project)" "$work/output"
 assert_line "Data directory: $data" "$work/output"
 assert_line "Workspace directory: $ws" "$work/output"
+assert_line 'Starting the host (waiting up to 180 s for its health check)...' "$work/output"
+[[ $(tail -n1 "$work/output") == 'Resources: cpus=5 memory=11468m' ]] || fail 'the last line reports the resource limits'
+refute_line 'Pulling' "$work/output"
 assert_line 'image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} ghcr.io/silgrid/polyforge-workstation:v0.3.0' "$MOCK_TRACE"
 [[ $(< "$MOCK_STATE.env") == 'http://127.0.0.1:3027 127.0.0.1' ]] || fail 'origin and HTTPS host passed to Compose'
 config=$(< "$MOCK_STATE.$project")
 [[ $config == "$data/.pf-station" ]] || fail "unexpected config directory $config"
 expected=$work/expected.yaml
 ws_yaml="'$work/work ''space'' \$\$HOME'"
-printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    environment:' "      PF_STATION_WORKSPACE_HOST: $ws_yaml" \
+# Default limits: 70 % of the mock engine's 8 CPUs and 16384 MiB, rounded down.
+limits=('    cpus: 5' '    mem_limit: 11468m' '    memswap_limit: 11468m')
+printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: $ws_yaml" \
   '    ports:' '      - "127.0.0.1:3027:30141"' '    volumes:' \
   '      - type: bind' "        source: '$data/station'" '        target: /var/lib/polyforge/station' \
   '        bind:' '          create_host_path: false' \
@@ -319,6 +337,7 @@ assert [(v['type'], v['source'], v['target'], v['bind']['create_host_path']) for
     ('bind', data + '/station', '/var/lib/polyforge/station', False), ('bind', ws, '/workspace', False)], station['volumes']
 port, = station['ports']
 assert (port['host_ip'], str(port['published']), port['target']) == ('127.0.0.1', '3027', 30141), port
+assert (station['cpus'], station['mem_limit'], station['memswap_limit']) == (5, str(11468 << 20), str(11468 << 20)), station
 assert not {'state', 'workspace'} & set(rendered.get('volumes', {})), rendered.get('volumes')
 PY
   printf 'PASS: HTTP configuration rendered by the local Compose CLI\n'
@@ -365,7 +384,7 @@ assert_line "Workstation available at https://office.example.com:9443/app/ (Comp
 [[ $(< "$MOCK_STATE.env") == 'https://office.example.com:9443 office.example.com' ]] || fail 'HTTPS origin passed to Compose'
 https_config=$(< "$MOCK_STATE.$https_project")
 caddy_sum=$(sha256sum < "$here/Caddyfile.linux")
-printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    environment:' "      PF_STATION_WORKSPACE_HOST: '$https_ws'" \
+printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: '$https_ws'" \
   '    volumes:' '      - type: bind' "        source: '$https_data/station'" '        target: /var/lib/polyforge/station' \
   '        bind:' '          create_host_path: false' \
   '      - type: bind' "        source: '$https_ws'" '        target: /workspace' '        bind:' '          create_host_path: false' \
@@ -373,6 +392,7 @@ printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    environm
   "      io.polyforge.station.caddyfile-sha256: \"${caddy_sum%% *}\"" '    ports:' '      - "0.0.0.0:9443:443"' > "$expected"
 cmp -s "$expected" "$https_config/install.override.yaml" || { diff "$expected" "$https_config/install.override.yaml" >&2 || true; fail 'HTTPS override'; }
 assert_line 'pull --policy missing caddy' "$MOCK_TRACE"
+assert_line 'Pulling the HTTPS front (Caddy) if missing...' "$work/output"
 assert_line 'up -d --no-build --pull never --wait --wait-timeout 180 station caddy' "$MOCK_TRACE"
 if [[ -n $MOCK_REAL_COMPOSE ]]; then
   python3 - "$MOCK_STATE.compose.json" "$https_data" "$https_ws" <<'PY'
@@ -445,6 +465,15 @@ run_bad 'requires an explicit' "${base[@]}" --image workstation:latest
 run_bad 'choose either' "${base[@]}" --image workstation:fixed --version v0.3.0
 run_bad 'invalid --version' "${base[@]}" --version latest
 run_bad 'invalid --version' "${base[@]}" --version v0.3.0-rc.1
+for bad_cpus in 0 00 -1 1.5 '' ' 2' 2c 1234567890; do
+  run_bad 'install-workstation: CPU 上限须为正整数。' "${base[@]}" --cpus "$bad_cpus"
+done
+for bad_memory in 0 2047 1g 1.5g 6144k 6144mb 2048MiB '' -4096 1234567890; do
+  run_bad 'install-workstation: 内存上限须为不小于 2048 的整数（MiB' "${base[@]}" --memory "$bad_memory"
+done
+run_bad 'missing value for --cpus' "${base[@]}" --cpus
+run_bad 'missing value for --memory' "${base[@]}" --memory --cpus 2
+run_bad 'repeated option: --cpus' "${base[@]}" --cpus 2 --cpus 3
 [[ $(wc -l < "$MOCK_TRACE") == "$before" ]] || fail 'invalid inputs contacted Docker'
 [[ ! -e $work/outside && ! -e $ws/data && ! -e $data/workspace ]] || fail 'a rejected run created a directory'
 
@@ -490,6 +519,7 @@ pull_args=(--scheme http --host localhost --port 80 --data-dir "$work/pull" --wo
 MOCK_MISSING=yes MOCK_FAIL=pull run_bad 'image pull failed' "${pull_args[@]}"
 MOCK_MISSING=yes run_ok "${pull_args[@]}" --version v0.3.0-dev.12
 assert_line 'image pull --platform linux/amd64 ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.12' "$MOCK_TRACE"
+assert_line 'Pulling image ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.12...' "$work/output"
 for phase in config rm up; do
   case $phase in
     config) message='Compose configuration rejected' ;;
@@ -583,8 +613,87 @@ run_ok "${legacy_args[@]}"
 assert_line "Kept the old volume ${old}_workspace" "$work/output"
 refute_line 'Removed the old installation' "$work/output"
 if grep -Eq '^(stop|rm|network rm|volume rm) ' "$MOCK_TRACE"; then fail 'rerun removed Docker objects'; fi
-MOCK_FAIL='ps' run_bad 'cannot list Docker resources for the old installation check' "${legacy_args[@]}"
+MOCK_FAIL=ps-volume run_bad 'cannot list Docker resources for the old installation check' "${legacy_args[@]}"
 printf 'PASS: offline Docker mock: overrides, origins, rejections, directories, rerun, failures, old-install retirement, host paths kept, credentials\n'
+
+# Resource limits (README: 资源上限): 70 % of the engine's totals, given
+# values, the station container's current limits kept, rejections.
+lim_data=$work/lim-data
+lim_project=pf-station-$(hash_of "$lim_data")
+lim=(--scheme http --host localhost --port 3050 --data-dir "$lim_data" --workspace-dir "$work/lim-ws" --offline)
+# limits_ok EXPECTED ARGS...: install; the last line and the override carry `cpus=C memory=Mm`.
+limits_ok() {
+  local expected=$1 cpus memory
+  shift
+  run_ok "${lim[@]}" "$@"
+  [[ $(tail -n1 "$work/output") == "Resources: $expected" ]] || fail "limits: expected $expected, got $(tail -n1 "$work/output")"
+  cpus=${expected#cpus=} cpus=${cpus%% *} memory=${expected##*memory=}
+  [[ $(grep -E '^    (cpus|mem_limit|memswap_limit): ' "$lim_data/.pf-station/install.override.yaml") == \
+     "    cpus: $cpus"$'\n'"    mem_limit: $memory"$'\n'"    memswap_limit: $memory" ]] || fail "limits override for $expected"
+  if [[ -n $MOCK_REAL_COMPOSE ]]; then
+    python3 - "$MOCK_STATE.compose.json" "$cpus" "${memory%m}" <<'PY'
+import json
+import sys
+
+station = json.load(open(sys.argv[1]))['services']['station']
+cpus, mib = float(sys.argv[2]), int(sys.argv[3])
+assert (station['cpus'], station['mem_limit'], station['memswap_limit']) == (cpus, str(mib << 20), str(mib << 20)), station
+PY
+  fi
+}
+limits_ok 'cpus=5 memory=11468m'
+# Memory is whole MiB before 70 %, as defaultResources in the client: 16387 MiB
+# and 1023 KiB give 11470 (not the 11471 of 70 % of the bytes); one CPU stays one.
+MOCK_NCPU=1 MOCK_MEMTOTAL=$(((16387 * 1024 + 1023) * 1024)) limits_ok 'cpus=1 memory=11470m'
+MOCK_NCPU=3 MOCK_MEMTOTAL=$((2500 << 20)) limits_ok 'cpus=2 memory=2048m'
+# Below 2048 MiB in all the default is the 2048 MiB floor; a given limit cannot fit.
+MOCK_MEMTOTAL=$((1024 << 20)) limits_ok 'cpus=5 memory=2048m'
+MOCK_MEMTOTAL=$((1024 << 20)) run_bad 'install-workstation: 内存只有 1024 MiB，不够设置上限（至少 2048 MiB）。' "${lim[@]}" --memory 2048
+limits_ok 'cpus=3 memory=6144m' --cpus 3 --memory 6g
+limits_ok 'cpus=8 memory=4096m' --cpus 08 --memory 004096
+limits_ok 'cpus=5 memory=6144m' --memory 6144M
+limits_ok 'cpus=5 memory=16384m' --memory 16G
+# Above the engine's totals: refused before anything is written.
+: > "$MOCK_TRACE"
+cp -p "$lim_data/.pf-station/install.override.yaml" "$work/lim-before"
+run_bad 'install-workstation: CPU 上限须为 1 到 8 之间的整数。' "${lim[@]}" --cpus 9
+run_bad 'install-workstation: 内存上限须为 2048 到 16384 之间的整数（MiB）。' "${lim[@]}" --memory 16385
+run_bad 'install-workstation: 内存上限须为 2048 到 16384 之间的整数（MiB）。' "${lim[@]}" --memory 17g
+cmp -s "$work/lim-before" "$lim_data/.pf-station/install.override.yaml" || fail 'a refused limit changed the override'
+if grep -Eqv '^info ' "$MOCK_TRACE"; then fail "a refused limit went past docker info: $(grep -Ev '^info ' "$MOCK_TRACE")"; fi
+MOCK_NCPU=x run_bad 'install-workstation: 无法从 Docker 读取服务器的 CPU 核数和内存总量。' "${lim[@]}"
+MOCK_MEMTOTAL=0 run_bad 'install-workstation: 无法从 Docker 读取服务器的 CPU 核数和内存总量。' "${lim[@]}"
+# The station container's limits (say, from docker update) are kept where no value is given.
+world containers c-lim project="$lim_project" service=station nano=2500000000 memory=$((3072 << 20))
+: > "$MOCK_TRACE"
+limits_ok 'cpus=2.5 memory=3072m'
+assert_line "ps -aq --filter label=com.docker.compose.project=$lim_project --filter label=com.docker.compose.service=station" "$MOCK_TRACE"
+assert_line 'container inspect --format {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} c-lim' "$MOCK_TRACE"
+limits_ok 'cpus=4 memory=3072m' --cpus 4
+limits_ok 'cpus=2.5 memory=8192m' --memory 8g
+: > "$MOCK_TRACE"
+limits_ok 'cpus=2 memory=2048m' --cpus 2 --memory 2048
+refute_line 'NanoCpus' "$MOCK_TRACE"
+refute_line 'service=station' "$MOCK_TRACE"
+# More CPUs than the engine has now are capped; memory is taken in whole MiB.
+world containers c-lim project="$lim_project" service=station nano=12000000000 memory=$(((3072 << 20) + 5))
+limits_ok 'cpus=8 memory=3072m'
+world containers c-lim project="$lim_project" service=station nano=1250000000 memory=0
+limits_ok 'cpus=1.25 memory=11468m'
+# Kept in hundredths of a CPU: Compose turns `cpus: 22` into 22000001024 (float32).
+world containers c-lim project="$lim_project" service=station nano=22000001024 memory=$((3072 << 20))
+MOCK_NCPU=32 limits_ok 'cpus=22 memory=3072m'
+world containers c-lim project="$lim_project" service=station nano=1000 memory=$((3072 << 20))
+limits_ok 'cpus=0.01 memory=3072m'
+# A station container without limits (installed before them) gets the default.
+world containers c-lim project="$lim_project" service=station
+limits_ok 'cpus=5 memory=11468m'
+MOCK_FAIL='ps' run_bad 'install-workstation: 无法列出现有的主机容器，读不到它的资源上限。' "${lim[@]}"
+MOCK_FAIL=limits run_bad 'install-workstation: 无法读取现有主机容器的资源上限。' "${lim[@]}"
+MOCK_FAIL=limits limits_ok 'cpus=6 memory=4096m' --cpus 6 --memory 4096
+rm "$MOCK_WORLD/containers/c-lim"
+printf 'PASS: resource limits: 70 %% defaults and rounding, given values, units, rejections, current limits kept and capped\n'
+
 
 if ((!root)); then
   printf 'SKIP: the volume migration needs root (its helper hands copies to uid 1000)\n'
@@ -659,6 +768,7 @@ MOCK_FAIL=migrate-copy run_bad 'the migration stopped with the old station stopp
 assert_line 'stop --time 90 c-station' "$MOCK_TRACE"
 : > "$MOCK_TRACE"
 run_ok "${migration[@]}" --workspace-dir "$mws"
+assert_line "Copying the old volumes into $mdata/station and $mws (the old host stops meanwhile)..." "$work/output"
 assert_line "Copied the old volumes into $mdata/station and $mws." "$work/output"
 assert_line "The old volumes were kept. Once the host works, remove them: docker volume rm ${mproject}_state ${mproject}_workspace" "$work/output"
 check_line=$(grep -n -- '-migrate --entrypoint bash' "$MOCK_TRACE" | head -1 | cut -d: -f1)

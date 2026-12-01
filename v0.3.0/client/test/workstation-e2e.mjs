@@ -156,14 +156,19 @@ if (verb === 'memory') {
 }
 // Work items: fixture-cell runs one work item of polyforge.
 const work = profile === 'fixture-cell';
-const row = { id: 'wi_fixture1', slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running', bundle_name: 'quick-fix' };
+const row = { id: 'wi_fixture1', slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running', bundle_name: 'quick-fix',
+  created_at: '2026-11-29T16:00:00Z' };
 const task = { id: 'task_0123456789abcdef', spec: { project: 'polyforge', prompt: '验证任务提示' }, state: 'completed', prompt_summary: '验证测试任务', report_tail: '任务结论', report: '# 任务报告\\n任务结论' };
 const replyLog = new URL('./work-answer.json', import.meta.url);
 const askedAt = '2026-11-29T16:27:40Z';
 const recordedAt = '2026-11-29T16:27:41Z';
 if (verb === 'queue') {
+  // The station reads one page of the summary list per status (polyforge#286): the one row is its own last page.
   assert.equal(args[0], '--project');
-  out(work && args[1] === 'polyforge' ? { items: [row], total: 1 } : { items: [], total: 0 });
+  assert.ok(args.includes('--summary'), 'the station reads the summary list');
+  const status = args.includes('--status') ? args[args.indexOf('--status') + 1] : undefined;
+  const items = work && args[1] === 'polyforge' && (!status || status === row.status) ? [row] : [];
+  out({ items, total: items.length, next_cursor: '' });
 }
 if (verb === 'ops' && args[0] === 'status') {
   out({ queue: { running: work ? 1 : 0, max_concurrent: 2 }, jobs: work ? [{ work_item_id: row.id, slug: row.slug, status: 'needs_input' }] : [] });
@@ -483,18 +488,14 @@ async function run() {
     await bindDialog.getByRole('navigation', { name: 'Polyforge 配置', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
     await bindDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
     const messagesCell = bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub messages-e2e', exact: true });
-    // The Cell's projects read as a list; 编辑项目 opens a dialog that closes on save.
-    await messagesCell.getByRole('button', { name: '编辑项目', exact: true }).click();
-    const projectsDialog = page.getByRole('dialog', { name: '编辑项目 · AIHub messages-e2e', exact: true });
-    await projectsDialog.getByRole('checkbox', { name: /^sandbox/ }).check();
+    // The Cell's projects are ticked in place: a tick saves.
     const [bound] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding' && response.request().method() === 'PUT'),
-      projectsDialog.getByRole('button', { name: '保存项目', exact: true }).click(),
+      messagesCell.getByRole('checkbox', { name: /^sandbox/ }).check(),
     ]);
     assert.equal(bound.status(), 200);
-    await check(projectsDialog).toHaveCount(0);
-    await check(messagesCell.getByRole('status')).toContainText('项目已保存。');
-    await check(messagesCell.getByRole('list', { name: '项目', exact: true }).getByRole('listitem')).toContainText(['sandbox']);
+    await check(messagesCell.getByRole('checkbox', { name: /^sandbox/ })).toBeChecked();
+    await check(messagesCell.getByRole('alert')).toHaveCount(0);
     const section = `[workspace."${project}"]`;
     const writes = (await pfCalls()).filter(call => call.argv.includes('messages-e2e') && !call.argv.includes('list'));
     assert.deepEqual(writes.map(call => call.argv.slice(3, 7)), [['projects', 'get', 'sandbox'], ['config', 'set', section, 'projects=sandbox'], ['init', project]]);
@@ -758,20 +759,19 @@ async function run() {
     const nativeLogin = authorization.getByRole('region', { name: 'Claude Code 本机登录', exact: true });
     await check(piSettings).toHaveAttribute('aria-pressed', 'true');
     await check(nativeLogin).toHaveCount(0);
-    // 添加连接 and 添加模型 are dialogs: the choice first, then the form.
+    // 添加连接 opens a blank form in place, its first tab the third-party API; Enter adds it.
     await authorization.getByRole('button', { name: '添加连接', exact: true }).click();
-    await page.getByRole('dialog', { name: '添加连接', exact: true }).getByRole('button', { name: /第三方 API/ }).click();
-    const connectionEditor = page.getByRole('dialog', { name: '添加第三方 API', exact: true });
+    const connectionEditor = authorization.getByRole('group', { name: '添加连接', exact: true });
+    await check(connectionEditor.getByRole('tab', { name: '第三方 API', exact: true })).toHaveAttribute('aria-selected', 'true');
     const fixtureModelKey = 'demo-model-e2e-only-credential';
     await connectionEditor.getByLabel('显示名称', { exact: true }).fill('测试第三方连接');
     await connectionEditor.getByLabel('接口地址', { exact: true }).fill('https://model.fixture.invalid/v1');
-    await check(connectionEditor.getByLabel('模型 ID', { exact: true })).toHaveCount(0);
-    await connectionEditor.getByLabel(/API Key/).fill(fixtureModelKey);
+    await connectionEditor.getByLabel('API Key', { exact: true }).fill(fixtureModelKey);
     const connectionSaved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/settings/connections');
-    await connectionEditor.getByRole('button', { name: '添加连接', exact: true }).click();
+    await connectionEditor.getByLabel('显示名称', { exact: true }).press('Enter');
     const connectionReceipt = await connectionSaved;
     assert.equal(connectionReceipt.status(), 200);
-    assert.equal(Object.hasOwn(connectionReceipt.request().postDataJSON(), 'modelId'), false);
+    assert.deepEqual(connectionReceipt.request().postDataJSON().models, []);
     await check(connectionEditor).toHaveCount(0);
     const connectionIndex = await page.request.get(`${origin}/api/settings/connections`);
     assert.equal(connectionIndex.status(), 200);
@@ -780,21 +780,23 @@ async function run() {
     const addedConnection = JSON.parse(connectionIndexText).connections.find(row => row.name === '测试第三方连接');
     assert.ok(addedConnection?.hasApiKey);
     assert.deepEqual(addedConnection.models, []);
-    const savedPiConnection = authorization.getByText('测试第三方连接');
+    const savedPiConnection = authorization.getByRole('region', { name: '连接 测试第三方连接', exact: true });
     await check(savedPiConnection).toBeVisible();
+    // 添加模型: the host cannot reach this gateway's list, so the model ID is typed by hand and added at once.
     const modelGroup = detail.getByRole('region', { name: '已配置连接 · 测试第三方连接', exact: true });
     await modelGroup.getByRole('button', { name: '添加模型', exact: true }).click();
-    const modelForm = page.getByRole('dialog', { name: '添加模型', exact: true });
-    await modelForm.getByLabel('模型 ID', { exact: true }).fill('fixture-third-party');
+    const picker = modelGroup.getByRole('group', { name: '测试第三方连接 · 选择模型', exact: true });
+    await check(picker.getByRole('alert')).toContainText('无法读取模型列表');
     const modelSaved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/settings/connections');
-    await modelForm.getByRole('button', { name: '添加模型', exact: true }).click();
+    await picker.getByLabel('手动输入模型 ID', { exact: true }).fill('fixture-third-party');
+    await picker.getByLabel('手动输入模型 ID', { exact: true }).press('Enter');
     const modelReceipt = await modelSaved;
     assert.equal(modelReceipt.status(), 200);
     assert.deepEqual(modelReceipt.request().postDataJSON(), {
-      action: 'add-model', id: addedConnection.id, version: addedConnection.version, modelId: 'fixture-third-party',
+      action: 'set-models', id: addedConnection.id, version: addedConnection.version, add: [{ id: 'fixture-third-party' }],
     });
     await check(modelGroup.locator('summary')).toContainText('fixture-third-party');
-    console.log('PASS browser saves Pi authorization and adds its first model separately without returning its API key');
+    console.log('PASS browser adds a Pi connection in place and its first model by hand without returning its API key');
 
     await claudeSettings.click();
     await check(claudeSettings).toHaveAttribute('aria-pressed', 'true');

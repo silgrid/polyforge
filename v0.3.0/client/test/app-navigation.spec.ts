@@ -756,7 +756,7 @@ function lastLine(paragraph: Locator) {
   });
 }
 
-test('the workspace menu renames, initializes again, and removes only an unmapped workspace', async ({ page, request }) => {
+test('the workspace menu renames, initializes again, and disables a workspace (pf and the folder untouched)', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/alpha', name: 'alpha', bindings: [] },
@@ -781,29 +781,24 @@ test('the workspace menu renames, initializes again, and removes only an unmappe
   await expect(again.getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
   await again.getByRole('button', { name: '完成', exact: true }).click();
 
-  await menu('Polyforge 主仓', '移除');
-  const remove = page.getByRole('dialog', { name: '移除工作空间' });
-  // The path takes its own line, and the kept-files phrase wraps as one piece: never a character or two alone on the
+  await menu('Polyforge 主仓', '停用');
+  const disable = page.getByRole('dialog', { name: '停用工作空间' });
+  // The path takes its own line, and the kept phrase wraps as one piece: never a character or two alone on the
   // sentence's last line, at the dialog's width or squeezed so a long name wraps.
-  await expect(remove.locator('.workspace-remove-path')).toHaveText('/fixture/work');
-  const sentence = remove.locator('.desktop-dialog-message > p').first();
-  expect(await lastLine(sentence)).toMatch(/^(移除 Polyforge 主仓？)?目录和文件都保留。$/);
-  await remove.evaluate(dialog => { dialog.style.width = '200px'; });
-  expect(await lastLine(sentence)).toBe('目录和文件都保留。');
-  await remove.evaluate(dialog => { dialog.style.width = ''; });
-  await expect(remove.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
-  await remove.getByRole('button', { name: '移除', exact: true }).click();
-  await expect(remove.getByRole('alert')).toContainText('这是 AIHub default 唯一的工作空间');
-  await remove.getByRole('button', { name: '配置项目', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const detail = settings.getByRole('region', { name: '工作空间详情' });
-  await expect(detail.getByRole('heading', { name: 'Polyforge 主仓' })).toBeVisible();
-  await expect(detail.getByRole('region', { name: 'AIHub default' }).getByRole('list', { name: '项目', exact: true })).toHaveText('polyforge');
-  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(disable.locator('.workspace-remove-path')).toHaveText('/fixture/work');
+  const sentence = disable.locator('.desktop-dialog-message > p').first();
+  expect(await lastLine(sentence)).toMatch(/^(停用 Polyforge 主仓？)?目录、文件和 AIHub 映射都保留。$/);
+  await disable.evaluate(dialog => { dialog.style.width = '200px'; });
+  expect(await lastLine(sentence)).toBe('目录、文件和 AIHub 映射都保留。');
+  await disable.evaluate(dialog => { dialog.style.width = ''; });
+  // pf keeps claiming work items into it while auto is on: the dialog says so, naming the mapped projects.
+  await expect(disable.getByRole('note')).toContainText('停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单（AIHub default·polyforge）');
+  await disable.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(disable).toHaveCount(0);
 
-  await menu('alpha', '移除');
-  await remove.getByRole('button', { name: '移除', exact: true }).click();
-  await expect(remove).toHaveCount(0);
+  await menu('alpha', '停用');
+  await disable.getByRole('button', { name: '停用', exact: true }).click();
+  await expect(disable).toHaveCount(0);
   await expect(rail(page).getByTitle('/fixture/alpha', { exact: true })).toHaveCount(0);
 });
 
@@ -821,7 +816,14 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-  await settings.getByRole('textbox', { name: /^隐藏规则/ }).fill('EXECUTE\n\n');
+  // Typing saves nothing; Shift+Enter starts a line and Enter saves the rules, blank lines dropped.
+  const rules = settings.getByRole('textbox', { name: '隐藏规则', exact: true });
+  await rules.fill('EXECUTE');
+  await rules.press('Shift+Enter');
+  await rules.press('Shift+Enter');
+  await expect(rules).toHaveValue('EXECUTE\n\n');
+  await rules.press('Enter');
+  await expect(settings.getByRole('status', { name: '已保存' })).toBeVisible();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(rail(page).getByRole('button', { name: /Execute the pinned/ })).toHaveCount(0);
   await expect(note.getByRole('checkbox', { name: '显示已过滤的 1 个会话' })).not.toBeChecked();
@@ -831,14 +833,26 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-  await expect(settings.getByRole('textbox', { name: /^隐藏规则/ })).toHaveValue('EXECUTE');
+  await expect(settings.getByRole('textbox', { name: '隐藏规则', exact: true })).toHaveValue('EXECUTE');
   await expect(settings.getByRole('switch', { name: '显示已过滤的会话' })).toBeChecked();
   await settings.getByRole('switch', { name: '显示已过滤的会话' }).uncheck();
-  const days = settings.getByLabel('只显示最近 N 天');
+  // A day count out of range is refused in red and not saved; Esc puts the saved one back, as does focus leaving.
+  const days = settings.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
   await expect(days).toHaveValue('15');
   await days.fill('400');
+  await days.press('Enter');
   await expect(settings.getByRole('alert')).toHaveText('请填写 0–365 的整数天数。');
+  await expect(days).toHaveAttribute('aria-invalid', 'true');
+  await days.press('Escape');
+  await expect(settings).toBeVisible();
+  await expect(days).toHaveValue('15');
+  await expect(settings.getByRole('alert')).toHaveCount(0);
+  await days.fill('3');
+  await settings.getByRole('switch', { name: '显示已过滤的会话' }).focus();
+  await expect(days).toHaveValue('15');
   await days.fill('0');
+  await days.press('Enter');
+  await expect(days).toHaveValue('0');
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(rail(page).getByRole('button', { name: '未知会话', exact: false })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: /Execute the pinned/ })).toHaveCount(0);

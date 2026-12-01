@@ -33,7 +33,10 @@
 .workspace-add-projects { display: grid; gap: 6px; max-height: min(180px, 24dvh); padding: 8px; overflow: auto; border: 1px solid var(--line);
   border-radius: 7px; background: var(--surface); }
 .workspace-add-projects .workspace-add-note { padding: 0; }
-.workspace-add-projects .workspace-add-option > span { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+/* The project name keeps one line and wins the room; a long description gives way with an ellipsis. */
+.workspace-add-projects .workspace-add-option > span { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+.workspace-add-projects .workspace-add-option small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .workspace-add-location { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; color: var(--muted); font-size: 12px; }
 .workspace-add-location code { color: var(--text); font: 12px/1.4 "IBM Plex Mono", ui-monospace, monospace; }
@@ -46,7 +49,12 @@
 .workspace-init-results li[data-ok='false'] { border-color: var(--red); }
 .workspace-init-results li button { justify-self: start; }
 .workspace-init-error pre { max-height: 160px; padding: 6px; overflow: auto; border-radius: 4px; background: var(--sub); font-size: 11px; }
-.workspace-remove-refused { display: grid; gap: 6px; justify-items: start; margin-top: 8px; }
+/* A project the AIHub maps to another workspace: it names that workspace in the warning colour. */
+.workspace-add-option .workspace-add-taken { background: var(--red-bg); color: var(--red); }
+/* One reason per line (the delete's blockers). */
+.workspace-reasons { display: grid; gap: 2px; margin: 4px 0 0; padding-inline-start: 18px; }
+/* 停用: pf keeps claiming work items into the folder while auto is on. */
+.workspace-disable-warning { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: 12px; }
 .workspace-remove-keep { white-space: nowrap; }
 .workspace-remove-path { margin-top: 4px; }
 .workspace-remove-path code { color: var(--muted); overflow-wrap: anywhere; }

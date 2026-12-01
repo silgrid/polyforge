@@ -1,7 +1,8 @@
 // The remote hosts this Mac knows: userData/remote-workstations.json (0600, never a key) and one key file per host in
 // userData/remote-workstation-keys/ (0700; each file 0600, format byte 0 then the UTF-8 key, as local-auth.ts writes
 // the local password). Both sit in userData, the same trust boundary as the local password: no keychain, no
-// safeStorage. Every write goes through one promise queue, since page and launcher requests interleave.
+// safeStorage. Every write goes through one promise queue, since page and launcher requests interleave. The file checks
+// and the atomic write are private-file.ts's.
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
@@ -11,6 +12,7 @@ import { installPathIssue, keyIssue, MAX_KEY_BYTES, nameIssue, parseOrigin } fro
 import type { WorkstationIssue } from '../shared/workstation-install.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
 
 export const REMOTE_LIST_FILE = 'remote-workstations.json';
 export const REMOTE_KEYS_DIR = 'remote-workstation-keys';
@@ -54,9 +56,6 @@ function record(value: unknown): RemoteRecord | undefined {
 function invalidList(): never {
   throw new Error('Invalid remote host list.');
 }
-
-/** The uid that must own the files; absent off POSIX. */
-const uid = () => process.getuid?.();
 
 export class RemoteWorkstations {
   readonly listPath: string;
@@ -112,33 +111,21 @@ export class RemoteWorkstations {
   }
 
   private async readList(): Promise<RemoteRecord[]> {
-    const file = await this.fs.open(this.listPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const bytes = await readPrivateFile(this.fs, this.listPath, maxListBytes, 'Invalid remote host list.')
       .catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
-    if (!file) return [];
-    try {
-      const st = await file.stat();
-      if (!st.isFile() || (st.mode & 0o777) !== 0o600 || st.uid !== uid() || st.nlink !== 1 || st.size > maxListBytes) invalidList();
-      const doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await file.readFile()));
-      if (doc?.schema !== 1 || !Array.isArray(doc.workstations) || Object.keys(doc).length !== 2) invalidList();
-      const rows = (doc.workstations as unknown[]).map(record);
-      if (rows.some(row => !row)) invalidList();
-      const valid = rows as RemoteRecord[];
-      const unique = (values: string[]) => new Set(values).size === values.length;
-      if (!unique(valid.map(row => row.id)) || !unique(valid.map(row => row.name)) || !unique(valid.map(row => row.origin))) invalidList();
-      return valid;
-    } finally { await file.close(); }
+    if (!bytes) return [];
+    const doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (doc?.schema !== 1 || !Array.isArray(doc.workstations) || Object.keys(doc).length !== 2) invalidList();
+    const rows = (doc.workstations as unknown[]).map(record);
+    if (rows.some(row => !row)) invalidList();
+    const valid = rows as RemoteRecord[];
+    const unique = (values: string[]) => new Set(values).size === values.length;
+    if (!unique(valid.map(row => row.id)) || !unique(valid.map(row => row.name)) || !unique(valid.map(row => row.origin))) invalidList();
+    return valid;
   }
 
-  private async keysDirectory(create: boolean): Promise<boolean> {
-    const st = await this.fs.lstat(this.keysDir).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
-    if (!st) {
-      if (!create) return false;
-      await this.fs.mkdir(this.keysDir, { mode: 0o700 });
-      await this.syncDirectory(join(this.keysDir, '..'));
-      return true;
-    }
-    if (!st.isDirectory() || (st.mode & 0o777) !== 0o700 || st.uid !== uid()) throw new Error('Invalid remote host key directory.');
-    return true;
+  private keysDirectory(create: boolean): Promise<boolean> {
+    return privateDirectory(this.fs, this.keysDir, create, 'Invalid remote host key directory.');
   }
 
   private async removeOrphans() {
@@ -149,19 +136,8 @@ export class RemoteWorkstations {
     }
   }
 
-  private async syncDirectory(path: string) {
-    const dir = await this.fs.open(path, constants.O_RDONLY);
-    try { await dir.sync(); } finally { await dir.close(); }
-  }
-
-  /** Writes `bytes` to `path` (0600) through a temporary file and a rename, then syncs the directory. */
-  private async writeAtomic(path: string, bytes: Buffer, directory: string) {
-    const pending = `${path}.${randomBytes(8).toString('hex')}`;
-    try {
-      await this.fs.writeFile(pending, bytes, { mode: 0o600, flag: 'wx', flush: true });
-      await this.fs.rename(pending, path);
-    } finally { await this.fs.rm(pending, { force: true }); }
-    await this.syncDirectory(directory);
+  private writeAtomic(path: string, bytes: Buffer, directory: string) {
+    return writePrivateAtomic(this.fs, path, bytes, directory);
   }
 
   private async writeList(rows: RemoteRecord[]) {
@@ -179,17 +155,10 @@ export class RemoteWorkstations {
   async readKey(id: WorkstationId): Promise<string> {
     if (!isRemoteId(id)) throw new Error('Invalid remote host id.');
     await this.keysDirectory(false);
-    const file = await this.fs.open(join(this.keysDir, id), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      const st = await file.stat();
-      if (!st.isFile() || (st.mode & 0o777) !== 0o600 || st.uid !== uid() || st.nlink !== 1 || st.size > 1 + MAX_KEY_BYTES) {
-        throw new Error('Invalid remote host key file.');
-      }
-      const [format, ...data] = await file.readFile();
-      const key = format === 0 ? new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(data)) : '';
-      if (keyIssue(key)) throw new Error('Invalid remote host key.');
-      return key;
-    } finally { await file.close(); }
+    const [format, ...data] = await readPrivateFile(this.fs, join(this.keysDir, id), 1 + MAX_KEY_BYTES, 'Invalid remote host key file.');
+    const key = format === 0 ? new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(data)) : '';
+    if (keyIssue(key)) throw new Error('Invalid remote host key.');
+    return key;
   }
 
   /** Checks a name and an origin against the other saved hosts; `except` is the host being changed. */

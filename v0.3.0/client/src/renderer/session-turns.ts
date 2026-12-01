@@ -5,7 +5,13 @@
  * The workstation's history keeps a reply's text and each tool call as rows of their own, so the final answer is the
  * turn's last reply with no tool row after it (pi-web's splitFinalAssistantBlocks over our rows). A notice — background
  * work that ended and woke the agent — anchors a turn as a prompt does (pi-web isMessageGroupAnchor).
+ *
+ * Each model call of a turn is a reply row of its own, so a turn reads as one reply under one head: the harness and
+ * the model, right after the anchor. The replies after it continue it; one whose model differs from the reply shown
+ * before it marks the switch.
  */
+import type { ModelRef } from '../shared/harness-options.ts';
+
 export type TurnRow = {
   /** A message's role, or a notice row; a tool row has none. */
   role?: 'user' | 'assistant' | 'notice';
@@ -13,53 +19,93 @@ export type TurnRow = {
   /** A sub-agent still running that the live turn reports on: it stays outside the fold until it ends. */
   active?: boolean;
   timestamp?: number;
+  /** The model that wrote a reply, as recorded with it. */
+  model?: ModelRef;
 };
 
-export type TurnLayout<T> =
+/** The head of a turn with any reply or tool call; `model`: its first recorded model, else the runtime's while it runs. */
+export type TurnHead = { model?: ModelRef };
+
+/** `head` goes before the first row after the anchor; `switched` holds the replies that show their model, read in order. */
+type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
+
+/**
+ * `final`: the turn's answer — its last reply with no tool call after it, once the turn is no longer in progress. Only
+ * the answer keeps its actions row (复制 and the time) under it; the replies before it float 复制 instead.
+ */
+export type TurnLayout<T> = Heading<T> & { final?: T } & (
   | { kind: 'flat'; rows: T[] }
   | {
     kind: 'turn';
     anchor?: T;
     process: T[];
     outside: T[];
-    final?: T;
+    /** With the process folded the final answer follows the head: whether it shows its model then. */
+    finalSwitchedFolded: boolean;
     /** Replies and tool calls folded in `process`. */
     messages: number;
     tools: number;
     durationMs?: number;
     /** The turn ended with an answer: its process starts folded. */
     answered: boolean;
-  };
+  });
+
+export const isAnchor = (row: TurnRow) => row.role === 'user' || row.role === 'notice';
+
+/** One model, when the provider is known on both sides only if it is the same one. */
+export const sameModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
+
+const isReply = (row: TurnRow) => !row.tool && row.role === 'assistant';
+
+function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef): Heading<T> {
+  const switched = new Set<T>();
+  if (!body.some(row => row.tool || isReply(row))) return { switched };
+  const recorded = body.find(row => isReply(row) && row.model)?.model;
+  let shown = recorded;
+  for (const row of body) {
+    if (!isReply(row) || !row.model) continue;
+    if (shown && !sameModel(shown, row.model)) switched.add(row);
+    shown = row.model;
+  }
+  return { head: { model: recorded ?? runtimeModel }, switched };
+}
 
 /**
  * `running`: the last turn is still in progress (it stays flat). `interrupted`: the last turn was stopped or failed in
- * this connection; its process stays open, as pi-web keeps it open over an error.
+ * this connection; its process stays open, as pi-web keeps it open over an error. `runtimeModel`: the model the runtime
+ * runs with, which heads the turn in progress until a reply records its own.
  */
-export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, interrupted }: { running: boolean; interrupted: boolean }): TurnLayout<T>[] {
+export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, interrupted, runtimeModel }: {
+  running: boolean; interrupted: boolean; runtimeModel?: ModelRef;
+}): TurnLayout<T>[] {
   const segments: T[][] = [];
   for (const row of rows) {
-    if (row.role === 'user' || row.role === 'notice' || !segments.length) segments.push([row]);
+    if (isAnchor(row) || !segments.length) segments.push([row]);
     else segments.at(-1)!.push(row);
   }
   return segments.map((segment, index): TurnLayout<T> => {
     const last = index === segments.length - 1;
-    if (last && running) return { kind: 'flat', rows: segment };
     // A page that starts inside a turn has no anchor; its rows still form a turn, without a duration.
-    const anchor = segment[0].role === 'user' || segment[0].role === 'notice' ? segment[0] : undefined;
+    const anchor = isAnchor(segment[0]) ? segment[0] : undefined;
     const body = anchor ? segment.slice(1) : segment;
+    const head = heading(body, last && running ? runtimeModel : undefined);
+    if (last && running) return { kind: 'flat', rows: segment, ...head };
     const lastTool = body.findLastIndex(row => row.tool);
-    const lastReply = body.findLastIndex(row => !row.tool && row.role === 'assistant');
-    if (lastReply < 0) return { kind: 'flat', rows: segment };
+    const lastReply = body.findLastIndex(isReply);
+    if (lastReply < 0) return { kind: 'flat', rows: segment, ...head };
     const final = lastReply > lastTool ? body[lastReply] : undefined;
+    const flat = { kind: 'flat' as const, rows: segment, final, ...head };
     const before = final ? body.slice(0, lastReply) : body;
     const outside = before.filter(row => row.tool && row.active);
     const process = before.filter(row => !(row.tool && row.active));
-    if (!process.length) return { kind: 'flat', rows: segment };
+    if (!process.length) return flat;
     const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
       ? final.timestamp - anchor.timestamp : undefined;
+    const headModel = head.head?.model;
     return {
-      kind: 'turn', anchor, process, outside, final, durationMs,
-      messages: process.filter(row => !row.tool && row.role === 'assistant').length,
+      kind: 'turn', anchor, process, outside, final, durationMs, ...head,
+      finalSwitchedFolded: Boolean(final?.model && headModel && !sameModel(headModel, final.model)),
+      messages: process.filter(isReply).length,
       tools: process.filter(row => row.tool).length,
       answered: Boolean(final) && !(last && interrupted),
     };

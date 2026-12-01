@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 // times) is self-checked once against this Bundle's copy before a native session uses them: a Pi started with only
 // these extensions must report every handshake before it answers its first RPC command (Pi runs session_start
 // before it reads stdin). A failed check, or a native start that dies on one of these files, makes the sessions of
-// that installation start without them; Settings shows why as issues.piExtensions (through Adapter.setupIssue).
+// that installation start without them; Settings shows the state, and why, as piExtensions (through Adapter.extensionStatus).
 // adapters/pi.ts owns the one instance and gives it the Bundle's directory.
 
 export type PiExtension = { id: string; tools: readonly string[] };
@@ -29,11 +29,39 @@ type Value = Record<string, unknown>;
 const record = (value: unknown): Value | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Value : undefined;
 
+// An extension's status words, as the host's (PROTOCOL.md §4.3): an interrupted record is a failure.
+const backgroundStatus = new Map([['running', 'running'], ['succeeded', 'completed'], ['completed', 'completed'],
+  ['stopped', 'stopped'], ['failed', 'failed'], ['interrupted', 'failed']]);
+
 /**
- * The custom entries an extension appends on every status change of its background work, by customType, with the
- * field naming the work (PROTOCOL.md). The work lives only as long as its Pi process.
+ * The host's `background_task` event for the custom entry an extension appends on every status change of its
+ * background work (PROTOCOL.md §4): a command (`polyforge.bg-task`, its log as detail) or a background sub-agent
+ * (`polyforge.subagent`, its session as detail). `toolCallId` names the call that started it. The work lives only as
+ * long as its Pi process.
  */
-export const piBackgroundEntries: Readonly<Record<string, string>> = { 'polyforge.bg-task': 'id', 'polyforge.subagent': 'agentId' };
+export function piBackgroundTask(value: unknown): Value | undefined {
+  const entry = record(value);
+  const data = record(entry?.data);
+  const status = backgroundStatus.get(String(data?.status));
+  if (entry?.type !== 'custom' || !data || !status) return;
+  const common = { type: 'background_task', status, ...(typeof data.toolCallId === 'string' ? { toolCallId: data.toolCallId } : {}),
+    ...(Number.isSafeInteger(data.startedAt) ? { startedAt: data.startedAt } : {}) };
+  if (entry.customType === 'polyforge.bg-task' && typeof data.id === 'string' && typeof data.command === 'string') {
+    return { ...common, taskId: data.id, kind: 'bash', label: data.command, detail: 'output' };
+  }
+  if (entry.customType === 'polyforge.subagent' && typeof data.agentId === 'string' && typeof data.description === 'string') {
+    return { ...common, taskId: data.agentId, kind: 'agent', label: data.description, detail: 'transcript' };
+  }
+}
+
+/**
+ * The progress of a foreground `Agent` call in its update or result `details` (PROTOCOL.md §5), for the host's
+ * `subagent_update`. A background agent's call returns at once; its progress comes as entries.
+ */
+export function piForegroundAgent(toolName: unknown, result: unknown): Value | undefined {
+  const details = record(record(result)?.details);
+  return toolName === 'Agent' && details?.kind === 'polyforge-subagent' && details.background !== true ? details : undefined;
+}
 
 /** The handshake an extension sends from session_start: a notify whose text is `{polyforgeExtension, protocol, version, tools}`. */
 export function piExtensionHandshake(event: Value): { id: string; protocol: unknown; tools: unknown } | undefined {
@@ -180,13 +208,19 @@ export function createPiExtensions({ root, extensions = bundledPiExtensions, tim
     return true;
   }
 
-  /** Why the native sessions of `binary` run without the extensions, once a check or start found out. */
-  function issue(binary: string | undefined): string | undefined {
-    const result = binary ? results.get(installation(binary)) : undefined;
-    return result && 'reason' in result ? `Pi 扩展不可用：${result.reason}` : undefined;
+  /**
+   * Whether the native sessions of `binary` load the extensions: `enabled` once its self-check passed, `degraded` with
+   * why once a check or start failed, `pending` before the first native start checked it (or while that check runs).
+   */
+  function status(binary: string): PiExtensionStatus {
+    const result = results.get(installation(binary));
+    return !result ? { state: 'pending' } : 'reason' in result ? { state: 'degraded', reason: result.reason } : { state: 'enabled' };
   }
 
-  return { launch, startFailed, issue };
+  return { launch, startFailed, status };
 }
+
+/** The extensions' state for Settings (`GET /api/settings` → `piExtensions`). */
+export type PiExtensionStatus = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
 
 export type PiExtensions = ReturnType<typeof createPiExtensions>;

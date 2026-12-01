@@ -262,9 +262,9 @@ async function inspectReadiness(executable: string, project: string, requested?:
   const selected: ModelRef | undefined = requested?.model ?? (readDefault ? snapshot.defaultModel : existing ? transcript.model : undefined);
   const selectedModel = snapshot.models.find(model => sameModel(model, selected));
   if (!selectedModel) {
-    if (!snapshot.models.length) throw new ReadinessError('项目内授权和只读只支持直接填写密钥的 openai-completions 模型。');
+    if (!snapshot.models.length) throw new ReadinessError('项目内授权和只读只支持 OpenAI Chat Completions 协议（openai-completions）且直接填写密钥的模型。');
     throw new ReadinessError(requested?.model
-      ? '所选模型不支持项目内授权和只读，请换用其他模型。'
+      ? '所选模型不支持项目内授权和只读（只支持 OpenAI Chat Completions 协议且直接填写密钥的模型），请换用其他模型。'
       : '无法沿用 Pi 原生会话或默认模型，请显式选择模型。');
   }
   return { bin, cwd, transcript, snapshot, selected: selectedModel };

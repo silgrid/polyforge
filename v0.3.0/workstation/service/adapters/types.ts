@@ -1,5 +1,6 @@
 import type { Catalog, Picks, RuntimeOptions } from '../harness-options.ts';
 import type { PermissionProfile } from '../permissions.ts';
+import type { PiExtensionStatus } from '../pi-extensions.ts';
 
 export interface RuntimeInput {
   id: string;
@@ -39,8 +40,8 @@ export interface Adapter {
   permissionProfiles?: readonly PermissionProfile[];
   permissionCapability?(cwd: string, requested?: Picks, stateDir?: string): Promise<PermissionCapability>;
   permissionChangesRequireRestart?: boolean;
-  /** Why part of this harness's workstation setup is unavailable, once known (Settings shows it), e.g. Pi's Bundle extensions. */
-  setupIssue?(): string | undefined;
+  /** Pi only: whether its native sessions load the Bundle's extensions (Settings shows it); undefined without a Pi. */
+  extensionStatus?(): PiExtensionStatus | undefined;
   catalog?(cwd: string): Promise<Catalog | null>;
   available(): Promise<boolean>;
   start(input: RuntimeInput): Promise<Runtime>;

@@ -1,16 +1,27 @@
 import type { HarnessOptions, HarnessPicks } from './harness-options.ts';
-import type { BindingError, InitResult, Workspace, WorkspaceAddRequest, WorkspaceFolders, WorkspaceIndex } from './workspaces.ts';
+import type {
+  BindingConflict, BindingError, InitResult, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
+} from './workspaces.ts';
 
 export const CALL = 'workstation:call';
 export const EVENTS = 'workstation:event';
 
 export type Harness = 'pi' | 'claude';
 export type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
+/**
+ * `error`: why the install or the last update failed, one line; `detail`: the rest the host reported (step, error, npm
+ * output); `startedAt`: when an install or update in progress began (epoch ms).
+ */
 export type HarnessInstallation = {
-  id: Harness; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; error?: string; updateStatus?: HarnessUpdateStatus;
+  id: Harness; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; error?: string; detail?: string;
+  updateStatus?: HarnessUpdateStatus; startedAt?: number;
 };
+/** The npm registry the host installs and updates the harnesses from. */
+export type HarnessRegistry = { choice: 'npmmirror' | 'npmjs' | 'custom'; url: string };
+/** Whether Pi's native sessions load the host's bundled extensions (`enabled`, `pending` before the first check, `degraded`). */
+export type PiExtensionsState = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
 export type HarnessInstallations =
-  | { kind: 'snapshot'; harnesses: readonly HarnessInstallation[] }
+  | { kind: 'snapshot'; harnesses: readonly HarnessInstallation[]; registry?: HarnessRegistry; piExtensions?: PiExtensionsState }
   | { kind: 'unsupported' | 'expired' };
 export type DeliveryMode = 'steer' | 'followUp';
 export type ImageAttachment = { type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string };
@@ -22,6 +33,8 @@ export type Session = {
   workspace: string | null;
   /** A general conversation: cwd is the workstation root itself. */
   general: boolean;
+  /** The name of the deleted workspace the session ran in: read-only history (no workspace, not general). */
+  deletedWorkspace?: string;
   /** Last activity (last history write or metadata update) in epoch milliseconds, when the workstation reports it. */
   modified?: number;
 };
@@ -33,25 +46,23 @@ export type SessionList = { sessions: Session[]; running: string[]; awaiting: st
 // Workspace registration (GET/POST/PATCH/DELETE /api/workspaces…); the shared shapes are in ./workspaces.ts.
 /** `bindingErrors`: the Cells whose mapping the workstation could not write; the workspace is registered all the same. */
 export type WorkspaceAdded = { workspace: Workspace; init: InitResult[]; bindingErrors?: BindingError[] };
-/**
- * A workspace a Cell still maps cannot be removed: clear its projects first. `unreadable` names the Cells whose pf
- * config could not be read, so the workstation cannot confirm they no longer map it.
- */
-export type WorkspaceRemoval = { kind: 'removed' } | { kind: 'mapped' | 'unreadable'; error: string; profiles: string[] };
+/** POST /api/workspaces/delete: the workspace, its mappings and folder are gone; `sessions` stay as read-only history. */
+export type WorkspaceDeleted = { deleted: true; sessions: number };
 export type ProjectCandidates =
   | { candidates: { name: string; description?: string }[] }
   | { candidates: null; reason: 'unsupported' | 'unavailable' };
-export type WorkspaceBinding = { path: string; profile: string; projects: string[]; expectHash: string | null };
+/** `release`: the directories that give the requested projects up first (「从 A 解绑后绑到这里」). */
+export type WorkspaceBinding = { path: string; profile: string; projects: string[]; expectHash: string | null; release?: string[] };
 /**
- * `invalid` writes nothing (a project failed its check). `conflict` is a refused write: with `source: 'pf'` it carries
- * pf's own text (CORE-409: the Cell file changed), without it the workstation's (another workspace operation running,
- * the Cell not writable, the last mapping of a Cell).
+ * `saved` carries the Cell's config hash after the write (the next write's expectHash). `invalid` writes nothing (a
+ * project failed its check). `conflict` is a refused write: `conflicts` the projects the Cell maps to other directories
+ * (nothing written; a `release` of them binds them here); with `source: 'pf'` it carries pf's own text (CORE-409: the
+ * Cell file changed), without either the workstation's (another workspace operation running, the Cell not writable).
  */
 export type BindingResult =
-  | { kind: 'saved'; workspace: Workspace; init: InitResult | null }
+  | { kind: 'saved'; workspace: Workspace; init: InitResult | null; configHash: string | null }
   | { kind: 'invalid'; error: string; projects: { name: string; ok: boolean }[] }
-  /** `cell`: the workstation refused clearing that Cell's only workspace; the client offers that Cell's settings. */
-  | { kind: 'conflict'; error: string; code?: string; source?: 'pf'; cell?: string };
+  | { kind: 'conflict'; error: string; code?: string; source?: 'pf'; conflicts?: BindingConflict[] };
 /**
  * `timestamp` is the native message time in epoch milliseconds, absent when the harness reported none. A reply carries
  * the model that wrote it (`model`, and the `provider` it was served by), absent when unknown.
@@ -75,6 +86,14 @@ export type BackgroundTask = {
   toolKey?: string;
   detail?: 'output' | 'transcript';
 };
+/** A background task's log (`detail: 'output'`): bytes `startByte`–`endByte` of the `totalBytes` it has written. */
+export type BackgroundOutput = { text: string; startByte: number; endByte: number; totalBytes: number };
+/** A row of a background sub-agent's own session (`detail: 'transcript'`): a prompt or reply, or one of its tool calls. */
+export type TranscriptRow =
+  | { kind: 'message'; message: Message }
+  | { kind: 'tool'; name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' | 'unknown' };
+/** The latest rows of a background sub-agent's session, read only; `hasMore` when earlier rows were left out. */
+export type BackgroundTranscript = { subagentType?: string; rows: TranscriptRow[]; hasMore: boolean };
 /** Bounded call arguments: long strings and lists are clipped, credential-like keys removed. */
 export type ToolArgs = { readonly [key: string]: unknown };
 /**
@@ -141,6 +160,11 @@ export type TaskRow = {
   id: string; profile: string; project: string; status: string; goal: string;
   summary?: string; model?: string; startedAt?: string; endedAt?: string; wallMs?: number;
 };
+/**
+ * Why the host could not read (part of) a list: `reason` is its one line (which AIHub·项目 and why, pf's code and words
+ * included), `detail` what 「复制详情」 copies after it (each failed pf call, its exit and the end of its output, masked).
+ */
+export type ListFailure = { reason: string; detail?: string };
 export type JobQuestion = { id: string; question: string; step?: string; askedAt?: string };
 export type JobEvent = { at: string; kind: string; step?: string };
 export type JobReplyReceipt = { step: string; askedAt: string; recordedAt: string; deliveredAt?: string };
@@ -212,11 +236,15 @@ type Operations = {
   connect: [Config, Connection];
   disconnect: [null, void];
   list: [{ key: string }, SessionList];
-  jobs: [{ key: string }, { jobs: JobRow[] | null; reason?: string }];
+  /**
+   * `unconfigured`: no workspace links an AIHub · 项目 yet, so there is nothing to list (an empty state, no failure).
+   * `reason` is the sentence the pane shows; `failure` the host's own reason under it, when it reported one.
+   */
+  jobs: [{ key: string }, { jobs: JobRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
   /** How many of the jobs `jobs` lists are running or waiting for an answer; null when the workstation cannot tell. */
   runningJobs: [{ key: string }, number | null];
   /** Every task of the workspaces the host has registered; null with a reason when none could be read. */
-  tasks: [{ key: string }, { tasks: TaskRow[] | null; reason?: string }];
+  tasks: [{ key: string }, { tasks: TaskRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
   jobDetail: [{ key: string; wi: string; profile: string }, JobDetail | null];
   jobAnswer: [{ key: string; wi: string; profile: string; expected: JobQuestion; text: string }, JobAnswerResult];
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
@@ -232,6 +260,12 @@ type Operations = {
   /** `editOf`: 「从此处编辑」, the history row id of the user message the session continues from before. */
   send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string }, void];
   stop: [{ key: string; id: string }, 'requested' | 'idle'];
+  /** A background task's log (`BackgroundTask.detail: 'output'`): its tail, or the bytes just before `before`. */
+  backgroundOutput: [{ key: string; id: string; taskId: string; before?: number }, BackgroundOutput];
+  /** Asks the host to stop a background task; its end arrives as a `background` event. */
+  stopBackground: [{ key: string; id: string; taskId: string }, void];
+  /** A background sub-agent's own session (`BackgroundTask.detail: 'transcript'`), its latest rows. */
+  backgroundTranscript: [{ key: string; id: string; taskId: string }, BackgroundTranscript];
   resume: [{ key: string; id: string; watch: string }, void];
   answer: [{ key: string; id: string; watch: string; requestId: string; answer: Answer }, void];
   watch: [{ key: string; id: string; watch: string }, void];
@@ -250,7 +284,12 @@ type Operations = {
   /** Adds a first-level folder of the root (made first when `create`), maps its Cell projects and runs pf init there. */
   addWorkspace: [{ key: string } & WorkspaceAddRequest, WorkspaceAdded];
   renameWorkspace: [{ key: string; path: string; name: string }, WorkspaceIndex];
-  removeWorkspace: [{ key: string; path: string }, WorkspaceRemoval];
+  /** 停用 (true) or 启用 (false): the registry only; pf's mappings and the folder stay. */
+  setWorkspaceDisabled: [{ key: string; path: string; disabled: boolean }, WorkspaceIndex];
+  /** What deleting a workspace would do, and why it cannot now. */
+  workspaceDeletePlan: [{ key: string; path: string }, WorkspaceDeletePlan];
+  /** Deletes a workspace for good: unmaps it in every Cell, removes its folder, keeps its sessions read-only. */
+  deleteWorkspace: [{ key: string; path: string; confirmName: string; expect: Record<string, string> }, WorkspaceDeleted];
   initWorkspace: [{ key: string; path: string; profile: string | null }, InitResult];
   workspaceProjects: [{ key: string; profile: string }, ProjectCandidates];
   bindWorkspace: [{ key: string } & WorkspaceBinding, BindingResult];
@@ -267,6 +306,8 @@ export interface Transport {
   call<A extends Action>(action: A, input: Input<A>): Promise<Reply<Output<A>>>;
   onEvent(listener: (packet: EventPacket) => void): () => void;
   harnessInstallations?(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
+  /** Chooses the host's npm registry (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
+  setHarnessRegistry?(key: string, signal: AbortSignal, registry: string): Promise<HarnessInstallations>;
 }
 
 export const harnessLabel = (harness: Session['harness']) => harness === 'pi' ? 'Pi' : harness === 'claude' ? 'Claude Code' : '未知';

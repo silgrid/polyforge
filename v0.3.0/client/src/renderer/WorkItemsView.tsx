@@ -1,10 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, WriteRefused } from '../shared/contract.ts';
-import type { JobDetail } from '../shared/contract.ts';
-import { jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
+import type { JobDetail, ListFailure } from '../shared/contract.ts';
+import { jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
+import { ListEnd, usePagedRead } from './PagedList.tsx';
+import { FailureReason } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast } from './ui/index.ts';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
@@ -35,9 +37,14 @@ export type WorkItemFocus = { wi: string } | { task: string; profile: string };
 type Row = {
   id: string; project: string; goal: string; status: string; profile: string; slug?: string; bundle_name?: string; summary?: string;
   content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string; wallMs?: number;
+  /** A work item whose job on this host waits for the owner's answer. */
+  awaiting?: true;
 };
-/** `unavailable` names the pairs (or Cells) that could not be read; the rows of the others are listed. */
-type Listing = { rows: Row[]; unavailable?: string };
+/**
+ * One page of a list. `unavailable` names the pairs (or Cells) that could not be read, `failure` the host's reason; the
+ * rows of the others are listed. `next`: the cursor of the page after it (work items only; none at the end).
+ */
+type Listing = { rows: Row[]; next?: string; unavailable?: string; failure?: ListFailure };
 type Watch = JobDetail & { profile?: string; reportedSlug?: string };
 type Read<T> = { value: T; error?: never } | { error: string; value?: never };
 /** A page alert the owner acts on; receipts are toasts. */
@@ -57,6 +64,18 @@ const statuses = new Map<string, string>([
 ]);
 const statusLabel = (value: string) => statuses.get(value) ?? value;
 const activeStatus = (value: string) => statusGroups.slice(0, 2).some(group => group.values.some(status => status === value));
+/**
+ * The status segments, each its own paged list on the host, the latest by creation first: 进行中 ('', the default) the
+ * unfinished work items, 运行中 / 排队中 / 已完成 one AIHub status, 等待答复 the jobs on this host waiting for the owner's
+ * answer (no AIHub status says so), 全部 every status.
+ */
+const allStatuses = '全部';
+const segments = ['', ...statusGroups.map(group => group.label), allStatuses];
+const hostViews: Readonly<Record<string, string>> = { 运行中: 'running', 等待答复: 'awaiting', 排队中: 'queued', 已完成: 'wrapped', [allStatuses]: 'all' };
+const hostView = (filter: string) => Object.hasOwn(hostViews, filter) ? hostViews[filter] : undefined;
+const finishedStatus = (status: string) => ['wrapped', 'completed', 'done', 'canceled', 'cancelled', 'failed'].includes(status);
+/** The status a list row shows: 等待答复 for a job waiting for the owner's answer, else the AIHub's. */
+const rowStatus = (row: Row) => row.awaiting && !finishedStatus(row.status) ? 'awaiting_owner' : row.status;
 
 const isoTime = (value: unknown): value is string => typeof value === 'string' &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
@@ -124,7 +143,8 @@ function transcriptSource(wi: string, profile: string, workspace: string | undef
 const optionalText = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
 
 function parseRow(value: unknown, task: boolean): Row {
-  const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs } = record(value);
+  const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
+    awaiting } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -140,22 +160,34 @@ function parseRow(value: unknown, task: boolean): Row {
     startedAt: task && isoTime(startedAt) ? startedAt : undefined,
     endedAt: task && isoTime(endedAt) ? endedAt : undefined,
     wallMs: task && typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? wallMs : undefined,
+    ...(!task && awaiting === true ? { awaiting: true as const } : {}),
   };
 }
 
 const sectionOf = (path: string) => new URL(path, location.origin).pathname.slice(api.length + 1);
 
-/** `GET /api/polyforge/(work-items|tasks)?workspace[&profile&project]`: the rows of the selected Cell·项目 pairs. */
-async function readListing(path: string, signal: AbortSignal): Promise<Listing> {
-  const data = await request(path, { signal });
+/**
+ * `GET /api/polyforge/(work-items|tasks)?workspace[&profile&project&status][&cursor]`: one page of the rows of the selected
+ * Cell·项目 pairs, the page after `cursor` (a previous page's `nextCursor`). A later page no list could read is no page:
+ * it fails with the host's reason, so reading it again retries.
+ */
+async function readListing(path: string, cursor: string | undefined, signal: AbortSignal): Promise<Listing> {
+  const data = await request(cursor ? `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({ cursor })}` : path, { signal });
   const task = sectionOf(path) === 'tasks';
-  const { unavailable } = data;
+  const { unavailable, nextCursor } = data;
   const values = task ? data.tasks : data.items;
-  if (!Array.isArray(values) || (unavailable !== undefined && typeof unavailable !== 'string')) throw new Error('主机返回了无效的列表。');
+  if (!Array.isArray(values) || (unavailable !== undefined && typeof unavailable !== 'string') ||
+      (nextCursor !== undefined && (typeof nextCursor !== 'string' || !nextCursor || nextCursor === cursor))) {
+    throw new Error('主机返回了无效的列表。');
+  }
   const rows = values.map(value => parseRow(value, task));
   if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('主机返回了重复的记录标识。');
-  return { rows, ...(unavailable !== undefined ? { unavailable } : {}) };
+  const failure = unavailable !== undefined ? listFailure(data) : undefined;
+  if (cursor && unavailable !== undefined && !rows.length) throw new Error(failure?.reason ?? (unavailable || '无法读取更多工单。'));
+  return { rows, ...(typeof nextCursor === 'string' ? { next: nextCursor } : {}), ...(unavailable !== undefined ? { unavailable } : {}),
+    ...(failure ? { failure } : {}) };
 }
+const rowKey = (row: Row) => JSON.stringify([row.profile, row.id]);
 
 async function readDetail(path: string, signal: AbortSignal): Promise<Row> {
   const data = await request(path, { signal });
@@ -167,6 +199,33 @@ async function readDetail(path: string, signal: AbortSignal): Promise<Row> {
     throw new Error('主机返回的详情与所选记录不符。');
   }
   return row;
+}
+
+/**
+ * A work item a link names (a team message, the running-jobs pane) that the loaded pages do not list — e.g. one that
+ * ended: read by its wi_ ID or slug through each Cell of the scope that could hold it (a slug names its project). None
+ * found: undefined; a Cell that cannot be read fails the lookup with the host's words.
+ */
+async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promise<Row | undefined> {
+  const owner = ref.match(/^(.+)#\d+$/)?.[1];
+  const workspace = range.workspace?.path;
+  const profiles = [...new Set(range.options.filter(option => option.project !== undefined && (!owner || option.project === owner))
+    .map(option => option.profile))];
+  for (const profile of profiles) {
+    const path = `${api}/work-items/${encodeURIComponent(ref)}?${new URLSearchParams({ profile, ...(workspace ? { workspace } : {}) })}`;
+    const response = await fetch(path, { method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal })
+      .catch(error => { throw signal.aborted ? error : new Error('无法连接主机，请稍后重试。', { cause: error }); });
+    // Not in this Cell, or in a project of it outside the scope: try the next one.
+    if (response.status === 404 || response.status === 403) continue;
+    const data = record(await response.json().catch(() => null));
+    if (!response.ok) {
+      throw new Error(response.status === 401 ? '主机登录已失效，请重新登录。'
+        : typeof data.error === 'string' && data.error.trim() ? data.error.slice(0, 2000) : `主机请求失败（HTTP ${response.status}）。`);
+    }
+    const row = parseRow(data.item, false);
+    if ((row.id !== ref && row.slug !== ref) || row.profile !== profile) throw new Error('主机返回的详情与所选记录不符。');
+    return row;
+  }
 }
 
 async function readExecution(path: string, signal: AbortSignal): Promise<Watch | null> {
@@ -432,33 +491,45 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
 }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
+  /** A work item a link named that the loaded pages do not list, read on its own. */
+  const [linked, setLinked] = useState<Row>();
   const [creating, setCreating] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
   const task = section === 'tasks';
   const label = task ? '任务' : '工单';
   const prompt = task ? '搜索任务或项目' : '搜索工单、项目或编号';
   const params = new URLSearchParams(range.params);
-  const { read, retry } = useRead(`${api}/${section}${params.size ? `?${params}` : ''}`, readListing, range.params);
+  const view = task ? undefined : hostView(filter);
+  if (view) params.set('status', view);
+  const path = `${api}/${section}${params.size ? `?${params}` : ''}`;
+  const paged = usePagedRead(path, readListing, rowKey, range.params);
+  const read = paged.first;
   const listing = read?.value;
-  const rows = listing?.rows ?? [];
+  const rows = paged.rows;
+  const partials = paged.partials;
+  const retry = paged.retry;
   const search = query.trim().toLocaleLowerCase();
-  const visible = rows.filter(row => (task || !filter || statusLabel(row.status) === filter) &&
+  const visible = rows.filter(row => (task || !filter || filter === allStatuses || statusLabel(rowStatus(row)) === filter) &&
     [row.id, row.slug, row.goal, row.project].some(value => value?.toLocaleLowerCase().includes(search)));
-  const selection = visible.find(row => row.id === selected);
+  const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected ? linked : undefined);
   const detailRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const listPane = useRef<HTMLElement>(null);
   const returnFocus = useRef<string | undefined>(undefined);
   const workspace = range.workspace?.path;
   const pairs = range.options.filter(option => option.project !== undefined);
   const lanes = [...new Set(rows.flatMap(row => row.bundle_name ? [row.bundle_name] : []))].sort((a, b) => a.localeCompare(b));
+  // The list and the detail scroll on their own: another list starts at its top, another selection at the detail's top.
+  useLayoutEffect(() => { if (listPane.current) listPane.current.scrollTop = 0; }, [path]);
   useLayoutEffect(() => {
+    if (detailRef.current) detailRef.current.scrollTop = 0;
     if (selection) detailRef.current?.querySelector('h2')?.focus();
     else if (returnFocus.current) {
       const row = Array.from(listRef.current?.querySelectorAll('button') ?? []).find(button => button.dataset.id === returnFocus.current);
       row?.focus();
       returnFocus.current = undefined;
     }
-  }, [selection]);
+  }, [selection?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!focus || task !== 'task' in focus || !listing) return;
     // Team messages may name a work item by its slug (polyforge#286) instead of its wi_ ID.
@@ -473,10 +544,28 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
       // Only one Cell·项目 is listed: look again in all of the workspace's pairs.
       range.selectOption('');
       return;
-    } else if (listing.unavailable === undefined) {
-      setNotice({ text: 'task' in focus
-        ? `${range.workspace ? `工作空间「${range.workspace.name}」` : '已添加的工作空间'}中没有任务 ${focus.task}。`
-        : notFoundText(focus.wi, range) });
+    } else if ('task' in focus) {
+      if (listing.unavailable === undefined) {
+        setNotice({ text: `${range.workspace ? `工作空间「${range.workspace.name}」` : '已添加的工作空间'}中没有任务 ${focus.task}。` });
+      }
+    } else {
+      // Not in the pages read so far (e.g. it ended, or lies further down): read it on its own.
+      const controller = new AbortController();
+      const wanted = focus.wi;
+      void lookupWork(wanted, range, controller.signal).then(row => {
+        if (controller.signal.aborted) return;
+        if (row) {
+          setNotice(undefined);
+          setLinked(row);
+          setSelected(row.id);
+        } else setNotice({ text: notFoundText(wanted, range) });
+        onFocused();
+      }, error => {
+        if (controller.signal.aborted) return;
+        setNotice({ text: `无法读取工单 ${wanted}：${errorText(error)}` });
+        onFocused();
+      });
+      return () => controller.abort();
     }
     onFocused();
   }, [focus, listing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -510,10 +599,14 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
       <p role="alert">{notice.text}</p>
       {notice.refresh && <button type="button" className="shell-button work-link" disabled={!read} onClick={retry}>刷新列表</button>}
     </div>}
-    {listing?.unavailable !== undefined && rows.length > 0 && <div className="work-notice"><p role="alert">{listing.unavailable}</p></div>}
+    {rows.length > 0 && partials.map(partial => <div className="work-notice" key={partial.unavailable}>
+      <div className="work-notice-text"><p role="alert">{partial.unavailable}</p><FailureReason failure={partial.failure} /></div>
+    </div>)}
     {listing?.unavailable !== undefined && !rows.length ? <>
       <ScopePicker scope={range} className="work-unavailable-scope" />
-      <EmptyState tone="alert">{listing.unavailable || `${label}列表暂不可用。`}</EmptyState>
+      <EmptyState tone="alert" actions={listing.failure && <FailureReason failure={listing.failure} />}>
+        {listing.unavailable || `${label}列表暂不可用。`}
+      </EmptyState>
     </> : <div className={`work-columns${selection ? ' has-selection' : ''}`}>
       <div className="work-list-pane">
         {/* The filter row heads the list column only, so the detail column starts level with it (design work.js:141):
@@ -525,22 +618,25 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
               onChange={event => { setQuery(event.target.value); setSelected(undefined); }} />
           </label>
           {!task && <div className="work-segments work-status-filters" role="group" aria-label="工单状态">
-            {['', ...statusGroups.map(group => group.label)].map(name => <button type="button" key={name} aria-pressed={filter === name}
-              onClick={() => { onFilter(name); setSelected(undefined); }}>{name || '全部'}</button>)}
+            {segments.map(name => <button type="button" key={name} aria-pressed={filter === name}
+              onClick={() => { onFilter(name); setSelected(undefined); }}>{name || '进行中'}</button>)}
           </div>}
         </div>
-        <section className="work-card work-list" aria-label={`${label}列表`}>
-          {visible.length > 0 ? <ul ref={listRef}>{visible.map(row => <li key={row.id}>
+        <section className="work-card work-list" ref={listPane} aria-label={`${label}列表`}>
+          {visible.length > 0 ? <ul ref={listRef}>{visible.map(row => <li key={rowKey(row)}>
             <button className="work-row" type="button" data-id={row.id} aria-pressed={selection?.id === row.id}
               onClick={() => setSelected(row.id)}>
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong>{titleOf(row)}</strong>
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
-              <Status value={row.status} />
+              <Status value={rowStatus(row)} />
             </button>
           </li>)}</ul> : read?.error ? <Note retry={retry}>{read.error}</Note> : !listing ? <Note loading>正在读取{label}…</Note>
-            : <Note>{query || range.option || (!task && filter) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
+            : <Note>{query || range.option || (!task && filter && filter !== allStatuses) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
+          {/* Rows filtered out by the search still page on: the end stays in view and reads on until a match or the end. */}
+          {listing && (rows.length > 0 || paged.end !== 'done') &&
+            <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun={label} count={rows.length} />}
         </section>
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>

@@ -30,6 +30,10 @@ type Listener = (event: Data) => void;
 const claudePermissionScope = '按需确认沿用 Claude 原生规则。';
 const queuePreviewItems = 20;
 const queuePreviewText = 200;
+// The adapters word an unexpected exit `<harness> exited (<signal or code>)`: SIGKILL, or 137 from a wrapper whose child
+// was killed, is what the kernel's OOM killer leaves (host-memory.ts tells the pages when it was).
+const killedExit = /\bexited \((?:SIGKILL|137)\)/;
+const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
 
 export class SessionHost {
   private slot?: RuntimeSlot;
@@ -45,17 +49,20 @@ export class SessionHost {
   // The runtime's background work still running, by task id. It lives no longer than the runtime that runs it.
   private readonly background = new Map<string, BackgroundTask>();
 
-  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string) {
+  /** `onKilled`: the runtime was killed (SIGKILL), so the host's memory events are read at once rather than at the next poll. */
+  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string, onKilled?: () => void) {
     this.store = store;
     this.session = session;
     this.adapter = adapter;
     this.workspace = workspace;
+    this.onKilled = onKilled;
   }
 
   private readonly store: SessionStore;
   private readonly session: Session;
   private readonly adapter: Adapter;
   private readonly workspace: string;
+  private readonly onKilled?: () => void;
 
   status() {
     const running = this.turn !== undefined;
@@ -68,6 +75,9 @@ export class SessionHost {
 
   /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
   get held(): boolean { return this.optionsSnapshot().locked; }
+
+  /** Background work `taskId` while the live runtime still runs it; undefined once it ended or the runtime is gone. */
+  runningBackground(taskId: string): BackgroundTask | undefined { return this.background.get(taskId); }
 
   private catalog(): Promise<Catalog | null> {
     if (this.catalogRead && this.catalogRead.expiresAt > Date.now()) return this.catalogRead.result;
@@ -377,7 +387,11 @@ export class SessionHost {
         permissionProfile: this.session.permissionProfile, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),
         onEvent: event => this.onEvent(slot, event),
-        onExit: () => this.interrupt(slot, 'Runtime exited before the prompt completed.', true),
+        onExit: error => {
+          const killed = killedExit.test(error?.message ?? '');
+          if (killed) this.onKilled?.();
+          this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
+        },
       });
     } catch {
       if (this.slot === slot && this.turn && !this.turn.started) this.slot = undefined;

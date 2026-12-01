@@ -55,6 +55,7 @@
   border-inline-start: 2px solid var(--amber); border-radius: 6px; background: var(--amber-bg); font-size: 12px; overflow-wrap: anywhere; }
 .work-notice p { min-width: 0; margin: 0; }
 .work-notice button { flex: none; }
+.work-notice-text { min-width: 0; }
 .work-page-head h1 { font-size: 21px; font-weight: 700; line-height: 27px; }
 .work-page-head p { margin-top: 4px; color: var(--muted); font-size: 12px; }
 .work-columns { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.3fr); align-items: start; gap: 16px 14px; }
@@ -179,6 +180,19 @@
 .work-job-answer .work-callout small { display: block; margin-top: 6px; color: var(--muted); }
 .work-execution-body { display: grid; gap: 16px; padding: 16px; }
 
+/* Two columns: the page head, the filter row and the search stay put; the list and the detail each scroll on their own
+   (owner 2026-12-01). The list card is only as tall as its rows, up to the column's height. One column (below) keeps the
+   page scrolling as a whole. */
+@media (min-width: 901px) {
+  @container (min-width: 651px) {
+    .work-content { display: flex; flex-direction: column; height: 100%; }
+    .work-content > .work-columns { flex: 1 1 0; min-height: 0; }
+    .work-columns { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+    .work-list-pane { grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+    .work-list { align-self: start; max-height: 100%; overflow: auto; overscroll-behavior: contain; }
+    .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  }
+}
 @media (max-width: 900px) {
   .work-columns { grid-template-columns: minmax(0, 1fr); }
   .work-columns.has-selection > .work-list-pane, .work-columns:not(.has-selection) > .work-detail { display: none; }

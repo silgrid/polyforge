@@ -39,8 +39,14 @@ export type MessageProjection = {
   model?: string;
   provider?: string;
 };
+/**
+ * A row that is neither prompt nor reply: background work that ended and woke the agent (a Pi extension's
+ * notification), which starts a turn of its own. It is kept under `message` so a service without notices passes it
+ * through as a message of an unknown role, which its page leaves out.
+ */
+export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent'; content: { type: 'text'; text: string }[] };
 // `at` is the native message time in epoch milliseconds. Rows without one have no known time.
-type Entry = { id: string } & ({ message: MessageProjection; at?: number } | { tool: ToolProjection });
+type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number } | { tool: ToolProjection });
 
 function messageTime(input: unknown): number | undefined {
   const value = record(input)?.timestamp;
@@ -63,6 +69,23 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
   if (message.role === 'user') return { role: 'user', content };
   const { model, provider } = message;
   return { role: 'assistant', content, ...(modelLabel(model) ? { model } : {}), ...(modelLabel(provider) ? { provider } : {}) };
+}
+
+// The Pi extensions' wake-up messages (pi-extensions/PROTOCOL.md §6), by customType.
+const noticeSources = new Map<unknown, NoticeProjection['source']>([
+  ['polyforge.bg-task-notification', 'background_task'], ['polyforge.subagent-notification', 'subagent']]);
+const noticeLimit = 4_000;
+
+export function projectNotice(input: unknown): NoticeProjection | undefined {
+  const message = record(input);
+  const source = message?.role === 'custom' ? noticeSources.get(message.customType) : undefined;
+  if (!message || !source) return;
+  const blocks = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : message.content;
+  const text = (Array.isArray(blocks) ? blocks : []).map(block => record(block))
+    .flatMap(block => block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n').trim();
+  if (!text) return;
+  const clipped = text.length > noticeLimit ? `${text.slice(0, noticeLimit).replace(/[\uD800-\uDBFF]$/u, '')}…` : text;
+  return { role: 'notice', source, content: [{ type: 'text', text: clipped }] };
 }
 
 /** A model or provider name worth keeping: Claude's placeholder for a reply it made up itself is no model. */
@@ -234,7 +257,7 @@ export class SessionStore {
   }
 
   append(id: string, input: unknown): void {
-    const message = projectMessage(input);
+    const message = projectMessage(input) ?? projectNotice(input);
     const at = messageTime(input);
     if (message) this.appendEntry(id, { id: randomUUID(), message, ...(at ? { at } : {}) });
   }
@@ -260,7 +283,8 @@ export class SessionStore {
     const rows = this.historyRows(id);
     let index = 0;
     for (const [at, row] of rows.entries()) {
-      if (!('message' in row)) continue;
+      // The native prefix holds prompts and replies only.
+      if (!('message' in row) || row.message.role === 'notice') continue;
       if (index === nativePrefix.length) {
         // Copy raw rows so start and end keep their cursors, and an end beyond the cut stays out.
         if (row.message.role === 'user' && isAnchor(row.message)) return rows.slice(0, at);

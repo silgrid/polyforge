@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SettingsOnboarding, SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
 import { useWorkstationConnections } from '../src/renderer/settings/workstation-connections-client.ts';
+// The client's color tokens, so the page looks as in the app (light, or dark under <html data-theme=dark>).
+import '../src/renderer/style.css';
 
 // The E-lane wiring App.tsx takes at integration: every connection callback plus the onboarding guide.
 function Fixture() {
@@ -17,7 +19,8 @@ function Fixture() {
       onAddConnection={connections.onAddConnection}
       onEditConnection={connections.onEditConnection}
       onTestConnection={connections.onTestConnection}
-      onAddModel={connections.onAddModel}
+      onSetModels={connections.onSetModels}
+      onProbeModels={connections.onProbeModels}
       onSetModelMetadata={connections.onSetModelMetadata}
       onSetModelEnabled={connections.onSetModelEnabled}
       onSetProviderKey={connections.onSetProviderKey}

@@ -1,0 +1,111 @@
+/* In-place editing (inline.tsx). Colors are the client's tokens, so light and dark follow the root's data-theme. A value
+   reads as text until hovered or focused; a blank group being added shows its field borders. */
+.pf-inline { min-width: 0; }
+.pf-inline:focus { outline: none; }
+.pf-inline-group { display: grid; gap: 8px; padding: 8px 0; }
+.pf-inline-group[data-adding] { padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--sub); }
+.pf-inline-row > .pf-inline-label { min-width: 0; }
+.pf-inline-row > .pf-inline-label small { display: block; }
+.pf-inline-cell { display: grid; justify-items: end; gap: 2px; flex: 0 1 min(360px, 60%); min-width: 0; }
+.pf-inline-cell .pf-inline-error { justify-self: stretch; text-align: end; }
+.pf-inline-control { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pf-inline-cell > .pf-inline-control { width: 100%; }
+.pf-inline-instant { justify-content: end; }
+.pf-inline-stack { display: grid; gap: 3px; min-width: 0; }
+.pf-inline-stack-label { color: var(--muted); font-size: 12px; }
+.pf-inline-description { color: var(--muted); font-size: 12px; }
+
+/* :is(.pf-settings, .pf-inline-scope) outranks the settings resets (settings-view.css :where rules). */
+:is(.pf-settings, .pf-inline-scope) .pf-inline-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: text;
+  transition: border-color .12s, background-color .12s;
+}
+:is(.pf-settings, .pf-inline-scope) textarea.pf-inline-input { resize: vertical; line-height: 1.45; }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-input::placeholder { color: var(--muted); }
+:is(.pf-settings, .pf-inline-scope) .pf-inline:not([data-readonly]) .pf-inline-input:hover { border-color: var(--line); background: var(--surface); }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-input:focus {
+  border-color: var(--blue);
+  background: var(--surface);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 18%, transparent);
+}
+:is(.pf-settings, .pf-inline-scope) .pf-inline[data-readonly] .pf-inline-input { cursor: default; }
+:is(.pf-settings, .pf-inline-scope) .pf-inline[data-adding] .pf-inline-input,
+:is(.pf-settings, .pf-inline-scope) .pf-inline-input[aria-invalid='true'] { border-color: var(--line); background: var(--surface); }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-input[aria-invalid='true'] { border-color: var(--red); }
+:is(.pf-settings, .pf-inline-scope) .pf-inline[aria-busy='true'] .pf-inline-input { color: var(--muted); }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-select { min-width: 0; max-width: 100%; }
+
+.pf-inline-status { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 20px; }
+.pf-inline-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.pf-inline-spin {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 35%, transparent);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: pf-inline-spin .8s linear infinite;
+}
+.pf-inline-saved { display: inline-flex; color: var(--green); animation: pf-inline-fade 1.6s ease-in forwards; }
+.pf-inline-saved .pf-settings-icon { width: 14px; height: 14px; stroke-width: 1.6; }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-revert {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+:is(.pf-settings, .pf-inline-scope) .pf-inline-revert:hover { background: var(--hover); color: var(--text); }
+.pf-inline-revert .pf-settings-icon { width: 12px; height: 12px; }
+.pf-inline-group-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px 10px; min-height: 20px; }
+.pf-inline-group-foot .pf-inline-error { flex: 1 1 100%; text-align: end; }
+.pf-inline-error { margin: 2px 0 0; }
+
+.pf-inline-choice, .pf-inline-checks { min-width: 0; margin: 0; padding: 4px 0; border: 0; }
+.pf-inline-choice legend, .pf-inline-checks legend { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 0; color: var(--muted); font-size: 12px; }
+.pf-inline-segments { display: inline-flex; flex-wrap: wrap; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+.pf-inline-segments label { position: relative; display: inline-flex; align-items: center; min-height: 28px; padding: 3px 12px; cursor: pointer; font-size: 12px; }
+.pf-inline-segments label + label { border-inline-start: 1px solid var(--line); }
+.pf-inline-segments label[data-checked] { background: var(--blue-bg); color: var(--blue); }
+.pf-inline-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.pf-inline-segments label:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pf-inline-check-options { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.pf-inline-check-options label { display: inline-flex; align-items: center; gap: 5px; }
+
+.pf-inline-add { margin-top: 6px; }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-add-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--blue);
+  cursor: pointer;
+}
+:is(.pf-settings, .pf-inline-scope) .pf-inline-add-button:not(:disabled):hover { background: var(--hover); }
+
+@keyframes pf-inline-spin { to { transform: rotate(1turn); } }
+@keyframes pf-inline-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .pf-inline-spin { animation-duration: 2.4s; }
+  .pf-inline-saved { animation: none; }
+}

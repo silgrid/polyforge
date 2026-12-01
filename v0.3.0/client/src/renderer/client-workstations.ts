@@ -1,12 +1,16 @@
 // The Mac app's hosts as this page sees them (window.polyforgeClient.workstations): detection and one React hook.
 // An older app, a browser and a test page without the bridge get undefined and keep the page's own host only.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientAppBridge, ClientWorkstation, ClientWorkstations, WorkstationFailure, WorkstationResult } from '../shared/client-app-bridge.ts';
+import type {
+  ClientAppBridge, ClientWorkstation, ClientWorkstations, RemoteInstall, SshFailure, WorkstationFailure, WorkstationResult,
+} from '../shared/client-app-bridge.ts';
 
 type InstallerSource = Awaited<ReturnType<ClientWorkstations['installerSource']>>;
 
 const members = ['list', 'refresh', 'onChange', 'generateKey', 'test', 'add', 'open', 'update', 'remove', 'signInAgain',
   'installerSource'] as const satisfies readonly (keyof ClientWorkstations)[];
+const remoteMembers = ['identity', 'targets', 'connect', 'precheck', 'hosts', 'installDocker', 'connectExisting', 'startExisting',
+  'install', 'cancel', 'updateResources', 'onEvent', 'close'] as const satisfies readonly (keyof RemoteInstall)[];
 
 /** The Mac app's bridge on this page, any version; a browser has none. */
 export function clientApp(): Partial<ClientAppBridge> | undefined {
@@ -19,6 +23,15 @@ export function workstationsBridge(): ClientWorkstations | undefined {
   return bridge && members.every(name => typeof bridge[name] === 'function') ? bridge : undefined;
 }
 
+/**
+ * Installing a remote host over SSH, when the Mac app offers all of it; undefined in an older app and a browser, where
+ * 「新建 Docker 主机」 keeps the copied install command only.
+ */
+export function remoteInstallBridge(): RemoteInstall | undefined {
+  const bridge = clientApp()?.remoteInstall;
+  return bridge && remoteMembers.every(name => typeof bridge[name] === 'function') ? bridge : undefined;
+}
+
 /** Electron wraps a refused call ("Error invoking remote method '…': Error: …"); the page shows the sentence only. */
 export function bridgeFailure(error: unknown): WorkstationFailure {
   const text = error instanceof Error ? error.message : String(error);
@@ -28,6 +41,11 @@ export function bridgeFailure(error: unknown): WorkstationFailure {
 /** A bridge call whose rejection comes back as a failure, like every refusal the main process returns. */
 export async function settle<T extends object>(run: () => Promise<WorkstationResult<T>>): Promise<WorkstationResult<T>> {
   try { return await run(); } catch (error) { return bridgeFailure(error); }
+}
+
+/** An SSH install call whose rejection comes back as a failure with the sentence only ('remote-failed'). */
+export async function settleRemote<T>(run: () => Promise<T>): Promise<T | SshFailure> {
+  try { return await run(); } catch (error) { return { ok: false, code: 'remote-failed', message: bridgeFailure(error).message }; }
 }
 
 export type ClientHosts = {

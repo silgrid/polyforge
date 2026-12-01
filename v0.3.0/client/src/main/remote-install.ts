@@ -1,0 +1,1139 @@
+// Installing a remote host over SSH, for the add dialog (shared/client-app-bridge.ts RemoteInstall). The page sends
+// structured values only: every remote script is built here or in shared/workstation-install.ts from values checked
+// again with the shared rules, so the page cannot run a command of its own. A session is a server this window logged
+// in to; each request logs in again with the app key (the server's key must still be the remembered one), and a run
+// (installing Docker or the host) keeps its own connection until it ends. A host key read from a container stays in
+// this process: it goes to addHost / updateHost, never to the page or a log. ssh2 loads on first use.
+import { randomBytes } from 'node:crypto';
+import type { App, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
+import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
+import type {
+  DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostFacts, InstallPlan, PrecheckResult,
+  RemoteInstallEvent, RemoteRunKind, SshAuth, SshFailure, SshFailureCode, SshHostKey, SshIdentity, SshResult, SshTarget,
+  WorkstationId, WorkstationInstall, WorkstationResult,
+} from '../shared/client-app-bridge.ts';
+import {
+  authorizedKeyCommand, compareHostVersions, dockerInstallOffer, dockerInstallScript, HOST_VERSION,
+  installAddressIssue, installerError, installPathIssue, installPlanIssue, keyIssue, nameIssue, normalizeInstallPath, osFamily, parseOrigin,
+  parseOsRelease, parseRemoteMarker, parseSshTarget, REMOTE_MARKER, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS,
+  shellPath, shellQuote, sshAuthIssue, sshInstallScript,
+} from '../shared/workstation-install.ts';
+import { memoryText, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import type { AppKey, SshStore } from './ssh-identity.ts';
+import type { ExecEnd, Execution, LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
+
+const { ssh: sshCopy, check: checkCopy, existing: existingCopy, installer: installerCopy } = WORKSTATION_COPY;
+
+/** The installer's Docker endpoint (install-workstation.sh): every remote docker call uses it too. */
+export const DOCKER = 'docker --host unix:///var/run/docker.sock';
+/** install-workstation.sh's image for --version. */
+export const WORKSTATION_IMAGE = 'ghcr.io/silgrid/polyforge-workstation';
+const project = /^pf-station-[0-9a-f]{24}$/;
+const containerId = /^[0-9a-f]{64}$/;
+const stationTarget = '/var/lib/polyforge/station';
+/** How long a run's Ctrl-C may take: a migration stops the old station with a 90 s grace. */
+const cancelWait = 100_000;
+const logLines = 200;
+const maxSessions = 4;
+
+// ---- Remote scripts (POSIX sh, run through ssh-session's remoteCommand) ----
+
+/** say KEY VALUE prints '@pf<TAB>KEY<TAB>VALUE' on one line (tabs and newlines in VALUE become spaces). */
+const reportHead = [
+  'export LC_ALL=C',
+  `D='${DOCKER}'`,
+  `say() { printf '@pf\\t%s\\t%s\\n' "$1" "$(printf '%s' "$2" | tr '\\t\\r\\n' '   ')"; }`,
+  'say uid "$(id -u)"',
+  'say uname "$(uname -s) $(uname -m)"',
+  'say os "$(base64 < /etc/os-release 2>/dev/null)"',
+  'say cpus "$(nproc 2>/dev/null)"',
+  `say memory "$(sed -n 's/^MemTotal:[[:space:]]*\\([0-9]*\\) kB$/\\1/p' /proc/meminfo 2>/dev/null)"`,
+  // Phase one installs as root: nothing more for anyone else.
+  '[ "$(id -u)" = 0 ] || exit 0',
+];
+
+const infoFormat = '{{.OSType}}|{{.Architecture}}|{{.ServerVersion}}|{{.DockerRootDir}}|{{json .SecurityOptions}}|{{.CgroupVersion}}';
+const hostFormat = [
+  '{{json .Id}}',
+  '{{json (index .Config.Labels "com.docker.compose.project")}}',
+  '{{json (index .Config.Labels "com.docker.compose.project.working_dir")}}',
+  '{{json .Image}}',
+  '{{json .State.Status}}',
+  // inspect templates run on the JSON map: a container without a health check has no Health key at all.
+  '{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}}',
+  '{{json .Mounts}}',
+  '{{json .HostConfig.NanoCpus}}',
+  '{{json .HostConfig.Memory}}',
+  // Only the origin: the key (PF_STATION_PASSWORD) never leaves the server while hosts are listed.
+  '{{range .Config.Env}}{{if eq (index (split . "=") 0) "PF_STATION_ORIGIN"}}{{json .}}{{end}}{{end}}',
+].join('{{"\\t"}}');
+
+/** Every station container of a Compose project, one '@pf host' line each, and the tags of their images. */
+const hostLines = [
+  'ids=$($D ps -aq --no-trunc --filter label=com.docker.compose.service=station 2>/dev/null)',
+  'if [ -n "$ids" ]; then',
+  `  $D inspect --type container --format '${hostFormat}' $ids 2>/dev/null | while IFS= read -r line; do printf '@pf\\thost\\t%s\\n' "$line"; done`,
+  `  images=$($D inspect --type container --format '{{.Image}}' $ids 2>/dev/null | sort -u)`,
+  `  [ -z "$images" ] || $D image inspect --format '{{json .Id}}{{"\\t"}}{{json .RepoTags}}' $images 2>/dev/null | ` +
+    `while IFS= read -r line; do printf '@pf\\ttag\\t%s\\n' "$line"; done`,
+  'fi',
+];
+
+const dockerLines = [
+  '[ -x /snap/bin/docker ] && say snap 1',
+  'docker=$(command -v docker 2>/dev/null)',
+  'say docker "$docker"',
+  '[ -n "$docker" ] || exit 0',
+  'say dockerversion "$(docker --version 2>&1 | head -n 1)"',
+  '[ -S /var/run/docker.sock ] && say socket 1',
+  'for s in /run/user/*/docker.sock; do [ -S "$s" ] && { say rootless 1; break; }; done',
+  `if ! info=$($D info --format '${infoFormat}' 2>/dev/null); then`,
+  '  say infoerror "$($D info 2>&1 >/dev/null | head -n 1)"',
+  '  exit 0',
+  'fi',
+  'say info "$info"',
+  'if compose=$($D compose version --short 2>/dev/null); then say compose "$compose"; else say composefail 1; fi',
+];
+
+const curlCode = (url: string) => `curl -sS -o /dev/null -w '%{http_code}' --max-time 15 ${shellQuote(url)} </dev/null 2>/dev/null`;
+
+export type PrecheckInput = { plan: InstallPlan; source?: { url: string; version: string } };
+
+/** The read-only checks for `plan`: facts for root only, then the tools, directories, port, Docker and the hosts. */
+export function precheckScript({ plan, source }: PrecheckInput): string {
+  const port = String(plan.port);
+  return [
+    ...reportHead,
+    '[ -d /run/systemd/system ] && say systemd 1',
+    `command -v bash >/dev/null 2>&1 && say bash "$(bash -c 'echo "\${BASH_VERSINFO[0]}"' 2>/dev/null)"`,
+    'missing=',
+    'for tool in base64 cmp curl find flock gzip mktemp realpath sha256sum stat tar; do',
+    '  command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"',
+    'done',
+    // The installer needs the GNU forms.
+    'command -v realpath >/dev/null 2>&1 && ! realpath -zm / >/dev/null 2>&1 && missing="$missing realpath"',
+    'command -v stat >/dev/null 2>&1 && ! stat -c %u / >/dev/null 2>&1 && missing="$missing stat"',
+    'say missing "$missing"',
+    'near() { p=$1; while [ ! -e "$p" ] && [ "$p" != / ]; do p=$(dirname -- "$p"); done; printf \'%s\' "$p"; }',
+    "avail() { df -Pk -- \"$1\" 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4; }",
+    // 'dir UID MODE FULL' (FULL 1 when it has an entry), 'other' (a link or a file), 'absent' (can be made) or 'readonly'.
+    'dirinfo() {',
+    '  if [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; then printf other',
+    '  elif [ -d "$1" ]; then',
+    '    full=1; [ -z "$(find "$1" -mindepth 1 -maxdepth 1 -print -quit 2>&1)" ] && full=0',
+    `    printf 'dir %s %s' "$(stat -c '%u %a' -- "$1")" "$full"`,
+    '  else p=$(near "$1"); if [ -d "$p" ] && [ -w "$p" ]; then printf absent; else printf readonly; fi',
+    '  fi',
+    '}',
+    // The installer resolves both directories the same way (realpath -m) and names the project after the data one.
+    `data=$(realpath -m -- ${shellPath(plan.dataDir)} 2>/dev/null)`,
+    `ws=$(realpath -m -- ${shellPath(plan.workspaceDir)} 2>/dev/null)`,
+    'say data "$data"',
+    'say workspace "$ws"',
+    'if [ -n "$data" ] && [ -n "$ws" ]; then',
+    `  say project "pf-station-$(printf '%s' "$data" | sha256sum | cut -c1-24)"`,
+    '  say dirdata "$(dirinfo "$data")"',
+    '  say dirstation "$(dirinfo "$data/station")"',
+    '  say dirworkspace "$(dirinfo "$ws")"',
+    '  say diskdata "$(avail "$(near "$data")")"',
+    '  say diskworkspace "$(avail "$(near "$ws")")"',
+    'fi',
+    `if command -v ss >/dev/null 2>&1; then say port "$(ss -tlnp 'sport = :${port}' 2>/dev/null | tail -n +2 | head -n 1)"; else say noss 1; fi`,
+    ...source ? [
+      `command -v curl >/dev/null 2>&1 && { curl -fsS -o /dev/null -r 0-0 --max-time 15 ${shellQuote(source.url)} </dev/null >/dev/null 2>&1; say download "$?"; }`,
+    ] : [],
+    'command -v getenforce >/dev/null 2>&1 && say selinux "$(getenforce 2>/dev/null)"',
+    ...dockerLines,
+    'root=${info#*|*|*|}; root=${root%|*|*}',
+    'say diskroot "$(avail "$root")"',
+    `say portowner "$($D ps --filter publish=${port} --format '{{.Label "com.docker.compose.project"}}|{{.Names}}' 2>/dev/null | head -n 1)"`,
+    ...source ? [
+      `if $D image inspect ${shellQuote(`${WORKSTATION_IMAGE}:${source.version}`)} >/dev/null 2>&1; then say image 1; ` +
+        `elif command -v curl >/dev/null 2>&1; then say ghcr "$(${curlCode('https://ghcr.io/v2/')})"; fi`,
+    ] : [],
+    ...plan.scheme === 'https' ? [
+      // A Caddy image already there (the installer pulls only a missing one) needs no Docker Hub.
+      `[ -n "$($D image ls -q caddy 2>/dev/null)" ] || ! command -v curl >/dev/null 2>&1 || say hub "$(${curlCode('https://registry-1.docker.io/v2/')})"`,
+    ] : [],
+    ...hostLines,
+    '',
+  ].join('\n');
+}
+
+/** The server's facts and its Polyforge hosts (settings, the resource limits, and before a run that needs them). */
+export function hostsScript(): string {
+  return [...reportHead, ...dockerLines, ...hostLines, ''].join('\n');
+}
+
+function container(id: string) {
+  if (!containerId.test(id)) throw new TypeError('Not a container id.');
+  return id;
+}
+
+/** Prints 'PF_STATION_PASSWORD=<key>' from the container's environment, nothing else. */
+export function readKeyScript(id: string): string {
+  const format = '{{range .Config.Env}}{{if eq (index (split . "=") 0) "PF_STATION_PASSWORD"}}{{.}}{{"\\n"}}{{end}}{{end}}';
+  return ['export LC_ALL=C', `${DOCKER} inspect --type container --format '${format}' ${container(id)}`, ''].join('\n');
+}
+
+/** docker start for the station and its project's HTTPS front, then up to 180 s (the installer's wait) for health. */
+export function startScript(id: string, compose: string): string {
+  if (!project.test(compose)) throw new TypeError('Not a host project.');
+  return [
+    'export LC_ALL=C',
+    `D='${DOCKER}'`,
+    `$D start ${container(id)} >/dev/null || exit 1`,
+    `for c in $($D ps -aq --filter label=com.docker.compose.project=${compose} --filter label=com.docker.compose.service=caddy 2>/dev/null); do`,
+    '  $D start "$c" >/dev/null 2>&1',
+    'done',
+    'i=0',
+    'while [ "$i" -lt 60 ]; do',
+    `  case $($D inspect --type container --format '{{.State.Status}}/{{with index .State "Health"}}{{.Status}}{{end}}' ${id} 2>/dev/null) in`,
+    '    running/healthy|running/) exit 0 ;;',
+    '    exited/*|dead/*) exit 1 ;;',
+    '  esac',
+    '  sleep 3',
+    '  i=$((i + 1))',
+    'done',
+    'exit 1',
+    '',
+  ].join('\n');
+}
+
+/** docker update: CPUs and memory at once, swap capped at the memory limit, as the installer writes them. */
+export function updateScript(id: string, limits: { cpus: number; memoryMiB: number }): string {
+  if (!Number.isSafeInteger(limits.cpus) || !Number.isSafeInteger(limits.memoryMiB)) throw new TypeError('Limits must be integers.');
+  const memory = `${limits.memoryMiB}m`;
+  return ['export LC_ALL=C', `${DOCKER} update --cpus ${limits.cpus} --memory ${memory} --memory-swap ${memory} ${container(id)}`, ''].join('\n');
+}
+
+/** After a password login: root only, then authorizedKeyCommand and the SELinux labels where there are any. */
+export function authorizeScript(publicKey: string): string {
+  const dir = ROOT_AUTHORIZED_KEYS.slice(0, ROOT_AUTHORIZED_KEYS.lastIndexOf('/'));
+  return [
+    'export LC_ALL=C',
+    `[ "$(id -u)" = 0 ] || { printf '@pf\\terror\\tnot-root\\n'; exit 3; }`,
+    `{ ${authorizedKeyCommand(publicKey)}; } || exit 1`,
+    `if command -v restorecon >/dev/null 2>&1; then restorecon -R ${dir} || true; fi`,
+    '',
+  ].join('\n');
+}
+
+/** Ctrl-C to a run's process group (sshd starts each command in its own session). */
+export function cancelScript(pgid: number): string {
+  if (!Number.isSafeInteger(pgid) || pgid < 2) throw new TypeError('Not a process group.');
+  return `kill -INT -${pgid}\n`;
+}
+
+/** The host's login route seen from the server itself: the HTTP status, or 000. */
+export function probeScript(plan: Pick<WorkstationInstall, 'scheme' | 'host' | 'port'>): string {
+  const authority = `${plan.host}:${plan.port}`;
+  return [
+    'export LC_ALL=C',
+    `curl -${plan.scheme === 'https' ? 'k' : ''}sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve ${shellQuote(`${authority}:127.0.0.1`)} ` +
+      `${shellQuote(`${plan.scheme}://${authority}/api/web-auth`)} </dev/null 2>/dev/null`,
+    '',
+  ].join('\n');
+}
+
+// ---- Reading a report ----
+
+export type Report = { values: Map<string, string>; hosts: string[][]; tags: string[][] };
+
+/** The '@pf' lines of a report script's stdout; anything else (a login banner, a ~/.bashrc echo) is ignored. */
+export function parseReport(lines: readonly string[]): Report {
+  const report: Report = { values: new Map(), hosts: [], tags: [] };
+  for (const line of lines) {
+    if (!line.startsWith(REMOTE_MARKER)) continue;
+    const [key, ...rest] = line.slice(REMOTE_MARKER.length).split('\t');
+    if (key === 'host') report.hosts.push(rest);
+    else if (key === 'tag') report.tags.push(rest);
+    else if (!report.values.has(key)) report.values.set(key, rest.join('\t'));
+  }
+  return report;
+}
+
+function json(text: string | undefined): unknown {
+  if (!text) return undefined;
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
+type DockerInfo = { os: string; arch: string; version: string; root: string; security: string[]; cgroup: string };
+
+function dockerInfo(text: string | undefined): DockerInfo | undefined {
+  if (!text) return undefined;
+  const parts = text.split('|');
+  if (parts.length < 6) return undefined;
+  const [os, arch, version] = parts;
+  const cgroup = parts.at(-1)!;
+  const security = json(parts.at(-2));
+  return {
+    os, arch, version, cgroup, root: parts.slice(3, -2).join('|'),
+    security: Array.isArray(security) ? security.filter((item): item is string => typeof item === 'string') : [],
+  };
+}
+
+function os(report: Report) {
+  const text = Buffer.from((report.values.get('os') ?? '').replace(/\s+/g, ''), 'base64').toString('utf8');
+  return parseOsRelease(text);
+}
+
+function count(text: string | undefined): number {
+  return /^\d{1,15}$/.test(text ?? '') ? Number(text) : 0;
+}
+
+export function reportFacts(report: Report): HostFacts {
+  const info = dockerInfo(report.values.get('info'));
+  const compose = report.values.get('compose');
+  return {
+    system: os(report).name,
+    cpus: count(report.values.get('cpus')),
+    memoryMiB: Math.floor(count(report.values.get('memory')) / 1024),
+    ...(info?.version && { docker: info.version }),
+    ...(compose && { compose: compose.replace(/^v/, '') }),
+  };
+}
+
+export type SavedHost = { id: WorkstationId; name: string; origin: string };
+/** The hosts, and each one's Compose project by container (for startExisting). */
+export type FoundHosts = { hosts: ExistingHost[]; projects: Map<string, string> };
+
+const states: Record<string, ExistingHost['state']> = { running: 'running', restarting: 'restarting' };
+const healths = new Set(['healthy', 'unhealthy', 'starting']);
+
+/** The Polyforge hosts among a report's station containers: a pf-station-<24 hex> project with an origin and the station mount. */
+export function reportHosts(report: Report, appVersion: string | undefined, saved: readonly SavedHost[]): FoundHosts {
+  const tags = new Map<string, string[]>();
+  for (const [id, list] of report.tags) {
+    const value = json(list);
+    const image = json(id);
+    if (typeof image === 'string' && Array.isArray(value)) tags.set(image, value.filter((tag): tag is string => typeof tag === 'string'));
+  }
+  const hosts: ExistingHost[] = [];
+  const projects = new Map<string, string>();
+  for (const fields of report.hosts) {
+    if (fields.length !== 10) continue;
+    const [id, name, workingDir, image, status, health, mounts, nanoCpus, memory, originEnv] = fields.map(json);
+    const origin = typeof originEnv === 'string' && originEnv.startsWith('PF_STATION_ORIGIN=') ? originEnv.slice(18) : '';
+    const address = parseOrigin(origin);
+    if (typeof id !== 'string' || !containerId.test(id) || typeof name !== 'string' || !project.test(name) || !address.ok ||
+        address.origin !== origin || !Array.isArray(mounts)) continue;
+    const mount = (target: string) => (mounts as Record<string, unknown>[]).find(item => item?.Destination === target);
+    const station = mount(stationTarget);
+    if (!station) continue;
+    const workspace = mount('/workspace');
+    const bind = station.Type === 'bind' && typeof station.Source === 'string' && station.Source.endsWith('/station');
+    const dataDir = bind ? (station.Source as string).slice(0, -'/station'.length)
+      : typeof workingDir === 'string' ? workingDir.replace(/\/\.pf-station$/, '') : '';
+    if (!dataDir) continue;
+    const version = (tags.get(typeof image === 'string' ? image : '') ?? [])
+      .map(tag => tag.startsWith(`${WORKSTATION_IMAGE}:`) ? tag.slice(WORKSTATION_IMAGE.length + 1) : '')
+      .find(tag => HOST_VERSION.test(tag));
+    const savedId = saved.find(row => row.origin === origin)?.id;
+    hosts.push({
+      container: id, origin, dataDir,
+      ...(bind && workspace?.Type === 'bind' && typeof workspace.Source === 'string' && { workspaceDir: workspace.Source }),
+      storage: bind ? 'directories' : 'volumes',
+      state: states[typeof status === 'string' ? status : ''] ?? 'stopped',
+      ...(typeof health === 'string' && healths.has(health) && { health: health as ExistingHost['health'] }),
+      ...(version && { version }),
+      compare: appVersion ? compareHostVersions(version, appVersion) : 'unknown',
+      // Compose stores CPUs with a rounding error (22 → 22000001024 NanoCpus): read to 0.01 CPU.
+      ...(typeof nanoCpus === 'number' && nanoCpus > 0 && { cpus: Math.round(nanoCpus / 1e7) / 100 }),
+      ...(typeof memory === 'number' && memory > 0 && { memoryMiB: Math.floor(memory / 1048576) }),
+      ...(savedId && { savedId }),
+    });
+    projects.set(id, name);
+  }
+  hosts.sort((a, b) => a.origin < b.origin ? -1 : a.origin > b.origin ? 1 : 0);
+  return { hosts, projects };
+}
+
+const gib = 1024 * 1024;
+const freeText = (kib: number) => memoryText(Math.floor(kib / 1024));
+
+/** The precheck's lines for `plan` from its report: 'root' first, and nothing that needs Docker while it is missing. */
+export function precheckResult(report: Report, input: PrecheckInput, saved: readonly SavedHost[]): PrecheckResult & { projects: Map<string, string> } {
+  const value = (key: string) => report.values.get(key);
+  const facts = reportFacts(report);
+  const checks: HostCheck[] = [];
+  const fail = (id: HostCheck['id'], message: string, fix?: string, extra?: Partial<HostCheck>) =>
+    checks.push({ id, status: 'fail', message, ...(fix && { fix }), ...extra });
+  if (value('uid') !== '0') {
+    fail('root', checkCopy.root.fail);
+    return { checks, facts, hosts: [], projects: new Map() };
+  }
+  checks.push({ id: 'root', status: 'pass', message: checkCopy.root.pass });
+  const release = os(report);
+  const family = osFamily(release);
+  const familyFix = (fix: { deb: string; rpm: string }) => family === 'other' ? undefined : fix[family];
+  const [kernel = '', arch = ''] = (value('uname') ?? '').split(' ');
+  if (kernel === 'Linux' && arch === 'x86_64') {
+    checks.push({ id: 'os', status: 'pass', message: checkCopy.os.pass(facts.system, facts.cpus, memoryText(facts.memoryMiB)) });
+  } else fail('os', checkCopy.os.fail(kernel || '?', arch || '?'));
+  if (count(value('bash')) < 4) fail('bash', checkCopy.bash.fail, familyFix(checkCopy.bash.fix));
+  const missing = (value('missing') ?? '').trim().split(/\s+/).filter(Boolean);
+  if (missing.length) fail('tools', checkCopy.tools.fail([...new Set(missing)].join('、')), familyFix(checkCopy.tools.fix));
+
+  const docker = value('docker') ?? '';
+  const replace = checkCopy.docker.replace;
+  let dockerInstall: DockerInstallOffer | undefined;
+  let info: DockerInfo | undefined;
+  if (!docker) {
+    if (value('snap') === '1') fail('docker', `${checkCopy.docker.snap}${replace}`);
+    else {
+      dockerInstall = dockerInstallOffer(release, value('systemd') === '1');
+      if (dockerInstall.auto) fail('docker', checkCopy.docker.missingAuto, undefined, { action: 'install-docker' });
+      else fail('docker', checkCopy.docker.missing);
+    }
+  } else if (/podman/i.test(value('dockerversion') ?? '')) fail('docker', `${checkCopy.docker.podman}${replace}`);
+  else if (docker.startsWith('/snap/')) fail('docker', `${checkCopy.docker.snap}${replace}`);
+  else {
+    info = dockerInfo(value('info'));
+    if (!info) {
+      if (value('socket') !== '1' && value('rootless') === '1') fail('docker', `${checkCopy.docker.rootless}${replace}`);
+      else {
+        const client = /\d+\.\d+\.\d+/.exec(value('dockerversion') ?? '')?.[0];
+        if (client) checks.push({ id: 'docker', status: 'pass', message: checkCopy.docker.pass(client) });
+        fail('docker-service', checkCopy.dockerService.fail, checkCopy.dockerService.fix);
+      }
+    } else if (info.security.some(option => option.includes('name=rootless'))) {
+      fail('docker', `${checkCopy.docker.rootless}${replace}`);
+      info = undefined;
+    } else {
+      checks.push({ id: 'docker', status: 'pass', message: checkCopy.docker.pass(info.version) });
+      if (info.os !== 'linux' || (info.arch !== 'x86_64' && info.arch !== 'amd64')) fail('engine', checkCopy.engine.fail);
+      const compose = value('compose');
+      const major = /^v?(\d+)\./.exec(compose ?? '')?.[1];
+      if (compose && major && Number(major) >= 2) checks.push({ id: 'compose', status: 'pass', message: checkCopy.compose.pass(compose.replace(/^v/, '')) });
+      else fail('compose', checkCopy.compose.fail, familyFix(checkCopy.compose.fix));
+    }
+  }
+
+  const found = info ? reportHosts(report, input.source?.version, saved) : { hosts: [], projects: new Map<string, string>() };
+  const port = input.plan.port;
+  if (value('noss') === '1') checks.push({ id: 'port', status: 'warn', message: checkCopy.port.unchecked(port) });
+  else {
+    const listener = value('port') ?? '';
+    const [ownerProject = '', ownerName = ''] = (value('portowner') ?? '').split('|');
+    if (!listener && !ownerProject && !ownerName) checks.push({ id: 'port', status: 'pass', message: checkCopy.port.pass(port) });
+    else if (ownerProject && ownerProject === value('project')) checks.push({ id: 'port', status: 'pass', message: checkCopy.port.reuse(port) });
+    else if (project.test(ownerProject)) {
+      const other = found.hosts.find(host => found.projects.get(host.container) === ownerProject);
+      fail('port', checkCopy.port.takenHost(port, other?.dataDir ?? ownerProject), checkCopy.port.fix(port));
+    } else {
+      const process = /users:\(\("([^"]+)"/.exec(listener)?.[1];
+      fail('port', checkCopy.port.taken(port, ownerName || process || '?'), checkCopy.port.fix(port));
+    }
+  }
+
+  const disks: { path: string; kib: number; failBelow: number }[] = [];
+  const disk = (path: string | undefined, key: string, failBelow: number) => {
+    const kib = value(key);
+    if (path && kib && /^\d+$/.test(kib)) disks.push({ path, kib: Number(kib), failBelow });
+  };
+  disk(info?.root, 'diskroot', 2 * gib);
+  disk(value('data'), 'diskdata', gib);
+  disk(value('workspace'), 'diskworkspace', gib);
+  const short = disks.find(item => item.kib < item.failBelow) ?? disks.find(item => item.kib < 5 * gib);
+  if (short && short.kib < short.failBelow) fail('disk', checkCopy.disk.fail(short.path, freeText(short.kib)), checkCopy.disk.fix);
+  else if (short) checks.push({ id: 'disk', status: 'warn', message: checkCopy.disk.warn(short.path, freeText(short.kib)) });
+  else if (disks.length) checks.push({ id: 'disk', status: 'pass', message: checkCopy.disk.pass(freeText(disks[0].kib)) });
+
+  const dirs = dirsCheck(value('data'), value('workspace'), value('dirdata'), value('dirstation'), value('dirworkspace'));
+  if (dirs) checks.push(dirs);
+
+  const download = value('download');
+  if (download !== undefined && download !== '0' && input.source) fail('download', checkCopy.download.fail(new URL(input.source.url).host));
+  const reachable = (code: string | undefined) => code === undefined || code === '200' || code === '401';
+  if (!reachable(value('ghcr'))) fail('registry', checkCopy.registry.fail);
+  if (!reachable(value('hub'))) fail('registry', checkCopy.registry.httpsFail);
+  if (info && value('selinux') === 'Enforcing' && info.security.some(option => option.includes('name=selinux'))) {
+    checks.push({
+      id: 'selinux', status: 'warn', message: checkCopy.selinux.warn,
+      fix: checkCopy.selinux.fix(shellQuote(value('data') ?? ''), shellQuote(value('workspace') ?? '')),
+    });
+  }
+  if (info && info.cgroup !== '2') checks.push({ id: 'cgroup', status: 'warn', message: checkCopy.cgroup.warn });
+  return { checks, facts, hosts: found.hosts, projects: found.projects, ...(dockerInstall && { dockerInstall }) };
+}
+
+/** install-workstation.sh's directory rules, as root: the first one broken, or a pass. */
+function dirsCheck(data?: string, workspace?: string, dataInfo?: string, stationInfo?: string, workspaceInfo?: string): HostCheck | undefined {
+  if (!data || !workspace) return undefined;
+  const copy = checkCopy.dirs;
+  const fail = (message: string, fix?: string): HostCheck => ({ id: 'dirs', status: 'fail', message, ...(fix && { fix }) });
+  const parse = (text = '') => {
+    const [kind, uid, mode, full] = text.split(' ');
+    return { kind, uid, mode, empty: full === '0' };
+  };
+  const station = `${data}/station`;
+  const d = parse(dataInfo);
+  if (d.kind === 'readonly') return fail(copy.parent(data));
+  if (d.kind === 'other' || (d.kind === 'dir' && (d.uid !== '0' || d.mode !== '700'))) return fail(copy.data(data), copy.dataFix(shellQuote(data)));
+  const s = parse(stationInfo);
+  if (s.kind === 'other' || (s.kind === 'dir' && !(s.uid === '1000' && s.mode === '700') && !(s.uid === '0' && s.empty))) {
+    return fail(copy.station(station), copy.stationFix(shellQuote(station)));
+  }
+  const w = parse(workspaceInfo);
+  if (w.kind === 'readonly') return fail(copy.parent(workspace));
+  if (w.kind === 'other' || (w.kind === 'dir' && w.uid !== '1000' && !w.empty)) return fail(copy.workspace(workspace), copy.workspaceFix(shellQuote(workspace)));
+  return { id: 'dirs', status: 'pass', message: copy.pass };
+}
+
+// ---- Log lines for the page ----
+
+// CSI and OSC sequences, then any other control character but a tab.
+const ansi = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
+
+/** A line as the page shows it: escape sequences dropped, the text after the last '\r' (a progress bar), `secret` masked. */
+export function logLine(line: string, secret?: string): string {
+  let text = line.replace(ansi, '');
+  text = text.slice(text.lastIndexOf('\r') + 1).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
+  return secret ? text.split(secret).join('••••') : text;
+}
+
+// ---- Sessions and runs ----
+
+export type RemoteInstallDeps = {
+  userData: string;
+  installerSource(): Promise<{ url: string; version: string } | null>;
+  saved(): readonly SavedHost[];
+  /** main/index.ts addHost: checks, signs in, saves and opens (the calling window hides). */
+  addHost(input: { name: string; origin: string; key: string; install?: WorkstationInstall }): Promise<WorkstationResult<{ id: WorkstationId }>>;
+  /** main/index.ts updateHost: a new key for a saved host, then open it. */
+  updateHost(id: WorkstationId, change: { key: string }, options: { open: true }): Promise<WorkstationResult>;
+  /** Sends a run's event to the window that started it. */
+  emit(owner: number, event: RemoteInstallEvent): void;
+  login?: LoginOptions;
+  /** Between the tries of the first sign-in after an install (Caddy may still be getting its certificate). */
+  retryDelay?: number;
+};
+
+type Session = {
+  id: string;
+  owner: number;
+  target: SshTarget;
+  hostKey: SshHostKey;
+  busy: boolean;
+  facts?: HostFacts;
+  found?: FoundHosts;
+  /** From the last precheck: 'present' once Docker is there. */
+  docker?: DockerInstallOffer | 'present';
+  run?: Run;
+};
+
+/** What a host install needs after the installer: the key, the name, the address and the plan it was given. */
+type HostRun = { secret: string; name: string; origin: string; plan: InstallPlan; url: string };
+
+type Run = {
+  id: string;
+  owner: number;
+  kind: RemoteRunKind;
+  session: Session;
+  connection: SshConnection;
+  secret?: string;
+  pgid?: number;
+  phase?: string;
+  cancelled: boolean;
+  stopping?: Promise<void>;
+  tail: string[];
+  pending: { out: string[]; err: string[] };
+  timer?: NodeJS.Timeout;
+  ended: Promise<void>;
+};
+
+const failure = (code: SshFailureCode, extra: Partial<SshFailure> = {}): SshFailure => ({ ok: false, code, message: sshCopy.fail[code], ...extra });
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms).unref?.());
+const newId = () => randomBytes(8).toString('hex');
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
+
+/** Only the plan's own fields, whatever else the page sent. */
+function planOf(value: unknown): InstallPlan {
+  const plan = (isRecord(value) ? value : {}) as Record<string, unknown>;
+  return {
+    scheme: plan.scheme, host: plan.host, port: plan.port, dataDir: plan.dataDir, workspaceDir: plan.workspaceDir,
+    ...(plan.cpus !== undefined && { cpus: plan.cpus }), ...(plan.memoryMiB !== undefined && { memoryMiB: plan.memoryMiB }),
+  } as InstallPlan;
+}
+
+/**
+ * What remote-workstations.json keeps: exactly the five install fields, the directories as the command carries them.
+ * No resource limits: they live in the station container's Compose configuration, and the list refuses other keys.
+ */
+export function savedInstall(plan: InstallPlan): WorkstationInstall {
+  return {
+    scheme: plan.scheme, host: plan.host, port: plan.port,
+    dataDir: normalizeInstallPath(plan.dataDir), workspaceDir: normalizeInstallPath(plan.workspaceDir),
+  };
+}
+
+function planOrigin(plan: Pick<WorkstationInstall, 'scheme' | 'host' | 'port'>): string {
+  const parsed = parseOrigin(`${plan.scheme}://${plan.host}:${plan.port}`);
+  return parsed.ok ? parsed.origin : '';
+}
+
+export class RemoteInstaller {
+  private readonly sessions = new Map<string, Session>();
+  private readonly runs = new Map<string, Run>();
+  private store?: Promise<SshStore>;
+
+  constructor(private readonly deps: RemoteInstallDeps) {}
+
+  private ssh() {
+    return import('./ssh-session.ts');
+  }
+
+  private sshStore(): Promise<SshStore> {
+    return this.store ??= import('./ssh-identity.ts').then(({ SshStore: Store }) => new Store(this.deps.userData));
+  }
+
+  get running(): boolean {
+    return this.runs.size > 0;
+  }
+
+  async identity(): Promise<SshIdentity> {
+    const key = await (await this.sshStore()).appKey();
+    return {
+      publicKey: key.publicKey, fingerprint: key.fingerprint, appendCommand: authorizedKeyCommand(key.publicKey),
+      ...(key.regenerated && { regenerated: true }),
+    };
+  }
+
+  async targets(): Promise<Record<WorkstationId, SshTarget>> {
+    return (await this.sshStore()).targets();
+  }
+
+  async forget(id: WorkstationId): Promise<void> {
+    await (await this.sshStore()).forgetTarget(id);
+  }
+
+  private loginFailure(result: Exclude<LoginResult, { ok: true }>, auth: 'key' | 'password'): SshFailure {
+    const { code, hostKey, knownHostKey } = result;
+    if (code === 'auth-rejected') {
+      return auth === 'key' ? failure(code, { message: sshCopy.keyNotOnServer })
+        : failure(code, { message: sshCopy.passwordRejected, field: 'password' });
+    }
+    if (code === 'unreachable' || code === 'timeout') return failure(code, { field: 'sshHost' });
+    return failure(code, { ...(hostKey && { hostKey }), ...(knownHostKey && { knownHostKey }) });
+  }
+
+  /** Logs in to `target`; a key the user confirmed is remembered once the key exchange has passed. */
+  private async login(target: SshTarget, auth: LoginAuth, trust?: string, replace?: boolean): Promise<LoginResult> {
+    const store = await this.sshStore();
+    const { login } = await this.ssh();
+    const known = await store.knownHost(target);
+    const result = await login(target, auth, { known, trust, replace }, this.deps.login);
+    if (result.learn) await store.rememberHost(target, result.learn);
+    return result;
+  }
+
+  private async keyLogin(session: Session): Promise<{ ok: true; connection: SshConnection } | SshFailure> {
+    const key = await (await this.sshStore()).appKey();
+    const result = await this.login(session.target, { privateKey: key.privateKey });
+    return result.ok ? { ok: true, connection: result.connection } : this.loginFailure(result, 'key');
+  }
+
+  private async withLogin<T extends object>(session: Session, task: (connection: SshConnection) => Promise<T | SshFailure>): Promise<T | SshFailure> {
+    const login = await this.keyLogin(session);
+    if (!login.ok) return login;
+    try { return await task(login.connection); }
+    finally { login.connection.end(); }
+  }
+
+  /** A request on `id` from `owner`, one at a time per session. */
+  private async request<T extends object>(owner: number, id: unknown, task: (session: Session) => Promise<T | SshFailure>): Promise<T | SshFailure> {
+    const session = typeof id === 'string' ? this.sessions.get(id) : undefined;
+    if (!session || session.owner !== owner) return failure('not-found');
+    if (session.busy) return failure('busy');
+    session.busy = true;
+    try { return await task(session); }
+    catch (error) {
+      console.error('SSH request failed:', (error as Error).message);
+      return failure('remote-failed');
+    } finally { if (!session.run) session.busy = false; }
+  }
+
+  async connect(owner: number, input: unknown): Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>> {
+    try { return await this.openSession(owner, input); }
+    catch (error) {
+      console.error('SSH login failed:', (error as Error).message);
+      return failure('remote-failed');
+    }
+  }
+
+  private async openSession(owner: number, input: unknown): Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>> {
+    const value = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    const target = parseSshTarget({ host: value.host, port: value.port, user: value.user });
+    if (!target.ok) return remoteIssueFailure(target);
+    const authIssue = sshAuthIssue(value.auth);
+    if (authIssue) return remoteIssueFailure(authIssue);
+    const auth = value.auth as SshAuth;
+    const trust = typeof value.trust === 'string' ? value.trust : undefined;
+    const replace = value.replace === true;
+    const where: SshTarget = { host: target.host, port: target.port, user: target.user };
+    const key = await (await this.sshStore()).appKey();
+    const first = await this.login(where, auth.method === 'key' ? { privateKey: key.privateKey } : { password: auth.password }, trust, replace);
+    if (!first.ok) return this.loginFailure(first, auth.method);
+    let keyAdded = false;
+    if (auth.method === 'password') {
+      const added = await this.authorize(first.connection, key).finally(() => first.connection.end());
+      if (!added.ok) return added;
+      const check = await this.login(where, { privateKey: key.privateKey });
+      if (!check.ok) return check.code === 'auth-rejected' ? failure('key-not-accepted') : this.loginFailure(check, 'key');
+      check.connection.end();
+      keyAdded = true;
+    } else first.connection.end();
+    // A session holds no connection, so a window may keep a few (the add dialog, the settings' resource row); the
+    // oldest idle ones go beyond that.
+    const idle = [...this.sessions.values()].filter(other => other.owner === owner && !other.busy);
+    for (const other of idle.slice(0, Math.max(0, idle.length - maxSessions + 1))) this.sessions.delete(other.id);
+    const session: Session = { id: newId(), owner, target: where, hostKey: first.hostKey, busy: false };
+    this.sessions.set(session.id, session);
+    return { ok: true, session: session.id, hostKey: first.hostKey, keyAdded };
+  }
+
+  private async authorize(connection: SshConnection, key: AppKey): Promise<SshResult> {
+    const result = await connection.run(authorizeScript(key.publicKey));
+    if (result.stdout.some(line => parseRemoteMarker(line)?.type === 'error')) return failure('not-root');
+    return result.code === 0 ? { ok: true } : failure('remote-failed');
+  }
+
+  private async report(connection: SshConnection, script: string): Promise<Report | SshFailure> {
+    const result = await connection.run(script);
+    if (result.lost) return failure('disconnected');
+    return result.code === 0 ? parseReport(result.stdout) : failure('remote-failed');
+  }
+
+  async precheck(owner: number, id: unknown, plan: unknown): Promise<SshResult<PrecheckResult>> {
+    const wanted = planOf(plan);
+    const issue = installPlanIssue(wanted);
+    if (issue) return remoteIssueFailure(issue);
+    return this.request(owner, id, session => this.withLogin(session, async connection => {
+      const source = await this.deps.installerSource() ?? undefined;
+      const report = await this.report(connection, precheckScript({ plan: wanted, source }));
+      if ('ok' in report) return report;
+      const { projects, ...result } = precheckResult(report, { plan: wanted, source }, this.deps.saved());
+      session.facts = result.facts;
+      session.found = { hosts: result.hosts, projects };
+      session.docker = result.dockerInstall ?? (report.values.get('docker') ? 'present' : undefined);
+      return { ok: true as const, ...result };
+    }));
+  }
+
+  /** The facts and hosts of the session's server, fresh. */
+  private async found(session: Session, connection: SshConnection): Promise<{ facts: HostFacts; found: FoundHosts } | SshFailure> {
+    const report = await this.report(connection, hostsScript());
+    if ('ok' in report) return report;
+    if (report.values.get('uid') !== '0') return failure('not-root');
+    const source = await this.deps.installerSource();
+    session.facts = reportFacts(report);
+    session.found = reportHosts(report, source?.version, this.deps.saved());
+    return { facts: session.facts, found: session.found };
+  }
+
+  async hosts(owner: number, id: unknown): Promise<SshResult<{ facts: HostFacts; hosts: ExistingHost[] }>> {
+    return this.request(owner, id, session => this.withLogin(session, async connection => {
+      const found = await this.found(session, connection);
+      return 'ok' in found ? found : { ok: true as const, facts: found.facts, hosts: found.found.hosts };
+    }));
+  }
+
+  /** The key of a station container found on the server; never logged, never sent to the page. */
+  private async readKey(connection: SshConnection, id: string): Promise<string | SshFailure> {
+    const result = await connection.run(readKeyScript(id));
+    const line = result.stdout.find(text => text.startsWith('PF_STATION_PASSWORD='));
+    const key = line?.slice('PF_STATION_PASSWORD='.length);
+    return result.code === 0 && key !== undefined && !keyIssue(key) ? key : failure('remote-failed');
+  }
+
+  /** Adds the host (or gives a saved one the key) and opens it; remembers the SSH target for the settings. */
+  private async open(session: Session, input: { name: string; origin: string; key: string; install?: WorkstationInstall }) {
+    const saved = this.deps.saved().find(row => row.origin === input.origin);
+    let result: WorkstationResult<{ id: WorkstationId }>;
+    if (saved) {
+      const updated = await this.deps.updateHost(saved.id, { key: input.key }, { open: true });
+      result = updated.ok ? { ok: true, id: saved.id } : updated;
+    } else result = await this.deps.addHost(input);
+    if (result.ok) {
+      await (await this.sshStore()).saveTarget(result.id, session.target)
+        .catch(error => console.error('Cannot save the SSH target:', (error as Error).message));
+    }
+    return result;
+  }
+
+  private existing(session: Session, id: unknown): ExistingHost | undefined {
+    return typeof id === 'string' ? session.found?.hosts.find(host => host.container === id) : undefined;
+  }
+
+  async connectExisting(owner: number, id: unknown, input: unknown): Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure> {
+    const { container: wanted, name } = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    return this.request(owner, id, session => this.withLogin(session, connection => this.connectFound(session, connection, wanted, name)));
+  }
+
+  private async connectFound(session: Session, connection: SshConnection, wanted: unknown, name: unknown) {
+    const found = await this.found(session, connection);
+    if ('ok' in found) return found;
+    const host = this.existing(session, wanted);
+    if (!host) return failure('remote-failed');
+    if (host.state !== 'running' || (host.health && host.health !== 'healthy')) {
+      const health = host.health ? `，${existingCopy.health[host.health]}` : '';
+      return failure('remote-failed', { message: `${existingCopy.state[host.state]}${health}` });
+    }
+    const key = await this.readKey(connection, host.container);
+    if (typeof key !== 'string') return key;
+    const address = parseOrigin(host.origin);
+    const install = address.ok && host.workspaceDir && !installAddressIssue(address, address.port) &&
+      !installPathIssue(host.dataDir, host.workspaceDir)
+      ? { scheme: address.scheme, host: address.host, port: address.port, dataDir: host.dataDir, workspaceDir: host.workspaceDir }
+      : undefined;
+    const opened = await this.open(session, { name: typeof name === 'string' ? name : '', origin: host.origin, key, ...(install && { install }) });
+    // The new host's window is shown and this one hidden: the session ends here, not by the page's close.
+    if (opened.ok) this.sessions.delete(session.id);
+    return opened;
+  }
+
+  async startExisting(owner: number, id: unknown, input: unknown): Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure> {
+    const { container: wanted, name } = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    return this.request(owner, id, session => this.withLogin(session, async connection => {
+      const found = await this.found(session, connection);
+      if ('ok' in found) return found;
+      const host = this.existing(session, wanted);
+      const compose = host && found.found.projects.get(host.container);
+      if (!host || !compose) return failure('remote-failed');
+      const started = await connection.run(startScript(host.container, compose));
+      if (started.lost) return failure('disconnected');
+      if (started.code !== 0) {
+        return failure('remote-failed', { message: installerCopy.noResponse, fix: installerCopy.noResponseFix(host.container) });
+      }
+      return this.connectFound(session, connection, wanted, name);
+    }));
+  }
+
+  async updateResources(owner: number, id: unknown, input: unknown): Promise<SshResult> {
+    const { container: wanted, cpus, memoryMiB } = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    // Both limits, always: docker update sets exactly these.
+    const limits = { cpus: cpus ?? Number.NaN, memoryMiB: memoryMiB ?? Number.NaN };
+    const formIssue = resourceIssue(limits);
+    if (formIssue) return remoteIssueFailure(formIssue);
+    return this.request(owner, id, session => this.withLogin(session, async connection => {
+      const found = await this.found(session, connection);
+      if ('ok' in found) return found;
+      const issue = resourceIssue(limits, { cpus: found.facts.cpus, memoryMiB: found.facts.memoryMiB });
+      if (issue) return remoteIssueFailure(issue);
+      const host = this.existing(session, wanted);
+      if (!host) return failure('remote-failed');
+      const result = await connection.run(updateScript(host.container, { cpus: cpus as number, memoryMiB: memoryMiB as number }));
+      if (result.code === 0) return { ok: true as const };
+      const reason = result.stderr.map(line => logLine(line)).findLast(line => line.trim());
+      return failure('remote-failed', reason ? { message: `${sshCopy.fail['remote-failed']}${reason}` } : {});
+    }));
+  }
+
+  async installDocker(owner: number, id: unknown, options: unknown): Promise<SshResult<{ run: string }>> {
+    const value = (isRecord(options) ? options : {}) as Record<string, unknown>;
+    const wanted = { dataRoot: value.dataRoot, logMaxSize: value.logMaxSize, logMaxFile: value.logMaxFile } as DockerInstallOptions;
+    const script = dockerInstallScript(wanted);
+    if (!script.ok) return remoteIssueFailure(script);
+    return this.request(owner, id, async session => {
+      if (session.docker === 'present') return failure('docker-present');
+      if (!session.docker?.auto) return failure('docker-unsupported');
+      return this.startRun(session, 'docker', script.script);
+    });
+  }
+
+  async install(owner: number, id: unknown, input: unknown): Promise<SshResult<{ run: string }>> {
+    const value = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    const plan = planOf(value.plan);
+    const planIssue = installPlanIssue(plan);
+    if (planIssue) return remoteIssueFailure(planIssue);
+    const origin = planOrigin(plan);
+    const saved = this.deps.saved();
+    const name = typeof value.name === 'string' ? value.name.trim() : '';
+    if (!saved.some(row => row.origin === origin)) {
+      const issue = nameIssue(name, saved.map(row => row.name));
+      if (issue) return remoteIssueFailure(issue);
+    }
+    const key = (isRecord(value.key) ? value.key : {}) as Record<string, unknown>;
+    if (key.kind === 'new') {
+      const issue = keyIssue(key.key);
+      if (issue) return remoteIssueFailure(issue);
+    } else if (key.kind !== 'keep' || typeof key.container !== 'string') return failure('invalid', { field: 'key' });
+    const source = await this.deps.installerSource();
+    if (!source) return failure('invalid');
+    const script = sshInstallScript({ ...plan, version: source.version, installerUrl: source.url });
+    if (!script.ok) return remoteIssueFailure(script);
+    return this.request(owner, id, async session => {
+      const login = await this.keyLogin(session);
+      if (!login.ok) return login;
+      const { connection } = login;
+      let handed = false;
+      try {
+        const found = await this.found(session, connection);
+        if ('ok' in found) return found;
+        const limits = resourceIssue(plan, { cpus: found.facts.cpus, memoryMiB: found.facts.memoryMiB });
+        if (limits) return remoteIssueFailure(limits);
+        let secret = key.key as string;
+        if (key.kind === 'keep') {
+          const host = this.existing(session, key.container);
+          if (!host) return failure('remote-failed');
+          const kept = await this.readKey(connection, host.container);
+          if (typeof kept !== 'string') return kept;
+          secret = kept;
+        }
+        const started = await this.startRun(session, 'host', script.script, connection, { secret, name, origin, plan, url: source.url });
+        handed = started.ok;
+        return started;
+      } finally { if (!handed) connection.end(); }
+    });
+  }
+
+  /** Starts a run on its own connection; its progress and outcome go to the session's window. */
+  private async startRun(session: Session, kind: RemoteRunKind, script: string, given?: SshConnection,
+    host?: HostRun): Promise<SshResult<{ run: string }>> {
+    let connection = given;
+    if (!connection) {
+      const login = await this.keyLogin(session);
+      if (!login.ok) return login;
+      connection = login.connection;
+    }
+    let finish!: () => void;
+    const run: Run = {
+      id: newId(), owner: session.owner, kind, session, connection, secret: host?.secret, cancelled: false, tail: [],
+      pending: { out: [], err: [] }, ended: new Promise(resolve => { finish = resolve; }),
+    };
+    let execution: Execution | undefined;
+    let keyDue = false;
+    let error: 'not-root' | 'docker-present' | undefined;
+    const sendKey = () => {
+      execution!.write(`${run.secret}\n`);
+      execution!.end();
+    };
+    const line = (stream: 'out' | 'err') => (text: string) => {
+      if (stream === 'out' && text.startsWith(REMOTE_MARKER)) {
+        const marker = parseRemoteMarker(text);
+        if (marker?.type === 'pgid') run.pgid = marker.pgid;
+        else if (marker?.type === 'error') error = marker.code;
+        else if (marker?.type === 'phase') {
+          run.phase = marker.phase;
+          this.flush(run);
+          this.deps.emit(run.owner, { run: run.id, kind, type: 'phase', phase: marker.phase } as RemoteInstallEvent);
+          // The key goes in once the installer is about to read it: never while the bundle downloads.
+          if (kind === 'host' && marker.phase === 'install') {
+            if (execution) sendKey();
+            else keyDue = true;
+          }
+        }
+        return;
+      }
+      this.log(run, stream, text);
+    };
+    try {
+      execution = await connection.exec(script, { stdout: line('out'), stderr: line('err') });
+    } catch {
+      connection.end();
+      return failure('disconnected');
+    }
+    if (kind === 'docker') execution.end();
+    else if (keyDue) sendKey();
+    session.run = run;
+    this.runs.set(run.id, run);
+    void execution.done.then(async end => {
+      let result: WorkstationResult<{ id: WorkstationId }> | SshFailure | SshResult;
+      try {
+        result = kind === 'docker' ? this.dockerResult(run, end, error) : await this.hostResult(run, end, error, host!);
+      } catch (thrown) {
+        console.error('SSH run failed:', (thrown as Error).message);
+        result = failure('remote-failed');
+      }
+      this.flush(run);
+      run.connection.end();
+      this.runs.delete(run.id);
+      session.run = undefined;
+      session.busy = false;
+      // An added host opened in its own window and hid this one: the session ends with the run.
+      if (kind === 'host' && result.ok) this.sessions.delete(session.id);
+      this.deps.emit(run.owner, { run: run.id, kind, type: 'done', result } as RemoteInstallEvent);
+      finish();
+    });
+    return { ok: true, run: run.id };
+  }
+
+  private log(run: Run, stream: 'out' | 'err', text: string) {
+    const shown = logLine(text, run.secret);
+    run.tail.push(shown);
+    if (run.tail.length > logLines) run.tail.shift();
+    run.pending[stream].push(shown);
+    run.timer ??= setTimeout(() => this.flush(run), 100);
+  }
+
+  private flush(run: Run) {
+    clearTimeout(run.timer);
+    run.timer = undefined;
+    for (const stream of ['out', 'err'] as const) {
+      const lines = run.pending[stream];
+      if (!lines.length) continue;
+      run.pending[stream] = [];
+      this.deps.emit(run.owner, { run: run.id, kind: run.kind, type: 'log', stream, lines });
+    }
+  }
+
+  private ended(run: Run, end: ExecEnd, error?: 'not-root' | 'docker-present'): SshFailure | undefined {
+    if (error) return failure(error);
+    if (end.code === 0) return undefined;
+    if (run.cancelled) return failure('cancelled');
+    if (end.lost) return failure('disconnected');
+    return failure('remote-failed');
+  }
+
+  private dockerResult(run: Run, end: ExecEnd, error?: 'not-root' | 'docker-present'): SshResult {
+    const failed = this.ended(run, end, error);
+    if (failed) {
+      if (failed.code !== 'remote-failed') return failed;
+      const last = run.tail.findLast(line => line.trim());
+      return last ? { ...failed, message: `${failed.message}${last}` } : failed;
+    }
+    run.session.docker = 'present';
+    return { ok: true };
+  }
+
+  private async hostResult(run: Run, end: ExecEnd, error: 'not-root' | 'docker-present' | undefined,
+    host: HostRun): Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure> {
+    const failed = this.ended(run, end, error);
+    if (failed) {
+      if (failed.code !== 'remote-failed') return failed;
+      if (run.phase === 'download') return failure('install-failed', { message: checkCopy.download.fail(new URL(host.url).host) });
+      const known = installerError(run.tail);
+      const last = run.tail.findLast(line => line.trim());
+      return failure('install-failed', known ?? (last ? { message: `${sshCopy.fail['install-failed']}${last}` } : {}));
+    }
+    const printed = run.tail.map(line => /^Workstation available at (\S+)\/app\/(?:\s|$)/.exec(line)?.[1]).findLast(Boolean);
+    if (printed !== host.origin) {
+      return failure('install-failed', { message: installerCopy.originMismatch(printed ?? '?', host.origin) });
+    }
+    this.deps.emit(run.owner, { run: run.id, kind: 'host', type: 'phase', phase: 'verify' });
+    const draft = { name: host.name, origin: host.origin, key: host.secret, install: savedInstall(host.plan) };
+    let opened!: WorkstationResult<{ id: WorkstationId }>;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await delay(this.deps.retryDelay ?? 5000);
+      if (attempt === 0) this.deps.emit(run.owner, { run: run.id, kind: 'host', type: 'phase', phase: 'open' });
+      opened = await this.open(run.session, draft);
+      if (opened.ok || (opened.code !== 'unreachable' && opened.code !== 'timeout')) return opened;
+    }
+    // The Mac cannot reach it: ask the server whether the host answers there.
+    const probe = run.connection.alive ? await run.connection.run(probeScript(host.plan)).catch(() => undefined) : undefined;
+    const status = probe?.stdout.at(-1)?.trim() ?? '';
+    if (/^[1-4]\d\d$/.test(status)) {
+      return failure('unreachable', { message: installerCopy.macUnreachable(host.origin, host.plan.port), fix: installerCopy.macUnreachableFix(host.plan.port) });
+    }
+    const found = run.connection.alive ? await this.found(run.session, run.connection).catch(() => undefined) : undefined;
+    const station = found && !('ok' in found) ? found.found.hosts.find(item => item.origin === host.origin)?.container : undefined;
+    return failure('unreachable', { message: installerCopy.noResponse, ...(station && { fix: installerCopy.noResponseFix(station) }) });
+  }
+
+  /** Ctrl-C to the run's process group over its own connection; after `wait` the connection is dropped. */
+  private stop(run: Run, wait: number): Promise<void> {
+    run.cancelled = true;
+    run.stopping ??= (async () => {
+      if (run.pgid && run.connection.alive) await run.connection.run(cancelScript(run.pgid)).catch(() => undefined);
+      else run.connection.end();
+      let late = true;
+      await Promise.race([run.ended.then(() => { late = false; }), delay(wait)]);
+      if (late) run.connection.destroy();
+      await run.ended;
+    })();
+    return run.stopping;
+  }
+
+  async cancel(owner: number, id: unknown): Promise<void> {
+    const run = typeof id === 'string' ? this.runs.get(id) : undefined;
+    if (run && run.owner === owner) await this.stop(run, cancelWait);
+  }
+
+  async close(owner: number, id: unknown): Promise<void> {
+    const session = typeof id === 'string' ? this.sessions.get(id) : undefined;
+    if (!session || session.owner !== owner) return;
+    this.sessions.delete(session.id);
+    if (session.run) await this.stop(session.run, cancelWait);
+  }
+
+  /** The window went away: its runs get Ctrl-C and its sessions end. */
+  closeOwner(owner: number): void {
+    for (const session of [...this.sessions.values()]) if (session.owner === owner) void this.close(owner, session.id);
+    for (const run of [...this.runs.values()]) if (run.owner === owner) void this.stop(run, cancelWait);
+  }
+
+  /** The app quits: Ctrl-C to every run, at most `wait` ms, then every connection is dropped. */
+  async cancelAll(wait: number): Promise<void> {
+    await Promise.all([...this.runs.values()].map(run => this.stop(run, wait)));
+  }
+}
+
+// ---- IPC ----
+
+export type RemoteInstallHost = Omit<RemoteInstallDeps, 'emit'> & {
+  ipc: Pick<IpcMain, 'handle'>;
+  app: Pick<App, 'on' | 'quit'>;
+  /** Resolves once the saved hosts are read. */
+  ready: Promise<unknown>;
+  quitting(): boolean;
+  /** The host window whose main frame sent `event`, and whether it is the one shown; undefined for any other sender. */
+  sender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
+};
+
+const refused = '此页面无权管理主机。';
+
+/**
+ * The SSH install bridge's handlers: identity and targets answer any host window, the rest only the shown one, and a
+ * session or run only the window that started it. A closed window's runs get Ctrl-C; quitting waits up to 5 s for that.
+ */
+export function registerRemoteInstall(host: RemoteInstallHost): { forget(id: WorkstationId): Promise<void> } {
+  const windows = new Map<number, WebContents>();
+  const core = new RemoteInstaller({
+    ...host,
+    emit(owner, event) {
+      const contents = windows.get(owner);
+      if (contents && !contents.isDestroyed()) contents.send(CLIENT_REMOTE_INSTALL.event, event);
+    },
+  });
+  const channel = CLIENT_REMOTE_INSTALL;
+  const handle = (name: string, shownOnly: boolean, task: (owner: number, ...args: unknown[]) => unknown) => {
+    host.ipc.handle(name, async (event, ...args: unknown[]) => {
+      const from = host.quitting() ? undefined : host.sender(event);
+      if (!from || (shownOnly && !from.shown)) throw new Error(refused);
+      await host.ready;
+      const contents = event.sender;
+      if (!windows.has(contents.id)) {
+        const id = contents.id;
+        windows.set(id, contents);
+        // A closed window or a reloaded page loses its dialog: its runs get Ctrl-C and its sessions end.
+        const gone = () => core.closeOwner(id);
+        contents.on('did-navigate', gone);
+        contents.once('destroyed', () => {
+          windows.delete(id);
+          gone();
+        });
+      }
+      return task(contents.id, ...args);
+    });
+  };
+  handle(channel.identity, false, () => core.identity());
+  handle(channel.targets, false, () => core.targets());
+  handle(channel.connect, true, (owner, input) => core.connect(owner, input));
+  handle(channel.precheck, true, (owner, id, plan) => core.precheck(owner, id, plan));
+  handle(channel.hosts, true, (owner, id) => core.hosts(owner, id));
+  handle(channel.installDocker, true, (owner, id, options) => core.installDocker(owner, id, options));
+  handle(channel.connectExisting, true, (owner, id, input) => core.connectExisting(owner, id, input));
+  handle(channel.startExisting, true, (owner, id, input) => core.startExisting(owner, id, input));
+  handle(channel.install, true, (owner, id, input) => core.install(owner, id, input));
+  handle(channel.updateResources, true, (owner, id, input) => core.updateResources(owner, id, input));
+  // The window that started a run may be hidden by then (the new host opened): it may still cancel and close.
+  handle(channel.cancel, false, (owner, id) => core.cancel(owner, id));
+  handle(channel.close, false, (owner, id) => core.close(owner, id));
+  host.app.on('before-quit', event => {
+    if (!core.running) return;
+    event.preventDefault();
+    void core.cancelAll(5000).finally(() => host.app.quit());
+  });
+  return { forget: id => core.forget(id).catch(error => console.error('Cannot drop the SSH target:', (error as Error).message)) };
+}

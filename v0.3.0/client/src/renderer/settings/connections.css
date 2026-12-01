@@ -1,0 +1,61 @@
+/* Harness → 授权状态 and 模型列表管理 (ConnectionForm.tsx, ModelPicker.tsx, SettingsModels.tsx); the client's tokens follow
+   the root's data-theme. */
+.pf-settings-connection { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
+.pf-settings-connection-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.pf-settings-connection .pf-inline-group { padding: 0; gap: 0; }
+.pf-settings-connection .pf-settings-row { min-height: 34px; padding: 2px 0; }
+.pf-settings-connection .pf-settings-row + .pf-settings-row { border-top: 0; }
+.pf-settings-connection-hint { margin: 0; }
+.pf-settings-connection-add { margin-top: 10px; }
+.pf-settings-connection-fields { display: grid; gap: 8px; }
+.pf-settings-pi-authorization { display: grid; gap: 0; padding: 4px 0; }
+.pf-settings-pi-authorization .pf-settings-row { min-height: 32px; padding: 0; }
+
+/* The add form's two kinds, as tabs on its top edge. */
+.pf-settings-tabs { display: flex; gap: 2px; margin: -2px 0 4px; border-bottom: 1px solid var(--line); }
+.pf-settings .pf-settings-tabs button {
+  margin-bottom: -1px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pf-settings .pf-settings-tabs button[aria-selected='true'] { border-color: var(--line); border-bottom-color: var(--sub); background: var(--sub); color: var(--text); }
+.pf-settings .pf-settings-tabs button:not(:disabled, [aria-selected='true']):hover { color: var(--text); }
+.pf-settings .pf-settings-tabs button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pf-settings-connection-add .pf-inline-group[data-adding] { border-style: solid; }
+
+/* The gateway's model list: searchable, hundreds of rows scroll in a fixed height; off-screen rows skip layout. */
+.pf-model-picker { display: grid; gap: 6px; min-width: 0; padding: 8px 0; }
+.pf-model-picker-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pf-model-picker-head input[type='search'] { flex: 1 1 200px; }
+.pf-settings .pf-model-picker .pf-inline-input { border-color: var(--line); background: var(--surface); }
+.pf-model-picker-count { white-space: nowrap; }
+.pf-model-picker-list {
+  max-height: 264px;
+  margin: 0;
+  padding: 2px 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  overscroll-behavior: contain;
+}
+.pf-model-picker-list > li { content-visibility: auto; contain-intrinsic-size: auto 30px; }
+.pf-model-picker-list > li.pf-settings-muted { padding: 6px 10px; }
+.pf-model-picker-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 10px; cursor: pointer; }
+.pf-model-picker-row:hover { background: var(--hover); }
+.pf-model-picker-row code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.pf-model-picker-name { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.pf-model-picker-row .pf-settings-badge { flex: none; }
+.pf-model-picker-row .pf-settings-badge:first-of-type { margin-inline-start: auto; }
+.pf-model-picker-manual { display: grid; gap: 2px; }
+.pf-settings-models .pf-model-picker { padding: 8px 12px; border-bottom: 1px solid var(--pf-model-accent, var(--line)); }
+
+.pf-settings-model-toggle { display: flex; align-items: center; min-height: 46px; }
+.pf-settings-model-form.pf-inline-group { gap: 10px; padding: 4px 0; }
+.pf-settings-model-form .pf-inline-stack .pf-inline-input { border-color: var(--line); }

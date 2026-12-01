@@ -6,6 +6,8 @@ import { createFixture } from './fixture.mjs';
 const assets = resolve(process.env.CLIENT_FIXTURE_ASSETS ?? '.cache/browser-fixture');
 await build({
   configFile: false, root: 'src/renderer', base: './', mode: 'fixture', plugins: [react()],
+  // As vite.web.config.ts: elkjs is not shipped, mermaid's ELK layout gets the stub.
+  resolve: { alias: [{ find: /^elkjs(?:\/.*)?$/, replacement: resolve('src/renderer/elk-unsupported.ts') }] },
   build: { outDir: assets, emptyOutDir: true },
 });
 const server = createFixture({ assets }).listen(Number(process.env.CLIENT_FIXTURE_PORT), '127.0.0.1');

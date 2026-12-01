@@ -151,7 +151,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const gatewayDraft = { name: '团队网关', protocol: 'openai-completions', address: 'https://fixture.example' };
   const connectionsPath = '/api/settings/connections';
   const { connections: [connection] } = await app.ok(connectionsPath, {
-    action: 'add', ...gatewayDraft, modelId: 'custom-model', apiKey: 'fixture-secret-managed-pi',
+    action: 'add', harness: 'pi', ...gatewayDraft, models: [{ id: 'custom-model' }], apiKey: 'fixture-secret-managed-pi',
   });
   managedModel = { provider: connection.id, id: 'custom-model', name: 'Custom Model', efforts: ['off', 'low'] };
   const gatewayValue = JSON.stringify([connection.id, managedModel.id]);

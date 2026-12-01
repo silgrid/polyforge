@@ -7,8 +7,10 @@ const origin = 'https://workstation.test';
 const at = '2026-11-29T09:39:00Z';
 const profile = 'fixture-cell';
 const question = '确认首期支持平台？';
-const work = [
-  { id: 'wi_286', project: 'polyforge', slug: 'polyforge#286', goal: '新 App 首期架构与最小闭环', status: 'awaiting_owner', profile, bundle_name: 'develop' },
+// The host's list rows: the AIHub's status, `awaiting` for a job on this host waiting for the owner's answer.
+type WorkRow = { id: string; project: string; slug: string; goal: string; status: string; profile: string; bundle_name?: string; awaiting?: true };
+const work: WorkRow[] = [
+  { id: 'wi_286', project: 'polyforge', slug: 'polyforge#286', goal: '新 App 首期架构与最小闭环', status: 'running', awaiting: true, profile, bundle_name: 'develop' },
   { id: 'wi_280', project: 'polyforge', slug: 'polyforge#280', goal: '自动应用步骤能力档', status: 'running', profile, bundle_name: 'develop' },
   { id: 'wi_285', project: 'polyforge', slug: 'polyforge#285', goal: '统一连接与模型配置', status: 'wrapped', profile },
   { id: 'wi_41', project: 'sandbox', slug: 'sandbox#41', goal: '干净环境部署验证', status: 'queued', profile },
@@ -20,12 +22,22 @@ const workspaceIndex = { root: '/workspace', unregistered: [], cells: [], worksp
   { path: '/workspace/sandbox', name: 'sandbox', bindings: [{ profile, projects: ['sandbox'] }] },
 ] };
 
+/** The host's status views (workstation/service/work-items.ts): the unfinished statuses by default. */
+const inView = (view: string, row: WorkRow) => view === 'all' || (view === 'active' ? ['queued', 'running', 'paused', 'blocked'].includes(row.status)
+  : view === 'awaiting' ? row.awaiting === true : row.status === view);
+const pairs = workspaceIndex.workspaces.flatMap(({ path, bindings }) => bindings.flatMap(binding =>
+  binding.projects.map(project => ({ workspace: path, profile: binding.profile, project }))));
+
 type Fixture = {
   authenticated: boolean; recorded: boolean; listUnavailable: boolean; partialList: boolean; watchDenied: boolean; wrongDetail: boolean;
+  /** This many more wrapped work items of polyforge, listed 50 a page. */
+  finished: number;
 };
 async function fixture(context: BrowserContext, assets: string, options: Partial<Fixture> = {}) {
   const state: Fixture = { authenticated: true, recorded: false, listUnavailable: false, partialList: false, watchDenied: false, wrongDetail: false,
-    ...options };
+    finished: 0, ...options };
+  const rows = [...work, ...Array.from({ length: state.finished }, (_, index) => ({ id: `wi_${900 - index}`, project: 'polyforge',
+    slug: `polyforge#${900 - index}`, goal: `已结束的工单 ${900 - index}`, status: 'wrapped', profile }))];
   const api: { method: string; path: string; headers: Record<string, string> }[] = [];
   const blocked: string[] = [];
   // The workstation keeps each page's UI state, such as the AIHub theme.
@@ -64,9 +76,16 @@ async function fixture(context: BrowserContext, assets: string, options: Partial
         // The app's running-job pane also counts running tasks, across every registered workspace (no query).
         if (path === '/api/polyforge/tasks' && !url.search) return send({ tasks: [], pairs: [] });
         if (path === '/api/workspaces') return send(workspaceIndex);
-        if (path === '/api/polyforge/work-items') return send(state.listUnavailable ? { items: [], pairs: [], unavailable: '无法读取工单。' }
-          : state.partialList ? { items: work.filter(row => row.project === 'polyforge'), pairs: [], unavailable: '无法读取 fixture-cell · sandbox 的工单。' }
-            : { items: work, pairs: [] });
+        // The host's pages of a status view (all registered workspaces, or one project), 50 at a time.
+        if (path === '/api/polyforge/work-items') {
+          const project = url.searchParams.get('project');
+          const listed = rows.filter(row => inView(url.searchParams.get('status') ?? 'active', row) && (!project || row.project === project) &&
+            (!state.partialList || row.project === 'polyforge'));
+          const from = Number(url.searchParams.get('cursor')?.slice(1) ?? 0);
+          const page = { items: listed.slice(from, from + 50), pairs, ...(from + 50 < listed.length ? { nextCursor: `p${from + 50}` } : {}) };
+          return send(state.listUnavailable ? { items: [], pairs, unavailable: '无法读取工单。' }
+            : state.partialList ? { ...page, unavailable: '无法读取 fixture-cell · sandbox 的工单。' } : page);
+        }
         // The workstation's route accepts only these query keys and answers any other with 400 (work-items.ts).
         const keys = [...url.searchParams.keys()];
         if (path === `/api/polyforge/work-items/${work[0].id}`) {
@@ -147,8 +166,12 @@ test('独立入口和跨入口主机读取，展示筛选、待答问题及服�
   expect(api.some(({ path }) => path === '/api/polyforge/watch?wi=wi_286&profile=fixture-cell')).toBe(true);
   expect(api.some(({ path }) => path === '/api/polyforge/work-items/wi_286?profile=fixture-cell')).toBe(true);
   expect(api.every(({ method, headers }) => method === 'GET' && headers.authorization === undefined)).toBe(true);
-  // AIHub is the global view: its work-item reads name no workspace.
+  // AIHub is the global view: its work-item reads name no workspace. The overview reads the unfinished ones; the queue
+  // reads each status filter's own list, a project's alone once one is picked.
   expect(api.filter(({ path }) => path.startsWith('/api/polyforge/work-items')).every(({ path }) => !path.includes('workspace='))).toBe(true);
+  expect(api.map(({ path }) => path).filter(path => path.startsWith('/api/polyforge/work-items?') || path === '/api/polyforge/work-items'))
+    .toEqual(['/api/polyforge/work-items', '/api/polyforge/work-items?status=all', '/api/polyforge/work-items?status=all&project=sandbox',
+      '/api/polyforge/work-items?status=all', '/api/polyforge/work-items?status=awaiting']);
   expect(blocked).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -219,4 +242,25 @@ test('拒绝身份不匹配的详情，移动导航和列表无横向溢出', as
   await page.reload();
   await expect(page.getByRole('button', { name: '切换浅色主题' })).toBeVisible();
   await noOverflow(page);
+});
+
+test('全部工单的「已完成」列出已结束的工单：按页读取，滚到底自动加载，读完显示「已全部加载」', async ({ page, context, baseURL }, testInfo) => {
+  const { api } = await fixture(context, baseURL!, { finished: 70 });
+  await page.setViewportSize({ width: 1440, height: 980 });
+  await page.goto(`${origin}/app/aihub`);
+  // The overview counts the unfinished work items only.
+  await expect(page.getByRole('button', { name: '1 正在执行' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 等待答复' })).toBeVisible();
+  await page.getByRole('button', { name: '查看全部工单' }).click();
+  await page.getByRole('group', { name: '工单状态' }).getByRole('button', { name: '已完成' }).click();
+  await expect(queue(page).getByRole('row')).toHaveCount(50);
+  await expect(queue(page).getByRole('row').first()).toContainText('统一连接与模型配置');
+  const end = page.locator('.hub-table .list-end');
+  await expect(end.getByRole('button', { name: '加载更多工单' })).toBeAttached();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(queue(page).getByRole('row')).toHaveCount(71);
+  await expect(end).toHaveText('已全部加载');
+  await page.screenshot({ path: testInfo.outputPath('aihub-finished-paged.png'), fullPage: true });
+  expect(api.map(({ path }) => path).filter(path => path.startsWith('/api/polyforge/work-items?status=wrapped')))
+    .toEqual(['/api/polyforge/work-items?status=wrapped', '/api/polyforge/work-items?status=wrapped&cursor=p50']);
 });

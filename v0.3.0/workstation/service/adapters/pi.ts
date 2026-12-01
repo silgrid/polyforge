@@ -7,7 +7,7 @@ import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts
 import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
 import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
-import { createPiExtensions, piBackgroundEntries, piExtensionHandshake } from '../pi-extensions.ts';
+import { createPiExtensions, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
 import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
 import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing, restrictedPiProfiles } from './pi-restricted.ts';
@@ -199,15 +199,15 @@ class PiRuntime implements Runtime {
   /** Retiring this runtime (a rewind, a permission change) would end its background work: the host refuses those meanwhile. */
   permissionsBusy() { return this.background.size > 0; }
 
-  private trackBackground(value: unknown) {
-    const entry = record(value);
-    const data = record(entry?.data);
-    const type = entry?.type === 'custom' ? entry.customType : undefined;
-    if (typeof type !== 'string' || !Object.hasOwn(piBackgroundEntries, type)) return;
-    const id = data?.[piBackgroundEntries[type]];
-    if (typeof id !== 'string') return;
-    if (data?.status === 'running') this.background.add(`${type}:${id}`);
-    else this.background.delete(`${type}:${id}`);
+  /** An extension's entry about its background work becomes the host's `background_task`; the raw entry stays here. */
+  private backgroundEntry(value: unknown): boolean {
+    const task = piBackgroundTask(value);
+    if (!task) return false;
+    const key = `${task.kind}:${task.taskId}`;
+    if (task.status === 'running') this.background.add(key);
+    else this.background.delete(key);
+    this.input.onEvent(task);
+    return true;
   }
 
   private restrictedModelMatches(state: unknown) {
@@ -445,10 +445,13 @@ class PiRuntime implements Runtime {
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_update' || event.type === 'tool_execution_end') {
       const { toolCallId, toolName } = event;
       if (typeof toolCallId !== 'string' || !toolCallId || typeof toolName !== 'string' || !toolName) return;
+      // A foreground Agent call of the Bundle extension reports its sub-agent in the details, read before bounding.
+      let agent: RecordValue | undefined;
       if (event.type === 'tool_execution_start') {
         this.toolInputs.set(toolCallId, event.args);
       } else if (event.type === 'tool_execution_update') {
         if (!Object.hasOwn(event, 'partialResult')) return;
+        if (!this.restricted) agent = piForegroundAgent(toolName, event.partialResult);
         event = { ...event, partialResult: boundedToolResult(event.partialResult) };
       } else {
         if (typeof event.isError !== 'boolean' || !Object.hasOwn(event, 'result')) return;
@@ -457,13 +460,18 @@ class PiRuntime implements Runtime {
         // Pi's edit reports a unified patch in its details. A write reports none.
         const patch = record(record(event.result)?.details)?.patch;
         const diff = event.isError ? undefined : typeof patch === 'string' ? patch : argumentDiff(toolName, args);
+        if (!this.restricted) agent = piForegroundAgent(toolName, event.result);
         event = { ...event, result: boundedToolResult(event.result), ...(diff ? { diff } : {}) };
       }
+      const update = agent && { type: 'subagent_update', toolCallId, toolName, agent };
+      // The host saves a call's sub-agent with its end row, so the final state goes first; progress follows its frame.
+      if (update && event.type === 'tool_execution_end') this.input.onEvent(update);
       this.input.onEvent(event);
+      if (update && event.type !== 'tool_execution_end') this.input.onEvent(update);
       return;
     }
     const turn = this.turn;
-    if (event.type === 'entry_appended' && !this.restricted) this.trackBackground(event.entry);
+    if (event.type === 'entry_appended' && !this.restricted && this.backgroundEntry(event.entry)) return;
     if (event.type === 'agent_start') {
       this.running = true;
       if (turn) turn.settled = undefined;
@@ -591,9 +599,9 @@ export function createPiAdapter(select = executable as () => string | undefined,
         : Promise.resolve({ profiles: [], reason: restrictedPiMissing });
     },
     permissionChangesRequireRestart: true,
-    setupIssue() {
+    extensionStatus() {
       const binary = select();
-      return binary ? extensions.issue(binary) : undefined;
+      return binary ? extensions.status(binary) : undefined;
     },
     async catalog(cwd) {
       const binary = select();

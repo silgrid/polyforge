@@ -1,6 +1,8 @@
 // The Electron client exposes this bridge to the workstation page it shows; a browser tab has none.
 // The app checks and installs its own updates from its menu, so the page never reads or drives them.
 export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
+/** GitHub's device-code page, which 设置 → 常规 → GitHub opens for a gh login (workstation/service/github.ts). */
+export const githubDeviceUrl = 'https://github.com/login/device';
 
 /**
  * How the Mac app draws its window: an inset title bar keeps the traffic lights over the page's top left, `width` px
@@ -95,6 +97,189 @@ export type ClientWorkstations = {
   installerSource(): Promise<{ url: string; version: string } | null>;
 };
 
+// ---- Installing a remote host over SSH (Mac app) ----
+// The page sends structured values only; the main process builds every remote script from the pure functions in
+// shared/workstation-install.ts and checks each value again with them. Phase one logs in as root only.
+
+/** Every field of the add dialog a failure can point at. */
+export type RemoteInstallField =
+  | 'name' | 'address' | 'port' | 'dataDir' | 'workspaceDir' | 'key' | 'cpus' | 'memoryMiB'
+  | 'sshHost' | 'sshPort' | 'sshUser' | 'password'
+  | 'dataRoot' | 'logMaxSize' | 'logMaxFile';
+
+/** Where to log in over SSH. `host` is lowercase without a trailing dot: a DNS name, IPv4, or IPv6 without brackets. */
+export type SshTarget = { host: string; port: number; user: string };
+/** A server's host key: OpenSSH algorithm name ('ssh-ed25519') and fingerprint ('SHA256:…', no '=' padding). */
+export type SshHostKey = { algorithm: string; fingerprint: string };
+/** The password is used for this one login, then dropped; it is never saved or logged. */
+export type SshAuth = { method: 'key' } | { method: 'password'; password: string };
+
+export type SshFailureCode =
+  | 'invalid' | 'busy' | 'not-found' | 'unreachable' | 'timeout'
+  | 'host-unknown' | 'host-changed'
+  | 'auth-rejected' | 'password-not-allowed' | 'key-not-accepted'
+  | 'not-root' | 'docker-present' | 'docker-unsupported'
+  | 'disconnected' | 'cancelled' | 'remote-failed' | 'install-failed';
+
+export type SshFailure = {
+  ok: false;
+  code: SshFailureCode;
+  /** From shared/workstation-copy.ts; the page shows it as is for a code it does not know. */
+  message: string;
+  field?: RemoteInstallField;
+  /** host-unknown / host-changed: the key the server presented now. */
+  hostKey?: SshHostKey;
+  /** host-changed: the key remembered for this server. */
+  knownHostKey?: SshHostKey;
+  /** Commands to run on the server as root, one per line. */
+  fix?: string;
+};
+export type SshResult<T extends object = object> = ({ ok: true } & T) | SshFailure;
+
+/** This Mac's one SSH key for every server (userData/ssh/id_ed25519). */
+export type SshIdentity = {
+  /** 'ssh-ed25519 AAAA… polyforge-mac-YYYYMMDD' */
+  publicKey: string;
+  fingerprint: string;
+  /** authorizedKeyCommand(publicKey): one line to paste on the server as root. */
+  appendCommand: string;
+  /** The key was unreadable and has been made again: it must be added to the servers again. */
+  regenerated?: boolean;
+};
+
+/** Precheck items in display order; 'root' comes first and a non-root login blocks everything after it. */
+export type HostCheckId =
+  | 'root' | 'os' | 'bash' | 'tools' | 'docker' | 'docker-service' | 'engine' | 'compose'
+  | 'port' | 'disk' | 'dirs' | 'download' | 'registry' | 'selinux' | 'cgroup';
+export type HostCheck = {
+  id: HostCheckId;
+  /** 'fail' blocks the install; 'warn' does not. */
+  status: 'pass' | 'warn' | 'fail';
+  message: string;
+  /** Commands to run on the server as root, one per line. */
+  fix?: string;
+  /** On the failed 'docker' check when the app can install Docker (PrecheckResult.dockerInstall.auto). */
+  action?: 'install-docker';
+};
+export type HostFacts = {
+  /** os-release PRETTY_NAME, e.g. 'Ubuntu 24.04.1 LTS'. */
+  system: string;
+  cpus: number;
+  /** MemTotal in MiB, rounded down. */
+  memoryMiB: number;
+  docker?: string;
+  compose?: string;
+};
+
+/** Whether the app may install Docker on a server without it; only then is installDocker allowed. */
+export type DockerInstallOffer =
+  | { auto: true }
+  /** 'system': get.docker.com does not support this distribution; 'systemd': no systemd to run the service. */
+  | { auto: false; reason: 'system' | 'systemd' };
+
+/**
+ * /etc/docker/daemon.json for a Docker the app installs (never written when Docker is already there):
+ * data-root, and the json-file log driver with these log-opts.
+ */
+export type DockerInstallOptions = {
+  /** An absolute directory; default /var/lib/docker. */
+  dataRoot: string;
+  /** log-opts max-size: digits and k, m or g; default '10m'. */
+  logMaxSize: string;
+  /** log-opts max-file: 1–100; default 3. */
+  logMaxFile: number;
+};
+
+export type HostVersionComparison = 'same' | 'older' | 'newer' | 'unknown';
+
+/** A Polyforge host found on the server (a pf-station-<24 hex> Compose project's station container). */
+export type ExistingHost = {
+  /** Full container id; the handle for connectExisting / startExisting / install keep / updateResources. */
+  container: string;
+  origin: string;
+  dataDir: string;
+  /** Unknown for a pre-dev.19 install kept in Docker volumes. */
+  workspaceDir?: string;
+  storage: 'directories' | 'volumes';
+  state: 'running' | 'stopped' | 'restarting';
+  health?: 'healthy' | 'unhealthy' | 'starting';
+  /** vX.Y.Z[-dev.N|-gmi.N] from the image tag; absent when no tag names it. */
+  version?: string;
+  /** compareHostVersions(version, installerSource().version): 'older' means this host is older than the app's. */
+  compare: HostVersionComparison;
+  /** Current limits; absent when unlimited. */
+  cpus?: number;
+  memoryMiB?: number;
+  /** This Mac already lists a host with the same origin. */
+  savedId?: WorkstationId;
+};
+
+export type PrecheckResult = {
+  checks: HostCheck[];
+  facts: HostFacts;
+  hosts: ExistingHost[];
+  /** Present only while Docker is missing; the checks that need Docker are left out until it is there. */
+  dockerInstall?: DockerInstallOffer;
+};
+
+/** WorkstationInstall plus optional resource limits; absent = the installer's default (70 % of the server). */
+export type InstallPlan = WorkstationInstall & { cpus?: number; memoryMiB?: number };
+/** 'keep' reads the key from that container on the server (upgrade, keeps browser logins). */
+export type InstallKey = { kind: 'new'; key: string } | { kind: 'keep'; container: string };
+
+/** What a run does: install Docker, or install the Polyforge host. */
+export type RemoteRunKind = 'docker' | 'host';
+export type HostInstallPhase = 'download' | 'install' | 'verify' | 'open';
+export type DockerInstallPhase = 'config' | 'download' | 'install' | 'start' | 'verify';
+
+export type RemoteInstallEvent =
+  | { run: string; kind: 'host'; type: 'phase'; phase: HostInstallPhase }
+  | { run: string; kind: 'docker'; type: 'phase'; phase: DockerInstallPhase }
+  /** stdout/stderr lines, ANSI stripped, batched every 100 ms; a line holding the key is masked. */
+  | { run: string; kind: RemoteRunKind; type: 'log'; stream: 'out' | 'err'; lines: string[] }
+  | { run: string; kind: 'host'; type: 'done'; result: WorkstationResult<{ id: WorkstationId }> | SshFailure }
+  /** After a Docker install the page runs precheck again for the versions. */
+  | { run: string; kind: 'docker'; type: 'done'; result: SshResult };
+
+/** Present on each host page's main frame in a Mac app with SSH install; absent in older apps and browsers. */
+export type RemoteInstall = {
+  /** The app's SSH public key, created on first use. */
+  identity(): Promise<SshIdentity>;
+  /** SSH targets saved for added hosts, by host id. */
+  targets(): Promise<Record<WorkstationId, SshTarget>>;
+  /**
+   * Logs in. An unknown server returns 'host-unknown' with its key; call again with `trust` set to that fingerprint
+   * (and `replace` for a changed one). A password login adds the app key to /root/.ssh/authorized_keys and checks it.
+   */
+  connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean }):
+    Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>>;
+  /** Read-only checks for `plan` ('root' first), the server's facts and its Polyforge hosts. Reconnects first. */
+  precheck(session: string, plan: InstallPlan): Promise<SshResult<PrecheckResult>>;
+  /** The server's Polyforge hosts only (settings: resource limits). */
+  hosts(session: string): Promise<SshResult<{ facts: HostFacts; hosts: ExistingHost[] }>>;
+  /**
+   * Installs Docker with get.docker.com, writing daemon.json first: exactly dockerInstallPreview(options), which the
+   * page showed and the user confirmed. Refused ('docker-present') when Docker is there. Progress arrives through onEvent.
+   */
+  installDocker(session: string, options: DockerInstallOptions): Promise<SshResult<{ run: string }>>;
+  /** Reads the host's key from its container and adds (or re-keys) and opens it; the key never reaches the page. */
+  connectExisting(session: string, input: { container: string; name: string }):
+    Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure>;
+  /** docker start, waits for health (≤ 180 s), then connectExisting. */
+  startExisting(session: string, input: { container: string; name: string }):
+    Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure>;
+  /** Starts the installer; progress and the outcome arrive through onEvent. */
+  install(session: string, input: { name: string; plan: InstallPlan; key: InstallKey }): Promise<SshResult<{ run: string }>>;
+  /** Ctrl-C to the run's process group; resolves when the run has ended. */
+  cancel(run: string): Promise<void>;
+  /** docker update on the station container; takes effect at once. */
+  updateResources(session: string, input: { container: string; cpus: number; memoryMiB: number }): Promise<SshResult>;
+  /** Calls `listener` with every run's events; returns the unsubscribe function. */
+  onEvent(listener: (event: RemoteInstallEvent) => void): () => void;
+  /** Ends the session (also when the window goes away). */
+  close(session: string): Promise<void>;
+};
+
 export type ClientAppBridge = {
   /** Present in a Mac app with an inset title bar. */
   windowChrome?: WindowChrome;
@@ -105,6 +290,8 @@ export type ClientAppBridge = {
   setThemeSource?(theme: 'system' | 'light' | 'dark'): void;
   /** Switching between and adding hosts; present on each host page's main frame in a new Mac app, absent elsewhere. */
   workstations?: ClientWorkstations;
+  /** Installing a remote host over SSH; the page checks `typeof remoteInstall?.connect === 'function'`. */
+  remoteInstall?: RemoteInstall;
 };
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */
@@ -121,3 +308,24 @@ export const CLIENT_WORKSTATIONS = {
   signInAgain: 'client-workstations:sign-in-again',
   installerSource: 'client-workstations:installer-source',
 } as const;
+
+/**
+ * The SSH install channels, for the host preload and the main process only. `identity` and `targets` answer any
+ * host window; the rest only the shown one, and a session or run only the window that started it.
+ */
+export const CLIENT_REMOTE_INSTALL = {
+  identity: 'client-remote-install:identity',
+  targets: 'client-remote-install:targets',
+  connect: 'client-remote-install:connect',
+  precheck: 'client-remote-install:precheck',
+  hosts: 'client-remote-install:hosts',
+  installDocker: 'client-remote-install:install-docker',
+  connectExisting: 'client-remote-install:connect-existing',
+  startExisting: 'client-remote-install:start-existing',
+  install: 'client-remote-install:install',
+  cancel: 'client-remote-install:cancel',
+  updateResources: 'client-remote-install:update-resources',
+  /** Main → page: RemoteInstallEvent, to the window that started the run only. */
+  event: 'client-remote-install:event',
+  close: 'client-remote-install:close',
+} as const satisfies Record<Exclude<keyof RemoteInstall, 'onEvent'> | 'event', string>;

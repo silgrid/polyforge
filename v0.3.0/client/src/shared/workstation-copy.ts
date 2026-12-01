@@ -1,9 +1,19 @@
 // Every sentence about switching between and adding hosts, for the page, the launcher and the main process. The
 // host preload never imports it. Each name for a host comes from TERM, so a rename changes TERM only.
-import type { WorkstationStatus } from './client-app-bridge.ts';
+import type {
+  DockerInstallPhase, ExistingHost, HostInstallPhase, HostVersionComparison, SshFailureCode, WorkstationStatus,
+} from './client-app-bridge.ts';
 import type { LocalExportPhase } from './local-workstation-bridge.ts';
 
 export const TERM = { host: '主机', local: '本机', remote: '远程主机' } as const;
+
+/** Memory for people: '22.4 GiB' from 1 GiB up (one decimal, '.0' dropped), else '512 MiB'. */
+export function memoryText(mib: number): string {
+  return mib >= 1024 ? `${(mib / 1024).toFixed(1).replace(/\.0$/, '')} GiB` : `${mib} MiB`;
+}
+
+const rootOnly = '第一期需要用 root 登录部署。';
+const dockerDocs = 'https://docs.docker.com/engine/install/';
 
 export const WORKSTATION_COPY = {
   menu: {
@@ -15,7 +25,6 @@ export const WORKSTATION_COPY = {
   },
   dialog: {
     addTitle: `添加${TERM.remote}`,
-    editTitle: `填写${TERM.host}地址`,
     mode: '连接方式',
     modeInstall: `新建 Docker ${TERM.host}`,
     modeConnect: `连接已有${TERM.host}`,
@@ -30,7 +39,6 @@ export const WORKSTATION_COPY = {
     key: '密钥',
     keyHintInstall: `密钥只在本次添加时显示，已填进安装命令。忘记后请在${TERM.host}上更新密钥，再重新连接。`,
     keyHintConnect: `请输入该${TERM.host}当前的密钥。忘记后需要在${TERM.host}上更新。`,
-    keyHintEdit: '留空则沿用已保存的密钥。',
     install: '在远程机器上安装',
     installIntro: '在 Linux amd64 机器上运行，需要 Docker 与 Compose v2。',
     dataDir: '数据目录',
@@ -45,7 +53,6 @@ export const WORKSTATION_COPY = {
     cancel: '取消',
     test: '测试',
     add: '添加并打开',
-    save: '保存并打开',
     pending: '处理中…',
     testOk: `测试通过：${TERM.host}可访问，密钥有效。`,
   },
@@ -92,7 +99,6 @@ export const WORKSTATION_COPY = {
     currentBadge: '当前',
     status: { online: '在线', offline: '离线', 'host-mismatch': '地址不符', unchecked: '未检查' } satisfies Record<WorkstationStatus, string>,
     open: `打开${TERM.host}`,
-    edit: '修改地址或密钥',
     remove: '移除',
     removeTitle: (name: string) => `移除「${name}」？`,
     removeBody: `只从这台 Mac 移除它的地址和密钥，不会停止或删除${TERM.remote}上的数据。`,
@@ -103,6 +109,8 @@ export const WORKSTATION_COPY = {
     reinstallCopied: '已复制重装命令。',
     oldApp: `更新 Polyforge Mac 应用后可添加和切换${TERM.remote}。`,
     address: `${TERM.host}地址`,
+    /** The address and key, saved together in place. */
+    link: '地址与密钥',
     connection: '连接状态',
     connected: '已连接',
     disconnected: '未连接',
@@ -127,5 +135,260 @@ export const WORKSTATION_COPY = {
     form: `连接已有${TERM.host}`,
     submit: '保存并连接',
     invalidList: (file: string) => `已保存的${TERM.host}列表无法读取，已另存为 ${file}。`,
+  },
+  /** The add dialog's SSH login (新建 Docker 主机). A `fix` is commands to run on the server as root, one per line. */
+  ssh: {
+    section: 'SSH 登录',
+    host: '服务器',
+    hostHint: `默认取${TERM.host}地址里的域名或 IP，可改。`,
+    port: 'SSH 端口',
+    user: '用户',
+    userHint: `${rootOnly}安装 Docker、写入系统配置都需要 root。`,
+    auth: '登录方式',
+    authKey: '应用公钥',
+    authPassword: '密码（只用这一次，不保存）',
+    password: '密码',
+    publicKey: '应用公钥',
+    fingerprint: '指纹',
+    copyKey: '复制公钥',
+    copyAppend: '复制追加命令',
+    appendHint: '在服务器上以 root 运行这条命令（普通账号可先 sudo -i），把应用公钥加进 /root/.ssh/authorized_keys。',
+    keyCopied: '已复制公钥。',
+    appendCopied: '已复制追加命令。',
+    regenerated: '应用公钥已重新生成，需要重新加到服务器。',
+    connect: '登录并检查',
+    connecting: '正在登录…',
+    retry: '重试',
+    usePassword: '改用密码',
+    keyNotOnServer: '服务器还没有这把公钥：在服务器上运行追加命令后点「重试」，或改用密码。',
+    passwordRejected: '用户名或密码不对，或服务器不允许 root 用密码登录（sshd 的 PermitRootLogin）。可以改用应用公钥。',
+    hostUnknownTitle: (host: string, port: number) => `首次连接 ${host}:${port}`,
+    verifyHint: '可在服务器上运行下面的命令核对指纹：',
+    trust: '信任并继续',
+    knownKey: '上次记住的指纹',
+    newKey: '这次的指纹',
+    verified: '我已在服务器上核对',
+    trustNew: '我已核对，信任新指纹',
+    manualInstall: '手动安装（复制命令）',
+    fail: {
+      invalid: '请检查填写的内容。',
+      busy: '上一个操作还在进行，请稍候。',
+      'not-found': 'SSH 会话已结束，请重新登录。',
+      unreachable: '连不上服务器的 SSH 端口，请检查服务器地址、端口和防火墙。',
+      timeout: 'SSH 连接超时。',
+      'host-unknown': '首次连接这台服务器，请先核对指纹。',
+      'host-changed': '服务器指纹和上次不同。可能是服务器重装了系统，也可能有人冒充。请先在服务器上核对。',
+      'auth-rejected': '服务器拒绝了登录。',
+      'password-not-allowed': '这台服务器不允许用密码登录。请在服务器上以 root 运行追加命令，再用应用公钥登录。',
+      'key-not-accepted': '公钥已写入 /root/.ssh/authorized_keys，但服务器仍不接受。请检查 sshd 的 PubkeyAuthentication、PermitRootLogin 和 AuthorizedKeysFile。',
+      'not-root': rootOnly,
+      'docker-present': '服务器上已经有 Docker，应用不会改动它的配置。',
+      'docker-unsupported': '这台服务器不能自动安装 Docker，请按说明手动安装。',
+      disconnected: `连接已断开，安装可能仍在服务器上继续。重新连接后，预检会显示这台${TERM.host}的状态。`,
+      cancelled: '已取消。已开始的步骤可能留在服务器上，之后可以重新运行。',
+      'remote-failed': '服务器上的命令执行失败。',
+      'install-failed': '安装失败。',
+    } satisfies Record<SshFailureCode, string>,
+    err: {
+      host: '请输入服务器的域名或 IP 地址。',
+      user: '请输入登录用户名（字母、数字、_ . -，不超过 32 个字符）。',
+      password: '请输入密码。',
+    },
+  },
+  /** The add dialog's SSH install steps (page only). */
+  wizard: {
+    steps: '安装步骤',
+    step: { form: '填信息', login: '登录', precheck: '预检结果', run: '安装日志', done: '完成' },
+    target: (user: string, host: string, port: number) => `${user}@${host}:${port}`,
+    hostChanged: (host: string, port: number) => `${host}:${port} 的指纹和上次不同`,
+    checking: '正在检查…',
+    log: '安装日志',
+    copied: '已复制。',
+  },
+  /** Precheck lines, by HostCheckId; deb / rpm fixes follow /etc/os-release's ID and ID_LIKE. */
+  check: {
+    title: '预检结果',
+    recheck: '重新检查',
+    back: '返回修改',
+    start: '开始安装',
+    blocked: '有未通过的检查项，修复后点「重新检查」。',
+    copyFix: '复制',
+    status: { pass: '通过', warn: '警告', fail: '未通过' },
+    root: { pass: '以 root 登录', fail: rootOnly },
+    os: {
+      pass: (system: string, cpus: number, memory: string) => `Linux amd64（${system}，${cpus} 核，${memory}）`,
+      fail: (os: string, arch: string) => `${TERM.remote}只支持 Linux amd64，这台机器是 ${os}/${arch}。请换一台 x86_64 的 Linux 服务器。`,
+    },
+    bash: { fail: '安装器需要 bash 4 以上。', fix: { deb: 'apt-get install -y bash', rpm: 'dnf install -y bash' } },
+    tools: {
+      fail: (list: string) => `服务器缺少这些命令：${list}。`,
+      fix: {
+        deb: 'apt-get install -y coreutils diffutils findutils util-linux curl tar gzip',
+        rpm: 'dnf install -y coreutils diffutils findutils util-linux curl tar gzip',
+      },
+    },
+    docker: {
+      pass: (version: string) => `Docker ${version}`,
+      missing: '没有安装 Docker。',
+      missingAuto: '没有安装 Docker，可以由应用自动安装。',
+      podman: '这是 Podman 的 docker 兼容命令，需要 Docker Engine。',
+      snap: '检测到 snap 版 Docker，安装器不支持。',
+      rootless: '检测到 rootless Docker，安装器只支持系统 Docker（/var/run/docker.sock）。',
+      replace: `请改用 Docker 官方的 Docker Engine 和 Compose 插件：${dockerDocs}`,
+    },
+    dockerService: { fail: 'Docker 服务没有运行。', fix: 'systemctl enable --now docker' },
+    engine: { fail: 'Docker 引擎必须是 Linux amd64。' },
+    compose: {
+      pass: (version: string) => `Compose ${version}`,
+      fail: '需要 Docker Compose v2 以上（docker compose 插件），旧的 docker-compose 1.x 不行。',
+      fix: { deb: 'apt-get install -y docker-compose-plugin', rpm: 'dnf install -y docker-compose-plugin' },
+    },
+    port: {
+      pass: (port: number) => `端口 ${port} 空闲`,
+      reuse: (port: number) => `端口 ${port} 由这个数据目录的${TERM.host}使用，将沿用`,
+      taken: (port: number, owner: string) => `端口 ${port} 已被占用（${owner}），请换一个对外端口。`,
+      takenHost: (port: number, dataDir: string) => `端口 ${port} 已被另一台 Polyforge ${TERM.host}使用（数据目录 ${dataDir}），请换一个对外端口。`,
+      unchecked: (port: number) => `服务器没有 ss 命令，未检查端口 ${port}。`,
+      fix: (port: number) => `ss -tlnp 'sport = :${port}'`,
+    },
+    disk: {
+      pass: (free: string) => `磁盘 ${free} 可用`,
+      fail: (path: string, free: string) => `${path} 所在分区只剩 ${free}，不够安装。可清理 Docker 镜像，或把目录放到更大的分区。`,
+      warn: (path: string, free: string) => `${path} 所在分区只剩 ${free}，建议至少 5 GiB。`,
+      fix: 'docker system df\ndocker image prune',
+    },
+    /** `quoted` is the directory as one shell word (shellQuote / shellPath). */
+    dirs: {
+      pass: '数据目录和工作空间目录可用',
+      data: (dir: string) => `数据目录 ${dir} 须属 root 且权限为 0700。`,
+      dataFix: (quoted: string) => `chmod 700 ${quoted}`,
+      station: (dir: string) => `${dir} 须属 UID 1000 且权限为 0700，或是属于 root 的空目录。`,
+      stationFix: (quoted: string) => `chown 1000:1000 ${quoted} && chmod 700 ${quoted}`,
+      workspace: (dir: string) => `工作空间目录 ${dir} 非空时须属 UID 1000（容器用户 node）。`,
+      workspaceFix: (quoted: string) => `chown 1000:1000 ${quoted}`,
+      parent: (dir: string) => `无法创建 ${dir}：上级目录不可写。`,
+    },
+    download: {
+      fail: (host: string) => `服务器下载不到安装包（${host}）。请检查服务器的代理和防火墙；需要代理时设置 https_proxy、http_proxy 后重新检查。`,
+    },
+    registry: {
+      fail: `服务器访问不到 ghcr.io，拉不了${TERM.host}镜像。可给 Docker 配代理（/etc/systemd/system/docker.service.d/http-proxy.conf），或先在服务器上 docker pull。`,
+      httpsFail: '服务器访问不到 Docker Hub，拉不了 HTTPS 前置镜像（Caddy）。',
+    },
+    selinux: {
+      warn: 'Docker 启用了 SELinux，数据目录挂载可能被拒绝。',
+      fix: (data: string, workspace: string) => `chcon -Rt container_file_t ${data} ${workspace}`,
+    },
+    cgroup: { warn: '服务器是 cgroup v1：资源上限可用，但「内存不足」提示不可用。' },
+  },
+  /** Polyforge hosts precheck found on the server. */
+  existing: {
+    summary: (count: number) => `这台服务器上已有 ${count} 台 Polyforge ${TERM.host}`,
+    compare: { same: '同版本', older: '较旧', newer: '较新', unknown: '版本未知' } satisfies Record<HostVersionComparison, string>,
+    state: { running: '运行中', stopped: '已停止', restarting: '正在重启' } satisfies Record<ExistingHost['state'], string>,
+    health: { healthy: '健康', unhealthy: '不健康', starting: '正在启动' } satisfies Record<NonNullable<ExistingHost['health']>, string>,
+    saved: '已添加',
+    volumes: '旧布局（Docker 卷）',
+    connect: '直接连接',
+    start: '启动并连接',
+    upgrade: (version: string) => `升级到 ${version}（保留数据和密钥）`,
+    reinstall: '保留数据重装（换新密钥）',
+    migrate: '升级并迁移（保留数据和密钥）',
+    reinstallConfirm: '重装会重建容器：正在运行的会话会中断，所有浏览器需要重新登录。',
+    newer: (host: string, app: string) => `这台${TERM.host}比本应用自带的安装包新（${host} > ${app}），请先更新 Mac 应用再重装。`,
+    unknownVersion: `无法识别这台${TERM.host}的版本。`,
+  },
+  /** Installing Docker on a server without it (get.docker.com); a server with Docker is never touched. */
+  docker: {
+    title: '自动安装 Docker',
+    action: '自动安装 Docker',
+    intro: '用 Docker 官方安装脚本（get.docker.com）安装 Docker Engine 和 Compose 插件，并启用服务。只在服务器上没有 Docker 时执行。',
+    dataRoot: 'Docker 数据目录（data-root）',
+    dataRootHint: '镜像和容器存放的位置，默认 /var/lib/docker。',
+    log: (maxSize: string, maxFile: number) => `容器日志用 json-file，单个文件最大 ${maxSize}，最多保留 ${maxFile} 个。不配置镜像加速。`,
+    commands: '将在服务器上以 root 运行的命令',
+    config: (path: string) => `将写入 ${path}`,
+    confirm: '确认并安装',
+    cancel: '取消',
+    running: '正在安装 Docker…',
+    done: 'Docker 已安装，正在重新检查…',
+    cancelConfirm: '中断 Docker 安装可能让软件包停在半安装状态，之后可以再次自动安装或手动处理。确定取消？',
+    unsupported: (system: string) => `${system} 不在 Docker 官方安装脚本的支持范围内，请手动安装。`,
+    noSystemd: '这台服务器没有 systemd，无法自动启用 Docker 服务，请手动安装。',
+    manual: `按 Docker 官方文档安装 Docker Engine 和 Compose 插件：${dockerDocs}\n装好后运行 systemctl enable --now docker（没有 systemd 时按文档启动 dockerd），再点「重新检查」。`,
+    err: {
+      dataRoot: 'Docker 数据目录须为绝对路径，不能是根目录，不含冒号、控制字符、// 或 . / .. 段。',
+      logMaxSize: '日志单个文件大小须为数字加单位 k、m 或 g，例如 10m。',
+      logMaxFile: '日志文件个数须为 1 到 100 之间的整数。',
+    },
+  },
+  /** Running the installer over SSH. */
+  installer: {
+    phase: { download: '下载', install: '安装', verify: '验证', open: '打开' } satisfies Record<HostInstallPhase, string>,
+    dockerPhase: {
+      config: '写入配置', download: '下载脚本', install: '安装 Docker', start: '启用服务', verify: '验证',
+    } satisfies Record<DockerInstallPhase, string>,
+    elapsed: (time: string) => `已用 ${time}`,
+    cancel: '取消安装',
+    cancelConfirm: `已开始的步骤可能留在服务器上，之后可以重新安装或直接连接。`,
+    closeConfirm: '关闭会取消安装。',
+    retry: '重试',
+    back: '返回',
+    reconnect: '重新连接',
+    opening: '已添加，正在打开…',
+    originMismatch: (printed: string, expected: string) => `安装器报告的地址 ${printed} 与填写的 ${expected} 不一致，未添加。`,
+    macUnreachable: (origin: string, port: number) =>
+      `${TERM.host}已在服务器上运行，但这台 Mac 连不上 ${origin}。请在服务器上放行端口 ${port}，云服务器还要改安全组。`,
+    macUnreachableFix: (port: number) => `ufw allow ${port}/tcp\nfirewall-cmd --add-port=${port}/tcp --permanent && firewall-cmd --reload`,
+    noResponse: `${TERM.host}没有响应。可在服务器上查看容器日志后重试。`,
+    noResponseFix: (container: string) => `docker logs --tail 100 ${container}`,
+    /** install-workstation.sh's 'install-workstation: …' sentences, first match wins; each `match` must stay in the script. */
+    errors: [
+      { match: 'workstation image pull failed', message: `拉取${TERM.host}镜像失败，请检查服务器能否访问 ghcr.io。` },
+      { match: 'HTTPS front image pull failed', message: '拉取 HTTPS 前置镜像（Caddy）失败，请检查服务器能否访问 Docker Hub。' },
+      { match: 'workstation startup failed (or timed out)', message: `${TERM.host}启动失败或超时（180 秒），两个目录已保留。可在服务器上查看容器日志后重试。` },
+      { match: 'another install holds the data directory lock', message: '上一次安装还在服务器上运行，请稍后重试。' },
+      { match: 'the data directory must be owned by the installer user with mode 0700', message: '数据目录须属 root 且权限为 0700。' },
+      { match: 'must belong to uid 1000', message: '目录须属 UID 1000（容器用户 node），修复命令见日志最后一行。' },
+      { match: 'cannot reach the local Docker engine', message: '连不上服务器上的 Docker 服务。', fix: 'systemctl enable --now docker' },
+      { match: 'Docker Compose v2 is required', message: '需要 Docker Compose v2 以上（docker compose 插件）。' },
+      { match: 'Compose configuration rejected', message: 'Docker Compose 拒绝了安装配置（需要 Compose v2）。' },
+      { match: 'not enough free space', message: '磁盘空间不够迁移旧数据。' },
+      { match: 'the migration stopped', message: `迁移中断：旧${TERM.host}已停止，旧数据卷未改动。重试即可继续。` },
+      { match: 'the installer supports Linux amd64', message: `${TERM.remote}只支持 Linux amd64。` },
+    ],
+  },
+  /** Host resource limits: a remote host's container (docker update) and this Mac's Kiri engine. */
+  resources: {
+    title: '资源上限',
+    cpus: 'CPU 上限（核）',
+    memory: '内存上限（MiB）',
+    placeholder: '默认 70%',
+    hint: '不填则用服务器的 70%（向下取整，CPU 至少 1 核，内存至少 2048 MiB）。',
+    defaults: (cpus: number, memory: string) => `资源上限：CPU ${cpus} 核、内存 ${memory}（服务器的 70%）`,
+    remote: (cpus: number, memory: string, totalCpus: number, totalMemory: string) =>
+      `CPU ${cpus} 核 · 内存 ${memory}（服务器 ${totalCpus} 核 / ${totalMemory}）`,
+    local: (cpus: number, memory: string, totalCpus: number, totalMemory: string) =>
+      `资源上限：CPU ${cpus} 核 · 内存 ${memory}（这台 Mac ${totalCpus} 核 / ${totalMemory}）`,
+    unlimited: '不限',
+    effective: (cpus: number, memory: string) => `当前生效：${cpus} 核 / ${memory}，重启${TERM.local}后生效。`,
+    notApplied: '尚未生效',
+    restarting: `正在重启${TERM.local}…`,
+    /** This Mac's two limits, saved together in place. */
+    limits: 'CPU 与内存',
+    reset: '恢复默认',
+    applied: '已生效，无需重启。',
+    restartTitle: `需要重启${TERM.local}才生效`,
+    restartBody: `重启会停止${TERM.local}正在运行的会话和终端，同一个 Kiri 里你自己的其他容器也会被停止。现在重启？`,
+    later: '稍后',
+    restart: `重启${TERM.local}`,
+    userKiri: `Kiri 引擎由你自己安装的 Kiri 启动，资源上限请在 Kiri 的设置里调整；或退出 Kiri 后再重启${TERM.local}。`,
+    oom: `${TERM.host}内存不足，系统结束了一个进程（可能是正在运行的会话）。可在 设置 → ${TERM.host} → 资源上限 调高内存。`,
+    err: {
+      cpus: (max?: number) => max === undefined ? 'CPU 上限须为正整数。' : `CPU 上限须为 1 到 ${max} 之间的整数。`,
+      memory: (min: number, max?: number) =>
+        max === undefined ? `内存上限须为不小于 ${min} 的整数（MiB）。` : `内存上限须为 ${min} 到 ${max} 之间的整数（MiB）。`,
+      memoryTooSmall: (min: number, total: string) => `内存只有 ${total}，不够设置上限（至少 ${min} MiB）。`,
+    },
   },
 } as const;

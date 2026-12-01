@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PiWeb } from '../src/shared/pi-web.ts';
+import { useClientState } from '../src/renderer/client-state.ts';
+import { mergePreferences, terminalPreferences } from '../src/renderer/shell-preferences.ts';
+import { SettingsView } from '../src/renderer/SettingsView.tsx';
 import { call, workstationTransport } from '../src/renderer/transport.ts';
 import { WorkspaceShell } from '../src/renderer/WorkspaceShell.tsx';
 import { SettingsVersionPopover } from '../src/renderer/settings/SettingsVersionPopover.tsx';
@@ -19,20 +22,26 @@ function Fixture() {
   const [session, setSession] = useState<'one' | 'two'>('one');
   const [open, setOpen] = useState(true);
   const [key, setKey] = useState<string>();
+  const [settings, setSettings] = useState(false);
+  // As App has them: the page's preferences live in the host's client state, read once signed in.
+  const [state, store] = useClientState();
   return <div className="workstation-app" style={{ height: '100vh' }}>
     <nav>
-      <button onClick={() => void call(transport, 'connect', { address: location.origin, auth: 'none', password: '' })
+      <button onClick={() => void store.load().then(() => call(transport, 'connect', { address: location.origin, auth: 'none', password: '' }))
         .then(connection => setKey(connection.key))}>连接</button>
       <button onClick={() => setSession('one')}>会话一</button>
       <button onClick={() => setSession('two')}>会话二</button>
       <button onClick={() => setOpen(true)}>打开 Shell</button>
+      <button onClick={() => setSettings(true)}>设置</button>
       <SettingsVersionPopover bundleVersion="0.3.0-dev.19" bundlePreviousVersion={null} loading={false} onCheck={check} />
     </nav>
     <div style={{ width: 'min(100%, 480px)', height: '85vh' }}>
       {/* As App mounts it: once per connection, hidden while collapsed, so its terminals keep running. */}
       <WorkspaceShell key={key ?? 'disconnected'} hidden={!open} session={{ id: ids[session], cwd: `/fixture/${session}` }}
-        transport={transport} connection={key} station="Fixture" onClose={() => setOpen(false)} />
+        transport={transport} connection={key} station="Fixture" onClose={() => setOpen(false)} preferences={terminalPreferences(state)} />
     </div>
+    <SettingsView open={settings} onClose={() => setSettings(false)} initialPage="general" preferences={state}
+      onChangePreferences={patch => store.update(mergePreferences(state, patch))} />
   </div>;
 }
 

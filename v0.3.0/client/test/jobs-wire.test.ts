@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobList, jobTranscript, parseCandidate, refusalReason, taskList, workflowSteps } from '../src/shared/jobs-wire.ts';
+import { jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobList, jobTranscript, listFailure, parseCandidate, refusalReason, taskList, workflowSteps } from '../src/shared/jobs-wire.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
@@ -438,4 +438,33 @@ test('the side panel task list keeps rows that name their Cell, hides the rest a
   assert.deepEqual(taskList({ tasks: [], unavailable: '无法读取任务。' }), { tasks: null, reason: '无法读取任务。' });
   assert.deepEqual(taskList({ error: 'boom' }), { tasks: null, reason: 'boom' });
   assert.deepEqual(taskList({}), { tasks: null, reason: '无法读取任务列表。' });
+});
+
+test('no AIHub · 项目 linked is an empty list, not a failure; an unreadable scope still is one', () => {
+  const unconfigured = { pairs: [], unavailable: '工作空间未配置 AIHub · 项目。', unconfigured: true };
+  assert.deepEqual(jobList({ pfPresent: null, cards: null, ...unconfigured }), { jobs: [], unconfigured: true });
+  assert.deepEqual(taskList({ tasks: [], ...unconfigured }), { tasks: [], unconfigured: true });
+  const unreadable = { pairs: [], unavailable: '无法读取工作空间的 AIHub 配置。' };
+  assert.deepEqual(jobList({ pfPresent: null, cards: null, ...unreadable }), { jobs: null, reason: unreadable.unavailable });
+  assert.deepEqual(taskList({ tasks: [], ...unreadable }), { tasks: null, reason: unreadable.unavailable });
+  // Only the host's flag counts: a lookalike value is the failure it says.
+  assert.deepEqual(jobList({ pfPresent: null, cards: null, ...unconfigured, unconfigured: 'yes' }), { jobs: null, reason: unconfigured.unavailable });
+});
+
+test('a list the host could not read carries the host\'s reason and detail to copy; a malformed one is dropped', () => {
+  const failure = { reason: 'public：pf 返回 DAEMON-503：context deadline exceeded。',
+    detail: 'public\n步骤：读取运行状态\n命令：pf --profile public --json ops status\n退出码：1\n--- pf 输出末尾 ---\ntoken=***' };
+  assert.deepEqual(jobList({ pfPresent: true, cards: null, error: '无法读取运行工单。', ...failure }),
+    { jobs: null, reason: '无法读取运行工单。', failure });
+  assert.deepEqual(jobList({ pfPresent: false, cards: null, unavailable: '无法读取运行工单。', reason: 'public：pf 无法启动（未安装或不可执行）。' }),
+    { jobs: null, reason: '无法读取运行工单。', failure: { reason: 'public：pf 无法启动（未安装或不可执行）。' } });
+  const task = { id: 'task_01', profile: 'public', project: 'polyforge', status: 'running', goal: '核对范围' };
+  assert.deepEqual(taskList({ tasks: [task], unavailable: '无法读取 lab 的任务。', ...failure }),
+    { tasks: [task], reason: '无法读取 lab 的任务。', failure });
+  assert.deepEqual(taskList({ tasks: [], unavailable: '无法读取任务。', ...failure }), { tasks: null, reason: '无法读取任务。', failure });
+  // A reason without the failure it explains, a reason over several lines, a detail that is no text.
+  assert.deepEqual(jobList({ pfPresent: true, cards: [], ...failure }), { jobs: [] });
+  assert.deepEqual(taskList({ tasks: [], unavailable: '无法读取任务。', reason: '两\n行', detail: 'x' }), { tasks: null, reason: '无法读取任务。' });
+  assert.deepEqual(listFailure({ reason: failure.reason, detail: 42 }), { reason: failure.reason });
+  assert.equal(listFailure({ detail: failure.detail }), undefined);
 });

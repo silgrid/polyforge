@@ -108,3 +108,56 @@ test('a notice — background work that ended and woke the agent — starts a tu
     { anchor: 'n', process: ['b1', 't2'], outside: [], final: 'b2', messages: 1, tools: 1, durationMs: 3_000, answered: true },
   ]);
 });
+
+// D23-L1: a turn reads as one reply under one head; a reply by another model than the one shown before it names it.
+const glm = { id: 'glm-5.3', provider: 'zai' };
+const kimi = { id: 'kimi-k2', provider: 'moonshot' };
+const by = (row: Row, model: { id: string; provider?: string }): Row => ({ ...row, model });
+const heading = (rows: Row[], options: Parameters<typeof layoutTurns>[1] = settled) => layoutTurns(rows, options).map(turn => ({
+  head: turn.head?.model?.id ?? (turn.head ? 'harness' : undefined),
+  switched: rows.filter(row => turn.switched.has(row)).map(row => row.id),
+  ...(turn.kind === 'turn' ? { folded: turn.finalSwitchedFolded } : {}),
+}));
+
+test('a turn has one head, with its first recorded model; one with no reply or call has none', () => {
+  assert.deepEqual(heading([user('u'), tool('t'), by(reply('a1'), glm), tool('t2'), by(reply('a2'), glm)]),
+    [{ head: 'glm-5.3', switched: [], folded: false }]);
+  assert.deepEqual(heading([user('u'), tool('t')]), [{ head: 'harness', switched: [] }]);
+  assert.deepEqual(heading([user('u'), reply('a')]), [{ head: 'harness', switched: [] }]);
+  assert.deepEqual(heading([user('u')]), [{ head: undefined, switched: [] }]);
+  // A page that starts inside a turn heads its rows too.
+  assert.deepEqual(heading([tool('t'), by(reply('a'), kimi)]), [{ head: 'kimi-k2', switched: [], folded: false }]);
+});
+
+test('a switch mid-turn shows on the reply where it happened, and on the answer that follows the folded process', () => {
+  const rows = [user('u'), by(reply('a1'), glm), tool('t1'), by(reply('a2'), kimi), tool('t2'), by(reply('a3'), kimi)];
+  assert.deepEqual(heading(rows), [{ head: 'glm-5.3', switched: ['a2'], folded: true }]);
+  // Back to the first model: open, it shows twice; folded, the answer is the head's model again.
+  const back = [...rows.slice(0, 5), by(reply('a3'), glm)];
+  assert.deepEqual(heading(back), [{ head: 'glm-5.3', switched: ['a2', 'a3'], folded: false }]);
+  // A reply with no recorded model neither switches nor hides a later switch.
+  assert.deepEqual(heading([user('u'), by(reply('a1'), glm), tool('t'), reply('a2'), tool('t2'), by(reply('a3'), kimi)]),
+    [{ head: 'glm-5.3', switched: ['a3'], folded: true }]);
+  // The same model ID under an unreported provider is no switch.
+  assert.deepEqual(heading([user('u'), by(reply('a1'), glm), tool('t'), by(reply('a2'), { id: 'glm-5.3' })]),
+    [{ head: 'glm-5.3', switched: [], folded: false }]);
+});
+
+test('the turn in progress is headed by the runtime model until a reply records its own', () => {
+  const running = { running: true, interrupted: false, runtimeModel: kimi };
+  assert.deepEqual(heading([user('u'), tool('t')], running), [{ head: 'kimi-k2', switched: [] }]);
+  assert.deepEqual(heading([user('u'), tool('t'), by(reply('a'), glm)], running), [{ head: 'glm-5.3', switched: [] }]);
+  // Only the turn in progress: an earlier turn without a recorded model shows the harness alone.
+  assert.deepEqual(heading([user('u1'), tool('t'), reply('a'), user('u2'), tool('t2')], running),
+    [{ head: 'harness', switched: [], folded: false }, { head: 'kimi-k2', switched: [] }]);
+});
+
+test('a turn that ended names its answer, flat or folded; a running turn and one ending on a call have none', () => {
+  const finals = (rows: Row[], options: Parameters<typeof layoutTurns>[1] = settled) => layoutTurns(rows, options).map(turn => turn.final?.id);
+  assert.deepEqual(finals([user('u1'), reply('a'), user('u2'), reply('b1'), tool('t'), reply('b2')]), ['a', 'b2']);
+  assert.deepEqual(finals([user('u'), tool('agent', true), reply('a')]), ['a']);
+  assert.deepEqual(finals([user('u'), reply('a'), tool('t')]), [undefined]);
+  assert.deepEqual(finals([user('u'), tool('t')]), [undefined]);
+  assert.deepEqual(finals([user('u1'), reply('a'), user('u2'), reply('b1'), tool('t'), reply('b2')], { running: true, interrupted: false }),
+    ['a', undefined]);
+});

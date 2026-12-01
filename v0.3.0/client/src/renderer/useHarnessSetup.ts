@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
-import type { Harness, HarnessInstallation, Transport } from '../shared/contract.ts';
+import type { Harness, HarnessInstallation, HarnessInstallations, HarnessRegistry, PiExtensionsState, Transport } from '../shared/contract.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 
 const pollInterval = 1500;
@@ -10,7 +10,8 @@ export const installationLabels = {
   missing: '未安装', installing: '安装中…', ready: '已安装', failed: '安装失败',
 } satisfies Record<HarnessInstallation['state'], string>;
 
-type UpdateFeedback = { kind: 'updated' | 'up-to-date' } | { kind: 'failed' | 'unknown'; error?: string };
+/** `failed`: the host's reason and its detail to copy (the step, its error, npm's output); `unknown`: the request's error. */
+type UpdateFeedback = { kind: 'updated' | 'up-to-date' } | { kind: 'failed' | 'unknown'; error?: string; detail?: string };
 
 export type HarnessSetup = {
   rows?: readonly HarnessInstallation[];
@@ -24,6 +25,12 @@ export type HarnessSetup = {
   refresh?: () => void;
   install?: (id: Harness) => void;
   update?: (id: Harness) => void;
+  /** The host's npm registry for installs and updates; absent on a host that does not report one. */
+  registry?: HarnessRegistry;
+  /** Chooses it (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
+  setRegistry?: (registry: string) => Promise<void>;
+  /** The Pi extensions' state as of the last read; absent on a host that does not report it here. */
+  piExtensions?: PiExtensionsState;
 };
 
 const installed = (rows: readonly HarnessInstallation[] | undefined) =>
@@ -39,12 +46,17 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
     const controller = new AbortController();
     const { signal } = controller;
     let rows: readonly HarnessInstallation[] | undefined;
+    let registry: HarnessRegistry | undefined;
+    let piExtensions: PiExtensionsState | undefined;
     let readError: string | undefined;
     const installErrors: Partial<Record<Harness, string>> = {};
     const updateErrors: Partial<Record<Harness, string>> = {};
     const pending = new Set<Harness>();
     const pendingUpdates = new Set<Harness>();
     let reading = false;
+    // Whether a read has answered (rows, no endpoint, or an error): only the first read shows as loading; a later one
+    // (the Harness page refreshes on entering it and on focus) keeps what the page shows.
+    let answered = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Each response contains both harnesses. Apply snapshots in request order.
     let queue = Promise.resolve();
@@ -54,11 +66,11 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
       const updating = new Set(pendingUpdates);
       const updateFeedback: Partial<Record<Harness, UpdateFeedback>> = {};
       for (const row of rows ?? []) {
-        const { id, state, updateStatus, error } = row;
+        const { id, state, updateStatus, error, detail } = row;
         if (updateStatus === 'updating') updating.add(id);
         if (updating.has(id)) continue;
         if (updateErrors[id]) updateFeedback[id] = { kind: 'unknown', error: updateErrors[id] };
-        else if (updateStatus === 'failed') updateFeedback[id] = { kind: updateStatus, error };
+        else if (updateStatus === 'failed') updateFeedback[id] = { kind: updateStatus, error, detail };
         else if (state === 'ready' && (updateStatus === 'updated' || updateStatus === 'up-to-date')) {
           updateFeedback[id] = { kind: updateStatus };
         }
@@ -66,8 +78,43 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
       setView({
         key: scope,
         setup: { rows, readError, installErrors: { ...installErrors }, pending: [...pending], updating: [...updating], updateFeedback,
-          loading: reading && !rows && !readError, checking: reading, refresh, install, update },
+          loading: reading && !answered, checking: reading, refresh, install, update,
+          ...(registry && writeRegistry ? { registry, setRegistry } : {}), ...(piExtensions ? { piExtensions } : {}) },
       });
+    }
+
+    /** A snapshot's rows and registry become the page's (expired: the connection ends). */
+    function apply(result: HarnessInstallations) {
+      if (result.kind === 'expired') {
+        controller.abort();
+        onExpired(scope);
+        return;
+      }
+      const before = installed(rows);
+      rows = result.kind === 'snapshot' ? result.harnesses : undefined;
+      registry = result.kind === 'snapshot' ? result.registry : undefined;
+      piExtensions = result.kind === 'snapshot' ? result.piExtensions : undefined;
+      // An install or update that finished changes what the sessions can run.
+      if (before !== undefined && before !== installed(rows)) invalidateSessionOptions();
+      for (const row of rows ?? []) {
+        if (!canInstall(row)) delete installErrors[row.id];
+        if (row.updateStatus === 'updating') delete updateErrors[row.id];
+      }
+      readError = undefined;
+    }
+
+    const writeRegistry = transport.setHarnessRegistry?.bind(transport);
+    /** In request order with the reads; the host's refusal rejects for the page to show. */
+    function setRegistry(choice: string): Promise<void> {
+      const done = queue.then(async () => {
+        if (signal.aborted || !writeRegistry) throw new Error('主机连接已切换。');
+        const result = await writeRegistry(scope, signal, choice);
+        if (signal.aborted) return;
+        apply(result);
+        publish();
+      });
+      queue = done.catch(() => undefined);
+      return done;
     }
 
     function refresh() {
@@ -105,20 +152,8 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         if (id && !(action === 'update' ? canUpdate(id) : canInstall(rows?.find(row => row.id === id)))) return;
         const result = await requestInstallations(scope, signal, id, action);
         if (signal.aborted) return;
-        if (result.kind === 'expired') {
-          controller.abort();
-          onExpired(scope);
-          return;
-        }
-        const before = installed(rows);
-        rows = result.kind === 'snapshot' ? result.harnesses : undefined;
-        // An install or update that finished changes what the sessions can run.
-        if (before !== undefined && before !== installed(rows)) invalidateSessionOptions();
-        for (const row of rows ?? []) {
-          if (!canInstall(row)) delete installErrors[row.id];
-          if (row.updateStatus === 'updating') delete updateErrors[row.id];
-        }
-        readError = undefined;
+        apply(result);
+        if (result.kind === 'expired') return;
       } catch (error) {
         if (signal.aborted) return;
         if (id) {
@@ -129,7 +164,10 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         } else readError = errorText(error);
       } finally {
         if (id) (action === 'update' ? pendingUpdates : pending).delete(id);
-        else reading = false;
+        else {
+          reading = false;
+          answered ||= !signal.aborted;
+        }
         if (!signal.aborted) {
           if (!reading && rows?.some(row => row.state === 'installing')) timer = setTimeout(refresh, pollInterval);
           publish();

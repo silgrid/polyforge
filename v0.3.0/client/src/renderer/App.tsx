@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { CSSProperties } from 'react';
 import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, runtimeCapability } from '../shared/contract.ts';
 import type { Connection, Harness, Session, TaskRow } from '../shared/contract.ts';
-import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { matchWorkspace } from '../shared/workspaces.ts';
@@ -16,6 +15,7 @@ import { WorkstationDialog } from './settings/WorkstationDialog.tsx';
 import { call } from './transport.ts';
 import { FileExplorer } from './FileExplorer.tsx';
 import { JobsPane } from './JobsPane.tsx';
+import { HostMemoryNotice } from './HostMemoryNotice.tsx';
 import { MemoryView } from './MemoryView.tsx';
 import { WorkItemsView } from './WorkItemsView.tsx';
 import type { WorkItemFocus } from './WorkItemsView.tsx';
@@ -30,11 +30,11 @@ import { SidebarResize } from './SidebarResize.tsx';
 import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
-import { applyDocumentPreferences, mergePreferences } from './shell-preferences.ts';
+import { applyDocumentPreferences, mergePreferences, terminalPreferences } from './shell-preferences.ts';
 import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
 import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
-import { topFolder, WorkspaceAdd, WorkspaceInit, WorkspaceRemove, WorkspaceRename } from './WorkspaceAdd.tsx';
+import { topFolder, WorkspaceAdd, WorkspaceDisable, WorkspaceInit, WorkspaceRename } from './WorkspaceAdd.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
@@ -42,7 +42,7 @@ import { WorkspaceShell } from './WorkspaceShell.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
-import { Button, Dialog, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
+import { Button, ConfirmDialog, Dialog, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
 import './pull-refresh.css';
 import './app-shell.css';
 
@@ -50,11 +50,13 @@ import './app-shell.css';
 const autoSignInKey = 'polyforge.signInAgain';
 
 type CenterPage = 'conversation' | 'memory' | 'work-items';
-type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'workspace-rename' | 'workspace-remove' | 'workspace-init';
+type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'workspace-rename' | 'workspace-disable' | 'workspace-init';
 /** The workspace index of one connection; `index` stays while a reread runs or fails. */
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
+/** A group of 已删除的工作空间: the sessions of one deleted workspace, by its name. */
+const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
 // The workstation keeps each page's side panel choice under its own key.
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel' } as const satisfies
@@ -176,16 +178,20 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const workspaceSeen = useRef<{ key?: string; signature?: string }>({});
   const workspaceChanged = useRef(false);
   // The workspace a sidebar dialog acts on, and the directory the add dialog starts from.
-  const [workspaceTarget, setWorkspaceTarget] = useState<{ path: string; name: string }>();
+  const [workspaceTarget, setWorkspaceTarget] = useState<Pick<Workspace, 'path' | 'name' | 'bindings'>>();
+  // A read-only session of a deleted workspace the owner chose to delete (its confirmation).
+  const [deletingSession, setDeletingSession] = useState<Session>();
   const [addPath, setAddPath] = useState<string>();
   const [settingsWorkspace, setSettingsWorkspace] = useState<string>();
+  // A host that refused its saved key: Settings → 主机 opens on it with the caret in its key field.
+  const [settingsHost, setSettingsHost] = useState<string>();
   const dialogPane = useRef(0);
   const [settings, setSettings] = useState<SettingsEntry>();
   const [onboarding, setOnboarding] = useState(false);
   const [clientState, clientStore] = useClientState();
   const { theme, chatFontSize, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
   const shownTheme = useDocumentTheme(theme);
-  const preferences = { chatFontSize, chatContentWidth, chatSendKey, paneMinWidth, compact };
+  const preferences = { chatFontSize, chatContentWidth, chatSendKey, paneMinWidth, compact, ...terminalPreferences(clientState) };
   // A workstation page stays hidden until its saved state is known, instead of showing the default theme first.
   const [stateSettled, setStateSettled] = useState(false);
   // The client app colours its window (and its next start) by the saved choice, once that is known.
@@ -229,8 +235,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const focusNewSession = useRef<string>(undefined);
   const request = useRef(0);
   const stationMenu = useRef<HTMLDetailsElement>(null);
-  // The saved remote host 「填写主机地址」 edits; none adds one.
-  const [hostTarget, setHostTarget] = useState<{ row?: ClientWorkstation; focusKey?: boolean }>({});
   const autoSignIn = useRef<() => void>(undefined);
   const filterInput = useRef<HTMLInputElement>(null);
   const connectInFlight = useRef(false);
@@ -433,9 +437,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   /** The list places a session; a row it has not listed yet is placed by the same rule (wave2 plan §1). */
   const placed = (row: Session): Session => {
     const known = sessionsById.get(row.id);
-    return known ? { ...row, workspace: known.workspace, general: known.general }
+    return known ? { ...row, workspace: known.workspace, general: known.general, deletedWorkspace: known.deletedWorkspace }
       : { ...row, workspace: matchWorkspace(registered, row.cwd) ?? null, general: row.cwd === root };
   };
+  // A disabled workspace (停用) and its sessions leave the sidebar and the pickers; a tab already open stays.
+  const disabledPaths = new Set(registered.filter(item => item.disabled).map(item => item.path));
+  const hidden = (row: Session) => Boolean(row.workspace && disabledPaths.has(row.workspace));
   const all = [...created.filter(row => !sessionsById.has(row.id)).map(placed), ...listed];
   const panes = listPanes(layout.tree);
   const selected = panes.find(pane => pane.id === layout.selected);
@@ -443,23 +450,28 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const sessionPlace = session && placed(session);
   const running = new Set(connection?.list.running);
   const awaiting = new Set(connection?.list.awaiting);
-  const groupKey = (row: Session) => row.workspace ? workspaceKey(row.workspace) : row.general ? '' : directoryKey(row.cwd);
+  const groupKey = (row: Session) => row.workspace ? workspaceKey(row.workspace) : row.general ? ''
+    : row.deletedWorkspace ? deletedKey(row.deletedWorkspace) : directoryKey(row.cwd);
   const workspaceName = (path: string) => registered.find(item => item.path === path)?.name ?? directoryLabel(path);
-  const groupLabel = (row: Session) => row.workspace ? workspaceName(row.workspace) : row.general ? '普通对话' : directoryLabel(row.cwd);
+  const groupLabel = (row: Session) => row.workspace ? workspaceName(row.workspace) : row.general ? '普通对话'
+    : row.deletedWorkspace ? `${row.deletedWorkspace}（已删除）` : directoryLabel(row.cwd);
   // Sessions in use stay listed whatever the filter says.
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
   const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(all, sessionFilter, inUse);
   const term = filter.trim().toLowerCase();
-  const workspaceRows = new Map<string, Session[]>(registered.map(item => [item.path, []]));
+  const workspaceRows = new Map<string, Session[]>(registered.filter(item => !item.disabled).map(item => [item.path, []]));
   const directoryRows = new Map<string, Session[]>();
+  // 已删除的工作空间: read-only history, one group per deleted workspace name.
+  const deletedRows = new Map<string, Session[]>();
   const generalRows: Session[] = [];
   for (const row of visible) {
+    if (hidden(row)) continue;
     const text = `${row.title} ${row.cwd} ${groupLabel(row)} ${harnessLabel(row.harness)}`.toLowerCase();
     if (term && !text.includes(term)) continue;
     if (row.general) { generalRows.push(row); continue; }
-    const rows = row.workspace ? workspaceRows : directoryRows;
-    const key = row.workspace ?? row.cwd;
+    const rows = row.workspace ? workspaceRows : row.deletedWorkspace ? deletedRows : directoryRows;
+    const key = row.workspace ?? row.deletedWorkspace ?? row.cwd;
     const group = rows.get(key);
     if (group) group.push(row);
     else rows.set(key, [row]);
@@ -467,12 +479,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   // A search shows only the groups it matches; otherwise every registered workspace is listed.
   const workspaceGroups = [...workspaceRows].filter(([, rows]) => !term || rows.length)
     .map(([path, rows]) => ({ path, rows, workspace: registered.find(item => item.path === path) }));
-  const groupKeys = [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey)];
+  const groupKeys = [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),
+    ...[...deletedRows.keys()].map(deletedKey)];
   const openGroup = expandedGroup !== undefined ? expandedGroup
     : (sessionPlace && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
-  const shownCount = generalRows.length + [...directoryRows.values(), ...workspaceGroups.map(group => group.rows)]
+  const shownCount = generalRows.length + [...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
     .reduce((count, rows) => count + rows.length, 0);
   // The Mac app's name for this host (its list), else 本机 or the host and port.
   const station = hosts?.current?.name ?? stationLabel(origin);
@@ -507,9 +520,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd]);
-  const quoteTarget = connection && session && !session.archived && onConversationPage
+  // A deleted workspace's session is read-only, as an archived one: nothing is quoted or referenced into it.
+  const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
+  const quoteTarget = connection && session && !readOnlySession && onConversationPage
     && !runtimeCapability(session.harness, connection.claude) ? session : undefined;
-  const referenceTarget = connection && session && !session.archived ? session : undefined;
+  const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const openWorkItem = workItemsBlocked ? undefined : (wi: string) => { setWorkItemFocus({ wi }); showWorkItems(); };
   const openTask = workItemsBlocked ? undefined : (task: TaskRow) => { setWorkItemFocus({ task: task.id, profile: task.profile }); showWorkItems(); };
   const canCreate = Boolean(connection) && !creating && !harnessSetup.loading;
@@ -599,11 +614,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setDialog(which);
   }
 
-  /** 「添加远程主机」, or 「填写主机地址」 for `row` (after a refused key, with focus on the key). */
-  function openHostDialog(row?: ClientWorkstation, focusKey = false) {
+  /** 「添加远程主机」. */
+  function openHostDialog() {
     setSettings(undefined);
     setMobileNav(false);
-    setHostTarget({ row, focusKey });
     setDialog('workstation');
   }
 
@@ -621,16 +635,16 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (result.code !== 'key-rejected') return;
     // At page load the list may still be on its way.
     const shown = hosts.current ?? (await hosts.bridge.list().catch(() => [])).find(row => row.current);
-    if (shown && !shown.local) openHostDialog(shown, true);
+    if (shown && !shown.local) openSettings('workstation', shown.id);
   }
   // A lost login (an expiry, or a page that loads without one) signs in again by itself, at most once a minute.
   autoSignIn.current = hosts ? () => { if (autoSignInAllowed()) void signInAgain(); } : undefined;
 
-  function openWorkspaceDialog(which: Extract<ShellDialog, `workspace-${string}`>, workspace?: Pick<Workspace, 'path' | 'name'>, path?: string) {
+  function openWorkspaceDialog(which: Extract<ShellDialog, `workspace-${string}`>, workspace?: Workspace, path?: string) {
     setSettings(undefined);
     setMobileNav(false);
     setModalError('');
-    setWorkspaceTarget(workspace && { path: workspace.path, name: workspace.name });
+    setWorkspaceTarget(workspace && { path: workspace.path, name: workspace.name, bindings: workspace.bindings });
     setAddPath(path);
     setDialog(which);
   }
@@ -647,10 +661,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     await refresh(connection.key, true);
   }
 
-  function openSettings(page: SettingsEntry) {
+  /** `host`: a host that refused its saved key, shown on 常规 → 主机 with its key field focused. */
+  function openSettings(page: SettingsEntry, host?: string) {
     setDialog(undefined);
     if (stationMenu.current) stationMenu.current.open = false;
     setMobileNav(false);
+    setSettingsHost(host);
     setSettings(page);
   }
 
@@ -832,7 +848,31 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   function contextCwd(pane: number) {
     const owner = panes.find(item => item.id === pane);
     const row = owner?.tabs.find(tab => tab.id === owner.active);
-    return (row && placed(row).workspace) || root;
+    const place = row && placed(row).workspace;
+    // A disabled workspace takes no new session: the root does.
+    return (place && !disabledPaths.has(place) && place) || root;
+  }
+
+  /** 「另起新会话继续」 of a read-only session: a general conversation in the same pane, its draft carrying the gist. */
+  function continueSession(pane: number, draft: string) {
+    if (!connection || !startHarness) return;
+    setCenterPage('conversation');
+    void startSession(root, startHarness, (row, key) => {
+      setGeneralExpanded(true);
+      focusNewSession.current = row.id;
+      dispatchPanes({ type: 'open', row, pane, fallbackToSelected: true });
+      updateSessionComposer(key, row.id, current => ({ ...current, draft }));
+    });
+  }
+
+  /** Deletes a deleted workspace's read-only session, messages and all; its open tabs close. */
+  async function deleteReadOnly(session: Session) {
+    if (!connection) return;
+    const key = connection.key;
+    await call(transport, 'deleteSession', { key, id: session.id });
+    for (const pane of panes) if (pane.tabs.some(tab => tab.id === session.id)) dispatchPanes({ type: 'close-tab', pane: pane.id, id: session.id });
+    setDeletingSession(undefined);
+    if (currentConnectionKey.current === key) void refresh(key);
   }
 
   /**
@@ -985,7 +1025,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                   { label: '重命名', run: () => openWorkspaceDialog('workspace-rename', workspace) },
                   { label: '配置项目', run: () => configureWorkspace(path) },
                   { label: '重新初始化', run: () => openWorkspaceDialog('workspace-init', workspace) },
-                  { label: '移除', run: () => openWorkspaceDialog('workspace-remove', workspace) },
+                  { label: '停用', run: () => openWorkspaceDialog('workspace-disable', workspace) },
                 ]} />}
                 <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
                   onClick={() => newSession(layout.selected, path)}><Icon name="plus" /></button>
@@ -1027,6 +1067,28 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
             </section>;
           })}
         </section>}
+        {/* A deleted workspace's sessions: read-only history to view, copy, continue in a new session, or delete one by one. */}
+        {deletedRows.size > 0 && <section className="shell-directory-section shell-deleted-section" aria-label="已删除的工作空间">
+          <h2 className="shell-section-heading">已删除的工作空间</h2>
+          {[...deletedRows].map(([name, rows]) => {
+            const key = deletedKey(name);
+            const expanded = Boolean(term) || key === openGroup;
+            return <section className="shell-directory" key={key}>
+              <div className="shell-directory-head">
+                <button type="button" className="shell-button shell-directory-toggle" aria-expanded={expanded}
+                  data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === key} title={`${name}（已删除，会话只读）`}
+                  onClick={() => toggleGroup(key)}>
+                  <Icon name={expanded ? 'chevron' : 'arrow'} /><span>{name}</span><small className="shell-group-count">{rows.length}</small>
+                </button>
+              </div>
+              {expanded && <div className="shell-directory-rows">{rows.map(row => <div className="shell-deleted-row" key={row.id}>
+                {renderSessionRows([row])}
+                <button type="button" className="shell-button shell-icon-button" aria-label={`删除会话 ${row.title}`} title="删除会话"
+                  disabled={!connection} onClick={() => setDeletingSession(row)}><Icon name="close" /></button>
+              </div>)}</div>}
+            </section>;
+          })}
+        </section>}
         {connection && (filteredCount > 0 || agedCount > 0) && <div className="shell-filter-note">
           {filteredCount > 0 && <label><input type="checkbox" checked={clientState.showFilteredSessions}
             onChange={event => clientStore.update({ showFilteredSessions: event.target.checked })} />显示已过滤的 {filteredCount} 个会话</label>}
@@ -1047,7 +1109,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         aria-controls="session-navigation" onClick={() => setMobileNav(!mobileNav)}><Icon name="menu" /></button>
       {/* The hosts only; signing out is on Settings → 主机. */}
       <WorkstationMenu ref={stationMenu} hosts={hosts} own={{ name: station, origin, local: localStation }} disabled={restoring}
-        icon={Icon} onAdd={() => openHostDialog()} onKeyRejected={row => openHostDialog(row, true)} />
+        icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', row.id)} />
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
         <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : '会话'}</span>
@@ -1077,7 +1139,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={viewport <= 700}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
-            renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport} session={row}
+            renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}
+              // A deleted workspace's session is read-only history, shown as an archived one.
+              session={placed(row).deletedWorkspace ? { ...row, archived: true } : row}
+              readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!,
+                onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
               connection={connection} sendKey={preferences.chatSendKey} onSettled={() => void refresh(connection.key)}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(forkSource(connection.address, row.id))}
               onForgetFork={() => recordFork(forkSource(connection.address, row.id))}
@@ -1126,7 +1192,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         <JobsPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus} onClose={closePanel}
           workspaceRevision={workspaceRevision}
-          modelScope={settingsScope}
+          modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} icon={<Icon name="jobs" />} closeIcon={<Icon name="close" />} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={connection && session ? { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' } : undefined}
@@ -1150,7 +1216,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         {/* Keyed by the connection only: another panel, a collapsed panel or another session leaves its terminal running. */}
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
-          transport={transport} connection={connection?.key} station={station} onClose={closePanel} />
+          transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)} />
       </div>
     </div>
     {mobileNav && <button className="shell-nav-scrim" aria-label="关闭会话导航" onClick={closeMobileNav} />}
@@ -1176,7 +1242,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       onAddConnection={managedConnections.onAddConnection}
       onEditConnection={managedConnections.onEditConnection}
       onTestConnection={managedConnections.onTestConnection}
-      onAddModel={managedConnections.onAddModel}
+      onSetModels={managedConnections.onSetModels}
+      onProbeModels={managedConnections.onProbeModels}
       onSetModelMetadata={managedConnections.onSetModelMetadata}
       onSetModelEnabled={managedConnections.onSetModelEnabled}
       onSetProviderKey={managedConnections.onSetProviderKey}
@@ -1208,7 +1275,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         ...(patch.recentDays !== undefined && { sessionRecentDays: patch.recentDays }),
       })}
       workspaces={workspaceIndex} workspacesRead={workspaceState && { loading: workspaceState.loading, error: workspaceState.error }}
-      focusWorkspace={settingsWorkspace}
+      focusWorkspace={settingsWorkspace} focusHost={settingsHost}
       onRefreshWorkspaces={connection ? () => void loadWorkspaces(connection.key) : undefined}
       onLoadProjects={connection ? profile => call(transport, 'workspaceProjects', { key: connection.key, profile }) : undefined}
       onBindWorkspace={connection ? async input => {
@@ -1228,6 +1295,25 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         const result = await call(transport, 'initWorkspace', { key: connection.key, path, profile });
         if (result.ok) void loadWorkspaces(connection.key, true);
         return result;
+      } : undefined}
+      onRenameWorkspace={connection ? async (path, name) => {
+        const index = await call(transport, 'renameWorkspace', { key: connection.key, path, name });
+        ++workspaceRequest.current;
+        setWorkspaceRead({ key: connection.key, index, loading: false });
+        takeWorkspaces(connection.key, index, true);
+      } : undefined}
+      onSetWorkspaceDisabled={connection ? async (path, disabled) => {
+        const index = await call(transport, 'setWorkspaceDisabled', { key: connection.key, path, disabled });
+        ++workspaceRequest.current;
+        setWorkspaceRead({ key: connection.key, index, loading: false });
+        takeWorkspaces(connection.key, index, true);
+      } : undefined}
+      onWorkspaceDeletePlan={connection ? path => call(transport, 'workspaceDeletePlan', { key: connection.key, path }) : undefined}
+      onDeleteWorkspace={connection ? async input => {
+        const result = await call(transport, 'deleteWorkspace', { key: connection.key, ...input });
+        // The sessions now read as the deleted workspace's history.
+        void refresh(connection.key, true);
+        return result;
       } : undefined} />
     <SettingsOnboarding open={onboarding} onClose={() => setOnboarding(false)}
       progress={{ workstation: Boolean(connection), session: all.length > 0 }}
@@ -1240,12 +1326,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         value={password} onChange={event => setPassword(event.target.value)} /></Field>
       {modalError && <p className="desktop-form-error" role="alert">{modalError}</p>}
     </Dialog>}
-    {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts} editing={hostTarget.row} focusKey={hostTarget.focusKey}
+    {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts}
       onClose={() => setDialog(undefined)} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <div className="pane-session-picker">
-        {all.length ? all.map(row => {
+        {all.some(row => !hidden(placed(row))) ? all.filter(row => !hidden(placed(row))).map(row => {
           const owner = panes.findIndex(pane => pane.tabs.some(tab => tab.id === row.id));
           return <button type="button" className="shell-button" key={row.id} onClick={() => {
             openSession(row, dialogPane.current);
@@ -1265,13 +1351,21 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         takeWorkspaces(connection.key, index, true);
         setDialog(undefined);
       }} />}
-    {dialog === 'workspace-remove' && connection && workspaceTarget && <WorkspaceRemove key="workspace-remove" transport={transport}
+    {dialog === 'workspace-disable' && connection && workspaceTarget && <WorkspaceDisable key="workspace-disable" transport={transport}
       connectionKey={connection.key} workspace={workspaceTarget} onClose={() => setDialog(undefined)}
-      onConfigure={() => configureWorkspace(workspaceTarget.path)}
-      onRemoved={() => { setDialog(undefined); void refresh(connection.key, true); }} />}
+      onDisabled={index => {
+        ++workspaceRequest.current;
+        setWorkspaceRead({ key: connection.key, index, loading: false });
+        takeWorkspaces(connection.key, index, true);
+        setDialog(undefined);
+      }} />}
+    {deletingSession && connection && <ConfirmDialog title="删除会话" danger confirmLabel="删除" onCancel={() => setDeletingSession(undefined)}
+      onConfirm={() => void deleteReadOnly(deletingSession).catch(error => toast(`会话删除失败：${errorText(error)}`, { tone: 'error' }))}
+      message={<p>删除只读会话「{deletingSession.title}」？会话记录删除后无法恢复。</p>} />}
     {dialog === 'workspace-init' && connection && workspaceTarget && <WorkspaceInit key="workspace-init" transport={transport}
       connectionKey={connection.key} path={workspaceTarget.path}
       profiles={registered.find(item => item.path === workspaceTarget.path)?.bindings.map(binding => binding.profile) ?? []}
       onInitialized={() => void loadWorkspaces(connection.key, true)} onClose={() => setDialog(undefined)} />}
+    <HostMemoryNotice />
   </div>;
 }

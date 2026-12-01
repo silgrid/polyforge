@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { isEditableConnection } from './ConnectionForm.tsx';
-import type { ConnectionDraft, ConnectionRef, EditableConnection } from './ConnectionForm.tsx';
+import { isEditableConnection } from './connection-types.ts';
+import type { ConnectionDraft, ConnectionEdit, ConnectionRef, EditableConnection, GatewayModel, ModelProbe, ModelProbeResult,
+  SetModelsInput } from './connection-types.ts';
 import type { SettingsModel, SettingsModelConnection, SettingsModelMetadata, SettingsViewProps } from './types.ts';
 
 function sameMetadata(model: SettingsModel | undefined, input: SettingsModelMetadata) {
@@ -33,6 +34,26 @@ async function readConnections(signal: AbortSignal, body?: Record<string, unknow
     throw new Error('主机返回了无效的连接列表。');
   }
   return rows.filter(isEditableConnection);
+}
+
+function gatewayModel(value: unknown): value is GatewayModel {
+  const row = value as Partial<GatewayModel> | null;
+  return !!row && typeof row.id === 'string' && (row.name === undefined || typeof row.name === 'string') &&
+    (row.contextTokens === undefined || typeof row.contextTokens === 'number') &&
+    (row.imageInput === undefined || typeof row.imageInput === 'boolean');
+}
+
+// The host reads the gateway's list; nothing is saved, so the page's connection rows stay as they are.
+async function probeModels(signal: AbortSignal, input: ModelProbe): Promise<ModelProbeResult> {
+  const response = await fetch('/api/settings/connections/models', {
+    method: 'POST', signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+  });
+  const result = await response.json().catch(() => undefined);
+  if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : `主机请求失败（HTTP ${response.status}）。`);
+  if (!Array.isArray(result?.models) || !result.models.every(gatewayModel) ||
+      (result.keyRef !== undefined && typeof result.keyRef !== 'string')) throw new Error('主机返回了无效的模型列表。');
+  return { models: result.models, ...(typeof result.keyRef === 'string' ? { keyRef: result.keyRef } : {}) };
 }
 
 type Load = { scope: string; rows?: EditableConnection[]; error?: string };
@@ -74,18 +95,26 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
   }
   const canEdit = Boolean(scope && active && current?.rows && !current.error);
   const onAddConnection: SettingsViewProps['onAddConnection'] = canEdit ? (draft: ConnectionDraft) => update({ ...draft, action: 'add' }) : undefined;
-  const onEditConnection: SettingsViewProps['onEditConnection'] = canEdit ? (draft: ConnectionDraft & ConnectionRef) => update({ ...draft, action: 'edit' }) : undefined;
+  const onEditConnection: SettingsViewProps['onEditConnection'] = canEdit ? (edit: ConnectionEdit) => update({ ...edit, action: 'edit' }) : undefined;
   const onTestConnection: SettingsViewProps['onTestConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'test' }) : undefined;
-  const onAddModel: SettingsViewProps['onAddModel'] = canEdit ? input => update({ ...input, action: 'add-model' }) : undefined;
   const model = (rows: readonly EditableConnection[], id: string, modelId: string) =>
     rows.find(row => row.id === id && row.harness === 'pi')?.models?.find(model => model.id === modelId);
+  const onSetModels: SettingsViewProps['onSetModels'] = canEdit ? (input: SetModelsInput) => update({ ...input, action: 'set-models' }, rows =>
+    (input.add ?? []).every(pick => model(rows, input.id, pick.id)?.enabled === true) &&
+    (input.remove ?? []).every(modelId => !model(rows, input.id, modelId))) : undefined;
+  // A failed read throws the host's reason; a host switch aborts it.
+  const onProbeModels: SettingsViewProps['onProbeModels'] = canEdit ? (input: ModelProbe) => {
+    const signal = connectionScope.current?.signal;
+    if (!signal || signal.aborted) return Promise.reject(new Error('当前主机已切换。'));
+    return probeModels(signal, input);
+  } : undefined;
   const onSetModelMetadata: SettingsViewProps['onSetModelMetadata'] = canEdit ? input =>
     update({ ...input, action: 'set-model-metadata' }, rows => sameMetadata(model(rows, input.id, input.modelId), input)) : undefined;
   const onSetModelEnabled: SettingsViewProps['onSetModelEnabled'] = canEdit ? input =>
     update({ ...input, action: 'set-model-enabled' }, rows => model(rows, input.id, input.modelId)?.enabled === input.enabled) : undefined;
   // The key travels once in the request body. Errors never include it.
   const onSetProviderKey: SettingsViewProps['onSetProviderKey'] = canEdit ? input => update({ ...input, action: 'set-provider-key' }) : undefined;
-  return { rows: current?.rows, error: current?.error, onAddConnection, onEditConnection, onTestConnection, onAddModel, onSetModelMetadata,
-    onSetModelEnabled, onSetProviderKey,
+  return { rows: current?.rows, error: current?.error, onAddConnection, onEditConnection, onTestConnection, onSetModels, onProbeModels,
+    onSetModelMetadata, onSetModelEnabled, onSetProviderKey,
     refresh: () => setRevision(value => value + 1) };
 }

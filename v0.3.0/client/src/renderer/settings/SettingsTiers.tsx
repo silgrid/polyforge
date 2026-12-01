@@ -1,9 +1,9 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import { Dialog, Field } from '../ui/index.ts';
 import { useSettingsFeedback } from './feedback.tsx';
+import { GroupField, InlineAdd } from './inline.tsx';
 import type { SettingsViewProps } from './types.ts';
-import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
+import { Button, Empty, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 
 // Same grammar as the workstation's step_tiers check (settings-service.ts).
 const tierPattern = /^[a-z][a-z0-9-]{0,39}$/;
@@ -14,8 +14,6 @@ const keyMoves: Record<string, (from: number, last: number) => number> = {
 
 export function SettingsTiers({ props }: { props: SettingsViewProps }) {
   const [id, select] = useState<string>();
-  // 新增档位 and 新增候选 each open a dialog, as the design's fallback settings do.
-  const [adding, setAdding] = useState<'tier' | 'candidate'>();
   const [announcement, setAnnouncement] = useState('');
   const action = useSettingsAction();
   const { notify } = useSettingsFeedback();
@@ -25,14 +23,21 @@ export function SettingsTiers({ props }: { props: SettingsViewProps }) {
   const editable = Boolean(workstation?.connected && onSaveTier);
   const candidates = selected?.candidates;
 
-  function save(tier: string, next: readonly string[], done: string, after?: () => void) {
-    if (!editable || !onSaveTier) return;
+  /** Writes a tier's whole candidate list against the list last read; a refusal throws. */
+  async function write(tier: string, next: readonly string[], done: string) {
+    if (!editable || !onSaveTier) throw new Error('档位只读。');
+    await onSaveTier({ id: tier, candidates: next, expected: tiers?.find(item => item.id === tier)?.candidates ?? null });
+    select(tier);
+    notify(done);
+  }
+
+  /** Removing and reordering apply at once; a refusal leaves the list as it was, with the reason above it. */
+  function apply(next: readonly string[], done: string, after?: () => void) {
+    if (!selected || !editable) return;
+    const tier = selected.id;
     void action.run(async () => {
-      await onSaveTier({ id: tier, candidates: next, expected: tiers?.find(item => item.id === tier)?.candidates ?? null });
-      select(tier);
-      setAdding(undefined);
+      await write(tier, next, done);
       after?.();
-      notify(done);
     });
   }
 
@@ -44,33 +49,40 @@ export function SettingsTiers({ props }: { props: SettingsViewProps }) {
     if (target === from) return position();
     const next = [...candidates];
     next.splice(target, 0, ...next.splice(from, 1));
-    save(selected.id, next, `${selected.name} 的候选顺序已保存`, position);
-  }
-
-  function open(kind?: 'tier' | 'candidate') {
-    action.clearError();
-    setAdding(kind);
+    apply(next, `${selected.name} 的候选顺序已保存`, position);
   }
 
   return <>
     <PageHead title="能力档" description="工单步骤可用的模型档位，候选按顺序尝试。" />
     <div className="pf-settings-split pf-settings-tiers">
       <nav aria-label="能力档列表">
-        <SectionHead title="档位" actions={<Button icon={<Icon name="plus" />} disabled={!editable || action.pending} onClick={() => open('tier')}>新增档位</Button>} />
+        <SectionHead title="档位" />
         {tiers?.map(tier => <button type="button" className="pf-settings-list-row" aria-pressed={tier.id === selected?.id} key={tier.id}
           onClick={() => { select(tier.id); action.clearError(); }}>
           <span className="pf-settings-grow">{tier.name}</span><small>{tier.candidates ? `${tier.candidates.length} 个候选` : '未知'}</small>
         </button>)}
         {!tiers?.length && <Empty>{props.issues?.tiers ?? (tiers ? '暂无能力档' : '能力档暂未接入')}</Empty>}
+        <InlineAdd label="新增档位" disabled={!editable || action.pending} values={{ name: '' }} onOpenChange={() => action.clearError()}
+          onSave={({ name }) => write(name, [], `已新增档位 ${name}`)}>
+          <GroupField name="name" label="档位名称" placeholder="例如 fast-review" maxLength={40} mono validate={tier =>
+            !tierPattern.test(tier) ? '仅限小写字母、数字和连字符，以字母开头，最多 40 位。' :
+            tiers?.some(row => row.id === tier) ? '此档位已存在。' : undefined} />
+        </InlineAdd>
       </nav>
       <section className="pf-settings-detail" aria-label="能力档详情">
         {selected ? <>
-          <SectionHead title={`${selected.name} · 候选顺序`} actions={editable && candidates &&
-            <Button icon={<Icon name="plus" />} disabled={action.pending} onClick={() => open('candidate')}>新增候选</Button>} />
-          {!adding && action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
+          <SectionHead title={`${selected.name} · 候选顺序`} />
+          {action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
           {candidates?.length ? <CandidateList candidates={candidates} editable={editable} pending={action.pending} hintId={hintId}
-            onMove={move} onRemove={index => save(selected.id, candidates.filter((_, i) => i !== index), `已删除 ${candidates[index]}`)} /> :
+            onMove={move} onRemove={index => apply(candidates.filter((_, i) => i !== index), `已删除 ${candidates[index]}`)} /> :
             <Empty>{candidates ? '暂无候选模型。' : '候选模型未加载。'}</Empty>}
+          {editable && candidates && <InlineAdd key={selected.id} label="新增候选" disabled={action.pending} values={{ candidate: '' }}
+            onOpenChange={() => action.clearError()}
+            onSave={({ candidate }) => write(selected.id, [...candidates, candidate], `已新增候选 ${candidate}`)}>
+            <GroupField name="candidate" label="候选模型" placeholder="例如 pi:provider/model:high" maxLength={256} mono validate={candidate =>
+              !candidatePattern.test(candidate) ? '格式为 Harness:模型[:Effort]，如 pi:provider/model:high。' :
+              candidates.includes(candidate) ? '此候选已存在。' : undefined} />
+          </InlineAdd>}
           {editable && <p id={hintId} className="pf-settings-sr">拖动抓手或用上下方向键调整顺序，Home、End 移到首末位，自动保存。</p>}
           <p className="pf-settings-sr" role="status" aria-atomic="true">{announcement}</p>
         </> : <Empty>选择档位查看候选顺序。</Empty>}
@@ -84,38 +96,7 @@ export function SettingsTiers({ props }: { props: SettingsViewProps }) {
         <p>会话用 <code>pf override --tier</code> 为步骤指定档位；选 <code>default</code> 则沿用基础配置。</p>
       </details>
     </footer>
-    {adding === 'tier' && <AddDialog title="新增档位" label="档位名称" placeholder="例如 fast-review" maxLength={40} pending={action.pending}
-      error={action.error} onClose={() => open()} check={tier => !tierPattern.test(tier) ? '仅限小写字母、数字和连字符，以字母开头，最多 40 位。' :
-        tiers?.some(row => row.id === tier) ? '此档位已存在。' : undefined} onAdd={tier => save(tier, [], `已新增档位 ${tier}`)} />}
-    {adding === 'candidate' && selected && candidates && <AddDialog title="新增候选" label="候选模型" placeholder="例如 pi:provider/model:high"
-      maxLength={256} pending={action.pending} error={action.error} onClose={() => open()}
-      check={candidate => !candidatePattern.test(candidate) ? '格式为 Harness:模型[:Effort]，如 pi:provider/model:high。' :
-        candidates.includes(candidate) ? '此候选已存在。' : undefined}
-      onAdd={candidate => save(selected.id, [...candidates, candidate], `已新增候选 ${candidate}`)} />}
   </>;
-}
-
-/** One value in a dialog: check returns the field's error; a save failure stays in the dialog, a save closes it. */
-function AddDialog({ title, label, placeholder, maxLength, pending, error, check, onAdd, onClose }: {
-  title: string; label: string; placeholder: string; maxLength: number; pending: boolean; error: string;
-  check: (value: string) => string | undefined; onAdd: (value: string) => void; onClose: () => void;
-}) {
-  const [value, setValue] = useState('');
-  const [problem, setProblem] = useState('');
-  const trimmed = value.trim();
-  return <Dialog title={title} onClose={() => { if (!pending) onClose(); }} onSubmit={() => {
-    if (pending) return;
-    const invalid = check(trimmed);
-    setProblem(invalid ?? '');
-    if (!invalid) onAdd(trimmed);
-  }} footer={<>
-    <Button disabled={pending} onClick={onClose}>取消</Button>
-    <Button kind="primary" type="submit" disabled={pending || !trimmed}>添加</Button>
-  </>}>
-    <Field label={label} error={problem}><input value={value} required maxLength={maxLength} placeholder={placeholder} spellCheck={false}
-      autoComplete="off" disabled={pending} onChange={event => { setValue(event.target.value); setProblem(''); }} /></Field>
-    {error && <p className="desktop-form-error" role="alert">{error}</p>}
-  </Dialog>;
 }
 
 type Drag = { pointer: number; from: number; to: number };

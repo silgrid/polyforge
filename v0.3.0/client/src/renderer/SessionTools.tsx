@@ -1,8 +1,9 @@
-import { memo, useId, useLayoutEffect, useState } from 'react';
+import { Fragment, memo, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { History, HistoryNotice, Message, SubagentRun, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
+import type { ModelRef } from '../shared/harness-options.ts';
 import { SessionIcon } from './SessionIcon.tsx';
-import { layoutTurns, processLabel } from './session-turns.ts';
+import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
 import './session-tools.css';
 
 type ToolRun = {
@@ -17,6 +18,8 @@ type ToolRun = {
   agent?: SubagentRun;
   /** When this page saw the call start (epoch ms); unknown for one picked up after a reconnect. */
   startedAt?: number;
+  /** Where the call's first report came among this page's live messages and calls (SessionView's arrival count). */
+  seq?: number;
 };
 
 type ToolRuns = {
@@ -30,8 +33,8 @@ type ToolRuns = {
 
 export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, previous: [], current: new Map() };
 
-/** `seenAt`: when the page received the event, for a call's start. */
-type ToolAction = (ToolEvent & { seenAt?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' };
+/** `seenAt`: when the page received the event, for a call's start; `seq`: its place in the page's arrival order. */
+type ToolAction = (ToolEvent & { seenAt?: number; seq?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' };
 
 function markUnknown(run: ToolRun): ToolRun {
   return run.status === 'running' ? { ...run, status: 'unknown' } : run;
@@ -64,7 +67,8 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
   // A background sub-agent keeps reporting after its call ended.
   if (existing && (existing.name !== toolName || phase === 'start' || (existing.ended && phase !== 'end' && phase !== 'agent'))) return state;
   const initialStatus = state.finished ? 'unknown' : 'running';
-  let run: ToolRun = existing ?? { key: toolKey ?? `${state.turn}:${toolCallId}`, name: toolName, status: initialStatus };
+  let run: ToolRun = existing ?? { key: toolKey ?? `${state.turn}:${toolCallId}`, name: toolName, status: initialStatus,
+    ...(action.seq !== undefined ? { seq: action.seq } : {}) };
   if (phase === 'start') {
     if (action.args) run = { ...run, args: action.args };
     // The host's start time, else when this page saw the start.
@@ -321,11 +325,13 @@ const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(ru
 const foldStates = new Map<string, boolean>();
 
 /** A finished turn's process under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
-function ProcessFold({ id, label, defaultOpen, reveal, children }: {
+function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
   id: string; label: string; defaultOpen: boolean;
   /** A card inside is to be shown (the running list): the fold opens, as pi-web's does for a search hit. */
   reveal: boolean;
   children: ReactNode;
+  /** The rows after the fold, which read differently with the process folded. */
+  after: (open: boolean) => ReactNode;
 }) {
   const [open, setOpen] = useState(() => foldStates.get(id) ?? defaultOpen);
   const bodyId = useId();
@@ -334,7 +340,7 @@ function ProcessFold({ id, label, defaultOpen, reveal, children }: {
     foldStates.set(id, true);
     setOpen(true);
   }, [reveal, id]);
-  return <div className="session-process" data-open={open || undefined}>
+  return <><div className="session-process" data-open={open || undefined}>
     <button type="button" className="session-process-toggle" aria-expanded={open} aria-controls={open ? bodyId : undefined}
       title={open ? '收起过程' : '展开过程'} onClick={() => {
         foldStates.set(id, !open);
@@ -345,10 +351,20 @@ function ProcessFold({ id, label, defaultOpen, reveal, children }: {
       <span><span className="session-sr-only">过程详情：</span>{label}</span>
     </button>
     {open && <div id={bodyId} className="session-process-body">{children}</div>}
-  </div>;
+  </div>{after(open)}</>;
 }
 
-type Row = { node: ReactNode; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string; active?: boolean; timestamp?: number; tool?: boolean };
+/** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
+type Row = {
+  node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string;
+  active?: boolean; timestamp?: number; tool?: boolean; model?: ModelRef;
+};
+
+/**
+ * How a reply reads in its turn: `switched` when it shows the model that wrote it, which differs from the one before it;
+ * `final` when it is the answer of a turn that ended, which alone keeps its actions row under it.
+ */
+export type MessageLook = { switched: boolean; final: boolean };
 
 const noticeSource = { background_task: '后台任务', subagent: '子 Agent' };
 
@@ -360,12 +376,22 @@ function NoticeRow({ notice }: { notice: HistoryNotice }) {
   </p>;
 }
 
-export function SessionTools({ runs, history, live, renderMessage, streamed, running = false, interrupted = false, foldKey = '', reveal }: {
+export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false,
+  running = false, interrupted = false, foldKey = '', reveal }: {
   runs: ToolRuns;
   history: History;
   live: Message[];
-  renderMessage: (message: Message, index: number) => ReactNode;
+  /** Where each live message came among this page's live messages and calls (SessionView's arrival count). */
+  arrivals?: WeakMap<Message, number>;
+  renderMessage: (message: Message, index: number, look: MessageLook) => ReactNode;
+  /** A turn's head: the harness, and the model when one is known. */
+  renderHead: (model?: ModelRef) => ReactNode;
+  /** The reply still streaming. */
   streamed?: ReactNode;
+  /** The model the runtime runs with: it heads the turn in progress until a reply records its own. */
+  runtimeModel?: ModelRef;
+  /** The turn in progress has nothing streaming and no call of its own running: a line says it is at work. */
+  working?: boolean;
   /** The last turn is in progress: it stays unfolded. */
   running?: boolean;
   /** The last turn was stopped or failed in this connection: its process stays open. */
@@ -395,9 +421,10 @@ export function SessionTools({ runs, history, live, renderMessage, streamed, run
   // The workstation reports sub-agents only for calls of the turn in progress. A sub-agent saved as running
   // that the live turn has not reported on, such as a background one from an earlier turn, cannot report its end.
   const reporting = new Set(runs.live ? Array.from(runs.current.values(), run => run.key) : []);
-  const toolRow = (run: ToolRun): Row => ({ node: null, run, tool: true, active: run.agent?.status === 'running' && reporting.has(run.key) });
+  const toolRow = (run: ToolRun): Row => ({ run, tool: true, active: run.agent?.status === 'running' && reporting.has(run.key) });
   const messageRow = (message: Message, index: number): Row => ({
-    node: renderMessage(message, index), role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
+    message: { value: message, index }, role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
+    ...(message.model ? { model: { id: message.model, ...(message.provider ? { provider: message.provider } : {}) } } : {}),
   });
 
   // Interleave positioned tools and notices with history without moving text that has no entry ID.
@@ -418,20 +445,27 @@ export function SessionTools({ runs, history, live, renderMessage, streamed, run
     rows.push(messageRow(message, index));
   });
   for (const item of positioned.slice(next)) rows.push(item.row);
-  live.forEach((message, index) => rows.push(messageRow(message, history.messages.length + index)));
+  // Messages and calls the history does not hold yet follow it in the order they reached this page, as the history
+  // records them; the reply still streaming comes last.
+  const unknown = Number.MAX_SAFE_INTEGER;
+  const pending = [
+    ...live.map((message, index) => ({ seq: arrivals?.get(message) ?? unknown, row: messageRow(message, history.messages.length + index) })),
+    ...Array.from(cards.values()).filter(run => !firstToolEntry.has(run.key)).map(run => ({ seq: run.seq ?? unknown, row: toolRow(run) })),
+  ].sort((a, b) => a.seq - b.seq);
+  for (const { row } of pending) rows.push(row);
   if (streamed) rows.push({ node: streamed, role: 'assistant' });
-  for (const run of cards.values()) {
-    if (!firstToolEntry.has(run.key)) rows.push(toolRow(run));
-  }
 
   const latestPlan = rows.findLast(row => row.run && planItems(row.run))?.run?.key;
   const card = (run: ToolRun, inline: boolean) =>
     <ToolCard key={`tool:${run.key}`} run={run} inline={inline} settled={!reporting.has(run.key)} open={run.key === latestPlan} />;
-  function renderRows(list: Row[]) {
+  function renderRows(list: Row[], { switched, final }: { switched?: ReadonlySet<Row>; final?: Row } = {}) {
     const nodes: ReactNode[] = [];
     for (let index = 0; index < list.length; index++) {
-      const { node, run } = list[index];
-      if (!run) {
+      const row = list[index];
+      const { node, run, message } = row;
+      if (message) {
+        nodes.push(renderMessage(message.value, message.index, { switched: Boolean(switched?.has(row)), final: row === final }));
+      } else if (!run) {
         nodes.push(node);
       } else if (run.agent) {
         // Consecutive sub-agents form one group, as one turn usually starts them together.
@@ -450,18 +484,36 @@ export function SessionTools({ runs, history, live, renderMessage, streamed, run
     return nodes;
   }
 
-  const nodes = layoutTurns(rows, { running, interrupted }).flatMap(turn => {
-    if (turn.kind === 'flat') return renderRows(turn.rows);
+  const turns = layoutTurns(rows, { running, interrupted, runtimeModel });
+  const nodes = turns.flatMap(turn => {
+    const anchor = turn.kind === 'flat' ? (isAnchor(turn.rows[0]) ? turn.rows[0] : undefined) : turn.anchor;
+    const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model)}</Fragment>;
+    if (turn.kind === 'flat') {
+      return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
+    }
     const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? 'answered' : 'open'}`;
+    const { final } = turn;
     return [
       ...(turn.anchor ? renderRows([turn.anchor]) : []),
+      head,
       // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered.
       <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={!turn.answered}
-        reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}>{renderRows(turn.process)}</ProcessFold>,
-      ...renderRows(turn.outside),
-      ...(turn.final ? renderRows([turn.final]) : []),
+        reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}
+        after={open => [...renderRows(turn.outside),
+          // Folded, the answer follows the head: it shows its model when that is not the head's.
+          ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.finalSwitchedFolded ? new Set([final]) : undefined }) : [])]}>
+        {renderRows(turn.process, turn)}
+      </ProcessFold>,
     ];
   });
+  // The at-work line continues the turn under its head, or stands for the reply to come.
+  const continued = Boolean(turns.at(-1)?.head);
 
-  return <section className="session-tools" aria-label="工具活动">{nodes}</section>;
+  return <section className="session-tools" aria-label="工具活动">
+    {nodes}
+    {working && <div className="session-working" role="status" data-continued={continued || undefined}>
+      {!continued && <span className="session-avatar" aria-hidden="true"><SessionIcon name="spark" /></span>}
+      <span>正在处理</span><span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>
+    </div>}
+  </section>;
 }

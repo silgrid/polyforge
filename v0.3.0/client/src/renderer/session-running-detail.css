@@ -1,0 +1,288 @@
+/* The running list's colours by kind and the detail drawer of Pi background work (SessionRunningDetail.tsx).
+   Colours come from the document tokens plus two of this file, set per theme: sub-agents violet, tasks teal (pi-web's
+   running list). */
+main.session-view {
+  --session-agent: #6d28d9;
+  --session-task: #0f766e;
+}
+
+[data-theme='dark'] main.session-view {
+  --session-agent: #c4b5fd;
+  --session-task: #5eead4;
+}
+
+.session-view .session-running > li[data-kind='agent'] { --session-kind: var(--session-agent); }
+.session-view .session-running > li:is([data-kind='bash'], [data-kind='monitor']) { --session-kind: var(--session-task); }
+
+.session-view .session-running > li[data-kind] button {
+  border-color: color-mix(in srgb, var(--session-kind) 32%, var(--line));
+  background: color-mix(in srgb, var(--session-kind) 6%, var(--sub));
+}
+
+.session-view .session-running > li[data-kind] button:not(:disabled):hover {
+  background: color-mix(in srgb, var(--session-kind) 13%, var(--sub));
+}
+
+.session-view .session-running > li[data-kind] :is(.session-icon, .session-running-state) {
+  color: var(--session-kind);
+}
+
+.session-view .session-running > li[data-kind] .session-running-kind {
+  background: color-mix(in srgb, var(--session-kind) 14%, transparent);
+  color: var(--session-kind);
+}
+
+/* The drawer: over the right of the session, as the narrow shell's side panel; it does not block the rest. */
+.session-running-detail {
+  --session-kind: var(--session-task);
+  position: absolute;
+  z-index: 2;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  min-height: 0;
+  border-inline-start: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--desktop-menu-shadow);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.session-running-detail[data-kind='agent'] {
+  --session-kind: var(--session-agent);
+}
+
+.session-running-detail:focus {
+  outline: none;
+}
+
+.session-running-detail:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.session-running-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 10px 8px 14px;
+  border-block-start: 3px solid var(--session-kind);
+}
+
+.session-running-detail-kind {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-block-start: 1px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--session-kind) 14%, transparent);
+  color: var(--session-kind);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 18px;
+}
+
+.session-running-detail-kind .session-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.session-running-detail-head h2 {
+  flex: 1;
+  min-width: 0;
+  max-height: 4.5em;
+  margin: 0;
+  overflow: auto;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.session-running-detail-head h2.session-running-detail-command {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+/* Over `.session-view :is(button)`'s frame: a bare icon button. */
+.session-running-detail .session-running-detail-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.session-running-detail-close .session-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.session-running-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0 14px 8px;
+}
+
+.session-running-detail-meta > div {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.session-running-detail-meta dt {
+  color: var(--muted);
+}
+
+.session-running-detail-meta dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-running-detail-meta [data-status='running'] { color: var(--session-kind); font-weight: 620; }
+.session-running-detail-meta [data-status='completed'] { color: var(--green); font-weight: 620; }
+.session-running-detail-meta [data-status='failed'] { color: var(--red); font-weight: 620; }
+.session-running-detail-meta [data-status='stopped'] { color: var(--amber); font-weight: 620; }
+
+.session-running-detail-meta code {
+  font-size: 12px;
+}
+
+.session-running-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 10px;
+}
+
+.session-running-detail-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.session-running-detail-actions .session-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.session-running-detail-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.session-running-detail .session-running-detail-danger {
+  border-color: transparent;
+  background: var(--red);
+  color: var(--surface);
+}
+
+.session-running-detail .session-running-detail-danger:not(:disabled):hover {
+  background: color-mix(in srgb, var(--red) 85%, var(--text));
+}
+
+.session-running-detail-note {
+  margin: 0;
+  padding: 0 14px 8px;
+}
+
+.session-running-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 14px 14px;
+  border-block-start: 1px solid var(--line);
+}
+
+.session-running-detail-scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.session-running-detail-log {
+  margin: 0;
+  color: var(--text);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.session-running-detail-more {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.session-running-detail-more button {
+  min-height: 24px;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+.session-running-detail-muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.session-running-detail-error {
+  margin: 6px 0 0;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.session-running-detail-part + .session-running-detail-part {
+  margin-block-start: 14px;
+}
+
+.session-running-detail-part h3 {
+  margin: 0 0 6px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.session-running-detail-message {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.session-running-detail-message + .session-running-detail-message {
+  border-block-start: 1px solid var(--line);
+}
+
+.session-running-detail-message > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.session-running-detail-message > p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

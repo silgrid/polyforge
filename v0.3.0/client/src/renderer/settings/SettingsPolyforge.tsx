@@ -1,14 +1,16 @@
-import { Fragment, useRef, useState } from 'react';
-import { errorText } from '../../shared/contract.ts';
+import { Fragment, useState } from 'react';
+import type { FocusEvent } from 'react';
 import type { WorkspaceIndex } from '../../shared/workspaces.ts';
-import { ConfirmDialog, Dialog, ErrorDetail, Field } from '../ui/index.ts';
+import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { useSettingsFeedback } from './feedback.tsx';
+import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, InlineSelect, useInlineGroup } from './inline.tsx';
 import type { SettingsCell, SettingsCellTimeout, SettingsRotateResult, SettingsRotateStatus, SettingsValidation, SettingsViewProps } from './types.ts';
-import { Button, Empty, Icon, PageHead, SectionHead, Select, useSettingsAction } from './ui.tsx';
+import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import { WorkflowGraph } from './WorkflowGraph.tsx';
-import { UnregisteredMappings, WorkspaceDetail, WorkspaceNav } from './SettingsWorkspaces.tsx';
+import { WorkspacesTab } from './SettingsWorkspaces.tsx';
+import { SettingsProjects } from './SettingsProjects.tsx';
 
-export type PolyforgeTab = 'cells' | 'workspaces' | 'workflow';
+export type PolyforgeTab = 'cells' | 'projects' | 'workspaces' | 'workflow';
 
 export function SettingsPolyforge({ props, tab, selectTab, focusWorkspace }: {
   props: SettingsViewProps;
@@ -17,36 +19,19 @@ export function SettingsPolyforge({ props, tab, selectTab, focusWorkspace }: {
   /** The workspace the 工作空间 tab opens on. */
   focusWorkspace?: string;
 }) {
-  // Both selections outlive a tab switch; a workspace's refusal can open its Cell on the Cells tab.
+  // Both selections outlive a tab switch.
   const [cell, selectCell] = useState<string>();
   const [workspace, selectWorkspace] = useState(focusWorkspace);
   return <>
     <nav className="pf-settings-segments pf-settings-poly-tabs" aria-label="Polyforge 配置">
       <button type="button" aria-pressed={tab === 'cells'} onClick={() => selectTab('cells')}><Icon name="grid" /> AIHub</button>
+      <button type="button" aria-pressed={tab === 'projects'} onClick={() => selectTab('projects')}><Icon name="person" /> 项目</button>
       <button type="button" aria-pressed={tab === 'workspaces'} onClick={() => selectTab('workspaces')}><Icon name="folder" /> 工作空间</button>
       <button type="button" aria-pressed={tab === 'workflow'} onClick={() => selectTab('workflow')}><Icon name="flow" /> Workflow</button>
     </nav>
-    {tab === 'workflow' ? <Workflow props={props} /> : tab === 'workspaces'
-      ? <Workspaces props={props} selected={workspace} onSelect={selectWorkspace} onOpenCell={profile => { selectCell(profile); selectTab('cells'); }} />
+    {tab === 'workflow' ? <Workflow props={props} /> : tab === 'projects' ? <SettingsProjects props={props} /> : tab === 'workspaces'
+      ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} />
       : <Cells props={props} id={cell} select={selectCell} />}
-  </>;
-}
-
-/** Registered workspaces and pf's unregistered mappings; the first workspace shows until one is picked. */
-function Workspaces({ props, selected, onSelect, onOpenCell }: {
-  props: SettingsViewProps; selected?: string; onSelect: (selection: string) => void; onOpenCell: (profile: string) => void;
-}) {
-  const index = props.workspaces;
-  const shown = selected ?? index?.workspaces[0]?.path ?? (index?.unregistered.length ? 'unregistered' : undefined);
-  return <>
-    <PageHead title="工作空间" description="各工作空间及其映射的 AIHub · 项目。" />
-    <div className="pf-settings-split pf-settings-workflows">
-      <WorkspaceNav props={props} selected={shown} onSelect={onSelect} />
-      <section className="pf-settings-detail" aria-label="工作空间详情">
-        {shown === 'unregistered' ? <UnregisteredMappings props={props} />
-          : shown && <WorkspaceDetail key={shown} props={props} path={shown} onOpenCell={onOpenCell} />}
-      </section>
-    </div>
   </>;
 }
 
@@ -106,8 +91,9 @@ function Workflow({ props }: { props: SettingsViewProps }) {
           {workstation && props.tiers && onSuggestWorkflowTier && <p className="pf-settings-muted">能力档建议仅存为界面偏好，不改主机配置。</p>}
           {selected.steps.length ? <WorkflowGraph workflow={selected} tier={step => {
             const key = JSON.stringify([selected.id, step.id]);
-            return workstation && props.tiers && onSuggestWorkflowTier ? <Select label={`${step.id} 能力档建议`} value={readSuggestion(key) ?? step.tier ?? 'default'}
-              disabled={!workstation.connected} options={tierOptions} onChange={value => onSuggestWorkflowTier(key, value)} />
+            return workstation && props.tiers && onSuggestWorkflowTier ? <InlineSelect layout="bare" label={`${step.id} 能力档建议`}
+              value={readSuggestion(key) ?? step.tier ?? 'default'} disabled={!workstation.connected} options={tierOptions}
+              onChange={value => onSuggestWorkflowTier(key, value)} />
               : step.tier && <small className="pf-settings-badge">{step.tier}</small>;
           }} /> : <Empty>暂无步骤</Empty>}
           {selected.steps.some(step => step.candidates?.length || step.effective?.length) && <details className="pf-settings-config">
@@ -166,7 +152,6 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
 }
 
 function Cells({ props, id, select }: { props: SettingsViewProps; id?: string; select: (id?: string) => void }) {
-  const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
   const [removed, setRemoved] = useState<string>();
   const { cells, onAddCell, onRefreshSettings, onSetCellLimit, workstation } = props;
@@ -196,8 +181,7 @@ function Cells({ props, id, select }: { props: SettingsViewProps; id?: string; s
     {removed && <p className="pf-settings-muted" role="status">已移除 AIHub {removed}，历史记录保留在此主机。</p>}
     <div className="pf-settings-split pf-settings-workflows">
       <div>
-        <SectionHead title="AIHub 列表" actions={<Button icon={<Icon name="plus" />} disabled={Boolean(blocked) || adding}
-          onClick={() => { setAdded(false); setRemoved(undefined); setAdding(true); }}>添加 AIHub</Button>} />
+        <SectionHead title="AIHub 列表" />
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
           {cells?.map(cell => {
             const current = selected?.id === cell.id;
@@ -214,6 +198,8 @@ function Cells({ props, id, select }: { props: SettingsViewProps; id?: string; s
           })}
           {cells?.length === 0 && <Empty>暂无 AIHub</Empty>}
         </nav>
+        <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings}
+          onOpen={() => { setAdded(false); setRemoved(undefined); }} onAdded={profile => { select(profile); setAdded(true); }} />
       </div>
       <section className="pf-settings-detail" aria-label="AIHub 详情">{selected && <CellDetails key={selected.id} cell={selected}
         mappings={cellMappings(props.workspaces, selected.id)}
@@ -223,55 +209,48 @@ function Cells({ props, id, select }: { props: SettingsViewProps; id?: string; s
           run: props.onRemoveCell, onRemoved: removedId => { select(undefined); setAdded(false); setRemoved(removedId); },
         } : undefined} />}</section>
     </div>
-    {adding && <CellAddDialog onAdd={blocked ? undefined : onAddCell} onRefresh={onRefreshSettings} onClose={() => setAdding(false)}
-      onAdded={id => { select(id); setAdding(false); setAdded(true); }} />}
   </>;
 }
 
-function CellAddDialog({ onAdd, onAdded, onClose, onRefresh }: {
+type CellDraft = { id: string; server: string; apiKey: string };
+const blankCell: CellDraft = { id: '', server: '', apiKey: '' };
+
+/** 「＋ 添加 AIHub」 under the list: pf cell add. A refusal keeps the draft and offers a list refresh to check what landed. */
+function CellAdd({ blocked, onAdd, onRefresh, onOpen, onAdded }: {
+  blocked?: string;
   onAdd: SettingsViewProps['onAddCell'];
-  onAdded: (id: string) => void;
-  onClose: () => void;
   onRefresh: SettingsViewProps['onRefreshSettings'];
+  onOpen: () => void;
+  onAdded: (id: string) => void;
 }) {
-  const [id, setId] = useState('');
-  const [server, setServer] = useState('');
-  const secret = useRef<HTMLInputElement>(null);
-  const action = useSettingsAction();
+  const [failed, setFailed] = useState(false);
+  return <InlineAdd label="添加 AIHub" disabled={Boolean(blocked)} values={blankCell}
+    onOpenChange={open => { setFailed(false); if (open) onOpen(); }}
+    onSave={async ({ id, server, apiKey }) => {
+      if (blocked || !onAdd) throw new Error(blocked ?? '当前连接不支持添加 AIHub。');
+      setFailed(false);
+      try { await onAdd({ id, server, apiKey }); }
+      catch (failure) { setFailed(true); throw failure; }
+      onAdded(id);
+    }}>
+    <CellAddFields />
+    {failed && onRefresh && <Button icon={<Icon name="refresh" />} onClick={() => void onRefresh()}>刷新 AIHub 列表</Button>}
+  </InlineAdd>;
+}
 
-  function submit() {
-    if (!onAdd || action.pending || !secret.current) return;
-    const input = secret.current;
-    void action.run(async () => {
-      const profile = id.trim();
-      const address = server.trim();
-      if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(profile) || profile === 'default') {
-        throw new Error('AIHub ID 只能含小写字母、数字和连字符，以字母或数字开头，最多 32 位，不能是 default。');
-      }
-      if (!validAIHubAddress(address)) throw new Error('请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。');
-      const apiKey = input.value;
-      if (apiKey.length < 1 || apiKey.length > 512 || /[^A-Za-z0-9_.~+\/=-]/.test(apiKey)) {
-        throw new Error('密钥须为 1–512 个字符，仅含字母、数字和 _ . ~ + / = -。');
-      }
-      input.value = '';
-      await onAdd({ id: profile, server: address, apiKey });
-      onAdded(profile);
-    });
-  }
-
-  return <Dialog title="添加 AIHub" onClose={onClose} onSubmit={submit} footer={<>
-    <Button disabled={action.pending} onClick={onClose}>取消</Button>
-    {action.error && onRefresh && <Button icon={<Icon name="refresh" />} disabled={!onAdd || action.pending} onClick={() => void onRefresh()}>刷新 AIHub 列表</Button>}
-    <Button kind="primary" type="submit" disabled={!onAdd || action.pending}>{action.pending ? '正在添加…' : '确认添加'}</Button>
-  </>}>
-    <Field label="AIHub ID"><input value={id} placeholder="例如 team-dev" spellCheck={false} autoComplete="off"
-      disabled={!onAdd || action.pending} required onChange={event => setId(event.target.value)} /></Field>
-    <Field label="AIHub 地址"><input value={server} placeholder="https://hub.example.com" inputMode="url" spellCheck={false} autoComplete="off"
-      disabled={!onAdd || action.pending} required onChange={event => setServer(event.target.value)} /></Field>
-    <Field label="AIHub 密钥 / 密码" hint={`重试需重新输入。${server.trim().toLowerCase().startsWith('http://') ? 'HTTP 连接不加密。' : ''}`}>
-      <input ref={secret} type="password" autoComplete="new-password" disabled={!onAdd || action.pending} required /></Field>
-    {action.error && <p className="desktop-form-error" role="alert">{action.error}</p>}
-  </Dialog>;
+function CellAddFields() {
+  const { draft } = useInlineGroup<CellDraft>();
+  return <>
+    <GroupField name="id" label="AIHub ID" placeholder="例如 team-dev" mono validate={id =>
+      !/^[a-z0-9][a-z0-9-]{0,31}$/.test(id) || id === 'default'
+        ? 'AIHub ID 只能含小写字母、数字和连字符，以字母或数字开头，最多 32 位，不能是 default。' : undefined} />
+    <GroupField name="server" label="AIHub 地址" placeholder="https://hub.example.com" inputMode="url" mono
+      description={draft.server.trim().toLowerCase().startsWith('http://') ? 'HTTP 连接不加密。' : undefined}
+      validate={server => validAIHubAddress(server) ? undefined : '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。'} />
+    <GroupSecret name="apiKey" label="AIHub 密钥 / 密码" configured={false} placeholder="" validate={apiKey =>
+      apiKey.length < 1 || apiKey.length > 512 || /[^A-Za-z0-9_.~+\/=-]/.test(apiKey)
+        ? '密钥须为 1–512 个字符，仅含字母、数字和 _ . ~ + / = -。' : undefined} />
+  </>;
 }
 
 function validAIHubAddress(value: string) {
@@ -287,9 +266,6 @@ function validAIHubAddress(value: string) {
   } catch { return false; }
 }
 
-const timeoutText = (value: string | null | undefined) =>
-  value === undefined ? '未知' : value === null ? '沿用默认值' : <code>{shortDuration(value)}</code>;
-
 function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: {
   cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
   /** The Cell's projects per directory; undefined while unknown. */
@@ -299,11 +275,26 @@ function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: 
   /** Present for a connected workstation's Cell other than default that is not removed yet; run is missing while settings reload. */
   remove?: { run: SettingsViewProps['onRemoveCell']; onRemoved: (id: string) => void };
 }) {
-  const [editing, setEditing] = useState(false);
-  const [rotating, setRotating] = useState(false);
-  const [rotated, setRotated] = useState<SettingsRotateResult>();
-  const editable = (Boolean(onSave) && cell.limit !== undefined) ||
-    (Boolean(onSaveTimeout) && (cell.stepTimeout !== undefined || cell.stallWindow !== undefined));
+  const { notify } = useSettingsFeedback();
+  const limit = cell.limit;
+  const saveLimit = onSave && limit !== undefined ? async (value: string) => {
+    const next = Number(value);
+    if (next === limit) return;
+    await onSave({ id: cell.id, limit: next, expected: limit });
+    notify('AIHub 并发上限已保存');
+  } : undefined;
+  const timeouts = timeoutFields.map(field => {
+    const current = field.key === 'step_timeout' ? cell.stepTimeout : cell.stallWindow;
+    // Empty restores pf's default; 90m and 1h30m0s are one duration, so only a different length is written.
+    const save = onSaveTimeout && current !== undefined ? async (value: string) => {
+      const next = value || null;
+      if (sameDuration(next, current)) return;
+      await onSaveTimeout({ id: cell.id, key: field.key, value: next, expected: current });
+      notify(`${field.label}已保存`);
+    } : undefined;
+    return { ...field, current, save };
+  });
+  const editable = Boolean(saveLimit) || timeouts.some(field => field.save);
   // pf's directories for this Cell and the ones the workspace index maps to it, once each.
   const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
   return <>
@@ -319,18 +310,16 @@ function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: 
       <dt>工单执行</dt><dd>{cell.executionDisabled === undefined ? '未知' : cell.executionDisabled ? '已禁用' : '正常'}</dd>
       <dt>有效并发上限</dt><dd>{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</dd>
     </dl>
-    <section className="pf-settings-group" aria-label="AIHub 配置">
-      <SectionHead title="AIHub 配置" actions={<div className="pf-settings-actions">
-        {rotate && <Button disabled={!rotate.run} onClick={() => { setRotated(undefined); setRotating(true); }}>更换 Token</Button>}
-        <Button icon={<Icon name="pencil" />} disabled={!editable} onClick={() => setEditing(true)}>编辑 AIHub</Button>
-      </div>} />
-      <dl className="pf-settings-info">
-        <dt>AIHub 并发上限</dt><dd>{cell.limit === undefined ? '未知' : cell.limit === 0 ? '0（沿用主机上限）' : cell.limit}</dd>
-        <dt>单步超时</dt><dd>{timeoutText(cell.stepTimeout)}</dd>
-        <dt>停滞／空闲超时</dt><dd>{timeoutText(cell.stallWindow)}</dd>
-      </dl>
+    <section className="pf-settings-group pf-settings-cell-config" aria-label="AIHub 配置">
+      <SectionHead title="AIHub 配置" />
+      <InlineField label="AIHub 并发上限" value={limit === undefined ? '' : String(limit)} placeholder="未知" inputMode="numeric"
+        description={limit === undefined ? '主机未报告此设置。' : '0 表示沿用主机上限。'} onSave={saveLimit}
+        validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : 'AIHub 并发上限须为非负整数。'} />
+      {timeouts.map(({ key, label, hint, current, save }) => <InlineField key={key} label={label} mono
+        value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
+        description={current === undefined ? '主机未报告此设置。' : hint} onSave={save} validate={value => timeoutProblem(key, value)} />)}
       {!editable && <p className="pf-settings-muted">此配置只读。</p>}
-      {rotated && <p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p>}
+      {rotate && <RotateToken cell={cell} run={rotate.run} />}
     </section>
     <section className="pf-settings-group" aria-label="工作空间映射">
       <SectionHead title="工作空间映射" />
@@ -345,112 +334,23 @@ function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: 
     </section>
     {cell.configPath && <details className="pf-settings-config"><summary>查看配置位置</summary><code>{cell.configPath}</code></details>}
     {remove && <RemoveCell cell={cell} run={remove.run} onRemoved={remove.onRemoved} />}
-    {editing && <CellEditDialog cell={cell} onSave={onSave} onSaveTimeout={onSaveTimeout} onClose={() => setEditing(false)} />}
-    {rotating && rotate && <RotateTokenDialog cell={cell} run={rotate.run} onClose={() => setRotating(false)}
-      onRotated={result => { setRotating(false); setRotated(result); }} />}
   </>;
-}
-
-type CellField = 'limit' | SettingsCellTimeout['key'];
-type CellWrite = { field: CellField; label: string; run: () => void | Promise<void> };
-
-/**
- * The Cell's limit and timeouts in one form. Saving writes each changed field through its own
- * endpoint in order; the first refusal stays on its field and the dialog stays open.
- */
-function CellEditDialog({ cell, onSave, onSaveTimeout, onClose }: {
-  cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout']; onClose: () => void;
-}) {
-  const action = useSettingsAction();
-  const { notify } = useSettingsFeedback();
-  const [limit, setLimit] = useState(cell.limit === undefined ? '' : String(cell.limit));
-  const [timeouts, setTimeouts] = useState<Record<SettingsCellTimeout['key'], string>>({
-    step_timeout: cell.stepTimeout ? shortDuration(cell.stepTimeout) : '',
-    stall_window: cell.stallWindow ? shortDuration(cell.stallWindow) : '',
-  });
-  const [errors, setErrors] = useState<Partial<Record<CellField, string>>>({});
-  const limitEditable = Boolean(onSave) && cell.limit !== undefined;
-
-  // Compares each draft with the Cell as last read, so a partly saved form retries only what is still different.
-  function plan() {
-    const writes: CellWrite[] = [];
-    const invalid: Partial<Record<CellField, string>> = {};
-    const configured = cell.limit;
-    if (onSave && configured !== undefined && limit.trim() !== String(configured)) {
-      const parsed = /^\d+$/.test(limit.trim()) ? Number(limit.trim()) : NaN;
-      if (!Number.isSafeInteger(parsed)) invalid.limit = 'AIHub 并发上限须为非负整数。';
-      else if (parsed !== configured) {
-        writes.push({ field: 'limit', label: 'AIHub 并发上限', run: () => onSave({ id: cell.id, limit: parsed, expected: configured }) });
-      }
-    }
-    for (const { key, label } of timeoutFields) {
-      const current = key === 'step_timeout' ? cell.stepTimeout : cell.stallWindow;
-      if (!onSaveTimeout || current === undefined) continue;
-      const typed = timeouts[key].trim();
-      const next = typed || null;
-      // 90m and 1h30m0s are one duration; only a different length is a change.
-      if (next === current || (next !== null && current !== null && durationNs(next) !== undefined && durationNs(next) === durationNs(current))) continue;
-      if (next !== null && (!goDuration.test(next) || !/[1-9]/.test(next) || (key === 'step_timeout' && next.startsWith('-')))) {
-        invalid[key] = key === 'step_timeout' ? '单步超时须为正时长，例如 45m。' : '停滞／空闲超时须为非零时长，例如 10m。';
-        continue;
-      }
-      writes.push({ field: key, label, run: () => onSaveTimeout({ id: cell.id, key, value: next, expected: current }) });
-    }
-    return { writes, invalid };
-  }
-
-  const { writes, invalid } = plan();
-  const changed = writes.length > 0 || Object.keys(invalid).length > 0;
-
-  function submit() {
-    if (action.pending) return;
-    setErrors(invalid);
-    if (Object.keys(invalid).length || !writes.length) return;
-    void action.run(async () => {
-      const saved: string[] = [];
-      for (const write of writes) {
-        try { await write.run(); }
-        catch (failure) {
-          setErrors({ [write.field]: errorText(failure) });
-          if (saved.length) notify(`${saved.join('、')}已保存`);
-          return;
-        }
-        saved.push(write.label);
-      }
-      notify(`${saved.join('、')}已保存`);
-      onClose();
-    });
-  }
-
-  const hintFor = (key: CellField, current: unknown, editable: boolean, hint: string) =>
-    current === undefined ? '主机未报告此设置。' : editable ? hint : '此配置只读。';
-  const clearError = (key: CellField) => setErrors(({ [key]: _, ...rest }) => rest);
-
-  return <Dialog title={`编辑 AIHub ${cell.id}`} onClose={onClose} onSubmit={submit} footer={<>
-    <Button disabled={action.pending} onClick={onClose}>取消</Button>
-    <Button kind="primary" type="submit" disabled={action.pending || !changed}>{action.pending ? '正在保存…' : '保存'}</Button>
-  </>}>
-    <Field label="AIHub 并发上限" hint={hintFor('limit', cell.limit, limitEditable, '0 表示沿用主机上限。')} error={errors.limit}>
-      <input type="number" min="0" step="1" value={limit} readOnly={!limitEditable} disabled={action.pending} placeholder="未知"
-        onChange={event => { setLimit(event.target.value); clearError('limit'); }} /></Field>
-    {timeoutFields.map(({ key, label, hint }) => {
-      const current = key === 'step_timeout' ? cell.stepTimeout : cell.stallWindow;
-      const editable = Boolean(onSaveTimeout) && current !== undefined;
-      return <Field key={key} label={label} hint={hintFor(key, current, editable, hint)} error={errors[key]}>
-        <input value={timeouts[key]} placeholder={current === undefined ? '未知' : '沿用默认值'} readOnly={!editable}
-          disabled={action.pending} spellCheck={false} autoComplete="off" onChange={event => {
-            const value = event.target.value;
-            setTimeouts(drafts => ({ ...drafts, [key]: value }));
-            clearError(key);
-          }} /></Field>;
-    })}
-  </Dialog>;
 }
 
 const timeoutFields = [
   { key: 'step_timeout', label: '单步超时', hint: '单个步骤累计运行上限，如 45m、1h30m；留空用默认值。' },
   { key: 'stall_window', label: '停滞／空闲超时', hint: '无进展超过此时长判为停滞，如 10m；负值关闭，不能为 0；留空用默认值。' },
 ] as const;
+
+/** Empty is valid (pf's default); otherwise Go duration syntax, step_timeout positive and stall_window not zero. */
+function timeoutProblem(key: SettingsCellTimeout['key'], value: string) {
+  if (!value || (goDuration.test(value) && /[1-9]/.test(value) && !(key === 'step_timeout' && value.startsWith('-')))) return;
+  return key === 'step_timeout' ? '单步超时须为正时长，例如 45m。' : '停滞／空闲超时须为非零时长，例如 10m。';
+}
+
+function sameDuration(next: string | null, current: string | null) {
+  return next === current || (next !== null && current !== null && durationNs(next) !== undefined && durationNs(next) === durationNs(current));
+}
 
 /** pf cell remove: the Host stops the Cell (refused while it holds work), pf deletes its file, and its state dir stays. */
 function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: SettingsViewProps['onRemoveCell']; onRemoved: (id: string) => void }) {
@@ -486,29 +386,34 @@ const rotateText: Record<SettingsRotateStatus, string> = {
   overridden: '新 Token 已写入，但被 Polyforge 服务的启动参数覆盖，不会生效。',
 };
 
-/** pf cell rotate-key: the AIHub verifies the new token before pf writes it; the field clears on submit. */
-function RotateTokenDialog({ cell, run, onClose, onRotated }: {
-  cell: SettingsCell; run: SettingsViewProps['onRotateCellKey']; onClose: () => void; onRotated: (result: SettingsRotateResult) => void;
-}) {
-  const secret = useRef<HTMLInputElement>(null);
-  const action = useSettingsAction();
-  return <Dialog title={`更换 AIHub ${cell.id} 的 Token`} onClose={onClose} onSubmit={() => {
-    const input = secret.current;
-    if (!run || !input || action.pending) return;
-    const apiKey = input.value;
-    input.value = '';
-    void action.run(async () => {
-      if (!apiKey.trim() || apiKey.length > 512 || /\s/.test(apiKey.trim())) throw new Error('请输入新的 AIHub Token。');
-      onRotated(await run({ id: cell.id, apiKey: apiKey.trim() }));
-    });
-  }} footer={<>
-    <Button disabled={action.pending} onClick={onClose}>取消</Button>
-    <Button kind="primary" type="submit" disabled={!run || action.pending}>{action.pending ? '正在校验…' : '更换 Token'}</Button>
-  </>}>
-    <p className="pf-settings-muted">新 Token 须属同一用户，经 AIHub 校验后替换旧 Token。</p>
-    <Field label="新的 AIHub Token"><input ref={secret} type="password" autoComplete="new-password" spellCheck={false} disabled={!run || action.pending} /></Field>
-    {action.error && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error}</ErrorDetail>}
-  </Dialog>;
+/** pf cell rotate-key: the AIHub verifies the new token before pf writes it; the field empties once pf takes it. */
+function RotateToken({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey'] }) {
+  const [rotated, setRotated] = useState<SettingsRotateResult>();
+  // pf's own words for a refusal, under 「详情」. InlineSecret shows only the sentence and clears it on a change, Esc, × or
+  // focus leaving; the fold follows it the same way.
+  const [detail, setDetail] = useState('');
+  const clear = () => setDetail('');
+  function leave(event: FocusEvent<HTMLDivElement>) {
+    const box = event.currentTarget;
+    if (!box.contains(event.relatedTarget)) setTimeout(() => { if (!box.contains(document.activeElement)) clear(); });
+  }
+  return <div className="pf-settings-rotate" onChange={clear} onBlur={leave}
+    onKeyDownCapture={event => { if (event.key === 'Escape') clear(); }}
+    onClick={event => { if (event.target instanceof Element && event.target.closest('button')) clear(); }}>
+    <InlineSecret label="AIHub Token" configured description="新 Token 须属同一用户，经 AIHub 校验后替换旧 Token。"
+      validate={apiKey => apiKey && apiKey.length <= 512 && !/\s/.test(apiKey) ? undefined : '请输入新的 AIHub Token。'}
+      onSave={run && (async apiKey => {
+        setRotated(undefined);
+        clear();
+        try { setRotated(await run({ id: cell.id, apiKey })); }
+        catch (failure) {
+          setDetail(failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '');
+          throw failure;
+        }
+      })} />
+    {detail && <details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details>}
+    {rotated && <p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p>}
+  </div>;
 }
 
 const goDuration = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;

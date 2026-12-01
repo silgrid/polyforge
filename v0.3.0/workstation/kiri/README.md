@@ -83,6 +83,22 @@ IMG=$("$D" --context kiri container inspect polyforge-kiri-workstation --format 
 
 5. 重新打开 Polyforge。
 
+## 资源上限
+
+Kiri VM 的 CPU 和内存上限由 Mac 应用（`client/src/main/local-resources.ts`）用环境变量交给自带的 Kiri：本机启动时 `kiri engine start` 带上 `KIRI_CPUS`、`KIRI_MEMORY_MIB`，它新起的守护进程继承这两个变量，优先于 Kiri 自己的设置（`~/.kiri/vm.json`，应用不改它）。默认取这台 Mac 的 70%（核数向下取整、至少 1；内存向下取整，单位 MiB）。在「设置 → 主机」里改过的值存在 `~/Library/Application Support/polyforge-client/local-resources.json`（0600）。允许范围：CPU 1 到核数；内存 2048 MiB 到总内存的 90%，因为 Kiri 对 `KIRI_MEMORY_MIB` 原样使用、不做夹取。
+
+- 守护进程只在启动时读这两个变量，`kiri engine restart` 只重启 VM、不重启守护进程。所以「重启本机」的顺序是：停本机容器；找出 `ps` 里正好以自带 kiri 运行 `daemon` 的进程（`…/kiri-runtime/Kiri.app/Contents/MacOS/kiri daemon`，按完整路径比对），发 SIGTERM，30 秒还没退出再发 SIGKILL；然后重新 `engine start`，再启动容器。
+- 本机启动时，如果守护进程是自带的、Kiri 报告的值（`docker info` 的 NCPU 和 MemTotal）和设定的不一致，并且 VM 里没有运行中的容器，就按上面的顺序顺带重启一次守护进程。VM 里有别的容器在跑时不重启，设置页显示「未生效」。MemTotal 会比上限低几个百分点：只要不高于上限、也不比上限低 6% 以上（最少放宽 256 MiB），就算一致。
+- 守护进程如果是其他 Kiri 启动的（任何别的 `…/kiri daemon`，比如用户自己装的 Kiri.app），应用不发信号，设置页照实显示，上限要在那个 Kiri 自己的设置里调。两边共用 `~/.kiri`，也共用同一个守护进程和同一台 VM：谁先启动守护进程，就用谁的上限。重启自带守护进程时，VM 里用户自己的容器也会停（设了重启策略的容器会在守护进程重新启动后恢复）。
+
+手工核对：
+
+```sh
+D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"
+"$D" --context kiri info --format '{{.NCPU}} {{.MemTotal}}'
+ps -A -ww -o pid= -o args= | grep 'kiri daemon'
+```
+
 ## 工作站 Bundle 更新
 
 Mac 的「工作站 → 检查本地工作站更新」（`⌘⇧U`）会通过容器内的 Bundle 启动器查询版本。Bundle 在校验签名与摘要后解压到版本目录，等工作站空闲再切换并重启服务。只有健康检查通过才提交新版本。启动器用 `PF_STATION_ORIGIN` 的 Host 和 Origin 登录工作站并取得维护租约，因此 Kiri 的回环 HTTP 和 Linux 的 HTTPS 安装都能升级。开发频道的构建与发布见 [Bundle 打包](../bundle/README.md)。测试频道的版本使用同一数据格式。

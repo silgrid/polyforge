@@ -2364,3 +2364,44 @@ test('session rows report their last activity as modified: the later of the hist
   rows = await list();
   assert.equal(rows.get(quiet)?.modified, rows.get(quiet)?.createdAt);
 });
+
+test('a disabled workspace takes no new session; a deleted workspace\'s sessions are read-only history that may be deleted with their messages', { timeout: 10_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const project = join(workspace, 'project');
+  const gone = join(workspace, 'gone');
+  for (const dir of [project, gone]) await mkdir(dir, { recursive: true });
+  await register(state, [project, gone]);
+  const first = await serve(t, config, fakeAdapter().adapter);
+  await first.api.authenticate(authorization);
+  const used = await first.api.create('pi', gone);
+  const events = await watch(first.api, used.id);
+  await events.until('connected');
+  await first.api.command(used.id, { type: 'prompt', message: '你好' });
+  await events.until('agent_settled');
+  await first.close();
+  // The owner disabled project and deleted gone (POST /api/workspaces/delete removed its folder).
+  await rm(gone, { recursive: true });
+  await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
+    workspaces: [{ path: project, name: 'project', addedAt: '2026-11-30T00:00:00.000Z', disabled: true }],
+    deleted: [{ path: gone, name: 'gone', deletedAt: '2026-12-01T00:00:00.000Z' }] }), { mode: 0o600 });
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const list = await (await raw('/api/sessions', { headers: { cookie } })).json();
+  const row = list.sessions.find((item: { id: string }) => item.id === used.id);
+  assert.deepEqual([row.workspace, row.general, row.deletedWorkspace], [null, false, 'gone']);
+  // Its history still reads; a prompt is refused and changes nothing.
+  assert.equal((await raw(`/api/sessions/${used.id}`, { headers: { cookie } })).status, 200);
+  const prompt = await raw(`/api/agent/${used.id}`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'prompt', message: '继续' }) });
+  assert.equal(prompt.status, 409);
+  assert.deepEqual(await prompt.json(), { error: '工作空间已删除，此会话只读：可以查看、复制，或另起新会话继续。', accepted: false });
+  // A disabled workspace refuses a new session until it is enabled again.
+  const created = await raw('/api/agent/new', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'ensure_session', harness: 'pi', cwd: project }) });
+  assert.equal(created.status, 409);
+  assert.deepEqual(await created.json(), { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' });
+  // The read-only session may go, messages and all.
+  await api.deleteSession(used.id);
+  assert.equal(existsSync(join(state, 'sessions', used.id)), false);
+});

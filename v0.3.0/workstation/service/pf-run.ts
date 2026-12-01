@@ -6,8 +6,12 @@ import { existsSync } from 'node:fs';
 // `--profile <cell>` wherever a Cell is meant) in `args` themselves.
 const maxOutputBytes = 8 * 1024 * 1024;
 const maxDetail = 2000;
+/** A `refused` result's detail when pf did not finish within its time limit and was killed. */
+export const pfTimedOut = 'pf 未在时限内返回。';
+/** Where pf finds its CLI config (the host's Cells), its data dir and its daemon socket; the browser terminal gets them too. */
+export const pfConfigEnvironment = ['XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET'] as const;
 /** The only environment a pf child inherits: its config, data dir and daemon socket — never a service secret. */
-const pfEnvironment = ['PATH', 'HOME', 'XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET'] as const;
+const pfEnvironment = ['PATH', 'HOME', ...pfConfigEnvironment] as const;
 
 export function pfEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(pfEnvironment.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
@@ -118,7 +122,7 @@ function execPf(bin: string, args: readonly string[], { cwd, stdin, secret: give
         return resolve(existsSync(cwd) ? { kind: 'missing' } : { kind: 'refused', detail: 'pf 的工作目录不存在。', exit: null });
       }
       if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return resolve({ kind: 'refused', detail: 'pf 的输出过大。', exit: null });
-      if (error.killed) return resolve({ kind: 'refused', detail: 'pf 未在时限内返回。', exit: null });
+      if (error.killed) return resolve({ kind: 'refused', detail: pfTimedOut, exit: null });
       if (typeof code !== 'number') return resolve({ kind: 'refused', detail: 'pf 的输出无法读取。', exit: null });
       const reason = envelope(stderr.toString('utf8'), secret) ?? { detail: `pf 以状态 ${code} 退出。` };
       const parsed = parse(stdout);

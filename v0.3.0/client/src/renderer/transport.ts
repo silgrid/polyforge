@@ -10,6 +10,7 @@ export function workstationTransport(makeApi: ConstructorParameters<typeof Works
   return {
     call: (action, input) => workstation.call(action, input) as Promise<Reply<never>>,
     harnessInstallations: (key, signal, harness, action) => workstation.harnessInstallations(key, signal, harness, action),
+    setHarnessRegistry: (key, signal, registry) => workstation.setHarnessRegistry(key, signal, registry),
     onEvent(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

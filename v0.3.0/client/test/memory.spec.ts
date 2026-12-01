@@ -163,8 +163,9 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   // The session's workspace and its first Cell·项目 are the default scope.
   await expect(workspacePicker(page)).toHaveValue('/fixture/work');
   await expect(pairPicker(page).locator('option')).toHaveText(['public.Polyforge', 'public.Sandbox']);
-  await memoryList(page).getByRole('button', { name: '加载更多' }).click();
+  // Two rows leave the list's end in view: the next page is read by itself, and the end says the list is complete.
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toBeVisible();
+  await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
   await expect(memoryList(page).getByRole('button', { name: /首期平台评审/ })).toContainText('Polyforge · 设计 · 今天');
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toContainText('Polyforge · 事实 · 昨天');
   await memoryList(page).getByRole('button', { name: /连接名称和标识分开/ }).click();
@@ -405,6 +406,8 @@ test.describe('memory references and scope', () => {
     await page.goto(`${harness}&session=none`);
     await expect(insert(page)).toBeDisabled();
     await expect(memoryDetail(page).getByText('请先打开可编辑的会话。')).toBeVisible();
+    // The short list reads its next page by itself: let it finish before counting the global view's reads.
+    await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
     requests.length = 0;
     await page.goto(`${harness}&hub=1`);
     await expect(memoryDetail(page).getByText(rows[0].text)).toBeVisible();

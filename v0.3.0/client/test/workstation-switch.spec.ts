@@ -19,7 +19,6 @@ const menu = (page: Page) => page.locator('.shell-station-menu');
 const summary = (page: Page) => menu(page).locator('summary');
 const options = (page: Page) => page.getByRole('group', { name: '主机', exact: true });
 const addDialog = (page: Page) => page.getByRole('dialog', { name: '添加远程主机' });
-const editDialog = (page: Page) => page.getByRole('dialog', { name: '填写主机地址' });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const toastBox = (page: Page) => page.locator('.desktop-toast');
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __fakeCalls: Call[] }).__fakeCalls);
@@ -139,7 +138,7 @@ test('outside a secure context (a host page over plain HTTP elsewhere than loopb
   expect(await copiedTexts(page)).toHaveLength(2);
 });
 
-test('the host menu lists the hosts, opens one, says when it is offline and asks again for a refused key', async ({ page }, info) => {
+test('the host menu lists the hosts, opens one, says when it is offline and asks in place for a refused key', async ({ page }, info) => {
   await openSignedIn(page, { rows: [localRow(), office, lab], installer });
   await expect(summary(page)).toHaveAccessibleName('切换主机，当前为 本机');
   await summary(page).click();
@@ -169,25 +168,31 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await options(page).getByRole('button', { name: /^实验室/ }).click();
   await expect(toastBox(page)).toHaveText('实验室 当前离线。');
   await expect(summary(page)).toBeFocused();
-  await expect(editDialog(page)).toHaveCount(0);
+  await expect(settings(page)).toHaveCount(0);
 
-  // A refused key opens 「填写主机地址」 with the saved name and address, the key field focused and empty.
+  // A refused key opens Settings on that host's page with the caret in its key field, which keeps the saved key until replaced.
   await setResults(page, { open: { [office.id]: { ok: false, code: 'key-rejected', field: 'key', message: '办公室 Linux 拒绝了密钥，请更新密钥。' } } });
   await summary(page).click();
   await options(page).getByRole('button', { name: /^办公室 Linux/ }).click();
   await expect(toastBox(page)).toHaveText('办公室 Linux 拒绝了密钥，请更新密钥。');
-  const edit = editDialog(page);
-  await expect(edit.getByLabel('主机名称')).toHaveValue('办公室 Linux');
-  await expect(edit.getByRole('combobox', { name: '连接协议' })).toHaveValue('https');
-  await expect(edit.getByLabel('主机地址')).toHaveValue('office.example.com:8443');
-  await expect(edit.getByLabel('密钥', { exact: true })).toBeFocused();
-  await expect(edit.getByText('留空则沿用已保存的密钥。')).toBeVisible();
-  await expect(edit.getByRole('group', { name: '连接方式' })).toHaveCount(0);
-  await expect(edit.getByLabel('对外端口')).toHaveCount(0);
-  await edit.getByLabel('密钥', { exact: true }).fill('a-new-key');
-  await edit.getByRole('button', { name: '保存并打开' }).click();
-  await expect(edit).toHaveCount(0);
-  expect(await named(page, 'update')).toEqual([[office.id, { name: '办公室 Linux', origin: office.origin, key: 'a-new-key' }, { open: true }]]);
+  const detail = settings(page).getByRole('region', { name: '办公室 Linux' });
+  const key = detail.getByLabel('密钥', { exact: true });
+  await expect(key).toBeFocused();
+  await expect(key).toHaveValue('');
+  await expect(key).toHaveAttribute('placeholder', '已配置');
+  await expect(detail.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(detail.getByLabel('主机地址')).toHaveValue(office.origin);
+  // Enter saves the new key and opens nothing; 「打开主机」 opens the host.
+  await key.fill('a-new-key');
+  await key.press('Enter');
+  await expect(detail.getByRole('status', { name: '已保存' })).toBeVisible();
+  await expect(key).toHaveValue('');
+  expect(await named(page, 'update')).toEqual([[office.id, { key: 'a-new-key' }]]);
+  expect(await named(page, 'open')).toEqual([[office.id], [lab.id], [office.id]]);
+  await setResults(page, {});
+  await detail.getByRole('button', { name: '打开主机' }).click();
+  await expect.poll(() => named(page, 'open')).toHaveLength(4);
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(summary(page)).toBeFocused();
 });
 
@@ -322,7 +327,7 @@ test('without an installer source the dialog only connects to an existing host',
   await expect(summary(page)).toBeFocused();
 });
 
-test('Settings → 主机 lists every host; another host opens, changes or goes after a confirmation', async ({ page, context }, info) => {
+test('Settings → 主机 lists every host, edits a host\'s name, address and key in place, opens another or removes it after a confirmation', async ({ page, context }, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const shown = { ...office, current: true, install: { scheme: 'https', host: 'office.example.com', port: 8443,
     dataDir: '/srv/polyforge/data', workspaceDir: '/srv/polyforge/workspace' } };
@@ -332,7 +337,12 @@ test('Settings → 主机 lists every host; another host opens, changes or goes 
   const dialog = settings(page);
   await expect(dialog.getByRole('heading', { name: '主机', exact: true })).toBeVisible();
   const current = dialog.getByRole('region', { name: '当前主机' });
-  await expect(current.getByRole('definition').first()).toHaveText('办公室 Linux');
+  await expect(current.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(current.getByLabel('主机地址')).toHaveValue(office.origin);
+  await expect(current.getByLabel('密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
+  await expect(current.locator('.pf-settings-info').first().getByRole('term')).toHaveText(['连接状态', '主机版本']);
+  await expect(current.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('settings-host-current-light.png') });
   // A host from 「新建 Docker 主机」 keeps its install directories and its install command, which asks for the key.
   const params = current.getByRole('group', { name: '安装参数' });
   await expect(params.getByRole('definition')).toHaveText(['/srv/polyforge/data', '/srv/polyforge/workspace']);
@@ -356,13 +366,63 @@ test('Settings → 主机 lists every host; another host opens, changes or goes 
   await all.getByRole('button', { name: /^实验室/ }).click();
   const detail = dialog.getByRole('region', { name: '实验室' });
   await expect(detail.getByRole('heading', { name: '实验室' })).toBeFocused();
-  await expect(detail.getByRole('definition')).toHaveText(['http://lab.example.com:30141', '离线']);
+  await expect(detail.getByRole('definition')).toHaveText(['离线']);
+  await expect(detail.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   await detail.getByRole('button', { name: '打开主机' }).click();
   await expect.poll(() => named(page, 'open')).toEqual([[lab.id]]);
-  await detail.getByRole('button', { name: '修改地址或密钥' }).click();
-  await expect(editDialog(page).getByLabel('主机名称')).toHaveValue('实验室');
-  await expect(editDialog(page).getByRole('combobox', { name: '连接协议' })).toHaveValue('http');
-  await editDialog(page).getByRole('button', { name: '取消' }).click();
+
+  // The name: a taken one is refused in red and saves nothing; Esc puts the saved name back; Enter saves.
+  const name = detail.getByLabel('主机名称', { exact: true });
+  await expect(name).toHaveValue('实验室');
+  await name.fill('办公室 Linux');
+  await name.press('Enter');
+  await expect(detail.getByRole('alert')).toHaveText('这个主机名称已存在。');
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await name.press('Escape');
+  await expect(name).toHaveValue('实验室');
+  await expect(detail.getByRole('alert')).toHaveCount(0);
+  await name.fill('实验室 B');
+  await name.press('Enter');
+  await expect.poll(() => named(page, 'update')).toEqual([[lab.id, { name: '实验室 B' }]]);
+  await expect(name).toHaveValue('实验室 B');
+
+  // The address and key are one group: plain HTTP is warned about, a taken address is refused, × or focus leaving drops the change.
+  const link = detail.getByRole('group', { name: '地址与密钥' });
+  const address = link.getByLabel('主机地址');
+  const key = link.getByLabel('密钥', { exact: true });
+  await expect(address).toHaveValue('http://lab.example.com:30141');
+  await expect(link.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toBeVisible();
+  await address.fill('https://office.example.com:8443');
+  await address.press('Enter');
+  await expect(link.getByRole('alert')).toHaveText('已添加这个连接地址。');
+  await page.screenshot({ path: info.outputPath('settings-host-detail-light.png') });
+  await link.getByRole('button', { name: '撤销修改' }).click();
+  await expect(address).toHaveValue('http://lab.example.com:30141');
+  await expect(link.getByRole('alert')).toHaveCount(0);
+  await address.fill('https://lab2.example.com');
+  await detail.getByRole('heading', { name: '实验室' }).click();
+  await expect(address).toHaveValue('http://lab.example.com:30141');
+  // Moving between the group's fields keeps the change; Enter saves both, opening nothing.
+  await address.fill('https://Lab.example.com');
+  await key.focus();
+  await key.fill('lab-key');
+  await expect(address).toHaveValue('https://Lab.example.com');
+  await expect(link.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toHaveCount(0);
+  await key.press('Enter');
+  await expect.poll(async () => (await named(page, 'update')).at(-1)).toEqual([lab.id, { origin: 'https://lab.example.com', key: 'lab-key' }]);
+  await expect(key).toHaveValue('');
+  await expect(link.getByRole('status', { name: '已保存' })).toBeVisible();
+  expect(await named(page, 'open')).toEqual([[lab.id]]);
+  expect(await named(page, 'signInAgain')).toEqual([]);
+  // What the app refuses shows at the group's end, and the change stays to retry or undo.
+  await setResults(page, { update: { ok: false, code: 'key-rejected', field: 'key', message: '实验室 拒绝了密钥，请更新密钥。' } });
+  await key.fill('wrong-key');
+  await key.press('Enter');
+  await expect(link.getByRole('alert')).toHaveText('实验室 拒绝了密钥，请更新密钥。');
+  await expect(key).toHaveValue('wrong-key');
+  await key.press('Escape');
+  await expect(key).toHaveValue('');
+  await setResults(page, {});
   await detail.getByRole('button', { name: '移除' }).click();
   const confirm = page.getByRole('dialog', { name: '移除「实验室」？' });
   await expect(confirm).toContainText('只从这台 Mac 移除它的地址和密钥，不会停止或删除远程主机上的数据。');
@@ -370,13 +430,13 @@ test('Settings → 主机 lists every host; another host opens, changes or goes 
   await expect(toastBox(page)).toHaveText('已移除 实验室。');
   expect(await named(page, 'remove')).toEqual([[lab.id]]);
   await expect(all.getByRole('button')).toHaveText([/^本机/, /^办公室 Linux/]);
-  // 「修改地址或密钥」 on the shown host signs it in again once a new key is saved.
-  await current.getByRole('button', { name: '修改地址或密钥' }).click();
-  await editDialog(page).getByLabel('密钥', { exact: true }).fill('rotated');
+  // A new key for the shown host at the same address signs it in again; a refusal shows at the group.
+  const currentKey = current.getByLabel('密钥', { exact: true });
+  await currentKey.fill('rotated');
   await setResults(page, { signInAgain: { ok: false, code: 'unreachable', message: '办公室 Linux 当前离线。' } });
-  await editDialog(page).getByRole('button', { name: '保存并打开' }).click();
-  await expect(editDialog(page).getByRole('alert')).toHaveText('办公室 Linux 当前离线。');
-  expect(await named(page, 'update')).toEqual([[office.id, { name: '办公室 Linux', origin: office.origin, key: 'rotated' }]]);
+  await currentKey.press('Enter');
+  await expect(current.getByRole('group', { name: '地址与密钥' }).getByRole('alert')).toHaveText('办公室 Linux 当前离线。');
+  expect((await named(page, 'update')).at(-1)).toEqual([office.id, { key: 'rotated' }]);
   expect(await named(page, 'signInAgain')).toEqual([[]]);
 });
 
@@ -437,7 +497,7 @@ test('a lost login signs in again through the Mac app, and a refused key asks fo
   expect(trace.filter(call => call.pathname === '/api/web-auth' && call.method === 'POST')).toHaveLength(1);
   await expect(page.getByLabel('主机密码')).toHaveCount(0);
 
-  // A remote host whose saved key is refused: a toast and 「填写主机地址」, focus on the key.
+  // A remote host whose saved key is refused: a toast, and Settings → 主机 with the caret in the key field.
   const remote = await page.context().newPage();
   await page.context().clearCookies();
   await fakeApp(remote, { rows: [localRow(false), { ...office, current: true }], installer });
@@ -448,12 +508,13 @@ test('a lost login signs in again through the Mac app, and a refused key asks fo
   });
   await remote.goto('/');
   await expect(toastBox(remote)).toHaveText('办公室 Linux 拒绝了密钥，请更新密钥。');
-  await expect(editDialog(remote).getByLabel('密钥', { exact: true })).toBeFocused();
-  await editDialog(remote).getByRole('button', { name: '取消' }).click();
+  const currentKey = settings(remote).getByRole('region', { name: '当前主机' }).getByLabel('密钥', { exact: true });
+  await expect(currentKey).toBeFocused();
+  await settings(remote).getByRole('button', { name: '关闭设置', exact: true }).click();
   // The center button signs in through the app too; nothing asks for a password.
   const again = remote.getByRole('main').getByRole('button', { name: '重新登录', exact: true });
   await again.click();
-  await expect(editDialog(remote)).toBeVisible();
+  await expect(currentKey).toBeFocused();
   expect(await named(remote, 'signInAgain')).toHaveLength(2);
   await expect(remote.getByLabel('主机密码')).toHaveCount(0);
 });

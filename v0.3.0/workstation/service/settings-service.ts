@@ -10,6 +10,7 @@ import { nameProviders, piEfforts } from './harness-options.ts';
 import type { Catalog } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
 import { pfEnv, runPf } from './pf-run.ts';
+import type { PiExtensionStatus } from './pi-extensions.ts';
 
 const maxBytes = 4 * 1024 * 1024;
 const profilePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -395,7 +396,7 @@ async function installedBundle(state: string | undefined, bin: string) {
 
 /** Only the authenticated workstation operator can read these management projections. */
 export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = true, catalogClaude, piConnectionNames, state, skillIssue,
-  stationIssue, onCellsChanged, piExtensionIssue }: {
+  stationIssue, onCellsChanged, piExtensionStatus }: {
   bin: string; cwd: string; piBin?: string; selectPi?: () => string | undefined; probePi?: boolean;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined; state?: string;
   /** Each managed Pi connection's name by its provider key (polyforge-<uuid>), so the Pi catalog names it. */
@@ -406,8 +407,8 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
   stationIssue?: string;
   /** Called after pf added a Cell, replaced its token or removed it, so the workspace index reads pf's Cells again. */
   onCellsChanged?: () => void;
-  /** Why native Pi sessions run without the Bundle's Pi extensions, once a self-check or start found out (the Pi adapter's). */
-  piExtensionIssue?: () => string | undefined;
+  /** Whether native Pi sessions load the Bundle's Pi extensions, and why not (the Pi adapter's); undefined without a Pi. */
+  piExtensionStatus?: () => PiExtensionStatus | undefined;
 }) {
   const configured = isAbsolute(bin) && !bin.includes('\0') && isAbsolute(cwd) && !cwd.includes('\0');
   const env = pfEnv();
@@ -486,9 +487,10 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
       version: version ? undefined : '无法读取 Polyforge 版本。',
       models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       skill,
-      piExtensions: piExtensionIssue?.(),
     };
+    const piExtensions = piExtensionStatus?.();
     return { cells, tiers, workflows, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
+      ...(piExtensions && { piExtensions }),
       canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(cellAdd.dir),
       ...native, harnessCatalogs, piAuthorizations };
   }

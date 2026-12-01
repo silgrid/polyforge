@@ -14,8 +14,10 @@ usage() {
   printf '%s\n' 'Usage: install-workstation.sh --scheme http|https --host HOST --port PORT' \
     '       --data-dir /PATH --workspace-dir /PATH (--key KEY | --key-stdin)' \
     '       [--bind IPV4] [--version vX.Y.Z | --image REPO:TAG|REPO@sha256:DIGEST] [--offline]' \
+    '       [--cpus N] [--memory MIB | Nm | Ng]' \
     'HTTP sends the key in clear text: use it on a trusted network or VPN only.' \
-    'Defaults to ghcr.io/silgrid/polyforge-workstation:v0.3.0. --offline uses local images only.'
+    'Defaults to ghcr.io/silgrid/polyforge-workstation:v0.3.0. --offline uses local images only.' \
+    'Without --cpus or --memory the host keeps its container'"'"'s current limit, else gets 70 % of the server.'
 }
 
 die() { printf 'install-workstation: %s\n' "$1" >&2; exit 1; }
@@ -24,13 +26,14 @@ unset key PF_STATION_PASSWORD PF_STATION_ORIGIN WORKSTATION_IMAGE WORKSTATION_HT
 for var in ${!COMPOSE_@}; do unset "$var"; done
 
 key='' scheme='' host='' port='' data_dir='' workspace_dir='' version='' image='' offline=0 bind_override=''
+cpus_arg='' memory_arg=''
 declare -A seen=()
 while (($#)); do
   case $1 in
     -h|--help) usage; exit 0 ;;
     --mount) die '--mount was removed: put each directory under --workspace-dir (README: 迁移)' ;;
     --offline|--key-stdin) ;;
-    --scheme|--host|--port|--data-dir|--workspace-dir|--key|--version|--image|--bind)
+    --scheme|--host|--port|--data-dir|--workspace-dir|--key|--version|--image|--bind|--cpus|--memory)
       if (($# < 2)) || [[ $2 == --* ]]; then die "missing value for $1"; fi
       ;;
     *) die 'unknown argument (see --help)' ;;
@@ -49,6 +52,8 @@ while (($#)); do
     --key) key=$2 ;;
     --version) version=$2 ;;
     --image) image=$2 ;;
+    --cpus) cpus_arg=$2 ;;
+    --memory) memory_arg=$2 ;;
   esac
   shift 2
 done
@@ -102,6 +107,25 @@ fi
 [[ $image =~ ^[a-z0-9][a-z0-9._:/-]*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$ && ${image##*:} != latest ]] ||
   die '--image requires an explicit non-latest tag or a sha256 digest'
 
+# Resource limits of the station container (README: 资源上限): --cpus whole
+# CPUs from 1, --memory MiB (or with m or g) from 2048, neither above the
+# server's totals, checked once Docker reports them. The client's
+# resourceIssue (shared/workstation-install.ts) has the same ranges and words
+# and passes plain MiB. These failures are in Chinese: the SSH install shows
+# an installer failure it does not know as it is.
+min_memory_mib=2048
+cpus='' memory_mib=''
+if [[ ${seen[--cpus]+yes} ]]; then
+  if [[ ! $cpus_arg =~ ^[0-9]{1,9}$ ]] || ((10#$cpus_arg < 1)); then die 'CPU 上限须为正整数。'; fi
+  cpus=$((10#$cpus_arg))
+fi
+if [[ ${seen[--memory]+yes} ]]; then
+  [[ $memory_arg =~ ^([0-9]{1,9})([mMgG]?)$ ]] || die "内存上限须为不小于 $min_memory_mib 的整数（MiB，可加 m 或 g 后缀）。"
+  memory_mib=$((10#${BASH_REMATCH[1]}))
+  [[ ${BASH_REMATCH[2]} != [gG] ]] || memory_mib=$((memory_mib * 1024))
+  ((memory_mib >= min_memory_mib)) || die "内存上限须为不小于 $min_memory_mib 的整数（MiB）。"
+fi
+
 [[ $(uname -sm) == 'Linux x86_64' ]] || die 'the installer supports Linux amd64'
 for tool in cmp docker find flock mktemp realpath sha256sum stat; do
   command -v "$tool" >/dev/null || die "required command not found: $tool"
@@ -143,8 +167,18 @@ fi
 # Bind sources refer to the local daemon's host paths. Fix the endpoint and
 # do not let a context, .env or Compose setting change the project or profiles.
 docker_cli=(docker --host unix:///var/run/docker.sock)
-engine=$("${docker_cli[@]}" info --format '{{.OSType}}/{{.Architecture}}' 2>/dev/null) || die 'cannot reach the local Docker engine'
+engine=$("${docker_cli[@]}" info --format '{{.OSType}}/{{.Architecture}} {{.NCPU}} {{.MemTotal}}' 2>/dev/null) ||
+  die 'cannot reach the local Docker engine'
+read -r engine total_cpus total_memory <<< "$engine"
 [[ $engine == linux/x86_64 || $engine == linux/amd64 ]] || die 'the Docker engine must be Linux amd64'
+# The engine's CPUs bound docker's --cpus; its MemTotal is /proc/meminfo's, in bytes.
+[[ $total_cpus =~ ^[1-9][0-9]{0,5}$ && $total_memory =~ ^[1-9][0-9]{0,18}$ ]] || die '无法从 Docker 读取服务器的 CPU 核数和内存总量。'
+total_memory_mib=$((total_memory / 1048576))
+if [[ -n $cpus ]] && ((cpus > total_cpus)); then die "CPU 上限须为 1 到 $total_cpus 之间的整数。"; fi
+if [[ -n $memory_mib ]]; then
+  ((total_memory_mib >= min_memory_mib)) || die "内存只有 $total_memory_mib MiB，不够设置上限（至少 $min_memory_mib MiB）。"
+  ((memory_mib <= total_memory_mib)) || die "内存上限须为 $min_memory_mib 到 $total_memory_mib 之间的整数（MiB）。"
+fi
 "${docker_cli[@]}" compose version >/dev/null 2>&1 || die 'Docker Compose v2 is required'
 
 mkdir -p -- "$data_dir" 2>/dev/null || die 'cannot create the data directory'
@@ -165,6 +199,7 @@ inspect_image() {
 }
 if ! image_info=$(inspect_image); then
   ((offline == 0)) || die 'workstation image is missing locally (--offline)'
+  printf 'Pulling image %s...\n' "$image"
   "${docker_cli[@]}" image pull --platform linux/amd64 "$image" >/dev/null 2>&1 || die 'workstation image pull failed'
   image_info=$(inspect_image) || die 'cannot inspect the pulled workstation image'
 fi
@@ -175,6 +210,45 @@ image_id=${BASH_REMATCH[1]}
 # project. Installers before v0.3.0 used pf-ws-<same hash>.
 project_hash=$(printf '%s' "$data_dir" | sha256sum)
 project=pf-station-${project_hash:0:24}
+
+# An absent --cpus or --memory keeps the limit of this project's station
+# container, so one changed with docker update survives a reinstall or an
+# upgrade (CPUs capped at the engine's); without one, 70 % of the server,
+# rounded down: CPUs at least 1, memory taken in whole MiB first and at least
+# 2048 MiB, as defaultResources in the client.
+nano_cpus=0 memory_bytes=0
+if [[ -z $cpus || -z $memory_mib ]]; then
+  stations=$("${docker_cli[@]}" ps -aq --filter "label=com.docker.compose.project=$project" \
+    --filter label=com.docker.compose.service=station 2>/dev/null) || die '无法列出现有的主机容器，读不到它的资源上限。'
+  if [[ -n $stations ]]; then
+    limits=$("${docker_cli[@]}" container inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' \
+      "${stations%%$'\n'*}" 2>/dev/null) || die '无法读取现有主机容器的资源上限。'
+    read -r nano_cpus memory_bytes <<< "$limits"
+    [[ $nano_cpus =~ ^[0-9]{1,18}$ && $memory_bytes =~ ^[0-9]{1,18}$ ]] || die '无法读取现有主机容器的资源上限。'
+  fi
+fi
+if [[ -z $cpus ]] && ((nano_cpus > 0)); then
+  # In hundredths of a CPU: Compose computes NanoCpus in float32 (22 CPUs
+  # become 22000001024), and the override must repeat the value it wrote.
+  centi_cpus=$(((nano_cpus + 5000000) / 10000000))
+  ((centi_cpus >= 1)) || centi_cpus=1
+  ((centi_cpus <= total_cpus * 100)) || centi_cpus=$((total_cpus * 100))
+  cpus=$((centi_cpus / 100))
+  if ((centi_cpus % 100)); then
+    printf -v fraction '%02d' $((centi_cpus % 100))
+    cpus+=.${fraction%0}
+  fi
+elif [[ -z $cpus ]]; then
+  cpus=$((total_cpus * 7 / 10))
+  ((cpus >= 1)) || cpus=1
+fi
+if [[ -z $memory_mib ]] && ((memory_bytes >= 1048576)); then
+  memory_mib=$((memory_bytes / 1048576))
+elif [[ -z $memory_mib ]]; then
+  memory_mib=$((total_memory_mib * 7 / 10))
+  ((memory_mib >= min_memory_mib)) || memory_mib=$min_memory_mib
+fi
+
 config=$data_dir/.pf-station
 [[ ! -L $config ]] || die 'installer directory must not be a symlink'
 mkdir -p -- "$config" 2>/dev/null || die 'cannot create the installer directory'
@@ -199,7 +273,11 @@ yaml_path() {
   printf "'%s'" "${value//\'/\'\'}"
 }
 {
-  printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    environment:'
+  printf '%s\n' 'services:' '  station:' '    platform: linux/amd64'
+  # Swap is capped with memory: no swap beyond the limit, so a host past it
+  # loses a process (README: 资源上限) instead of slowing down.
+  printf '    cpus: %s\n    mem_limit: %sm\n    memswap_limit: %sm\n' "$cpus" "$memory_mib" "$memory_mib"
+  printf '%s\n' '    environment:'
   printf '      PF_STATION_WORKSPACE_HOST: %s\n' "$(yaml_path "$workspace_dir")"
   if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$bind_ip" "$port"; fi
   printf '%s\n' '    volumes:'
@@ -232,6 +310,7 @@ compose() {
 PF_STATION_PASSWORD=config-check-only compose "$stage" config --quiet >/dev/null 2>&1 ||
   die 'Compose configuration rejected (requires Docker Compose v2)'
 if [[ $scheme == https ]] && ((offline == 0)); then
+  printf 'Pulling the HTTPS front (Caddy) if missing...\n'
   PF_STATION_PASSWORD=config-check-only compose "$stage" pull --policy missing caddy >/dev/null 2>&1 ||
     die 'HTTPS front image pull failed'
 fi
@@ -444,6 +523,7 @@ if ((${#old_volumes[@]})) && [[ ! -e $migrated ]]; then
     exit 1
   fi
   migrate check || die 'the migration check failed; nothing was changed'
+  printf 'Copying the old volumes into %s and %s (the old host stops meanwhile)...\n' "$station_dir" "$workspace_dir"
   listing ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station
   if ((${#listed[@]})); then
     "${docker_cli[@]}" stop --time 90 "${listed[@]}" >/dev/null 2>&1 || die 'cannot stop the old station for the migration'
@@ -535,6 +615,7 @@ if [[ $scheme == http ]]; then
     die 'cannot remove the previous HTTPS front'
 fi
 
+printf 'Starting the host (waiting up to 180 s for its health check)...\n'
 if ! PF_STATION_PASSWORD="$key" compose "$config" up -d --no-build --pull never --wait --wait-timeout 180 \
     "${services[@]}" >/dev/null 2>&1; then
   die "workstation startup failed (or timed out) in project $project; both directories were retained. Check the project in Docker and retry."
@@ -552,3 +633,6 @@ if [[ -e $migrated ]]; then
     printf 'The old volumes were kept. Once the host works, remove them: docker volume rm %s\n' "${kept[*]}"
   fi
 fi
+# Last line, for the SSH install's log: CPUs (with at most two decimals, only
+# when docker update set a fraction) and memory in MiB (also the swap cap).
+printf 'Resources: cpus=%s memory=%sm\n' "$cpus" "$memory_mib"

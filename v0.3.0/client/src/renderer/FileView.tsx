@@ -3,6 +3,7 @@ import { errorText } from '../shared/contract.ts';
 import { highlightLimits, useHighlightedCode, withinHighlightLimits } from './code-highlight.ts';
 import type { CodeLanguage } from './code-highlight.ts';
 import { fileKind, formatBytes, formatJson, sourceLanguage } from './file-types.ts';
+import { PictureFailure, PictureView, useSvgPicture } from './MarkdownDiagram.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import './code-highlight.css';
 import './file-view.css';
@@ -79,6 +80,23 @@ function ImageView({ name, mime, data, size }: { name: string; mime: string; dat
   </figure>;
 }
 
+/**
+ * An SVG file as the session's ```svg fences show one (MarkdownDiagram.tsx): sanitised, inline, in the theme's text
+ * colour; its source, under the reason, when it cannot be shown.
+ */
+function SvgFile({ name, text, size, language }: { name: string; text: string; size: number; language?: CodeLanguage }) {
+  const picture = useSvgPicture(text);
+  if (picture && 'failure' in picture) return <>
+    <PictureFailure picture={picture} className="file-view-note" />
+    <CodeBlock code={text} language={language} />
+  </>;
+  return <figure className="file-image">
+    <div className="file-image-frame">{picture ? <PictureView picture={picture} label={name} />
+      : <p className="file-view-note" role="status">正在渲染 SVG…</p>}</div>
+    <figcaption>{formatBytes(size)}</figcaption>
+  </figure>;
+}
+
 type Mode = 'preview' | 'source';
 
 function TextView({ path, text, truncated, size, mode }: { path: string; text: string; truncated: boolean; size: number; mode: Mode }) {
@@ -87,13 +105,7 @@ function TextView({ path, text, truncated, size, mode }: { path: string; text: s
   // A cut-off document is shown as source: rendering half a Markdown or JSON file would mislead.
   const rendered = mode === 'preview' && !truncated;
   if (kind === 'markdown' && rendered) return <div className="file-view-markdown"><SafeSessionMarkdown text={text} /></div>;
-  if (kind === 'svg' && rendered) {
-    // An SVG inside <img> runs no script and loads nothing; the CSP's img-src already allows data: URLs.
-    return <figure className="file-image">
-      <div className="file-image-frame"><img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`} alt={name} /></div>
-      <figcaption>{formatBytes(size)}</figcaption>
-    </figure>;
-  }
+  if (kind === 'svg' && rendered) return <SvgFile name={name} text={text} size={size} language={sourceLanguage(path)} />;
   if (kind === 'json' && rendered) {
     const formatted = formatJson(text);
     if (formatted === undefined) return <>

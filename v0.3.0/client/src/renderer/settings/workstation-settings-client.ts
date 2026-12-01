@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
-  SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier, SettingsValidation,
+  SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsPiExtensions, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier, SettingsValidation,
   SettingsViewProps } from './types.ts';
 
 /** `source` is the reply's own `source` field: 'pf' when the workstation passes a pf refusal on as is. */
@@ -103,7 +103,14 @@ async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
     throw new Error('主机未返回设置数据。');
   }
   if (row.canAddCells !== undefined && typeof row.canAddCells !== 'boolean') throw new Error('主机返回了无效的添加 AIHub 权限。');
-  return { ...row as SettingsSnapshot, harnessCatalogs, piAuthorizations };
+  return { ...row as SettingsSnapshot, harnessCatalogs, piAuthorizations, piExtensions: readPiExtensions(row.piExtensions) };
+}
+
+/** The Pi extensions' state; an unknown shape shows no state rather than a wrong one. */
+function readPiExtensions(value: unknown): SettingsPiExtensions | undefined {
+  const { state, reason } = object(value) ?? {};
+  if (state === 'enabled' || state === 'pending') return { state };
+  if (state === 'degraded' && nonempty(reason)) return { state, reason: reason.slice(0, 2000) };
 }
 
 function cellAddFailure(status: number) {
@@ -255,12 +262,13 @@ export async function saveWorkstationSessionDefault(input: SettingsHarnessChange
   return rows;
 }
 
-type DefaultsScope = { saveEpoch: number; saving: boolean };
+/** `saving`: the last save of this scope; the next one starts after it (the host applies them one at a time too). */
+type DefaultsScope = { saveEpoch: number; saving: Promise<void> };
 type SessionDefaultsLoad = { scope: DefaultsScope; revision: number; rows?: SettingsHarnessDefaults[]; error?: string };
 
 /** Pass a changed scope on reconnect. Load only while the browser is authenticated. */
 export function useWorkstationSessionDefaults(scope: string | undefined, active: boolean) {
-  const generation = useMemo<DefaultsScope | undefined>(() => scope ? { saveEpoch: 0, saving: false } : undefined, [scope]);
+  const generation = useMemo<DefaultsScope | undefined>(() => scope ? { saveEpoch: 0, saving: Promise.resolve() } : undefined, [scope]);
   const [load, setLoad] = useState<SessionDefaultsLoad>();
   const [revision, setRevision] = useState(0);
   const onRefreshSessionDefaults = useCallback(() => setRevision(value => value + 1), []);
@@ -286,13 +294,15 @@ export function useWorkstationSessionDefaults(scope: string | undefined, active:
   const current = generation && load?.scope === generation ? load : undefined;
   const loading = Boolean(active && generation && current?.revision !== revision);
   const onChangeHarnessDefault: SettingsViewProps['onChangeHarnessDefault'] = generation && current?.rows && !current.error && active && !loading ? async input => {
-    if (generation.saving) throw new Error('已有一项会话默认值正在保存。');
-    generation.saving = true;
-    try {
+    // Each default applies on change (settings/inline.tsx): one changed while another saves waits its turn instead of
+    // being refused, so a quick model-then-Effort change keeps both.
+    const save = generation.saving.then(async () => {
       const rows = await saveWorkstationSessionDefault(input);
       generation.saveEpoch++;
       setLoad(previous => previous?.scope === generation ? { ...previous, rows, error: undefined } : previous);
-    } finally { generation.saving = false; }
+    });
+    generation.saving = save.catch(() => undefined);
+    return save;
   } : undefined;
   return {
     harnessDefaults: current?.rows,

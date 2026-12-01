@@ -45,8 +45,18 @@ async function openHarnessSettings(page: Page) {
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
 }
 
-async function finish(page: Page, harness: 'pi' | 'claude', error?: string, version?: string) {
-  expect((await page.request.post('/__fixture/harness-finish', { data: { harness, error, version } })).ok()).toBe(true);
+async function finish(page: Page, harness: 'pi' | 'claude', error?: string, version?: string, detail?: string) {
+  expect((await page.request.post('/__fixture/harness-finish', { data: { harness, error, version, detail } })).ok()).toBe(true);
+}
+
+/** What 「复制详情」 copies: navigator.clipboard.writeText is recorded on the page. */
+async function recordCopies(page: Page) {
+  await page.evaluate(() => {
+    const copies: string[] = [];
+    (window as unknown as { copies: string[] }).copies = copies;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copies.push(text); } } });
+  });
+  return () => page.evaluate(() => (window as unknown as { copies: string[] }).copies);
 }
 
 test('discovers both harnesses after login and refreshes new-session availability after explicit independent installs', async ({ page }) => {
@@ -67,6 +77,16 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(pi.getByRole('button', { name: '初始化 Pi' })).toBeVisible();
   await expect(claude).toHaveCount(0);
   expect(await harnessCalls(page, 'POST')).toHaveLength(0);
+  // Entering the Harness page read the installs again, and so does the window or the settings dialog getting the focus
+  // back (an install made in a terminal shows up on return); moving the focus within the dialog reads nothing.
+  await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(2);
+  const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });
+  expect(await settingsDialog.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  await harnessButton(page, 'Claude Code').focus();
+  await harnessButton(page, 'Pi').focus();
+  await page.waitForTimeout(300);
+  expect(await harnessCalls(page, 'GET')).toHaveLength(2);
+  // Pi is not installed: 「检查安装状态」 is offered, and it reads again.
   const checkButton = pi.getByRole('button', { name: '检查安装状态', exact: true });
   const releaseCheck = Promise.withResolvers<void>();
   await page.route('**/api/harnesses', async route => {
@@ -77,17 +97,29 @@ test('discovers both harnesses after login and refreshes new-session availabilit
     await checkButton.click();
     await expect(pi.getByRole('button', { name: '正在检查…', exact: true })).toBeDisabled();
   } finally { releaseCheck.resolve(); }
-  await expect(pi.getByRole('alert')).toContainText('无法检查 Harness 安装状态');
+  await expect(pi.getByRole('alert')).toContainText('无法检查 Harness 安装状态，请重试。');
   await expect(pi.getByRole('status')).toHaveText('未安装');
-  await checkButton.click();
-  await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent('focus')));
+  await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(3);
   await expect(pi.getByRole('alert')).toHaveCount(0);
+  await settingsDialog.evaluate(dialog => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    dialog.querySelector<HTMLElement>('nav[aria-label="Harness 列表"] button')?.focus();
+  });
+  await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(4);
+  await checkButton.click();
+  await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(5);
   expect(await harnessCalls(page, 'POST')).toHaveLength(0);
   expect((await trace(page)).filter(call => call.pathname === '/api/agent/new')).toHaveLength(0);
 
   await pi.getByRole('button', { name: '初始化 Pi' }).click();
   await expect(pi.getByRole('status')).toHaveText('安装中…');
   await expect(pi.getByRole('button', { name: '初始化 Pi' })).toHaveCount(0);
+  // An install in progress polls by itself: no 「检查安装状态」; it says how long it has taken, by the host's start time.
+  await expect(checkButton).toHaveCount(0);
+  await expect(pi.locator('.pf-settings-elapsed')).toHaveText(/^正在安装… 已用 \d+ 秒$/);
+  const shown = Number(/\d+/.exec(await pi.locator('.pf-settings-elapsed').innerText())![0]);
+  await expect.poll(async () => Number(/\d+/.exec(await pi.locator('.pf-settings-elapsed').innerText())![0])).toBeGreaterThan(shown);
   await harnessButton(page, 'Claude Code').click();
   await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-pressed', 'true');
   await expect(pi).toHaveCount(0);
@@ -113,11 +145,24 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(harnessOption(page, 'pi')).toContainText('安装中…');
   await page.keyboard.press('Escape');
 
-  await finish(page, 'pi', 'Fixture installer failed');
+  // The host says which step failed and why, with the rest (redacted npm output) to copy.
+  const reason = 'npm install 失败（退出码 1）：code ETIMEDOUT。';
+  const detail = 'Step: npm install @earendil-works/pi-coding-agent@1.7.0\n--- npm 输出末尾 ---\nnpm error code ETIMEDOUT';
+  await finish(page, 'pi', reason, undefined, detail);
   await harnessChip(page).click();
   await expect(harnessOption(page, 'pi')).toContainText('安装失败');
   await page.getByRole('button', { name: '打开 Harness 设置', exact: true }).click();
-  await expect(pi.getByRole('alert')).toHaveText('Fixture installer failed');
+  await expect(pi.getByRole('status')).toHaveText('安装失败');
+  await expect(pi.getByRole('alert')).toHaveText(reason);
+  const copies = await recordCopies(page);
+  await pi.getByRole('button', { name: '复制详情', exact: true }).click();
+  await expect(pi.getByText('已复制', { exact: true })).toBeVisible();
+  expect(await copies()).toEqual([`${reason}\n${detail}`]);
+  // A failed install offers 「检查安装状态」 again, which reads the installs.
+  const reads = (await harnessCalls(page, 'GET')).length;
+  await checkButton.click();
+  await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(reads + 1);
+  await expect(pi.getByRole('alert')).toHaveText(reason);
   expect(await harnessCalls(page, 'POST')).toHaveLength(2);
   await pi.getByRole('button', { name: '重试安装 Pi' }).click();
   await expect.poll(async () => (await harnessCalls(page, 'POST')).map(call => call.harness)).toEqual(['pi', 'claude', 'pi']);
@@ -163,6 +208,60 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   await expect(claude.getByRole('status')).toHaveText('已安装 · 2.0.0');
 });
 
+test('chooses the host\'s npm registry: npmmirror by default, the official one, or an https address of the owner\'s', async ({ page }) => {
+  await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' } } } });
+  await page.goto('/');
+  await signIn(page);
+  await openHarnessSettings(page);
+  const pi = installation(page, 'pi');
+  const choice = pi.getByRole('combobox', { name: 'npm 源', exact: true });
+  const current = pi.locator('.pf-settings-npm-registry > p.pf-settings-muted');
+  const posts = async () => (await trace(page)).filter(call => call.pathname === '/api/harnesses' && call.method === 'POST').length;
+  await expect(choice).toHaveValue('npmmirror');
+  await expect(choice.locator('option:checked')).toHaveText('npmmirror 国内镜像（默认）');
+  await expect(current).toContainText('当前：https://registry.npmmirror.com/');
+  await choice.selectOption('npmjs');
+  await expect(current).toContainText('当前：https://registry.npmjs.org/');
+  expect(await posts()).toBe(1);
+  // One choice for the host: Claude Code shows the same.
+  await harnessButton(page, 'Claude Code').click();
+  await expect(installation(page, 'claude').getByRole('combobox', { name: 'npm 源', exact: true })).toHaveValue('npmjs');
+  await harnessButton(page, 'Pi').click();
+
+  // A custom address must be https; the page says so before asking the host, and the host's normalized root is shown.
+  // It is edited in place: Enter saves it, a refusal stays under it in red. Picking it saves nothing yet, so no check shows.
+  const saved = pi.locator('.pf-settings-npm-registry').getByRole('status', { name: '已保存' });
+  await expect(saved).toHaveCount(0);
+  await choice.selectOption('custom');
+  await page.waitForTimeout(300);
+  await expect(saved).toHaveCount(0);
+  const address = pi.getByLabel('自定义 npm 源地址', { exact: true });
+  await address.fill('http://npm.example.test/');
+  await address.press('Enter');
+  await expect(pi.getByRole('alert')).toHaveText('请填写 https 开头的 npm 源地址（不含用户名和密码）。');
+  expect(await posts()).toBe(1);
+  // The host refuses credentials in it, with its reason.
+  await address.fill('https://user:pw@npm.example.test/');
+  await address.press('Enter');
+  await expect(pi.getByRole('alert')).toHaveText('请填写 https 开头的 npm 源地址（不含用户名和密码）。');
+  expect(await posts()).toBe(2);
+  await expect(current).toContainText('当前：https://registry.npmjs.org/');
+  await address.fill('https://npm.example.test/repository/npm?x=1');
+  await address.press('Enter');
+  await expect(current).toContainText('当前：https://npm.example.test/repository/npm/');
+  await expect(pi.getByRole('alert')).toHaveCount(0);
+  await expect(choice).toHaveValue('custom');
+  await expect(address).toHaveValue('https://npm.example.test/repository/npm/');
+  // The choice is the host's: a new page reads it back.
+  await page.reload();
+  await openHarnessSettings(page);
+  await expect(choice).toHaveValue('custom');
+  await expect(address).toHaveValue('https://npm.example.test/repository/npm/');
+  await choice.selectOption('npmmirror');
+  await expect(current).toContainText('当前：https://registry.npmmirror.com/');
+  await expect(address).toHaveCount(0);
+});
+
 test('keeps session creation available when an update fails and the old version is still usable', async ({ page }) => {
   await page.request.post('/__fixture/reset', { data: { empty: true, harnesses: {
     pi: { state: 'ready', version: '1.0.0' },
@@ -174,10 +273,14 @@ test('keeps session creation available when an update fails and the old version 
   const update = pi.getByRole('button', { name: '更新', exact: true });
   await update.click();
   await expect.poll(async () => (await harnessCalls(page, 'POST')).length).toBe(1);
-  await finish(page, 'pi', 'Fixture update failed');
+  const reason = '装好的 Pi 运行「pi --offline --version」超过 5 秒没有结束。';
+  await finish(page, 'pi', reason, undefined, '步骤：版本检查（期望 1.1.0）\n命令：~/.local/bin/pi --offline --version');
   await expect(pi.getByRole('status')).toHaveText('已安装 · 1.0.0');
-  await expect(pi.getByRole('alert')).toContainText('更新失败，当前版本仍可用。');
-  await expect(pi.getByRole('alert')).toContainText('Fixture update failed');
+  await expect(pi.getByRole('alert')).toHaveText('更新失败，当前版本仍可用。');
+  await expect(pi.locator('.pf-settings-failure')).toContainText(reason);
+  const copies = await recordCopies(page);
+  await pi.getByRole('button', { name: '复制详情', exact: true }).click();
+  expect(await copies()).toEqual([`${reason}\n步骤：版本检查（期望 1.1.0）\n命令：~/.local/bin/pi --offline --version`]);
   await expect(pi.getByRole('button', { name: '重试安装 Pi' })).toHaveCount(0);
   await expect(update).toBeEnabled();
   await page.getByRole('button', { name: '完成', exact: true }).click();

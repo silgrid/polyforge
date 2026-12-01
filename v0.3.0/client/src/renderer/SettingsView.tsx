@@ -2,14 +2,17 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ClaudeLogin } from './settings/ClaudeLogin.tsx';
 import { SettingsFeedbackContext } from './settings/feedback.tsx';
 import type { SettingsFeedback } from './settings/feedback.tsx';
+import { SettingsGitHub } from './settings/SettingsGitHub.tsx';
 import { SettingsModels } from './settings/SettingsModels.tsx';
 import { SettingsPolyforge } from './settings/SettingsPolyforge.tsx';
 import type { PolyforgeTab } from './settings/SettingsPolyforge.tsx';
+import { SettingsShell } from './settings/SettingsShell.tsx';
 import { SettingsTiers } from './settings/SettingsTiers.tsx';
 import { SettingsWorkstations } from './settings/SettingsWorkstations.tsx';
 import type { SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './settings/types.ts';
 import { hideRules, maxRecentDays, recentDays } from './session-filter.ts';
-import { Button, choices, Empty, Icon, PageHead, Row, SectionHead, Select, Switch, useSettingsAction } from './settings/ui.tsx';
+import { InlineField, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './settings/inline.tsx';
+import { Button, choices, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './settings/ui.tsx';
 import { useResolvedTheme } from './ui/theme.ts';
 import './settings-view.css';
 
@@ -22,8 +25,8 @@ const categories = [
   ['tiers', '能力档', 'flow'], ['polyforge', 'Polyforge', 'grid'],
 ] as const;
 const generalSections = [
-  ['appearance', '外观', 'moon'], ['preferences', '使用偏好', 'settings'],
-  ['workstation', '主机', 'computer'], ['onboarding', '入门与演示', 'spark'],
+  ['appearance', '外观', 'moon'], ['preferences', '使用偏好', 'settings'], ['shell', 'Shell', 'terminal'],
+  ['workstation', '主机', 'computer'], ['github', 'GitHub', 'link'], ['onboarding', '入门与演示', 'spark'],
 ] as const;
 
 type Category = typeof categories[number][0];
@@ -39,16 +42,17 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
   const [page, setPage] = useState<Category>(initialPage === 'models' ? 'models' :
-    initialPage === 'cells' || initialPage === 'workflow' || initialPage === 'workspaces' ? 'polyforge' : 'general');
+    initialPage === 'cells' || initialPage === 'projects' || initialPage === 'workflow' || initialPage === 'workspaces' ? 'polyforge' : 'general');
   const [general, setGeneral] = useState<GeneralSection>(initialPage === 'workstation' ? 'workstation' : 'appearance');
-  const [polyTab, setPolyTab] = useState<PolyforgeTab>(initialPage === 'workflow' || initialPage === 'workspaces' ? initialPage : 'cells');
+  const [polyTab, setPolyTab] = useState<PolyforgeTab>(initialPage === 'projects' || initialPage === 'workflow' || initialPage === 'workspaces' ? initialPage : 'cells');
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const navigated = useRef(false);
   const [message, setMessage] = useState('');
   const feedback = useMemo<SettingsFeedback>(() => ({ notify: setMessage }), []);
-  const stationScope = page === 'general' && general === 'workstation';
+  // 主机 and GitHub act on the shown host only (each host signs in to GitHub on its own).
+  const stationScope = page === 'general' && (general === 'workstation' || general === 'github');
   const clientScope = page === 'account' || (page === 'general' && !stationScope);
   const workstationName = workstation ? (workstation.local && workstation.name !== '本机' ? `本机 · ${workstation.name}` : workstation.name) : '未连接';
 
@@ -105,7 +109,7 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
         </div>}
         <SettingsFeedbackContext value={feedback}>
         <section className="pf-settings-harness-page" aria-label="Harness 设置" hidden={page !== 'models'} key={`${workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled || props.claudeLoginTransport)}`}>
-          <SettingsModels props={props} claudePanel={onAuthenticated => <ClaudeLogin active={page === 'models'}
+          <SettingsModels props={props} active={page === 'models'} claudePanel={onAuthenticated => <ClaudeLogin active={page === 'models'}
             enabled={Boolean(props.claudeLoginEnabled || props.claudeLoginTransport)} transport={props.claudeLoginTransport}
             onAuthenticated={onAuthenticated} />} />
         </section>
@@ -145,80 +149,80 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
 
 const px = (values: readonly string[]) => values.map(value => ({ value, label: `${value} px` }));
 
-/** The sidebar's session filter; edits apply at once (see ../session-filter.ts). */
+const daysProblem = (value: string) =>
+  /^\d+$/.test(value) && recentDays(Number(value)) !== undefined ? undefined : `请填写 0–${maxRecentDays} 的整数天数。`;
+
+/** The sidebar's session filter, each value saved in place (see ../session-filter.ts). */
 function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: (patch: Partial<SettingsSessionFilter>) => void }) {
-  // The text keeps blank lines while typing; the saved rules drop them.
-  const [rules, setRules] = useState(() => filter.hideRules.join('\n'));
-  const [days, setDays] = useState(String(filter.recentDays));
-  const daysValue = /^\d+$/.test(days.trim()) ? Number(days.trim()) : NaN;
-  const daysValid = Number.isSafeInteger(daysValue) && daysValue >= 0 && daysValue <= maxRecentDays;
   return <>
-    <label className="pf-settings-row pf-settings-filter-rules">
-      <span>隐藏规则<small>每行一个关键词，名称或首条消息含该词的会话不在侧栏列出（不分大小写）。</small></span>
-      <textarea rows={4} value={rules} spellCheck={false} disabled={!onChange} placeholder="例如 Execute the pinned skill entry"
-        onChange={event => { setRules(event.target.value); onChange?.({ hideRules: hideRules(event.target.value.split('\n')) }); }} />
-    </label>
-    <Row label="显示已过滤的会话" description="仍列出被隐藏规则命中的会话。"><Switch checked={filter.showFiltered}
-      onChange={onChange && (showFiltered => onChange({ showFiltered }))} /></Row>
-    <Row label="只显示最近 N 天" description={`按最近活动时间，0–${maxRecentDays}，0 为不限；打开中的会话始终列出。`}>
-      <input className="pf-settings-days" type="number" min={0} max={maxRecentDays} step={1} value={days} disabled={!onChange}
-        aria-invalid={!daysValid || undefined} onChange={event => {
-          setDays(event.target.value);
-          const value = recentDays(Number(event.target.value.trim() || NaN));
-          if (value !== undefined && /^\d+$/.test(event.target.value.trim())) onChange?.({ recentDays: value });
-        }} onBlur={() => setDays(String(filter.recentDays))} />
-    </Row>
-    {!daysValid && <p className="pf-settings-error" role="alert">请填写 0–{maxRecentDays} 的整数天数。</p>}
+    <InlineField label="隐藏规则" multiline mono value={filter.hideRules.join('\n')} placeholder="例如 Execute the pinned skill entry"
+      description="每行一个关键词（Shift+Enter 换行），名称或首条消息含该词的会话不在侧栏列出（不分大小写）。"
+      onSave={onChange && (value => onChange({ hideRules: hideRules(value.split('\n')) }))} />
+    <InlineSwitch label="显示已过滤的会话" description="仍列出被隐藏规则命中的会话。" checked={filter.showFiltered}
+      onChange={onChange && (showFiltered => onChange({ showFiltered }))} />
+    <InlineField label="只显示最近 N 天" description={`按最近活动时间，0–${maxRecentDays}，0 为不限；打开中的会话始终列出。`}
+      value={String(filter.recentDays)} inputMode="numeric" validate={daysProblem}
+      onSave={onChange && (value => onChange({ recentDays: Number(value) }))} />
   </>;
 }
 const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '平铺']]);
 const shortcuts = choices([['enter', 'Enter'], ['modifier', 'Ctrl / ⌘ + Enter']]);
 const themeChoices = [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const;
+type ThemeChoice = NonNullable<SettingsPreferences['theme']>;
+
+/** 主题 as swatches, applied on change; a refusal goes back to the saved theme and says why. */
+function ThemeOptions({ value, onChange }: { value?: ThemeChoice; onChange?: (theme: ThemeChoice) => void | Promise<void> }) {
+  const theme = useInstant(value, onChange && ((next?: ThemeChoice) => onChange(next ?? 'system')));
+  return <fieldset className="pf-settings-theme-options" disabled={!theme.enabled}>
+    <legend>主题<InlineStatus phase={theme.phase} /></legend>
+    {themeChoices.map(([choice, label]) => <label key={choice}>
+      <input className="pf-settings-sr" type="radio" name="pf-settings-theme" checked={theme.value === choice}
+        onChange={() => theme.change(choice)} />
+      <span className="pf-settings-theme-swatch" data-swatch={choice} aria-hidden="true"><span><i /><i /><i /></span></span>
+      <span>{label}</span>
+    </label>)}
+    {theme.error && <p className="pf-settings-error pf-inline-error" role="alert">{theme.error}</p>}
+  </fieldset>;
+}
 
 function General({ props, section }: { props: SettingsViewProps; section: GeneralSection }) {
   const { preferences: prefs, onChangePreferences, onOpenOnboarding } = props;
   const action = useSettingsAction();
-  // Controls stay enabled while a change saves, so a switch keeps keyboard focus; run drops a second change meanwhile.
-  const change = onChangePreferences && ((patch: Partial<SettingsPreferences>) => void action.run(() => onChangePreferences(patch)));
+  // Each control applies on change and shows its own refusal.
+  const save = onChangePreferences && ((patch: Partial<SettingsPreferences>) => onChangePreferences(patch));
   const display = section === 'appearance' || section === 'preferences';
   return <>
     {section === 'appearance' && <>
-      <fieldset className="pf-settings-theme-options" disabled={!change}>
-        <legend>主题</legend>
-        {themeChoices.map(([theme, label]) => <label key={theme}>
-          <input className="pf-settings-sr" type="radio" name="pf-settings-theme" checked={prefs?.theme === theme}
-            onChange={() => change?.({ theme })} />
-          <span className="pf-settings-theme-swatch" data-swatch={theme} aria-hidden="true"><span><i /><i /><i /></span></span>
-          <span>{label}</span>
-        </label>)}
-      </fieldset>
+      <ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} />
       <section className="pf-settings-group">
         <SectionHead title="字体与排版" />
-        <Row label="对话字号"><Select value={prefs?.chatFontSize} options={px(['14', '16', '18', '20'])}
-          onChange={change && prefs?.chatFontSize !== undefined ? value => change({ chatFontSize: value as SettingsPreferences['chatFontSize'] }) : undefined} /></Row>
-        <Row label="会话宽度"><Select value={prefs?.chatContentWidth} options={widths}
-          onChange={change && prefs?.chatContentWidth !== undefined ? value => change({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }) : undefined} /></Row>
+        <InlineSelect label="对话字号" value={prefs?.chatFontSize} options={px(['14', '16', '18', '20'])}
+          onChange={save && prefs?.chatFontSize !== undefined ? value => save({ chatFontSize: value as SettingsPreferences['chatFontSize'] }) : undefined} />
+        <InlineSelect label="会话宽度" value={prefs?.chatContentWidth} options={widths}
+          onChange={save && prefs?.chatContentWidth !== undefined ? value => save({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }) : undefined} />
       </section>
     </>}
     {section === 'preferences' && <>
       <SectionHead title="对话" />
-      <Row label="发送快捷键"><Select value={prefs?.chatSendKey} options={shortcuts}
-        onChange={change && prefs?.chatSendKey !== undefined ? value => change({ chatSendKey: value as SettingsPreferences['chatSendKey'] }) : undefined} /></Row>
-      <Row label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。"><Select value={prefs?.paneMinWidth} options={px(['280', '320', '380', '440', '640'])}
-        onChange={change && prefs?.paneMinWidth !== undefined ? value => change({ paneMinWidth: value as SettingsPreferences['paneMinWidth'] }) : undefined} /></Row>
+      <InlineSelect label="发送快捷键" value={prefs?.chatSendKey} options={shortcuts}
+        onChange={save && prefs?.chatSendKey !== undefined ? value => save({ chatSendKey: value as SettingsPreferences['chatSendKey'] }) : undefined} />
+      <InlineSelect label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" value={prefs?.paneMinWidth} options={px(['280', '320', '380', '440', '640'])}
+        onChange={save && prefs?.paneMinWidth !== undefined ? value => save({ paneMinWidth: value as SettingsPreferences['paneMinWidth'] }) : undefined} />
       <section className="pf-settings-group"><SectionHead title="侧栏" />
-        <Row label="紧凑列表" description="缩小行高，一屏显示更多。"><Switch checked={prefs?.compact ?? false}
-          onChange={change && prefs?.compact !== undefined ? compact => change({ compact }) : undefined} /></Row>
+        <InlineSwitch label="紧凑列表" description="缩小行高，一屏显示更多。" checked={prefs?.compact ?? false}
+          onChange={save && prefs?.compact !== undefined ? compact => save({ compact }) : undefined} />
         {props.sessionFilter && <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />}
       </section>
       <section className="pf-settings-group"><SectionHead title="通知" />
         {/* Browsers offer system notifications only in a secure context: not over plain HTTP elsewhere than loopback. */}
-        <Row label="接收权限与工单问题提醒" description={window.isSecureContext ? undefined : 'HTTP 主机不支持系统通知。'}>
-          <Switch checked={window.isSecureContext && (prefs?.notifications ?? false)} onChange={change && window.isSecureContext &&
-            prefs?.notifications !== undefined ? notifications => change({ notifications }) : undefined} /></Row>
+        <InlineSwitch label="接收权限与工单问题提醒" description={window.isSecureContext ? undefined : 'HTTP 主机不支持系统通知。'}
+          checked={window.isSecureContext && (prefs?.notifications ?? false)} onChange={save && window.isSecureContext &&
+            prefs?.notifications !== undefined ? notifications => save({ notifications }) : undefined} />
       </section>
     </>}
+    {section === 'shell' && <SettingsShell props={props} />}
     {section === 'workstation' && <SettingsWorkstations props={props} />}
+    {section === 'github' && <SettingsGitHub enabled={Boolean(props.workstation?.connected)} />}
     {section === 'onboarding' && <>
       <SectionHead title="入门与演示" />
       <div className="pf-settings-row"><span>首次使用<small>从连接主机到打开第一个会话。</small></span>

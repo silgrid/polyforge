@@ -82,6 +82,27 @@ async function installRuntime(resources: string, userData: string, signal: Abort
 
 export type Runtime = { dockerPath: string; endpoint: string };
 
+/** The bundled kiri executable; the daemon it spawns runs as `<this path> daemon`. */
+export function bundledEngine(userData: string) {
+  return join(userData, 'kiri-runtime', appName, engine);
+}
+
+/**
+ * What the Kiri VM runs with now: `docker info` NCPU (the VM's CPUs) and MemTotal (the guest's, in MiB; 0 while the
+ * VM sleeps). Undefined when Kiri does not answer.
+ */
+export async function engineResources(runtime: Runtime, env: NodeJS.ProcessEnv,
+  signal?: AbortSignal): Promise<{ cpus: number; memoryMiB: number } | undefined> {
+  try {
+    const { stdout } = await execute(runtime.dockerPath, ['--context', 'kiri', 'info', '--format', '{{.NCPU}} {{.MemTotal}}'], {
+      env, signal, timeout: 10_000, maxBuffer: 8192,
+    });
+    const match = /^(\d+) (\d+)$/.exec(stdout.trim());
+    if (!match || Number(match[1]) < 1) return undefined;
+    return { cpus: Number(match[1]), memoryMiB: Math.floor(Number(match[2]) / (1024 * 1024)) };
+  } catch { return undefined; }
+}
+
 export async function readyRuntime(resources: string, userData: string, home: string,
   env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<Runtime> {
   const bundle = await installRuntime(resources, userData, signal);

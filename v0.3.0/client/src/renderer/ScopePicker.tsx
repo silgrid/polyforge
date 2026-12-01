@@ -76,12 +76,13 @@ async function readIndex(signal: AbortSignal): Promise<Index> {
   if (!Array.isArray(workspaces) || (unavailable !== undefined && typeof unavailable !== 'string')) {
     throw new Error('主机返回了无效的工作空间列表。');
   }
-  const list = workspaces.map(value => {
-    const { path, name, bindings } = record(value);
+  // A disabled workspace (停用) is hidden from every picker until it is enabled again.
+  const list = workspaces.flatMap(value => {
+    const { path, name, bindings, disabled } = record(value);
     if (typeof path !== 'string' || !path.startsWith('/') || typeof name !== 'string' || !name.trim() || !Array.isArray(bindings)) {
       throw new Error('主机返回了无效的工作空间列表。');
     }
-    return { path, name, bindings: bindings.map(binding) };
+    return disabled === true ? [] : [{ path, name, bindings: bindings.map(binding) }];
   });
   return { workspaces: list, ...(unavailable !== undefined ? { unavailable } : {}) };
 }

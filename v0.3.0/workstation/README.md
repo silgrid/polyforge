@@ -41,8 +41,46 @@ unset ws_key
 | `--key KEY` 或 `--key-stdin` | 主机登录密钥。手动执行时用 `--key-stdin` 读取一行，避免进入 shell 历史和进程参数。 |
 | `--version vX.Y.Z` 或 `--image REF` | `--version` 选择默认仓库的版本标签（含 `-dev.N`、`-gmi.N`）。`--image` 接受带显式标签或 `@sha256:…` 的引用。优先使用本地镜像，并按解析出的镜像 ID 启动。 |
 | `--offline` | 只用本机缓存的镜像。HTTPS 还需要缓存 `compose.linux.yaml` 固定的 Caddy 镜像。 |
+| `--cpus N` | 主机容器的 CPU 上限，整数核，1 到服务器核数。不传时见下文「资源上限」。 |
+| `--memory MIB` | 主机容器的内存上限，单位 MiB，也可写 `6144m`、`6g`；不小于 `2048` MiB，不超过服务器内存。不传时见下文「资源上限」。 |
 
 `--mount` 已删除，出现时安装器报错并指向下文「迁移」。
+
+### 资源上限
+
+安装器把 CPU 和内存上限写进 `install.override.yaml` 的 station 段（`cpus`、`mem_limit`、`memswap_limit`）。服务器的核数和内存总量取自 `docker info`（`NCPU`、`MemTotal`，后者与 `/proc/meminfo` 的 MemTotal 相同）。`--cpus`、`--memory` 各自独立，没有传的那一项按顺序取：
+
+1. 本数据目录的主机容器已有上限（例如装好后用 `docker update` 调过）时，沿用现值，重装和升级都不会把它冲掉。CPU 按 0.01 核取整，超过服务器核数时按核数。
+2. 否则取服务器的 70%，向下取整：CPU 至少 1 核；内存先换算成整 MiB 再乘 0.7，至少 `2048` MiB（服务器内存不足 2048 MiB 时，这个上限实际不起作用）。
+
+内存是硬上限，swap 上限与它相同，容器不会额外使用 swap。容器内存用满时，内核会结束容器内占用内存最多的进程，通常是正在运行的会话（Harness 进程），这一轮随之中断。上限设得太低时会话会反复被结束，此时调高内存。
+
+参数不合法或超出服务器总量时，安装器在改动任何东西之前退出，并输出中文原因，例如 `install-workstation: CPU 上限须为 1 到 8 之间的整数。`。安装成功时最后一行是 `Resources: cpus=N memory=Mm`（`M` 单位为 MiB）。
+
+装好后调整不用重装，立即生效、不重启容器。`--memory-swap` 要与 `--memory` 取相同的值：
+
+```bash
+station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)
+docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
+```
+
+之后不带参数重装时沿用这组值。因为配置变了，这次重装会按这组值重建一次容器。
+
+### SSH 自动安装
+
+Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。第一期必须以 root 登录。
+
+1. 预检：root、Linux amd64、Docker 与 Compose v2、端口、磁盘、两个目录等。服务器没有 Docker 时，用户确认后由应用用官方脚本安装。
+2. 安装：服务器下载安装包，应用以 `--key-stdin` 把密钥经 SSH 通道的 stdin 交给本安装器。对话框里填写的 CPU、内存上限作为 `--cpus`、`--memory` 传入，不填时按上一节的规则取值。
+3. 完成：应用实时显示安装日志，成功后自动添加并打开这台主机。
+
+应用按以下约定读取安装器的输出：
+
+- 进度行：`Pulling image …`、`Pulling the HTTPS front …`、`Copying the old volumes …`、`Starting the host …`；
+- 成功时：`Workstation available at <origin>/app/`，最后一行是 `Resources:`；
+- 失败时：非零退出，最后一条 `install-workstation: <原因>`。
+
+对话框里的「手动安装」仍然生成上文「Linux 安装」开头那样的命令，可复制到服务器上运行。
 
 ### 两个目录
 
@@ -87,8 +125,8 @@ office.example.com {
 ### 重装、停机与故障
 
 - Compose 项目名为 `pf-station-` 加 `--data-dir` 规范路径的 SHA-256 前 24 位。用同一个 `--data-dir` 重跑会复用项目和两个目录，只重建配置有变化的容器；移动或改名数据目录会得到新项目。安装器用目录锁拒绝并发安装。
-- 安装配置在 `<data-dir>/.pf-station/`（`0700`），包括 `compose.linux.yaml`、`Caddyfile.linux` 和生成的 `install.override.yaml`（端口、两个目录的绑定和 `PF_STATION_WORKSPACE_HOST`，均为 `0600`），不含密钥。密钥经容器环境传入，能查看容器配置的用户可以读取它。
-- 安装器在 `/api/web-auth` 健康检查通过后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑。从 HTTPS 改为 HTTP 时先移除 Caddy 容器，保留其 CA 卷。
+- 安装配置在 `<data-dir>/.pf-station/`（`0700`），包括 `compose.linux.yaml`、`Caddyfile.linux` 和生成的 `install.override.yaml`（端口、两个目录的绑定、`PF_STATION_WORKSPACE_HOST` 和资源上限，均为 `0600`），不含密钥。密钥经容器环境传入，能查看容器配置的用户可以读取它。
+- 安装器在 `/api/web-auth` 健康检查通过后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行，最后一行是 `Resources:`。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑。从 HTTPS 改为 HTTP 时先移除 Caddy 容器，保留其 CA 卷。
 - 停机用 `docker stop`（`stop_grace_period` 为 90 秒），恢复时重跑安装命令。备份时保存两个目录（数据目录含密钥）和 Caddy 的 CA 卷。
 
 ```bash
@@ -159,7 +197,7 @@ WORKSTATION_TEST_REAL_COMPOSE=1 ./test-install-workstation.sh
 ./smoke-local.sh --http-remote polyforge-workstation-kiri:amd64
 ```
 
-第一条用记录命令的 Docker 替身，无需 Docker daemon；替身按挂载把安装器的辅助容器换成宿主机路径直接执行。覆盖生成的 override（两个绑定、`PF_STATION_WORKSPACE_HOST`）、origin（HTTP 任意地址、`80`/`443` 省略端口、`--bind`）、各类拒绝（路径规则、目录重叠、`--mount`、非 UID `1000` 的非空工作空间目录）、两个目录的属主、重跑、故障路径和旧安装清理；以 root 运行时还覆盖卷迁移（绑定前检、重名、空间不足、复制校验、中断续做、幂等重跑、旧卷保留）。第二条另用本机 Compose 渲染配置。后三条在本机 Docker 上用缓存的 `linux/amd64` 镜像安装，检查 `/app/`、登录、跨源拒绝、`HOME`、两个目录（属主、双向读写、`PF_STATION_WORKSPACE_HOST`、数据目录上的套接字）、Bundle 检查、重复安装不替换容器和重建后数据保留；HTTPS 还检查 Caddy CA 与端口发布。`--http-remote` 用非回环主机名走 HTTP（`--bind 127.0.0.1`），需要接受任意地址 HTTP 的主机服务。测试使用独立项目、临时目录和回环端口，结束后清理。可用 `TMPDIR` 指定临时目录，`SMOKE_PORT` 指定端口。
+第一条用记录命令的 Docker 替身，无需 Docker daemon；替身按挂载把安装器的辅助容器换成宿主机路径直接执行。覆盖生成的 override（两个绑定、`PF_STATION_WORKSPACE_HOST`、资源上限）、origin（HTTP 任意地址、`80`/`443` 省略端口、`--bind`）、各类拒绝（路径规则、目录重叠、`--mount`、非 UID `1000` 的非空工作空间目录、`--cpus`/`--memory` 的格式与范围）、资源上限（70% 默认值与取整、给定值与单位、沿用容器现值）、两个目录的属主、重跑、故障路径和旧安装清理；以 root 运行时还覆盖卷迁移（绑定前检、重名、空间不足、复制校验、中断续做、幂等重跑、旧卷保留）。第二条另用本机 Compose 渲染配置。后三条在本机 Docker 上用缓存的 `linux/amd64` 镜像安装，检查 `/app/`、登录、跨源拒绝、`HOME`、两个目录（属主、双向读写、`PF_STATION_WORKSPACE_HOST`、数据目录上的套接字）、Bundle 检查、重复安装不替换容器和重建后数据保留，以及容器 `HostConfig` 的 `NanoCpus`、`Memory`、`MemorySwap`（默认 70%、`docker update` 后重装沿用、给定值）；HTTPS 还检查 Caddy CA 与端口发布。`--http-remote` 用非回环主机名走 HTTP（`--bind 127.0.0.1`），需要接受任意地址 HTTP 的主机服务。测试使用独立项目、临时目录和回环端口，结束后清理。可用 `TMPDIR` 指定临时目录，`SMOKE_PORT` 指定端口。绑定源按 Docker 守护进程看到的路径解析，在容器里运行冒烟、守护进程看不到本机 `/tmp` 时，`TMPDIR` 要指向两边共享的目录。
 
 ### 安装包
 

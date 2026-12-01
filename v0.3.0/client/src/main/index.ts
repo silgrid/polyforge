@@ -9,7 +9,7 @@ import {
   WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { ConnectResult, LauncherWorkstation, LocalStartStep } from '../launcher/bridge.ts';
-import { CLIENT_WORKSTATIONS, releasesUrl } from '../shared/client-app-bridge.ts';
+import { CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
@@ -25,7 +25,8 @@ import { finishUpdate, LOCAL_UPDATE_PENDING, LOCAL_UPDATE_PHASE, LOCAL_UPDATE_RE
 import type { LocalUpdatePhase, LocalUpdateResult } from '../shared/local-workstation-bridge.ts';
 import { confirmLocalUpdate, TERMINALS_PATH } from './local-terminals.ts';
 import { LocalWorkstation } from './local-workstation.ts';
-import { registerLocalIpc } from './local-ipc.ts';
+import { registerLocalIpc, signInLocal } from './local-ipc.ts';
+import { registerRemoteInstall } from './remote-install.ts';
 import { authFailure, failureStatus, netRequest, probe, signIn } from './remote-auth.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
@@ -243,17 +244,6 @@ function signInRemote(origin: string, name: string, key: string, reuse: boolean)
   });
 }
 
-/**
- * Signs in to the local host and stores the login in `profile`, the local window's memory-only partition, unless
- * `wanted()` has turned false meanwhile. Resolves whether it stored the login.
- */
-async function signInLocal(profile: Electron.Session, wanted: () => boolean) {
-  const value = await local.sessionToken();
-  if (!wanted()) return false;
-  await profile.cookies.set({ url: LOCAL_ORIGIN, name: 'pi_web_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
-  return true;
-}
-
 // ---- Host windows ----
 
 function refreshUpdateMenu() {
@@ -379,8 +369,9 @@ function createHostWindow(id: WorkstationId, origin: string): HostWindow {
   };
 
   contents.setWindowOpenHandler(({ url }) => {
-    // The version popover links to the public release notes; nothing else leaves the app.
-    if (url === releasesUrl) void shell.openExternal(url);
+    // The version popover links to the public release notes and 设置 → GitHub to GitHub's device-code page; nothing else
+    // leaves the app.
+    if (url === releasesUrl || url === githubDeviceUrl) void shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('will-frame-navigate', event => {
@@ -511,7 +502,7 @@ function openLocalWindow(): HostWindow {
   const wanted = () => !quitting && opening.get(LOCAL_ID) === host;
   void (async () => {
     await profile.setProxy({ mode: 'direct' });
-    if (!wanted() || !await signInLocal(profile, wanted)) return;
+    if (!wanted() || !await signInLocal(local, profile, wanted)) return;
     const loaded = await loadHost(host);
     if (!wanted()) return;
     if (loaded.ok) present(host);
@@ -853,7 +844,7 @@ async function signInAgain(host: HostWindow): Promise<WorkstationResult> {
   const contents = host.window.webContents;
   if (host.id === LOCAL_ID) {
     try {
-      if (!local.running || !await signInLocal(contents.session, () => allHosts().includes(host))) return busyFailure();
+      if (!local.running || !await signInLocal(local, contents.session, () => allHosts().includes(host))) return busyFailure();
     } catch {
       return { ok: false, code: 'unreachable', message: failText.offline(TERM.local) };
     }
@@ -888,6 +879,8 @@ function installerSourceOnce(): Promise<InstallerSource | null> {
   return installer;
 }
 
+// The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost.
+const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, saved: () => remotes.list(), addHost, updateHost });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
   probeStale();
   return workstationRows(host.id);
@@ -929,6 +922,7 @@ handlePage(CLIENT_WORKSTATIONS.remove, true, async (_host, id): Promise<Workstat
   if (row.id === currentId) return { ok: false, code: 'busy', message: failText.removeCurrent };
   if (!await remotes.remove(row.id)) return notFound();
   forget(row);
+  void remoteInstall.forget(row.id);
   announce();
   return { ok: true };
 });
@@ -1014,7 +1008,7 @@ async function updateLocalWorkstation() {
     // login, and its login answers only once the service is ready.
     const stale = () => quitting || ownedWindow !== current || !local.running;
     try {
-      if (!await retryUntil(() => signInLocal(contents.session, () => !stale()), stale) || stale()) return;
+      if (!await retryUntil(() => signInLocal(local, contents.session, () => !stale()), stale) || stale()) return;
     } catch {
       showSettings('本机服务重启后无法登录。请重试。');
       return;

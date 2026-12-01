@@ -10,12 +10,15 @@ import { usePullRefresh } from './pull-refresh.ts';
 import { checkAttachmentLimits, FileGlyph, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
+import type { MessageLook } from './SessionTools.tsx';
 import { SessionRunningList } from './SessionRunningList.tsx';
+import { SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { runningWork } from './session-running.ts';
 import { modelDisplay } from './model-label.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { SessionModelControls } from './SessionModelControls.tsx';
 import type { HarnessChoice } from './SessionModelControls.tsx';
+import type { ModelRef } from '../shared/harness-options.ts';
 import { useSessionOptions } from './useSessionOptions.ts';
 import { fileKind, previewSessionFile, sentAttachments, uploadSessionFile } from './session-upload.ts';
 import type { FilePreview, SentAttachment } from './session-upload.ts';
@@ -145,7 +148,7 @@ type ReadingPosition = { follow: boolean; top: number; anchor?: { key: string; o
 const readingPositions = new Map<string, ReadingPosition>();
 
 export function SessionView({ transport, session, connection, onSettled, composer, updateComposer, onFork, fork, onForgetFork,
-  sendKey = 'enter', location, harnessChoice, onManageConnections }: {
+  sendKey = 'enter', location, harnessChoice, onManageConnections, readOnly }: {
   transport: Transport; session: Session; connection: Connection; onSettled: () => void;
   composer: ComposerState; updateComposer: (update: (current: ComposerState) => ComposerState) => void;
   /** 「新会话」 from the user message of history row `entryId`; App opens the new session in a new tab. */
@@ -158,12 +161,20 @@ export function SessionView({ transport, session, connection, onSettled, compose
   /** Offered in the composer until the session has its first message. */
   harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
+  /**
+   * A deleted workspace's session (pass it archived): read-only history. `onContinue` starts a new session with a draft
+   * that carries this one's gist (「另起新会话继续」).
+   */
+  readOnly?: { workspace: string; onContinue?: (draft: string) => void };
 }) {
   const { id } = session;
   const { key } = connection;
   const unavailable = runtimeCapability(session.harness, connection.claude);
   const [history, setHistory] = useState<History>(empty);
   const [live, setLive] = useState<Message[]>([]);
+  // The order live messages and calls reached this page: the turn in progress shows them interleaved as they happened.
+  const arrival = useRef(0);
+  const arrivals = useRef(new WeakMap<Message, number>());
   const [blocks, setBlocks] = useState<Record<number, string>>({});
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
@@ -187,6 +198,8 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const [background, setBackground] = useState<{ id: string; label: string }[]>([]);
   // Background work still running (Claude's background Bash and Monitor, the Pi extensions' tasks), for the running list.
   const [tasks, setTasks] = useState<BackgroundTask[]>([]);
+  // The Pi background work whose detail drawer is open; it follows the task's reports, its end included.
+  const [detail, setDetail] = useState<BackgroundTask>();
   // A tool card the running list asked to show: the fold that holds it opens, then the card is opened and brought into view.
   const [reveal, setReveal] = useState<{ key: string }>();
   const [error, setError] = useState('');
@@ -440,6 +453,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
         case 'background': {
           const { task } = event;
           setTasks(items => [...items.filter(item => item.taskId !== task.taskId), ...task.status === 'running' ? [task] : []]);
+          setDetail(open => open?.taskId === task.taskId ? task : open);
           break;
         }
         case 'dialog':
@@ -467,6 +481,8 @@ export function SessionView({ transport, session, connection, onSettled, compose
           ++serial;
           report({ running: true, awaiting: false });
           void sync(false);
+          // A turn that background work woke starts with its notice row (store.ts), which no live event carries.
+          void readHistory();
           break;
         case 'snapshot': setBlocks(event.blocks); break;
         case 'delta':
@@ -475,9 +491,14 @@ export function SessionView({ transport, session, connection, onSettled, compose
         case 'text-end': setBlocks(parts => ({ ...parts, [event.index]: event.text })); break;
         case 'message':
           if (event.message.role === 'assistant') setBlocks({});
+          arrivals.current.set(event.message, ++arrival.current);
           setLive(messages => [...messages, event.message]);
           break;
-        case 'tool': dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now() } : event); break;
+        case 'tool': {
+          const seq = ++arrival.current;
+          dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
+          break;
+        }
         case 'queue':
           setQueue({ steeringCount: event.steeringCount, followUpCount: event.followUpCount, steering: event.steering ?? [], followUp: event.followUp ?? [] });
           break;
@@ -792,25 +813,31 @@ export function SessionView({ transport, session, connection, onSettled, compose
     </div>
   </div>;
 
-  // pi-web shows an assistant message's time on the last one of its turn, and not on the reply still streaming.
-  const turnEnds = new Set(messages.flatMap((message, index) =>
-    message.role === 'assistant' && messages[index + 1]?.role !== 'assistant' && !(index === messages.length - 1 && streamed) ? [message] : []));
   const actionsLocked = !canFork || forkPhase === 'submitting';
 
-  function renderMessage(message: Message, index: number) {
+  function renderMessage(message: Message, index: number, { switched, final }: MessageLook) {
     const key = messageKey(message, index);
     const entryId = message.entryId;
     const user = message.role === 'user' && entryId !== undefined && !unavailable && !session.archived;
-    return <MessageRow key={key} value={message} harness={harness} messageKey={key} sessionId={canUpload ? id : undefined}
-      model={message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined}
+    return <MessageRow key={key} value={message} messageKey={key} sessionId={canUpload ? id : undefined}
+      switchedTo={switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
-      showTime={turnEnds.has(message)}
+      final={final}
       edit={user ? { editing: editing === entryId, disabled: actionsLocked || sending, start: () => editFrom(message), cancel: cancelEdit } : undefined}
       fork={user && onFork ? { busy: fork?.phase === 'submitting' && fork.entryId === entryId, disabled: actionsLocked || Boolean(fork),
         start: () => {
           setError('');
           onFork(entryId).catch(failure => setError(errorText(failure)));
         } } : undefined} />;
+  }
+
+  /** A turn's head (design panes.js <strong>${harness}</strong>), with its model: 「pi · glm-5.3」. */
+  function renderHead(model?: ModelRef) {
+    const shown = model && modelDisplay(catalogModels, model);
+    return <div className="session-turn-head">
+      <span className="session-avatar" aria-hidden="true"><SessionIcon name="spark" /></span>
+      <h2>{harness}{shown && <span className="session-model-name" title={shown.title}> · {shown.name}</span>}</h2>
+    </div>;
   }
 
   function jumpToTurn(key: string, targetId: string) {
@@ -873,14 +900,10 @@ export function SessionView({ transport, session, connection, onSettled, compose
             : !messages.length && !streamed && (history.tools.length || history.hasMore
               ? <p className="history-note">暂无文本消息</p>
               : <p className="session-empty-note">开启一段新对话。</p>)}
-          <SessionTools runs={tools} history={history} live={live} renderMessage={renderMessage}
-            streamed={streamed ? <MessageRow key="streamed" value={{ role: 'assistant', text: streamed }} harness={harness} streaming onError={setError}
-              model={runtimeModel && modelDisplay(catalogModels, runtimeModel)} /> : undefined}
+          <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
+            streamed={streamed ? <MessageRow key="streamed" value={{ role: 'assistant', text: streamed }} streaming onError={setError} /> : undefined}
+            runtimeModel={runtimeModel} working={working}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key} />
-          {working && <div className="session-working" role="status">
-            <span className="session-avatar" aria-hidden="true"><SessionIcon name="spark" /></span>
-            <span>正在处理</span><span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>
-          </div>}
         </div>
       </section>
       {turns.length > 0 && <nav ref={rail} className="session-turn-rail" aria-label="会话轮次" onKeyDown={event => {
@@ -905,7 +928,8 @@ export function SessionView({ transport, session, connection, onSettled, compose
     </div>
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">
-        <SessionRunningList items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })} />
+        <SessionRunningList items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
+          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} />
         {status.running && queueTotal > 0 && <div className="session-queue" role="status">
           <strong>等待投递 {queueTotal} 条</strong>
           <p>{[queue.steeringCount ? `立即引导 · ${queue.steeringCount}` : '', queue.followUpCount ? `排队后续 · ${queue.followUpCount}` : ''].filter(Boolean).join('　')}</p>
@@ -931,7 +955,11 @@ export function SessionView({ transport, session, connection, onSettled, compose
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在 Pi Web 查看或在此停止。</p>}
         {unavailable && <p className="muted">{unavailable}</p>}
-        {session.archived && <p className="muted">已归档会话不可发送消息。</p>}
+        {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
+          工作空间「{readOnly.workspace}」已删除，此会话只读：可以查看、复制消息，或另起新会话继续。
+          {readOnly.onContinue && <button type="button" className="session-link" disabled={loading}
+            onClick={() => readOnly.onContinue!(continuation(session, readOnly.workspace, messages))}>另起新会话继续</button>}
+        </div> : <p className="muted">已归档会话不可发送消息。</p>)}
       </div>
       <div className="session-meta">
         <span className="session-location">
@@ -1001,6 +1029,10 @@ export function SessionView({ transport, session, connection, onSettled, compose
         </>}
       </form>}
     </div></div>
+    {detail && <SessionRunningDetail key={detail.taskId} transport={transport} connectionKey={key} sessionId={id} task={detail}
+      args={detail.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.find(run => run.key === detail.toolKey)
+        ?? history.tools.find(tool => tool.key === detail.toolKey))?.args : undefined}
+      onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
   </main>;
 }
 
@@ -1336,6 +1368,17 @@ function excerpt(text: string, limit: number) {
   return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : characters.join('');
 }
 
+/** The draft a new session continues a read-only one with: its title and gist (first and latest request, latest reply). */
+function continuation(session: Session, workspace: string, messages: readonly Message[]): string {
+  const first = messages.find(message => message.role === 'user' && message.text.trim());
+  const latest = messages.findLast(message => message.role === 'user' && message.text.trim());
+  const reply = messages.findLast(message => message.role === 'assistant' && message.text.trim());
+  return [`继续之前的会话「${session.title}」（工作空间「${workspace}」已删除，原会话只读）。要点：`,
+    ...first ? [`起始请求：${excerpt(sentAttachments(first.text).text, 400)}`] : [],
+    ...latest && latest !== first ? [`最新请求：${excerpt(sentAttachments(latest.text).text, 400)}`] : [],
+    ...reply ? [`最近回复：${excerpt(reply.text, 800)}`] : [], ''].join('\n');
+}
+
 function SessionSummary({ id, open, messages, history, cwd, location }: {
   id: string; open: boolean; messages: Message[]; history: History; cwd: string; location?: SessionLocation;
 }) {
@@ -1393,16 +1436,19 @@ function AttachmentRecord({ attachment, sessionId }: { attachment: SentAttachmen
   </details>;
 }
 
-function MessageRow({ value, harness, model, targetId, selected, onError, streaming = false, messageKey, sessionId, showTime, edit, fork }: {
-  value: Message; harness: string; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
-  /** A reply's model, shown after the harness: 「pi · glm-5.3」. */
-  model?: { name: string; title: string };
+function MessageRow({ value, switchedTo, targetId, selected, onError, streaming = false, messageKey, sessionId, final = false, edit, fork }: {
+  value: Message; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
+  /** A reply continues its turn under the turn's head; one written by another model than the reply before it names it. */
+  switchedTo?: { name: string; title: string };
   /** Identifies the row when a tab restores its reading position. */
   messageKey?: string;
   /** Set when attachment previews can be read from this connection. */
   sessionId?: string;
-  /** An assistant message shows its time when it ends its turn; a user message always does. */
-  showTime?: boolean;
+  /**
+   * A reply that answers its ended turn keeps its actions row under it, with its time (pi-web: the time on the last reply
+   * of a turn); the replies before it, and those of a turn still running, float 复制 at their top right instead.
+   */
+  final?: boolean;
   /** 「从此处编辑」 for a user message in the history. */
   edit?: { editing: boolean; disabled: boolean; start: () => void; cancel: () => void };
   /** 「新会话」 for a user message in the history. */
@@ -1422,17 +1468,16 @@ function MessageRow({ value, harness, model, targetId, selected, onError, stream
       setCopied(true);
     } catch { onError('复制失败，请手动复制。'); }
   }
-  // pi-web's message actions: 复制 · 从此处编辑 · 新会话 · time under a prompt; 复制 · time under a reply.
-  const time = value.timestamp !== undefined && (!assistant || showTime) && !streaming
+  // pi-web's message actions: 复制 · 从此处编辑 · 新会话 · time under a prompt; 复制 · time under a turn's answer.
+  const time = value.timestamp !== undefined && (!assistant || final) && !streaming
     ? <time dateTime={new Date(value.timestamp).toISOString()}>{messageTime.format(value.timestamp)}</time> : null;
   const canCopy = !streaming && Boolean(value.text.trim());
   return <article className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
     data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit?.editing || undefined}
-    tabIndex={targetId ? -1 : undefined}>
-    {assistant && <span className="session-avatar" aria-hidden="true"><SessionIcon name="spark" /></span>}
+    data-intermediate={assistant && !final || undefined} tabIndex={targetId ? -1 : undefined}>
     {(assistant || sent?.text) && <div className="session-message-body">
-      <h2 className={assistant ? undefined : 'session-sr-only'}>{assistant ? harness : '你'}
-        {assistant && model && <span className="session-model-name" title={model.title}> · {model.name}</span>}</h2>
+      {!assistant && <h2 className="session-sr-only">你</h2>}
+      {switchedTo && <p className="session-model-switch" title={switchedTo.title}>改用 <span className="session-model-name">{switchedTo.name}</span></p>}
       {assistant ? <SafeSessionMarkdown text={value.text} streaming={streaming} /> : <p className="session-message-text">{sent?.text}</p>}
     </div>}
     {sent && sent.attachments.length > 0 && <ul className="session-attachment-records" aria-label="消息附件">

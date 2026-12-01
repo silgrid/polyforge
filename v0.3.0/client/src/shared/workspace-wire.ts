@@ -1,10 +1,12 @@
 // Reads the workstation's workspace replies (/api/workspaces…, wave2 plan §2) into the
 // shapes of ./workspaces.ts and ./contract.ts. Anything that does not match is refused
 // whole: the shell then shows a read error instead of a partial workspace list.
-import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceRemoval } from './contract.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceDeleted } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
 import { record } from './wire.ts';
-import type { Binding, BindingError, CellRef, InitResult, Workspace, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from './workspaces.ts';
+import type {
+  Binding, BindingConflict, BindingError, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex,
+} from './workspaces.ts';
 
 const invalid = () => new Error('主机返回了无效的工作空间数据。');
 const text = (value: unknown, max = 2000) => typeof value === 'string' ? value.slice(0, max) : '';
@@ -37,9 +39,9 @@ function binding(value: unknown): Binding {
 }
 
 export function workspace(value: unknown): Workspace {
-  const { path, name, bindings } = record(value);
-  if (!validWorkspacePath(path) || !validName(name)) throw invalid();
-  return { path, name, bindings: list(bindings, binding) };
+  const { path, name, bindings, disabled } = record(value);
+  if (!validWorkspacePath(path) || !validName(name) || (disabled !== undefined && disabled !== true)) throw invalid();
+  return { path, name, bindings: list(bindings, binding), ...(disabled ? { disabled } : {}) };
 }
 
 function cell(value: unknown): CellRef {
@@ -100,14 +102,27 @@ export function workspaceAdded(value: unknown): WorkspaceAdded {
   return { workspace: workspace(row.workspace), init: list(row.init, initResult), ...(errors.length ? { bindingErrors: errors } : {}) };
 }
 
-/** A 409 from DELETE /api/workspaces names the Cells that still map the directory, or those whose config it cannot read. */
-export function workspaceRemoval(status: number, value: unknown): WorkspaceRemoval | undefined {
+/** GET /api/workspaces/delete: the plan a delete's confirmation shows. */
+export function workspaceDeletePlan(value: unknown): WorkspaceDeletePlan {
   const row = record(value);
-  if (status === 200) return row.removed === true ? { kind: 'removed' } : undefined;
-  if (status !== 409) return;
-  const named = (list: unknown): list is string[] => Array.isArray(list) && list.length > 0 && list.every(validProfile);
-  if (named(row.profiles)) return { kind: 'mapped', error: text(row.error), profiles: row.profiles };
-  if (named(row.unreadable)) return { kind: 'unreadable', error: text(row.error), profiles: row.unreadable };
+  const count = (item: unknown) => typeof item === 'number' && Number.isSafeInteger(item) && item >= 0;
+  const expect = record(row.expect);
+  if (!validWorkspacePath(row.path) || !validName(row.name) || !count(row.sessions) || !count(row.capsules) ||
+      !Object.entries(expect).every(([profile, hash]) => validProfile(profile) && typeof hash === 'string' && hash.length <= 128)) throw invalid();
+  return { path: row.path, name: row.name, bindings: list(row.bindings, binding), expect: expect as Record<string, string>,
+    sessions: row.sessions as number, capsules: row.capsules as number, blockers: list(row.blockers, item => text(item) || '未知原因') };
+}
+
+export function workspaceDeleted(value: unknown): WorkspaceDeleted {
+  const row = record(value);
+  if (row.deleted !== true || typeof row.sessions !== 'number' || !Number.isSafeInteger(row.sessions) || row.sessions < 0) throw invalid();
+  return { deleted: true, sessions: row.sessions };
+}
+
+function conflict(value: unknown): BindingConflict {
+  const { profile, project, path, name } = record(value);
+  if (!validProfile(profile) || !validProjectName(project) || !validWorkspacePath(path) || (name !== null && !validName(name))) throw invalid();
+  return { profile, project, path, name };
 }
 
 export function projectCandidates(value: unknown): ProjectCandidates {
@@ -127,7 +142,10 @@ export function projectCandidates(value: unknown): ProjectCandidates {
 /** PUT /api/workspaces/binding: 200 saved, 422 a failed project check (nothing written), 409 pf or the workstation refused the write. */
 export function bindingResult(status: number, value: unknown): BindingResult | undefined {
   const row = record(value);
-  if (status === 200) return { kind: 'saved', workspace: workspace(row.workspace), init: row.init === null ? null : initResult(row.init) };
+  if (status === 200) {
+    return { kind: 'saved', workspace: workspace(row.workspace), init: row.init === null ? null : initResult(row.init),
+      configHash: typeof row.configHash === 'string' && row.configHash.length <= 128 ? row.configHash : null };
+  }
   if (status === 422 && Array.isArray(row.projects)) {
     const projects = row.projects.map(item => {
       const { name, ok } = record(item);
@@ -138,7 +156,8 @@ export function bindingResult(status: number, value: unknown): BindingResult | u
   }
   if (status === 409) {
     const code = text(row.code, 32);
+    const conflicts = row.conflicts === undefined ? [] : list(row.conflicts, conflict);
     return { kind: 'conflict', error: text(row.error), ...(code ? { code } : {}), ...(row.source === 'pf' ? { source: 'pf' as const } : {}),
-      ...(validProfile(row.cell) ? { cell: row.cell } : {}) };
+      ...(conflicts.length ? { conflicts } : {}) };
   }
 }

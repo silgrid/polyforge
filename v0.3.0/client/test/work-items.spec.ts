@@ -1,12 +1,17 @@
-// carries: v0.3.0/client/src/renderer/WorkItemsView.tsx, v0.3.0/client/src/renderer/work-items-view.css, v0.3.0/client/src/renderer/WorkStepPreview.tsx, v0.3.0/client/src/renderer/work-step-preview.css, v0.3.0/client/src/renderer/JobsPane.tsx, v0.3.0/client/src/renderer/JobAnswer.tsx, v0.3.0/client/src/renderer/jobs-pane.css, v0.3.0/client/src/renderer/MemoryView.tsx, v0.3.0/client/src/renderer/memory-view.css, v0.3.0/client/src/renderer/ScopePicker.tsx, v0.3.0/client/src/renderer/scope-picker.css
+// carries: v0.3.0/client/src/renderer/WorkItemsView.tsx, v0.3.0/client/src/renderer/work-items-view.css, v0.3.0/client/src/renderer/WorkStepPreview.tsx, v0.3.0/client/src/renderer/work-step-preview.css, v0.3.0/client/src/renderer/JobsPane.tsx, v0.3.0/client/src/renderer/JobAnswer.tsx, v0.3.0/client/src/renderer/jobs-pane.css, v0.3.0/client/src/renderer/MemoryView.tsx, v0.3.0/client/src/renderer/memory-view.css, v0.3.0/client/src/renderer/ScopePicker.tsx, v0.3.0/client/src/renderer/scope-picker.css, v0.3.0/client/src/renderer/ReadFailure.tsx, v0.3.0/client/src/renderer/read-failure.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { join } from 'node:path';
 import { viteHarness } from './vite-harness.ts';
 
-const items = [
-  { id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'awaiting_owner', profile: 'public', bundle_name: 'develop',
-    currentStep: 'review', updatedAt: new Date(Date.now() - 120_000).toISOString() },
+// The host's list rows (workstation/service/work-items.ts): the AIHub's status, and `awaiting` for a job on this host waiting
+// for the owner's answer (no AIHub status says so).
+type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
+  awaiting?: true; currentStep?: string; readonly updatedAt?: string };
+const items: ListRow[] = [
+  { id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', awaiting: true, profile: 'public', bundle_name: 'develop',
+    // Two minutes before each read, not before the file loaded: a slow run must still show 「2分钟前」.
+    currentStep: 'review', get updatedAt() { return new Date(Date.now() - 120_000).toISOString(); } },
   { id: 'wi_280', slug: 'polyforge#280', project: 'polyforge', goal: '自动应用步骤能力档', status: 'running', profile: 'public' },
   { id: 'wi_285', slug: 'sandbox#285', project: 'sandbox', goal: '干净环境部署验证', status: 'wrapped', profile: 'lab' },
   { id: 'wi_284', slug: 'sandbox#284', project: 'sandbox', goal: '核对附件交付', status: 'queued', profile: 'lab' },
@@ -65,8 +70,19 @@ test.beforeAll(async ({}, testInfo) => {
 });
 test.afterAll(async () => { await vite?.close(); });
 
+/** The host's status views (work-items.ts viewStatuses): the unfinished statuses by default. */
+const unfinished = ['queued', 'running', 'paused', 'blocked'];
+const inView = (view: string, row: ListRow) => view === 'all' || (view === 'active' ? unfinished.includes(row.status)
+  : view === 'awaiting' ? row.awaiting === true : row.status === view);
+/** `count` more queued work items of public·polyforge, newest first, after the four above. */
+const extraRows = (count: number): ListRow[] => Array.from({ length: count }, (_, index) => ({
+  id: `wi_${1000 - index}`, slug: `polyforge#${1000 - index}`, project: 'polyforge', goal: `批量工单 ${1000 - index}`, status: 'queued', profile: 'public',
+}));
+
 async function mock(page: Page, options: {
   failList?: boolean; tasksUnavailable?: boolean; partialList?: boolean;
+  /** More queued rows to page through, `pageSize` (default 50) a page; `failPage`: the page at this offset fails once. */
+  more?: number; pageSize?: number; failPage?: number;
   answer?: 'ack' | 'lost' | 'refused'; answerRefusal?: string; unbound?: boolean; longDetail?: boolean; missingCurrentStep?: boolean;
   overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; pane?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
@@ -74,7 +90,10 @@ async function mock(page: Page, options: {
   const requests: string[] = [];
   const answers: unknown[] = [];
   const overrides: unknown[] = [];
-  const queue = [...items];
+  const queue = [...items, ...extraRows(options.more ?? 0)];
+  const pageSize = options.pageSize ?? 50;
+  let failPage = options.failPage;
+  let pageGate: Promise<void> | undefined;
   const created: unknown[] = [];
   const transcripts: string[] = [];
   const timeline = [...reviewTranscript];
@@ -197,10 +216,19 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/polyforge/work-items') {
       if (failList) { failList = false; return send({}, 503); }
+      // The host's pages: the view's rows of the scope, `pageSize` at a time, `nextCursor` naming the next one.
+      const view = searchParams.get('status') ?? 'active';
+      const listed = queue.filter(row => inScope(searchParams, row) && inView(view, row) && (!options.partialList || row.profile === 'public'));
+      const from = Number(searchParams.get('cursor')?.slice(1) ?? 0);
+      if (from) await pageGate;
+      if (from && from === failPage) {
+        failPage = undefined;
+        return send({ items: [], pairs: [], unavailable: '无法读取工单。', reason: 'public·polyforge：pf 未在 65 秒内返回。', detail: 'public·polyforge' });
+      }
+      const next = from + pageSize < listed.length ? { nextCursor: `p${from + pageSize}` } : {};
       // One pair unreadable: the others' rows come with the failure named.
-      if (options.partialList) return send({ items: queue.filter(row => inScope(searchParams, row) && row.profile === 'public'), pairs: [],
-        unavailable: '无法读取 lab · sandbox 的工单。' });
-      return send({ items: queue.filter(row => inScope(searchParams, row)), pairs: [] });
+      if (options.partialList) return send({ items: listed.slice(from, from + pageSize), pairs: [], ...next, unavailable: '无法读取 lab · sandbox 的工单。' });
+      return send({ items: listed.slice(from, from + pageSize), pairs: [], ...next });
     }
     if (pathname === '/api/polyforge/tasks') return send(options.tasksUnavailable
       ? { tasks: [], unavailable: '无法读取任务。' } : { tasks: tasks.filter(row => inScope(searchParams, row)), pairs: [] });
@@ -232,7 +260,8 @@ async function mock(page: Page, options: {
       return memory ? send({ memory }) : send({}, 404);
     }
     if (pathname.startsWith('/api/polyforge/work-items/')) {
-      const row = queue.find(item => item.id === id);
+      // The host reads a work item by its wi_ ID or its slug.
+      const row = queue.find(item => item.id === id || item.slug === id);
       return row && row.profile === searchParams.get('profile') && inScope(searchParams, row)
         ? send({ item: { ...row, content: options.longDetail ? longBody : '工单正文由主机返回。' } }) : send({}, 404);
     }
@@ -257,6 +286,10 @@ async function mock(page: Page, options: {
     transcriptRunning = false;
   }, startSync() {
     syncStarted = true;
+  }, holdPages() {
+    let release!: () => void;
+    pageGate = new Promise(resolve => { release = resolve; });
+    return () => { pageGate = undefined; release(); };
   } };
 }
 
@@ -279,7 +312,8 @@ async function noOverflow(page: Page, selector: string) {
 test('工单按编号、状态、项目筛选，并从历史步骤打开运行工单', async ({ page }, testInfo) => {
   const { requests } = await mock(page);
   await page.goto(url);
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  // 进行中 (the default) lists the unfinished work items: #285 has wrapped.
+  await expect(list(page).getByRole('button')).toHaveCount(3);
   await expect(detail(page)).toContainText('从左侧选择一张工单。');
   await page.screenshot({ path: testInfo.outputPath('client-work-queue-1440x980.png') });
   await page.getByRole('group', { name: '工单状态' }).getByRole('button', { name: '已完成' }).click();
@@ -313,7 +347,10 @@ test('工单按编号、状态、项目筛选，并从历史步骤打开运行�
   await page.screenshot({ path: testInfo.outputPath('client-work-item-history-1440x980.png') });
   await detail(page).getByRole('button', { name: '打开运行工单' }).click();
   await expect(page.getByLabel('打开的运行工单')).toHaveText('wi_286');
-  expect(requests).toEqual([`GET /api/polyforge/work-items${scoped()}`, `GET /api/polyforge/work-items${scoped({ profile: 'public', project: 'polyforge' })}`,
+  // Each segment is its own list on the host: 已完成 the wrapped ones, 等待答复 the jobs waiting for an answer.
+  expect(requests).toEqual([`GET /api/polyforge/work-items${scoped()}`, `GET /api/polyforge/work-items${scoped({ status: 'wrapped' })}`,
+    `GET /api/polyforge/work-items${scoped({ profile: 'public', project: 'polyforge', status: 'wrapped' })}`,
+    `GET /api/polyforge/work-items${scoped({ profile: 'public', project: 'polyforge', status: 'awaiting' })}`,
     `GET /api/polyforge/work-items/wi_286?${new URLSearchParams({ profile: 'public', workspace: home })}`, `GET /api/polyforge/watch${cell('wi_286')}`,
     `GET /api/polyforge/override${cell('wi_286')}`, 'GET /api/settings']);
   await page.getByRole('button', { name: '返回会话' }).click();
@@ -333,9 +370,9 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   expect(listRect.x).toBe(249);
   expect(listRect.width).toBeCloseTo(440.75, 1);
   expect(detailRect.x).toBeCloseTo(703.75, 1);
-  // The filter row heads the list column right under the page heading (design work-tasks: 203); the detail column starts
-  // level with it, the list under it.
-  expect(toolbarRect.y).toBeCloseTo(203, 0);
+  // The filter row heads the list column right under the page heading (design work-tasks: 203 under its 44px toolbar,
+  // 201 under the 42px one since dev.23); the detail column starts level with it, the list under it.
+  expect(toolbarRect.y).toBeCloseTo(201, 0);
   expect(toolbarRect.x).toBe(listRect.x);
   expect(detailRect.y).toBe(toolbarRect.y);
   expect(listRect.y - toolbarRect.y).toBe(46);
@@ -359,7 +396,7 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   expect(requests.some(request => request.includes('/watch'))).toBe(false);
   await subpage(page, '工单').click();
   await expect(pairPicker(page)).toHaveValue(pairKey('lab', 'sandbox'));
-  await expect(list(page).getByRole('button')).toHaveCount(2);
+  await expect(list(page).getByRole('button')).toHaveCount(1);
 });
 
 test('移动工单列表、未配置状态和空执行快照', async ({ page }, testInfo) => {
@@ -371,15 +408,15 @@ test('移动工单列表、未配置状态和空执行快照', async ({ page }, 
   await page.goto(url);
   await expect(page.getByRole('alert')).toContainText('HTTP 503');
   await page.getByRole('button', { name: '重试' }).click();
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  await expect(list(page).getByRole('button')).toHaveCount(3);
   await expect(detail(page)).toBeHidden();
   await noOverflow(page, '.work-workspace');
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath('client-phone-work-items-390x844.png') });
-  await list(page).getByRole('button', { name: /#285/ }).click();
+  await list(page).getByRole('button', { name: /#284/ }).click();
   await expect(detail(page)).toContainText('暂无执行步骤');
   await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toHaveCount(0);
-  expect(requests).toContain(`GET /api/polyforge/watch${cell('wi_285', 'lab')}`);
+  expect(requests).toContain(`GET /api/polyforge/watch${cell('wi_284', 'lab')}`);
   await subpage(page, '任务').click();
   await expect(page.getByText('无法读取任务。')).toBeVisible();
   await expect(list(page, '任务')).toHaveCount(0);
@@ -420,10 +457,11 @@ for (const { device, width, height } of [
     await expect(input).toHaveCount(0);
     await expect(item.getByText('审查进度')).toBeVisible();
     expect(answers).toEqual([{ wi: 'wi_286', profile: 'public', text }]);
-    const afterCards = requests.slice(requests.lastIndexOf('GET /api/polyforge/cards'));
+    const afterCards = () => requests.slice(requests.lastIndexOf('GET /api/polyforge/cards'));
     // The workstation preflight reads cards and the watch; the refreshed detail then reads its dispatch settings again.
     // The answer goes through the connection without a workspace; the page's own reads carry its workspace.
-    expect(afterCards).toEqual(['GET /api/polyforge/cards', 'GET /api/polyforge/watch?wi=wi_286&profile=public',
+    // The dispatch settings are read after the receipt shows, so a slow run may not have asked for them yet.
+    await expect.poll(afterCards).toEqual(['GET /api/polyforge/cards', 'GET /api/polyforge/watch?wi=wi_286&profile=public',
       'POST /api/polyforge/answer', `GET /api/polyforge/watch${cell('wi_286')}`, `GET /api/polyforge/override${cell('wi_286')}`]);
   });
 }
@@ -600,8 +638,9 @@ test('记忆在 1440 与 2200 维持设计列宽，并在窄屏堆叠', async ({
     expect(left.x).toBeCloseTo(x, 1);
     expect(left.width).toBeCloseTo(leftWidth, 1);
     expect(right.width).toBeCloseTo(rightWidth, 1);
-    // The scope dropdown ends the search row: the detail starts under the heading (design memory: 134).
-    expect(right.y).toBeCloseTo(134, 0);
+    // The scope dropdown ends the search row: the detail starts under the heading (design memory: 134 under its 44px
+    // toolbar, 132 under the 42px one since dev.23).
+    expect(right.y).toBeCloseTo(132, 0);
     expect(left.y - right.y).toBe(46);
     expect(right.x - left.x - left.width).toBe(14);
     expect(right.height).toBe(230);
@@ -859,7 +898,7 @@ test('工单链接只执行一次：再进工单页不会重选，也不清掉�
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
   await page.getByRole('button', { name: '返回会话' }).click();
   await page.getByRole('button', { name: '工单入口' }).click();
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  await expect(list(page).getByRole('button')).toHaveCount(3);
   await page.getByRole('group', { name: '工单状态' }).getByRole('button', { name: '运行中' }).click();
   await expect(list(page).getByRole('button')).toHaveCount(1);
   await expect(detail(page)).toContainText('从左侧选择一张工单。');
@@ -978,7 +1017,7 @@ test('选中的工单行悬停时保持选中样式', async ({ page }) => {
   await mock(page);
   await page.goto(url);
   const rows = list(page).getByRole('button');
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(3);
   const background = (locator: Locator) => locator.evaluate(element => getComputedStyle(element).backgroundColor);
   const [current, other] = [rows.nth(1), rows.nth(2)];
   await current.click();
@@ -1008,7 +1047,7 @@ async function filterRow(page: Page, task: boolean) {
 test('筛选条只在列表栏上方：范围下拉与搜索框同排、搜索框占满余宽，状态分段另起一行；详情栏与之顶齐，窄屏不横向溢出', async ({ page }, testInfo) => {
   await mock(page);
   await page.goto(url);
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  await expect(list(page).getByRole('button')).toHaveCount(3);
   // The dropdown reads in the short dotted form, its unfiltered choice included, and is only as wide as its selection.
   await expect(pairPicker(page).locator('option')).toHaveText(['AIHub.项目', 'public.polyforge', 'lab.sandbox']);
   await expect(pairPicker(page).locator('option:checked')).toHaveText('AIHub.项目');
@@ -1017,7 +1056,7 @@ test('筛选条只在列表栏上方：范围下拉与搜索框同排、搜索�
   await pairPicker(page).selectOption({ label: 'public.polyforge' });
   await expect.poll(async () => (await pairPicker(page).boundingBox())!.width).toBeGreaterThan(allWidth);
   await pairPicker(page).selectOption({ label: 'AIHub.项目' });
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  await expect(list(page).getByRole('button')).toHaveCount(3);
 
   for (const task of [false, true]) {
     if (task) {
@@ -1069,7 +1108,7 @@ test('筛选条只在列表栏上方：范围下拉与搜索框同排、搜索�
 test('工作空间与 AIHub·项目筛选决定工单与任务的读取范围', async ({ page }) => {
   const { requests } = await mock(page);
   await page.goto(url);
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  await expect(list(page).getByRole('button')).toHaveCount(3);
   await expect(scopeGroup(page).getByRole('combobox', { name: '工作空间' })).toHaveValue(home);
   await scopeGroup(page).getByRole('combobox', { name: '工作空间' }).selectOption({ label: 'web' });
   await expect(list(page)).toContainText('暂无工单');
@@ -1081,7 +1120,7 @@ test('工作空间与 AIHub·项目筛选决定工单与任务的读取范围', 
   // A general conversation has no workspace: the page starts from the first registered one.
   await page.goto(`${url}?scope=none`);
   await expect(scopeGroup(page).getByRole('combobox', { name: '工作空间' })).toHaveValue(home);
-  await expect(list(page).getByRole('button')).toHaveCount(4);
+  await expect(list(page).getByRole('button')).toHaveCount(3);
 });
 
 test('步骤对话按类型显示：思考与工具默认折叠，截断有标记，可加载更多', async ({ page }, testInfo) => {
@@ -1187,15 +1226,16 @@ test('运行工单侧栏是全局视图：读取不带工作空间，也不挂�
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   await expect(jobs.getByRole('region', { name: '审查进度' })).toBeVisible();
   await expect(jobs.getByRole('region', { name: 'Agent 对话' })).toHaveCount(0);
-  const pane = requests.filter(request => /\/api\/polyforge\/(cards|watch|override)/.test(request));
-  expect(pane).toEqual(expect.arrayContaining(['GET /api/polyforge/cards', 'GET /api/polyforge/watch?wi=wi_286&profile=public',
+  const pane = () => requests.filter(request => /\/api\/polyforge\/(cards|watch|override)/.test(request));
+  // The dispatch settings are read after the progress shows, so a slow run may not have asked for them yet.
+  await expect.poll(pane).toEqual(expect.arrayContaining(['GET /api/polyforge/cards', 'GET /api/polyforge/watch?wi=wi_286&profile=public',
     'GET /api/polyforge/override?wi=wi_286&profile=public']));
-  expect(pane.some(request => request.includes('workspace='))).toBe(false);
+  expect(pane().some(request => request.includes('workspace='))).toBe(false);
   expect(transcripts).toEqual([]);
 });
 
-test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部再选中', async ({ page }) => {
-  await mock(page, { team: { aboutWi: 'sandbox#285', text: '请看 sandbox#285。' } });
+test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部；已结束的工单不在列表里，按编号单独读取后打开', async ({ page }) => {
+  const { requests } = await mock(page, { team: { aboutWi: 'sandbox#285', text: '请看 sandbox#285。' } });
   await page.goto(url + '?answers=1');
   await page.getByRole('button', { name: '工单入口' }).click();
   await pairPicker(page).selectOption({ label: 'public.polyforge' });
@@ -1205,5 +1245,357 @@ test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部再选
   await team.getByRole('button', { name: '周遥', exact: true }).click();
   await team.locator('.team-messages-actions').getByRole('button', { name: 'sandbox#285', exact: true }).click();
   await expect(detail(page).getByRole('heading', { name: '#285 干净环境部署验证' })).toBeVisible();
+  await expect(detail(page)).toContainText('工单正文由主机返回。');
   await expect(pairPicker(page)).toHaveValue('');
+  // #285 has wrapped: 进行中 does not list it, so it is read by its slug through the Cell that maps sandbox.
+  await expect(list(page).getByRole('button', { name: /#285/ })).toHaveCount(0);
+  expect(requests).toContain(`GET /api/polyforge/work-items/${encodeURIComponent('sandbox#285')}?${new URLSearchParams({ profile: 'lab', workspace: home })}`);
+  await expect(page.locator('.work-notice')).toHaveCount(0);
+});
+
+/** What 「复制详情」 copies: navigator.clipboard.writeText is recorded on the page. */
+async function recordCopies(page: Page) {
+  await page.evaluate(() => {
+    const copies: string[] = [];
+    (window as unknown as { copies: string[] }).copies = copies;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copies.push(text); } } });
+  });
+  return () => page.evaluate(() => (window as unknown as { copies: string[] }).copies);
+}
+
+// The host's reasons, as workstation/service/work-items.ts words them: pf declined, pf timed out, pf printed broken JSON.
+const hostFailures = {
+  declined: { reason: 'public·polyforge：pf 返回 CORE-404：project polyforge not found。', detail: ['public·polyforge', '步骤：读取工单队列',
+    '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '错误码：CORE-404',
+    '信息：project polyforge not found', '退出码：1', '--- pf 输出末尾 ---', 'pf: queue: token=***'].join('\n') },
+  timeout: { reason: 'public·polyforge：pf 未在 65 秒内返回。', detail: ['public·polyforge', '步骤：读取工单队列',
+    '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '信息：pf 未在时限内返回。', '退出码：无'].join('\n') },
+  broken: { reason: 'public·polyforge：pf 返回了无法解析的输出。', detail: ['public·polyforge', '步骤：读取工单队列',
+    '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '信息：pf 返回了无法解析的输出。', '退出码：0'].join('\n') },
+};
+
+for (const [kind, failure] of Object.entries(hostFailures)) {
+  test(`读取失败（${kind}）时原句下显示主机的原因，「复制详情」复制原因与详情：工单页、任务页与右栏`, async ({ page }) => {
+    await mock(page, { pane: true });
+    // Every list read fails the same way: the work page's queue and tasks, the side panel's cards and tasks.
+    await page.route(url => ['/api/polyforge/work-items', '/api/polyforge/tasks', '/api/polyforge/cards'].includes(url.pathname), route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/polyforge/cards') return route.fulfill({ json: { pfPresent: true, cards: null, error: '无法读取运行工单。', ...failure, pairs: [] } });
+      if (pathname === '/api/polyforge/tasks') return route.fulfill({ json: { tasks: [], unavailable: '无法读取任务。', ...failure, pairs: [] } });
+      return route.fulfill({ json: { items: [], unavailable: '无法读取工单。', ...failure, pairs: [] } });
+    });
+    await page.goto(url + '?pane=1');
+    const center = page.locator('.work-workspace');
+    await expect(center.getByText('无法读取工单。', { exact: true })).toBeVisible();
+    await expect(center.getByText(failure.reason, { exact: true })).toBeVisible();
+    const copies = await recordCopies(page);
+    await center.getByRole('button', { name: '复制详情', exact: true }).click();
+    await expect(center.getByText('已复制', { exact: true })).toBeVisible();
+    await subpage(page, '任务').click();
+    await expect(center.getByText('无法读取任务。', { exact: true })).toBeVisible();
+    await expect(center.getByText(failure.reason, { exact: true })).toBeVisible();
+    await center.getByRole('button', { name: '复制详情', exact: true }).click();
+    const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+    await expect(jobs.getByText('无法读取运行工单。', { exact: true })).toBeVisible();
+    await expect(jobs.getByText(failure.reason, { exact: true })).toBeVisible();
+    await jobs.getByRole('button', { name: '复制详情', exact: true }).click();
+    await expect(jobs.getByText('已复制', { exact: true })).toBeVisible();
+    expect(await copies()).toEqual(Array(3).fill(`${failure.reason}\n${failure.detail}`));
+  });
+}
+
+test('每个状态分段向主机读取自己的列表：等待答复按有待答问题的工单，已完成读已结束的工单；部分失败时列表上方带原因', async ({ page }) => {
+  await mock(page);
+  const views: (string | null)[] = [];
+  const partial = { reason: 'lab·sandbox：pf 以状态 1 退出：daemon: read unix socket: i/o timeout。',
+    detail: 'lab·sandbox\n步骤：读取工单队列\n命令：pf --profile lab --json queue --project sandbox --summary --status queued --limit 50\n退出码：1' };
+  await page.route(url => url.pathname === '/api/polyforge/work-items', route => {
+    const status = new URL(route.request().url()).searchParams.get('status');
+    views.push(status);
+    const rows = items.filter(row => inView(status ?? 'active', row));
+    if (status === null) {
+      return route.fulfill({ json: { items: rows.filter(row => row.profile === 'public'), pairs: [], unavailable: '无法读取 lab·sandbox 的工单。', ...partial } });
+    }
+    return route.fulfill({ json: { items: rows, pairs: [] } });
+  });
+  await page.goto(url);
+  const segments = page.getByRole('group', { name: '工单状态' });
+  await expect(segments.getByRole('button')).toHaveText(['进行中', '运行中', '等待答复', '排队中', '已完成', '全部']);
+  await expect(segments.getByRole('button', { name: '进行中' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(list(page).getByRole('button')).toHaveCount(2);
+  const notice = page.locator('.work-notice');
+  await expect(notice.getByRole('alert')).toHaveText('无法读取 lab·sandbox 的工单。');
+  await expect(notice.getByText(partial.reason, { exact: true })).toBeVisible();
+  const copies = await recordCopies(page);
+  await notice.getByRole('button', { name: '复制详情', exact: true }).click();
+  expect(await copies()).toEqual([`${partial.reason}\n${partial.detail}`]);
+  // 运行中 lists the running work items; the one whose job waits for an answer shows under 等待答复.
+  await segments.getByRole('button', { name: '运行中' }).click();
+  await expect(list(page).getByRole('button')).toHaveText([/#280/]);
+  await segments.getByRole('button', { name: '等待答复' }).click();
+  await expect(list(page).getByRole('button')).toHaveText([/#286.*等待答复$/]);
+  await segments.getByRole('button', { name: '排队中' }).click();
+  await expect(list(page).getByRole('button')).toHaveText([/#284/]);
+  await segments.getByRole('button', { name: '全部' }).click();
+  await expect(list(page).getByRole('button')).toHaveCount(4);
+  await segments.getByRole('button', { name: '已完成' }).click();
+  await expect(list(page).getByRole('button')).toHaveCount(1);
+  await expect(list(page)).toContainText('干净环境部署验证');
+  await segments.getByRole('button', { name: '进行中' }).click();
+  await expect(list(page).getByRole('button')).toHaveCount(2);
+  // No page is a capped sample any more: the end of each list says it was read to its end.
+  await expect(page.getByText(/仅显示最近创建/)).toHaveCount(0);
+  await expect(list(page).locator('.list-end')).toHaveText('已全部加载');
+  expect(views).toEqual([null, 'running', 'awaiting', 'queued', 'all', 'wrapped', null]);
+});
+
+const workRows = (page: Page) => list(page).locator('.work-row');
+const listEnd = (page: Page, name = '工单') => list(page, name).locator('.list-end');
+const pageReads = (requests: string[]) => requests.filter(request => request.startsWith('GET /api/polyforge/work-items?'));
+/** Scrolls a scrolling column (the list or the detail) to its end, the way a wheel would. */
+const scrollToEnd = (locator: Locator) => locator.evaluate(element => { element.scrollTop = element.scrollHeight; });
+
+test('工单列表滚到底自动加载下一页：加载中转圈，读完显示「已全部加载」', async ({ page }, testInfo) => {
+  const { requests, holdPages } = await mock(page, { more: 120 });
+  await page.goto(url);
+  await expect(workRows(page)).toHaveCount(50);
+  // The arrow sits centered under the last row, out of view until the list scrolls to its end.
+  const arrow = listEnd(page).getByRole('button', { name: '加载更多工单' });
+  await expect(arrow).toBeAttached();
+  await expect(arrow).not.toBeInViewport();
+  const [endBox, arrowBox, lastRow] = [await box(page, '.work-list .list-end'), (await arrow.boundingBox())!, (await workRows(page).last().boundingBox())!];
+  expect(Math.abs(arrowBox.x + arrowBox.width / 2 - (endBox.x + endBox.width / 2))).toBeLessThan(1);
+  expect(Math.abs(endBox.width - lastRow.width)).toBeLessThan(1);
+  expect(arrowBox.y).toBeGreaterThan(lastRow.y + lastRow.height);
+  expect(pageReads(requests)).toHaveLength(1);
+  const release = holdPages();
+  await scrollToEnd(list(page));
+  await expect(listEnd(page).getByRole('status')).toHaveText('正在加载更多工单…');
+  await expect(listEnd(page).locator('.list-end-spinner')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('client-work-list-loading-1440x980.png') });
+  release();
+  await expect(workRows(page)).toHaveCount(100);
+  await scrollToEnd(list(page));
+  await expect(workRows(page)).toHaveCount(123);
+  await expect(listEnd(page)).toHaveText('已全部加载');
+  await expect(listEnd(page).getByRole('button')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('client-work-list-done-1440x980.png') });
+  expect(pageReads(requests)).toEqual([`GET /api/polyforge/work-items${scoped()}`, `GET /api/polyforge/work-items${scoped({ cursor: 'p50' })}`,
+    `GET /api/polyforge/work-items${scoped({ cursor: 'p100' })}`]);
+});
+
+test('读取下一页失败时箭头处显示原因，不自动重读，点击重试', async ({ page }, testInfo) => {
+  const { requests } = await mock(page, { more: 60, failPage: 50 });
+  await page.goto(url);
+  await expect(workRows(page)).toHaveCount(50);
+  await scrollToEnd(list(page));
+  const failed = listEnd(page).locator('.list-end-error');
+  await expect(failed.getByRole('alert')).toHaveText('public·polyforge：pf 未在 65 秒内返回。');
+  await expect(failed).toContainText('点击重试');
+  await expect(workRows(page)).toHaveCount(50);
+  await page.screenshot({ path: testInfo.outputPath('client-work-list-failed-1440x980.png') });
+  // The failure stays in view without reading again by itself.
+  await page.waitForTimeout(300);
+  expect(pageReads(requests)).toHaveLength(2);
+  await failed.click();
+  await expect(workRows(page)).toHaveCount(63);
+  await expect(listEnd(page)).toHaveText('已全部加载');
+  expect(pageReads(requests)).toEqual([`GET /api/polyforge/work-items${scoped()}`, `GET /api/polyforge/work-items${scoped({ cursor: 'p50' })}`,
+    `GET /api/polyforge/work-items${scoped({ cursor: 'p50' })}`]);
+});
+
+test('列表末尾的虚线箭头可点击加载下一页（无自动加载时）', async ({ page }) => {
+  await page.addInitScript(() => { Reflect.deleteProperty(window, 'IntersectionObserver'); });
+  const { requests } = await mock(page, { more: 60 });
+  await page.goto(url);
+  await expect(workRows(page)).toHaveCount(50);
+  await scrollToEnd(list(page));
+  await page.waitForTimeout(200);
+  expect(pageReads(requests)).toHaveLength(1);
+  await listEnd(page).getByRole('button', { name: '加载更多工单' }).click();
+  await expect(workRows(page)).toHaveCount(63);
+  await expect(listEnd(page)).toHaveText('已全部加载');
+});
+
+test('工单分页与状态筛选组合：每个分段各自翻页，换分段从第一页、列表顶部读起', async ({ page }) => {
+  const { requests } = await mock(page, { more: 70, pageSize: 30 });
+  await page.goto(url);
+  await expect(workRows(page)).toHaveCount(30);
+  const segments = page.getByRole('group', { name: '工单状态' });
+  await segments.getByRole('button', { name: '排队中' }).click();
+  await expect(workRows(page)).toHaveCount(30);
+  await scrollToEnd(list(page));
+  await expect(workRows(page)).toHaveCount(60);
+  await scrollToEnd(list(page));
+  await expect(workRows(page)).toHaveCount(71);
+  await expect(listEnd(page)).toHaveText('已全部加载');
+  // Every row of this segment is queued: the host filtered each page.
+  await expect(workRows(page).locator('.work-status')).toHaveText(Array(71).fill('排队中'));
+  await segments.getByRole('button', { name: '运行中' }).click();
+  await expect(workRows(page)).toHaveText([/#280/]);
+  await expect(listEnd(page)).toHaveText('已全部加载');
+  await segments.getByRole('button', { name: '全部' }).click();
+  await expect(workRows(page)).toHaveCount(30);
+  expect(await list(page).evaluate(element => element.scrollTop)).toBe(0);
+  const search = page.getByRole('searchbox', { name: '搜索工单、项目或编号' });
+  // A search covers the rows read so far; while its few matches leave the end in view, the next pages are read too.
+  await search.fill('#940');
+  await expect(workRows(page)).toHaveText([/#940/]);
+  await expect(listEnd(page)).toHaveText('已全部加载');
+  expect(pageReads(requests)).toEqual([`GET /api/polyforge/work-items${scoped()}`, `GET /api/polyforge/work-items${scoped({ status: 'queued' })}`,
+    `GET /api/polyforge/work-items${scoped({ status: 'queued', cursor: 'p30' })}`, `GET /api/polyforge/work-items${scoped({ status: 'queued', cursor: 'p60' })}`,
+    `GET /api/polyforge/work-items${scoped({ status: 'running' })}`, `GET /api/polyforge/work-items${scoped({ status: 'all' })}`,
+    `GET /api/polyforge/work-items${scoped({ status: 'all', cursor: 'p30' })}`, `GET /api/polyforge/work-items${scoped({ status: 'all', cursor: 'p60' })}`]);
+});
+
+test('工单页左右两栏各自滚动：页头与筛选不动，切换选中项时详情回到顶部；窄屏仍整页滚动', async ({ page }, testInfo) => {
+  await mock(page, { more: 40, longDetail: true });
+  await page.goto(url);
+  await expect(workRows(page)).toHaveCount(43);
+  const workspace = page.locator('.work-workspace');
+  const listPane = list(page);
+  const detailPane = page.locator('.work-detail');
+  const fixed = async () => Promise.all(['.work-page-head', '.work-toolbar', '.work-search', '.work-navigation'].map(selector => box(page, selector)));
+  const before = await fixed();
+  // The page itself does not scroll; the list fits the window and scrolls inside.
+  expect(await workspace.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+  const listRect = await box(page, '.work-list');
+  expect(listRect.y + listRect.height).toBeLessThanOrEqual(980);
+  expect(await listPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(500);
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  await detail(page).locator('.work-body > summary').click();
+  expect(await detailPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(300);
+  const detailRect = await box(page, '.work-detail');
+  expect(detailRect.y + detailRect.height).toBeLessThanOrEqual(980);
+  // Each column scrolls alone: the other column, the page head and the filters stay where they are.
+  await detailPane.evaluate(element => { element.scrollTop = 300; });
+  expect(await listPane.evaluate(element => element.scrollTop)).toBe(0);
+  await listPane.evaluate(element => { element.scrollTop = 600; });
+  expect(await detailPane.evaluate(element => element.scrollTop)).toBe(300);
+  expect(await workspace.evaluate(element => element.scrollTop)).toBe(0);
+  expect(await fixed()).toEqual(before);
+  await page.screenshot({ path: testInfo.outputPath('client-work-columns-scrolled-1440x980.png') });
+  // Another selection starts the detail at its top; the list keeps its place.
+  await list(page).getByRole('button', { name: /#990/ }).click();
+  await expect(detail(page).getByRole('heading', { name: /#990/ })).toBeFocused();
+  expect(await detailPane.evaluate(element => element.scrollTop)).toBe(0);
+  expect(await listPane.evaluate(element => element.scrollTop)).toBe(600);
+  // One column: the page scrolls as a whole, the list grows with its rows.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await detail(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(listPane).toBeVisible();
+  expect(await workspace.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(500);
+  expect(await listPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+  await noOverflow(page, '.work-workspace');
+});
+
+test('记忆页左右两栏各自滚动，列表滚到底自动加载下一页，切换记忆时详情回到顶部', async ({ page }, testInfo) => {
+  await mock(page);
+  const many = Array.from({ length: 70 }, (_, index) => ({ id: `note-${index}`, title: `第 ${index} 条记忆`, project: 'polyforge',
+    type: 'doc.design', updatedAt: '2026-11-29T12:00:00Z' }));
+  const cursors: (string | null)[] = [];
+  await page.route(url => url.pathname === '/api/memory', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    cursors.push(cursor);
+    const from = Number(cursor ?? 0);
+    return route.fulfill({ json: { items: many.slice(from, from + 30), ...(from + 30 < many.length ? { nextCursor: String(from + 30) } : {}) } });
+  });
+  const body = Array.from({ length: 80 }, (_, index) => `${index + 1}. 第 ${index + 1} 步`).join('\n');
+  await page.route(url => url.pathname.startsWith('/api/memory/'), route => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);
+    return route.fulfill({ json: { memory: { ...many.find(row => row.id === id)!, text: body } } });
+  });
+  await page.goto(url + '?view=memory');
+  const memoryRows = list(page, '记忆').locator('.memory-row');
+  await expect(memoryRows).toHaveCount(30);
+  const workspace = page.locator('.memory-workspace');
+  const listPane = list(page, '记忆');
+  const detailPane = detail(page, '记忆');
+  await expect(detailPane.locator('.memory-text li')).toHaveCount(80);
+  const fixed = async () => Promise.all(['.memory-content h1', '.memory-search', '.memory-filters'].map(selector => box(page, selector)));
+  const before = await fixed();
+  expect(await workspace.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+  expect(await detailPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(300);
+  await detailPane.evaluate(element => { element.scrollTop = 400; });
+  expect(await listPane.evaluate(element => element.scrollTop)).toBe(0);
+  await scrollToEnd(listPane);
+  await expect(memoryRows).toHaveCount(60);
+  expect(await detailPane.evaluate(element => element.scrollTop)).toBe(400);
+  expect(await fixed()).toEqual(before);
+  await scrollToEnd(listPane);
+  await expect(memoryRows).toHaveCount(70);
+  await expect(listEnd(page, '记忆')).toHaveText('已全部加载');
+  await page.screenshot({ path: testInfo.outputPath('client-memory-columns-scrolled-1440x980.png') });
+  // The last page added rows under the end seen before: show the end again, then pick a row in view.
+  await scrollToEnd(listPane);
+  const listTop = await listPane.evaluate(element => element.scrollTop);
+  await memoryRows.last().click();
+  await expect(detailPane.getByRole('heading', { name: '第 69 条记忆' })).toBeFocused();
+  expect(await detailPane.evaluate(element => element.scrollTop)).toBe(0);
+  expect(await listPane.evaluate(element => element.scrollTop)).toBe(listTop);
+  expect(cursors).toEqual([null, '30', '60']);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await workspace.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(500);
+  await noOverflow(page, '.memory-workspace');
+});
+
+test('记忆下一页读取失败时保留已读的记忆，箭头处显示原因，点击重试', async ({ page }) => {
+  await mock(page);
+  const many = Array.from({ length: 40 }, (_, index) => ({ id: `note-${index}`, title: `第 ${index} 条记忆`, project: 'polyforge',
+    type: 'doc.design', updatedAt: '2026-11-29T12:00:00Z' }));
+  const cursors: (string | null)[] = [];
+  let failOnce = true;
+  await page.route(url => url.pathname === '/api/memory', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    cursors.push(cursor);
+    // The host answers a page pf could not read with no rows and its reason (memory.ts).
+    if (cursor && failOnce) {
+      failOnce = false;
+      return route.fulfill({ json: { items: [], unavailable: 'pf 读取超时' } });
+    }
+    const from = Number(cursor ?? 0);
+    return route.fulfill({ json: { items: many.slice(from, from + 30), ...(from + 30 < many.length ? { nextCursor: String(from + 30) } : {}) } });
+  });
+  await page.goto(url + '?view=memory');
+  const memoryRows = list(page, '记忆').locator('.memory-row');
+  await expect(memoryRows).toHaveCount(30);
+  await scrollToEnd(list(page, '记忆'));
+  const failed = listEnd(page, '记忆').locator('.list-end-error');
+  await expect(failed.getByRole('alert')).toHaveText('无法读取更多记忆：pf 读取超时');
+  await expect(memoryRows).toHaveCount(30);
+  await expect(detail(page, '记忆').getByRole('heading', { name: '第 0 条记忆' })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(cursors).toEqual([null, '30']);
+  await failed.click();
+  await expect(memoryRows).toHaveCount(40);
+  await expect(listEnd(page, '记忆')).toHaveText('已全部加载');
+  expect(cursors).toEqual([null, '30', '30']);
+});
+
+test('记忆正文按 Markdown 显示：标题、列表、表格、代码、链接与 SVG 图，原始 HTML 只作文字', async ({ page }, testInfo) => {
+  await mock(page);
+  const text = ['# 发布约定', '', '- 先核对**升级章节**', '- 再发布', '', '| 项 | 值 |', '|---|---|', '| 版本 | dev.23 |', '',
+    '```bash', 'pf version', '```', '', '[说明](https://example.com/doc) 与 [本地](/api/settings)', '',
+    '```svg', '<svg viewBox="0 0 120 30"><text x="4" y="20">流程图</text></svg>', '```', '',
+    '<img src="x" onerror="window.pwned = 1"><b>粗体</b>'].join('\n');
+  await page.route(url => url.pathname.startsWith('/api/memory/'), route => route.fulfill({ json: { memory: { ...memories[0], text } } }));
+  await page.goto(url + '?view=memory');
+  const body = detail(page, '记忆').locator('.memory-text');
+  await expect(body.getByRole('heading', { name: '发布约定' })).toBeVisible();
+  await expect(body.getByRole('listitem')).toHaveText(['先核对升级章节', '再发布']);
+  await expect(body.locator('strong')).toHaveText('升级章节');
+  await expect(body.getByRole('table')).toContainText('dev.23');
+  await expect(body.locator('.session-code')).toContainText('pf version');
+  await expect(body.getByRole('link', { name: '说明' })).toHaveAttribute('href', 'https://example.com/doc');
+  await expect(body.getByRole('link', { name: '本地' })).toHaveCount(0);
+  await expect(body.locator('img, b')).toHaveCount(0);
+  await expect(body).toContainText('粗体');
+  // A ```svg fence is a picture (SafeSessionMarkdown's diagrams), its source one click away.
+  const diagram = body.locator('.session-diagram');
+  await expect(diagram.locator('.svg-picture-host svg text')).toHaveText('流程图');
+  await expect(diagram.getByRole('button', { name: '查看源码' })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined();
+  await page.screenshot({ path: testInfo.outputPath('client-memory-markdown-1440x980.png') });
+  // The reference still carries the memory's original text.
+  await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
 });

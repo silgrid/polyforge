@@ -2,7 +2,8 @@
 # Opt-in smoke for the local Docker engine: install a cached linux/amd64 host
 # image with install-workstation.sh, then check login, HOME, the two host
 # directories (owners, content in both directions, PF_STATION_WORKSPACE_HOST),
-# the Unix sockets on the bound data directory, the Bundle check, a repeat install and
+# the Unix sockets on the bound data directory, the Bundle check, a repeat install,
+# the resource limits (70 % default, kept after docker update, given values) and
 # the recreation of the container with its data kept.
 #   --https        HTTPS front on workstation.localhost
 #   --http-remote  HTTP on a host name that is not loopback (published on
@@ -76,7 +77,7 @@ origin=$scheme://$ws_host
 if [[ $scheme == http && $port != 80 || $scheme == https && $port != 443 ]]; then origin+=":$port"; fi
 install() {
   printf '%s\n' "$key" | "$here/install-workstation.sh" --scheme "$scheme" --host "$ws_host" --port "$port" \
-    --data-dir "$data" --workspace-dir "$ws" "${extra[@]}" --offline --image "$image_ref" --key-stdin
+    --data-dir "$data" --workspace-dir "$ws" "${extra[@]}" --offline --image "$image_ref" "$@" --key-stdin
 }
 container() {
   "${engine[@]}" ps -q --no-trunc --filter "label=com.docker.compose.project=$project" \
@@ -88,6 +89,26 @@ check_image() {
   actual=$("${engine[@]}" container inspect --format '{{.Image}}' "$id")
   [[ $actual == "$expected_image" ]] || fail "$phase: station image is $actual, expected $expected_image"
   printf '%s station container=%s image_id=%s\n' "$phase" "$id" "$actual"
+}
+# The default limits from this machine's nproc and /proc/meminfo (the installer
+# asks Docker): 70 %, rounded down, memory in whole MiB first, at least 1 CPU and 2048 MiB.
+default_cpus=$(($(nproc) * 7 / 10))
+((default_cpus >= 1)) || default_cpus=1
+total_mib=$(($(awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo) / 1024))
+default_mib=$((total_mib * 7 / 10))
+((default_mib >= 2048)) || default_mib=2048
+# check_limits PHASE OUTPUT CPUS MIB: the install's last line and the station's HostConfig.
+check_limits() {
+  local phase=$1 output=$2 cpus=$3 mib=$4 actual nano memory swap
+  [[ $(tail -n1 "$output") == "Resources: cpus=$cpus memory=${mib}m" ]] ||
+    fail "$phase: last install line is '$(tail -n1 "$output")', expected the limits cpus=$cpus memory=${mib}m"
+  actual=$("${engine[@]}" container inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' \
+    "$(container station)")
+  read -r nano memory swap <<< "$actual"
+  # Compose computes NanoCpus in float32 (`cpus: 22` gives 22000001024): compare hundredths of a CPU.
+  [[ $(((nano + 5000000) / 10000000)) == $((cpus * 100)) && $memory == $((mib << 20)) && $swap == "$memory" ]] ||
+    fail "$phase: station NanoCpus Memory MemorySwap are $actual, expected $cpus CPUs and $mib MiB"
+  printf 'PASS: %s limits NanoCpus Memory MemorySwap = %s\n' "$phase" "$actual"
 }
 request=(curl -q --noproxy '*' --max-time 5 -sS)
 if [[ $mode != loopback ]]; then request+=(--resolve "$ws_host:$port:127.0.0.1"); fi
@@ -147,6 +168,7 @@ if ! grep -Fxq "Data directory: $data" "$work/install.out" || ! grep -Fxq "Works
 fi
 id=$(container station)
 check_image initial "$id"
+check_limits initial "$work/install.out" "$default_cpus" "$default_mib"
 verify_web initial
 verify_container initial "$id"
 [[ $(stat -c '%u %a' "$data/station") == '1000 700' && $(stat -c '%u %a' "$ws") == '1000 750' ]] ||
@@ -164,13 +186,25 @@ bundle=$("${engine[@]}" exec "$id" node /opt/polyforge/bootstrap/bundle.mjs chec
 python3 -c 'import json, sys; info = json.loads(sys.argv[1]); assert info["current"] and info["latest"], info' "$bundle" ||
   fail "unexpected Bundle check result: $bundle"
 printf 'PASS: HOME 0700, two host directories, sockets on the data directory, Bundle check %s\n' "$bundle"
-install > /dev/null
+install > "$work/install.out"
 [[ $(container station) == "$id" ]] || fail 'repeat install replaced the station container'
+check_limits repeat "$work/install.out" "$default_cpus" "$default_mib"
+# Limits changed with docker update survive a reinstall without --cpus/--memory;
+# given values replace them.
+"${engine[@]}" update --cpus 2 --memory 3000m --memory-swap 3000m "$id" >/dev/null || fail 'docker update of the limits'
+install > "$work/install.out"
+check_limits kept "$work/install.out" 2 3000
+check_image kept "$(container station)"
+install --cpus 1 --memory 2g > "$work/install.out"
+check_limits given "$work/install.out" 1 2048
+check_image given "$(container station)"
+verify_web given
 "${engine[@]}" rm -fv "$(container station)" >/dev/null
 if [[ $scheme == https ]]; then "${engine[@]}" rm -fv "$(container caddy)" >/dev/null; fi
-install > /dev/null
+install > "$work/install.out"
 new_id=$(container station)
 check_image recreated "$new_id"
+check_limits recreated "$work/install.out" "$default_cpus" "$default_mib"
 [[ $new_id != "$id" ]] || fail 'station container was not recreated'
 verify_container recreated "$new_id"
 # shellcheck disable=SC2016 # Expanded by the container shell.

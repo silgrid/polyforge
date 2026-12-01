@@ -1,6 +1,6 @@
 .app-shell {
   /* Colours come from the document tokens (style.css :root / [data-theme='dark'], design client-chrome.css). */
-  --shell-toolbar-height: 44px;
+  --shell-toolbar-height: 42px;
   /* The session tab bar and every side panel's header: 35 × .9 rounded to whole pixels, 42 on touch (below). */
   --shell-tabs-height: 32px;
   display: grid;
@@ -70,16 +70,16 @@
   margin: 0 -8px 6px;
   padding-inline: 12px;
   border-bottom: 1px solid var(--line);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 740;
   line-height: 1.2;
   letter-spacing: -.02em;
   cursor: default;
 }
 .shell-brand-mark, .shell-empty-icon { display: grid; place-items: center; flex: none; background: var(--nav-active); }
-.shell-brand-mark { width: 23px; height: 23px; border-radius: 5px; }
-.shell-brand-mark .shell-icon { width: 16px; height: 16px; }
-.shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: 10px; font-weight: 400; letter-spacing: 0; }
+.shell-brand-mark { width: 25px; height: 25px; border-radius: 5px; }
+.shell-brand-mark .shell-icon { width: 18px; height: 18px; }
+.shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0; }
 /* Connected, the mark and name open the host's version popover; the bar around it stays a title-bar drag region. */
 .shell-brand-button {
   display: flex;
@@ -184,6 +184,12 @@
 }
 .shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
 .shell-directory-section { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
+/* 已删除的工作空间: each read-only session row has its own delete button, shown on hover or focus. */
+.shell-deleted-row { display: flex; align-items: center; min-width: 0; }
+.shell-deleted-row > .shell-session-row { flex: 1 1 auto; min-width: 0; }
+.shell-deleted-row > .shell-icon-button { flex: none; opacity: 0; }
+.shell-deleted-row:is(:hover, :focus-within) > .shell-icon-button { opacity: 1; }
+@media (any-pointer: coarse) { .shell-deleted-row > .shell-icon-button { opacity: 1; } }
 .shell-section-heading { margin: 0; padding: 4px 6px 2px; color: var(--muted); font-size: 11px; font-weight: 650; }
 .shell-filter-note { display: grid; gap: 2px; margin-top: 7px; padding: 5px 6px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .shell-filter-note label { display: flex; align-items: center; gap: 5px; }

@@ -1,0 +1,446 @@
+import { isIP } from 'node:net';
+import { isProfile, isProject } from './data-scope.ts';
+import { HttpError, json, readJson, record } from './http.ts';
+import type { Data } from './http.ts';
+import { pfTimedOut, runPf } from './pf-run.ts';
+import type { PfResult } from './pf-run.ts';
+import type { RouteHandler } from './workspace-index.ts';
+
+// 设置 → Polyforge → 项目 (polyforge#286): the AIHub projects and members each of the host's Cells can see, read and
+// changed through pf only (`whoami`, `projects list|get|create`, `projects members add|set-role|remove`, `users
+// search`), every call naming its Cell with --profile. Unlike the data routes this face is per Cell, not per
+// workspace: a project needs no workspace mapping to be managed. AIHub decides every permission; the host only
+// derives what the page may offer (canManage, canCreate) from `whoami` and the member rows, and words pf's refusals.
+
+const listTimeoutMs = 30_000;
+const readTimeoutMs = 15_000;
+const writeTimeoutMs = 30_000;
+const bodyBytes = 4096;
+const roles = new Set(['viewer', 'writer', 'maintainer'] as const);
+const cellStates = new Set(['serving', 'degraded', 'invalid', 'removed', 'pending']);
+// AIHub's own project name rule (internal/aihub/core/admin.go): checked before pf runs.
+const newProjectName = /^[a-z0-9][a-z0-9-_]{0,39}$/;
+const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+const controls = /[\x00-\x1f\x7f-\x9f]/;
+const descriptionChars = 500;
+const searchChars = 64;
+
+export type ProjectRole = 'viewer' | 'writer' | 'maintainer';
+/** The calling key's user on one AIHub (`pf whoami`); `projectScope` is the project id a scoped key is limited to. */
+export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'machine'; admin: boolean; projectScope?: string };
+/**
+ * Why a Cell's projects (or a part of them) cannot be shown or changed: `unsupported` an AIHub without project
+ * management (no /api/v1/me), `unavailable` pf or AIHub failed, `inactive` a Cell that is not serving.
+ */
+export type ProjectsIssue = { reason: 'unsupported' | 'unavailable' | 'inactive'; error: string; code?: string; detail?: string };
+export type ProjectRow = {
+  id: string; name: string; status: 'active' | 'deactivated'; description?: string;
+  /** null: not a member (an admin sees every project). */
+  myRole: ProjectRole | null; memberCount: number; canManage: boolean;
+};
+export type ProjectMemberRow = { id: string; displayName: string; kind: 'human' | 'machine' | 'unknown'; role: ProjectRole; me: boolean };
+export type ProjectsCell = {
+  profile: string; state: string; server?: string; me?: ProjectsMe;
+  /** Whether the page offers 「新建项目」; `createBlock` says why not. */
+  canCreate: boolean; createBlock?: string;
+  projects?: ProjectRow[]; issue?: ProjectsIssue;
+};
+export type ProjectDetail = { profile: string; project: ProjectRow; members: ProjectMemberRow[]; issue?: ProjectsIssue };
+
+export const projectsText = {
+  lastMaintainer: '项目至少要保留一名维护者。',
+  unsupported: 'AIHub 版本过旧，不支持项目管理。',
+  keyRejected: 'AIHub 不接受此 AIHub 连接的密钥，请在「AIHub」标签更换 Token。',
+  daemon: '无法连接 Polyforge 服务（pf daemon），请稍后重试。',
+  pfMissing: '主机未找到 pf。',
+  busy: '此 AIHub 正有一项项目操作进行中，请稍后再试。',
+  writeUnknown: '无法确认操作是否已生效，请刷新核对。',
+  originRequired: '请求须来自本主机页面。',
+  registry: '无法读取 AIHub 列表',
+  inactive: '此 AIHub 当前未运行，无法读取项目。',
+} as const;
+
+type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove';
+type Refused = Extract<PfResult, { kind: 'refused' }>;
+type Verify = () => void;
+
+function line(value: unknown, max = 256): string | undefined {
+  if (typeof value !== 'string' || value.length > max || controls.test(value)) return;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function isRole(value: unknown): value is ProjectRole {
+  return typeof value === 'string' && roles.has(value as ProjectRole);
+}
+
+function serverAddress(value: unknown): string | undefined {
+  const text = line(value, 4096);
+  if (!text) return;
+  // pf's registry formats IPv6 hosts without brackets and always includes a port.
+  const ipv6 = /^(https?:\/\/)([0-9a-f:.]+):(\d+)$/.exec(text);
+  const address = ipv6 && isIP(ipv6[2]) === 6 ? `${ipv6[1]}[${ipv6[2]}]:${ipv6[3]}` : text;
+  try {
+    const url = new URL(address);
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) return url.origin;
+  } catch { /* not an address */ }
+}
+
+function meOf(value: unknown): ProjectsMe | undefined {
+  const doc = record(value);
+  const id = doc?.id;
+  if (typeof id !== 'string' || !userIdPattern.test(id)) return;
+  const scope = line(doc?.project_scope, 128);
+  return {
+    id, displayName: line(doc?.display_name) ?? id, kind: doc?.user_type === 'machine' ? 'machine' : 'human',
+    admin: doc?.role === 'admin', ...(scope ? { projectScope: scope } : {}),
+  };
+}
+
+function membersOf(value: unknown, me: ProjectsMe | undefined): ProjectMemberRow[] | undefined {
+  if (!Array.isArray(value)) return;
+  const rows: ProjectMemberRow[] = [];
+  for (const raw of value) {
+    const row = record(raw);
+    const id = row?.user_id;
+    if (typeof id !== 'string' || !userIdPattern.test(id) || !isRole(row?.role)) continue;
+    const kind = row?.user_type === 'human' || row?.user_type === 'machine' ? row.user_type : 'unknown';
+    rows.push({ id, displayName: line(row?.display_name) ?? id, kind, role: row.role, me: id === me?.id });
+  }
+  return rows;
+}
+
+/** What the page may offer on one project: an admin (a scoped key only on its project) or the project's maintainer. */
+function canManage(me: ProjectsMe | undefined, projectId: string, myRole: ProjectRole | null): boolean {
+  if (!me) return false;
+  return (me.admin && (!me.projectScope || me.projectScope === projectId)) || myRole === 'maintainer';
+}
+
+function projectOf(value: unknown, me: ProjectsMe | undefined): { row: ProjectRow; members: ProjectMemberRow[] } | undefined {
+  const doc = record(value);
+  const id = line(doc?.id, 128);
+  const name = doc?.name;
+  if (!id || !isProject(name)) return;
+  const members = membersOf(doc?.members, me) ?? [];
+  const myRole = members.find(member => member.me)?.role ?? null;
+  const description = line(doc?.description, 2000);
+  return {
+    row: {
+      id, name, status: doc?.status === 'deactivated' ? 'deactivated' : 'active',
+      ...(description ? { description } : {}), myRole, memberCount: members.length, canManage: canManage(me, id, myRole),
+    },
+    members,
+  };
+}
+
+function createBlock(me: ProjectsMe | undefined, unsupported: boolean): string | undefined {
+  if (unsupported) return projectsText.unsupported;
+  if (!me) return '无法确认此 AIHub 上的账号。';
+  if (me.kind === 'machine') return '机器账号不能新建项目。';
+  if (me.projectScope) return '此 AIHub 连接的密钥只限一个项目，不能新建项目。';
+}
+
+/** pf's own words for the 「详情」 fold: the code and its text. */
+function pfDetail(result: Refused): string {
+  return result.code ? `${result.code}: ${result.detail}` : result.detail;
+}
+
+/** An AIHub without polyforge#286 has no GET /api/v1/me (`HTTP-404`), and an old admin search reads `search` as a user id (`CORE-404`). */
+function unsupportedAnswer(result: PfResult): boolean {
+  return result.kind === 'refused' && (result.code === 'HTTP-404' || result.code === 'CORE-404');
+}
+
+/** The sentence a refusal shows, by what was asked; undefined for the generic one. */
+function refusalText(action: Action, result: Refused): string | undefined {
+  const { code } = result;
+  if (code === 'CORE-409' && result.extra?.reason === 'LAST_MAINTAINER') return projectsText.lastMaintainer;
+  if (code === 'AUTH-401') return projectsText.keyRejected;
+  if (code?.startsWith('DAEMON-')) return projectsText.daemon;
+  if ((action === 'search' || action === 'list') && unsupportedAnswer(result)) return projectsText.unsupported;
+  if (code === 'HTTP-404' || code === 'HTTP-405') return projectsText.unsupported;
+  switch (action) {
+    case 'create':
+      if (code === 'CORE-409') return '项目名已被占用，请换一个名称。';
+      if (code === 'CORE-400') return '项目名或描述不符合 AIHub 的要求。';
+      if (code === 'AUTH-403') return '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。';
+      break;
+    case 'search':
+      if (code === 'AUTH-403') return '只有项目维护者或管理员能搜索用户。';
+      break;
+    case 'detail':
+      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员。';
+      if (code === 'AUTH-403') return '无权查看此项目。';
+      break;
+    case 'list':
+      if (code === 'AUTH-403') return '无权读取此 AIHub 的项目列表。';
+      break;
+    case 'whoami':
+      break;
+    default:
+      if (code === 'AUTH-403') return '只有项目维护者或管理员能管理成员。';
+      if (code === 'CORE-404') return '项目或用户不存在，请刷新后重试。';
+      if (!code && /is not a member/.test(result.detail)) return '该用户已不是此项目的成员，请刷新后重试。';
+  }
+}
+
+const statusOf: Record<string, number> = { 'AUTH-401': 502, 'AUTH-403': 403, 'CORE-400': 400, 'CORE-404': 404, 'CORE-409': 409 };
+
+/**
+ * A pf failure as the route answers it. A write's error names its outcome: `refused` when nothing was written (pf
+ * could not start, or AIHub or pf declined with exit 1), `unknown` when pf may have written (a server-class exit 2, a
+ * time limit, unreadable output).
+ */
+function failure(action: Action, result: Exclude<PfResult, { kind: 'json' }>): HttpError {
+  const write = action === 'create' || action.startsWith('member-');
+  const outcome = (value: 'refused' | 'unknown') => write ? { ok: false, outcome: value } : {};
+  if (result.kind === 'missing') return new HttpError(503, projectsText.pfMissing, outcome('refused'));
+  const detail = pfDetail(result);
+  const extra: Data = { ...(result.code ? { code: result.code } : {}), detail,
+    ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}) };
+  const text = refusalText(action, result);
+  if (text === projectsText.unsupported) extra.unsupported = true;
+  if (result.exit === 1) {
+    const status = text === projectsText.unsupported ? 501 : result.code?.startsWith('DAEMON-') ? 503
+      : result.code ? statusOf[result.code] ?? 502 : 409;
+    return new HttpError(status, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`, { ...extra, ...outcome('refused') });
+  }
+  if (write) return new HttpError(result.exit === null && result.detail === pfTimedOut ? 504 : 502, projectsText.writeUnknown, { ...extra, ...outcome('unknown') });
+  return new HttpError(result.exit === null && result.detail === pfTimedOut ? 504 : 502, text ?? '无法读取项目信息。', extra);
+}
+
+function issueOf(action: Action, result: Exclude<PfResult, { kind: 'json' }>): ProjectsIssue {
+  const error = failure(action, result);
+  return { reason: error.extra.unsupported ? 'unsupported' : 'unavailable', error: error.message,
+    ...(typeof error.extra.code === 'string' ? { code: error.extra.code } : {}),
+    ...(typeof error.extra.detail === 'string' ? { detail: error.extra.detail } : {}) };
+}
+
+function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
+  if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+  return a.name.localeCompare(b.name);
+}
+
+type WriteInput =
+  | { action: 'create'; profile: string; name: string; description?: string }
+  | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
+  | { action: 'member-remove'; profile: string; project: string; user: string };
+
+function refusedInput(message: string): HttpError {
+  return new HttpError(400, message, { ok: false, outcome: 'refused' });
+}
+
+/** pf could not start, or AIHub or pf declined (exit 1): the write changed nothing. */
+function wroteNothing(result: PfResult): boolean {
+  return result.kind === 'missing' || (result.kind === 'refused' && result.exit === 1);
+}
+
+/** A write's error that names no outcome yet came before pf ran the write: nothing was written. */
+function writeError(error: unknown): unknown {
+  if (!(error instanceof HttpError) || error.extra.outcome !== undefined) return error;
+  return new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'refused' });
+}
+
+function writeInput(input: Data): WriteInput {
+  const { action, profile } = input;
+  const keys = Object.keys(input).sort().join(',');
+  if (!isProfile(profile)) throw refusedInput('请指定有效的 AIHub。');
+  if (action === 'create') {
+    if (keys !== 'action,name,profile' && keys !== 'action,description,name,profile') throw refusedInput('新建项目的请求无效。');
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!newProjectName.test(name)) throw refusedInput('项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
+    const raw = input.description;
+    if (raw !== undefined && (typeof raw !== 'string' || raw.length > descriptionChars || controls.test(raw))) {
+      throw refusedInput(`描述最多 ${descriptionChars} 个字符，不能换行。`);
+    }
+    const description = typeof raw === 'string' ? raw.trim() : '';
+    return { action, profile, name, ...(description ? { description } : {}) };
+  }
+  if (action !== 'member-add' && action !== 'member-role' && action !== 'member-remove') throw refusedInput('不支持的项目操作。');
+  const expected = action === 'member-remove' ? 'action,profile,project,user' : 'action,profile,project,role,user';
+  if (keys !== expected) throw refusedInput('成员操作的请求无效。');
+  const { project, user, role } = input;
+  if (!isProject(project)) throw refusedInput('项目名称无效。');
+  if (typeof user !== 'string' || !userIdPattern.test(user)) throw refusedInput('用户 ID 无效。');
+  if (action === 'member-remove') return { action, profile, project, user };
+  if (!isRole(role)) throw refusedInput('角色只能是维护者、可写或只读。');
+  return { action, profile, project, user, role };
+}
+
+function writeArgs(input: WriteInput): string[] {
+  switch (input.action) {
+    case 'create':
+      return ['projects', 'create', `--name=${input.name}`, ...(input.description ? [`--description=${input.description}`] : [])];
+    case 'member-add':
+      return ['projects', 'members', 'add', input.project, `--user=${input.user}`, `--role=${input.role}`];
+    case 'member-role':
+      return ['projects', 'members', 'set-role', input.project, `--user=${input.user}`, `--role=${input.role}`];
+    case 'member-remove':
+      return ['projects', 'members', 'remove', input.project, `--user=${input.user}`];
+  }
+}
+
+/** The search text pf takes as its one argument: trimmed, without the leading dashes pf would read as a flag. */
+function searchText(value: string | null): string {
+  const text = (value ?? '').trim().replace(/^-+/, '').trim();
+  if (!text || text.length > searchChars || controls.test(text)) throw new HttpError(400, `请输入 1–${searchChars} 个字符的显示名。`);
+  return text;
+}
+
+/**
+ * /api/settings/projects[/detail|/users]: GET the Cells' projects, one project's members, or a user search;
+ * POST a project write. `cwd` is where pf runs (the workstation root); `origin` the workstation's own origin, which
+ * every write must name explicitly.
+ */
+export function createProjectsRoute({ pf, cwd, origin }: { pf: string; cwd: string; origin: URL }): RouteHandler {
+  const writing = new Set<string>();
+  const run = (profile: string | undefined, args: string[], timeoutMs = readTimeoutMs) =>
+    runPf(pf, [...(profile ? ['--profile', profile] : []), '--json', ...args], { cwd, timeoutMs });
+
+  async function whoami(profile: string): Promise<{ me?: ProjectsMe; issue?: ProjectsIssue }> {
+    const result = await run(profile, ['whoami']);
+    if (result.kind === 'json') {
+      const me = meOf(result.value);
+      return me ? { me } : { issue: { reason: 'unavailable', error: '无法识别此 AIHub 返回的账号信息。' } };
+    }
+    if (unsupportedAnswer(result)) return { issue: { reason: 'unsupported', error: projectsText.unsupported, ...(result.kind === 'refused' ? { code: result.code, detail: pfDetail(result) } : {}) } };
+    return { issue: issueOf('whoami', result) };
+  }
+
+  async function cellProjects(profile: string, state: string, server: string | undefined): Promise<ProjectsCell> {
+    const base = { profile, state, ...(server ? { server } : {}) };
+    if (state !== 'serving' && state !== 'degraded') {
+      return { ...base, canCreate: false, createBlock: projectsText.inactive, issue: { reason: 'inactive', error: projectsText.inactive } };
+    }
+    const [who, listed] = await Promise.all([whoami(profile), run(profile, ['projects', 'list', '--show-deactivated'], listTimeoutMs)]);
+    const unsupported = who.issue?.reason === 'unsupported';
+    const block = createBlock(who.me, unsupported);
+    const cell: ProjectsCell = { ...base, ...(who.me ? { me: who.me } : {}), canCreate: !block, ...(block ? { createBlock: block } : {}) };
+    if (listed.kind !== 'json') {
+      // An AIHub before polyforge#290 refuses a non-admin's project list (AUTH-403): with no /api/v1/me either, it is old.
+      const issue = unsupported ? who.issue! : issueOf('list', listed);
+      return { ...cell, issue };
+    }
+    const items = record(listed.value)?.items;
+    if (!Array.isArray(items)) return { ...cell, issue: who.issue ?? { reason: 'unavailable', error: '无法识别此 AIHub 返回的项目列表。' } };
+    const projects = items.flatMap(raw => {
+      const parsed = projectOf(raw, who.me);
+      if (!parsed) return [];
+      // An old AIHub is shown read-only: without whoami nothing can be derived.
+      return [unsupported ? { ...parsed.row, canManage: false } : parsed.row];
+    }).sort(byStatusThenName);
+    return { ...cell, projects, ...(who.issue ? { issue: who.issue } : {}) };
+  }
+
+  async function list(verify: Verify): Promise<Data> {
+    const listed = await run(undefined, ['cell', 'list']);
+    verify();
+    if (listed.kind !== 'json') {
+      const reason = listed.kind === 'missing' ? projectsText.pfMissing : listed.detail;
+      return { cells: [], unavailable: `${projectsText.registry}（${reason}）` };
+    }
+    const profiles = record(listed.value)?.profiles;
+    if (!Array.isArray(profiles)) return { cells: [], unavailable: `${projectsText.registry}（返回结果无法识别）` };
+    const seen = new Set<string>();
+    const rows = profiles.flatMap(raw => {
+      const row = record(raw);
+      const profile = row?.profile;
+      const state = row?.state;
+      if (!isProfile(profile) || seen.has(profile) || typeof state !== 'string' || !cellStates.has(state)) return [];
+      seen.add(profile);
+      return [{ profile, state, server: serverAddress(row?.server) }];
+    });
+    const cells = await Promise.all(rows.map(row => cellProjects(row.profile, row.state, row.server)));
+    verify();
+    return { cells };
+  }
+
+  function detailOf(profile: string, value: unknown, who: { me?: ProjectsMe; issue?: ProjectsIssue }): ProjectDetail | undefined {
+    const parsed = projectOf(value, who.me);
+    if (!parsed) return;
+    const unsupported = who.issue?.reason === 'unsupported';
+    return { profile, project: unsupported ? { ...parsed.row, canManage: false } : parsed.row, members: parsed.members,
+      ...(who.issue ? { issue: who.issue } : {}) };
+  }
+
+  async function detail(profile: string, project: string, verify: Verify): Promise<ProjectDetail> {
+    const [who, read] = await Promise.all([whoami(profile), run(profile, ['projects', 'get', project])]);
+    verify();
+    if (read.kind !== 'json') throw failure('detail', read);
+    const answer = detailOf(profile, read.value, who);
+    if (!answer || answer.project.name !== project) throw new HttpError(502, '无法识别此 AIHub 返回的项目。');
+    return answer;
+  }
+
+  async function search(profile: string, text: string, verify: Verify): Promise<Data> {
+    const result = await run(profile, ['users', 'search', text]);
+    verify();
+    if (result.kind !== 'json') throw failure('search', result);
+    const doc = record(result.value);
+    if (!Array.isArray(doc?.items)) throw new HttpError(502, '无法识别此 AIHub 返回的用户列表。');
+    const users = doc.items.flatMap(raw => {
+      const row = record(raw);
+      const id = row?.id;
+      // Only people are added through the page; AIHub's search lists humans only, and so does the host.
+      if (typeof id !== 'string' || !userIdPattern.test(id) || row?.user_type !== 'human') return [];
+      return [{ id, displayName: line(row?.display_name) ?? id }];
+    });
+    const total = typeof doc.total === 'number' && Number.isSafeInteger(doc.total) && doc.total >= users.length ? doc.total : users.length;
+    return { users, total };
+  }
+
+  async function write(input: WriteInput, verify: Verify): Promise<Data> {
+    if (writing.has(input.profile)) throw new HttpError(409, projectsText.busy, { ok: false, outcome: 'refused' });
+    writing.add(input.profile);
+    try {
+      verify();
+      // whoami runs beside the write: it changes nothing, and the answer derives the page's rights from it.
+      const [result, who] = await Promise.all([run(input.profile, writeArgs(input), writeTimeoutMs), whoami(input.profile)]);
+      try { verify(); } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+        throw new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: wroteNothing(result) ? 'refused' : 'unknown' });
+      }
+      if (result.kind !== 'json') throw failure(input.action, result);
+      const answer = detailOf(input.profile, result.value, who);
+      // pf wrote; a detail that cannot be derived only makes the page read again.
+      return { ok: true, ...(answer ? { detail: answer } : {}) };
+    } finally { writing.delete(input.profile); }
+  }
+
+  return async (req, res, url, { verify }) => {
+    const route = /^\/api\/settings\/projects(?:\/(detail|users))?$/.exec(url.pathname);
+    if (!route) return false;
+    const [, part] = route;
+    const query = url.searchParams;
+    if (req.method === 'POST' && !part) {
+      let answer: Data;
+      try {
+        if (req.headers.origin !== origin.origin) throw new HttpError(403, projectsText.originRequired);
+        if ([...query.keys()].length) throw refusedInput('查询参数无效。');
+        const input = writeInput(await readJson(req, bodyBytes));
+        answer = await write(input, verify);
+      } catch (error) { throw writeError(error); }
+      json(res, 200, answer);
+      return true;
+    }
+    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    const allowed = part === 'detail' ? ['profile', 'project'] : part === 'users' ? ['profile', 'q'] : [];
+    for (const key of query.keys()) {
+      if (!allowed.includes(key) || query.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');
+    }
+    verify();
+    if (!part) {
+      json(res, 200, await list(verify));
+      return true;
+    }
+    const profile = query.get('profile');
+    if (!isProfile(profile)) throw new HttpError(400, '请指定有效的 AIHub。');
+    if (part === 'users') {
+      json(res, 200, await search(profile, searchText(query.get('q')), verify));
+      return true;
+    }
+    const project = query.get('project');
+    if (!isProject(project)) throw new HttpError(400, '项目名称无效。');
+    json(res, 200, await detail(profile, project, verify));
+    return true;
+  };
+}

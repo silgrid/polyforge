@@ -8,7 +8,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 // bindings are pf's [workspace."<path>"] sections, one per Cell.
 
 export type Binding = { profile: string; projects: string[] };
-export type Workspace = { path: string; name: string; bindings: Binding[] };
+/**
+ * `disabled`: the owner set it aside (停用). Only the registry marks it: pf still maps it, its folder stays, its sessions
+ * stay grouped under it, and the client hides it from the sidebar and every picker until it is enabled again.
+ */
+export type Workspace = { path: string; name: string; bindings: Binding[]; disabled?: true };
 export type CellState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
 /** `unreadable`: a serving or degraded Cell whose `pf config list` failed — its mappings are unknown, not absent. */
 export type CellRef = { profile: string; state: CellState; configHash: string | null; unreadable?: true };
@@ -33,6 +37,21 @@ export type WorkspaceFolders = { folders: WorkspaceFolder[]; truncated: boolean 
 export type WorkspaceAddRequest = { name: string; create: boolean; bindings: Binding[] };
 /** A binding the add could not write (pf's own text); the workspace stays registered. */
 export type BindingError = { profile: string; error: string; code?: string };
+/**
+ * A project a binding asks for that the same Cell already maps to another directory (pf maps a project to one
+ * workspace per Cell). `name`: the registered workspace there, null for a directory the workstation has not registered.
+ */
+export type BindingConflict = { profile: string; project: string; path: string; name: string | null };
+/**
+ * GET /api/workspaces/delete?path=: what deleting a workspace would do. `bindings` and `expect` (each Cell's config hash)
+ * name the mappings that go; `sessions` stay as read-only history, `capsules` (pruned ones) go with the folder.
+ * `blockers` says why it cannot be deleted now; empty when it can.
+ */
+export type WorkspaceDeletePlan = {
+  path: string; name: string; bindings: Binding[]; expect: Record<string, string>; sessions: number; capsules: number; blockers: string[];
+};
+/** The station's sessions and terminals in a directory: what keeps it busy (one line each), and how many sessions it holds. */
+export type WorkspaceActivity = { busy(path: string): string[]; sessions(path: string): number };
 /** One (workspace, Cell, project) scope a data view reads. */
 export type Pair = { workspace: string; profile: string; project: string };
 /** One `pf init` of a workspace: `notesFile` is the notes file pf chose (AGENTS.md, else CLAUDE.md); `error` is pf's own text. */

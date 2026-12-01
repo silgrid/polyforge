@@ -1,15 +1,24 @@
 // carries: v0.3.0/client/src/shared/workstation-install.ts
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { test } from 'node:test';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { CLIENT_REMOTE_INSTALL } from '../src/shared/client-app-bridge.ts';
+import type { DockerInstallOptions } from '../src/shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../src/shared/local-workstation-bridge.ts';
-import { TERM, WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { memoryText, TERM, WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import {
-  DEFAULT_DATA_DIR, DEFAULT_WORKSPACE_DIR, draftIssue, INSTALLER_DIR, installAddressIssue, installCommand, installPathIssue,
-  issueFailure, keyIssue, linkedWorkspaceDir, nameIssue, parseAddress, parseOrigin, parsePort, reinstallCommand, shellPath,
-  shellQuote, splitPastedAddress,
+  authorizedKeyCommand, compareHostVersions, DEFAULT_DATA_DIR, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER,
+  DEFAULT_WORKSPACE_DIR, defaultResources, DOCKER_DAEMON_JSON, dockerDaemonConfig, dockerInstallOffer, dockerInstallPreview,
+  dockerInstallScript, dockerOptionsIssue, draftIssue, hostKeyCheckCommand, INSTALLER_DIR, installAddressIssue, installCommand,
+  installerError, installPathIssue, installPlanIssue, issueFailure, keyIssue, linkedWorkspaceDir, MIN_MEMORY_MIB, nameIssue,
+  osFamily, parseAddress, parseLimit, parseOrigin, parseOsRelease, parsePort, parseRemoteMarker, parseSshTarget,
+  reinstallCommand, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS, shellPath, shellQuote, splitPastedAddress,
+  sshAuthIssue, sshInstallScript, sshTargetIssue,
 } from '../src/shared/workstation-install.ts';
-import type { InstallCommandInput, WorkstationAddress } from '../src/shared/workstation-install.ts';
+import type { InstallCommandInput, RemoteMarker, WorkstationAddress } from '../src/shared/workstation-install.ts';
 
 const { err } = WORKSTATION_COPY;
 
@@ -213,4 +222,437 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   assert.equal(WORKSTATION_COPY.dialog.installIntro, '在 Linux amd64 机器上运行，需要 Docker 与 Compose v2。');
   assert.equal('http' in WORKSTATION_COPY.err, false);
   assert.equal(WORKSTATION_COPY.menu.add, `添加${TERM.remote}`);
+});
+
+// ---- SSH install contract ----
+
+const sandbox = mkdtempSync(join(tmpdir(), 'pf-ssh-contract-'));
+after(() => rmSync(sandbox, { recursive: true, force: true }));
+let scratchCount = 0;
+function scratch(name: string): string {
+  const dir = join(sandbox, `${name}-${++scratchCount}`);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function systemTool(name: string): string | undefined {
+  const found = spawnSync('sh', ['-c', `command -v ${name}`]);
+  return found.status === 0 ? found.stdout.toString().trim() : undefined;
+}
+
+/** A bin directory holding `links` to the system's tools and `stubs` (name → sh body). */
+function binDir(dir: string, links: readonly string[], stubs: Record<string, string>): string {
+  mkdirSync(dir, { recursive: true });
+  for (const name of links) symlinkSync(systemTool(name)!, join(dir, name));
+  for (const [name, body] of Object.entries(stubs)) {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  }
+  return dir;
+}
+
+function markers(stdout: string): RemoteMarker[] {
+  return stdout.split('\n').map(parseRemoteMarker).filter((marker): marker is RemoteMarker => marker !== undefined);
+}
+
+function nulls(file: string): string[] {
+  return readFileSync(file, 'utf8').split('\0').slice(0, -1);
+}
+
+const mode = (path: string) => statSync(path).mode & 0o777;
+
+// Records its arguments, then saves the file named by PF_TEST_SOURCE where -o points.
+const curlStub = String.raw`printf '%s\0' "$@" > "$PF_TEST_LOG/curl"
+prev=
+for a; do [ "$prev" != -o ] || out=$a; prev=$a; done
+cp "$PF_TEST_SOURCE" "$out"`;
+
+test('installCommand and reinstallCommand carry --cpus and --memory only when given, before --key-stdin', () => {
+  assert.ok(command({ cpus: 2, memoryMiB: 4096 }).endsWith(`--version 'v0.3.0-dev.19' --cpus 2 --memory 4096 --key-stdin`));
+  assert.ok(command({ cpus: 3 }).endsWith(`--version 'v0.3.0-dev.19' --cpus 3 --key-stdin`));
+  assert.ok(command({ memoryMiB: 2048 }).endsWith(`--version 'v0.3.0-dev.19' --memory 2048 --key-stdin`));
+  assert.ok(!command().includes('--cpus') && !command().includes('--memory'));
+  const reinstall = reinstallCommand({ ...input, key: undefined, cpus: 5, memoryMiB: 22937 } as Omit<InstallCommandInput, 'key'>);
+  assert.ok(reinstall.ok && reinstall.command.endsWith('--cpus 5 --memory 22937 --key-stdin; unset pf_key'));
+  for (const [change, field] of [[{ cpus: 0 }, 'cpus'], [{ cpus: 1.5 }, 'cpus'], [{ memoryMiB: 2047 }, 'memoryMiB'],
+    [{ memoryMiB: '4096' }, 'memoryMiB']] as const) {
+    const result = installCommand({ ...input, ...change } as InstallCommandInput);
+    assert.equal(result.ok ? '' : result.field, field, JSON.stringify(change));
+    assert.equal(result.ok ? '' : issueFailure(result).field, 'install');
+  }
+  assert.equal(installPlanIssue({ scheme: 'https', host: 'h.example', port: 443, dataDir: '/srv/d', workspaceDir: '/srv/w' }), undefined);
+});
+
+test('the default limits are 70 % of the machine, rounded down, at least one CPU and 2048 MiB, as the installer\'s', () => {
+  assert.deepEqual(defaultResources({ cpus: 8, memoryMiB: 32768 }), { cpus: 5, memoryMiB: 22937 });
+  assert.deepEqual(defaultResources({ cpus: 10, memoryMiB: 16384 }), { cpus: 7, memoryMiB: 11468 });
+  // Under 2926 MiB 70 % falls below the installer's floor: the page shows the 2048 it uses (SI: 2500 MiB → 2048).
+  assert.deepEqual(defaultResources({ cpus: 1, memoryMiB: 2048 }), { cpus: 1, memoryMiB: MIN_MEMORY_MIB });
+  assert.deepEqual(defaultResources({ cpus: 3, memoryMiB: 2500 }), { cpus: 2, memoryMiB: 2048 });
+  assert.deepEqual(defaultResources({ cpus: 3, memoryMiB: 1000 }), { cpus: 2, memoryMiB: 2048 });
+  assert.deepEqual(defaultResources({ cpus: 2, memoryMiB: 2926 }), { cpus: 1, memoryMiB: 2048 });
+  assert.deepEqual(defaultResources({ cpus: 2, memoryMiB: 2927 }), { cpus: 1, memoryMiB: 2048 });
+  assert.deepEqual(defaultResources({ cpus: 2, memoryMiB: 2928 }), { cpus: 1, memoryMiB: 2049 });
+  // The default is always a value the checks accept.
+  for (const memoryMiB of [512, 2048, 2925, 2926, 4096]) assert.equal(resourceIssue(defaultResources({ cpus: 4, memoryMiB })), undefined);
+  assert.equal(memoryText(512), '512 MiB');
+  assert.equal(memoryText(1024), '1 GiB');
+  assert.equal(memoryText(11468), '11.2 GiB');
+  assert.equal(memoryText(32768), '32 GiB');
+  assert.equal(parseLimit(''), undefined);
+  assert.equal(parseLimit('  '), undefined);
+  assert.equal(parseLimit(' 4 '), 4);
+  for (const text of ['4.5', '-1', '1e3', 'x', '1234567890']) assert.ok(Number.isNaN(parseLimit(text)), text);
+});
+
+test('resourceIssue: whole CPUs from 1 and whole MiB from 2048, within the machine when its totals are known', () => {
+  const copy = WORKSTATION_COPY.resources.err;
+  assert.equal(MIN_MEMORY_MIB, 2048);
+  assert.equal(resourceIssue({}), undefined);
+  assert.equal(resourceIssue({ cpus: 1, memoryMiB: 2048 }), undefined);
+  for (const cpus of [0, -1, 1.5, '2', Number.NaN, null]) {
+    assert.deepEqual(resourceIssue({ cpus }), { ok: false, code: 'invalid', field: 'cpus', message: 'CPU 上限须为正整数。' }, String(cpus));
+  }
+  for (const memoryMiB of [2047, 4096.5, '4096', null]) {
+    assert.equal(resourceIssue({ memoryMiB })?.message, '内存上限须为不小于 2048 的整数（MiB）。', String(memoryMiB));
+  }
+  const max = { cpus: 8, memoryMiB: 32768 };
+  assert.equal(resourceIssue({ cpus: 8, memoryMiB: 32768 }, max), undefined);
+  assert.equal(resourceIssue({ cpus: 9 }, max)?.message, 'CPU 上限须为 1 到 8 之间的整数。');
+  assert.equal(resourceIssue({ memoryMiB: 32769 }, max)?.message, copy.memory(2048, 32768));
+  assert.equal(copy.memory(2048, 32768), '内存上限须为 2048 到 32768 之间的整数（MiB）。');
+  assert.deepEqual(resourceIssue({ memoryMiB: 2048 }, { cpus: 1, memoryMiB: 1900 }),
+    { ok: false, code: 'invalid', field: 'memoryMiB', message: '内存只有 1.9 GiB，不够设置上限（至少 2048 MiB）。' });
+  assert.equal(resourceIssue({ cpus: 1 }, { cpus: 1, memoryMiB: 1900 }), undefined);
+});
+
+test('sshInstallScript downloads into a private directory, runs the installer like the manual command with the key on stdin, then cleans up', () => {
+  const dir = scratch('ssh-install');
+  const home = join(dir, 'home');
+  const log = join(dir, 'log');
+  const bundle = join(dir, 'bundle', INSTALLER_DIR);
+  mkdirSync(home);
+  mkdirSync(log);
+  mkdirSync(bundle, { recursive: true });
+  writeFileSync(join(bundle, 'install-workstation.sh'), String.raw`printf '%s\0' "$@" > "$PF_TEST_LOG/args"
+IFS= read -r key
+printf '%s' "$key" > "$PF_TEST_LOG/key"
+echo 'Workstation available at https://office.example.com:8443/app/'
+`);
+  const tarball = join(dir, 'installer.tar.gz');
+  execFileSync('tar', ['-czf', tarball, '-C', join(dir, 'bundle'), INSTALLER_DIR]);
+  const bin = binDir(join(dir, 'bin'), [], { id: 'echo 0', curl: curlStub });
+  const url = "http://dev.example.net:30081/a'b c.tar.gz?x=$y";
+  const result = sshInstallScript({ ...input, key: undefined, installerUrl: url, dataDir: "~/o'neil $USER data", cpus: 3, memoryMiB: 4096 } as Omit<InstallCommandInput, 'key'>);
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.ok(result.script.startsWith('set -eu\nexport LC_ALL=C\n[ "$(id -u)" = 0 ] || {'));
+  // The key waits in stdin through the download: curl and tar read /dev/null, the installer reads the key.
+  const run = spawnSync('sh', ['-c', result.script], {
+    input: 'k3y $x \'q\'\n', env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, PF_TEST_LOG: log, PF_TEST_SOURCE: tarball },
+  });
+  assert.equal(run.status, 0, run.stderr.toString());
+  const found = markers(run.stdout.toString());
+  assert.equal(found[0].type, 'pgid');
+  assert.deepEqual(found.slice(1), [{ type: 'phase', phase: 'download' }, { type: 'phase', phase: 'install' }]);
+  assert.ok(run.stdout.toString().includes('Workstation available at https://office.example.com:8443/app/'));
+  assert.deepEqual(nulls(join(log, 'args')), [
+    '--scheme', 'https', '--host', 'office.example.com', '--port', '8443', '--data-dir', `${home}/o'neil $USER data`,
+    '--workspace-dir', '/srv/pf/workspace', '--version', 'v0.3.0-dev.19', '--cpus', '3', '--memory', '4096', '--key-stdin',
+  ]);
+  assert.equal(readFileSync(join(log, 'key'), 'utf8'), 'k3y $x \'q\'');
+  const curl = nulls(join(log, 'curl'));
+  assert.ok(curl.includes(url) && curl.includes('=http,https'), curl.join(' '));
+  assert.deepEqual(readdirSync(join(home, '.cache', 'polyforge')), []);
+  // The arguments are installCommand's, word for word.
+  const manual = installCommand({ ...input, installerUrl: url, dataDir: "~/o'neil $USER data", cpus: 3, memoryMiB: 4096 });
+  assert.ok(manual.ok);
+  assert.ok(result.script.includes(manual.command.slice(manual.command.indexOf('--scheme'))));
+});
+
+test('sshInstallScript stops before downloading when the login is not root, and checks its input like installCommand', () => {
+  const dir = scratch('ssh-install-user');
+  const log = join(dir, 'log');
+  mkdirSync(log);
+  const bin = binDir(join(dir, 'bin'), [], { id: 'echo 1000', curl: curlStub });
+  const result = sshInstallScript({ ...input, key: undefined } as Omit<InstallCommandInput, 'key'>);
+  assert.ok(result.ok);
+  const run = spawnSync('sh', ['-c', result.script], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, PF_TEST_LOG: log } });
+  assert.equal(run.status, 3);
+  assert.deepEqual(markers(run.stdout.toString()), [{ type: 'error', code: 'not-root' }]);
+  assert.equal(existsSync(join(log, 'curl')), false);
+  assert.equal(sshInstallScript({ ...input, key: undefined, port: 0 } as Omit<InstallCommandInput, 'key'>).ok, false);
+  assert.equal(sshInstallScript({ ...input, key: undefined, memoryMiB: 100 } as Omit<InstallCommandInput, 'key'>).ok, false);
+  assert.throws(() => sshInstallScript({ ...input, key: undefined, installerUrl: '' } as Omit<InstallCommandInput, 'key'>), TypeError);
+});
+
+const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq8w0Yb3dGQh5cN0bYcVbqKXv3rU5o2mGvO8Q2c3pXy polyforge-mac-20261201';
+const blob = publicKey.split(' ')[1];
+
+test('authorizedKeyCommand adds the key to /root/.ssh/authorized_keys once, 0700 / 0600, in sh, bash and zsh', () => {
+  const line = authorizedKeyCommand(publicKey);
+  assert.equal(ROOT_AUTHORIZED_KEYS, '/root/.ssh/authorized_keys');
+  assert.equal(line, 'mkdir -p /root/.ssh && chmod 700 /root/.ssh && touch /root/.ssh/authorized_keys && ' +
+    `chmod 600 /root/.ssh/authorized_keys && grep -qF '${blob}' /root/.ssh/authorized_keys || ` +
+    `printf '\\n%s\\n' '${publicKey}' >> /root/.ssh/authorized_keys`);
+  const keys = (file: string) => readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  for (const shell of ['sh', 'bash', 'zsh'].filter(name => systemTool(name))) {
+    const run = (ssh: string) => execFileSync(shell, ['-c', line.replaceAll('/root/.ssh', ssh)]);
+    // A new directory: created, then the same line twice leaves one key.
+    const fresh = join(scratch(`keys-${shell}`), '.ssh');
+    run(fresh);
+    run(fresh);
+    assert.deepEqual(keys(join(fresh, 'authorized_keys')), [publicKey], shell);
+    assert.equal(mode(fresh), 0o700, shell);
+    assert.equal(mode(join(fresh, 'authorized_keys')), 0o600, shell);
+    // An existing file whose last line has no newline keeps that line; loose modes are tightened.
+    const loose = join(scratch(`keys-${shell}`), '.ssh');
+    mkdirSync(loose, { mode: 0o755 });
+    writeFileSync(join(loose, 'authorized_keys'), 'ssh-ed25519 AAAAother admin@laptop', { mode: 0o644 });
+    run(loose);
+    assert.deepEqual(keys(join(loose, 'authorized_keys')), ['ssh-ed25519 AAAAother admin@laptop', publicKey], shell);
+    assert.equal(mode(loose), 0o700, shell);
+    assert.equal(mode(join(loose, 'authorized_keys')), 0o600, shell);
+    // The same key under another comment is not added again.
+    const same = join(scratch(`keys-${shell}`), '.ssh');
+    mkdirSync(same);
+    writeFileSync(join(same, 'authorized_keys'), `ssh-ed25519 ${blob} old-comment\n`);
+    run(same);
+    assert.equal(readFileSync(join(same, 'authorized_keys'), 'utf8'), `ssh-ed25519 ${blob} old-comment\n`, shell);
+  }
+  for (const bad of ["ssh-ed25519 AAAA' x", 'ssh-ed25519', 'ssh-dss AAAA x', `${publicKey}\n`, 'ssh-ed25519 AAAA x y', `${publicKey};id`]) {
+    assert.throws(() => authorizedKeyCommand(bad), TypeError, JSON.stringify(bad));
+  }
+});
+
+test('compareHostVersions: numbers as numbers, a release above its dev builds, dev and gmi never compared', () => {
+  const app = 'v0.3.0-dev.21';
+  for (const [host, against, expected] of [
+    ['v0.3.0-dev.20', app, 'older'], ['v0.3.0-dev.21', app, 'same'], ['v0.3.0-dev.22', app, 'newer'],
+    ['v0.3.0', app, 'newer'], ['v0.3.0-dev.99', 'v0.3.0', 'older'], ['v0.3.0', 'v0.3.0', 'same'],
+    ['v0.2.9', 'v0.3.0-dev.1', 'older'], ['v0.10.0', 'v0.9.9', 'newer'], ['v1.0.0-dev.2', 'v0.99.99', 'newer'],
+    ['v0.3.0-gmi.2', 'v0.3.0-gmi.1', 'newer'], ['v0.3.0-gmi.1', 'v0.3.0', 'older'],
+    ['v0.3.0-gmi.1', 'v0.3.0-dev.1', 'unknown'], ['v0.4.0-gmi.1', 'v0.3.0-dev.9', 'unknown'],
+    [undefined, app, 'unknown'], ['latest', app, 'unknown'], ['v0.3.0-rc.1', 'v0.3.0', 'unknown'], ['0.3.0', 'v0.3.0', 'unknown'],
+    ['v0.3.0', 'garbage', 'unknown'], ['v99999999999999999999.0.0', 'v99999999999999999998.0.0', 'newer'],
+  ] as const) {
+    assert.equal(compareHostVersions(host, against), expected, `${host} vs ${against}`);
+  }
+});
+
+test('an SSH target: host lowercased without a trailing dot or brackets, port 1–65535, a plain user name', () => {
+  assert.equal(DEFAULT_SSH_USER, 'root');
+  assert.equal(DEFAULT_SSH_PORT, 22);
+  assert.deepEqual(parseSshTarget({ host: ' Office.Example.COM. ', port: 22, user: ' root ' }),
+    { ok: true, host: 'office.example.com', port: 22, user: 'root' });
+  assert.deepEqual(parseSshTarget({ host: '10.0.0.5', port: 2222, user: 'root' }), { ok: true, host: '10.0.0.5', port: 2222, user: 'root' });
+  assert.equal((parseSshTarget({ host: '[::1]', port: 22, user: 'root' }) as { host: string }).host, '::1');
+  assert.equal((parseSshTarget({ host: '2001:DB8:0:0::1', port: 22, user: 'root' }) as { host: string }).host, '2001:db8::1');
+  for (const host of ['', '  ', 'a b', 'user@host', 'host:22', '999.1.1.1', 'fe80::1%eth0', 'under_score', 'https://h.example', 42]) {
+    assert.deepEqual(sshTargetIssue({ host, port: 22, user: 'root' }),
+      { ok: false, code: 'invalid', field: 'sshHost', message: WORKSTATION_COPY.ssh.err.host }, String(host));
+  }
+  for (const port of [0, 65536, 22.5, '22', Number.NaN]) {
+    assert.equal(sshTargetIssue({ host: 'h.example', port, user: 'root' })?.field, 'sshPort', String(port));
+  }
+  for (const user of ['', '-oProxyCommand', 'a b', 'root;id', 'x'.repeat(33), undefined]) {
+    assert.equal(sshTargetIssue({ host: 'h.example', port: 22, user })?.message, WORKSTATION_COPY.ssh.err.user, String(user));
+  }
+  assert.equal(sshTargetIssue({ host: 'h.example', port: 22, user: 'deploy.bot-1' }), undefined);
+  assert.deepEqual(remoteIssueFailure(sshTargetIssue({ host: '', port: 22, user: 'root' })!),
+    { ok: false, code: 'invalid', message: WORKSTATION_COPY.ssh.err.host, field: 'sshHost' });
+  assert.equal(sshAuthIssue({ method: 'key' }), undefined);
+  assert.equal(sshAuthIssue({ method: 'password', password: ' p w ' }), undefined);
+  for (const auth of [{ method: 'password', password: '' }, { method: 'password', password: '   ' }, { method: 'password' },
+    { method: 'password', password: 'x'.repeat(4097) }, { method: 'agent' }, null, 'key']) {
+    assert.equal(sshAuthIssue(auth)?.field, 'password', JSON.stringify(auth));
+  }
+  assert.equal(hostKeyCheckCommand('ssh-ed25519'), 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub');
+  assert.equal(hostKeyCheckCommand('ecdsa-sha2-nistp256'), 'ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub');
+  assert.equal(hostKeyCheckCommand('rsa-sha2-512'), 'ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub');
+  assert.equal(hostKeyCheckCommand('toString'), undefined);
+  assert.equal(hostKeyCheckCommand('ssh-dss'), undefined);
+});
+
+test('Docker options: data-root absolute and clear of /run, /proc, /sys, /dev; log size like 10m; 1–100 files', () => {
+  assert.deepEqual(DEFAULT_DOCKER_OPTIONS, { dataRoot: '/var/lib/docker', logMaxSize: '10m', logMaxFile: 3 });
+  assert.equal(dockerOptionsIssue(DEFAULT_DOCKER_OPTIONS), undefined);
+  const copy = WORKSTATION_COPY.docker.err;
+  for (const dataRoot of ['', 'docker', '~/docker', '/', '/a//b', '/a/../b', '/a/./b', '/a:b', '/a\nb']) {
+    assert.deepEqual(dockerOptionsIssue({ ...DEFAULT_DOCKER_OPTIONS, dataRoot }),
+      { ok: false, code: 'invalid', field: 'dataRoot', message: copy.dataRoot }, JSON.stringify(dataRoot));
+  }
+  for (const dataRoot of ['/run/docker', '/proc', '/dev/shm/d']) {
+    assert.equal(dockerOptionsIssue({ ...DEFAULT_DOCKER_OPTIONS, dataRoot })?.message, err.protected, dataRoot);
+  }
+  for (const logMaxSize of ['', '10', '10mb', '0m', '10M', '123456m']) {
+    assert.equal(dockerOptionsIssue({ ...DEFAULT_DOCKER_OPTIONS, logMaxSize })?.field, 'logMaxSize', logMaxSize);
+  }
+  for (const logMaxFile of [0, 101, 1.5, Number.NaN]) {
+    assert.equal(dockerOptionsIssue({ ...DEFAULT_DOCKER_OPTIONS, logMaxFile })?.field, 'logMaxFile', String(logMaxFile));
+  }
+  const config = dockerDaemonConfig({ dataRoot: '/data/docker/', logMaxSize: '20m', logMaxFile: 5 });
+  assert.ok(config.endsWith('}\n'));
+  // log-opts values are strings: Docker refuses numbers there. No registry mirror is configured.
+  assert.deepEqual(JSON.parse(config),
+    { 'data-root': '/data/docker', 'log-driver': 'json-file', 'log-opts': { 'max-size': '20m', 'max-file': '5' } });
+});
+
+test('the Docker preview lists the exact commands in order and daemon.json; the script runs those commands', () => {
+  const preview = dockerInstallPreview(DEFAULT_DOCKER_OPTIONS);
+  assert.ok(preview.ok);
+  const content = dockerDaemonConfig(DEFAULT_DOCKER_OPTIONS);
+  assert.deepEqual(preview.config, { path: DOCKER_DAEMON_JSON, content });
+  assert.equal(DOCKER_DAEMON_JSON, '/etc/docker/daemon.json');
+  assert.deepEqual(preview.commands, [
+    'mkdir -p /etc/docker',
+    '[ ! -e /etc/docker/daemon.json ] || mv /etc/docker/daemon.json "/etc/docker/daemon.json.bak-$(date -u +%Y%m%dT%H%M%SZ)"',
+    `printf '%s' ${shellQuote(content)} > /etc/docker/daemon.json`,
+    'dir=$(mktemp -d)',
+    `curl -fsSL --proto '=https' --max-time 300 https://get.docker.com -o "$dir/get-docker.sh" </dev/null`,
+    'sh "$dir/get-docker.sh" </dev/null',
+    'systemctl enable --now docker',
+    'docker version',
+    'docker compose version',
+  ]);
+  const script = dockerInstallScript(DEFAULT_DOCKER_OPTIONS);
+  assert.ok(script.ok);
+  let from = 0;
+  for (const line of preview.commands) {
+    const at = script.script.indexOf(`\n${line}\n`, from);
+    assert.ok(at >= from, line);
+    from = at + line.length;
+  }
+  const bad = { ...DEFAULT_DOCKER_OPTIONS, dataRoot: 'relative' };
+  assert.deepEqual(dockerInstallPreview(bad), dockerOptionsIssue(bad));
+  assert.deepEqual(dockerInstallScript(bad), dockerOptionsIssue(bad));
+});
+
+/** Runs dockerInstallScript with /etc/docker moved into the sandbox and only stub tools on PATH. */
+function runDockerScript(options: DockerInstallOptions, setup: { docker?: boolean; existing?: string; uid?: number } = {}) {
+  const dir = scratch('docker');
+  const etc = join(dir, 'etc-docker');
+  const log = join(dir, 'log');
+  mkdirSync(log);
+  if (setup.existing !== undefined) {
+    mkdirSync(etc);
+    writeFileSync(join(etc, 'daemon.json'), setup.existing);
+  }
+  const source = join(dir, 'get-docker.sh');
+  // A stand-in for get.docker.com: sees daemon.json as the packages would, then "installs" a docker command.
+  writeFileSync(source, String.raw`echo "$0" > "$PF_TEST_LOG/script"
+cp "$PF_TEST_ETC/daemon.json" "$PF_TEST_LOG/daemon-at-install"
+printf '#!/bin/sh\necho "docker $*" >> "$PF_TEST_LOG/steps"\n' > "$PF_TEST_BIN/docker"
+chmod 755 "$PF_TEST_BIN/docker"
+echo get-docker >> "$PF_TEST_LOG/steps"
+`);
+  const bin = binDir(join(dir, 'bin'), ['sh', 'mkdir', 'mv', 'date', 'mktemp', 'rm', 'cut', 'cat', 'chmod', 'cp'], {
+    id: `echo ${setup.uid ?? 0}`,
+    curl: curlStub,
+    systemctl: 'echo "systemctl $*" >> "$PF_TEST_LOG/steps"',
+    ...setup.docker && { docker: 'echo "docker $*" >> "$PF_TEST_LOG/steps"' },
+  });
+  const built = dockerInstallScript(options);
+  assert.ok(built.ok);
+  assert.ok(built.script.includes('/etc/docker/daemon.json'));
+  const run = spawnSync('sh', ['-c', built.script.replaceAll('/etc/docker', etc)], {
+    env: { PATH: bin, PF_TEST_LOG: log, PF_TEST_SOURCE: source, PF_TEST_ETC: etc, PF_TEST_BIN: bin },
+  });
+  const steps = existsSync(join(log, 'steps')) ? readFileSync(join(log, 'steps'), 'utf8').split('\n').filter(Boolean) : [];
+  return { run, etc, log, steps, stdout: run.stdout.toString() };
+}
+
+test('installing Docker writes daemon.json before the packages, then runs get.docker.com, enables the service and checks it', () => {
+  const options = { dataRoot: "/srv/it's docker", logMaxSize: '10m', logMaxFile: 3 };
+  const { run, etc, log, steps, stdout } = runDockerScript(options, { existing: '{"registry-mirrors":["https://m.example"]}' });
+  assert.equal(run.status, 0, run.stderr.toString());
+  const found = markers(stdout);
+  assert.equal(found[0].type, 'pgid');
+  assert.deepEqual(found.slice(1).map(marker => marker.type === 'phase' && marker.phase), ['config', 'download', 'install', 'start', 'verify']);
+  assert.deepEqual(steps, ['get-docker', 'systemctl enable --now docker', 'docker version', 'docker compose version']);
+  const content = dockerDaemonConfig(options);
+  assert.equal(readFileSync(join(etc, 'daemon.json'), 'utf8'), content);
+  assert.equal(readFileSync(join(log, 'daemon-at-install'), 'utf8'), content);
+  assert.equal(JSON.parse(content)['data-root'], "/srv/it's docker");
+  // A leftover daemon.json (Docker itself is not there) is kept aside, not lost.
+  const backups = readdirSync(etc).filter(name => /^daemon\.json\.bak-\d{8}T\d{6}Z$/.test(name));
+  assert.equal(backups.length, 1);
+  assert.equal(readFileSync(join(etc, backups[0]), 'utf8'), '{"registry-mirrors":["https://m.example"]}');
+  // The download directory is removed on exit.
+  const downloaded = readFileSync(join(log, 'script'), 'utf8').trim();
+  assert.ok(downloaded.endsWith('/get-docker.sh'));
+  assert.equal(existsSync(downloaded), false);
+});
+
+test('a server that has Docker, or a login that is not root, is left untouched', () => {
+  const present = runDockerScript(DEFAULT_DOCKER_OPTIONS, { docker: true, existing: '{"debug":true}' });
+  assert.equal(present.run.status, 3);
+  assert.deepEqual(markers(present.stdout), [{ type: 'error', code: 'docker-present' }]);
+  assert.deepEqual(readdirSync(present.etc), ['daemon.json']);
+  assert.equal(readFileSync(join(present.etc, 'daemon.json'), 'utf8'), '{"debug":true}');
+  assert.deepEqual(present.steps, []);
+  const user = runDockerScript(DEFAULT_DOCKER_OPTIONS, { uid: 1000 });
+  assert.equal(user.run.status, 3);
+  assert.deepEqual(markers(user.stdout), [{ type: 'error', code: 'not-root' }]);
+  assert.equal(existsSync(user.etc), false);
+});
+
+test('os-release decides the package family and whether get.docker.com may install Docker', () => {
+  const ubuntu = parseOsRelease('PRETTY_NAME="Ubuntu 24.04.1 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\nID_LIKE=debian\n');
+  assert.deepEqual(ubuntu, { id: 'ubuntu', idLike: ['debian'], name: 'Ubuntu 24.04.1 LTS' });
+  assert.deepEqual(dockerInstallOffer(ubuntu, true), { auto: true });
+  assert.deepEqual(dockerInstallOffer(ubuntu, false), { auto: false, reason: 'systemd' });
+  assert.equal(osFamily(ubuntu), 'deb');
+  const rocky = parseOsRelease('NAME="Rocky Linux"\nVERSION_ID="9.4"\nID="rocky"\nID_LIKE="rhel centos fedora"\nPRETTY_NAME="Rocky Linux 9.4 (Blue Onyx)"\n');
+  assert.deepEqual(rocky.idLike, ['rhel', 'centos', 'fedora']);
+  assert.deepEqual(dockerInstallOffer(rocky, true), { auto: true });
+  assert.equal(osFamily(rocky), 'rpm');
+  for (const id of ['debian', 'centos', 'rhel', 'almalinux', 'ol', 'fedora']) {
+    assert.deepEqual(dockerInstallOffer(parseOsRelease(`ID=${id}`), true), { auto: true }, id);
+  }
+  const mint = parseOsRelease('ID=linuxmint\nID_LIKE="ubuntu debian"\nPRETTY_NAME="Linux Mint 22"');
+  assert.deepEqual(dockerInstallOffer(mint, true), { auto: false, reason: 'system' });
+  assert.equal(osFamily(mint), 'deb');
+  const amazon = parseOsRelease('NAME="Amazon Linux"\nVERSION_ID="2023"\nID="amzn"\nID_LIKE="fedora"');
+  assert.deepEqual(dockerInstallOffer(amazon, true), { auto: false, reason: 'system' });
+  assert.equal(amazon.name, 'Amazon Linux 2023');
+  assert.equal(osFamily(amazon), 'rpm');
+  assert.equal(osFamily(parseOsRelease('ID=arch')), 'other');
+  assert.equal(parseOsRelease('PRETTY_NAME="A \\"B\\" \\$C"').name, 'A "B" $C');
+  assert.deepEqual(parseOsRelease(''), { id: '', idLike: [], name: 'Linux' });
+});
+
+test('marker lines: pgid, a known phase or a known error, exactly three fields; anything else is ordinary output', () => {
+  assert.deepEqual(parseRemoteMarker('@pf\tpgid\t4242'), { type: 'pgid', pgid: 4242 });
+  assert.deepEqual(parseRemoteMarker('@pf\tphase\tconfig'), { type: 'phase', phase: 'config' });
+  assert.deepEqual(parseRemoteMarker('@pf\tphase\tinstall\r'), { type: 'phase', phase: 'install' });
+  assert.deepEqual(parseRemoteMarker('@pf\terror\tdocker-present'), { type: 'error', code: 'docker-present' });
+  for (const line of ['@pf\tphase\tbogus', '@pf\terror\tother', '@pf\tpgid\t0', '@pf\tpgid\tx', '@pf\tphase\tinstall\textra',
+    '@pf\tphase', 'pf\tphase\tinstall', ' @pf\tphase\tinstall', 'Pulling image …']) {
+    assert.equal(parseRemoteMarker(line), undefined, JSON.stringify(line));
+  }
+});
+
+test('installer failures map to the page\'s sentence; every mapped English fragment is still in install-workstation.sh', () => {
+  const copy = WORKSTATION_COPY.installer.errors;
+  assert.deepEqual(installerError(['Pulling image …', 'install-workstation: workstation image pull failed']),
+    { message: '拉取主机镜像失败，请检查服务器能否访问 ghcr.io。' });
+  assert.deepEqual(installerError(['install-workstation: cannot reach the local Docker engine']),
+    { message: '连不上服务器上的 Docker 服务。', fix: 'systemctl enable --now docker' });
+  assert.deepEqual(installerError(['install-workstation: workstation image pull failed', 'install-workstation: something new ']),
+    { message: 'something new' });
+  assert.equal(installerError(['Error response from daemon', '']), undefined);
+  const script = readFileSync(new URL('../../workstation/install-workstation.sh', import.meta.url), 'utf8');
+  assert.ok(copy.length >= 10);
+  for (const { match } of copy) assert.ok(script.includes(match), match);
+});
+
+test('the SSH copy: root only in the owner\'s words, and the channels are distinct', () => {
+  assert.equal(WORKSTATION_COPY.check.root.fail, '第一期需要用 root 登录部署。');
+  assert.equal(WORKSTATION_COPY.ssh.fail['not-root'], WORKSTATION_COPY.check.root.fail);
+  assert.ok(WORKSTATION_COPY.ssh.userHint.startsWith(WORKSTATION_COPY.check.root.fail));
+  assert.ok(WORKSTATION_COPY.docker.log('10m', 3).includes('不配置镜像加速'));
+  const channels = Object.values(CLIENT_REMOTE_INSTALL);
+  assert.equal(new Set(channels).size, channels.length);
+  for (const channel of channels) assert.match(channel, /^client-remote-install:[a-z-]+$/);
+  assert.equal(CLIENT_REMOTE_INSTALL.installDocker, 'client-remote-install:install-docker');
 });

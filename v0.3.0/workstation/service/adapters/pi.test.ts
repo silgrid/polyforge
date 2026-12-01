@@ -75,7 +75,7 @@ function checkedExtensions(failed: unknown[] = [], ours = true): PiExtensions {
   return {
     launch: async () => ({ args: extensionArgs, tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent'] }),
     startFailed: (_binary, error) => { failed.push(error); return ours; },
-    issue: () => undefined,
+    status: () => ({ state: 'enabled' }),
   };
 }
 
@@ -110,11 +110,12 @@ test('a native session loads the checked Bundle extensions with -e, allows their
   assert.deepEqual(await launches(), [nativeArgs(input, `${baseTools},bg_run,bg_status,bg_output,bg_stop,Agent`, extensionArgs)]);
 });
 
-test('Settings learns why the extensions are off from the adapter, for the Pi it would start', () => {
+test('Settings learns the extensions\' state from the adapter, for the Pi it would start', () => {
   const asked: string[] = [];
-  const extensions: PiExtensions = { ...checkedExtensions(), issue: binary => { asked.push(binary!); return 'Pi 扩展不可用：fixture'; } };
-  assert.equal(createPiAdapter(() => '/fixture/pi', extensions).setupIssue?.(), 'Pi 扩展不可用：fixture');
-  assert.equal(createPiAdapter(() => undefined, extensions).setupIssue?.(), undefined);
+  const extensions: PiExtensions = { ...checkedExtensions(),
+    status: binary => { asked.push(binary); return { state: 'degraded', reason: 'fixture' }; } };
+  assert.deepEqual(createPiAdapter(() => '/fixture/pi', extensions).extensionStatus?.(), { state: 'degraded', reason: 'fixture' });
+  assert.equal(createPiAdapter(() => undefined, extensions).extensionStatus?.(), undefined);
   assert.deepEqual(asked, ['/fixture/pi']);
 });
 
@@ -127,13 +128,152 @@ test('a session with a permission profile never asks for the Bundle extensions',
   assert.deepEqual(asked, []);
 });
 
+/** Lines the wrapped fixture writes before it starts, as Pi would forward them. */
+const emit = (...events: object[]) => events.map(event => `process.stdout.write(${JSON.stringify(JSON.stringify(event))} + '\\n');`).join('\n');
+const customEntry = (customType: string, data: Record<string, unknown>) => ({ type: 'entry_appended', entry: { type: 'custom', customType, data, id: 'e', parentId: null } });
+
+test('the extensions\' entries become background tasks, and a foreground Agent\'s progress becomes its sub-agent', { timeout: 5_000 }, async t => {
+  const { dir, events, input } = await fixture(t);
+  const details = (status: string, background = false) => ({ kind: 'polyforge-subagent', agentId: 'agent-1', subagentType: 'explore',
+    description: 'Scan the repo', background, status, toolCount: 1, tools: [{ name: 'read', status: 'success' }], startedAt: 1796122475000 });
+  const call = { toolCallId: 'call-agent', toolName: 'Agent' };
+  await wrappedFixture(dir, emit(
+    customEntry('polyforge.bg-task', { id: 'task-1', command: 'npm test', status: 'running', startedAt: 1796122475000, toolCallId: 'call-bg',
+      logPath: '/home/x/log', wrapperPid: 4242, wrapperStart: 1 }),
+    customEntry('polyforge.subagent', { agentId: 'agent-2', description: 'Find callers', status: 'interrupted', startedAt: 1796122475000 }),
+    customEntry('other.extension', { id: 'kept', status: 'running' }),
+    { type: 'tool_execution_start', ...call, args: { description: 'Scan the repo', prompt: 'scan' } },
+    { type: 'tool_execution_update', ...call, partialResult: { content: [{ type: 'text', text: 'reading' }], details: details('running') } },
+    { type: 'tool_execution_update', toolCallId: 'call-bg-agent', toolName: 'Agent', partialResult: { content: [], details: details('running', true) } },
+    { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'x'.repeat(20_000) }], details: details('completed') } },
+  ));
+  const runtime = await createPiAdapter(undefined, checkedExtensions()).start(input);
+  t.after(() => runtime.close());
+  const shape = (event: Record<string, unknown>) => event.type === 'subagent_update'
+    ? `subagent_update:${(event.agent as { status: string }).status}` : String(event.type);
+  // The final sub-agent state precedes the call's end, whose bounded result has lost the details.
+  assert.deepEqual(events.map(shape), ['background_task', 'background_task', 'entry_appended', 'tool_execution_start',
+    'tool_execution_update', 'subagent_update:running', 'tool_execution_update', 'subagent_update:completed', 'tool_execution_end']);
+  assert.deepEqual(events.slice(0, 2), [
+    { type: 'background_task', status: 'running', toolCallId: 'call-bg', startedAt: 1796122475000, taskId: 'task-1', kind: 'bash',
+      label: 'npm test', detail: 'output' },
+    { type: 'background_task', status: 'failed', startedAt: 1796122475000, taskId: 'agent-2', kind: 'agent', label: 'Find callers',
+      detail: 'transcript' },
+  ]);
+  assert.deepEqual(events[5], { type: 'subagent_update', ...call, agent: details('running') });
+  assert.equal(runtime.permissionsBusy?.(), true);
+});
+
+test('a Pi session\'s background work: the running list replays to a new watch; its log, its stop and a sub-agent\'s session', { timeout: 10_000 }, async t => {
+  const { dir, input } = await fixture(t);
+  const oldHome = process.env.HOME;
+  process.env.HOME = join(dir, 'home');
+  t.after(() => {
+    if (oldHome === undefined) delete process.env.HOME;
+    else process.env.HOME = oldHome;
+  });
+  const taskId = randomUUID();
+  const agentId = randomUUID();
+  // The extension reports its running command from session_start, before any turn.
+  await wrappedFixture(dir, `const sessionId = args[args.indexOf('--session-id') + 1];
+process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'custom', customType: 'polyforge.bg-task', id: 'e', parentId: null,
+  data: { id: ${JSON.stringify(taskId)}, sessionId, command: 'sleep 30', status: 'running', startedAt: 1796122475000 } } }) + '\\n');`);
+  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: () => false, issue: () => undefined };
+  const origin = new URL('http://127.0.0.1');
+  const password = 'fixture-password';
+  const station = createStation({
+    password, origin, state: input.stateDir, workspace: input.cwd, host: origin.hostname, port: 0, pf: '/nonexistent/pf',
+  }, { pi: createPiAdapter(undefined, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
+  t.after(() => station.close());
+  station.server.listen(0, origin.hostname);
+  await once(station.server, 'listening');
+  origin.port = String((station.server.address() as { port: number }).port);
+  const signal = AbortSignal.timeout(8_000);
+  let cookie = '';
+  const send = (path: string, body?: unknown) => fetch(new URL(path, origin), { signal, method: body === undefined ? 'GET' : 'POST',
+    headers: { 'content-type': 'application/json', cookie }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const login = await send('/api/web-auth', { password });
+  cookie = login.headers.getSetCookie()[0]!.split(';', 1)[0]!;
+  await login.body?.cancel();
+  const { sessionId } = await (await send('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: input.cwd })).json() as { sessionId: string };
+  const { sessionId: claudeSession } = await (await send('/api/agent/new', { type: 'ensure_session', harness: 'claude', cwd: input.cwd })).json() as { sessionId: string };
+  const route = (id: string, task: string, part: string) => `/api/sessions/${id}/background/${task}/${part}`;
+
+  // What the extension keeps on disk: the command's log and record (a real process to stop), a sub-agent's session.
+  const root = join(dir, 'home', '.pi', 'agent', 'polyforge');
+  const taskDir = join(root, 'bg-tasks', sessionId, taskId);
+  await mkdir(taskDir, { recursive: true });
+  await writeFile(join(taskDir, 'log'), 'building…\nok\n');
+  const { spawn } = await import('node:child_process');
+  const sleeper = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
+  // A failing assertion leaves it to the after hook, which must not wait for it.
+  sleeper.unref();
+  t.after(() => sleeper.kill('SIGKILL'));
+  await once(sleeper, 'spawn');
+  const stat = await readFile(`/proc/${sleeper.pid}/stat`, 'utf8');
+  await writeFile(join(taskDir, 'task.json'), JSON.stringify({ id: taskId, sessionId, status: 'running', wrapperPid: sleeper.pid,
+    wrapperStart: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]) }));
+  const agentDir = join(root, 'subagents', sessionId, agentId);
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(join(agentDir, `2026-12-01T10-54-35-755Z_${agentId}.jsonl`), [
+    { type: 'session', version: 3, id: agentId },
+    { type: 'message', id: 'a', parentId: null, message: { role: 'user', content: 'scan the repo' } },
+    { type: 'message', id: 'b', parentId: 'a', message: { role: 'assistant', content: [{ type: 'text', text: 'found 3 callers' }] } },
+  ].map(line => JSON.stringify(line)).join('\n') + '\n');
+
+  // Nothing runs yet: a stop is refused, as a write that changed nothing.
+  const early = await send(route(sessionId, taskId, 'stop'), {});
+  assert.equal(early.status, 409);
+  assert.deepEqual(await early.json(), { error: '任务已经结束，无需停止。', ok: false, outcome: 'refused' });
+  assert.equal((await send(`/api/agent/${sessionId}`, { type: 'resume' })).status, 200);
+
+  const response = await send('/api/stream');
+  assert.ok(response.body);
+  const stream = sse(response.body);
+  try {
+    const { id } = (await stream.next()).value as { id: string };
+    (await send(`/api/stream/${id}/watch`, { channel: 'pi', session: sessionId })).body?.cancel();
+    const frames: Record<string, unknown>[] = [];
+    for await (const value of stream) {
+      const frame = value as { channel?: string; event: Record<string, unknown> };
+      if (frame.channel !== 'pi') continue;
+      frames.push(frame.event);
+      if (frame.event.type === 'background_task') break;
+    }
+    // A watch that joins later gets the running work first.
+    assert.deepEqual(frames.at(-1), { type: 'background_task', taskId, kind: 'bash', label: 'sleep 30', status: 'running',
+      startedAt: 1796122475000, detail: 'output' });
+  } finally {
+    await stream.return(undefined);
+  }
+  assert.deepEqual(await (await send(`${route(sessionId, taskId, 'output')}?maxBytes=8192`)).json(),
+    { text: 'building…\nok\n', startByte: 0, endByte: 15, totalBytes: 15 });
+  assert.deepEqual(await (await send(`${route(sessionId, taskId, 'output')}?maxBytes=4&before=11`)).json(),
+    { text: 'g…', startByte: 7, endByte: 11, totalBytes: 15 });
+  const transcript = await (await send(`${route(sessionId, agentId, 'transcript')}?tail=100`)).json();
+  assert.deepEqual(transcript, { agentId, context: { hasMore: false, messages: [
+    { role: 'user', content: [{ type: 'text', text: 'scan the repo' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'found 3 callers' }] },
+  ] } });
+  for (const [path, status] of [[`${route(sessionId, taskId, 'output')}?maxBytes=9000`, 400], [`${route(sessionId, taskId, 'output')}?before=-1`, 400],
+    [route(sessionId, '..', 'output'), 404], [route(sessionId, randomUUID(), 'transcript'), 404], [route(claudeSession, taskId, 'output'), 404]] as const) {
+    const reply = await send(path);
+    assert.equal(reply.status, status, path);
+    await reply.body?.cancel();
+  }
+  const exited = once(sleeper, 'exit');
+  const stopped = await send(route(sessionId, taskId, 'stop'), {});
+  assert.deepEqual([stopped.status, await stopped.json()], [200, { ok: true }]);
+  assert.deepEqual(await exited, [null, 'SIGTERM']);
+});
+
 test('running background commands and sub-agents of the extensions hold the session against a retiring change', { timeout: 10_000 }, async t => {
   const { dir, input } = await fixture(t);
   // The entries the extensions append on each status change, as Pi forwards them.
   const entry = (customType: string, data: Record<string, unknown>) =>
     JSON.stringify({ type: 'entry_appended', entry: { type: 'custom', customType, data, id: 'e', parentId: null } });
-  const bg = (status: string, id = 'task-1') => entry('polyforge.bg-task', { id, status });
-  const agent = (status: string) => entry('polyforge.subagent', { agentId: 'task-1', status });
+  const bg = (status: string, id = 'task-1') => entry('polyforge.bg-task', { id, status, command: 'npm test' });
+  const agent = (status: string) => entry('polyforge.subagent', { agentId: 'task-1', status, description: 'Scan the repo' });
   for (const [lines, busy] of [
     [[bg('running')], true],
     [[bg('running'), bg('succeeded')], false],
@@ -441,6 +581,12 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     await watched.body?.cancel();
     assert.deepEqual((await stream.next()).value, { channel: 'pi', event: { type: 'connected', sessionId, isStreaming: false } });
     assert.equal(starts, 0);
+    // Before any native start has checked this Pi, Settings says the check is still to come.
+    const before = await fetch(new URL('/api/settings', origin), { signal, headers: { cookie } });
+    assert.deepEqual(((await before.json()) as { piExtensions?: unknown }).piExtensions, { state: 'pending' });
+    // So does the Harness page's own read, which it repeats on entering the page and on focus.
+    const harnessesBefore = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
+    assert.deepEqual(((await harnessesBefore.json()) as { piExtensions?: unknown }).piExtensions, { state: 'pending' });
     const text = '你好\u2028Pi';
     const submitted = await post(route, { type: 'prompt', message: text });
     assert.equal(submitted.status, 200);
@@ -459,7 +605,13 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     // The fixture cannot pass the Bundle extensions' self-check; once a start has run it, Settings says so.
     const settings = await fetch(new URL('/api/settings', origin), { signal, headers: { cookie } });
     assert.equal(settings.status, 200);
-    assert.match(((await settings.json()) as { issues: { piExtensions?: string } }).issues.piExtensions ?? '', /^Pi 扩展不可用：/);
+    const { piExtensions } = (await settings.json()) as { piExtensions?: { state: string; reason?: string } };
+    assert.equal(piExtensions?.state, 'degraded');
+    assert.ok(piExtensions?.reason, JSON.stringify(piExtensions));
+    // The Harness page's read follows at once: its line changes without a page reload.
+    const harnesses = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
+    assert.equal(harnesses.status, 200);
+    assert.deepEqual(((await harnesses.json()) as { piExtensions?: unknown }).piExtensions, piExtensions);
   } finally {
     await stream.return(undefined);
   }

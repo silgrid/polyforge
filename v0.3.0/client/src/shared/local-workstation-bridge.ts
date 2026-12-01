@@ -53,6 +53,51 @@ export type LocalExportResult =
   | { ok: false; canceled: true }
   | { ok: false; message: string };
 
+/** Page → main: this Mac's Kiri limits (LocalResources). */
+export const LOCAL_RESOURCES = 'local-workstation:resources';
+/** Page → main: save the limits, or null for the defaults; they apply when the bundled Kiri engine next starts. */
+export const SET_LOCAL_RESOURCES = 'local-workstation:set-resources';
+/** Page → main: restart this Mac's host on a fresh bundled Kiri engine, so the saved limits apply. */
+export const RESTART_LOCAL = 'local-workstation:restart';
+
+/** The CPUs and the memory ceiling (MiB) of this Mac's Kiri VM. */
+export type LocalResourceLimits = { cpus: number; memoryMiB: number };
+
+/** Why a restart cannot apply the limits: the running Kiri engine was started by a Kiri the user installed. */
+export const OTHER_KIRI_ENGINE = 'Kiri 引擎由你自己安装的 Kiri 启动，资源上限请在 Kiri 的设置里调整；或退出 Kiri 后再重启本机。';
+
+/**
+ * This Mac's Kiri VM limits. The app passes them to the bundled Kiri engine as KIRI_CPUS and KIRI_MEMORY_MIB, which
+ * Kiri reads only when its engine starts: a saved change applies after restartLocal(), or when the engine next starts
+ * (a later local start finds the VM without containers and restarts it, or the Mac restarts).
+ */
+export type LocalResources = {
+  /** This Mac: CPU cores and memory (MiB). */
+  machine: LocalResourceLimits;
+  /** 70 % of this Mac, rounded down; at least 1 CPU. */
+  defaults: LocalResourceLimits;
+  /** The user's limits; null while the defaults apply. */
+  saved: LocalResourceLimits | null;
+  /** What setResources accepts, inclusive: cpus 1 … machine.cpus, memoryMiB 2048 … 90 % of machine.memoryMiB. */
+  range: { cpus: { min: number; max: number }; memoryMiB: { min: number; max: number } };
+  /**
+   * What the VM runs with now, as Kiri reports it (`docker info` NCPU, and MemTotal, which sits a few percent under the
+   * ceiling); undefined when Kiri does not say, e.g. the host is not running.
+   */
+  effective?: LocalResourceLimits;
+  /**
+   * Who started the running Kiri engine: 'bundled' this app's own Kiri (restartLocal can apply the limits), 'other' a
+   * Kiri the user installed (restartLocal refuses with OTHER_KIRI_ENGINE), 'none' no engine found.
+   */
+  engine: 'bundled' | 'other' | 'none';
+  /** Whether `effective` matches the wanted limits (saved ?? defaults); false also while `effective` is unknown. */
+  applied: boolean;
+};
+
+export type LocalResourcesSaveResult = { ok: true } | { ok: false; message: string };
+/** A failed restart; `engine: 'other'` (message OTHER_KIRI_ENGINE) stops nothing. */
+export type LocalRestartResult = { ok: true } | { ok: false; message: string; engine?: 'other' };
+
 /** window.polyforgeLocalWorkstation: present only on the desktop client's own local workstation page. */
 export type LocalWorkstationBridge = LocalUpdateEvents & {
   /** Resolves when the update ends on this page; a page the update reloads or replaces learns the outcome from onUpdateResult. */
@@ -69,4 +114,15 @@ export type LocalWorkstationBridge = LocalUpdateEvents & {
   onExportProgress?(listener: (phase: LocalExportPhase) => void): () => void;
   /** Selects `file`, a backup exportData returned since the app started, in Finder; resolves false for any other path. */
   revealExport?(file: string): Promise<boolean>;
+  /** This Mac's Kiri limits: defaults, saved and effective values (Settings → 主机). */
+  resources?(): Promise<LocalResources>;
+  /** Saves `limits` (0600 in userData), or null to go back to the defaults; nothing restarts. */
+  setResources?(limits: LocalResourceLimits | null): Promise<LocalResourcesSaveResult>;
+  /**
+   * Stops the host, stops the bundled Kiri engine (never one the user's own Kiri started) and starts both again with the
+   * saved limits. Ask first: running sessions and terminals stop. On success the app signs in again and reloads this
+   * page, so the promise may not settle here; a failure that stopped the host leaves this page without a host:
+   * polyforgeClient.workstations.open('local') starts it again.
+   */
+  restartLocal?(): Promise<LocalRestartResult>;
 };

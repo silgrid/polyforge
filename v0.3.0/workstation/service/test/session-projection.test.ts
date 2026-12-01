@@ -13,7 +13,7 @@ import { SessionStore } from '../store.ts';
 
 type Event = Record<string, unknown>;
 
-async function session(t: TestContext) {
+async function session(t: TestContext, onKilled?: () => void) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-session-projection-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
@@ -36,7 +36,7 @@ async function session(t: TestContext) {
       };
     },
   };
-  const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace);
+  const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace, onKilled);
   t.after(() => host.close());
   const events: Event[] = [];
   host.subscribe(event => events.push(event));
@@ -265,4 +265,27 @@ test('a watch that joins later gets the running sub-agents and background work, 
   exit();
   assert.deepEqual(events.filter(event => event.taskId === 'watch').map(event => event.status), ['running', 'stopped']);
   assert.deepEqual(watch(), []);
+});
+
+test('a runtime the system kills says the turn may have run out of memory and has the memory events read at once', async t => {
+  let reads = 0;
+  const onKilled = () => { reads++; };
+  const notice = (events: Event[]) => events.filter(event => event.type === 'prompt_error').map(event => agentEvent(event, 'session'));
+  const killed = await session(t, onKilled);
+  killed.exit(new Error('Pi RPC exited (SIGKILL)'));
+  assert.equal(reads, 1);
+  assert.deepEqual(notice(killed.events), [{ type: 'notice', text: '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。' }]);
+  assert.equal(killed.events.at(-1)?.type, 'prompt_done');
+  // A wrapper (a restricted profile's) reports its killed child as exit code 137.
+  const wrapped = await session(t, onKilled);
+  wrapped.exit(new Error('Claude exited (137)'));
+  assert.equal(reads, 2);
+  assert.match(String(notice(wrapped.events)[0]?.text), /可能因为内存不足。$/);
+  // Any other exit keeps its words and reads nothing.
+  for (const error of [new Error('Pi RPC exited (1): Error: boom'), new Error('Claude exited (SIGTERM)'), undefined]) {
+    const other = await session(t, onKilled);
+    other.exit(error);
+    assert.deepEqual(notice(other.events), [{ type: 'notice', text: 'Runtime exited before the prompt completed.' }]);
+  }
+  assert.equal(reads, 2);
 });

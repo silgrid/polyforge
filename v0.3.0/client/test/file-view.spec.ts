@@ -1,4 +1,4 @@
-// carries: v0.3.0/client/src/renderer/FileView.tsx, v0.3.0/client/src/renderer/file-view.css, v0.3.0/client/src/renderer/file-types.ts, v0.3.0/client/src/renderer/code-highlight.ts, v0.3.0/client/src/renderer/code-highlight.css
+// carries: v0.3.0/client/src/renderer/FileView.tsx, v0.3.0/client/src/renderer/file-view.css, v0.3.0/client/src/renderer/file-types.ts, v0.3.0/client/src/renderer/code-highlight.ts, v0.3.0/client/src/renderer/code-highlight.css, v0.3.0/client/src/renderer/MarkdownDiagram.tsx, v0.3.0/client/src/renderer/svg-sanitize.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { file, image, listing, preview, routeFiles } from './file-explorer-fixture.ts';
@@ -12,6 +12,7 @@ const samples: Record<string, string> = {
   'data.json': '{"id":12345678901234567890,"ratio":2.50,"ok":true,"tags":["a","b"],"empty":{},"none":[]}',
   'bad.json': '{"id": 1,',
   'icon.svg': svg,
+  'broken.svg': '<svg viewBox="0 0 10 10"><rect width="10" height="10"></svg>',
   'big.ts': Array.from({ length: 1_200 }, (_, index) => `const line${index} = ${index};`).join('\n'),
   'empty.txt': '',
   'plain.txt': '第一行\n第二行',
@@ -109,7 +110,7 @@ test('JSON is re-indented keeping its literals; invalid or cut-off JSON shows th
   expect(await code(page).textContent()).toBe('{"a": [1, 2');
 });
 
-test('images show from a data: URL; an SVG runs no script inside <img>', async ({ page }) => {
+test('images show from a data: URL; an SVG shows inline as the session\'s SVG fences do, its script gone', async ({ page }) => {
   await open(page, 'logo.png');
   const logo = view(page).getByRole('img', { name: 'logo.png' });
   await expect(logo).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
@@ -118,12 +119,20 @@ test('images show from a data: URL; an SVG runs no script inside <img>', async (
 
   await open(page, 'icon.svg');
   const icon = view(page).getByRole('img', { name: 'icon.svg' });
-  await expect(icon).toHaveAttribute('src', /^data:image\/svg\+xml;charset=utf-8,/);
-  await expect.poll(() => icon.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(20);
+  await expect(icon.locator('rect')).toHaveAttribute('fill', '#245bce');
+  expect(await icon.evaluate(host => [host.shadowRoot!.querySelectorAll('script').length,
+    host.shadowRoot!.querySelector('svg')!.getAttributeNames().filter(name => name.startsWith('on')).length,
+    host.shadowRoot!.querySelector('svg')!.getBoundingClientRect().width])).toEqual([0, 0, 20]);
   expect(await page.evaluate(() => (window as Window & { __svgRan?: number }).__svgRan)).toBeUndefined();
+  await expect(view(page).locator('figcaption')).toHaveText(`${Buffer.byteLength(svg)} B`);
   await mode(page, '源码').click();
   await expect(code(page).locator('.token.tag').first()).toBeVisible();
-  await expect(view(page).locator('img')).toHaveCount(0);
+  await expect(view(page).getByRole('img')).toHaveCount(0);
+
+  // One that is no SVG document stays source, under the reason.
+  await open(page, 'broken.svg');
+  await expect(view(page).locator('.file-view-note')).toHaveText('SVG 无法解析，显示源码。');
+  await expect(code(page)).toHaveText(samples['broken.svg']);
 });
 
 test('binary, oversized, empty and missing files explain themselves and keep 插入草稿', async ({ page }) => {

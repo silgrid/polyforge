@@ -1,15 +1,21 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
-import type { JobDetail, JobRow, TaskRow, Transport } from '../shared/contract.ts';
+import type { JobDetail, JobRow, ListFailure, TaskRow, Transport } from '../shared/contract.ts';
 import { workflowSteps } from '../shared/jobs-wire.ts';
 import { createJobAnswers, JobAnswerForm, JobAnswerHistory, mountJobAnswers } from './JobAnswer.tsx';
+import { FailureReason } from './ReadFailure.tsx';
 import { call } from './transport.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import { candidateLabel, dateTime, durationLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient } from './WorkStepPreview.tsx';
 
 type Read<T> = { revision: number } & ({ value: T; error?: never } | { value?: never; error: string });
+/**
+ * A list read; `unconfigured`: no workspace links an AIHub · 项目, so there is nothing to read. `failure`: the host's
+ * reason (and its detail to copy) for what it could not read, shown under the pane's sentence.
+ */
+type ListRead<Row> = Read<{ rows: Row[]; reason?: string; unconfigured?: true }> & { failure?: ListFailure };
 
 type Props = {
   connectionKey?: string;
@@ -27,6 +33,8 @@ type Props = {
   closeIcon: ReactNode;
   /** The shell's workspace signal: the list is read again when it changes (the panel itself stays). */
   workspaceRevision?: number;
+  /** Opens Settings → AIHub, from the empty state shown while no workspace links an AIHub · 项目; no button without it. */
+  onOpenAIHubSettings?: () => void;
 };
 
 const jobKey = ({ wi, profile }: JobRow) => JSON.stringify([wi, profile]);
@@ -71,8 +79,21 @@ function PaneNote({ children, kind }: { children: ReactNode; kind?: 'error' | 'l
     data-kind={kind}>{children}</div>;
 }
 
+/** Nothing to list because no workspace links an AIHub · 项目 yet: an empty state that says where one is added. */
+function Unconfigured({ what, onOpenSettings }: { what: string; onOpenSettings?: () => void }) {
+  return <PaneNote>
+    <p>尚未关联 AIHub 项目</p>
+    <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的{what}。</p>
+    {onOpenSettings && <button type="button" className="shell-button jobs-link jobs-note-action" onClick={onOpenSettings}>
+      打开 设置 → AIHub
+    </button>}
+  </PaneNote>;
+}
+
 /** The 进行中的任务 tab: running tasks of every registered workspace, a row opening its report tail in place. */
-function TaskList({ read, onOpenTask }: { read?: Read<{ rows: TaskRow[]; reason?: string }>; onOpenTask?: (task: TaskRow) => void }) {
+function TaskList({ read, onOpenTask, onOpenSettings }: {
+  read?: ListRead<TaskRow>; onOpenTask?: (task: TaskRow) => void; onOpenSettings?: () => void;
+}) {
   const [selected, setSelected] = useState<string>();
   const back = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -116,9 +137,12 @@ function TaskList({ read, onOpenTask }: { read?: Read<{ rows: TaskRow[]; reason?
   }
   return <div className="jobs-body">
     {!read ? <PaneNote kind="loading">正在读取任务列表…</PaneNote>
-      : read.error !== undefined ? <PaneNote kind="error"><p>无法读取任务列表</p>{read.error && <p>{read.error}</p>}</PaneNote>
+      : read.error !== undefined ? <PaneNote kind="error">
+        <p>无法读取任务列表</p>{read.error && <p>{read.error}</p>}<FailureReason failure={read.failure} />
+      </PaneNote>
+      : read.value.unconfigured ? <Unconfigured what="任务" onOpenSettings={onOpenSettings} />
       : <>
-        {read.value.reason && <PaneNote kind="loading">{read.value.reason}</PaneNote>}
+        {read.value.reason && <PaneNote kind="loading">{read.value.reason}<FailureReason failure={read.failure} /></PaneNote>}
         {rows.length === 0 ? <PaneNote>暂无进行中的任务</PaneNote>
           : <ul ref={list} className="jobs-list">{rows.map(row => {
             const elapsed = taskElapsed(row);
@@ -139,18 +163,18 @@ function TaskList({ read, onOpenTask }: { read?: Read<{ rows: TaskRow[]; reason?
 }
 
 export function JobsPane({ connectionKey, transport, open, onClose, focusRequest, onOpenWorkItem, onOpenTask, modelScope, icon, closeIcon,
-  workspaceRevision }: Props) {
+  workspaceRevision, onOpenAIHubSettings }: Props) {
   const [tab, setTab] = useState<PaneTab>('jobs');
   const panelId = useId();
   const [taskRevision, setTaskRevision] = useState(0);
-  const [taskRead, setTaskRead] = useState<Read<{ rows: TaskRow[]; reason?: string }>>();
+  const [taskRead, setTaskRead] = useState<ListRead<TaskRow>>();
   const [opened, setOpened] = useState(open);
   // Reopening the pane reads the dispatch settings again: they may have changed while it was closed.
   const [openings, setOpenings] = useState(0);
   const models = useDispatchModels(modelScope);
   const [revision, setRevision] = useState(0);
   const revisionRef = useRef(0);
-  const [listRead, setListRead] = useState<Read<{ rows: JobRow[]; reason?: string }>>();
+  const [listRead, setListRead] = useState<ListRead<JobRow>>();
   const [selected, setSelected] = useState<JobRow>();
   const [stepName, setStepName] = useState<string>();
   const [detailRead, setDetailRead] = useState<Read<JobDetail> & { row: JobRow; startedAt: number }>();
@@ -177,8 +201,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       result => {
         if (!active) return;
         setListRead(result.jobs === null
-          ? { revision, error: result.reason ?? '' }
-          : { revision, value: { rows: result.jobs, reason: result.reason } });
+          ? { revision, error: result.reason ?? '', failure: result.failure }
+          : { revision, value: { rows: result.jobs, reason: result.reason, unconfigured: result.unconfigured }, failure: result.failure });
       },
       error => { if (active) setListRead({ revision, error: errorText(error) }); },
     );
@@ -193,8 +217,9 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       result => {
         if (!active) return;
         setTaskRead(result.tasks === null
-          ? { revision: taskRevision, error: result.reason ?? '' }
-          : { revision: taskRevision, value: { rows: result.tasks, reason: result.reason } });
+          ? { revision: taskRevision, error: result.reason ?? '', failure: result.failure }
+          : { revision: taskRevision, value: { rows: result.tasks, reason: result.reason, unconfigured: result.unconfigured },
+            failure: result.failure });
       },
       error => { if (active) setTaskRead({ revision: taskRevision, error: errorText(error) }); },
     );
@@ -291,7 +316,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
         : <button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新任务" title="刷新任务"
           onClick={() => setTaskRevision(value => value + 1)} disabled={!connectionKey || !tasks}><PaneIcon name="refresh" /></button>} />
     <div id={panelId} className="jobs-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, tab === 'jobs' ? 0 : 1)}>
-    {!connectionKey ? <PaneNote>未连接主机</PaneNote> : tab === 'tasks' ? <TaskList read={tasks} onOpenTask={onOpenTask} /> : selected ? <>
+    {!connectionKey ? <PaneNote>未连接主机</PaneNote> : tab === 'tasks'
+      ? <TaskList read={tasks} onOpenTask={onOpenTask} onOpenSettings={onOpenAIHubSettings} /> : selected ? <>
       <div className="jobs-body">
         <div className="jobs-detail">
           <button type="button" ref={backButton} className="shell-button jobs-link jobs-back" onClick={() => select(undefined)}>
@@ -330,10 +356,11 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
     </> : <div className="jobs-body">
       {!list ? <PaneNote kind="loading">正在读取工单列表…</PaneNote>
         : list.error !== undefined ? <PaneNote kind="error">
-          <p>无法读取工单列表</p>{list.error && <p>{list.error}</p>}
-        </PaneNote> : list.value.rows.length === 0 ? <PaneNote>暂无活动工单</PaneNote>
+          <p>无法读取工单列表</p>{list.error && <p>{list.error}</p>}<FailureReason failure={list.failure} />
+        </PaneNote> : list.value.unconfigured ? <Unconfigured what="工单" onOpenSettings={onOpenAIHubSettings} />
+        : list.value.rows.length === 0 ? <PaneNote>暂无活动工单</PaneNote>
           : <>
-            {list.value.reason && <PaneNote kind="loading">{list.value.reason}</PaneNote>}
+            {list.value.reason && <PaneNote kind="loading">{list.value.reason}<FailureReason failure={list.failure} /></PaneNote>}
             <ul ref={listElement} className="jobs-list">{list.value.rows.map(row => <li key={jobKey(row)}>
               <button type="button" className="jobs-row" data-job-key={jobKey(row)} aria-label={`${row.slug} ${row.goal ?? ''}`.trim()}
                 onClick={() => select(row)}>

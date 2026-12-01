@@ -44,3 +44,86 @@
 .pf-settings-host-list .pf-settings-list-row > .pf-settings-icon:last-child { transform: rotate(-90deg); }
 .pf-settings-host-back { margin: -4px 0 6px -6px; }
 .pf-settings-host-old { margin-top: 10px; }
+/* A remote host's name, address and key, edited in place: one run of rows, the address-and-key group included. */
+.pf-settings-host-edit > .pf-inline-group { gap: 0; padding: 0; }
+.pf-settings-host-edit > .pf-inline-group > .pf-settings-row:first-child { border-top: 1px solid var(--line); }
+
+/* The SSH wizard (plan-ssh §6.2): the step bar, the bordered sections, the login row, the key box, the precheck list,
+   the hosts found on the server, the Docker preview and the install log. Neutral tokens only, so light and dark follow. */
+.workstation-dialog-wizard-form { display: contents; }
+.workstation-dialog-step { display: grid; gap: 10px; min-width: 0; }
+.workstation-dialog-step:focus { outline: none; }
+.workstation-dialog-steps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
+.workstation-dialog-steps li { display: flex; align-items: center; gap: 4px; }
+.workstation-dialog-steps [data-state='done'] { color: var(--dim); }
+.workstation-dialog-steps [data-state='current'] { color: var(--blue); font-weight: 600; }
+.workstation-dialog-section { display: grid; gap: 8px; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
+.workstation-dialog-section h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.workstation-dialog-section h4, .workstation-dialog-docker h4 { margin: 2px 0 0; color: var(--dim); font-size: 12px; font-weight: 600; }
+.workstation-dialog-ssh-target { display: grid; grid-template-columns: minmax(0, 1fr) 76px 112px; gap: 4px 8px; align-items: start; min-width: 0; }
+.workstation-dialog-ssh-target > small { grid-column: 1 / -1; }
+.workstation-dialog-root { color: var(--amber); font-size: 12px; }
+.workstation-dialog-auth { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.workstation-dialog-auth legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; }
+.workstation-dialog-auth label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.workstation-dialog-pubkey { display: grid; gap: 6px; min-width: 0; padding: 8px 9px; border-radius: 5px; background: var(--sub); }
+.workstation-dialog-pubkey .workstation-dialog-command { background: var(--surface); }
+.workstation-dialog-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 12px; }
+.workstation-dialog-info dt { color: var(--muted); }
+.workstation-dialog-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.workstation-dialog-info code, .workstation-dialog-existing-head code { font: 12px/1.5 'IBM Plex Mono', ui-monospace, monospace; }
+.workstation-dialog-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; align-items: start; min-width: 0; }
+.workstation-dialog-limits > small { grid-column: 1 / -1; }
+.workstation-dialog-manual { min-width: 0; border: 1px dashed var(--line); border-radius: 6px; }
+.workstation-dialog-manual > summary { padding: 7px 9px; color: var(--dim); font-size: 13px; cursor: pointer; }
+.workstation-dialog-manual[open] > summary { border-bottom: 1px dashed var(--line); }
+.workstation-dialog-manual-body { display: grid; gap: 8px; min-width: 0; padding: 9px; }
+.workstation-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.workstation-dialog-warning { margin: 0; color: var(--amber); font-size: 12px; }
+.workstation-dialog-card { display: grid; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.workstation-dialog-card h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.workstation-dialog-card[data-tone='danger'] { border-color: var(--red); }
+.workstation-dialog-card[data-tone='danger'] .workstation-dialog-warning { padding: 8px 9px; border-radius: 6px; background: var(--red-bg); color: var(--red); font-weight: 600; }
+.workstation-dialog-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.workstation-dialog-outcome, .workstation-dialog-fix { display: grid; gap: 6px; min-width: 0; }
+.workstation-dialog-badge { flex: none; border-radius: 5px; padding: 1px 7px; background: var(--sub); color: var(--muted); font-size: 11px; }
+.workstation-dialog-badge[data-tone='green'] { background: var(--green-bg); color: var(--green); }
+.workstation-dialog-badge[data-tone='amber'] { background: var(--amber-bg); color: var(--amber); }
+.workstation-dialog-badge[data-tone='blue'] { background: var(--blue-bg); color: var(--blue); }
+.workstation-dialog-existing ul, .workstation-dialog-checks { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.workstation-dialog-existing li { display: grid; gap: 6px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.workstation-dialog-existing li:first-child { padding-top: 0; border-top: 0; }
+.workstation-dialog-existing-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.workstation-dialog-checks li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 6px; min-width: 0; }
+.workstation-dialog-checks p { margin: 0; }
+.workstation-dialog-check-body { display: grid; gap: 6px; min-width: 0; }
+.workstation-dialog-mark { font-weight: 700; text-align: center; }
+.workstation-dialog-checks [data-status='pass'] .workstation-dialog-mark { color: var(--green); }
+.workstation-dialog-checks [data-status='warn'] .workstation-dialog-mark { color: var(--amber); }
+.workstation-dialog-checks [data-status='fail'] .workstation-dialog-mark { color: var(--red); }
+.workstation-dialog-manual-docker { white-space: pre-wrap; }
+.workstation-dialog-docker { background: var(--surface); }
+.workstation-dialog-resources { display: grid; gap: 4px; padding: 8px 9px; border-radius: 6px; background: var(--sub); font-size: 13px; }
+.workstation-dialog-resources p { margin: 0; }
+.workstation-dialog-run { display: grid; gap: 8px; min-width: 0; }
+.workstation-dialog-phases { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 12px; }
+.workstation-dialog-phases ol { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; color: var(--muted); }
+.workstation-dialog-phases li::before { content: '○ '; }
+.workstation-dialog-phases [data-state]::before { content: '● '; }
+.workstation-dialog-phases [data-state='done'] { color: var(--dim); }
+.workstation-dialog-phases [data-state='current'] { color: var(--blue); font-weight: 600; }
+.workstation-dialog-elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
+.workstation-dialog-log { min-width: 0; height: min(280px, 40dvh); margin: 0; padding: 7px 9px; overflow: auto; border: 1px solid var(--line);
+  border-radius: 5px; background: var(--sub); font: 11px/1.5 'IBM Plex Mono', ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .workstation-dialog-ssh-target { grid-template-columns: minmax(0, 1fr) 76px; }
+  .workstation-dialog-ssh-user { grid-column: 1 / -1; }
+  .workstation-dialog-limits { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Settings → 主机: the resource limits row (this Mac's edited in place, a remote host's read only). */
+.pf-settings-host-resources { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+.pf-settings-host-resources > .pf-inline-group { gap: 0; padding: 0; }
+.pf-settings-host-resources h4 { margin: 0; color: var(--dim); font-size: 12px; font-weight: 600; }
+.pf-settings-host-resources-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pf-settings-host-resources p { margin: 0; }

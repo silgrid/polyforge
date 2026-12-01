@@ -2,13 +2,47 @@ import { CommandOutcomeUnknown, WriteRefused } from './contract.ts';
 import type { Answer, Availability, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { harnessChange, parseHarnessOptions } from './harness-options.ts';
-import { contextUsage, historyNotice, historyTool, message, record } from './wire.ts';
-import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceRemoval } from './contract.ts';
-import { bindingResult, initResult, projectCandidates, workspaceAdded, workspaceFolders, workspaceIndex, workspaceRemoval } from './workspace-wire.ts';
-import type { InitResult, WorkspaceAddRequest, WorkspaceFolders, WorkspaceIndex } from './workspaces.ts';
+import { backgroundOutput, backgroundTranscript, contextUsage, historyNotice, historyTool, message, record } from './wire.ts';
+import type { BackgroundOutput, BackgroundTranscript } from './contract.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from './contract.ts';
+import {
+  bindingResult, initResult, projectCandidates, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceFolders, workspaceIndex,
+} from './workspace-wire.ts';
+import type { InitResult, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from './workspaces.ts';
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const string = (value: unknown) => typeof value === 'string' ? value : '';
+// The side panel's lists: the host waits up to 65 s for a pf queue or task list on a slow link (listTimeout in
+// workstation/service/work-items.ts), and the cards read pf ops status and each job's watch first (10 s each).
+const listReadTimeout = 100_000;
+
+/** `GET`/`POST /api/harnesses`: each harness's install (with why a failed one failed) and the chosen npm registry. */
+function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
+  const { harnesses } = data;
+  const invalid = () => new Error('主机未返回有效的 Harness 安装状态。');
+  if (!Array.isArray(harnesses)) throw invalid();
+  const seen = new Set<Harness>();
+  const rows = harnesses.map((item): HarnessInstallation => {
+    const { id, state, version, error, detail, updateStatus, startedAt } = record(item);
+    if ((id !== 'pi' && id !== 'claude') || seen.has(id) ||
+        (state !== 'missing' && state !== 'installing' && state !== 'ready' && state !== 'failed') ||
+        (updateStatus !== undefined && updateStatus !== 'updating' && updateStatus !== 'updated' &&
+          updateStatus !== 'up-to-date' && updateStatus !== 'failed')) throw invalid();
+    seen.add(id);
+    return { id, state, version: string(version).slice(0, 128) || undefined, error: string(error).slice(0, 2000) || undefined,
+      detail: string(detail).slice(0, 8000) || undefined, updateStatus,
+      ...(typeof startedAt === 'number' && Number.isSafeInteger(startedAt) && startedAt > 0 ? { startedAt } : {}) };
+  });
+  const { choice, url } = record(data.registry);
+  const registry = (choice === 'npmmirror' || choice === 'npmjs' || choice === 'custom') && /^https:\/\/\S{1,500}$/.test(string(url))
+    ? { choice, url: string(url) } as const : undefined;
+  // The Pi extensions' state; an unknown shape shows no state rather than a wrong one.
+  const extensions = record(data.piExtensions);
+  const reason = string(extensions.reason).slice(0, 2000);
+  const piExtensions = extensions.state === 'enabled' || extensions.state === 'pending' ? { state: extensions.state } as const
+    : extensions.state === 'degraded' && reason.trim() ? { state: 'degraded', reason } as const : undefined;
+  return { kind: 'snapshot', harnesses: rows, ...(registry ? { registry } : {}), ...(piExtensions ? { piExtensions } : {}) };
+}
 const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [];
 
 class HttpError extends Error {
@@ -145,27 +179,29 @@ export class PiWeb {
     try {
       const response = await this.request('/api/harnesses', harness ? 'POST' : 'GET',
         harness ? { harness, ...(action && { action }) } : undefined, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
-      const { harnesses } = record(await response.json());
-      const invalid = () => new Error('主机未返回有效的 Harness 安装状态。');
-      if (!Array.isArray(harnesses)) throw invalid();
-      const seen = new Set<Harness>();
-      const rows = harnesses.map((item): HarnessInstallation => {
-        const { id, state, version, error, updateStatus } = record(item);
-        if ((id !== 'pi' && id !== 'claude') || seen.has(id) ||
-            (state !== 'missing' && state !== 'installing' && state !== 'ready' && state !== 'failed') ||
-            (updateStatus !== undefined && updateStatus !== 'updating' && updateStatus !== 'updated' &&
-              updateStatus !== 'up-to-date' && updateStatus !== 'failed')) throw invalid();
-        seen.add(id);
-        return { id, state, version: string(version).slice(0, 128) || undefined, error: string(error).slice(0, 2000) || undefined,
-          updateStatus };
-      });
-      if (harness && !seen.has(harness)) throw invalid();
-      return { kind: 'snapshot', harnesses: rows };
+      const snapshot = harnessSnapshot(record(await response.json()));
+      if (harness && !snapshot.harnesses.some(row => row.id === harness)) throw new Error('主机未返回有效的 Harness 安装状态。');
+      return snapshot;
     } catch (error) {
       if (error instanceof HttpError) {
         if (error.status === 401) return { kind: 'expired' };
         // During the server rollout, an absent endpoint retains legacy session capabilities.
         if (!harness && [404, 405, 501].includes(error.status)) return { kind: 'unsupported' };
+      }
+      throw error;
+    }
+  }
+
+  /** Chooses the npm registry the host installs and updates the harnesses from; a refusal reads as the host's reason. */
+  async setHarnessRegistry(signal: AbortSignal, registry: string): Promise<HarnessInstallations> {
+    try {
+      const response = await this.request('/api/harnesses', 'POST', { registry }, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+      return harnessSnapshot(record(await response.json()));
+    } catch (error) {
+      if (error instanceof HttpError) {
+        if (error.status === 401) return { kind: 'expired' };
+        const reason = string(error.payload.error).slice(0, 300);
+        if (error.status === 400 && reason) throw new Error(reason);
       }
       throw error;
     }
@@ -182,6 +218,7 @@ export class PiWeb {
       archived: row.archived === true,
       workspace: typeof row.workspace === 'string' && row.workspace ? row.workspace : null,
       general: row.general === true,
+      ...(typeof row.deletedWorkspace === 'string' && row.deletedWorkspace ? { deletedWorkspace: row.deletedWorkspace.slice(0, 64) } : {}),
       ...(typeof row.modified === 'number' && Number.isFinite(row.modified) ? { modified: row.modified } : {}),
     }));
     const defaultCwd = string(data.defaultCwd);
@@ -233,11 +270,27 @@ export class PiWeb {
     return workspaceIndex(await this.workspaceJson('/api/workspaces', 'PATCH', { path, name }));
   }
 
-  async removeWorkspace(path: string): Promise<WorkspaceRemoval> {
-    const { status, payload } = await this.workspaceReply(`/api/workspaces?${new URLSearchParams({ path })}`, 'DELETE', undefined, 25_000, [409]);
-    const result = workspaceRemoval(status, payload);
-    if (!result) throw new Error('主机未确认移除工作空间，请刷新后核对。');
-    return result;
+  /** 停用 or 启用: the registry only (pf's mappings and the folder stay). */
+  async setWorkspaceDisabled(path: string, disabled: boolean): Promise<WorkspaceIndex> {
+    return workspaceIndex(await this.workspaceJson('/api/workspaces', 'PATCH', { path, disabled }));
+  }
+
+  async workspaceDeletePlan(path: string): Promise<WorkspaceDeletePlan> {
+    return workspaceDeletePlan(await this.workspaceJson(`/api/workspaces/delete?${new URLSearchParams({ path })}`, 'GET', undefined, 65_000));
+  }
+
+  /**
+   * Deletes a workspace for good. A refusal (the typed name, a blocker, a changed Cell, pf's own) is the workstation's
+   * text; unmapping waits for each Cell's reload, so a lost answer is unknown.
+   */
+  async deleteWorkspace(path: string, confirmName: string, expect: Record<string, string>): Promise<WorkspaceDeleted> {
+    let data: Record<string, unknown>;
+    try { data = await this.workspaceJson('/api/workspaces/delete', 'POST', { path, confirmName, expect }, 905_000); }
+    catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new CommandOutcomeUnknown('无法确认工作空间是否已删除，请刷新后核对。', { cause: error });
+    }
+    return workspaceDeleted(data);
   }
 
   async initWorkspace(path: string, profile: string | null): Promise<InitResult> {
@@ -249,10 +302,11 @@ export class PiWeb {
   }
 
   async bindWorkspace(input: WorkspaceBinding): Promise<BindingResult> {
-    const { path, profile, projects, expectHash } = input;
+    const { path, profile, projects, expectHash, release } = input;
     let reply;
     try {
-      reply = await this.workspaceReply('/api/workspaces/binding', 'PUT', { path, profile, projects, expectHash }, 185_000, [409, 422]);
+      reply = await this.workspaceReply('/api/workspaces/binding', 'PUT', { path, profile, projects, expectHash, ...(release ? { release } : {}) },
+        release ? 905_000 : 185_000, [409, 422]);
     } catch (error) {
       if (error instanceof HttpError) throw error;
       throw new Error('无法确认项目配置是否已保存，请刷新后核对。', { cause: error });
@@ -264,7 +318,7 @@ export class PiWeb {
 
   async jobs(): Promise<Output<'jobs'>> {
     try {
-      return jobList(await this.json('/api/polyforge/cards'));
+      return jobList(await this.json('/api/polyforge/cards', 'GET', undefined, listReadTimeout));
     } catch (error) {
       const reason = error instanceof HttpError && error.status === 404
         ? '主机不支持读取工单列表（HTTP 404）。'
@@ -276,7 +330,7 @@ export class PiWeb {
   /** The side panel's running tasks: `pf task list` of every registered workspace's Cells (no workspace parameter). */
   async tasks(): Promise<Output<'tasks'>> {
     try {
-      return taskList(await this.json('/api/polyforge/tasks'));
+      return taskList(await this.json('/api/polyforge/tasks', 'GET', undefined, listReadTimeout));
     } catch (error) {
       const reason = error instanceof HttpError && error.status === 404
         ? '主机不支持读取任务列表（HTTP 404）。'
@@ -409,6 +463,39 @@ export class PiWeb {
     // The lease keeps the statistics next to the usage (`usageStats`); the client reads them as one report.
     const usage = contextUsage({ ...record(response.contextUsage), stats: response.usageStats });
     return { running: response.running, awaiting: response.awaitingInput === true, ...(usage ? { contextUsage: usage } : {}) };
+  }
+
+  /** Pi background work by the host's task id (`BackgroundTask.detail`): `/api/sessions/<id>/background/<taskId>/…`. */
+  private backgroundPath(id: string, taskId: string, part: 'output' | 'stop' | 'transcript') {
+    return `/api/sessions/${id}/background/${encodeURIComponent(taskId)}/${part}`;
+  }
+
+  /** At most 8 KiB of a task's log: its tail, or the bytes just before `before` (scrolling back). */
+  async backgroundOutput(id: string, taskId: string, before?: number): Promise<BackgroundOutput> {
+    const query = `maxBytes=8192${before === undefined ? '' : `&before=${before}`}`;
+    const output = backgroundOutput(await this.json(`${this.backgroundPath(id, taskId, 'output')}?${query}`, 'GET', undefined, 15_000));
+    if (!output) throw new Error('主机未返回这个任务的日志。');
+    return output;
+  }
+
+  /** The host checks the task's process before it signals it; a task already ended is refused, nothing stopped. */
+  async stopBackground(id: string, taskId: string): Promise<void> {
+    let response: Record<string, unknown>;
+    try {
+      response = await this.json(this.backgroundPath(id, taskId, 'stop'), 'POST', undefined, 15_000);
+    } catch (error) {
+      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+      if (refusal) throw new WriteRefused(refusal);
+      if (error instanceof HttpError && error.status === 401) throw error;
+      throw new CommandOutcomeUnknown('停止结果未知，请稍后查看任务状态。', { cause: error });
+    }
+    if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认停止请求，请稍后查看任务状态。');
+  }
+
+  async backgroundTranscript(id: string, taskId: string): Promise<BackgroundTranscript> {
+    const transcript = backgroundTranscript(await this.json(`${this.backgroundPath(id, taskId, 'transcript')}?tail=100`, 'GET', undefined, 15_000), taskId);
+    if (!transcript) throw new Error('主机未返回这个子 Agent 的会话记录。');
+    return transcript;
   }
 
   async harnessOptions(id: string, catalog: boolean) {

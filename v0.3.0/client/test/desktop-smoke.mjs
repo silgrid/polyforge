@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, expect } from '@playwright/test';
+import ssh2 from 'ssh2';
 
 const scratchRoot = resolve(process.env.CLIENT_SESSION_SCRATCH ?? '.cache');
 await mkdir(scratchRoot, { recursive: true });
@@ -172,6 +173,46 @@ async function inWindow(app, url, script) {
 }
 const cookies = (app, origin) => app.evaluate(async ({ session }, [name, url]) =>
   (await session.fromPartition(name).cookies.get({ url })).map(cookie => [cookie.name, cookie.secure, cookie.sameSite]), [partition(origin), origin]);
+/**
+ * An ssh2 server on 127.0.0.1 for the SSH install bridge: it takes `publicKey` only and answers any command with a
+ * fixed host report (root, Debian, Docker, no Polyforge host). Its Ed25519 host key is a well-formed one: ssh2's keygen
+ * now and then drops a leading zero byte.
+ */
+async function sshServer(publicKey) {
+  let hostKey;
+  do {
+    const text = ssh2.utils.generateKeyPairSync('ed25519').private;
+    const parsed = ssh2.utils.parseKey(text);
+    if (!(parsed instanceof Error) && parsed.getPublicSSH().length === 51) hostKey = { text, blob: parsed.getPublicSSH() };
+  } while (!hostKey);
+  const allowed = ssh2.utils.parseKey(publicKey);
+  const report = ['uid\t0', 'uname\tLinux x86_64', `os\t${Buffer.from('PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nID=debian\n').toString('base64')}`,
+    'cpus\t2', 'memory\t4096000', 'docker\t/usr/bin/docker', 'info\tlinux|x86_64|29.1.0|/var/lib/docker|[]|2', 'compose\t2.40.3']
+    .map(line => `@pf\t${line}\n`).join('');
+  const commands = [];
+  const server = new ssh2.Server({ hostKeys: [hostKey.text] }, client => {
+    client.on('error', () => {});
+    client.on('authentication', ctx => {
+      if (ctx.method !== 'publickey' || !ctx.key.data.equals(allowed.getPublicSSH())) return ctx.reject(['publickey']);
+      if (!ctx.signature) return ctx.accept();
+      return allowed.verify(ctx.blob, ctx.signature, ctx.hashAlgo) ? ctx.accept() : ctx.reject(['publickey']);
+    });
+    client.on('ready', () => client.on('session', accept => accept().on('exec', (acceptExec, _reject, info) => {
+      const stream = acceptExec();
+      commands.push(info.command);
+      const script = Buffer.from(/^sh -c 'eval "\$\(printf %s ([A-Za-z0-9+/=]+) \| base64 -d\)"'$/.exec(info.command)?.[1] ?? '', 'base64').toString();
+      if (script.includes('PF_STATION_ORIGIN')) stream.write(report);
+      stream.exit(script.includes('PF_STATION_ORIGIN') ? 0 : 1);
+      stream.end();
+    })));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return {
+    port: server.address().port, commands,
+    fingerprint: `SHA256:${createHash('sha256').update(hostKey.blob).digest('base64').replace(/=+$/, '')}`,
+    close: () => server.close(),
+  };
+}
 
 let app;
 try {
@@ -368,8 +409,10 @@ try {
   assert.equal(otherWindowCalls[0], 'dark');
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
-  // The page bridge: the theme hook and the hosts; client updates live in the app menu.
-  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)), ['setThemeSource', 'workstations']);
+  // The page bridge: the theme hook, the hosts and the SSH install; client updates live in the app menu.
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)), ['setThemeSource', 'workstations', 'remoteInstall']);
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['cancel', 'close', 'connect',
+    'connectExisting', 'hosts', 'identity', 'install', 'installDocker', 'onEvent', 'precheck', 'startExisting', 'targets', 'updateResources']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.workstations).sort()), ['add', 'generateKey',
     'installerSource', 'list', 'onChange', 'open', 'refresh', 'remove', 'signInAgain', 'test', 'update']);
   await remote.evaluate(() => window.polyforgeClient.setThemeSource('system'));
@@ -381,6 +424,43 @@ try {
   assert.match(await client(remote, 'generateKey()'), /^[A-Za-z0-9_-]{43}$/);
   // This app has no own host image (Linux): no installer source, so the page hides 「新建 Docker 主机」.
   assert.equal(await client(remote, 'installerSource()'), null);
+  // The SSH install runs ssh2 in the bundled main process, pure JavaScript: no .node file in the build, and both
+  // optional native requires still sit in their try blocks. index.js leaves ssh2 to a chunk loaded on first use.
+  if (appDir) {
+    const main = resolve(appDir, 'out/main');
+    const built = await readdir(main, { recursive: true });
+    assert.deepEqual(built.filter(file => file.endsWith('.node')), []);
+    const chunks = await Promise.all(built.filter(file => file.endsWith('.js')).map(async file => [file, await readFile(join(main, file), 'utf8')]));
+    const sshChunk = chunks.find(([, text]) => text.includes('sshcrypto.node'));
+    assert.ok(sshChunk && sshChunk[0] !== 'index.js');
+    assert.match(sshChunk[1], /try \{\s*binding = require\("\.\/crypto\/build\/Release\/sshcrypto\.node"\);/);
+    assert.match(sshChunk[1], /try \{\s*cpuInfo = require\("cpu-features"\)\(\);/);
+  }
+  // The app key is made on first use in userData/ssh (0700; its files 0600), then the app logs in to an SSH server:
+  // its unknown key first, the confirmed one next (remembered in the app's known_hosts), then one read-only command.
+  const remoteInstall = call => remote.evaluate(`window.polyforgeClient.remoteInstall.${call}`);
+  const identity = await remoteInstall('identity()');
+  assert.match(identity.publicKey, /^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]+=* polyforge-mac-\d{8}$/);
+  assert.match(identity.appendCommand, /^mkdir -p \/root\/\.ssh && chmod 700 \/root\/\.ssh && /);
+  assert.equal((await stat(join(userData, 'ssh'))).mode & 0o777, 0o700);
+  for (const file of ['id_ed25519', 'id_ed25519.pub']) assert.equal((await stat(join(userData, 'ssh', file))).mode & 0o777, 0o600);
+  assert.deepEqual(await remoteInstall('targets()'), {});
+  const sshd = await sshServer(identity.publicKey);
+  try {
+    const login = { host: '127.0.0.1', port: sshd.port, user: 'root', auth: { method: 'key' } };
+    const unknown = await remoteInstall(`connect(${JSON.stringify(login)})`);
+    assert.deepEqual([unknown.code, unknown.hostKey], ['host-unknown', { algorithm: 'ssh-ed25519', fingerprint: sshd.fingerprint }]);
+    const connected = await remoteInstall(`connect(${JSON.stringify({ ...login, trust: sshd.fingerprint })})`);
+    assert.deepEqual([connected.ok, connected.keyAdded, connected.hostKey.fingerprint], [true, false, sshd.fingerprint]);
+    assert.equal((await stat(join(userData, 'ssh', 'known_hosts'))).mode & 0o777, 0o600);
+    assert.match(await readFile(join(userData, 'ssh', 'known_hosts'), 'utf8'), new RegExp(`^\\[127\\.0\\.0\\.1\\]:${sshd.port} ssh-ed25519 `));
+    assert.deepEqual(await remoteInstall(`hosts(${JSON.stringify(connected.session)})`), {
+      ok: true, facts: { system: 'Debian GNU/Linux 12 (bookworm)', cpus: 2, memoryMiB: 4000, docker: '29.1.0', compose: '2.40.3' }, hosts: [],
+    });
+    assert.match(sshd.commands.at(-1), /^sh -c 'eval "\$\(printf %s [A-Za-z0-9+/=]+ \| base64 -d\)"'$/);
+    await remoteInstall(`close(${JSON.stringify(connected.session)})`);
+    assert.equal((await remoteInstall(`hosts(${JSON.stringify(connected.session)})`)).code, 'not-found');
+  } finally { sshd.close(); }
   // test() saves nothing; with an id and no key it uses the saved key. Over trusted HTTPS the Secure cookie lands too.
   const test = input => client(remote, `test(${JSON.stringify(input)})`);
   assert.deepEqual(await test({ origin: lab.origin, key: 'wrong' }), { ok: false, code: 'key-rejected', message: '127.0.0.1:' + lab.port + ' 拒绝了密钥，请更新密钥。', field: 'key' });
@@ -424,6 +504,10 @@ try {
   // A hidden window may read but not switch, add, change or remove.
   assert.match((await inWindow(app, officeApp, `window.polyforgeClient.workstations.open(${JSON.stringify(labId)})`)).error, /此页面无权管理主机/);
   assert.equal((await inWindow(app, officeApp, 'window.polyforgeClient.workstations.list().then(rows => rows.length)')).value, 2);
+  // The same for the SSH install: a hidden window may read the app's public key and the targets, never log in.
+  assert.match((await inWindow(app, officeApp, `window.polyforgeClient.remoteInstall.connect(${JSON.stringify({
+    host: '127.0.0.1', port: 22, user: 'root', auth: { method: 'key' } })})`)).error, /此页面无权管理主机/);
+  assert.equal((await inWindow(app, officeApp, 'window.polyforgeClient.remoteInstall.identity().then(key => key.publicKey)')).value, identity.publicKey);
   // A hidden page's theme is kept for its window and leaves the app's theme alone until it shows.
   await labPage.evaluate(() => window.polyforgeClient.setThemeSource('dark'));
   await expect.poll(themeSource).toBe('dark');
@@ -569,7 +653,7 @@ try {
   assert.deepEqual(fallback, { themeSource: 'system', dark: fallback.dark, backgrounds: [fallback.dark ? '#1e1e20' : '#f7f7f8'] });
   await expect(launcher.getByRole('status')).toHaveText('办公室 当前离线。', { timeout: 15_000 });
   await quit(app);
-  console.log('PASS: Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } finally {
   await app?.close();
   for (const server of servers) {

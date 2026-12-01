@@ -16,6 +16,18 @@ const openTimeoutMs = 25_000;
 // The host sends a heartbeat every 15 s.
 const idleTimeoutMs = 75_000;
 
+type HostNoticeListener = (frame: Record<string, unknown>) => void;
+const hostNotices = new Set<HostNoticeListener>();
+
+/**
+ * Listens to the host-wide frames of every page stream: those without a channel other than `stream` and the heartbeat,
+ * such as `{type:'host-memory'}`. Returns the unsubscribe.
+ */
+export function onHostNotice(listener: HostNoticeListener): () => void {
+  hostNotices.add(listener);
+  return () => { hostNotices.delete(listener); };
+}
+
 /**
  * The page's one event stream (`GET /api/stream`, workstation/service/README.md「Event stream」). Every watched session
  * and every terminal is a channel on it, opened and closed with short POSTs. It opens when the first channel needs it;
@@ -102,6 +114,11 @@ export class PageStream {
         if (frame.type === 'stream') {
           if (!validId(frame.id)) throw new Error('主机未返回有效的事件流标识。');
           this.id.resolve(frame.id);
+          continue;
+        }
+        if (frame.channel === undefined && frame.type !== 'heartbeat') {
+          // A listener's failure never ends the stream.
+          for (const listener of hostNotices) try { listener(frame); } catch { /* the notice is lost */ }
           continue;
         }
         const channel = typeof frame.channel === 'string' ? frame.channel : '';

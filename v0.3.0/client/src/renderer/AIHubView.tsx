@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { jobDetail, validProfile, validWorkItem } from '../shared/jobs-wire.ts';
+import type { ListFailure } from '../shared/contract.ts';
+import { jobDetail, listFailure, validProfile, validWorkItem } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import { useClientState } from './client-state.ts';
 import type { Theme } from './client-state.ts';
 import { MemoryView } from './MemoryView.tsx';
+import { ListEnd, usePagedRead } from './PagedList.tsx';
+import { FailureReason } from './ReadFailure.tsx';
 import './aihub-view.css';
 
 export const aiHubPath = '/app/aihub';
@@ -19,9 +22,16 @@ const nav = [
   ['memory', '团队记忆', 'folder'], ['settings', '设置', 'settings'],
 ] as const;
 type Screen = typeof nav[number][0];
-type Row = { id: string; slug: string; project: string; profile: string; goal: string; status: string; bundle?: string; content?: string };
+/** `awaiting`: its job on this host waits for the owner's answer (no AIHub status says so). */
+type Row = { id: string; slug: string; project: string; profile: string; goal: string; status: string; bundle?: string; content?: string;
+  awaiting?: true };
 const filters = ['', '运行中', '等待答复', '排队中', '已完成'] as const;
 type Filter = typeof filters[number];
+/**
+ * Each status filter is its own paged list on the host, the latest by creation first: 全部 ('') every status, 等待答复
+ * the jobs waiting for the owner's answer, the others one AIHub status.
+ */
+const filterViews: Readonly<Record<Filter, string>> = { '': 'all', 运行中: 'running', 等待答复: 'awaiting', 排队中: 'queued', 已完成: 'wrapped' };
 const statusLabels: Record<string, string> = {
   running: '运行中', in_progress: '运行中', needs_input: '等待答复', awaiting_owner: '等待答复', parked_ask: '等待答复',
   queued: '排队中', done: '已完成', completed: '已完成', wrapped: '已完成', pending: '未开始',
@@ -32,12 +42,16 @@ const stepLabels: Record<string, string> = {
 };
 const label = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key] : key;
 const statusLabel = (status: string) => label(statusLabels, status);
+/** The status a row shows: 等待答复 for a job waiting for the owner's answer, else the AIHub's. */
+const rowStatus = (row: Row) => row.awaiting && !['wrapped', 'failed', 'canceled'].includes(row.status) ? 'awaiting_owner' : row.status;
+const rowLabel = (row: Row) => statusLabel(rowStatus(row));
 const stepLabel = (step: string) => label(stepLabels, step);
 const titleOf = (row: Row) => row.goal || row.slug;
 const numberOf = (row: Row) => row.slug.slice(row.project.length);
 
+/** `failure`: the host's own reason, when it reported one (a work-item list it could not read). */
 class ReadFailure extends Error {
-  constructor(message: string, readonly status?: number) { super(message); }
+  constructor(message: string, readonly status?: number, readonly failure?: ListFailure) { super(message); }
 }
 
 async function get(path: string, signal: AbortSignal) {
@@ -58,27 +72,69 @@ async function session(_key: string, signal: AbortSignal) {
 }
 
 function workItem(value: unknown): Row {
-  const { id, slug, project, profile, goal, status, bundle_name, content } = record(value);
+  const { id, slug, project, profile, goal, status, bundle_name, content, awaiting } = record(value);
   if (!validWorkItem(id) || !validProfile(profile) || typeof project !== 'string' || !project ||
       typeof slug !== 'string' || !slug.startsWith(`${project}#`) || !/^#\d{1,19}$/.test(slug.slice(project.length)) ||
       typeof goal !== 'string' || typeof status !== 'string' || !status) {
     throw new ReadFailure('主机返回了无效的工单。');
   }
   return { id, slug, project, profile, goal, status, bundle: typeof bundle_name === 'string' ? bundle_name : undefined,
-    content: typeof content === 'string' ? content : undefined };
+    content: typeof content === 'string' ? content : undefined, ...(awaiting === true ? { awaiting: true as const } : {}) };
 }
 
 /**
- * Every registered workspace's work items. `unavailable` names the Cell·项目 pairs that could not be read: the others'
- * rows still list; with none left it is the read's failure.
+ * One page of every registered workspace's work items (`cursor`: a previous page's nextCursor), with the projects of
+ * the pairs in scope. `unavailable` names the Cell·项目 pairs that could not be read: the others' rows still list; with
+ * none left it is the read's failure.
  */
-async function listing(path: string, signal: AbortSignal) {
-  const { items, unavailable } = await get(path, signal);
-  if (!Array.isArray(items) || (unavailable !== undefined && typeof unavailable !== 'string')) throw new ReadFailure('主机返回了无效的工单列表。');
+type Listing = { rows: Row[]; next?: string; unavailable?: string; failure?: ListFailure; projects: string[] };
+async function listPage(path: string, cursor: string | undefined, signal: AbortSignal): Promise<Listing> {
+  const data = await get(cursor ? `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({ cursor })}` : path, signal);
+  const { items, unavailable, nextCursor, pairs } = data;
+  if (!Array.isArray(items) || (unavailable !== undefined && typeof unavailable !== 'string') ||
+      (nextCursor !== undefined && (typeof nextCursor !== 'string' || !nextCursor || nextCursor === cursor))) {
+    throw new ReadFailure('主机返回了无效的工单列表。');
+  }
   const rows = items.map(workItem);
-  if (unavailable !== undefined && !rows.length) throw new ReadFailure(unavailable || '无法读取工单列表。');
+  const failure = unavailable !== undefined ? listFailure(data) : undefined;
+  if (unavailable !== undefined && !rows.length) {
+    throw new ReadFailure((cursor ? failure?.reason : undefined) || unavailable || '无法读取工单列表。', undefined, failure);
+  }
   if (new Set(rows.map(row => row.id)).size !== rows.length) throw new ReadFailure('主机返回了重复的工单。');
-  return { rows, ...(unavailable ? { partial: unavailable } : {}) };
+  const projects = Array.isArray(pairs) ? [...new Set(pairs.flatMap(pair => {
+    const { project } = record(pair);
+    return typeof project === 'string' && project ? [project] : [];
+  }))] : [];
+  return { rows, projects, ...(typeof nextCursor === 'string' ? { next: nextCursor } : {}),
+    ...(unavailable !== undefined ? { unavailable } : {}), ...(failure ? { failure } : {}) };
+}
+const rowKey = (row: Row) => JSON.stringify([row.profile, row.id]);
+
+/**
+ * The overview's list: every unfinished work item, page after page (at most `overviewPages` of them). A later page that
+ * fails keeps the pages before it, its reason added to what could not be read.
+ */
+const overviewPages = 20;
+async function wholeList(path: string, signal: AbortSignal): Promise<Listing> {
+  const first = await listPage(path, undefined, signal);
+  const rows = new Map(first.rows.map(row => [rowKey(row), row]));
+  let { next } = first;
+  const missing = first.unavailable !== undefined ? [{ unavailable: first.unavailable, failure: first.failure }] : [];
+  for (let pages = 1; next && pages < overviewPages; pages++) {
+    let page: Listing;
+    try { page = await listPage(path, next, signal); } catch (error) {
+      if (signal.aborted) throw error;
+      missing.push({ unavailable: error instanceof Error ? error.message : '无法读取更多工单。',
+        failure: error instanceof ReadFailure ? error.failure : undefined });
+      break;
+    }
+    for (const row of page.rows) if (!rows.has(rowKey(row))) rows.set(rowKey(row), row);
+    if (page.unavailable !== undefined) missing.push({ unavailable: page.unavailable, failure: page.failure });
+    next = page.next;
+  }
+  const named = [...new Map(missing.map(item => [item.unavailable, item])).values()];
+  return { rows: [...rows.values()], projects: first.projects, ...(next ? { next } : {}),
+    ...(named.length ? { unavailable: named.map(item => item.unavailable).join(' '), failure: named.find(item => item.failure)?.failure } : {}) };
 }
 
 async function item(key: string, signal: AbortSignal) {
@@ -199,8 +255,9 @@ function Card({ title, action, children }: { title: string; action?: ReactNode; 
   </section>;
 }
 
-function Note({ children, retry, loading }: { children: ReactNode; retry?: () => void; loading?: boolean }) {
+function Note({ children, retry, loading, failure }: { children: ReactNode; retry?: () => void; loading?: boolean; failure?: ListFailure }) {
   return <div className="hub-note"><p role={retry ? 'alert' : loading ? 'status' : undefined}>{children}</p>
+    <FailureReason failure={failure} />
     {retry && <button type="button" onClick={retry}>重试</button>}
   </div>;
 }
@@ -304,14 +361,22 @@ export function AIHubView() {
   const authenticated = auth.result?.value === true;
   const sessionKnown = auth.result !== undefined;
   const canRead = authenticated && !expired;
-  const queue = useRead(canRead ? workItemsPath : undefined, listing);
-  const rows = queue.result?.value?.rows ?? [];
-  const partial = queue.result?.value?.partial;
-  const projects = [...new Set(rows.map(row => row.project))].sort((a, b) => a.localeCompare(b));
+  // The overview counts every unfinished work item (the host's default view, all of its pages); the queue screen pages
+  // through the list its status filter and project name.
+  const overview = useRead(canRead ? workItemsPath : undefined, wholeList);
+  const active = overview.result?.value;
+  const rows = active?.rows ?? [];
+  const [queueProjects, setQueueProjects] = useState<string[]>([]);
+  const projects = [...new Set([...(active?.projects ?? []), ...queueProjects, ...rows.map(row => row.project)])].sort((a, b) => a.localeCompare(b));
   const scope = project && projects.includes(project) ? project : '';
   const scoped = rows.filter(row => !scope || row.project === scope);
+  const queuePath = `${workItemsPath}?${new URLSearchParams({ status: filterViews[filter], ...(scope ? { project: scope } : {}) })}`;
+  const queue = usePagedRead(canRead && screen === 'queue' ? queuePath : undefined, listPage, rowKey);
+  const queueFirst = queue.first?.value;
+  useEffect(() => { if (queueFirst?.projects.length) setQueueProjects(queueFirst.projects); }, [queueFirst]);
   const search = query.trim().toLocaleLowerCase();
-  const visible = scoped.filter(row => (!filter || statusLabel(row.status) === filter) &&
+  // 运行中 lists the running work items; one waiting for an answer shows as 等待答复.
+  const visible = queue.rows.filter(row => (!filter || rowLabel(row) === filter) &&
     [row.goal, row.project, row.slug, row.id].some(text => text.toLocaleLowerCase().includes(search)));
 
   const screenLabel = nav.find(([id]) => id === screen)![1];
@@ -332,8 +397,9 @@ export function AIHubView() {
     return () => { current = false; };
   }, [sessionKnown, authenticated, clientStore]);
   useEffect(() => {
-    if (queue.result?.error?.status === 401) setExpired(true);
-  }, [queue.result]);
+    const failed = [overview.result?.error, queue.first?.cause, queue.cause];
+    if (failed.some(error => error instanceof ReadFailure && error.status === 401)) setExpired(true);
+  }, [overview.result, queue.first, queue.cause]);
   useEffect(() => {
     if (moveFocus.current) {
       main.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
@@ -362,18 +428,25 @@ export function AIHubView() {
     requestAnimationFrame(() => menuButton.current?.focus());
   }
   const retryAuth = () => { setExpired(false); setSelected(undefined); auth.refresh(); };
-  const queueNote = !queue.result ? <Note loading>正在读取工单…</Note>
-    : queue.result.error ? <Note retry={queue.refresh}>{queue.result.error.message}</Note> : undefined;
-  const partialNote = partial && <div className="hub-card"><Note retry={queue.refresh}>{partial}</Note></div>;
+  const queueNote = !overview.result ? <Note loading>正在读取工单…</Note>
+    : overview.result.error ? <Note retry={overview.refresh} failure={overview.result.error.failure}>{overview.result.error.message}</Note> : undefined;
+  const partialNote = active?.unavailable && <div className="hub-card">
+    <Note retry={overview.refresh} failure={active.failure}>{active.unavailable}</Note></div>;
+  const queueCause = queue.first?.cause;
+  const queueTableNote = !queue.first ? <Note loading>正在读取工单…</Note>
+    : queue.first.error !== undefined ? <Note retry={queue.retry} failure={queueCause instanceof ReadFailure ? queueCause.failure : undefined}>
+      {queue.first.error}</Note> : undefined;
+  const queuePartialNote = queue.partials.map(partial => <div className="hub-card" key={partial.unavailable}>
+    <Note retry={queue.retry} failure={partial.failure}>{partial.unavailable}</Note></div>);
   const queueAction = <button className="hub-link" type="button" onClick={() => open('queue')}>打开队列</button>;
   const stats = [['正在执行', '运行中', 'flow', 'blue'], ['等待答复', '等待答复', 'bell', 'amber'], ['等待认领', '排队中', 'clock', 'neutral']] as const;
-  const waiting = scoped.filter(row => statusLabel(row.status) === '等待答复');
+  const waiting = scoped.filter(row => rowLabel(row) === '等待答复');
 
   function jobRow(row: Row, attention = false) {
     return <button key={row.id} type="button" className="hub-row hub-job-row" onClick={() => openItem(row)}>
       {attention ? <span className="hub-tile" data-tone="amber"><Icon name="bell" /></span> : <span className="hub-number">{numberOf(row)}</span>}
       <span className="hub-grow"><strong>{attention && `${numberOf(row)} `}{titleOf(row)}</strong><small>{row.project}</small></span>
-      <Status value={row.status} />
+      <Status value={rowStatus(row)} />
     </button>;
   }
 
@@ -383,7 +456,7 @@ export function AIHubView() {
     {screen === 'settings' && <p>权限范围与显示偏好。</p>}
   </div>{screen === 'overview' && canRead && <button className="hub-primary" type="button" onClick={() => open('queue')}>
     <Icon name="flow" />查看全部工单</button>}
-    {screen === 'queue' && canRead && <button type="button" onClick={queue.refresh}>刷新列表</button>}
+    {screen === 'queue' && canRead && <button type="button" onClick={() => { queue.retry(); overview.refresh(); }}>刷新列表</button>}
   </div>;
 
   return <div className="aihub" data-theme={theme} data-state-pending={!stateSettled || undefined} onKeyDown={event => { if (event.key === 'Escape' && menu) closeMenu(); }}>
@@ -425,8 +498,8 @@ export function AIHubView() {
           {canRead && screen === 'overview' && <>
             {partialNote}
             <div className="hub-stats">{stats.map(([text, value, icon, tone]) => <button key={value} type="button" onClick={() => open('queue', value)}>
-              <span className="hub-tile" data-tone={tone}><Icon name={icon} /></span><span><strong>{queue.result?.value
-                ? scoped.filter(row => statusLabel(row.status) === value).length : '—'}</strong><small>{text}</small></span>
+              <span className="hub-tile" data-tone={tone}><Icon name={icon} /></span><span><strong>{active
+                ? scoped.filter(row => rowLabel(row) === value).length : '—'}</strong><small>{text}</small></span>
             </button>)}</div>
             <div className="hub-grid"><div className="hub-stack">
               <Card title="近期工单" action={queueAction}>{queueNote ?? (scoped.length ? scoped.slice(0, 5).map(row => jobRow(row)) : <Note>暂无工单</Note>)}</Card>
@@ -443,7 +516,7 @@ export function AIHubView() {
           </>}
           {canRead && screen === 'queue' && (selected ? <Detail key={selected.id} row={selected} onExpired={() => setExpired(true)}
             onBack={() => { moveFocus.current = true; setSelected(undefined); window.scrollTo(0, 0); }} /> : <>
-            {partialNote}
+            {queuePartialNote}
             <div className="hub-toolbar">
               <label className="hub-search"><Icon name="search" /><input type="search" aria-label="搜索工单、项目或编号" placeholder="搜索工单、项目或编号"
                 value={query} onChange={event => setQuery(event.target.value)} /></label>
@@ -451,13 +524,17 @@ export function AIHubView() {
               <div className="hub-filters" role="group" aria-label="工单状态">{filters.map(value => <button key={value} type="button"
                 aria-pressed={filter === value} onClick={() => setFilter(value)}>{value || '全部'}</button>)}</div>
             </div>
-            <section className="hub-card hub-table">{queueNote ?? <table aria-label="工单队列"><thead><tr>
-              {['工单', '项目', '状态', 'AIHub', '执行方案'].map(column => <th key={column} scope="col">{column}</th>)}
-            </tr></thead><tbody>{visible.length ? visible.map(row => <tr key={row.id}>
-              <td><button className="hub-link" type="button" onClick={() => openItem(row)}><span className="hub-number">{numberOf(row)}</span>{titleOf(row)}</button></td>
-              <td data-label="项目">{row.project}</td><td data-label="状态"><Status value={row.status} /></td>
-              <td data-label="AIHub">{row.profile}</td><td data-label="执行方案">{row.bundle || '—'}</td>
-            </tr>) : <tr><td colSpan={5}><Note>没有匹配的工单</Note></td></tr>}</tbody></table>}</section>
+            <section className="hub-card hub-table">{queueTableNote ?? <>
+              <table aria-label="工单队列"><thead><tr>
+                {['工单', '项目', '状态', 'AIHub', '执行方案'].map(column => <th key={column} scope="col">{column}</th>)}
+              </tr></thead><tbody>{visible.length ? visible.map(row => <tr key={rowKey(row)}>
+                <td><button className="hub-link" type="button" onClick={() => openItem(row)}><span className="hub-number">{numberOf(row)}</span>{titleOf(row)}</button></td>
+                <td data-label="项目">{row.project}</td><td data-label="状态"><Status value={rowStatus(row)} /></td>
+                <td data-label="AIHub">{row.profile}</td><td data-label="执行方案">{row.bundle || '—'}</td>
+              </tr>) : <tr><td colSpan={5}><Note>没有匹配的工单</Note></td></tr>}</tbody></table>
+              {(queue.rows.length > 0 || queue.end !== 'done') &&
+                <ListEnd state={queue.end} error={queue.error} onLoad={queue.more} noun="工单" count={queue.rows.length} />}
+            </>}</section>
           </>)}
           {canRead && screen === 'stations' && <StationCard />}
           {screen === 'settings' && <Card title="管理台偏好"><dl className="hub-body hub-fields">

@@ -216,6 +216,40 @@ test('connected empty workstation keeps the desktop shell and starts a general c
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
 });
 
+test('without an AIHub · 项目 linked, the 工单 panel shows a neutral empty state that leads to Settings → AIHub', async ({ page }) => {
+  // The host's answer when no workspace links an AIHub · 项目 (work-items.ts).
+  const none = { pairs: [], unavailable: '工作空间未配置 AIHub · 项目。', unconfigured: true };
+  await page.route(/\/api\/polyforge\/cards$/, route => route.fulfill({ json: { pfPresent: null, cards: null, ...none } }));
+  await page.route(/\/api\/polyforge\/tasks$/, route => route.fulfill({ json: { tasks: [], ...none } }));
+  await connect(page);
+  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '工单', exact: true }).click();
+  const note = jobs.locator('.jobs-note');
+  await expect(note).toContainText('尚未关联 AIHub 项目');
+  await expect(note).toContainText('在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。');
+  // Neutral, not the red failure: no alert, the muted colour, none of the failure's words.
+  await expect(jobs.getByRole('alert')).toHaveCount(0);
+  await expect(jobs).not.toContainText('无法读取');
+  await expect(note).not.toHaveAttribute('data-kind');
+  const colours = await note.evaluate(node => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--muted)';
+    node.append(probe);
+    const muted = getComputedStyle(probe).color;
+    probe.remove();
+    return { own: getComputedStyle(node.querySelector('p')!).color, muted };
+  });
+  expect(colours.own).toBe(colours.muted);
+  await jobs.getByRole('tab', { name: /进行中的任务/ }).click();
+  await expect(note).toContainText('这里会列出进行中的任务。');
+  await expect(jobs.getByRole('alert')).toHaveCount(0);
+  // The button opens Settings on its AIHub page.
+  await note.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await expect(settings.getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name: 'AIHub', exact: true }))
+    .toHaveAttribute('aria-pressed', 'true');
+});
+
 async function openWaitingJob(page: Page, request: APIRequestContext, jobMode: 'ack' | 'lost') {
   expect((await request.post('/__fixture/reset', { data: { jobMode } })).ok()).toBe(true);
   await connect(page);

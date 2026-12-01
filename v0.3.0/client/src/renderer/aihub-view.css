@@ -133,6 +133,7 @@
 .aihub .hub-link:hover { background: var(--tint); border-radius: 7px; }
 .aihub .hub-back { margin: 0 0 7px -7px; }
 .aihub .hub-note { display: grid; justify-items: center; gap: 7px; padding: 18px 12px; color: var(--muted); text-align: center; }
+.aihub .hub-note .read-failure { justify-content: center; margin-top: 0; }
 .aihub .hub-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
 .aihub .hub-search { display: flex; align-items: center; gap: 8px; flex: 1 1 180px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); }
 .aihub .hub-search input { width: 100%; padding: 0; border: 0; outline: 0; color: var(--hub-text); }
@@ -164,6 +165,11 @@
 .aihub .hub-memory .memory-content h1 { margin: 0 0 20px; font-size: 31px; font-weight: 740; }
 .aihub .hub-memory :is(.memory-list, .memory-detail) { background: var(--surface); }
 .aihub .hub-memory .memory-back { display: none; }
+/* The console scrolls as one page, its memory columns included: the app shell's own column scrolling stays out. */
+.aihub .hub-memory .memory-content { display: block; height: auto; }
+.aihub .hub-memory .memory-columns { grid-template-rows: 30px auto; }
+.aihub .hub-memory :is(.memory-list, .memory-detail) { max-height: none; overflow: visible; }
+.aihub .list-end-error { color: var(--hub-amber); }
 @media (max-width: 1100px) {
   .aihub { grid-template-columns: 204px minmax(0, 1fr); }
   .aihub .hub-content { padding-inline: 24px; }

@@ -8,6 +8,7 @@ import type { Readable, Writable } from 'node:stream';
 import { authorizedCwd } from './config.ts';
 import { HttpError } from './http.ts';
 import type { Data } from './http.ts';
+import { pfConfigEnvironment } from './pf-run.ts';
 
 /** Terminals the whole workstation runs at once, for every login and page (two windows of four). */
 export const maxWorkspaceShells = 8;
@@ -78,12 +79,17 @@ def run(home):
             os.fchdir(3)
             os.close(3)
             resize(0, cols, rows)
-            # The harness commands (pi, claude) are user installs in $HOME/.local/bin, as on the image's PATH.
-            os.execve('/bin/bash', ['bash', '--noprofile', '--norc', '-i'], {
+            # The harness commands (pi, claude) are user installs in $HOME/.local/bin, as on the image's PATH;
+            # pf's configuration variables pass through from this helper's environment.
+            env = {
                 'PATH': home + '/.local/bin:/usr/local/bin:/usr/bin:/bin', 'LANG': 'C.UTF-8',
                 'TERM': 'xterm-256color', 'HOME': home, 'SHELL': '/bin/bash',
                 'HISTFILE': '/dev/null', 'PS1': r'\w \$ ',
-            })
+            }
+            for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET'):
+                if key in os.environ:
+                    env[key] = os.environ[key]
+            os.execve('/bin/bash', ['bash', '--noprofile', '--norc', '-i'], env)
         finally:
             os._exit(126)
     os.close(3)
@@ -177,6 +183,8 @@ function pinCwd(workspace: string, path: string): number {
 
 type Shell = {
   token: string;
+  /** The session directory it started in; undefined for HOME. */
+  cwd?: string;
   child: ChildProcessByStdio<Writable, Readable, null>;
   stop(reason?: string, code?: number | null): void;
   done: Promise<void>;
@@ -219,6 +227,12 @@ export class WorkspaceShell {
   /** The terminals running now, for every login (stopping ones not counted). */
   get running(): number {
     return [...this.shells.values()].filter(shell => !shell.stopping).length;
+  }
+
+  /** The terminals running now that started in `path` or below it (a workspace's delete waits for them). */
+  openIn(path: string): number {
+    return [...this.shells.values()].filter(shell => !shell.stopping && shell.cwd !== undefined &&
+      (shell.cwd === path || shell.cwd.startsWith(`${path}/`))).length;
   }
 
   private authorize(token: string): void {
@@ -272,10 +286,12 @@ export class WorkspaceShell {
     const id = randomUUID();
     let child: Shell['child'];
     try {
-      // A fresh allowlist for the supervisor as well as for Bash. Keep service
-      // variables, auth tokens, CLI config paths and agent sockets out of both.
+      // A fresh allowlist for the supervisor as well as for Bash: service variables (PF_STATION_PASSWORD and the like),
+      // auth tokens and agent sockets stay out. pf's own configuration comes in with the values the service's pf calls
+      // use (pf-run.ts), so `pf --profile <cell>` in the terminal finds the host's Cells as the host does.
+      const pfConfig = Object.fromEntries(pfConfigEnvironment.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
       child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home], {
-        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'ignore', cwd],
+        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...pfConfig }, stdio: ['pipe', 'pipe', 'ignore', cwd],
       }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
     } finally {
       closeSync(cwd);
@@ -285,7 +301,7 @@ export class WorkspaceShell {
     let force: ReturnType<typeof setTimeout> | undefined;
     let resolveDone!: () => void;
     const shell: Shell = {
-      token, child, stopping: false,
+      token, child, stopping: false, cwd: sessionCwd,
       done: new Promise<void>(resolve => { resolveDone = resolve; }),
       stop: (reason, code = null) => {
         if (shell.stopping) return;

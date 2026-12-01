@@ -1,8 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
-import type { ClientAppBridge, ClientWorkstation, ClientWorkstations } from '../shared/client-app-bridge.ts';
+import { CLIENT_REMOTE_INSTALL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import type { ClientAppBridge, ClientWorkstation, ClientWorkstations, RemoteInstall, RemoteInstallEvent } from '../shared/client-app-bridge.ts';
 import { isLocalWorkstationEntry, UPDATE_LOCAL_WORKSTATION } from '../shared/local-workstation-bridge.ts';
 import { EXPORT_LOCAL_DATA, LOCAL_EXPORT_PHASES, LOCAL_EXPORT_PROGRESS, REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE } from '../shared/local-workstation-bridge.ts';
+import { LOCAL_RESOURCES, RESTART_LOCAL, SET_LOCAL_RESOURCES } from '../shared/local-workstation-bridge.ts';
 import type { LocalExportPhase, LocalWorkstationBridge } from '../shared/local-workstation-bridge.ts';
 import { exposedLocalUpdates } from '../main/local-update.ts';
 import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
@@ -31,10 +32,33 @@ if (process.isMainFrame) {
     signInAgain: () => ipcRenderer.invoke(channel.signInAgain),
     installerSource: () => ipcRenderer.invoke(channel.installerSource),
   };
-  const client: Pick<ClientAppBridge, 'windowChrome' | 'setThemeSource' | 'workstations'> = {
+  // Installing a remote host over SSH: structured values only; the main process builds every remote command and
+  // answers a session or run only to the window that started it.
+  const ssh = CLIENT_REMOTE_INSTALL;
+  const remoteInstall: RemoteInstall = {
+    identity: () => ipcRenderer.invoke(ssh.identity),
+    targets: () => ipcRenderer.invoke(ssh.targets),
+    connect: input => ipcRenderer.invoke(ssh.connect, input),
+    precheck: (session, plan) => ipcRenderer.invoke(ssh.precheck, session, plan),
+    hosts: session => ipcRenderer.invoke(ssh.hosts, session),
+    installDocker: (session, options) => ipcRenderer.invoke(ssh.installDocker, session, options),
+    connectExisting: (session, input) => ipcRenderer.invoke(ssh.connectExisting, session, input),
+    startExisting: (session, input) => ipcRenderer.invoke(ssh.startExisting, session, input),
+    install: (session, input) => ipcRenderer.invoke(ssh.install, session, input),
+    cancel: run => ipcRenderer.invoke(ssh.cancel, run),
+    updateResources: (session, input) => ipcRenderer.invoke(ssh.updateResources, session, input),
+    onEvent: listener => {
+      const forward = (_event: unknown, event: RemoteInstallEvent) => listener(event);
+      ipcRenderer.on(ssh.event, forward);
+      return () => { ipcRenderer.removeListener(ssh.event, forward); };
+    },
+    close: session => ipcRenderer.invoke(ssh.close, session),
+  };
+  const client: Pick<ClientAppBridge, 'windowChrome' | 'setThemeSource' | 'workstations' | 'remoteInstall'> = {
     ...(chrome && { windowChrome: chrome }),
     setThemeSource: themeSourceSetter(ipcRenderer),
     workstations,
+    remoteInstall,
   };
   contextBridge.exposeInMainWorld('polyforgeClient', client);
 }
@@ -55,6 +79,9 @@ if (process.isMainFrame && isLocalWorkstationEntry(location.href)) {
       return () => { ipcRenderer.removeListener(LOCAL_EXPORT_PROGRESS, forward); };
     },
     revealExport: file => ipcRenderer.invoke(REVEAL_LOCAL_EXPORT, file),
+    resources: () => ipcRenderer.invoke(LOCAL_RESOURCES),
+    setResources: limits => ipcRenderer.invoke(SET_LOCAL_RESOURCES, limits),
+    restartLocal: () => ipcRenderer.invoke(RESTART_LOCAL),
   };
   contextBridge.exposeInMainWorld('polyforgeLocalWorkstation', local);
 }

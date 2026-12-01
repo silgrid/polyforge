@@ -70,15 +70,26 @@
 .memory-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .memory-tag { padding: 2px 7px; border-radius: 5px; background: var(--hover); font-size: 11px; line-height: 1.5; }
 .memory-tag-project { color: var(--blue); background: var(--blue-bg); }
-.memory-text { margin-top: 16px; line-height: 1.55; white-space: pre-wrap; }
+.memory-text { margin-top: 16px; line-height: 1.55; }
+.memory-text-empty { color: var(--muted); }
 .memory-insert { margin-top: 16px; }
 .memory-insert .shell-icon { width: 16px; height: 16px; }
 .memory-insert-note { margin-top: 6px; font-size: 12px; color: var(--muted); }
 .memory-insert-note:empty { margin: 0; }
-.memory-note, .memory-more { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px; }
+.memory-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px; }
 .memory-note p, .memory-detail-empty { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .memory-detail .memory-note { padding-inline: 0; }
-.memory-more { border-top: 1px solid var(--line); }
+
+/* Two columns: the heading, the search and the scope stay put; the list and the detail each scroll on their own (owner
+   2026-12-01), each only as tall as its content up to the columns' height. One column (below) keeps the page scrolling. */
+@media (min-width: 721px) {
+  @container (min-width: 521px) {
+    .memory-content { display: flex; flex-direction: column; height: 100%; }
+    .memory-content > .memory-columns { flex: 1 1 0; min-height: 0; }
+    .memory-columns { grid-template: 30px minmax(0, 1fr) / minmax(0, .8fr) minmax(0, 1.3fr); }
+    .memory-list, .memory-detail { max-height: 100%; overflow: auto; overscroll-behavior: contain; }
+  }
+}
 
 @container (max-width: 520px) {
   .memory-columns { grid-template: none / minmax(0, 1fr); gap: 8px; }

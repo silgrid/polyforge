@@ -74,9 +74,11 @@ test('prompts and replies carry pi-web\'s actions in its order, a prompt\'s alwa
   const opacity = (text: string) => actions(page, text).getByRole('button', { name: '复制' }).evaluate(button => getComputedStyle(button).opacity);
   await page.mouse.move(1, 1);
   await expect.poll(() => opacity('第二问')).toBe('1');
-  await expect.poll(() => opacity('查完了')).toBe('0');
-  await prompt(page, '查完了').hover();
+  // D23-L1: a turn's answer keeps 复制 shown under it; the reply before it shows it on hover.
   await expect.poll(() => opacity('查完了')).toBe('1');
+  await expect.poll(() => opacity('先查一下')).toBe('0');
+  await prompt(page, '先查一下').hover();
+  await expect.poll(() => opacity('先查一下')).toBe('1');
   await expect(actions(page, '第二问').locator('time')).toBeVisible();
   // The design's .plain buttons: 11px/600.
   expect(await actions(page, '第二问').getByRole('button', { name: '复制' }).evaluate(button => {

@@ -16,6 +16,8 @@
 }
 .jobs-note[data-kind='error'] { color: var(--red); }
 .jobs-note p + p { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.jobs-note .jobs-note-action { margin-top: 10px; padding-inline: 8px; color: var(--blue); }
+.jobs-note .read-failure { justify-content: center; }
 
 .jobs-list { list-style: none; padding: 0; margin: 0; }
 .jobs-list > li + li { border-top: 1px solid var(--line); }

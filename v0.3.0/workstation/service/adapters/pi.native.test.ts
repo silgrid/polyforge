@@ -22,9 +22,15 @@ function untimed(event: ReturnType<typeof agentEvent>) {
 import { createPiAdapter, pi } from './pi.ts';
 import { listPiForkAnchors, rewindPiSession } from './pi-fork.ts';
 import { createPiExtensions } from '../pi-extensions.ts';
+import type { PiExtensionStatus } from '../pi-extensions.ts';
+import { piBackgroundOutput, stopPiBackground } from '../pi-background.ts';
+import { projectNotice } from '../store.ts';
+import { subagentProjection } from '../tool-projection.ts';
 import type { ImageAttachment, Runtime } from './types.ts';
 
 type Wire = Record<string, unknown>;
+
+const degradedReason = (status: PiExtensionStatus) => status.state === 'degraded' ? status.reason : '';
 
 async function until<T>(find: () => T | undefined): Promise<T> {
   const deadline = Date.now() + 5_000;
@@ -443,7 +449,7 @@ type Chunk = (delta: Wire, finish?: string | null) => void;
  * A station HOME whose Pi talks to a local synthetic provider. `reply` answers the n-th model request (from 0); every
  * request's offered tool names are kept in `offered`. `session` runs one native session with `extensions`.
  */
-async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk) => void = (_n, chunk) => chunk({ content: 'ok' }, 'stop')) {
+async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk, body: Wire) => void = (_n, chunk) => chunk({ content: 'ok' }, 'stop')) {
   const root = await mkdtemp(join(tmpdir(), 'station-pi-extensions-'));
   const cwd = join(root, 'worktree');
   const agentDir = join(root, 'home', '.pi', 'agent');
@@ -459,7 +465,7 @@ async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk) =>
     const n = offered.push(((body.tools ?? []) as Wire[]).map(tool => (tool.function as Wire).name as string).sort()) - 1;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     reply(n, (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1,
-      model: 'station-fixture', choices: [{ index: 0, delta: { role: 'assistant', ...delta }, finish_reason: finish }] })}\n\n`));
+      model: 'station-fixture', choices: [{ index: 0, delta: { role: 'assistant', ...delta }, finish_reason: finish }] })}\n\n`), body);
     res.end('data: [DONE]\n\n');
   });
   const runtimes: Runtime[] = [];
@@ -491,7 +497,8 @@ async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk) =>
     const exits: (Error | undefined)[] = [];
     const stateDir = join(root, 'state', randomUUID());
     await mkdir(stateDir, { recursive: true });
-    const runtime = await createPiAdapter(undefined, extensions).start({ id: randomUUID(), cwd, stateDir,
+    const id = randomUUID();
+    const runtime = await createPiAdapter(undefined, extensions).start({ id, cwd, stateDir,
       onEvent: event => events.push(event), onExit: error => exits.push(error) });
     runtimes.push(runtime);
     await runtime.prompt(prompt);
@@ -501,7 +508,7 @@ async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk) =>
       await until(() => exits.length ? exits : undefined);
       assert.deepEqual(exits, [undefined]);
     };
-    return { runtime, events, tools: offered.at(-1)!, close };
+    return { id, runtime, events, tools: offered.at(-1)!, close };
   };
   return { root, agentDir, offered, session };
 }
@@ -527,14 +534,15 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
   const broken = await bundle('broken', '', 'export default function (pi) { this is broken }');
   const without = await session(broken);
   await without.close();
-  assert.match(broken.issue(binary) ?? '', /^Pi 扩展不可用：Failed to load extension "pi-extensions\/subagents\/index\.ts"/);
+  assert.match(degradedReason(broken.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts"/);
   assert.ok(!without.tools.some(tool => ['Agent', 'bg_run'].includes(tool)), JSON.stringify(without.tools));
-  t.diagnostic(`base tools: ${without.tools.join(',')}; ${broken.issue(binary)}`);
+  t.diagnostic(`base tools: ${without.tools.join(',')}; ${degradedReason(broken.status(binary))}`);
 
   const good = await bundle('good');
+  assert.deepEqual(good.status(binary), { state: 'pending' });
   const withExtensions = await session(good);
   await withExtensions.close();
-  assert.equal(good.issue(binary), undefined);
+  assert.deepEqual(good.status(binary), { state: 'enabled' });
   assert.deepEqual(withExtensions.tools, [...without.tools, 'Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop'].sort());
   assert.deepEqual(handshakes(withExtensions.events), []);
   // Nothing is installed into Pi's agent directory.
@@ -547,7 +555,7 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
   const fallback = await session(refusing);
   await fallback.close();
   assert.deepEqual(fallback.tools, without.tools);
-  assert.match(refusing.issue(binary) ?? '', /^Pi 扩展不可用：Failed to load extension "pi-extensions\/subagents\/index\.ts".*fixture refuses this HOME/);
+  assert.match(degradedReason(refusing.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts".*fixture refuses this HOME/);
   const later = await session(refusing);
   await later.close();
   assert.deepEqual(later.tools, without.tools);
@@ -569,7 +577,7 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
   });
   const extensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
   const launch = await extensions.launch(binary);
-  assert.equal(extensions.issue(binary), undefined);
+  assert.deepEqual(extensions.status(binary), { state: 'enabled' });
   assert.deepEqual(launch?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent']);
   const run = await session(extensions, 'run it in the background');
   assert.ok(['Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop'].every(tool => run.tools.includes(tool)), JSON.stringify(run.tools));
@@ -579,6 +587,12 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
   // The turn is over, the command is not: a retiring change would kill it.
   assert.equal(run.runtime.permissionsBusy?.(), true);
   await until(() => run.runtime.permissionsBusy?.() ? undefined : true);
+  // The extension's entries arrive as background tasks of the call that started them, never raw.
+  const tasks = run.events.filter(event => event.type === 'background_task');
+  assert.deepEqual(tasks.map(task => [task.kind, task.status, task.toolCallId, task.detail, task.label]), [
+    ['bash', 'running', 'fixture-bg', 'output', 'sleep 1; echo fixture-done'], ['bash', 'completed', 'fixture-bg', 'output', 'sleep 1; echo fixture-done']]);
+  assert.equal(run.events.some(event => event.type === 'entry_appended' && JSON.stringify(event).includes('polyforge.')), false);
+  assert.match((await piBackgroundOutput(run.id, String(tasks[0].taskId))).text, /fixture-done/);
   // The extension wakes the model once the command has ended, without a prompt.
   await until(() => offered.length >= 3 ? true : undefined);
   const settled = run.events.filter(event => event.type === 'agent_settled').length;
@@ -606,7 +620,7 @@ test('Pi CLI RPC: the Bundle\'s own extensions, broken or failing a start, leave
   const broken = await copy('broken', source => `${source}\nexport const broken = ;\n`);
   const without = await session(broken);
   await without.close();
-  assert.match(broken.issue(binary) ?? '', /^Pi 扩展不可用：Failed to load extension "pi-extensions\/subagents\/index\.ts"/);
+  assert.match(degradedReason(broken.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts"/);
   assert.ok(!without.tools.some(tool => extensionTools.includes(tool)), JSON.stringify(without.tools));
 
   await writeFile(join(agentDir, 'refuse-subagents'), '');
@@ -617,6 +631,54 @@ ${source}`);
   const fallback = await session(refusing);
   await fallback.close();
   assert.deepEqual(fallback.tools, without.tools);
-  assert.match(refusing.issue(binary) ?? '', /^Pi 扩展不可用：Failed to load extension "pi-extensions\/subagents\/index\.ts".*fixture refuses this HOME/);
-  t.diagnostic(`${broken.issue(binary)} | ${refusing.issue(binary)}`);
+  assert.match(degradedReason(refusing.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts".*fixture refuses this HOME/);
+  t.diagnostic(`${degradedReason(broken.status(binary))} | ${degradedReason(refusing.status(binary))}`);
+});
+
+test('Pi CLI RPC: the host stops a background command, the wake-up becomes a notice, a foreground Agent reports its sub-agent', {
+  skip: process.env.PF_STATION_PI_TEST_REAL !== '1' ? true
+    : !existsSync(new URL('../pi-extensions/', import.meta.url)) && 'the Bundle extensions (E1) are not in this tree yet',
+  timeout: 90_000,
+}, async t => {
+  // Replies by the last text the model was given: the parent asks for a command or an agent, the child answers.
+  const { session } = await extensionHome(t, (_n, chunk, body) => {
+    const last = (body.messages as Wire[]).at(-1);
+    const said = last?.role === 'user' ? text(last) : '';
+    const call = (name: string, args: Wire) => {
+      chunk({ tool_calls: [{ index: 0, id: `fixture-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+      chunk({}, 'tool_calls');
+    };
+    if (said === 'run a long command') call('bg_run', { command: 'sleep 30; echo late' });
+    else if (said === 'ask an agent') call('Agent', { description: 'Say hello', prompt: 'say hello', subagent_type: 'explore' });
+    else chunk({ content: said.includes('say hello') ? 'hello from the child' : 'ok' }, 'stop');
+  });
+  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
+  const run = await session(extensions, 'run a long command');
+  const started = await until(() => run.events.find(event => event.type === 'background_task' && event.status === 'running'));
+  assert.equal(run.runtime.permissionsBusy?.(), true);
+  // The host's stop: the extension records it and wakes the model with a notice.
+  await stopPiBackground(run.id, String(started.taskId), 'bash');
+  const stopped = await until(() => run.events.find(event => event.type === 'background_task' && event.status === 'stopped'));
+  assert.equal(stopped.taskId, started.taskId);
+  assert.equal(run.runtime.permissionsBusy?.(), false);
+  await assert.rejects(stopPiBackground(run.id, String(started.taskId), 'bash'), { status: 409 });
+  const wake = await until(() => run.events.find(event => event.type === 'message_end' && (event.message as Wire).role === 'custom'));
+  assert.deepEqual(projectNotice(wake.message)?.source, 'background_task');
+  assert.match(projectNotice(wake.message)!.content[0].text, /stopped/);
+
+  // The wake-up is a run of its own; the next prompt waits for it to settle.
+  await until(() => run.events.slice(run.events.indexOf(wake)).find(event => event.type === 'agent_settled'));
+  const from = run.events.length;
+  await run.runtime.prompt('ask an agent');
+  await until(() => run.events.slice(from).find(event => event.type === 'tool_execution_end' && event.toolName === 'Agent'));
+  const agentEvents = run.events.slice(from).filter(event => event.toolName === 'Agent');
+  const updates = agentEvents.filter(event => event.type === 'subagent_update');
+  assert.ok(updates.length >= 2, JSON.stringify(agentEvents.map(event => event.type)));
+  assert.ok(updates.every(update => subagentProjection(update.agent)), JSON.stringify(updates));
+  assert.equal((updates.at(-1)!.agent as Wire).status, 'completed');
+  assert.match(String((updates.at(-1)!.agent as Wire).result), /hello from the child/);
+  // The final state comes before the end, so the host saves it with the call's row.
+  assert.equal(agentEvents.at(-2)?.type, 'subagent_update');
+  assert.equal(agentEvents.at(-1)?.type, 'tool_execution_end');
+  await run.close();
 });

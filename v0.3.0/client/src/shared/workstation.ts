@@ -1,5 +1,5 @@
 import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, runtimeCapability, WriteRefused } from './contract.ts';
-import type { Answer, Availability, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
+import type { Answer, Availability, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
 import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
 import { PageStream, terminalEvent } from './page-stream.ts';
 import type { ChannelListener } from './page-stream.ts';
@@ -8,8 +8,8 @@ import { agentEvent, randomUuid, record, validRequestId } from './wire.ts';
 import { validFolderName, validProjectName, validWorkspacePath } from './workspace-wire.ts';
 
 const jobConnectionChanged = (): JobAnswerResult => ({ kind: 'refused', message: '主机连接已切换，请刷新工单。' });
-const workspaceActions = new Set(['workspaces', 'workspaceFolders', 'addWorkspace', 'renameWorkspace', 'removeWorkspace', 'initWorkspace',
-  'workspaceProjects', 'bindWorkspace']);
+const workspaceActions = new Set(['workspaces', 'workspaceFolders', 'addWorkspace', 'renameWorkspace', 'setWorkspaceDisabled',
+  'workspaceDeletePlan', 'deleteWorkspace', 'initWorkspace', 'workspaceProjects', 'bindWorkspace']);
 
 const maxWatches = 4;
 
@@ -105,10 +105,19 @@ export class Workstation {
   }
 
   async harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update') {
+    return this.harnessRead(key, signal, api => api.harnessInstallations(signal, harness, action));
+  }
+
+  async setHarnessRegistry(key: string, signal: AbortSignal, registry: string) {
+    return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
+  }
+
+  /** A harness request on the connection `key`; its snapshot becomes the connection's. */
+  private async harnessRead(key: string, signal: AbortSignal, send: (api: PiWeb) => Promise<HarnessInstallations>) {
     const state = this.active;
     if (!state || state.key !== key) throw new Error('主机连接已切换。');
     signal.throwIfAborted();
-    const result = await state.api.harnessInstallations(signal, harness, action);
+    const result = await send(state.api);
     signal.throwIfAborted();
     if (this.active !== state) throw new Error('主机连接已切换。');
     if (result.kind === 'expired') this.close();
@@ -291,6 +300,17 @@ export class Workstation {
         } finally { state.sending.delete(session.id); }
         return;
       }
+      case 'backgroundOutput':
+      case 'stopBackground':
+      case 'backgroundTranscript': {
+        // The Pi extensions' ids: one plain path segment (pi-extensions/PROTOCOL.md §3).
+        const { taskId, before } = input;
+        if (typeof taskId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(taskId)) throw new Error('任务标识无效。');
+        if (action === 'stopBackground') return state.api.stopBackground(session.id, taskId);
+        if (action === 'backgroundTranscript') return state.api.backgroundTranscript(session.id, taskId);
+        if (before !== undefined && !(Number.isSafeInteger(before) && (before as number) > 0)) throw new Error('日志位置无效。');
+        return state.api.backgroundOutput(session.id, taskId, before as number | undefined);
+      }
       case 'resume': {
         this.watched(state, session.id, input.watch);
         if (session.archived) throw new Error('归档会话无法恢复。');
@@ -359,16 +379,32 @@ export class Workstation {
         if (!name || name.length > 64 || /\p{Cc}/u.test(name)) throw new Error('名称须为 1–64 个字符，且不含控制字符。');
         return api.renameWorkspace(path(), name);
       }
-      case 'removeWorkspace': return api.removeWorkspace(path());
+      case 'setWorkspaceDisabled': {
+        if (typeof input.disabled !== 'boolean') throw new Error('停用状态无效。');
+        return api.setWorkspaceDisabled(path(), input.disabled);
+      }
+      case 'workspaceDeletePlan': return api.workspaceDeletePlan(path());
+      case 'deleteWorkspace': {
+        const { confirmName, expect } = input;
+        const hashes = record(expect);
+        if (typeof confirmName !== 'string' || confirmName.length > 64) throw new Error('请输入工作空间名称。');
+        if (!Object.entries(hashes).every(([cell, hash]) => validProfile(cell) && typeof hash === 'string' && hash.length <= 128)) {
+          throw new Error('AIHub 配置版本无效。');
+        }
+        return api.deleteWorkspace(path(), confirmName, hashes as Record<string, string>);
+      }
       case 'initWorkspace': return api.initWorkspace(path(), input.profile === null ? null : profile());
       case 'workspaceProjects': return api.workspaceProjects(profile());
       case 'bindWorkspace': {
-        const { projects, expectHash } = input;
+        const { projects, expectHash, release } = input;
         if (!Array.isArray(projects) || projects.length > 64 || !projects.every(validProjectName) || new Set(projects).size !== projects.length) {
           throw new Error('项目名无效或重复。');
         }
         if (expectHash !== null && (typeof expectHash !== 'string' || expectHash.length > 128)) throw new Error('AIHub 配置版本无效。');
-        return api.bindWorkspace({ path: path(), profile: profile(), projects, expectHash });
+        if (release !== undefined && (!Array.isArray(release) || !release.length || release.length > 64 || !release.every(validWorkspacePath))) {
+          throw new Error('要解绑的工作空间无效。');
+        }
+        return api.bindWorkspace({ path: path(), profile: profile(), projects, expectHash, ...(release ? { release } : {}) });
       }
       default: throw new Error('未知主机操作。');
     }

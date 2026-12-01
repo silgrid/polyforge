@@ -153,13 +153,41 @@ test('linking AIHub projects: AIHub.项目 choices from each writable AIHub, a h
   // pf refused team's mapping: the workspace is added all the same, and the result says what is left to do.
   await expect(dialog(page).getByRole('status').first()).toHaveText('已添加工作空间 linked。');
   const unlinked = dialog(page).getByRole('region', { name: '未关联的项目' });
-  await expect(unlinked).toContainText('以下 AIHub 的项目未能关联，可稍后在「设置 → 工作空间」里重试：');
+  await expect(unlinked).toContainText('以下 AIHub 的项目未能关联，原因见各行；处理后可在「设置 → 工作空间」里重新绑定：');
   await expect(unlinked.getByRole('alert')).toContainText('AIHub team 未关联。');
   await unlinked.getByText('详情').click();
   await expect(unlinked).toContainText('CORE-400: config team: [workspace."/fixture/linked"] refused by fixture');
   await expect(dialog(page).getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
   await dialog(page).getByRole('button', { name: '完成', exact: true }).click();
   await expect(rail(page).getByTitle('/fixture/linked', { exact: true })).toContainText('default·polyforge');
+});
+
+test('a project with a long description keeps its name on one line, wide enough to read, the rest of both in a tooltip', async ({ page }) => {
+  // owner, dev.22: a long description squeezed the name into one character a line.
+  const description = '这是一个说明特别长的项目，用来确认项目名不会被说明文字挤成竖排，说明本身在一行里省略，完整内容放在悬停提示里。'.repeat(3);
+  await openAdd(page, {
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }],
+    candidates: { default: [{ name: 'polyforge-platform', description }, { name: 'sandbox' }] },
+    known: ['polyforge-platform', 'sandbox'],
+  });
+  await nameField(page).fill('long-description');
+  await linkBox(page).check();
+  const option = dialog(page).getByRole('group', { name: 'AIHub 项目' }).locator('label').first();
+  const name = option.locator('span', { hasText: 'default.polyforge-platform' });
+  const shape = await name.evaluate(node => {
+    const style = getComputedStyle(node);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
+    const box = node.getBoundingClientRect();
+    return { height: box.height, width: box.width, line };
+  });
+  expect(shape.height).toBeLessThanOrEqual(shape.line * 1.2);
+  expect(shape.width).toBeGreaterThan(100);
+  await expect(name).toHaveAttribute('title', 'default.polyforge-platform');
+  const note = option.locator('small');
+  await expect(note).toHaveAttribute('title', description);
+  // The description stays on one line too, cut with an ellipsis.
+  expect(await note.evaluate(node => ({ wraps: node.getBoundingClientRect().height > parseFloat(getComputedStyle(node).lineHeight) * 1.6,
+    cut: node.scrollWidth > node.clientWidth }))).toEqual({ wraps: false, cut: true });
 });
 
 test('an uninitialized first-level directory opens the dialog on it; a deeper one offers no add', async ({ page }) => {

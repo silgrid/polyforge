@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Connection } from '../src/shared/contract.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
-import { bindingResult, initResult, projectCandidates, validFolderName, workspaceAdded, workspaceFolders, workspaceIndex, workspaceRemoval } from '../src/shared/workspace-wire.ts';
+import {
+  bindingResult, initResult, projectCandidates, validFolderName, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceFolders, workspaceIndex,
+} from '../src/shared/workspace-wire.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
 const index = {
   root: '/workspace',
   hostRoot: '/home/owner/polyforge/workspace',
-  workspaces: [{ path: '/workspace/polyforge', name: 'polyforge', bindings: [{ profile: 'default', projects: ['polyforge', 'sandbox'] }] }],
+  workspaces: [{ path: '/workspace/polyforge', name: 'polyforge', bindings: [{ profile: 'default', projects: ['polyforge', 'sandbox'] }] },
+    { path: '/workspace/old', name: 'old', bindings: [], disabled: true as const }],
   unregistered: [{ path: '/workspace/legacy', profile: 'team', projects: ['docs'] }],
   cells: [{ profile: 'default', state: 'serving', configHash: 'a'.repeat(64) }, { profile: 'team', state: 'invalid', configHash: null },
     // The workstation could not read this Cell's pf config.
@@ -65,20 +68,28 @@ test('folders, added workspaces, candidates, removals and bindings read their su
   assert.deepEqual(projectCandidates({ candidates: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] }),
     { candidates: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] });
   assert.deepEqual(projectCandidates({ candidates: null, reason: 'unsupported' }), { candidates: null, reason: 'unsupported' });
-  assert.deepEqual(workspaceRemoval(200, { removed: true }), { kind: 'removed' });
-  assert.deepEqual(workspaceRemoval(409, { error: '仍有映射', profiles: ['default'] }), { kind: 'mapped', error: '仍有映射', profiles: ['default'] });
-  assert.deepEqual(workspaceRemoval(409, { error: '无法确认', unreadable: ['locked'] }), { kind: 'unreadable', error: '无法确认', profiles: ['locked'] });
-  assert.equal(workspaceRemoval(409, { error: 'busy' }), undefined);
+  assert.throws(() => workspaceIndex({ ...index, workspaces: [{ ...index.workspaces[0], disabled: 'yes' }] }), /无效的工作空间数据/);
+  const plan = { path: '/workspace/polyforge', name: 'polyforge', bindings: [{ profile: 'default', projects: ['polyforge'] }],
+    expect: { default: 'a'.repeat(64) }, sessions: 2, capsules: 1, blockers: ['AIHub default 有在途工单 polyforge#9，请先处理或取消。'] };
+  assert.deepEqual(workspaceDeletePlan(plan), plan);
+  assert.throws(() => workspaceDeletePlan({ ...plan, sessions: -1 }), /无效的工作空间数据/);
+  assert.throws(() => workspaceDeletePlan({ ...plan, expect: { 'Bad Cell': 'x' } }), /无效的工作空间数据/);
+  assert.deepEqual(workspaceDeleted({ deleted: true, sessions: 2 }), { deleted: true, sessions: 2 });
+  assert.throws(() => workspaceDeleted({ removed: true }), /无效的工作空间数据/);
   assert.deepEqual(bindingResult(422, { error: '项目不存在', projects: [{ name: 'polyforge', ok: true }, { name: 'nope', ok: false }] }),
     { kind: 'invalid', error: '项目不存在', projects: [{ name: 'polyforge', ok: true }, { name: 'nope', ok: false }] });
   // Only pf's refusal carries source: 'pf'; the workstation's own 409 has none.
   assert.deepEqual(bindingResult(409, { error: 'config changed', code: 'CORE-409', source: 'pf' }),
     { kind: 'conflict', error: 'config changed', code: 'CORE-409', source: 'pf' });
   assert.deepEqual(bindingResult(409, { error: '另一个工作空间操作正在进行。' }), { kind: 'conflict', error: '另一个工作空间操作正在进行。' });
-  // Clearing a Cell's only workspace names that Cell so the client can open its settings; a malformed name is dropped.
-  assert.deepEqual(bindingResult(409, { error: '这是 AIHub alpha 唯一的工作空间', cell: 'alpha' }),
-    { kind: 'conflict', error: '这是 AIHub alpha 唯一的工作空间', cell: 'alpha' });
-  assert.deepEqual(bindingResult(409, { error: 'x', cell: 'Bad Cell' }), { kind: 'conflict', error: 'x' });
+  // A project the Cell maps elsewhere names where, for 「从 A 解绑后绑到这里」.
+  const conflicts = [{ profile: 'default', project: 'polyforge', path: '/workspace/polyforge', name: 'polyforge' },
+    { profile: 'default', project: 'docs', path: '/workspace/legacy', name: null }];
+  assert.deepEqual(bindingResult(409, { error: '项目 polyforge 已绑定到工作空间 polyforge（AIHub default）。', conflicts }),
+    { kind: 'conflict', error: '项目 polyforge 已绑定到工作空间 polyforge（AIHub default）。', conflicts });
+  assert.throws(() => bindingResult(409, { error: 'x', conflicts: [{ ...conflicts[0], path: 'relative' }] }), /无效的工作空间数据/);
+  assert.deepEqual(bindingResult(200, { workspace: index.workspaces[0], init: null, configHash: 'b'.repeat(64) }),
+    { kind: 'saved', workspace: index.workspaces[0], init: null, configHash: 'b'.repeat(64) });
   assert.equal(bindingResult(200, { workspace: index.workspaces[0], init: null })?.kind, 'saved');
   assert.equal(bindingResult(500, {}), undefined);
 });
@@ -93,13 +104,15 @@ test('the transport validates workspace inputs and maps refusals to results', as
   };
   const workstation = new Workstation(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch), () => {});
   replies.push([200, { enabled: false, authenticated: true }], [200, { sessions: [{ id: 's1', cwd: '/workspace/polyforge/sub', workspace: '/workspace/polyforge',
-    general: false, createdAt: 3, modified: 5 }, { id: 's2', cwd: '/workspace', general: true }], defaultCwd: '/workspace',
+    general: false, createdAt: 3, modified: 5 }, { id: 's2', cwd: '/workspace', general: true },
+    { id: 's3', cwd: '/workspace/gone', workspace: null, general: false, deletedWorkspace: 'gone' }], defaultCwd: '/workspace',
     stationIssue: '需要更新 Mac 应用/主机镜像：pf 版本过旧。' }], [200, { available: true }]);
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key, list } = connected.value as Connection;
-  assert.deepEqual(list.sessions.map(row => [row.workspace, row.general, row.modified]),
-    [['/workspace/polyforge', false, 5], [null, true, undefined]], 'the filter age is the last activity, not the creation time');
+  assert.deepEqual(list.sessions.map(row => [row.workspace, row.general, row.modified, row.deletedWorkspace]),
+    [['/workspace/polyforge', false, 5, undefined], [null, true, undefined, undefined], [null, false, undefined, 'gone']],
+    'the filter age is the last activity, not the creation time; a deleted workspace names its sessions');
   assert.equal(list.stationIssue, '需要更新 Mac 应用/主机镜像：pf 版本过旧。');
 
   assert.deepEqual(await workstation.call('bindWorkspace', { key, path: 'relative', profile: 'default', projects: [], expectHash: null }),
@@ -114,11 +127,30 @@ test('the transport validates workspace inputs and maps refusals to results', as
   replies.push([409, { error: '文件夹不存在。' }]);
   assert.deepEqual(await workstation.call('addWorkspace', { key, name: 'new', create: false, bindings: [] }), { ok: false, error: '文件夹不存在。' });
   assert.deepEqual(requests.at(-1), { method: 'POST', url: 'https://station.test/api/workspaces', body: { name: 'new', create: false, bindings: [] } });
-  replies.push([409, { error: '仍有映射', profiles: ['default'] }]);
-  assert.deepEqual(await workstation.call('removeWorkspace', { key, path: '/workspace/polyforge' }),
-    { ok: true, value: { kind: 'mapped', error: '仍有映射', profiles: ['default'] } });
-  assert.equal(requests.at(-1)?.url, 'https://station.test/api/workspaces?path=%2Fworkspace%2Fpolyforge');
-  assert.equal(requests.at(-1)?.method, 'DELETE');
+  // 「从 A 解绑后绑到这里」 sends the directories to release.
+  replies.push([200, { workspace: index.workspaces[0], init: null, configHash: 'c'.repeat(64) }]);
+  assert.equal((await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: ['docs'], expectHash: 'h',
+    release: ['/workspace/legacy'] })).ok, true);
+  assert.deepEqual(requests.at(-1)?.body, { path: '/workspace/polyforge', profile: 'default', projects: ['docs'], expectHash: 'h', release: ['/workspace/legacy'] });
+  assert.deepEqual(await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: [], expectHash: 'h',
+    release: ['relative'] }), { ok: false, error: '要解绑的工作空间无效。' });
+  // 停用 is a PATCH of the registry; the delete's plan a GET; the delete a POST whose refusal is the workstation's text.
+  replies.push([200, index]);
+  assert.equal((await workstation.call('setWorkspaceDisabled', { key, path: '/workspace/old', disabled: false })).ok, true);
+  assert.deepEqual(requests.at(-1), { method: 'PATCH', url: 'https://station.test/api/workspaces', body: { path: '/workspace/old', disabled: false } });
+  assert.deepEqual(await workstation.call('setWorkspaceDisabled', { key, path: '/workspace/old', disabled: 'no' } as never),
+    { ok: false, error: '停用状态无效。' });
+  replies.push([200, { path: '/workspace/old', name: 'old', bindings: [], expect: {}, sessions: 0, capsules: 0, blockers: [] }]);
+  assert.equal((await workstation.call('workspaceDeletePlan', { key, path: '/workspace/old' })).ok, true);
+  assert.deepEqual(requests.at(-1), { method: 'GET', url: 'https://station.test/api/workspaces/delete?path=%2Fworkspace%2Fold' });
+  replies.push([409, { error: '会话「修复」正在运行，请先停止。', blockers: ['会话「修复」正在运行，请先停止。'] }]);
+  assert.deepEqual(await workstation.call('deleteWorkspace', { key, path: '/workspace/old', confirmName: 'old', expect: {} }),
+    { ok: false, error: '会话「修复」正在运行，请先停止。' });
+  assert.deepEqual(requests.at(-1), { method: 'POST', url: 'https://station.test/api/workspaces/delete',
+    body: { path: '/workspace/old', confirmName: 'old', expect: {} } });
+  replies.push([200, { deleted: true, sessions: 3 }]);
+  assert.deepEqual(await workstation.call('deleteWorkspace', { key, path: '/workspace/old', confirmName: 'old', expect: {} }),
+    { ok: true, value: { deleted: true, sessions: 3 } });
 
   // Adding: the input is checked before any request; a refusal is the workstation's text, a lost answer unknown.
   const sent = requests.length;

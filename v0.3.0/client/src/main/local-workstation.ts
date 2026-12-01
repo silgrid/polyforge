@@ -8,18 +8,24 @@ import type { LocalStartStep } from '../launcher/bridge.ts';
 import { KiriDeployments, isContainer, mapping, sameMapping } from './kiri-deployments.ts';
 import type { Deployment, Staged } from './kiri-deployments.ts';
 import { compareVersions } from './kiri-update-config.mjs';
-import { readyRuntime, runtimeFiles } from './kiri-runtime.ts';
+import { bundledEngine, engineResources, readyRuntime, runtimeFiles } from './kiri-runtime.ts';
 import type { Runtime } from './kiri-runtime.ts';
+import { describeResources, kiriEnv, limitsApplied, listDaemons, readSavedLimits, saveResources as saveLimits, stopDaemons,
+  thisMac, wantedLimits } from './local-resources.ts';
+import type { KiriDaemons } from './local-resources.ts';
 import { localSecret, localSessionToken } from './local-auth.ts';
 import { exportVolumes, inspectLocal, LOCAL_EXPORT_BUSY, workspaceFolder } from './local-data.ts';
 import type { Docker } from './local-data.ts';
-import type { LocalExportPhase, LocalExportResult, LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
+import { OTHER_KIRI_ENGINE } from '../shared/local-workstation-bridge.ts';
+import type { LocalExportPhase, LocalExportResult, LocalResources, LocalRestartResult, LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
 import type { UpdateResult } from './local-update.ts';
 
 const execute = promisify(execFile);
 const seedFiles = ['start.mjs', 'seed-manifest.json', 'seed.tar'];
 const startFailure = '无法启动本机，请检查本地运行环境后重试。';
 const stopFailure = '无法停止本机，请检查本地运行环境。';
+const restartBusy = '本机正在启动、更新、导出或停止，请稍后再重启。';
+const restartFailure = '无法重启本机，请检查本地运行环境后重试。';
 const unavailableUpdate = '此安装包不支持更新本机。';
 const bundlePath = '/opt/polyforge/bootstrap/bundle.mjs';
 const bundleRecovery = '本机更新结果无法确认，可能仍在恢复，请检查本地运行环境。';
@@ -214,6 +220,8 @@ type Update = { controller: AbortController; switching: boolean; done?: Promise<
 type Export = { controller: AbortController; done: Promise<LocalExportResult> };
 type Launch = { ready: Promise<void>; controller: AbortController; password: string; deployment: Deployment;
   runtime?: Runtime; id?: string; update?: Update; export?: Export; closing?: Promise<void>;
+  /** A restart that applies new Kiri limits (restart()); the host is not running meanwhile. */
+  restart?: Promise<void>;
   /** The running container's name, as inspected for its ID (Kiri's ~/Kiri folder is named after it). */
   named?: { id: string; name: string } };
 
@@ -229,12 +237,12 @@ export class LocalWorkstation {
   }
 
   get busy() { return this.launch !== undefined; }
-  get running() { return !!this.launch?.id && !this.launch.closing; }
+  get running() { return !!this.launch?.id && !this.launch.closing && !this.launch.restart; }
   get updating() { return !!this.launch?.update; }
   /** Whether an export can start now: the host runs, and no start, update, export or stop is in progress. */
   get canExport() {
     const launch = this.launch;
-    return !!launch?.id && !!launch.runtime && !launch.closing && !launch.update && !launch.export;
+    return !!launch?.id && !!launch.runtime && !launch.closing && !launch.update && !launch.export && !launch.restart;
   }
   get canCancelUpdate() {
     const update = this.launch?.update;
@@ -263,7 +271,7 @@ export class LocalWorkstation {
     const { paths, deployment, reuse } = this.deployments.select();
     const controller = new AbortController();
     step('runtime');
-    const ready = readyRuntime(this.directory, this.userData, this.home, childEnv(), controller.signal).then(async runtime => {
+    const ready = this.readyEngine(controller.signal, true).then(async runtime => {
       launch.runtime = runtime;
       launch.password = await localSecret(this.userData);
       controller.signal.throwIfAborted();
@@ -286,6 +294,111 @@ export class LocalWorkstation {
     }
   }
 
+  /**
+   * Runs `kiri engine start` with the saved (or default) limits in KIRI_CPUS and KIRI_MEMORY_MIB; Kiri reads them only
+   * when that start spawns its daemon. With `refresh`, a bundled engine that kept other limits is restarted once when
+   * its VM runs no container (stopStaleEngine).
+   */
+  private async readyEngine(signal: AbortSignal, refresh: boolean): Promise<Runtime> {
+    const limits = wantedLimits(await readSavedLimits(this.userData), thisMac());
+    const env = { ...childEnv(), ...kiriEnv(limits) };
+    const runtime = await readyRuntime(this.directory, this.userData, this.home, env, signal);
+    if (!refresh || !await this.stopStaleEngine(runtime, limits, signal)) return runtime;
+    return readyRuntime(this.directory, this.userData, this.home, env, signal);
+  }
+
+  /**
+   * Before the host's container runs: stops the bundled daemon when Kiri reports other limits than `limits` and no
+   * container runs in its VM, so the next engine start applies them. Never one another Kiri started, never with running
+   * containers (the user's own). Resolves whether it stopped one.
+   */
+  private async stopStaleEngine(runtime: Runtime, limits: { cpus: number; memoryMiB: number }, signal: AbortSignal) {
+    const engine = bundledEngine(this.userData);
+    let daemons: KiriDaemons;
+    try {
+      daemons = await listDaemons(engine);
+      if (daemons.other.length || !daemons.bundled.length) return false;
+      if (limitsApplied(await engineResources(runtime, childEnv(), signal), limits) !== false) return false;
+      if ((await docker(runtime, ['ps', '-q'], signal)).stdout.trim()) return false;
+    } catch {
+      signal.throwIfAborted();
+      return false;
+    }
+    // A daemon that survives SIGKILL is woken again by the next engine start, with its old limits.
+    await stopDaemons(engine, daemons.bundled, signal).catch(() => signal.throwIfAborted());
+    return true;
+  }
+
+  /**
+   * Restarts the host on a fresh bundled Kiri engine, so the saved limits apply: stops the container, stops the daemon
+   * the bundled kiri started (SIGTERM, then SIGKILL after 30 s) and starts both again. When another Kiri started the
+   * engine it stops nothing. A failure after the container stopped leaves the host stopped.
+   */
+  async restart(): Promise<LocalRestartResult> {
+    const idle = () => {
+      const launch = this.launch;
+      return launch?.id && launch.runtime && !launch.closing && !launch.update && !launch.export && !launch.restart
+        ? { launch, id: launch.id, runtime: launch.runtime } : undefined;
+    };
+    if (!idle()) return { ok: false, message: restartBusy };
+    const engine = bundledEngine(this.userData);
+    let daemons: KiriDaemons;
+    let selected: ReturnType<KiriDeployments['select']>;
+    try {
+      daemons = await listDaemons(engine);
+      selected = this.deployments.select();
+    } catch { return { ok: false, message: restartFailure }; }
+    if (daemons.other.length) return { ok: false, engine: 'other', message: OTHER_KIRI_ENGINE };
+    const current = idle();
+    if (!current) return { ok: false, message: restartBusy };
+    const { launch, id, runtime } = current;
+    const { paths, deployment, reuse } = selected;
+    const signal = launch.controller.signal;
+    const run = (async () => {
+      await stopContainer(id, runtime);
+      launch.id = undefined;
+      await stopDaemons(engine, daemons.bundled, signal);
+      const next = await this.readyEngine(signal, false);
+      launch.runtime = next;
+      signal.throwIfAborted();
+      launch.id = liveId(await invokeKiri(this.directory, 'start', { ...paths, ...next,
+        password: launch.password, volumes: reuse ? deployment.volumes : undefined }));
+      launch.deployment = deployment;
+    })();
+    launch.restart = run;
+    try {
+      await run;
+      return { ok: true };
+    } catch {
+      // The container still runs when it could not be stopped.
+      if (launch.id === id) return { ok: false, message: stopFailure };
+      if (!launch.closing && this.launch === launch) {
+        launch.password = '';
+        this.launch = undefined;
+      }
+      return { ok: false, message: restartFailure };
+    } finally {
+      launch.restart = undefined;
+    }
+  }
+
+  /** This Mac's Kiri limits for the page; what the VM runs with only while the host runs. */
+  async resources(): Promise<LocalResources> {
+    const launch = this.launch;
+    const runtime = launch?.id && !launch.closing && !launch.restart ? launch.runtime : undefined;
+    const [saved, daemons, effective] = await Promise.all([
+      readSavedLimits(this.userData),
+      listDaemons(bundledEngine(this.userData)).catch((): KiriDaemons => ({ bundled: [], other: [] })),
+      runtime ? engineResources(runtime, childEnv()) : undefined,
+    ]);
+    return describeResources({ machine: thisMac(), saved, effective, daemons });
+  }
+
+  /** Saves the page's limits (null: the defaults) in userData; they apply when the bundled engine next starts. */
+  saveResources(value: unknown) {
+    return saveLimits(this.userData, value);
+  }
+
   sessionToken() {
     const launch = this.launch;
     if (!launch?.id || launch.closing) throw new Error('本机未运行。');
@@ -295,7 +408,7 @@ export class LocalWorkstation {
   update(confirm: ConfirmUpdate, phase: Phase): Promise<UpdateResult> {
     const launch = this.launch;
     if (launch?.export) return Promise.resolve({ status: 'failed', message: '正在导出数据，请在导出完成后再检查更新。' });
-    if (!launch?.id || !launch.runtime || launch.closing || launch.update) return Promise.resolve(cancelled);
+    if (!launch?.id || !launch.runtime || launch.closing || launch.update || launch.restart) return Promise.resolve(cancelled);
     const update: Update = { controller: new AbortController(), switching: false };
     launch.update = update;
     return update.done = this.runUpdate(launch, launch.id, launch.runtime, update, confirm, phase).finally(() => {
@@ -447,6 +560,7 @@ export class LocalWorkstation {
     // Wait for the updater's switch or rollback result before stopping the owned
     // container. An image update can replace the container ID.
     return launch.closing ??= launch.ready.catch(() => {}).then(async () => {
+      await launch.restart?.catch(() => {});
       await launch.update?.done;
       await launch.export?.done;
       if (launch.id && launch.runtime) await stopContainer(launch.id, launch.runtime);

@@ -162,8 +162,8 @@ test('a Pi session names a managed connection\'s models by the connection, not b
     const catalog = await pi.catalog?.(cwd);
     return catalog && managed ? { ...catalog, models: [...catalog.models, managed] } : catalog ?? null;
   } }, claude });
-  const added = await station.post('/api/settings/connections', { action: 'add', name: '团队网关', protocol: 'openai-completions',
-    address: 'https://fixture.example', modelId: 'team-chat', apiKey: 'fixture-managed-key' });
+  const added = await station.post('/api/settings/connections', { action: 'add', harness: 'pi', name: '团队网关', protocol: 'openai-completions',
+    address: 'https://fixture.example', models: [{ id: 'team-chat' }], apiKey: 'fixture-managed-key' });
   assert.equal(added.status, 200, JSON.stringify(added.value));
   const [connection] = added.value.connections;
   assert.match(connection.id, /^polyforge-[0-9a-f-]{36}$/);

@@ -1,6 +1,6 @@
 import type {
   JobAnswerResult, JobCandidate, JobContext, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
-  JobQuestion, JobReplyReceipt, JobRow, Output, TaskRow,
+  JobQuestion, JobReplyReceipt, JobRow, ListFailure, Output, TaskRow,
 } from './contract.ts';
 import { record } from './wire.ts';
 
@@ -64,13 +64,27 @@ export function workflowSteps(detail: JobDetail): JobDetail['steps'] {
 }
 
 /**
+ * The host's own reason a list (or part of it) could not be read — one line naming the AIHub·项目 and pf's cause — and
+ * the detail 「复制详情」 copies after it. Undefined without a readable reason; an unreadable detail is dropped.
+ */
+export function listFailure(data: Record<string, unknown>): ListFailure | undefined {
+  const { reason, detail } = data;
+  if (!line(reason, 2_000)) return;
+  return { reason, ...(words(detail, 200_000) ? { detail } : {}) };
+}
+
+/**
  * `GET /api/polyforge/cards`: the active jobs of every Cell in scope. Cells that could not be read are named by
- * `unavailable` or `error`; the rows of the others still count.
+ * `unavailable` or `error`, with the host's reason as `failure`; the rows of the others still count.
  */
 export function jobList(data: Record<string, unknown>): Output<'jobs'> {
+  // No workspace links an AIHub · 项目: nothing to read, which is no failure.
+  if (data.unconfigured === true) return { jobs: [], unconfigured: true };
   const failure = [data.unavailable, data.error].find((value): value is string => words(value, 2_000));
+  const cause = failure && listFailure(data);
   if (!Array.isArray(data.cards)) {
-    return { jobs: null, reason: failure ?? (data.pfPresent === false ? '主机未安装 Polyforge。' : '无法读取工单列表。') };
+    return { jobs: null, reason: failure ?? (data.pfPresent === false ? '主机未安装 Polyforge。' : '无法读取工单列表。'),
+      ...(cause ? { failure: cause } : {}) };
   }
   if (data.pfPresent !== true) return { jobs: null, reason: '无法读取工单列表。' };
   const rows = new Map<string, JobRow | null>();
@@ -102,7 +116,7 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
   const jobs = [...rows.values()].filter(row => row !== null);
   const notes = [failure, ignored ? '部分工单的 AIHub 或编号无法确认，已隐藏。' : undefined].filter(Boolean);
   if (!notes.length) return { jobs };
-  return { jobs: jobs.length ? jobs : null, reason: notes.join(' ') };
+  return { jobs: jobs.length ? jobs : null, reason: notes.join(' '), ...(cause ? { failure: cause } : {}) };
 }
 
 /**
@@ -110,8 +124,10 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
  * name its Cell, or names a duplicate id, is hidden; `unavailable` names the Cells that could not be read.
  */
 export function taskList(data: Record<string, unknown>): Output<'tasks'> {
+  if (data.unconfigured === true) return { tasks: [], unconfigured: true };
   const failure = [data.unavailable, data.error].find((value): value is string => words(value, 2_000));
-  if (!Array.isArray(data.tasks)) return { tasks: null, reason: failure ?? '无法读取任务列表。' };
+  const cause = failure && listFailure(data);
+  if (!Array.isArray(data.tasks)) return { tasks: null, reason: failure ?? '无法读取任务列表。', ...(cause ? { failure: cause } : {}) };
   const rows = new Map<string, TaskRow | null>();
   let ignored = false;
   for (const value of data.tasks) {
@@ -137,7 +153,7 @@ export function taskList(data: Record<string, unknown>): Output<'tasks'> {
   const tasks = [...rows.values()].filter(row => row !== null);
   const notes = [failure, ignored ? '部分任务的 AIHub 或编号无法确认，已隐藏。' : undefined].filter(Boolean);
   if (!notes.length) return { tasks };
-  return { tasks: tasks.length ? tasks : null, reason: notes.join(' ') };
+  return { tasks: tasks.length ? tasks : null, reason: notes.join(' '), ...(cause ? { failure: cause } : {}) };
 }
 
 /** `GET /api/polyforge/running`: a count, or null when the workstation reports it cannot read its jobs. */

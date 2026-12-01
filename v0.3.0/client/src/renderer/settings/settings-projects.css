@@ -1,0 +1,26 @@
+/* 设置 → Polyforge → 项目 (SettingsProjects.tsx): the AIHub groups in a 240px list, the members on the right. */
+@media (min-width: 851px) {
+  .pf-settings-split.pf-projects-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); }
+}
+.pf-projects-group + .pf-projects-group { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pf-projects-group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.pf-projects-group-head small { display: block; margin-top: 1px; font-weight: 400; }
+.pf-projects-group .pf-settings-list-row[data-status='deactivated'] { color: var(--muted); }
+.pf-projects-group .pf-inline-add { margin-top: 6px; }
+.pf-projects-create-block { margin-top: 4px; }
+.pf-settings .pf-projects-issue { margin-block: 4px 8px; font-size: 12px; color: var(--muted); }
+.pf-projects-members { margin: 0; padding: 0; list-style: none; }
+.pf-projects-member + .pf-projects-member { border-top: 1px solid var(--line); }
+.pf-projects-member .pf-settings-grow small { overflow-wrap: anywhere; }
+.pf-projects-member-actions { display: flex; align-items: center; gap: 8px; }
+.pf-projects-member-actions .pf-inline-control { flex: 0 0 auto; }
+.pf-projects-member-note { margin: -2px 0 0; padding-bottom: 6px; }
+.pf-projects-confirm { margin: 0; padding-inline-start: 18px; }
+.pf-projects-picker { display: grid; gap: 6px; min-width: 0; }
+.pf-projects-results { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; margin: 0; padding: 0; border: 0; min-width: 0; }
+.pf-projects-results legend { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+.pf-projects-results label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
+.pf-projects-results label[data-checked] { background: var(--blue-bg); }
+.pf-projects-results label[data-member] { color: var(--muted); }
+.pf-projects-results label > span { min-width: 0; overflow-wrap: anywhere; }
+.pf-projects-results input { accent-color: var(--blue); }

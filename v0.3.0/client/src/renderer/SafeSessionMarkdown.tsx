@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { copyText } from './clipboard.ts';
 import { useHighlightedCode } from './code-highlight.ts';
+import { MarkdownDiagram } from './MarkdownDiagram.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import './code-highlight.css';
 import './session-markdown.css';
@@ -66,7 +67,12 @@ function markdownComponents(highlight: boolean): Components {
       if (!code) return <pre tabIndex={0}>{children}</pre>;
       const classes = code.properties.className;
       const language = (Array.isArray(classes) ? classes : []).map(String).find(name => name.startsWith('language-'))?.slice(9);
-      return <CodeBlock code={nodeText(code)} language={language} highlight={highlight} />;
+      const text = nodeText(code);
+      const block = <CodeBlock code={text} language={language} highlight={highlight} />;
+      // A settled reply's ```svg and ```mermaid fences are pictures; while it streams they stay code.
+      const diagram = language?.toLowerCase();
+      if (!highlight || (diagram !== 'svg' && diagram !== 'mermaid')) return block;
+      return <MarkdownDiagram code={text} language={diagram} source={block} />;
     },
     table({ children }) {
       return (

@@ -1,5 +1,6 @@
 // carries: v0.3.0/workstation/service/harnesses.ts
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -30,15 +31,38 @@ const piSpec = `${piPackage}@${firstPi}`;
 const claudeSpec = `${claudePackage}@${firstClaude}`;
 const latestPi = '1.7.0';
 const latestClaude = '2.1.332';
-const updateFailed = 'Harness update failed. Check the installed version and retry.';
-const installFailed = '安装失败，请重试。';
-const checkFailed = (label: string, minimum: string) => `无法从 npm 查询 ${label} 的最新受支持版本（不低于 ${minimum}），请检查主机网络后重试。`;
+const checkFailed = (label: string, minimum: string, host = 'registry.npmmirror.com') =>
+  `无法从 npm 源 ${host} 查询 ${label} 的最新受支持版本（不低于 ${minimum}），请检查主机网络或在下方换一个 npm 源后重试。`;
 const credentials = { CLAUDE_CODE_OAUTH_REFRESH_TOKEN: 'fixture-refresh-token', NPM_TOKEN: 'fixture-npm-token' };
 const piFixture = new URL('../adapters/fixtures/pi.mjs', import.meta.url).href;
 const claudeFixture = new URL('../adapters/fixtures/claude.mjs', import.meta.url).href;
 const accountFixture = new URL('./fixtures/claude-account.mjs', import.meta.url).href;
 
 const foreignInstall = (id: string) => `~/.local/bin/${id} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
+/** A fixture tarball's bytes, and their SRI as a registry's dist.integrity names them. */
+const tarballBytes = (version: string) => Buffer.from(`fixture tarball ${version}`);
+const integrityOf = (bytes: Buffer) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+
+/**
+ * A registry stand-in for `fetch`: `answer(name, origin)` gives the latest tag and the versions a registry lists, or an
+ * HTTP status to answer with; each listed version carries a dist as a real one does, its tarball served from the same
+ * origin (through `tamper`). `seen` collects `<host> <package>` for each metadata lookup.
+ */
+function fakeRegistry(answer: (name: string, origin: string) => { latest: string; versions: string[] } | number,
+  seen: string[] = [], tamper = (bytes: Buffer, _origin: string) => bytes): typeof fetch {
+  return async url => {
+    const target = new URL(String(url));
+    if (target.pathname.includes('/-/')) {
+      return new Response(tamper(tarballBytes(decodeURIComponent(target.pathname.split('/-/')[1])), target.origin));
+    }
+    const name = decodeURIComponent(target.pathname.split('/').at(-1)!);
+    seen.push(`${target.host} ${name}`);
+    const answered = answer(name, target.origin);
+    if (typeof answered === 'number') return new Response('', { status: answered });
+    return Response.json({ name, 'dist-tags': { latest: answered.latest }, versions: Object.fromEntries(answered.versions.map(version =>
+      [version, { dist: { tarball: `${target.origin}${target.pathname}/-/${version}`, integrity: integrityOf(tarballBytes(version)) } }])) });
+  };
+}
 const noLookup: typeof fetch = async () => assert.fail('a harness the workstation does not manage is never looked up on npm');
 
 function restoreEnv(keys: string[]) {
@@ -69,6 +93,11 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   // override would bypass the managed installation.
   const ambient = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_)|^PF_STATION_(PI|CLAUDE)$/.test(key));
   const restore = restoreEnv([...Object.keys(env), ...ambient]);
+  // A failed install or update is written to the host's log (console.error); other errors still print.
+  const print = console.error.bind(console);
+  const logged = t.mock.method(console, 'error', (...values: unknown[]) => {
+    if (!String(values[0]).startsWith('[harnesses] ')) print(...values);
+  });
   for (const key of ambient) delete process.env[key];
   Object.assign(process.env, env);
   const stations: ReturnType<typeof createStation>[] = [];
@@ -93,29 +122,42 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   let mismatchedPi = false;
   let installError = false;
   let firstPiFails = true;
+  // The chosen registry's lookups (npmmirror by default); the official registry is asked only for the integrity.
   const lookups: string[] = [];
   const registry: typeof fetch = async (url, options) => {
     const target = new URL(url as URL);
-    assert.equal(target.origin, 'https://registry.npmjs.org');
+    if (target.pathname.includes('/-/')) {
+      // The harness's own tarball, from the chosen registry: its bytes are what the integrity names.
+      assert.equal(target.origin, 'https://registry.npmmirror.com');
+      return new Response(tarballBytes(decodeURIComponent(target.pathname.split('/-/')[1])));
+    }
+    assert.ok(['https://registry.npmmirror.com', 'https://registry.npmjs.org'].includes(target.origin), target.href);
     assert.equal(options?.redirect, 'error');
     assert.deepEqual(options?.headers, { accept: 'application/vnd.npm.install-v1+json' });
     const name = decodeURIComponent(target.pathname.slice(1));
-    lookups.push(name);
+    if (target.origin === 'https://registry.npmmirror.com') lookups.push(name);
     if (registryError) return new Response('', { status: 503 });
     assert.ok(name === piPackage || name === claudePackage);
+    const release = (version: string) => ({ dist: { tarball: `https://registry.npmmirror.com/${name}/-/${version}`,
+      integrity: integrityOf(tarballBytes(version)) } });
     if (name === piPackage) {
       // A stable latest tag takes precedence over untagged stable releases.
-      return Response.json({ name, 'dist-tags': { latest: piTag }, versions: { [piTag]: {}, '1.20.0': {} } });
+      return Response.json({ name, 'dist-tags': { latest: piTag }, versions: { [piTag]: release(piTag), '1.20.0': {} } });
     }
     return Response.json({ name, 'dist-tags': { latest: '3.0.0-rc.1' }, versions: {
-      [claudeNewest]: {}, '2.1.1000-beta.2': {}, '2.1.99': {}, '3.0.0': {}, 'https://unrelated.test/fixture.tgz': {},
+      [claudeNewest]: release(claudeNewest), '2.1.1000-beta.2': {}, '2.1.99': {}, '3.0.0': {}, 'https://unrelated.test/fixture.tgz': {},
     } });
   };
   const calls: { spec: string; prefix: string; scratch: string }[] = [];
-  // Stands in for `npm install --global --prefix <prefix>`: the package lands in <prefix>/lib/node_modules and npm
-  // links the command a package declares (Pi declares `pi`; Claude's native package declares none).
-  async function install(spec: string, target: string, scratch: string, signal: AbortSignal) {
+  // Stands in for `npm install --global --prefix <prefix> <tarball>`: the package lands in <prefix>/lib/node_modules and
+  // npm links the command a package declares (Pi declares `pi`; Claude's native package declares none).
+  async function install({ spec, tarball, registry: from }: { spec: string; tarball: string; registry: string }, target: string,
+    scratch: string, signal: AbortSignal) {
     calls.push({ spec, prefix: target, scratch });
+    // npm gets the tarball the service checked, in its scratch directory, and the chosen registry for the dependencies.
+    assert.equal(from, 'https://registry.npmmirror.com/');
+    assert.equal(tarball, join(scratch, 'package.tgz'));
+    assert.deepEqual(await readFile(tarball), tarballBytes(spec.split('@').at(-1)!));
     const initializing = spec === piSpec || spec === claudeSpec;
     // close() can abort before the service reaches the installer, and an aborted signal never fires 'abort' again:
     // waiting on it would keep harnesses.close() and the after hook pending forever.
@@ -127,7 +169,11 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
     if (!initializing && installError) throw new Error('fixture installer error');
     if (spec === piSpec && firstPiFails) {
       firstPiFails = false;
-      throw new Error('fixture network failure');
+      // As execFile rejects for npm's exit 1: its stderr carries npm's own words, a credential and the HOME path.
+      throw Object.assign(new Error(`Command failed: npm install --global --prefix ${target} ${spec}`), { code: 1, stdout: '',
+        stderr: `npm error code ETIMEDOUT\nnpm error network request to https://registry.npmjs.org/x failed, reason: connect ETIMEDOUT\n` +
+          `npm error //registry.npmjs.org/:_authToken=npm_fixtureFixtureFixture0123456789\n` +
+          `npm error A complete log of this run can be found in: ${scratch}/cache/_logs/debug-0.log\n` });
     }
     const relative = `lib/node_modules/${pi ? `${piPackage}/dist/bundle/cli.js` : `${claudePackage}/claude`}`;
     const bin = join(target, relative);
@@ -235,8 +281,16 @@ if (args.includes('--version')) {
   assert.equal((await app.send('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd })).status, 503);
   gate.resolve();
   const initial = (await app.waitFor(harnessPath, body => body.harnesses.every((row: { state: string }) => row.state !== 'installing'))).harnesses;
-  assert.deepEqual(initial, [{ id: 'pi', state: 'failed', error: installFailed },
-    { id: 'claude', state: 'ready', version: firstClaude }]);
+  // The failed step and npm's own first words, one line; the detail is the step, the error and npm's output, redacted.
+  assert.deepEqual(initial, [{ id: 'pi', state: 'failed',
+    error: 'npm install 失败（退出码 1）：code ETIMEDOUT；network request to https://registry.npmjs.org/x failed, reason: connect ETIMEDOUT。',
+    detail: [`步骤：npm install ${piSpec}`, `错误：Command failed: npm install --global --prefix ~/.local ${piSpec}`, '--- npm 输出末尾 ---',
+      'npm error code ETIMEDOUT', 'npm error network request to https://registry.npmjs.org/x failed, reason: connect ETIMEDOUT',
+      'npm error //registry.npmjs.org/:_authToken=***', 'npm error A complete log of this run can be found in: <临时目录>/cache/_logs/debug-0.log'].join('\n') },
+  { id: 'claude', state: 'ready', version: firstClaude }]);
+  assert.ok(!JSON.stringify(initial).includes('npm_fixture') && !JSON.stringify(initial).includes(home));
+  // The host's log says it too.
+  assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).startsWith('[harnesses] Pi 安装失败：npm install 失败（退出码 1）')));
   assert.equal((await app.send(harnessPath, { harness: 'pi' })).status, 202);
   const final = [{ id: 'pi', state: 'ready', version: firstPi }, { id: 'claude', state: 'ready', version: firstClaude }];
   assert.deepEqual((await app.waitFor(harnessPath, body => body.harnesses[0].state === 'ready')).harnesses, final);
@@ -282,7 +336,10 @@ if (args.includes('--version')) {
   const updating = await Promise.all([app.send(harnessPath, piUpdate), app.send(harnessPath, piUpdate),
     app.send(harnessPath, { harness: 'claude', action: 'update' })]);
   assert.ok(updating.every(reply => reply.status === 202));
-  assert.deepEqual(updating[0].body.harnesses[0], { id: 'pi', state: 'installing', version: firstPi, updateStatus: 'updating' });
+  // An update in progress says since when (the page shows the time it has taken).
+  const { startedAt, ...inProgress } = updating[0].body.harnesses[0];
+  assert.deepEqual(inProgress, { id: 'pi', state: 'installing', version: firstPi, updateStatus: 'updating' });
+  assert.ok(Number.isSafeInteger(startedAt) && Math.abs(Date.now() - startedAt) < 60_000, String(startedAt));
   assert.equal((await app.send(maintenance, { action: 'enter' })).status, 409);
   updateGate.resolve();
   const settle = (target: typeof app) => target.waitFor(harnessPath, body => body.harnesses.every((row: { state: string }) => row.state !== 'installing'));
@@ -307,12 +364,16 @@ if (args.includes('--version')) {
   // npm refuses: the previous installation stays in place and keeps answering.
   installError = true;
   await app.send(harnessPath, piUpdate);
-  assert.deepEqual((await settle(app)).harnesses[0], { ...newest[0], updateStatus: 'failed', error: updateFailed });
+  assert.deepEqual((await settle(app)).harnesses[0], { ...newest[0], updateStatus: 'failed', error: 'npm install 失败：fixture installer error',
+    detail: `步骤：npm install ${piPackage}@1.8.0\n错误：fixture installer error` });
   installError = false;
   // The installed command reports another version than requested: the update fails and the row says what answers.
   mismatchedPi = true;
   await app.send(harnessPath, piUpdate);
-  assert.deepEqual((await settle(app)).harnesses[0], { id: 'pi', state: 'ready', version: '1.4.1', updateStatus: 'failed', error: updateFailed });
+  assert.deepEqual((await settle(app)).harnesses[0], { id: 'pi', state: 'ready', version: '1.4.1', updateStatus: 'failed',
+    error: '装好的 Pi 运行「pi --offline --version」报告的是「1.4.1」，不是 1.8.0。',
+    detail: '步骤：版本检查\n命令：~/.local/bin/pi --offline --version\n输出：1.4.1' });
+  assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).startsWith('[harnesses] Pi 更新失败：装好的 Pi 运行')));
   mismatchedPi = false;
   await app.send(harnessPath, piUpdate);
   const repaired = [{ id: 'pi', state: 'ready', version: '1.8.0' }, newest[1]];
@@ -416,9 +477,8 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
   await symlink(wrapper, join(bin, 'claude'));
   const harnesses = createHarnesses({ workspace }, async () => assert.fail('a foreign command must not be installed over'), noLookup, home);
   t.after(() => harnesses.close());
-  const unavailable = 'Harness executable did not report a supported version.';
-  assert.deepEqual((await harnesses.snapshot()).harnesses, [{ id: 'pi', state: 'failed', error: unavailable },
-    { id: 'claude', state: 'failed', error: unavailable }]);
+  assert.deepEqual((await harnesses.snapshot()).harnesses, [{ id: 'pi', state: 'failed', error: 'Pi 的命令没有报告受支持的版本。' },
+    { id: 'claude', state: 'failed', error: 'Claude Code 的命令没有报告受支持的版本。' }]);
   for (const id of ['pi', 'claude'] as const) {
     await harnesses.initialize(id, () => {});
     await harnesses.update(id, () => {}, () => undefined);
@@ -454,16 +514,11 @@ test('the first install takes the newest supported release from npm, never a pin
   }
   let npm: 'down' | 'only-old' | 'current' = 'down';
   const lookups: string[] = [];
-  const request: typeof fetch = async url => {
-    const name = decodeURIComponent(new URL(url as URL).pathname.slice(1));
-    lookups.push(name);
-    if (npm === 'down') return new Response('', { status: 503 });
-    // Releases below the minimum are never candidates, not even as the latest tag.
-    const versions = npm === 'only-old' ? { '1.3.9': {}, '1.0.0': {}, '2.0.0-rc.1': {} } : { '1.3.9': {}, '1.7.0': {}, '1.6.2': {} };
-    return Response.json({ name, 'dist-tags': { latest: npm === 'only-old' ? '1.3.9' : '1.7.0' }, versions });
-  };
+  // Releases below the minimum are never candidates, not even as the latest tag.
+  const request = fakeRegistry(() => npm === 'down' ? 503 : npm === 'only-old'
+    ? { latest: '1.3.9', versions: ['1.3.9', '1.0.0', '2.0.0-rc.1'] } : { latest: '1.7.0', versions: ['1.3.9', '1.7.0', '1.6.2'] }, lookups);
   const specs: string[] = [];
-  const harnesses = createHarnesses({ workspace }, async spec => {
+  const harnesses = createHarnesses({ workspace }, async ({ spec }) => {
     specs.push(spec);
     await place(spec.split('@').at(-1)!);
   }, request, home);
@@ -485,5 +540,164 @@ test('the first install takes the newest supported release from npm, never a pin
   npm = 'current';
   assert.deepEqual(await initialize(), { id: 'pi', state: 'ready', version: '1.7.0' });
   assert.deepEqual(specs, [`${piPackage}@1.7.0`]);
-  assert.deepEqual(lookups, [piPackage, piPackage, piPackage]);
+  // Three lookups on the chosen registry (npmmirror by default); the official registry only for the install's integrity.
+  assert.deepEqual(lookups, [...Array(3).fill(`registry.npmmirror.com ${piPackage}`), `registry.npmjs.org ${piPackage}`]);
+});
+
+test('an installed command that does not answer its version check in time fails the install and says so', { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-probe-'));
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_PI;
+  delete process.env.PF_STATION_CLAUDE;
+  t.mock.method(console, 'error', () => {});
+  const workspace = join(root, 'workspace');
+  const home = join(root, 'home');
+  await mkdir(workspace, { recursive: true });
+  const request = fakeRegistry(() => ({ latest: '1.7.0', versions: ['1.7.0'] }));
+  // npm leaves a command that hangs (a slow first start, say): the version check ends it at its limit (here 1 s, 30 s live).
+  const harnesses = createHarnesses({ workspace }, async (_target, prefix) => {
+    const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
+    await mkdir(dirname(bin), { recursive: true });
+    await writeFile(bin, '#!/bin/sh\nexec sleep 30\n', { mode: 0o700 });
+  }, request, home, { probeTimeout: 1_000 });
+  t.after(() => harnesses.close());
+  const settled = new Promise<void>(resolve => harnesses.onSettled(resolve));
+  await harnesses.initialize('pi', () => {});
+  await settled;
+  const row = (await harnesses.snapshot()).harnesses[0];
+  assert.deepEqual({ ...row, detail: undefined }, { id: 'pi', state: 'failed', detail: undefined,
+    error: '装好的 Pi 运行「pi --offline --version」超过 1 秒没有结束。' });
+  assert.match(row.detail ?? '', /^步骤：版本检查（期望 1\.7\.0）\n命令：~\/\.local\/bin\/pi --offline --version\n错误：/);
+});
+
+test('installs from the chosen npm registry, checks the tarball against the official one, and says why it refused', { timeout: 30_000 }, async t => {
+  const { npmRegistries, registryUrl } = await import('../harnesses.ts');
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-registry-'));
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_PI;
+  delete process.env.PF_STATION_CLAUDE;
+  t.mock.method(console, 'error', () => {});
+  const warned = t.mock.method(console, 'warn', () => {});
+  const workspace = join(root, 'workspace');
+  const state = join(root, 'state');
+  await mkdir(workspace, { recursive: true });
+  await mkdir(state);
+
+  // The choices: the two named ones, or an https address normalized to its root; nothing else.
+  assert.equal(registryUrl('npmmirror'), 'https://registry.npmmirror.com/');
+  assert.equal(registryUrl('npmjs'), 'https://registry.npmjs.org/');
+  assert.equal(registryUrl(' https://NPM.Example.test/repository/npm//?token=x#top '), 'https://npm.example.test/repository/npm/');
+  assert.equal(registryUrl('https://npm.example.test'), 'https://npm.example.test/');
+  for (const refused of ['http://npm.example.test/', 'https://user:secret@npm.example.test/', 'ftp://x/', 'npm.example.test', '', 7, null]) {
+    assert.equal(registryUrl(refused), undefined, String(refused));
+  }
+
+  let officialDown = false;
+  let officialLists = true;
+  let tamper: 'none' | 'mirror' | 'custom' = 'none';
+  const seen: string[] = [];
+  const request = fakeRegistry((_name, origin) => {
+    if (origin === 'https://registry.npmjs.org' && officialDown) throw new TypeError('fetch failed');
+    return { latest: '1.7.0', versions: origin === 'https://registry.npmjs.org' && !officialLists ? ['1.6.0'] : ['1.7.0'] };
+  }, seen, (bytes, origin) => tamper !== 'none' && origin !== 'https://registry.npmjs.org' ? Buffer.from('tampered') : bytes);
+  const installs: { spec: string; registry: string }[] = [];
+  let npmTimesOut = false;
+  const install = async ({ spec, tarball, registry }: { spec: string; tarball: string; registry: string }, prefix: string) => {
+    installs.push({ spec, registry });
+    assert.deepEqual(await readFile(tarball), tarballBytes('1.7.0'));
+    // execFile's error when its 10 min timeout killed npm.
+    if (npmTimesOut) throw Object.assign(new Error('Command failed: npm install'), { killed: true, signal: 'SIGKILL', code: null, stderr: '' });
+    const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
+    await mkdir(dirname(bin), { recursive: true });
+    await writeFile(bin, '#!/bin/sh\nprintf "1.7.0\\n"\n', { mode: 0o700 });
+  };
+  let homes = 0;
+  const home = () => join(root, `home-${++homes}`);
+  const attempt = async (harnesses: ReturnType<typeof createHarnesses>) => {
+    const settled = new Promise<void>(resolve => harnesses.onSettled(resolve));
+    await harnesses.initialize('pi', () => {});
+    if (harnesses.busy) await settled;
+    return (await harnesses.snapshot()).harnesses[0];
+  };
+  const fresh = () => {
+    const harnesses = createHarnesses({ workspace, state }, install, request, home());
+    t.after(() => harnesses.close());
+    return harnesses;
+  };
+
+  // By default npmmirror: its metadata and tarball, the official registry's integrity, npm with the mirror for the rest.
+  const first = fresh();
+  assert.deepEqual((await first.snapshot()).registry, { choice: 'npmmirror', url: npmRegistries.npmmirror });
+  assert.deepEqual(await attempt(first), { id: 'pi', state: 'ready', version: '1.7.0' });
+  assert.deepEqual(seen.splice(0), [`registry.npmmirror.com ${piPackage}`, `registry.npmjs.org ${piPackage}`]);
+  assert.deepEqual(installs.splice(0), [{ spec: `${piPackage}@1.7.0`, registry: npmRegistries.npmmirror }]);
+
+  // A tarball that is not the official one is refused before npm runs.
+  tamper = 'mirror';
+  const tampered = await attempt(fresh());
+  assert.equal(tampered.error, `${piPackage}@1.7.0 的主包与官方源的校验值不一致，已拒绝安装。`);
+  assert.match(tampered.detail ?? '', /^步骤：核对主包\n所选源：https:\/\/registry\.npmmirror\.com\/\n地址：.*\n期望：sha512-.*\n实际：sha512-/);
+  assert.deepEqual(installs, []);
+  // A release the official registry does not list is refused too.
+  tamper = 'none';
+  officialLists = false;
+  assert.equal((await attempt(fresh())).error, `官方源 registry.npmjs.org 没有 ${piPackage}@1.7.0 的校验值，已拒绝安装。`);
+  assert.deepEqual(installs, []);
+  officialLists = true;
+
+  // The official registry unreachable: the chosen registry's own integrity checks it, and the log says so.
+  officialDown = true;
+  seen.length = 0;
+  assert.equal((await attempt(fresh())).state, 'ready');
+  assert.deepEqual(installs.splice(0).map(row => row.registry), [npmRegistries.npmmirror]);
+  assert.ok(warned.mock.calls.some(call => /^\[harnesses\] Pi .*未能与官方源核对（fetch failed），按所选源 https:\/\/registry\.npmmirror\.com\/ 的校验值核对。$/
+    .test(String(call.arguments[0]))));
+  // …and a mismatch then names the chosen registry and that the official check did not happen.
+  tamper = 'mirror';
+  const unverified = await attempt(fresh());
+  assert.equal(unverified.error, `${piPackage}@1.7.0 的主包与所选源的校验值不一致，已拒绝安装。`);
+  assert.match(unverified.detail ?? '', /未能与官方源核对（fetch failed）/);
+  tamper = 'none';
+  officialDown = false;
+
+  // npm killed by its 10 min limit: the reason says so.
+  npmTimesOut = true;
+  assert.equal((await attempt(fresh())).error, 'npm install 超过 600 秒没有完成，已中止。');
+  installs.length = 0;
+  npmTimesOut = false;
+
+  // A custom https registry is kept in the state directory, and every later lookup, download and npm run uses it.
+  const custom = fresh();
+  assert.equal(await custom.setRegistry('http://npm.example.test/', () => {}), '请填写 https 开头的 npm 源地址（不含用户名和密码）。');
+  assert.equal(await custom.setRegistry('https://npm.example.test/repo?x=1', () => {}), undefined);
+  assert.deepEqual((await custom.snapshot()).registry, { choice: 'custom', url: 'https://npm.example.test/repo/' });
+  assert.deepEqual(JSON.parse(await readFile(join(state, 'harness-registry.json'), 'utf8')), { registry: 'https://npm.example.test/repo/' });
+  assert.equal(((await lstat(join(state, 'harness-registry.json'))).mode & 0o777), 0o600);
+  const reopened = fresh();
+  assert.deepEqual((await reopened.snapshot()).registry, { choice: 'custom', url: 'https://npm.example.test/repo/' });
+  seen.length = 0;
+  assert.equal((await attempt(reopened)).state, 'ready');
+  assert.deepEqual(seen, [`npm.example.test ${piPackage}`, `registry.npmjs.org ${piPackage}`]);
+  assert.deepEqual(installs.splice(0), [{ spec: `${piPackage}@1.7.0`, registry: 'https://npm.example.test/repo/' }]);
+  // An unauthorized choice changes nothing.
+  await assert.rejects(reopened.setRegistry('npmjs', () => { throw new Error('signed out'); }), /signed out/);
+  assert.deepEqual((await reopened.snapshot()).registry.choice, 'custom');
+  assert.equal(await reopened.setRegistry('npmjs', () => {}), undefined);
+  assert.deepEqual((await fresh().snapshot()).registry, { choice: 'npmjs', url: npmRegistries.npmjs });
+});
+
+test('a failure\'s detail keeps the last 40 lines with credentials and private paths masked', async () => {
+  const { redactedTail } = await import('../harnesses.ts');
+  const lines = Array.from({ length: 50 }, (_, at) => `line ${at}`);
+  assert.deepEqual(redactedTail(lines.join('\n')).split('\n'), lines.slice(10));
+  assert.equal(redactedTail([
+    '//registry.npmjs.org/:_authToken=npm_abcdefghijklmnopqrstuvwxyz012345', 'token: abc123', 'password=hunter2',
+    'GET https://user:pa55@example.test/x', 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig', 'npm_abcdefghijklmnopqrstuv in text',
+    'at /home/node/.local/lib and /tmp/pf-harness-x/cache',
+  ].join('\n'), [['/tmp/pf-harness-x', '<临时目录>'], ['/home/node', '~']]), [
+    '//registry.npmjs.org/:_authToken=***', 'token: ***', 'password=***', 'GET https://***@example.test/x',
+    'Authorization: Bearer ***', 'npm_*** in text', 'at ~/.local/lib and <临时目录>/cache',
+  ].join('\n'));
 });

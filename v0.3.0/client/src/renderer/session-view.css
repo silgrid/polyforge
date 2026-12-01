@@ -154,6 +154,32 @@ main.session-view {
 .session-message[data-role='assistant'] {
   flex-wrap: wrap;
   row-gap: 2px;
+  /* A reply continues its turn's head: its text lines up with the head's name (avatar 24px + gap 10px). */
+  padding-inline-start: 34px;
+}
+
+/* A turn's head: the avatar, the harness and the model, once per turn (design panes.js <strong>, 14px/700). */
+.session-turn-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.session-turn-head > h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The head's first reply sits under it as the reply text sat under the name (3px). */
+.session-turn-head + .session-message {
+  margin-block-start: -6px;
 }
 
 .session-avatar {
@@ -197,17 +223,18 @@ main.session-view {
   outline: none;
 }
 
-/* The harness name (design panes.js <strong>, 14px/700), then the reply's model in the line's lighter type. */
-.session-message-body > h2 {
-  margin-bottom: 3px;
-  font-size: 14px;
-  font-weight: 700;
-}
-
+/* The reply's model in the head's lighter type; a reply written by another model than the one before it names it. */
 .session-model-name {
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;
+}
+
+.session-model-switch {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .session-message[data-editing] .session-message-body {
@@ -230,7 +257,6 @@ main.session-view {
 .session-message[data-role='assistant'] > .session-message-actions {
   flex: 1 0 100%;
   justify-content: flex-start;
-  padding-inline-start: 34px;
 }
 
 .session-message[data-role='assistant'] > .session-message-actions > time {
@@ -253,7 +279,8 @@ main.session-view {
   transition: opacity .12s, color .12s;
 }
 
-.session-message[data-role='assistant'] .session-message-actions .session-plain {
+/* A turn's answer keeps 复制 shown under it (owner: 只有每轮的最终回答下面常驻复制按钮); the replies before it show it on hover or focus. */
+.session-message[data-intermediate] .session-message-actions .session-plain {
   opacity: 0;
 }
 
@@ -269,6 +296,44 @@ main.session-view {
 @media (hover: none) {
   .session-message[data-role='assistant'] .session-message-actions .session-plain {
     opacity: 1;
+  }
+}
+
+/* A reply before its turn's answer, or in a turn still running, keeps no row for 复制: the button floats at the
+   reply's top right on hover or keyboard focus (and while it says 已复制), over the text on the page's own surface.
+   Hidden, it takes no pointer, so the text under it stays selectable; Tab still reaches it and shows it. */
+.session-message[data-intermediate] {
+  position: relative;
+}
+
+.session-message[data-intermediate] > .session-message-actions {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  padding-inline: 2px;
+  border-radius: 8px;
+  background: var(--surface);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s;
+}
+
+.session-message[data-intermediate]:is(:hover, :focus-within) > .session-message-actions,
+.session-message[data-intermediate] > .session-message-actions:has([data-copied]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* No hover on touch: the button stays shown, beside the text rather than over it. */
+@media (hover: none) {
+  .session-message[data-intermediate] {
+    padding-inline-end: 52px;
+  }
+
+  .session-message[data-intermediate] > .session-message-actions {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 
@@ -425,13 +490,18 @@ main.session-view {
   margin-block-start: 2px;
 }
 
-/* While a turn runs with nothing streaming and no tool running: a line that it is at work (design: undefined; plan §P1-4). */
+/* While a turn runs with nothing streaming and no tool running: a line that it is at work (design: undefined; plan §P1-4).
+   Under the turn's head it continues the turn, in line with the reply text. */
 .session-working {
   display: flex;
   align-items: center;
   gap: 10px;
   color: var(--muted);
   font-size: 13px;
+}
+
+.session-working[data-continued] {
+  padding-inline-start: 34px;
 }
 
 .session-working-dots {

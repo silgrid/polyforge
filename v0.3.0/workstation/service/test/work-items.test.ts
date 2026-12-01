@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { deflateRawSync } from 'node:zlib';
 import { createWorkItemsRoute } from '../work-items.ts';
 import type { Pair } from '../workspace-index.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
@@ -14,7 +15,9 @@ const wi = 'wi_fixture1';
 const taskId = 'task_0123456789abcdef';
 const prefix = '/api/polyforge';
 const watch = `/watch?wi=${wi}&profile=fixture-cell`;
-const row = { id: wi, slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running', bundle_name: 'quick-fix' };
+const rowCreated = '2026-11-29T16:00:00Z';
+const row = { id: wi, slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running', bundle_name: 'quick-fix',
+  created_at: rowCreated };
 const task = { id: taskId, spec: { project: 'polyforge' }, state: 'completed', prompt_summary: '验证任务', report_tail: '任务结论' };
 const noPairs = '工作空间未配置 AIHub · 项目。';
 const cellOutOfScope = '该 AIHub 不属于此工作空间。';
@@ -39,7 +42,8 @@ after(() => {
 });
 
 /** One workspace a whose fixture-cell maps polyforge, unless pairs names the scope; b is a second registered workspace. */
-async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a: string, b: string) => Pair[]; unreadable?: boolean } = {}) {
+async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a: string, b: string) => Pair[]; unreadable?: boolean;
+  listTimeoutMs?: number; } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-work-items-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -55,7 +59,7 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
   await replies();
   const pairs = options.pairs?.(a, b) ?? [{ workspace: a, profile: 'fixture-cell', project: 'polyforge' }];
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
-  const served = await serveRoute(t, createWorkItemsRoute(bin, scope));
+  const served = await serveRoute(t, createWorkItemsRoute(bin, scope, { listTimeoutMs: options.listTimeoutMs }));
   const lines = async (): Promise<Record<string, any>[]> => {
     const log = await readFile(join(root, 'work-items-calls.jsonl'), 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return '';
@@ -96,13 +100,22 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
   };
 }
 
-const projectedWork = { ...row, profile: 'fixture-cell' };
+const { created_at: _, ...rowFields } = row;
+const projectedWork = { ...rowFields, createdAt: rowCreated, profile: 'fixture-cell' };
+/** A summary row as the station lists it: profile added, created_at as createdAt. */
+const listed = ({ created_at, ...fields }: Record<string, unknown>, profile = 'fixture-cell') => ({ ...fields, createdAt: created_at, profile });
 const baseTask = { id: taskId, project: 'polyforge', profile: 'fixture-cell', status: 'completed', goal: '验证任务' };
 const post = (text = '确认', profile = 'fixture-cell') => ({ method: 'POST', body: { wi, profile, text } });
 const unordered = (calls: unknown[]) => calls.map(call => JSON.stringify(call)).sort();
 const onExit = (code: string, detail: string, reason?: string, context = '') => ({
   exit: 1, stderr: `${context ? `${context}\n` : ''}${JSON.stringify({ code, detail, extra: { reason } })}\n`,
 });
+/** The default (active) view's first page of one project: one summary page per unfinished status. */
+const activeQueue = (project: string) => ['queued', 'running', 'paused', 'blocked'].map(status =>
+  ['queue', '--project', project, '--summary', '--status', status, '--limit', '50']);
+/** The cards' goals of one project: the first summary page of each unfinished status, pf's largest --limit. */
+const goalQueue = (project: string) => ['queued', 'running', 'paused', 'blocked'].map(status =>
+  ['queue', '--project', project, '--summary', '--status', status, '--limit', '200']);
 
 test('list and detail commands project the official pf JSON onto the workstation wire', async t => {
   const f = await fixture(t);
@@ -123,7 +136,7 @@ test('list and detail commands project the official pf JSON onto the workstation
     { ...baseTask, id: 'task_2222222222222222', status: 'running', goal: '', startedAt: '2026-11-29T16:25:00Z' },
   ] });
   assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, content: '# 任务报告\n任务结论' } });
-  assert.deepEqual(unordered(await f.calls()), unordered([['queue', '--project', 'polyforge'], ['ops', 'status'], ['file', 'show', wi],
+  assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'], ['file', 'show', wi],
     ['task', 'list'], ['task', 'show', taskId]]));
 });
 
@@ -134,8 +147,8 @@ const multi = (a: string, b: string): Pair[] => [
   // The same Cell and project mapped in a second workspace: one queue read in the global view.
   { workspace: b, profile: 'fixture-cell', project: 'polyforge' },
 ];
-const webRow = { ...row, id: 'wi_web1', slug: 'web#3', project: 'web', status: 'queued' };
-const docsRow = { ...row, id: 'wi_docs1', slug: 'docs#9', project: 'docs' };
+const webRow = { ...row, id: 'wi_web1', slug: 'web#3', project: 'web', status: 'queued', created_at: '2026-11-29T15:00:00Z' };
+const docsRow = { ...row, id: 'wi_docs1', slug: 'docs#9', project: 'docs', created_at: '2026-11-29T14:00:00Z' };
 const multiReplies = {
   'queue/web': { json: { items: [webRow] } },
   'other-cell/queue/docs': { json: { items: [docsRow, row] } },
@@ -149,14 +162,15 @@ test('lists merge every scoped pair through its own Cell and workspace, rows car
   const f = await fixture(t, { pairs: multi });
   await f.replies(multiReplies);
   const all = await f.raw(`${prefix}/work-items`);
+  // One merged page, the latest by creation first; the job waiting for an answer is marked.
   assert.deepEqual(all.body, { pairs: f.pairs, items: [
-    { ...projectedWork, currentStep: 'build' }, { ...webRow, profile: 'fixture-cell' },
-    { ...docsRow, profile: 'other-cell', currentStep: 'review' },
+    { ...projectedWork, currentStep: 'build', awaiting: true }, listed(webRow),
+    { ...listed(docsRow, 'other-cell'), currentStep: 'review' },
   ] });
   assert.deepEqual(unordered(await f.fullCalls()), unordered([
-    { profile: 'fixture-cell', cwd: f.a, argv: ['queue', '--project', 'polyforge'] },
-    { profile: 'fixture-cell', cwd: f.a, argv: ['queue', '--project', 'web'] },
-    { profile: 'other-cell', cwd: f.b, argv: ['queue', '--project', 'docs'] },
+    ...activeQueue('polyforge').map(argv => ({ profile: 'fixture-cell', cwd: f.a, argv })),
+    ...activeQueue('web').map(argv => ({ profile: 'fixture-cell', cwd: f.a, argv })),
+    ...activeQueue('docs').map(argv => ({ profile: 'other-cell', cwd: f.b, argv })),
     { profile: 'fixture-cell', cwd: f.a, argv: ['ops', 'status'] },
     { profile: 'other-cell', cwd: f.b, argv: ['ops', 'status'] },
     { profile: 'fixture-cell', cwd: f.a, argv: ['watch', wi, '--once'] },
@@ -167,7 +181,7 @@ test('lists merge every scoped pair through its own Cell and workspace, rows car
   const inB = await f.raw(`${prefix}/work-items?workspace=${encodeURIComponent(f.b)}`);
   assert.deepEqual(inB.body.pairs, f.pairs.slice(2));
   assert.deepEqual(inB.body.items.map((item: { slug: string; profile: string }) => [item.profile, item.slug]),
-    [['other-cell', 'docs#9'], ['fixture-cell', 'polyforge#286']]);
+    [['fixture-cell', 'polyforge#286'], ['other-cell', 'docs#9']]);
   assert.ok((await f.fullCalls()).slice(before).every(call => call.cwd === f.b));
   assert.deepEqual((await f.raw(`${prefix}/work-items?profile=other-cell`)).body.items.map((item: { slug: string }) => item.slug), ['docs#9']);
   assert.deepEqual((await f.raw(`${prefix}/work-items?project=web`)).body.items.map((item: { slug: string }) => item.slug), ['web#3']);
@@ -187,18 +201,22 @@ test('a failed pair leaves the others listed and names itself', async t => {
   const { body } = await f.raw(`${prefix}/work-items`);
   assert.deepEqual(body.items.map((item: { slug: string }) => item.slug), ['polyforge#286', 'docs#9']);
   assert.equal(body.unavailable, '无法读取 fixture-cell·web 的工单。');
-  assert.doesNotMatch(JSON.stringify(body), /private failure/);
+  // pf's own words are the reason under that sentence, each cause once though every status read of the pair failed.
+  assert.equal(body.reason, 'fixture-cell·web：pf 以状态 1 退出：private failure。');
+  assert.equal(body.detail.split('\n\n').length, 4);
   await f.replies({ ...multiReplies, 'other-cell/task list': { exit: 1, stderr: 'down' } });
   const tasks = (await f.raw(`${prefix}/tasks`)).body;
   assert.deepEqual(tasks.tasks.map((row: { profile: string }) => row.profile), ['fixture-cell']);
   assert.equal(tasks.unavailable, '无法读取 other-cell 的任务。');
+  assert.equal(tasks.reason, 'other-cell：pf 以状态 1 退出：down。');
 });
 
 test('pair queues run at most four at a time', async t => {
   const projects = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
   const f = await fixture(t, { pairs: a => projects.map(project => ({ workspace: a, profile: 'fixture-cell', project })) });
   await f.replies({ queue: { delay: 150, json: { items: [], total: 0 } }, 'ops status': { json: { queue: {}, jobs: [] } } });
-  assert.deepEqual((await f.raw(`${prefix}/work-items`)).body.items, []);
+  // `all` reads one page per pair, so each pf queue is one pair.
+  assert.deepEqual((await f.raw(`${prefix}/work-items?status=all`)).body.items, []);
   const queued = new Set<number>();
   let open = 0;
   let peak = 0;
@@ -231,30 +249,37 @@ test('cards and running read one ops status per Cell and keep its jobs in scope'
     { job: { wi: 'wi_docs1', slug: 'docs#9', status: 'running', profile: 'other-cell', project: 'docs' }, goal: row.goal,
       currentStep: 'review' },
   ] });
-  // Goals come from the queues of the pairs with jobs only: web has none.
+  // Goals come from the unfinished summary lists of the pairs with jobs only: web has none.
   const argv = (await f.fullCalls()).map(call => [call.profile, ...call.argv]);
   assert.deepEqual(argv.filter(call => call[1] === 'ops').length, 2);
-  assert.deepEqual(argv.filter(call => call[1] === 'queue').sort(),
-    [['fixture-cell', 'queue', '--project', 'polyforge'], ['other-cell', 'queue', '--project', 'docs']]);
+  assert.deepEqual(unordered(argv.filter(call => call[1] === 'queue')), unordered([
+    ...goalQueue('polyforge').map(call => ['fixture-cell', ...call]), ...goalQueue('docs').map(call => ['other-cell', ...call])]));
   const before = argv.length;
   assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 2, pairs: f.pairs });
   // The two Cells are read concurrently: the order pf records them in is not fixed.
   assert.deepEqual(unordered((await f.fullCalls()).slice(before).map(call => [call.profile, ...call.argv])),
     unordered([['fixture-cell', 'ops', 'status'], ['other-cell', 'ops', 'status']]));
   await f.replies({ ...multiReplies, 'other-cell/ops status': { exit: 1, stderr: 'daemon down' } });
-  assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 1, pairs: f.pairs, error: '无法读取 other-cell 的运行工单。' });
+  const { detail, ...counted } = (await f.raw(`${prefix}/running`)).body;
+  assert.deepEqual(counted, { running: 1, pairs: f.pairs, error: '无法读取 other-cell 的运行工单。',
+    reason: 'other-cell：pf 以状态 1 退出：daemon down。' });
+  assert.match(detail, /^other-cell\n步骤：读取运行状态\n命令：pf --profile other-cell --json ops status\n/);
   const partial = (await f.raw(`${prefix}/cards`)).body;
   assert.equal(partial.cards.length, 1);
   assert.equal(partial.error, '无法读取 other-cell 的运行工单。');
+  assert.equal(partial.reason, 'other-cell：pf 以状态 1 退出：daemon down。');
 });
 
 test('the queue names the current step of each item this Cell runs', async t => {
   const f = await fixture(t);
-  await f.replies({ queue: { json: { items: [row, { ...row, id: 'wi_queued', slug: 'polyforge#287', status: 'queued' }] } } });
+  await f.replies({ queue: { json: { items: [{ ...row, id: 'wi_queued', slug: 'polyforge#287', status: 'queued', created_at: '2026-11-29T16:05:00Z' },
+    row] } } });
+  // The status lists merge newest first, as one pf queue lists them; the job waiting for an answer is marked.
   assert.deepEqual((await f.raw(`${prefix}/work-items`)).body.items, [
-    { ...projectedWork, currentStep: 'build' }, { ...projectedWork, id: 'wi_queued', slug: 'polyforge#287', status: 'queued' },
+    { ...projectedWork, id: 'wi_queued', slug: 'polyforge#287', status: 'queued', createdAt: '2026-11-29T16:05:00Z' },
+    { ...projectedWork, currentStep: 'build', awaiting: true },
   ]);
-  assert.deepEqual(unordered(await f.calls()), unordered([['queue', '--project', 'polyforge'], ['ops', 'status'],
+  assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'],
     ['watch', wi, '--once']]));
   // A failed daemon read leaves the queue intact without steps.
   await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
@@ -295,7 +320,7 @@ test('cards and watch expose only the scoped job, its steps and pending question
     job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'needs_input' }, goal: row.goal,
     currentStep: 'build', question: '从这里继续吗？',
   }] });
-  assert.deepEqual(unordered(await f.calls()), unordered([['ops', 'status'], ['queue', '--project', 'polyforge'],
+  assert.deepEqual(unordered(await f.calls()), unordered([['ops', 'status'], ...goalQueue('polyforge'),
     ['watch', wi, '--once']]));
   const { status } = (await f.raw(prefix + watch)).body;
   assert.equal(status.wi, wi);
@@ -304,7 +329,7 @@ test('cards and watch expose only the scoped job, its steps and pending question
   assert.equal(status.currentStep, 'build');
   assert.deepEqual(status.steps, [{ name: 'build', status: 'needs_input', startedAt: '2026-11-29T16:27:40Z' }]);
   assert.deepEqual(status.pendingQuestion, { id: 'q_fixture', step: 'build', question: '从这里继续吗？', askedAt: '2026-11-29T16:27:40Z' });
-  assert.deepEqual((await f.calls()).slice(3), [['file', 'show', wi], ['watch', wi, '--once']]);
+  assert.deepEqual((await f.calls()).slice(6), [['file', 'show', wi], ['watch', wi, '--once']]);
   await f.replies({ watch: { json: { known: true, work_item: 'wi_foreign', slug: row.slug, execution: { workflow_status: 'running', steps: {} } } } });
   assert.equal((await f.raw(prefix + watch)).body.status, null);
 });
@@ -474,9 +499,10 @@ test('file creates run one at a time per Cell: another Cell creates meanwhile, t
 test('an empty or unreadable scope, a missing executable and malformed JSON degrade, while a valid empty queue stays empty', async t => {
   const empty = await fixture(t, { pairs: () => [] });
   for (const [name, key] of [['work-items', 'items'], ['tasks', 'tasks']]) {
-    assert.deepEqual((await empty.raw(`${prefix}/${name}`)).body, { [key]: [], pairs: [], unavailable: noPairs });
+    assert.deepEqual((await empty.raw(`${prefix}/${name}`)).body, { [key]: [], pairs: [], unavailable: noPairs, unconfigured: true });
   }
-  assert.deepEqual((await empty.raw(`${prefix}/cards`)).body, { pfPresent: null, cards: null, pairs: [], unavailable: noPairs });
+  // No AIHub · 项目 linked is an empty state the page words as such (`unconfigured`); an unreadable scope is not.
+  assert.deepEqual((await empty.raw(`${prefix}/cards`)).body, { pfPresent: null, cards: null, pairs: [], unavailable: noPairs, unconfigured: true });
   assert.equal((await empty.raw(`${prefix}/answer`, post())).status, 403);
   assert.equal((await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 403);
   assert.deepEqual(await empty.fullCalls(), []);
@@ -489,11 +515,11 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
   assert.equal((await missing.raw(`${prefix}/cards`)).body.pfPresent, false);
   assert.ok((await missing.raw(`${prefix}/tasks`)).body.unavailable);
   const f = await fixture(t);
-  await f.replies({ queue: { json: { items: null, total: 0 } }, 'task list': { exit: 1, stderr: 'private failure' } });
+  await f.replies({ queue: { json: { items: null, total: 0, next_cursor: '' } }, 'task list': { exit: 1, stderr: 'private failure' } });
   assert.deepEqual((await f.raw(`${prefix}/work-items`)).body, { items: [], pairs: f.pairs });
   const tasks = (await f.raw(`${prefix}/tasks`)).body;
-  assert.ok(tasks.unavailable);
-  assert.doesNotMatch(JSON.stringify(tasks), /private failure/);
+  assert.equal(tasks.unavailable, '无法读取任务。');
+  assert.equal(tasks.reason, 'fixture-cell：pf 以状态 1 退出：private failure。');
   await f.replies({ 'file show': { stdout: '{' } });
   assert.equal((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 503);
 });
@@ -587,7 +613,7 @@ test('dispatch writes pass one validated pf override action and report pf refusa
 test('creating a work item names its workspace Pair, passes the title as one flag and the goal text on stdin, and never submits', async t => {
   const f = await fixture(t, { pairs: multi });
   const created = { id: 'wi_created1', slug: 'polyforge#287', project: 'polyforge', profile: 'fixture-cell', status: 'queued',
-    goal: '新建的工单', bundle_name: 'quick-fix', updatedAt: '2026-11-29T16:27:41Z' };
+    goal: '新建的工单', bundle_name: 'quick-fix', updatedAt: '2026-11-29T16:27:41Z', createdAt: '2026-11-29T16:00:00Z' };
   const pair = { workspace: f.b, profile: 'fixture-cell', project: 'polyforge' };
   const make = (body: Record<string, unknown>) => f.raw(`${prefix}/work-items`, { method: 'POST', body });
   const body = '@/etc/passwd\n## Acceptance\n- AC1 构建通过';
@@ -640,11 +666,13 @@ test('the running count reads ops status alone and counts the jobs that run or w
   assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 2, pairs: f.pairs });
   assert.deepEqual(await f.calls(), [['ops', 'status']]);
   await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
-  assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: null, pairs: f.pairs, error: '无法读取运行工单。' });
+  const { detail, ...unread } = (await f.raw(`${prefix}/running`)).body;
+  assert.deepEqual(unread, { running: null, pairs: f.pairs, error: '无法读取运行工单。', reason: 'fixture-cell：pf 以状态 1 退出：daemon down。' });
+  assert.match(detail, /\n退出码：1$/);
   assert.equal((await f.raw(`${prefix}/running?command=ops`)).status, 400);
   assert.equal((await f.raw(`${prefix}/running`, { method: 'POST', body: {} })).status, 405);
   const empty = await fixture(t, { pairs: () => [] });
-  assert.deepEqual((await empty.raw(`${prefix}/running`)).body, { running: null, pairs: [], unavailable: noPairs });
+  assert.deepEqual((await empty.raw(`${prefix}/running`)).body, { running: null, pairs: [], unavailable: noPairs, unconfigured: true });
   const missing = await fixture(t, { missing: true });
   assert.equal((await missing.raw(`${prefix}/running`)).body.running, null);
 });
@@ -718,4 +746,298 @@ test('the transcript degrades for a work item without a local capsule and refuse
   await f.replies({ 'file show': onExit('CORE-404', 'work item not found') });
   assert.equal((await f.raw(transcript())).status, 404);
   assert.deepEqual((await f.calls()).filter(([verb]) => verb === 'watch').length, 2);
+});
+
+test('a list pf cannot read carries why: pf\'s code and words, its time limit or its unreadable output, masked, also in the host log', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const logs = () => logged.mock.calls.map(call => String(call.arguments[0]));
+  // pf declined (its --json envelope), with a context line and a message that both carry a credential.
+  const f = await fixture(t);
+  await f.replies({ queue: { exit: 1, stderr: `pf: queue: using token=${secret}\n${JSON.stringify({ code: 'CORE-404',
+    detail: `project polyforge not found (Authorization: Bearer ${secret.replaceAll('-', '')})` })}\n` } });
+  const declined = (await f.raw(`${prefix}/work-items`)).body;
+  assert.equal(declined.unavailable, '无法读取工单。');
+  assert.equal(declined.reason, 'fixture-cell·polyforge：pf 返回 CORE-404：project polyforge not found (Authorization: Bearer ***)。');
+  const blocks = declined.detail.split('\n\n');
+  assert.equal(blocks.length, 4);
+  assert.deepEqual(blocks[0].split('\n'), ['fixture-cell·polyforge', '步骤：读取工单队列',
+    `命令：pf --profile fixture-cell --json ${activeQueue('polyforge')[0].join(' ')}`, `目录：${f.a}`, '时限：65 秒',
+    '原因：pf 返回 CORE-404：project polyforge not found (Authorization: Bearer ***)', '错误码：CORE-404',
+    '信息：project polyforge not found (Authorization: Bearer ***)', '退出码：1', '--- pf 输出末尾 ---', 'pf: queue: using token=***']);
+  assert.doesNotMatch(JSON.stringify(declined), /synthetic|secretnever/);
+  assert.equal(logs().length, 1);
+  assert.ok(logs()[0].startsWith(`[work-items] 无法读取工单。${declined.reason}\n${declined.detail}`));
+  assert.doesNotMatch(logs()[0], /synthetic|secretnever/);
+
+  // pf did not finish in its time limit: queue and task list alike.
+  const slow = await fixture(t, { listTimeoutMs: 300 });
+  await slow.replies({ queue: { delay: 3000, json: { items: [] } }, 'task list': { delay: 3000, json: { tasks: [] } } });
+  const timedOut = (await slow.raw(`${prefix}/work-items`)).body;
+  assert.equal(timedOut.reason, 'fixture-cell·polyforge：pf 未在 0.3 秒内返回。');
+  assert.match(timedOut.detail, /\n时限：0\.3 秒\n原因：pf 未在 0\.3 秒内返回\n信息：pf 未在时限内返回。\n退出码：无$/);
+  const tasks = (await slow.raw(`${prefix}/tasks`)).body;
+  assert.deepEqual([tasks.unavailable, tasks.reason], ['无法读取任务。', 'fixture-cell：pf 未在 0.3 秒内返回。']);
+  assert.match(tasks.detail, /^fixture-cell\n步骤：读取任务列表\n命令：pf --profile fixture-cell --json task list\n/);
+
+  // pf printed broken JSON, or JSON without the list.
+  await f.replies({ queue: { stdout: '{"items": [' }, 'task list': { json: { error: 'x' } }, 'ops status': { json: { jobs: [] } } });
+  const broken = (await f.raw(`${prefix}/work-items`)).body;
+  assert.equal(broken.reason, 'fixture-cell·polyforge：pf 返回了无法解析的输出。');
+  assert.match(broken.detail, /\n信息：pf 返回了无法解析的输出。\n退出码：0(?:\n|$)/);
+  const shapeless = (await f.raw(`${prefix}/tasks`)).body;
+  assert.equal(shapeless.reason, 'fixture-cell：pf 的输出缺少任务列表（tasks）。');
+  assert.match(shapeless.detail, /\n内容：顶层字段 error$/);
+  const jobs = (await f.raw(`${prefix}/cards`)).body;
+  assert.deepEqual([jobs.cards, jobs.error, jobs.reason], [null, '无法读取运行工单。', 'fixture-cell：pf 的输出缺少运行队列（queue 与 jobs）。']);
+
+  // No pf to run.
+  const missing = await fixture(t, { missing: true });
+  assert.equal((await missing.raw(`${prefix}/work-items`)).body.reason, 'fixture-cell·polyforge：pf 无法启动（未安装或不可执行）。');
+  // One log entry per failed response: four queue lists, two task lists, the cards.
+  assert.equal(logs().length, 7);
+  assert.ok(logs().every(line => line.startsWith('[work-items] 无法读取')));
+});
+
+test('each view reads its statuses\' summary lists: active the unfinished ones, one status, or all; any other view is refused', async t => {
+  const f = await fixture(t);
+  const at = (minute: number) => `2026-11-29T15:${String(minute).padStart(2, '0')}:00Z`;
+  const done = (seq: number, status: string) => ({ ...row, id: `wi_done${seq}`, slug: `polyforge#${seq}`, status, created_at: at(seq - 200) });
+  const queued = { ...row, id: 'wi_queued', slug: 'polyforge#287', status: 'queued', created_at: '2026-11-29T16:30:00Z' };
+  await f.replies({ queue: { json: { items: [queued, row, done(202, 'canceled'), done(201, 'failed'), done(200, 'wrapped')] } },
+    'ops status': { json: { queue: {}, jobs: [] } } });
+  const slugs = (body: { items: { slug: string }[] }) => body.items.map(item => item.slug);
+  const active = (await f.raw(`${prefix}/work-items`)).body;
+  assert.deepEqual([slugs(active), active.nextCursor], [['polyforge#287', 'polyforge#286'], undefined]);
+  assert.deepEqual(unordered((await f.calls()).filter(([verb]) => verb === 'queue')), unordered(activeQueue('polyforge')));
+  for (const [view, expected, argv] of [['wrapped', ['polyforge#200'], ['--status', 'wrapped']],
+    ['failed', ['polyforge#201'], ['--status', 'failed']], ['canceled', ['polyforge#202'], ['--status', 'canceled']],
+    ['queued', ['polyforge#287'], ['--status', 'queued']], ['running', ['polyforge#286'], ['--status', 'running']],
+    ['all', ['polyforge#287', 'polyforge#286', 'polyforge#202', 'polyforge#201', 'polyforge#200'], []]] as const) {
+    const before = (await f.calls()).length;
+    const body = (await f.raw(`${prefix}/work-items?status=${view}&project=polyforge`)).body;
+    assert.deepEqual([slugs(body), body.nextCursor], [expected, undefined], view);
+    assert.deepEqual((await f.calls()).slice(before).filter(([verb]) => verb === 'queue'),
+      [['queue', '--project', 'polyforge', '--summary', ...argv, '--limit', '50']], view);
+  }
+  const count = (await f.calls()).length;
+  for (const path of ['/work-items?status=done', '/work-items?status=', '/work-items?status=all&status=all', '/work-items?status=paused',
+    '/tasks?status=all', '/cards?status=active', '/running?status=active', `/work-items/${wi}?profile=fixture-cell&status=all`,
+    '/tasks?cursor=abc', `/work-items/${wi}?profile=fixture-cell&cursor=abc`]) {
+    const res = await f.raw(prefix + path);
+    assert.equal(res.status, 400, path);
+    assert.equal(res.body.outcome, 'refused', path);
+  }
+  assert.equal((await f.calls()).length, count);
+});
+
+/** `count` rows of one project, newest first, a minute apart, cycling through `statuses`. */
+function series(count: number, { project = 'polyforge', statuses = ['queued'], from = 0, start = Date.parse('2026-11-01T00:00:00Z') } = {}) {
+  return Array.from({ length: count }, (_, index) => {
+    const seq = from + count - index;
+    return { ...row, id: `wi_${project.replace(/\W/g, '')}${seq}`, slug: `${project}#${seq}`, project, status: statuses[index % statuses.length],
+      created_at: new Date(start + seq * 60_000).toISOString().replace('.000Z', 'Z') };
+  });
+}
+
+/** Every page of a list from the first, following nextCursor; at most `max` pages. */
+async function pages(f: Awaited<ReturnType<typeof fixture>>, path: string, max = 20) {
+  const read: { items: { id: string; slug: string; createdAt: string }[]; nextCursor?: string; unavailable?: string; reason?: string }[] = [];
+  let cursor: string | undefined;
+  do {
+    const join = path.includes('?') ? '&' : '?';
+    const res = await f.raw(`${prefix}${path}${cursor ? `${join}cursor=${cursor}` : ''}`);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    read.push(res.body);
+    cursor = res.body.nextCursor;
+  } while (cursor && read.length < max);
+  return read;
+}
+
+test('a list pages by 50 through pf\'s cursor: each row once, the latest by creation first, no cursor after the last page', async t => {
+  const f = await fixture(t);
+  const rows = series(120);
+  await f.replies({ queue: { json: { items: rows } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const read = await pages(f, '/work-items?status=all');
+  assert.deepEqual(read.map(page => page.items.length), [50, 50, 20]);
+  assert.equal(read.at(-1)!.nextCursor, undefined);
+  assert.deepEqual(read.flatMap(page => page.items.map(item => item.slug)), rows.map(item => item.slug));
+  // Each page continues pf's list from the cursor pf named: the station never reads the list whole.
+  const queues = (await f.calls()).filter(([verb]) => verb === 'queue');
+  assert.equal(queues.length, 3);
+  assert.deepEqual(queues[0], ['queue', '--project', 'polyforge', '--summary', '--limit', '50']);
+  for (const call of queues.slice(1)) assert.deepEqual(call.slice(0, 7), ['queue', '--project', 'polyforge', '--summary', '--limit', '50', '--after']);
+  assert.ok(queues.every(call => call.includes('--summary')));
+});
+
+test('the active view merges its four status lists and two Cells into one order, each row once across pages', async t => {
+  const f = await fixture(t, { pairs: multi });
+  // Interleaved statuses and two Cells' projects, created alternately.
+  const mine = series(70, { statuses: ['queued', 'running', 'queued', 'paused', 'blocked', 'wrapped'], start: Date.parse('2026-11-01T00:00:00Z') });
+  const docs = series(45, { project: 'docs', statuses: ['running', 'queued'], start: Date.parse('2026-11-01T00:00:30Z') });
+  await f.replies({ queue: { json: { items: mine } }, 'queue/web': { json: { items: [] } }, 'other-cell/queue/docs': { json: { items: docs } },
+    'ops status': { json: { queue: {}, jobs: [] } } });
+  const read = await pages(f, '/work-items');
+  const shown = read.flatMap(page => page.items);
+  const expected = [...mine.filter(item => item.status !== 'wrapped'), ...docs]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+  assert.deepEqual(shown.map(item => item.slug), expected.map(item => item.slug));
+  assert.ok(read.slice(0, -1).every(page => page.items.length === 50), JSON.stringify(read.map(page => page.items.length)));
+  assert.equal(read.at(-1)!.nextCursor, undefined);
+});
+
+test('rows created or changed while paging: the rows of the first page\'s moment show once, a new one waits for the next first page', async t => {
+  const f = await fixture(t);
+  const rows = series(80, { statuses: ['queued', 'running', 'wrapped'] });
+  await f.replies({ queue: { json: { items: rows } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const first = (await f.raw(`${prefix}/work-items?status=all`)).body;
+  assert.equal(first.items.length, 50);
+  // Meanwhile a work item is filed (newest of all) and one not yet shown finishes.
+  const fresh = series(1, { from: 500 })[0];
+  const changed = rows.map(item => item.slug === rows[60].slug ? { ...item, status: 'wrapped' } : item);
+  await f.replies({ queue: { json: { items: [fresh, ...changed] } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const second = (await f.raw(`${prefix}/work-items?status=all&cursor=${first.nextCursor}`)).body;
+  assert.equal(second.nextCursor, undefined);
+  assert.deepEqual([...first.items, ...second.items].map((item: { slug: string }) => item.slug), rows.map(item => item.slug));
+  assert.equal(second.items.find((item: { slug: string }) => item.slug === rows[60].slug).status, 'wrapped');
+  assert.equal((await f.raw(`${prefix}/work-items?status=all`)).body.items[0].slug, fresh.slug);
+});
+
+test('a cursor is the station\'s own for the same view and scope: anything else is refused before pf runs', async t => {
+  const f = await fixture(t, { pairs: multi });
+  await f.replies({ queue: { json: { items: series(60) } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const { nextCursor } = (await f.raw(`${prefix}/work-items?status=all&project=polyforge`)).body;
+  assert.ok(nextCursor);
+  const count = (await f.fullCalls()).length;
+  // The station's own format (deflated base64url JSON) around content it never issues; plain base64url JSON is not it.
+  const forged = (doc: unknown) => deflateRawSync(JSON.stringify(doc)).toString('base64url');
+  assert.equal((await f.raw(`${prefix}/work-items?status=all&cursor=${Buffer.from(JSON.stringify({ v: 1, view: 'all',
+    lists: [['fixture-cell', 'polyforge', '', '']] })).toString('base64url')}`)).status, 400);
+  for (const cursor of ['not+base64', forged({ v: 1, view: 'all', lists: [['fixture-cell', 'polyforge', '', '--help']] }),
+    forged({ v: 2, view: 'all', lists: [['fixture-cell', 'polyforge', '', '']] }), forged({ v: 1, view: 'all', lists: [] }),
+    forged({ v: 1, view: 'all', lists: [['fixture-cell', 'polyforge', 'queued', '']] }),
+    forged({ v: 1, view: 'all', lists: [['fixture-cell', 'polyforge', '', '', 'yesterday', wi]] })]) {
+    assert.equal((await f.raw(`${prefix}/work-items?status=all&cursor=${encodeURIComponent(cursor)}`)).status, 400, cursor);
+  }
+  // Another view, a scope without its pair, the awaiting view (not paged).
+  for (const path of [`/work-items?status=wrapped&cursor=${nextCursor}`, `/work-items?status=all&project=web&cursor=${nextCursor}`,
+    `/work-items?status=awaiting&cursor=${nextCursor}`, `/work-items?status=all&cursor=${nextCursor}&cursor=${nextCursor}`]) {
+    const res = await f.raw(prefix + path);
+    assert.equal(res.status, 400, path);
+    assert.equal(res.body.error ?? '', path.includes('&cursor=') && path.split('cursor=').length > 2 ? '查询参数无效。' : '翻页位置无效，请刷新列表。', path);
+  }
+  assert.equal((await f.fullCalls()).length, count);
+  // The scope's own cursor continues.
+  assert.equal((await f.raw(`${prefix}/work-items?status=all&project=polyforge&cursor=${nextCursor}`)).body.items.length, 10);
+});
+
+test('rows filed while paging may push the last row shown past its re-read page: every row of the list still shows once', async t => {
+  const f = await fixture(t);
+  const running = series(10, { statuses: ['running'], start: Date.parse('2026-11-01T00:00:00Z') });
+  const queued = series(48, { statuses: ['queued'], from: 100, start: Date.parse('2026-11-01T00:00:00Z') });
+  await f.replies({ queue: { json: { items: [...queued, ...running] } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const first = (await f.raw(`${prefix}/work-items`)).body;
+  assert.deepEqual(first.items.map((item: { slug: string }) => item.slug), [...queued, ...running.slice(0, 2)].map(item => item.slug));
+  // 49 running work items filed meanwhile come before every row of the running list's first pf page.
+  const filed = series(49, { statuses: ['running'], from: 500, start: Date.parse('2026-11-01T00:00:00Z') });
+  await f.replies({ queue: { json: { items: [...filed, ...queued, ...running] } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const second = (await f.raw(`${prefix}/work-items?cursor=${first.nextCursor}`)).body;
+  assert.deepEqual(second.items.map((item: { slug: string }) => item.slug), running.slice(2).map(item => item.slug));
+  assert.equal(second.nextCursor, undefined);
+});
+
+test('a pf or an AIHub without the summary list fails the read with its reason, never falls back to the whole list', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const f = await fixture(t);
+  // pf before polyforge#286: its flag parser rejects --summary (exit 2, the usage's last line on stderr).
+  await f.replies({ queue: { exit: 2, stderr: 'flag provided but not defined: -summary\nUsage of pf queue:\n  -status string\n    \tfilter: queued|running\n' } });
+  const oldPf = (await f.raw(`${prefix}/work-items`)).body;
+  assert.deepEqual(oldPf.items, []);
+  assert.equal(oldPf.unavailable, '无法读取工单。');
+  assert.equal(oldPf.reason, 'fixture-cell·polyforge：本机 pf 版本过旧，不支持工单摘要分页（--summary / --after），请升级 pf。');
+  // A new pf on an AIHub before polyforge#286.
+  await f.replies({ queue: onExit('CORE-404', 'queue --summary: this AIHub has no work-item summary list (GET /api/v1/work-items/summary answered "not found": the AIHub predates it) — upgrade the AIHub, or run pf queue without --summary') });
+  const oldHub = (await f.raw(`${prefix}/work-items?status=all`)).body;
+  assert.match(oldHub.reason, /^fixture-cell·polyforge：AIHub 版本过旧，不支持工单摘要列表，请升级 AIHub（pf 返回 CORE-404：queue --summary: this AIHub/);
+  // An answer without next_cursor cannot be paged.
+  await f.replies({ queue: { pageless: true, json: { items: [row] } } });
+  const pageless = (await f.raw(`${prefix}/work-items?status=all`)).body;
+  assert.equal(pageless.reason, 'fixture-cell·polyforge：pf 的输出缺少翻页游标（next_cursor）。');
+  // An AIHub rolled back between two pages refuses --after.
+  await f.replies({ queue: { json: { items: series(60) } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const { nextCursor } = (await f.raw(`${prefix}/work-items?status=all`)).body;
+  await f.replies({ queue: { exit: 1, stderr: 'pf: queue --after: this AIHub does not page the work-item list (its answer carries no next_cursor: it predates paging) — upgrade the AIHub, or list without --after\n' } });
+  const rolledBack = (await f.raw(`${prefix}/work-items?status=all&cursor=${nextCursor}`)).body;
+  assert.deepEqual([rolledBack.items, rolledBack.nextCursor, rolledBack.unavailable], [[], undefined, '无法读取工单。']);
+  assert.match(rolledBack.reason, /^fixture-cell·polyforge：AIHub 版本过旧，不支持工单列表分页，请升级 AIHub（pf：queue --after:/);
+  assert.ok((await f.calls()).filter(([verb]) => verb === 'queue').every(call => call.includes('--summary')));
+  assert.equal(logged.mock.callCount(), 4);
+});
+
+test('a later page that fails for one pair lists the others and drops it; one that fails for all is no page', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const f = await fixture(t, { pairs: multi });
+  const docs = series(60, { project: 'docs', statuses: ['running'], start: Date.parse('2026-11-01T00:00:30Z') });
+  await f.replies({ queue: { json: { items: series(60, { statuses: ['running'] }) } }, 'queue/web': { json: { items: [] } },
+    'other-cell/queue/docs': { json: { items: docs } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const first = (await f.raw(`${prefix}/work-items?status=running`)).body;
+  assert.equal(first.items.length, 50);
+  await f.replies({ queue: { json: { items: series(60, { statuses: ['running'] }) } }, 'queue/web': { json: { items: [] } },
+    'other-cell/queue/docs': { exit: 1, stderr: 'docs down' }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const partial = (await f.raw(`${prefix}/work-items?status=running&cursor=${first.nextCursor}`)).body;
+  assert.equal(partial.unavailable, '无法读取 other-cell·docs 的工单。');
+  assert.equal(partial.reason, 'other-cell·docs：pf 以状态 1 退出：docs down。');
+  assert.ok(partial.items.every((item: { project: string }) => item.project === 'polyforge'));
+  const rest = partial.nextCursor ? await pages(f, `/work-items?status=running&cursor=${partial.nextCursor}`) : [];
+  const polyforge = [...first.items, ...partial.items, ...rest.flatMap(page => page.items)]
+    .filter((item: { project: string }) => item.project === 'polyforge').map((item: { slug: string }) => item.slug);
+  assert.deepEqual(polyforge, series(60).map(item => item.slug));
+  assert.ok(rest.every(page => page.unavailable === undefined));
+  // Every list of a page failing: no rows, no cursor; the same cursor reads again once pf answers.
+  await f.replies({ queue: { exit: 1, stderr: 'down' }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const failed = (await f.raw(`${prefix}/work-items?status=running&cursor=${first.nextCursor}`)).body;
+  assert.deepEqual([failed.items, failed.nextCursor, failed.unavailable], [[], undefined, '无法读取工单。']);
+  assert.ok(logged.mock.callCount() >= 2);
+});
+
+test('the awaiting view lists the jobs waiting for an answer from their pairs\' summary lists, not paged', async t => {
+  const f = await fixture(t, { pairs: multi });
+  const waiting = { ...docsRow, id: 'wi_docs2', slug: 'docs#10', status: 'blocked', created_at: '2026-11-29T15:30:00Z' };
+  await f.replies({ ...multiReplies, 'other-cell/queue/docs': { json: { items: [waiting, docsRow] } },
+    'other-cell/ops status': { json: { queue: {}, jobs: [{ work_item_id: 'wi_docs1', slug: 'docs#9', status: 'running' },
+      { work_item_id: 'wi_docs2', slug: 'docs#10', status: 'needs_input' }] } },
+    'other-cell/watch/wi_docs2': { json: { known: true, work_item: 'wi_docs2', slug: 'docs#10', events: [],
+      execution: { workflow_status: 'running', current_step: 'review', steps: {}, pending_question: { id: 'q2', question: '继续吗？' } } } } });
+  const body = (await f.raw(`${prefix}/work-items?status=awaiting`)).body;
+  assert.deepEqual(body.items, [
+    { ...projectedWork, currentStep: 'build', awaiting: true },
+    { ...listed(waiting, 'other-cell'), currentStep: 'review', awaiting: true },
+  ]);
+  assert.equal(body.nextCursor, undefined);
+  // Only the pairs with a waiting job are read: their running, paused and blocked lists, one wide page each.
+  const queues = (await f.fullCalls()).filter(call => call.argv[0] === 'queue').map(call => [call.profile, ...call.argv]);
+  assert.deepEqual(unordered(queues), unordered(['fixture-cell·polyforge', 'other-cell·docs'].flatMap(name => {
+    const [profile, project] = name.split('·');
+    return ['running', 'paused', 'blocked'].map(status => [profile, 'queue', '--project', project, '--summary', '--status', status, '--limit', '200']);
+  })));
+  // No daemon read at all: the view cannot be known.
+  await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
+  t.mock.method(console, 'error', () => {});
+  const unknown = (await f.raw(`${prefix}/work-items?status=awaiting`)).body;
+  assert.deepEqual([unknown.items, unknown.unavailable], [[], '无法读取运行工单。']);
+});
+
+test('a single work item is read by its wi_ ID or by its slug, within the scope', async t => {
+  const f = await fixture(t);
+  assert.deepEqual((await f.raw(`${prefix}/work-items/${encodeURIComponent('polyforge#286')}?profile=fixture-cell`)).body,
+    { item: { ...projectedWork, content: '# 工单正文' } });
+  assert.deepEqual(await f.calls(), [['file', 'show', 'polyforge#286']]);
+  for (const path of ['/work-items/polyforge%23?profile=fixture-cell', '/work-items/%23286?profile=fixture-cell', '/work-items/a%2Fb%23286?profile=fixture-cell',
+    '/work-items/%E0%A4%A?profile=fixture-cell', '/work-items/--help%231?profile=fixture-cell']) {
+    assert.equal((await f.raw(prefix + path)).status, 400, path);
+  }
+  await f.replies({ 'file show': onExit('CORE-404', 'work item not found') });
+  assert.equal((await f.raw(`${prefix}/work-items/${encodeURIComponent('polyforge#9')}?profile=fixture-cell`)).status, 404);
+  await f.replies({ 'file show': { json: { ...row, project: 'other', slug: 'other#286' } } });
+  assert.equal((await f.raw(`${prefix}/work-items/${encodeURIComponent('other#286')}?profile=fixture-cell`)).status, 403);
+  assert.equal((await f.calls()).length, 3);
 });

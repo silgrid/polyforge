@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { errorText } from '../shared/contract.ts';
+import { ListEnd } from './PagedList.tsx';
+import type { ListEndState } from './PagedList.tsx';
+import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
@@ -163,7 +166,9 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
         setRetry(count => count + 1);
       }} />
         : <>
-          <p className="memory-text">{result.memory.text || '此记忆没有正文。'}</p>
+          {/* The body is Markdown, rendered as a session reply is (no raw HTML). */}
+          {result.memory.text ? <div className="memory-text"><SafeSessionMarkdown text={result.memory.text} /></div>
+            : <p className="memory-text memory-text-empty">此记忆没有正文。</p>}
           {onToggleReference && <>
             {!refusal && <Button className="memory-insert" disabled={target === undefined} icon={<Icon name="link" />}
               title={target === undefined ? undefined : referenced ? `从「${target}」移除此引用` : `引用到「${target}」`}
@@ -199,6 +204,12 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
     const timer = window.setTimeout(() => {
       void readListing({ pair, q }, cursor, controller.signal).then(page => {
         if (controller.signal.aborted) return;
+        // A later page the host could not read is no page: the rows read so far stay, its reason shows at the list's end.
+        if (cursor && page.unavailable !== undefined) {
+          setFailure({ message: `无法读取更多记忆${page.unavailable ? `：${page.unavailable}` : '。'}`, cursor });
+          setPending(undefined);
+          return;
+        }
         setListing(previous => ({
           ...page,
           items: mergeItems(cursor && previous && page.unavailable === undefined ? previous.items : [], page.items),
@@ -217,12 +228,27 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
   const available = listing && listing.unavailable === undefined;
   const rows = available ? listing.items : [];
   const active = rows.find(row => memoryKey(row) === selected) ?? rows[0];
+  const activeKey = active && memoryKey(active);
+  useLayoutEffect(() => {
+    // The detail scrolls on its own: another memory starts at its top.
+    if (detail.current) detail.current.scrollTop = 0;
+  }, [activeKey]);
   useLayoutEffect(() => {
     if (focusSelection.current) {
       detail.current?.querySelector('h2')?.focus();
       focusSelection.current = false;
     }
   }, [active]);
+  // The first page's read (no cursor) is the list's own state; a later page's is the list end's.
+  const firstPending = pending && !pending.cursor;
+  const firstFailure = failure && !failure.cursor ? failure : undefined;
+  const end: ListEndState = failure?.cursor ? 'error' : pending?.cursor ? 'loading' : listing?.nextCursor ? 'more' : 'done';
+  function loadMore() {
+    if (failure?.cursor) {
+      setFailure(undefined);
+      setPending({ cursor: failure.cursor });
+    } else if (!pending && listing?.nextCursor) setPending({ cursor: listing.nextCursor });
+  }
 
   function select(row: MemoryItem) {
     const key = memoryKey(row);
@@ -246,16 +272,14 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
           </button>
         </li>)}
       </ul>}
-      {failure ? <MemoryNote message={failure.message} error retry={() => {
+      {firstFailure ? <MemoryNote message={firstFailure.message} error retry={() => {
         setFailure(undefined);
-        setPending({ cursor: failure.cursor });
-      }} /> : pending ? <MemoryNote message={pending.cursor ? '正在加载更多记忆…' : '正在读取记忆…'} />
+        setPending({});
+      }} /> : firstPending ? <MemoryNote message="正在读取记忆…" />
         : listing?.unavailable !== undefined ? <MemoryNote error
           message="无法读取此项目的记忆。" detail={listing.unavailable} />
-          : available && !rows.length ? <MemoryNote message={q ? '没有匹配的记忆' : '暂无记忆'} /> : null}
-      {!pending && !failure && available && listing.nextCursor && <div className="memory-more">
-        <Button onClick={() => setPending({ cursor: listing.nextCursor })}>加载更多</Button>
-      </div>}
+          : available && !rows.length && !listing.nextCursor ? <MemoryNote message={q ? '没有匹配的记忆' : '暂无记忆'} />
+            : available ? <ListEnd state={end} error={failure?.message} onLoad={loadMore} noun="记忆" count={rows.length} /> : null}
     </section>
     <section className="memory-detail" ref={detail} aria-label="记忆详情">
       {active ? <MemoryDetail key={memoryKey(active)} item={active} pair={pair} workspace={workspace} icon={Icon} {...actions} />

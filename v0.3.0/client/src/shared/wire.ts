@@ -1,4 +1,5 @@
 import type { BackgroundTask, ContextUsage, Dialog, HistoryNotice, HistoryTool, Message, Event, SubagentRun, ToolArgs, ToolDetail, ToolDiff } from './contract.ts';
+import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
 import type { UsageCategory, UsageStats } from './contract.ts';
 
 export const record = (value: unknown): Record<string, unknown> =>
@@ -137,6 +138,43 @@ export function backgroundTask(value: unknown): BackgroundTask | undefined {
     ...(validToolKey(event.toolKey) ? { toolKey: event.toolKey } : {}),
     ...(event.detail === 'output' || event.detail === 'transcript' ? { detail: event.detail } : {}),
   };
+}
+
+/**
+ * A background task's log excerpt (`GET /api/sessions/<id>/background/<taskId>/output`), pi-web's `BgTaskOutput`: the
+ * text of bytes `startByte`–`endByte` of the `totalBytes` written. The host sends at most 8 KiB.
+ */
+export function backgroundOutput(value: unknown): BackgroundOutput | undefined {
+  const { text, startByte, endByte, totalBytes } = record(value);
+  if (typeof text !== 'string' || text.length > 16_384 || !isCount(startByte) || !isCount(endByte) || !isCount(totalBytes) ||
+      startByte > endByte || endByte > totalBytes) return;
+  return { text, startByte, endByte, totalBytes };
+}
+
+/**
+ * A background sub-agent's own session (`GET /api/sessions/<id>/background/<agentId>/transcript`): its latest rows in
+ * the history's projection (prompts, replies, tool rows), read only; undefined unless it answers for `agentId`.
+ */
+export function backgroundTranscript(value: unknown, agentId: string): BackgroundTranscript | undefined {
+  const response = record(value);
+  const context = record(response.context);
+  if (response.agentId !== agentId || !Array.isArray(context.messages)) return;
+  const rows: TranscriptRow[] = [];
+  for (const item of context.messages.slice(-200)) {
+    const text = message(item);
+    if (text) {
+      rows.push({ kind: 'message', message: { ...text, text: text.text.slice(0, 16_000) } });
+      continue;
+    }
+    const tool = record(item);
+    if (tool.type !== 'tool' || !validRequestId(tool.toolName)) continue;
+    const args = toolArgs(tool.args, 2_048);
+    const status = tool.ended !== true ? 'running' : tool.isError === true ? 'error' : tool.isError === false ? 'success' : 'unknown';
+    rows.push({ kind: 'tool', name: tool.toolName.slice(0, 128), status, ...(args ? { args } : {}) });
+  }
+  const { subagentType } = response;
+  return { rows, hasMore: context.hasMore === true || context.messages.length > 200,
+    ...(typeof subagentType === 'string' && /^[A-Za-z0-9][\w.-]{0,63}$/.test(subagentType) ? { subagentType } : {}) };
 }
 
 /** A notice row of the history (`role: 'notice'`): background work that ended and woke the agent. */

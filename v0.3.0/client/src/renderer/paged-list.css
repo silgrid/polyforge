@@ -1,0 +1,47 @@
+/* The end of a paged list (PagedList.tsx): centered under the last row — a dashed down arrow, a spinner, 「已全部加载」 or
+   the reason a read failed. The sentinel above it reads the next page once it scrolls into view. */
+.list-end { position: relative; display: grid; justify-items: center; padding: 8px 10px 10px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 12px; text-align: center; }
+.list-end-sentinel { position: absolute; inset: 0 0 auto; height: 1px; pointer-events: none; }
+.list-end-icon { width: 16px; height: 16px; flex: none; }
+.list-end-arrow {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px dashed var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+.list-end-arrow:hover { border-color: var(--muted); color: var(--text); }
+.list-end-loading { display: grid; place-items: center; width: 30px; height: 30px; }
+.list-end-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  animation: list-end-spin .8s linear infinite;
+}
+@keyframes list-end-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .list-end-spinner { animation-duration: 2.4s; } }
+.list-end-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.list-end-done { min-height: 30px; margin: 0; line-height: 30px; }
+.list-end-error {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--red, #b42318);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.list-end-retry { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }

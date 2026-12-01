@@ -1,12 +1,13 @@
-import type { Availability, BindingResult, Harness, ProjectCandidates, WorkspaceAdded, WorkspaceBinding } from '../../shared/contract.ts';
-import type { InitResult, WorkspaceIndex } from '../../shared/workspaces.ts';
+import type { Availability, BindingResult, Harness, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from '../../shared/contract.ts';
+import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
 import type * as nativeClaude from '../claude-account-client.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
+import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
 
 export type SettingsClaudeLoginTransport = Pick<typeof nativeClaude, 'readClaudeAccount' | 'readClaudeLogin' | 'updateClaudeLogin'>;
 
-export type SettingsEntry = 'general' | 'models' | 'workstation' | 'cells' | 'workflow' | 'workspaces';
+export type SettingsEntry = 'general' | 'models' | 'workstation' | 'cells' | 'projects' | 'workflow' | 'workspaces';
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
 export type SettingsChoice = { value: string; label: string };
 
@@ -28,6 +29,14 @@ export type SettingsPreferences = {
   paneMinWidth?: '280' | '320' | '380' | '440' | '640';
   compact?: boolean;
   notifications?: boolean;
+  /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor and its font. */
+  terminalScrollback?: number;
+  terminalCursorStyle?: 'block' | 'bar' | 'underline';
+  terminalCursorBlink?: boolean;
+  /** A preset font, or `custom`: terminalFontCustom's font stack. */
+  terminalFont?: 'system' | 'menlo' | 'sf-mono' | 'jetbrains-mono' | 'fira-code' | 'cascadia-code' | 'custom';
+  terminalFontCustom?: string;
+  terminalFontSize?: number;
 };
 
 export type SettingsModel = {
@@ -125,15 +134,23 @@ export type SettingsRotateResult = { status: SettingsRotateStatus; detail?: stri
 /** The sidebar session filter kept in the client state (../session-filter.ts). */
 export type SettingsSessionFilter = { hideRules: readonly string[]; showFiltered: boolean; recentDays: number };
 export type SettingsTier = { id: string; name: string; candidates?: readonly string[] };
-/** Why a settings area cannot be read; `station` is the workstation's failed start precondition (an outdated Mac app or image). */
+/**
+ * Why a settings area cannot be read; `station` is the workstation's failed start precondition (an outdated Mac app or
+ * image).
+ */
 export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'workflows' | 'tiers' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station', string>>;
+/**
+ * Whether Pi's native sessions load the host's bundled extensions (sub-agents, background tasks): `pending` until the
+ * first native Pi session checked them, `degraded` with the host's reason when they are off.
+ */
+export type SettingsPiExtensions = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
 export type SettingsComponentsCheck = SettingsComponentVersions & ({ kind?: undefined } | { kind: 'bundle'; upgradable: boolean });
 export type SettingsValidation = { ok: boolean; contract: number; lanes: readonly {
   name: string; ok: boolean; errors: readonly { code: string; line?: number; path?: string }[];
 }[] };
 export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'workflows' | 'tiers' | 'connections' |
-  'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations'> & {
+  'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'piExtensions'> & {
   version?: string;
   bundleVersion?: string;
   bundlePreviousVersion?: string | null;
@@ -161,13 +178,17 @@ export type SettingsViewProps = {
   connections?: readonly SettingsModelConnection[];
   harnessCatalogs?: SettingsHarnessCatalogs;
   piAuthorizations?: readonly SettingsPiAuthorization[];
-  onAddConnection?: SettingsAction<import('./ConnectionForm.tsx').ConnectionDraft>;
-  onEditConnection?: SettingsAction<import('./ConnectionForm.tsx').ConnectionDraft & import('./ConnectionForm.tsx').ConnectionRef>;
-  onTestConnection?: SettingsAction<import('./ConnectionForm.tsx').ConnectionRef>;
-  onAddModel?: SettingsAction<import('./ConnectionForm.tsx').ConnectionRef & { modelId: string }>;
-  onSetModelMetadata?: SettingsAction<import('./ConnectionForm.tsx').ConnectionRef & { modelId: string } & SettingsModelMetadata>;
+  piExtensions?: SettingsPiExtensions;
+  onAddConnection?: SettingsAction<ConnectionDraft>;
+  onEditConnection?: SettingsAction<ConnectionEdit>;
+  onTestConnection?: SettingsAction<ConnectionRef>;
+  /** Adds and removes a Pi connection's models in one write. */
+  onSetModels?: SettingsAction<SetModelsInput>;
+  /** The host reads a gateway's model list; nothing is saved. Rejects with the host's reason. */
+  onProbeModels?: (input: ModelProbe) => Promise<ModelProbeResult>;
+  onSetModelMetadata?: SettingsAction<ConnectionRef & { modelId: string } & SettingsModelMetadata>;
   modelConnectionsError?: string;
-  onSetModelEnabled?: SettingsAction<import('./ConnectionForm.tsx').ConnectionRef & { modelId: string; enabled: boolean }>;
+  onSetModelEnabled?: SettingsAction<ConnectionRef & { modelId: string; enabled: boolean }>;
   /** Writes a Pi built-in provider's API key into Pi's native auth.json. */
   onSetProviderKey?: SettingsAction<{ provider: string; apiKey: string }>;
   harnessSetup?: HarnessSetup;
@@ -209,11 +230,21 @@ export type SettingsViewProps = {
   workspacesRead?: { loading: boolean; error?: string };
   /** The workspace the Polyforge page opens on, when settings open from the sidebar. */
   focusWorkspace?: string;
+  /** A host that refused its saved key: 常规 → 主机 opens on it with the caret in its key field. */
+  focusHost?: string;
   onRefreshWorkspaces?: () => void;
   onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
   onBindWorkspace?: (input: WorkspaceBinding) => Promise<BindingResult>;
   /** Registers an unregistered pf mapping: an existing first-level folder of the root, by name (nothing made, nothing mapped). */
   onRegisterWorkspace?: (name: string) => Promise<WorkspaceAdded>;
   onInitWorkspace?: (path: string, profile: string | null) => Promise<InitResult>;
+  /** Renames a workspace (the registry only; its folder keeps its name). */
+  onRenameWorkspace?: (path: string, name: string) => Promise<void>;
+  /** 停用 (true) or 启用 (false): the registry only; pf's mappings and the folder stay. */
+  onSetWorkspaceDisabled?: (path: string, disabled: boolean) => Promise<void>;
+  /** What deleting a workspace would do, and why it cannot now. */
+  onWorkspaceDeletePlan?: (path: string) => Promise<WorkspaceDeletePlan>;
+  /** Deletes a workspace for good (its name typed to confirm); its sessions stay as read-only history. */
+  onDeleteWorkspace?: (input: { path: string; confirmName: string; expect: Record<string, string> }) => Promise<WorkspaceDeleted>;
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
 };

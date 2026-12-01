@@ -27,8 +27,9 @@ type Stream = { token: string; res: ServerResponse; channels: Map<string, Channe
 
 /**
  * One event stream per page (`GET /api/stream`): every session the page watches and every terminal it runs is a
- * channel on it. Its first frame names it (`{type:'stream', id}`); every later frame is a heartbeat or
- * `{channel, event}`, and `{channel, end: true}` when the service ends a channel by itself. A stream belongs to the
+ * channel on it. Its first frame names it (`{type:'stream', id}`); every later frame is a heartbeat,
+ * `{channel, event}`, `{channel, end: true}` when the service ends a channel by itself, or a host-wide frame without a
+ * channel (`broadcast`). A stream belongs to the
  * login that opened it. When it closes, its watches end and its terminals stop.
  */
 export function createEventStreams({ active, session, host, shells }: {
@@ -156,6 +157,10 @@ export function createEventStreams({ active, session, host, shells }: {
           write(stream, { channel: name, end: true });
         }
       }
+    },
+    /** A host-wide frame outside any channel (`{type:'host-memory', …}`) to every open stream; pages ignore types they do not know. */
+    broadcast(frame: Data): void {
+      for (const stream of streams.values()) write(stream, frame);
     },
     /** After a logout: the streams of every ended login close. */
     revokeInactive(): void {

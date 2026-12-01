@@ -1,70 +1,154 @@
-import { useEffect, useId, useState } from 'react';
-import type { ClientWorkstation, WorkstationDraft, WorkstationFailure, WorkstationResult } from '../../shared/client-app-bridge.ts';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type {
+  DockerInstallOptions, ExistingHost, InstallKey, InstallPlan, PrecheckResult, RemoteInstallField, RemoteRunKind,
+  SshFailure, SshHostKey, SshIdentity, SshTarget, WorkstationDraft, WorkstationFailure, WorkstationResult,
+} from '../../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import {
-  DEFAULT_DATA_DIR, DEFAULT_WORKSPACE_DIR, installAddressIssue, installCommand, installPathIssue, keyIssue, linkedWorkspaceDir,
-  nameIssue, normalizeInstallPath, parseAddress, parsePort, splitPastedAddress,
+  DEFAULT_DATA_DIR, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER, DEFAULT_WORKSPACE_DIR, installAddressIssue,
+  installCommand, installPathIssue, keyIssue, linkedWorkspaceDir, nameIssue, normalizeInstallPath, parseAddress, parseLimit,
+  parseOrigin, parsePort, parseSshTarget, resourceIssue, splitPastedAddress, sshAuthIssue, sshTargetIssue,
 } from '../../shared/workstation-install.ts';
-import type { WorkstationField, WorkstationIssue, WorkstationScheme } from '../../shared/workstation-install.ts';
+import type { FieldIssue, WorkstationIssue, WorkstationScheme } from '../../shared/workstation-install.ts';
 import { copyText } from '../clipboard.ts';
-import { settle } from '../client-workstations.ts';
+import { bridgeFailure, remoteInstallBridge, settle, settleRemote } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
-import { Button, Dialog, Field } from '../ui/index.ts';
+import { Button, ConfirmDialog, Dialog, Field } from '../ui/index.ts';
+import {
+  CheckList, DockerPanel, ExistingHosts, HostKeyCard, LoginPending, LoginProblem, Outcome, ResourceFields, ResourceSummary, RunView,
+  SshLoginFields, StepBar, useRemoteRun,
+} from './RemoteInstallSteps.tsx';
+import type { ExistingAction, RunResult, SshFormValues, WizardStep } from './RemoteInstallSteps.tsx';
 import '../workstations.css';
 
-const { dialog: copy, err } = WORKSTATION_COPY;
+const { dialog: copy, err, ssh: sshCopy, check: checkCopy, installer: installerCopy, docker: dockerCopy, settings: settingsCopy,
+  wizard } = WORKSTATION_COPY;
 type Mode = 'install' | 'connect';
-type Touched = ReadonlySet<WorkstationField>;
+type FormField = RemoteInstallField;
+type Touched = ReadonlySet<FormField>;
+type Failure = WorkstationFailure | SshFailure;
+/** What a run installs, kept for 「重试」. */
+type RunRequest = { kind: 'host'; plan: InstallPlan; key: InstallKey } | { kind: 'docker'; options: DockerInstallOptions };
+type Login = { target: SshTarget; pending?: boolean; failure?: SshFailure };
+type Precheck = { pending?: boolean; result?: PrecheckResult; failure?: SshFailure };
 
-/** Where a bridge failure's field shows in the form; 'install' and none show under the form. */
-const failureFields = { name: 'name', origin: 'address', key: 'key' } as const;
+/** The form field a bridge failure points at; 'install' and none show under the form. */
+function formField(field: Failure['field']): FormField | undefined {
+  return field === 'origin' ? 'address' : field === 'install' ? undefined : field;
+}
+
+const hostKeyFailure = (failure?: SshFailure): failure is SshFailure & { hostKey: SshHostKey } =>
+  Boolean(failure?.hostKey) && (failure?.code === 'host-unknown' || failure?.code === 'host-changed');
+/** The server has seen the password: it is not kept for another try. */
+const passwordUsed = new Set<string>(['auth-rejected', 'password-not-allowed', 'key-not-accepted']);
+const sessionGone = (value: unknown) => (value as { ok?: boolean; code?: string } | null)?.ok === false &&
+  (value as { code?: string }).code === 'not-found';
+/** How long ⑤ 完成 stays before the dialog closes; the new host's window is already in front. */
+const DONE_CLOSE_MS = 1500;
 
 export type WorkstationDialogProps = {
   hosts: ClientHosts;
-  /** A saved remote host: 「填写主机地址」 changes its name, address or key. Absent: 「添加远程主机」. */
-  editing?: ClientWorkstation;
-  /** Start in the key field: the host refused its saved key. */
-  focusKey?: boolean;
   onClose(): void;
 };
 
 /**
- * Adds a remote host (a new Docker host from the generated install command, or an existing one) or fills in a saved
- * one's address and key (design workstation.js:208-290). Nothing is saved until the host accepts the key; the page
- * keeps no key, the Mac app stores it.
+ * 「添加远程主机」 (design workstation.js:208-290). Nothing is saved until the host accepts the key; the page keeps no
+ * key, the Mac app stores it. A saved host's name, address and key are edited in place on Settings → 主机.
+ *
+ * 「新建 Docker 主机」 in a Mac app with SSH install (polyforgeClient.remoteInstall) is a wizard (plan-ssh §6.2): ① the
+ * form with the SSH login, ② the login and the server's fingerprint, ③ the precheck with the hosts already there and the
+ * Docker offer, ④ the live install log, ⑤ done (the app opens the new host). The copied install command stays under
+ * 「手动安装」. Without that bridge the command is all there is, as before.
  */
-export function WorkstationDialog({ hosts, editing, focusKey, onClose }: WorkstationDialogProps) {
+export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const ids = useId();
-  const saved = editing && splitPastedAddress(editing.origin);
+  const [remote] = useState(remoteInstallBridge);
   const [mode, setMode] = useState<Mode>('install');
-  const [name, setName] = useState(editing?.name ?? '');
-  const [scheme, setScheme] = useState<WorkstationScheme>(saved?.scheme ?? 'https');
-  const [address, setAddress] = useState(saved?.address ?? '');
+  const [name, setName] = useState('');
+  const [scheme, setScheme] = useState<WorkstationScheme>('https');
+  const [address, setAddress] = useState('');
   const [port, setPort] = useState('8443');
   const [dataDir, setDataDir] = useState(DEFAULT_DATA_DIR);
   const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_WORKSPACE_DIR);
   const [workspaceEdited, setWorkspaceEdited] = useState(false);
   const [generatedKey, setGeneratedKey] = useState('');
   const [typedKey, setTypedKey] = useState('');
+  const [cpus, setCpus] = useState('');
+  const [memory, setMemory] = useState('');
+  const [sshForm, setSshForm] = useState<SshFormValues>({ host: '', port: String(DEFAULT_SSH_PORT), user: DEFAULT_SSH_USER, method: 'key', password: '' });
+  // The server follows the address until it is edited.
+  const [sshHostEdited, setSshHostEdited] = useState(false);
+  const [identity, setIdentity] = useState<SshIdentity>();
+  const [identityError, setIdentityError] = useState('');
   // A field's problem shows once the field lost focus, or after 「测试」 or the submit was tried.
   const [touched, setTouched] = useState<Touched>(new Set());
   const [attempted, setAttempted] = useState(false);
-  const [pending, setPending] = useState<'test' | 'save'>();
-  const [failure, setFailure] = useState<WorkstationFailure>();
+  const [pending, setPending] = useState<'test' | 'save' | 'start' | 'host' | 'cancel'>();
+  const [failure, setFailure] = useState<Failure>();
   const [tested, setTested] = useState(false);
   const [copied, setCopied] = useState('');
 
-  const installer = editing ? null : hosts.installer;
+  const [step, setStep] = useState<WizardStep>('form');
+  const [login, setLogin] = useState<Login>();
+  const [verified, setVerified] = useState(false);
+  const [precheck, setPrecheck] = useState<Precheck>({});
+  const [dockerOpen, setDockerOpen] = useState(false);
+  const [dataRoot, setDataRoot] = useState(DEFAULT_DOCKER_OPTIONS.dataRoot);
+  const [hostAction, setHostAction] = useState<{ container: string; action: ExistingAction }>();
+  const [hostError, setHostError] = useState<{ container: string; failure: Failure }>();
+  const [startError, setStartError] = useState<Failure>();
+  const [lastRun, setLastRun] = useState<RunRequest>();
+  const [confirm, setConfirm] = useState<'cancel' | 'close'>();
+  const [focusPassword, setFocusPassword] = useState(false);
+  const session = useRef<{ id: string; target: SshTarget }>(undefined);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stepRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const { run, begin, end, reset } = useRemoteRun(remote, runDone);
+  const running = Boolean(run && !run.result);
+  const live = useRef({ running, runId: run?.id });
+  useLayoutEffect(() => { live.current = { running, runId: run?.id }; });
+
+  const installer = hosts.installer;
   const install = Boolean(installer) && mode === 'install';
+  const wizardOn = install && Boolean(remote);
   useEffect(() => {
-    if (editing) return;
     let active = true;
     hosts.bridge.generateKey().then(key => { if (active) setGeneratedKey(key); }, () => {});
     return () => { active = false; };
-  }, [editing, hosts.bridge]);
+  }, [hosts.bridge]);
+  useEffect(() => {
+    if (!wizardOn || !remote || identity) return;
+    let active = true;
+    remote.identity().then(found => { if (active) setIdentity(found); }, error => { if (active) setIdentityError(bridgeFailure(error).message); });
+    return () => { active = false; };
+  }, [wizardOn, remote, identity]);
+  // Leaving the dialog ends its SSH session and any run still going.
+  useEffect(() => () => {
+    clearTimeout(closeTimer.current);
+    if (!remote) return;
+    if (live.current.running && live.current.runId) void remote.cancel(live.current.runId).catch(() => {});
+    if (session.current) void remote.close(session.current.id).catch(() => {});
+  }, [remote]);
+  const shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    if (step !== 'form') return stepRef.current?.focus({ preventScroll: true });
+    // Back on the form: the first field with a problem, else the first field.
+    const fields = formRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled):not([readonly]), select:not(:disabled)');
+    const list = [...fields ?? []];
+    (list.find(field => field.getAttribute('aria-invalid') === 'true') ?? list[0])?.focus();
+  }, [step]);
+  useEffect(() => {
+    if (!focusPassword) return;
+    passwordRef.current?.focus();
+    setFocusPassword(false);
+  }, [focusPassword]);
 
-  const others = (hosts.rows ?? []).filter(row => row.id !== editing?.id);
+  const others = hosts.rows ?? [];
   const parsed = parseAddress(scheme, address);
   const addressIssue = !parsed.ok ? parsed
     : parsed.origin === LOCAL_ORIGIN ? issue('address', err.isLocal)
@@ -73,24 +157,28 @@ export function WorkstationDialog({ hosts, editing, focusKey, onClose }: Worksta
   const endpointIssue = install && parsed.ok && !addressIssue ? installAddressIssue(parsed, portNumber) : undefined;
   const pathIssue = install ? installPathIssue(dataDir, workspaceDir) : undefined;
   const key = install ? generatedKey : typedKey;
-  // Editing keeps the saved key while the field stays empty.
-  const keyProblem = editing && !typedKey ? undefined : keyIssue(key);
-  const issues = new Map<WorkstationField, string>();
-  for (const found of [nameIssue(name, others.map(row => row.name)), addressIssue, endpointIssue, pathIssue, keyProblem]) {
-    if (found && !issues.has(found.field)) issues.set(found.field, found.message);
-  }
+  const limits = wizardOn ? { cpus: parseLimit(cpus), memoryMiB: parseLimit(memory) } : {};
+  const sshHost = sshHostEdited ? sshForm.host : parsed.ok ? parsed.host : '';
+  const sshTarget = { host: sshHost, port: parsePort(sshForm.port), user: sshForm.user };
+  const auth = sshForm.method === 'password' ? { method: 'password' as const, password: sshForm.password } : { method: 'key' as const };
+  // The host's own fields (the manual add needs these) and the SSH login's.
+  const hostIssues = collect([nameIssue(name, others.map(row => row.name)), addressIssue, endpointIssue, pathIssue, keyIssue(key),
+    wizardOn ? resourceIssue(limits) : undefined]);
+  const sshIssues = collect(wizardOn ? [sshTargetIssue(sshTarget), sshAuthIssue(auth)] : []);
   const command = install && installer && parsed.ok && !addressIssue && !endpointIssue && !pathIssue && !keyIssue(generatedKey)
     ? installCommand({
       scheme: parsed.scheme, host: parsed.host, port: portNumber, dataDir, workspaceDir, key: generatedKey,
-      version: installer.version, installerUrl: installer.url,
+      version: installer.version, installerUrl: installer.url, ...definedLimits(limits),
     }) : undefined;
 
-  const shows = (field: WorkstationField) => attempted || touched.has(field) || (field === 'address' && touched.has('port'));
-  const failureField = failure?.field && failure.field !== 'install' ? failureFields[failure.field] : undefined;
-  const problem = (field: WorkstationField) => (shows(field) && issues.get(field)) || (failureField === field ? failure?.message : undefined);
+  const shows = (field: FormField) => attempted || touched.has(field) || (field === 'address' && touched.has('port'));
+  const failureField = failure && formField(failure.field);
+  // What the app said about a field stays until the field changes; then the form's own rules speak.
+  const problem = (field: FormField) => (failureField === field ? failure?.message : undefined)
+    || (shows(field) && (hostIssues.get(field) ?? sshIssues.get(field))) || undefined;
   const formError = failure && !failureField ? failure.message : undefined;
 
-  function touch(...fields: WorkstationField[]) {
+  function touch(...fields: FormField[]) {
     setTouched(current => fields.every(field => current.has(field)) ? current : new Set([...current, ...fields]));
   }
 
@@ -101,13 +189,13 @@ export function WorkstationDialog({ hosts, editing, focusKey, onClose }: Worksta
     setCopied('');
   }
 
-  /** 「测试」 needs the address and key (and a new Docker host's port); the submit needs every field. */
-  async function run(which: 'test' | 'save', fields: readonly WorkstationField[], call: (origin: string) => Promise<WorkstationResult>) {
+  /** 「测试」 needs the address and key (and a new Docker host's port); the submit needs every host field. */
+  async function runHost(which: 'test' | 'save', fields: readonly FormField[], call: (origin: string) => Promise<WorkstationResult>) {
     if (pending) return;
     if (which === 'save') setAttempted(true);
     else touch(...fields);
     changed();
-    if (!parsed.ok || (which === 'save' ? issues.size > 0 : fields.some(field => issues.has(field)))) return;
+    if (!parsed.ok || (which === 'save' ? hostIssues.size > 0 : fields.some(field => hostIssues.has(field)))) return;
     setPending(which);
     const result = await call(parsed.origin);
     setPending(undefined);
@@ -118,13 +206,18 @@ export function WorkstationDialog({ hosts, editing, focusKey, onClose }: Worksta
   }
 
   function test() {
-    void run('test', install ? ['address', 'port', 'key'] : ['address', 'key'], origin => settle(() => hosts.bridge.test({
-      origin, ...(key && { key }), ...(editing && { id: editing.id }),
+    void runHost('test', install ? ['address', 'port', 'key'] : ['address', 'key'], origin => settle(() => hosts.bridge.test({
+      origin, ...(key && { key }),
     })));
   }
 
+  function add() {
+    void runHost('save', [], origin => settle(() => hosts.bridge.add(draft(origin))));
+  }
+
   function submit() {
-    void run('save', [], origin => editing ? saveEditing(editing, origin) : settle(() => hosts.bridge.add(draft(origin))));
+    if (!wizardOn) return add();
+    if (step === 'form') void startLogin();
   }
 
   function draft(origin: string): WorkstationDraft {
@@ -136,105 +229,416 @@ export function WorkstationDialog({ hosts, editing, focusKey, onClose }: Worksta
     };
   }
 
-  /** The shown host signs in again with what was saved; any other host opens with it. */
-  async function saveEditing(row: ClientWorkstation, origin: string): Promise<WorkstationResult> {
-    const change = { name: name.trim(), origin, ...(typedKey && { key: typedKey }) };
-    if (!row.current) return settle(() => hosts.bridge.update(row.id, change, { open: true }));
-    const updated = await settle(() => hosts.bridge.update(row.id, change));
-    // A moved shown host reopens at its new address by itself.
-    if (!updated.ok || origin !== row.origin || !typedKey) return updated;
-    return settle(() => hosts.bridge.signInAgain());
-  }
-
   function copyCommand(text: string) {
     copyText(text).then(() => setCopied(copy.copied), () => setCopied(copy.copyFailed));
   }
 
-  const addressHint = [editing || !install ? copy.addressHintConnect : copy.addressHintInstall, scheme === 'http' ? copy.httpHint : '']
+  // ---- The SSH wizard ----
+
+  function plan(): InstallPlan | undefined {
+    if (!parsed.ok) return undefined;
+    return {
+      scheme: parsed.scheme, host: parsed.host, port: portNumber,
+      dataDir: normalizeInstallPath(dataDir), workspaceDir: normalizeInstallPath(workspaceDir), ...definedLimits(limits),
+    };
+  }
+
+  function closeSession() {
+    const current = session.current;
+    session.current = undefined;
+    if (current && remote) void remote.close(current.id).catch(() => {});
+  }
+
+  function closeDialog() {
+    clearTimeout(closeTimer.current);
+    closeSession();
+    onClose();
+  }
+
+  /** ⑤: the app has added and opened the host (this window is hidden now); the dialog goes shortly after. */
+  function finished() {
+    setStep('done');
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(closeDialog, DONE_CLOSE_MS);
+  }
+
+  /** A call on the session; a session the app ended ('not-found') is logged in again with the app key, once. */
+  async function onSession<T>(call: (id: string) => Promise<T>): Promise<T | SshFailure> {
+    const current = session.current;
+    if (!remote || !current) return { ok: false, code: 'not-found', message: sshCopy.fail['not-found'] };
+    const first = await settleRemote(() => call(current.id));
+    if (!sessionGone(first)) return first;
+    const again = await settleRemote(() => remote.connect({ ...current.target, auth: { method: 'key' } }));
+    if (!again.ok) return again;
+    session.current = { id: again.session, target: current.target };
+    return settleRemote(() => call(again.session));
+  }
+
+  /** ① → ②: checks the whole form, logs in, and on success goes on to the precheck. */
+  async function startLogin(trust?: { trust: string; replace?: true }) {
+    if (!remote || pending || login?.pending) return;
+    setAttempted(true);
+    changed();
+    const target = parseSshTarget(sshTarget);
+    if (!parsed.ok || hostIssues.size > 0 || sshIssues.size > 0 || !target.ok) {
+      // e.g. 「重试」 after the server saw the password: it has to be typed again.
+      setLogin(undefined);
+      setStep('form');
+      if (sshIssues.has('password')) setFocusPassword(true);
+      return;
+    }
+    const { ok: _, ...where } = target;
+    closeSession();
+    setStep('login');
+    setLogin({ target: where, pending: true });
+    const result = await settleRemote(() => remote.connect({ ...where, auth, ...trust }));
+    if (result.ok) {
+      // The app key is on the server now: a later login uses it, and the password is gone.
+      setSshForm(form => ({ ...form, method: 'key', password: '' }));
+      session.current = { id: result.session, target: where };
+      setLogin(undefined);
+      return check();
+    }
+    if (passwordUsed.has(result.code)) setSshForm(form => ({ ...form, password: '' }));
+    const field = formField(result.field) ?? (result.code === 'auth-rejected' && auth.method === 'password' ? 'password' : undefined);
+    if (field) {
+      setLogin(undefined);
+      setStep('form');
+      setFailure({ ...result, field });
+      return;
+    }
+    setVerified(false);
+    setLogin({ target: where, failure: result });
+  }
+
+  /** ② 「改用密码」: back to the form with the password field. */
+  function usePassword() {
+    setSshForm(form => ({ ...form, method: 'password' }));
+    setLogin(undefined);
+    setStep('form');
+    setFocusPassword(true);
+  }
+
+  function backToForm() {
+    closeSession();
+    setLogin(undefined);
+    setPrecheck({});
+    setDockerOpen(false);
+    setStartError(undefined);
+    reset();
+    setStep('form');
+  }
+
+  /** ③: the precheck again (the app logs in again first). `stay` keeps ④ on screen meanwhile (after Docker installed). */
+  async function check(stay = false) {
+    const wanted = plan();
+    if (!remote || !wanted) return;
+    if (!stay) {
+      setStep('precheck');
+      setPrecheck({ pending: true });
+    }
+    setDockerOpen(false);
+    setStartError(undefined);
+    setHostError(undefined);
+    const result = await onSession(id => remote.precheck(id, wanted));
+    if (stay) reset();
+    setStep('precheck');
+    setPrecheck(result.ok ? { result } : { failure: result });
+  }
+
+  async function startRun(request: RunRequest) {
+    if (!remote || pending) return;
+    setPending('start');
+    setStartError(undefined);
+    setHostError(undefined);
+    const result = await onSession(id => request.kind === 'host'
+      ? remote.install(id, { name: name.trim(), plan: request.plan, key: request.key })
+      : remote.installDocker(id, request.options));
+    setPending(undefined);
+    if (!result.ok) return setStartError(result);
+    setLastRun(request);
+    setDockerOpen(false);
+    begin(result.run, request.kind);
+    setStep('run');
+  }
+
+  function runDone(kind: RemoteRunKind, result: RunResult) {
+    if (!result.ok) return;
+    if (kind === 'docker') void check(true);
+    else finished();
+  }
+
+  async function cancelRun() {
+    const current = run;
+    if (!remote || !current || current.result) return;
+    setPending('cancel');
+    await remote.cancel(current.id).catch(() => {});
+    setPending(undefined);
+    // The run's own 'done' normally came first.
+    end(current.id, current.kind, { ok: false, code: 'cancelled', message: sshCopy.fail.cancelled });
+  }
+
+  /** ④ after the installer finished but adding failed (the Mac cannot reach it yet): add it again, no reinstall. */
+  async function reconnect() {
+    const wanted = lastRun?.kind === 'host' ? lastRun.plan : undefined;
+    const origin = wanted && parseOrigin(`${wanted.scheme}://${wanted.host}:${wanted.port}`);
+    if (!remote || !origin?.ok || pending) return;
+    setPending('host');
+    setStartError(undefined);
+    const found = await onSession(id => remote.hosts(id));
+    const host = found.ok ? found.hosts.find(row => row.origin === origin.origin) : undefined;
+    const result = !found.ok ? found : host
+      ? await onSession(id => remote.connectExisting(id, { container: host.container, name: name.trim() }))
+      : { ok: false as const, code: 'not-found' as const, message: WORKSTATION_COPY.fail.notFound };
+    setPending(undefined);
+    if (result.ok) finished();
+    else setStartError(result);
+  }
+
+  async function existingAction(host: ExistingHost, action: ExistingAction) {
+    if (!remote || pending) return;
+    if (action === 'upgrade') {
+      const origin = parseOrigin(host.origin);
+      if (!origin.ok) return;
+      return startRun({ kind: 'host', key: { kind: 'keep', container: host.container }, plan: {
+        scheme: origin.scheme, host: origin.host, port: origin.port, dataDir: host.dataDir,
+        workspaceDir: host.workspaceDir ?? normalizeInstallPath(workspaceDir), ...definedLimits(limits),
+      } });
+    }
+    setPending('host');
+    setHostAction({ container: host.container, action });
+    setHostError(undefined);
+    const input = { container: host.container, name: name.trim() };
+    const result = await onSession(id => action === 'start' ? remote.startExisting(id, input) : remote.connectExisting(id, input));
+    setPending(undefined);
+    setHostAction(undefined);
+    if (result.ok) finished();
+    else setHostError({ container: host.container, failure: result });
+  }
+
+  function requestClose() {
+    if (running) return setConfirm('close');
+    if (pending || login?.pending || precheck.pending) return;
+    closeDialog();
+  }
+
+  // ---- What shows ----
+
+  const addressHint = [!install ? copy.addressHintConnect : copy.addressHintInstall, scheme === 'http' ? copy.httpHint : '']
     .filter(Boolean).join(' ');
   const addressError = problem('address');
   const portError = problem('port');
-  const busy = Boolean(pending);
-  return <Dialog title={editing ? copy.editTitle : copy.addTitle} className="workstation-dialog"
-    onClose={() => { if (!pending) onClose(); }} onSubmit={submit} footer={<>
-      <Button disabled={busy} onClick={onClose}>{copy.cancel}</Button>
-      <Button disabled={busy || installer === undefined} onClick={test}>{pending === 'test' ? copy.pending : copy.test}</Button>
-      <Button kind="primary" type="submit" disabled={busy || installer === undefined}>
-        {pending === 'save' ? copy.pending : editing ? copy.save : copy.add}</Button>
-    </>}>
-    {installer === undefined ? <p className="workstation-dialog-note" role="status">{copy.pending}</p> : <>
-      {installer && <div className="workstation-dialog-modes" role="group" aria-label={copy.mode}>
-        {(['install', 'connect'] as const).map(value => <button key={value} type="button" aria-pressed={mode === value} disabled={busy}
-          onClick={() => { setMode(value); changed(); }}>{value === 'install' ? copy.modeInstall : copy.modeConnect}</button>)}
-      </div>}
-      <Field label={copy.name} error={problem('name')}>
-        <input name="name" value={name} placeholder={copy.namePlaceholder} maxLength={120} autoComplete="off" disabled={busy}
-          onChange={event => { setName(event.target.value); changed(); }} onBlur={() => touch('name')} />
-      </Field>
-      <div className="workstation-dialog-endpoint" data-port={install || undefined}>
-        <div className="desktop-field">
-          <label className="desktop-field-label" htmlFor={`${ids}-address`}>{copy.address}</label>
-          <div className="workstation-dialog-address">
-            <select aria-label={copy.scheme} value={scheme} disabled={busy}
-              onChange={event => { setScheme(event.target.value as WorkstationScheme); changed(); }}>
-              <option value="https">https://</option><option value="http">http://</option>
-            </select>
-            <input id={`${ids}-address`} name="address" value={address} autoComplete="off" spellCheck={false} disabled={busy}
-              placeholder={install ? 'office.example.com:8443' : 'office.example.com'}
-              aria-describedby={[`${ids}-address-hint`, addressError && `${ids}-address-error`].filter(Boolean).join(' ')}
-              aria-invalid={addressError ? true : undefined} onBlur={() => touch('address')} onChange={event => {
-                // A pasted full address sets the protocol select.
-                const pasted = splitPastedAddress(event.target.value);
-                if (pasted) setScheme(pasted.scheme);
-                setAddress(pasted ? pasted.address : event.target.value);
-                changed();
-              }} />
-          </div>
-        </div>
-        {install && <Field label={copy.port} error={portError} className="workstation-dialog-port">
-          <input name="port" value={port} inputMode="numeric" autoComplete="off" disabled={busy}
-            onChange={event => { setPort(event.target.value); changed(); }} onBlur={() => touch('port')} />
-        </Field>}
-        <small id={`${ids}-address-hint`} className="desktop-field-hint">{addressHint}</small>
-        {addressError && <p id={`${ids}-address-error`} className="desktop-field-error" role="alert">{addressError}</p>}
-      </div>
-      <Field label={copy.key} error={problem('key')}
-        hint={install ? copy.keyHintInstall : editing ? copy.keyHintEdit : copy.keyHintConnect}>
-        <input name="key" type="password" value={key} readOnly={install} autoComplete="new-password" spellCheck={false} disabled={busy}
-          data-autofocus={focusKey ? '' : undefined} onBlur={() => touch('key')}
-          onChange={event => { if (!install) { setTypedKey(event.target.value); changed(); } }} />
-      </Field>
-      {install && installer && <section className="workstation-dialog-install" aria-labelledby={`${ids}-install`}>
-        <h3 id={`${ids}-install`}>{copy.install}</h3>
-        <p className="desktop-field-hint">{copy.installIntro}</p>
-        <Field label={copy.dataDir} hint={copy.dataDirHint} error={problem('dataDir')}>
-          <input name="dataDir" value={dataDir} autoComplete="off" spellCheck={false} disabled={busy} onBlur={() => touch('dataDir')}
-            onChange={event => {
-              setDataDir(event.target.value);
-              // The workspace directory follows the data directory until it is edited.
-              if (!workspaceEdited) setWorkspaceDir(linkedWorkspaceDir(event.target.value) ?? workspaceDir);
+  const busy = Boolean(pending) || Boolean(login?.pending) || Boolean(precheck.pending);
+  const facts = precheck.result?.facts;
+  const blocked = !precheck.result || precheck.result.checks.some(item => item.status === 'fail') ||
+    Boolean(facts && resourceIssue(limits, facts));
+  const runFailed = run?.result && !run.result.ok;
+  // The installer finished: only adding the host is left to redo.
+  const installed = run?.kind === 'host' && (run.phase === 'verify' || run.phase === 'open');
+
+  const legacyFooter = <>
+    <Button disabled={busy} onClick={onClose}>{copy.cancel}</Button>
+    <Button disabled={busy || installer === undefined} onClick={test}>{pending === 'test' ? copy.pending : copy.test}</Button>
+    <Button kind="primary" type="submit" disabled={busy || installer === undefined}>
+      {pending === 'save' ? copy.pending : copy.add}</Button>
+  </>;
+  const loginFailure = login?.failure;
+  const footer = !wizardOn ? legacyFooter : step === 'form' ? <>
+    <Button disabled={busy} onClick={requestClose}>{copy.cancel}</Button>
+    <Button kind="primary" type="submit" disabled={busy || !generatedKey}>{sshCopy.connect}</Button>
+  </> : step === 'login' ? <>
+    <Button disabled={busy} onClick={backToForm}>{checkCopy.back}</Button>
+    {hostKeyFailure(loginFailure) ? loginFailure.code === 'host-changed'
+      ? <Button kind="danger" disabled={busy || !verified}
+        onClick={() => void startLogin({ trust: loginFailure.hostKey.fingerprint, replace: true })}>{sshCopy.trustNew}</Button>
+      : <Button kind="primary" disabled={busy} onClick={() => void startLogin({ trust: loginFailure.hostKey.fingerprint })}>{sshCopy.trust}</Button>
+      : loginFailure && <>
+        {loginFailure.code === 'auth-rejected' && auth.method === 'key' && <Button disabled={busy} onClick={usePassword}>{sshCopy.usePassword}</Button>}
+        <Button kind="primary" disabled={busy} onClick={() => void startLogin()}>{sshCopy.retry}</Button>
+      </>}
+  </> : step === 'precheck' ? <>
+    <Button disabled={busy} onClick={backToForm}>{checkCopy.back}</Button>
+    <Button disabled={busy} onClick={() => void check()}>{checkCopy.recheck}</Button>
+    <Button kind="primary" disabled={busy || blocked} onClick={() => {
+      const wanted = plan();
+      if (wanted) void startRun({ kind: 'host', plan: wanted, key: { kind: 'new', key: generatedKey } });
+    }}>{pending === 'start' ? copy.pending : checkCopy.start}</Button>
+  </> : step === 'run' ? running
+    ? <Button kind="danger" disabled={pending === 'cancel'} onClick={() => setConfirm('cancel')}>
+      {pending === 'cancel' ? copy.pending : installerCopy.cancel}</Button>
+    : runFailed && <>
+      <Button disabled={busy} onClick={() => void check()}>{installerCopy.back}</Button>
+      {installed && <Button disabled={busy} onClick={() => void reconnect()}>{pending === 'host' ? copy.pending : installerCopy.reconnect}</Button>}
+      <Button kind="primary" disabled={busy || !lastRun} onClick={() => { if (lastRun) void startRun(lastRun); }}>
+        {pending === 'start' ? copy.pending : installerCopy.retry}</Button>
+    </> : null;
+
+  const hostFields = <>
+    {installer && <div className="workstation-dialog-modes" role="group" aria-label={copy.mode}>
+      {(['install', 'connect'] as const).map(value => <button key={value} type="button" aria-pressed={mode === value} disabled={busy}
+        onClick={() => { setMode(value); changed(); }}>{value === 'install' ? copy.modeInstall : copy.modeConnect}</button>)}
+    </div>}
+    {wizardOn && <StepBar step="form" />}
+    <Field label={copy.name} error={problem('name')}>
+      <input name="name" value={name} placeholder={copy.namePlaceholder} maxLength={120} autoComplete="off" disabled={busy}
+        onChange={event => { setName(event.target.value); changed(); }} onBlur={() => touch('name')} />
+    </Field>
+    <div className="workstation-dialog-endpoint" data-port={install || undefined}>
+      <div className="desktop-field">
+        <label className="desktop-field-label" htmlFor={`${ids}-address`}>{copy.address}</label>
+        <div className="workstation-dialog-address">
+          <select aria-label={copy.scheme} value={scheme} disabled={busy}
+            onChange={event => { setScheme(event.target.value as WorkstationScheme); changed(); }}>
+            <option value="https">https://</option><option value="http">http://</option>
+          </select>
+          <input id={`${ids}-address`} name="address" value={address} autoComplete="off" spellCheck={false} disabled={busy}
+            placeholder={install ? 'office.example.com:8443' : 'office.example.com'}
+            aria-describedby={[`${ids}-address-hint`, addressError && `${ids}-address-error`].filter(Boolean).join(' ')}
+            aria-invalid={addressError ? true : undefined} onBlur={() => touch('address')} onChange={event => {
+              // A pasted full address sets the protocol select.
+              const pasted = splitPastedAddress(event.target.value);
+              if (pasted) setScheme(pasted.scheme);
+              setAddress(pasted ? pasted.address : event.target.value);
               changed();
             }} />
-        </Field>
-        <Field label={copy.workspaceDir} hint={copy.workspaceDirHint} error={problem('workspaceDir')}>
-          <input name="workspaceDir" value={workspaceDir} autoComplete="off" spellCheck={false} disabled={busy}
-            onBlur={() => touch('workspaceDir')}
-            onChange={event => { setWorkspaceDir(event.target.value); setWorkspaceEdited(true); changed(); }} />
-        </Field>
-        {command?.ok ? <>
-          <pre className="workstation-dialog-command" aria-label={copy.command} tabIndex={0}><code>{command.command}</code></pre>
-          <div className="workstation-dialog-copy">
-            <Button size="small" onClick={() => copyCommand(command.command)}>{copy.copy}</Button>
-            <span className="desktop-field-hint" role="status">{copied}</span>
-          </div>
-        </> : <p className="workstation-dialog-note">{copy.commandPending}</p>}
-      </section>}
-      {tested && <p className="workstation-dialog-tested" role="status">{copy.testOk}</p>}
-      {formError && <p className="desktop-form-error" role="alert">{formError}</p>}
-    </>}
+        </div>
+      </div>
+      {install && <Field label={copy.port} error={portError} className="workstation-dialog-port">
+        <input name="port" value={port} inputMode="numeric" autoComplete="off" disabled={busy}
+          onChange={event => { setPort(event.target.value); changed(); }} onBlur={() => touch('port')} />
+      </Field>}
+      <small id={`${ids}-address-hint`} className="desktop-field-hint">{addressHint}</small>
+      {addressError && <p id={`${ids}-address-error`} className="desktop-field-error" role="alert">{addressError}</p>}
+    </div>
+    <Field label={copy.key} error={problem('key')} hint={install ? copy.keyHintInstall : copy.keyHintConnect}>
+      <input name="key" type="password" value={key} readOnly={install} autoComplete="new-password" spellCheck={false} disabled={busy}
+        onBlur={() => touch('key')}
+        onChange={event => { if (!install) { setTypedKey(event.target.value); changed(); } }} />
+    </Field>
+  </>;
+
+  const directories = <>
+    <Field label={copy.dataDir} hint={copy.dataDirHint} error={problem('dataDir')}>
+      <input name="dataDir" value={dataDir} autoComplete="off" spellCheck={false} disabled={busy} onBlur={() => touch('dataDir')}
+        onChange={event => {
+          setDataDir(event.target.value);
+          // The workspace directory follows the data directory until it is edited.
+          if (!workspaceEdited) setWorkspaceDir(linkedWorkspaceDir(event.target.value) ?? workspaceDir);
+          changed();
+        }} />
+    </Field>
+    <Field label={copy.workspaceDir} hint={copy.workspaceDirHint} error={problem('workspaceDir')}>
+      <input name="workspaceDir" value={workspaceDir} autoComplete="off" spellCheck={false} disabled={busy}
+        onBlur={() => touch('workspaceDir')}
+        onChange={event => { setWorkspaceDir(event.target.value); setWorkspaceEdited(true); changed(); }} />
+    </Field>
+  </>;
+
+  const commandBox = command?.ok ? <>
+    <pre className="workstation-dialog-command" aria-label={copy.command} tabIndex={0}><code>{command.command}</code></pre>
+    <div className="workstation-dialog-copy">
+      <Button size="small" onClick={() => copyCommand(command.command)}>{copy.copy}</Button>
+      <span className="desktop-field-hint" role="status">{copied}</span>
+    </div>
+  </> : <p className="workstation-dialog-note">{copy.commandPending}</p>;
+
+  const wizardForm = <div ref={formRef} className="workstation-dialog-wizard-form">
+    {hostFields}
+    <SshLoginFields values={{ ...sshForm, host: sshHost }} identity={identity} identityError={identityError} problem={problem} busy={busy}
+      passwordRef={passwordRef} onTouch={touch} onChange={next => {
+        if (next.host !== undefined) setSshHostEdited(true);
+        setSshForm(form => ({ ...form, ...next }));
+        changed();
+      }} />
+    <section className="workstation-dialog-section workstation-dialog-install" aria-labelledby={`${ids}-params`}>
+      <h3 id={`${ids}-params`}>{settingsCopy.installParams}</h3>
+      {directories}
+      <ResourceFields cpus={cpus} memory={memory} problem={problem} busy={busy} onTouch={touch} onChange={next => {
+        if (next.cpus !== undefined) setCpus(next.cpus);
+        if (next.memory !== undefined) setMemory(next.memory);
+        changed();
+      }} />
+    </section>
+    <details className="workstation-dialog-manual">
+      <summary>{sshCopy.manualInstall}</summary>
+      <div className="workstation-dialog-manual-body">
+        <small className="desktop-field-hint">{copy.installIntro}</small>
+        {commandBox}
+        <div className="workstation-dialog-actions">
+          <Button size="small" disabled={busy} onClick={test}>{pending === 'test' ? copy.pending : copy.test}</Button>
+          <Button size="small" kind="primary" disabled={busy} onClick={add}>{pending === 'save' ? copy.pending : copy.add}</Button>
+        </div>
+      </div>
+    </details>
+    {tested && <p className="workstation-dialog-tested" role="status">{copy.testOk}</p>}
+    {formError && <p className="desktop-form-error" role="alert">{formError}</p>}
+  </div>;
+
+  const legacyForm = <>
+    {hostFields}
+    {install && installer && <section className="workstation-dialog-install" aria-labelledby={`${ids}-install`}>
+      <h3 id={`${ids}-install`}>{copy.install}</h3>
+      <p className="desktop-field-hint">{copy.installIntro}</p>
+      {directories}
+      {commandBox}
+    </section>}
+    {tested && <p className="workstation-dialog-tested" role="status">{copy.testOk}</p>}
+    {formError && <p className="desktop-form-error" role="alert">{formError}</p>}
+  </>;
+
+  const later = step !== 'form' && <>
+    <StepBar step={step} />
+    <div ref={stepRef} className="workstation-dialog-step" tabIndex={-1} role="group" aria-label={wizard.step[step]}>
+      {step === 'login' && login && (login.pending ? <LoginPending target={login.target} />
+        : hostKeyFailure(login.failure) ? <HostKeyCard failure={login.failure} target={login.target} verified={verified} onVerified={setVerified} />
+          : login.failure && <LoginProblem failure={login.failure} identity={identity} keyLogin={auth.method === 'key'} />)}
+      {step === 'precheck' && (precheck.pending ? <p className="workstation-dialog-note" role="status">{wizard.checking}</p>
+        : precheck.failure ? <Outcome failure={precheck.failure} />
+          : precheck.result && installer && <>
+            <ExistingHosts hosts={precheck.result.hosts} appVersion={installer.version} pending={hostAction} error={hostError} busy={busy}
+              onAction={(host, action) => void existingAction(host, action)} />
+            <CheckList checks={precheck.result.checks} dockerInstall={precheck.result.dockerInstall} facts={precheck.result.facts} busy={busy}
+              docker={{ open: dockerOpen, onOpen: () => setDockerOpen(true), panel: <DockerPanel dataRoot={dataRoot} busy={busy}
+                onDataRoot={setDataRoot} onCancel={() => setDockerOpen(false)}
+                onConfirm={() => void startRun({ kind: 'docker', options: { ...DEFAULT_DOCKER_OPTIONS, dataRoot } })} /> }} />
+            <ResourceSummary facts={precheck.result.facts} limits={definedLimits(limits)} />
+            {precheck.result.checks.some(item => item.status === 'fail') && <p className="workstation-dialog-note">{checkCopy.blocked}</p>}
+          </>)}
+      {step === 'run' && run && <RunView run={run} />}
+      {step === 'done' && <p className="workstation-dialog-tested" role="status">{installerCopy.opening}</p>}
+      {startError && (step === 'precheck' || step === 'run') && <Outcome failure={startError} />}
+    </div>
+  </>;
+
+  return <Dialog title={copy.addTitle} className="workstation-dialog" size={wizardOn ? 'large' : undefined}
+    onClose={() => { if (wizardOn) requestClose(); else if (!pending) onClose(); }} onSubmit={submit} footer={footer}>
+    {installer === undefined ? <p className="workstation-dialog-note" role="status">{copy.pending}</p>
+      : !wizardOn ? legacyForm : step === 'form' ? wizardForm : later}
+    {confirm && <ConfirmDialog title={confirm === 'close' ? installerCopy.closeConfirm : installerCopy.cancel}
+      message={run?.kind === 'docker' ? dockerCopy.cancelConfirm : installerCopy.cancelConfirm}
+      confirmLabel={installerCopy.cancel} cancelLabel={installerCopy.back} danger busy={pending === 'cancel'}
+      onCancel={() => setConfirm(undefined)} onConfirm={() => {
+        const closing = confirm === 'close';
+        void cancelRun().then(() => {
+          setConfirm(undefined);
+          if (closing) closeDialog();
+        });
+      }} />}
   </Dialog>;
 }
 
-function issue(field: WorkstationField, message: string): WorkstationIssue {
+function issue(field: WorkstationIssue['field'], message: string): WorkstationIssue {
   return { ok: false, code: 'duplicate', field, message };
+}
+
+/** Each field's first problem. */
+function collect(found: readonly (FieldIssue<FormField> | undefined)[]): Map<FormField, string> {
+  const issues = new Map<FormField, string>();
+  for (const item of found) if (item && !issues.has(item.field)) issues.set(item.field, item.message);
+  return issues;
+}
+
+/** The limits a user filled in; blank ones are left to the installer. */
+function definedLimits(limits: { cpus?: number; memoryMiB?: number }): { cpus?: number; memoryMiB?: number } {
+  return { ...(limits.cpus !== undefined && { cpus: limits.cpus }), ...(limits.memoryMiB !== undefined && { memoryMiB: limits.memoryMiB }) };
 }

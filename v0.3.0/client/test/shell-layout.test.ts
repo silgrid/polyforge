@@ -1,9 +1,10 @@
-// carries: v0.3.0/client/src/renderer/pane-layout.ts, v0.3.0/client/src/renderer/shell-preferences.ts
+// carries: v0.3.0/client/src/renderer/pane-layout.ts, v0.3.0/client/src/renderer/shell-preferences.ts, v0.3.0/client/src/renderer/client-state.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../src/shared/contract.ts';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
-import { defaultPreferences, mergePreferences } from '../src/renderer/shell-preferences.ts';
+import { decodeClientState } from '../src/renderer/client-state.ts';
+import { defaultPreferences, fontStackProblem, mergePreferences, scrollbackProblem, terminalFontFamily } from '../src/renderer/shell-preferences.ts';
 
 const row = (id: string): Session => ({ id, title: id, cwd: '/work', harness: 'pi', archived: false, workspace: null, general: false });
 const rows = (...ids: string[]) => new Map(ids.map(id => [id, row(id)]));
@@ -67,4 +68,37 @@ test('preferences keep known values only', () => {
   assert.deepEqual(mergePreferences(defaultPreferences, null), defaultPreferences);
   assert.deepEqual(mergePreferences(defaultPreferences, { chatSendKey: 'modifier', compact: true }),
     { ...defaultPreferences, chatSendKey: 'modifier', compact: true });
+});
+
+test('terminal preferences: 10 000 lines, a blinking block and 13 px by default; only values in range are kept', () => {
+  assert.deepEqual([defaultPreferences.terminalScrollback, defaultPreferences.terminalCursorStyle, defaultPreferences.terminalCursorBlink,
+    defaultPreferences.terminalFont, defaultPreferences.terminalFontSize], [10_000, 'block', true, 'system', 13]);
+  assert.deepEqual(mergePreferences(defaultPreferences, {
+    terminalScrollback: 100_000, terminalCursorStyle: 'underline', terminalCursorBlink: false, terminalFont: 'jetbrains-mono',
+    terminalFontCustom: ' "Iosevka Term", Menlo ', terminalFontSize: 20,
+  }), {
+    ...defaultPreferences, terminalScrollback: 100_000, terminalCursorStyle: 'underline', terminalCursorBlink: false,
+    terminalFont: 'jetbrains-mono', terminalFontCustom: '"Iosevka Term", Menlo', terminalFontSize: 20,
+  });
+  for (const patch of [{ terminalScrollback: 999 }, { terminalScrollback: 100_001 }, { terminalScrollback: 1500.5 }, { terminalScrollback: '5000' },
+    { terminalFontSize: 10 }, { terminalFontSize: 21 }, { terminalCursorStyle: 'beam' }, { terminalCursorBlink: 'no' }, { terminalFont: 'comic' },
+    { terminalFontCustom: 'x; } body { display: none' }, { terminalFontCustom: 7 }]) {
+    assert.deepEqual(mergePreferences(defaultPreferences, patch), defaultPreferences, JSON.stringify(patch));
+  }
+  // Saved on the host, they come back with the rest of the page's state; a value out of range reads as the default.
+  assert.deepEqual(decodeClientState({ terminalScrollback: 2000, terminalFontSize: 30, terminalCursorStyle: 'bar' }),
+    { terminalScrollback: 2000, terminalFontSize: 13, terminalCursorStyle: 'bar' });
+});
+
+test('a terminal draws with the preset\'s font stack, or a valid custom one ending in the monospace face', () => {
+  assert.equal(terminalFontFamily({ terminalFont: 'system', terminalFontCustom: 'Iosevka' }), 'ui-monospace, SFMono-Regular, Menlo, monospace');
+  assert.equal(terminalFontFamily({ terminalFont: 'menlo', terminalFontCustom: '' }), 'Menlo, monospace');
+  assert.equal(terminalFontFamily({ terminalFont: 'custom', terminalFontCustom: '"Iosevka Term", Menlo' }), '"Iosevka Term", Menlo, monospace');
+  assert.equal(terminalFontFamily({ terminalFont: 'custom', terminalFontCustom: 'Iosevka, monospace' }), 'Iosevka, monospace');
+  assert.equal(terminalFontFamily({ terminalFont: 'custom', terminalFontCustom: '' }), 'ui-monospace, SFMono-Regular, Menlo, monospace');
+  for (const stack of ['"DejaVu Sans Mono", Menlo', "'Sarasa Mono SC', monospace", '更纱黑体 Mono']) assert.equal(fontStackProblem(stack), undefined, stack);
+  for (const stack of ['', '   ', 'a;b', 'x { }', 'url(evil)', '"unclosed', 'a\\b', 'x'.repeat(201)]) assert.ok(fontStackProblem(stack), stack);
+  assert.equal(scrollbackProblem('1000'), undefined);
+  assert.equal(scrollbackProblem('100000'), undefined);
+  for (const value of ['999', '100001', '1e4', '10,000', ' 5000', '']) assert.equal(scrollbackProblem(value), '请填写 1000–100000 的整数。', value);
 });

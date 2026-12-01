@@ -1,0 +1,56 @@
+/* ```svg and ```mermaid pictures (MarkdownDiagram.tsx): a frame like the code card, the picture in the theme's text
+   colour (svg-sanitize.ts fills with currentColor), 查看源码 under it. Theme tokens only, so light and dark both read. */
+
+/* The box around the picture's host: it scrolls sideways when the picture is wider than it may shrink, and nothing the
+   picture's own rules do to the host draws outside it (paint containment also holds a fixed-position host). */
+.svg-picture {
+  max-inline-size: 100%;
+  overflow: auto;
+  contain: paint;
+  color: var(--text);
+}
+
+.session-diagram {
+  max-inline-size: 100%;
+}
+
+.session-diagram-frame {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+.session-diagram-pending {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.session-diagram > .session-diagram-note {
+  margin-block-end: 6px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  /* One line, over .session-markdown p's pre-line. */
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.session-view .session-diagram-toggle,
+.session-diagram-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  margin-block-start: 4px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.session-diagram-toggle:hover {
+  color: var(--blue);
+}

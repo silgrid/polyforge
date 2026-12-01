@@ -1,12 +1,14 @@
-// Workspace dialogs of the sidebar: add, rename, remove, and initialize again. Add takes a first-level folder of the
-// workstation root, a new one or an existing one, optionally mapped to AIHub projects. The workstation checks it all
-// before it writes, then makes the folder, registers it, maps the projects and runs pf init there; a failed pf init
-// keeps the registration and offers a retry, pf's own text folded under 「详情」.
+// Workspace dialogs of the sidebar: add, rename, disable (停用), and initialize again. Add takes a first-level folder of
+// the workstation root, a new one or an existing one, optionally mapped to AIHub projects. The workstation checks it all
+// before it writes — a project the AIHub already maps to another workspace is refused with that workspace's name — then
+// makes the folder, registers it, maps the projects and runs pf init there; a failed pf init keeps the registration and
+// offers a retry, pf's own text folded under 「详情」. Deleting a workspace for good is only in 设置 → 工作空间.
 import { useEffect, useRef, useState } from 'react';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
-import type { ProjectCandidates, Transport, WorkspaceAdded, WorkspaceRemoval } from '../shared/contract.ts';
+import type { ProjectCandidates, Transport, WorkspaceAdded } from '../shared/contract.ts';
 import { validFolderName } from '../shared/workspace-wire.ts';
-import type { Binding, CellRef, InitResult, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from '../shared/workspaces.ts';
+import { takenProjects } from '../shared/workspaces.ts';
+import type { Binding, CellRef, InitResult, Workspace, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from '../shared/workspaces.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { call } from './transport.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast } from './ui/index.ts';
@@ -84,15 +86,8 @@ async function initAgain({ transport, connectionKey }: Connected, path: string, 
   catch (error) { return { ok: false, profile, error: errorText(error) }; }
 }
 
-/** Why the workstation kept a workspace: Cells still map it, or their config cannot be read. */
-function RemovalRefusal({ refused, onConfigure }: { refused: Exclude<WorkspaceRemoval, { kind: 'removed' }>; onConfigure?: () => void }) {
-  const cells = refused.profiles.join('、');
-  return <div className="desktop-form-error workspace-remove-refused" role="alert">
-    <p>{refused.error || (refused.kind === 'mapped'
-      ? `AIHub ${cells} 仍映射此目录，请先清空其项目再移除。` : `无法读取 AIHub ${cells} 的配置，暂不移除。`)}</p>
-    {refused.kind === 'mapped' && onConfigure && <Button size="small" onClick={onConfigure}>配置项目</Button>}
-  </div>;
-}
+/** Where a project is mapped already, in the owner's words. */
+export const takenText = (place: { path: string; name: string | null }) => `已绑定到工作空间 ${place.name ?? place.path}`;
 
 const folderReasons: Record<Exclude<WorkspaceFolder['state'], 'free'>, string> = {
   readonly: '主机无写权限', contains: '内含工作空间或已映射目录',
@@ -111,9 +106,12 @@ function nameProblem(name: string, taken: readonly string[]): string {
 const linkable = (cell: CellRef) => (cell.state === 'serving' || cell.state === 'degraded') && !cell.unreadable;
 const pick = (profile: string, project: string) => `${profile}\u0000${project}`;
 
-/** 「关联 AIHub 项目」: one checkbox per project of each writable AIHub, labelled `AIHub.项目`; the lists load when it opens. */
-function ProjectPicker({ connected, index, picked, busy, onPick }: {
-  connected: Connected; index: WorkspaceIndex; picked: ReadonlySet<string>; busy: boolean; onPick: (key: string, on: boolean) => void;
+/**
+ * 「关联 AIHub 项目」: one checkbox per project of each writable AIHub, labelled `AIHub.项目`; the lists load when it opens.
+ * A project the AIHub maps to another workspace says which: the add would be refused (one directory per project and AIHub).
+ */
+function ProjectPicker({ connected, index, path, picked, busy, onPick }: {
+  connected: Connected; index: WorkspaceIndex; path: string; picked: ReadonlySet<string>; busy: boolean; onPick: (key: string, on: boolean) => void;
 }) {
   const cells = index.cells.filter(linkable);
   const [lists, setLists] = useState<Record<string, ProjectCandidates | { error: string }>>({});
@@ -138,11 +136,17 @@ function ProjectPicker({ connected, index, picked, busy, onPick }: {
         return <p key={profile} className="workspace-add-note">AIHub {profile} 未提供项目列表，{later}</p>;
       }
       if (!list.candidates.length) return <p key={profile} className="workspace-add-note">AIHub {profile} 暂无可见项目。</p>;
-      return list.candidates.map(({ name, description }) => <label key={pick(profile, name)} className="workspace-add-option">
-        <input type="checkbox" checked={picked.has(pick(profile, name))} disabled={busy}
-          onChange={event => onPick(pick(profile, name), event.target.checked)} />
-        <span>{profile}.{name}</span>{description && <small>{description}</small>}
-      </label>);
+      const taken = takenProjects(index, profile, path);
+      return list.candidates.map(({ name, description }) => {
+        const place = taken.get(name);
+        return <label key={pick(profile, name)} className="workspace-add-option" data-taken={place ? true : undefined}>
+          <input type="checkbox" checked={picked.has(pick(profile, name))} disabled={busy}
+            onChange={event => onPick(pick(profile, name), event.target.checked)} />
+          <span title={`${profile}.${name}`}>{profile}.{name}</span>
+          {place ? <small className="workspace-add-taken" title={place.path}>{takenText(place)}</small>
+            : description && <small title={description}>{description}</small>}
+        </label>;
+      });
     })}
   </div>;
 }
@@ -205,7 +209,7 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
       <p role="status">已添加工作空间 <strong>{added.workspace.name}</strong>。{failed && ' 部分初始化失败，可重试。'}</p>
       <p className="workspace-add-location">主机位置：<code>{hostLocation(place, added.workspace.path)}</code></p>
       {errors.length > 0 && <section className="workspace-add-binding-errors" aria-label="未关联的项目">
-        <p>以下 AIHub 的项目未能关联，可稍后在「设置 → 工作空间」里重试：</p>
+        <p>以下 AIHub 的项目未能关联，原因见各行；处理后可在「设置 → 工作空间」里重新绑定：</p>
         {errors.map(item => <ErrorDetail key={item.profile} detail={item.code ? `${item.code}: ${item.error}` : item.error}>
           AIHub {item.profile} 未关联。</ErrorDetail>)}
       </section>}
@@ -273,7 +277,7 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
         <input type="checkbox" checked={linking} disabled={busy || !index} onChange={event => setLinking(event.target.checked)} />
         <span>关联 AIHub 项目</span><small>可选</small>
       </label>
-      {linking && index && <ProjectPicker connected={connected} index={index} picked={picked} busy={busy}
+      {linking && index && <ProjectPicker connected={connected} index={index} path={`${childPrefix(index.root)}${name}`} picked={picked} busy={busy}
         onPick={(key, on) => setPicked(current => {
           const next = new Set(current);
           if (on) next.add(key); else next.delete(key);
@@ -312,28 +316,30 @@ export function WorkspaceRename({ transport, connectionKey, workspace, onRenamed
   </Dialog>;
 }
 
-export function WorkspaceRemove({ transport, connectionKey, workspace, onRemoved, onConfigure, onClose }: Connected & {
-  workspace: { path: string; name: string };
-  onRemoved: () => void;
-  onConfigure: () => void;
+/**
+ * 「停用」 from the sidebar: only the workstation's registry changes. pf keeps mapping the folder and the folder stays;
+ * the workspace leaves the sidebar and the pickers until 设置 → 工作空间 enables it again.
+ */
+export function WorkspaceDisable({ transport, connectionKey, workspace, onDisabled, onClose }: Connected & {
+  workspace: Pick<Workspace, 'path' | 'name' | 'bindings'>;
+  onDisabled: (index: WorkspaceIndex) => void;
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [refused, setRefused] = useState<Exclude<WorkspaceRemoval, { kind: 'removed' }>>();
-  return <ConfirmDialog title="移除工作空间" confirmLabel={pending ? '正在移除…' : '移除'} danger busy={pending} onCancel={onClose} onConfirm={() => {
+  const mapped = workspace.bindings.flatMap(binding => binding.projects.map(project => `AIHub ${binding.profile}·${project}`));
+  return <ConfirmDialog title="停用工作空间" confirmLabel={pending ? '正在停用…' : '停用'} busy={pending} onCancel={onClose} onConfirm={() => {
     setPending(true);
     setError('');
-    setRefused(undefined);
-    call(transport, 'removeWorkspace', { key: connectionKey, path: workspace.path }).then(result => {
-      if (result.kind === 'removed') onRemoved();
-      else setRefused(result);
-    }, failure => setError(errorText(failure))).finally(() => setPending(false));
+    call(transport, 'setWorkspaceDisabled', { key: connectionKey, path: workspace.path, disabled: true })
+      .then(onDisabled, failure => setError(errorText(failure))).finally(() => setPending(false));
   }} message={<>
     {/* The kept-files phrase wraps as one piece, so a long name never leaves a character or two alone on the last line. */}
-    <p>移除 <strong>{workspace.name}</strong>？<span className="workspace-remove-keep">目录和文件都保留。</span></p>
+    <p>停用 <strong>{workspace.name}</strong>？<span className="workspace-remove-keep">目录、文件和 AIHub 映射都保留。</span></p>
     <p className="workspace-remove-path"><code>{workspace.path}</code></p>
-    {refused && <RemovalRefusal refused={refused} onConfigure={onConfigure} />}
+    <p>停用后它从侧栏和各个选择器里隐藏，可在「设置 → 工作空间」的「已停用」里重新启用。</p>
+    <p className="workspace-disable-warning" role="note">停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单
+      {mapped.length ? `（${mapped.join('、')}）` : ''}。要停止认领，请在「设置 → 工作空间」解除绑定，或删除这个工作空间。</p>
     {error && <p className="desktop-form-error" role="alert">{error}</p>}
   </>} />;
 }

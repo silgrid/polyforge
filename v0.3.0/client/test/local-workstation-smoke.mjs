@@ -1,7 +1,7 @@
 // carries: v0.3.0/client/src/main/**, v0.3.0/client/src/preload/**, v0.3.0/client/src/launcher/**, v0.3.0/client/src/renderer/browser-transport.ts, v0.3.0/client/src/renderer/main.tsx, v0.3.0/client/test/fixtures/kiri-runtime-fixture.mjs, v0.3.0/workstation/kiri/{start.mjs,fixtures/docker.mjs}
 // Run from client/ after build and build:web. Linux CI can use xvfb-run.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -22,6 +22,7 @@ const container = 'b'.repeat(64);
 const imageId = `sha256:${'a'.repeat(64)}`;
 const passwordFile = join(scratch, 'user-data', credentialName);
 const appEvents = join(scratch, 'app-events.jsonl');
+const engineEnvFile = join(scratch, 'engine-env.jsonl');
 const contextState = join(scratch, 'context-endpoint');
 const engineState = join(scratch, 'engine-state');
 const installedBundle = join(scratch, 'user-data', 'kiri-runtime', 'Kiri.app');
@@ -53,6 +54,74 @@ const serverRequests = [];
 let authReady = true;
 let mode = 'application';
 let app;
+// Stand-in Kiri daemons this smoke started (directly or through the engine start below); killed at the end.
+const daemonPids = [];
+// The bundled kiri's engine start (fakeAppleRuntime) also records the KIRI_CPUS and KIRI_MEMORY_MIB it gets. With
+// KIRI_FIXTURE_DAEMON it spawns a stand-in daemon, argv "<bundled kiri> daemon", with the start's environment when
+// none runs, as Kiri's spawn_daemon does.
+const engineEnvRecorder = `
+  {
+    const { existsSync } = require('node:fs');
+    const fixtureExec = childProcess.execFile;
+    const recording = (file, args, options, callback) => {
+      if (file !== path.join(app.getPath('userData'), 'kiri-runtime', 'Kiri.app', 'Contents', 'MacOS', 'kiri') || args[0] !== 'engine') {
+        return fixtureExec(file, args, options, callback);
+      }
+      if (process.env.KIRI_FIXTURE_ENGINE_ENV) {
+        appendFileSync(process.env.KIRI_FIXTURE_ENGINE_ENV,
+          JSON.stringify({ KIRI_CPUS: options.env.KIRI_CPUS, KIRI_MEMORY_MIB: options.env.KIRI_MEMORY_MIB }) + '\\n');
+      }
+      const dir = process.env.KIRI_FIXTURE_DAEMON;
+      const state = dir && path.join(dir, 'state.json');
+      const alive = () => {
+        try { process.kill(JSON.parse(readFileSync(state, 'utf8')).pid, 0); return true; } catch { return false; }
+      };
+      if (!dir || alive()) return fixtureExec(file, args, options, callback);
+      childProcess.spawn(process.env.KIRI_FIXTURE_NODE, ['daemon'], { argv0: file, cwd: dir, env: options.env, detached: true, stdio: 'ignore' }).unref();
+      const deadline = Date.now() + 5000;
+      return fixtureExec(file, args, options, (...result) => {
+        const ready = () => alive() || Date.now() > deadline ? callback(...result) : setTimeout(ready, 20);
+        ready();
+      });
+    };
+    recording[require('node:util').promisify.custom] = fixtureExec[require('node:util').promisify.custom];
+    childProcess.execFile = recording;
+  }
+`;
+// The stand-in daemon: keeps its KIRI_CPUS and KIRI_MEMORY_MIB (Kiri's defaults without them; 2 CPUs and 8 GiB here)
+// in state.json for docker info, and logs its start and SIGTERM.
+const daemonScript = `
+const { appendFileSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+const state = join(__dirname, 'state.json');
+const env = { KIRI_CPUS: process.env.KIRI_CPUS, KIRI_MEMORY_MIB: process.env.KIRI_MEMORY_MIB };
+const log = event => appendFileSync(join(__dirname, 'daemon.jsonl'), JSON.stringify({ event, pid: process.pid, ...env }) + '\\n');
+writeFileSync(state, JSON.stringify({ pid: process.pid, cpus: Number(env.KIRI_CPUS ?? 2), memoryMiB: Number(env.KIRI_MEMORY_MIB ?? 8192) }));
+log('start');
+process.on('SIGTERM', () => {
+  log('term');
+  try { if (JSON.parse(readFileSync(state, 'utf8')).pid === process.pid) rmSync(state); } catch {}
+  process.exit(0);
+});
+setInterval(() => {}, 1e9);
+`;
+// Kiri answers docker info itself: NCPU is the VM's CPUs, MemTotal the guest's, 3 % under the ceiling here. docker ps -q
+// lists the file "running". Every other command goes to the shared fixture.
+const dockerWrapper = `
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const [flag, context, command, ...rest] = process.argv.slice(2);
+const dir = process.env.KIRI_FIXTURE_DAEMON;
+if (flag === '--context' && context === 'kiri' && command === 'info') {
+  if (rest.join(' ') !== '--format {{.NCPU}} {{.MemTotal}}') process.exit(2);
+  let state;
+  try { state = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')); } catch { process.exit(1); }
+  console.log(state.cpus + ' ' + Math.floor(state.memoryMiB * 0.97) * 1048576);
+} else if (flag === '--context' && context === 'kiri' && command === 'ps' && rest.join(' ') === '-q') {
+  try { process.stdout.write(readFileSync(join(dir, 'running'), 'utf8')); } catch {}
+} else await import(pathToFileURL(process.env.KIRI_FIXTURE_REAL_DOCKER).href);
+`;
 
 async function respond(req, res) {
   serverRequests.push([req.method, req.url, req.headers.cookie]);
@@ -92,13 +161,23 @@ const retryButton = launcher => launcher.getByRole('button', { name: '重试', e
 const status = launcher => launcher.getByRole('status');
 const calls = async () => (await readFile(callsFile, 'utf8')).split('\n').filter(Boolean).map(JSON.parse);
 const runtimeEvents = async () => (await readFile(appEvents, 'utf8')).trim().split('\n').map(JSON.parse);
+const engineEnvs = async () => (await readFile(engineEnvFile, 'utf8')).trim().split('\n').map(JSON.parse);
 const stops = async () => (await calls()).filter(call => call.args[1] === 'stop');
 const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(window => window.webContents.getURL()));
+// The main process reports a window's URL before Playwright's page for that window does: wait for the page itself.
+const pageWhere = async test => {
+  await expect.poll(() => app.windows().some(window => test(window.url()))).toBe(true);
+  return app.windows().find(window => test(window.url()));
+};
+// A host window shows only once its page has loaded (index.ts present), well after its URL commits: a step that needs
+// the shown window waits for this, not for windows().
+const shownWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+  .filter(window => window.isVisible()).map(window => window.webContents.getURL()));
 const launchOptions = {
   ...(process.env.CLIENT_FIXTURE_ELECTRON ? { executablePath: process.env.CLIENT_FIXTURE_ELECTRON } : {}),
   args: [appPath, `--user-data-dir=${join(scratch, 'user-data')}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])],
   env: { ...process.env, PATH: `${scratch}:${process.env.PATH}`, KIRI_FIXTURE: config, KIRI_FIXTURE_NODE: process.execPath,
-    KIRI_FIXTURE_DOCKER: fixtureScript, KIRI_FIXTURE_APP_EVENTS: appEvents, PF_STATION_PASSWORD: 'must not inherit',
+    KIRI_FIXTURE_DOCKER: fixtureScript, KIRI_FIXTURE_APP_EVENTS: appEvents, KIRI_FIXTURE_ENGINE_ENV: engineEnvFile, PF_STATION_PASSWORD: 'must not inherit',
     ...Object.fromEntries(overrides.map(key => [key, 'fixture override'])) },
 };
 async function configure(changes = {}) {
@@ -129,6 +208,7 @@ try {
   // Simulate the packaged Apple Silicon resource location without adding any test switch to production code.
   await writeFile(join(appPath, 'fixture.cjs'), `
     ${fakeAppleRuntime}
+    ${engineEnvRecorder}
     Object.defineProperty(app, 'isPackaged', { value: true });
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     Object.defineProperty(process, 'arch', { value: 'arm64' });
@@ -206,10 +286,9 @@ try {
   assert.match(unauthorized.error, /无权启动/);
   authReady = true;
   await expect.poll(windows).toContain(`${origin}/app/`);
-  const page = app.windows().find(window => window.url() === `${origin}/app/`);
+  const page = await pageWhere(url => url === `${origin}/app/`);
   await expect(page).toHaveURL(`${origin}/app/`);
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
-    .filter(window => window.isVisible()).map(window => window.webContents.getURL()))).toEqual([`${origin}/app/`]);
+  await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   await expect(passwordPrompts(launcher)).toHaveCount(0);
   assert.ok(serverRequests.some(([method, path, value]) => method === 'POST' && path === '/api/web-auth' && value === undefined));
   assert.ok(serverRequests.some(([, path, value]) => path === '/app/' && value === cookie));
@@ -220,6 +299,11 @@ try {
   assert.deepEqual(firstLaunchEvents.map(event => event.file), ['/usr/bin/codesign', '/usr/bin/codesign', engine]);
   assert.ok(firstLaunchEvents[0].args.at(-1).includes('.install-'));
   assert.deepEqual(firstLaunchEvents[2], { file: engine, args: ['engine', 'start'], previous: 'absent' });
+  // The engine start carries this Mac's default limits (70 %, checked against the app's own numbers below).
+  const [firstEngineEnv, ...laterEngineEnvs] = await engineEnvs();
+  assert.deepEqual(laterEngineEnvs, []);
+  assert.match(firstEngineEnv.KIRI_CPUS, /^[1-9]\d*$/);
+  assert.match(firstEngineEnv.KIRI_MEMORY_MIB, /^[1-9]\d*$/);
   assert.equal(await readFile(contextState, 'utf8'), kiriEndpoint);
   assert.equal(await readFile(engineState, 'utf8'), 'running');
   const inspect = ['context', 'inspect', 'kiri', '--format', '{{.Endpoints.docker.Host}}'];
@@ -239,7 +323,8 @@ try {
     const { readdir } = await import('node:fs/promises');
     const local = window => window.evaluate(() => Object.keys(window.polyforgeLocalWorkstation ?? {}).sort());
     assert.deepEqual(await local(page),
-      ['exportData', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'revealExport', 'revealWorkspace', 'update']);
+      ['exportData', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal', 'revealExport',
+        'revealWorkspace', 'setResources', 'update']);
     assert.deepEqual(await local(launcher), []);
     const macHome = join(scratch, 'mac home');
     const kiriWorkspace = join(macHome, 'Kiri', 'polyforge-kiri-workstation', 'workspace');
@@ -344,8 +429,6 @@ try {
     await once(remote.listen(0, '127.0.0.1'), 'listening');
     const remoteOrigin = `http://127.0.0.1:${remote.address().port}`;
     try {
-      const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
-        .filter(window => window.isVisible()).map(window => window.webContents.getURL()));
       const updateMenu = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('update-local-workstation').enabled);
       const hosts = target => target.evaluate('window.polyforgeClient.workstations.list()');
       await expect.poll(updateMenu).toBe(true);
@@ -357,15 +440,15 @@ try {
         { url: `${installerOrigin}/install/polyforge-host-installer-v0.3.0-dev.21.tar.gz`, version: 'v0.3.0-dev.21' });
       const added = await page.evaluate(`window.polyforgeClient.workstations.add(${JSON.stringify({ name: '远程', origin: remoteOrigin, key: remoteKey })})`);
       assert.equal(added.ok, true);
-      await expect.poll(shown).toEqual([`${remoteOrigin}/app/`]);
-      const remotePage = app.windows().find(window => window.url() === `${remoteOrigin}/app/`);
+      await expect.poll(shownWindows).toEqual([`${remoteOrigin}/app/`]);
+      const remotePage = await pageWhere(url => url === `${remoteOrigin}/app/`);
       await expect(remotePage.getByText('远程已登录')).toBeVisible();
       assert.equal(await remotePage.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
       await expect.poll(updateMenu).toBe(false);
       assert.deepEqual(await stops(), []);
       const localLoads = serverRequests.filter(([, path]) => path === '/app/').length;
       assert.deepEqual(await remotePage.evaluate(`window.polyforgeClient.workstations.open('local')`), { ok: true });
-      await expect.poll(shown).toEqual([`${origin}/app/`]);
+      await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
       assert.equal(serverRequests.filter(([, path]) => path === '/app/').length, localLoads);
       await expect.poll(updateMenu).toBe(true);
       assert.deepEqual(await page.evaluate(`window.polyforgeClient.workstations.remove(${JSON.stringify(added.id)})`), { ok: true });
@@ -402,15 +485,13 @@ try {
   await expect(launcher.getByLabel('主机地址')).toBeHidden();
   await configure();
   await retryButton(launcher).click();
-  await expect.poll(windows).toContain(`${origin}/app/`);
+  await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 1);
   // 「连接设置」 shows the host list over the hidden local window: the local host keeps running and its row brings the
   // same window back. Closing that window stops it, as before.
   const closeLocal = () => app.evaluate(({ BrowserWindow }, origin) => {
     BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === `${origin}/app/`).close();
   }, origin);
-  const shownWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
-    .filter(window => window.isVisible()).map(window => window.webContents.getURL()));
   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('connection-settings').click());
   await expect(launcher.getByLabel('主机地址')).toBeVisible();
   await expect(localButton(launcher)).toBeEnabled();
@@ -445,7 +526,7 @@ try {
 
   await configure();
   await start(launcher);
-  await expect.poll(windows).toContain(`${origin}/app/`);
+  await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   assert.deepEqual((await runtimeEvents()).slice(-3).map(event => event.file), ['/usr/bin/codesign', '/usr/bin/codesign', engine]);
   assert.equal((await runtimeEvents()).at(-1).previous, 'running');
   assert.ok((await calls()).every(call => call.args[1] !== 'create'));
@@ -522,7 +603,7 @@ try {
   await configure();
   await writeFile(engineState, 'stopped');
   app = await electron.launch(launchOptions);
-  await expect.poll(windows).toContain(`${origin}/app/`);
+  await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   assert.equal((await readFile(passwordFile)).subarray(1).toString(), password);
   assert.equal((await runtimeEvents()).at(-1).previous, 'stopped');
   assert.equal(await readFile(engineState, 'utf8'), 'running');
@@ -535,9 +616,129 @@ try {
   await expect(launcher.getByLabel('主机地址')).toHaveValue('');
   assert.deepEqual(await stops(), []);
   await quit();
-  console.log('PASS: bundled initialization and retry, explicit connection settings, signed runtime installation, headless Kiri start and resume, Docker context safety, automatic loopback login, and cleanup');
+
+  // This Mac's Kiri limits (local-resources.ts), with a stand-in daemon that keeps its start's KIRI_CPUS and
+  // KIRI_MEMORY_MIB and a docker info that reports them. An engine left with other limits is restarted at a start only
+  // while its VM runs no container; setResources saves 0600; restartLocal stops the bundled daemon, and the next engine
+  // start gets the new values; a daemon another Kiri started is never signalled.
+  {
+    const daemonDir = join(scratch, 'kiri daemon');
+    const daemonState = join(daemonDir, 'state.json');
+    const daemonLog = async () => (await readFile(join(daemonDir, 'daemon.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+    await mkdir(daemonDir);
+    await writeFile(join(daemonDir, 'package.json'), '{"type":"commonjs"}');
+    await writeFile(join(daemonDir, 'daemon'), daemonScript);
+    const wrapper = join(scratch, 'docker-resources.mjs');
+    await writeFile(wrapper, dockerWrapper);
+    const startDaemon = async (argv0, env) => {
+      const child = spawn(process.execPath, ['daemon'], { argv0, cwd: daemonDir, env: { ...process.env, ...env }, detached: true, stdio: 'ignore' });
+      child.unref();
+      daemonPids.push(child.pid);
+      await expect.poll(async () => JSON.parse(await readFile(daemonState, 'utf8').catch(() => '{}')).pid).toBe(child.pid);
+      return child.pid;
+    };
+    const limitsOptions = { ...launchOptions, env: { ...launchOptions.env, KIRI_FIXTURE_DOCKER: wrapper,
+      KIRI_FIXTURE_REAL_DOCKER: fixtureScript, KIRI_FIXTURE_DAEMON: daemonDir } };
+    const localPage = () => pageWhere(url => url.startsWith(`${origin}/app/`));
+    const bridge = async (method, ...args) => (await localPage()).evaluate(([name, values]) => window.polyforgeLocalWorkstation[name](...values), [method, args]);
+    const shownLocal = () => expect.poll(shownWindows).toEqual([`${origin}/app/`]);
+    const reported = limits => ({ cpus: limits.cpus, memoryMiB: Math.floor(limits.memoryMiB * 0.97) });
+    const defaultEnv = env => ({ KIRI_CPUS: String(env.cpus), KIRI_MEMORY_MIB: String(env.memoryMiB) });
+
+    // An engine left with 1 CPU and 1024 MiB, and a container of the user's running in its VM: the start keeps it.
+    const stale = await startDaemon(engine, { KIRI_CPUS: '1', KIRI_MEMORY_MIB: '1024' });
+    await writeFile(join(daemonDir, 'running'), `${'c'.repeat(64)}\n`);
+    await configure();
+    const envsBefore = (await engineEnvs()).length;
+    app = await electron.launch(limitsOptions);
+    await shownLocal();
+    let resources = await bridge('resources');
+    const { machine, defaults } = resources;
+    // 70 % of the Mac in integer arithmetic, at least 1 CPU; the same values every engine start so far received.
+    assert.deepEqual(defaults, { cpus: Math.max(1, Math.floor(machine.cpus * 7 / 10)), memoryMiB: Math.floor(machine.memoryMiB * 7 / 10) });
+    assert.deepEqual(defaultEnv(defaults), firstEngineEnv);
+    assert.ok((await engineEnvs()).every(env => JSON.stringify(env) === JSON.stringify(firstEngineEnv)));
+    assert.equal((await engineEnvs()).length, envsBefore + 1);
+    assert.deepEqual(resources, { machine, defaults, saved: null,
+      range: { cpus: { min: 1, max: machine.cpus }, memoryMiB: { min: 2048, max: Math.floor(machine.memoryMiB * 9 / 10) } },
+      effective: { cpus: 1, memoryMiB: 993 }, engine: 'bundled', applied: false });
+    assert.deepEqual((await daemonLog()).map(({ event, pid }) => [event, pid]), [['start', stale]]);
+    await quit();
+
+    // With no container in its VM, the next start stops that daemon; the engine start spawns one with the defaults.
+    await rm(join(daemonDir, 'running'));
+    await configure();
+    app = await electron.launch(limitsOptions);
+    await shownLocal();
+    const afterStart = await daemonLog();
+    assert.deepEqual(afterStart.map(({ event, pid }) => [event, pid === stale]), [['start', true], ['term', true], ['start', false]]);
+    const fresh = afterStart.at(-1).pid;
+    daemonPids.push(fresh);
+    assert.deepEqual(afterStart.at(-1), { event: 'start', pid: fresh, ...firstEngineEnv });
+    assert.deepEqual((await engineEnvs()).slice(-2), [firstEngineEnv, firstEngineEnv]);
+    resources = await bridge('resources');
+    assert.deepEqual([resources.effective, resources.engine, resources.applied, resources.saved], [reported(defaults), 'bundled', true, null]);
+
+    // Only the owned local page may read, save or restart.
+    const refused = await app.evaluate(async ({ BrowserWindow }, { url, preload }) => {
+      const window = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true, contextIsolation: true } });
+      try {
+        await window.loadURL(url);
+        return await window.webContents.executeJavaScript(`Promise.all(['resources', 'setResources', 'restartLocal']
+          .map(name => window.polyforgeLocalWorkstation[name](null).then(() => 'allowed', error => error.message)))`);
+      } finally { window.destroy(); }
+    }, { url: `${origin}/app/`, preload: join(appPath, 'out/preload/local-workstation.js') });
+    assert.deepEqual(refused.map(message => /无权访问本机/.test(message)), [true, true, true]);
+
+    const saved = join(scratch, 'user-data', 'local-resources.json');
+    assert.match((await bridge('setResources', { cpus: 0, memoryMiB: 4096 })).message, /^CPU 上限需为 1–/);
+    assert.match((await bridge('setResources', { cpus: 1, memoryMiB: 1024 })).message, /^内存上限需为 2048–/);
+    await assert.rejects(stat(saved), { code: 'ENOENT' });
+    const wanted = { cpus: 1, memoryMiB: 2048 };
+    assert.notDeepEqual(wanted, defaults);
+    assert.deepEqual(await bridge('setResources', wanted), { ok: true });
+    assert.equal((await stat(saved)).mode & 0o777, 0o600);
+    resources = await bridge('resources');
+    assert.deepEqual([resources.saved, resources.effective, resources.applied], [wanted, reported(defaults), false]);
+
+    // Restart: the container stops, the bundled daemon gets SIGTERM, the engine start spawns one with the saved values,
+    // the container starts again and the page reloads, signed in.
+    const loads = serverRequests.filter(([, path]) => path === '/app/').length;
+    assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 1);
+    void localPage().then(local => local.evaluate(() => window.polyforgeLocalWorkstation.restartLocal())).catch(() => {});
+    await expect.poll(async () => (await daemonLog()).at(-1)).toMatchObject({ event: 'start', KIRI_CPUS: '1', KIRI_MEMORY_MIB: '2048' });
+    await expect.poll(() => serverRequests.filter(([, path]) => path === '/app/').length).toBeGreaterThan(loads);
+    const afterRestart = await daemonLog();
+    daemonPids.push(afterRestart.at(-1).pid);
+    assert.deepEqual(afterRestart.slice(-2).map(({ event, pid }) => [event, pid === fresh]), [['term', true], ['start', false]]);
+    assert.deepEqual((await engineEnvs()).at(-1), { KIRI_CPUS: '1', KIRI_MEMORY_MIB: '2048' });
+    assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+    assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 2);
+    await expect.poll(() => bridge('resources').then(value => [value.effective, value.applied], () => undefined))
+      .toEqual([reported(wanted), true]);
+
+    // The user's own Kiri runs the engine now: restartLocal stops nothing and says so.
+    process.kill(afterRestart.at(-1).pid, 'SIGTERM');
+    await expect.poll(async () => (await daemonLog()).at(-1).event).toBe('term');
+    const theirs = await startDaemon('/Applications/Kiri.app/Contents/MacOS/kiri', {});
+    resources = await bridge('resources');
+    assert.deepEqual([resources.engine, resources.effective, resources.applied], ['other', { cpus: 2, memoryMiB: 7946 }, false]);
+    const other = await bridge('restartLocal');
+    assert.equal(other.ok, false);
+    assert.equal(other.engine, 'other');
+    assert.match(other.message, /你自己安装的 Kiri/);
+    assert.deepEqual((await stops()).length, 1);
+    assert.deepEqual((await daemonLog()).at(-1), { event: 'start', pid: theirs });
+    process.kill(theirs, 0);
+    await quit();
+    process.kill(theirs, 'SIGTERM');
+  }
+  console.log('PASS: bundled initialization and retry, explicit connection settings, signed runtime installation, headless Kiri start and resume, Docker context safety, automatic loopback login, Kiri limits and engine restart, and cleanup');
 } finally {
   await app?.close();
+  for (const pid of daemonPids) {
+    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
   for (const server of [loopback, wrongPort]) {
     server.closeAllConnections();
     server.close();

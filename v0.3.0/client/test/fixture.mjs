@@ -36,14 +36,160 @@ function fixtureWorkspaces(options = {}) {
     // The next N pf init runs fail with this text.
     initFailures: options.initFailures ?? 0,
     initError: options.initError ?? 'pf: init: open /fixture/x/AGENTS.md: permission denied',
+    // Deleted workspaces `{ path, name }`: their sessions are read-only history (workspaces.ts deletedAt).
+    deleted: structuredClone(options.deleted ?? []),
+    // Why a workspace cannot be deleted now, by path (the plan's blockers: a work item, a live capsule, a running session).
+    deleteBlockers: options.deleteBlockers ?? {},
   };
 }
 const insideOf = (path, parent) => path === parent || path.startsWith(`${parent}/`);
 
+// 设置 → Polyforge → 项目 (workstation/service/projects.ts): each Cell's AIHub as the host answers it after pf's
+// `whoami`, `projects list|get|create`, `projects members add|set-role|remove` and `users search`. AIHub's rules hold:
+// an admin or the project's maintainer manages members, only humans are searched, a human with an unscoped key creates
+// and becomes maintainer, and no write leaves a project that had a maintainer without one. `reset({ projects })`
+// takes `{ users, cells }`; a cell is `{ profile, state, server, me, old?, scope?, projects: [{ name, description?,
+// status?, members: [[userId, role]] }] }`, `old` an AIHub without project management.
+const projectUsers = [
+  { id: 'usr_me', name: '张三', type: 'human', admin: false }, { id: 'usr_li', name: '李四', type: 'human' },
+  { id: 'usr_li2', name: '李四', type: 'human' }, { id: 'usr_wang', name: '王五', type: 'human' },
+  { id: 'usr_zhao', name: '赵六', type: 'human' }, { id: 'usr_bot', name: 'build-bot', type: 'machine' },
+  { id: 'usr_root', name: '管理员', type: 'human', admin: true },
+];
+const projectCells = [{ profile: 'default', state: 'serving', server: 'https://hub.example.test', me: 'usr_me', projects: [
+  { name: 'polyforge', description: '主仓库', members: [['usr_me', 'maintainer'], ['usr_li', 'writer'], ['usr_bot', 'writer']] },
+  { name: 'workbench', members: [['usr_wang', 'maintainer'], ['usr_me', 'writer'], ['usr_zhao', 'viewer']] },
+] }];
+const projectText = {
+  unsupported: 'AIHub 版本过旧，不支持项目管理。', lastMaintainer: '项目至少要保留一名维护者。',
+  manage: '只有项目维护者或管理员能管理成员。', inactive: '此 AIHub 当前未运行，无法读取项目。',
+};
+
+function createProjectsHub(options = {}) {
+  const users = structuredClone(options.users ?? projectUsers);
+  const cells = structuredClone(options.cells ?? projectCells).map(cell => ({ ...cell, projects: (cell.projects ?? []).map(project => ({
+    id: `prj_${project.name}`, description: '', status: 'active', ...project,
+    members: project.members.map(([id, role]) => ({ id, role })) })) }));
+  let failure; // the next write's refusal, set through /__fixture/projects
+  const send = (response, value, status = 200) => {
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(value));
+    return true;
+  };
+  const user = id => users.find(row => row.id === id);
+  const meOf = cell => {
+    const row = user(cell.me);
+    return { id: row.id, displayName: row.name, kind: row.type, admin: Boolean(row.admin), ...(cell.scope ? { projectScope: cell.scope } : {}) };
+  };
+  const roleOf = (cell, project) => project.members.find(member => member.id === cell.me)?.role ?? null;
+  const manages = (cell, project) => !cell.old && (meOf(cell).admin && (!cell.scope || cell.scope === project.id) || roleOf(cell, project) === 'maintainer');
+  const visible = cell => cell.projects.filter(project => (!cell.scope || cell.scope === project.id) && (meOf(cell).admin || roleOf(cell, project)));
+  const row = (cell, project) => ({ id: project.id, name: project.name, status: project.status,
+    ...(project.description ? { description: project.description } : {}), myRole: cell.old ? null : roleOf(cell, project),
+    memberCount: project.members.length, canManage: manages(cell, project) });
+  const unsupported = { reason: 'unsupported', error: projectText.unsupported, code: 'HTTP-404', detail: 'HTTP-404: 404 page not found' };
+  const detail = (cell, project) => ({ profile: cell.profile, project: row(cell, project), members: project.members.map(member => ({
+    id: member.id, displayName: cell.old ? member.id : user(member.id)?.name ?? member.id, kind: cell.old ? 'unknown' : user(member.id)?.type ?? 'human',
+    role: member.role, me: !cell.old && member.id === cell.me })), ...(cell.old ? { issue: unsupported } : {}) });
+  const refuse = (response, status, error, extra = {}) => send(response, { error, ...extra, ok: false, outcome: 'refused' }, status);
+
+  function list() {
+    return { cells: cells.map(cell => {
+      const base = { profile: cell.profile, state: cell.state, ...(cell.server ? { server: cell.server } : {}) };
+      if (cell.state !== 'serving' && cell.state !== 'degraded') {
+        return { ...base, canCreate: false, createBlock: projectText.inactive, issue: { reason: 'inactive', error: projectText.inactive } };
+      }
+      if (cell.old) {
+        const admin = user(cell.me).admin;
+        return { ...base, canCreate: false, createBlock: projectText.unsupported, issue: unsupported,
+          ...(admin ? { projects: cell.projects.map(project => row(cell, project)) } : {}) };
+      }
+      const me = meOf(cell);
+      const block = me.kind === 'machine' ? '机器账号不能新建项目。' : cell.scope ? '此 AIHub 连接的密钥只限一个项目，不能新建项目。' : undefined;
+      const projects = visible(cell).map(project => row(cell, project))
+        .sort((a, b) => a.status === b.status ? a.name.localeCompare(b.name) : a.status === 'active' ? -1 : 1);
+      return { ...base, me, canCreate: !block, ...(block ? { createBlock: block } : {}), projects };
+    }) };
+  }
+
+  function route(request, response, method, pathname, searchParams, input) {
+    const cell = cells.find(item => item.profile === (method === 'POST' ? input?.profile : searchParams.get('profile')));
+    if (pathname === '/api/settings/projects' && method === 'GET') return send(response, list());
+    if (pathname === '/api/settings/projects/detail' && method === 'GET') {
+      const project = cell && (cell.old && user(cell.me).admin ? cell.projects : visible(cell)).find(item => item.name === searchParams.get('project'));
+      if (!project) return send(response, { error: '项目不存在，或你已不是该项目的成员。', code: 'CORE-404', detail: 'CORE-404: project not found' }, 404);
+      return send(response, detail(cell, project));
+    }
+    if (pathname === '/api/settings/projects/users' && method === 'GET') {
+      if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
+      if (cell.old) return send(response, { error: projectText.unsupported, unsupported: true }, 501);
+      if (!meOf(cell).admin && !cell.projects.some(project => roleOf(cell, project) === 'maintainer')) {
+        return send(response, { error: '只有项目维护者或管理员能搜索用户。', code: 'AUTH-403' }, 403);
+      }
+      const q = (searchParams.get('q') ?? '').trim().replace(/^-+/, '').trim().toLowerCase();
+      if (!q) return send(response, { error: '请输入 1–64 个字符的显示名。' }, 400);
+      const found = users.filter(row => row.type === 'human' && row.name.toLowerCase().includes(q))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      return send(response, { users: found.slice(0, 20).map(row => ({ id: row.id, displayName: row.name })), total: found.length });
+    }
+    if (pathname !== '/api/settings/projects' || method !== 'POST') return send(response, { error: 'Unsupported fixture projects endpoint' }, 404);
+    const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
+    if (request.headers.origin !== own) return refuse(response, 403, '请求须来自本主机页面。');
+    if (!cell) return refuse(response, 400, '请指定有效的 AIHub。');
+    if (failure) {
+      const { status, ...body } = failure;
+      failure = undefined;
+      return refuse(response, status, body.error, body);
+    }
+    if (input.action === 'create') {
+      if (cell.old || !cell.me || meOf(cell).kind === 'machine' || cell.scope) {
+        return refuse(response, 403, '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。', { code: 'AUTH-403' });
+      }
+      if (!/^[a-z0-9][a-z0-9-_]{0,39}$/.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
+      if (cell.projects.some(project => project.name === input.name)) {
+        return refuse(response, 409, '项目名已被占用，请换一个名称。', { code: 'CORE-409', detail: `CORE-409: project ${input.name} already exists` });
+      }
+      const project = { id: `prj_${input.name}`, name: input.name, description: input.description ?? '', status: 'active',
+        members: [{ id: cell.me, role: 'maintainer' }] };
+      cell.projects.push(project);
+      return send(response, { ok: true, detail: detail(cell, project) });
+    }
+    const project = visible(cell).find(item => item.name === input.project);
+    if (!project) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
+    if (!manages(cell, project)) return refuse(response, 403, projectText.manage, { code: 'AUTH-403', detail: 'AUTH-403: managing members needs the project maintainer role or admin' });
+    if (!user(input.user)) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
+    const members = structuredClone(project.members);
+    const existing = members.find(member => member.id === input.user);
+    if (input.action === 'member-add' || input.action === 'member-role') {
+      if (input.action === 'member-role' && !existing) return refuse(response, 409, '该用户已不是此项目的成员，请刷新后重试。');
+      if (existing) existing.role = input.role;
+      else members.push({ id: input.user, role: input.role });
+    } else if (input.action === 'member-remove') members.splice(members.indexOf(existing), existing ? 1 : 0);
+    else return refuse(response, 400, '不支持的项目操作。');
+    const maintainers = rows => rows.filter(member => member.role === 'maintainer').length;
+    if (maintainers(project.members) > 0 && maintainers(members) === 0) {
+      return refuse(response, 409, projectText.lastMaintainer, { code: 'CORE-409', reason: 'LAST_MAINTAINER',
+        detail: `CORE-409: project "${project.name}" would be left without a maintainer: make another member maintainer first` });
+    }
+    project.members = members;
+    return send(response, { ok: true, detail: detail(cell, project) });
+  }
+
+  /** Changes AIHub behind the page's back: `{ profile, project, members }` replaces a project's members; `{ fail }` refuses the next write. */
+  function mutate(input) {
+    if (input.fail) failure = input.fail;
+    const project = cells.find(cell => cell.profile === input.profile)?.projects.find(item => item.name === input.project);
+    if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
+  }
+  return { route, mutate };
+}
+
 export function createFixture({ tls, assets } = {}) {
   const makeServer = tls ? listener => httpsServer(tls, listener) : httpServer;
+  let projectsHub; // 设置 → 项目 (createProjectsHub)
   let rows, streams, calls, next, claude, reject, eventFailures, offline, losePrompt, loseAnswer;
-  let job, jobQuestion, jobMode, harnesses, clientState, spaces, stationIssue, deleteRefusals;
+  let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
+  let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   function reset(options = {}) {
     for (const page of streams?.values() ?? []) page.response.end();
     eventFailures = 0;
@@ -56,6 +202,7 @@ export function createFixture({ tls, assets } = {}) {
     for (const row of options.sessions ?? []) rows.set(row.id, { ...row, context: [user(row.name)], running: false });
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
     spaces = fixtureWorkspaces(options.workspaces);
+    projectsHub = createProjectsHub(options.projects);
     // The workstation's failed start precondition, as GET /api/sessions reports it.
     stationIssue = options.stationIssue;
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
@@ -70,9 +217,13 @@ export function createFixture({ tls, assets } = {}) {
       const initial = options.harnesses[id];
       return [id, typeof initial === 'object' ? { id, ...initial } : { id, state: initial ?? 'missing' }];
     }));
+    // The host's npm registry for the harnesses (GET/POST /api/harnesses `registry`): npmmirror unless a test says.
+    harnessRegistry = options.harnessRegistry ?? { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
     reject = options.reject ?? false;
     // How many session deletes the workstation refuses before it accepts one (DELETE /api/sessions/<id>).
     deleteRefusals = options.deleteRefusals ?? 0;
+    // Pi background work by `<session>:<taskId>` (`/__fixture/background`): its task, log and sub-agent session.
+    background = new Map();
     // The page's saved UI state, like the workstation's client-state.json; `clientState` seeds it.
     clientState = structuredClone(options.clientState ?? {});
     losePrompt = options.losePrompt ?? false;
@@ -82,6 +233,7 @@ export function createFixture({ tls, assets } = {}) {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'needs_input',
     };
     jobQuestion = { id: 'ask-1', step: 'build', question: '请确认下一步。', askedAt: '2026-11-29T12:00:00Z' };
+    workItemPage = options.workItemPage ?? 50;
   }
   reset();
 
@@ -175,6 +327,10 @@ export function createFixture({ tls, assets } = {}) {
   }
 
   const matchSpace = cwd => spaces.list.filter(item => insideOf(cwd, item.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path;
+  // Like the workstation (workspaces.ts deletedAt): outside every registered workspace, the deleted one cwd lay in.
+  const deletedAt = cwd => matchSpace(cwd) ? undefined
+    : spaces.deleted.filter(item => insideOf(cwd, item.path)).sort((a, b) => b.path.length - a.path.length)[0]?.name;
+  const disabledAt = cwd => Boolean(spaces.list.find(item => item.path === matchSpace(cwd))?.disabled);
   function index() {
     return { root: workspaceRoot, hostRoot: spaces.hostRoot, workspaces: spaces.list, unregistered: spaces.unregistered, cells: spaces.cells,
       ...(spaces.unavailable ? { unavailable: spaces.unavailable } : {}) };
@@ -186,6 +342,14 @@ export function createFixture({ tls, assets } = {}) {
     }
     return { ok: true, profile, notesFile: 'AGENTS.md', memoryPolicy: profile ? 'inserted' : 'unmapped' };
   }
+  // Like the workstation (workspaces.ts conflictsOf): the projects Cell `profile` maps to a directory other than `path`.
+  function conflictsOf(path, profile, projects) {
+    return [...spaces.list.flatMap(item => item.bindings.map(row => ({ ...row, path: item.path, name: item.name }))),
+      ...spaces.unregistered.map(row => ({ ...row, name: null }))]
+      .filter(row => row.profile === profile && row.path !== path)
+      .flatMap(row => row.projects.filter(project => projects.includes(project)).map(project => ({ profile, project, path: row.path, name: row.name })));
+  }
+  const conflictText = ({ profile, project, path, name }) => `项目 ${project} 已绑定到工作空间 ${name ?? path}（AIHub ${profile}）。`;
   // The workspace routes of wave2-plan-v2 §2, on fixture state.
   function workspaceRoute(response, method, pathname, searchParams, input) {
     // A directory exists when it, or one below it, is listed or registered.
@@ -226,7 +390,9 @@ export function createFixture({ tls, assets } = {}) {
         if (cell?.state !== 'serving' && cell?.state !== 'degraded') return [`AIHub ${profile} 当前不可写。`];
         if (cell.unreadable) return [`当前无法读取 AIHub ${profile} 的配置。`];
         const missing = projects.filter(project => !spaces.known.has(project));
-        return missing.length ? [`无法通过 AIHub ${profile} 读取项目 ${missing.join('、')}。`] : [];
+        // Like pf: a project maps to one directory per Cell.
+        return [...conflictsOf(path, profile, projects).map(conflictText),
+          ...missing.length ? [`无法通过 AIHub ${profile} 读取项目 ${missing.join('、')}。`] : []];
       });
       if (problems.length) return json(response, { error: [...problems, '未做任何更改。'].join('\n') }, 422);
       if (create) spaces.directories.add(path);
@@ -247,25 +413,38 @@ export function createFixture({ tls, assets } = {}) {
     if (pathname === '/api/workspaces' && method === 'PATCH') {
       const workspace = registered(input?.path);
       if (!workspace) return json(response, { error: 'Workspace not found.' }, 404);
+      // 停用 / 启用: the registry only.
+      if (typeof input.disabled === 'boolean') {
+        if (input.disabled) workspace.disabled = true;
+        else delete workspace.disabled;
+        return json(response, index());
+      }
       if (typeof input.name !== 'string' || !input.name.trim()) return json(response, { error: 'Invalid name.' }, 400);
       workspace.name = input.name;
       return json(response, index());
     }
-    if (pathname === '/api/workspaces' && method === 'DELETE') {
-      const workspace = registered(searchParams.get('path'));
-      if (!workspace) return json(response, { error: 'Workspace not found.' }, 404);
-      if (workspace.bindings.length) {
-        // Like the workstation: a Cell whose only workspace this is is named up front (workspaces.ts lastMapping).
-        const only = workspace.bindings.map(item => item.profile).filter(profile =>
-          [...spaces.list.flatMap(item => item.bindings), ...spaces.unregistered].filter(row => row.profile === profile).length === 1);
-        return json(response, { error: only.length ? only.map(profile => profile === 'default'
-          ? '这是 AIHub default 唯一的工作空间，请先为它绑定其他工作空间。'
-          : `这是 AIHub ${profile} 唯一的工作空间，请先为它绑定其他工作空间，或移除该 AIHub。`).join('\n')
-          : `AIHub ${workspace.bindings.map(item => item.profile).join('、')} 仍映射此目录，请先清空其项目再移除。`,
-        profiles: workspace.bindings.map(item => item.profile) }, 409);
+    // Like the workstation (workspaces.ts planDelete / hardDelete).
+    if (pathname === '/api/workspaces/delete') {
+      const path = method === 'GET' ? searchParams.get('path') : input?.path;
+      const workspace = registered(path);
+      if (!workspace) return json(response, { error: '未登记的工作空间。' }, 404);
+      const bindings = workspace.bindings.map(({ profile, projects }) => ({ profile, projects }));
+      const expect = Object.fromEntries(bindings.map(({ profile }) => [profile, spaces.cells.find(cell => cell.profile === profile)?.configHash]));
+      const blockers = spaces.deleteBlockers[workspace.path] ?? [];
+      const sessions = [...rows.values()].filter(row => insideOf(row.cwd, workspace.path)).length;
+      if (method === 'GET') return json(response, { path: workspace.path, name: workspace.name, bindings, expect, sessions, capsules: 0, blockers });
+      if (method !== 'POST') return json(response, { error: 'Method not allowed.' }, 405);
+      if (input.confirmName !== workspace.name) return json(response, { error: '输入的名称与工作空间名称不一致，未删除。' }, 400);
+      if (blockers.length) return json(response, { error: blockers.join('\n'), blockers }, 409);
+      for (const { profile } of bindings) {
+        const cell = spaces.cells.find(item => item.profile === profile);
+        if (input.expect?.[profile] !== cell.configHash) return json(response, { error: `AIHub ${profile} 的配置已变，请刷新后重试。`, code: 'CORE-409' }, 409);
+        cell.configHash = `${cell.configHash}+`;
       }
       spaces.list = spaces.list.filter(item => item !== workspace);
-      return json(response, { removed: true });
+      for (const dir of [...spaces.directories]) if (insideOf(dir, workspace.path)) spaces.directories.delete(dir);
+      spaces.deleted = [...spaces.deleted.filter(item => item.path !== workspace.path), { path: workspace.path, name: workspace.name }];
+      return json(response, { deleted: true, sessions });
     }
     if (pathname === '/api/workspaces/init' && method === 'POST') {
       if (!registered(input?.path)) return json(response, { error: 'Workspace not found.' }, 404);
@@ -278,26 +457,33 @@ export function createFixture({ tls, assets } = {}) {
       return json(response, Array.isArray(candidates) ? { candidates } : { candidates: null, reason: candidates?.reason ?? 'unavailable' });
     }
     if (pathname === '/api/workspaces/binding' && method === 'PUT') {
-      const { path, profile, projects, expectHash } = input ?? {};
+      const { path, profile, projects, expectHash, release = [] } = input ?? {};
       const workspace = registered(path);
       const cell = spaces.cells.find(item => item.profile === profile);
       if (!workspace || !cell) return json(response, { error: 'Workspace or Cell not found.' }, 404);
+      // Like the workstation: a project the Cell maps elsewhere is refused unless the request releases that directory.
+      const conflicts = conflictsOf(path, profile, projects);
+      const held = conflicts.filter(item => !release.includes(item.path));
+      if (held.length) return json(response, { error: held.map(conflictText).join('\n'), conflicts: held }, 409);
       const checks = projects.map(name => ({ name, ok: spaces.known.has(name) }));
       if (checks.some(item => !item.ok)) return json(response, { error: 'AIHub 中找不到部分项目。', projects: checks }, 422);
       if (expectHash !== cell.configHash) {
         return json(response, { error: 'config: the config file changed since it was read (CORE-409)', code: 'CORE-409', source: 'pf' }, 409);
       }
-      // Like the workstation: pf keeps at least one workspace per Cell (workstation/service/workspaces.ts lastMapping).
-      const mappings = [...spaces.list.flatMap(item => item.bindings.map(row => ({ ...row, path: item.path }))), ...spaces.unregistered]
-        .filter(row => row.profile === profile);
-      if (!projects.length && mappings.length === 1 && mappings[0].path === path) {
-        return json(response, { error: profile === 'default'
-          ? '这是 AIHub default 唯一的工作空间，请先为它绑定其他工作空间。'
-          : `这是 AIHub ${profile} 唯一的工作空间，请先为它绑定其他工作空间，或移除该 AIHub。`, cell: profile }, 409);
+      // Each released directory gives the projects up first (a Cell may end up with no mapping: unbound).
+      for (const at of new Set(conflicts.map(item => item.path))) {
+        for (const owner of [registered(at), ...spaces.unregistered.filter(row => row.path === at)]) {
+          if (!owner) continue;
+          if (owner.bindings) {
+            owner.bindings = owner.bindings.map(row => row.profile === profile ? { ...row, projects: row.projects.filter(name => !projects.includes(name)) } : row)
+              .filter(row => row.projects.length);
+          } else if (owner.profile === profile) owner.projects = owner.projects.filter(name => !projects.includes(name));
+        }
+        spaces.unregistered = spaces.unregistered.filter(row => row.projects.length);
       }
       cell.configHash = `${cell.configHash}+`;
       workspace.bindings = [...workspace.bindings.filter(item => item.profile !== profile), ...(projects.length ? [{ profile, projects }] : [])];
-      return json(response, { workspace, init: init(profile) });
+      return json(response, { workspace, init: projects.length ? init(profile) : null, configHash: cell.configHash });
     }
     return json(response, { error: 'Unsupported fixture workspace endpoint' }, 404);
   }
@@ -319,12 +505,17 @@ export function createFixture({ tls, assets } = {}) {
           row.state = 'ready';
           row.updateStatus = input.error ? 'failed' : row.version === input.version ? 'up-to-date' : 'updated';
           row.error = input.error;
+          // `detail`: what the host reports beside the reason (harnesses.ts: the step, its error, npm's output).
+          row.detail = input.detail;
+          delete row.startedAt;
           if (!input.error) row.version = input.version;
           return json(response, { ok: true });
         }
         if (row?.state !== 'installing') return json(response, { error: 'Fixture harness is not installing' }, 409);
         row.state = input.error ? 'failed' : 'ready';
         row.error = input.error;
+        row.detail = input.detail;
+        delete row.startedAt;
         row.version = input.error ? undefined : '0.1.0-fixture';
         return json(response, { ok: true });
       }
@@ -359,14 +550,38 @@ export function createFixture({ tls, assets } = {}) {
           rows.get(input.id).contextUsage = { usedTokens, contextWindow };
           rows.get(input.id).usageStats = stats;
         }
+        // `history`: a row the host recorded with no live event of its own (a Pi wake-up's notice row), stored first.
+        if (input.history) rows.get(input.id).context.push(input.history);
+        // A turn the host starts by itself (a wake-up) runs until /__fixture/release, as a prompt's does.
+        if (input.event?.type === 'agent_start') rows.get(input.id).running = true;
         emit(input.id, input.event);
         return json(response, { ok: true });
+      }
+      // A host-wide frame, like event-stream.ts's broadcast: every open page stream gets the body, outside any channel.
+      if (pathname === '/__fixture/broadcast' && method === 'POST') {
+        for (const page of streams.values()) event(page.response, input);
+        return json(response, { ok: true, streams: streams.size });
       }
       if (pathname === '/__fixture/drop' && method === 'POST') {
         eventFailures = input?.failures ?? 0;
         if (input?.missedText) rows.get(input.id).context.push(assistant(input.missedText));
         // A dropped connection: every page stream watching the session ends, with all its channels.
         for (const { page } of watchers(input?.id)) page.response.end();
+        return json(response, { ok: true });
+      }
+      // Seeds Pi background work: `task` (a background_task event's fields, emitted now), `log` (appended), `transcript`
+      // (`{ subagentType, messages }` in the history's projection).
+      if (pathname === '/__fixture/background' && method === 'POST') {
+        if (!rows.has(input?.id) || typeof input.task?.taskId !== 'string') return json(response, { error: 'Fixture task not found' }, 404);
+        const slot = `${input.id}:${input.task.taskId}`;
+        const item = background.get(slot) ?? { log: Buffer.alloc(0) };
+        background.set(slot, { ...item, task: input.task, log: Buffer.concat([item.log, Buffer.from(input.log ?? '')]),
+          ...(input.transcript ? { transcript: input.transcript } : {}) });
+        emit(input.id, { type: 'background_task', ...input.task });
+        return json(response, { ok: true });
+      }
+      if (pathname === '/__fixture/projects' && method === 'POST') {
+        projectsHub.mutate(input ?? {});
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/outage' && method === 'POST') {
@@ -403,8 +618,26 @@ export function createFixture({ tls, assets } = {}) {
           return json(response, { state: clientState });
         }
         if (pathname === '/api/harnesses' && harnesses) {
-          const snapshot = () => ({ harnesses: [...harnesses.values()] });
+          const snapshot = () => ({ harnesses: [...harnesses.values()], registry: harnessRegistry });
           if (method === 'GET') return json(response, snapshot());
+          // `{registry}`: the host's npm registry, as harnesses.ts registryUrl takes it (https, no credentials, root with `/`).
+          if (method === 'POST' && input && Object.hasOwn(input, 'registry')) {
+            const named = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' };
+            let url = named[input.registry];
+            if (!url) {
+              try {
+                const parsed = new URL(String(input.registry).trim());
+                if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) {
+                  parsed.search = parsed.hash = '';
+                  parsed.pathname = parsed.pathname.replace(/\/*$/, '/');
+                  url = parsed.href;
+                }
+              } catch { /* not an address */ }
+            }
+            if (!url) return json(response, { error: '请填写 https 开头的 npm 源地址（不含用户名和密码）。' }, 400);
+            harnessRegistry = { choice: url === named.npmmirror ? 'npmmirror' : url === named.npmjs ? 'npmjs' : 'custom', url };
+            return json(response, snapshot());
+          }
           if (method === 'POST') {
             const row = harnesses.get(input?.harness);
             if (!row) return json(response, { error: 'Unknown fixture harness' }, 400);
@@ -412,11 +645,13 @@ export function createFixture({ tls, assets } = {}) {
               if (row.state !== 'ready') return json(response, { error: 'Fixture harness is not ready' }, 409);
               row.state = 'installing';
               row.updateStatus = 'updating';
+              row.startedAt = Date.now();
               delete row.error;
               return json(response, snapshot(), 202);
             }
             if (row.state === 'ready') return json(response, snapshot());
             row.state = 'installing';
+            row.startedAt = Date.now();
             delete row.updateStatus;
             delete row.error;
             return json(response, snapshot(), 202);
@@ -446,6 +681,9 @@ export function createFixture({ tls, assets } = {}) {
             kind: 'reply', askAt, at: '2026-11-29T12:01:00Z', delivered: true, step: 'build',
           } });
         }
+        if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
+          return projectsHub.route(request, response, method, pathname, searchParams, input);
+        }
         if (pathname === '/api/workspaces' || pathname.startsWith('/api/workspaces/')) {
           return workspaceRoute(response, method, pathname, searchParams, input);
         }
@@ -456,7 +694,7 @@ export function createFixture({ tls, assets } = {}) {
           const workspace = spaces.list.find(item => item.path === searchParams.get('workspace'));
           if (!workspace) return json(response, { error: 'Workspace not registered.' }, 404);
           const pairs = workspace.bindings.flatMap(({ profile, projects }) => projects.map(project => ({ profile, project })))
-            .filter(pair => [...searchParams].every(([key, value]) => key === 'workspace' || key === 'q' || pair[key] === value));
+            .filter(pair => [...searchParams].every(([key, value]) => ['workspace', 'q', 'status', 'cursor'].includes(key) || pair[key] === value));
           const memory = ({ project }) => ({ id: `mem_${project}`, title: `${project} 的发布约定`, project, type: 'doc.decision',
             updatedAt: '2026-11-29T12:00:00Z' });
           if (memoryId) {
@@ -465,8 +703,17 @@ export function createFixture({ tls, assets } = {}) {
           }
           if (pathname === '/api/polyforge/tasks') return json(response, { tasks: [], pairs });
           if (pathname === '/api/memory') return json(response, { items: pairs.map(memory) });
-          return json(response, { pairs, items: pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`, slug: `${project}#${at + 10}`,
-            project, profile, goal: `检查 ${project} 的发布说明`, status: 'queued' })) });
+          // The host's paged summary list (work-items.ts, polyforge#286): one queued work item per pair, newest first, in
+          // the views that hold a queued one (进行中 by default, 排队中, 全部); `cursor` continues after a page's
+          // `nextCursor`, `workItemPage` rows a page.
+          const view = searchParams.get('status') ?? 'active';
+          const listed = ['active', 'queued', 'all'].includes(view) ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
+            slug: `${project}#${at + 10}`, project, profile, goal: `检查 ${project} 的发布说明`, status: 'queued',
+            createdAt: new Date(Date.parse('2026-11-29T12:00:00Z') - at * 60_000).toISOString() })) : [];
+          const size = workItemPage;
+          const from = Number(searchParams.get('cursor')?.slice(1) ?? 0);
+          return json(response, { pairs, items: listed.slice(from, from + size),
+            ...(from + size < listed.length ? { nextCursor: `p${from + size}` } : {}) });
         }
         if (pathname === '/api/claude') return claude === 'unknown'
           ? json(response, { error: 'No capability probe' }, 404) : json(response, { available: claude });
@@ -474,7 +721,8 @@ export function createFixture({ tls, assets } = {}) {
           return json(response, {
             sessions: [...rows.values()].filter(row => row.context.length || row.harness === 'claude')
               .map(({ id, cwd, name, context, harness, modified }) => ({ id, cwd, name, harness, firstMessage: context[0]?.content[0].text,
-                workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}) })),
+                workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
+                ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
             ...(stationIssue ? { stationIssue } : {}),
             runningSessionIds: [...rows.values()].filter(row => row.running).map(row => row.id),
@@ -482,12 +730,39 @@ export function createFixture({ tls, assets } = {}) {
           });
         }
         if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && ['claude', 'pi'].includes(input.harness)) {
+          if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);
           if (harnesses && harnesses.get(input.harness).state !== 'ready') return json(response, { error: 'Fixture harness is not ready' }, 409);
           const id = `fixture-${++next}`;
           rows.set(id, { id, harness: input.harness, cwd: input.cwd, context: [], running: false });
           return json(response, { success: true, sessionId: id, ...(input.harness === 'claude' ? { harness: 'claude' } : {}) });
         }
         if (streamRoute(response, method, pathname, input)) return;
+        // The host's routes for Pi background work (pi-extensions/PROTOCOL.md §7): a log excerpt like `bg_output` (at most
+        // `maxBytes`, the tail or the bytes before `before`, from a character boundary), a stop, a sub-agent's session.
+        const [, owner, taskId, part] = /^\/api\/sessions\/([^/]+)\/background\/([^/]+)\/(output|stop|transcript)$/.exec(pathname) ?? [];
+        if (part) {
+          const item = background.get(`${owner}:${taskId}`);
+          if (!item) return json(response, { ok: false, outcome: 'refused', error: '主机上没有这项后台工作。' }, 404);
+          if (part === 'output' && method === 'GET') {
+            const total = item.log.length;
+            const end = searchParams.has('before') ? Math.min(Number(searchParams.get('before')), total) : total;
+            let start = Math.max(0, end - Math.min(Number(searchParams.get('maxBytes') ?? 8192), 8192));
+            while (start < end && (item.log[start] & 0xc0) === 0x80) start++;
+            return json(response, { text: item.log.subarray(start, end).toString('utf8'), startByte: start, endByte: end, totalBytes: total,
+              logPath: `/fixture/.pi/agent/polyforge/bg-tasks/${owner}/${taskId}/log`, truncated: start > 0, tail: true });
+          }
+          if (part === 'stop' && method === 'POST') {
+            if (item.task.status !== 'running') return json(response, { ok: false, outcome: 'refused', error: '任务已结束。' }, 409);
+            item.task = { ...item.task, status: 'stopped' };
+            emit(owner, { type: 'background_task', ...item.task });
+            return json(response, { ok: true });
+          }
+          if (part === 'transcript' && method === 'GET' && item.transcript) {
+            return json(response, { agentId: taskId, subagentType: item.transcript.subagentType,
+              context: { messages: item.transcript.messages, hasMore: false } });
+          }
+          return json(response, { error: 'Unsupported fixture background endpoint' }, 404);
+        }
         const [, family, id, resource] = /^\/api\/(agent|sessions)\/([^/]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
         const row = rows.get(id);
         if (family === 'sessions' && !resource && method === 'DELETE') {
@@ -499,7 +774,8 @@ export function createFixture({ tls, assets } = {}) {
             return refuse(409, '会话正在运行，不能删除。');
           }
           if (row.running || row.awaiting) return refuse(409, '会话正在运行，不能删除。');
-          if (row.context.length) return refuse(409, '会话已有消息，不能删除。');
+          // A deleted workspace's session is read-only history: it may go with its messages.
+          if (row.context.length && !deletedAt(row.cwd)) return refuse(409, '会话已有消息，不能删除。');
           rows.delete(id);
           for (const { page, name } of watchers(id)) {
             page.channels.delete(name);
@@ -534,6 +810,9 @@ export function createFixture({ tls, assets } = {}) {
             emit(id, { type: 'extension_ui_closed', id: input.id });
           }
           return json(response, { success: true, data: null });
+        }
+        if (input?.type === 'prompt' && deletedAt(row.cwd)) {
+          return json(response, { error: '工作空间已删除，此会话只读：可以查看、复制，或另起新会话继续。', accepted: false }, 409);
         }
         if (input?.type === 'prompt' && typeof input.message === 'string') {
           if (reject) return json(response, { accepted: false, error: 'Fixture rejected prompt' }, 400);

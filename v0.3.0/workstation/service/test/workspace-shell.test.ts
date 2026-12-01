@@ -220,12 +220,17 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   const f = await fixture(t);
   const owner = await f.login();
   const names = ['PF_STATION_PASSWORD', 'ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'OPENAI_API_KEY', 'SSH_AUTH_SOCK'];
-  const original = names.map(name => process.env[name]);
+  // pf's configuration reaches the terminal as it reaches the service's own pf calls (pf-run.ts), so `pf --profile` finds
+  // the host's Cells there.
+  const pf = { XDG_CONFIG_HOME: `${f.home}/.config-fixture`, POLYFORGE_DATA_DIR: `${f.home}/.pf-data-fixture`,
+    PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock' };
+  const original = [...names, ...Object.keys(pf)].map(name => process.env[name]);
   names.forEach(name => { process.env[name] = 'synthetic-fixture-secret'; });
+  Object.assign(process.env, pf);
   let terminal: Awaited<ReturnType<typeof f.open>>;
   try { terminal = await f.open(owner); }
   finally {
-    names.forEach((name, i) => {
+    [...names, ...Object.keys(pf)].forEach((name, i) => {
       if (original[i] === undefined) delete process.env[name];
       else process.env[name] = original[i];
     });
@@ -244,6 +249,7 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   assert.equal(environment.match(/^HOME=([^\r\n]+?)\r?$/m)?.[1], f.home);
   assert.equal(environment.match(/^PATH=([^\r\n]+?)\r?$/m)?.[1], `${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
   assert.match(environment, /^HISTFILE=\/dev\/null\r?$/m);
+  for (const [name, value] of Object.entries(pf)) assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], value, name);
   // Bash prints a builtin's output before it hands the terminal to the next job, so a Ctrl-C sent on that output
   // can reach Bash instead of sleep. The job prints the marker itself once it owns the terminal.
   await terminal.input('sh -c \'printf "FORE%s\\n" GROUND; exec sleep 30\'\r');

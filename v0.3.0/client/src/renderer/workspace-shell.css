@@ -6,8 +6,8 @@
 }
 
 .workspace-shell-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-/* Every terminal stays mounted; only the active tab's run shows. */
-.workspace-shell-run:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+/* Every terminal stays mounted; only the active tab's run shows. It holds its right-click menu. */
+.workspace-shell-run:not([hidden]) { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 
 /* A tab's status dot: connecting, running, ended, failed. */
 .workspace-shell-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
@@ -69,3 +69,11 @@
 }
 
 .workspace-shell-terminal .xterm { height: 100%; }
+/* Below the last whole row xterm shows its viewport, black by default: it takes the theme's background (WorkspaceShell.tsx). */
+.workspace-shell-terminal .xterm .xterm-viewport { background-color: #171c24; }
+
+/* The terminal's right-click menu, placed at the pointer (WorkspaceShell.tsx keeps it inside the run). */
+.shell-group-popover.workspace-shell-context { position: absolute; inset: auto; z-index: 20; min-width: 168px; color: var(--text); }
+.workspace-shell-context .shell-button { justify-content: space-between; gap: 18px; white-space: nowrap; }
+.workspace-shell-context kbd { color: var(--muted); font: inherit; font-size: 11px; }
+.workspace-shell-context .shell-button:disabled kbd { opacity: .6; }
