@@ -62,12 +62,14 @@ var cmdUsers = &Command{
 	Name:    "users",
 	Group:   GroupMgmt,
 	Summary: "User management (M1, admin only; search also for project maintainers)",
-	Usage: "pf users create --display-name N [--user-type human|machine] [--role writer|admin]\n" +
+	Usage: "pf users create --display-name N [--email E] [--user-type human|machine] [--role writer|admin]\n" +
 		"pf users list\n" +
 		"pf users get <id>\n" +
 		"pf users patch <id> [--display-name N] [--role writer|admin]\n" +
 		"pf users search <text>\n" +
 		"\n" +
+		"create: a human user (the default type) needs --email; a machine user\n" +
+		"needs none. Give the new user an api key with `pf api-keys create --user <id>`.\n" +
 		"search (an admin or a project maintainer) lists the human users whose\n" +
 		"display name contains <text>: id, type and display name only, at most\n" +
 		"20 rows (total counts every match).",
@@ -82,6 +84,7 @@ var cmdUsers = &Command{
 		case "create":
 			f := subFlags(ctx, "users create")
 			name := f.String("display-name", "", "human-readable display name (required)")
+			email := f.String("email", "", "email address (required for a human user)")
 			kind := f.String("user-type", "human", "human|machine")
 			role := f.String("role", "writer", "writer|admin (global role)")
 			rest, err := parseCommandArgs(f, rest)
@@ -93,6 +96,7 @@ var cmdUsers = &Command{
 			}
 			raw, err := client.CreateUser(aihubclient.UserCreateRequest{
 				DisplayName: *name,
+				Email:       *email,
 				UserType:    *kind,
 				Role:        *role,
 			})

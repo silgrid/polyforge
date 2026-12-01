@@ -430,8 +430,17 @@ polyforge#286) is open to an admin and to any human user's unscoped key;
 the creator becomes the project's maintainer in the same write (an admin's
 project included). A machine user's key and a project-scoped key (neither
 an admin's) are refused `AUTH-403` with nothing created; a taken name is
-`CORE-409`. Its `--json` is the created project. Users themselves are
-still created by an admin (`pf users create`).
+`CORE-409`. Its `--json` is the created project.
+
+Users are still created by an admin only. `pf users create --display-name
+N --email E` creates a human user (the default `--user-type`; a human
+without an email is `CORE-400`, a `--user-type machine` user needs none),
+and `pf api-keys create --user <id> [--name N]` mints that user's api key
+— its plaintext (`plain` in the answer) is shown exactly once; hand it to
+the user over a private channel. The user enters it, with the AIHub
+address, as a new AIHub connection on its host (`pf cell add <profile>
+--server URL`, the key on stdin). A user cannot mint a key of its own
+(`POST /api/v1/api-keys` is admin-only).
 
 `pf projects members list <id-or-name>` reads the project (`GET
 /api/v1/projects/{id}`: any member or an admin; a non-member gets the

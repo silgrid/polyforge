@@ -32,6 +32,9 @@ func w286Fake(t *testing.T) (*reqRecorder, map[string]string) {
 		switch {
 		case r.URL.Path == "/api/v1/me":
 			io.WriteString(w, `{"id":"usr_z","display_name":"Zhang San","user_type":"human","role":"writer"}`)
+		case r.URL.Path == "/api/v1/users" && r.Method == "POST":
+			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, `{"id":"usr_n","display_name":"Li Si","email":"lisi@example.com","role":"writer","user_type":"human","api_tokens":[],"created_at":"t"}`)
 		case r.URL.Path == "/api/v1/users/search":
 			io.WriteString(w, `{"items":[{"id":"usr_z","display_name":"Zhang San","user_type":"human"}],"total":3}`)
 		case r.URL.Path == "/api/v1/projects" && r.Method == "POST":
@@ -87,6 +90,27 @@ func TestW286UsersSearch(t *testing.T) {
 	}
 	if len(rec.all()) != n {
 		t.Fatal("a refused search reached aihub")
+	}
+}
+
+// TestW286UsersCreateEmail: `pf users create --email` carries the email
+// a human user needs (the server refuses a human without one, CORE-400);
+// a machine user is created without the key.
+func TestW286UsersCreateEmail(t *testing.T) {
+	rec, env := w286Fake(t)
+	code, stdout, stderr := runPf(t, env, "users", "create", "--display-name", "Li Si", "--email", "lisi@example.com")
+	if code != 0 || stdout != "created user usr_n (human, writer)\n" {
+		t.Fatalf("users create --email: %d %q %q", code, stdout, stderr)
+	}
+	if got := rec.last(); got.Method != "POST" || got.Path != "/api/v1/users" ||
+		got.Body != `{"display_name":"Li Si","email":"lisi@example.com","user_type":"human","role":"writer"}` {
+		t.Fatalf("users create --email = %s %s %s", got.Method, got.Path, got.Body)
+	}
+	if code, _, stderr := runPf(t, env, "users", "create", "--display-name", "bot", "--user-type", "machine"); code != 0 {
+		t.Fatalf("machine users create: %d %s", code, stderr)
+	}
+	if got := rec.last(); strings.Contains(got.Body, "email") {
+		t.Fatalf("a machine create carries no email key: %s", got.Body)
 	}
 }
 

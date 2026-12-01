@@ -326,3 +326,42 @@ func TestW286LastMaintainerOverHTTP(t *testing.T) {
 		t.Fatalf("maintainers after the step-down = %v", maintainers)
 	}
 }
+
+// TestW286AdminOnboardsAHumanUser: the onboarding the CLI drives — the
+// admin creates a human user with its email (`pf users create --email`),
+// mints its api key (`pf api-keys create --user`), and the key works at
+// once: GET /api/v1/me answers the new user, and it may create its own
+// project. A human without an email is CORE-400; neither door is open to
+// a non-admin.
+func TestW286AdminOnboardsAHumanUser(t *testing.T) {
+	e := newSrvEnv(t)
+	var u api.User
+	if code, raw := e.do(t, "POST", "/api/v1/users", e.key,
+		map[string]string{"display_name": "Li Si", "email": "lisi@example.com"}, &u); code != http.StatusCreated || u.UserType != "human" || u.Role != "writer" {
+		t.Fatalf("create the human user: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/users", e.key, map[string]string{"display_name": "no mail"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("a human without an email: %d %s, want 400", code, raw)
+	}
+	var issued struct {
+		Plain string `json:"plain"`
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/api-keys", e.key, map[string]string{"user_id": u.ID, "name": "lisi"}, &issued); code != http.StatusCreated || issued.Plain == "" {
+		t.Fatalf("mint the key: %d %s", code, raw)
+	}
+	var me api.Me
+	if code, raw := e.do(t, "GET", "/api/v1/me", issued.Plain, nil, &me); code != http.StatusOK || me.ID != u.ID || me.DisplayName != "Li Si" || me.UserType != "human" {
+		t.Fatalf("the new key's identity: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/projects", issued.Plain, map[string]string{"name": "lisi-own"}, nil); code != http.StatusCreated {
+		t.Fatalf("the new user creates its project: %d %s", code, raw)
+	}
+	// Only an admin onboards: the new user can neither create users nor
+	// mint keys (its own included).
+	if code, _ := e.do(t, "POST", "/api/v1/users", issued.Plain, map[string]string{"display_name": "x", "email": "x@example.com"}, nil); code != http.StatusForbidden {
+		t.Fatalf("a non-admin creates a user: %d, want 403", code)
+	}
+	if code, _ := e.do(t, "POST", "/api/v1/api-keys", issued.Plain, map[string]string{"user_id": u.ID}, nil); code != http.StatusForbidden {
+		t.Fatalf("a non-admin mints its own key: %d, want 403", code)
+	}
+}
