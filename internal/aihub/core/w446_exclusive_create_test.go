@@ -74,7 +74,7 @@ func TestW446ExclusiveCreate(t *testing.T) {
 
 	// The non-exclusive fix ticket above is also unfinished on the bundle:
 	// finish it so only the batch under test holds the rule.
-	open, err := env.WIs.List(ListFilters{Project: "p"})
+	open, _, err := env.WIs.List(ListFilters{Project: "p"})
 	if err != nil {
 		t.Fatal(err)
 	}

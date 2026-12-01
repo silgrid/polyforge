@@ -100,6 +100,12 @@ func (s *Server) routes() {
 	// Business face (reference.md §4.1; git replaces the chain).
 	m.HandleFunc("POST /api/v1/work-items", s.auth(s.hCreateWI))
 	m.HandleFunc("GET /api/v1/work-items", s.auth(s.hListWIs))
+	// polyforge#286: the same list without the bodies (hListWISummaries).
+	// Reachability: a step agent cannot reach it — a step process holds
+	// no aihub key and the daemon's /aihub proxy refuses a step or task
+	// agent (DAEMON-403); `pf queue --summary` reaches it through the
+	// proxy for a human session.
+	m.HandleFunc("GET /api/v1/work-items/summary", s.auth(s.hListWISummaries))
 	m.HandleFunc("GET /api/v1/work-items/{id}", s.auth(s.hGetWI))
 	m.HandleFunc("PATCH /api/v1/work-items/{id}", s.auth(s.hPatchWI))
 	m.HandleFunc("POST /api/v1/work-items/{id}/cancel", s.auth(s.hCancelWI))
@@ -250,6 +256,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// no redirects at all.
 	if p := r.URL.Path; p == "/web" || strings.HasPrefix(p, "/web/") {
 		s.web(w, r)
+		return
+	}
+	// The business face's answers are gzip-compressed for a client that
+	// accepts it (gzip.go); the git mount streams its own protocol as is.
+	if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		serveCompressed(w, r, s.mux)
 		return
 	}
 	s.mux.ServeHTTP(w, r)
@@ -712,7 +724,46 @@ func (s *Server) replyWI(w http.ResponseWriter, id string) error {
 	return reply(w, http.StatusOK, wi)
 }
 
+// hListWIs serves GET /api/v1/work-items: one page of the list (listWIs).
+// total is the page's row count; next_cursor, always present, is the
+// next page's ?after= ("" on the last page — polyforge#286; its presence
+// tells a client this AIHub pages).
 func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	items, next, err := s.listWIs(r, idn)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, struct {
+		Items      []core.WIView `json:"items"`
+		Total      int           `json:"total"`
+		NextCursor string        `json:"next_cursor"`
+	}{Items: items, Total: len(items), NextCursor: next})
+}
+
+// hListWISummaries serves GET /api/v1/work-items/summary (polyforge#286):
+// the page GET /work-items answers — the same filters, gate, order, limit,
+// cursor and answer shape — each row cut to its api.WorkItemSummary, so a
+// list over a slow link moves the list and not every ticket's body.
+func (s *Server) hListWISummaries(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	items, next, err := s.listWIs(r, idn)
+	if err != nil {
+		return err
+	}
+	rows := make([]api.WorkItemSummary, len(items))
+	for i := range items {
+		rows[i] = core.SummaryOf(items[i])
+	}
+	return reply(w, http.StatusOK, struct {
+		Items      []api.WorkItemSummary `json:"items"`
+		Total      int                   `json:"total"`
+		NextCursor string                `json:"next_cursor"`
+	}{Items: rows, Total: len(rows), NextCursor: next})
+}
+
+// listWIs answers the page of work items a list request selects — its
+// filters and ?after= cursor, narrowed to the caller's readable projects,
+// each with its landing-lock projection — and the next page's cursor.
+func (s *Server) listWIs(r *http.Request, idn *identity) ([]core.WIView, string, error) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit")) // 0/absent = core default; clamped there
 	// The readable-project set is pushed into the list SQL:
@@ -721,15 +772,15 @@ func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity)
 	// same semantics for admin and non-admin.
 	readable, err := s.readableProjects(idn)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	// attr=<path>:<value>, repeatable (workflow contract 1): the attr at
 	// path is that string.
 	attrs, err := core.ParseAttrFilters(q["attr"])
 	if err != nil {
-		return err
+		return nil, "", err
 	}
-	items, err := s.WIs.List(core.ListFilters{
+	items, next, err := s.WIs.List(core.ListFilters{
 		Project:          q.Get("project"),
 		Parent:           q.Get("parent"),
 		Status:           q.Get("status"),
@@ -739,16 +790,14 @@ func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity)
 		Bundle:           q.Get("bundle"),
 		Attrs:            attrs,
 		Limit:            limit,
+		After:            q.Get("after"),
 		ReadableProjects: readable,
 	})
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	s.decorateLeaseProjections(items)
-	return reply(w, http.StatusOK, struct {
-		Items []core.WIView `json:"items"`
-		Total int           `json:"total"`
-	}{Items: items, Total: len(items)})
+	return items, next, nil
 }
 
 func (s *Server) hGetWI(w http.ResponseWriter, r *http.Request, idn *identity) error {

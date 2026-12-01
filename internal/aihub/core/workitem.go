@@ -12,6 +12,7 @@ package core
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -21,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 // WIManager is the work-item state machine.
@@ -1292,6 +1294,10 @@ type ListFilters struct {
 	// Limit caps the page. 0 = the production default (500, the queue
 	// views). Explicit values are clamped to maxListLimit.
 	Limit int
+	// After continues the list strictly after the row a previous page's
+	// next cursor names ("" = from the newest; polyforge#286). The cursor
+	// is opaque: encodeListCursor's, anything else CORE-400.
+	After string
 	// ReadableProjects narrows the page to the caller's readable
 	// projects BEFORE the LIMIT is applied: nil = no
 	// narrowing (a global admin); a non-nil EMPTY set = nothing readable
@@ -1304,14 +1310,31 @@ const maxListLimit = 1000
 
 const defaultListLimit = 500
 
-// List returns work items matching the filters, newest first. The
+// List returns one page of the work items matching the filters, newest
+// first, and the cursor of the next page ("" on the last). The
 // readable-project narrowing runs INSIDE the SQL, before the LIMIT —
 // a caller with readable items never gets an empty page because newer
 // unreadable rows filled the limit window first.
-func (m *WIManager) List(f ListFilters) ([]WIView, error) {
+//
+// Paging (polyforge#286) is a keyset walk on (created_at, id), both
+// fixed at create: the order is created_at DESC (the list's order since
+// v0.1 — a string comparison of the stored RFC3339Nano stamps) with the
+// id as the tie-break, and a page continues strictly after the previous
+// page's last row. No update — a status change, an edit, a claim — moves
+// a row, so a walk lists every row that existed when it started exactly
+// once (one a filter drops in between excepted); a row created during the
+// walk sorts before its cursor and shows on the next walk's first page.
+func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
+	var afterAt, afterID string
+	if f.After != "" {
+		var ok bool
+		if afterAt, afterID, ok = decodeListCursor(f.After); !ok {
+			return nil, "", Fail(api.ErrCoreBadInput, "", "invalid cursor: pass the next_cursor of a previous page")
+		}
+	}
 	if f.ReadableProjects != nil && len(f.ReadableProjects) == 0 {
 		// Nothing readable anywhere: the empty page, no query.
-		return []WIView{}, nil
+		return []WIView{}, "", nil
 	}
 	q := wiSelect + wiFrom + ` WHERE 1=1`
 	var args []any
@@ -1358,7 +1381,11 @@ func (m *WIManager) List(f ListFilters) ([]WIView, error) {
 		}
 		q += `)`
 	}
-	q += ` ORDER BY w.created_at DESC LIMIT ?`
+	if f.After != "" {
+		q += ` AND (w.created_at < ? OR (w.created_at = ? AND w.id < ?))`
+		args = append(args, afterAt, afterAt, afterID)
+	}
+	q += ` ORDER BY w.created_at DESC, w.id DESC LIMIT ?`
 	limit := f.Limit
 	if limit <= 0 {
 		limit = defaultListLimit
@@ -1366,10 +1393,11 @@ func (m *WIManager) List(f ListFilters) ([]WIView, error) {
 	if limit > maxListLimit {
 		limit = maxListLimit
 	}
-	args = append(args, limit)
+	// One probe row past the page proves whether a next page exists.
+	args = append(args, limit+1)
 	rows, err := m.db.Query(q, args...)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
 	out := []WIView{}
@@ -1377,23 +1405,75 @@ func (m *WIManager) List(f ListFilters) ([]WIView, error) {
 	for rows.Next() {
 		v, err := scanWorkItem(rows.Scan)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		out = append(out, *v)
 		ids = append(ids, v.ID)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	rows.Close()
+	next := ""
+	if len(out) > limit {
+		out, ids = out[:limit], ids[:limit]
+		next = encodeListCursor(out[limit-1].CreatedAt, out[limit-1].ID)
+	}
 	waiting, err := m.db.waitingForBatch(ids)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	for i := range out {
 		out[i].WaitingFor = waiting[out[i].ID]
 	}
-	return out, nil
+	return out, next, nil
+}
+
+// listCursorTag versions the list cursor's encoding, so a value List did
+// not issue — another list's cursor included — is refused, never misread.
+const listCursorTag = "wil1"
+
+// encodeListCursor answers the opaque cursor of a page's last row:
+// base64url of "<tag>|<created_at>|<id>", unpadded.
+func encodeListCursor(createdAt, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(listCursorTag + "|" + createdAt + "|" + id))
+}
+
+// decodeListCursor parses a cursor encodeListCursor issued.
+func decodeListCursor(cursor string) (createdAt, id string, ok bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return "", "", false
+	}
+	parts := strings.Split(string(raw), "|")
+	if len(parts) != 3 || parts[0] != listCursorTag || !strings.HasPrefix(parts[2], "wi_") {
+		return "", "", false
+	}
+	if _, err := time.Parse(time.RFC3339Nano, parts[1]); err != nil {
+		return "", "", false
+	}
+	return parts[1], parts[2], true
+}
+
+// SummaryOf answers the summary-list row of v (GET
+// /api/v1/work-items/summary, polyforge#286): its list fields, and the
+// facts its content carries in place of the content itself.
+func SummaryOf(v WIView) api.WorkItemSummary {
+	content := ""
+	if v.Content != nil {
+		content = *v.Content
+	}
+	var waiting []api.WaitingBlocker
+	for _, b := range v.WaitingFor {
+		waiting = append(waiting, api.WaitingBlocker{Slug: b.Slug, Status: b.Status, Via: b.Via})
+	}
+	return api.WorkItemSummary{
+		ID: v.ID, Slug: v.Slug, Seq: v.Seq, ProjectName: v.ProjectName, Goal: v.Goal,
+		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID, BundleName: v.BundleName,
+		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
+		SessionFingerprint: v.SessionFingerprint, LeaseProjection: v.LeaseProjection,
+		WaitingFor: waiting, ContentFacts: workflow.ContentFactsOf(content),
+	}
 }
 
 // ---------------------------------------------------------------------------

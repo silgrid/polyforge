@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 // analysisHeadingRe matches an analysis section's heading, `##
@@ -111,6 +113,19 @@ func AnalysisUnconfirmed(content string) bool {
 		}
 	}
 	return false
+}
+
+// ContentFactsOf answers what content carries for the three checks above —
+// HasAcceptance, HasAnalysis and AnalysisUnconfirmed — in the wire shape
+// the work-item summary list carries in place of the content
+// (polyforge#286): aihub reads them off the content it omits, `pf queue`
+// off a full row's content, and both mark a ticket the same way.
+func ContentFactsOf(content string) api.ContentFacts {
+	return api.ContentFacts{
+		Acceptance:          HasAcceptance(content),
+		Analysis:            HasAnalysis(content),
+		AnalysisUnconfirmed: AnalysisUnconfirmed(content),
+	}
 }
 
 // ReplaceAnalysisSection answers doc with its first analysis section's

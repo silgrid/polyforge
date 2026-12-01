@@ -317,13 +317,21 @@ type WorkItemFilter struct {
 	Parent string
 	Attrs  []string
 	Limit  int
+	// After is a previous page's next_cursor: the page continues strictly
+	// after it ("" = the first page; polyforge#286).
+	After string
 }
 
 // path is the list request a filter selects (empty fields are left off;
 // Attrs keep their order).
 func (f WorkItemFilter) path() string {
+	return f.pathAt("/api/v1/work-items")
+}
+
+// pathAt is the filter's query on the list route base.
+func (f WorkItemFilter) pathAt(base string) string {
 	q := url.Values{}
-	for k, v := range map[string]string{"project": f.Project, "status": f.Status, "bundle": f.Bundle, "parent": f.Parent} {
+	for k, v := range map[string]string{"project": f.Project, "status": f.Status, "bundle": f.Bundle, "parent": f.Parent, "after": f.After} {
 		if v != "" {
 			q.Set(k, v)
 		}
@@ -334,7 +342,7 @@ func (f WorkItemFilter) path() string {
 	if f.Limit > 0 {
 		q.Set("limit", strconv.Itoa(f.Limit))
 	}
-	return "/api/v1/work-items?" + q.Encode()
+	return base + "?" + q.Encode()
 }
 
 // listChildrenLimit caps the children page the request names: the server
@@ -377,6 +385,16 @@ func (c *Client) ListWorkItems(f WorkItemFilter) ([]api.WorkItem, error) {
 // body).
 func (c *Client) ListWorkItemsFilteredRaw(f WorkItemFilter) (json.RawMessage, error) {
 	return c.raw("GET", f.path(), nil)
+}
+
+// ListWorkItemSummariesRaw is the summary list a filter selects, undecoded
+// (GET /api/v1/work-items/summary, polyforge#286): the rows
+// ListWorkItemsFilteredRaw answers cut to api.WorkItemSummary. An AIHub
+// that predates the route reads "summary" as a work-item reference and
+// answers CORE-404 — that answer is the caller's, never a fall back to the
+// full list.
+func (c *Client) ListWorkItemSummariesRaw(f WorkItemFilter) (json.RawMessage, error) {
+	return c.raw("GET", f.pathAt("/api/v1/work-items/summary"), nil)
 }
 
 // WriteAttrs writes one top-level attrs key of a work item (PATCH

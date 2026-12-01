@@ -273,6 +273,56 @@ skills: [verbs/file.md](../../skills/polyforge/verbs/file.md) (create,
 the split), [verbs/queue.md](../../skills/polyforge/verbs/queue.md)
 (the filter).
 
+## `pf queue --summary` / `--after` — the list without the ticket bodies, in pages
+
+`pf queue [--project P] … --summary` (polyforge#286) reads aihub's
+summary list, `GET /api/v1/work-items/summary`, in place of `GET
+/api/v1/work-items`: the same filters (`--status`, `--bundle`, `--attr`,
+`--limit`), read gate, order and limit, each row cut to the fields a list
+shows — `id`, `slug`, `seq`, `project`, `goal`, `status`, `priority`,
+`parent_id`, `bundle_name`, `created_at`, `updated_at`, `closed_at`, and
+when present `session_fingerprint`, `landing_lock` and `waiting_for` —
+plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
+the omitted content carries. No `content`, `attrs`, `labels`, `comments`,
+`reporter`, `assignee` or `repo_inventory` is sent. The human table is the
+plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败)
+read off `content_facts`; `--json` with `--project` is the server's raw
+`{items, total}`, without it the merged document whose items are summary
+rows carrying the same `acceptance_missing` / `analysis_missing` /
+`analysis_unconfirmed` / `child_failed` / `cell` keys as the plain merged
+document. It is the list mode's flag: with `--ready` it is refused, nothing
+sent. An AIHub that predates the route reads `summary` as a work-item
+reference and answers `CORE-404`; the verb then fails `CORE-404 queue
+--summary: this AIHub has no work-item summary list …` naming the cause —
+it never reads the full list instead. Read one ticket's body with `pf file
+show`.
+
+Both list routes answer one page, `{items, total, next_cursor}`: newest
+first by `created_at`, then `id`; at most `--limit` rows (omitted: the
+server's 500, at most 1000); `total` is the page's row count; `next_cursor`
+is always present — the next page's cursor, `""` on the last page.
+`--after <cursor>` (`?after=`) continues the walk with the same filters,
+`--limit` and `--summary`; it needs `--project` (a cursor continues one
+project's list; the merged form does not page) and is refused with
+`--ready`, nothing sent. Every work item that existed when the walk began
+is listed exactly once even when it changes status or is edited meanwhile
+(the creation stamp, which nothing moves, is the order); one created during
+the walk sorts before the cursor and leads the next walk. A cursor the
+AIHub did not issue is `CORE-400 invalid cursor`; an AIHub that predates
+paging answers no `next_cursor`, and `pf queue --after` then fails `queue
+--after: this AIHub does not page the work-item list …` rather than show
+the first page again. Without `--after` the verb is unchanged. The human
+table ends with `more work items: --after <cursor>` when a next page
+exists.
+
+Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a client
+whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's
+aihub client and the daemon's data-plane proxy ask for it through Go's
+default transport, which decompresses, so the daemon hands the CLI plain
+JSON and an older pf benefits unchanged. The inbox long-poll, a handler
+that flushes, a body that is neither JSON nor text, the git mount and the
+web console are never compressed.
+
 ## `pf msg` — user-to-user messages
 
 `pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]`

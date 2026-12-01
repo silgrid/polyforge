@@ -77,7 +77,7 @@ func wantTypedRefusal(t *testing.T, env *testEnv, err error, code, reason, nameS
 	if nameSub != "" && !strings.Contains(err.Error(), nameSub) {
 		t.Fatalf("refusal must name the offending repo %q, got %v", nameSub, err)
 	}
-	wis, lerr := env.WIs.List(ListFilters{Project: "bravo"})
+	wis, _, lerr := env.WIs.List(ListFilters{Project: "bravo"})
 	if lerr != nil {
 		t.Fatalf("list: %v", lerr)
 	}

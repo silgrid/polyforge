@@ -12,7 +12,8 @@ involved.
 ## Command
 
 ```
-pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
+pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary]
+pf queue --project P [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary] --after <cursor>
 pf queue --ready [--project P]
 ```
 
@@ -50,10 +51,44 @@ project's query carries them) and are refused with `--ready`. Example:
 (verbs/file.md), so the same path filters the ticket back — one shape,
 write and read.
 
+`--summary` (polyforge#286) reads aihub's summary list (`GET
+/api/v1/work-items/summary`) instead of the full one: the same rows,
+filters, order and limit, each without its ticket body — no `content`,
+`attrs`, `labels`, `comments`, `reporter` or `assignee`. A row keeps `id`,
+`slug`, `seq`, `project`, `goal`, `status`, `priority`, `parent_id`,
+`bundle_name`, `created_at`, `updated_at`, `closed_at`, and when present
+`session_fingerprint`, `landing_lock` and `waiting_for`, plus
+`content_facts` `{acceptance, analysis, analysis_unconfirmed}` — what the
+omitted content carries, which the marks below read in its place, so the
+table is the plain one. It filters the list mode only and is refused with
+`--ready`. polyforge's 292 work items are 5.3 MB as the full list and
+about 200 KB as summary rows (about 42 KB gzip-compressed on the wire);
+read a ticket's body with `pf file show`.
+
+**Pages (polyforge#286).** A list answer is one page: newest first by
+`created_at`, then `id`, at most `--limit` rows (omitted: the server's
+500), with `next_cursor` — the value the next page's `--after` takes, `""`
+on the last page. `--after <cursor>` continues that walk; it needs
+`--project` (a cursor continues one project's list — the merged form runs
+one query per project and does not page) and is refused with `--ready`; it
+combines with `--status`, `--bundle`, `--attr`, `--limit` and `--summary`
+(keep them the same on every page). Every work item that existed when the
+walk began is listed exactly once, whatever changes status or is edited
+meanwhile — the order is the creation stamp, which nothing moves; one
+created during the walk sorts before the cursor and leads the next walk's
+first page. An AIHub that predates paging answers no `next_cursor`: `pf
+queue --after` then fails instead of showing the first page again.
+
 ## Success
 
-`--json`: with `--project P`, the server body raw; without it, one merged
-document (`items`, `total`). Human mode: `N work item(s)` + a table
+`--json`: with `--project P`, the server body raw — `{items, total,
+next_cursor}`, `total` the page's row count, `next_cursor` `""` on the last
+page (no `next_cursor` from an AIHub that predates paging); without it, one
+merged document (`items`, `total`). With `--summary` the items are summary
+rows — `--project P` the server's raw page; the merged document's rows
+carry the marks below beside `content_facts`. The human table ends with
+`more work items: --after <cursor>` when a next page exists (`--project`
+only). Human mode: `N work item(s)` + a table
 (SLUG, PROJECT, STATUS, SESSION, PRIORITY, BUNDLE, GOAL). When a queued row waits for an
 unfinished blocker, a WAITING-FOR column (before GOAL) names it (`polyforge#164
 (running)`; a failed or canceled blocker keeps it waiting until the edge
@@ -172,6 +207,11 @@ fixed, not a judgment call.
 | (no code) `queue: --project is required — no [workspace] mapping` | No `--project` and no mapping configured on the routed Cell | Add a `[workspace."<path>"]` section to the routed Cell's file — cli.toml for the default Cell, `cli-<profile>.toml` for a named one (the error names it; `pf doctor` checks the mapping) — or pass `--project P`. |
 | (no code) `queue: --attr "…" is not <path>=<value>` | An `--attr` with no `=` or an empty path | Nothing was sent — write it as `<path>=<value>`. |
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |
+| (no code) `queue: --summary cannot be combined with --ready` | `--summary` with `--ready` | Nothing was sent — `--summary` summarizes the list mode only; drop one of them. |
+| `CORE-404` `queue --summary: this AIHub has no work-item summary list …` | `--summary` against an AIHub that predates it (it reads `summary` as a work-item reference) | The AIHub needs upgrading; until then run the verb without `--summary`. Nothing fell back to the full list. |
+| (no code) `queue: --after needs --project` / `queue: --after cannot be combined with --ready` | `--after` without `--project`, or with `--ready` | Nothing was sent — a cursor continues one project's list; add `--project` or drop `--ready`. |
+| `CORE-400` `invalid cursor: pass the next_cursor of a previous page` | An `--after` value the AIHub did not issue | Pass a previous page's `next_cursor` verbatim, or drop `--after` to start from the newest. |
+| (no code) `queue --after: this AIHub does not page the work-item list …` | `--after` against an AIHub that predates paging | The AIHub needs upgrading; the first page was not shown as the next one. |
 | (no code) `queue: project P: ...` | A per-project fetch failed in merged mode | The verb fails naming the failing project — fake coverage is worse than none; retry or scope with `--project`. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project P` names a project none of those Cells maps (`project "P" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists, or drop `--project` to list every Cell there; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 | `CORE-403` `PROJECT_DEACTIVATED` (merged mode only) | A mapped project is deactivated | The default merged view skips deactivated projects entirely (polyforge#30); an explicit `--project P` still reads one (its reads keep answering). This code in merged mode means the skip's status read raced a deactivation — re-run the verb. |

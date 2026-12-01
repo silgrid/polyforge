@@ -46,6 +46,55 @@ type WorkItem struct {
 	LeaseProjection *LeaseProjection `json:"landing_lock,omitempty"`
 }
 
+// WorkItemSummary is one row of the work-item summary list (GET
+// /api/v1/work-items/summary, polyforge#286): the fields a work-item list
+// shows, without the bodies — no content, attrs, labels, comments or
+// repo inventory, which made polyforge's 292-item list 5.3 MB. The JSON
+// tags are WorkItem's own, so a reader of the full list reads a summary
+// row the same way. ContentFacts stands in for the omitted content: what
+// it carries for `pf queue`'s needs-interaction marks.
+type WorkItemSummary struct {
+	ID          string  `json:"id"`
+	Slug        string  `json:"slug"`
+	Seq         int64   `json:"seq"`
+	ProjectName string  `json:"project"`
+	Goal        string  `json:"goal"`
+	Status      string  `json:"status"`
+	Priority    string  `json:"priority"`
+	ParentID    *string `json:"parent_id"`
+	BundleName  *string `json:"bundle_name"`
+	CreatedAt   string  `json:"created_at"`
+	UpdatedAt   string  `json:"updated_at"`
+	ClosedAt    *string `json:"closed_at"`
+	// SessionFingerprint is the public handle of the work item's current
+	// session (omitted without one) — never the secret or its hash.
+	SessionFingerprint string           `json:"session_fingerprint,omitempty"`
+	LeaseProjection    *LeaseProjection `json:"landing_lock,omitempty"`
+	// WaitingFor is the full list's derived waiting_for: the unfinished
+	// blockers of a queued work item (omitted when it waits on nobody).
+	WaitingFor   []WaitingBlocker `json:"waiting_for,omitempty"`
+	ContentFacts ContentFacts     `json:"content_facts"`
+}
+
+// WaitingBlocker is one waiting_for entry: a blocker's slug and status;
+// Via is "child" for a child of a bundle-bound parent and omitted for a
+// `blocks` dependency edge.
+type WaitingBlocker struct {
+	Slug   string `json:"slug"`
+	Status string `json:"status"`
+	Via    string `json:"via,omitempty"`
+}
+
+// ContentFacts says what a work item's content carries for the checks
+// `pf submit`, the auto-pull wave and `pf queue` share
+// (workflow.ContentFactsOf): an acceptance criterion, an analysis section
+// with text, and that section's unconfirmed auto-analysis marker.
+type ContentFacts struct {
+	Acceptance          bool `json:"acceptance"`
+	Analysis            bool `json:"analysis"`
+	AnalysisUnconfirmed bool `json:"analysis_unconfirmed"`
+}
+
 // DisplayName answers the human-facing name of a work item: its slug
 // ("<project>#<seq>"), or the id when no slug is known. Machine-side
 // references (API paths, capsule.json, state.json keys) keep the id.

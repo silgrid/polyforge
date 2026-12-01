@@ -152,7 +152,7 @@ func TestWorkItemCRUD(t *testing.T) {
 		t.Fatalf("patch did not apply: %+v", updated)
 	}
 	// List filter.
-	items, err := env.WIs.List(ListFilters{Project: "alpha", Status: api.StatusQueued})
+	items, _, err := env.WIs.List(ListFilters{Project: "alpha", Status: api.StatusQueued})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("list: %v %d", err, len(items))
 	}

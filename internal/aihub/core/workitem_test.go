@@ -291,7 +291,7 @@ func TestBindBundleWithChildrenAllowed(t *testing.T) {
 
 	// Depth stays one level (wi-kind-contract.md §2): a child is never a
 	// parent, and the refused create persists nothing.
-	before, err := env2.WIs.List(ListFilters{Project: "alpha"})
+	before, _, err := env2.WIs.List(ListFilters{Project: "alpha"})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestBindBundleWithChildrenAllowed(t *testing.T) {
 	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "PARENT_DEPTH" {
 		t.Fatalf("create grandchild: want CORE-400/PARENT_DEPTH, got %v", err)
 	}
-	after, err := env2.WIs.List(ListFilters{Project: "alpha"})
+	after, _, err := env2.WIs.List(ListFilters{Project: "alpha"})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -355,7 +355,7 @@ func TestBindBundleAndNewChildBothLand(t *testing.T) {
 			t.Fatalf("round %d: the bind did not land: bundle_name = %v", i, got.BundleName)
 		}
 		children := 0
-		kids, err := env.WIs.List(ListFilters{Project: "alpha"})
+		kids, _, err := env.WIs.List(ListFilters{Project: "alpha"})
 		if err != nil {
 			t.Fatalf("list: %v", err)
 		}

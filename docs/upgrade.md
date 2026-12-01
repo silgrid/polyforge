@@ -1882,3 +1882,55 @@ before; `pf` has no fallback. A rollback to the previous AIHub needs no
 SQL: the projects users created and their member rows are ordinary rows
 the old server reads and writes, and only the new routes and the
 last-maintainer guard go away with it.
+
+## v0.3.0, a work-item list over a slow link: AIHub gzip, `pf queue --summary` and pages (polyforge#286)
+
+A project's whole work-item list carried every ticket's body: polyforge's
+292 work items were 5.3 MB of JSON, the AIHub answered in about 0.35 s,
+and a host on a link under about 90 KB/s did not finish reading it within
+the daemon's 60-second client timeout (`DAEMON-503 … context deadline
+exceeded (Client.Timeout … while reading body)`). Three changes:
+
+- **gzip.** Every `/api/v1/` answer of at least 1 KiB is gzip-compressed
+  when the request's `Accept-Encoding` takes gzip, with `Vary:
+  Accept-Encoding`. pf's AIHub client and the daemon's data-plane proxy
+  ask for it through Go's default transport and decompress it, so the
+  daemon hands the CLI plain JSON; an older pf (v0.2.4, v0.3.0-dev.N)
+  gets the same compressed transfer with no change on its side. The
+  machine inbox long-poll, an answer whose handler flushes, one that is
+  neither JSON nor text, the git mount (`/git/`) and the web console
+  (`/web/`) are never compressed. A client that sends no
+  `Accept-Encoding` (curl without `--compressed`) gets the plain body as
+  before.
+- **`pf queue --summary`.** A new route, `GET /api/v1/work-items/summary`,
+  answers the list `GET /api/v1/work-items` answers — the same filters,
+  read gate, order and limit — each row without its body: `id`, `slug`,
+  `seq`, `project`, `goal`, `status`, `priority`, `parent_id`,
+  `bundle_name`, `created_at`, `updated_at`, `closed_at`, and when present
+  `session_fingerprint`, `landing_lock` and `waiting_for`, plus
+  `content_facts` `{acceptance, analysis, analysis_unconfirmed}` read off
+  the omitted content, which keeps `pf queue`'s needs-interaction marks.
+  `pf queue --summary` reads it (list mode only; refused with `--ready`);
+  no step agent reaches it.
+- **Pages.** Both list routes answer `{items, total, next_cursor}`,
+  ordered `created_at DESC, id DESC` (the list's order, now with a
+  tie-break); `next_cursor` is always present, `""` on the last page, and
+  `?after=<next_cursor>` continues the walk — every work item that existed
+  when it began listed once, whatever changes status meanwhile. `pf queue
+  --project P --after <cursor>` reads the next page (with `--limit`,
+  `--summary` and the filters; refused without `--project` or with
+  `--ready`). `total` stays the page's row count, and a request without
+  `after` answers the rows it answered before.
+
+No database migration and no configuration change. Upgrade order: the
+AIHub server first, then `pf`. A new `pf` before its AIHub: `pf queue
+--summary` fails `CORE-404 queue --summary: this AIHub has no work-item
+summary list …` — the old server reads `summary` as a work-item reference
+— and never reads the full list instead, and `pf queue --after` fails
+`queue --after: this AIHub does not page …` (the old answer carries no
+`next_cursor`) instead of showing the first page again; every other verb,
+`pf queue` without these flags included, works as before. An old `pf`
+against the new AIHub sends no `after` and reads the list it always did,
+plus the `next_cursor` key it ignores. A rollback to the previous AIHub
+needs no SQL: only the compression, the summary route and the paging go
+away.

@@ -214,6 +214,57 @@ type WIView struct {
 	// Cell of a directory several Cells map (polyforge#291): the Cell
 	// the row's work item belongs to (a CELL column).
 	Cell string `json:"cell,omitempty"`
+	// ContentFacts is a summary row's content_facts (`pf queue --summary`,
+	// polyforge#286): what the content the row omits carries, which the
+	// marks read in its place. nil on a full row, whose marks read its
+	// content.
+	ContentFacts *api.ContentFacts `json:"content_facts,omitempty"`
+}
+
+// contentFacts answers what the row's content carries: a summary row's
+// own facts (aihub read them off the content it omitted), else its
+// content's.
+func (it *WIView) contentFacts() api.ContentFacts {
+	if it.ContentFacts != nil {
+		return *it.ContentFacts
+	}
+	content := ""
+	if it.Content != nil {
+		content = *it.Content
+	}
+	return workflow.ContentFactsOf(content)
+}
+
+// queueSummaryRow is one item of `pf queue --summary`'s merged --json
+// document: the summary row (api.WorkItemSummary) with pf queue's own
+// marks and Cell — the WIView marks, nothing of the full row.
+type queueSummaryRow struct {
+	api.WorkItemSummary
+	AcceptanceMissing   bool   `json:"acceptance_missing,omitempty"`
+	AnalysisMissing     bool   `json:"analysis_missing,omitempty"`
+	AnalysisUnconfirmed bool   `json:"analysis_unconfirmed,omitempty"`
+	ChildFailed         bool   `json:"child_failed,omitempty"`
+	Cell                string `json:"cell,omitempty"`
+}
+
+// summaryRow answers the summary row of a marked WIView read off the
+// summary list.
+func summaryRow(it WIView) queueSummaryRow {
+	var waiting []api.WaitingBlocker
+	for _, b := range it.WaitingFor {
+		waiting = append(waiting, api.WaitingBlocker{Slug: b.Slug, Status: b.Status, Via: b.Via})
+	}
+	return queueSummaryRow{
+		WorkItemSummary: api.WorkItemSummary{
+			ID: it.ID, Slug: it.Slug, Seq: it.Seq, ProjectName: it.ProjectName, Goal: it.Goal,
+			Status: it.Status, Priority: it.Priority, ParentID: it.ParentID, BundleName: it.BundleName,
+			CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, ClosedAt: it.ClosedAt,
+			SessionFingerprint: it.SessionFingerprint, LeaseProjection: it.LeaseProjection,
+			WaitingFor: waiting, ContentFacts: it.contentFacts(),
+		},
+		AcceptanceMissing: it.AcceptanceMissing, AnalysisMissing: it.AnalysisMissing,
+		AnalysisUnconfirmed: it.AnalysisUnconfirmed, ChildFailed: it.ChildFailed, Cell: it.Cell,
+	}
 }
 
 // acceptanceMissingLabel is the STATUS-cell mark of an AcceptanceMissing
@@ -234,21 +285,19 @@ const (
 // `pf submit` and the auto-pull wave apply, plus the unconfirmed gate
 // (polyforge#72: the machine never claims its own unconfirmed report);
 // the ticket needs interaction first. ChildFailed is read off the
-// waiting_for list alone (a lane-independent mark).
+// waiting_for list alone (a lane-independent mark). The content checks
+// read the row's contentFacts: a full row's content, a summary row's
+// content_facts.
 func markNeedsInteraction(items []WIView, laneOf func(project, bundle string) *workflow.Lane) {
 	for i := range items {
 		it := &items[i]
-		content := ""
-		if it.Content != nil {
-			content = *it.Content
-		}
+		facts := it.contentFacts()
 		laneRequires := it.Status == api.StatusQueued &&
 			it.BundleName != nil && strings.TrimSpace(*it.BundleName) != "" &&
 			laneOf(it.ProjectName, *it.BundleName).RequiresAcceptance()
-		it.AcceptanceMissing = laneRequires && !workflow.HasAcceptance(content)
-		it.AnalysisMissing = laneRequires && !workflow.HasAnalysis(content)
-		it.AnalysisUnconfirmed = laneRequires && workflow.HasAnalysis(content) &&
-			workflow.AnalysisUnconfirmed(content)
+		it.AcceptanceMissing = laneRequires && !facts.Acceptance
+		it.AnalysisMissing = laneRequires && !facts.Analysis
+		it.AnalysisUnconfirmed = laneRequires && facts.Analysis && facts.AnalysisUnconfirmed
 		it.ChildFailed = false
 		for _, b := range it.WaitingFor {
 			if b.Via == waitingViaChild && (b.Status == api.StatusFailed || b.Status == api.StatusCanceled) {
