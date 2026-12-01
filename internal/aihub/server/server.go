@@ -100,6 +100,12 @@ func (s *Server) routes() {
 	// Business face (reference.md §4.1; git replaces the chain).
 	m.HandleFunc("POST /api/v1/work-items", s.auth(s.hCreateWI))
 	m.HandleFunc("GET /api/v1/work-items", s.auth(s.hListWIs))
+	// polyforge#286: the same list without the bodies (hListWISummaries).
+	// Reachability: a step agent cannot reach it — a step process holds
+	// no aihub key and the daemon's /aihub proxy refuses a step or task
+	// agent (DAEMON-403); `pf queue --summary` reaches it through the
+	// proxy for a human session.
+	m.HandleFunc("GET /api/v1/work-items/summary", s.auth(s.hListWISummaries))
 	m.HandleFunc("GET /api/v1/work-items/{id}", s.auth(s.hGetWI))
 	m.HandleFunc("PATCH /api/v1/work-items/{id}", s.auth(s.hPatchWI))
 	m.HandleFunc("POST /api/v1/work-items/{id}/cancel", s.auth(s.hCancelWI))
@@ -176,6 +182,15 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/memories/{id}/redact", s.auth(s.hRedactMemory))
 
 	// Admin face.
+	// polyforge#286: the caller's own identity (any key) and the user
+	// picker's search (an admin or a human maintainer of an active
+	// project; hSearchUsers).
+	// Reachability: a step agent cannot reach either — `pf whoami` and
+	// `pf users` are refused inside a workflow step (cli/stepctx.go), the
+	// daemon's /aihub proxy refuses a step or task agent (DAEMON-403), and
+	// a step process holds no aihub key.
+	m.HandleFunc("GET /api/v1/me", s.auth(s.hMe))
+	m.HandleFunc("GET /api/v1/users/search", s.auth(s.hSearchUsers))
 	m.HandleFunc("POST /api/v1/users", s.authAdmin(s.hCreateUser))
 	m.HandleFunc("GET /api/v1/users", s.authAdmin(s.hListUsers))
 	m.HandleFunc("GET /api/v1/users/{id}", s.authAdmin(s.hGetUser))
@@ -183,7 +198,13 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/api-keys", s.authAdmin(s.hCreateAPIKey))
 	m.HandleFunc("GET /api/v1/api-keys", s.authAdmin(s.hListAPIKeys))
 	m.HandleFunc("DELETE /api/v1/api-keys/{id}", s.authAdmin(s.hRevokeAPIKey))
-	m.HandleFunc("POST /api/v1/projects", s.authAdmin(s.hCreateProject))
+	// polyforge#286: any human user's unscoped key, or an admin's, creates
+	// a project and becomes its maintainer (the gate is in hCreateProject).
+	// Reachability: a step agent cannot reach it — `pf projects` is
+	// refused inside a workflow step (cli/stepctx.go), the daemon's /aihub
+	// proxy refuses a step or task agent (DAEMON-403), and a step process
+	// holds no aihub key.
+	m.HandleFunc("POST /api/v1/projects", s.auth(s.hCreateProject))
 	// polyforge#290: the project list answers the caller's readable
 	// projects (every project for an unscoped admin, the caller's member
 	// projects otherwise — hListProjects). Reachability: a step agent
@@ -238,6 +259,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.web(w, r)
 		return
 	}
+	// The business face's answers are gzip-compressed for a client that
+	// accepts it (gzip.go); the git mount streams its own protocol as is.
+	if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		serveCompressed(w, r, s.mux)
+		return
+	}
 	s.mux.ServeHTTP(w, r)
 }
 
@@ -287,6 +314,7 @@ func decodeBody(r *http.Request, v any) error {
 type identity struct {
 	UserID   string
 	Role     string // admin|writer
+	UserType string // human|machine
 	KeyScope *string
 }
 
@@ -307,10 +335,10 @@ func (s *Server) authenticate(r *http.Request) (*identity, error) {
 func (s *Server) keyIdentity(token string) (*identity, error) {
 	var id identity
 	var scope sql.NullString
-	err := s.DB.QueryRow(`SELECT u.id, u.role, k.project_id
+	err := s.DB.QueryRow(`SELECT u.id, u.role, u.kind, k.project_id
 		FROM api_keys k JOIN users u ON u.id = k.user_id
 		WHERE k.key_hash=?1 AND k.revoked_at IS NULL`, core.Sha256Hex(token)).
-		Scan(&id.UserID, &id.Role, &scope)
+		Scan(&id.UserID, &id.Role, &id.UserType, &scope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, core.Fail(api.ErrAuthUnauthorized, "", "invalid api key")
 	}
@@ -697,7 +725,46 @@ func (s *Server) replyWI(w http.ResponseWriter, id string) error {
 	return reply(w, http.StatusOK, wi)
 }
 
+// hListWIs serves GET /api/v1/work-items: one page of the list (listWIs).
+// total is the page's row count; next_cursor, always present, is the
+// next page's ?after= ("" on the last page — polyforge#286; its presence
+// tells a client this AIHub pages).
 func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	items, next, err := s.listWIs(r, idn)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, struct {
+		Items      []core.WIView `json:"items"`
+		Total      int           `json:"total"`
+		NextCursor string        `json:"next_cursor"`
+	}{Items: items, Total: len(items), NextCursor: next})
+}
+
+// hListWISummaries serves GET /api/v1/work-items/summary (polyforge#286):
+// the page GET /work-items answers — the same filters, gate, order, limit,
+// cursor and answer shape — each row cut to its api.WorkItemSummary, so a
+// list over a slow link moves the list and not every ticket's body.
+func (s *Server) hListWISummaries(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	items, next, err := s.listWIs(r, idn)
+	if err != nil {
+		return err
+	}
+	rows := make([]api.WorkItemSummary, len(items))
+	for i := range items {
+		rows[i] = core.SummaryOf(items[i])
+	}
+	return reply(w, http.StatusOK, struct {
+		Items      []api.WorkItemSummary `json:"items"`
+		Total      int                   `json:"total"`
+		NextCursor string                `json:"next_cursor"`
+	}{Items: rows, Total: len(rows), NextCursor: next})
+}
+
+// listWIs answers the page of work items a list request selects — its
+// filters and ?after= cursor, narrowed to the caller's readable projects,
+// each with its landing-lock projection — and the next page's cursor.
+func (s *Server) listWIs(r *http.Request, idn *identity) ([]core.WIView, string, error) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit")) // 0/absent = core default; clamped there
 	// The readable-project set is pushed into the list SQL:
@@ -706,15 +773,15 @@ func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity)
 	// same semantics for admin and non-admin.
 	readable, err := s.readableProjects(idn)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	// attr=<path>:<value>, repeatable (workflow contract 1): the attr at
 	// path is that string.
 	attrs, err := core.ParseAttrFilters(q["attr"])
 	if err != nil {
-		return err
+		return nil, "", err
 	}
-	items, err := s.WIs.List(core.ListFilters{
+	items, next, err := s.WIs.List(core.ListFilters{
 		Project:          q.Get("project"),
 		Parent:           q.Get("parent"),
 		Status:           q.Get("status"),
@@ -724,16 +791,14 @@ func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity)
 		Bundle:           q.Get("bundle"),
 		Attrs:            attrs,
 		Limit:            limit,
+		After:            q.Get("after"),
 		ReadableProjects: readable,
 	})
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	s.decorateLeaseProjections(items)
-	return reply(w, http.StatusOK, struct {
-		Items []core.WIView `json:"items"`
-		Total int           `json:"total"`
-	}{Items: items, Total: len(items)})
+	return items, next, nil
 }
 
 func (s *Server) hGetWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -1806,16 +1871,80 @@ func (s *Server) hRevokeAPIKey(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
+// hCreateProject serves POST /api/v1/projects (polyforge#286): a global
+// admin, or a human user calling with an unscoped key, creates a project
+// and becomes its first maintainer in the same transaction. A machine
+// user's key and a project-scoped key (neither an admin's) answer
+// AUTH-403 before the body is read.
 func (s *Server) hCreateProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if idn.Role != "admin" {
+		if idn.UserType != "human" {
+			return core.Fail(api.ErrAuthForbidden, "", "project creation requires a human user or an admin (a machine user cannot create projects)")
+		}
+		if idn.KeyScope != nil {
+			return core.Fail(api.ErrAuthForbidden, "", "project creation requires an unscoped api key (this key is scoped to one project)")
+		}
+	}
 	var req core.CreateProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	p, err := s.Admin.CreateProject(req)
+	p, err := s.Admin.CreateProject(req, idn.UserID)
 	if err != nil {
 		return err
 	}
 	return reply(w, http.StatusCreated, p)
+}
+
+// hMe serves GET /api/v1/me (polyforge#286): the calling key's user —
+// id, display name, user type, global role — and the key's project
+// scope, for any key.
+func (s *Server) hMe(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	me, err := s.Admin.Me(idn.UserID)
+	if err != nil {
+		return err
+	}
+	if idn.KeyScope != nil {
+		me.ProjectScope = *idn.KeyScope
+	}
+	return reply(w, http.StatusOK, me)
+}
+
+// hSearchUsers serves GET /api/v1/users/search?q=<text> (polyforge#286),
+// the member picker's search: human users whose display name contains q,
+// as id + display name + type only (core.SearchUsers; one page of 20,
+// total = every match). The caller must be one who staffs a working
+// project: a global admin, or a human user maintaining an active project
+// its key may reach (a scoped key: that one project). A machine user's
+// key, and a maintainer of deactivated projects only, are AUTH-403 like
+// anyone else.
+func (s *Server) hSearchUsers(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if idn.Role != "admin" {
+		denied := core.Fail(api.ErrAuthForbidden, "", "user search requires admin or a human maintainer of an active project")
+		if idn.UserType != "human" {
+			return denied
+		}
+		scope := ""
+		if idn.KeyScope != nil {
+			scope = *idn.KeyScope
+		}
+		var one int
+		err := s.DB.QueryRow(`SELECT 1 FROM project_members m JOIN projects p ON p.id = m.project_id
+			WHERE m.user_id=?1 AND m.role='maintainer' AND p.status='active' AND (?2='' OR m.project_id=?2)
+			LIMIT 1`,
+			idn.UserID, scope).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return denied
+		}
+		if err != nil {
+			return err
+		}
+	}
+	users, total, err := s.Admin.SearchUsers(r.URL.Query().Get("q"))
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, api.ListResponse[api.UserSummary]{Items: users, Total: total})
 }
 
 // hListProjects serves GET /api/v1/projects: the caller's readable
@@ -1889,6 +2018,8 @@ func (s *Server) hListAPIKeys(w http.ResponseWriter, r *http.Request, idn *ident
 // hPatchProject serves PATCH /api/v1/projects/{id} (M3): description,
 // visibility and membership. Authorization: global admin or a maintainer
 // of THAT project (02 M3); a project-scoped key may only touch its own.
+// A patch that would leave a project with no maintainer is CORE-409
+// LAST_MAINTAINER (core.PatchProject, polyforge#286).
 func (s *Server) hPatchProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {

@@ -191,6 +191,28 @@ func requiredProjectFlagErrorIn(file string) string {
 	return strings.Replace(requiredProjectFlagError, "sections of cli.toml", "sections of "+file, 1)
 }
 
+// unboundProjectRequired is a project-taking verb's refusal without
+// --project on an unbound Cell (polyforge#286): the Cell maps no
+// workspace, so nothing implies a project — the verb needs one named,
+// and AIHub decides whether the caller may use it. file is the routed
+// Cell's mapping file. Nothing is sent.
+func unboundProjectRequired(verb, file string) error {
+	return fmt.Errorf("%s: --project is required — this Cell is unbound (no [workspace] mapping is configured in %s), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace with `pf config set '[workspace.\"<path>\"]' projects=...`", verb, file)
+}
+
+// projectRequired answers recall's and remember's refusal without
+// --project: the unbound wording when the human invocation routes to an
+// unbound Cell, else the verb's own required-flag error (a step or task
+// agent's Cell is the Host's ownership record, never read here).
+func projectRequired(ctx *Context, verb string, required error) error {
+	if ctx.Step == "" && ctx.Task == "" {
+		if plan, file, err := ctx.routedCellMapping(); err == nil && plan.Empty() {
+			return unboundProjectRequired(verb, file)
+		}
+	}
+	return required
+}
+
 // inferProjectFromCwd is the file-create default: the process cwd
 // resolved against the expanded [workspace] mapping of the routed Cell
 // (profile.go's routedCellMapping) by containment (cwd equal to or inside
@@ -217,8 +239,11 @@ func inferProjectFromCwd(ctx *Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("file create: %w", err)
 	}
+	if plan.Empty() {
+		return "", unboundProjectRequired("file create", file)
+	}
 	cwd, err := osGetwd()
-	if err != nil || plan == nil || plan.Empty() {
+	if err != nil {
 		return "", errors.New(requiredProjectFlagErrorIn(file))
 	}
 	var containing []string
@@ -258,15 +283,17 @@ func inferAcrossCells(cwd string, cands []cellcfg.CwdCandidate) (string, error) 
 	return "", fmt.Errorf("file create: --project is required — the working directory %s is a workspace of %d Cells mapping %d project(s) there (%s); pass --project explicitly, it names the Cell too (no default is invented)", cwd, len(cands), len(pairs), strings.Join(pairs, ", "))
 }
 
-// requireMappedProject validates a placement verb's --project (file
+// checkPlacementProject validates a placement verb's --project (file
 // create, recall, remember) against the [workspace] mapping of the Cell
 // the invocation routes to (polyforge#113; polyforge#17: the routed
-// Cell's, not the Host file's). An unmapped (or unvalidatable — no
-// mapping configured) project is a loud local error — wrapping the typed
+// Cell's, not the Host file's). On a bound Cell a project it does not map
+// is a loud local error (owner ruling 2026-10-16) — wrapping the typed
 // *mapping.UnmappedError, naming the projects the routed Cell does map
-// and pointing at the [workspace] shape and `pf doctor` — and nothing
-// is sent to aihub.
-func requireMappedProject(ctx *Context, verb, project string) error {
+// and pointing at the [workspace] shape and `pf doctor` — and nothing is
+// sent to aihub. An unbound Cell (no mapping) places nothing here, so
+// any named project passes (polyforge#286, owner ruling 2026-12-01):
+// AIHub decides membership and its refusal is shown as-is.
+func checkPlacementProject(ctx *Context, verb, project string) error {
 	// the named project tells the Cells of a shared directory apart
 	// (polyforge#291); bound before the first resolution
 	ctx.bindProject(project)
@@ -275,7 +302,7 @@ func requireMappedProject(ctx *Context, verb, project string) error {
 		return fmt.Errorf("%s: %w", verb, err)
 	}
 	if plan.Empty() {
-		return fmt.Errorf("%s: project %q cannot be placed: no [workspace] mapping is configured in %s — add a [workspace.\"<path>\"] section (`pf doctor` checks the mapping)", verb, project, file)
+		return nil
 	}
 	if _, err := plan.WorkspaceFor(project); err != nil {
 		var ue *mapping.UnmappedError
@@ -291,7 +318,7 @@ func requireMappedProject(ctx *Context, verb, project string) error {
 func fileCreate(ctx *Context, args []string) error {
 	f := subFlags(ctx, "file create")
 	var (
-		project   = f.String("project", "", "project name (required; validated against the [workspace] mapping)")
+		project   = f.String("project", "", "project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)")
 		goal      = f.String("goal", "", "one-line goal (<=500 chars)")
 		content   optString
 		labels    stringList
@@ -358,7 +385,7 @@ func fileCreate(ctx *Context, args []string) error {
 		}
 		req.Project = proj
 	}
-	if err := requireMappedProject(ctx, "file create", req.Project); err != nil {
+	if err := checkPlacementProject(ctx, "file create", req.Project); err != nil {
 		return err
 	}
 	if req.Goal == "" {
@@ -982,7 +1009,8 @@ var cmdQueue = &Command{
 	Name:    "queue",
 	Group:   GroupData,
 	Summary: "List work items / show the ready queue",
-	Usage: "pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]\n" +
+	Usage: "pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary]\n" +
+		"pf queue --project P [<filters>] [--limit N] [--summary] --after <cursor>\n" +
 		"pf queue --ready [--project P]\n\n" +
 		"Without --project: one merged list over ALL mapped projects (the\n" +
 		"[workspace] mapping in cli.toml); --project P is passed to aihub\n" +
@@ -990,7 +1018,17 @@ var cmdQueue = &Command{
 		"--bundle and --attr pass straight through as aihub's list filters\n" +
 		"(?bundle=L, ?attr=<path>:<value>; each --attr is split at its first\n" +
 		"'=', the rest is the value verbatim, aihub checks the path), e.g.\n" +
-		"pf queue --bundle <lane> --attr x.y=z.",
+		"pf queue --bundle <lane> --attr x.y=z.\n\n" +
+		"--summary reads aihub's summary list (GET /api/v1/work-items/summary):\n" +
+		"the same rows and table without the ticket bodies — no content,\n" +
+		"attrs, labels or comments; each row's content_facts keep the marks.\n" +
+		"An AIHub that predates it answers CORE-404 and the verb fails (no\n" +
+		"fall back to the full list).\n\n" +
+		"A list answer is one page, newest first (created_at, then id), with\n" +
+		"next_cursor: the next page's --after value, \"\" on the last page.\n" +
+		"--after continues one project's list (--project required), with the\n" +
+		"same filters, --limit and --summary; an AIHub that predates paging\n" +
+		"answers no next_cursor and the verb fails.",
 	Setup: func(fs *flag.FlagSet) {
 		fs.String("project", "", "project name (optional: absent = all mapped projects, merged; present = passed to aihub unvalidated)")
 		fs.Bool("ready", false, "show the ready queue instead of the list")
@@ -1000,6 +1038,10 @@ var cmdQueue = &Command{
 			"?attr=<path>:<value> (repeatable, all must hold; split at the first '='; list mode only)")
 		fs.Int("limit", 0, "cap the list at N items (1..200; default list mode only — "+
 			"cannot be combined with --ready; omitted = the server's default cap)")
+		fs.Bool("summary", false, "list the summary rows only — no content, attrs, labels or comments "+
+			"(aihub's GET /work-items/summary; list mode only, cannot be combined with --ready)")
+		fs.String("after", "", "continue the list after this cursor — a previous page's next_cursor "+
+			"(passed to aihub as ?after=; needs --project, cannot be combined with --ready)")
 	},
 	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
 		if len(args) != 0 {
@@ -1042,7 +1084,23 @@ var cmdQueue = &Command{
 			return fmt.Errorf("queue: --bundle/--attr cannot be combined with --ready " +
 				"(they filter the default list mode only)")
 		}
+		summary := boolFlag(fs, "summary")
+		if summary && boolFlag(fs, "ready") {
+			return fmt.Errorf("queue: --summary cannot be combined with --ready " +
+				"(it summarizes the default list mode only)")
+		}
+		filter.After = stringFlag(fs, "after")
 		proj := stringFlag(fs, "project")
+		if filter.After != "" {
+			// A cursor continues one list query: the merged mode runs one
+			// per project, and the ready queue does not page.
+			if boolFlag(fs, "ready") {
+				return fmt.Errorf("queue: --after cannot be combined with --ready (the ready queue does not page)")
+			}
+			if proj == "" {
+				return fmt.Errorf("queue: --after needs --project (a cursor continues one project's list)")
+			}
+		}
 		ctx.bindProject(proj) // --project names its Cell in a shared directory (polyforge#291)
 		// polyforge#18: the mapping this verb merges over, marks against and
 		// names in its empty-mapping refusal is the routed Cell's
@@ -1055,7 +1113,7 @@ var cmdQueue = &Command{
 			// project-less queue lists every one of them, each row naming
 			// its Cell
 			if cells := ctx.candidateCells(); len(cells) > 1 {
-				return queueAcrossCells(ctx, cells, boolFlag(fs, "ready"), filter)
+				return queueAcrossCells(ctx, cells, boolFlag(fs, "ready"), summary, filter)
 			}
 		}
 		plan, mapFile, err := ctx.routedCellMapping()
@@ -1068,31 +1126,55 @@ var cmdQueue = &Command{
 			// presentation; with no mapping at all it fails loudly with
 			// guidance — it never silently lists nothing.
 			if plan.Empty() {
-				return fmt.Errorf("queue: --project is required — no [workspace] mapping is configured in %s; add a [workspace.\"<path>\"] section (`pf doctor` checks the mapping) or pass --project P", mapFile)
+				return unboundProjectRequired("queue", mapFile)
 			}
-			return queueMerged(ctx, plan, boolFlag(fs, "ready"), filter)
+			return queueMerged(ctx, plan, boolFlag(fs, "ready"), summary, filter)
 		}
 		// An explicit --project passes through to aihub UNVALIDATED
 		// (mapped or not — exactly one query; the mapping governs
 		// placement, not knowledge).
 		var raw json.RawMessage
-		if boolFlag(fs, "ready") {
+		filter.Project = proj
+		switch {
+		case boolFlag(fs, "ready"):
 			raw, err = ctx.aihub().ReadyQueueRaw(proj)
-		} else {
-			filter.Project = proj
+		case summary:
+			raw, err = queueSummaries(ctx, filter)
+		default:
 			raw, err = ctx.aihub().ListWorkItemsFilteredRaw(filter)
 		}
 		if err != nil {
 			return err
 		}
+		var page struct {
+			NextCursor *string `json:"next_cursor"`
+		}
+		if filter.After != "" {
+			// The paged list's answer contract (reference.md §4.1): a page
+			// always carries next_cursor ("" on the last page). An answer
+			// to ?after= without it is not a page — an AIHub that predates
+			// paging ignores ?after= and answers the first page again — so
+			// it is refused, never shown as the page after the cursor. A
+			// check on the answer's shape, not a version branch: there is
+			// no fallback path, and it stays while the contract does.
+			if json.Unmarshal(raw, &page) != nil || page.NextCursor == nil {
+				return fmt.Errorf("queue --after: this AIHub does not page the work-item list (its answer " +
+					"carries no next_cursor: it predates paging) — upgrade the AIHub, or list without --after")
+			}
+		}
 		// Both faces render the items segment; --json is the raw server
 		// body (no acceptance_missing / analysis_missing: those are the
-		// merged document's).
+		// merged document's). A summary row decodes into the same WIView:
+		// its keys are the full row's, its content_facts mark it.
 		finishAs(ctx, raw, func(l *itemList[WIView]) {
 			markNeedsInteraction(l.Items, laneResolver(readDaemonFacts(ctx), plan))
 			fmt.Fprintf(ctx.Stdout, "%d work item(s)\n", len(l.Items))
 			renderWITable(ctx.Stdout, l.Items)
 			renderMissingLanes(ctx, plan, l.Items)
+			_ = json.Unmarshal(raw, &page)
+			if page.NextCursor != nil && *page.NextCursor != "" {
+				fmt.Fprintf(ctx.Stdout, "\nmore work items: --after %s\n", *page.NextCursor)
+			}
 		})
 		return nil
 	},
@@ -1107,8 +1189,8 @@ var cmdQueue = &Command{
 // per-project fetch failure fails the verb naming the project — fake
 // coverage is worse than none. Determinism: mapping declaration order,
 // then the server's own order within each project.
-func queueMerged(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.WorkItemFilter) error {
-	items, err := queueItems(ctx, m, ready, filter)
+func queueMerged(ctx *Context, m *mapping.Plan, ready, summary bool, filter aihubclient.WorkItemFilter) error {
+	items, err := queueItems(ctx, m, ready, summary, filter)
 	if err != nil {
 		return err
 	}
@@ -1116,12 +1198,7 @@ func queueMerged(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.W
 		// ONE merged document; lanes_missing lists the queued items a
 		// claim refuses because their lane is not in the daemon's lane
 		// set (WFC-123; absent when there is none or the daemon is down).
-		doc := struct {
-			Items        []WIView      `json:"items"`
-			Total        int           `json:"total"`
-			LanesMissing []laneMissing `json:"lanes_missing,omitempty"`
-		}{Items: items, Total: len(items), LanesMissing: queueMissingLanes(ctx, m, items)}
-		if b, err := json.Marshal(doc); err == nil {
+		if b, err := json.Marshal(queueDoc(items, queueMissingLanes(ctx, m, items), summary)); err == nil {
 			ctx.Out(b)
 		}
 		return nil
@@ -1138,7 +1215,7 @@ func queueMerged(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.W
 // order, each row naming its Cell — the CELL column, and `cell` on every
 // --json item. A Cell whose mapping is empty contributes nothing; a
 // Cell's read failure fails the verb naming the Cell.
-func queueAcrossCells(ctx *Context, cells []string, ready bool, filter aihubclient.WorkItemFilter) error {
+func queueAcrossCells(ctx *Context, cells []string, ready, summary bool, filter aihubclient.WorkItemFilter) error {
 	var items []WIView
 	var missing []laneMissing
 	for _, profile := range cells {
@@ -1150,7 +1227,7 @@ func queueAcrossCells(ctx *Context, cells []string, ready bool, filter aihubclie
 		if m.Empty() {
 			continue
 		}
-		got, err := queueItems(cctx, m, ready, filter)
+		got, err := queueItems(cctx, m, ready, summary, filter)
 		if err != nil {
 			return fmt.Errorf("queue: Cell %s: %w", profile, err)
 		}
@@ -1161,12 +1238,7 @@ func queueAcrossCells(ctx *Context, cells []string, ready bool, filter aihubclie
 		missing = append(missing, queueMissingLanes(cctx, m, got)...)
 	}
 	if ctx.JSON {
-		doc := struct {
-			Items        []WIView      `json:"items"`
-			Total        int           `json:"total"`
-			LanesMissing []laneMissing `json:"lanes_missing,omitempty"`
-		}{Items: items, Total: len(items), LanesMissing: missing}
-		if b, err := json.Marshal(doc); err == nil {
+		if b, err := json.Marshal(queueDoc(items, missing, summary)); err == nil {
 			ctx.Out(b)
 		}
 		return nil
@@ -1179,9 +1251,53 @@ func queueAcrossCells(ctx *Context, cells []string, ready bool, filter aihubclie
 	return nil
 }
 
+// queueDoc is the merged --json document over items: each item whole, or
+// with summary its summary row (queueSummaryRow).
+func queueDoc(items []WIView, missing []laneMissing, summary bool) any {
+	if summary {
+		rows := make([]queueSummaryRow, len(items))
+		for i := range items {
+			rows[i] = summaryRow(items[i])
+		}
+		return struct {
+			Items        []queueSummaryRow `json:"items"`
+			Total        int               `json:"total"`
+			LanesMissing []laneMissing     `json:"lanes_missing,omitempty"`
+		}{Items: rows, Total: len(rows), LanesMissing: missing}
+	}
+	return struct {
+		Items        []WIView      `json:"items"`
+		Total        int           `json:"total"`
+		LanesMissing []laneMissing `json:"lanes_missing,omitempty"`
+	}{Items: items, Total: len(items), LanesMissing: missing}
+}
+
+// queueSummaries reads the summary list a filter selects (polyforge#286).
+// An AIHub that predates GET /work-items/summary resolves "summary" as a
+// work-item reference and answers CORE-404: the verb fails naming that
+// cause — it never reads the full list instead.
+//
+// The CORE-404 rewrite is version-mismatch transition code (AGENTS.md,
+// No backward-compatibility code): the route always exists from v0.3.0 on
+// and answers no CORE-404 of its own, so delete the rewrite — and its
+// sentence in commands.md and verbs/queue.md — once v0.3.0 is tagged and
+// the PUBLIC AIHub runs v0.3.0 or later; the plain CORE-404 then passes
+// through.
+func queueSummaries(ctx *Context, filter aihubclient.WorkItemFilter) (json.RawMessage, error) {
+	raw, err := ctx.aihub().ListWorkItemSummariesRaw(filter)
+	var ae *api.Error
+	if errors.As(err, &ae) && ae.Code == api.ErrCoreNotFound {
+		return nil, &api.Error{Code: ae.Code, Detail: fmt.Sprintf("queue --summary: this AIHub has no work-item "+
+			"summary list (GET /api/v1/work-items/summary answered %q: the AIHub predates it) — upgrade the "+
+			"AIHub, or run pf queue without --summary", ae.Detail)}
+	}
+	return raw, err
+}
+
 // queueItems reads the merged list of every project of m through ctx's
-// Cell (queueMerged's read half), marked for interaction.
-func queueItems(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.WorkItemFilter) ([]WIView, error) {
+// Cell (queueMerged's read half), marked for interaction; with summary
+// the summary list's rows.
+func queueItems(ctx *Context, m *mapping.Plan, ready, summary bool, filter aihubclient.WorkItemFilter) ([]WIView, error) {
 	projects := m.Projects()
 	var items []WIView
 	for _, p := range projects {
@@ -1201,10 +1317,13 @@ func queueItems(ctx *Context, m *mapping.Plan, ready bool, filter aihubclient.Wo
 			raw json.RawMessage
 			err error
 		)
-		if ready {
+		filter.Project = p
+		switch {
+		case ready:
 			raw, err = ctx.aihub().ReadyQueueRaw(p)
-		} else {
-			filter.Project = p
+		case summary:
+			raw, err = queueSummaries(ctx, filter)
+		default:
 			raw, err = ctx.aihub().ListWorkItemsFilteredRaw(filter)
 		}
 		if err != nil {
@@ -1280,7 +1399,7 @@ var cmdRecall = &Command{
 	Summary: "Search project memories (or browse them, with no query)",
 	Usage:   "pf recall --project P <query> [--any] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]\n       pf recall --project P [--after CURSOR] [--sort updated|created] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]",
 	Setup: func(fs *flag.FlagSet) {
-		fs.String("project", "", "project name (required; validated against the [workspace] mapping)")
+		fs.String("project", "", "project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)")
 		fs.String("q", "", "query text (alternative to the positional argument); none = browse mode")
 		fs.String("type", "", "memory type filter: exact (experience.debug), prefix (experience.*), or * (all types)")
 		fs.String("tags", "", "comma-separated tags")
@@ -1342,9 +1461,9 @@ var cmdRecall = &Command{
 		}
 		proj := stringFlag(fs, "project")
 		if proj == "" {
-			return fmt.Errorf("recall: --project is required — there is no default project (polyforge#113); the routing skill derives it from the WI under discussion")
+			return projectRequired(ctx, "recall", errors.New("recall: --project is required — there is no default project (polyforge#113); the routing skill derives it from the WI under discussion"))
 		}
-		if err := requireMappedProject(ctx, "recall", proj); err != nil && ctx.Task == "" {
+		if err := checkPlacementProject(ctx, "recall", proj); err != nil && ctx.Task == "" {
 			return err
 		}
 		var tagList []string
@@ -1457,7 +1576,7 @@ var cmdRemember = &Command{
 	Usage: "pf remember --project P --type T [--title S] [--visibility V] [--tags a,b] " +
 		"[--work-item ID] <content | - (stdin) | @file>",
 	Setup: func(fs *flag.FlagSet) {
-		fs.String("project", "", "project name (required; validated against the [workspace] mapping)")
+		fs.String("project", "", "project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)")
 		fs.String("type", "", "memory type (required, e.g. experience.debug, fact.note)")
 		fs.String("title", "", "memory title")
 		fs.String("visibility", "project", "admin|private|project|team|public")
@@ -1471,9 +1590,9 @@ var cmdRemember = &Command{
 		}
 		proj := stringFlag(fs, "project")
 		if proj == "" {
-			return fmt.Errorf("remember: --project is required — there is no default project (polyforge#113)")
+			return projectRequired(ctx, "remember", errors.New("remember: --project is required — there is no default project (polyforge#113)"))
 		}
-		if err := requireMappedProject(ctx, "remember", proj); err != nil {
+		if err := checkPlacementProject(ctx, "remember", proj); err != nil {
 			return err
 		}
 		// The content: positional text, '-' for stdin, '@file' for a file.

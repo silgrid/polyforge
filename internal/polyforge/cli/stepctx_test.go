@@ -164,11 +164,12 @@ func TestStepModeNeedsBothMarkersAndRefusesDoctor(t *testing.T) {
 	if len(arec.all()) != 0 {
 		t.Fatal("doctor in a step reached aihub")
 	}
-	// PF_WI_ID alone does not switch step mode on: recall then goes to
-	// aihub directly (and is refused locally for the missing mapping)
+	// PF_WI_ID alone does not switch step mode on: recall then takes the
+	// human data-plane path to aihub (this unbound Cell sends any
+	// --project, polyforge#286)
 	env["PF_DAEMON_ID"] = ""
-	if code, _, stderr := runPf(t, env, "recall", "--project", "polyforge", "x"); code != 1 || !strings.Contains(stderr, "no [workspace] mapping") {
-		t.Fatalf("PF_WI_ID alone: exit %d %s", code, stderr)
+	if code, _, stderr := runPf(t, env, "recall", "--project", "polyforge", "x"); code != 0 || len(arec.all()) != 1 || !strings.Contains(arec.last().Path, "project=polyforge") {
+		t.Fatalf("PF_WI_ID alone: exit %d %s, aihub calls %v", code, stderr, arec.all())
 	}
 }
 

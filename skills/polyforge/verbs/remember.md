@@ -35,12 +35,15 @@ existing kind; never invent a top-level type. Without
 `--title` aihub derives one from the content's first line (markdown
 markers stripped, cut to 80 characters). The content
 is the positional text; `-` reads it from stdin, `@file` from a file.
-`--project` is REQUIRED (polyforge#113 — no default project exists) and
-must be a project of the `[workspace]` mapping of the Cell the invocation
-routes to — cli.toml for the default Cell, `cli-<profile>.toml` for a
-named one (polyforge#17; owner ruling 2026-10-16, superseding the
-2026-10-13 C15 ruling): an unmapped project — or no mapping at all — is
-refused locally, naming that Cell's mapped projects, and nothing is sent. aihub then gates memory by project membership on its own: a search
+`--project` is REQUIRED (polyforge#113 — no default project exists). On a
+bound Cell it must be a project of the `[workspace]` mapping of the Cell
+the invocation routes to — cli.toml for the default Cell,
+`cli-<profile>.toml` for a named one (polyforge#17; owner ruling
+2026-10-16, superseding the 2026-10-13 C15 ruling): an unmapped project
+is refused locally, naming that Cell's mapped projects, and nothing is
+sent. On an unbound Cell (no mapping at all, polyforge#286, owner ruling
+2026-12-01) any `--project` is sent, and without one the refusal says the
+Cell is unbound. aihub then gates memory by project membership on its own: a search
 answers only memories of projects the caller can read; `project=` naming an
 unknown project or one the caller cannot read answers the same non-leaking
 `CORE-404`; reading a memory needs read access to its project (else `MEM-404`);
@@ -114,18 +117,19 @@ visibility V)`.
 |---|---|---|
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
 | `MEM-400` | Blank content, missing `--type`, a type whose kind is not one of the server's kinds, or an invalid visibility | Give real content, a `kind.name` type with a kind the error names, and a valid visibility — read `detail` for the exact field. |
-| `CORE-404` | Unknown project (the server's project lookup) | The project does not exist — check `--project` (there is no default project; it must also be listed in a `[workspace]` section of the routed Cell's mapping file). |
+| `CORE-404` | Unknown project (the server's project lookup) | The project does not exist — check `--project` (there is no default project; on a bound Cell it must also be listed in a `[workspace]` section of the routed Cell's mapping file). |
 | `MEM-403` | You lack the writer (or maintainer) role on the project | Ask a project maintainer for the writer role; nothing was saved. |
 | `MEM-413` | Content (or the whole authority document) exceeds 1 MiB | Split the memory or trim the content. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project` names a project none of those Cells maps (`project "x" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was saved. Name a project the message lists; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 
 A local `pf: remember: ...` line (exit 1, no typed code) means a local
 refusal before any wire call — missing `--type`, missing content, a
-missing `--project`, or a `--project` that is not listed under a
-`[workspace."<path>"]` section of the routed Cell's mapping file
-(cli.toml for the default Cell, `cli-<profile>.toml` for a named one;
-the message names that Cell's mapped projects; `pf doctor` checks the
-mapping).
+missing `--project` (on an unbound Cell: `remember: --project is required
+— this Cell is unbound …`), or, on a bound Cell, a `--project` that is not
+listed under a `[workspace."<path>"]` section of the routed Cell's
+mapping file (cli.toml for the default Cell, `cli-<profile>.toml` for a
+named one; the message names that Cell's mapped projects; `pf doctor`
+checks the mapping).
 
 Transport: like every data-plane verb this one goes through the local daemon
 to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /

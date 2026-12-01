@@ -191,7 +191,8 @@ type Command struct {
 // `chat` (the harness chat identity, also GroupExec) between ops and watch
 // and `result` (a workflow step's result delivery, #214, also GroupExec)
 // after watch, `ask` and `step` (a step's one entry point, workflow
-// contract 4) after it, then the management face M1–M5, then the
+// contract 4) after it, then the management face M1–M5 (led by whoami,
+// the caller's own identity, polyforge#286), then the
 // machine health face (doctor, #113), the build version (version, #196:
 // the verb form of the `--version` flag) and the workspace layout (init,
 // #177), then the daemon and aihub server placeholders (help-only:
@@ -215,6 +216,7 @@ var commands = []*Command{
 	cmdTask,
 	cmdStep,
 	cmdMsg,
+	cmdWhoami,
 	cmdUsers,
 	cmdApiKeys,
 	cmdMachines,

@@ -40,6 +40,14 @@ pf cell cleanup <profile> --confirm <profile>     # delete a removed Cell's stat
   else the restore is refused with the new-profile route.
 - A Cell with no `[model] source` loads and serves the data plane, with its
   execution plane disabled (the reason shows on `pf cell list`).
+- A Cell with no `[workspace."<path>"]` section is unbound (polyforge#286):
+  its reads are served, it executes no work item (`execution disabled: no
+  workspace configured …` on `pf cell list`). `pf [--profile <p>] config
+  unset '[workspace."<path>"]'` may remove its last section — the execution
+  plane closes at once, refused while the Cell holds work — and the next
+  section opens it with no restart. Within one Cell a project maps to one
+  workspace: moving it is two writes, unmap it from the old one, then map
+  it to the new one.
   `[model] source` declares pi's credentials only: a Cell has no Claude
   credential of its own — every Cell's claude steps run on the operator's
   `~/.claude` (polyforge#292).
@@ -67,4 +75,6 @@ pf cell cleanup <profile> --confirm <profile>     # delete a removed Cell's stat
 | `DAEMON-409 … was not changed` | the file is invalid or conflicts with a serving Cell (the same AIHub; a project another Cell maps in the same directory; a workspace strictly inside another Cell's — the same directory with disjoint projects is allowed) | fix the file (the registry kept serving), then `pf cell repair <profile>` |
 | `DAEMON-409 … conflicts with a serving Cell — Cell <other>: …` | a reload, add or repair whose mapping conflicts with what another Cell runs now (its file may say otherwise: a hand edit not yet reloaded) | map disjoint projects there or another directory, or reload the other Cell first; nothing was applied (an add leaves the Cell invalid) |
 | `DAEMON-409 … still configured` | cleanup of a Cell that is not removed | `pf cell remove <profile>` first |
+| `DAEMON-409 refusing the mapping change: it removes this Cell's last workspace while the Cell holds work (…)` | a `config unset` (or a reload) would leave the Cell unbound while it holds a job of any state, a queued or claiming submit or a running task | finish, wrap or cancel the listed work first, or keep a workspace mapped; nothing was written |
+| (no code) `project "<p>" is already mapped to workspace <dir> in this Cell` | a `config set` of a `[workspace]` section adds a project another section of the same Cell maps | unmap it from `<dir>` first, then map it here; nothing was written |
 | `saved; no daemon answers` | the daemon is down | the Host applies the file at its next start (`pf daemon ensure`) |

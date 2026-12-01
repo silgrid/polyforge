@@ -97,7 +97,12 @@ func TestDoctorConfigFailuresPointAtExtending(t *testing.T) {
 	const hint = `docs/extending.md (pf help extensions)`
 	t.Run("workspace mapping", func(t *testing.T) {
 		srv := aiSever(t, &reqRecorder{}, nil, 0, "")
-		env := doctorServerConfig(t, srv.URL, "k", "")
+		env := doctorServerConfig(t, srv.URL, "k", "", "polyforge")
+		// the mapped workspace is gone: the shared validator refuses it
+		// (an unbound Cell only warns, polyforge#286)
+		if err := os.RemoveAll(filepath.Join(filepath.Dir(env["XDG_CONFIG_HOME"]), "ws-polyforge")); err != nil {
+			t.Fatal(err)
+		}
 		_, _, doc := doctorStatus(t, env, "--json", "doctor")
 		if st, detail := doctorFind(t, doc, "workspace mapping"); st != "fail" || !strings.Contains(detail, hint) {
 			t.Fatalf("mapping fail detail lacks the Extending pointer: %s %q", st, detail)

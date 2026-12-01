@@ -78,7 +78,10 @@ func (s *hostSlots) take(d *Daemon) *qEntry {
 	busy := s.busyLocked(cells)
 	var startable []string
 	for _, c := range cells {
-		if c.q.Startable() && !s.cellFullLocked(c) {
+		// a Cell whose execution plane is closed (unbound, no model
+		// source) keeps its queue but takes no turn: its turn would starve
+		// every other Cell
+		if c.executionDisabled() == "" && c.q.Startable() && !s.cellFullLocked(c) {
 			startable = append(startable, c.profile())
 		}
 	}

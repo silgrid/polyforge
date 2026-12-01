@@ -52,7 +52,7 @@ func newLandingHub(t *testing.T, machines []string) ([]*aihubclient.Client, []st
 	if err != nil {
 		t.Fatalf("admin key: %v", err)
 	}
-	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}); err != nil {
+	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, u.ID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE projects SET repos=?1 WHERE name='alpha'`,

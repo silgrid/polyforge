@@ -93,7 +93,7 @@ func w30Row(rows []w30WebCtxRow, name string) (w30WebCtxRow, bool) {
 // door.
 func TestW30WebProjectsConsoleFace(t *testing.T) {
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "ghost"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "ghost"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
 	ghostID, err := e.admin.GetProject("ghost")

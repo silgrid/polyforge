@@ -303,7 +303,11 @@ func TestFTSPageExactOrder(t *testing.T) {
 	s, anyMatch := benchCorpus(t, 400)
 	now := time.Now().UTC()
 	admin := core.NewAdminManager(s.db)
-	beta, err := admin.CreateProject(core.CreateProjectRequest{Name: "beta"})
+	var root string // benchCorpus's one user
+	if err := s.db.QueryRow(`SELECT id FROM users`).Scan(&root); err != nil {
+		t.Fatal(err)
+	}
+	beta, err := admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +387,7 @@ func TestFTSPageExactOrder(t *testing.T) {
 func TestSearchModeExactOrder(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
-	beta, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"})
+	beta, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.user)
 	if err != nil {
 		t.Fatal(err)
 	}

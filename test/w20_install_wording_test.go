@@ -3,22 +3,26 @@ package test
 // carries: tools/install.sh, test/w20_install_wording_test.go
 
 // w20_install_wording_test.go (polyforge#20, review r1#1): the
-// installer's mapping-gate wordings print VERBATIM. The two lines that
-// name `pf daemon ensure` inside a double-quoted echo must carry escaped
-// backticks — unescaped, the shell runs a command substitution at print
-// time: a fresh install really ran `pf daemon ensure` once (its refusal
-// spilling into the installer's output) and both hints lost those very
-// words. Red on the unfixed tree: neither hint prints verbatim there.
+// installer's mapping wordings print VERBATIM. The lines that name a `pf`
+// command inside a double-quoted echo must carry escaped backticks —
+// unescaped, the shell runs a command substitution at print time: a fresh
+// install once really ran `pf daemon ensure` while printing a hint (its
+// refusal spilling into the installer's output) and the hint lost those
+// very words. Since polyforge#286 (owner ruling 2026-12-01) a machine no
+// Cell of maps is a legal, unbound state: step 4 starts its daemon, and
+// the hints say what an unbound daemon does.
 
 import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
-// TestW20InstallGateWording (review r1#1): both gate wordings print
-// literally — the fresh-install hint, the step-4 SKIP line — and no
-// stray `pf daemon ensure` runs while printing them.
+// TestW20InstallGateWording (review r1#1): both mapping hints print
+// literally — the fresh-install hint, the step-3 hint of a kept config
+// with no mapping — no stray command runs while printing them, and the
+// daemon starts on the unbound machine.
 func TestW20InstallGateWording(t *testing.T) {
 	t.Run("fresh install", func(t *testing.T) {
 		ic := w113InstallPrep(t)
@@ -27,12 +31,12 @@ func TestW20InstallGateWording(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("install.sh (fresh): exit %d (output %q)", code, out)
 		}
-		const want = "`pf daemon ensure` starts the daemon only once at least one Cell has a real mapping — this installer runs it only then."
+		const want = "step 4 starts the daemon now: until a Cell has a mapping it serves reads only (`pf recall`, `pf queue --project P`), and the running daemon takes the mapping without a restart."
 		if !strings.Contains(out, want) {
-			t.Fatalf("the fresh-install gate hint does not print verbatim (a command substitution ate it):\n%s", out)
+			t.Fatalf("the fresh-install hint does not print verbatim (a command substitution ate it):\n%s", out)
 		}
-		if strings.Contains(out, "not starting the daemon:") {
-			t.Fatalf("printing the hint ran a stray pf daemon ensure:\n%s", out)
+		if strings.Contains(out, "not starting the daemon:") || strings.Contains(out, "SKIP: no [workspace]") {
+			t.Fatalf("the fresh install still gates the daemon on a mapping:\n%s", out)
 		}
 	})
 	t.Run("no Cell maps", func(t *testing.T) {
@@ -44,16 +48,17 @@ func TestW20InstallGateWording(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("install.sh (no mapping in any Cell): exit %d (output %q)", code, out)
 		}
-		want := "SKIP: no [workspace] section in any Cell yet (" + cfgPath + ", or a cli-*.toml beside it) — `pf daemon ensure` starts the daemon only once at least one has one"
+		want := "ACTION: no [workspace] mapping in any Cell yet (cli.toml or a cli-*.toml beside it; there is no default `project` key): the daemon serves this machine's reads and executes no work item until a Cell has one. Add one section per workspace through `pf config`"
 		if !strings.Contains(out, want) {
-			t.Fatalf("the step-4 SKIP line does not print verbatim (a command substitution ate it):\n%s", out)
+			t.Fatalf("the step-3 hint does not print verbatim (a command substitution ate it):\n%s", out)
 		}
-		if strings.Contains(out, "not starting the daemon:") {
-			t.Fatalf("printing the SKIP line ran a stray pf daemon ensure:\n%s", out)
+		if strings.Contains(out, "not starting the daemon:") || strings.Contains(out, "SKIP: no [workspace]") {
+			t.Fatalf("step 4 still gates the daemon on a mapping:\n%s", out)
 		}
-		// nothing starts a daemon on a machine no Cell of maps
-		if procs := w113ProcArgv(ic.home); len(procs) > 0 {
-			t.Fatalf("a daemon survives a no-mapping install: %v", procs)
+		// step 4 started the daemon through pf daemon ensure
+		argv := w113FindDaemonArgv(t, ic.home, 15*time.Second)
+		if !strings.Contains(strings.Join(argv, " "), cfgPath) {
+			t.Fatalf("the unbound machine's daemon did not start through pf daemon ensure (argv %v)", argv)
 		}
 	})
 }

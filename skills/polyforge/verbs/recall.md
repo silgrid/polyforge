@@ -19,13 +19,15 @@ pf recall --project P [--after CURSOR] [--sort updated|created] [--type T] [--ta
 ```
 
 The query is the positional argument (or `--q`); `--project` is REQUIRED
-(polyforge#113 — no default project exists) and must be a project of the
-`[workspace]` mapping of the Cell the invocation routes to — cli.toml for
-the default Cell, `cli-<profile>.toml` for a named one (polyforge#17;
-owner ruling 2026-10-16, superseding the 2026-10-13 C15
-"not mapping-restricted" ruling): an unmapped project — or no mapping
-at all — is refused locally, naming that Cell's mapped projects, and
-nothing is sent. aihub then gates memory by project membership on its own: a search
+(polyforge#113 — no default project exists). On a bound Cell it must be
+a project of the `[workspace]` mapping of the Cell the invocation routes
+to — cli.toml for the default Cell, `cli-<profile>.toml` for a named one
+(polyforge#17; owner ruling 2026-10-16, superseding the 2026-10-13 C15
+"not mapping-restricted" ruling): an unmapped project is refused locally,
+naming that Cell's mapped projects, and nothing is sent. On an unbound
+Cell (no mapping at all, polyforge#286, owner ruling 2026-12-01) any
+`--project` is sent, and without one the refusal says the Cell is
+unbound. aihub then gates memory by project membership on its own: a search
 answers only memories of projects the caller can read; `project=` naming an
 unknown project or one the caller cannot read answers the same non-leaking
 `CORE-404`; reading a memory needs read access to its project (else `MEM-404`);
@@ -111,7 +113,8 @@ remain, `next: <cursor>` (the value for `--after`).
 | `MEM-400` | Browse: an unknown `--sort`, a malformed or other-sort cursor; a query mixed with `--after`/`--sort` | Drop `--after`/`--sort` for a search, or drop the query to browse; pass `next_cursor` unchanged with the same `--sort`. |
 | (no code) `recall: a query is required inside a workflow step or task …` | Browse attempted by a step or task agent — local refusal, nothing sent | Give search words: browse is the human direct-aihub path. |
 | `CORE-404` | Unknown project, or one you cannot read (same answer, by design) | The project does not exist or you are not a member — check `--project`, or ask a maintainer for membership. |
-| (no code) `recall: … mapped here: …` | `--project` is not in the `[workspace]` mapping of the Cell the invocation routes to (or that Cell has no mapping) — local refusal, exit 1, nothing sent | Use one of the listed projects (they are the routed Cell's), or add the project to a `[workspace."<path>"]` section of that Cell's file — cli.toml for the default Cell, `cli-<profile>.toml` for a named one (`pf doctor` checks the mapping). |
+| (no code) `recall: --project is required — this Cell is unbound …` | No `--project` and the routed Cell maps no workspace — local refusal, exit 1, nothing sent | Pass `--project P` (any project; aihub decides whether you may read it). |
+| (no code) `recall: … mapped here: …` | `--project` is not in the `[workspace]` mapping of the bound Cell the invocation routes to — local refusal, exit 1, nothing sent | Use one of the listed projects (they are the routed Cell's), or add the project to a `[workspace."<path>"]` section of that Cell's file — cli.toml for the default Cell, `cli-<profile>.toml` for a named one (`pf doctor` checks the mapping). |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project` names a project none of those Cells maps (`project "x" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 
 Zero hits are **not** an error: the table simply says `0 hit(s)`. Try

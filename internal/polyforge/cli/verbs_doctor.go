@@ -124,7 +124,6 @@ const (
 type doctorRun struct {
 	cell, profile, cellPath string
 	cfg                     Config
-	anyMapped               bool     // any Cell of the machine carries a mapping (the mapping row's verdict)
 	present, missing        []string // mapped workspaces that exist as directories / do not
 	prune                   bool     // --prune-scratch
 	pruneCapsules           bool     // --prune-capsules
@@ -552,15 +551,6 @@ func runDoctorChecks(ctx *Context, pruneScratch, pruneCapsules, pruneRebuildable
 	if where == "" {
 		where = DefaultConfigPath()
 	}
-	// the mapping row judges the whole machine: any Cell with a mapping
-	// (the Host file's, or a valid named Cell's) keeps a mapping-less
-	// Cell a warn — the same fact `pf daemon ensure` gates on (Q2=c)
-	anyMapped := !set.Host.Mapping.Empty()
-	for _, cc := range set.Cells {
-		if cc.Invalid == "" && !cc.Cfg.Mapping.Empty() {
-			anyMapped = true
-		}
-	}
 	checks := []doctorCheck{{Name: docChConfig, Cell: cellcfg.DefaultProfile, Status: "pass", Detail: "loaded from " + where}}
 	// one directory may be a workspace of several Cells (polyforge#291):
 	// its directory-level findings are judged once, in the first Cell of
@@ -580,7 +570,7 @@ func runDoctorChecks(ctx *Context, pruneScratch, pruneCapsules, pruneRebuildable
 		}
 	}
 
-	r := &doctorRun{cell: cellcfg.DefaultProfile, cellPath: where, cfg: cfg, anyMapped: anyMapped, prune: pruneScratch, pruneCapsules: pruneCapsules, pruneRebuildables: pruneRebuildables, fixPrompts: fixPrompts, dirs: dirs, firstCell: firstCell}
+	r := &doctorRun{cell: cellcfg.DefaultProfile, cellPath: where, cfg: cfg, prune: pruneScratch, pruneCapsules: pruneCapsules, pruneRebuildables: pruneRebuildables, fixPrompts: fixPrompts, dirs: dirs, firstCell: firstCell}
 	for _, ws := range cfg.Mapping.Workspaces() {
 		if st, err := os.Stat(ws); err == nil && st.IsDir() {
 			r.present = append(r.present, ws)
@@ -630,7 +620,7 @@ func runDoctorChecks(ctx *Context, pruneScratch, pruneCapsules, pruneRebuildable
 			sections = append(sections, sec)
 			continue
 		}
-		rr := &doctorRun{cell: cc.Profile, profile: cc.Profile, cellPath: cc.Path, cfg: cc.Cfg, anyMapped: anyMapped,
+		rr := &doctorRun{cell: cc.Profile, profile: cc.Profile, cellPath: cc.Path, cfg: cc.Cfg,
 			prune: pruneScratch, pruneCapsules: pruneCapsules, pruneRebuildables: pruneRebuildables, fixPrompts: fixPrompts, dirs: dirs, firstCell: firstCell}
 		// the Cell file's socket is the Host file's own value (LoadCellFile
 		// copies it without the environment overlay); every read of this
@@ -678,18 +668,16 @@ func runDoctorChecks(ctx *Context, pruneScratch, pruneCapsules, pruneRebuildable
 }
 
 // mappingCheck runs the SHARED mapping/workspace validator (the same one
-// daemon startup and `pf config` use) and judges the mapping row
-// machine-wide (polyforge#20, Q2=c): a Cell without a mapping warns —
-// its execution plane is closed, and another Cell's mapping keeps
-// `pf daemon ensure` starting — while any Cell of the machine has one;
-// a machine whose every Cell lacks a mapping fails with the
-// fresh-template shape guidance, exactly as before (and as `pf daemon
-// ensure` refuses).
+// daemon startup and `pf config` use) and judges the Cell's mapping row.
+// A Cell without a mapping is unbound (polyforge#286) and warns — its
+// reads are served, it executes no work item — whatever the other Cells
+// map: a machine whose every Cell is unbound is a legal state too (owner
+// ruling 2026-12-01), and `pf daemon ensure` starts its daemon.
 func mappingCheck(r *doctorRun) (string, string) {
+	if r.cfg.Mapping.Empty() {
+		return "warn", "unbound: no [workspace] mapping in this Cell — its reads are served, it executes no work item (its execution plane is closed); bind one with `pf config set '[workspace.\"<path>\"]' projects=...` to open it"
+	}
 	if err := ValidateMappingForDaemon(r.cfg); err != nil {
-		if r.cfg.Mapping.Empty() && r.anyMapped {
-			return "warn", "no [workspace] mapping in this Cell — its execution plane is closed (the daemon serves its data plane only); another Cell of this machine has a mapping, so `pf daemon ensure` still starts — add one with `pf config set '[workspace.\"<path>\"]' projects=...` to open it"
-		}
 		return "fail", err.Error() + "; " + extensionsPointer
 	}
 	return "pass", fmt.Sprintf("%d workspace(s) mapping %d project(s)", len(r.cfg.Mapping.Workspaces()), len(r.cfg.Mapping.Projects()))

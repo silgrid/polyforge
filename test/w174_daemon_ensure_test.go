@@ -14,12 +14,14 @@ package test
 // loop, one daemon), the loop reviving a killed daemon within ~5s, a
 // graceful shutdown (`pf ops shutdown`, SIGTERM) ending the loop with the
 // daemon, a killed loop session (install.sh's fallback for a leftover
-// loop) leaving its daemon running for a graceful stop, the no-mapping
-// refusal and the no-tmux fallback.
+// loop) leaving its daemon running for a graceful stop, the start of a
+// machine whose every Cell is unbound (polyforge#286) and the no-tmux
+// fallback.
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"os"
@@ -44,8 +46,9 @@ type w174Env struct {
 	path    string
 }
 
-// w174NewEnv lays out a machine with a real [workspace] mapping and the
-// release layout install.sh maintains (release/current -> v0, workflows/).
+// w174NewEnv lays out a machine — with a real [workspace] mapping, or
+// unbound — and the release layout install.sh maintains (release/current
+// -> v0, workflows/).
 func w174NewEnv(t *testing.T, withMapping bool) *w174Env {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
@@ -553,17 +556,35 @@ func TestW174KilledLoopLeavesDaemonForGracefulStop(t *testing.T) {
 	}
 }
 
-func TestW174EnsureRefusesWithoutMapping(t *testing.T) {
+// TestW174EnsureStartsWithEveryCellUnbound (polyforge#286, owner ruling
+// 2026-12-01): a machine whose only Cell maps no workspace is a legal
+// state — ensure starts the supervised daemon, which serves the Cell
+// with its execution plane closed (no workspace configured).
+func TestW174EnsureStartsWithEveryCellUnbound(t *testing.T) {
 	e := w174NewEnv(t, false)
-	code, _, errOut := e.ensure(t)
-	if code != 1 || !strings.Contains(errOut, "[workspace") {
-		t.Fatalf("ensure without a mapping: exit %d stderr %q, want 1 naming the mapping", code, errOut)
+	code, out, errOut := e.ensure(t)
+	if code != 0 {
+		t.Fatalf("ensure with every Cell unbound: exit %d\nstdout %s\nstderr %s", code, out, errOut)
 	}
-	if s := e.sessions(); len(s) != 0 {
-		t.Fatalf("a loop was started for a config the daemon refuses: %v", s)
+	if s := e.sessions(); len(s) != 1 || s[0] != "polyforge-daemon" {
+		t.Fatalf("tmux sessions = %v, want exactly [polyforge-daemon]", s)
 	}
-	if pids := e.daemons(); len(pids) != 0 {
-		t.Fatalf("a daemon was started: %v", pids)
+	e.oneDaemon(t, 5*time.Second)
+	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", e.sock)
+		}}}
+	resp, err := c.Get("http://daemon/status")
+	if err != nil {
+		t.Fatalf("GET /status: %v", err)
+	}
+	defer resp.Body.Close()
+	var st struct {
+		ExecutionDisabled string `json:"execution_disabled"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil || !strings.HasPrefix(st.ExecutionDisabled, "no workspace configured") {
+		t.Fatalf("the unbound Cell's execution_disabled = %q (%v), want the no-workspace reason", st.ExecutionDisabled, err)
 	}
 }
 

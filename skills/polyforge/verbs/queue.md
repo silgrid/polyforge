@@ -12,7 +12,8 @@ involved.
 ## Command
 
 ```
-pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
+pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary]
+pf queue --project P [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary] --after <cursor>
 pf queue --ready [--project P]
 ```
 
@@ -23,9 +24,9 @@ of the Cell the invocation routes to (cli.toml for the default Cell,
 its project; `--json`
 emits one merged items array. With `--project P` the value is passed to
 aihub UNVALIDATED (mapped or not — the mapping governs placement, not
-knowledge; exactly one query). Without `--project` AND without any
-mapping the verb fails loudly with guidance to add a `[workspace]`
-section or pass `--project` — it never silently lists nothing. In a
+knowledge; exactly one query). Without `--project` on an unbound Cell (no
+mapping at all, polyforge#286) the verb fails loudly saying the Cell is
+unbound and asking for `--project` — it never silently lists nothing. In a
 shared directory — one several Cells map, each with its own projects
 (polyforge#291), and no `--profile` / `PF_PROFILE` naming one — the form
 without `--project` (`--ready` too) covers every Cell mapping it, while
@@ -50,10 +51,49 @@ project's query carries them) and are refused with `--ready`. Example:
 (verbs/file.md), so the same path filters the ticket back — one shape,
 write and read.
 
+`--summary` (polyforge#286) reads aihub's summary list (`GET
+/api/v1/work-items/summary`) instead of the full one: the same rows,
+filters, order and limit, each without its ticket body — no `content`,
+`attrs`, `labels`, `comments`, `reporter` or `assignee`. A row keeps `id`,
+`slug`, `seq`, `project`, `goal`, `status`, `priority`, `parent_id`,
+`bundle_name`, `created_at`, `updated_at`, `closed_at`, and when present
+`session_fingerprint`, `landing_lock` and `waiting_for`, plus
+`content_facts` `{acceptance, analysis, analysis_unconfirmed}` — what the
+omitted content carries, which the marks below read in its place, so the
+table is the plain one. It filters the list mode only and is refused with
+`--ready`. polyforge's 292 work items are 5.3 MB as the full list and
+about 200 KB as summary rows (about 42 KB gzip-compressed on the wire);
+read a ticket's body with `pf file show`.
+
+**Pages (polyforge#286).** A list answer is one page: newest first by
+`created_at`, then `id`, at most `--limit` rows (omitted: the server's
+500), with `next_cursor` — the value the next page's `--after` takes, `""`
+on the last page. `--after <cursor>` continues that walk; it needs
+`--project` (a cursor continues one project's list — the merged form runs
+one query per project and does not page) and is refused with `--ready`; it
+combines with `--status`, `--bundle`, `--attr`, `--limit` and `--summary`
+(keep them the same on every page). Without `--status`, `--bundle` or
+`--attr`, every work item that existed when the walk began is listed
+exactly once, whatever changes status or is edited meanwhile — the order is
+the creation stamp, which nothing moves; one created during the walk sorts
+before the cursor and leads the next walk's first page. With one of those
+filters each page applies it as it is read, so the walk is not complete: a
+work item that leaves the filter (a status change, an edit) before the walk
+reaches it, or enters it after the walk passed its place, is not listed —
+none is listed twice. Walk without the filter when every row must appear.
+An AIHub that predates paging answers no `next_cursor`: `pf queue --after`
+then fails instead of showing the first page again.
+
 ## Success
 
-`--json`: with `--project P`, the server body raw; without it, one merged
-document (`items`, `total`). Human mode: `N work item(s)` + a table
+`--json`: with `--project P`, the server body raw — `{items, total,
+next_cursor}`, `total` the page's row count, `next_cursor` `""` on the last
+page (no `next_cursor` from an AIHub that predates paging); without it, one
+merged document (`items`, `total`). With `--summary` the items are summary
+rows — `--project P` the server's raw page; the merged document's rows
+carry the marks below beside `content_facts`. The human table ends with
+`more work items: --after <cursor>` when a next page exists (`--project`
+only). Human mode: `N work item(s)` + a table
 (SLUG, PROJECT, STATUS, SESSION, PRIORITY, BUNDLE, GOAL). When a queued row waits for an
 unfinished blocker, a WAITING-FOR column (before GOAL) names it (`polyforge#164
 (running)`; a failed or canceled blocker keeps it waiting until the edge
@@ -126,9 +166,20 @@ parent).
 ### Presenting a queue result
 
 The CLI's terminal table truncates the GOAL column (60 runes), so read the
-rows with `pf --json queue` (global `--json` flag BEFORE the verb). Build
-the default presentation from the full GOAL data, but do not paste the GOAL
-in full.
+rows with `pf --json queue --summary --limit N` (global `--json` flag
+BEFORE the verb): summary rows carry everything the presentation below
+needs — slug, status, priority, lane, the full GOAL and the
+needs-interaction marks — without each ticket's body, so the read stays
+small (polyforge's list is 5.3 MB in full, about 200 KB as summary rows).
+`--limit N` bounds each query; with `--project P` a non-empty
+`next_cursor` means more rows — read on with `--after <next_cursor>` (same
+flags) while the requested scope needs them; the merged form (no
+`--project`) does not page, so its `--limit` must cover the scope (a
+`--status` filter narrows it) or go project by project. A ticket's full
+body (content, attrs, comments) is a deep read: `pf file show <id>` for
+that one ticket, only when the asker names it or the answer needs it —
+never the full list to reach one body. Build the default presentation from
+the full GOAL data, but do not paste the GOAL in full.
 
 A request for the list itself — "有哪些票 / what work items are there /
 list work items / show the queue / 哪些在排队" — defaults to a compact
@@ -152,8 +203,9 @@ must not replace it; a grouped statistic with no per-row table the asker
 can check does not satisfy this default.
 
 Full GOAL text itself is not part of the default. It is a deep read: expand
-a particular item when the asker names it and asks for it, or give the raw
-`pf --json queue` output when the asker asks for it.
+a particular item when the asker names it and asks for it (`pf file show
+<id>` for its body too), or give the raw `pf --json queue` output when the
+asker asks for it.
 
 A non-list request keeps the verb's own shape and is not bound by that
 default: "现在能领什么" is the `--ready` view, "X 啥情况" is `watch`.
@@ -169,9 +221,14 @@ fixed, not a judgment call.
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
 | `CORE-400` | Bad filter value | A filter flag is malformed (an `--attr` path aihub refuses included) — read `detail` and fix the flag. |
 | `CORE-404` | Unknown project | No such project (or no access to it) — that is aihub's own answer for an explicit `--project`; read-only queries are never locally rejected (outside a shared directory, `DAEMON-400` below). |
-| (no code) `queue: --project is required — no [workspace] mapping` | No `--project` and no mapping configured on the routed Cell | Add a `[workspace."<path>"]` section to the routed Cell's file — cli.toml for the default Cell, `cli-<profile>.toml` for a named one (the error names it; `pf doctor` checks the mapping) — or pass `--project P`. |
+| (no code) `queue: --project is required — this Cell is unbound (no [workspace] mapping is configured in <file>) …` | No `--project` and the routed Cell maps no workspace (unbound) — local refusal, exit 1, nothing sent | Pass `--project P` (any project; AIHub decides whether you may read it), or bind a workspace to the routed Cell — `pf [--profile NAME] config set '[workspace."<path>"]' projects=...` (the error names its file). |
 | (no code) `queue: --attr "…" is not <path>=<value>` | An `--attr` with no `=` or an empty path | Nothing was sent — write it as `<path>=<value>`. |
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |
+| (no code) `queue: --summary cannot be combined with --ready` | `--summary` with `--ready` | Nothing was sent — `--summary` summarizes the list mode only; drop one of them. |
+| `CORE-404` `queue --summary: this AIHub has no work-item summary list …` | `--summary` against an AIHub that predates it (it reads `summary` as a work-item reference) | The AIHub needs upgrading; until then run the verb without `--summary`. Nothing fell back to the full list. |
+| (no code) `queue: --after needs --project` / `queue: --after cannot be combined with --ready` | `--after` without `--project`, or with `--ready` | Nothing was sent — a cursor continues one project's list; add `--project` or drop `--ready`. |
+| `CORE-400` `invalid cursor: pass the next_cursor of a previous page` | An `--after` value the AIHub did not issue | Pass a previous page's `next_cursor` verbatim, or drop `--after` to start from the newest. |
+| (no code) `queue --after: this AIHub does not page the work-item list …` | `--after` against an AIHub that predates paging | The AIHub needs upgrading; the first page was not shown as the next one. |
 | (no code) `queue: project P: ...` | A per-project fetch failed in merged mode | The verb fails naming the failing project — fake coverage is worse than none; retry or scope with `--project`. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project P` names a project none of those Cells maps (`project "P" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists, or drop `--project` to list every Cell there; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 | `CORE-403` `PROJECT_DEACTIVATED` (merged mode only) | A mapped project is deactivated | The default merged view skips deactivated projects entirely (polyforge#30); an explicit `--project P` still reads one (its reads keep answering). This code in merged mode means the skip's status read raced a deactivation — re-run the verb. |

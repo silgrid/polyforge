@@ -1245,11 +1245,13 @@ func TestVerbSubmitModels(t *testing.T) {
 // TestVerbRecallRememberMappingValidated (repo review 2026-10-16 D-5;
 // the owner superseded the 2026-10-13 C15 ruling — "recall/remember are
 // not mapping-restricted" — on 2026-10-16):
-// recall and remember validate --project against the cli.toml
-// [workspace] mapping like file create — an unmapped project, or no
-// mapping at all, is a local error naming the mapped projects and no
-// request reaches aihub; a mapped project goes on the wire; an unset
-// --project stays a loud local error.
+// on a bound Cell recall and remember validate --project against the
+// cli.toml [workspace] mapping like file create — an unmapped project is
+// a local error naming the mapped projects and no request reaches aihub;
+// a mapped project goes on the wire; an unset --project stays a loud
+// local error. An unbound Cell (no mapping at all, polyforge#286, owner
+// ruling 2026-12-01) sends any named project to aihub, and without
+// --project refuses saying the Cell is unbound.
 func TestVerbRecallRememberMappingValidated(t *testing.T) {
 	var rec reqRecorder
 	srv := newFakeAihub(t, &rec, func(w http.ResponseWriter, r *http.Request) {
@@ -1282,9 +1284,9 @@ func TestVerbRecallRememberMappingValidated(t *testing.T) {
 		if code != 1 || !strings.Contains(stderr, `project "v4unmapped" is not mapped`) || !strings.Contains(stderr, "mapped here: polyforge") {
 			t.Errorf("%s of an unmapped project: code=%d stderr=%s", verb, code, stderr)
 		}
-		code, _, stderr = runPf(t, unmapped, argsFor(verb, "v4unmapped")...)
-		if code != 1 || !strings.Contains(stderr, "no [workspace] mapping is configured") {
-			t.Errorf("%s without any mapping: code=%d stderr=%s", verb, code, stderr)
+		code, _, stderr = runPf(t, unmapped, argsFor(verb, "")...)
+		if code != 1 || !strings.Contains(stderr, verb+": --project is required — this Cell is unbound") {
+			t.Errorf("%s without --project on an unbound Cell: code=%d stderr=%s", verb, code, stderr)
 		}
 		code, _, stderr = runPf(t, mapped, argsFor(verb, "")...)
 		if code != 1 || !strings.Contains(stderr, "required") {
@@ -1300,6 +1302,13 @@ func TestVerbRecallRememberMappingValidated(t *testing.T) {
 		if !strings.Contains(last.Path+last.Body, "polyforge") {
 			t.Errorf("%s of the mapped project: request %s %s %s", verb, last.Method, last.Path, last.Body)
 		}
+		if code, _, stderr := runPf(t, unmapped, argsFor(verb, "v4unmapped")...); code != 0 {
+			t.Errorf("%s of a named project on an unbound Cell: code=%d stderr=%s", verb, code, stderr)
+		}
+		last = rec.last()
+		if !strings.Contains(last.Path+last.Body, "v4unmapped") {
+			t.Errorf("%s on an unbound Cell: request %s %s %s, want the named project on the wire", verb, last.Method, last.Path, last.Body)
+		}
 	}
 }
 
@@ -1314,12 +1323,12 @@ func TestRequireMappedProjectTyped(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := &Context{FlagProfile: "default", Cfg: Config{Mapping: plan}}
-	err = requireMappedProject(ctx, "recall", "ghost")
+	err = checkPlacementProject(ctx, "recall", "ghost")
 	var ue *mapping.UnmappedError
 	if !errors.As(err, &ue) || ue.Project != "ghost" || !strings.Contains(err.Error(), "mapped here: alpha, beta") {
-		t.Fatalf("requireMappedProject = %v, want a wrapped *mapping.UnmappedError naming alpha, beta", err)
+		t.Fatalf("checkPlacementProject = %v, want a wrapped *mapping.UnmappedError naming alpha, beta", err)
 	}
-	if err := requireMappedProject(ctx, "recall", "beta"); err != nil {
+	if err := checkPlacementProject(ctx, "recall", "beta"); err != nil {
 		t.Fatalf("mapped project refused: %v", err)
 	}
 }

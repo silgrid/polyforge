@@ -46,6 +46,55 @@ type WorkItem struct {
 	LeaseProjection *LeaseProjection `json:"landing_lock,omitempty"`
 }
 
+// WorkItemSummary is one row of the work-item summary list (GET
+// /api/v1/work-items/summary, polyforge#286): the fields a work-item list
+// shows, without the bodies — no content, attrs, labels, comments or
+// repo inventory, which made polyforge's 292-item list 5.3 MB. The JSON
+// tags are WorkItem's own, so a reader of the full list reads a summary
+// row the same way. ContentFacts stands in for the omitted content: what
+// it carries for `pf queue`'s needs-interaction marks.
+type WorkItemSummary struct {
+	ID          string  `json:"id"`
+	Slug        string  `json:"slug"`
+	Seq         int64   `json:"seq"`
+	ProjectName string  `json:"project"`
+	Goal        string  `json:"goal"`
+	Status      string  `json:"status"`
+	Priority    string  `json:"priority"`
+	ParentID    *string `json:"parent_id"`
+	BundleName  *string `json:"bundle_name"`
+	CreatedAt   string  `json:"created_at"`
+	UpdatedAt   string  `json:"updated_at"`
+	ClosedAt    *string `json:"closed_at"`
+	// SessionFingerprint is the public handle of the work item's current
+	// session (omitted without one) — never the secret or its hash.
+	SessionFingerprint string           `json:"session_fingerprint,omitempty"`
+	LeaseProjection    *LeaseProjection `json:"landing_lock,omitempty"`
+	// WaitingFor is the full list's derived waiting_for: the unfinished
+	// blockers of a queued work item (omitted when it waits on nobody).
+	WaitingFor   []WaitingBlocker `json:"waiting_for,omitempty"`
+	ContentFacts ContentFacts     `json:"content_facts"`
+}
+
+// WaitingBlocker is one waiting_for entry: a blocker's slug and status;
+// Via is "child" for a child of a bundle-bound parent and omitted for a
+// `blocks` dependency edge.
+type WaitingBlocker struct {
+	Slug   string `json:"slug"`
+	Status string `json:"status"`
+	Via    string `json:"via,omitempty"`
+}
+
+// ContentFacts says what a work item's content carries for the checks
+// `pf submit`, the auto-pull wave and `pf queue` share
+// (workflow.ContentFactsOf): an acceptance criterion, an analysis section
+// with text, and that section's unconfirmed auto-analysis marker.
+type ContentFacts struct {
+	Acceptance          bool `json:"acceptance"`
+	Analysis            bool `json:"analysis"`
+	AnalysisUnconfirmed bool `json:"analysis_unconfirmed"`
+}
+
 // DisplayName answers the human-facing name of a work item: its slug
 // ("<project>#<seq>"), or the id when no slug is known. Machine-side
 // references (API paths, capsule.json, state.json keys) keep the id.
@@ -136,9 +185,36 @@ type ProjectRepo struct {
 	Description string `json:"description,omitempty"`
 }
 
+// ProjectMember is one membership row. Every project answer carries the
+// member's display name and user type, joined from its user row
+// (polyforge#286); a PATCH `members` entry names user_id and role only,
+// and the server ignores the two answer fields there.
 type ProjectMember struct {
-	UserID string `json:"user_id"`
-	Role   string `json:"role"` // maintainer|writer|viewer
+	UserID      string `json:"user_id"`
+	Role        string `json:"role"` // maintainer|writer|viewer
+	DisplayName string `json:"display_name,omitempty"`
+	UserType    string `json:"user_type,omitempty"` // human|machine
+}
+
+// Me is the GET /api/v1/me answer (polyforge#286): the calling key's
+// user — id, display name, user type, global role — and the key's
+// project scope (the one project id it is limited to; absent for an
+// unscoped key).
+type Me struct {
+	ID           string `json:"id"`
+	DisplayName  string `json:"display_name"`
+	UserType     string `json:"user_type"` // human|machine
+	Role         string `json:"role"`      // admin|writer (global)
+	ProjectScope string `json:"project_scope,omitempty"`
+}
+
+// UserSummary is one row of the user search (GET
+// /api/v1/users/search, polyforge#286): a human user's id, display
+// name and type — never the email, the global role or the keys.
+type UserSummary struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	UserType    string `json:"user_type"`
 }
 
 // ProjectMemberContact is one row of the project member face (GET

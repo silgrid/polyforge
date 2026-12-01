@@ -1835,3 +1835,169 @@ Upgrade:
 3. Once claude steps run, delete the old `claude-config` dirs — keep
    them while a rollback to v0.2.4 is possible: v0.2.4 reads its claude
    credentials there.
+
+## v0.3.0, project self-service: any human user creates a project, its maintainers manage the members (polyforge#286)
+
+Project management moves from the admin alone to the project's own
+maintainers. `POST /api/v1/projects` (`pf projects create --name N
+[--description D]`) admits an admin and any human user's unscoped key,
+and the creator becomes the project's maintainer in the same
+transaction — an admin's new project too; a machine user's key and a
+project-scoped key (neither an admin's) stay `AUTH-403`. A maintainer
+of a project — or an admin — adds an existing user (`pf projects members
+add`), changes a member's role (`pf projects members set-role`, a member
+only) and removes one (`pf projects members remove`), all through the
+existing `PATCH /api/v1/projects/{id}`; a patch that would leave a
+project that has a maintainer with none (removing or demoting its last
+one) is now `CORE-409` reason `LAST_MAINTAINER`, nothing written, for an
+admin too. Every project answer's `members` rows gain `display_name`
+and `user_type` and come ordered by display name (`pf projects members
+list` prints them; any member reads them). Two routes are new, neither
+reachable by a step agent: `GET /api/v1/me` (`pf whoami`, any key: `{id,
+display_name, user_type, role, project_scope?}`) and `GET
+/api/v1/users/search?q=` (`pf users search <text>`, an admin or a
+human maintainer of an active project: human users by display-name
+substring, `{items:[{id, display_name, user_type}], total}`, 20 per
+page, no email). Creating
+users stays with the admin (`pf users create`); hard delete stays admin
+and CLI only; projects are not renamed.
+
+No database migration and no configuration change: the creator is an
+ordinary `project_members` row (role `maintainer`), and nothing records
+who created a project. A project created before this change keeps its
+members as they are — one with no maintainer is managed by an admin as
+before, and the last-maintainer guard holds only once it has one.
+
+Upgrade order: the AIHub server first, then `pf`. An old `pf` (v0.2.4,
+v0.3.0-dev.N) keeps working against the new server: its requests and the
+fields it reads are unchanged — the member rows only add keys, which an
+old `--json` passes through and its human output ignores; a non-admin's
+`projects create` now succeeds where it was refused, and removing or
+demoting a project's last maintainer (`members add` with a lower role,
+`members remove`, Pi Web's membership toggle) is now refused
+`LAST_MAINTAINER`. A new `pf` before its AIHub: `whoami` fails `HTTP-404`,
+`users search` `AUTH-403` (an admin's reads as the unknown user
+`CORE-404`), a non-admin's `projects create` stays `AUTH-403`, `members
+list` prints empty name and type columns, and the other verbs work as
+before; `pf` has no fallback. A rollback to the previous AIHub needs no
+SQL: the projects users created and their member rows are ordinary rows
+the old server reads and writes, and only the new routes and the
+last-maintainer guard go away with it.
+
+## v0.3.0, a work-item list over a slow link: AIHub gzip, `pf queue --summary` and pages (polyforge#286)
+
+A project's whole work-item list carried every ticket's body: polyforge's
+292 work items were 5.3 MB of JSON, the AIHub answered in about 0.35 s,
+and a host on a link under about 90 KB/s did not finish reading it within
+the daemon's 60-second client timeout (`DAEMON-503 … context deadline
+exceeded (Client.Timeout … while reading body)`). Three changes:
+
+- **gzip.** Every `/api/v1/` answer of at least 1 KiB is gzip-compressed
+  when the request's `Accept-Encoding` takes gzip, with `Vary:
+  Accept-Encoding`. pf's AIHub client and the daemon's data-plane proxy
+  ask for it through Go's default transport and decompress it, so the
+  daemon hands the CLI plain JSON; an older pf (v0.2.4, v0.3.0-dev.N)
+  gets the same compressed transfer with no change on its side. The
+  machine inbox long-poll, an answer whose handler flushes, one that is
+  neither JSON nor text, the git mount (`/git/`) and the web console
+  (`/web/`) are never compressed. A client that sends no
+  `Accept-Encoding` (curl without `--compressed`) gets the plain body as
+  before.
+- **`pf queue --summary`.** A new route, `GET /api/v1/work-items/summary`,
+  answers the list `GET /api/v1/work-items` answers — the same filters,
+  read gate, order and limit — each row without its body: `id`, `slug`,
+  `seq`, `project`, `goal`, `status`, `priority`, `parent_id`,
+  `bundle_name`, `created_at`, `updated_at`, `closed_at`, and when present
+  `session_fingerprint`, `landing_lock` and `waiting_for`, plus
+  `content_facts` `{acceptance, analysis, analysis_unconfirmed}` read off
+  the omitted content, which keeps `pf queue`'s needs-interaction marks.
+  `pf queue --summary` reads it (list mode only; refused with `--ready`);
+  no step agent reaches it.
+- **Pages.** Both list routes answer `{items, total, next_cursor}`,
+  ordered `created_at DESC, id DESC` (the list's order, now with a
+  tie-break); `next_cursor` is always present, `""` on the last page, and
+  `?after=<next_cursor>` continues the walk — without a status, bundle or
+  attr filter every work item that existed when it began listed once,
+  whatever changes status meanwhile; with one, a work item that leaves or
+  enters the filter mid-walk can be missed, never listed twice. `pf queue
+  --project P --after <cursor>` reads the next page (with `--limit`,
+  `--summary` and the filters; refused without `--project` or with
+  `--ready`). `total` stays the page's row count, and a request without
+  `after` answers the rows it answered before.
+
+No database migration and no configuration change. Upgrade order: the
+AIHub server first, then `pf`. A new `pf` before its AIHub: `pf queue
+--summary` fails `CORE-404 queue --summary: this AIHub has no work-item
+summary list …` — the old server reads `summary` as a work-item reference
+— and never reads the full list instead, and `pf queue --after` fails
+`queue --after: this AIHub does not page …` (the old answer carries no
+`next_cursor`) instead of showing the first page again; every other verb,
+`pf queue` without these flags included, works as before. An old `pf`
+against the new AIHub sends no `after` and reads the list it always did,
+plus the `next_cursor` key it ignores. A rollback to the previous AIHub
+needs no SQL: only the compression, the summary route and the paging go
+away.
+
+## v0.3.0, an AIHub may have no workspace: unbound Cells (polyforge#286)
+
+A Cell (one AIHub connection) may now have no `[workspace."<path>"]`
+section — it is **unbound** — the owner's ruling of 2026-12-01, which
+supersedes the review finding 9 ruling ("a write touching the mapping
+must leave one"). An unbound Cell's data plane serves; its execution
+plane is closed: nothing is claimed, submitted, resumed or spawned, and
+`execution_disabled` reads `no workspace configured …` on `GET /status`,
+`GET /profiles` and `pf cell list`. A Cell already started that way when
+its file had no section; now it can also get there, and back, while the
+daemon runs:
+
+- **Unbinding.** `pf config unset '[workspace."<path>"]'` may remove a
+  Cell's last section (it was refused `no [workspace] mapping is
+  configured`), and the reload that follows closes the Cell's execution
+  plane at once (it was refused "restart the Host"). The write and the
+  reload are refused `DAEMON-409` naming the work, nothing applied, while
+  the Cell holds work: a job record of any state (running, paused, waiting
+  on a human, a blocked close the hub has not taken), a queued or claiming
+  submit, a running one-off task. A blocked work item does not stop it —
+  `pf resume` claims it afresh and clones its capsule into the workspace
+  its project maps to then. The first section added opens the plane again
+  at its reload, as before; a Cell closed for another reason (no `[model]
+  source`) keeps that reason. The reload's `[workspace]` outcome carries a
+  `detail` saying the plane closed or opened. `pf config validate --config
+  <file>` accepts a file with no section.
+- **A project taken in the same Cell.** A `pf config set` of a section that
+  adds a project another section of the Cell maps is refused `project
+  "<p>" is already mapped to workspace <dir> in this Cell` (it read
+  `mapped under two workspaces (<a> and <b>)`), nothing written. Moving a
+  project between two workspaces of one Cell is two writes — unmap it from
+  the first, map it to the second.
+- **Every Cell unbound.** A machine whose every Cell is unbound is legal
+  too. The `workspace mapping` row of an unbound Cell reads `warn`
+  `unbound: … its reads are served, it executes no work item` whatever the
+  other Cells map (a machine with no mapping at all failed it), and
+  `pf daemon ensure` starts the daemon (it was refused `no [workspace]
+  mapping in any Cell`); it is refused only when no Cell has an AIHub
+  connection — no `api_key` in cli.toml and no valid `cli-<profile>.toml`
+  — or the config does not load. `tools/install.sh` runs it the same way:
+  a fresh install, or one keeping a config with no mapping, now starts the
+  daemon (it printed `SKIP: no [workspace] section in any Cell yet`), which
+  serves reads until a mapping is added — the running daemon takes it
+  without a restart.
+- **`--project` on an unbound Cell.** `pf recall`, `pf remember` and `pf
+  file create` send any `--project` on an unbound Cell (they refused it
+  locally, `project "<p>" cannot be placed: no [workspace] mapping is
+  configured`); AIHub decides membership and its refusal is shown as-is.
+  Without `--project` they and `pf queue` refuse `<verb>: --project is
+  required — this Cell is unbound (no [workspace] mapping is configured in
+  <file>) …`, nothing sent. A bound Cell is unchanged: a project its
+  mapping does not list is refused locally, naming the mapped ones.
+- **The Host's turns.** A Cell whose execution plane is closed keeps its
+  queue but takes no round-robin turn, so it never holds back another
+  Cell's starts.
+
+No AIHub change, no SQL, no configuration change. Upgrade `pf` (CLI and
+daemon together). A rollback needs nothing: an older daemon loads an
+unbound Cell with its execution plane closed, and an older `pf config set`
+adding a section to an unbound file is accepted; only removing a Cell's
+last section is refused again, an older `pf daemon ensure` again refuses
+a machine with no mapping in any Cell (a daemon already running keeps
+running), and an older `pf` again refuses `--project` on an unbound Cell.

@@ -34,7 +34,7 @@ func webJSONReq(t *testing.T, e *srvEnv, path, key string, out any) (int, string
 
 func TestWebAPIContextMatchesReadableSet(t *testing.T) {
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "webother"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "webother"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
 	_, member := memberUser(t, e, "web-ctx-member", "viewer")
@@ -103,7 +103,7 @@ func TestWebAPIWorkItemsListGatesAndPage(t *testing.T) {
 		t.Fatalf("list row shape wrong: %#v", page.Items[0])
 	}
 	// A scoped key of another project never reads this one.
-	other, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "webscoped"})
+	other, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "webscoped"}, e.adminID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestWebAPIWorkItemDetailProjection(t *testing.T) {
 	if err := wis.AddDependency(wi.ID, victim.ID, "blocks"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "websecret"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "websecret"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
 	hidden, err := wis.Create(core.CreateRequest{Project: "websecret", Goal: "web hidden secret blocker", Reporter: e.adminID})
@@ -318,7 +318,7 @@ func TestWebAPISearchGroupsAndCaps(t *testing.T) {
 	}
 	// Another project's matching objects must never leak into the
 	// selected project's groups.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "websearchother"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "websearchother"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := wis.Create(core.CreateRequest{

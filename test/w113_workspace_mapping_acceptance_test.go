@@ -2209,7 +2209,8 @@ func TestW113InstallOldShapeUntouched(t *testing.T) {
 // review finding 9): a fresh install writes cli.toml through `pf config` with
 // the flat connection keys and NO [workspace] section at all — the installer
 // never knows or fabricates a mapping, it only tells the operator the daemon
-// refuses to start until a real one exists, and leaves no serving daemon behind.
+// executes nothing until a real one exists; the daemon itself starts on the
+// unbound machine (polyforge#286, owner ruling 2026-12-01).
 func TestW113InstallFreshTemplate(t *testing.T) {
 	ic := w113InstallPrep(t)
 	t.Cleanup(func() { w113KillArgv(ic.home) })
@@ -2244,14 +2245,12 @@ func TestW113InstallFreshTemplate(t *testing.T) {
 		t.Fatalf("the fresh install still carries the retired commented [workspace] template (config %q)", cfgText)
 	}
 	combined := out + "\n" + cfgText
-	if !strings.Contains(combined, "daemon") || !(strings.Contains(combined, "refus") ||
-		strings.Contains(combined, "mapping") || strings.Contains(combined, "workspace")) {
-		t.Fatalf("the fresh install does not tell the operator the daemon refuses to start until a real mapping exists (output %q, config %q)", out, cfgText)
+	if !strings.Contains(combined, "daemon") || !strings.Contains(combined, "[workspace] mapping") {
+		t.Fatalf("the fresh install does not tell the operator the daemon executes nothing until a real mapping exists (output %q, config %q)", out, cfgText)
 	}
-	// No daemon left serving without a real mapping.
-	if procs := w113ProcArgv(ic.home); len(procs) > 0 {
-		t.Fatalf("a daemon process survived a fresh install with no real mapping: %v", procs)
-	}
+	// polyforge#286 (owner ruling 2026-12-01): the unbound machine's daemon
+	// is started all the same — it serves reads, executes nothing
+	w113FindDaemonArgv(t, ic.home, 15*time.Second)
 }
 
 // ---------------------------------------------------------------------------

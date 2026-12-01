@@ -104,14 +104,12 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if v := os.Getenv("PF_DAEMON_SOCKET"); v != "" && !flagWasSet(fs, "socket") {
 		*socket = v
 	}
-	// The default Cell's mapping, when present, must be usable (the SAME
-	// shared validator `pf config` and `pf doctor` use) before any machine
-	// state is touched; an empty one loads with the execution plane closed.
-	if !host.Mapping.Empty() {
-		if err := cli.ValidateMappingForDaemon(host); err != nil {
-			fmt.Fprintf(stderr, "pf daemon: refusing to start: %v (config %s; the daemon places capsules at <workspace>/capsules/<project>-<seq> per the claim's project, and `pf doctor` checks the mapping)\n", err, set.HostPath)
-			return ExitNeedsOperator
-		}
+	// The default Cell's mapped workspaces must be usable (the SAME shared
+	// validator `pf config` and `pf doctor` use) before any machine state
+	// is touched; an empty mapping loads unbound, the execution plane closed.
+	if err := cli.ValidateMappingForDaemon(host); err != nil {
+		fmt.Fprintf(stderr, "pf daemon: refusing to start: %v (config %s; the daemon places capsules at <workspace>/capsules/<project>-<seq> per the claim's project, and `pf doctor` checks the mapping)\n", err, set.HostPath)
+		return ExitNeedsOperator
 	}
 	if *dataDir == "" {
 		home, _ := os.UserHomeDir()

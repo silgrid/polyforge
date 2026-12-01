@@ -26,7 +26,7 @@ import (
 func deleteEnv(t *testing.T) *testEnv {
 	t.Helper()
 	env := newEnv(t)
-	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "doomed"}); err != nil {
+	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "doomed"}, env.UserID); err != nil {
 		t.Fatalf("create doomed: %v", err)
 	}
 	return env

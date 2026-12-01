@@ -433,12 +433,14 @@ pf [global flags] <verb> [verb flags] [positional args]
   `pf doctor`). A missing file is not an error (defaults apply, empty
   mapping); a malformed file is. The mapping governs capsule placement:
   placement verbs (`file create`, `remember`, `recall`) REQUIRE
-  `--project` and refuse locally a project the mapping of the routed Cell
-  does not list (the error names that Cell's mapped projects; owner ruling
-  2026-10-16, routed-Cell scoping polyforge#17) — aihub
+  `--project` and, on a bound Cell, refuse locally a project the mapping
+  of the routed Cell does not list (the error names that Cell's mapped
+  projects; owner ruling 2026-10-16, routed-Cell scoping polyforge#17); on
+  an unbound Cell (no mapping, polyforge#286) any `--project` is sent and
+  aihub decides, and none given is refused naming the unbound Cell — aihub
   additionally gates memory by project membership (read access to search
   or read, the writer role to remember); `queue` without
-  `--project` covers all mapped projects (in a directory several Cells
+  `--project` covers all mapped projects (an unbound Cell refuses it) (in a directory several Cells
   map, every such Cell's, each row naming its Cell); one daemon serves every mapped
   workspace and routes capsules to `<workspace>/capsules/<project>-<seq>`
   (e.g. `capsules/polyforge-140`; no `#` in paths) by the claimed work item's

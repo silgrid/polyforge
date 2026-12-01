@@ -55,7 +55,7 @@ func newEnvAt(t *testing.T, dataDir string) *testEnv {
 		t.Fatalf("create user 2: %v", err)
 	}
 	env.UserIDB = u2.ID
-	p, err := env.Admin.CreateProject(CreateProjectRequest{Name: "alpha"})
+	p, err := env.Admin.CreateProject(CreateProjectRequest{Name: "alpha"}, u.ID)
 	if err != nil {
 		t.Fatalf("create project: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestWorkItemCRUD(t *testing.T) {
 		t.Fatalf("patch did not apply: %+v", updated)
 	}
 	// List filter.
-	items, err := env.WIs.List(ListFilters{Project: "alpha", Status: api.StatusQueued})
+	items, _, err := env.WIs.List(ListFilters{Project: "alpha", Status: api.StatusQueued})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("list: %v %d", err, len(items))
 	}
@@ -393,10 +393,10 @@ func TestDependencyBlocksClaimAndQueue(t *testing.T) {
 
 func TestAdminFaces(t *testing.T) {
 	env := newEnv(t)
-	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, env.UserID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
-	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}); !IsCode(err, api.ErrCoreConflict) {
+	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, env.UserID); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("duplicate project allowed: %v", err)
 	}
 	// Machine heartbeat: first registers; second refreshes. Registration
@@ -432,7 +432,7 @@ func TestSessionClaimCarriesProjectRepos(t *testing.T) {
 			{Name: "app", URL: "file:///srv/app.git"},
 			{Name: "lib", URL: "file:///srv/lib.git"},
 		},
-	}); err != nil {
+	}, env.UserID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	wi, err := env.WIs.Create(CreateRequest{

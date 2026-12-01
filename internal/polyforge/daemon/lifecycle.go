@@ -372,14 +372,15 @@ func (h *Host) removeLocked(profile string) error {
 }
 
 // heldWork lists the work a Cell holds: every job record (running, paused,
-// waiting on a human — held state is not idle), every queued submit and
-// every running task.
+// waiting on a human — held state is not idle), every queued submit (a
+// claim under way included) and every running task. A Cell removal and the
+// removal of a Cell's last mapping are refused while it holds any.
 func (d *Daemon) heldWork() []string {
 	var out []string
 	for _, ji := range d.rt.List() {
 		out = append(out, fmt.Sprintf("job %s (%s)", ji.WorkItem, ji.State))
 	}
-	if n := d.q.LenPending(); n > 0 {
+	if n := d.q.LenQueued(); n > 0 {
 		out = append(out, fmt.Sprintf("%d queued submit(s)", n))
 	}
 	if s := d.tasks.Summarize(); s.Running > 0 {

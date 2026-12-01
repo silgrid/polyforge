@@ -1109,9 +1109,11 @@ the running daemon applies the live keys at once (pf config reload
 applies a hand edit), takes the [workspace] mapping at the next claim
 (no restart needed) and reports the restart-only keys as pending until
 the next daemon start. A reload that changes max_concurrent_jobs
-overrides pf ops max (last action wins). A machine whose no Cell
-carries a [workspace] mapping is refused (pf daemon ensure starts the
-daemon only once at least one Cell has one). pf ops shutdown
+overrides pf ops max (last action wins). A machine whose every Cell is
+unbound (no [workspace] mapping anywhere) is started like any other:
+the daemon serves every Cell's reads and executes no work item until a
+Cell has a mapping; only a machine with no Cell to serve (no server in
+cli.toml and no valid cli-<profile>.toml) is refused. pf ops shutdown
 stops the daemon for good: the loop ends with the clean exit (a
 shutdown whose runtime drain runs out of its 30s deadline exits 1 and
 is restarted; a second pf ops shutdown then stops it for good).
@@ -1127,7 +1129,8 @@ sections of the shared config — one [workspace."<path>"] section per
 workspace, each carrying the projects whose capsules live under it.
 Capsules are placed at <workspace>/capsules/<project>-<seq> per the claimed
 work item's project; an unmapped project is refused at claim time; a
-config with zero sections refuses startup. There is no launch-time
+Cell with zero sections is unbound — its reads are served, its execution
+plane stays closed until a mapping exists. There is no launch-time
 workspace flag and no default project: the mapping is the only source.
 pf doctor checks the mapping and the connectivity faces.
 

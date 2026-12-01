@@ -151,8 +151,12 @@ when the step hands off `done`). A step running heavy commands declares
 
 The tracked-work unit a work item belongs to: the slug namespace
 (`polyforge#140`), the memory scope, and the repo registry aihub serves
-per project. Created by an admin (`pf projects create`), routed to a
-workspace by the repo mapping.
+per project. Created by an admin or by any human user (`pf projects
+create`), routed to a workspace by the repo mapping. Its members hold one
+of three roles: a viewer reads, a writer also writes, a maintainer also
+manages the members (`pf projects members`); the creator is its first
+maintainer, a global admin does everything a maintainer does, and the
+last maintainer can be neither removed nor demoted.
 
 ### Workspace
 
@@ -206,7 +210,10 @@ either: each work item runs at most one
 at a time, spaced by the summarize interval).
 A named Cell's execution plane opens only with a usable `[model] source`
 declaration (credential material only is shared); otherwise it stays
-disabled with a visible reason while its data plane serves. `pf ops status` /
+disabled with a visible reason while its data plane serves. A Cell with no
+workspace is **unbound** (polyforge#286): the same split — reads served,
+nothing executed — until a workspace is mapped, live on reload; removing
+a Cell's last workspace is refused while it holds work. `pf ops status` /
 `pf ops max` default to the Host aggregate; an explicit `--profile`
 targets one Cell; `pf ops shutdown` always stops the whole Host. Every Cell-scoped command resolves its Cell
 deterministically in the CLI — `--profile`, then `PF_PROFILE`, then the
@@ -227,11 +234,15 @@ The plan that decides where a claimed work item's capsule lives: the
 `[workspace."<path>"]` sections of a Cell's mapping file — `cli.toml` for
 the default Cell, `cli-<profile>.toml` for a named one — each listing the
 projects whose capsules live under that path. It is the daemon's only
-placement source, read per Cell — and the CLI's placement verbs
-(`file create`, `recall`, `remember`) validate their `--project` against
-the same routed Cell's mapping (polyforge#17). Every mapped directory
-must pre-exist, and `pf daemon ensure` starts the daemon only once at
-least one Cell carries a real mapping. A (directory, project) pair names
+placement source, read per Cell — and on a bound Cell the CLI's placement
+verbs (`file create`, `recall`, `remember`) validate their `--project`
+against the same routed Cell's mapping (polyforge#17); on an unbound Cell
+they take any `--project` they are given and leave membership to AIHub,
+and without one they refuse naming the unbound Cell. Within one Cell a
+project maps to one directory. Every mapped directory
+must pre-exist; a Cell may map none (unbound, above), and so may every
+Cell of a machine: `pf daemon ensure` starts the daemon all the same, and
+it serves every Cell's reads while it executes nothing. A (directory, project) pair names
 one Cell: one directory may be a workspace of several Cells when the
 projects they map there are disjoint — capsules, delivery branches and
 the yaml's `steps.<project>` keys are named by project, so they never

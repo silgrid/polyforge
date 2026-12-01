@@ -98,7 +98,7 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 		t.Fatalf("unknown blocker: %v", err)
 	}
 	// Cross-project: CORE-400.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
 	var other struct {
@@ -225,7 +225,7 @@ func TestCreateWithAfterAtomic(t *testing.T) {
 		t.Fatalf("created view: %v %s", err, raw)
 	}
 
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
 	var other, reg struct {
@@ -257,7 +257,7 @@ func TestCreateWithAfterAtomic(t *testing.T) {
 // caller cannot read answers exactly like an unknown one.
 func TestDependencyNoCrossProjectOracle(t *testing.T) {
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
 	var hidden struct {

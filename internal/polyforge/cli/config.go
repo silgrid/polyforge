@@ -1167,10 +1167,8 @@ func cellCompleteness(cfg Config, path string) string {
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		return fmt.Sprintf("config %s: api_key is not set (a Cell's connection needs server and api_key)", path)
 	}
-	if cfg.Mapping != nil && !cfg.Mapping.Empty() {
-		if err := ValidateMappingForDaemon(cfg); err != nil {
-			return fmt.Sprintf("config %s: %v", path, err)
-		}
+	if err := ValidateMappingForDaemon(cfg); err != nil {
+		return fmt.Sprintf("config %s: %v", path, err)
 	}
 	return ""
 }
