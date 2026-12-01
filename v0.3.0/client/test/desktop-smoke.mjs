@@ -39,7 +39,7 @@ execFileSync(certutil, ['-A', '-d', trust, '-n', 'Desktop Smoke Test CA', '-t', 
 const appDir = process.env.CLIENT_SMOKE_APP_DIR;
 const unpacked = join(scratch, 'deb');
 if (!appDir) execFileSync('dpkg-deb', ['-x', resolve('release/polyforge-client_0.3.0_amd64.deb'), unpacked]);
-const executablePath = appDir ? resolve('node_modules/electron/dist/electron') : join(unpacked, 'opt', 'Polyforge Client', 'polyforge-client');
+const executablePath = appDir ? resolve('node_modules/electron/dist/electron') : join(unpacked, 'opt', 'Polyforge', 'polyforge-client');
 const launchOptions = {
   executablePath,
   args: [process.getuid?.() === 0 ? '--no-sandbox' : '--disable-gpu', `--user-data-dir=${join(scratch, 'userdata')}`,
@@ -59,7 +59,7 @@ async function serve(listener, certificate = tlsCert) {
 }
 function html(res, body) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"></head><body>${body}</body></html>`);
+  res.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>远端页面</title></head><body>${body}</body></html>`);
 }
 
 const addressKey = 'polyforge.workstation.address';
@@ -77,6 +77,12 @@ async function quit(app) {
 }
 async function menu(app, id) {
   await app.evaluate(({ Menu }, itemId) => Menu.getApplicationMenu().getMenuItemById(itemId).click(), id);
+}
+async function windowChrome(app) {
+  return app.evaluate(({ BrowserWindow, nativeTheme }) => ({
+    dark: nativeTheme.shouldUseDarkColors,
+    windows: BrowserWindow.getAllWindows().map(window => [window.getTitle(), window.getBackgroundColor().toLowerCase()]),
+  }));
 }
 async function windowState(app) {
   return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().flatMap(window => {
@@ -123,8 +129,14 @@ try {
   let launcher = await app.firstWindow();
   await expect(launcher.getByRole('heading', { name: '连接工作站' })).toBeVisible();
   assert.match(launcher.url(), appDir ? /^file:.*\/out\/renderer\/index\.html$/ : /^file:.*\/app\.asar\/out\/renderer\/index\.html$/);
-  assert.deepEqual(await launcher.evaluate(() => ({ node: typeof window.require, api: Object.keys(window.polyforgeLauncher).sort() })),
-    { node: 'undefined', api: ['cancel', 'connect', 'localAvailability', 'onStatus', 'startLocal'] });
+  // Off macOS the app keeps package.json's name and there is no app menu; userData is the profile given.
+  assert.deepEqual(await app.evaluate(({ app: main, Menu }) => [main.name, main.getPath('userData'),
+    Menu.getApplicationMenu().items.map(item => item.label)]), ['polyforge-client', join(scratch, 'userdata'), ['编辑', '工作站']]);
+  // The launcher's footer names this build.
+  assert.deepEqual(await launcher.evaluate(() => ({ node: typeof window.require, api: Object.keys(window.polyforgeLauncher).sort(),
+    footer: document.querySelector('footer').textContent })),
+  { node: 'undefined', api: ['cancel', 'connect', 'dark', 'localAvailability', 'onStatus', 'onTheme', 'startLocal'],
+    footer: `Polyforge Client v${JSON.parse(await readFile(resolve('package.json'), 'utf8')).version}` });
   await expect(launcher.getByRole('button', { name: '本地工作站', exact: true })).toBeDisabled();
   // Seed the previous release's file-origin storage and restart with the same package path and user data.
   await launcher.evaluate(([name, value]) => localStorage.setItem(name, value), [addressKey, origin]);
@@ -133,6 +145,14 @@ try {
   launcher = await app.firstWindow();
   await expect(addressInput(launcher)).toHaveValue(origin);
   await expect(launcher.locator('input[type=password]')).toHaveCount(0);
+  // The launcher page follows the app's theme on the client's --canvas token.
+  const launcherCanvas = () => launcher.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const canvas = { dark: 'rgb(30, 30, 32)', light: 'rgb(247, 247, 248)' };
+  for (const themeSource of ['dark', 'light']) {
+    await app.evaluate(({ nativeTheme }, value) => { nativeTheme.themeSource = value; }, themeSource);
+    await expect.poll(launcherCanvas).toBe(canvas[themeSource]);
+  }
+  await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'system'; });
   const preloadPath = fileURLToPath(new URL('../preload/index.js', launcher.url()));
   const rejectedSender = await app.evaluate(async ({ BrowserWindow }, { launcherUrl, origin, preload }) => {
     const otherWindow = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true, contextIsolation: true } });
@@ -174,6 +194,51 @@ try {
   assert.deepEqual({ sandbox, contextIsolation, nodeIntegration, nodeIntegrationInSubFrames, nodeIntegrationInWorker, preload, webviewTag, webSecurity },
     { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false,
       preload: undefined, webviewTag: false, webSecurity: true });
+  // Off macOS the workstation keeps the system title bar: the bridge has no windowChrome, and no window title shows
+  // the page title or the address. The window background follows the system theme.
+  assert.deepEqual(await remote.evaluate(() => [typeof window.polyforgeClient, 'windowChrome' in window.polyforgeClient]), ['object', false]);
+  const chrome = await windowChrome(app);
+  const background = chrome.dark ? '#1e1e20' : '#f7f7f8';
+  assert.deepEqual(chrome.windows, [['Polyforge', background], ['Polyforge', background]]);
+  for (const [themeSource, color] of [['dark', '#1e1e20'], ['light', '#f7f7f8']]) {
+    await app.evaluate(({ nativeTheme }, value) => { nativeTheme.themeSource = value; }, themeSource);
+    await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color, color]);
+  }
+  await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'system'; });
+  // The page's theme choice reaches nativeTheme and the window background on every platform; bad values and other
+  // windows change nothing. With no windowChrome the bridge has no full-screen members to call.
+  const themeSource = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  assert.deepEqual(await remote.evaluate(() => [typeof window.polyforgeClient.setThemeSource, window.polyforgeClient.windowChrome?.fullScreen,
+    typeof window.polyforgeClient.windowChrome?.onFullScreenChange]), ['function', undefined, 'undefined']);
+  for (const [value, color] of [['dark', '#1e1e20'], ['light', '#f7f7f8']]) {
+    await remote.evaluate(theme => window.polyforgeClient.setThemeSource(theme), value);
+    await expect.poll(themeSource).toBe(value);
+    await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color, color]);
+  }
+  for (const bad of ['blue', 'System', '', null, 1, {}]) {
+    assert.match(await remote.evaluate(theme => {
+      try { window.polyforgeClient.setThemeSource(theme); return 'accepted'; } catch (error) { return error.message; }
+    }, bad), /accepts only 'system', 'light' or 'dark'/);
+  }
+  const workstationPreload = fileURLToPath(new URL('../preload/local-workstation.js', launcher.url()));
+  const otherWindowCall = await app.evaluate(async ({ BrowserWindow, ipcMain }, { url, preload }) => {
+    const otherWindow = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true, contextIsolation: true } });
+    try {
+      await otherWindow.loadURL(url);
+      // Added after the client's own listener, this one runs right after it in the same emit.
+      const seen = new Promise(resolve => ipcMain.once('window-chrome:theme-source', (_event, theme) => resolve(theme)));
+      await otherWindow.webContents.executeJavaScript(`window.polyforgeClient.setThemeSource('dark')`);
+      return await seen;
+    } finally {
+      otherWindow.destroy();
+    }
+  }, { url: `${origin}/app/`, preload: workstationPreload });
+  assert.equal(otherWindowCall, 'dark');
+  assert.equal(await themeSource(), 'light');
+  // The page bridge carries only the window chrome and the theme: client updates live in the app menu.
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)), ['setThemeSource']);
+  await remote.evaluate(() => window.polyforgeClient.setThemeSource('system'));
+  await expect.poll(themeSource).toBe('system');
 
   await remote.getByLabel('工作站密码').fill('fixture-secret');
   await remote.getByRole('button', { name: '登录' }).click();
@@ -218,8 +283,12 @@ try {
   assert.equal(requests.some(request => request.url === '/app/redirect'), true);
   assert.equal((await windowState(app)).length, 2);
 
+  // A theme chosen while the launcher was hidden shows once it is back.
+  await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; });
   await menu(app, 'connection-settings');
   await expect.poll(async () => (await windowState(app)).filter(window => window.visible).map(window => window.url)).toEqual([settings]);
+  await expect.poll(launcherCanvas).toBe(canvas.dark);
+  await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'system'; });
   const switching = app.waitForEvent('window');
   await connect(launcher, other);
   const switched = await switching;
@@ -238,8 +307,26 @@ try {
   await connect(launcher);
   const reopened = await reopening;
   await expect(reopened.getByRole('heading', { name: '远端界面 v2' })).toBeVisible();
+  // The last theme the page chose colours the first window of the next start, before any page has loaded;
+  // a damaged cache starts with the system theme.
+  await reopened.evaluate(() => window.polyforgeClient.setThemeSource('dark'));
+  await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark');
   await quit(app);
-  console.log('PASS: Electron launcher, migrated URL, OS TLS trust and rejection, live remote UI refresh, isolated login and navigation, switch/cancel/close/retry');
+  const themeCache = join(scratch, 'userdata', 'theme-source');
+  assert.equal(await readFile(themeCache, 'utf8'), 'dark');
+  const firstWindow = () => app.evaluate(({ BrowserWindow, nativeTheme }) => ({ themeSource: nativeTheme.themeSource,
+    dark: nativeTheme.shouldUseDarkColors, backgrounds: BrowserWindow.getAllWindows().map(window => window.getBackgroundColor().toLowerCase()) }));
+  app = await electron.launch(launchOptions);
+  await app.firstWindow();
+  assert.deepEqual(await firstWindow(), { themeSource: 'dark', dark: true, backgrounds: ['#1e1e20'] });
+  await quit(app);
+  await writeFile(themeCache, 'blue');
+  app = await electron.launch(launchOptions);
+  await app.firstWindow();
+  const fallback = await firstWindow();
+  assert.deepEqual(fallback, { themeSource: 'system', dark: fallback.dark, backgrounds: [fallback.dark ? '#1e1e20' : '#f7f7f8'] });
+  await quit(app);
+  console.log('PASS: Electron launcher, migrated URL, OS TLS trust and rejection, live remote UI refresh, isolated login and navigation, switch/cancel/close/retry, system title bar, themed background and launcher page, setThemeSource and its first-paint cache');
 } finally {
   await app?.close();
   for (const server of servers) {

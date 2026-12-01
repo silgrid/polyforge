@@ -25,7 +25,7 @@ export async function writeRuntimeFixture(scratch, resources) {
 }
 
 export const fakeAppleRuntime = `
-  const { app, safeStorage } = require('electron');
+  const { app } = require('electron');
   const { appendFileSync, readFileSync, statSync, writeFileSync } = require('node:fs');
   const path = require('node:path');
   const assert = require('node:assert/strict');
@@ -78,5 +78,4 @@ export const fakeAppleRuntime = `
     });
     return Object.assign(command, { child });
   };
-  safeStorage.isAsyncEncryptionAvailable = async () => false;
 `;

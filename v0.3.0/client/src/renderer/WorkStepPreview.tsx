@@ -6,6 +6,7 @@ import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '.
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 import { StepTranscript } from './StepTranscript.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
+import { Button } from './ui/index.ts';
 import './work-step-preview.css';
 
 // Lane step ids are project-neutral; an id without a label shows as is.
@@ -254,8 +255,8 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
           <option value="">沿用模型默认</option>
           {effortChoices.map(value => <option key={value} value={value}>{effortLabels.get(value) ?? value}</option>)}
         </select></label>
-      <button type="button" className="step-dispatch-save" title="保存下次派发设置" disabled={!changes.length || reading || Boolean(state.saving)}
-        onClick={() => void submit()}>{state.saving ? '保存中…' : '保存'}</button>
+      <Button size="small" className="step-dispatch-save" title="保存下次派发设置" disabled={!changes.length || reading || Boolean(state.saving)}
+        onClick={() => void submit()}>{state.saving ? '保存中…' : '保存'}</Button>
     </div>
     <p id={`${id}-next`} className="step-dispatch-next">
       下次派发：{effective}{row.source ? `（${row.source}）` : ''}
@@ -277,7 +278,7 @@ function Dispatch({ client, step, refresh, models }: { client: DispatchClient; s
     <p className="step-dispatch-hint" role="status">正在读取派发设置…</p></fieldset>;
   if (read.error !== undefined) return <fieldset className="step-dispatch"><legend>下次派发设置</legend>
     <p className="step-dispatch-error">无法读取派发设置：{read.error}</p>
-    <button type="button" className="step-dispatch-save" disabled={loading} onClick={reload}>重试</button></fieldset>;
+    <Button size="small" className="step-dispatch-save" disabled={loading} onClick={reload}>重试</Button></fieldset>;
   if (!view || !row) return <fieldset className="step-dispatch"><legend>下次派发设置</legend>
     <p className="step-dispatch-hint">此步骤暂无派发设置。</p></fieldset>;
   return <DispatchEditor key={`${client.key}:${step}`} row={row} posture={view.posture} models={models} reading={loading}

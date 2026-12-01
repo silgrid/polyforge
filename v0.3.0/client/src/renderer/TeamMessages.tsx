@@ -3,6 +3,7 @@ import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
+import { Button, ConfirmDialog, Dialog, Field } from './ui/index.ts';
 import './team-messages.css';
 
 const endpoint = '/api/team-messages';
@@ -238,19 +239,14 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
   params: Params; contacts: Contact[]; onClose: (unknown: boolean) => void;
   onCreated: (conversation: Conversation) => void; onUnsupported: (message: string) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const id = useId();
   const [name, setName] = useState('');
   const [members, setMembers] = useState<string[]>([]);
   const [state, setState] = useState<{ sending?: true; error?: string; unknown?: true }>({});
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
   const title = name.trim();
   const valid = title !== '' && utf8.encode(title).byteLength <= groupNameLimitBytes && !/[\u0000-\u001f\u007f]/.test(title) &&
     members.length > 0 && members.length <= groupMemberLimit;
   const locked = Boolean(state.sending || state.unknown);
+  const close = () => { if (!state.sending) onClose(Boolean(state.unknown)); };
 
   async function create() {
     setState({ sending: true });
@@ -262,12 +258,10 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
         return;
       }
       onCreated(conversation);
-      dialog.current?.close();
     } catch (error) {
       // Transition: an AIHub without group chat. 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
       if (error instanceof RequestFailure && error.status === 501) {
         onUnsupported(error.message);
-        dialog.current?.close();
         return;
       }
       setState(error instanceof CommandOutcomeUnknown
@@ -276,30 +270,22 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
     }
   }
 
-  return <dialog ref={dialog} className="team-messages-dialog" aria-labelledby={`${id}-title`}
-    onClose={() => onClose(Boolean(state.unknown))} onCancel={event => { if (state.sending) event.preventDefault(); }}>
-    <form method="dialog" onSubmit={event => {
-      event.preventDefault();
-      if (valid && !locked) void create();
-    }}>
-      <h2 id={`${id}-title`}>建群</h2>
-      <label><span>群名</span><input aria-label="群名" required value={name} readOnly={locked} maxLength={groupNameLimitBytes}
-        placeholder="例如 首期评审组" onChange={event => setName(event.target.value)} /></label>
-      <fieldset disabled={locked}>
-        <legend>成员（{members.length} 人）</legend>
-        {contacts.length ? <ul>{contacts.map(contact => <li key={contact.id}><label>
-          <input type="checkbox" checked={members.includes(contact.id)} onChange={event => setMembers(current => event.target.checked
-            ? [...current, contact.id] : current.filter(member => member !== contact.id))} />
-          <span>{contact.name || contact.id}</span></label></li>)}</ul> : <p className="team-messages-note">暂无联系人可加入群。</p>}
-      </fieldset>
-      {state.error && <p className="team-messages-dialog-error" role="alert">{state.error}</p>}
-      <footer>
-        <button type="button" className="shell-button" disabled={Boolean(state.sending)} onClick={() => dialog.current?.close()}>
-          {state.unknown ? '关闭并刷新' : '取消'}</button>
-        <button type="submit" className="primary" disabled={!valid || locked}>{state.sending ? '正在建群…' : '建群'}</button>
-      </footer>
-    </form>
-  </dialog>;
+  return <Dialog title="建群" className="team-messages-dialog" onClose={close} onSubmit={() => { if (valid && !locked) void create(); }}
+    footer={<>
+      <Button disabled={Boolean(state.sending)} onClick={close}>{state.unknown ? '关闭并刷新' : '取消'}</Button>
+      <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在建群…' : '建群'}</Button>
+    </>}>
+    <Field label="群名"><input aria-label="群名" required value={name} readOnly={locked} maxLength={groupNameLimitBytes}
+      placeholder="例如 首期评审组" onChange={event => setName(event.target.value)} /></Field>
+    <fieldset disabled={locked}>
+      <legend>成员（{members.length} 人）</legend>
+      {contacts.length ? <ul>{contacts.map(contact => <li key={contact.id}><label>
+        <input type="checkbox" checked={members.includes(contact.id)} onChange={event => setMembers(current => event.target.checked
+          ? [...current, contact.id] : current.filter(member => member !== contact.id))} />
+        <span>{contact.name || contact.id}</span></label></li>)}</ul> : <p className="team-messages-note">暂无联系人可加入群。</p>}
+    </fieldset>
+    {state.error && <p className="desktop-form-error" role="alert">{state.error}</p>}
+  </Dialog>;
 }
 
 /**
@@ -322,7 +308,7 @@ export function TeamMessages({ scope, workspaceRevision, ...props }: Props) {
         : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
           : status.kind === 'error' ? <div className="team-messages-note"><p role="alert">{status.message}</p>
             <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
-            : <p className="team-messages-note" role="status">{status.message}</p>}
+            : <p className="team-messages-note" role="status">{status.title ? `${status.title}。` : ''}{status.message}</p>}
     </>}
   </aside>;
 }
@@ -391,7 +377,8 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
   const min = Math.min(106, Math.floor(room * .4));
   const max = Math.max(min, Math.min(360, Math.max(Math.floor(room * .4), room - 180)));
   const clampWidth = (width: number) => Math.max(min, Math.min(max, Math.round(width)));
-  const width = clampWidth(contactsWidth ?? Math.min(210, Math.max(106, room * .425)));
+  // Default share as the design (team-messages-preview.js teamMessagesContactsSizing: 36%, 106–210px).
+  const width = clampWidth(contactsWidth ?? Math.min(210, Math.max(106, room * .36)));
   const owner = listing?.owner;
   const removable = active?.kind === 'group' && owner !== undefined && active.conversation?.createdBy === owner;
 
@@ -658,10 +645,14 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
         <Icon name="refresh" />刷新团队消息
       </button>
     </div>
-    {creating && listing && <CreateGroup params={params} contacts={contacts} onUnsupported={setUnsupported} onClose={unknown => {
+    {creating && listing && <CreateGroup params={params} contacts={contacts} onUnsupported={message => {
+      setUnsupported(message);
+      setCreating(false);
+    }} onClose={unknown => {
       setCreating(false);
       if (unknown) reload();
     }} onCreated={conversation => {
+      setCreating(false);
       setListing(current => current && !current.conversations.some(row => row.id === conversation.id)
         ? { ...current, conversations: [...current.conversations, conversation] } : current);
       setNotice(undefined);
@@ -689,15 +680,13 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
               {removable && !removing && <button type="button" className="shell-button team-messages-link team-messages-danger"
                 onClick={() => setRemoval({ id: active.id!, phase: 'confirm' })}>删群</button>}
             </div>
-            {removing && <div className="team-messages-feedback team-messages-removal">
-              <p role="alert">{removing.phase === 'failed' ? removing.error
-                : `删除群「${active.name}」会同时删除群内全部消息，所有成员都将看不到它。`}</p>
-              {removing.phase !== 'failed' && <button type="button" className="shell-button team-messages-link team-messages-danger"
-                disabled={removing.phase === 'sending'} onClick={() => void removeGroup(active)}>
-                {removing.phase === 'sending' ? '正在删群…' : '确认删群'}</button>}
-              <button type="button" className="shell-button team-messages-link" disabled={removing.phase === 'sending'}
-                onClick={() => setRemoval(undefined)}>{removing.phase === 'failed' ? '关闭' : '取消'}</button>
-            </div>}
+            {removing && <ConfirmDialog title={`删除群「${active.name}」？`} danger busy={removing.phase === 'sending'}
+              message={<>
+                <p>删除群「{active.name}」会同时删除群内全部消息，所有成员都将看不到它。</p>
+                {removing.phase === 'failed' && <p className="desktop-form-error team-messages-removal-error" role="alert">{removing.error}</p>}
+              </>}
+              confirmLabel={removing.phase === 'sending' ? '正在删群…' : removing.phase === 'failed' ? '重试删群' : '确认删群'}
+              onConfirm={() => void removeGroup(active)} onCancel={() => setRemoval(undefined)} />}
             <div ref={stream} className="team-messages-stream">
               {messages.length > 0 && <ol aria-label="会话消息">{messages.map(message =>
                 <li key={message.id} className="team-messages-bubble" data-mine={message.mine}>
@@ -729,8 +718,8 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
                 aria-invalid={oversized || undefined}
                 onChange={event => setDrafts(current => withEntry(current, active.key, event.target.value))} />
               {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes} 字节，草稿已保留。</p>}
-              <button type="submit" className="primary" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
-                : attempt?.phase === 'reviewed' ? '确认重新发送' : messages.length ? '回复' : '发送'}</button>
+              <Button kind="primary" type="submit" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
+                : attempt?.phase === 'reviewed' ? '确认重新发送' : messages.length ? '回复' : '发送'}</Button>
             </form>
           </> : <>
             {notice && <p className="team-messages-note" role="status">{notice}</p>}

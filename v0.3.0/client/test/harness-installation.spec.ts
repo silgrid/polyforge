@@ -2,7 +2,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-const newSession = (page: Page) => page.getByRole('dialog', { name: '新建会话' });
+const harnessChip = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
+const harnessOption = (page: Page, name: 'pi' | 'Claude Code') => page.getByRole('option', { name: new RegExp(`^${name}`) });
 const harnessPanel = (page: Page) => page.getByRole('region', { name: 'Harness 设置', exact: true });
 const harnessButton = (page: Page, name: string) => harnessPanel(page).getByRole('navigation', { name: 'Harness 列表', exact: true })
   .getByRole('button', { name, exact: true });
@@ -47,11 +48,9 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   const connected = await trace(page);
   expect(connected.findIndex(call => call.pathname === '/api/harnesses')).toBeGreaterThan(connected.findIndex(call => call.pathname === '/api/sessions'));
 
+  // With no Harness that can run, 「+」 opens no tab: it says why and opens the Harness settings.
   await page.getByRole('button', { name: '新建普通对话', exact: true }).click();
-  await expect(newSession(page).getByText('Pi：未安装')).toBeVisible();
-  await expect(newSession(page).getByText('Claude Code：未安装')).toBeVisible();
-  await expect(newSession(page).getByRole('button', { name: '创建', exact: true })).toBeDisabled();
-  await newSession(page).getByRole('button', { name: '打开 Harness 设置', exact: true }).click();
+  await expect(page.getByText('没有可用的 Harness：Pi 未安装，Claude Code 未安装。请先在设置中安装。', { exact: true })).toBeVisible();
   const pi = installation(page, 'pi');
   const claude = installation(page, 'claude');
   await expect(harnessButton(page, 'Pi')).toHaveAttribute('aria-pressed', 'true');
@@ -95,17 +94,19 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(pi.getByRole('status')).toHaveText('安装中…');
 
   await page.getByRole('button', { name: '完成', exact: true }).click();
+  // Only Claude Code can run: the new tab starts with it, and the composer's Harness menu says why Pi cannot.
   await openNewSession(page);
-  const harness = newSession(page).getByLabel('Harness');
-  await expect(harness).toHaveValue('claude');
-  await expect(harness.locator('option[value="pi"]')).toHaveAttribute('disabled', '');
-  await newSession(page).getByRole('button', { name: '创建', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
+  await expect(harnessChip(page)).toHaveText('Claude Code');
+  await harnessChip(page).click();
+  await expect(harnessOption(page, 'pi')).toBeDisabled();
+  await expect(harnessOption(page, 'pi')).toContainText('安装中…');
+  await page.keyboard.press('Escape');
 
   await finish(page, 'pi', 'Fixture installer failed');
-  await openNewSession(page);
-  await expect(newSession(page).getByText('Pi：安装失败')).toBeVisible();
-  await newSession(page).getByRole('button', { name: '打开 Harness 设置', exact: true }).click();
+  await harnessChip(page).click();
+  await expect(harnessOption(page, 'pi')).toContainText('安装失败');
+  await page.getByRole('button', { name: '打开 Harness 设置', exact: true }).click();
   await expect(pi.getByRole('alert')).toHaveText('Fixture installer failed');
   expect(await harnessCalls(page, 'POST')).toHaveLength(2);
   await pi.getByRole('button', { name: '重试安装 Pi' }).click();
@@ -116,6 +117,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
 
   await page.getByRole('button', { name: '新建普通对话', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-2"]')).toBeVisible();
+  await expect(harnessChip(page)).toHaveText('pi');
   expect((await trace(page)).filter(call => call.pathname === '/api/agent/new').map(call => call.harness)).toEqual(['claude', 'pi']);
 });
 
@@ -185,10 +187,13 @@ test('an older workstation without the harnesses endpoint retains legacy session
   await expect(installation(page, 'claude').getByRole('button')).toHaveCount(0);
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await openNewSession(page);
-  await expect(newSession(page).getByRole('button', { name: '打开 Harness 设置', exact: true })).toHaveCount(0);
-  await newSession(page).getByLabel('Harness').selectOption('claude');
-  await newSession(page).getByRole('button', { name: '创建', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
+  await harnessChip(page).click();
+  await expect(page.getByRole('button', { name: '打开 Harness 设置', exact: true })).toHaveCount(0);
+  await harnessOption(page, 'Claude Code').click();
+  await expect(page.locator('.conversation-pane[data-session="fixture-2"]')).toBeVisible();
+  await expect(harnessChip(page)).toHaveText('Claude Code');
+  expect((await trace(page)).filter(call => call.pathname === '/api/agent/new').map(call => call.harness)).toEqual(['pi', 'claude']);
   expect(await harnessCalls(page, 'POST')).toHaveLength(0);
 });
 
@@ -197,8 +202,8 @@ test('a pending read from the previous connection cannot change the new session 
   await page.goto('/');
   await signIn(page);
   await openNewSession(page);
-  await expect(newSession(page).getByText('Pi：安装中…')).toBeVisible();
-  await newSession(page).getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(page.getByText('没有可用的 Harness：Pi 安装中…，Claude Code 未安装。请先在设置中安装。', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
 
   const staleRead = Promise.withResolvers<void>();
   const releaseStale = Promise.withResolvers<void>();
@@ -211,17 +216,19 @@ test('a pending read from the previous connection cannot change the new session 
   try {
     await staleRead.promise;
     await page.request.post('/__fixture/reset', { data: { harnesses: { pi: 'ready' } } });
-    await page.getByRole('button', { name: '工作站设置', exact: true }).click();
+    await page.locator('.shell-station-menu summary').click();
+    await page.getByRole('button', { name: '编辑当前连接', exact: true }).click();
     await page.getByLabel('Pi Web 密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
+    // The stale read said Pi is installing; the new connection's read says it is ready, so the tab opens with Pi.
     await openNewSession(page);
-    await expect(newSession(page).getByText('Claude Code：未安装')).toBeVisible();
-    await expect(newSession(page).getByRole('button', { name: '创建', exact: true })).toBeEnabled();
+    await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
+    await harnessChip(page).click();
+    await expect(harnessOption(page, 'Claude Code')).toContainText('未安装');
+    await expect(harnessOption(page, 'pi')).toBeEnabled();
   } finally {
     releaseStale.resolve();
   }
-  await newSession(page).getByRole('button', { name: '创建', exact: true }).click();
-  await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
   expect(await harnessCalls(page, 'POST')).toHaveLength(0);
 });
 
@@ -231,14 +238,15 @@ for (const event of ['disconnect', 'expired'] as const) {
     await page.goto('/');
     await signIn(page);
     await openNewSession(page);
-    await expect(newSession(page).getByText('Pi：安装中…')).toBeVisible();
+    await expect(page.getByText('没有可用的 Harness：Pi 安装中…，Claude Code 未安装。请先在设置中安装。', { exact: true })).toBeVisible();
     await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBeGreaterThan(1);
     if (event === 'expired') {
       await page.context().clearCookies();
       await expect(page.getByText('工作站认证已过期，请重新连接。')).toBeVisible();
     } else {
-      await newSession(page).getByRole('button', { name: '关闭', exact: true }).click();
-      await page.getByRole('button', { name: '工作站设置', exact: true }).click();
+      await page.getByRole('button', { name: '完成', exact: true }).click();
+      await page.locator('.shell-station-menu summary').click();
+      await page.getByRole('button', { name: '编辑当前连接', exact: true }).click();
       await page.getByRole('button', { name: '断开连接' }).click();
     }
     await expect(page.getByRole('heading', { name: '连接工作站' })).toBeVisible();

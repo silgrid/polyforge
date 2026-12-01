@@ -1,6 +1,7 @@
-// carries: v0.3.0/client/src/renderer/SettingsView.tsx v0.3.0/client/src/renderer/settings/ConnectionForm.tsx v0.3.0/client/src/renderer/settings/ProviderKeyForm.tsx v0.3.0/client/src/renderer/settings/SettingsModels.tsx v0.3.0/client/src/renderer/settings/SettingsOnboarding.tsx v0.3.0/client/src/renderer/settings/SettingsWorkstationAdd.tsx v0.3.0/client/src/renderer/settings/feedback.tsx v0.3.0/client/src/renderer/settings/settings-connections.css v0.3.0/client/src/renderer/settings/workstation-connections-client.ts v0.3.0/client/src/renderer/settings-view.css v0.3.0/workstation/service/model-connections.ts
+// carries: v0.3.0/client/src/renderer/SettingsView.tsx v0.3.0/client/src/renderer/settings/ConnectionForm.tsx v0.3.0/client/src/renderer/settings/ProviderKeyForm.tsx v0.3.0/client/src/renderer/settings/SettingsModels.tsx v0.3.0/client/src/renderer/settings/SettingsOnboarding.tsx v0.3.0/client/src/renderer/settings/SettingsWorkstationAdd.tsx v0.3.0/client/src/renderer/settings/feedback.tsx v0.3.0/client/src/renderer/settings/workstation-connections-client.ts v0.3.0/client/src/renderer/settings-view.css v0.3.0/workstation/service/model-connections.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -90,8 +91,9 @@ test('third-party connection forms isolate native config by Harness without retu
     const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
     const models = page.getByRole('region', { name: '模型列表管理', exact: true });
     const add = auth.getByRole('button', { name: '添加连接', exact: true });
-    const thirdParty = auth.getByRole('button', { name: /^第三方 API/ });
-    const form = auth.getByRole('region', { name: '添加第三方 API', exact: true });
+    // Adding and editing a connection, and adding a model, are modal dialogs over the settings.
+    const thirdParty = page.getByRole('dialog', { name: '添加连接', exact: true }).getByRole('button', { name: /^第三方 API/ });
+    const form = page.getByRole('dialog', { name: '添加第三方 API', exact: true });
     const connection = (name: string) => auth.getByText(name);
     const savedModel = () => page.waitForResponse(response => response.url().endsWith(route) && response.request().method() === 'POST');
     const piGroup = (name: string) => models.getByRole('region', { name: `已配置连接 · ${name}`, exact: true });
@@ -128,18 +130,21 @@ test('third-party connection forms isolate native config by Harness without retu
     expect(receipt.request().postDataJSON()).not.toHaveProperty('modelId');
     expect(await receipt.text()).not.toContain(piKey);
     const { id, version } = (await receipt.json()).connections[0];
+    await expect(form).toHaveCount(0);
     await expect(pi).toHaveAttribute('aria-pressed', 'true');
     await expect(connection(piName)).toBeVisible();
     await expect(piGroup(piName).getByText('此连接尚未添加模型。')).toBeVisible();
     expect(await readFile(piConfigPath, 'utf8')).toContain(piKey);
     await piGroup(piName).getByRole('button', { name: '添加模型' }).click();
-    const modelForm = piGroup(piName).getByRole('form', { name: '添加模型' });
+    const modelForm = page.getByRole('dialog', { name: '添加模型', exact: true });
+    await expect(modelForm.getByLabel('模型 ID')).toBeFocused();
     await modelForm.getByLabel('模型 ID').fill('fixture-chat');
     const modelSaved = savedModel();
     await modelForm.getByRole('button', { name: '添加模型' }).click();
     const modelReceipt = await modelSaved;
     expect(modelReceipt.status()).toBe(200);
     expect(modelReceipt.request().postDataJSON()).toEqual({ action: 'add-model', id, version, modelId: 'fixture-chat' });
+    await expect(modelForm).toHaveCount(0);
     await expect(piModel).toBeVisible();
     await page.reload();
     await expect(piModel.getByText('推理能力未知', { exact: true })).toBeVisible();
@@ -148,7 +153,7 @@ test('third-party connection forms isolate native config by Harness without retu
     await auth.getByRole('button', { name: '核验配置', exact: true }).click();
     await expect(auth.getByText('最近核验：', { exact: false })).toBeVisible();
     await auth.getByRole('button', { name: '编辑连接', exact: true }).click();
-    const editor = auth.getByRole('region', { name: '编辑连接', exact: true });
+    const editor = page.getByRole('dialog', { name: '编辑连接', exact: true });
     const key = editor.getByLabel(/API Key/);
     const editProtocol = editor.getByRole('combobox', { name: '接口协议', exact: true });
     await expect(editProtocol).toHaveValue('openai-completions');
@@ -165,6 +170,7 @@ test('third-party connection forms isolate native config by Harness without retu
     const editReceipt = await edited;
     expect(editReceipt.status()).toBe(200);
     expect(editReceipt.request().postDataJSON()).not.toHaveProperty('modelId');
+    await expect(editor).toHaveCount(0);
     await expect(connection(renamedPi)).toBeVisible();
     await expect(piModel).toBeVisible();
     const piConfig = await readFile(piConfigPath, 'utf8');
@@ -211,7 +217,7 @@ test('third-party connection forms isolate native config by Harness without retu
   });
 });
 
-test('Pi connection picker, preset key, model parameters, enable switch, draft guard and onboarding', async ({ page }) => {
+test('Pi connection picker, preset key, model parameters, enable switch, discard on close and onboarding', async ({ page }) => {
   await withFixture(async ({ origin, root, piDir }) => {
     const dialog = page.getByRole('dialog', { name: 'Client App 设置' });
     const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
@@ -219,44 +225,61 @@ test('Pi connection picker, preset key, model parameters, enable switch, draft g
     const footer = dialog.locator('.pf-settings-footer');
     const feedback = footer.getByRole('status');
     const add = auth.getByRole('button', { name: '添加连接', exact: true });
-    const form = auth.getByRole('region', { name: '添加第三方 API', exact: true });
+    const picker = page.getByRole('dialog', { name: '添加连接', exact: true });
+    const form = page.getByRole('dialog', { name: '添加第三方 API', exact: true });
+    const keyForm = page.getByRole('dialog', { name: '添加预设服务商 API Key', exact: true });
     const modelsPath = join(piDir, 'models.json');
     const authPath = join(piDir, 'auth.json');
     await page.goto(origin);
 
-    // A typed draft is guarded on navigation; an explicit cancel is not.
+    // 添加连接 offers Pi's two ways in a dialog; each opens its form in place of the picker.
     await add.click();
-    const picker = auth.getByRole('region', { name: '选择连接方式' });
-    await expect(picker.getByRole('button')).toHaveText([/第三方 API/, /预设服务商 API Key/, '取消']);
+    await expect(picker.getByRole('button', { name: /^(第三方 API|预设服务商 API Key)/ }))
+      .toHaveText([/^第三方 API自填接口地址/, /^预设服务商 API Key地址和协议已预设/]);
     await picker.getByRole('button', { name: /^第三方 API/ }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(form.getByLabel('显示名称')).toBeFocused();
+    // Closing a form drops its input, like the other settings dialogs: Esc, then 取消, then ×.
     await form.getByLabel('显示名称').fill('草稿网关');
-    await expect(footer.getByText('新连接尚未添加')).toBeVisible();
-    await dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '常规', exact: true }).click();
-    const discard = page.getByRole('dialog', { name: '放弃连接草稿？' });
-    await expect(discard).toBeVisible();
-    await discard.getByRole('button', { name: '继续编辑' }).click();
-    await expect(discard).toBeHidden();
-    await expect(form.getByLabel('显示名称')).toHaveValue('草稿网关');
-    await page.getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Claude Code', exact: true }).click();
-    await discard.getByRole('button', { name: '放弃并继续' }).click();
-    await expect(page.getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Claude Code', exact: true }))
-      .toHaveAttribute('aria-pressed', 'true');
-    await expect(footer.getByText('新连接尚未添加')).toHaveCount(0);
-    await page.getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Pi', exact: true }).click();
+    await page.keyboard.press('Escape');
     await expect(form).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(add).toBeFocused();
+    await add.click();
+    await picker.getByRole('button', { name: /^第三方 API/ }).click();
+    await expect(form.getByLabel('显示名称')).toHaveValue('');
+    await form.getByLabel('接口地址').fill('https://draft.example.invalid/v1');
+    await form.getByRole('button', { name: '取消' }).click();
+    await expect(form).toHaveCount(0);
+    await add.click();
+    await picker.getByRole('button', { name: /^预设服务商 API Key/ }).click();
+    await keyForm.getByRole('combobox', { name: '预设服务商' }).selectOption('openai');
+    await keyForm.getByLabel('API Key').fill('fixture-discarded-key');
+    await keyForm.getByRole('button', { name: '关闭' }).click();
+    await expect(keyForm).toHaveCount(0);
+    await add.click();
+    await picker.getByRole('button', { name: /^预设服务商 API Key/ }).click();
+    await expect(keyForm.getByRole('combobox', { name: '预设服务商' })).toHaveValue('');
+    await expect(keyForm.getByLabel('API Key')).toHaveValue('');
+    await keyForm.getByRole('button', { name: '取消' }).click();
+    expect(existsSync(authPath)).toBe(false);
+    await expect(footer.getByText('新连接尚未添加')).toHaveCount(0);
 
     await add.click();
-    await auth.getByRole('button', { name: /^第三方 API/ }).click();
+    await picker.getByRole('button', { name: /^第三方 API/ }).click();
     await form.getByLabel('显示名称').fill('团队网关');
     await form.getByLabel('接口地址').fill('https://gateway.example.invalid/v1');
     await form.getByLabel(/API Key/).fill('fixture-pi-browser-secret');
     await form.getByRole('button', { name: '添加连接' }).click();
     await expect(feedback).toHaveText('连接已添加');
+    await expect(form).toHaveCount(0);
     const group = models.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
+    const modelForm = page.getByRole('dialog', { name: '添加模型', exact: true });
     await group.getByRole('button', { name: '添加模型' }).click();
-    await group.getByRole('form', { name: '添加模型' }).getByLabel('模型 ID').fill('fixture-chat');
-    await group.getByRole('form', { name: '添加模型' }).getByRole('button', { name: '添加模型' }).click();
+    await modelForm.getByLabel('模型 ID').fill('fixture-chat');
+    await modelForm.getByRole('button', { name: '添加模型' }).click();
     await expect(feedback).toHaveText('模型已添加');
+    await expect(modelForm).toHaveCount(0);
     const [id] = Object.keys(JSON.parse(await readFile(modelsPath, 'utf8')).providers);
 
     // Model parameters are written to Pi's models.json fields and read back.
@@ -303,8 +326,7 @@ test('Pi connection picker, preset key, model parameters, enable switch, draft g
     // A preset provider key goes to Pi's auth.json and never comes back.
     const providerKey = 'fixture-provider-browser-secret';
     await add.click();
-    await auth.getByRole('button', { name: /^预设服务商 API Key/ }).click();
-    const keyForm = auth.getByRole('region', { name: '添加预设服务商 API Key' });
+    await picker.getByRole('button', { name: /^预设服务商 API Key/ }).click();
     await keyForm.getByRole('combobox', { name: '预设服务商' }).selectOption('deepseek');
     await keyForm.getByLabel('API Key').fill(providerKey);
     const keySaved = posted(page);
@@ -320,10 +342,13 @@ test('Pi connection picker, preset key, model parameters, enable switch, draft g
     await page.screenshot({ path: test.info().outputPath('client-provider-key.png') });
     expect(await (await page.request.get(`${origin}/api/settings`)).text()).not.toContain(providerKey);
     await update.click();
-    const updateForm = auth.getByRole('region', { name: '更新 DeepSeek API Key' });
+    const updateForm = page.getByRole('dialog', { name: '更新 DeepSeek API Key', exact: true });
     await expect(updateForm.getByRole('combobox', { name: '预设服务商' })).toBeDisabled();
     await expect(updateForm.getByLabel('API Key')).toHaveValue('');
+    await expect(updateForm.getByLabel('API Key')).toBeFocused();
     await updateForm.getByRole('button', { name: '取消' }).click();
+    await expect(updateForm).toHaveCount(0);
+    await expect(update).toBeFocused();
 
     // The three-step guide opens from 常规 and hands over to the settings pages.
     await dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '常规', exact: true }).click();
@@ -335,81 +360,6 @@ test('Pi connection picker, preset key, model parameters, enable switch, draft g
     await expect(guide.getByRole('button', { name: '新建会话' })).toBeDisabled();
     await guide.getByRole('button', { name: '管理连接' }).click();
     await expect(guide).toBeHidden();
-  });
-});
-
-const harnessDraftLocators = (page: Page) => {
-  const dialog = page.getByRole('dialog', { name: 'Client App 设置' });
-  const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
-  return {
-    dialog, auth,
-    footer: dialog.locator('.pf-settings-footer'),
-    discard: page.getByRole('dialog', { name: '放弃连接草稿？' }),
-    category: (name: string) => dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true }),
-    harness: (name: string) => page.getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name, exact: true }),
-  };
-};
-
-test('discarding a draft by leaving Harness clears the hidden form and guards the next draft again', async ({ page }) => {
-  await withFixture(async ({ origin }) => {
-    const { auth, footer, discard, category } = harnessDraftLocators(page);
-    const form = auth.getByRole('region', { name: '添加第三方 API', exact: true });
-    await page.goto(origin);
-    await auth.getByRole('button', { name: '添加连接', exact: true }).click();
-    await auth.getByRole('button', { name: /^第三方 API/ }).click();
-    await form.getByLabel('显示名称').fill('草稿网关');
-    await form.getByLabel('接口地址').fill('https://draft.example.invalid/v1');
-    await category('能力档').click();
-    await discard.getByRole('button', { name: '放弃并继续' }).click();
-    await expect(category('能力档')).toHaveAttribute('aria-current', 'page');
-    await expect(footer.getByText('新连接尚未添加')).toHaveCount(0);
-
-    // The Harness page stays mounted while hidden; it comes back clean.
-    await category('Harness').click();
-    await expect(form).toHaveCount(0);
-    await auth.getByRole('button', { name: '添加连接', exact: true }).click();
-    await auth.getByRole('button', { name: /^第三方 API/ }).click();
-    await expect(form.getByLabel('显示名称')).toHaveValue('');
-    await expect(form.getByLabel('接口地址')).toHaveValue('');
-    await expect(footer.getByText('新连接尚未添加')).toHaveCount(0);
-
-    // The same note registers again on the next edit, so leaving asks again.
-    await form.getByLabel('显示名称').fill('第二份草稿');
-    await expect(footer.getByText('新连接尚未添加')).toBeVisible();
-    await category('常规').click();
-    await expect(discard).toBeVisible();
-    await discard.getByRole('button', { name: '继续编辑' }).click();
-    await expect(form.getByLabel('显示名称')).toHaveValue('第二份草稿');
-    await expect(category('Harness')).toHaveAttribute('aria-current', 'page');
-  });
-});
-
-test('discarding a preset key draft by switching Harness clears it, and a new draft is guarded again', async ({ page }) => {
-  await withFixture(async ({ origin }) => {
-    const { auth, footer, discard, category, harness } = harnessDraftLocators(page);
-    const keyForm = auth.getByRole('region', { name: '添加预设服务商 API Key', exact: true });
-    await page.goto(origin);
-    await auth.getByRole('button', { name: '添加连接', exact: true }).click();
-    await auth.getByRole('button', { name: /^预设服务商 API Key/ }).click();
-    await keyForm.getByRole('combobox', { name: '预设服务商' }).selectOption('deepseek');
-    await keyForm.getByLabel('API Key').fill('fixture-discarded-key');
-    await harness('Claude Code').click();
-    await discard.getByRole('button', { name: '放弃并继续' }).click();
-    await expect(harness('Claude Code')).toHaveAttribute('aria-pressed', 'true');
-    await expect(footer.getByText('新连接尚未添加')).toHaveCount(0);
-    await harness('Pi').click();
-    await expect(keyForm).toHaveCount(0);
-
-    await auth.getByRole('button', { name: '添加连接', exact: true }).click();
-    await auth.getByRole('button', { name: /^预设服务商 API Key/ }).click();
-    await expect(keyForm.getByLabel('API Key')).toHaveValue('');
-    await keyForm.getByRole('combobox', { name: '预设服务商' }).selectOption('openai');
-    await expect(footer.getByText('新连接尚未添加')).toBeVisible();
-    await category('能力档').click();
-    await expect(discard).toBeVisible();
-    await discard.getByRole('button', { name: '放弃并继续' }).click();
-    await category('Harness').click();
-    await expect(keyForm).toHaveCount(0);
   });
 });
 

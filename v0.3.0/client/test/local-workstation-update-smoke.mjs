@@ -38,6 +38,7 @@ let confirm = true;
 let archiveWait;
 let holdCandidate = false;
 let pageLoads = 0;
+let logins = 0;
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 const events = async () => (await readFile(eventsFile, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const stops = async () => (await events()).filter(x => x.args?.slice(0, 2).join(' ') === 'container stop').map(x => x.args.at(-1));
@@ -45,12 +46,18 @@ const record = () => readJson(join(root, 'deployment.json'));
 const pending = () => readJson(join(root, 'pending.json'));
 const rejectFile = path => assert.rejects(stat(path), { code: 'ENOENT' });
 const json = (res, status, body, headers) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
-const page = '<!DOCTYPE html><title>Fixture</title><p>Fixture workstation</p>';
+// The fixture page logs each update step and outcome it hears in its tab's sessionStorage, which a reload keeps.
+const page = `<!DOCTYPE html><title>Fixture</title><p>Fixture workstation</p><script>
+  const log = entry => sessionStorage.setItem('updates', JSON.stringify([...JSON.parse(sessionStorage.getItem('updates') ?? '[]'), entry]));
+  window.polyforgeLocalWorkstation?.onUpdatePhase(({ step }) => log({ step }));
+  window.polyforgeLocalWorkstation?.onUpdateResult(result => log(result));
+</script>`;
 const route = handler => (req, res) => { void handler(req, res).catch(error => { errors.push(error); res.destroy(); }); };
 const local = createServer(route(async (req, res) => {
   const state = await readJson(db);
   const active = Object.values(state.containers)[0];
-  if (req.url === '/app/') {
+  // A reload keeps the page's deep link in the query.
+  if (req.url.split('?')[0] === '/app/') {
     assert.equal(req.headers.cookie, cookie);
     pageLoads++;
     return res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' })
@@ -68,6 +75,7 @@ const local = createServer(route(async (req, res) => {
   if (req.url === '/api/web-auth') {
     assert.ok(active);
     assert.deepEqual(body, { password });
+    logins++;
     return json(res, 200, { ok: true }, { 'set-cookie': sessionCookie(token) });
   }
   assert.equal(active.role, 'old');
@@ -88,8 +96,19 @@ const click = (id = menuId) => app.evaluate(({ Menu }, id) => {
   const item = Menu.getApplicationMenu().getMenuItemById(id);
   item.click(item, null, {});
 }, id);
+// Native dialogs now only ask for confirmation; outcomes reach the page.
 const dialogs = () => app.evaluate(() => globalThis.fixtureDialogs);
-const message = text => expect.poll(async () => (await dialogs()).at(-1)).toContain(text);
+const asked = text => expect.poll(async () => (await dialogs()).at(-1)).toContain(text);
+const isEntry = url => url.split(/[?#]/, 1)[0] === `${origin}/app/`;
+const ownedTab = () => app.windows().find(window => isEntry(window.url()));
+const updates = async () => {
+  try { return JSON.parse(await ownedTab()?.evaluate(() => sessionStorage.getItem('updates')) ?? '[]'); }
+  catch { return []; } // The page is reloading or being replaced.
+};
+const results = async () => (await updates()).filter(entry => 'status' in entry);
+const notice = text => expect.poll(async () => (await results()).at(-1)?.message ?? '').toContain(text);
+const ownedWindowId = () => app.evaluate(({ BrowserWindow }, origin) => BrowserWindow.getAllWindows()
+  .find(window => window.webContents.getURL().split(/[?#]/, 1)[0] === `${origin}/app/`)?.id, origin);
 const updateFromPage = page => page.evaluate(() => window.polyforgeLocalWorkstation.update());
 const windowUrls = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => w.webContents.getURL()));
 
@@ -179,8 +198,10 @@ try {
     Object.defineProperty(process, 'arch', { value: 'arm64' });
     Object.defineProperty(process, 'resourcesPath', { value: ${JSON.stringify(resources)} });
     globalThis.fixtureDialogs = [];
+    globalThis.fixtureDetails = [];
     dialog.showMessageBox = async (_owner, options) => {
       globalThis.fixtureDialogs.push(options.message);
+      globalThis.fixtureDetails.push(options.detail);
       return { response: options.type === 'question' && globalThis.fixtureConfirm ? 1 : 0 };
     };
     app.on('certificate-error', (event, _contents, url, _error, _cert, answer) => {
@@ -195,7 +216,7 @@ try {
   await prepare('seed only');
   await start(await launch());
   await click();
-  await message('更新不可用');
+  await notice('更新不可用');
   assert.deepEqual(requests, []);
   await exit();
 
@@ -231,7 +252,8 @@ try {
     return { label: item.label, visible: workstationMenu.visible && item.visible, enabled: item.enabled, accelerator: item.accelerator };
   }, menuId), { label: '检查本地工作站更新…', visible: true, enabled: true, accelerator: 'CommandOrControl+Shift+U' });
   assert.equal(await launcher.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
-  assert.deepEqual(await ownedPage.evaluate(() => Object.keys(window.polyforgeLocalWorkstation)), ['update']);
+  assert.deepEqual(await ownedPage.evaluate(() => Object.keys(window.polyforgeLocalWorkstation).sort()),
+    ['onUpdatePhase', 'onUpdateResult', 'update']);
   assert.equal(await ownedPage.evaluate(() => {
     const frame = document.body.appendChild(document.createElement('iframe'));
     try { return typeof frame.contentWindow.polyforgeLocalWorkstation; }
@@ -269,6 +291,12 @@ try {
   assert.equal((await events()).length, baseline);
   assert.deepEqual(await dialogs(), []);
 
+  // macOS names the app Polyforge in Chinese, with the client update check after 「关于」; userData stays the profile.
+  assert.deepEqual(await app.evaluate(({ app: main, Menu }) => ({ name: main.name, userData: main.getPath('userData'),
+    appMenu: [Menu.getApplicationMenu().items[0].label,
+      ...Menu.getApplicationMenu().items[0].submenu.items.map(item => item.type === 'separator' ? '—' : item.label)] })),
+  { name: 'Polyforge', userData: profile,
+    appMenu: ['Polyforge', '关于 Polyforge', '检查更新…', '—', '隐藏 Polyforge', '隐藏其他', '全部显示', '—', '退出 Polyforge'] });
   assert.equal(await menu(appMenu), true);
   await click(appMenu);
   assert.equal(await menu(), false);
@@ -276,30 +304,34 @@ try {
   assert.equal((await execs('check')).length, 0);
   await app.evaluate(({ autoUpdater }) => autoUpdater.emit('update-not-available'));
   await expect.poll(menu).toBe(true);
+  await asked('已是最新版本');
 
   await configureBundle({}, 'unix:///unexpected/kiri.sock');
   await click();
-  await message('无法检查本地工作站 Bundle 更新');
+  await notice('无法检查本地工作站更新');
+  assert.equal((await results()).at(-1).status, 'failed');
   assert.ok((await events()).slice(baseline).every(({ args }) => args[0] === 'context'));
   await configureBundle({ checkError: true });
-  let dialogCount = (await dialogs()).length;
+  let resultCount = (await results()).length;
   await click();
-  await expect.poll(async () => (await dialogs()).length).toBe(dialogCount + 1);
-  await message('无法检查本地工作站 Bundle 更新');
+  await expect.poll(async () => (await results()).length).toBe(resultCount + 1);
+  await notice('无法检查本地工作站更新');
   await configureBundle({ latest: '--invalid' });
-  dialogCount++;
+  resultCount++;
   await click();
-  await expect.poll(async () => (await dialogs()).length).toBe(dialogCount + 1);
-  await message('无法检查本地工作站 Bundle 更新');
+  await expect.poll(async () => (await results()).length).toBe(resultCount + 1);
+  await notice('无法检查本地工作站更新');
   await configureBundle({ latest: 'v0.3.0' });
   await click();
-  await message('没有可用的本地工作站 Bundle 更新');
+  await notice('没有可用的本地工作站更新');
+  assert.equal((await results()).at(-1).status, 'unchanged');
+  assert.deepEqual(await dialogs(), ['已是最新版本']);
 
   await configureBundle({});
   const checkGate = join(scenario, 'hold-check');
   await writeFile(checkGate, '');
   const checkCount = (await execs('check')).length;
-  dialogCount = (await dialogs()).length;
+  const dialogCount = (await dialogs()).length;
   const nativeCheck = updateFromPage(ownedPage);
   await expect.poll(async () => (await execs('check')).length).toBe(checkCount + 1);
   assert.equal(await menu(cancelMenu), true);
@@ -310,15 +342,19 @@ try {
   await expect.poll(menu).toBe(true);
   await rm(checkGate);
   assert.equal((await dialogs()).length, dialogCount);
+  await expect.poll(async () => (await results()).at(-1)).toEqual({ status: 'cancelled', message: '' });
   await app.evaluate(() => { globalThis.fixtureConfirm = false; });
   await updateFromPage(ownedPage);
-  await message('更新本地工作站到 v0.4.0');
+  await asked('更新本地工作站到 v0.4.0');
+  assert.match(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), /完成后页面会自动刷新/);
   await expect.poll(menu).toBe(true);
   assert.equal((await execs('upgrade')).length, 0);
 
   await app.evaluate(() => { globalThis.fixtureConfirm = true; });
   const upgradeGate = join(scenario, 'hold-upgrade');
   await writeFile(upgradeGate, '');
+  const bundleWindow = await ownedWindowId();
+  const [loadsBeforeUpgrade, loginsBeforeUpgrade, logBeforeUpgrade] = [pageLoads, logins, (await updates()).length];
   await click();
   await expect.poll(async () => (await execs('upgrade')).length).toBe(1);
   assert.equal(await menu(cancelMenu), false);
@@ -329,26 +365,37 @@ try {
   assert.equal(await app.evaluate(() => globalThis.fixtureAppChecks), 1);
   assert.equal((await execs('upgrade')).length, 1);
   await rm(upgradeGate);
-  await message('已更新到 v0.4.0');
-  const bundlePage = app.windows().find(window => window.url() === `${origin}/app/`);
-  await expect(bundlePage.getByText('Bundle v0.4.0')).toBeVisible();
+  await notice('已更新到 v0.4.0');
+  // A Bundle update keeps the window: one sign-in, one reload of the same page at its deep link, then the outcome there.
+  assert.equal(await ownedWindowId(), bundleWindow);
+  assert.equal(ownedTab(), ownedPage);
+  assert.equal(ownedPage.url(), `${origin}/app/?work-item=fixture#version`);
+  await expect(ownedPage.getByText('Bundle v0.4.0')).toBeVisible();
+  assert.equal(pageLoads, loadsBeforeUpgrade + 1);
+  assert.equal(logins, loginsBeforeUpgrade + 1);
+  assert.deepEqual((await updates()).slice(logBeforeUpgrade), [{ step: 'checking' }, { step: 'installing' }, { step: 'reloading' },
+    { status: 'switched', message: '本地工作站已更新到 v0.4.0。' }]);
+  assert.deepEqual((await windowUrls()).filter(isEntry), [ownedPage.url()]);
 
   await configureBundle({ latest: 'v0.5.0', status: 'unchanged' });
   const loadsBeforeUnchanged = pageLoads;
   await click();
-  await message('本地工作站版本未变更');
+  await notice('本地工作站版本未变更');
   assert.equal(pageLoads, loadsBeforeUnchanged);
 
   await configureBundle({ latest: 'v0.5.0', status: 'rolled-back' });
   const loadsBeforeRollback = pageLoads;
   await click();
-  await message('已恢复更新前的版本');
+  await notice('已恢复更新前的版本');
+  assert.equal((await results()).at(-1).status, 'rolled-back');
   assert.equal(pageLoads, loadsBeforeRollback + 1);
+  assert.equal(await ownedWindowId(), bundleWindow);
   assert.deepEqual(await stops(), []);
   assert.deepEqual(requests, []);
   await rejectFile(join(root, 'deployment.json'));
   await rejectFile(join(root, 'pending.json'));
   assert.ok(!(await dialogs()).some(text => text.includes(password)));
+  assert.ok(!JSON.stringify(await updates()).includes(password));
   assert.ok((await events()).slice(baseline).every(({ args, passwordPresent }) =>
     !passwordPresent && (args[0] === 'context' || (args[0] === 'exec' && args[1] === old))));
 
@@ -371,9 +418,11 @@ try {
     await prepare(bundle.status ?? 'bundle receipt lost', { bundle });
     launcher = await launch();
     await start(launcher);
-    assert.equal(await app.evaluate(({ Menu }, id) => !!Menu.getApplicationMenu().getMenuItemById(id), appMenu), false);
+    assert.equal(await menu(appMenu), true);
+    await click(appMenu);
+    await asked('此版本未配置自动更新');
     await click();
-    await expect(launcher.getByRole('status')).toContainText('Bundle 更新结果无法确认');
+    await expect(launcher.getByRole('status')).toContainText('本地工作站更新结果无法确认');
     await exit();
     assert.deepEqual(await stops(), []);
     assert.deepEqual(Object.keys((await readJson(db)).containers), [old]);
@@ -402,21 +451,22 @@ try {
 
   release = { corrupt: true };
   await click();
-  await message('无法检查或下载');
+  await notice('无法检查或下载');
   release = { archiveUrl: 'https://example.invalid/seed.tar' };
   await click();
-  await expect.poll(async () => (await dialogs()).length).toBe(2);
-  await message('无法检查或下载');
+  await expect.poll(async () => (await results()).length).toBe(2);
+  await notice('无法检查或下载');
   release = { version: '0.3.0+ignored' };
   await click();
-  await message('版本不高于');
+  await notice('版本不高于');
   assert.ok(!requests.includes('/seed.tar'));
   assert.ok(!(await dialogs()).some(text => text.includes('0.4.0')));
 
   release = {};
   await app.evaluate(() => { globalThis.fixtureConfirm = false; });
   await click();
-  await message('更新本地工作站到 0.4.0');
+  await asked('更新本地工作站到 0.4.0');
+  assert.match(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), /完成后重新打开工作站窗口/);
   await expect.poll(menu).toBe(true);
   assert.ok(!requests.includes('/seed.tar'));
   await rejectFile(join(root, 'pending.json'));
@@ -432,8 +482,12 @@ try {
   assert.deepEqual(await stops(), []);
 
   release = {};
+  const imageWindow = await ownedWindowId();
   await click();
-  await message('已更新到 0.4.0');
+  await notice('已更新到 0.4.0');
+  // An image switch replaces the container: the client opens a new window, and that page shows the outcome.
+  assert.notEqual(await ownedWindowId(), imageWindow);
+  assert.deepEqual((await updates()).map(entry => entry.status), ['switched']);
   const { deployment } = await record();
   assert.equal(deployment.imageId, candidateId);
   assert.equal(deployment.version, '0.4.0');
@@ -456,7 +510,7 @@ try {
   assert.equal((await events()).filter(x => x.hash).at(-1).hash, sha256);
   release = { version: '0.3.9' };
   await click();
-  await message('版本不高于');
+  await notice('版本不高于');
   await exit();
   assert.deepEqual(await stops(), [old, candidate, restarted]);
   assert.ok(!(await readFile(eventsFile, 'utf8')).includes(password));
@@ -473,7 +527,7 @@ try {
   await prepare('rollback', { badMapping: true });
   await start(await launch());
   await click();
-  await message('已恢复原镜像与卷');
+  await notice('已恢复原镜像与卷');
   assert.deepEqual((await record()).deployment.volumes, volumes);
   await rejectFile(join(root, 'pending.json'));
   assert.deepEqual(await readdir(root), ['deployment.json']);

@@ -1,0 +1,42 @@
+import { useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
+import type { LocalUpdatePhase, LocalWorkstationBridge } from '../shared/local-workstation-bridge.ts';
+import { toast } from './ui/index.ts';
+import './local-update-status.css';
+
+/** The update's steps in order; installing (an image) takes the place of switching (a Bundle). */
+const steps: readonly LocalUpdatePhase['step'][] = ['checking', 'downloading', 'switching', 'reloading'];
+const position = (step: LocalUpdatePhase['step']) => (step === 'installing' ? steps.indexOf('switching') : steps.indexOf(step)) + 1;
+
+function localBridge(): Partial<LocalWorkstationBridge> | undefined {
+  return (window as Window & { polyforgeLocalWorkstation?: Partial<LocalWorkstationBridge> }).polyforgeLocalWorkstation;
+}
+
+/**
+ * A local workstation update as its own page sees it: while it runs, a thin status strip under the toolbar with the
+ * step and its progress; when it ends, a toast with the outcome (rolled back and failed as errors; a cancelled update
+ * only clears the strip). Mount once per window. Renders nothing without the bridge's update events (a browser, or a
+ * client whose main process does not send them).
+ */
+export function LocalUpdateStatus() {
+  const [phase, setPhase] = useState<LocalUpdatePhase>();
+  useEffect(() => {
+    const bridge = localBridge();
+    if (typeof bridge?.onUpdatePhase !== 'function' || typeof bridge.onUpdateResult !== 'function') return;
+    const stopPhase = bridge.onUpdatePhase(setPhase);
+    const stopResult = bridge.onUpdateResult(result => {
+      setPhase(undefined);
+      if (result.status === 'cancelled' || !result.message) return;
+      const failed = result.status === 'failed' || result.status === 'rolled-back';
+      toast(result.message, failed ? { tone: 'error', durationMs: 8000 } : undefined);
+    });
+    return () => { stopPhase(); stopResult(); };
+  }, []);
+  if (!phase) return null;
+  const done = position(phase.step);
+  return <div className="local-update-status" role="status">
+    <span>{phase.text}</span>
+    <span className="local-update-progress" role="progressbar" aria-label="本地工作站更新进度" aria-valuemin={0}
+      aria-valuemax={steps.length} aria-valuenow={done} style={{ '--progress': done / steps.length } as CSSProperties} />
+  </div>;
+}

@@ -1,0 +1,182 @@
+/* Desktop surfaces shared by every feature: dialog, menu, toast, button, field, select and overlay focus rings
+   (split-prototype desktop-surfaces.css, index.html:13-20). Tokens live in style.css. Rules here do not depend
+   on load order against style.css: element rules agree on values, class rules outrank element rules. */
+
+.desktop-icon { width: 18px; height: 18px; flex: none; }
+
+/* Buttons: regular 30px/13px, small 28px/12px, radius 5. */
+.desktop-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.desktop-button[data-size='small'] { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.desktop-button[data-kind='primary'] { border-color: var(--blue); background: var(--blue); color: var(--surface); }
+.desktop-button[data-kind='danger'] { border-color: var(--red); background: var(--red); color: var(--surface); }
+.desktop-button:is([data-kind='plain'], [data-kind='icon']) { border-color: transparent; background: transparent; }
+.desktop-button[data-kind='icon'] { width: 30px; padding: 0; color: var(--dim); }
+.desktop-button[data-kind='icon'][data-size='small'] { width: 28px; }
+/* A selected or pressed button keeps its own look under the pointer, as style.css's baseline hover. */
+.desktop-button:is([data-kind='secondary'], [data-kind='plain'], [data-kind='icon']):where(:not([aria-pressed='true'], [aria-current]:not([aria-current='false']), [aria-selected='true'])):hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.desktop-button[data-kind='primary']:hover:not(:disabled) { border-color: var(--blue-hover); background: var(--blue-hover); }
+.desktop-button[data-kind='danger']:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--red) 86%, var(--text));
+  background: color-mix(in srgb, var(--red) 86%, var(--text));
+}
+
+/* Dialogs: fixed head and footer bands, one scrolling body (desktop-surfaces.css:15-84); text at the design's 1.55. */
+.desktop-dialog {
+  width: min(460px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-dialog-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-dialog-shadow);
+  /* The body's 14px/1.55 (index.html body), set here so a dialog mounted in a 13px panel or the settings looks the same. */
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.desktop-dialog[data-size='small'] { width: min(380px, calc(100% - 24px)); }
+.desktop-dialog[data-size='large'] { width: min(640px, calc(100% - 24px)); }
+.desktop-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.desktop-dialog::backdrop { background: var(--desktop-scrim); }
+.desktop-dialog-head, .desktop-dialog-footer {
+  display: flex;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 6px 12px;
+  background: var(--sub);
+}
+.desktop-dialog-head { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.desktop-dialog-head h2 { min-width: 0; margin: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.desktop-dialog-close.desktop-button { border: 0; }
+.desktop-dialog-form { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.desktop-dialog-body {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.desktop-dialog-message { white-space: pre-wrap; }
+.desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--line); }
+.desktop-dialog-footer .desktop-button { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+
+/* Fields: 12px label, 30px controls, radius 5 (desktop-surfaces.css:67-73, index.html:18). */
+.desktop-field, .desktop-field > label { display: grid; gap: 4px; min-width: 0; }
+.desktop-field-label { font-size: 12px; font-weight: 650; }
+.desktop-field :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 5px;
+}
+.desktop-field select { min-height: 28px; }
+.desktop-field textarea { resize: vertical; }
+.desktop-field-hint { color: var(--muted); font-size: 12px; }
+.desktop-field-error { margin: 0; color: var(--red); font-size: 12px; }
+/* A form-level error, e.g. the workstation refused the submit (index.html:18 .form-error); pf's reasons keep their lines. */
+.desktop-form-error { margin: 0; padding: 8px 9px; border-radius: 7px; background: var(--red-bg); color: var(--red); font-size: 12px; white-space: pre-wrap; }
+
+/* Empty and unavailable states of a data page: a bordered card, centred icon tile, title, muted explanation, actions. */
+.desktop-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 110px;
+  padding: 22px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.desktop-empty-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; background: var(--hover); color: var(--dim); }
+.desktop-empty-icon .desktop-icon { width: 16px; height: 16px; }
+.desktop-empty-title { margin: 0; color: var(--text); font-size: 14px; font-weight: 500; line-height: 1.4; }
+.desktop-empty-text { margin: 0; white-space: pre-wrap; }
+.desktop-empty-text[role='alert'] { color: var(--red); }
+.desktop-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+/* Anchored menus: positioning and dismissal stay with each menu (desktop-surfaces.css:88-129). */
+/* A dialog's bands and a menu are chrome, out of a selection; the dialog body stays copyable. */
+.desktop-dialog-head, .desktop-dialog-footer, .desktop-menu { user-select: none; }
+.desktop-menu {
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-menu-shadow);
+  overscroll-behavior: contain;
+}
+.desktop-menu :is(button, [role^='menuitem'], [role='option']) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.desktop-menu :is(button, [role^='menuitem'], [role='option']):not(:disabled):is(:hover, :focus-visible) { background: var(--hover); }
+.desktop-menu :is([aria-checked='true'], [aria-current='true'], [aria-selected='true']) { background: var(--blue-bg); color: var(--blue); }
+
+/* Toast: bottom right, menu radius and shadow, 12px (desktop-surfaces.css:88-93,188; index.html:20). Its host
+   .desktop-toast-host stays rendered (empty, no box), so the live region exists before a message arrives. */
+.desktop-toast {
+  position: fixed;
+  inset: auto 18px 17px auto;
+  max-width: calc(100vw - 36px);
+  margin: 0;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-menu-shadow);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.desktop-toast[data-tone='error'] { color: var(--red); }
+
+/* Ordinary selects keep the platform picker (desktop-surfaces.css:182-183). */
+select { min-height: 28px; border-radius: 5px; }
+
+/* Focus rings sit inside controls on overlays and menus (desktop-surfaces.css:186-187); elsewhere style.css offsets them 3px. */
+:is(.desktop-dialog, .desktop-menu, [role='menu'], [role='listbox'], [popover]) :is(button, summary):focus-visible { outline-offset: -2px; }

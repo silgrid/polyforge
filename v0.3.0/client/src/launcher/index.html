@@ -8,29 +8,48 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
+    <div class="titlebar" aria-hidden="true"></div>
     <main>
+      <header class="brand">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 1.6 14 5v6l-6 3.4L2 11V5L8 1.6ZM2 5l6 3.5L14 5M8 8.5v5.9M5 3.3l6 3.5" />
+          </svg>
+        </span>
+        <div>Polyforge<small>桌面客户端</small></div>
+      </header>
       <section id="startup" hidden>
-        <h1 id="startup-title">客户端初始化中</h1>
-        <progress aria-labelledby="startup-title"></progress>
+        <h1 id="startup-title">正在启动本地工作站</h1>
+        <p id="startup-step" class="step"></p>
+        <div id="startup-progress" class="progress" role="progressbar" aria-labelledby="startup-title" aria-valuemin="0" aria-valuemax="3">
+          <i></i><i></i><i></i>
+        </div>
+        <p id="startup-detail" class="hint"></p>
       </section>
       <section id="connection" hidden>
         <h1>连接工作站</h1>
+        <p class="hint">输入工作站的 HTTPS 地址，或在本机运行工作站。</p>
         <form>
           <label for="address">工作站地址</label>
-          <input id="address" name="address" type="url" placeholder="https://workstation.example.com" required />
-          <div class="actions">
-            <button type="submit">连接</button>
+          <div class="field-row">
+            <input id="address" name="address" type="url" placeholder="https://workstation.example.com" autocomplete="url" required />
+            <button type="submit" class="button primary">连接</button>
           </div>
         </form>
+        <div class="divider"><span>或</span></div>
         <div id="local-controls">
-          <button type="button" id="local" aria-describedby="local-requirements" disabled>本地工作站</button>
-          <p id="local-requirements">正在检查 Kiri 种子资源…</p>
+          <button type="button" id="local" class="button" aria-describedby="local-requirements" disabled>本地工作站</button>
+          <p id="local-requirements" class="hint">正在检查 Kiri 种子资源…</p>
         </div>
-        <button type="button" id="cancel" hidden>取消连接</button>
+        <button type="button" id="cancel" class="button plain" hidden>取消连接</button>
       </section>
       <p role="status" id="status"></p>
-      <button type="button" id="retry" hidden>重试</button>
+      <div id="startup-actions" class="actions" hidden>
+        <button type="button" id="retry" class="button primary">重试</button>
+        <button type="button" id="elsewhere" class="button">连接其他工作站</button>
+      </div>
     </main>
+    <footer id="version"></footer>
     <script type="module" src="./index.ts"></script>
   </body>
 </html>

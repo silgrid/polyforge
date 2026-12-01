@@ -5,7 +5,7 @@
 
 .session-attachment-reading {
   margin: 2px 4px;
-  color: var(--session-muted);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -27,9 +27,9 @@
   min-width: 0;
   max-width: 100%;
   padding: 3px 5px;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--session-sub);
+  background: var(--sub);
 }
 
 .session-attachments-list > li > :is(img, .session-icon) {
@@ -41,7 +41,7 @@
 }
 
 .session-attachments-list > li > .session-icon {
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-attachment-info {
@@ -59,7 +59,7 @@
 }
 
 .session-attachment-info small {
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-view .session-attachments-list button {
@@ -72,7 +72,7 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-attachments-list button .session-icon {

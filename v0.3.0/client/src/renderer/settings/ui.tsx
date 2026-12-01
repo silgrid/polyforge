@@ -19,6 +19,8 @@ const icons = {
   pencil: 'm3 10.5 7.1-7.1a1.7 1.7 0 0 1 2.5 2.4l-7.2 7.1H3Zm5.6-5.6 2.5 2.5',
   chevron: 'm3.5 6 4.5 4 4.5-4',
   arrow: 'M1.5 8h12.8m-4-4 4 4-4 4',
+  folder: 'M1.8 4.3c0-.7.5-1.2 1.2-1.2h3.1l1.5 1.6H13c.7 0 1.2.5 1.2 1.2v6c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2Z',
+  check: 'm3.2 8.3 3 3 6.6-6.6',
 } as const;
 
 type IconName = keyof typeof icons;
@@ -28,14 +30,8 @@ export function Icon({ name }: { name: IconName }) {
     strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]} /></svg>;
 }
 
-export function Button({ icon, kind, children, ...props }: React.ComponentProps<'button'> & {
-  icon?: IconName;
-  kind?: 'primary' | 'soft' | 'icon';
-}) {
-  return <button type="button" {...props} className="pf-settings-button" data-kind={kind}>
-    {icon && <Icon name={icon} />}{children}
-  </button>;
-}
+/** Settings uses the client's one button; pass an icon as <Icon name=…/>. */
+export { Button } from '../ui/Button.tsx';
 
 export function PageHead({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return <header className="pf-settings-page-head">
@@ -56,6 +52,12 @@ export function Row({ label, description, children }: { label: string; descripti
   return <label className="pf-settings-row">
     <span>{label}{description && <small>{description}</small>}</span>{children}
   </label>;
+}
+
+/** A boolean setting drawn as the design's switch; the row's <label> names it. No onChange disables it. */
+export function Switch({ checked, onChange }: { checked: boolean; onChange?: (checked: boolean) => void }) {
+  return <input className="pf-settings-switch" type="checkbox" role="switch" checked={checked} disabled={!onChange}
+    onChange={event => onChange?.(event.target.checked)} />;
 }
 
 export function Select({ value, options, onChange, label, placeholder = '未配置', disabled }: {

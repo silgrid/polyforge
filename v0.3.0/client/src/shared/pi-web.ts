@@ -4,7 +4,7 @@ import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefu
 import { harnessChange, parseHarnessOptions } from './harness-options.ts';
 import { contextUsage, historyTool, message, record } from './wire.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDirectories, WorkspaceRemoval } from './contract.ts';
-import { bindingResult, initResult, projectCandidates, workspaceAdded, workspaceDirectories, workspaceIndex, workspaceRemoval } from './workspace-wire.ts';
+import { bindingResult, folderWritten, initResult, projectCandidates, workspaceAdded, workspaceDirectories, workspaceIndex, workspaceRemoval } from './workspace-wire.ts';
 import type { InitResult, WorkspaceIndex } from './workspaces.ts';
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -218,13 +218,43 @@ export class PiWeb {
     return workspaceIndex(await this.workspaceJson('/api/workspaces'));
   }
 
-  async workspaceDirectories(path?: string): Promise<WorkspaceDirectories> {
-    return workspaceDirectories(await this.workspaceJson(`/api/workspaces/directories${path ? `?${new URLSearchParams({ path })}` : ''}`));
+  async workspaceDirectories(path?: string, hidden = false): Promise<WorkspaceDirectories> {
+    const query = new URLSearchParams({ ...(path ? { path } : {}), ...(hidden ? { hidden: '1' } : {}) }).toString();
+    return workspaceDirectories(await this.workspaceJson(`/api/workspaces/directories${query ? `?${query}` : ''}`));
+  }
+
+  /**
+   * A folder write under the root (create, rename, delete): `outcome: 'refused'` changed nothing and reads as the
+   * workstation's text; any other failure may have changed the folder.
+   */
+  private async folderWrite(path: string, method: Method, body?: unknown): Promise<string> {
+    let data: Record<string, unknown>;
+    try { data = await this.json(path, method, body); }
+    catch (error) {
+      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+      if (refusal) throw new WriteRefused(refusal);
+      throw new CommandOutcomeUnknown('无法确认目录操作是否完成，请刷新目录后核对。', { cause: error });
+    }
+    const written = folderWritten(data);
+    if (!written) throw new CommandOutcomeUnknown('工作站未确认目录操作，请刷新目录后核对。');
+    return written;
+  }
+
+  async createWorkspaceFolder(path: string): Promise<string> {
+    return this.folderWrite('/api/workspaces/directories', 'POST', { path });
+  }
+
+  async renameWorkspaceFolder(path: string, name: string): Promise<string> {
+    return this.folderWrite('/api/workspaces/directories', 'PATCH', { path, name });
+  }
+
+  async deleteWorkspaceFolder(path: string): Promise<string> {
+    return this.folderWrite(`/api/workspaces/directories?${new URLSearchParams({ path })}`, 'DELETE');
   }
 
   // Adding and initializing run pf init once per Cell; the service bounds each call.
-  async addWorkspace(path: string, create: boolean): Promise<WorkspaceAdded> {
-    return workspaceAdded(await this.workspaceJson('/api/workspaces', 'POST', { path, create }, 125_000));
+  async addWorkspace(path: string): Promise<WorkspaceAdded> {
+    return workspaceAdded(await this.workspaceJson('/api/workspaces', 'POST', { path }, 125_000));
   }
 
   async renameWorkspace(path: string, name: string): Promise<WorkspaceIndex> {
@@ -354,6 +384,21 @@ export class PiWeb {
     }
     // The list places a session by its cwd; until the next list the shell places it the same way.
     return { id: response.sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false };
+  }
+
+  /**
+   * Deletes a session nobody used. The workstation refuses one with messages, a run or an open terminal (409) and a
+   * missing one (404), with `outcome: 'refused'`: nothing was deleted.
+   */
+  async deleteSession(id: string): Promise<void> {
+    let response: Record<string, unknown>;
+    try {
+      response = await this.json(`/api/sessions/${id}`, 'DELETE', undefined, 15_000);
+    } catch (error) {
+      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+      throw refusal ? new WriteRefused(refusal) : error;
+    }
+    if (response.ok !== true || response.sessionId !== id) throw new Error('工作站未确认删除会话。请刷新列表查看结果。');
   }
 
   async forkAnchors(id: string): Promise<ForkAnchor[]> {

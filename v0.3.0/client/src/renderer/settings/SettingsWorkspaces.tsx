@@ -1,4 +1,4 @@
-// Settings → Polyforge → Cells → 工作空间: each registered workspace's projects per writable Cell
+// Settings → Polyforge → 工作空间: each registered workspace's projects per writable Cell
 // (pf's [workspace."<path>"] section, written by the workstation through pf config set), and the
 // pf mappings whose directory the workstation has not registered.
 import { useEffect, useState } from 'react';
@@ -6,18 +6,19 @@ import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts'
 import { validProjectName } from '../../shared/workspace-wire.ts';
 import type { CellRef, InitResult, Workspace } from '../../shared/workspaces.ts';
 import { InitResults } from '../WorkspaceAdd.tsx';
+import { Dialog, Field } from '../ui/index.ts';
 import type { SettingsViewProps } from './types.ts';
-import { Button, Empty, PageHead, useSettingsAction } from './ui.tsx';
+import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 
 const writable = (cell: CellRef) => cell.state === 'serving' || cell.state === 'degraded';
 
-/** The workspaces group under the Cells list. `selected` is a workspace path or 'unregistered'. */
+/** The 工作空间 tab's list. `selected` is a workspace path or 'unregistered'. */
 export function WorkspaceNav({ props, selected, onSelect }: {
   props: SettingsViewProps; selected?: string; onSelect: (selection: string) => void;
 }) {
   const { workspaces, workspacesRead } = props;
   return <nav className="pf-settings-workspace-nav" aria-label="工作空间列表">
-    <h3>工作空间</h3>
+    <SectionHead title="工作空间列表" />
     {workspaces?.workspaces.map(workspace => <button type="button" key={workspace.path} className="pf-settings-list-row"
       aria-pressed={selected === workspace.path} onClick={() => onSelect(workspace.path)}>
       <span className="pf-settings-grow">{workspace.name}<small className="pf-settings-cell-url">{workspace.path}</small></span>
@@ -41,7 +42,7 @@ export function WorkspaceDetail({ props, path, onOpenCell }: { props: SettingsVi
   const cells = index.cells.filter(writable);
   return <>
     <PageHead title={workspace.name} description={workspace.path} actions={props.onRefreshWorkspaces &&
-      <Button icon="refresh" disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>} />
+      <Button icon={<Icon name="refresh" />} disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>} />
     <p className="pf-settings-muted">每个 Cell 一段 <code>[workspace."{workspace.path}"]</code> 映射。保存后工作站会再运行一次 pf init，为新项目补写记忆策略。</p>
     {index.unavailable && <p className="pf-settings-error" role="alert">无法读取 pf 的 Cell 配置：{index.unavailable}</p>}
     {cells.length ? cells.map(cell => <CellBinding key={cell.profile} props={props} workspace={workspace} cell={cell}
@@ -61,6 +62,33 @@ function CellBinding({ props, workspace, cell, readOnly, onOpenCell }: {
   props: SettingsViewProps; workspace: Workspace; cell: CellRef; readOnly: boolean; onOpenCell?: (profile: string) => void;
 }) {
   const bound = workspace.bindings.find(binding => binding.profile === cell.profile)?.projects ?? [];
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState<{ init: InitResult | null }>();
+  return <section className="pf-settings-group pf-settings-binding" aria-label={`Cell ${cell.profile}`}>
+    <div className="pf-settings-section-head">
+      <h3>Cell · {cell.profile}{cell.state === 'degraded' && <small className="pf-settings-badge">降级</small>}</h3>
+      <Button icon={<Icon name="pencil" />} disabled={readOnly || !props.onBindWorkspace} onClick={() => { setSaved(undefined); setEditing(true); }}>编辑项目</Button>
+    </div>
+    {cell.unreadable && <p className="pf-settings-error" role="note">无法读取这个 Cell 的 pf 配置，暂不能保存它的项目。</p>}
+    <dl className="pf-settings-info">
+      <dt>项目</dt>
+      <dd>{bound.length ? <ul className="pf-settings-project-names" aria-label="项目">{bound.map(name => <li key={name}><code>{name}</code></li>)}</ul> : '未配置项目'}</dd>
+    </dl>
+    {saved && <div role="status">
+      <p className="pf-settings-muted">项目已保存。</p>
+      {saved.init && <InitBlock path={workspace.path} props={props} result={saved.init} onRetried={init => setSaved({ init })} />}
+    </div>}
+    {editing && <ProjectsDialog props={props} workspace={workspace} cell={cell} bound={bound} onClose={() => setEditing(false)}
+      onSaved={init => { setEditing(false); setSaved({ init }); }}
+      onOpenCell={onOpenCell && (profile => { setEditing(false); onOpenCell(profile); })} />}
+  </section>;
+}
+
+/** Picks one Cell's projects for the workspace; candidates load when it opens. A refused or failed check keeps it open. */
+function ProjectsDialog({ props, workspace, cell, bound, onClose, onSaved, onOpenCell }: {
+  props: SettingsViewProps; workspace: Workspace; cell: CellRef; bound: readonly string[];
+  onClose: () => void; onSaved: (init: InitResult | null) => void; onOpenCell?: (profile: string) => void;
+}) {
   const boundKey = bound.join(',');
   const [candidates, setCandidates] = useState<ProjectCandidates | { error: string }>();
   const [chosen, setChosen] = useState<readonly string[]>(bound);
@@ -75,9 +103,9 @@ function CellBinding({ props, workspace, cell, readOnly, onOpenCell }: {
     onLoadProjects(cell.profile).then(value => { if (current) setCandidates(value); },
       failure => { if (current) setCandidates({ error: failure instanceof Error ? failure.message : '无法读取项目列表。' }); });
     return () => { current = false; };
-  }, [cell.profile]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per Cell row
+  }, [cell.profile]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per opened dialog
 
-  // A saved binding (or another window's) becomes the new starting point.
+  // Another window's saved binding becomes the new starting point.
   useEffect(() => { setChosen(bound); setTyped(bound.join(', ')); }, [boundKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const listed = candidates && 'candidates' in candidates && candidates.candidates;
@@ -88,23 +116,27 @@ function CellBinding({ props, workspace, cell, readOnly, onOpenCell }: {
   const changed = projects.join(',') !== boundKey;
   const invalid = new Set(result?.kind === 'invalid' ? result.projects.filter(item => !item.ok).map(item => item.name) : []);
   const names = listed ? [...listed.map(item => item.name), ...bound.filter(name => !listed.some(item => item.name === name))] : [];
-  const canSave = Boolean(onBindWorkspace) && !readOnly && !action.pending && changed && !malformed.length && candidates !== undefined;
+  const canSave = Boolean(onBindWorkspace) && !action.pending && changed && !malformed.length && candidates !== undefined;
 
   function save() {
     if (!onBindWorkspace || !canSave) return;
     setResult(undefined);
     void action.run(async () => {
-      setResult(await onBindWorkspace({ path: workspace.path, profile: cell.profile, projects: [...projects], expectHash: cell.configHash }));
+      const next = await onBindWorkspace({ path: workspace.path, profile: cell.profile, projects: [...projects], expectHash: cell.configHash });
+      if (next.kind === 'saved') onSaved(next.init);
+      else setResult(next);
     });
   }
 
-  return <section className="pf-settings-group pf-settings-binding" aria-label={`Cell ${cell.profile}`}>
-    <h3>Cell · {cell.profile}{cell.state === 'degraded' && <small className="pf-settings-badge">降级</small>}</h3>
-    {cell.unreadable && <p className="pf-settings-error" role="note">无法读取这个 Cell 的 pf 配置，暂不能保存它的项目。</p>}
+  return <Dialog title={`编辑项目 · Cell ${cell.profile}`} onClose={onClose} onSubmit={save} footer={<>
+    <Button disabled={action.pending} onClick={onClose}>取消</Button>
+    <Button kind="primary" type="submit" disabled={!canSave}>{action.pending ? '正在保存…' : '保存项目'}</Button>
+  </>}>
+    <p className="pf-settings-muted">工作空间 {workspace.name}（<code>{workspace.path}</code>）。保存后工作站会再运行一次 pf init，为新项目补写记忆策略。</p>
     {!candidates ? <p className="pf-settings-muted" role="status">正在读取项目列表…</p> : listed ? <fieldset className="pf-settings-projects">
       <legend>项目</legend>
       {names.map(name => <label key={name} data-invalid={invalid.has(name) || undefined}>
-        <input type="checkbox" checked={chosen.includes(name)} disabled={readOnly || action.pending}
+        <input type="checkbox" checked={chosen.includes(name)} disabled={action.pending}
           onChange={event => setChosen(current => event.target.checked ? [...current, name] : current.filter(item => item !== name))} />
         <span>{name}{listed.find(item => item.name === name)?.description && <small>{listed.find(item => item.name === name)?.description}</small>}
           {!listed.some(item => item.name === name) && <small>不在可见项目列表中</small>}</span>
@@ -113,33 +145,25 @@ function CellBinding({ props, workspace, cell, readOnly, onOpenCell }: {
     </fieldset> : <>
       <p className="pf-settings-muted">{'error' in candidates ? `无法读取项目列表：${candidates.error} 请手动填写项目名。`
         : 'reason' in candidates ? reasonText[candidates.reason] : ''}</p>
-      <label className="pf-settings-field">项目名（逗号或空格分隔）<input value={typed} spellCheck={false} disabled={readOnly || action.pending}
+      <Field label="项目名（逗号或空格分隔）"><input value={typed} spellCheck={false} disabled={action.pending}
         aria-invalid={Boolean(malformed.length || invalid.size) || undefined} placeholder="例如 polyforge, sandbox"
-        onChange={event => setTyped(event.target.value)} /></label>
+        onChange={event => setTyped(event.target.value)} /></Field>
       {malformed.length > 0 && <p className="pf-settings-error" role="alert">项目名格式无效：{malformed.join('、')}</p>}
     </>}
-    <div className="pf-settings-inline-form">
-      <Button kind="primary" disabled={!canSave} onClick={save}>{action.pending ? '正在保存…' : '保存项目'}</Button>
-      {!projects.length && changed && <small className="pf-settings-muted">保存空列表会移除这个 Cell 对该目录的映射。</small>}
-    </div>
-    {action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
-    {result?.kind === 'invalid' && <div className="pf-settings-error" role="alert">
+    {!projects.length && changed && <small className="pf-settings-muted">保存空列表会移除这个 Cell 对该目录的映射。</small>}
+    {action.error && <p className="desktop-form-error" role="alert">{action.error}</p>}
+    {result?.kind === 'invalid' && <div className="desktop-form-error" role="alert">
       <p>以下项目未通过校验，没有写入任何更改：{[...invalid].join('、') || '未知'}</p>
       {result.error && <p>{result.error}</p>}
       {manual && <ul className="pf-settings-errors" aria-label="未通过校验的项目">{[...invalid].map(name => <li key={name}>{name}</li>)}</ul>}
     </div>}
-    {result?.kind === 'conflict' && <div className="pf-settings-error" role="alert">
+    {result?.kind === 'conflict' && <div className="desktop-form-error" role="alert">
       {result.code === 'CORE-409' && <p>配置已变，刷新后重试。</p>}
       <p>{result.source === 'pf' ? 'pf：' : ''}{result.error || '写入被拒绝。'}</p>
       {result.cell && onOpenCell ? <Button onClick={() => onOpenCell(result.cell!)}>打开 Cell {result.cell} 设置</Button>
-        : onRefreshWorkspaces && <Button icon="refresh" onClick={() => { setResult(undefined); onRefreshWorkspaces(); }}>刷新</Button>}
+        : onRefreshWorkspaces && <Button icon={<Icon name="refresh" />} onClick={() => { setResult(undefined); onRefreshWorkspaces(); }}>刷新</Button>}
     </div>}
-    {result?.kind === 'saved' && <div role="status">
-      <p className="pf-settings-muted">项目已保存。</p>
-      {result.init && <InitBlock path={workspace.path} props={props} result={result.init}
-        onRetried={init => setResult(current => current?.kind === 'saved' ? { ...current, init } : current)} />}
-    </div>}
-  </section>;
+  </Dialog>;
 }
 
 function InitBlock({ props, path, result, onRetried }: {
@@ -178,7 +202,7 @@ function RegisterRow({ props, path, bindings, onRegistered }: { props: SettingsV
   return <section className="pf-settings-group" aria-label={path}>
     <h3><code>{path}</code></h3>
     <p className="pf-settings-muted">{bindings.map(binding => `${binding.profile}·${binding.projects.join(', ') || '无项目'}`).join('；')}</p>
-    {!init && <Button kind="primary" disabled={!onRegisterWorkspace || action.pending} onClick={() => onRegisterWorkspace &&
+    {!init && <Button disabled={!onRegisterWorkspace || action.pending} onClick={() => onRegisterWorkspace &&
       void action.run(async () => {
         const result = await onRegisterWorkspace(path);
         setInit(result.init);

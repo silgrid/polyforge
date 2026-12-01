@@ -54,6 +54,9 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
+  // The client's theme defaults to and may be saved as 'system' (follow the OS); AIHub's page keeps light or dark.
+  assert.equal(defaultClientState.theme, 'system');
+  assert.deepEqual(decodeClientState({ theme: 'system', aihubTheme: 'system' }), { theme: 'system' });
   assert.deepEqual({ ...defaultClientState }.sessionRecentDays, 15);
   assert.deepEqual(defaultClientState.sessionHideRules, []);
   assert.deepEqual(decodeClientState(null), {});

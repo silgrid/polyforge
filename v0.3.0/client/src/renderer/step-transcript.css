@@ -1,22 +1,22 @@
 .step-transcript { display: grid; gap: 6px; min-width: 0; padding: 6px 8px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font-size: 12px; }
 .step-transcript > header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font-weight: 550; }
 .step-transcript > header > span { flex: 1; }
-.step-transcript > header select { min-height: 26px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome); color: var(--shell-text); font-size: 12px; }
-.step-transcript-live { color: var(--step-blue, var(--accent)); font-weight: 400; }
+.step-transcript > header select { font-size: 12px; }
+.step-transcript-live { color: var(--blue); font-weight: 400; }
 .step-transcript-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.step-transcript-entry { min-width: 0; padding: 6px 8px; border-radius: 5px; background: var(--chrome); overflow-wrap: anywhere; }
-.step-transcript-entry[data-role='user'] { background: var(--tint); }
-.step-transcript-entry[data-kind='error'] { color: var(--danger); background: var(--warning); }
+.step-transcript-entry { min-width: 0; padding: 6px 8px; border-radius: 5px; background: var(--sub); overflow-wrap: anywhere; }
+.step-transcript-entry[data-role='user'] { background: var(--blue-bg); }
+.step-transcript-entry[data-kind='error'] { color: var(--red); background: var(--red-bg); }
 .step-transcript-head, .step-transcript-entry summary { display: flex; align-items: baseline; gap: 6px; }
 .step-transcript-head strong, .step-transcript-entry summary > span { font-weight: 550; }
 .step-transcript-entry time { margin-inline-start: auto; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
-.step-transcript-entry summary { cursor: pointer; color: var(--muted); }
-.step-transcript-entry summary strong { color: var(--shell-text); font-family: ui-monospace, monospace; font-weight: 500; }
-.step-transcript-entry summary em { color: var(--danger); font-style: normal; }
+.step-transcript-entry summary { color: var(--muted); }
+.step-transcript-entry summary strong { color: var(--text); font-family: ui-monospace, monospace; font-weight: 500; }
+.step-transcript-entry summary em { color: var(--red); font-style: normal; }
 .step-transcript-entry p { margin: 4px 0 0; line-height: 1.5; white-space: pre-wrap; }
 .step-transcript-entry pre { max-height: 320px; margin: 4px 0 0; overflow: auto; font-size: 11px; line-height: 1.45; white-space: pre-wrap; }
 .step-transcript-marker { color: var(--muted); text-align: center; background: transparent; border: 1px dashed var(--line); }
 .step-transcript-cut { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
 .step-transcript-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; color: var(--muted); }
 .step-transcript-note p { margin: 0; }
-.step-transcript :is(.step-transcript-more, .step-transcript-note button) { justify-self: start; min-height: 26px; padding: 2px 10px; border-radius: 4px; font-size: 12px; }
+.step-transcript-more { justify-self: start; }

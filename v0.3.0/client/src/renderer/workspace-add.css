@@ -1,31 +1,61 @@
-dialog.shell-dialog-wide { width: min(560px, calc(100vw - 24px)); }
+/* The add dialog: Pi Web's directory picker in the client's surfaces — a path bar, one bordered folder list with its
+   row actions and inline steps, the added workspaces below, and the show-hidden toggle at the footer's start. */
 .workspace-add code, .workspace-init-results code { overflow-wrap: anywhere; }
-.workspace-add-icon { width: 13px; height: 13px; flex: none; }
-.workspace-add-modes { display: flex; gap: 4px; }
-.workspace-add-modes button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; font-size: 12px; }
-.workspace-add-modes button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.workspace-add-browser { display: grid; gap: 4px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
-.workspace-add-location { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
-.workspace-add-location code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-add-location button, .workspace-add-open {
-  display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
-  border: 0; border-radius: 5px; background: transparent; color: var(--muted);
-}
-.workspace-add-entries { display: grid; gap: 1px; max-height: 260px; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.workspace-add-entries li { display: flex; align-items: center; gap: 2px; min-width: 0; font-size: 12px; }
-.workspace-add-entries li.muted { padding: 6px 4px; }
+.workspace-add-icon { width: 14px; height: 14px; flex: none; }
+.workspace-add-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.workspace-add-bar input { flex: 1; min-width: 0; min-height: 30px; font: 12px/1.4 "IBM Plex Mono", ui-monospace, monospace; }
+.workspace-add-bar .desktop-button[data-kind='icon'] { border-color: var(--line); background: var(--sub); }
+
+.workspace-add-list { display: grid; align-content: start; gap: 1px; margin: 0; padding: 4px; overflow: auto; list-style: none;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.workspace-add-entries { height: min(300px, 38dvh); }
+.workspace-add-spaces .workspace-add-list { max-height: 168px; }
+.workspace-add-list > li { min-width: 0; }
+.workspace-add-row { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 30px; border-radius: 5px; }
+.workspace-add-row:hover, .workspace-add-row:focus-within { background: var(--sub); }
 .workspace-add-entry {
-  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 5px 6px;
-  border: 1px solid transparent; border-radius: 5px; background: transparent; color: inherit; font-size: 12px; text-align: start;
+  display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; min-height: 30px; padding: 4px 7px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--dim); font-size: 12px; text-align: start;
 }
+.workspace-add-entry:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.workspace-add-entry:disabled { opacity: 1; }
 .workspace-add-entry span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-add-entry small { margin-inline-start: auto; color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
-.workspace-add-entry:disabled { color: var(--muted); }
-.workspace-add-entry[aria-pressed='true'] { border-color: var(--accent); background: var(--tint, transparent); font-weight: 600; }
-.workspace-add-entry:hover:not(:disabled), .workspace-add-open:hover, .workspace-add-location button:hover:not(:disabled) { background: var(--shell-hover, rgb(0 0 0 / 5%)); }
-.workspace-add-target { font-size: 12px; overflow-wrap: anywhere; }
+.workspace-add-entry small { margin-inline-start: auto; padding: 0 6px; border-radius: 4px; background: var(--sub); color: var(--muted);
+  font-size: 11px; font-weight: 400; white-space: nowrap; }
+.workspace-add-list > li[data-state='workspace'] .workspace-add-entry small { background: var(--blue-bg); color: var(--blue); }
+.workspace-add-actions { display: flex; flex: none; gap: 0; padding-inline-end: 2px; }
+.workspace-add-actions .desktop-button[data-kind='icon'] { width: 26px; min-height: 26px; color: var(--muted); }
+.workspace-add-actions .workspace-add-danger:hover:not(:disabled) { color: var(--red); }
+.workspace-add-note { padding: 6px 8px; color: var(--muted); font-size: 12px; }
+
+/* An inline step: under its row, indented to the row's name. */
+.workspace-add-step { display: grid; gap: 6px; margin: 2px 4px 6px 28px; padding: 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--sub); font-size: 12px; }
+.workspace-add-bar + .workspace-add-step { margin: 0; }
+.workspace-add-step p { margin: 0; }
+.workspace-add-step-controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.workspace-add-step-controls input { flex: 1; min-width: 0; min-height: 28px; font: 12px/1.4 "IBM Plex Mono", ui-monospace, monospace; }
+.workspace-add-step-controls input[aria-invalid='true'] { border-color: var(--red); }
+/* The ring stays inside the step's own box. */
+.workspace-add-step-controls input:focus-visible { outline-offset: 1px; }
+.workspace-add-step-error { color: var(--red); }
+
+.workspace-add-notice { color: var(--green); font-size: 12px; }
+.workspace-add-spaces { display: grid; gap: 6px; min-width: 0; }
+.workspace-add-spaces h3 { margin: 0; color: var(--muted); font-size: 12px; font-weight: 650; }
+.workspace-add-space { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; padding: 4px 7px; font-size: 12px; }
+.workspace-add-space strong { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.workspace-add-space code { min-width: 0; overflow: hidden; color: var(--muted); font: 11px/1.4 "IBM Plex Mono", ui-monospace, monospace;
+  text-overflow: ellipsis; white-space: nowrap; }
+.workspace-add-target { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.workspace-add-target code { color: var(--text); }
+.workspace-add-hidden { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: auto; color: var(--dim); font-size: 12px; }
+.workspace-add-hidden input { margin: 0; }
+
 .workspace-init-results { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
-.workspace-init-results li { display: grid; gap: 3px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
-.workspace-init-results li[data-ok='false'] { border-color: var(--danger, #b3261e); }
+.workspace-init-results li { display: grid; gap: 3px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
+.workspace-init-results li[data-ok='false'] { border-color: var(--red); }
 .workspace-init-results li button { justify-self: start; }
-.workspace-init-error { max-height: 160px; margin: 0; padding: 6px; overflow: auto; border-radius: 4px; background: var(--chrome, rgb(0 0 0 / 4%)); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-init-error { max-height: 160px; margin: 0; padding: 6px; overflow: auto; border-radius: 4px; background: var(--sub); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-remove-refused { display: grid; gap: 6px; justify-items: start; margin-top: 8px; }
+.workspace-add-step .workspace-remove-refused { margin-top: 0; }

@@ -6,8 +6,8 @@ import { agentEvent, record, sse, validRequestId } from './wire.ts';
 import { validProjectName, validWorkspacePath } from './workspace-wire.ts';
 
 const jobConnectionChanged = (): JobAnswerResult => ({ kind: 'refused', message: '工作站连接已切换，请刷新工单。' });
-const workspaceActions = new Set(['workspaces', 'workspaceDirectories', 'addWorkspace', 'renameWorkspace', 'removeWorkspace',
-  'initWorkspace', 'workspaceProjects', 'bindWorkspace']);
+const workspaceActions = new Set(['workspaces', 'workspaceDirectories', 'createWorkspaceFolder', 'renameWorkspaceFolder',
+  'deleteWorkspaceFolder', 'addWorkspace', 'renameWorkspace', 'removeWorkspace', 'initWorkspace', 'workspaceProjects', 'bindWorkspace']);
 
 const maxWatches = 4;
 
@@ -180,6 +180,11 @@ export class Workstation {
       if (input.before !== undefined && !validId(input.before)) throw new Error('历史分页标识无效。');
       return state.api.history(session.id, input.before);
     }
+    if (action === 'deleteSession') {
+      await state.api.deleteSession(session.id);
+      state.sessions.delete(session.id);
+      return;
+    }
     const unsupported = runtimeCapability(session.harness, claude);
     if (unsupported) throw new Error(unsupported);
     if (action === 'forkAnchors' || action === 'fork') {
@@ -300,8 +305,17 @@ export class Workstation {
     };
     switch (action) {
       case 'workspaces': return api.workspaces();
-      case 'workspaceDirectories': return api.workspaceDirectories(input.path === undefined ? undefined : path());
-      case 'addWorkspace': return api.addWorkspace(path(), input.create === true);
+      case 'workspaceDirectories': return api.workspaceDirectories(input.path === undefined ? undefined : path(), input.hidden === true);
+      case 'createWorkspaceFolder': return api.createWorkspaceFolder(path());
+      case 'renameWorkspaceFolder': {
+        const { name } = input;
+        if (typeof name !== 'string' || !name || name.length > 64 || name === '.' || name === '..' || /[/\p{Cc}]/u.test(name)) {
+          throw new Error('文件夹名称须为 1–64 个字符，不含斜杠或控制字符，也不能是 . 或 ..。');
+        }
+        return api.renameWorkspaceFolder(path(), name);
+      }
+      case 'deleteWorkspaceFolder': return api.deleteWorkspaceFolder(path());
+      case 'addWorkspace': return api.addWorkspace(path());
       case 'renameWorkspace': {
         const name = typeof input.name === 'string' ? input.name.trim() : '';
         if (!name || name.length > 64 || /\p{Cc}/u.test(name)) throw new Error('名称须为 1–64 个字符，且不含控制字符。');

@@ -66,7 +66,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
   const store = new SessionStore(state);
   const hosts = new Map<string, SessionHost>();
-  const streams = new Map<ServerResponse, string>();
+  const streams = new Map<ServerResponse, { token: string; id: string }>();
   const forks = new Set<Promise<Session>>();
   let closing = false;
   let writes = 0;
@@ -163,7 +163,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   function openStream(res: ServerResponse, id: string, token: string, host: SessionHost): void {
     if (streams.size >= 64) throw new HttpError(503, 'Too many open event streams.');
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
-    streams.set(res, token);
+    streams.set(res, { token, id });
     const send = (event: Data) => {
       if (!auth.active(token)) { res.end(); return; }
       if (res.writableEnded || res.destroyed) return;
@@ -181,6 +181,29 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       streams.delete(res);
       unsubscribe();
     });
+  }
+
+  /**
+   * DELETE /api/sessions/<id>, admitted as a write: removes a session nobody used — no message, no history, nothing
+   * running and no open terminal (a client's Harness switch before the first message leaves one). Anything else is
+   * refused with 409; the checks and the removal run without awaiting, so no prompt can slip in between.
+   */
+  function removeSession(res: ServerResponse, url: URL, id: string): void {
+    const refuse = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
+    if (url.search) throw refuse(400, '删除会话不接受查询参数。');
+    const session = store.sessions.get(id);
+    if (!session) throw refuse(404, 'Session not found.');
+    const host = hosts.get(id);
+    const status = host?.status();
+    if (status?.running || status?.awaitingInput || host?.held || workspaceShell.serves(id)) {
+      throw refuse(409, '会话正在运行，不能删除。');
+    }
+    if (!store.unused(session)) throw refuse(409, '会话已有消息，不能删除。');
+    host?.close();
+    hosts.delete(id);
+    for (const [stream, owner] of streams) if (owner.id === id) stream.end();
+    store.remove(id);
+    json(res, 200, { ok: true, sessionId: id });
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -205,7 +228,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         auth.logout(req, res);
         claudeAccount.revokeInactive();
         workspaceShell.revokeInactive();
-        for (const [stream, token] of streams) if (!auth.active(token)) stream.end();
+        for (const [stream, { token }] of streams) if (!auth.active(token)) stream.end();
         return json(res, 200, { ok: true });
       }
       if (method === 'POST') {
@@ -451,6 +474,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       return json(res, 200, { anchors });
     }
     const historyRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})(\/context)?$/.exec(path);
+    if (historyRoute && !historyRoute[2] && method === 'DELETE') return removeSession(res, url, historyRoute[1]);
     if (historyRoute && method === 'GET') {
       const [, id, contextRoute] = historyRoute;
       if (!store.sessions.has(id)) throw new HttpError(404, 'Session not found.');

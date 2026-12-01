@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { ScopePicker, useScope } from './ScopePicker.tsx';
+import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
+import { Button, EmptyState } from './ui/index.ts';
 import './memory-view.css';
 
 type MemoryItem = { id: string; title: string; project: string; type: string; updatedAt: string };
@@ -108,11 +109,10 @@ function updatedLabel(value: string) {
   return date.toDateString() === today.toDateString() ? '昨天' : dateFormat.format(date);
 }
 
-function MemoryNote({ message, error = false, retry, action }: { message: string; error?: boolean; retry?: () => void; action?: ConnectionAction }) {
+function MemoryNote({ message, error = false, retry }: { message: string; error?: boolean; retry?: () => void }) {
   return <div className="memory-note">
     <p role={error ? 'alert' : 'status'}>{message}</p>
-    {retry && <button type="button" className="memory-button" onClick={retry}>重试</button>}
-    {action && <button type="button" className="memory-button" onClick={action.run}>{action.label}</button>}
+    {retry && <Button onClick={retry}>重试</Button>}
   </div>;
 }
 
@@ -165,13 +165,13 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
         : <>
           <p className="memory-text">{result.memory.text || '此记忆没有正文。'}</p>
           {onToggleReference && <>
-            {!refusal && <button type="button" className="memory-button memory-insert" disabled={target === undefined}
+            {!refusal && <Button className="memory-insert" disabled={target === undefined} icon={<Icon name="link" />}
               title={target === undefined ? undefined : referenced ? `从「${target}」移除此引用` : `引用到「${target}」`}
               onClick={() => {
                 const { id, title, text } = result.memory;
                 setAttached(!referenced);
                 onToggleReference({ id, title, text });
-              }}><Icon name="link" />{referenced ? '取消引用' : '引用到当前会话'}</button>}
+              }}>{referenced ? '取消引用' : '引用到当前会话'}</Button>}
             <p className="memory-insert-note" role="status">{note}</p>
           </>}
         </>}
@@ -254,7 +254,7 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
           message={`当前无法读取此项目的记忆${listing.unavailable ? `：${listing.unavailable}` : '。'}`} />
           : available && !rows.length ? <MemoryNote message={q ? '没有匹配的记忆。' : '此项目暂无记忆。'} /> : null}
       {!pending && !failure && available && listing.nextCursor && <div className="memory-more">
-        <button type="button" className="memory-button" onClick={() => setPending({ cursor: listing.nextCursor })}>加载更多</button>
+        <Button onClick={() => setPending({ cursor: listing.nextCursor })}>加载更多</Button>
       </div>}
     </section>
     <section className="memory-detail" ref={detail} aria-label="记忆详情">
@@ -268,8 +268,10 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
  * The memories of one Pair (Cell·项目). With `scope` the Pair is picked within a workspace — the session's by default —
  * and a memory can be referenced only by a session of that same workspace; without it the view is global (AIHub).
  */
-export function MemoryView({ blocked, onBack, icon: Icon, connectionAction, scope, workspaceRevision, ...actions }: Actions & {
+export function MemoryView({ blocked, onBack, icon: Icon, connectionAction, onAddWorkspace, scope, workspaceRevision, ...actions }: Actions & {
   blocked?: string; onBack: () => void; connectionAction?: ConnectionAction; scope?: DataScope;
+  /** Opens the add-workspace dialog, offered when no workspace is registered yet. */
+  onAddWorkspace?: () => void;
   /** The shell's workspace signal; see useScope. */
   workspaceRevision?: number;
 }) {
@@ -283,18 +285,20 @@ export function MemoryView({ blocked, onBack, icon: Icon, connectionAction, scop
     <div className="memory-content">
       <button type="button" className="shell-button memory-back" onClick={onBack}><Icon name="back" />返回会话</button>
       <h1 id="memory-heading" ref={heading} tabIndex={-1}>记忆</h1>
-      {blocked ? <div className="memory-blocked"><MemoryNote message={blocked} action={connectionAction} /></div> : <>
-        <ScopePicker scope={range} className="memory-scope" />
-        {status.kind !== 'ready' ? <div className="memory-blocked">
-          {status.kind === 'loading' ? <MemoryNote message="正在读取工作空间…" />
-            : status.kind === 'error' ? <MemoryNote message={status.message} error retry={range.retry} />
-              : <MemoryNote message={status.message} action={status.configure ? connectionAction : undefined} />}
-        </div> : <div className="memory-columns">
+      {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
+        {blocked}
+      </EmptyState> : <>
+        {/* Without a list the picker stays above the note, so another workspace can still be picked. */}
+        {status.kind !== 'ready' && <ScopePicker scope={range} className="memory-scope" />}
+        {status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
+          : <div className="memory-columns">
           <div className="memory-filters">
             <label className="memory-search"><Icon name="search" />
               <input type="search" aria-label="搜索记忆标题或正文" placeholder="搜索记忆标题或正文" value={search}
                 onChange={event => setSearch(event.target.value)} />
             </label>
+            {/* The scope dropdown ends the search row (split-prototype work.js 按项目筛选记忆). */}
+            <ScopePicker scope={range} />
           </div>
           <MemoryResults key={JSON.stringify([range.key, q])} pair={range.params} q={q} workspace={range.workspace} icon={Icon} {...actions} />
         </div>}

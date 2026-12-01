@@ -67,11 +67,12 @@ export function initResult(value: unknown): InitResult {
   return { ok: true, profile, notesFile: text(row.notesFile, 256), memoryPolicy: policy };
 }
 
-const directoryStates = new Set<unknown>(['free', 'workspace', 'inside', 'readonly']);
+const directoryStates = new Set<unknown>(['free', 'workspace', 'inside', 'contains', 'readonly']);
 
 export function workspaceDirectories(value: unknown): WorkspaceDirectories {
   const row = record(value);
-  if (!validWorkspacePath(row.path) || (row.parent !== null && !validWorkspacePath(row.parent)) || typeof row.truncated !== 'boolean') {
+  if (!validWorkspacePath(row.path) || (row.parent !== null && !validWorkspacePath(row.parent)) || typeof row.truncated !== 'boolean' ||
+      !directoryStates.has(row.state)) {
     throw invalid();
   }
   const entries = list(row.entries, (item): WorkspaceDirectory => {
@@ -79,7 +80,13 @@ export function workspaceDirectories(value: unknown): WorkspaceDirectories {
     if (typeof name !== 'string' || !name || name.length > 255 || !validWorkspacePath(path) || !directoryStates.has(state)) throw invalid();
     return { name, path, state: state as WorkspaceDirectory['state'] };
   });
-  return { path: row.path, parent: row.parent, entries, truncated: row.truncated };
+  return { path: row.path, parent: row.parent, state: row.state as WorkspaceDirectory['state'], entries, truncated: row.truncated };
+}
+
+/** A folder write's success: the workstation names the folder's path (the new one after a rename). */
+export function folderWritten(value: unknown): string | undefined {
+  const row = record(value);
+  return row.ok === true && validWorkspacePath(row.path) ? row.path : undefined;
 }
 
 export function workspaceAdded(value: unknown): WorkspaceAdded {

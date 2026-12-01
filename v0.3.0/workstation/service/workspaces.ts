@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { access, lstat, mkdir, readdir, realpath } from 'node:fs/promises';
+import { access, lstat, mkdir, readdir, realpath, rename, rmdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { contains } from './config.ts';
 import { HttpError, json, readJson, record } from './http.ts';
@@ -13,7 +13,8 @@ import type { Binding, CellRef, CellState, InitResult, Pair, RouteHandler, Works
 // The workstation's workspace registry: which directories under the root are
 // workspaces, their names and sidebar order. Only this service writes it; the
 // Cell/project mappings stay in pf ([workspace."<path>"] per Cell) and are only
-// read here, or edited through pf with --expect-hash.
+// read here, or edited through pf with --expect-hash. The directory routes browse, create, rename and delete plain
+// folders under the root for the add dialog; a folder pf or the registry keys by path is never renamed or deleted.
 const fileName = 'workspaces.json';
 const maxWorkspaces = 64;
 const maxFileBytes = 512 * 1024;
@@ -36,6 +37,8 @@ const lastMapping = (profile: string) => profile === 'default'
   : `这是 Cell ${profile} 唯一的工作空间：请先给 Cell ${profile} 绑定其他工作空间，或在 Cells 中移除 Cell ${profile}。`;
 
 type Entry = { path: string; name: string; addedAt: string };
+/** `inside`: within a workspace or pf mapping; `contains`: holds one. Neither can be added, renamed or deleted. */
+type DirectoryState = 'free' | 'workspace' | 'inside' | 'contains' | 'readonly';
 type Mapping = Binding & { path: string };
 type PfView = { cells: CellRef[]; mappings: Mapping[] } | { unavailable: string };
 /** One Cell's `pf config list`: its file hash, its mappings and, per mapped path, the memory_policy entries its file declares. */
@@ -50,6 +53,15 @@ function validName(value: unknown): value is string {
 function validPath(value: unknown): value is string {
   return typeof value === 'string' && value.length > 1 && value.length <= 4096 && isAbsolute(value) &&
     resolve(value) === value && value.isWellFormed() && !/["\\\x00-\x1f\x7f]/.test(value);
+}
+
+/** A folder name the directory routes create or rename to: one path segment, never . or .. */
+const validFolder = (value: unknown): value is string => validName(value) && !value.includes('/') && value !== '.' && value !== '..';
+
+/** A refusal of a directory write: nothing on disk changed (the data routes' write error contract). */
+function refusedDirectory(error: unknown): unknown {
+  if (!(error instanceof HttpError) || error.extra.outcome !== undefined) return error;
+  return new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'refused' });
 }
 
 const writableCell = (cell: CellRef | undefined) => cell?.state === 'serving' || cell?.state === 'degraded';
@@ -255,9 +267,12 @@ export function createWorkspaces({ pf, root, state, now = Date.now }: {
     finally { writing = false; }
   }
 
+  /** Lists one real directory under the root with its own state; `hidden=1` includes dot directories. */
   async function directories(url: URL) {
     const requested = url.searchParams.get('path') ?? root;
-    if ([...url.searchParams.keys()].some(key => key !== 'path') || url.searchParams.getAll('path').length > 1 || !validPath(requested)) {
+    const hidden = url.searchParams.get('hidden');
+    if ([...url.searchParams.keys()].some(key => key !== 'path' && key !== 'hidden') || url.searchParams.getAll('path').length > 1 ||
+        url.searchParams.getAll('hidden').length > 1 || (hidden !== null && hidden !== '1') || !validPath(requested)) {
       throw new HttpError(400, '目录路径无效。');
     }
     let real: string;
@@ -267,28 +282,124 @@ export function createWorkspaces({ pf, root, state, now = Date.now }: {
     let dirents;
     try { dirents = await readdir(real, { withFileTypes: true }); }
     catch { throw new HttpError(403, '无法读取此目录。'); }
-    const names = dirents.filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(entry => entry.name).sort();
+    const names = dirents.filter(entry => entry.isDirectory() && (hidden === '1' || !entry.name.startsWith('.'))).map(entry => entry.name).sort();
     const pfView = await view();
-    const mapped = 'unavailable' in pfView ? [] : pfView.mappings.map(row => row.path);
-    const list = damaged ? [] : entries;
-    const listed = await Promise.all(names.slice(0, maxEntries).map(async name => {
-      const path = join(real, name);
-      let entryState: 'free' | 'workspace' | 'inside' | 'readonly' = 'free';
-      if (list.some(entry => entry.path === path)) entryState = 'workspace';
-      else if ([...list.map(entry => entry.path), ...mapped].some(other => nested(other, path))) entryState = 'inside';
-      else if (!validPath(path) || !validName(name)) entryState = 'readonly';
-      else {
-        try { await access(path, constants.W_OK | constants.X_OK); }
-        catch { entryState = 'readonly'; }
+    const keyed = [...(damaged ? [] : entries).map(entry => entry.path), ...('unavailable' in pfView ? [] : pfView.mappings.map(row => row.path))];
+    const stateOf = async (path: string): Promise<DirectoryState> => {
+      if (!damaged && entries.some(entry => entry.path === path)) return 'workspace';
+      if (keyed.some(other => other !== path && contains(other, path))) return 'inside';
+      if (keyed.some(other => other !== path && contains(path, other))) return 'contains';
+      if (!validPath(path) || !validName(basename(path))) return 'readonly';
+      try { await access(path, constants.W_OK | constants.X_OK); }
+      catch { return 'readonly'; }
+      return 'free';
+    };
+    const listed = await Promise.all(names.slice(0, maxEntries).map(async name => ({ name, path: join(real, name), state: await stateOf(join(real, name)) })));
+    return { path: real, parent: real === root ? null : dirname(real), state: await stateOf(real), entries: listed, truncated: names.length > maxEntries };
+  }
+
+  /** A folder path the directory writes take: below the root, its parent a real directory (no symlink on the way). */
+  async function folderPath(path: unknown): Promise<string> {
+    if (!validPath(path)) throw new HttpError(400, '目录路径无效。');
+    if (!validFolder(basename(path))) throw new HttpError(400, '目录名须为 1–64 个字符，不含斜杠或控制字符。');
+    if (path === root || !contains(root, path)) throw new HttpError(403, '只能管理工作站根目录下的目录。');
+    const parent = dirname(path);
+    const parentReal = await realpath(parent).catch(() => undefined);
+    if (parentReal === undefined) throw new HttpError(409, '上级目录不存在。');
+    if (parentReal !== parent) throw new HttpError(403, '目录路径不能经过符号链接。');
+    return path;
+  }
+
+  /** An existing real directory below the root (a symlink is refused, never followed). */
+  async function existingFolder(path: unknown): Promise<string> {
+    const folder = await folderPath(path);
+    const found = await lstat(folder).catch(() => undefined);
+    if (!found) throw new HttpError(404, '目录不存在。');
+    if (found.isSymbolicLink()) throw new HttpError(403, '不能重命名或删除符号链接。');
+    if (!found.isDirectory()) throw new HttpError(409, '该路径不是目录。');
+    return folder;
+  }
+
+  /**
+   * pf keys its mappings by path, the registry too: a registered workspace, a directory inside or holding one, and
+   * the same for every pf mapping cannot be renamed or deleted. Mappings pf cannot show refuse as well.
+   */
+  async function unkeyed(paths: string[]): Promise<void> {
+    const list = registry();
+    const pfView = await view(true);
+    if ('unavailable' in pfView) throw new HttpError(503, pfView.unavailable);
+    const unreadable = pfView.cells.filter(cell => cell.unreadable).map(cell => cell.profile);
+    if (unreadable.length) {
+      throw new HttpError(409, `无法读取 Cell ${unreadable.join('、')} 的配置，不能确认它们没有映射这个目录，暂不改动。`, { unreadable });
+    }
+    for (const path of paths) {
+      if (list.some(entry => entry.path === path)) throw new HttpError(409, '这是已登记的工作空间：pf 按目录路径映射它，不能重命名或删除。');
+      if (list.some(entry => contains(entry.path, path))) throw new HttpError(409, '该目录位于工作空间内，不能在这里重命名或删除。');
+      if (list.some(entry => contains(path, entry.path))) throw new HttpError(409, '该目录包含工作空间，不能重命名或删除。');
+      if (pfView.mappings.some(row => contains(row.path, path) || contains(path, row.path))) {
+        throw new HttpError(409, 'pf 映射了这个目录（或其上下级目录），不能重命名或删除。');
       }
-      return { name, path, state: entryState };
-    }));
-    return { path: real, parent: real === root ? null : dirname(real), entries: listed, truncated: names.length > maxEntries };
+    }
+  }
+
+  /** POST /api/workspaces/directories {path}: creates one folder (0750); nothing is registered. */
+  async function createFolder(body: Data, verify: () => void) {
+    if (Object.keys(body).length !== 1) throw new HttpError(400, '需要 path。');
+    const path = await folderPath(body.path);
+    if (await lstat(path).catch(() => undefined)) throw new HttpError(409, '已存在同名目录或文件。');
+    verify();
+    try { await mkdir(path, { mode: 0o750 }); }
+    catch (error) {
+      throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? new HttpError(409, '已存在同名目录或文件。') : new HttpError(503, '无法创建目录。');
+    }
+    return { ok: true, path };
+  }
+
+  /** PATCH /api/workspaces/directories {path, name}: renames a folder within its parent. */
+  async function renameFolder(body: Data, verify: () => void) {
+    if (Object.keys(body).sort().join(',') !== 'name,path') throw new HttpError(400, '需要 path 与 name。');
+    const path = await existingFolder(body.path);
+    if (!validFolder(body.name)) throw new HttpError(400, '目录名须为 1–64 个字符，不含斜杠或控制字符，也不能是 . 或 ..。');
+    const target = join(dirname(path), body.name);
+    if (!validPath(target)) throw new HttpError(400, '目录名不能含引号或反斜杠。');
+    if (target === path) throw new HttpError(400, '新名称与原名称相同。');
+    return exclusive(async () => {
+      await unkeyed([path, target]);
+      // rename(2) would replace an empty directory of that name; the check and the rename share this lock.
+      if (await lstat(target).catch(() => undefined)) throw new HttpError(409, '已存在同名目录或文件。');
+      verify();
+      try { await rename(path, target); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        throw code === 'EEXIST' || code === 'ENOTEMPTY' ? new HttpError(409, '已存在同名目录或文件。')
+          : code === 'ENOENT' ? new HttpError(404, '目录不存在。') : new HttpError(503, '无法重命名目录。');
+      }
+      return { ok: true, path: target };
+    });
+  }
+
+  /** DELETE /api/workspaces/directories?path=: deletes an empty folder; one with any entry is refused. */
+  async function deleteFolder(url: URL, verify: () => void) {
+    const paths = url.searchParams.getAll('path');
+    if (paths.length !== 1 || [...url.searchParams.keys()].some(key => key !== 'path')) throw new HttpError(400, '需要一个 path。');
+    const path = await existingFolder(paths[0]);
+    return exclusive(async () => {
+      await unkeyed([path]);
+      verify();
+      try { await rmdir(path); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        throw code === 'ENOTEMPTY' || code === 'EEXIST' ? new HttpError(409, '目录不为空：只能删除空目录。')
+          : code === 'ENOENT' ? new HttpError(404, '目录不存在。') : new HttpError(503, '无法删除目录。');
+      }
+      return { ok: true, path };
+    });
   }
 
   async function add(body: Data, verify: () => void) {
-    const { path, create } = body;
-    if (Object.keys(body).length !== 2 || typeof create !== 'boolean') throw new HttpError(400, '需要 path 与 create。');
+    // Registers an existing folder only; a new one is made first through POST /api/workspaces/directories.
+    const { path } = body;
+    if (Object.keys(body).length !== 1) throw new HttpError(400, '需要 path。');
     if (!validPath(path)) throw new HttpError(400, '目录路径无效。');
     const name = basename(path);
     if (!validName(name)) throw new HttpError(400, '目录名须为 1–64 个字符且不含控制字符。');
@@ -299,9 +410,8 @@ export function createWorkspaces({ pf, root, state, now = Date.now }: {
     if (parentReal !== parent) throw new HttpError(403, '工作空间路径不能经过符号链接。');
     const existing = await lstat(path).catch(() => undefined);
     if (existing?.isSymbolicLink()) throw new HttpError(403, '工作空间路径不能是符号链接。');
-    if (create && existing) throw new HttpError(409, '目录已存在。');
-    if (!create && !existing) throw new HttpError(409, '目录不存在。');
-    if (existing && !existing.isDirectory()) throw new HttpError(409, '该路径不是目录。');
+    if (!existing) throw new HttpError(409, '目录不存在。');
+    if (!existing.isDirectory()) throw new HttpError(409, '该路径不是目录。');
     return exclusive(async () => {
       const list = current();
       if (list.some(entry => entry.path === path)) throw new HttpError(409, '该目录已登记为工作空间。');
@@ -312,12 +422,6 @@ export function createWorkspaces({ pf, root, state, now = Date.now }: {
         throw new HttpError(409, '工作空间不能嵌在 pf 已有映射的目录里，也不能包含它。');
       }
       verify();
-      if (create) {
-        try { await mkdir(path, { mode: 0o750 }); }
-        catch (error) {
-          throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? new HttpError(409, '目录已存在。') : new HttpError(503, '无法创建目录。');
-        }
-      }
       const entry = { path, name, addedAt: new Date(now()).toISOString() };
       save([...list, entry]);
       // First init: an unmapped directory gets pf's own default routing; a mapped one is initialized once per Cell.
@@ -360,7 +464,11 @@ export function createWorkspaces({ pf, root, state, now = Date.now }: {
       const pfView = await view(true);
       if ('unavailable' in pfView) throw new HttpError(503, pfView.unavailable);
       const profiles = pfView.mappings.filter(row => row.path === target.path).map(row => row.profile);
-      if (profiles.length) throw new HttpError(409, '该工作空间仍有 Cell 映射，请先清空其项目配置。', { profiles });
+      if (profiles.length) {
+        // Clearing the projects of a Cell's only workspace is refused (bind), so the refusal says so up front.
+        const only = profiles.filter(profile => pfView.mappings.filter(row => row.profile === profile).length === 1);
+        throw new HttpError(409, only.length ? only.map(lastMapping).join('\n') : '该工作空间仍有 Cell 映射，请先清空其项目配置。', { profiles });
+      }
       const unreadable = pfView.cells.filter(cell => cell.unreadable).map(cell => cell.profile);
       if (unreadable.length) {
         throw new HttpError(409, `无法读取 Cell ${unreadable.join('、')} 的配置，不能确认它们没有映射这个目录，暂不移除。`, { unreadable });
@@ -506,6 +614,17 @@ export function createWorkspaces({ pf, root, state, now = Date.now }: {
     else if (!sub && method === 'PATCH') { noQuery(); const body = await readJson(req, 320 * 1024); verify(); result = await patch(body, verify); }
     else if (!sub && method === 'DELETE') result = await remove(url, verify);
     else if (sub === 'directories' && method === 'GET') result = await directories(url);
+    else if (sub === 'directories' && (method === 'POST' || method === 'PATCH' || method === 'DELETE')) {
+      try {
+        if (method === 'DELETE') result = await deleteFolder(url, verify);
+        else {
+          noQuery();
+          const body = await readJson(req, 16 * 1024);
+          verify();
+          result = method === 'POST' ? await createFolder(body, verify) : await renameFolder(body, verify);
+        }
+      } catch (error) { throw refusedDirectory(error); }
+    }
     else if (sub === 'init' && method === 'POST') { noQuery(); const body = await readJson(req, 16 * 1024); verify(); result = await initRoute(body, verify); }
     else if (sub === 'projects' && method === 'GET') result = await candidates(url);
     else if (sub === 'binding' && method === 'PUT') { noQuery(); const body = await readJson(req, 64 * 1024); verify(); result = await bind(body, verify); }

@@ -2,6 +2,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
+import type { Theme, ThemeChoice } from './ui/theme.ts';
+
+export type { Theme, ThemeChoice };
 
 // The page's UI state lives on the workstation that serves it (`/api/client-state`), not in
 // browser storage: the desktop app opens workstations in memory-only profiles, so anything
@@ -13,11 +16,11 @@ const maxFileTrees = 16;
 const maxExpandedPaths = 128;
 const maxFileTreeBytes = 32 * 1024;
 
-export type Theme = 'light' | 'dark';
 export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'closed';
 
 export type ClientState = ShellPreferences & {
-  theme: Theme;
+  /** The client's theme; `system` (the default) follows the operating system. */
+  theme: ThemeChoice;
   aihubTheme: Theme;
   leftSidebarWidth?: number;
   rightSidebarWidth?: number;
@@ -43,7 +46,7 @@ export type ClientState = ShellPreferences & {
 };
 
 export const defaultClientState: ClientState = {
-  ...defaultPreferences, theme: 'light', aihubTheme: 'light', fileTrees: {}, workflowTiers: {},
+  ...defaultPreferences, theme: 'system', aihubTheme: 'light', fileTrees: {}, workflowTiers: {},
   sessionHideRules: [], showFilteredSessions: false, sessionRecentDays: defaultRecentDays,
 };
 
@@ -61,9 +64,8 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   for (const key of Object.keys(preferences) as (keyof ShellPreferences)[]) {
     if (Object.hasOwn(saved, key)) Object.assign(result, { [key]: preferences[key] });
   }
-  for (const key of ['theme', 'aihubTheme'] as const) {
-    if (saved[key] === 'light' || saved[key] === 'dark') result[key] = saved[key];
-  }
+  if (saved.theme === 'system' || saved.theme === 'light' || saved.theme === 'dark') result.theme = saved.theme;
+  if (saved.aihubTheme === 'light' || saved.aihubTheme === 'dark') result.aihubTheme = saved.aihubTheme;
   for (const key of ['leftSidebarWidth', 'rightSidebarWidth', 'contactsWidth'] as const) {
     const value = saved[key];
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;

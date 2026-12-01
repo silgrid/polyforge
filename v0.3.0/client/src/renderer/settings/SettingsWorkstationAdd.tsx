@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { AuthMode } from '../../shared/contract.ts';
 import type { SettingsViewProps, SettingsWorkstationInput } from './types.ts';
-import { Button, choices, Select, useSettingsAction } from './ui.tsx';
+import { Button, choices, Icon, Select, useSettingsAction } from './ui.tsx';
 
 const protocols = choices([['https', 'https://'], ['http', 'http://']]);
 const authentication = choices([['cookie', '工作站密钥'], ['basic', 'HTTP Basic'], ['none', '无认证']]);
@@ -103,7 +103,7 @@ export function SettingsWorkstationAdd({ props, onBack }: { props: SettingsViewP
     </div>
     <footer className="pf-settings-footer pf-settings-station-footer">
       <Button onClick={onBack}>取消</Button>
-      <Button kind="soft" icon="refresh" disabled={!onTestWorkstation || !ready || action.pending} onClick={() => send(onTestWorkstation, true)}>测试</Button>
+      <Button icon={<Icon name="refresh" />} disabled={!onTestWorkstation || !ready || action.pending} onClick={() => send(onTestWorkstation, true)}>测试</Button>
       <Button kind="primary" type="submit" disabled={!onConnectWorkstation || !ready || action.pending}>{action.pending ? '处理中…' : '添加并打开'}</Button>
     </footer>
   </form>;
@@ -211,7 +211,7 @@ function DockerWorkstation({ scheme, host, port, stationKey, disabled, onRegener
         <input id="pf-settings-station-key" type="password" value={stationKey} readOnly autoComplete="off" spellCheck={false}
           aria-describedby="pf-settings-station-key-hint" />
         <Button onClick={() => copy('密钥', stationKey)}>复制密钥</Button>
-        <Button icon="refresh" disabled={disabled} onClick={() => { onRegenerate(); setCopied(''); }}>重新生成</Button>
+        <Button icon={<Icon name="refresh" />} disabled={disabled} onClick={() => { onRegenerate(); setCopied(''); }}>重新生成</Button>
       </div>
       <small id="pf-settings-station-key-hint" className="pf-settings-muted">密钥只在本次添加时显示，不写入安装命令。运行命令时在提示符处粘贴，「添加并打开」用它连接新工作站。</small>
     </div>
@@ -231,7 +231,7 @@ function DockerWorkstation({ scheme, host, port, stationKey, disabled, onRegener
           onChange={mode => update(mount.id, { mode: mode as Mount['mode'] })} /></label>
         <Button aria-label={`移除挂载目录 ${index + 1}`} onClick={() => setMounts(rows => rows.filter(row => row.id !== mount.id))}>移除</Button>
       </div>)}
-      <Button icon="plus" onClick={() => setMounts(rows => [...rows, { id: ++nextId.current, source: '', target: '', mode: 'ro' }])}>添加挂载目录</Button>
+      <Button icon={<Icon name="plus" />} onClick={() => setMounts(rows => [...rows, { id: ++nextId.current, source: '', target: '', mode: 'ro' }])}>添加挂载目录</Button>
       <p className="pf-settings-muted">每个挂载成为工作站里的一个目录 <code>/workspace/名称</code>，安装后在主页面「添加工作空间」中选中它。宿主机目录须已存在；读写挂载的目录须属 UID 1000（容器中的 node 用户），例如 <code>sudo chown -R 1000:1000 /srv/repos</code>。工作空间需要读写挂载。</p>
       {error ? <p className="pf-settings-error" role="alert">{error}</p> : <>
         <pre className="pf-settings-docker-command" aria-label="安装命令"><code>{command}</code></pre>

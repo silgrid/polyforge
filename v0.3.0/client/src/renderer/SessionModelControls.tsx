@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import type { Harness } from '../shared/contract.ts';
 import type { CatalogModel, ModelRef } from '../shared/harness-options.ts';
 import { sameModel } from '../shared/harness-options.ts';
 import { SessionIcon } from './SessionIcon.tsx';
@@ -13,11 +14,25 @@ const modelRefName = (model?: ModelRef) => model ? [model.provider, model.id].fi
 const findModel = (models: CatalogModel[], ref?: ModelRef) => models.find(model => sameModel(model, ref)) ??
   models.find(model => model.resolvedModel && model.resolvedModel === ref?.id);
 
-type Row = { key: string; label: string; description?: string; choose: () => void };
-type Picker = 'model' | 'effort';
+type Row = { key: string; label: string; description?: string; disabled?: boolean; choose: () => void };
+type Picker = 'harness' | 'model' | 'effort';
 
-export function SessionModelControls({ options, disabled, harness, onManageConnections }: {
-  options: ReturnType<typeof useSessionOptions>; disabled: boolean; harness: string; onManageConnections?: () => void;
+/**
+ * The Harness of a session that has no message yet (design: the composer's harness chip of a new session). Choosing
+ * another one starts the conversation over in a new session of that Harness; `blocked` says why one cannot run.
+ */
+export type HarnessChoice = {
+  current: Harness;
+  options: readonly { id: Harness; label: string; blocked?: string }[];
+  /** A switch is under way. */
+  busy?: boolean;
+  choose: (id: Harness) => void;
+  onManage?: () => void;
+};
+
+export function SessionModelControls({ options, disabled, harness, harnessChoice, onManageConnections }: {
+  options: ReturnType<typeof useSessionOptions>; disabled: boolean; harness: string; harnessChoice?: HarnessChoice;
+  onManageConnections?: () => void;
 }) {
   const [open, setOpen] = useState<Picker>();
   const root = useRef<HTMLDivElement>(null);
@@ -41,17 +56,18 @@ export function SessionModelControls({ options, disabled, harness, onManageConne
     const anchor = root.current?.querySelector(`[data-picker="${open}"]`);
     const pane = anchor?.closest('.session-view');
     if (!open || !popup || !anchor || !pane) return;
+    // The menu is as wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu).
     const place = () => {
       const chip = anchor.getBoundingClientRect();
       const bounds = pane.getBoundingClientRect();
-      const width = Math.max(0, Math.min(open === 'model' ? 222 : 214, bounds.width - 16));
-      popup.style.width = `${width}px`;
-      popup.style.left = `${Math.max(bounds.left + 8, Math.min(chip.left, bounds.right - width - 8))}px`;
+      popup.style.maxWidth = `${Math.max(0, Math.min(320, bounds.width - 16))}px`;
       popup.style.bottom = `${window.innerHeight - chip.top + 7}px`;
       popup.style.maxHeight = `${Math.max(0, Math.min(310, chip.top - bounds.top - 14))}px`;
+      const width = popup.offsetWidth;
+      popup.style.left = `${Math.max(bounds.left + 8, Math.min(chip.left, bounds.right - width - 8))}px`;
     };
-    place();
     popup.showPopover();
+    place();
     popup.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true });
     const resize = new ResizeObserver(place);
     resize.observe(pane);
@@ -79,6 +95,10 @@ export function SessionModelControls({ options, disabled, harness, onManageConne
     choose: () => void change({ model: provider ? { id, provider } : { id } }),
   }));
   const effortRows = (efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) }));
+  const harnessRows = (harnessChoice?.options ?? []).map(({ id, label, blocked }): Row => ({
+    key: id, label, description: blocked, disabled: Boolean(blocked), choose: () => { if (id !== harnessChoice?.current) harnessChoice?.choose(id); },
+  }));
+  const harnessName = harnessChoice?.options.find(item => item.id === harnessChoice.current)?.label ?? harness;
 
   function picker(kind: Picker, name: string, caption: string, title: string, heading: string, rows: Row[], selected?: string) {
     const expanded = kind === open;
@@ -94,7 +114,7 @@ export function SessionModelControls({ options, disabled, harness, onManageConne
       }
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
-      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]:enabled')];
       if (!buttons.length) return;
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : event.key === 'ArrowDown'
@@ -103,18 +123,18 @@ export function SessionModelControls({ options, disabled, harness, onManageConne
     };
     return <div className="session-option-anchor">
       <button className="session-chip" type="button" data-picker={kind} aria-label={name} aria-haspopup="listbox"
-        aria-expanded={expanded} aria-controls={expanded ? menuId : undefined} disabled={locked} title={title}
-        onClick={() => {
+        aria-expanded={expanded} aria-controls={expanded ? menuId : undefined} disabled={locked || (kind === 'harness' && harnessChoice?.busy)}
+        title={title} onClick={() => {
           if (expanded) { setOpen(undefined); return; }
           setOpen(kind);
           // An empty catalog is read again (once the shared read expires), so models added via 管理连接 appear.
-          if (!catalog?.models.length) void loadCatalog();
+          if (kind !== 'harness' && !catalog?.models.length) void loadCatalog();
         }}><span>{caption}</span><SessionIcon name="down" /></button>
       {expanded && <div ref={menu} popover="manual" className="session-option-menu" onKeyDown={keyDown}>
         <div className="session-option-heading" id={`${menuId}-title`}>{heading}</div>
         <div id={menuId} role="listbox" aria-labelledby={`${menuId}-title`} tabIndex={-1}>
           {rows.map(row => <button type="button" role="option" aria-selected={row.key === selected} key={row.key}
-            onClick={() => select(row)}>
+            disabled={row.disabled} onClick={() => select(row)}>
             <span>{row.label}{row.description && <small>{row.description}</small>}</span>
             {row.key === selected && <span aria-hidden="true">✓</span>}
           </button>)}
@@ -123,12 +143,16 @@ export function SessionModelControls({ options, disabled, harness, onManageConne
           : kind === 'model' ? '当前 Agent 暂无可用模型。' : active ? '当前模型未提供 Effort 档位。' : '请先选择模型。'}
           {kind === 'model' && catalog?.models.length === 0 && onManageConnections && <button type="button" className="session-link"
             onClick={() => { setOpen(undefined); onManageConnections(); }}>管理连接</button>}</p>}
+        {kind === 'harness' && rows.some(row => row.disabled) && harnessChoice?.onManage && <p>
+          <button type="button" className="session-link" onClick={() => { setOpen(undefined); harnessChoice.onManage?.(); }}>打开 Harness 设置</button></p>}
       </div>}
     </div>;
   }
   return <div className="session-picker-group" ref={root} onBlur={event => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(undefined);
   }}>
+    {harnessChoice && picker('harness', '选择 Harness', harnessName, `选择 Harness，当前为 ${harnessName}`, '选择 Harness', harnessRows,
+      harnessChoice.current)}
     {picker('model', '选择模型', modelLabel, [`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；'),
       '选择模型', modelRows, active && modelKey(active))}
     {picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,

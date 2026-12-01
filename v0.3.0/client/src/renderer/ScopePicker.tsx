@@ -4,6 +4,8 @@ import { validProfile } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import type { Binding, Workspace } from '../shared/workspaces.ts';
 import { useClientState } from './client-state.ts';
+import { Button, EmptyState } from './ui/index.ts';
+import { WorkspaceIcon } from './ui/icons.tsx';
 import './scope-picker.css';
 
 /**
@@ -17,8 +19,11 @@ export type ScopeOption = { key: string; profile: string; project?: string; labe
 export type ScopeStatus =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  /** Nothing to read yet; `configure` asks for the Polyforge settings (a workspace or its Cell·项目 to set up). */
-  | { kind: 'empty'; message: string; configure: boolean }
+  /**
+   * Nothing to read yet. `need`: a workspace to add (the add-workspace dialog), or a Cell·项目 to set up for the
+   * workspaces there are (the Polyforge settings). `title` names the state where a view shows it as a page empty state.
+   */
+  | { kind: 'empty'; need: 'workspace' | 'cell'; title?: string; message: string }
   | { kind: 'ready' };
 export type Scope = {
   mode: ScopeMode;
@@ -148,10 +153,10 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
   else if (current.index?.unavailable !== undefined) {
     status = { kind: 'error', message: `工作站暂时无法读取 Polyforge 配置${current.index.unavailable ? `：${current.index.unavailable}` : '。'}` };
   } else if (!workspaces.length) {
-    status = { kind: 'empty', message: '尚未添加工作空间。添加工作空间并为它配置 Cell·项目后即可查看。', configure: true };
+    status = { kind: 'empty', need: 'workspace', title: '尚未添加工作空间', message: '添加工作空间并为它配置 Cell·项目后即可查看。' };
   } else if (!global && !workspace) status = { kind: 'loading' };
   else if (!options.length) {
-    status = { kind: 'empty', configure: true, message: workspace
+    status = { kind: 'empty', need: 'cell', message: workspace
       ? `工作空间「${workspace.name}」尚未配置 Cell·项目。` : '已添加的工作空间都尚未配置 Cell·项目。' };
   } else status = { kind: 'ready' };
 
@@ -176,13 +181,16 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
   };
 }
 
-/** The workspace and Cell·项目 selects of a data view. */
+/**
+ * The workspace and Cell·项目 selects of a data view. The workspace select shows only when there is another workspace
+ * to pick, so the usual single-workspace view has the design's one scope dropdown (split-prototype work.js 全部项目).
+ */
 export function ScopePicker({ scope, className }: { scope: Scope; className?: string }) {
   const { mode, global, workspaces, workspace, options, option } = scope;
   if (!workspaces.length) return null;
   const optionLabel = mode === 'cell' ? 'Cell' : 'Cell · 项目';
   return <div className={`scope-picker${className ? ` ${className}` : ''}`} role="group" aria-label="数据范围">
-    {!global && <select aria-label="工作空间" title={workspace?.path} value={workspace?.path ?? ''}
+    {!global && workspaces.length > 1 && <select aria-label="工作空间" title={workspace?.path} value={workspace?.path ?? ''}
       onChange={event => scope.selectWorkspace(event.target.value)}>
       {workspaces.map(row => <option key={row.path} value={row.path} title={row.path}>{row.name}</option>)}
     </select>}
@@ -193,4 +201,26 @@ export function ScopePicker({ scope, className }: { scope: Scope; className?: st
       {options.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}
     </select>
   </div>;
+}
+
+/** What a data view offers to set up its scope: the Polyforge settings (a Cell·项目) and the add-workspace dialog. */
+export type ScopeActions = { configure?: { label: string; run: () => void }; addWorkspace?: () => void };
+
+/**
+ * A data view's page while its scope is not ready: the shared empty state with the action that fixes it — the
+ * add-workspace dialog when there is no workspace, the Polyforge settings when a workspace has no Cell·项目.
+ */
+export function ScopeState({ scope, configure, addWorkspace }: { scope: Scope } & ScopeActions) {
+  const { status } = scope;
+  if (status.kind === 'ready') return null;
+  if (status.kind === 'loading') return <EmptyState>正在读取工作空间…</EmptyState>;
+  if (status.kind === 'error') {
+    return <EmptyState tone="alert" actions={<Button onClick={scope.retry}>重试</Button>}>{status.message}</EmptyState>;
+  }
+  const workspace = status.need === 'workspace';
+  const action = workspace ? addWorkspace && <Button kind="primary" onClick={addWorkspace}>添加工作空间</Button>
+    : configure && <Button onClick={configure.run}>{configure.label}</Button>;
+  return <EmptyState icon={workspace ? <WorkspaceIcon /> : undefined} title={status.title} actions={action || undefined}>
+    {status.message}
+  </EmptyState>;
 }

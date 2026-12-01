@@ -77,7 +77,9 @@ for (const [source] of seed) {
   if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing Kiri seed file: ${source}`);
 }
 
-const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+const { version, build: { productName } } = JSON.parse(readFileSync('package.json', 'utf8'));
+// electron-builder names the bundle after build.productName (also the Dock name and CFBundleName).
+const appName = `${productName}.app`;
 const variant = runtime ? '-kiri-bundled' : seed.length ? '-kiri' : '';
 const artifact = `polyforge-client_${version}_mac_arm64${variant}-${identity ? 'signed' : 'adhoc'}.zip`;
 const files = [artifact, `${artifact}.blockmap`];
@@ -94,7 +96,7 @@ if (mode === '--preflight') {
 
 mkdirSync('.cache', { recursive: true });
 const stage = mkdtempSync(join(realpathSync('.cache'), 'mac-package-'));
-const app = join(stage, 'mac-arm64', 'Polyforge Client.app');
+const app = join(stage, 'mac-arm64', appName);
 const resources = join(app, 'Contents', 'Resources');
 const builderArgs = ['--arm64', '--publish', 'never', `--config.directories.output=${stage}`, `--config.mac.artifactName=${artifact}`];
 if (runtime) builderArgs.push('--config.mac.minimumSystemVersion=14.0');
@@ -147,7 +149,7 @@ try {
   if (identity) {
     // Verify what Squirrel will unpack, including the certificate and the sealed resources.
     const unpacked = join(stage, 'verify');
-    const archivedApp = join(unpacked, 'Polyforge Client.app');
+    const archivedApp = join(unpacked, appName);
     run('/usr/bin/ditto', ['-x', '-k', zip, unpacked]);
     run('/usr/bin/codesign', ['--verify', '--deep', '--strict', archivedApp]);
     const requirement = `anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf = H"${identity}"`;

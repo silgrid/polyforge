@@ -25,9 +25,9 @@ fi
 work=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/polyforge-mac.XXXXXXXX")
 trap '/bin/rm -rf -- "$work"' EXIT
 /usr/bin/ditto --qtn -x -k "$zip" "$work"
-app="$work/Polyforge Client.app"
+app="$work/Polyforge.app"
 if [[ ! -d $app || -L $app ]]; then
-  printf 'Expected a top-level Polyforge Client.app bundle.\n' >&2
+  printf 'Expected a top-level Polyforge.app bundle.\n' >&2
   exit 1
 fi
 

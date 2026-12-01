@@ -8,10 +8,10 @@ import { join, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { build, createServer } from 'vite';
-import type { ViteDevServer } from 'vite';
+import { build } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
+import { viteHarness } from './vite-harness.ts';
 
 const endpoint = '/api/team-messages';
 const groupsEndpoint = '/api/team-groups';
@@ -63,7 +63,7 @@ let origin: string;
 let index: typeof conversations;
 let threads: typeof histories;
 let calls: { method?: string; path: string; search: string; cookie: boolean; auth?: string; input?: unknown }[];
-let groupMode: 'ok' | 'unsupported';
+let groupMode: 'ok' | 'unsupported' | 'delete-fails-once';
 let mode: 'success' | 'unknown' | 'lost' | 'rejected';
 let unavailable: string | undefined;
 let failDetail: string | undefined;
@@ -154,6 +154,10 @@ test.beforeAll(async ({}, testInfo) => {
         index.push(conversation);
         threads.set(conversation.id, []);
         return json(response, { conversation });
+      }
+      if (groupMode === 'delete-fails-once' && method === 'DELETE') {
+        groupMode = 'ok';
+        return json(response, { error: '工作站暂时无法删除群聊。' }, 503);
       }
       const id = decodeURIComponent(path.slice(groupsEndpoint.length + 1));
       const group = index.find(item => item.id === id && item.kind === 'group');
@@ -254,6 +258,11 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   expect(index.find(item => item.id === zhouId)!.unread).toBe(0);
   expect(reads()).toEqual([['POST', `${endpoint}/${encodeURIComponent(zhouId)}/read`, { seq: threads.get(zhouId)!.length }]]);
   await expect(row(page, '周遥')).toHaveAttribute('aria-pressed', 'true');
+  // The selected contact keeps its selected look under the pointer.
+  const background = () => row(page, '周遥').evaluate(element => getComputedStyle(element).backgroundColor);
+  const selected = await background();
+  await row(page, '周遥').hover();
+  await expect.poll(background).toBe(selected);
   const [left, right] = await Promise.all([thread(page).boundingBox(), panel(page).getByRole('region', { name: '联系人分组' }).boundingBox()]);
   expect(left!.x + left!.width).toBeCloseTo(right!.x);
   await rail(page).getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
@@ -436,7 +445,9 @@ test('late history and send results stay with their conversation and connection'
   await reply(page, '陈嘉').fill('旧连接在途消息');
   await thread(page).getByRole('button', { name: '回复', exact: true }).click();
   await expect.poll(posts).toHaveLength(2);
-  await page.getByRole('button', { name: '工作站设置', exact: true }).click();
+  // The workstation dialog opens from the station menu (no toolbar shortcut).
+  await page.locator('.shell-station-menu summary').click();
+  await page.getByRole('button', { name: '工作站认证', exact: true }).click();
   await page.getByRole('button', { name: '退出工作站', exact: true }).click();
   await expect(panel(page).getByText('登录工作站后即可查看团队消息。')).toBeVisible();
   index = structuredClone(conversations);
@@ -496,6 +507,13 @@ test('groups: create with a name and members, write into it, and only the creato
   await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '建群' });
   const create = dialog.getByRole('button', { name: '建群', exact: true });
+  // Mounted inside the 13px side panel, the dialog keeps ui/Dialog's look: 14px base, a 14px title and the 12px band
+  // padding, not the panel's 13px text or its 43px head.
+  await expect(dialog).toHaveCSS('font-size', '14px');
+  const head = dialog.locator('.desktop-dialog-head');
+  await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', '14px');
+  await expect(head).toHaveCSS('padding-left', '12px');
+  expect(await head.evaluate(element => getComputedStyle(element).minHeight)).not.toBe('43px');
   await expect(create).toBeDisabled();
   await dialog.getByRole('textbox', { name: '群名' }).fill('发布小组');
   await expect(create).toBeDisabled();
@@ -514,13 +532,36 @@ test('groups: create with a name and members, write into it, and only the creato
   expect(posts()).toEqual([{ conversation: 'group-3', text: 'hi team' }]);
 
   await thread(page).getByRole('button', { name: '删群', exact: true }).click();
-  await expect(thread(page).getByRole('alert')).toHaveText('删除群「发布小组」会同时删除群内全部消息，所有成员都将看不到它。');
-  await thread(page).getByRole('button', { name: '确认删群', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
+  await expect(confirm).toHaveAccessibleDescription('删除群「发布小组」会同时删除群内全部消息，所有成员都将看不到它。');
+  // A delete confirms in red, as every delete or remove confirmation does.
+  await expect(confirm.getByRole('button', { name: '确认删群', exact: true })).toHaveAttribute('data-kind', 'danger');
+  await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
+  await expect(confirm).toBeHidden();
   await expect(thread(page).getByRole('status')).toHaveText('已删除群「发布小组」。');
   await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toHaveCount(0);
   expect(groupCalls()).toEqual([['POST', groupsEndpoint, { name: '发布小组', members: ['target-zhou', 'target-he'] }],
     ['DELETE', `${groupsEndpoint}/group-3`, undefined]]);
   expect(calls.filter(call => call.path.startsWith(groupsEndpoint)).every(call => call.search === scope())).toBe(true);
+});
+
+test('a failed group removal keeps the confirmation open with the reason, and confirming again retries', async ({ page }) => {
+  index.push({ id: 'group-mine', kind: 'group', name: '发布小组', unread: 0, createdBy: owner,
+    members: [owner, contacts[0].id], memberNames: { [owner]: '我', [contacts[0].id]: '周遥' } });
+  threads.set('group-mine', []);
+  groupMode = 'delete-fails-once';
+  await signIn(page);
+  await toggle(page).click();
+  await groupList(page).getByRole('button', { name: '发布小组', exact: true }).click();
+  await thread(page).getByRole('button', { name: '删群', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
+  await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
+  await expect(confirm.getByRole('alert')).toHaveText('工作站暂时无法删除群聊。');
+  await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toBeVisible();
+  await confirm.getByRole('button', { name: '重试删群', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(thread(page).getByRole('status')).toHaveText('已删除群「发布小组」。');
+  expect(groupCalls()).toEqual([['DELETE', `${groupsEndpoint}/group-mine`, undefined], ['DELETE', `${groupsEndpoint}/group-mine`, undefined]]);
 });
 
 test('a deleted or left group leaves the list with a notice; sender names fall back for members who left', async ({ page }) => {
@@ -565,6 +606,7 @@ test('another workspace appearing, or switching to one of the same Cell, keeps t
   await reply(page, '周遥').fill('切换工作空间前的草稿');
   // A workspace added elsewhere: the shell reads the index again and the panel follows it in place.
   workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'public', projects: ['web'] }] });
+  await page.locator('.shell-station-menu summary').click();
   await page.getByRole('button', { name: '刷新会话列表', exact: true }).click();
   const picker = scopeGroup(page).getByRole('combobox', { name: '工作空间' });
   await expect(picker.locator('option')).toHaveText(['fixture', 'other']);
@@ -581,7 +623,8 @@ test('the panel reads one Cell of the session workspace; another Cell is read on
   await signIn(page);
   await toggle(page).click();
   await expect(row(page, '周遥')).toBeVisible();
-  await expect(scopeGroup(page).getByRole('combobox', { name: '工作空间' })).toHaveValue(home);
+  // One registered workspace: nothing to pick, so only the Cell dropdown shows.
+  await expect(scopeGroup(page).getByRole('combobox', { name: '工作空间' })).toHaveCount(0);
   const cellPicker = scopeGroup(page).getByRole('combobox', { name: 'Cell', exact: true });
   await expect(cellPicker.locator('option')).toHaveText(['public', 'lab']);
   await cellPicker.selectOption('["lab"]');
@@ -592,17 +635,11 @@ test('the panel reads one Cell of the session workspace; another Cell is read on
 
 // Work item links need App.tsx to pass onOpenWorkItem; the harness mounts the panel with it.
 test.describe('work item references', () => {
-  let vite: ViteDevServer;
+  let vite: Awaited<ReturnType<typeof viteHarness>>;
   let harness: string;
   test.beforeAll(async ({}, testInfo) => {
-    // The dependency scan runs at startup, so the first page does not wait for a reload after it.
-    vite = await createServer({ configFile: false, cacheDir: join(testInfo.project.outputDir, 'team-vite-cache'),
-      optimizeDeps: { entries: ['test/team-memory-fixture.tsx'] },
-      plugins: [react()], server: { host: '127.0.0.1', port: 0 }, logLevel: 'warn' });
-    await vite.listen();
-    const address = vite.httpServer?.address();
-    if (!address || typeof address === 'string') throw new Error('Missing harness port');
-    harness = `http://127.0.0.1:${address.port}/test/team-memory-fixture.html`;
+    vite = await viteHarness('test/team-memory-fixture.tsx', join(testInfo.project.outputDir, 'team-vite-cache'));
+    harness = `${vite.origin}/test/team-memory-fixture.html`;
   });
   test.afterAll(async () => { await vite?.close(); });
 

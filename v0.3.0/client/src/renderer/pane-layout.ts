@@ -14,6 +14,8 @@ export type PaneAction =
   | { type: 'restore'; layout: PaneLayout }
   | { type: 'select'; pane: number }
   | { type: 'open'; row: Session; pane?: number; fallbackToSelected?: boolean }
+  /** Puts `row` in the place of the tab `id` and makes it active; without that tab it opens `row` in `pane`. */
+  | { type: 'replace'; id: string; row: Session; pane: number }
   | { type: 'close-tab'; pane: number; id: string }
   | { type: 'split'; pane: number; axis: Axis }
   | { type: 'merge'; pane: number }
@@ -74,6 +76,13 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
   if (action.type === 'reset') return initialPaneLayout;
   if (action.type === 'restore') return { ...action.layout, reveal: reveal + 1 };
   if (action.type === 'refresh') return { ...layout, tree: refreshTabs(tree, action.rows) };
+  if (action.type === 'replace') {
+    const owner = listPanes(tree).find(item => item.tabs.some(row => row.id === action.id));
+    if (!owner) return reducePanes(layout, { type: 'open', row: action.row, pane: action.pane, fallbackToSelected: true });
+    const tabs = owner.tabs.map(row => row.id === action.id ? action.row : row);
+    const updated = updateNode(tree, owner.id, () => ({ ...owner, tabs, active: action.row.id }));
+    return { ...layout, tree: updated, selected: owner.id, reveal: reveal + 1 };
+  }
   if (action.type === 'resize') {
     const ratio = Math.max(20, Math.min(80, Math.round(action.ratio)));
     const resized = updateNode(tree, action.split, node => node.kind === 'split' && node.ratio !== ratio

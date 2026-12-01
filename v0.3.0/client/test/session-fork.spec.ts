@@ -117,6 +117,7 @@ test('only an open writable idle session can enter a fork and a late busy lease 
   await expect(entry(page)).toHaveCount(0);
   await page.getByRole('button', { name: '未知会话 未知', exact: true }).click();
   await expect(entry(page)).toHaveCount(0);
+  await page.locator('.shell-station-menu summary').click();
   await page.getByRole('button', { name: '刷新会话列表', exact: true }).click();
   await page.getByRole('button', { name: /归档会话 Pi/ }).click();
   await expect(entry(page)).toHaveCount(0);
@@ -203,6 +204,7 @@ for (const failure of ['lost', 'invalid receipt'] as const) {
     await expect(page.getByText(/分支提交结果未知/)).toHaveCount(0);
     await tab(page, 'Pi 历史').click();
     await expect(page.getByRole('alert')).toContainText('分支提交结果未知');
+    await page.locator('.shell-station-menu summary').click();
     await page.getByRole('button', { name: '刷新会话列表' }).click();
     await entry(page).click();
     await expect(dialog(page).getByText('图片消息（2 张图片）', { exact: true })).toBeVisible();
@@ -229,7 +231,8 @@ test('an in-flight fork cannot add a tab or a directory row to a replacement con
   await confirm(page).click();
   await posted.promise;
   await close(page);
-  await page.getByRole('button', { name: '工作站设置', exact: true }).click();
+  await page.locator('.shell-station-menu summary').click();
+  await page.getByRole('button', { name: '编辑当前连接', exact: true }).click();
   await connect(page);
   releasePost.resolve();
   await page.getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();

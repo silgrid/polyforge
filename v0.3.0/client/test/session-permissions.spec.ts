@@ -4,8 +4,9 @@ import type { Page } from '@playwright/test';
 
 const endpoint = (id = 'seed-pi') => `**/api/sessions/${id}/permissions`;
 const permissions = (page: Page) => page.getByRole('button', { name: /^(会话权限，|权限档未报告$)/ });
-// Permission receipts are transient notices above the composer; the always-on facts row is gone.
+// Ongoing states sit above the composer; permission receipts are transient toasts (ui/toast) at the bottom right.
 const notices = (page: Page) => page.locator('.session-notices');
+const toast = (page: Page) => page.locator('.desktop-toast');
 const picker = (page: Page) => page.getByRole('menu', { name: /会话权限$/ });
 
 async function openSession(page: Page, title = 'Pi 历史') {
@@ -94,9 +95,12 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     await workspace.press('Enter');
     await expect(chip).toBeDisabled();
     await expect(chip).toHaveAccessibleName(/已请求 按需确认/);
-    await expect(notices(page).getByRole('status')).toHaveText('正在请求权限档…');
+    await expect(chip).toHaveAttribute('title', '正在请求权限档…');
+    await expect(notices(page)).not.toContainText('权限档');
     release();
-    await expect(notices(page).getByRole('status')).toHaveText('工作站已确认请求「项目内授权」。将在后续运行中生效。');
+    await expect(toast(page)).toHaveText('工作站已确认请求「项目内授权」。将在后续运行中生效。');
+    await expect(toast(page)).toHaveAttribute('role', 'status');
+    await expect(notices(page)).not.toContainText('权限档');
     await expect(chip).toHaveAccessibleName('会话权限，已请求 项目内授权，当前生效 按需确认');
     await expect(chip).toHaveAttribute('title', '会话权限，当前为项目内授权；当前生效 按需确认；将在后续运行中生效。');
     await expect(draft).toHaveValue('请核对这个决策');
@@ -105,7 +109,8 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     await chip.click();
     await expect(workspace).toHaveAttribute('aria-checked', 'true');
     await confirm.click();
-    await expect(notices(page).getByRole('alert')).toContainText('工作站拒绝切换档位。');
+    await expect(toast(page)).toHaveAttribute('role', 'alert');
+    await expect(toast(page)).toContainText('权限档请求未获确认，保留上次报告的状态。 工作站拒绝切换档位。');
     await expect(chip).toHaveAccessibleName('会话权限，已请求 项目内授权，当前生效 按需确认');
     expect(changes).toEqual([{ profile: 'workspace' }, { profile: 'confirm' }]);
   });
@@ -141,7 +146,7 @@ test('running split pane locks permission writes and preserves its native approv
   await expect(followUp).toBeVisible();
   await pi.getByRole('textbox', { name: '消息' }).fill('下一轮处理');
   await followUp.click();
-  await expect(pi.getByText('已接收后续消息', { exact: true })).toBeVisible();
+  await expect(toast(page)).toHaveText('已接收后续消息');
   await page.screenshot({ path: info.outputPath('permission-running-split-1440x980.png'), animations: 'disabled' });
   const dialog = { id: 'pi-permission-confirm', method: 'confirm', title: '确认操作？', message: '测试原生确认' };
   expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);
@@ -220,7 +225,7 @@ test('resume waits to reread while a permission POST is in flight', async ({ pag
   expect(calls.slice(posted)).toEqual([]);
   release();
   await expect(permissions(page)).toHaveAccessibleName(/当前生效 项目内授权/);
-  await expect(notices(page).getByRole('status')).toContainText('工作站已确认请求「项目内授权」');
+  await expect(toast(page)).toContainText('工作站已确认请求「项目内授权」');
   expect(calls.slice(posted)).toEqual(['GET']);
 });
 
@@ -250,7 +255,7 @@ for (const { id, title, name } of [
     await expect(restore).toContainText('「只读」当前不可用。');
     await expect(restore).toContainText(`下次启动按 ${name} 原生默认运行：可直接运行终端命令（不逐条确认），并加载技能。`);
     await restore.click();
-    await expect(notices(page).getByRole('status')).toHaveText('下次启动将使用原生默认权限。');
+    await expect(toast(page)).toHaveText('下次启动将使用原生默认权限。');
     await expect(chip).toHaveAccessibleName(/已请求 未报告/);
     expect(changes).toEqual([{ profile: null }]);
   });

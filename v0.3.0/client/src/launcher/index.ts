@@ -1,39 +1,93 @@
-import { LOCAL_LAUNCHER_SEARCH, LOCAL_STARTING } from './bridge.ts';
-import type { Launcher } from './bridge.ts';
+import { version } from '../../package.json';
+import { LOCAL_LAUNCHER_SEARCH, LOCAL_START_STEPS, LOCAL_STARTING } from './bridge.ts';
+import type { Launcher, LocalStartStep } from './bridge.ts';
 
 declare global {
   interface Window { polyforgeLauncher: Launcher }
 }
 
+// What each local start step does, in plain words (see LOCAL_START_STEPS).
+const steps: Record<LocalStartStep, { label: string; detail: string }> = {
+  runtime: { label: '准备 Kiri 运行环境', detail: '首次启动会安装并校验 Kiri，之后只需唤醒它的虚拟机。' },
+  container: { label: '启动工作站容器', detail: '首次启动要载入工作站镜像，可能需要几分钟；随后等待服务就绪。' },
+  interface: { label: '打开工作站界面', detail: '正在登录本地工作站并载入界面。' },
+};
+
 // This key and the file URL are shared with the previous desktop release.
 const addressKey = 'polyforge.workstation.address';
-const localView = window.location.search === LOCAL_LAUNCHER_SEARCH;
-const startup = document.querySelector<HTMLElement>('#startup')!;
-const title = document.querySelector('#startup-title')!;
-const progress = document.querySelector('progress')!;
-const retry = document.querySelector<HTMLButtonElement>('#retry')!;
-const connection = document.querySelector<HTMLElement>('#connection')!;
-const form = document.querySelector('form')!;
-const address = document.querySelector<HTMLInputElement>('#address')!;
+const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
+const startup = $<HTMLElement>('#startup');
+const title = $('#startup-title');
+const stepLine = $<HTMLElement>('#startup-step');
+const progress = $<HTMLElement>('#startup-progress');
+const detail = $<HTMLElement>('#startup-detail');
+const actions = $<HTMLElement>('#startup-actions');
+const retry = $<HTMLButtonElement>('#retry');
+const elsewhere = $<HTMLButtonElement>('#elsewhere');
+const connection = $<HTMLElement>('#connection');
+const form = $<HTMLFormElement>('form');
+const address = $<HTMLInputElement>('#address');
 const connect = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
-const cancel = document.querySelector<HTMLButtonElement>('#cancel')!;
-const local = document.querySelector<HTMLButtonElement>('#local')!;
-const requirements = document.querySelector('#local-requirements')!;
-const status = document.querySelector('#status')!;
+const cancel = $<HTMLButtonElement>('#cancel');
+const local = $<HTMLButtonElement>('#local');
+const requirements = $('#local-requirements');
+const status = $('#status');
+// The bundled local start opens on its own view; 「连接其他工作站」 switches this page to the connection form.
+let localView = window.location.search === LOCAL_LAUNCHER_SEARCH;
 let localAvailable = false;
 let busy = false;
 
-function showStatus(message: string, connecting = false, cancellable = connecting) {
-  busy = connecting;
-  if (localView) {
-    status.textContent = message === LOCAL_STARTING ? '' : message;
-    title.textContent = connecting ? '客户端初始化中' : message ? '客户端初始化失败' : 'Polyforge Client';
-    progress.hidden = !connecting;
-    retry.hidden = connecting;
-    retry.textContent = message ? '重试' : '启动本地工作站';
+$('#version').textContent = `Polyforge Client v${version}`;
+// The window shows only after this page has loaded, so the first frame already has the theme.
+const showTheme = (dark: boolean) => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; };
+showTheme(window.polyforgeLauncher.dark);
+window.polyforgeLauncher.onTheme(showTheme);
+
+function showProgress(step?: LocalStartStep) {
+  const index = step ? LOCAL_START_STEPS.indexOf(step) : -1;
+  progress.classList.toggle('indeterminate', index < 0);
+  progress.querySelectorAll('i').forEach((segment, i) => {
+    segment.classList.toggle('done', i < index);
+    segment.classList.toggle('current', i === index);
+  });
+  if (index < 0) {
+    progress.removeAttribute('aria-valuenow');
+    progress.removeAttribute('aria-valuetext');
     return;
   }
-  status.textContent = message;
+  const text = `第 ${index + 1} 步，共 ${LOCAL_START_STEPS.length} 步：${steps[step!].label}`;
+  progress.setAttribute('aria-valuenow', String(index));
+  progress.setAttribute('aria-valuetext', text);
+}
+
+function showLocal(message: string, connecting: boolean, step?: LocalStartStep) {
+  const starting = connecting && message === LOCAL_STARTING;
+  const failed = !connecting && !!message;
+  title.textContent = starting ? '正在启动本地工作站' : connecting ? '请稍候' : failed ? '无法打开本地工作站' : '本地工作站已停止';
+  stepLine.textContent = !starting ? '' : step
+    ? `第 ${LOCAL_START_STEPS.indexOf(step) + 1} 步，共 ${LOCAL_START_STEPS.length} 步 · ${steps[step].label}`
+    : '正在准备…';
+  stepLine.hidden = !starting;
+  progress.hidden = !connecting;
+  if (connecting) showProgress(starting ? step : undefined);
+  detail.textContent = starting ? step ? steps[step].detail : '首次启动可能需要几分钟。' : '';
+  detail.hidden = !detail.textContent;
+  status.textContent = starting ? '' : message;
+  status.classList.toggle('error', failed);
+  actions.hidden = connecting;
+  retry.textContent = failed ? '重试' : '启动本地工作站';
+}
+
+function showStatus(message: string, connecting = false, cancellable = connecting, step?: LocalStartStep) {
+  busy = connecting;
+  if (localView) {
+    showLocal(message, connecting, step);
+    return;
+  }
+  status.textContent = connecting && message === LOCAL_STARTING && step
+    ? `正在启动本地工作站 · 第 ${LOCAL_START_STEPS.indexOf(step) + 1} 步，共 ${LOCAL_START_STEPS.length} 步：${steps[step].label}…`
+    : message;
+  status.classList.toggle('error', !connecting && !!message);
   address.disabled = connect.disabled = connecting;
   cancel.hidden = !cancellable;
   local.disabled = !localAvailable || connecting;
@@ -48,8 +102,8 @@ async function refreshAvailability() {
   } catch { requirements.textContent = '无法检查 Kiri 种子资源。'; }
 }
 
-window.polyforgeLauncher.onStatus((message, waiting) => {
-  showStatus(message, waiting, waiting && message === LOCAL_STARTING);
+window.polyforgeLauncher.onStatus((message, waiting, step) => {
+  showStatus(message, waiting, waiting && message === LOCAL_STARTING, step);
   if (!localView) void refreshAvailability();
 });
 
@@ -64,17 +118,25 @@ async function startLocal() {
   }
 }
 
-if (localView) {
-  startup.hidden = false;
-  document.querySelector('main')!.classList.add('local-view');
-  retry.addEventListener('click', startLocal);
-} else {
+function showConnection() {
+  localView = false;
+  startup.hidden = actions.hidden = true;
   connection.hidden = false;
+  showStatus('');
   try { address.value = localStorage.getItem(addressKey) ?? ''; } catch { /* Storage may be unavailable. */ }
   address.focus();
   void refreshAvailability();
-  local.addEventListener('click', startLocal);
 }
+
+if (localView) {
+  startup.hidden = false;
+  showLocal(LOCAL_STARTING, true);
+  retry.addEventListener('click', startLocal);
+  elsewhere.addEventListener('click', showConnection);
+} else {
+  showConnection();
+}
+local.addEventListener('click', startLocal);
 form.addEventListener('submit', async event => {
   event.preventDefault();
   const value = address.value;

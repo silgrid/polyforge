@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { TranscriptEntry, TranscriptPage, TranscriptRead } from '../shared/jobs-wire.ts';
+import { Button } from './ui/index.ts';
 import './step-transcript.css';
 
 /** Polling interval while a selected dispatch is still running. */
@@ -205,12 +206,12 @@ export function StepTranscript({ source, step, startable = false }: { source: Tr
         {entries.map(entry => <Entry key={`${entry.spawn}:${entry.seq}`} entry={entry} />)}
       </ol>}
       {error ? <div className="step-transcript-note"><p role="alert">无法读取步骤对话：{error}</p>
-        <button type="button" disabled={loading} onClick={() => next.current()}>重试</button></div>
+        <Button size="small" disabled={loading} onClick={() => next.current()}>重试</Button></div>
         : !page ? <p className="step-transcript-note" role="status">正在读取步骤对话…</p>
           : !entries.length ? <p className="step-transcript-note">{page.dispatches.length ? '此步骤暂无对话记录。' : '此工单暂无步骤记录。'}</p>
             : null}
-      {page?.more && !error && <button type="button" className="step-transcript-more" disabled={loading}
-        onClick={() => next.current()}>{loading ? '正在加载…' : '加载更多'}</button>}
+      {page?.more && !error && <Button size="small" className="step-transcript-more" disabled={loading}
+        onClick={() => next.current()}>{loading ? '正在加载…' : '加载更多'}</Button>}
     </>}
   </section>;
 }

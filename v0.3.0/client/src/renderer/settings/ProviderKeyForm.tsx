@@ -1,8 +1,7 @@
-import { useId, useState } from 'react';
-import type { FormEvent } from 'react';
-import { useSettingsDraft } from './feedback.tsx';
+import { useRef, useState } from 'react';
+import { Dialog, Field } from '../ui/index.ts';
 import type { SettingsPiAuthorization } from './types.ts';
-import { Button, PageHead, Select } from './ui.tsx';
+import { Button, Select } from './ui.tsx';
 
 // Pi 1.4 built-in providers that take one stored API key (provider IDs from pi-ai's env-api-keys).
 // Pi presets their address and protocol; only the key is written to auth.json.
@@ -18,6 +17,7 @@ export function providerLabel(provider: string) {
   return piKeyProviders.find(option => option.value === provider)?.label ?? provider;
 }
 
+/** Adds or replaces a preset provider's API key in a dialog; the key field clears on submit, and closing drops the input. */
 export function ProviderKeyForm({ provider: fixed, authorizations, disabled, pending, error, onSave, onCancel }: {
   provider?: string;
   authorizations?: readonly SettingsPiAuthorization[];
@@ -28,46 +28,33 @@ export function ProviderKeyForm({ provider: fixed, authorizations, disabled, pen
   onCancel: () => void;
 }) {
   const [provider, setProvider] = useState(fixed ?? '');
-  const [typed, setTyped] = useState(false);
-  const keyId = useId();
+  const key = useRef<HTMLInputElement>(null);
   const existing = authorizations?.find(row => row.provider === provider);
   const options = piKeyProviders.map(option => {
     const method = authorizations?.find(row => row.provider === option.value)?.method;
     return method && method !== 'api-key' ? { ...option, label: `${option.label}（已用其他方式授权）` } : option;
   });
   const blocked = Boolean(existing && existing.method !== 'api-key');
-  useSettingsDraft(typed || (!fixed && provider) ? (fixed ? 'API Key 尚未保存' : '新连接尚未添加') : undefined, onCancel);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (disabled || blocked || !provider) return;
-    const input = event.currentTarget.elements.namedItem('apiKey') as HTMLInputElement;
+  function submit() {
+    const input = key.current;
+    if (disabled || blocked || !provider || !input) return;
     const apiKey = input.value.trim();
     input.value = '';
-    setTyped(false);
     onSave({ provider, apiKey });
   }
 
-  const title = fixed ? `更新 ${providerLabel(fixed)} API Key` : '添加预设服务商 API Key';
-  return <section className="pf-settings-connection-editor" aria-label={title}>
-    <PageHead title={title} description="地址和协议由 Pi 预设，只需填写 API Key。" />
-    <form onSubmit={submit} autoComplete="off">
-      <fieldset disabled={disabled}>
-        <label>预设服务商<Select label="预设服务商" value={provider} options={fixed ? [{ value: fixed, label: providerLabel(fixed) }] : options}
-          placeholder="选择服务商" onChange={fixed ? undefined : setProvider} /></label>
-        <div className="pf-settings-connection-key">
-          <label htmlFor={keyId}>API Key</label>
-          <input id={keyId} name="apiKey" type="password" autoComplete="new-password" maxLength={4096} required
-            autoFocus={Boolean(fixed)} onInput={event => setTyped(Boolean(event.currentTarget.value))} aria-describedby={`${keyId}-hint`} />
-          <small id={`${keyId}-hint`}>{blocked ? '此服务商已使用 OAuth 等其他方式授权，请在 Pi 中管理。' :
-            existing ? '保存后替换 Pi 已记录的 API Key。' : '写入 Pi 原生 auth.json，保存后不再显示。'}</small>
-        </div>
-      </fieldset>
-      {error && <p className="pf-settings-error" role="alert">{error}</p>}
-      <div className="pf-settings-connection-form-actions">
-        <Button disabled={pending} onClick={onCancel}>取消</Button>
-        <Button type="submit" kind="primary" disabled={disabled || blocked || !provider}>{fixed ? '保存 API Key' : '添加连接'}</Button>
-      </div>
-    </form>
-  </section>;
+  return <Dialog title={fixed ? `更新 ${providerLabel(fixed)} API Key` : '添加预设服务商 API Key'} onClose={() => { if (!pending) onCancel(); }}
+    onSubmit={submit} footer={<>
+      <Button disabled={pending} onClick={onCancel}>取消</Button>
+      <Button type="submit" kind="primary" disabled={disabled || blocked || !provider}>{fixed ? '保存 API Key' : '添加连接'}</Button>
+    </>}>
+    <p className="pf-settings-muted">地址和协议由 Pi 预设，只需填写 API Key。</p>
+    <Field label="预设服务商"><Select label="预设服务商" value={provider} options={fixed ? [{ value: fixed, label: providerLabel(fixed) }] : options}
+      placeholder="选择服务商" disabled={disabled} onChange={fixed ? undefined : setProvider} /></Field>
+    <Field label="API Key" hint={blocked ? '此服务商已使用 OAuth 等其他方式授权，请在 Pi 中管理。' :
+      existing ? '保存后替换 Pi 已记录的 API Key。' : '写入 Pi 原生 auth.json，保存后不再显示。'}>
+      <input ref={key} name="apiKey" type="password" autoComplete="new-password" maxLength={4096} required disabled={disabled} /></Field>
+    {error && <p className="desktop-form-error" role="alert">{error}</p>}
+  </Dialog>;
 }

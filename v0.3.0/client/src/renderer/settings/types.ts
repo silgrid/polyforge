@@ -2,6 +2,7 @@ import type { AuthMode, Availability, BindingResult, Harness, ProjectCandidates,
 import type { InitResult, WorkspaceIndex } from '../../shared/workspaces.ts';
 import type * as nativeClaude from '../claude-account-client.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
+import type { ThemeChoice } from '../ui/theme.ts';
 
 export type SettingsClaudeLoginTransport = Pick<typeof nativeClaude, 'readClaudeAccount' | 'readClaudeLogin' | 'updateClaudeLogin'>;
 
@@ -21,7 +22,8 @@ export type SettingsWorkstation = {
 export type SettingsWorkstationInput = { name: string; address: string; auth: AuthMode; password: string };
 
 export type SettingsPreferences = {
-  theme?: 'light' | 'dark';
+  /** `system` follows the operating system's light or dark setting. */
+  theme?: ThemeChoice;
   chatFontSize?: '14' | '16' | '18' | '20';
   chatContentWidth?: 'narrow' | 'moderate' | 'tiled';
   chatSendKey?: 'enter' | 'modifier';
@@ -191,7 +193,6 @@ export type SettingsViewProps = {
   settingsLoading?: boolean;
   settingsError?: string;
   onRefreshSettings?: SettingsAction;
-  workstationVersion?: string;
   bundleVersion?: string;
   onDisconnectWorkstation?: SettingsAction;
   onAddCell?: SettingsAction<SettingsCellInput>;

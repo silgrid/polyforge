@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from 'react';
+import { Dialog } from '../ui/index.ts';
 import { Button, Icon } from './ui.tsx';
 import '../settings-view.css';
 
@@ -7,7 +7,6 @@ type Step = 'workstation' | 'connection' | 'session';
 export type SettingsOnboardingProps = {
   open: boolean;
   onClose: () => void;
-  theme?: 'light' | 'dark';
   /** Completion App already knows. A missing entry shows no mark. */
   progress?: Partial<Record<Step, boolean>>;
   /** Each action runs after the guide closes. A missing action disables its step. */
@@ -27,28 +26,9 @@ export function SettingsOnboarding(props: SettingsOnboardingProps) {
   return props.open ? <OnboardingDialog {...props} /> : null;
 }
 
-function OnboardingDialog({ onClose, theme, progress, onOpenWorkstation, onManageConnections, onNewSession }: SettingsOnboardingProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+function OnboardingDialog({ onClose, progress, onOpenWorkstation, onManageConnections, onNewSession }: SettingsOnboardingProps) {
   const actions: Record<Step, (() => void) | undefined> = { workstation: onOpenWorkstation, connection: onManageConnections, session: onNewSession };
-
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    const opener = document.activeElement;
-    element.showModal();
-    return () => {
-      element.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, []);
-
-  return <dialog ref={dialog} className="pf-settings pf-settings-onboarding" data-theme={theme} aria-labelledby={titleId}
-    onCancel={event => { event.preventDefault(); onClose(); }}>
-    <header className="pf-settings-head">
-      <h2 id={titleId}><Icon name="spark" />首次使用</h2>
-      <Button icon="close" kind="icon" aria-label="关闭引导" onClick={onClose} />
-    </header>
+  return <Dialog title="首次使用" onClose={onClose} footer={<Button kind="primary" onClick={onClose}>完成</Button>}>
     <div className="pf-settings-onboarding-body">
       <p className="pf-settings-muted">按顺序完成三项设置，就可以开始工作。</p>
       <ol className="pf-settings-onboarding-steps">
@@ -61,11 +41,10 @@ function OnboardingDialog({ onClose, theme, progress, onOpenWorkstation, onManag
               <h3>{index + 1}. {title}{done === true && <span className="pf-settings-badge" data-tone="green">已完成</span>}</h3>
               <p className="pf-settings-muted">{hint}</p>
             </div>
-            <Button icon="arrow" disabled={!run} onClick={() => { onClose(); run?.(); }}>{action}</Button>
+            <Button icon={<Icon name="arrow" />} disabled={!run} onClick={() => { onClose(); run?.(); }}>{action}</Button>
           </li>;
         })}
       </ol>
     </div>
-    <footer className="pf-settings-footer"><Button kind="primary" onClick={onClose}>完成</Button></footer>
-  </dialog>;
+  </Dialog>;
 }

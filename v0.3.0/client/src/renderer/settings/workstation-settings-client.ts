@@ -84,11 +84,11 @@ async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
   }
   const { bundleVersion, bundlePreviousVersion } = row;
   if (bundleVersion !== undefined && (typeof bundleVersion !== 'string' || !bundleVersion.trim())) {
-    throw new Error('工作站返回了无效的 Bundle 版本。');
+    throw new Error('工作站返回了无效的版本号。');
   }
   if (bundlePreviousVersion !== undefined) {
     if (!bundleVersion || (bundlePreviousVersion !== null && (typeof bundlePreviousVersion !== 'string' || !bundlePreviousVersion.trim()))) {
-      throw new Error('工作站返回了无效的 Bundle 上一版。');
+      throw new Error('工作站返回了无效的上一版版本号。');
     }
   }
   const harnessCatalogs = readHarnessCatalogs(row.harnessCatalogs);
@@ -363,7 +363,6 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   const snapshot = current?.snapshot;
   return {
     ...snapshot,
-    workstationVersion: snapshot?.version,
     checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal) => {
       try { return await checkComponents(signal); }
       finally { if (!signal.aborted) refresh(); }

@@ -1,0 +1,14 @@
+// The client's shared desktop components (dialog, confirm, button, empty state, field, toast, theme); styles in ../desktop-surfaces.css.
+export { Button } from './Button.tsx';
+export type { ButtonKind, ButtonProps, ButtonSize } from './Button.tsx';
+export { ConfirmDialog, Dialog } from './Dialog.tsx';
+export type { ConfirmDialogProps, DialogProps, DialogSize } from './Dialog.tsx';
+export { EmptyState } from './EmptyState.tsx';
+export type { EmptyStateProps } from './EmptyState.tsx';
+export { Field } from './Field.tsx';
+export type { FieldProps } from './Field.tsx';
+export { toast, ToastHost } from './toast.tsx';
+export type { ToastOptions, ToastTone } from './toast.tsx';
+export { useDocumentTheme, useResolvedTheme } from './theme.ts';
+export type { Theme, ThemeChoice } from './theme.ts';
+export { applyWindowChrome, setAppThemeSource } from './window-chrome.ts';

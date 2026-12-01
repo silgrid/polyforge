@@ -37,9 +37,12 @@ test('init results keep pf\'s own failure text', () => {
 });
 
 test('directories, candidates, removals and bindings read their success and refusal shapes', () => {
-  assert.deepEqual(workspaceDirectories({ path: '/workspace', parent: null, truncated: false,
-    entries: [{ name: 'a', path: '/workspace/a', state: 'free' }] }).entries[0].state, 'free');
-  assert.throws(() => workspaceDirectories({ path: '/workspace', parent: null, truncated: false, entries: [{ name: 'a', path: '/workspace/a', state: 'x' }] }));
+  assert.deepEqual(workspaceDirectories({ path: '/workspace', parent: null, state: 'contains', truncated: false,
+    entries: [{ name: 'a', path: '/workspace/a', state: 'free' }, { name: 'b', path: '/workspace/b', state: 'contains' }] }),
+  { path: '/workspace', parent: null, state: 'contains', truncated: false,
+    entries: [{ name: 'a', path: '/workspace/a', state: 'free' }, { name: 'b', path: '/workspace/b', state: 'contains' }] });
+  assert.throws(() => workspaceDirectories({ path: '/workspace', parent: null, state: 'free', truncated: false, entries: [{ name: 'a', path: '/workspace/a', state: 'x' }] }));
+  assert.throws(() => workspaceDirectories({ path: '/workspace', parent: null, truncated: false, entries: [] }));
   assert.deepEqual(projectCandidates({ candidates: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] }),
     { candidates: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] });
   assert.deepEqual(projectCandidates({ candidates: null, reason: 'unsupported' }), { candidates: null, reason: 'unsupported' });
@@ -89,11 +92,30 @@ test('the transport validates workspace inputs and maps refusals to results', as
   assert.deepEqual(refused, { ok: true, value: { kind: 'invalid', error: '项目不存在', projects: [{ name: 'nope', ok: false }] } });
   assert.deepEqual(requests.at(-1), { method: 'PUT', url: 'https://station.test/api/workspaces/binding',
     body: { path: '/workspace/polyforge', profile: 'default', projects: ['nope'], expectHash: 'h' } });
-  replies.push([409, { error: '目录已存在。' }]);
-  assert.deepEqual(await workstation.call('addWorkspace', { key, path: '/workspace/new', create: true }), { ok: false, error: '目录已存在。' });
+  replies.push([409, { error: '目录不存在。' }]);
+  assert.deepEqual(await workstation.call('addWorkspace', { key, path: '/workspace/new' }), { ok: false, error: '目录不存在。' });
+  assert.deepEqual(requests.at(-1), { method: 'POST', url: 'https://station.test/api/workspaces', body: { path: '/workspace/new' } });
   replies.push([409, { error: '仍有映射', profiles: ['default'] }]);
   assert.deepEqual(await workstation.call('removeWorkspace', { key, path: '/workspace/polyforge' }),
     { ok: true, value: { kind: 'mapped', error: '仍有映射', profiles: ['default'] } });
   assert.equal(requests.at(-1)?.url, 'https://station.test/api/workspaces?path=%2Fworkspace%2Fpolyforge');
   assert.equal(requests.at(-1)?.method, 'DELETE');
+
+  // Folder writes: a refusal changed nothing, any other failure leaves the outcome unknown.
+  replies.push([200, { path: '/workspace/a', parent: '/workspace', state: 'free', truncated: false, entries: [] }]);
+  assert.equal((await workstation.call('workspaceDirectories', { key, path: '/workspace/a', hidden: true })).ok, true);
+  assert.equal(requests.at(-1)?.url, 'https://station.test/api/workspaces/directories?path=%2Fworkspace%2Fa&hidden=1');
+  replies.push([200, { ok: true, path: '/workspace/b' }]);
+  assert.deepEqual(await workstation.call('renameWorkspaceFolder', { key, path: '/workspace/a', name: 'b' }), { ok: true, value: '/workspace/b' });
+  assert.deepEqual(requests.at(-1), { method: 'PATCH', url: 'https://station.test/api/workspaces/directories', body: { path: '/workspace/a', name: 'b' } });
+  assert.deepEqual(await workstation.call('renameWorkspaceFolder', { key, path: '/workspace/a', name: '../x' }),
+    { ok: false, error: '文件夹名称须为 1–64 个字符，不含斜杠或控制字符，也不能是 . 或 ..。' });
+  replies.push([409, { ok: false, outcome: 'refused', error: '目录不为空：只能删除空目录。' }]);
+  assert.deepEqual(await workstation.call('deleteWorkspaceFolder', { key, path: '/workspace/full' }),
+    { ok: false, error: '目录不为空：只能删除空目录。', refused: true });
+  assert.deepEqual(requests.at(-1), { method: 'DELETE', url: 'https://station.test/api/workspaces/directories?path=%2Fworkspace%2Ffull' });
+  replies.push([502, { error: 'bad gateway' }]);
+  assert.deepEqual(await workstation.call('createWorkspaceFolder', { key, path: '/workspace/c' }),
+    { ok: false, error: '无法确认目录操作是否完成，请刷新目录后核对。', outcomeUnknown: true });
+  assert.deepEqual(requests.at(-1)?.body, { path: '/workspace/c' });
 });

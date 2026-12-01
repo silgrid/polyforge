@@ -1,4 +1,4 @@
-// carries: v0.3.0/client/src/renderer/MemoryView.tsx, v0.3.0/client/src/renderer/memory-view.css, v0.3.0/client/src/renderer/App.tsx
+// carries: v0.3.0/client/src/renderer/MemoryView.tsx, v0.3.0/client/src/renderer/memory-view.css, v0.3.0/client/src/renderer/App.tsx, v0.3.0/client/src/renderer/ScopePicker.tsx, v0.3.0/client/src/renderer/ui/EmptyState.tsx
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -8,10 +8,10 @@ import { join, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { build, createServer } from 'vite';
-import type { ViteDevServer } from 'vite';
+import { build } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
+import { viteHarness } from './vite-harness.ts';
 
 const today = new Date().toISOString();
 const yesterday = new Date(Date.now() - 86_400_000).toISOString();
@@ -267,27 +267,32 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   noWorkspaces = true;
   const reads = memoryRequests.length;
   await memoryNav(page).click();
-  await expect(page.getByText('尚未添加工作空间。添加工作空间并为它配置 Cell·项目后即可查看。')).toBeVisible();
-  await expect(page.getByRole('button', { name: '设置 Polyforge', exact: true })).toBeVisible();
+  // No workspace yet: the memory and work pages show the same empty state, whose button opens the add-workspace dialog.
+  const memoryPage = page.getByRole('main', { name: '记忆', exact: true });
+  await expect(memoryPage.getByRole('heading', { name: '尚未添加工作空间', exact: true })).toBeVisible();
+  await expect(memoryPage.getByText('添加工作空间并为它配置 Cell·项目后即可查看。', { exact: true })).toBeVisible();
+  await memoryPage.getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  const workPage = page.getByRole('main', { name: '工作', exact: true });
+  await expect(workPage.getByRole('heading', { name: '尚未添加工作空间', exact: true })).toBeVisible();
+  await expect(workPage.getByText('添加工作空间并为它配置 Cell·项目后即可查看。', { exact: true })).toBeVisible();
+  await expect(workPage.getByRole('button', { name: '添加工作空间', exact: true })).toBeVisible();
   expect(memoryRequests).toHaveLength(reads);
 });
 
 // The harness owns the reference state App.tsx keeps per session, so the toggle contract is tested without the shell.
 test.describe('memory references and scope', () => {
-  let vite: ViteDevServer;
+  let vite: Awaited<ReturnType<typeof viteHarness>>;
   let harness: string;
   let requests: string[];
   let saved: Record<string, unknown>;
   let patches: unknown[];
   test.beforeAll(async ({}, testInfo) => {
-    // The dependency scan runs at startup, so the first page does not wait for a reload after it.
-    vite = await createServer({ configFile: false, cacheDir: join(testInfo.project.outputDir, 'memory-vite-cache'),
-      optimizeDeps: { entries: ['test/team-memory-fixture.tsx'] },
-      plugins: [react()], server: { host: '127.0.0.1', port: 0 }, logLevel: 'warn' });
-    await vite.listen();
-    const address = vite.httpServer?.address();
-    if (!address || typeof address === 'string') throw new Error('Missing harness port');
-    harness = `http://127.0.0.1:${address.port}/test/team-memory-fixture.html?view=memory`;
+    vite = await viteHarness('test/team-memory-fixture.tsx', join(testInfo.project.outputDir, 'memory-vite-cache'));
+    harness = `${vite.origin}/test/team-memory-fixture.html?view=memory`;
   });
   test.afterAll(async () => { await vite?.close(); });
   test.beforeEach(async ({ page }) => {

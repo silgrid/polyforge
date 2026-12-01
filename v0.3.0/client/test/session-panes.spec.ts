@@ -47,15 +47,18 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await message(upper).fill('右上 Claude 的草稿');
   await split(upper, '上下分屏');
   // A new session starts in a registered workspace: register one beside the seeds' and reread the sidebar.
-  expect((await page.request.post('/api/workspaces', { data: { path: '/fixture/third-pane', create: true } })).ok()).toBe(true);
+  expect((await page.request.post('/api/workspaces/directories', { data: { path: '/fixture/third-pane' } })).ok()).toBe(true);
+  expect((await page.request.post('/api/workspaces', { data: { path: '/fixture/third-pane' } })).ok()).toBe(true);
+  await page.locator('.shell-station-menu summary').click();
   await page.getByRole('button', { name: '刷新会话列表', exact: true }).click();
   await expect(sidebar(page).getByTitle('/fixture/third-pane', { exact: true })).toBeVisible();
+  // The lower pane is selected; a workspace's 「+」 opens the new tab there at once.
   await lower.getByRole('button', { name: '选择会话', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '新建会话', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '新建会话' }).getByLabel('工作空间')).toHaveValue('/fixture/work');
-  await page.getByRole('dialog', { name: '新建会话' }).getByLabel('工作空间').selectOption({ label: 'third-pane' });
-  await page.getByRole('button', { name: '创建', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await sidebar(page).getByRole('button', { name: '在 third-pane 新建会话', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect(lower).toHaveAttribute('data-session', 'fixture-1');
   await message(lower).fill('右下新会话的草稿');
   await expect(page.getByRole('complementary', { name: '工单', exact: true })).toBeVisible();
 

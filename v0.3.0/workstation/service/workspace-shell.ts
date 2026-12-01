@@ -198,6 +198,11 @@ export class WorkspaceShell {
 
   get busy(): boolean { return this.shells.size > 0; }
 
+  /** Whether a terminal of the session is open (for any login). */
+  serves(sessionId: string): boolean {
+    return [...this.shells.values()].some(shell => !shell.stopping && shell.sessionId === sessionId);
+  }
+
   private authorize(token: string): void {
     if (!this.active(token)) throw new HttpError(401, 'Workstation login required.');
     if (this.closing) throw new HttpError(503, 'Workstation is shutting down.');

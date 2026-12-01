@@ -45,7 +45,7 @@
   },
   "build": {
     "appId": "dev.polyforge.client",
-    "productName": "Polyforge Client",
+    "productName": "Polyforge",
     "directories": {
       "output": "release"
     },

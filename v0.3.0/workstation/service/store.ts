@@ -77,6 +77,9 @@ export function toolResultText(result: unknown): string | undefined {
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+// The names this store's mkdtempSync calls give their hidden directories: the prefix and six letters or digits.
+// stage() publishes a session from a staging directory; remove() empties a session through a trash directory.
+const leftoverNames = [['trash', /^\.removed-[A-Za-z0-9]{6}$/], ['staging', /^\.new-[A-Za-z0-9]{6}$/]] as const;
 export const isHarness = (value: unknown): value is Harness => value === 'pi' || value === 'claude';
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 
@@ -89,8 +92,21 @@ export class SessionStore {
     this.root = join(state, 'sessions');
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     if (realpathSync(this.root) !== this.root) throw new Error('Expected a private sessions directory.');
+    const leftovers = new Map(leftoverNames.map(([kind]) => [kind, { found: 0, failed: 0 }]));
     for (const entry of readdirSync(this.root, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !uuid.test(entry.name)) continue;
+      // Only real directories: a link is never followed, whatever its name.
+      if (!entry.isDirectory()) continue;
+      // A crash inside remove() leaves its trash directory behind, a crash between stage() and publish() (a fork
+      // copying its transcript, say) its staging directory. Neither is a session; the next start removes both.
+      const kind = leftoverNames.find(([, name]) => name.test(entry.name))?.[0];
+      if (kind) {
+        const count = leftovers.get(kind)!;
+        count.found++;
+        try { rmSync(join(this.root, entry.name), { recursive: true, force: true }); }
+        catch { count.failed++; }
+        continue;
+      }
+      if (!uuid.test(entry.name)) continue;
       const value = record(JSON.parse(readFileSync(join(this.root, entry.name, 'meta.json'), 'utf8')));
       if (!value || value.id !== entry.name || !isHarness(value.harness) || typeof value.cwd !== 'string' || !isAbsolute(value.cwd) ||
           typeof value.createdAt !== 'number' || typeof value.inFlight !== 'boolean' ||
@@ -101,6 +117,9 @@ export class SessionStore {
         throw new Error('Invalid station session metadata.');
       }
       this.sessions.set(entry.name, value as Session);
+    }
+    for (const [kind, { found, failed }] of leftovers) {
+      if (found) process.stdout.write(`Removed ${found - failed} of ${found} leftover session ${kind} directories.\n`);
     }
   }
 
@@ -153,6 +172,25 @@ export class SessionStore {
     writeFileSync(tmp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
     renameSync(tmp, join(dir, 'meta.json'));
     Object.assign(session, next);
+  }
+
+  /** A session nobody used: no message was sent to it and its history projection holds no row. */
+  unused(session: Session): boolean {
+    return session.firstMessage === undefined && !session.inFlight && session.contextUsage === undefined &&
+      this.historyBytes(session.id).length === 0;
+  }
+
+  /**
+   * Removes a session's directory; the caller checked that nothing uses it. The rename comes first, so the directory
+   * is either complete under its id or gone from the next start's scan (hidden names are skipped).
+   */
+  remove(id: string): void {
+    const trash = mkdtempSync(join(this.root, '.removed-'));
+    renameSync(join(this.root, id), join(trash, id));
+    this.sessions.delete(id);
+    this.prepared.delete(id);
+    try { rmSync(trash, { recursive: true, force: true }); }
+    catch { /* The next start removes the hidden leftover; the session is already gone. */ }
   }
 
   /** The session's last activity in epoch ms: the later mtime of its history and metadata, else its creation time. */

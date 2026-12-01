@@ -1,0 +1,32 @@
+/* A local workstation update in progress: a small surface centred under the toolbar, in the menu's radius and shadow
+   (desktop-surfaces.css), 12px text over a thin blue progress line. */
+.local-update-status {
+  position: fixed;
+  z-index: 20;
+  inset: calc(var(--shell-toolbar-height, 44px) + 8px) auto auto 50%;
+  display: grid;
+  gap: 5px;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 6px 10px 7px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-menu-shadow);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+.local-update-progress { display: block; height: 2px; border-radius: 1px; background: var(--line); overflow: hidden; }
+.local-update-progress::after {
+  display: block;
+  width: calc(var(--progress, 0) * 100%);
+  height: 100%;
+  background: var(--blue);
+  content: '';
+  transition: width .3s ease;
+}
+@media (prefers-reduced-motion: reduce) { .local-update-progress::after { transition: none; } }

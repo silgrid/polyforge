@@ -28,7 +28,6 @@
   border-radius: 5px;
   background: #232c39;
   color: #e2eaf7;
-  cursor: pointer;
 }
 
 .workspace-shell-controls button:hover { background: #303e52; }

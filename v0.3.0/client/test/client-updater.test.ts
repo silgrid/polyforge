@@ -43,13 +43,22 @@ test('the Mac client update channel is a packaged HTTPS releases.json URL', () =
   }
 });
 
-test('missing or invalid configuration and unsupported clients have no update channel', t => {
+test('missing or invalid configuration and unsupported clients have no update channel, and say so', t => {
   for (const f of [fixture(t, null), fixture(t, { feedUrl: 'http://example.com/releases.json' }), fixture(t, { feedUrl }, false)]) {
     assert.equal(f.controller.available, false);
     f.controller.check();
     assert.deepEqual(f.calls, []);
-    assert.deepEqual(f.notices, []);
+    assert.deepEqual(f.notices, ['此版本未配置自动更新']);
   }
+});
+
+test('a check with nothing newer says so natively', t => {
+  const f = fixture(t);
+  f.controller.check();
+  assert.equal(f.controller.busy, true);
+  f.native.emit('update-not-available');
+  assert.equal(f.controller.busy, false);
+  assert.deepEqual(f.notices, ['已是最新版本']);
 });
 
 test('one native check is in flight, and a deferred install reuses the download', async t => {
@@ -82,50 +91,12 @@ test('failed workstation cleanup keeps the native installer from quitting the cl
   assert.match(f.notices[0], /无法完成客户端更新/);
 });
 
-test('a check from the workstation page reports in the snapshot and waits for install', async t => {
+test('a failed check says so natively and leaves the next check free', t => {
   const f = fixture(t);
-  assert.deepEqual(f.controller.snapshot, { available: true, phase: 'idle' });
-  f.controller.check({ quiet: true });
-  assert.equal(f.controller.snapshot.phase, 'checking');
-  f.native.emit('update-not-available');
-  assert.deepEqual(f.controller.snapshot, { available: true, phase: 'idle', result: 'current' });
-
-  f.controller.check({ quiet: true });
-  f.native.emit('update-downloaded', {}, '', '0.3.1');
-  await settle();
-  assert.deepEqual(f.controller.snapshot, { available: true, phase: 'ready', latest: '0.3.1' });
-  f.controller.check({ quiet: true });
-  await settle();
-  assert.deepEqual(f.calls.filter(call => Array.isArray(call)), []);
-  f.accept();
-  f.controller.install();
-  await settle();
-  assert.equal(f.controller.installing, true);
-  assert.deepEqual(f.calls.slice(-3), [['confirm', '0.3.1'], 'cleanup', 'install']);
-  assert.deepEqual(f.notices, []);
-});
-
-test('a quiet check failure stays in the snapshot, a failed install still notifies', async t => {
-  const f = fixture(t);
-  f.controller.check({ quiet: true });
+  f.controller.check();
   f.native.emit('error', new Error('offline'));
-  assert.deepEqual(f.controller.snapshot, { available: true, phase: 'idle', result: 'failed' });
-  assert.deepEqual(f.notices, []);
-
-  f.controller.check({ quiet: true });
-  f.native.emit('update-downloaded', {}, '', '0.3.1');
-  f.accept();
-  f.failCleanup();
-  f.controller.install();
-  await settle();
-  assert.deepEqual(f.controller.snapshot, { available: true, phase: 'idle', result: 'failed' });
+  assert.equal(f.controller.busy, false);
   assert.match(f.notices[0], /无法完成客户端更新/);
-});
-
-test('without a feed the snapshot reports updates as unavailable', t => {
-  const f = fixture(t, null);
-  f.controller.check({ quiet: true });
-  f.controller.install();
-  assert.deepEqual(f.controller.snapshot, { available: false, phase: 'idle' });
-  assert.deepEqual(f.calls, []);
+  f.controller.check();
+  assert.deepEqual(f.calls.filter(call => call === 'check'), ['check', 'check']);
 });

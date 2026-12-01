@@ -1,14 +1,18 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { harnessLabel } from '../shared/contract.ts';
 import { ClaudeLogin } from './settings/ClaudeLogin.tsx';
-import { DiscardDraftDialog, SettingsFeedbackContext } from './settings/feedback.tsx';
+import { SettingsFeedbackContext } from './settings/feedback.tsx';
 import type { SettingsFeedback } from './settings/feedback.tsx';
-import { SettingsModels } from './settings/SettingsModels.tsx';
+import { harnesses, installationState, SettingsModels } from './settings/SettingsModels.tsx';
 import { SettingsPolyforge } from './settings/SettingsPolyforge.tsx';
+import type { PolyforgeTab } from './settings/SettingsPolyforge.tsx';
 import { SettingsTiers } from './settings/SettingsTiers.tsx';
 import { SettingsWorkstationAdd } from './settings/SettingsWorkstationAdd.tsx';
 import type { SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './settings/types.ts';
 import { hideRules, maxRecentDays, recentDays } from './session-filter.ts';
-import { Button, choices, Empty, Icon, PageHead, Row, SectionHead, Select, useSettingsAction } from './settings/ui.tsx';
+import { Button, choices, Empty, Icon, PageHead, Row, SectionHead, Select, Switch, useSettingsAction } from './settings/ui.tsx';
+import { useResolvedTheme } from './ui/theme.ts';
+import { installationLabels } from './useHarnessSetup.ts';
 import './settings-view.css';
 
 export type * from './settings/types.ts';
@@ -35,36 +39,19 @@ export function SettingsView(props: SettingsViewProps) {
 
 function SettingsDialog({ props }: { props: SettingsViewProps }) {
   const { initialPage = 'general', onClose, workstation } = props;
+  // The page's own root carries the theme in App; a fixture without App gets it from here.
+  const shownTheme = useResolvedTheme(props.preferences?.theme);
   const [page, setPage] = useState<Category>(initialPage === 'models' ? 'models' :
     initialPage === 'cells' || initialPage === 'workflow' || initialPage === 'workspaces' ? 'polyforge' : 'general');
   const [general, setGeneral] = useState<GeneralSection>(initialPage === 'workstation' ? 'workstation' : 'appearance');
-  const [polyTab, setPolyTab] = useState<'cells' | 'workflow'>(initialPage === 'workflow' ? 'workflow' : 'cells');
+  const [polyTab, setPolyTab] = useState<PolyforgeTab>(initialPage === 'workflow' || initialPage === 'workspaces' ? initialPage : 'cells');
   const [addingWorkstation, setAddingWorkstation] = useState(initialPage === 'workstation-add');
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const navigated = useRef(false);
   const [message, setMessage] = useState('');
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
-  // Each open draft's discard callback. Owners stay mounted while hidden, so a discard must reach them.
-  const discards = useRef(new Map<string, () => void>());
-  const [leaving, setLeaving] = useState<{ next: () => void }>();
-  const feedback = useMemo<SettingsFeedback>(() => ({
-    notify: setMessage,
-    setDraft: (owner, draft) => {
-      if (draft) discards.current.set(owner, draft.discard);
-      else discards.current.delete(owner);
-      setDrafts(previous => {
-        if (previous.get(owner) === draft?.note) return previous;
-        const next = new Map(previous);
-        if (draft) next.set(owner, draft.note);
-        else next.delete(owner);
-        return next;
-      });
-    },
-    confirmLeave: next => { if (discards.current.size) setLeaving({ next }); else next(); },
-  }), []);
-  const draftNote = [...drafts.values()].at(-1);
+  const feedback = useMemo<SettingsFeedback>(() => ({ notify: setMessage }), []);
   const stationScope = page === 'general' && general === 'workstation';
   const clientScope = page === 'account' || (page === 'general' && !stationScope);
   const workstationName = workstation ? (workstation.local && workstation.name !== '本机' ? `本机 · ${workstation.name}` : workstation.name) : '未连接工作站';
@@ -91,23 +78,22 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
 
   function navigate(next: Category) {
     if (next === page) return;
-    feedback.confirmLeave(() => {
-      navigated.current = true;
-      setPage(next);
-    });
+    navigated.current = true;
+    setPage(next);
   }
 
   function close() {
     if (addingWorkstation && initialPage !== 'workstation-add') setAddingWorkstation(false);
-    else feedback.confirmLeave(onClose);
+    else onClose();
   }
 
-  return <dialog className="pf-settings" data-view={addingWorkstation ? 'workstation-add' : page} data-theme={props.preferences?.theme}
+  return <dialog className="pf-settings" data-view={addingWorkstation ? 'workstation-add' : page} data-theme={shownTheme}
     ref={dialog} aria-labelledby={titleId} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
-    onCancel={event => { event.preventDefault(); close(); }}>
+    // React bubbles a nested dialog's cancel here; Escape in an edit dialog closes only that dialog.
+    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); close(); }}>
     <header className="pf-settings-head">
       <h2 id={titleId} tabIndex={-1} data-settings-focus>{!addingWorkstation && <Icon name="settings" />}{addingWorkstation ? '添加远程工作站' : 'Client App 设置'}</h2>
-      <Button icon="close" kind="icon" aria-label="关闭设置" onClick={close} />
+      <Button icon={<Icon name="close" />} kind="icon" size="small" aria-label="关闭设置" onClick={close} />
     </header>
     {addingWorkstation ? <SettingsWorkstationAdd props={props} onBack={close} /> : <>
       <div className="pf-settings-layout">
@@ -157,19 +143,29 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
       </div>
       <footer className="pf-settings-footer">
         <div className="pf-settings-footer-notes">
-          <p className="pf-settings-save-note">{draftNote}</p>
           <p className="pf-settings-feedback" role="status">{message}</p>
         </div>
         <Button kind="primary" onClick={close}>完成</Button>
       </footer>
     </>}
-    {leaving && <DiscardDraftDialog onKeep={() => setLeaving(undefined)} onDiscard={() => {
-      setLeaving(undefined);
-      // Owners clear their own marks as they drop the input, so the next edit registers again.
-      for (const discard of [...discards.current.values()]) discard();
-      leaving.next();
-    }} />}
   </dialog>;
+}
+
+/** Each Harness's install state on the current workstation, as the Harness page reads it. */
+function WorkstationHarnesses({ setup }: { setup: SettingsViewProps['harnessSetup'] }) {
+  return <section className="pf-settings-group" aria-label="Harness">
+    <SectionHead title="Harness" />
+    <dl className="pf-settings-info">{harnesses.map(harness => {
+      const { state, version } = installationState(setup, harness);
+      const tone = state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
+      return <Fragment key={harness}>
+        <dt>{harnessLabel(harness)}</dt>
+        <dd><span className="pf-settings-badge" data-tone={tone}>{state ? installationLabels[state] : setup?.loading ? '正在检查…' : '未知'}
+          {state === 'ready' && version ? ` · ${version}` : ''}</span></dd>
+      </Fragment>;
+    })}</dl>
+    {setup?.readError && <p className="pf-settings-error" role="alert">无法检查 Harness 安装状态。{setup.readError}</p>}
+  </section>;
 }
 
 const px = (values: readonly string[]) => values.map(value => ({ value, label: `${value} px` }));
@@ -187,8 +183,8 @@ function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter
       <textarea rows={4} value={rules} spellCheck={false} disabled={!onChange} placeholder="例如 Execute the pinned skill entry"
         onChange={event => { setRules(event.target.value); onChange?.({ hideRules: hideRules(event.target.value.split('\n')) }); }} />
     </label>
-    <Row label="显示已过滤的会话" description="仍列出被隐藏规则命中的会话。"><input className="pf-settings-switch" type="checkbox" role="switch"
-      checked={filter.showFiltered} disabled={!onChange} onChange={event => onChange?.({ showFiltered: event.target.checked })} /></Row>
+    <Row label="显示已过滤的会话" description="仍列出被隐藏规则命中的会话。"><Switch checked={filter.showFiltered}
+      onChange={onChange && (showFiltered => onChange({ showFiltered }))} /></Row>
     <Row label="只显示最近 N 天" description={`按会话最近活动时间，0 表示全部，范围 0–${maxRecentDays}。正在使用的会话始终列出。`}>
       <input className="pf-settings-days" type="number" min={0} max={maxRecentDays} step={1} value={days} disabled={!onChange}
         aria-invalid={!daysValid || undefined} onChange={event => {
@@ -202,21 +198,23 @@ function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter
 }
 const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '平铺']]);
 const shortcuts = choices([['enter', 'Enter'], ['modifier', 'Ctrl / ⌘ + Enter']]);
+const themeChoices = [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const;
 
 function General({ props, section, onAddWorkstation }: { props: SettingsViewProps; section: GeneralSection; onAddWorkstation: () => void }) {
   const { preferences: prefs, onChangePreferences, onOpenOnboarding, workstation } = props;
   const action = useSettingsAction();
-  const change = onChangePreferences && !action.pending ? (patch: Partial<SettingsPreferences>) => void action.run(() => onChangePreferences(patch)) : undefined;
+  // Controls stay enabled while a change saves, so a switch keeps keyboard focus; run drops a second change meanwhile.
+  const change = onChangePreferences && ((patch: Partial<SettingsPreferences>) => void action.run(() => onChangePreferences(patch)));
   const display = section === 'appearance' || section === 'preferences';
   return <>
     {section === 'appearance' && <>
       <fieldset className="pf-settings-theme-options" disabled={!change}>
         <legend>主题</legend>
-        {(['light', 'dark'] as const).map(theme => <label key={theme}>
+        {themeChoices.map(([theme, label]) => <label key={theme}>
           <input className="pf-settings-sr" type="radio" name="pf-settings-theme" checked={prefs?.theme === theme}
             onChange={() => change?.({ theme })} />
           <span className="pf-settings-theme-swatch" data-swatch={theme} aria-hidden="true"><span><i /><i /><i /></span></span>
-          <span>{theme === 'light' ? '浅色' : '深色'}</span>
+          <span>{label}</span>
         </label>)}
       </fieldset>
       <section className="pf-settings-group">
@@ -234,33 +232,35 @@ function General({ props, section, onAddWorkstation }: { props: SettingsViewProp
       <Row label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。"><Select value={prefs?.paneMinWidth} options={px(['280', '320', '380', '440', '640'])}
         onChange={change && prefs?.paneMinWidth !== undefined ? value => change({ paneMinWidth: value as SettingsPreferences['paneMinWidth'] }) : undefined} /></Row>
       <section className="pf-settings-group"><SectionHead title="侧栏" />
-        <Row label="紧凑列表" description="缩减列表行高，在同一屏显示更多内容。"><input className="pf-settings-switch" type="checkbox" role="switch"
-          checked={prefs?.compact ?? false} disabled={!change || prefs?.compact === undefined} onChange={event => change?.({ compact: event.target.checked })} /></Row>
+        <Row label="紧凑列表" description="缩减列表行高，在同一屏显示更多内容。"><Switch checked={prefs?.compact ?? false}
+          onChange={change && prefs?.compact !== undefined ? compact => change({ compact }) : undefined} /></Row>
         {props.sessionFilter && <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />}
       </section>
       <section className="pf-settings-group"><SectionHead title="通知" />
-        <Row label="接收权限与工单问题提醒"><input className="pf-settings-switch" type="checkbox" role="switch" checked={prefs?.notifications ?? false}
-          disabled={!change || prefs?.notifications === undefined} onChange={event => change?.({ notifications: event.target.checked })} /></Row>
+        <Row label="接收权限与工单问题提醒"><Switch checked={prefs?.notifications ?? false}
+          onChange={change && prefs?.notifications !== undefined ? notifications => change({ notifications }) : undefined} /></Row>
       </section>
     </>}
     {section === 'workstation' && <>
-      <PageHead title={workstation?.name ?? '当前工作站'} description="连接与运行环境" actions={<>
-        {workstation?.connected && props.onRefreshSettings && <Button icon="refresh" disabled={action.pending} onClick={() => void action.run(() => props.onRefreshSettings?.())}>刷新配置</Button>}
+      <PageHead title={workstation?.name ?? '当前工作站'} actions={<>
+        {workstation?.connected && props.onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={action.pending} onClick={() => void action.run(() => props.onRefreshSettings?.())}>刷新配置</Button>}
         {workstation?.connected && props.onDisconnectWorkstation && <Button disabled={action.pending} onClick={() => void action.run(() => props.onDisconnectWorkstation?.())}>断开连接</Button>}
-        <Button icon="plus" onClick={onAddWorkstation}>{props.allowWorkstationAddressChange === false ? '连接工作站' : '添加远程工作站'}</Button>
+        <Button icon={<Icon name="plus" />} onClick={onAddWorkstation}>{props.allowWorkstationAddressChange === false ? '连接工作站' : '添加远程工作站'}</Button>
       </>} />
-      {workstation ? <dl className="pf-settings-info">
-        <dt>工作站地址</dt><dd><code>{workstation.address}</code></dd>
-        <dt>连接状态</dt><dd>{workstation.connected ? '已连接' : '未连接'}</dd>
-        <dt>工作站 Bundle 版本</dt><dd><code>{props.bundleVersion ?? '未知'}</code></dd>
-        <dt>工作站 pf 版本</dt><dd><code>{props.workstationVersion ?? '未知'}</code></dd>
-        <dt>Claude Code 运行时</dt><dd>{workstation.claude === 'available' ? '可用' : workstation.claude === 'unavailable' ? '不可用' : '未知'}</dd>
-      </dl> : <Empty>当前未连接工作站。</Empty>}
+      <section className="pf-settings-group" aria-label="连接与运行环境">
+        <SectionHead title="连接与运行环境" />
+        {workstation ? <dl className="pf-settings-info">
+          <dt>工作站地址</dt><dd><code>{workstation.address}</code></dd>
+          <dt>连接状态</dt><dd>{workstation.connected ? '已连接' : '未连接'}</dd>
+          <dt>工作站版本</dt><dd><code>{props.bundleVersion ?? '未知'}</code></dd>
+        </dl> : <Empty>当前未连接工作站。</Empty>}
+      </section>
+      {workstation && <WorkstationHarnesses setup={props.harnessSetup} />}
     </>}
     {section === 'onboarding' && <>
       <SectionHead title="入门与演示" />
       <div className="pf-settings-row"><span>首次使用<small>从连接工作站到打开第一个会话。</small></span>
-        <Button icon="arrow" disabled={!onOpenOnboarding || action.pending}
+        <Button icon={<Icon name="arrow" />} disabled={!onOpenOnboarding || action.pending}
           onClick={() => onOpenOnboarding && void action.run(() => onOpenOnboarding())}>打开引导</Button>
       </div>
       {!onOpenOnboarding && <Empty>入门引导尚未接入。</Empty>}

@@ -3,7 +3,12 @@
   margin: 0;
   padding: 4px 8px 8px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 5px;
+}
+
+.fork-anchors legend {
+  padding-inline: 4px;
+  font-size: 12px;
 }
 
 .fork-anchors > div {
@@ -11,17 +16,18 @@
   overflow: auto;
 }
 
-.settings-form .fork-anchors label {
+.fork-anchors label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 8px;
   padding: 6px;
+  border-radius: 4px;
   font-weight: 400;
 }
 
 .fork-anchors label:has(:checked) {
-  background: var(--tint);
+  background: var(--blue-bg);
 }
 
 .fork-anchors small {

@@ -67,12 +67,18 @@ async function fixture(t: TestContext, world: Record<string, unknown> = {}) {
 }
 
 const q = encodeURIComponent;
+/** Makes a folder and registers it, as the add dialog does (its folder first, then POST /api/workspaces). */
+async function addNew(call: (method: string, path: string, body?: unknown) => Promise<Reply>, path: string) {
+  await mkdir(path);
+  return call('POST', '/api/workspaces', { path });
+}
 
-test('adding a new folder creates it, registers it 0600 and runs the unmapped first init in that folder', async t => {
+test('a folder made by the directories route registers 0600 and runs the unmapped first init in that folder', async t => {
   const f = await fixture(t);
   const { call } = await f.start();
   const path = join(f.root, 'proj');
-  const reply = await call('POST', '/api/workspaces', { path, create: true });
+  assert.equal((await call('POST', '/api/workspaces/directories', { path })).status, 200);
+  const reply = await call('POST', '/api/workspaces', { path });
   assert.equal(reply.status, 200, JSON.stringify(reply.body));
   assert.deepEqual(reply.body, {
     workspace: { path, name: 'proj', bindings: [] },
@@ -106,7 +112,7 @@ test('registering a directory pf already maps initializes it once per mapping Ce
     [['default', 'serving'], ['alpha', 'serving'], ['beta', 'degraded'], ['gamma', 'invalid']]);
   assert.equal(before.body.cells[3].configHash, null);
   await f.resetCalls();
-  const reply = await call('POST', '/api/workspaces', { path, create: false });
+  const reply = await call('POST', '/api/workspaces', { path });
   assert.equal(reply.status, 200, JSON.stringify(reply.body));
   assert.deepEqual(reply.body.workspace.bindings, [{ profile: 'alpha', projects: ['x'] }, { profile: 'beta', projects: ['y', 'z'] }]);
   assert.deepEqual(reply.body.init.map((row: { profile: string; memoryPolicy: string }) => [row.profile, row.memoryPolicy]),
@@ -128,25 +134,29 @@ test('symlinks, the root, paths outside it, nesting and existence conflicts are 
   await f.world(world => { world.mappings = { default: { [mapped]: 'alpha' } }; });
   const { call } = await f.start();
   const registered = join(f.root, 'registered');
-  assert.equal((await call('POST', '/api/workspaces', { path: registered, create: true })).status, 200);
+  assert.equal((await addNew(call, registered)).status, 200);
+  await mkdir(join(registered, 'sub'));
+  await writeFile(join(f.root, 'file.txt'), '');
   await f.resetCalls();
   const refusals: [unknown, number][] = [
-    [{ path: f.root, create: false }, 403],
-    [{ path: join(f.outside, 'x'), create: true }, 403],
-    [{ path: f.outside, create: false }, 403],
-    [{ path: join(f.root, 'link'), create: false }, 403],
-    [{ path: join(f.root, 'link', 'sub'), create: true }, 403],
-    [{ path: join(registered, 'sub'), create: true }, 409],
-    [{ path: join(mapped, 'inner'), create: false }, 409],
-    [{ path: registered, create: false }, 409],
-    [{ path: join(f.root, 'existing'), create: true }, 409],
-    [{ path: join(f.root, 'missing'), create: false }, 409],
-    [{ path: join(f.root, 'missing-parent', 'x'), create: true }, 409],
-    [{ path: join(f.root, 'n'.repeat(65)), create: true }, 400],
-    [{ path: join(f.root, 'quote"d'), create: true }, 400],
-    [{ path: `${f.root}/a/../b`, create: true }, 400],
-    [{ path: join(f.root, 'extra'), create: true, name: 'x' }, 400],
-    [{ path: 'relative', create: true }, 400],
+    [{ path: f.root }, 403],
+    [{ path: join(f.outside, 'x') }, 403],
+    [{ path: f.outside }, 403],
+    [{ path: join(f.root, 'link') }, 403],
+    [{ path: join(f.root, 'link', 'sub') }, 403],
+    [{ path: join(registered, 'sub') }, 409],
+    [{ path: join(mapped, 'inner') }, 409],
+    [{ path: registered }, 409],
+    [{ path: join(f.root, 'missing') }, 409],
+    [{ path: join(f.root, 'missing-parent', 'x') }, 409],
+    [{ path: join(f.root, 'file.txt') }, 409],
+    [{ path: join(f.root, 'n'.repeat(65)) }, 400],
+    [{ path: join(f.root, 'quote"d') }, 400],
+    [{ path: `${f.root}/a/../b` }, 400],
+    [{ path: join(f.root, 'existing'), name: 'x' }, 400],
+    // The old shape: a new folder is made by the directories route, never by this one.
+    [{ path: join(f.root, 'existing'), create: false }, 400],
+    [{ path: 'relative' }, 400],
   ];
   for (const [body, status] of refusals) {
     const reply = await call('POST', '/api/workspaces', body);
@@ -154,8 +164,8 @@ test('symlinks, the root, paths outside it, nesting and existence conflicts are 
   }
   // A registered workspace's ancestor would nest it.
   await mkdir(join(f.root, 'outer'));
-  assert.equal((await call('POST', '/api/workspaces', { path: join(f.root, 'outer', 'inner'), create: true })).status, 200);
-  assert.equal((await call('POST', '/api/workspaces', { path: join(f.root, 'outer'), create: false })).status, 409);
+  assert.equal((await addNew(call, join(f.root, 'outer', 'inner'))).status, 200);
+  assert.equal((await call('POST', '/api/workspaces', { path: join(f.root, 'outer') })).status, 409);
   assert.deepEqual((await f.registry()).workspaces.map((row: { path: string }) => row.path), [registered, join(f.root, 'outer', 'inner')]);
   assert.equal((await f.calls()).filter(row => row.argv.includes('init')).length, 1);
   assert.equal(existsSync(join(target, 'sub')), false);
@@ -165,7 +175,7 @@ test('a failed init keeps the registration and returns pf\'s own text', async t 
   const f = await fixture(t, { initFails: true });
   const { call } = await f.start();
   const path = join(f.root, 'proj');
-  const reply = await call('POST', '/api/workspaces', { path, create: true });
+  const reply = await addNew(call, path);
   assert.equal(reply.status, 200);
   assert.deepEqual(reply.body.init, [{ ok: false, profile: null, error: `CORE-500: init: ${path} refused by fixture` }]);
   assert.deepEqual((await call('GET', '/api/workspaces')).body.workspaces, [{ path, name: 'proj', bindings: [] }]);
@@ -183,7 +193,7 @@ test('binding checks every project, writes with the expected hash, then initiali
   await f.world(world => { world.mappings = { default: { [join(f.root, 'elsewhere')]: 'alpha' } }; });
   const { call } = await f.start();
   const path = join(f.root, 'proj');
-  assert.equal((await call('POST', '/api/workspaces', { path, create: true })).status, 200);
+  assert.equal((await addNew(call, path)).status, 200);
   const hash = (await call('GET', '/api/workspaces')).body.cells[0].configHash as string;
   assert.match(hash, /^[a-f0-9]{64}$/);
   const section = `[workspace."${path}"]`;
@@ -258,7 +268,7 @@ test('a workspace a Cell still maps cannot be removed until its projects are cle
   await f.world(world => { world.mappings = { default: { [join(f.root, 'elsewhere')]: 'beta' } }; });
   const { call } = await f.start();
   const path = join(f.root, 'proj');
-  await call('POST', '/api/workspaces', { path, create: true });
+  await addNew(call, path);
   const hash = (await call('GET', '/api/workspaces')).body.cells[0].configHash;
   await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: ['alpha'], expectHash: hash });
   const refused = await call('DELETE', `/api/workspaces?path=${q(path)}`);
@@ -280,7 +290,7 @@ test('rename and reorder persist across a restart; a damaged registry reads 503 
   const first = await f.start();
   const a = join(f.root, 'a');
   const b = join(f.root, 'b');
-  for (const path of [a, b]) assert.equal((await first.call('POST', '/api/workspaces', { path, create: true })).status, 200);
+  for (const path of [a, b]) assert.equal((await addNew(first.call, path)).status, 200);
   assert.equal((await first.call('PATCH', '/api/workspaces', { path: a, name: 'Alpha 项目' })).status, 200);
   const reordered = await first.call('PATCH', '/api/workspaces', { order: [b, a] });
   assert.deepEqual(reordered.body.workspaces.map((row: { name: string }) => row.name), ['b', 'Alpha 项目']);
@@ -301,7 +311,7 @@ test('rename and reorder persist across a restart; a damaged registry reads 503 
   assert.equal(damaged.service.registered(), undefined);
   await assert.rejects(damaged.service.scope.pairs(), (error: HttpError) => error.status === 503);
   const c = join(f.root, 'c');
-  assert.equal((await damaged.call('POST', '/api/workspaces', { path: c, create: true })).status, 200);
+  assert.equal((await addNew(damaged.call, c)).status, 200);
   assert.deepEqual((await damaged.call('GET', '/api/workspaces')).body.workspaces.map((row: { path: string }) => row.path), [c]);
   assert.equal((await readdir(f.state)).filter(name => name.startsWith('workspaces.json.damaged-')).length, 1);
 });
@@ -330,7 +340,7 @@ test('narrowing the projects drops the memory_policy tables of the dropped proje
     world.policy = { default: { [path]: { default: ['record', 'skip'], beta: ['record'] } } };
   });
   const { call } = await f.start();
-  assert.equal((await call('POST', '/api/workspaces', { path, create: false })).status, 200);
+  assert.equal((await call('POST', '/api/workspaces', { path })).status, 200);
   const hash = (await call('GET', '/api/workspaces')).body.cells[0].configHash;
   await f.resetCalls();
   const narrowed = await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: ['alpha'], expectHash: hash });
@@ -347,7 +357,7 @@ test('clearing a Cell\'s only workspace is refused before any write, names the C
   const f = await fixture(t, { cells: [{ profile: 'default', state: 'serving' }, { profile: 'alpha', state: 'serving' }] });
   const { call } = await f.start();
   const path = join(f.root, 'proj');
-  await call('POST', '/api/workspaces', { path, create: true });
+  await addNew(call, path);
   const hash = (await call('GET', '/api/workspaces')).body.cells[0].configHash;
   await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: ['alpha'], expectHash: hash });
   const current = (await call('GET', '/api/workspaces')).body.cells[0].configHash;
@@ -374,7 +384,7 @@ test('a Cell whose config cannot be read is marked unreadable: its mappings are 
   const f = await fixture(t, { cells: [{ profile: 'default', state: 'serving' }, { profile: 'beta', state: 'degraded' }] });
   const { call } = await f.start();
   const path = join(f.root, 'proj');
-  await call('POST', '/api/workspaces', { path, create: true });
+  await addNew(call, path);
   await f.world(world => { world.configListFails = ['beta']; });
   const { body: index } = await call('GET', '/api/workspaces');
   assert.deepEqual(index.cells.map((cell: Record<string, unknown>) => [cell.profile, cell.configHash === null, cell.unreadable]),
@@ -394,7 +404,7 @@ test('the index is shared for 10 s, re-read after own pf writes, and degrades wh
   const f = await fixture(t);
   const { call, service } = await f.start();
   const path = join(f.root, 'proj');
-  await call('POST', '/api/workspaces', { path, create: true });
+  await addNew(call, path);
   await f.resetCalls();
   await call('GET', '/api/workspaces');
   await call('GET', '/api/workspaces');
@@ -429,22 +439,177 @@ test('directory browsing labels entries and refuses symlinks, missing paths and 
   await symlink(join(f.root, 'free'), join(f.root, 'link'));
   await f.world(world => { world.mappings = { default: { [mapped]: 'alpha', [join(f.root, 'parent', 'child')]: 'beta' } }; });
   const { call } = await f.start();
-  await call('POST', '/api/workspaces', { path: join(f.root, 'a'), create: false });
+  await call('POST', '/api/workspaces', { path: join(f.root, 'a') });
   const top = await call('GET', '/api/workspaces/directories');
   assert.equal(top.status, 200, JSON.stringify(top.body));
-  assert.deepEqual(top.body, { path: f.root, parent: null, truncated: false, entries: [
+  assert.deepEqual(top.body, { path: f.root, parent: null, state: 'contains', truncated: false, entries: [
     { name: 'a', path: join(f.root, 'a'), state: 'workspace' },
     { name: 'free', path: join(f.root, 'free'), state: 'free' },
     { name: 'mapped', path: mapped, state: 'free' },
-    { name: 'parent', path: join(f.root, 'parent'), state: 'inside' },
+    { name: 'parent', path: join(f.root, 'parent'), state: 'contains' },
   ] });
   const inner = await call('GET', `/api/workspaces/directories?path=${q(join(f.root, 'a'))}`);
-  assert.deepEqual(inner.body, { path: join(f.root, 'a'), parent: f.root, truncated: false,
+  assert.deepEqual(inner.body, { path: join(f.root, 'a'), parent: f.root, state: 'workspace', truncated: false,
     entries: [{ name: 'inner', path: join(f.root, 'a', 'inner'), state: 'inside' }] });
   assert.equal((await call('GET', `/api/workspaces/directories?path=${q(join(mapped))}`)).body.entries[0].state, 'inside');
+  assert.equal((await call('GET', `/api/workspaces/directories?path=${q(join(f.root, 'free'))}`)).body.state, 'free');
+  // Dot directories only on request; any other query is refused.
+  const hidden = await call('GET', `/api/workspaces/directories?path=${q(f.root)}&hidden=1`);
+  assert.deepEqual(hidden.body.entries.map((entry: { name: string }) => entry.name), ['.hidden', 'a', 'free', 'mapped', 'parent']);
+  for (const query of ['hidden=0', 'hidden=1&hidden=1', 'other=1']) {
+    assert.equal((await call('GET', `/api/workspaces/directories?${query}`)).status, 400, query);
+  }
   assert.equal((await call('GET', `/api/workspaces/directories?path=${q(join(f.root, 'link'))}`)).status, 403);
   assert.equal((await call('GET', `/api/workspaces/directories?path=${q(f.outside)}`)).status, 403);
   assert.equal((await call('GET', `/api/workspaces/directories?path=${q(join(f.root, 'missing'))}`)).status, 404);
   assert.equal((await call('GET', '/api/workspaces/directories?path=relative')).status, 400);
-  assert.equal((await call('POST', '/api/workspaces/directories', {})).status, 405);
+  assert.equal((await call('PUT', '/api/workspaces/directories', {})).status, 405);
+});
+
+test('removing a Cell\'s only workspace names that Cell up front; another mapping keeps the plain refusal', async t => {
+  const f = await fixture(t);
+  const { call } = await f.start();
+  const path = join(f.root, 'proj');
+  await addNew(call, path);
+  const hash = (await call('GET', '/api/workspaces')).body.cells[0].configHash;
+  assert.equal((await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: ['alpha'], expectHash: hash })).status, 200);
+  const only = await call('DELETE', `/api/workspaces?path=${q(path)}`);
+  assert.equal(only.status, 409);
+  assert.deepEqual(only.body, { error: '这是 Cell default 唯一的工作空间：请先给 Cell default 绑定其他工作空间（默认 Cell 不能移除）。', profiles: ['default'] });
+  await f.world(world => { world.mappings.default[join(f.root, 'elsewhere')] = 'beta'; });
+  const mapped = await call('DELETE', `/api/workspaces?path=${q(path)}`);
+  assert.deepEqual(mapped.body, { error: '该工作空间仍有 Cell 映射，请先清空其项目配置。', profiles: ['default'] });
+  assert.equal((await f.registry()).workspaces.length, 1);
+});
+
+test('creating a folder makes one 0750 directory below the root and registers nothing; a refusal says nothing changed', async t => {
+  const f = await fixture(t);
+  await mkdir(join(f.root, 'real'));
+  await symlink(join(f.root, 'real'), join(f.root, 'link'));
+  await writeFile(join(f.root, 'file.txt'), 'x');
+  const { call } = await f.start();
+  const path = join(f.root, 'real', 'new');
+  assert.deepEqual(await call('POST', '/api/workspaces/directories', { path }), { status: 200, body: { ok: true, path } });
+  assert.equal((await stat(path)).mode & 0o777, 0o750);
+  assert.deepEqual((await call('GET', '/api/workspaces')).body.workspaces, []);
+  assert.equal((await f.calls()).some(row => row.argv.includes('init')), false);
+  const refusals: [unknown, number][] = [
+    [{ path }, 409],
+    [{ path: join(f.root, 'file.txt') }, 409],
+    [{ path: f.root }, 403],
+    [{ path: join(f.outside, 'x') }, 403],
+    [{ path: join(f.root, 'link', 'x') }, 403],
+    [{ path: join(f.root, 'missing', 'x') }, 409],
+    [{ path: join(f.root, 'n'.repeat(65)) }, 400],
+    [{ path: join(f.root, 'quote"d') }, 400],
+    [{ path: `${f.root}/a/../b` }, 400],
+    [{ path: 'relative' }, 400],
+    [{ path: join(f.root, 'x'), create: true }, 400],
+  ];
+  for (const [body, status] of refusals) {
+    const reply = await call('POST', '/api/workspaces/directories', body);
+    assert.equal(reply.status, status, `${JSON.stringify(body)} → ${JSON.stringify(reply.body)}`);
+    assert.equal(reply.body.ok, false);
+    assert.equal(reply.body.outcome, 'refused');
+  }
+  assert.equal((await call('POST', '/api/workspaces/directories?path=x', { path: join(f.root, 'q') })).status, 400);
+  assert.equal(existsSync(join(f.outside, 'x')), false);
+  assert.equal(existsSync(join(f.root, 'real', 'x')), false);
+  assert.equal(existsSync(join(f.root, 'q')), false);
+});
+
+test('renaming refuses a workspace, a folder inside or holding one, pf mappings, symlinks and a taken name', async t => {
+  const f = await fixture(t);
+  for (const dir of ['free', 'taken', 'ws', 'ws/sub', 'outer', 'outer/ws2', 'mapped', 'holder', 'holder/m', 'real']) await mkdir(join(f.root, dir));
+  await writeFile(join(f.root, 'file.txt'), 'x');
+  await symlink(join(f.root, 'real'), join(f.root, 'link'));
+  await f.world(world => {
+    world.mappings = { default: { [join(f.root, 'mapped')]: 'alpha', [join(f.root, 'holder', 'm')]: 'beta', [join(f.root, 'gone')]: 'beta' } };
+  });
+  const { call } = await f.start();
+  for (const path of [join(f.root, 'ws'), join(f.root, 'outer', 'ws2')]) {
+    assert.equal((await call('POST', '/api/workspaces', { path })).status, 200);
+  }
+  const rename = (path: string, name: string) => call('PATCH', '/api/workspaces/directories', { path, name });
+  const refusals: [string, string, number, RegExp?][] = [
+    [join(f.root, 'ws'), 'renamed', 409, /已登记的工作空间/],
+    [join(f.root, 'ws', 'sub'), 'renamed', 409, /位于工作空间内/],
+    [join(f.root, 'outer'), 'renamed', 409, /包含工作空间/],
+    [join(f.root, 'mapped'), 'renamed', 409, /pf 映射/],
+    [join(f.root, 'holder'), 'renamed', 409, /pf 映射/],
+    // The new name is a path pf maps.
+    [join(f.root, 'free'), 'gone', 409, /pf 映射/],
+    // rename(2) would replace an empty directory.
+    [join(f.root, 'free'), 'taken', 409, /同名/],
+    [join(f.root, 'free'), 'file.txt', 409, /同名/],
+    [join(f.root, 'link'), 'renamed', 403, /符号链接/],
+    [join(f.root, 'link', 'x'), 'renamed', 403, /符号链接/],
+    [join(f.root, 'file.txt'), 'renamed', 409],
+    [join(f.root, 'missing'), 'renamed', 404],
+    [f.outside, 'renamed', 403],
+    [f.root, 'renamed', 403],
+    [join(f.root, 'free'), 'a/b', 400],
+    [join(f.root, 'free'), '..', 400],
+    [join(f.root, 'free'), 'free', 400],
+    [join(f.root, 'free'), 'quote"d', 400],
+  ];
+  for (const [path, name, status, message] of refusals) {
+    const reply = await rename(path, name);
+    assert.equal(reply.status, status, `${path} → ${name}: ${JSON.stringify(reply.body)}`);
+    assert.equal(reply.body.outcome, 'refused');
+    if (message) assert.match(reply.body.error, message);
+  }
+  for (const dir of ['free', 'taken', 'ws', 'outer', 'mapped', 'real', 'link']) assert.ok(existsSync(join(f.root, dir)), dir);
+  assert.equal((await call('PATCH', '/api/workspaces/directories', { path: join(f.root, 'free') })).status, 400);
+
+  const target = join(f.root, '新名字');
+  assert.deepEqual(await rename(join(f.root, 'free'), '新名字'), { status: 200, body: { ok: true, path: target } });
+  assert.ok(existsSync(target) && !existsSync(join(f.root, 'free')));
+  // Mappings pf cannot show might key the folder: refused until pf can be read again.
+  await f.world(world => { world.configListFails = ['default']; });
+  const unreadable = await rename(target, 'again');
+  assert.equal(unreadable.status, 409);
+  assert.deepEqual(unreadable.body.unreadable, ['default']);
+  await f.world(world => { world.configListFails = []; world.cellListFails = true; });
+  assert.equal((await rename(target, 'again')).status, 503);
+  assert.ok(existsSync(target));
+});
+
+test('deleting takes only an empty folder no workspace or pf mapping keys; a symlink is never followed', async t => {
+  const f = await fixture(t);
+  for (const dir of ['empty', 'full', 'ws', 'ws/sub', 'outer', 'outer/ws2', 'mapped', 'real', 'real/keep']) await mkdir(join(f.root, dir));
+  await writeFile(join(f.root, 'full', '.keep'), 'x');
+  await symlink(join(f.root, 'real'), join(f.root, 'link'));
+  await f.world(world => { world.mappings = { default: { [join(f.root, 'mapped')]: 'alpha' } }; });
+  const { call } = await f.start();
+  for (const path of [join(f.root, 'ws'), join(f.root, 'outer', 'ws2')]) {
+    assert.equal((await call('POST', '/api/workspaces', { path })).status, 200);
+  }
+  const remove = (path: string) => call('DELETE', `/api/workspaces/directories?path=${q(path)}`);
+  const refusals: [string, number, RegExp?][] = [
+    [join(f.root, 'full'), 409, /只能删除空目录/],
+    [join(f.root, 'ws'), 409, /已登记的工作空间/],
+    [join(f.root, 'ws', 'sub'), 409, /位于工作空间内/],
+    [join(f.root, 'outer'), 409, /包含工作空间/],
+    [join(f.root, 'mapped'), 409, /pf 映射/],
+    [join(f.root, 'link'), 403, /符号链接/],
+    [join(f.root, 'link', 'keep'), 403, /符号链接/],
+    [join(f.root, 'missing'), 404],
+    [f.root, 403],
+    [f.outside, 403],
+  ];
+  for (const [path, status, message] of refusals) {
+    const reply = await remove(path);
+    assert.equal(reply.status, status, `${path}: ${JSON.stringify(reply.body)}`);
+    assert.equal(reply.body.outcome, 'refused');
+    if (message) assert.match(reply.body.error, message);
+  }
+  for (const dir of ['full', 'full/.keep', 'ws/sub', 'outer', 'mapped', 'real/keep', 'link']) assert.ok(existsSync(join(f.root, dir)), dir);
+  assert.ok(existsSync(f.outside));
+  assert.equal((await call('DELETE', '/api/workspaces/directories')).status, 400);
+  assert.equal((await call('DELETE', `/api/workspaces/directories?path=${q(join(f.root, 'empty'))}&path=${q(join(f.root, 'full'))}`)).status, 400);
+
+  assert.deepEqual(await remove(join(f.root, 'empty')), { status: 200, body: { ok: true, path: join(f.root, 'empty') } });
+  assert.equal(existsSync(join(f.root, 'empty')), false);
+  assert.equal((await f.registry()).workspaces.length, 2);
 });

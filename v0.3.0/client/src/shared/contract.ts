@@ -31,8 +31,10 @@ export type Session = {
  */
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; defaultCwd?: string; stationIssue?: string };
 // Workspace registration (GET/POST/PATCH/DELETE /api/workspaces…); the shared shapes are in ./workspaces.ts.
-export type WorkspaceDirectory = { name: string; path: string; state: 'free' | 'workspace' | 'inside' | 'readonly' };
-export type WorkspaceDirectories = { path: string; parent: string | null; entries: WorkspaceDirectory[]; truncated: boolean };
+/** `inside`: within a workspace or pf mapping; `contains`: holds one. Only a `free` directory can be added, renamed or deleted. */
+export type WorkspaceDirectory = { name: string; path: string; state: 'free' | 'workspace' | 'inside' | 'contains' | 'readonly' };
+/** One listed directory: `state` is its own, `parent` null at the workstation root. */
+export type WorkspaceDirectories = { path: string; parent: string | null; state: WorkspaceDirectory['state']; entries: WorkspaceDirectory[]; truncated: boolean };
 export type WorkspaceAdded = { workspace: Workspace; init: InitResult[] };
 /**
  * A workspace a Cell still maps cannot be removed: clear its projects first. `unreadable` names the Cells whose pf
@@ -171,6 +173,8 @@ type Operations = {
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
   history: [{ key: string; id: string; before?: string }, History];
   create: [{ key: string; harness: Harness; cwd: string }, Session];
+  /** Deletes a session nobody used (no message, nothing running); the workstation refuses any other. */
+  deleteSession: [{ key: string; id: string }, void];
   forkAnchors: [{ key: string; id: string }, ForkAnchor[]];
   fork: [{ key: string; id: string; entryId: string }, Session];
   status: [{ key: string; id: string }, Lease];
@@ -183,10 +187,17 @@ type Operations = {
   watch: [{ key: string; id: string; watch: string }, void];
   unwatch: [{ key: string; watch: string }, void];
   workspaces: [{ key: string }, WorkspaceIndex];
-  /** Lists one directory under the workstation root; no path lists the root. */
-  workspaceDirectories: [{ key: string; path?: string }, WorkspaceDirectories];
+  /** Lists one directory under the workstation root; no path lists the root; `hidden` includes dot directories. */
+  workspaceDirectories: [{ key: string; path?: string; hidden?: boolean }, WorkspaceDirectories];
+  /**
+   * Folder writes under the root for the add dialog, answering the folder's path: create one, rename one within its
+   * parent, delete an empty one. A registered workspace, a folder inside or holding one, or one pf maps is refused.
+   */
+  createWorkspaceFolder: [{ key: string; path: string }, string];
+  renameWorkspaceFolder: [{ key: string; path: string; name: string }, string];
+  deleteWorkspaceFolder: [{ key: string; path: string }, string];
   /** Registers a directory (creating it first when `create`) and runs pf init there. */
-  addWorkspace: [{ key: string; path: string; create: boolean }, WorkspaceAdded];
+  addWorkspace: [{ key: string; path: string }, WorkspaceAdded];
   renameWorkspace: [{ key: string; path: string; name: string }, WorkspaceIndex];
   removeWorkspace: [{ key: string; path: string }, WorkspaceRemoval];
   initWorkspace: [{ key: string; path: string; profile: string | null }, InitResult];

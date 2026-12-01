@@ -1,10 +1,8 @@
-// carries: v0.3.0/client/src/renderer/WorkItemsView.tsx, v0.3.0/client/src/renderer/work-items-view.css, v0.3.0/client/src/renderer/WorkStepPreview.tsx, v0.3.0/client/src/renderer/work-step-preview.css, v0.3.0/client/src/renderer/JobsPane.tsx, v0.3.0/client/src/renderer/JobAnswer.tsx, v0.3.0/client/src/renderer/jobs-pane.css, v0.3.0/client/src/renderer/MemoryView.tsx, v0.3.0/client/src/renderer/memory-view.css
+// carries: v0.3.0/client/src/renderer/WorkItemsView.tsx, v0.3.0/client/src/renderer/work-items-view.css, v0.3.0/client/src/renderer/WorkStepPreview.tsx, v0.3.0/client/src/renderer/work-step-preview.css, v0.3.0/client/src/renderer/JobsPane.tsx, v0.3.0/client/src/renderer/JobAnswer.tsx, v0.3.0/client/src/renderer/jobs-pane.css, v0.3.0/client/src/renderer/MemoryView.tsx, v0.3.0/client/src/renderer/memory-view.css, v0.3.0/client/src/renderer/ScopePicker.tsx
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
-import react from '@vitejs/plugin-react';
-import { createServer } from 'vite';
-import type { ViteDevServer } from 'vite';
+import type { Locator, Page } from '@playwright/test';
 import { join } from 'node:path';
+import { viteHarness } from './vite-harness.ts';
 
 const items = [
   { id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'awaiting_owner', profile: 'public', bundle_name: 'develop',
@@ -58,19 +56,12 @@ const reviewTranscript = [
   { seq: 5, spawn: 2, at: '2026-11-29T09:31:00Z', role: 'assistant', kind: 'text', text: '测试失败，需要确认首期支持平台。' },
 ];
 
-let vite: ViteDevServer;
+let vite: Awaited<ReturnType<typeof viteHarness>>;
 let url: string;
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeAll(async ({}, testInfo) => {
-  const port = testInfo.config.webServer ? 0 : Number(process.env.CLIENT_FIXTURE_PORT || 0);
-  // The dependency scan runs at startup, so the first page does not wait for a reload after it.
-  vite = await createServer({ configFile: false, cacheDir: join(testInfo.project.outputDir, 'work-vite-cache'),
-    optimizeDeps: { entries: ['test/work-items-fixture.tsx'] },
-    plugins: [react()], server: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'warn' });
-  await vite.listen();
-  const address = vite.httpServer?.address();
-  if (!address || typeof address === 'string') throw new Error('Missing fixture HTTP server port');
-  url = `http://127.0.0.1:${address.port}/test/work-items-fixture.html`;
+  vite = await viteHarness('test/work-items-fixture.tsx', join(testInfo.project.outputDir, 'work-vite-cache'));
+  url = `${vite.origin}/test/work-items-fixture.html`;
 });
 test.afterAll(async () => { await vite?.close(); });
 
@@ -340,8 +331,8 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   expect(listRect.x).toBe(249);
   expect(listRect.width).toBeCloseTo(440.75, 1);
   expect(detailRect.x).toBeCloseTo(703.75, 1);
-  // The scope picker row sits above the page heading.
-  expect(detailRect.y).toBeCloseTo(243, 0);
+  // The scope dropdown shares the search row, so the columns start right under the page heading (design work-tasks: 203).
+  expect(detailRect.y).toBeCloseTo(203, 0);
   expect(listRect.y - detailRect.y).toBe(46);
   await page.screenshot({ path: testInfo.outputPath('client-task-detail-1440x980.png') });
   await page.setViewportSize({ width: 901, height: 844 });
@@ -585,7 +576,8 @@ test('记忆在 1440 与 2200 维持设计列宽，并在窄屏堆叠', async ({
     expect(left.x).toBeCloseTo(x, 1);
     expect(left.width).toBeCloseTo(leftWidth, 1);
     expect(right.width).toBeCloseTo(rightWidth, 1);
-    expect(right.y).toBeCloseTo(174, 0);
+    // The scope dropdown ends the search row: the detail starts under the heading (design memory: 134).
+    expect(right.y).toBeCloseTo(134, 0);
     expect(left.y - right.y).toBe(46);
     expect(right.x - left.x - left.width).toBe(14);
     expect(right.height).toBe(230);
@@ -921,6 +913,28 @@ test('运行工单侧栏的下次派发设置经工作站连接读写', async ({
 
 const scopeGroup = (page: Page) => page.getByRole('group', { name: '数据范围' });
 const transcriptQuery = (values: Record<string, string>) => `?${new URLSearchParams({ wi: 'wi_286', profile: 'public', workspace: home, ...values })}`;
+
+test('选中的工单行悬停时保持选中样式，范围下拉与搜索框同排', async ({ page }) => {
+  await mock(page);
+  await page.goto(url);
+  const rows = list(page).getByRole('button');
+  await expect(rows).toHaveCount(4);
+  const background = (locator: Locator) => locator.evaluate(element => getComputedStyle(element).backgroundColor);
+  const [current, other] = [rows.nth(1), rows.nth(2)];
+  await current.click();
+  await expect(current).toHaveAttribute('aria-pressed', 'true');
+  await other.hover();
+  const selected = await background(current);
+  // An unselected row still takes the hover tint; the selected one keeps its look under the pointer.
+  await expect.poll(() => background(other)).not.toBe('rgba(0, 0, 0, 0)');
+  expect(await background(other)).not.toBe(selected);
+  await current.hover();
+  await expect.poll(() => background(current)).toBe(selected);
+  // The scope dropdown ends the search row (one dropdown: the page's workspace is picked above it only when there are two).
+  const [searchBox, pickerBox] = await Promise.all([page.locator('.work-search').boundingBox(), pairPicker(page).boundingBox()]);
+  expect(Math.abs((searchBox!.y + searchBox!.height / 2) - (pickerBox!.y + pickerBox!.height / 2))).toBeLessThan(2);
+  expect(pickerBox!.x).toBeGreaterThan(searchBox!.x + searchBox!.width);
+});
 
 test('工作空间与 Cell·项目筛选决定工单与任务的读取范围', async ({ page }) => {
   const { requests } = await mock(page);

@@ -292,13 +292,23 @@ async function verifyExchange(page, { prompt, reply }) {
   await check(page.getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
 }
 
-/** A new session starts in a registered workspace, picked by its name. */
+/**
+ * A new session opens as a tab from its workspace's sidebar 「+」 (Pi first); another Harness is chosen in the composer's
+ * Harness chip before the first message, which moves the tab to a session of that Harness and deletes the left one.
+ */
 async function createSession(page, workspaceName, harness) {
-  await page.getByRole('button', { name: '新建标签', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '新建会话' });
-  await dialog.getByLabel('Harness').selectOption(harness);
-  await dialog.getByLabel('工作空间').selectOption({ label: workspaceName });
-  const created = await postResponse(page, '/api/agent/new', 'ensure_session', () => dialog.getByRole('button', { name: '创建', exact: true }).click());
+  let created = await postResponse(page, '/api/agent/new', 'ensure_session',
+    () => page.getByRole('button', { name: `在 ${workspaceName} 新建会话`, exact: true }).click());
+  assert.equal(created.status(), 200);
+  if (harness !== 'pi') {
+    const { sessionId: left } = await created.json();
+    const deleted = page.waitForResponse(response => response.request().method() === 'DELETE' &&
+      new URL(response.url()).pathname === `/api/sessions/${left}`);
+    await page.getByRole('button', { name: '选择 Harness', exact: true }).click();
+    created = await postResponse(page, '/api/agent/new', 'ensure_session',
+      () => page.getByRole('option', { name: harness === 'claude' ? 'Claude Code' : harness, exact: true }).click());
+    assert.deepEqual(await (await deleted).json(), { ok: true, sessionId: left });
+  }
   assert.equal(created.status(), 200);
   const { sessionId, harness: actualHarness } = await created.json();
   assert.equal(actualHarness, harness);
@@ -434,9 +444,9 @@ async function run() {
     const addDialog = page.getByRole('dialog', { name: '添加工作空间', exact: true });
     await addDialog.getByRole('list', { name: '目录列表' }).getByRole('button', { name: 'project', exact: true }).click();
     await check(addDialog.getByText(`将添加：${project}`)).toBeVisible();
-    const added = await postResponse(page, '/api/workspaces', null, () => addDialog.getByRole('button', { name: '添加', exact: true }).click());
+    const added = await postResponse(page, '/api/workspaces', null, () => addDialog.getByRole('button', { name: '添加此文件夹', exact: true }).click());
     assert.equal(added.status(), 200);
-    assert.deepEqual(added.request().postDataJSON(), { path: project, create: false });
+    assert.deepEqual(added.request().postDataJSON(), { path: project });
     await check(addDialog.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
       .toHaveText([/^Cell fixture-cell已初始化，记忆策略未变。$/, /^Cell memory-e2e已初始化，记忆策略未变。$/]);
     await addDialog.getByRole('button', { name: '完成', exact: true }).click();
@@ -452,15 +462,22 @@ async function run() {
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const bindDialog = page.getByRole('dialog', { name: 'Client App 设置', exact: true });
     await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: 'Polyforge', exact: true }).click();
+    // Workspaces are their own tab beside Cells and Workflow.
+    await bindDialog.getByRole('navigation', { name: 'Polyforge 配置', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
     await bindDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
     const messagesCell = bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'Cell messages-e2e', exact: true });
-    await messagesCell.getByRole('checkbox', { name: /^sandbox/ }).check();
+    // The Cell's projects read as a list; 编辑项目 opens a dialog that closes on save.
+    await messagesCell.getByRole('button', { name: '编辑项目', exact: true }).click();
+    const projectsDialog = page.getByRole('dialog', { name: '编辑项目 · Cell messages-e2e', exact: true });
+    await projectsDialog.getByRole('checkbox', { name: /^sandbox/ }).check();
     const [bound] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding' && response.request().method() === 'PUT'),
-      messagesCell.getByRole('button', { name: '保存项目', exact: true }).click(),
+      projectsDialog.getByRole('button', { name: '保存项目', exact: true }).click(),
     ]);
     assert.equal(bound.status(), 200);
+    await check(projectsDialog).toHaveCount(0);
     await check(messagesCell.getByRole('status')).toContainText('项目已保存。');
+    await check(messagesCell.getByRole('list', { name: '项目', exact: true }).getByRole('listitem')).toContainText(['sandbox']);
     const section = `[workspace."${project}"]`;
     const writes = (await pfCalls()).filter(call => call.argv.includes('messages-e2e') && !call.argv.includes('list'));
     assert.deepEqual(writes.map(call => call.argv.slice(3, 7)), [['projects', 'get', 'sandbox'], ['config', 'set', section, 'projects=sandbox'], ['init', project]]);
@@ -648,9 +665,10 @@ async function run() {
     await page.getByRole('button', { name: '记忆', exact: true }).click();
     await check(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();
     await check(page.getByRole('complementary', { name: '工单', exact: true })).toHaveCount(0);
-    // The memory page starts in the session's workspace; its memories live in the memory-e2e Cell's project.
+    // The memory page starts in the session's workspace, the only one registered, so it offers no workspace select;
+    // its memories live in the memory-e2e Cell's project.
     const memoryScope = page.getByRole('group', { name: '数据范围', exact: true });
-    await check(memoryScope.getByRole('combobox', { name: '工作空间', exact: true })).toHaveValue(project);
+    await check(memoryScope.getByRole('combobox', { name: '工作空间', exact: true })).toHaveCount(0);
     await memoryScope.getByRole('combobox', { name: 'Cell · 项目', exact: true }).selectOption({ label: 'memory-e2e · sandbox' });
     await page.getByRole('searchbox', { name: '搜索记忆标题或正文' }).fill('部署');
     const memoryList = page.getByRole('region', { name: '记忆列表' });
@@ -715,9 +733,10 @@ async function run() {
     const nativeLogin = authorization.getByRole('region', { name: 'Claude Code 本机登录', exact: true });
     await check(piSettings).toHaveAttribute('aria-pressed', 'true');
     await check(nativeLogin).toHaveCount(0);
+    // 添加连接 and 添加模型 are dialogs: the choice first, then the form.
     await authorization.getByRole('button', { name: '添加连接', exact: true }).click();
-    await authorization.getByRole('region', { name: '选择连接方式', exact: true }).getByRole('button', { name: /第三方 API/ }).click();
-    const connectionEditor = authorization.getByRole('region', { name: '添加第三方 API', exact: true });
+    await page.getByRole('dialog', { name: '添加连接', exact: true }).getByRole('button', { name: /第三方 API/ }).click();
+    const connectionEditor = page.getByRole('dialog', { name: '添加第三方 API', exact: true });
     const fixtureModelKey = 'demo-model-e2e-only-credential';
     await connectionEditor.getByLabel('显示名称', { exact: true }).fill('测试第三方连接');
     await connectionEditor.getByLabel('接口地址', { exact: true }).fill('https://model.fixture.invalid/v1');
@@ -740,7 +759,7 @@ async function run() {
     await check(savedPiConnection).toBeVisible();
     const modelGroup = detail.getByRole('region', { name: '已配置连接 · 测试第三方连接', exact: true });
     await modelGroup.getByRole('button', { name: '添加模型', exact: true }).click();
-    const modelForm = modelGroup.getByRole('form', { name: '添加模型', exact: true });
+    const modelForm = page.getByRole('dialog', { name: '添加模型', exact: true });
     await modelForm.getByLabel('模型 ID', { exact: true }).fill('fixture-third-party');
     const modelSaved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/settings/connections');
     await modelForm.getByRole('button', { name: '添加模型', exact: true }).click();
@@ -863,9 +882,10 @@ async function run() {
     await startService();
     // A fresh context is what the desktop app's memory-only profile starts with after a restart.
     await openBrowser();
-    await check(page.locator('.app-shell')).toHaveAttribute('data-theme', 'light');
+    // The theme sits on the document element (useDocumentTheme), so dialogs and their backdrops follow it too.
+    await check(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await login(page, password, { restored: true });
-    await check(page.locator('.app-shell')).toHaveAttribute('data-theme', 'dark');
+    await check(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     console.log('PASS a fresh browser context gets the theme and panes back from the restarted workstation');
     for (const exchange of exchanges) {
       const id = ids.get(exchange.harness);
@@ -964,7 +984,9 @@ async function run() {
       console.log('PASS browser saves Pi read-only and can clear it after the selected model becomes unavailable');
     }
 
-    await page.getByRole('button', { name: '工作站设置', exact: true }).click();
+    // The workstation dialog opens from the station menu (no toolbar shortcut).
+    await page.locator('.shell-station-menu summary').click();
+    await page.getByRole('button', { name: '工作站认证', exact: true }).click();
     await page.getByRole('button', { name: '退出工作站', exact: true }).click();
     await check(page.getByRole('heading', { name: '连接工作站', exact: true })).toBeVisible();
     assert.ok(!(await page.context().cookies()).some(cookie => cookie.name === 'pi_web_session'));

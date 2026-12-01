@@ -4,7 +4,7 @@ import { errorText } from '../../shared/contract.ts';
 import * as nativeClaude from '../claude-account-client.ts';
 import type { ClaudeAccountStatus, ClaudeLoginStatus } from '../claude-account-client.ts';
 import type { SettingsClaudeLoginTransport } from './types.ts';
-import { Button, Empty } from './ui.tsx';
+import { Button, Empty, Icon } from './ui.tsx';
 
 const officialEndpoints = new Set([
   'https://claude.com/cai/oauth/authorize',
@@ -175,8 +175,8 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
         <p className="pf-settings-muted">官方 Claude Code CLI{account?.authMethod && ` · ${account.authMethod}`}</p>
       </div>
       <div className="pf-settings-actions">
-        <Button icon="refresh" kind="soft" disabled={!enabled || pending} onClick={() => refresh(current => current + 1)}>刷新状态</Button>
-        <Button icon="key" kind="primary" disabled={!enabled || !account?.available || pending || Boolean(runningId)}
+        <Button icon={<Icon name="refresh" />} disabled={!enabled || pending} onClick={() => refresh(current => current + 1)}>刷新状态</Button>
+        <Button icon={<Icon name="key" />} kind="primary" disabled={!enabled || !account?.available || pending || Boolean(runningId)}
           onClick={() => void command({ action: 'start' })}>{account?.loggedIn ? '重新登录' : '开始登录'}</Button>
       </div>
     </div>

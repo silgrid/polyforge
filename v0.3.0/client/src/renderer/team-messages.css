@@ -1,9 +1,9 @@
 .team-messages:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; font-size: 13px; }
 .team-messages > header { flex: none; }
 .team-messages :is(h3, p) { margin: 0; }
-.team-messages .team-messages-link { color: var(--accent); }
+.team-messages .team-messages-link { color: var(--blue); }
 .team-messages-toolbar { flex: none; display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 4px;
-  padding-inline: 12px 6px; border-bottom: 1px solid var(--line); background: var(--chrome); color: var(--muted); font-size: 12px; }
+  padding-inline: 12px 6px; border-bottom: 1px solid var(--line); background: var(--sub); color: var(--muted); font-size: 12px; }
 .team-messages-toolbar .shell-icon { width: 12px; height: 12px; }
 .team-messages-note { padding: 8px 12px; color: var(--muted); overflow-wrap: anywhere; }
 .team-messages-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--team-contacts-width); }
@@ -11,7 +11,7 @@
 .team-messages-divider { grid-area: 1 / 2; z-index: 1; justify-self: start; display: grid; place-items: center; width: 12px;
   margin-inline-start: -6px; cursor: col-resize; touch-action: none; user-select: none; }
 .team-messages-divider::before { content: ''; width: 3px; height: 24px; border-radius: 3px; background: var(--muted); }
-.team-messages-divider:is(:hover, :focus-visible)::before { background: var(--accent); }
+.team-messages-divider:is(:hover, :focus-visible)::before { background: var(--blue); }
 .team-messages-divider:focus-visible { outline-offset: -1px; }
 .team-messages-contacts { grid-area: 1 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-inline-start: 1px solid var(--line); }
 .team-messages-contacts-head { flex: none; display: flex; justify-content: space-between; align-items: center;
@@ -26,24 +26,22 @@
 .team-messages-list + .team-messages-list { border-top: 1px solid var(--line); }
 .team-messages-list h3 { padding: 7px 8px 3px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .team-messages-row.shell-button { width: 100%; min-height: 48px; gap: 5px; padding: 5px 7px; border-radius: 0; }
-.team-messages-row.shell-button[aria-pressed='true'] { background: var(--tint); color: var(--accent); }
+.team-messages-row.shell-button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .team-messages-row:focus-visible { outline-offset: -2px; }
 .team-messages-row-text { flex: 1; min-width: 0; }
 .team-messages-row-head { display: flex; align-items: baseline; gap: 6px; }
 .team-messages-row-text strong { display: block; flex: 1; min-width: 0; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
 .team-messages-row-head time { flex: none; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .team-messages-row-text small { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
-.team-messages-avatar { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--accent); background: var(--tint); }
-.team-messages-avatar[data-tone='1'] { color: #206b50; background: #e4f3ec; }
-.team-messages-avatar[data-tone='2'] { color: #8a5415; background: #fff0d8; }
-.app-shell[data-theme='dark'] .team-messages-avatar[data-tone='1'] { color: #a8dfc8; background: #254138; }
-.app-shell[data-theme='dark'] .team-messages-avatar[data-tone='2'] { color: #f1d19d; background: #483822; }
+.team-messages-avatar { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--blue); background: var(--blue-bg); }
+.team-messages-avatar[data-tone='1'] { color: var(--green); background: var(--green-bg); }
+.team-messages-avatar[data-tone='2'] { color: var(--amber); background: var(--amber-bg); }
 .team-messages-row .team-messages-avatar { width: 22px; height: 22px; font-size: 11px; }
 .team-messages-unread, .team-messages-tool-unread { display: inline-grid; flex: none; place-items: center; min-width: 15px; height: 21px;
-  padding-inline: 3px; border-radius: 5px; color: var(--accent); background: var(--tint); font-size: 10px; font-weight: 600; }
+  padding-inline: 3px; border-radius: 5px; color: var(--blue); background: var(--blue-bg); font-size: 10px; font-weight: 600; }
 .shell-side-tool:has(.team-messages-tool-unread) { position: relative; }
 .team-messages-tool-unread { position: absolute; inset: -4px -4px auto auto; min-width: 14px; height: 14px; padding-inline: 2px;
-  border: 1px solid var(--chrome); font-size: 9px; pointer-events: none; }
+  border: 1px solid var(--sub); font-size: 9px; pointer-events: none; }
 .team-messages-conversation { grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .team-messages p.team-messages-placeholder { margin-block: auto; padding: 12px; color: var(--muted); text-align: center; }
 .team-messages-thread-head { flex: none; display: flex; align-items: center; gap: 7px; min-height: 42px;
@@ -53,20 +51,20 @@
 .team-messages-stream { flex: 1; min-height: 0; padding: 10px 12px; overflow: auto; overscroll-behavior: contain; }
 .team-messages-stream ol { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .team-messages-bubble { align-self: flex-start; max-width: 92%; min-width: 0; padding: 7px 9px 3px; border: 1px solid var(--line);
-  border-radius: 2px 9px 9px; background: var(--chrome); overflow-wrap: anywhere; }
-.team-messages-bubble[data-mine='true'] { align-self: flex-end; border-radius: 9px 2px 9px 9px; background: var(--tint); }
+  border-radius: 2px 9px 9px; background: var(--sub); overflow-wrap: anywhere; }
+.team-messages-bubble[data-mine='true'] { align-self: flex-end; border-radius: 9px 2px 9px 9px; background: var(--blue-bg); }
 .team-messages-meta, .team-messages-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 7px; font-size: 12px; }
 .team-messages-meta { margin-bottom: 3px; color: var(--muted); }
 .team-messages-meta strong { font-weight: 550; }
 .team-messages-bubble p { white-space: pre-wrap; line-height: 1.55; }
-.team-messages-ref { display: flex; align-items: center; min-height: 32px; padding-inline: 3px; color: var(--accent); }
-.team-messages-inline-ref { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit;
-  text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.team-messages-project summary { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 5px 7px; font-size: 12px; cursor: pointer; }
+.team-messages-ref { display: flex; align-items: center; min-height: 32px; padding-inline: 3px; color: var(--blue); }
+.team-messages-inline-ref { display: inline; padding: 0 1px; border: 0; border-radius: 3px; background: none; color: var(--blue); font: inherit; }
+.team-messages-inline-ref:hover { background: var(--blue-bg); }
+.team-messages-project summary { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 5px 7px; font-size: 12px; }
 .team-messages-project summary::-webkit-details-marker { display: none; }
 .team-messages-project summary::before { content: '▸'; flex: none; color: var(--muted); }
 .team-messages-project[open] summary::before { content: '▾'; }
-.team-messages-project summary:hover { background: var(--shell-hover); }
+.team-messages-project summary:hover { background: var(--hover); }
 .team-messages-project summary:focus-visible { outline-offset: -2px; }
 .team-messages-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-project-name + span { flex: none; margin-inline-start: auto; color: var(--muted); font-size: 11px; }
@@ -75,36 +73,23 @@
 .team-messages-actions button { justify-content: start; min-height: 32px; padding-inline: 3px; overflow-wrap: anywhere; }
 .team-messages-reply { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .team-messages-reply textarea { width: 100%; min-height: 56px; max-height: 100px; resize: vertical; }
-.team-messages-reply .primary { justify-self: end; min-height: 34px; font-weight: 550; }
-.app-shell[data-theme='dark'] .team-messages-reply .primary:not(:hover) { color: #182335; }
+.team-messages-reply .desktop-button { justify-self: end; }
 .team-messages-feedback { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 .team-messages-readonly { padding: 10px 12px; border-top: 1px solid var(--line); color: var(--muted); }
 @media (max-width: 700px) {
-  .team-messages :is(.team-messages-link, .primary, .team-messages-project summary) { min-height: 40px; }
+  .team-messages :is(.team-messages-link, .desktop-button, .team-messages-project summary) { min-height: 40px; }
   .team-messages-reply textarea { font-size: 16px; }
 }
 .team-messages-scope { flex: none; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .team-messages-list-head { display: flex; align-items: center; justify-content: space-between; padding-inline-end: 4px; }
 .team-messages-list-head .team-messages-link { min-height: 26px; padding: 2px 6px; font-size: 12px; }
 .team-messages-thread-head small { color: var(--muted); font-size: 11px; white-space: nowrap; }
-.team-messages .team-messages-danger { color: var(--danger); }
+.team-messages .team-messages-danger { color: var(--red); }
 .team-messages-thread-head .team-messages-danger { margin-inline-start: auto; }
-.team-messages-removal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
-.team-messages-removal p { flex: 1 1 100%; }
-.team-messages-dialog { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--line);
-  border-radius: 8px; background: var(--surface); color: var(--shell-text); }
-.team-messages-dialog::backdrop { background: rgb(0 0 0 / 32%); }
-.team-messages-dialog form { display: grid; gap: 12px; padding: 16px; font-size: 13px; }
-.team-messages-dialog h2 { margin: 0; font-size: 17px; font-weight: 600; }
-.team-messages-dialog label { display: grid; gap: 4px; }
-.team-messages-dialog label > span { color: var(--muted); font-size: 12px; }
-.team-messages-dialog input:not([type='checkbox']) { min-height: 34px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px;
-  background: var(--chrome); color: var(--shell-text); font: inherit; }
+/* 建群's member list; the dialog itself is ui/Dialog. The legend reads as a field label. */
 .team-messages-dialog fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.team-messages-dialog legend { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+.team-messages-dialog legend { margin-bottom: 4px; padding: 0; font-size: 12px; font-weight: 650; }
 .team-messages-dialog ul { max-height: 220px; margin: 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--line); border-radius: 5px; }
-.team-messages-dialog li label { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; }
+.team-messages-dialog li label { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; font-size: 13px; }
 .team-messages-dialog li + li { border-top: 1px solid var(--line); }
-.team-messages-dialog-error { color: var(--danger); overflow-wrap: anywhere; white-space: pre-wrap; }
-.team-messages-dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
-.team-messages-dialog footer button { min-height: 34px; padding: 4px 14px; border-radius: 5px; }
+.team-messages-removal-error { margin-top: 8px; }

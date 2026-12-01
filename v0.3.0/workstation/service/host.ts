@@ -53,6 +53,9 @@ export class SessionHost {
     return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}) };
   }
 
+  /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
+  get held(): boolean { return this.optionsSnapshot().locked; }
+
   private catalog(): Promise<Catalog | null> {
     if (this.catalogRead && this.catalogRead.expiresAt > Date.now()) return this.catalogRead.result;
     const result = this.adapter.catalog?.(this.session.cwd).catch(() => null) ?? Promise.resolve(null);

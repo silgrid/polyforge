@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { useSettingsDraft, useSettingsFeedback } from './feedback.tsx';
+import { Dialog, Field } from '../ui/index.ts';
+import { useSettingsFeedback } from './feedback.tsx';
 import { ProviderKeyForm, providerLabel } from './ProviderKeyForm.tsx';
 import { installationLabels } from '../useHarnessSetup.ts';
 import { harnessLabel } from '../../shared/contract.ts';
@@ -11,7 +12,7 @@ import type { SettingsCatalogModel, SettingsHarnessChange, SettingsHarnessDefaul
   SettingsModelMetadata, SettingsViewProps } from './types.ts';
 import { Button, Empty, Icon, PageHead, Row, Select, useSettingsAction } from './ui.tsx';
 
-const harnesses: readonly Harness[] = ['pi', 'claude'];
+export const harnesses: readonly Harness[] = ['pi', 'claude'];
 const protocols: Record<Harness, ConnectionProtocol> = { pi: 'openai-completions', claude: 'anthropic-messages' };
 const authLabels = { 'third-party': '第三方 API', 'provider-key': '预设服务商 API Key' };
 const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '授权方式未知' };
@@ -72,7 +73,7 @@ function groupModels(harness: Harness, catalog: readonly SettingsCatalogModel[],
   return { configuredGroups, nativeGroups };
 }
 
-function installationState(setup: SettingsViewProps['harnessSetup'], harness: Harness) {
+export function installationState(setup: SettingsViewProps['harnessSetup'], harness: Harness) {
   const row = setup?.rows?.find(item => item.id === harness);
   const error = setup?.installErrors?.[harness];
   const state = setup?.pending?.includes(harness) ? 'installing' : error ? 'failed' : row?.state;
@@ -88,7 +89,7 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
   const detailId = useId();
   const action = useSettingsAction();
   const modelRefresh = useSettingsAction();
-  const { notify, confirmLeave } = useSettingsFeedback();
+  const { notify } = useSettingsFeedback();
   const { workstation, harnessSetup: setup, onAddConnection, onEditConnection, onTestConnection, onSetProviderKey,
     onAddModel, onSetModelEnabled, onSetModelMetadata, onChangeHarnessDefault, onRefreshSettings, sessionDefaultsRead } = props;
   const label = harnessLabel(harness);
@@ -102,7 +103,6 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
   const { configuredGroups, nativeGroups } = groupModels(harness, catalog ?? [], rows);
   const modelCount = [...configuredGroups, ...nativeGroups].reduce((total, group) => total + group.models.length, 0);
   const modelEditor = configuredGroups.find(({ managedPi }) => managedPi && managedPi.id === modelEditorId)?.managedPi;
-  const editing = Boolean(editor || modelEditor);
   const modelRead = props.polyforgeSettingsRead ?? { loading: props.settingsLoading, error: props.settingsError };
   const modelsLoading = modelRead.loading || modelRefresh.pending;
   const modelsIssue = harness === 'pi' ? props.issues?.models : props.issues?.claudeModels;
@@ -112,12 +112,8 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
 
   function selectHarness(next: Harness) {
     if (next === harness) return;
-    confirmLeave(() => {
-      setHarness(next);
-      setEditor(undefined);
-      setModelEditorId(undefined);
-      action.clearError();
-    });
+    setHarness(next);
+    action.clearError();
   }
 
   function run(section: ActionSection, operation: () => void | Promise<void>, target?: string, done?: string) {
@@ -161,7 +157,6 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
   }
 
   function saveModel(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
     if (disabled || !modelEditor || !onAddModel) return;
     const modelId = String(new FormData(event.currentTarget).get('modelId') ?? '').trim();
     const { id, version } = modelEditor;
@@ -173,6 +168,13 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
     }, undefined, '模型已添加');
   }
 
+  function closeEditor() {
+    setEditor(undefined);
+    setModelEditorId(undefined);
+    action.clearError();
+  }
+
+  const authError = actionSection === 'auth' ? action.error : '';
   return <>
     <PageHead title="Harness" />
     <div className="pf-settings-split pf-settings-harness-split">
@@ -191,24 +193,12 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
         <HarnessSection title="安装状态">
           <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)} />
         </HarnessSection>
-        <HarnessSection title="授权状态（登录）" actions={!blocked && !hasGateway && !editor &&
-          <Button icon="plus" disabled={!(onAddConnection || (harness === 'pi' && onSetProviderKey)) || disabled || editing}
+        <HarnessSection title="授权状态（登录）" actions={!blocked && !hasGateway &&
+          <Button icon={<Icon name="plus" />} disabled={!(onAddConnection || (harness === 'pi' && onSetProviderKey)) || disabled}
             onClick={() => openEditor(harness === 'pi' ? { kind: 'choose' } : { kind: 'third-party' })}>添加连接</Button>}>
           {blocked ? <Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : '登录订阅账号或配置兼容网关'}。`}</Empty> : <>
             {harness === 'claude' ? claudePanel(refreshModels) : <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead.loading}
-              onUpdate={onSetProviderKey && !disabled && !editing ? provider => openEditor({ kind: 'provider-key', provider }) : undefined} />}
-            {editor?.kind === 'choose' && <section className="pf-settings-connection-editor" aria-label="选择连接方式">
-              <PageHead title="添加连接" description="选择 Pi 使用的授权方式。" />
-              <div className="pf-settings-choices">
-                <button type="button" className="pf-settings-choice" disabled={!onAddConnection} onClick={() => openEditor({ kind: 'third-party' })}>
-                  <Icon name="link" /><span><strong>第三方 API</strong><small>自填接口地址 · OpenAI 兼容</small></span><Icon name="arrow" />
-                </button>
-                <button type="button" className="pf-settings-choice" disabled={!onSetProviderKey} onClick={() => openEditor({ kind: 'provider-key' })}>
-                  <Icon name="key" /><span><strong>预设服务商 API Key</strong><small>地址和协议已预设，使用自己的 API Key</small></span><Icon name="arrow" />
-                </button>
-              </div>
-              <div className="pf-settings-connection-form-actions"><Button onClick={() => setEditor(undefined)}>取消</Button></div>
-            </section>}
+              disabled={disabled} onUpdate={onSetProviderKey && (provider => openEditor({ kind: 'provider-key', provider }))} />}
             {authRows.map(connection => {
               const editable = isEditableConnection(connection) ? connection : undefined;
               return <div className="pf-settings-harness-line" key={connection.id}>
@@ -221,26 +211,18 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
                   {connection.lastCheck && <small>最近核验：{new Date(connection.lastCheck).toLocaleString('zh-CN')}</small>}
                 </div>
                 {editable && <div className="pf-settings-actions">
-                  <Button icon="refresh" disabled={!onTestConnection || disabled || editing}
+                  <Button icon={<Icon name="refresh" />} disabled={!onTestConnection || disabled}
                     onClick={() => onTestConnection && run('auth', () => onTestConnection({ id: editable.id, version: editable.version }), undefined, '连接配置已核验')}>核验配置</Button>
-                  <Button disabled={!onEditConnection || disabled || editing} onClick={() => openEditor({ kind: 'third-party', current: editable })}>编辑连接</Button>
+                  <Button disabled={!onEditConnection || disabled} onClick={() => openEditor({ kind: 'third-party', current: editable })}>编辑连接</Button>
                 </div>}
               </div>;
             })}
-            {editor?.kind === 'third-party' && <ConnectionForm key={editor.current?.id ?? 'new'} current={editor.current} defaultProtocol={protocols[harness]}
-              workstation={workstation?.name} disabled={disabled || !(editor.current ? onEditConnection : onAddConnection)} pending={action.pending}
-              error={actionSection === 'auth' ? action.error : ''} onSave={saveConnection}
-              onCancel={() => { setEditor(undefined); action.clearError(); }} />}
-            {editor?.kind === 'provider-key' && <ProviderKeyForm key={editor.provider ?? 'new'} provider={editor.provider}
-              authorizations={props.piAuthorizations} disabled={disabled || !onSetProviderKey} pending={action.pending}
-              error={actionSection === 'auth' ? action.error : ''} onSave={saveProviderKey}
-              onCancel={() => { setEditor(undefined); action.clearError(); }} />}
-            {(!editor || editor.kind === 'choose') && actionSection === 'auth' && action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
+            {!editor && authError && <p className="pf-settings-error" role="alert">{authError}</p>}
           </>}
         </HarnessSection>
         <HarnessSection title="模型列表管理" className="pf-settings-models" description={!blocked && (catalog || configuredGroups.length) ?
           `${modelCount} 个模型 · ${configuredGroups.length} 个已配置连接` : undefined} actions={!blocked && onRefreshSettings &&
-          <Button icon="refresh" disabled={disabled || modelsLoading} onClick={refreshModels}>刷新模型列表</Button>}>
+          <Button icon={<Icon name="refresh" />} disabled={disabled || modelsLoading} onClick={refreshModels}>刷新模型列表</Button>}>
           {blocked ? <Empty>{waiting ? '正在检查安装状态…' : '安装后可查看和管理模型。'}</Empty> : <>
             {modelsLoading && <p className="pf-settings-muted" role="status">正在读取模型目录…</p>}
             {props.modelConnectionsError && <p className="pf-settings-error" role="alert">无法读取已配置连接。{props.modelConnectionsError}</p>}
@@ -250,14 +232,13 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
               {!catalog && !modelsIssue && <Empty>工作站未返回 {label} 原生模型目录。</Empty>}
             </>)}
             {configuredGroups.map(({ connection, managedPi, models }) => {
-              const addingModel = managedPi && managedPi === modelEditor;
               return <ModelGroup key={connection.id} title={connection.name} scope="已配置连接" count={models.length} managed
-                actions={managedPi && onAddModel && !addingModel && <Button icon="plus" disabled={disabled || editing}
+                actions={managedPi && onAddModel && <Button icon={<Icon name="plus" />} disabled={disabled}
                   onClick={() => { setModelEditorId(managedPi.id); action.clearError(); }}>添加模型</Button>}>
                 {models.length ? models.map(model => {
                   const target = JSON.stringify([connection.id, model.id]);
                   const enabled = model.enabled !== false;
-                  return <ModelRow key={model.id} model={model} disabled={disabled || editing}
+                  return <ModelRow key={model.id} model={model} disabled={disabled}
                     error={actionSection === 'models' && modelTarget === target ? action.error : undefined}
                     saveMetadata={managedPi && onSetModelMetadata && enabled ? (metadata, onSaved) => run('models', async () => {
                       await onSetModelMetadata({ id: managedPi.id, version: managedPi.version, modelId: model.id, ...metadata });
@@ -269,15 +250,6 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
                       refreshModels();
                     }, target, enabled ? `已停用 ${model.name}` : `已启用 ${model.name}`) : undefined} />;
                 }) : <Empty>此连接尚未添加模型。</Empty>}
-                {addingModel && <form className="pf-settings-connection-editor" aria-label="添加模型" onSubmit={saveModel}>
-                  <label>模型 ID<input name="modelId" required maxLength={160} disabled={disabled || !onAddModel}
-                    placeholder="例如 team-chat" autoFocus /></label>
-                  {actionSection === 'models' && action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
-                  <div className="pf-settings-connection-form-actions">
-                    <Button disabled={action.pending} onClick={() => { setModelEditorId(undefined); action.clearError(); }}>取消</Button>
-                    <Button type="submit" kind="primary" disabled={disabled || !onAddModel}>添加模型</Button>
-                  </div>
-                </form>}
               </ModelGroup>;
             })}
             {nativeGroups.map(({ provider, models }) => <ModelGroup key={provider ?? ''} title={provider} scope={`${label} 原生目录`} count={models.length}>
@@ -291,7 +263,7 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
             {sessionDefaultsRead?.loading && <p className="pf-settings-muted" role="status">正在读取会话默认值…</p>}
             {sessionDefaultsRead?.error && <p className="pf-settings-error" role="alert">无法读取会话默认值。{sessionDefaultsRead.error}</p>}
             {defaults ? <HarnessDefaults values={defaults} connections={authRows}
-              disabled={disabled || editing || Boolean(sessionDefaultsRead?.loading || sessionDefaultsRead?.error)}
+              disabled={disabled || Boolean(sessionDefaultsRead?.loading || sessionDefaultsRead?.error)}
               onChange={onChangeHarnessDefault && (change => run('defaults', () => onChangeHarnessDefault(change), undefined, '默认值已保存'))} /> :
               !sessionDefaultsRead?.loading && <Empty>默认模型、权限与 Effort 尚未加载。</Empty>}
           </>}
@@ -299,7 +271,39 @@ export function SettingsModels({ props, claudePanel }: { props: SettingsViewProp
         </HarnessSection>
       </section>
     </div>
+    {editor?.kind === 'choose' && <ConnectionKindDialog onClose={closeEditor}
+      onThirdParty={onAddConnection && (() => openEditor({ kind: 'third-party' }))}
+      onProviderKey={onSetProviderKey && (() => openEditor({ kind: 'provider-key' }))} />}
+    {editor?.kind === 'third-party' && <ConnectionForm current={editor.current} defaultProtocol={protocols[harness]}
+      workstation={workstation?.name} disabled={disabled || !(editor.current ? onEditConnection : onAddConnection)} pending={action.pending}
+      error={authError} onSave={saveConnection} onCancel={closeEditor} />}
+    {editor?.kind === 'provider-key' && <ProviderKeyForm provider={editor.provider}
+      authorizations={props.piAuthorizations} disabled={disabled || !onSetProviderKey} pending={action.pending}
+      error={authError} onSave={saveProviderKey} onCancel={closeEditor} />}
+    {modelEditor && <Dialog title="添加模型" onClose={() => { if (!action.pending) closeEditor(); }} onSubmit={saveModel} footer={<>
+      <Button disabled={action.pending} onClick={closeEditor}>取消</Button>
+      <Button type="submit" kind="primary" disabled={disabled || !onAddModel}>添加模型</Button>
+    </>}>
+      <Field label="模型 ID"><input name="modelId" required maxLength={160} disabled={disabled || !onAddModel} placeholder="例如 team-chat" /></Field>
+      {actionSection === 'models' && action.error && <p className="desktop-form-error" role="alert">{action.error}</p>}
+    </Dialog>}
   </>;
+}
+
+/** Pi's two ways to add a connection; each opens its form in place of this dialog. */
+function ConnectionKindDialog({ onClose, onThirdParty, onProviderKey }: { onClose: () => void; onThirdParty?: () => void; onProviderKey?: () => void }) {
+  return <Dialog title="添加连接" onClose={onClose}>
+    <div className="pf-settings-choices">
+      <button type="button" className="pf-settings-choice" disabled={!onThirdParty} onClick={onThirdParty}>
+        <span className="pf-settings-tile"><Icon name="link" /></span>
+        <span><strong>第三方 API</strong><small>自填接口地址 · OpenAI 兼容</small></span><Icon name="arrow" />
+      </button>
+      <button type="button" className="pf-settings-choice" disabled={!onProviderKey} onClick={onProviderKey}>
+        <span className="pf-settings-tile"><Icon name="key" /></span>
+        <span><strong>预设服务商 API Key</strong><small>地址和协议已预设，使用自己的 API Key</small></span><Icon name="arrow" />
+      </button>
+    </div>
+  </Dialog>;
 }
 
 function HarnessSection({ title, description, actions, children, className }: {
@@ -323,7 +327,8 @@ function HarnessInstallation({ harness, setup, connected }: { harness: Harness; 
   const feedback = setup?.updateFeedback?.[harness];
   const refresh = !update && !updating && (setup?.rows?.length || setup?.loading || setup?.readError) ? setup.refresh : undefined;
   const install = !updating && (state === 'missing' || state === 'failed') ? setup?.install : undefined;
-  const tone = state === 'ready' ? 'green' : state === 'missing' || state === 'failed' ? 'amber' : undefined;
+  // Status tones as the design's pills: failed is red, a missing install needs the owner (amber).
+  const tone = state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
   return <>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-harness-install-copy">
@@ -333,10 +338,10 @@ function HarnessInstallation({ harness, setup, connected }: { harness: Harness; 
         {state === 'missing' && <p className="pf-settings-muted">当前工作站未检测到 {label}。</p>}
       </div>
       {(update || updating || refresh || install) && <div className="pf-settings-actions">
-        {(update || updating) && <Button icon="refresh" disabled={!connected || updating || setup?.checking} onClick={() => update?.(harness)}>
+        {(update || updating) && <Button icon={<Icon name="refresh" />} disabled={!connected || updating || setup?.checking} onClick={() => update?.(harness)}>
           更新
         </Button>}
-        {refresh && <Button icon="refresh" disabled={!connected || setup?.checking} onClick={refresh}>
+        {refresh && <Button icon={<Icon name="refresh" />} disabled={!connected || setup?.checking} onClick={refresh}>
           {setup?.checking ? '正在检查…' : '检查安装状态'}
         </Button>}
         {install && <Button kind="primary" disabled={!connected} onClick={() => install(harness)}>
@@ -361,15 +366,15 @@ function Badge({ status }: { status: NonNullable<SettingsModelConnection['status
   return <span className="pf-settings-badge" data-tone={status.tone}>{status.label}</span>;
 }
 
-function PiAuthorizations({ authorizations, loading, onUpdate }: {
-  authorizations: SettingsViewProps['piAuthorizations']; loading?: boolean; onUpdate?: (provider: string) => void;
+function PiAuthorizations({ authorizations, loading, disabled, onUpdate }: {
+  authorizations: SettingsViewProps['piAuthorizations']; loading?: boolean; disabled: boolean; onUpdate?: (provider: string) => void;
 }) {
   return <div>
     <p className="pf-settings-muted">Pi 原生服务商授权记录在 <code>auth.json</code>。OAuth 登录由 Pi 管理。</p>
     {authorizations?.length ? authorizations.map(({ provider, method }) => <div key={provider} className="pf-settings-harness-line">
       <div className="pf-settings-grow pf-settings-harness-connection-name">{providerLabel(provider)}<Badge status={{ label: piAuthMethods[method] }} /></div>
       {method === 'api-key' && onUpdate && <div className="pf-settings-actions">
-        <Button aria-label={`更新 ${providerLabel(provider)} API Key`} onClick={() => onUpdate(provider)}>更新 API Key</Button>
+        <Button aria-label={`更新 ${providerLabel(provider)} API Key`} disabled={disabled} onClick={() => onUpdate(provider)}>更新 API Key</Button>
       </div>}
     </div>) : !loading && <Empty>{authorizations ? 'Pi 尚未记录原生服务商授权。' : '工作站未返回 Pi 原生授权状态。'}</Empty>}
   </div>;

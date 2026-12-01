@@ -5,7 +5,8 @@ import type { JobDetail } from '../shared/contract.ts';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
-import { ScopePicker, useScope } from './ScopePicker.tsx';
+import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
+import { Button, Dialog, EmptyState, Field, toast } from './ui/index.ts';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, dateTime, durationLabel, relativeTime, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
@@ -15,6 +16,8 @@ import './work-items-view.css';
 type ConnectionAction = { label: string; run: () => void };
 type Props = {
   onBack: () => void; onOpenRunning?: (wi: string) => void; blocked?: string; connectionAction?: ConnectionAction;
+  /** Opens the add-workspace dialog, offered when no workspace is registered yet. */
+  onAddWorkspace?: () => void;
   /** The workspace whose Cell·项目 pairs the page reads, by default the session's; see ScopePicker. */
   scope?: DataScope;
   /** The shell's workspace signal; see useScope. */
@@ -33,7 +36,8 @@ type Row = {
 type Listing = { rows: Row[]; unavailable?: string };
 type Watch = JobDetail & { profile?: string; reportedSlug?: string };
 type Read<T> = { value: T; error?: never } | { error: string; value?: never };
-type Notice = { kind: 'status' | 'alert'; text: string; refresh?: true };
+/** A page alert the owner acts on; receipts are toasts. */
+type Notice = { text: string; refresh?: true };
 const api = '/api/polyforge';
 
 const statusGroups = [
@@ -222,7 +226,7 @@ function Status({ value, label = statusLabel(value) }: { value: string; label?: 
 function Note({ children, retry, loading }: { children: ReactNode; retry?: () => void; loading?: boolean }) {
   return <div className="work-note">
     <p role={retry ? 'alert' : loading ? 'status' : undefined}>{children}</p>
-    {retry && <button className="work-retry" type="button" onClick={retry}>重试</button>}
+    {retry && <Button onClick={retry}>重试</Button>}
   </div>;
 }
 
@@ -355,7 +359,6 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
   workspace: string; pairs: readonly ScopeOption[]; initial: string; lanes: string[];
   onClose: (unknown: boolean) => void; onCreated: (item: Row) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [pairKey, setPairKey] = useState(initial);
   const pair = pairs.find(row => row.key === pairKey);
@@ -363,14 +366,11 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
   const [content, setContent] = useState('');
   const [bundle, setBundle] = useState(lanes[0] ?? '');
   const [state, setState] = useState<{ sending?: true; error?: string; unknown?: true }>({});
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
   const lane = bundle.trim();
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '' &&
     (!lane || /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(lane));
   const locked = Boolean(state.sending || state.unknown);
+  const close = () => { if (!state.sending) onClose(Boolean(state.unknown)); };
 
   async function create() {
     if (!pair?.project) return;
@@ -392,34 +392,24 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
       return;
     }
     onCreated(item);
-    dialog.current?.close();
   }
 
-  return <dialog ref={dialog} className="work-create" aria-labelledby={`${id}-title`} onClose={() => onClose(Boolean(state.unknown))}
-    onCancel={event => { if (state.sending) event.preventDefault(); }}>
-    <form method="dialog" onSubmit={event => {
-      event.preventDefault();
-      if (valid && !locked) void create();
-    }}>
-      <header><h2 id={`${id}-title`}>建工单</h2></header>
-      <label><span>Cell · 项目</span><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="Cell · 项目"
-        onChange={event => setPairKey(event.target.value)}>
-        {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></label>
-      <label><span>标题</span><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
-        placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></label>
-      <label><span>目标</span><textarea aria-label="目标" required rows={5} value={content} readOnly={locked}
-        placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></label>
-      <label><span>执行方案</span><input aria-label="执行方案" list={`${id}-lanes`} value={bundle} readOnly={locked}
-        placeholder="留空则只登记，不执行" spellCheck={false} onChange={event => setBundle(event.target.value)} />
-        <datalist id={`${id}-lanes`}>{lanes.map(name => <option key={name} value={name} />)}</datalist></label>
-      {state.error && <p className="work-create-error" role="alert">{state.error}</p>}
-      <footer>
-        <button type="button" className="shell-button" disabled={Boolean(state.sending)} onClick={() => dialog.current?.close()}>
-          {state.unknown ? '关闭并刷新列表' : '取消'}</button>
-        <button type="submit" className="primary" disabled={!valid || locked}>{state.sending ? '正在创建…' : '加入队列'}</button>
-      </footer>
-    </form>
-  </dialog>;
+  return <Dialog title="建工单" onClose={close} onSubmit={() => { if (valid && !locked) void create(); }} footer={<>
+    <Button disabled={Boolean(state.sending)} onClick={close}>{state.unknown ? '关闭并刷新列表' : '取消'}</Button>
+    <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : '加入队列'}</Button>
+  </>}>
+    <Field label="Cell · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="Cell · 项目"
+      onChange={event => setPairKey(event.target.value)}>
+      {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></Field>
+    <Field label="标题"><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
+      placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
+    <Field label="目标"><textarea aria-label="目标" required rows={5} value={content} readOnly={locked}
+      placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
+    <Field label="执行方案"><input aria-label="执行方案" list={`${id}-lanes`} value={bundle} readOnly={locked}
+      placeholder="留空则只登记，不执行" spellCheck={false} onChange={event => setBundle(event.target.value)} /></Field>
+    <datalist id={`${id}-lanes`}>{lanes.map(name => <option key={name} value={name} />)}</datalist>
+    {state.error && <p className="desktop-form-error" role="alert">{state.error}</p>}
+  </Dialog>;
 }
 
 /** Where a requested work item is not in the selected scope: another project's slug, or a reference it cannot find. */
@@ -479,7 +469,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
       range.selectOption('');
       return;
     } else if (listing.unavailable === undefined) {
-      setNotice({ kind: 'alert', text: notFoundText(focus.wi, range) });
+      setNotice({ text: notFoundText(focus.wi, range) });
     }
     onFocused();
   }, [focus, listing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -490,39 +480,44 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
         <h1>{task ? '任务' : '工单队列'}</h1>
         <p>{task ? '查看工作机上一次性任务的状态和报告。' : '查看自动任务的进度、交付，以及需要你提供的决定。'}</p>
       </div>
-      {!task && listing && workspace && pairs.length > 0 && <button type="button"
-        className="primary work-create-open" onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>
-        <Icon name="plus" />建工单</button>}
+      {!task && listing && workspace && pairs.length > 0 && <Button kind="primary" className="work-create-open" icon={<Icon name="plus" />}
+        onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>}
     </header>
     {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} lanes={lanes} onClose={unknown => {
       setCreating(undefined);
       if (!unknown) return;
       // The work item may exist: read the list again, and keep a way to read it once more.
-      setNotice({ kind: 'alert', text: '无法确认工单是否已创建，已重新读取工单列表。请核对后再决定是否重建。', refresh: true });
+      setNotice({ text: '无法确认工单是否已创建，已重新读取工单列表。请核对后再决定是否重建。', refresh: true });
       retry();
     }} onCreated={item => {
       setCreating(undefined);
-      setNotice({ kind: 'status', text: `已创建 ${displayRef(item)}。` });
+      setNotice(undefined);
+      toast(`已创建 ${displayRef(item)}。`);
       setQuery('');
       onFilter('');
       if (range.option && range.option.key !== JSON.stringify([item.profile, item.project])) range.selectOption('');
       setSelected(item.id);
       retry();
     }} />}
-    {notice && <div className={`work-notice${notice.kind === 'alert' ? ' is-alert' : ''}`}>
-      <p role={notice.kind}>{notice.text}</p>
+    {notice && <div className="work-notice">
+      <p role="alert">{notice.text}</p>
       {notice.refresh && <button type="button" className="shell-button work-link" disabled={!read} onClick={retry}>刷新列表</button>}
     </div>}
-    {listing?.unavailable !== undefined && rows.length > 0 && <div className="work-notice is-alert"><p role="alert">{listing.unavailable}</p></div>}
-    {listing?.unavailable !== undefined && !rows.length ? <div className="work-card work-unavailable">
-      <Note>{listing.unavailable || `工作站${label}列表暂不可用。`}</Note>
-    </div> : <div className={`work-columns${selection ? ' has-selection' : ''}`}>
+    {listing?.unavailable !== undefined && rows.length > 0 && <div className="work-notice"><p role="alert">{listing.unavailable}</p></div>}
+    {listing?.unavailable !== undefined && !rows.length ? <>
+      <ScopePicker scope={range} className="work-unavailable-scope" />
+      <EmptyState tone="alert">{listing.unavailable || `工作站${label}列表暂不可用。`}</EmptyState>
+    </> : <div className={`work-columns${selection ? ' has-selection' : ''}`}>
       <div className="work-list-pane">
         <div className="work-toolbar">
-          <label className="work-search"><Icon name="search" />
-            <input type="search" aria-label={prompt} placeholder={prompt} value={query}
-              onChange={event => { setQuery(event.target.value); setSelected(undefined); }} />
-          </label>
+          {/* Search and the scope dropdown share a row (split-prototype work.js: search, then 全部项目). */}
+          <div className="work-filters">
+            <label className="work-search"><Icon name="search" />
+              <input type="search" aria-label={prompt} placeholder={prompt} value={query}
+                onChange={event => { setQuery(event.target.value); setSelected(undefined); }} />
+            </label>
+            <ScopePicker scope={range} />
+          </div>
           {!task && <div className="work-segments work-status-filters" role="group" aria-label="工单状态">
             {['', ...statusGroups.map(group => group.label)].map(name => <button type="button" key={name} aria-pressed={filter === name}
               onClick={() => { onFilter(name); setSelected(undefined); }}>{name || '全部'}</button>)}
@@ -551,7 +546,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
   </>;
 }
 
-export function WorkItemsView({ onBack, onOpenRunning, blocked, connectionAction, focusRequest, onFocusDone, scope, workspaceRevision }: Props) {
+export function WorkItemsView({ onBack, onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
+  workspaceRevision }: Props) {
   const [section, setSection] = useState<Section>('work-items');
   const range = useScope(scope, 'filter', !blocked, workspaceRevision);
   const { status } = range;
@@ -574,16 +570,13 @@ export function WorkItemsView({ onBack, onOpenRunning, blocked, connectionAction
           <button type="button" aria-pressed={section === 'work-items'} onClick={() => setSection('work-items')}>工单</button>
           <button type="button" aria-pressed={section === 'tasks'} onClick={() => setSection('tasks')}>任务</button>
         </nav>
-        {!blocked && <ScopePicker scope={range} />}
+        {/* Without a list (no Cell·项目 yet, a read error) the picker stays here, so another workspace can still be picked. */}
+        {!blocked && status.kind !== 'ready' && <ScopePicker scope={range} />}
       </div>
-      {blocked ? <div className="work-card work-unavailable"><Note>{blocked}</Note>
-        {connectionAction && <button type="button" className="shell-button work-link" onClick={connectionAction.run}>{connectionAction.label}</button>}
-      </div> : status.kind !== 'ready' ? <div className="work-card work-unavailable">
-        {status.kind === 'loading' ? <Note loading>正在读取工作空间…</Note>
-          : status.kind === 'error' ? <Note retry={range.retry}>{status.message}</Note> : <Note>{status.message}</Note>}
-        {status.kind === 'empty' && status.configure && connectionAction &&
-          <button type="button" className="shell-button work-link" onClick={connectionAction.run}>{connectionAction.label}</button>}
-      </div> : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
+      {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
+        {blocked}
+      </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
+        : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
           filter={filter} onFilter={setFilter} answers={answers} models={models}
           focus={section === 'work-items' ? focusRequest : undefined} onFocused={() => onFocusDone?.()} />}
     </div>

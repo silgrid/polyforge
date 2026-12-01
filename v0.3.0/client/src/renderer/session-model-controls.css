@@ -3,7 +3,7 @@
 }
 
 .session-picker-group .session-option-anchor + .session-option-anchor {
-  border-inline-start: 1px solid var(--session-line);
+  border-inline-start: 1px solid var(--line);
 }
 
 .session-view .session-option-anchor > .session-chip {
@@ -13,7 +13,7 @@
   white-space: nowrap;
 }
 
-.session-option-anchor:first-child > .session-chip {
+.session-option-anchor > .session-chip[data-picker='model'] {
   justify-content: space-between;
   width: clamp(90px, 30cqw, 155px);
 }
@@ -28,29 +28,38 @@
 
 .session-view .session-option-anchor > .session-chip:disabled {
   opacity: 1;
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
+.session-view .session-option-anchor > .session-chip[aria-expanded='true'] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Composer choice menus (design desktop-surfaces.css .composer-choice-menu): as wide as their rows, up to 320px. */
 .session-option-menu {
   position: fixed;
   inset: auto;
+  width: max-content;
+  min-width: 132px;
   margin: 0;
   box-sizing: border-box;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 4px;
-  border: 1px solid var(--session-line);
-  border-radius: 7px;
-  background: var(--session-surface);
-  color: var(--session-dim);
-  box-shadow: 0 4px 15px #0003;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+  background: var(--surface);
+  color: var(--dim);
+  box-shadow: var(--desktop-menu-shadow);
   font-size: 12px;
 }
 
 .session-option-heading, .session-option-menu > p {
   margin: 0;
-  padding: 6px 7px;
-  color: var(--session-muted);
+  padding: 3px 7px 5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .session-option-heading { font-size: 11px; }
@@ -61,25 +70,41 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 7px;
+  min-height: 28px;
+  padding: 4px 7px;
   border: 0;
   border-radius: 4px;
   background: transparent;
   color: inherit;
+  font-size: 12px;
+  line-height: 1.35;
   text-align: start;
   overflow-wrap: anywhere;
 }
 
+.session-option-menu [role='option'] + [role='option'] { margin-top: 2px; }
+
 .session-option-menu small {
   display: block;
-  color: var(--session-muted);
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
-.session-view .session-option-menu [role='option']:is(:hover, :focus-visible, [aria-selected='true']) {
-  background: color-mix(in srgb, var(--session-blue) 10%, var(--session-surface));
-  color: var(--session-blue);
+.session-view .session-option-menu [role='option']:not(:disabled):is(:hover, :focus-visible) { background: var(--hover); }
+
+.session-view .session-option-menu [role='option'][aria-selected='true'] {
+  background: var(--blue-bg);
+  color: var(--blue);
 }
+
+.session-view .session-option-menu :is(button, summary):focus-visible { outline-offset: -2px; }
 
 @container (max-width: 390px) {
-  .session-option-anchor:first-child > .session-chip { width: clamp(68px, 25cqw, 95px); }
+  .session-option-anchor > .session-chip[data-picker='model'] { width: clamp(68px, 25cqw, 95px); }
+}
+
+/* Touch and phone widths keep 44px rows (design desktop-surfaces.css, coarse pointer block). */
+@media (max-width: 700px), (any-pointer: coarse) {
+  .session-view .session-option-menu [role='option'] { min-height: 44px; }
 }

@@ -2,17 +2,18 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { constants, existsSync } from 'node:fs';
+import fsSync, { constants, existsSync } from 'node:fs';
 import fs, { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { WriteRefused } from '../../../client/src/shared/contract.ts';
 import { PiWeb } from '../../../client/src/shared/pi-web.ts';
 import { agentEvent, sse } from '../../../client/src/shared/wire.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
@@ -1790,6 +1791,158 @@ test('sessions carry their registered workspace and the general flag; new sessio
   assert.equal(list.defaultCwd, workspace);
 });
 
+test('an unused session is deleted with its directory and stream; a used, running or missing one is refused and kept', { timeout: 10_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const { api, raw, close } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const remove = (id: string, query = '') => raw(`/api/sessions/${id}${query}`, { method: 'DELETE', headers: { cookie } });
+  const refused = async (response: Response, status: number, error: string, extra = {}) => {
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { error, ...extra, ok: false, outcome: 'refused' });
+  };
+  const listed = async () => (await api.list()).sessions.map(row => row.id);
+
+  // An open event stream does not make a session used; it ends with the session.
+  const unused = await api.create('pi', workspace);
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const stream = sse(await api.stream(unused.id, 'station-test', controller.signal));
+  assert.equal(((await stream.next()).value as Event).type, 'connected');
+  await api.deleteSession(unused.id);
+  assert.equal((await stream.next()).done, true);
+  assert.equal(existsSync(join(state, 'sessions', unused.id)), false);
+  assert.deepEqual((await readdir(join(state, 'sessions'))).filter(name => name.startsWith('.removed-')), []);
+  assert.equal((await listed()).includes(unused.id), false);
+  await refused(await remove(unused.id), 404, 'Session not found.');
+  await assert.rejects(api.deleteSession(unused.id), (error: Error) => error instanceof WriteRefused && error.message === 'Session not found.');
+
+  const used = await api.create('pi', workspace);
+  const events = await watch(api, used.id);
+  await events.until('connected');
+  await api.command(used.id, { type: 'prompt', message: '你好' });
+  await events.until('agent_settled');
+  await refused(await remove(used.id), 409, '会话已有消息，不能删除。');
+  await assert.rejects(api.deleteSession(used.id), (error: Error) => error instanceof WriteRefused && /已有消息/.test(error.message));
+
+  const running = await api.create('pi', workspace);
+  const runningEvents = await watch(api, running.id);
+  await runningEvents.until('connected');
+  await api.command(running.id, { type: 'prompt', message: 'hold' });
+  await refused(await remove(running.id), 409, '会话正在运行，不能删除。');
+  await api.command(running.id, { type: 'abort' });
+  await runningEvents.until('agent_settled');
+
+  // A query is refused; maintenance refuses it before the route like any write.
+  const idle = await api.create('claude', workspace);
+  await refused(await remove(idle.id, '?force=1'), 400, '删除会话不接受查询参数。');
+  await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
+  await refused(await remove(idle.id), 409, '工作站正在维护，请稍后再试。', { accepted: false });
+  await expectMaintenance(await maintenance(raw, cookie, 'leave', { origin }), false);
+  assert.deepEqual(new Set(await listed()), new Set([used.id, running.id, idle.id]));
+  await events.close();
+  await runningEvents.close();
+
+  // A restarted station loads the sessions that stayed and none that left.
+  await close();
+  const restarted = await serve(t, config, fakeAdapter().adapter);
+  await restarted.api.authenticate(authorization);
+  assert.deepEqual(new Set((await restarted.api.list()).sessions.map(row => row.id)), new Set([used.id, running.id, idle.id]));
+  await restarted.api.deleteSession(idle.id);
+  assert.deepEqual(new Set((await restarted.api.list()).sessions.map(row => row.id)), new Set([used.id, running.id]));
+});
+
+test('a start removes the trash and staging directories a crash left behind and keeps every other entry', { timeout: 10_000 }, async t => {
+  const { root, state, workspace } = await setup(t);
+  const sessions = join(state, 'sessions');
+  // One store sets everything up: each new store's start would already clean what the test leaves behind.
+  const store = new SessionStore(state);
+  const kept = store.create('pi', workspace);
+  // remove() crashed after its rename (a session inside the trash) or right after its mkdtemp (an empty trash).
+  const gone = store.create('pi', workspace);
+  await mkdir(join(sessions, '.removed-abc123'));
+  await rename(join(sessions, gone.id), join(sessions, '.removed-abc123', gone.id));
+  // A fork crashed between stage() and publish(): its staging directory holds a half-copied runtime.
+  const forked = store.stage('pi', workspace);
+  await writeFile(join(forked.stateDir, 'transcript'), 'half a copy');
+  const staged = basename(dirname(forked.stateDir));
+  assert.match(staged, /^\.new-[A-Za-z0-9]{6}$/);
+  for (const name of ['.removed-XY90zq', '.removed-stuck1', '.removed', '.removed-abc12', '.removed-abc1234', '.removed-ab_123',
+    '.new-abc123', '.new-stuck1', '.new', '.new-abc12', '.new-abc1234', '.new-ab_123', 'new-abc123']) {
+    await mkdir(join(sessions, name));
+  }
+  for (const name of ['.keep', '.removed-file01', '.new-file01']) await writeFile(join(sessions, name), '');
+  // A link with a trash or staging name is not followed out of the sessions directory.
+  await mkdir(join(root, 'outside'));
+  await writeFile(join(root, 'outside', 'kept.txt'), 'kept');
+  await symlink(join(root, 'outside'), join(sessions, '.removed-link01'));
+  await symlink(join(root, 'outside'), join(sessions, '.new-link01'));
+  const start = () => {
+    const lines: string[] = [];
+    const write = t.mock.method(process.stdout, 'write', (chunk: string) => { lines.push(chunk); return true; });
+    try { return { store: new SessionStore(state), lines }; }
+    finally { write.mock.restore(); }
+  };
+
+  // A directory that cannot be removed neither stops the start nor drops out of the count.
+  const stuck = [join(sessions, '.removed-stuck1'), join(sessions, '.new-stuck1')];
+  const rmSync = fsSync.rmSync;
+  const intercept = t.mock.method(fsSync, 'rmSync', (path: fsSync.PathLike, options?: fsSync.RmOptions) => {
+    if (stuck.includes(String(path))) throw Object.assign(new Error('injected removal failure'), { code: 'EBUSY' });
+    return rmSync(path, options);
+  });
+  syncBuiltinESMExports();
+  let first: ReturnType<typeof start>;
+  try { first = start(); }
+  finally {
+    intercept.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(first.lines, ['Removed 2 of 3 leftover session trash directories.\n',
+    'Removed 2 of 3 leftover session staging directories.\n']);
+  assert.deepEqual([...first.store.sessions.keys()], [kept.id]);
+  assert.equal(first.store.sessions.has(forked.id), false);
+  const untouched = ['.keep', '.new', '.new-ab_123', '.new-abc12', '.new-abc1234', '.new-file01', '.new-link01', '.removed',
+    '.removed-ab_123', '.removed-abc12', '.removed-abc1234', '.removed-file01', '.removed-link01', 'new-abc123', kept.id].sort();
+  assert.deepEqual((await readdir(sessions)).sort(), [...untouched, '.new-stuck1', '.removed-stuck1'].sort());
+  assert.equal(await readFile(join(root, 'outside', 'kept.txt'), 'utf8'), 'kept');
+
+  // The next start removes what the last one could not; a start without leftovers writes nothing.
+  assert.deepEqual(start().lines, ['Removed 1 of 1 leftover session trash directories.\n',
+    'Removed 1 of 1 leftover session staging directories.\n']);
+  assert.deepEqual(start().lines, []);
+  assert.deepEqual((await readdir(sessions)).sort(), untouched);
+  assert.deepEqual(await readdir(join(root, 'outside')), ['kept.txt']);
+});
+
+test('a session with an open terminal is not deleted until the terminal closes', {
+  timeout: 10_000,
+  skip: process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash'),
+}, async t => {
+  const { config, workspace } = await setup(t);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const shell = await raw(`/api/sessions/${id}/shell`, { method: 'POST', body: JSON.stringify({ cols: 80, rows: 24 }),
+    headers: { cookie, 'content-type': 'application/json' } });
+  assert.equal(shell.status, 200);
+  const refused = await raw(`/api/sessions/${id}`, { method: 'DELETE', headers: { cookie } });
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { error: '会话正在运行，不能删除。', ok: false, outcome: 'refused' });
+  await shell.body!.cancel();
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const response = await raw(`/api/sessions/${id}`, { method: 'DELETE', headers: { cookie } });
+    if (response.ok) {
+      assert.deepEqual(await response.json(), { ok: true, sessionId: id });
+      return;
+    }
+    assert.equal(response.status, 409);
+    await delay(25);
+  }
+  assert.fail('Workspace shell did not exit');
+});
+
 test('workspace routes sit behind login, refuse writes during maintenance and report pf as unavailable without it', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
@@ -1800,8 +1953,9 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   assert.deepEqual(index.workspaces, [{ path: join(workspace, 'project'), name: 'project', bindings: [] }]);
   assert.match(index.unavailable, /工作站未找到 pf/);
   await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
-  const add = await raw('/api/workspaces', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ path: join(workspace, 'next'), create: true }) });
+  // A folder write (the add dialog's new folder) is refused in maintenance and makes nothing.
+  const add = await raw('/api/workspaces/directories', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ path: join(workspace, 'next') }) });
   assert.equal(add.status, 409);
   assert.equal(existsSync(join(workspace, 'next')), false);
   assert.equal((await raw('/api/workspaces/directories', { headers: { cookie } })).status, 200);

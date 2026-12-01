@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { ForkAnchor, Transport } from '../shared/contract.ts';
 import { call } from './transport.ts';
+import { Button, Dialog } from './ui/index.ts';
 import './session-fork.css';
 
 export const forkUnknownText = '分支提交结果未知。请刷新会话列表核对。';
@@ -12,13 +13,15 @@ function anchorLabel(anchor: ForkAnchor) {
   return anchor.imageCount ? `图片消息（${anchor.imageCount} 张图片）` : '无文字消息';
 }
 
-export function SessionFork({ transport, connectionKey, id, attempt, submit, forget }: {
+/** 创建会话分支: pick the user message the new session's history ends before. */
+export function SessionFork({ transport, connectionKey, id, attempt, submit, forget, onClose }: {
   transport: Transport;
   connectionKey: string;
   id: string;
   attempt?: ForkAttempt;
   submit: (anchor: ForkAnchor) => Promise<void>;
   forget: () => void;
+  onClose: () => void;
 }) {
   const group = useId();
   const [anchors, setAnchors] = useState<ForkAnchor[]>();
@@ -39,27 +42,26 @@ export function SessionFork({ transport, connectionKey, id, attempt, submit, for
   }, [anchors, attempt, connectionKey, id, readRevision, transport]);
 
   const anchor = anchors?.find(item => item.entryId === selected);
-  if (attempt) return <div className="settings-form">
+  const title = '创建会话分支';
+  if (attempt) return <Dialog title={title} onClose={onClose}
+    footer={attempt.phase === 'unknown' && <Button onClick={() => { setSelected(''); forget(); }}>已核对，清除提示</Button>}>
     <p className="fork-anchor-text">{anchorLabel(attempt.anchor)}</p>
     {attempt.phase === 'submitting'
       ? <p role="status">正在创建分支…</p>
-      : <>
-        <p className="notice" role="alert">{forkUnknownText}</p>
-        <footer><button type="button" onClick={() => { setSelected(''); forget(); }}>已核对，清除提示</button></footer>
-      </>}
-  </div>;
+      : <p className="desktop-form-error" role="alert">{forkUnknownText}</p>}
+  </Dialog>;
 
-  return <form className="settings-form" onSubmit={event => {
-    event.preventDefault();
+  return <Dialog title={title} onClose={onClose} onSubmit={() => {
     if (!anchor) return;
     setSubmitError('');
     void submit(anchor).catch(error => setSubmitError(errorText(error)));
-  }}>
+  }} footer={<>
+    {readError && <Button onClick={() => { setReadError(''); setReadRevision(value => value + 1); }}>重试读取</Button>}
+    <Button kind="primary" type="submit" disabled={!anchor}>创建分支</Button>
+  </>}>
     <p>新会话将保留所选消息之前的历史。</p>
-    {readError ? <>
-      <p className="notice" role="alert">{readError}</p>
-      <footer><button type="button" onClick={() => { setReadError(''); setReadRevision(value => value + 1); }}>重试读取</button></footer>
-    </> : !anchors ? <p role="status">正在读取分支锚点…</p>
+    {readError ? <p className="desktop-form-error" role="alert">{readError}</p>
+      : !anchors ? <p role="status">正在读取分支锚点…</p>
       : !anchors.length ? <p role="status">没有可用于分支的用户消息。</p>
         : <fieldset className="fork-anchors">
           <legend>选择用户消息</legend>
@@ -76,7 +78,6 @@ export function SessionFork({ transport, connectionKey, id, attempt, submit, for
             </label>;
           })}</div>
         </fieldset>}
-    {submitError && <p className="notice" role="alert">{submitError}</p>}
-    <footer><button className="primary" disabled={!anchor}>创建分支</button></footer>
-  </form>;
+    {submitError && <p className="desktop-form-error" role="alert">{submitError}</p>}
+  </Dialog>;
 }

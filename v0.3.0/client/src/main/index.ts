@@ -1,17 +1,37 @@
-import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, session, shell } from 'electron';
-import type { IpcMainInvokeEvent } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CANCEL, CONNECT, LOCAL_AVAILABILITY, LOCAL_LAUNCHER_SEARCH, LOCAL_STARTING, START_LOCAL, STATUS } from '../launcher/bridge.ts';
-import type { ConnectResult } from '../launcher/bridge.ts';
-import { CLIENT_APP_CHANGED, CLIENT_APP_CHECK, CLIENT_APP_INSTALL, CLIENT_APP_STATE, releasesUrl } from '../shared/client-app-bridge.ts';
-import type { ClientAppState } from '../shared/client-app-bridge.ts';
+import { CANCEL, CONNECT, LOCAL_AVAILABILITY, LOCAL_LAUNCHER_SEARCH, LOCAL_STARTING, START_LOCAL, STATUS, THEME } from '../launcher/bridge.ts';
+import type { ConnectResult, LocalStartStep } from '../launcher/bridge.ts';
+import { releasesUrl } from '../shared/client-app-bridge.ts';
 import { isLocalWorkstationEntry, LOCAL_ORIGIN, UPDATE_LOCAL_WORKSTATION } from '../shared/local-workstation-bridge.ts';
+import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
 import { createClientUpdater } from './client-updater.ts';
+import { finishUpdate, LOCAL_UPDATE_PENDING, LOCAL_UPDATE_PHASE, LOCAL_UPDATE_RESULT, retryUntil } from './local-update.ts';
+import type { LocalUpdatePhase, LocalUpdateResult } from '../shared/local-workstation-bridge.ts';
 import { LocalWorkstation } from './local-workstation.ts';
+import { themeSourceCache } from './theme-source-cache.ts';
+import {
+  isThemeSource, WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_THEME_SOURCE, windowBackground, windowChrome, windowOptions,
+} from './window-chrome.ts';
 import { allowsAppNavigation, workstationOrigin } from './workstation-url.ts';
+
+if (process.platform === 'darwin') {
+  // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
+  // "polyforge-client Safe Storage". An ad-hoc signed build has a new code identity each time, so every new package
+  // asked for that keychain item again. Nothing this client keeps needs it: the workstation windows use memory-only
+  // partitions, the launcher's default session keeps only the saved address (localStorage, which Chromium does not
+  // encrypt), and the local workstation password is a 0600 file in userData (local-auth.ts), the same trust boundary as
+  // the profile itself. With the mock keychain Chromium uses a fixed key and never opens the keychain. Set before ready.
+  app.commandLine.appendSwitch('use-mock-keychain');
+  // macOS names the app after app.name in the app menu and the About panel; package.json's name is "polyforge-client".
+  // userData was derived from that name before this script ran, and it holds the local workstation password, the theme
+  // cache and the Kiri deployment records: pin it so the new name never moves them.
+  nameApp(app);
+}
 
 const launcherPath = join(__dirname, '../renderer/index.html');
 const launcherUrl = pathToFileURL(launcherPath).href;
@@ -29,11 +49,15 @@ const supportsLocal = app.isPackaged && process.platform === 'darwin' && process
 const bundledLocal = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
 const startupLauncherUrl = bundledLocal ? `${launcherUrl}${LOCAL_LAUNCHER_SEARCH}` : launcherUrl;
 const local = new LocalWorkstation(process.resourcesPath, app.getPath('userData'), app.getPath('home'), supportsLocal);
+// First-paint cache only: the page's client-state holds the theme and re-sends it through setThemeSource on load.
+const themeCache = themeSourceCache(app.getPath('userData'));
 let launcher: BrowserWindow | undefined;
 let launcherPage: { url: string; ready: Promise<void> } | undefined;
 let workstation: BrowserWindow | undefined;
 let shownOrigin: string | undefined;
 let ownedWindow: BrowserWindow | undefined;
+// The outcome of the update that reloaded or reopened the owned window; its next page load takes it (LOCAL_UPDATE_PENDING).
+let pendingUpdate: { window: BrowserWindow; result: LocalUpdateResult } | undefined;
 let quitting = false;
 
 function clientUpdateDialog(options: Electron.MessageBoxOptions) {
@@ -61,16 +85,8 @@ const clientUpdater = createClientUpdater(autoUpdater, process.resourcesPath, su
     quitting = true;
   },
   installFailed() { quitting = false; },
-  changed() {
-    refreshUpdateMenu();
-    const contents = workstation?.webContents;
-    if (contents && !contents.isDestroyed()) contents.send(CLIENT_APP_CHANGED, clientAppState());
-  },
+  changed() { refreshUpdateMenu(); },
 });
-
-function clientAppState(): ClientAppState {
-  return { version: app.getVersion(), ...clientUpdater.snapshot };
-}
 
 function fromLauncher(event: IpcMainInvokeEvent) {
   const contents = launcher?.webContents;
@@ -90,10 +106,17 @@ ipcMain.handle(CONNECT, (event, address: unknown): ConnectResult => {
   }
 });
 ipcMain.handle(LOCAL_AVAILABILITY, event => fromLauncher(event) ? local.unavailable() : '此页面无权启动本地工作站。');
+function localStep(step: LocalStartStep) {
+  const contents = launcher?.webContents;
+  if (!quitting && contents && !contents.isDestroyed() && contents.getURL() === launcherPage?.url) {
+    contents.send(STATUS, LOCAL_STARTING, true, step);
+  }
+}
 async function startLocal(): Promise<ConnectResult> {
   if (clientUpdater.installing) return { error: '客户端正在重启以安装更新。' };
   try {
-    if (!await local.start()) return { error: '' };
+    if (!await local.start(localStep)) return { error: '' };
+    localStep('interface');
     try {
       openWorkstation(LOCAL_ORIGIN, true);
     } catch {
@@ -108,20 +131,25 @@ async function startLocal(): Promise<ConnectResult> {
 ipcMain.handle(START_LOCAL, event => quitting || !fromLauncher(event)
   ? { error: '此页面无权启动本地工作站。' } : startLocal());
 ipcMain.handle(CANCEL, event => { if (fromLauncher(event)) showSettings(); });
-function fromWorkstation(event: IpcMainInvokeEvent) {
+function fromWorkstation(event: IpcMainEvent | IpcMainInvokeEvent) {
   const contents = workstation?.webContents;
   const frame = event.senderFrame;
   return !quitting && !!contents && !contents.isDestroyed() && event.sender === contents && !!frame && frame === contents.mainFrame &&
     !!shownOrigin && allowsAppNavigation(shownOrigin, frame.url);
 }
-function clientAppRequest(event: IpcMainInvokeEvent, run?: () => void): ClientAppState {
-  if (!fromWorkstation(event)) throw new Error('此页面无权读取 Client App 版本。');
-  if (run && !local.updating) run();
-  return clientAppState();
-}
-ipcMain.handle(CLIENT_APP_STATE, event => clientAppRequest(event));
-ipcMain.handle(CLIENT_APP_CHECK, event => clientAppRequest(event, () => clientUpdater.check({ quiet: true })));
-ipcMain.handle(CLIENT_APP_INSTALL, event => clientAppRequest(event, () => clientUpdater.install()));
+ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown) => {
+  if (!fromWorkstation(event) || !isThemeSource(theme)) return;
+  nativeTheme.themeSource = theme;
+  applyWindowBackground();
+  try { themeCache.save(theme); }
+  catch (error) { console.error('Cannot cache the theme for the next start:', error); }
+});
+// Read-only and synchronous (the launcher preload reads it once per page); applyWindowBackground sends each change.
+ipcMain.on(THEME, event => { event.returnValue = nativeTheme.shouldUseDarkColors; });
+// Read-only and synchronous (the Mac preload reads it once per page): each window learns only its own state.
+ipcMain.on(WINDOW_FULL_SCREEN, event => {
+  event.returnValue = BrowserWindow.fromWebContents(event.sender)?.isFullScreen() === true;
+});
 ipcMain.handle(UPDATE_LOCAL_WORKSTATION, event => {
   const current = ownedWindow;
   if (quitting || !local.running || !current || current.isDestroyed()) throw new Error('此页面无权更新本地工作站。');
@@ -132,6 +160,22 @@ ipcMain.handle(UPDATE_LOCAL_WORKSTATION, event => {
   }
   return updateLocalWorkstation();
 });
+// Synchronous, from the owned window's preload on each page load: the update outcome waiting for that page, once.
+ipcMain.on(LOCAL_UPDATE_PENDING, event => {
+  const pending = pendingUpdate;
+  const contents = pending && !pending.window.isDestroyed() ? pending.window.webContents : undefined;
+  const frame = event.senderFrame;
+  const taken = !quitting && !!contents && pending?.window === ownedWindow && event.sender === contents && !!frame &&
+    frame === contents.mainFrame && isLocalWorkstationEntry(frame.url);
+  if (taken) pendingUpdate = undefined;
+  event.returnValue = taken ? pending!.result : null;
+});
+
+function applyWindowBackground() {
+  const dark = nativeTheme.shouldUseDarkColors;
+  for (const window of [launcher, workstation]) if (window && !window.isDestroyed()) window.setBackgroundColor(windowBackground(dark));
+  if (launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send(THEME, dark);
+}
 
 function refreshUpdateMenu() {
   const menu = Menu.getApplicationMenu();
@@ -143,55 +187,61 @@ function refreshUpdateMenu() {
   if (cancel) cancel.enabled = owned && local.canCancelUpdate;
   if (client) {
     client.enabled = !quitting && !local.updating && !clientUpdater.busy;
-    client.label = clientUpdater.ready ? '安装已下载的客户端更新…' : clientUpdater.busy ? '正在检查客户端更新…' : '检查客户端更新…';
+    client.label = clientUpdater.ready ? '安装已下载的更新…' : clientUpdater.busy ? '正在检查更新…' : '检查更新…';
   }
 }
 
 async function updateLocalWorkstation() {
   const current = ownedWindow;
   if (!current || quitting || !local.running || local.updating || clientUpdater.busy) return;
+  const contents = current.webContents;
+  const tell = (channel: string, value: LocalUpdatePhase | LocalUpdateResult) => {
+    if (!quitting && ownedWindow === current && !contents.isDestroyed()) contents.send(channel, value);
+  };
   const result = await local.update(async (version, signal, kind) => {
     const answer = await dialog.showMessageBox(current, {
       type: 'question', message: `更新本地工作站到 ${version}？`,
       detail: kind === 'bundle'
-        ? '本地工作站会验证并安装签名 Bundle，期间服务可能短暂中断。开始更新后，客户端会等待更新或回滚结果。'
-        : '客户端会下载签名归档、复制当前卷，并在切换时短暂中断本地工作站。切换开始后会等待结果。',
+        ? '本地工作站会验证签名并安装更新，期间服务会短暂中断。完成后页面会自动刷新，并在页面上显示结果。'
+        : '客户端会下载签名归档、复制当前卷，并在切换时短暂中断本地工作站。切换开始后会等待结果，完成后重新打开工作站窗口。',
       buttons: ['取消', '下载并更新'], defaultId: 0, cancelId: 0, signal,
     });
     return answer.response === 1 && current === ownedWindow && !quitting;
-  }, text => {
-    if (current === ownedWindow) current.setTitle(`Polyforge Client — ${text}`);
+  }, phase => {
     refreshUpdateMenu();
+    tell(LOCAL_UPDATE_PHASE, phase);
   });
   refreshUpdateMenu();
   if (quitting || current !== ownedWindow) return;
-  if (result.status === 'recovery-required') {
-    showSettings(result.message);
-    return;
-  }
-  let parent = current;
-  if (result.status === 'switched' || result.status === 'rolled-back') {
-    try { parent = openWorkstation(LOCAL_ORIGIN, true); }
-    catch { showSettings(result.message); return; }
-    // Wait for the recreated window before attaching the native result dialog.
-    if (!parent.isVisible()) {
-      const updated = parent;
-      updated.once('show', () => {
-        if (!quitting && ownedWindow === updated) {
-          void dialog.showMessageBox(updated, { message: result.message }).catch(() => {});
-        }
-      });
+  const finish = finishUpdate(result);
+  if (finish.action === 'recover') {
+    showSettings(finish.message);
+  } else if (finish.action === 'notify') {
+    tell(LOCAL_UPDATE_RESULT, finish.result);
+  } else if (finish.action === 'reopen') {
+    let next: BrowserWindow;
+    try { next = openWorkstation(LOCAL_ORIGIN, true); }
+    catch { showSettings(finish.result.message); return; }
+    pendingUpdate = { window: next, result: finish.result };
+  } else {
+    tell(LOCAL_UPDATE_PHASE, { step: 'reloading', text: '正在刷新工作站界面…' });
+    // The page keeps its window, partition and URL. Sign in again first: the restarted service may not keep the old
+    // login, and its login answers only once the service is ready.
+    const stale = () => quitting || ownedWindow !== current || !local.running;
+    try {
+      if (!await retryUntil(() => signInLocal(contents.session, () => !stale()), stale) || stale()) return;
+    } catch {
+      showSettings('本地工作站服务重启后无法登录。请重试。');
       return;
     }
-  } else {
-    current.setTitle(`Polyforge Client — ${LOCAL_ORIGIN}`);
+    pendingUpdate = { window: current, result: finish.result };
+    contents.reloadIgnoringCache();
   }
-  if (result.message) await dialog.showMessageBox(parent, { message: result.message });
 }
 
 function closeWorkstation() {
   const current = workstation;
-  workstation = ownedWindow = shownOrigin = undefined;
+  workstation = ownedWindow = shownOrigin = pendingUpdate = undefined;
   refreshUpdateMenu();
   current?.destroy();
 }
@@ -224,7 +274,8 @@ function showSettings(message = '', url = launcherPage?.url ?? startupLauncherUr
 function openLauncher(autoStart = true, url = startupLauncherUrl) {
   const current = new BrowserWindow({
     width: 580, height: 490, minWidth: 360, minHeight: 420, show: false,
-    title: 'Polyforge Client',
+    // macOS: the inset title bar; the launcher page's top strip moves the window and keeps clear of the traffic lights.
+    ...windowOptions(process.platform, nativeTheme.shouldUseDarkColors),
     webPreferences: { ...isolatedPreferences, preload: join(__dirname, '../preload/index.js') },
   });
   launcher = current;
@@ -233,6 +284,7 @@ function openLauncher(autoStart = true, url = startupLauncherUrl) {
   contents.on('will-frame-navigate', event => event.preventDefault());
   contents.on('will-redirect', event => event.preventDefault());
   contents.on('will-attach-webview', event => event.preventDefault());
+  current.on('page-title-updated', event => event.preventDefault());
   current.on('closed', () => {
     launcher = undefined;
     launcherPage = undefined;
@@ -272,12 +324,24 @@ function workstationSession(origin: string, owned: boolean) {
   return profile;
 }
 
+/**
+ * Signs in to the local workstation and stores the login in `profile`, the owned window's memory-only partition, unless
+ * `wanted()` has turned false meanwhile. Resolves whether it stored the login.
+ */
+async function signInLocal(profile: Electron.Session, wanted: () => boolean) {
+  const value = await local.sessionToken();
+  if (!wanted()) return false;
+  await profile.cookies.set({ url: LOCAL_ORIGIN, name: 'pi_web_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
+  return true;
+}
+
 function openWorkstation(origin: string, owned = false) {
   closeWorkstation();
   const profile = workstationSession(origin, owned);
   const current = new BrowserWindow({
     width: 1280, height: 840, minWidth: 600, minHeight: 460, show: false,
-    title: `Polyforge Client — ${origin}`,
+    // macOS: an inset title bar whose traffic lights share the page's toolbar row (the preload's windowChrome).
+    ...windowOptions(process.platform, nativeTheme.shouldUseDarkColors),
     // Every workstation page gets the Client App bridge; only the owned local entry gets the local update bridge.
     webPreferences: { ...isolatedPreferences, session: profile, preload: join(__dirname, '../preload/local-workstation.js') },
   });
@@ -321,6 +385,12 @@ function openWorkstation(origin: string, owned = false) {
   });
   contents.on('render-process-gone', () => fail('工作站页面已退出，请重新连接。'));
   current.on('page-title-updated', event => event.preventDefault());
+  if (windowChrome(process.platform)) {
+    // The page drops its traffic-light inset while macOS hides the buttons in full screen.
+    const notify = (fullScreen: boolean) => { if (!contents.isDestroyed()) contents.send(WINDOW_FULL_SCREEN_CHANGED, fullScreen); };
+    current.on('enter-full-screen', () => notify(true));
+    current.on('leave-full-screen', () => notify(false));
+  }
   current.on('closed', () => {
     if (workstation !== current) return;
     workstation = ownedWindow = shownOrigin = undefined;
@@ -330,9 +400,7 @@ function openWorkstation(origin: string, owned = false) {
     if (owned) {
       await profile.setProxy({ mode: 'direct' });
       if (workstation !== current) return;
-      const value = await local.sessionToken();
-      if (workstation !== current) return;
-      await profile.cookies.set({ url: LOCAL_ORIGIN, name: 'pi_web_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
+      if (!await signInLocal(profile, () => workstation === current)) return;
     }
     if (workstation !== current) return;
     await current.loadURL(`${origin}/app/`);
@@ -356,48 +424,23 @@ void app.whenReady().then(() => {
     app.quit();
   });
   powerMonitor.on('suspend', () => { local.cancelUpdate(); refreshUpdateMenu(); });
+  // Before any window exists, so the first frames of this start already have the last chosen theme's background.
+  nativeTheme.themeSource = themeCache.initial;
+  nativeTheme.on('updated', applyWindowBackground);
   app.on('session-created', profile => {
     profile.on('will-download', event => event.preventDefault());
   });
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ label: app.name, submenu: [
-      { role: 'about' as const },
-      ...(clientUpdater.available ? [{ id: 'update-mac-client', label: '检查客户端更新…', click: () => {
-        if (!quitting && !local.updating) clientUpdater.check();
-      } }] : []),
-      { type: 'separator' as const },
-      { role: 'hide' as const },
-      { role: 'hideOthers' as const },
-      { role: 'unhide' as const },
-      { type: 'separator' as const },
-      { role: 'quit' as const },
-    ] }] : []),
-    { label: '编辑', submenu: [
-      { role: 'undo', label: '撤销' },
-      { role: 'redo', label: '重做' },
-      { type: 'separator' },
-      { role: 'cut', label: '剪切' },
-      { role: 'copy', label: '复制' },
-      { role: 'paste', label: '粘贴' },
-      { role: 'selectAll', label: '全选' },
-    ] },
-    { label: '工作站', submenu: [
-      { id: 'connection-settings', label: '连接设置', accelerator: 'CmdOrCtrl+,', click: () => showSettings('', launcherUrl) },
-      { id: 'reload-workstation', label: '刷新工作站界面', accelerator: 'CmdOrCtrl+R', click: () => {
-        if (workstation?.isVisible()) workstation.webContents.reloadIgnoringCache();
-      } },
-      { id: 'update-local-workstation', label: '检查本地工作站更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U', click: () => {
-        void updateLocalWorkstation().catch(() => {});
-      } },
-      { id: 'cancel-local-update', label: '取消本地工作站更新', enabled: false, click: () => {
-        local.cancelUpdate();
-        refreshUpdateMenu();
-      } },
-      { type: 'separator' },
-      { role: 'close', label: '关闭窗口' },
-      { role: 'quit', label: '退出 Polyforge Client' },
-    ] },
-  ]));
+  if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: APP_NAME });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform, {
+    checkClientUpdate: () => { if (!quitting && !local.updating) clientUpdater.check(); },
+    connectionSettings: () => showSettings('', launcherUrl),
+    reloadWorkstation: () => { if (workstation?.isVisible()) workstation.webContents.reloadIgnoringCache(); },
+    updateLocalWorkstation: () => { void updateLocalWorkstation().catch(() => {}); },
+    cancelLocalUpdate: () => {
+      local.cancelUpdate();
+      refreshUpdateMenu();
+    },
+  })));
   openLauncher();
   app.on('activate', () => { if (!launcher && !workstation) openLauncher(); });
 });

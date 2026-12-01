@@ -4,6 +4,7 @@ import { PiWeb } from '../src/shared/pi-web.ts';
 import { JobsPane } from '../src/renderer/JobsPane.tsx';
 import { MemoryView } from '../src/renderer/MemoryView.tsx';
 import { WorkItemsView } from '../src/renderer/WorkItemsView.tsx';
+import { ToastHost } from '../src/renderer/ui/index.ts';
 import { call, workstationTransport } from '../src/renderer/transport.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
@@ -66,6 +67,7 @@ function Fixture() {
       {view === 'session' && <h1>会话</h1>}
     </div></div>
     <output className="shell-visually-hidden" aria-label="打开的运行工单">{opened}</output>
+    <ToastHost />
   </div>;
 }
 

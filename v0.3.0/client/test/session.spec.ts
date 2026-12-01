@@ -27,9 +27,11 @@ test('Cookie, both histories and a new Pi turn, reconciled once', async ({ page,
   await expect(page.getByText('Claude 历史回答')).toBeVisible();
   const beforeCreate = await (await request.get('/__fixture/trace')).json();
   expect(beforeCreate.some((entry: { pathname: string }) => entry.pathname.endsWith('/events'))).toBe(false);
+  // 「+」 opens the new session's tab at once, in the workspace of the session the pane shows.
+  const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
   await page.getByRole('button', { name: '新建标签', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '新建会话' }).getByLabel('工作空间')).toHaveValue('/fixture/work');
-  await page.getByRole('button', { name: '创建', exact: true }).click();
+  expect((await created).postDataJSON()).toEqual({ type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '新会话' })).toBeVisible();
   await page.getByLabel('消息', { exact: true }).fill('新的 Pi 提问');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -96,7 +98,7 @@ test.describe('composer facts', () => {
   });
 });
 
-test('connected empty workstation keeps the desktop shell and defaults session creation to its first workspace', async ({ page, request }) => {
+test('connected empty workstation keeps the desktop shell and starts a general conversation without a current session', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { empty: true } })).ok()).toBe(true);
   await connect(page);
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
@@ -106,8 +108,11 @@ test('connected empty workstation keeps the desktop shell and defaults session c
   await expect(jobs).toHaveCount(0);
   await page.getByRole('button', { name: '工单', exact: true }).click();
   await expect(jobs).toBeVisible();
+  const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
   await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '新建会话' }).getByLabel('工作空间')).toHaveValue('/fixture/work');
+  expect((await created).postDataJSON()).toEqual({ type: 'ensure_session', cwd: '/fixture', harness: 'pi' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
 });
 
 async function openWaitingJob(page: Page, request: APIRequestContext, jobMode: 'ack' | 'lost') {
@@ -181,15 +186,17 @@ test('desktop session tabs open and close without starting idle runtimes', async
 test('Basic and a Claude turn recover history and SSE without replaying the prompt', async ({ page, request }) => {
   await connect(page, 'basic');
   await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
-  await page.getByLabel('Harness').selectOption('claude');
-  await page.getByRole('dialog', { name: '新建会话' }).getByLabel('工作空间').selectOption('/fixture/work');
-  await page.getByRole('button', { name: '创建', exact: true }).click();
+  await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
+  // Before the first message the composer's Harness chip moves the tab to a Claude Code session (fixture-2).
+  await page.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: /^Claude Code/ }).click();
+  await expect(page.locator('.conversation-pane[data-session="fixture-2"]')).toBeVisible();
   await page.getByLabel('消息', { exact: true }).fill('需要权限');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(page.getByText('等待权限或输入', { exact: true })).toBeVisible();
   await page.getByLabel('消息', { exact: true }).fill('保留下一条草稿');
-  await request.post('/__fixture/drop', { data: { id: 'fixture-1', failures: 1, missedText: '断线期间完成的消息' } });
+  await request.post('/__fixture/drop', { data: { id: 'fixture-2', failures: 1, missedText: '断线期间完成的消息' } });
   await expect(page.getByText(/正在重新连接/)).toBeVisible();
   await expect(page.getByText(/实时事件已连接/)).toBeVisible();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
@@ -204,12 +211,14 @@ test('Basic and a Claude turn recover history and SSE without replaying the prom
   expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/events'))).toHaveLength(3);
   expect(trace).toEqual(expect.arrayContaining([
     expect.objectContaining({ pathname: '/api/agent/new', type: 'ensure_session', harness: 'claude' }),
-    expect.objectContaining({ pathname: '/api/agent/fixture-1', type: 'abort' }),
+    expect.objectContaining({ pathname: '/api/agent/fixture-2', type: 'abort' }),
   ]));
-  await page.getByRole('button', { name: '工作站设置' }).click();
+  // The workstation dialog opens from the station menu; once disconnected, from the empty state.
+  await page.locator('.shell-station-menu summary').click();
+  await page.getByRole('button', { name: '编辑当前连接', exact: true }).click();
   await page.getByRole('button', { name: '断开连接' }).click();
   await expect(page.getByRole('heading', { name: '连接工作站' })).toBeVisible();
-  await page.getByRole('button', { name: '工作站设置' }).click();
+  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
   await expect(page.getByLabel('工作站地址')).toHaveValue(new URL(page.url()).origin);
   await expect(page.getByLabel('Pi Web 密码')).toHaveValue('');
 });

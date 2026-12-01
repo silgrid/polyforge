@@ -10,10 +10,12 @@ import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import { SessionModelControls } from './SessionModelControls.tsx';
+import type { HarnessChoice } from './SessionModelControls.tsx';
 import { useSessionOptions } from './useSessionOptions.ts';
 import { fileKind, previewSessionFile, sentAttachments, uploadSessionFile } from './session-upload.ts';
 import type { FilePreview, SentAttachment } from './session-upload.ts';
 import { call } from './transport.ts';
+import { toast } from './ui/index.ts';
 import './session-view.css';
 import './session-permissions.css';
 
@@ -115,13 +117,15 @@ type ReadingPosition = { follow: boolean; top: number; anchor?: { key: string; o
 const readingPositions = new Map<string, ReadingPosition>();
 
 export function SessionView({ transport, session, connection, onSettled, composer, updateComposer, onFork, forkPhase,
-  sendKey = 'enter', location, onManageConnections }: {
+  sendKey = 'enter', location, harnessChoice, onManageConnections }: {
   transport: Transport; session: Session; connection: Connection; onSettled: () => void;
   composer: ComposerState; updateComposer: (update: (current: ComposerState) => ComposerState) => void;
   onFork: () => void; forkPhase?: ForkAttempt['phase'];
   /** 'modifier' sends with Ctrl/⌘+Enter and leaves Enter for new lines. */
   sendKey?: 'enter' | 'modifier';
   location?: SessionLocation;
+  /** Offered in the composer until the session has its first message. */
+  harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
 }) {
   const { id } = session;
@@ -155,7 +159,6 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const [retrying, setRetrying] = useState(false);
   const [queue, setQueue] = useState(emptyQueue);
   const [usage, setUsage] = useState<ContextUsage>();
-  const [deliveryReceipt, setDeliveryReceipt] = useState<DeliveryMode>();
   const api = useRef<{
     send: (text: string, images: ImageAttachment[], delivery?: DeliveryMode) => Promise<void>;
     stop: () => Promise<'requested' | 'idle'>;
@@ -540,7 +543,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const canDeliver = canSubmit && status.running;
   const hasDraft = Boolean(draft.trim() || attachments.length || references.length);
   async function submit(delivery?: DeliveryMode) {
-    if (!(delivery ? canDeliver : canSend && !noModels) || !hasDraft || !api.current || sessionOptions.savingRef.current) return;
+    if (!(delivery ? canDeliver : canSend && !noModels && !switching) || !hasDraft || !api.current || sessionOptions.savingRef.current) return;
     const sent = { draft, attachments, references };
     const text = composeMessage(draft, attachments, references);
     if (text.length > messageLimit) {
@@ -552,10 +555,9 @@ export function SessionView({ transport, session, connection, onSettled, compose
     updateComposer(current => ({ ...current, sending: true }));
     setError('');
     setPaused(false);
-    setDeliveryReceipt(undefined);
     try {
       await api.current.send(text, images, delivery);
-      setDeliveryReceipt(delivery);
+      if (delivery) toast(delivery === 'steer' ? '已接收引导' : '已接收后续消息');
       updateComposer(current => ({
         ...current,
         draft: current.draft === sent.draft ? '' : current.draft,
@@ -651,6 +653,11 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const sendShortcut = sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
   const sendKeys = sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
   const place = location ? `${location.project || '普通对话'} · ${location.workstation}` : session.cwd || harness;
+  // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
+  const unstarted = !loading && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !sending &&
+    !sendUnknown;
+  // While the chip moves this tab to another Harness, a send would start the session being left (and deleted).
+  const switching = unstarted && Boolean(harnessChoice?.busy);
   const actions = <div className="session-send-group">
     {!session.archived && <ContextMeter usage={usage} />}
     <div className="session-actions">
@@ -666,7 +673,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
         : !session.archived && (sendUnknown === 'review'
           ? <button type="submit" className="primary" disabled={!canSend || !hasDraft || noModels}>再次发送</button>
           : <button type="submit" className="primary session-command session-send" aria-label="发送" title={`发送（${sendShortcut}）`}
-            aria-keyshortcuts={sendKeys} disabled={!canSend || !hasDraft || noModels}><SessionIcon name="send" /></button>)}
+            aria-keyshortcuts={sendKeys} disabled={!canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>)}
       {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
         className="session-plain session-resume" title="重新连接运行时并回到空闲"
         disabled={loading || retrying || resuming || sending || status.awaiting || sessionOptions.saving}
@@ -716,7 +723,9 @@ export function SessionView({ transport, session, connection, onSettled, compose
             ? <button className="session-plain" type="button" disabled={paging} onClick={() => void api.current?.older()}>{paging ? '正在读取…' : '加载更早记录'}</button>
             : <p className="history-note">这里显示最近的历史。更早的记录可在 Pi Web 查看。</p>)}
           {loading ? <p className="history-note" role="status">正在读取历史…</p>
-            : !messages.length && !streamed && <p className="history-note">这个会话还没有可显示的文本消息。</p>}
+            : !messages.length && !streamed && (history.tools.length || history.hasMore
+              ? <p className="history-note">这个会话还没有可显示的文本消息。</p>
+              : <p className="session-empty-note">开启一段新对话。</p>)}
           <SessionTools runs={tools} history={history} live={live} renderMessage={renderMessage}
             streamed={streamed ? <MessageRow key="streamed" value={{ role: 'assistant', text: streamed }} harness={harness} streaming onError={setError} /> : undefined} />
         </div>
@@ -749,25 +758,21 @@ export function SessionView({ transport, session, connection, onSettled, compose
           {queued.length > 0 && <ol aria-label="等待投递的消息">{queued.map((item, index) =>
             <li key={index} title={item.text}>{item.label} · {item.text.split('\n')[0]}</li>)}</ol>}
         </div>}
-        {deliveryReceipt && <p className="session-delivery" role="status">{deliveryReceipt === 'steer' ? '已接收引导' : '已接收后续消息'}</p>}
-        {error && <p className="notice" role="alert">{error}</p>}
-        {sessionOptions.error && <p className="notice" role="alert">{sessionOptions.error}</p>}
-        {permissions.saving && <p className="session-delivery" role="status">正在请求权限档…</p>}
-        {permissions.receipt && (permissions.receipt.error ? <p className="notice" role="alert">{permissions.receipt.text}</p>
-          : <p className="session-delivery" role="status">{permissions.receipt.text}</p>)}
-        {retrying && <p className="notice" role="status">事件流已断开，正在重新连接…</p>}
-        {streamError && !retrying && <p className="notice" role="alert">{streamError} 请刷新历史以重试。</p>}
-        {forkPhase === 'submitting' && <p className="notice" role="status">正在创建分支…</p>}
-        {forkPhase === 'unknown' && <p className="notice" role="alert">{forkUnknownText}</p>}
-        {sendUnknown === 'check' && <p className="notice" role="alert">发送结果未知，草稿已保留。请先刷新历史并核对会话状态。</p>}
-        {sendUnknown === 'review' && <p className="notice" role="status">请核对历史中是否已有上一条消息，再决定是否提交草稿。</p>}
-        {stopPending && status.running && <p className="notice" role="status">已发起停止，等待工作站确认。</p>}
-        {stopOverdue && status.running && !background.length && <p className="notice" role="status">工作站尚未确认停止，会话仍在运行。</p>}
-        {background.length > 0 && <div className="notice" role="status">当前轮仍在运行。若要强制停止，请在 Pi Web 核对以下会受影响的后台工作：<ul>
+        {error && <p className="session-notice" role="alert">{error}</p>}
+        {sessionOptions.error && <p className="session-notice" role="alert">{sessionOptions.error}</p>}
+        {retrying && <p className="session-notice" role="status">事件流已断开，正在重新连接…</p>}
+        {streamError && !retrying && <p className="session-notice" role="alert">{streamError} 请刷新历史以重试。</p>}
+        {forkPhase === 'submitting' && <p className="session-notice" role="status">正在创建分支…</p>}
+        {forkPhase === 'unknown' && <p className="session-notice" role="alert">{forkUnknownText}</p>}
+        {sendUnknown === 'check' && <p className="session-notice" role="alert">发送结果未知，草稿已保留。请先刷新历史并核对会话状态。</p>}
+        {sendUnknown === 'review' && <p className="session-notice" role="status">请核对历史中是否已有上一条消息，再决定是否提交草稿。</p>}
+        {stopPending && status.running && <p className="session-notice" role="status">已发起停止，等待工作站确认。</p>}
+        {stopOverdue && status.running && !background.length && <p className="session-notice" role="status">工作站尚未确认停止，会话仍在运行。</p>}
+        {background.length > 0 && <div className="session-notice" role="status">当前轮仍在运行。若要强制停止，请在 Pi Web 核对以下会受影响的后台工作：<ul>
           {background.map(item => <li key={item.id}>{item.label || item.id}</li>)}
         </ul></div>}
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
-        {status.awaiting && !dialogs.length && <p className="notice" role="status">正在等待工作站的输入请求。若桌面未显示请求，可在 Pi Web 查看，或在这里停止。</p>}
+        {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待工作站的输入请求。若桌面未显示请求，可在 Pi Web 查看，或在这里停止。</p>}
         {unavailable && <p className="muted">{unavailable}</p>}
         {session.archived && <p className="muted">已归档会话不可发送消息。</p>}
       </div>
@@ -825,6 +830,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
             settings={<>
               <SessionModelControls options={sessionOptions} harness={harness} onManageConnections={onManageConnections}
+                harnessChoice={unstarted ? harnessChoice : undefined}
                 disabled={!canFork || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
               <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
                 blocked={!canFork || forkPhase === 'submitting'} />
@@ -913,14 +919,12 @@ function useSessionPermissions(id: string, sameOrigin: boolean, running: boolean
   const [value, setValue] = useState<PermissionFacts>();
   const [readable, setReadable] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [receipt, setReceipt] = useState<{ error?: true; text: string }>();
   const [readRequest, refresh] = useReducer((request: number) => request + 1, 0);
   const write = useRef<AbortController | null>(null);
   const readAfterWrite = useRef(false);
   const revision = useRef(0);
 
   useEffect(() => () => { write.current?.abort(); }, [path]);
-  useEffect(() => { if (running) setReceipt(undefined); }, [running]);
   useEffect(() => {
     if (!path) return;
     if (write.current) {
@@ -946,18 +950,17 @@ function useSessionPermissions(id: string, sameOrigin: boolean, running: boolean
     write.current = request;
     revision.current++;
     setSaving(true);
-    setReceipt(undefined);
     try {
       const next = await readPermissions(path, request.signal, profile);
       if (request.signal.aborted) return;
       setValue(next);
       const text = profile === null && !next.requested ? '下次启动将使用原生默认权限。'
         : profile && next.requested === profile ? `工作站已确认请求「${permissionLabels[profile]}」。` : '工作站已返回权限档状态。';
-      setReceipt({ text: next.reason ? `${text}${next.reason}` : text });
+      toast(next.reason ? `${text}${next.reason}` : text);
     } catch (failure) {
       if (request.signal.aborted) return;
       const detail = failure instanceof Error && failure.name === 'Error' ? ` ${failure.message}` : '';
-      setReceipt({ error: true, text: `权限档请求未获确认，保留上次报告的状态。${detail}` });
+      toast(`权限档请求未获确认，保留上次报告的状态。${detail}`, { tone: 'error' });
     } finally {
       if (write.current === request) write.current = null;
       if (!request.signal.aborted) {
@@ -970,7 +973,7 @@ function useSessionPermissions(id: string, sameOrigin: boolean, running: boolean
     }
   }
 
-  return { value: path ? value : undefined, readable: Boolean(path) && readable, saving, receipt, change, refresh };
+  return { value: path ? value : undefined, readable: Boolean(path) && readable, saving, change, refresh };
 }
 
 type SessionPermissions = ReturnType<typeof useSessionPermissions>;
@@ -1001,19 +1004,19 @@ function SessionPermissionPicker({ permissions, harness, running, blocked }: {
     const anchor = chip.current;
     const pane = anchor?.closest('.session-view');
     if (!expanded || !popup || !anchor || !pane) return;
+    // As wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu).
     const place = () => {
       const bounds = pane.getBoundingClientRect();
       const button = anchor.getBoundingClientRect();
       const left = Math.max(0, bounds.left) + 8;
       const right = Math.min(window.innerWidth, bounds.right) - 8;
-      const width = Math.max(0, Math.min(240, right - left));
-      popup.style.width = `${width}px`;
-      popup.style.left = `${Math.max(left, Math.min(button.left, right - width))}px`;
+      popup.style.maxWidth = `${Math.max(0, Math.min(320, right - left))}px`;
       popup.style.bottom = `${window.innerHeight - button.top + 7}px`;
       popup.style.maxHeight = `${Math.max(0, Math.min(260, button.top - Math.max(0, bounds.top) - 14))}px`;
+      popup.style.left = `${Math.max(left, Math.min(button.left, right - popup.offsetWidth))}px`;
     };
-    place();
     popup.showPopover();
+    place();
     (popup.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? popup.querySelector('button'))?.focus({ preventScroll: true });
     const resize = new ResizeObserver(place);
     resize.observe(pane);

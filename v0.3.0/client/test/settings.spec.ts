@@ -28,6 +28,13 @@ const harnessList = (page: Page) => harnessPanel(page).getByRole('navigation', {
 const harnessDetail = (page: Page) => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true });
 const harnessSection = (page: Page, name: string) => harnessDetail(page).getByRole('region', { name, exact: true });
 const claudeLogin = (page: Page) => harnessSection(page, '授权状态（登录）').getByRole('region', { name: 'Claude Code 本机登录', exact: true });
+const polyTab = (page: Page, name: 'Cells' | '工作空间' | 'Workflow') =>
+  settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name, exact: true });
+/** The Profile a Cell's details show (its first key-value pair). */
+const cellProfile = (page: Page) => settings(page).getByRole('region', { name: 'Cell 详情' }).locator('dl').first().getByRole('definition').first();
+// The light theme's --blue-bg and --blue (style.css).
+const blueBg = 'rgb(237, 242, 252)';
+const blue = 'rgb(36, 91, 206)';
 
 async function expectHarnessSections(page: Page) {
   await expect(harnessDetail(page).getByRole('heading', { name: /^(安装状态|授权状态（登录）|模型列表管理|默认值)$/ }))
@@ -144,14 +151,48 @@ test('opens the general, Harness and version surfaces with honest availability',
   expect((await page.request.get(`${origin}/api/settings`)).status()).toBe(401);
   await signIn(page);
   await openSettings(page);
-  const dimensions = (await settings(page).boundingBox())!;
-  expect(Math.abs(dimensions.width - (1440 - 24) * 0.8)).toBeLessThan(3);
-  expect(Math.abs(dimensions.height - (980 - 24) * 0.8)).toBeLessThan(3);
-  await expect(settings(page).getByRole('radio', { name: '浅色' })).toBeChecked();
+  // 40px from every edge of the 1440x980 viewport, at most 1320x880.
+  const expectBox = async (box: [number, number, number, number]) => {
+    const dimensions = (await settings(page).boundingBox())!;
+    for (const [actual, expected] of [[dimensions.x, box[0]], [dimensions.y, box[1]], [dimensions.width, box[2]], [dimensions.height, box[3]]]) {
+      expect(Math.abs(actual - expected)).toBeLessThan(1);
+    }
+  };
+  await expectBox([60, 50, 1320, 880]);
+  // A short window keeps the height the minimum window (460px) had before, and the page scrolls.
+  await page.setViewportSize({ width: 1000, height: 460 });
+  await expectBox([40, 12, 920, 436]);
+  const content = settings(page).locator('.pf-settings-content');
+  await expect(content).toHaveCSS('overflow-y', 'auto');
+  expect(await content.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 980 });
+  await expectBox([60, 50, 1320, 880]);
+  // The backdrop reaches the right edge: no reserved scrollbar gutter is left uncovered.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter)).toBe('auto');
+  // The theme follows the system until a choice is saved.
+  await expect(settings(page).getByRole('radio', { name: '跟随系统' })).toBeChecked();
   await page.screenshot({ path: info.outputPath('client-settings-general.png') });
   await settings(page).getByText('深色', { exact: true }).click();
   await expect(settings(page)).toHaveAttribute('data-theme', 'dark');
   await settings(page).getByText('浅色', { exact: true }).click();
+  // Boolean preferences are switches: a pill that turns blue when on, operable with Space.
+  const preferences = settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true });
+  await preferences.click();
+  const compact = settings(page).getByRole('switch', { name: '紧凑列表' });
+  await expect(compact).not.toBeChecked();
+  await expect(compact).toHaveCSS('appearance', 'none');
+  await expect(compact).toHaveCSS('border-radius', '12px');
+  await compact.focus();
+  await page.keyboard.press('Space');
+  await expect(compact).toBeChecked();
+  await expect(compact).toHaveCSS('background-color', blue);
+  await page.keyboard.press('Space');
+  await expect(compact).not.toBeChecked();
+  // A selected row keeps its blue under the pointer; an unselected one turns grey.
+  await preferences.hover();
+  await expect(preferences).toHaveCSS('background-color', blueBg);
+  await expect(preferences).toHaveCSS('color', blue);
+  await page.screenshot({ path: info.outputPath('client-settings-preferences.png') });
   // App opens the first-use guide in place of Settings; its connection step returns to the Harness page.
   await settings(page).getByRole('button', { name: '入门与演示', exact: true }).click();
   await settings(page).getByRole('button', { name: '打开引导', exact: true }).click();
@@ -209,7 +250,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(trigger).toBeFocused();
 });
 
-test('shows the installed Bundle previous version on open and reopen without checking the channel', async ({ page }, info) => {
+test('shows the installed workstation previous version on open and reopen without checking the channel', async ({ page }, info) => {
   const selection = info.outputPath('station', 'components', 'selection.json');
   const previous = { id: '00000000-0000-4000-8000-000000000005', version: '0.3.0-dev.5' };
   writeFileSync(selection, JSON.stringify({ current: currentBundle, previous, pending: null }));
@@ -224,9 +265,9 @@ test('shows the installed Bundle previous version on open and reopen without che
   const panel = page.getByRole('region', { name: '当前版本', exact: true });
   async function openRollback() {
     await trigger.click();
-    await expect(panel.getByRole('button', { name: '检查 Bundle 更新', exact: true })).toBeEnabled();
+    await expect(panel.getByRole('button', { name: '检查工作站更新', exact: true })).toBeEnabled();
     await expect(panel.locator('.pf-version-body')).toHaveText('工作站版本 · 0.3.0-dev.6');
-    await panel.getByText('Bundle 版本回退', { exact: true }).click();
+    await panel.getByText('工作站版本回退', { exact: true }).click();
   }
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -238,11 +279,11 @@ test('shows the installed Bundle previous version on open and reopen without che
 
   writeFileSync(selection, JSON.stringify({ current: currentBundle, previous: null, pending: null }));
   await openRollback();
-  await expect(panel.getByText('工作站 Bundle没有上一版的安装记录。', { exact: true })).toBeVisible();
+  await expect(panel.getByText('工作站没有上一版的安装记录。', { exact: true })).toBeVisible();
   expect(checks).toBe(0);
 });
 
-test('checks the workstation Bundle channel and refreshes installed versions', async ({ page }) => {
+test('checks the workstation channel and refreshes installed versions', async ({ page }) => {
   let installed: { version?: string; bundleVersion: string; bundlePreviousVersion?: string | null } =
     { version: 'v0.2.4', bundleVersion: '0.3.0-dev.2' };
   let channel: { latest: string; previous?: string; upgradable: boolean } =
@@ -267,7 +308,7 @@ test('checks the workstation Bundle channel and refreshes installed versions', a
   await signIn(page);
   await page.locator('summary[aria-label="Polyforge 版本"]').click();
   const panel = page.getByRole('region', { name: '当前版本', exact: true });
-  const check = panel.getByRole('button', { name: '检查 Bundle 更新', exact: true });
+  const check = panel.getByRole('button', { name: '检查工作站更新', exact: true });
   await expect(check).toBeEnabled();
   await expect(panel.locator('.pf-version-body')).toHaveText('工作站版本 · 0.3.0-dev.2');
   await expect(panel.getByRole('button', { name: '更新本地工作站…', exact: true })).toHaveCount(0);
@@ -275,29 +316,29 @@ test('checks the workstation Bundle channel and refreshes installed versions', a
 
   installed = { version: 'v0.2.5', bundleVersion: '0.3.0-dev.3' };
   await check.click();
-  await expect(panel.getByRole('status')).toHaveText('工作站 Bundle 可升级至 0.3.0-dev.4');
+  await expect(panel.getByRole('status')).toHaveText('工作站可升级至 0.3.0-dev.4');
   await expect(panel.getByText('工作站版本 · 0.3.0-dev.3', { exact: true })).toBeVisible();
   const previous = (version: string) => panel.getByText(`已安装的上一版本 ${version}。`, { exact: true });
   await expect(previous('0.3.0-dev.2')).toBeHidden();
-  await panel.getByText('Bundle 版本回退', { exact: true }).click();
+  await panel.getByText('工作站版本回退', { exact: true }).click();
   await expect(previous('0.3.0-dev.2')).toBeVisible();
   expect(requests).toEqual(['settings', 'components', 'settings']);
 
   installed = { bundleVersion: '0.3.0-dev.4', bundlePreviousVersion: null };
   channel = { latest: '0.3.0-dev.3', previous: '0.3.0-dev.3', upgradable: false };
   await check.click();
-  await expect(panel.getByRole('status')).toHaveText('工作站 Bundle 暂无可用更新（频道 0.3.0-dev.3）');
+  await expect(panel.getByRole('status')).toHaveText('工作站暂无可用更新（频道 0.3.0-dev.3）');
   await expect(panel.getByText('工作站版本 · 0.3.0-dev.4', { exact: true })).toBeVisible();
-  await expect(panel.getByText('工作站 Bundle没有上一版的安装记录。', { exact: true })).toBeVisible();
+  await expect(panel.getByText('工作站没有上一版的安装记录。', { exact: true })).toBeVisible();
   await expect(check).toBeEnabled();
 
   checkedCurrent = installed.bundleVersion;
   installed = { bundleVersion: '0.3.0-dev.5' };
   channel = { latest: '0.3.0-dev.5', previous: '0.3.0-dev.3', upgradable: true };
   await check.click();
-  await expect(panel.getByRole('status')).toHaveText('工作站 Bundle 版本已变更，请重新检查更新');
+  await expect(panel.getByRole('status')).toHaveText('工作站版本已变更，请重新检查更新');
   await expect(panel.getByText('工作站版本 · 0.3.0-dev.5', { exact: true })).toBeVisible();
-  await expect(panel.getByText('工作站 Bundle上一版未知。', { exact: true })).toBeVisible();
+  await expect(panel.getByText('工作站上一版未知。', { exact: true })).toBeVisible();
   await expect(previous('0.3.0-dev.3')).toHaveCount(0);
 
   const failure = Promise.withResolvers<void>();
@@ -424,6 +465,25 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(permission).toHaveValue('plan');
 });
 
+test('shows one workstation version and every Harness with its install state on the workstation page', async ({ page }, info) => {
+  writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { harnesses: { pi: 'ready' } } })).ok()).toBe(true);
+  await signIn(page);
+  await openSettings(page);
+  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '当前工作站', exact: true }).click();
+  // 连接与运行环境 and Harness are sibling areas; the version is the Bundle's, and pf is not listed on its own.
+  const environment = settings(page).getByRole('region', { name: '连接与运行环境', exact: true });
+  await expect(environment.getByRole('term')).toHaveText(['工作站地址', '连接状态', '工作站版本']);
+  await expect(environment.getByRole('definition').nth(2)).toHaveText(currentBundle.version);
+  const harnesses = settings(page).getByRole('region', { name: 'Harness', exact: true });
+  await expect(harnesses.getByRole('term')).toHaveText(['Pi', 'Claude Code']);
+  await expect(harnesses.getByRole('definition')).toHaveText([/^已安装/, '未安装']);
+  await expect(settings(page).getByRole('region', { name: '常规设置' }).getByText(/Bundle|pf 版本|运行时/)).toHaveCount(0);
+  // Every label stays on one line.
+  for (const term of await settings(page).getByRole('term').all()) expect((await term.boundingBox())!.height).toBeLessThan(24);
+  await page.screenshot({ path: info.outputPath('client-settings-workstation.png') });
+});
+
 test('refreshes the Claude catalog after CLI login and retries when the runtime has no catalog', async ({ page }) => {
   await page.request.post(`${origin}/__fixture/reset`, { data: { harnesses: { pi: 'ready', claude: 'ready' } } });
   const settingsUrl = `${origin}/api/settings`;
@@ -544,9 +604,10 @@ test('saves Pi authorization separately from its models and refreshes the catalo
   const readsBeforeSave = reads;
   await auth.getByRole('button', { name: '添加连接' }).click();
   // App passes both writers, so both ways to add a Pi connection are offered.
-  await expect(auth.getByRole('button', { name: /^预设服务商 API Key/ })).toBeEnabled();
-  await auth.getByRole('button', { name: /^第三方 API/ }).click();
-  const form = auth.getByRole('region', { name: '添加第三方 API' });
+  const picker = page.getByRole('dialog', { name: '添加连接' });
+  await expect(picker.getByRole('button', { name: /^预设服务商 API Key/ })).toBeEnabled();
+  await picker.getByRole('button', { name: /^第三方 API/ }).click();
+  const form = page.getByRole('dialog', { name: '添加第三方 API' });
   await form.getByLabel('显示名称').fill('Pi 网关');
   await form.getByLabel('接口地址').fill('https://example.invalid/v1');
   await expect(form.getByLabel('模型 ID')).toHaveCount(0);
@@ -556,13 +617,14 @@ test('saves Pi authorization separately from its models and refreshes the catalo
   expect(reads).toBe(readsBeforeSave);
   rejectSave = false;
   await form.getByRole('button', { name: '添加连接' }).click();
+  await expect(form).toHaveCount(0);
   await expect(models.getByText('Reported Model', { exact: false })).toBeVisible();
   const group = models.getByRole('region', { name: '已配置连接 · Pi 网关' });
   await expect(group.getByText('此连接尚未添加模型。')).toBeVisible();
   expect(reads).toBe(readsBeforeSave + 1);
 
   await group.getByRole('button', { name: '添加模型' }).click();
-  const modelForm = group.getByRole('form', { name: '添加模型' });
+  const modelForm = page.getByRole('dialog', { name: '添加模型' });
   const modelId = modelForm.getByLabel('模型 ID');
   const submitModel = modelForm.getByRole('button', { name: '添加模型' });
   await modelId.fill('invalid id');
@@ -705,63 +767,118 @@ test('validates Workflow, saves a browser suggestion, and confirms tier and Cell
   await signIn(page);
   await openSettings(page);
   await category(page, 'Polyforge').click();
+  await expect(settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button')).toHaveText(['Cells', '工作空间', 'Workflow']);
   const feedback = settings(page).locator('.pf-settings-footer').getByRole('status');
   const cellDetail = settings(page).getByRole('region', { name: 'Cell 详情' });
   await expect(cellDetail.getByText('https://hub.example.test/')).toBeVisible();
-  await expect(settings(page).getByRole('navigation', { name: 'Cell 列表' }).getByRole('button'))
-    .toHaveText([/default（默认 Cell）https:\/\/hub\.example\.test\/.*运行中/]);
-  const limit = settings(page).getByLabel('Cell 并发上限');
-  await limit.fill('3');
-  await settings(page).getByRole('button', { name: '保存', exact: true }).click();
-  await expect(settings(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
-  await expect(settings(page).getByText('3', { exact: true })).toBeVisible();
-  await expect(feedback).toHaveText('Cell 并发上限已保存');
-  const stepTimeout = cellDetail.getByRole('form', { name: '单步超时' });
-  await expect(stepTimeout.getByLabel('单步超时')).toHaveAttribute('placeholder', '沿用 pf 默认值');
-  await stepTimeout.getByLabel('单步超时').fill('-5m');
-  await stepTimeout.getByRole('button', { name: '保存单步超时' }).click();
-  await expect(stepTimeout.getByRole('alert')).toHaveText('单步超时须为正时长，例如 45m。');
-  await stepTimeout.getByLabel('单步超时').fill('45m');
-  await stepTimeout.getByRole('button', { name: '保存单步超时' }).click();
-  await expect(feedback).toHaveText('单步超时已保存');
-  await expect(stepTimeout.getByLabel('单步超时')).toHaveValue('45m');
-  await expect(stepTimeout.getByRole('button', { name: '恢复默认' })).toBeVisible();
+  // A Cell row reads its AIHub and project count; the state is the pill on its details.
+  const cellRows = settings(page).getByRole('navigation', { name: 'Cell 列表' }).getByRole('button');
+  await expect(cellRows).toHaveText(['default（默认 Cell）https://hub.example.test/ · 0 个项目']);
+  await expect(cellDetail.getByRole('heading', { name: 'Cell 详情' })).toBeVisible();
+  await expect(cellDetail.locator('.pf-settings-section-head').first()).toContainText('运行中');
+  await expect(cellProfile(page)).toHaveText('default');
+  await cellRows.first().hover();
+  await expect(cellRows.first()).toHaveCSS('background-color', blueBg);
+  // The Cell's settings read as key-value pairs; editing opens a dialog and the pairs update after a save.
+  const cellConfig = cellDetail.getByRole('region', { name: 'Cell 配置' });
+  const configValues = cellConfig.getByRole('definition');
+  await expect(configValues).toHaveText(['2', '沿用 pf 默认值', '沿用 pf 默认值']);
+  await expect(cellDetail.getByRole('textbox')).toHaveCount(0);
+  await expect(cellDetail.getByRole('spinbutton')).toHaveCount(0);
+  const openEditor = () => cellConfig.getByRole('button', { name: '编辑 Cell', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: '编辑 Cell default', exact: true });
+  const save = edit.getByRole('button', { name: '保存', exact: true });
+  await openEditor();
+  await expect(edit.getByLabel('Cell 并发上限')).toBeFocused();
+  await expect(save).toBeDisabled();
+  // Escape closes only the editor, not Settings.
+  await page.keyboard.press('Escape');
+  await expect(edit).toHaveCount(0);
+  await expect(settings(page)).toBeVisible();
+  await openEditor();
+  await expect(edit.getByLabel('单步超时')).toHaveAttribute('placeholder', '沿用 pf 默认值');
+  await edit.getByLabel('Cell 并发上限').fill('3');
+  await edit.getByLabel('单步超时').fill('-5m');
+  await save.click();
+  // An invalid field is marked and nothing is written.
+  await expect(edit.getByRole('alert')).toHaveText('单步超时须为正时长，例如 45m。');
+  await expect(edit.getByLabel('单步超时')).toHaveAttribute('aria-invalid', 'true');
+  await expect(configValues.first()).toHaveText('2');
+  await edit.getByLabel('单步超时').fill('45m');
+  await expect(edit.getByRole('alert')).toHaveCount(0);
+  await save.click();
+  await expect(edit).toHaveCount(0);
+  await expect(feedback).toHaveText('Cell 并发上限、单步超时已保存');
+  await expect(configValues).toHaveText(['3', '45m', '沿用 pf 默认值']);
+  await openEditor();
+  await expect(edit.getByLabel('单步超时')).toHaveValue('45m');
   // The same length in another spelling is no change: 2700s and 0h45m0s equal pf's 45m0s.
   for (const same of ['2700s', '0h45m0s']) {
-    await stepTimeout.getByLabel('单步超时').fill(same);
-    await expect(stepTimeout.getByRole('button', { name: '保存单步超时' })).toBeDisabled();
+    await edit.getByLabel('单步超时').fill(same);
+    await expect(save).toBeDisabled();
   }
-  await stepTimeout.getByLabel('单步超时').fill('46m');
-  await expect(stepTimeout.getByRole('button', { name: '保存单步超时' })).toBeEnabled();
-  await stepTimeout.getByLabel('单步超时').fill('45m');
-  const stall = cellDetail.getByRole('form', { name: '停滞／空闲超时' });
-  await stall.getByLabel('停滞／空闲超时').fill('-1m');
-  await stall.getByRole('button', { name: '保存停滞／空闲超时' }).click();
-  await expect(stall.getByLabel('停滞／空闲超时')).toHaveValue('-1m');
-  await stall.getByRole('button', { name: '恢复默认' }).click();
-  await expect(stall.getByLabel('停滞／空闲超时')).toHaveValue('');
+  await edit.getByLabel('单步超时').fill('46m');
+  await expect(save).toBeEnabled();
+  await edit.getByLabel('单步超时').fill('45m');
+  await edit.getByLabel('停滞／空闲超时').fill('-1m');
+  await save.click();
+  await expect(edit).toHaveCount(0);
+  await expect(feedback).toHaveText('停滞／空闲超时已保存');
+  await expect(configValues).toHaveText(['3', '45m', '-1m']);
+  // An emptied field restores pf's default.
+  await openEditor();
+  await edit.getByLabel('停滞／空闲超时').fill('');
+  await save.click();
+  await expect(edit).toHaveCount(0);
+  await expect(configValues).toHaveText(['3', '45m', '沿用 pf 默认值']);
   await category(page, '能力档').click();
-  const candidate = settings(page).getByLabel('候选模型');
+  // 新增档位 and 新增候选 open dialogs; a refused value stays in the dialog with its reason.
+  await settings(page).getByRole('button', { name: '新增档位' }).click();
+  const addTier = page.getByRole('dialog', { name: '新增档位' });
+  await addTier.getByLabel('档位名称').fill('Fast');
+  await addTier.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(addTier.getByRole('alert')).toContainText('请使用小写字母开头');
+  await addTier.getByLabel('档位名称').fill('strong');
+  await addTier.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(addTier.getByRole('alert')).toHaveText('此档位已存在。');
+  await addTier.getByRole('button', { name: '取消' }).click();
+  await expect(addTier).toHaveCount(0);
+  await settings(page).getByRole('button', { name: '新增候选' }).click();
+  const addCandidate = page.getByRole('dialog', { name: '新增候选' });
+  const candidate = addCandidate.getByLabel('候选模型');
+  await expect(candidate).toBeFocused();
   await candidate.fill('sonnet medium');
-  await settings(page).getByRole('button', { name: '新增候选' }).click();
-  await expect(settings(page).getByRole('alert')).toContainText('填写 Harness:模型');
+  await addCandidate.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(addCandidate.getByRole('alert')).toContainText('填写 Harness:模型');
+  await expect(candidate).toHaveAttribute('aria-invalid', 'true');
   await candidate.fill('pi:fixture/swift:high');
-  await settings(page).getByRole('button', { name: '新增候选' }).click();
-  await expect(settings(page).getByRole('alert')).toHaveText('这个模型候选已存在。');
+  await addCandidate.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(addCandidate.getByRole('alert')).toHaveText('这个模型候选已存在。');
   await candidate.fill('claude:sonnet:medium');
-  await settings(page).getByRole('button', { name: '新增候选' }).click();
+  await addCandidate.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(addCandidate).toHaveCount(0);
+  await expect(feedback).toHaveText('已新增候选 claude:sonnet:medium');
   await expect(settings(page).getByText('claude:sonnet:medium', { exact: true })).toBeVisible();
+  // Candidates are numbered; the first one reads 首选.
+  await expect(settings(page).getByRole('listitem')).toHaveText([/^pi:fixture\/swift:high首选/, /^claude:sonnet:medium/]);
   const handle = settings(page).getByRole('button', { name: '调整候选顺序：claude:sonnet:medium' });
   await handle.press('Home');
   await expect(settings(page).getByRole('listitem').first()).toContainText('claude:sonnet:medium');
   await expect(handle).toBeFocused();
   await expect(settings(page).locator('p.pf-settings-sr[role="status"]')).toHaveText('claude:sonnet:medium：第 1 项，共 2 项。');
   await expect(feedback).toHaveText('strong 的候选顺序已保存');
+  // The explainer is the page's bottom band, under the list and the candidates, at the foot of the view.
   const help = settings(page).getByText('一张工单怎么用');
+  const band = (await settings(page).locator('.pf-settings-page-footer').boundingBox())!;
+  const view = (await settings(page).locator('.pf-settings-content').boundingBox())!;
+  const tiers = (await settings(page).getByRole('region', { name: '能力档详情' }).boundingBox())!;
+  expect(band.y).toBeGreaterThanOrEqual(tiers.y + tiers.height);
+  expect(view.y + view.height - (band.y + band.height)).toBeLessThan(24);
   await help.click();
   await expect(settings(page).getByText('pf override --tier')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('client-settings-tiers.png') });
   await category(page, 'Polyforge').click();
-  await settings(page).getByRole('button', { name: 'Workflow', exact: true }).click();
+  await polyTab(page, 'Workflow').click();
   const graph = settings(page).getByRole('region', { name: '前进路径与同轨回退' });
   await expect(graph.getByRole('list', { name: '首轮前进路径' }).locator('code')).toHaveText(['build', 'review', 'sync', 'merge']);
   await expect(graph.locator('.pf-settings-dag-rewind')).toHaveCount(2);
@@ -865,13 +982,19 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await expect(settings(page).getByRole('alert')).toContainText('设置读取暂不可用');
   rejectReads = false;
   await settings(page).getByRole('button', { name: '重试' }).click();
-  const limit = settings(page).getByLabel('Cell 并发上限');
-  await expect(limit).toHaveValue('2');
+  const cellConfig = settings(page).getByRole('region', { name: 'Cell 配置' });
+  await expect(cellConfig.getByRole('definition').first()).toHaveText('2');
   writeFileSync(info.outputPath('station', 'fake-state.json'), JSON.stringify({ limit: 5, tiers: {} }));
+  await cellConfig.getByRole('button', { name: '编辑 Cell', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: '编辑 Cell default', exact: true });
+  const limit = edit.getByLabel('Cell 并发上限');
   await limit.fill('4');
-  await settings(page).getByRole('button', { name: '保存', exact: true }).click();
-  await expect(settings(page).getByRole('alert')).toContainText('Cell 并发上限已变化');
+  await edit.getByRole('button', { name: '保存', exact: true }).click();
+  // The refusal stays on its field in the open dialog.
+  await expect(edit.getByRole('alert')).toContainText('Cell 并发上限已变化');
+  await expect(limit).toHaveAttribute('aria-invalid', 'true');
   await expect(limit).toHaveValue('4');
+  await expect(cellConfig.getByRole('definition').first()).toHaveText('2');
   expect(JSON.parse(readFileSync(info.outputPath('station', 'fake-state.json'), 'utf8')).limit).toBe(5);
 });
 
@@ -884,7 +1007,7 @@ test('adds a Cell only after confirmation and clears its key on failure and retr
   await category(page, 'Polyforge').click();
   const dialog = settings(page);
   await dialog.getByRole('button', { name: '新增 Cell', exact: true }).click();
-  const form = dialog.getByRole('form', { name: '新增 Cell' });
+  const form = page.getByRole('dialog', { name: '新增 Cell', exact: true });
   const id = form.getByLabel('Cell ID');
   const server = form.getByLabel('AIHub 地址');
   const secret = form.getByLabel('AIHub 密钥 / 密码');
@@ -930,7 +1053,8 @@ test('adds a Cell only after confirmation and clears its key on failure and retr
   expect(await receipt.text()).not.toContain(key);
   await expect(form).toBeHidden();
   await expect(dialog.getByText('已新增 Cell。')).toBeVisible();
-  await expect(dialog.getByRole('button', { name: /team-dev.*运行中/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('navigation', { name: 'Cell 列表' }).getByRole('button', { name: /^team-dev/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(cellProfile(page)).toHaveText('team-dev');
   await expect(dialog.getByRole('region', { name: 'Cell 详情' })).toContainText('https://other-hub.example.test/');
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(key);
   expect(await dialog.innerText()).not.toContain(key);
@@ -1008,8 +1132,11 @@ test('binds workspace projects per Cell from candidates or by hand, marks failed
   await signIn(page);
   await openSettings(page);
   await category(page, 'Polyforge').click();
+  await polyTab(page, '工作空间').click();
   const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
   await expect(list.getByRole('button')).toHaveText([/^work\/fixture\/work.*1 个 Cell$/, /^未登记的 pf 映射1$/]);
+  // The 工作空间 tab opens on the first workspace.
+  await expect(list.getByRole('button', { name: /^work/ })).toHaveAttribute('aria-pressed', 'true');
   await list.getByRole('button', { name: /^work/ }).click();
   const detail = settings(page).getByRole('region', { name: '工作空间详情' });
   await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
@@ -1017,51 +1144,62 @@ test('binds workspace projects per Cell from candidates or by hand, marks failed
   // A Cell whose pf config the workstation cannot read says so and cannot be saved.
   const locked = detail.getByRole('region', { name: 'Cell locked' });
   await expect(locked.getByRole('note')).toHaveText('无法读取这个 Cell 的 pf 配置，暂不能保存它的项目。');
-  await expect(locked.getByRole('button', { name: '保存项目' })).toBeDisabled();
+  await expect(locked.getByRole('button', { name: '编辑项目' })).toBeDisabled();
 
+  // Each Cell's projects read as a list; editing opens a dialog that closes on save and the list updates.
   const listed = detail.getByRole('region', { name: 'Cell default' });
-  await expect(listed.getByRole('checkbox', { name: /^polyforge/ })).toBeChecked();
-  await expect(listed.getByRole('button', { name: '保存项目' })).toBeDisabled();
-  await listed.getByRole('checkbox', { name: /^sandbox/ }).check();
+  await expect(listed.getByRole('list', { name: '项目' }).getByRole('listitem')).toHaveText(['polyforge']);
+  await expect(listed.getByRole('checkbox')).toHaveCount(0);
+  await listed.getByRole('button', { name: '编辑项目' }).click();
+  const editListed = page.getByRole('dialog', { name: '编辑项目 · Cell default', exact: true });
+  await expect(editListed.getByRole('checkbox', { name: /^polyforge/ })).toBeChecked();
+  await expect(editListed.getByRole('button', { name: '保存项目' })).toBeDisabled();
+  await editListed.getByRole('checkbox', { name: /^sandbox/ }).check();
   const saved = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/binding');
-  await listed.getByRole('button', { name: '保存项目' }).click();
+  await editListed.getByRole('button', { name: '保存项目' }).click();
   expect((await saved).postDataJSON()).toEqual({ path: '/fixture/work', profile: 'default', projects: ['polyforge', 'sandbox'], expectHash: 'sha-1' });
+  await expect(editListed).toHaveCount(0);
   await expect(listed.getByRole('status')).toContainText('项目已保存。');
   await expect(listed.getByRole('list', { name: '初始化结果' })).toHaveText(['Cell default已初始化，并写入默认记忆策略。']);
-  await expect(listed.getByRole('button', { name: '保存项目' })).toBeDisabled();
+  await expect(listed.getByRole('list', { name: '项目' }).getByRole('listitem')).toHaveText(['polyforge', 'sandbox']);
   await expect(list.getByRole('button', { name: /^work/ })).toContainText('1 个 Cell');
 
   // An AIHub that does not list member projects: names are typed and each is checked before anything is written.
   const typed = detail.getByRole('region', { name: 'Cell manual' });
-  await expect(typed).toContainText('不提供成员可见的项目列表');
-  const names = typed.getByLabel(/项目名/);
+  await expect(typed).toContainText('未配置项目');
+  await typed.getByRole('button', { name: '编辑项目' }).click();
+  const editTyped = page.getByRole('dialog', { name: '编辑项目 · Cell manual', exact: true });
+  await expect(editTyped).toContainText('不提供成员可见的项目列表');
+  const names = editTyped.getByLabel(/项目名/);
   await names.fill('docs, nope');
-  await typed.getByRole('button', { name: '保存项目' }).click();
-  await expect(typed.getByRole('alert')).toContainText('以下项目未通过校验，没有写入任何更改：nope');
+  await editTyped.getByRole('button', { name: '保存项目' }).click();
+  await expect(editTyped.getByRole('alert')).toContainText('以下项目未通过校验，没有写入任何更改：nope');
   await expect(names).toHaveAttribute('aria-invalid', 'true');
   await names.fill('docs bad/name');
-  await expect(typed.getByRole('alert').filter({ hasText: '格式无效' })).toHaveText('项目名格式无效：bad/name');
-  await expect(typed.getByRole('button', { name: '保存项目' })).toBeDisabled();
+  await expect(editTyped.getByRole('alert').filter({ hasText: '格式无效' })).toHaveText('项目名格式无效：bad/name');
+  await expect(editTyped.getByRole('button', { name: '保存项目' })).toBeDisabled();
   await names.fill('docs');
   const binding = `${origin}/api/workspaces/binding`;
   // Only pf's own refusal is marked as pf's; the workstation's own 409 reads as its text.
   await page.route(binding, route => route.fulfill({ status: 409, json: { error: '另一个工作空间操作正在进行，请稍后重试。' } }));
-  await typed.getByRole('button', { name: '保存项目' }).click();
-  await expect(typed.getByRole('alert')).toContainText('另一个工作空间操作正在进行，请稍后重试。');
-  await expect(typed.getByRole('alert')).not.toContainText('pf：');
+  await editTyped.getByRole('button', { name: '保存项目' }).click();
+  await expect(editTyped.getByRole('alert')).toContainText('另一个工作空间操作正在进行，请稍后重试。');
+  await expect(editTyped.getByRole('alert')).not.toContainText('pf：');
   await page.unroute(binding);
   await page.route(binding, route => route.fulfill({ status: 409,
     json: { error: 'config: the Cell file changed since it was read', code: 'CORE-409', source: 'pf' } }));
-  await typed.getByRole('button', { name: '保存项目' }).click();
-  await expect(typed.getByRole('alert')).toContainText('配置已变，刷新后重试。');
-  await expect(typed.getByRole('alert')).toContainText('pf：config: the Cell file changed since it was read');
+  await editTyped.getByRole('button', { name: '保存项目' }).click();
+  await expect(editTyped.getByRole('alert')).toContainText('配置已变，刷新后重试。');
+  await expect(editTyped.getByRole('alert')).toContainText('pf：config: the Cell file changed since it was read');
   await page.unroute(binding);
-  await typed.getByRole('button', { name: '刷新', exact: true }).click();
-  await expect(typed.getByRole('alert')).toHaveCount(0);
+  await editTyped.getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(editTyped.getByRole('alert')).toHaveCount(0);
   const retried = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/binding');
-  await typed.getByRole('button', { name: '保存项目' }).click();
+  await editTyped.getByRole('button', { name: '保存项目' }).click();
   expect((await retried).postDataJSON()).toMatchObject({ profile: 'manual', projects: ['docs'], expectHash: 'sha-2' });
+  await expect(editTyped).toHaveCount(0);
   await expect(typed.getByRole('status')).toContainText('项目已保存。');
+  await expect(typed.getByRole('list', { name: '项目' }).getByRole('listitem')).toHaveText(['docs']);
 
   await list.getByRole('button', { name: /^未登记的 pf 映射/ }).click();
   const legacy = settings(page).getByRole('region', { name: '/fixture/legacy', exact: true });
@@ -1082,15 +1220,22 @@ test('clearing a Cell\'s only workspace is refused with the reason and a way to 
   await signIn(page);
   await openSettings(page);
   await category(page, 'Polyforge').click();
+  await polyTab(page, '工作空间').click();
   await settings(page).getByRole('navigation', { name: '工作空间列表' }).getByRole('button', { name: /^work/ }).click();
   const cell = settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'Cell default' });
-  await cell.getByRole('checkbox', { name: /^polyforge/ }).uncheck();
-  await expect(cell).toContainText('保存空列表会移除这个 Cell 对该目录的映射。');
-  await cell.getByRole('button', { name: '保存项目' }).click();
-  await expect(cell.getByRole('alert')).toContainText('这是 Cell default 唯一的工作空间：请先给 Cell default 绑定其他工作空间（默认 Cell 不能移除）。');
-  await cell.getByRole('button', { name: '打开 Cell default 设置', exact: true }).click();
-  const details = settings(page).getByRole('region', { name: 'Cell 详情' });
-  await expect(details.getByRole('heading', { name: 'default', exact: true })).toBeVisible();
+  await cell.getByRole('button', { name: '编辑项目' }).click();
+  const edit = page.getByRole('dialog', { name: '编辑项目 · Cell default', exact: true });
+  await edit.getByRole('checkbox', { name: /^polyforge/ }).uncheck();
+  await expect(edit).toContainText('保存空列表会移除这个 Cell 对该目录的映射。');
+  await edit.getByRole('button', { name: '保存项目' }).click();
+  await expect(edit.getByRole('alert')).toContainText('这是 Cell default 唯一的工作空间：请先给 Cell default 绑定其他工作空间（默认 Cell 不能移除）。');
+  await edit.getByRole('button', { name: '打开 Cell default 设置', exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  // The hint opens the Cells tab on that Cell.
+  await expect(polyTab(page, 'Cells')).toHaveAttribute('aria-pressed', 'true');
+  await expect(cellProfile(page)).toHaveText('default');
+  await expect(settings(page).getByRole('region', { name: 'Cell 详情' }).getByRole('region', { name: '工作区映射' }))
+    .toContainText('/fixture/work项目polyforge');
   await expect(settings(page).getByRole('navigation', { name: 'Cell 列表' }).getByRole('button', { name: /^default（默认 Cell）/ }))
     .toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).getByRole('region', { name: '工作空间详情' })).toHaveCount(0);
@@ -1106,10 +1251,13 @@ test('设置里配好项目后记忆页与工单页可用', async ({ page }) => 
   async function bind(project: string) {
     await openSettings(page);
     await category(page, 'Polyforge').click();
+    await polyTab(page, '工作空间').click();
     await settings(page).getByRole('navigation', { name: '工作空间列表' }).getByRole('button', { name: /^work/ }).click();
     const cell = settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'Cell default' });
-    await cell.getByRole('checkbox', { name: new RegExp(`^${project}`) }).check();
-    await cell.getByRole('button', { name: '保存项目' }).click();
+    await cell.getByRole('button', { name: '编辑项目' }).click();
+    const edit = page.getByRole('dialog', { name: '编辑项目 · Cell default', exact: true });
+    await edit.getByRole('checkbox', { name: new RegExp(`^${project}`) }).check();
+    await edit.getByRole('button', { name: '保存项目' }).click();
     await expect(cell.getByRole('status')).toContainText('项目已保存。');
     await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   }
@@ -1167,9 +1315,13 @@ test('rotates a valid Cell\'s token, clears the field on submit, and shows pf\'s
   await category(page, 'Polyforge').click();
   const detail = settings(page).getByRole('region', { name: 'Cell 详情' });
   await expect(detail.getByText('https://hub.example.test/')).toBeVisible();
-  const rotate = detail.getByRole('form', { name: '更换 Token' });
+  // The detail shows no token field; 更换 Token opens a dialog that closes once pf accepts the token.
+  await expect(detail.getByLabel('新的 AIHub Token')).toHaveCount(0);
+  await detail.getByRole('button', { name: '更换 Token', exact: true }).click();
+  const rotate = page.getByRole('dialog', { name: '更换 Cell default 的 Token', exact: true });
   const secret = rotate.getByLabel('新的 AIHub Token');
   const submit = rotate.getByRole('button', { name: '更换 Token' });
+  await expect(secret).toBeFocused();
   await expect(secret).toHaveAttribute('type', 'password');
   const key = 'fixture-rotated-key';
   replies.push({ status: 409, json: { error: 'verify-key: the AIHub did not verify the new api_key (AUTH-401: invalid api key) — nothing was changed' } });
@@ -1184,15 +1336,14 @@ test('rotates a valid Cell\'s token, clears the field on submit, and shows pf\'s
   replies.push({ status: 200, json: { kind: 'cell-rotate-key', id: 'default', status: 'pending-drain', detail: 'pending: same-identity api_key rotation drains' } });
   await secret.fill(key);
   await submit.click();
-  await expect(secret).toHaveValue('');
-  await expect(rotate.getByRole('status')).toHaveText('新 Token 已校验并写入。Cell 暂停接新工单，空闲后自动切换。');
-  await expect(rotate.getByRole('alert')).toHaveCount(0);
+  await expect(rotate).toHaveCount(0);
+  await expect(detail.getByRole('status')).toHaveText('新 Token 已校验并写入。Cell 暂停接新工单，空闲后自动切换。');
   expect(bodies).toEqual(Array(3).fill({ kind: 'cell-rotate-key', id: 'default', apiKey: key }));
   expect(await settings(page).innerText()).not.toContain(key);
 
   await settings(page).getByRole('navigation', { name: 'Cell 列表' }).getByRole('button', { name: /^broken/ }).click();
-  await expect(detail.getByRole('heading', { name: 'broken' })).toBeVisible();
-  await expect(detail.getByRole('form', { name: '更换 Token' })).toHaveCount(0);
+  await expect(cellProfile(page)).toHaveText('broken');
+  await expect(detail.getByRole('button', { name: '更换 Token' })).toHaveCount(0);
   // A successful rotation rereads the settings; that read may still be in flight.
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -1222,22 +1373,29 @@ test('removes a Cell only after confirmation, also from a refused only-workspace
   const list = dialog.getByRole('navigation', { name: 'Cell 列表' });
   const details = dialog.getByRole('region', { name: 'Cell 详情' });
   // The default Cell is never removed: its details offer no removal.
-  await expect(details.getByRole('heading', { name: 'default', exact: true })).toBeVisible();
+  await expect(cellProfile(page)).toHaveText('default');
   await expect(details.getByRole('region', { name: '移除 Cell' })).toHaveCount(0);
 
   // Clearing team-dev's only workspace is refused; the refusal leads to team-dev's settings, where it can be removed.
+  await polyTab(page, '工作空间').click();
   await dialog.getByRole('navigation', { name: '工作空间列表' }).getByRole('button', { name: /^work/ }).click();
-  const binding = dialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'Cell team-dev' });
+  await dialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'Cell team-dev' })
+    .getByRole('button', { name: '编辑项目' }).click();
+  const binding = page.getByRole('dialog', { name: '编辑项目 · Cell team-dev', exact: true });
   await binding.getByRole('checkbox', { name: /^sandbox/ }).uncheck();
   await binding.getByRole('button', { name: '保存项目' }).click();
   await expect(binding.getByRole('alert')).toContainText('或在 Cells 中移除 Cell team-dev。');
   await binding.getByRole('button', { name: '打开 Cell team-dev 设置', exact: true }).click();
-  await expect(details.getByRole('heading', { name: 'team-dev', exact: true })).toBeVisible();
+  await expect(binding).toHaveCount(0);
+  await expect(cellProfile(page)).toHaveText('team-dev');
   const removal = details.getByRole('region', { name: '移除 Cell' });
   const remove = removal.getByRole('button', { name: '移除 Cell', exact: true });
   const confirm = page.getByRole('dialog', { name: '移除 Cell team-dev？' });
   await remove.click();
   await expect(confirm).toContainText(file);
+  // Focus starts on cancel; the confirm button is the danger kind (owner 待定，回退时与 RemoveCell 的 danger 一起改).
+  await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+  await expect(confirm.getByRole('button', { name: '确认移除', exact: true })).toHaveAttribute('data-kind', 'danger');
   await expect(confirm).toContainText('工作空间映射一并移除');
   await expect(confirm).toContainText('pf cell cleanup team-dev --confirm team-dev');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
@@ -1261,7 +1419,7 @@ test('removes a Cell only after confirmation, also from a refused only-workspace
   expect(bodies).toEqual(Array(2).fill({ kind: 'cell-remove', id: 'team-dev' }));
   // A removed Cell offers no second removal.
   await list.getByRole('button', { name: /^team-dev/ }).click();
-  await expect(details.getByRole('heading', { name: 'team-dev', exact: true })).toBeVisible();
+  await expect(cellProfile(page)).toHaveText('team-dev');
   await expect(details.getByRole('region', { name: '移除 Cell' })).toHaveCount(0);
   await expect(dialog.getByText('已移除 Cell team-dev。')).toHaveCount(0);
 });

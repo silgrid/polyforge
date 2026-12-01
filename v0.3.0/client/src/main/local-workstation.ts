@@ -4,12 +4,15 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { LOCAL_ORIGIN } from '../launcher/bridge.ts';
+import type { LocalStartStep } from '../launcher/bridge.ts';
 import { KiriDeployments, isContainer, mapping, sameMapping } from './kiri-deployments.ts';
 import type { Deployment, Staged } from './kiri-deployments.ts';
 import { compareVersions } from './kiri-update-config.mjs';
 import { readyRuntime, runtimeFiles } from './kiri-runtime.ts';
 import type { Runtime } from './kiri-runtime.ts';
 import { localSecret, localSessionToken } from './local-auth.ts';
+import type { LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
+import type { UpdateResult } from './local-update.ts';
 
 const execute = promisify(execFile);
 const seedFiles = ['start.mjs', 'seed-manifest.json', 'seed.tar'];
@@ -17,7 +20,7 @@ const startFailure = '无法启动本地工作站。请检查 Kiri 和本地工�
 const stopFailure = '无法停止本次启动的本地工作站。请检查 Kiri 中 polyforge-kiri-workstation 的状态。';
 const unavailableUpdate = '本地工作站更新不可用。此安装包缺少有效的签名更新配置。';
 const bundlePath = '/opt/polyforge/bootstrap/bundle.mjs';
-const bundleRecovery = '本地工作站 Bundle 更新结果无法确认。请在 Kiri 中检查该工作站的恢复状态。';
+const bundleRecovery = '本地工作站更新结果无法确认。请在 Kiri 中检查该工作站的恢复状态。';
 const outputLimit = 8192;
 const probeBundle = `
 try {
@@ -116,9 +119,11 @@ async function upgradeBundle(runtime: Runtime, id: string, version: string): Pro
   if (result?.status === 'recovery-required') return { status: 'recovery-required', message: bundleRecovery };
   if (code !== 0 || !bundleVersion(result?.version)) throw new Error('Invalid Bundle upgrade result.');
   if (result.status === 'upgraded' && result.version === version) {
-    return { status: 'switched', message: `本地工作站已更新到 ${version}。` };
+    return { status: 'switched', kind: 'bundle', message: `本地工作站已更新到 ${version}。` };
   }
-  if (result.status === 'rolled-back') return { status: 'rolled-back', message: '本地工作站更新失败，已恢复更新前的版本。' };
+  if (result.status === 'rolled-back') {
+    return { status: 'rolled-back', kind: 'bundle', message: '本地工作站更新失败，已恢复更新前的版本。' };
+  }
   if (result.status === 'unchanged') return { status: 'unchanged', message: '本地工作站版本未变更。' };
   throw new Error('Unconfirmed Bundle upgrade.');
 }
@@ -156,9 +161,9 @@ function switchResult(value: unknown, id: string, previous: Deployment, staged: 
   return { status, evidence, container, deployment: { ...(status === 'switched' ? staged.deployment : previous), ...deployment } };
 }
 
-export type UpdateResult = { status: 'switched' | 'rolled-back' | 'unchanged' | 'recovery-required' | 'cancelled'; message: string };
 const cancelled: UpdateResult = { status: 'cancelled', message: '' };
 type ConfirmUpdate = (version: string, signal: AbortSignal, kind: 'bundle' | 'image') => Promise<boolean>;
+type Phase = (phase: LocalUpdatePhase) => void;
 type Update = { controller: AbortController; switching: boolean; done?: Promise<UpdateResult> };
 type Launch = { ready: Promise<void>; controller: AbortController; password: string; deployment: Deployment;
   runtime?: Runtime; id?: string; update?: Update; closing?: Promise<void> };
@@ -196,16 +201,20 @@ export class LocalWorkstation {
     } catch { return this.deployments.recoveryMessage; }
   }
 
-  async start(): Promise<boolean> {
+  /** Starts the owned container. `step` hears 'runtime' and then 'container'; the caller's own 'interface' step follows. */
+  async start(step: (step: LocalStartStep) => void = () => {}): Promise<boolean> {
     if (this.launch) throw new Error('本地工作站正在启动、运行或停止。');
     const unavailable = this.unavailable();
     if (unavailable) throw new Error(unavailable);
     const { paths, deployment, reuse } = this.deployments.select();
     const controller = new AbortController();
+    step('runtime');
     const ready = readyRuntime(this.directory, this.userData, this.home, childEnv(), controller.signal).then(async runtime => {
       launch.runtime = runtime;
       launch.password = await localSecret(this.userData);
       controller.signal.throwIfAborted();
+      // start.mjs loads the seed image when Kiri lacks it, runs the container and waits for the service to answer.
+      step('container');
       // Once Docker starts, wait for the owned container ID so close() can stop it safely.
       launch.id = liveId(await invokeKiri(this.directory, 'start', { ...paths, ...runtime,
         password: launch.password, volumes: reuse ? deployment.volumes : undefined }));
@@ -229,7 +238,7 @@ export class LocalWorkstation {
     return localSessionToken(launch.password);
   }
 
-  update(confirm: ConfirmUpdate, phase: (text: string) => void): Promise<UpdateResult> {
+  update(confirm: ConfirmUpdate, phase: Phase): Promise<UpdateResult> {
     const launch = this.launch;
     if (!launch?.id || !launch.runtime || launch.closing || launch.update) return Promise.resolve(cancelled);
     const update: Update = { controller: new AbortController(), switching: false };
@@ -244,16 +253,16 @@ export class LocalWorkstation {
   }
 
   private async runUpdate(launch: Launch, id: string, runtime: Runtime, update: Update,
-    confirm: ConfirmUpdate, phase: (text: string) => void): Promise<UpdateResult> {
+    confirm: ConfirmUpdate, phase: Phase): Promise<UpdateResult> {
     const signal = update.controller.signal;
     try {
-      phase('正在检查本地工作站更新…');
+      phase({ step: 'checking', text: '正在检查本地工作站更新…' });
       await verifyContext(runtime, signal);
       const { stdout } = await docker(runtime, ['exec', id, 'node', '-e', probeBundle, bundlePath], signal);
       signal.throwIfAborted();
       const capability = stdout.trim();
       if (capability === 'absent') {
-        if (!this.deployments.canUpdate) return { status: 'unchanged', message: unavailableUpdate };
+        if (!this.deployments.canUpdate) return { status: 'failed', message: unavailableUpdate };
         return this.runImageUpdate(launch, id, update, confirm, phase);
       }
       if (capability !== 'present') throw new Error('Invalid Bundle capability response.');
@@ -264,18 +273,18 @@ export class LocalWorkstation {
       if (!bundleVersion(current) || !bundleVersion(latest) || typeof upgradable !== 'boolean' || (upgradable && current === latest)) {
         throw new Error('Invalid Bundle check result.');
       }
-      if (!upgradable) return { status: 'unchanged', message: '当前没有可用的本地工作站 Bundle 更新。' };
+      if (!upgradable) return { status: 'unchanged', message: '当前没有可用的本地工作站更新。' };
       if (!await confirm(latest, signal, 'bundle') || signal.aborted) return cancelled;
       await verifyContext(runtime, signal);
       signal.throwIfAborted();
       update.switching = true;
-      phase(`正在更新本地工作站 ${latest}…`);
+      phase({ step: 'installing', text: `正在更新本地工作站 ${latest}，服务会短暂中断…` });
       const result = await upgradeBundle(runtime, id, latest);
       if (result.status !== 'recovery-required') return result;
     } catch {
       if (!update.switching) {
         if (signal.aborted) return cancelled;
-        return { status: 'unchanged', message: '无法检查本地工作站 Bundle 更新。请检查 Kiri、网络和工作站状态后重试。' };
+        return { status: 'failed', message: '无法检查本地工作站更新。请检查 Kiri、网络和工作站状态后重试。' };
       }
     }
     // The container has not been replaced, but it may still be recovering.
@@ -286,7 +295,7 @@ export class LocalWorkstation {
   }
 
   private async runImageUpdate(launch: Launch, id: string, update: Update,
-    confirm: ConfirmUpdate, phase: (text: string) => void): Promise<UpdateResult> {
+    confirm: ConfirmUpdate, phase: Phase): Promise<UpdateResult> {
     const signal = update.controller.signal;
     let staged: Staged | undefined;
     let keepArchive = false;
@@ -306,13 +315,13 @@ export class LocalWorkstation {
         return { status: 'unchanged', message: '签名清单未提供不同的工作站镜像。' };
       }
       if (!await confirm(version, signal, 'image') || signal.aborted) return cancelled;
-      phase(`正在下载本地工作站 ${version}…`);
+      phase({ step: 'downloading', text: `正在下载本地工作站 ${version}…` });
       staged = await this.deployments.stage(discovery, AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]));
       signal.throwIfAborted();
       keepArchive = true;
       const attempt = this.deployments.begin(id, previous, staged);
       update.switching = true;
-      phase(`正在切换本地工作站 ${version}…`);
+      phase({ step: 'switching', text: `正在切换本地工作站 ${version}，服务会短暂中断…` });
       const result = switchResult(await invokeKiri(this.directory, 'switch', { container: id,
         ...launch.runtime, previous, manifest: staged.manifest, archive: staged.archive, password: launch.password }), id, previous, staged);
       this.deployments.saveOutcome(attempt, result.evidence);
@@ -323,9 +332,9 @@ export class LocalWorkstation {
         launch.deployment = result.deployment;
       }
       keepArchive = result.status === 'switched';
-      if (result.status === 'switched') return { status: 'switched', message: `本地工作站已更新到 ${version}。` };
-      if (result.status === 'rolled-back') return { status: 'rolled-back', message: '本地工作站更新失败，已恢复原镜像与卷。' };
-      return { status: 'unchanged', message: '未切换本地工作站。请检查 Kiri 和工作站状态后重试。' };
+      if (result.status === 'switched') return { status: 'switched', kind: 'image', message: `本地工作站已更新到 ${version}。` };
+      if (result.status === 'rolled-back') return { status: 'rolled-back', kind: 'image', message: '本地工作站更新失败，已恢复原镜像与卷。' };
+      return { status: 'failed', message: '未切换本地工作站。请检查 Kiri 和工作站状态后重试。' };
     } catch {
       if (update.switching) {
         // Keep pending and both generations. The old ID may be gone and none of
@@ -336,7 +345,7 @@ export class LocalWorkstation {
       }
       if (keepArchive) return { status: 'recovery-required', message: this.deployments.recoveryMessage };
       if (signal.aborted) return cancelled;
-      return { status: 'unchanged', message: '无法检查或下载本地工作站更新。请检查网络与发布签名后重试。' };
+      return { status: 'failed', message: '无法检查或下载本地工作站更新。请检查网络与发布签名后重试。' };
     } finally {
       if (staged && !keepArchive) await staged.cleanup().catch(() => {});
     }

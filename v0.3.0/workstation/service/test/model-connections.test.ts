@@ -421,13 +421,13 @@ test('Claude gateway writes the native env pair and preserves unrelated settings
 test('public HTTP and HTTPS gateways retain their scheme, path and custom port in the native config', async t => {
   const fx = await isolated(t);
   const service = createModelConnections(fx);
-  const address = 'http://35.200.57.238:8080';
+  const address = 'http://1.1.1.1:8080';
   const [original] = (await service.write({ ...draft, address: `${address}/` })).connections;
   assert.equal(original.address, address);
   assert.equal(original.status.tone, 'green');
   assert.ok((await service.write({ action: 'test', id: original.id, version: original.version })).connections[0].lastCheck);
   const edit = { action: 'edit', id: original.id, version: original.version, name: draft.name, protocol: draft.protocol,
-    modelId: draft.modelId, address: 'http://35.200.57.238:8181/v1' };
+    modelId: draft.modelId, address: 'http://1.1.1.1:8181/v1' };
   await assert.rejects(service.write(edit), status(400));
   const [edited] = (await service.write({ ...edit, apiKey: 'synthetic-replacement-key' })).connections;
   assert.equal(edited.address, edit.address);
@@ -454,7 +454,7 @@ test('invalid destinations, unsupported dialects and credential expressions are 
   const destinations = ['http://127.0.0.1:38322', 'http://localhost:38321', 'http://127.1:38321',
     'https://127.0.0.1', 'https://[::1]', 'https://router.local', 'http://metadata.google.internal:8080',
     'http://10.0.0.1:8080', 'http://169.254.169.254:8080', 'http://192.168.1.1:8080', 'http://[::ffff:127.0.0.1]:8080',
-    'http://[fd00::1]:8080', 'http://0x23c839ee:8080', 'http://gateway.example.invalid:0', 'http://gateway.example.invalid:65536',
+    'http://[fd00::1]:8080', 'http://0x01010101:8080', 'http://gateway.example.invalid:0', 'http://gateway.example.invalid:65536',
     'http://user:password@gateway.example.invalid:8080', 'http://gateway.example.invalid:8080/v1?key=x',
     'http://gateway.example.invalid:8080/v1#key', 'https://gateway.example.invalid/v1/%2f',
     'https:///gateway.example.invalid', 'ftp://gateway.example.invalid/v1'];

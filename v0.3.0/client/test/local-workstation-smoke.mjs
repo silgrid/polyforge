@@ -134,7 +134,7 @@ try {
   await mkdir(kiri);
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
-  await expect(launcher.getByRole('heading', { name: '客户端初始化失败' })).toBeVisible();
+  await expect(launcher.getByRole('heading', { name: '无法打开本地工作站' })).toBeVisible();
   await expect(launcher.getByLabel('工作站地址')).toBeHidden();
   await expect(retryButton(launcher)).toBeEnabled();
   await expect(status(launcher)).toContainText('此安装包缺少可用的 Kiri 种子资源。');
@@ -164,11 +164,16 @@ try {
   await writeFile(runtimeManifest, trustedRuntime);
   await quit();
 
+  // An earlier v0.3.0 build left the keychain-encrypted password (format 1): it is replaced, never decrypted.
+  await writeFile(passwordFile, Buffer.concat([Buffer.from([1]), Buffer.alloc(40, 9)]), { mode: 0o600 });
   authReady = false;
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
-  await expect(launcher.getByRole('heading', { name: '客户端初始化中' })).toBeVisible();
-  await expect(launcher.getByRole('progressbar', { name: '客户端初始化中' })).toBeVisible();
+  await expect(launcher.getByRole('heading', { name: '正在启动本地工作站' })).toBeVisible();
+  // start.mjs waits for the service to answer: the launcher shows the second of three steps.
+  const progress = launcher.getByRole('progressbar', { name: '正在启动本地工作站' });
+  await expect(progress).toHaveAttribute('aria-valuetext', '第 2 步，共 3 步：启动工作站容器');
+  await expect(launcher.getByText('第 2 步，共 3 步 · 启动工作站容器')).toBeVisible();
   await expect(launcher.getByLabel('工作站地址')).toBeHidden();
   await expect(launcher.getByRole('button')).toHaveCount(0);
   const unauthorized = await app.evaluate(async ({ BrowserWindow }, { url, preload }) => {

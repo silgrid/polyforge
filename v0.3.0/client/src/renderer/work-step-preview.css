@@ -1,24 +1,8 @@
 .step-preview {
-  --step-neutral: #ececef;
-  --step-blue: #245bce;
-  --step-blue-bg: #edf2fc;
-  --step-amber: #8a4b07;
-  --step-amber-bg: #fff0d6;
-  --step-green: #16644b;
-  --step-green-bg: #e4f5ec;
   display: grid;
   gap: 16px;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-[data-theme='dark'] .step-preview {
-  --step-neutral: #2e2e31;
-  --step-blue: #a4c2f4;
-  --step-blue-bg: #263348;
-  --step-amber: #ffd188;
-  --step-amber-bg: #45351d;
-  --step-green: #86d9b5;
-  --step-green-bg: #203c34;
 }
 .step-preview[data-variant='pane'] { gap: 9px; }
 
@@ -33,8 +17,8 @@
   font-size: 11px;
   overflow-wrap: anywhere;
 }
-.step-nav button[aria-pressed='true'] { border-color: var(--step-blue); background: var(--step-blue-bg); color: var(--step-blue); }
-.step-preview[data-variant='page'] .step-nav button[aria-pressed='true'] { border-color: var(--accent); background: var(--tint); color: var(--accent); }
+.step-nav button[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); }
+.step-preview[data-variant='page'] .step-nav button[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); }
 
 .step-progress { display: grid; gap: 6px; min-width: 0; }
 .step-progress-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; }
@@ -44,10 +28,11 @@
   padding: 0 2px;
   border: 0;
   border-radius: 3px;
-  color: var(--step-blue);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  background: none;
+  color: var(--blue);
+  font: inherit;
 }
+.step-question-note button:hover { background: var(--blue-bg); }
 
 .step-status {
   flex: 0 0 auto;
@@ -55,15 +40,15 @@
   padding: 2px 7px;
   border-radius: 5px;
   color: var(--muted);
-  background: var(--step-neutral);
+  background: var(--hover);
   font-size: 11px;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.step-status:is([data-status='running'], [data-status='in_progress']) { color: var(--step-blue); background: var(--step-blue-bg); }
-.step-status:is([data-status='done'], [data-status='completed'], [data-status='wrapped']) { color: var(--step-green); background: var(--step-green-bg); }
-.step-status:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-status='blocked']) { color: var(--step-amber); background: var(--step-amber-bg); }
-.step-status:is([data-status='failed'], [data-status='failed_gate']) { color: var(--danger); background: var(--warning); }
+.step-status:is([data-status='running'], [data-status='in_progress']) { color: var(--blue); background: var(--blue-bg); }
+.step-status:is([data-status='done'], [data-status='completed'], [data-status='wrapped']) { color: var(--green); background: var(--green-bg); }
+.step-status:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-status='blocked']) { color: var(--amber); background: var(--amber-bg); }
+.step-status:is([data-status='failed'], [data-status='failed_gate']) { color: var(--red); background: var(--red-bg); }
 
 .step-dispatch, .step-record {
   min-width: 0;
@@ -76,27 +61,24 @@
 .step-dispatch legend { padding-inline: 4px; color: inherit; }
 .step-dispatch-fields { display: grid; grid-template-columns: auto minmax(0, .8fr) minmax(0, 1.2fr) minmax(0, .8fr) auto; align-items: end; gap: 6px; }
 .step-dispatch-fields label { display: grid; gap: 2px; min-width: 0; }
+/* The dispatch row's controls share the design's 30px (step-agent-preview.css:34-46). */
 .step-dispatch-fields :is(select, input:not([type='checkbox'])) {
   width: 100%;
   min-width: 0;
   min-height: 30px;
   padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--chrome);
-  color: var(--shell-text);
   font-size: 12px;
 }
 .step-dispatch-enable { justify-items: center; }
-.step-dispatch-enable input { width: 18px; height: 18px; margin: 6px; accent-color: var(--step-blue); }
-.step-dispatch-save { min-height: 30px; padding: 3px 10px; border-radius: 5px; font-size: 12px; }
+.step-dispatch-enable input { width: 18px; height: 18px; margin: 6px; accent-color: var(--blue); }
+.step-dispatch .step-dispatch-save { min-height: 30px; }
 /* Save keeps the last column when a model without thinking levels hides Effort. */
 .step-dispatch-fields .step-dispatch-save { grid-column: -2; }
 .step-dispatch > .step-dispatch-save { justify-self: start; }
 .step-dispatch :is(.step-dispatch-next, .step-dispatch-hint, .step-dispatch-saved, .step-dispatch-error) { margin: 0; }
 .step-dispatch-saved:empty { display: none; }
-.step-dispatch-saved { color: var(--step-green); }
-.step-dispatch-error { color: var(--danger); }
+.step-dispatch-saved { color: var(--green); }
+.step-dispatch-error { color: var(--red); }
 
 .step-record { overflow: hidden; }
 .step-record-header { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 40px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
@@ -107,7 +89,7 @@
 .step-empty { padding: 8px; color: var(--muted); font-size: 12px; }
 .step-events { display: grid; gap: 6px; margin: 8px 8px 8px 14px; padding-inline-start: 10px; border-inline-start: 1px solid var(--line); list-style: none; }
 .step-events li { position: relative; display: flex; align-items: baseline; gap: 10px; font-size: 12px; }
-.step-events li::before { position: absolute; inset-inline-start: -14px; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: var(--step-blue); content: ''; }
+.step-events li::before { position: absolute; inset-inline-start: -14px; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); content: ''; }
 .step-events time { flex: none; color: var(--muted); font: 11px ui-monospace, monospace; }
 .step-receipts { display: grid; gap: 4px; margin: 0; padding: 7px 8px 8px; border-top: 1px solid var(--line); list-style: none; font-size: 12px; }
 .step-receipts strong { font-weight: 500; }
@@ -136,9 +118,9 @@
     gap: 2px;
     padding: 3px;
     border-radius: 9px;
-    background: var(--chrome);
+    background: var(--sub);
   }
   .step-preview[data-variant='page'] .step-nav button { min-height: 44px; padding-inline: 2px; border-color: transparent; background: transparent; }
-  .step-preview[data-variant='page'] .step-nav button[aria-pressed='true'] { border-color: transparent; background: var(--tint); font-weight: 600; }
+  .step-preview[data-variant='page'] .step-nav button[aria-pressed='true'] { border-color: transparent; background: var(--blue-bg); font-weight: 600; }
   .step-preview[data-variant='page'] .step-progress-heading :is(h3, h4) { font-size: 14px; }
 }

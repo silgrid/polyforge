@@ -1,21 +1,5 @@
 main.session-view {
-  --session-surface: #fff;
-  --session-fill: #ececef;
-  --session-sub: #f5f5f6;
-  --session-line: #dddddf;
-  --session-text: #242428;
-  --session-dim: #49494f;
-  --session-muted: #616169;
-  --session-blue: #245bce;
-  --session-blue-hover: #1d4eb5;
-  --session-blue-bg: #edf2fc;
-  --session-amber: #8a4b07;
-  --session-amber-bg: #fff0d6;
-  --session-green: #23684d;
-  --session-green-bg: #e6f6ee;
-  --session-red: #a12b3a;
-  --session-red-bg: #ffeaec;
-  --session-control-text: #fff;
+  /* Colours come from the document tokens (style.css :root / [data-theme='dark']). */
   /* Shell preferences: data-chat-width on <html> and --pf-chat-font-size. */
   --session-chat-width: 100%;
   position: relative;
@@ -23,8 +7,8 @@ main.session-view {
   grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
-  background: var(--session-surface);
-  color: var(--session-text);
+  background: var(--surface);
+  color: var(--text);
   line-height: 1.6;
 }
 
@@ -32,48 +16,28 @@ main.session-view {
 :root[data-chat-width='moderate'] main.session-view { --session-chat-width: 960px; }
 :root[data-chat-width='tiled'] main.session-view { --session-chat-width: 100%; }
 
-[data-theme='dark'] main.session-view {
-  --session-surface: #1a1a1c;
-  --session-fill: #2e2e31;
-  --session-sub: #242426;
-  --session-line: #3b3b40;
-  --session-text: #e8e8eb;
-  --session-dim: #c7c7cc;
-  --session-muted: #a7a7af;
-  --session-blue: #a4c2f4;
-  --session-blue-hover: #c3d8fa;
-  --session-blue-bg: #263348;
-  --session-amber: #ffd188;
-  --session-amber-bg: #45351d;
-  --session-green: #92dab6;
-  --session-green-bg: #243a30;
-  --session-red: #ffabb5;
-  --session-red-bg: #442a31;
-  --session-control-text: #17171c;
-}
-
 .session-view :focus-visible {
-  outline-color: var(--session-blue);
+  outline-color: var(--blue);
 }
 
 .session-view :is(button, input, textarea) {
-  border-color: var(--session-line);
-  background: var(--session-surface);
+  border-color: var(--line);
+  background: var(--surface);
 }
 
 .session-view button:not(:disabled):hover {
-  background: var(--session-fill);
+  background: var(--hover);
 }
 
 .session-view .primary {
   border-color: transparent;
-  background: var(--session-blue);
-  color: var(--session-control-text);
+  background: var(--blue);
+  color: var(--surface);
   font-weight: 400;
 }
 
 .session-view .primary:not(:disabled):hover {
-  background: var(--session-blue-hover);
+  background: var(--blue-hover);
 }
 
 .session-sr-only {
@@ -125,8 +89,8 @@ main.session-view {
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  border-inline-start: 1px solid var(--session-line);
-  background: var(--session-sub);
+  border-inline-start: 1px solid var(--line);
+  background: var(--sub);
 }
 
 .session-turn-rail ol {
@@ -144,7 +108,7 @@ main.session-view {
   border: 0;
   border-radius: 3px;
   background: transparent;
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-turn-rail button::after {
@@ -156,8 +120,8 @@ main.session-view {
 }
 
 .session-turn-rail button:is(:hover, :focus-visible, [aria-current]) {
-  background: var(--session-fill);
-  color: var(--session-blue);
+  background: var(--hover);
+  color: var(--blue);
   outline-offset: -2px;
 }
 
@@ -187,8 +151,8 @@ main.session-view {
   width: 24px;
   height: 24px;
   border-radius: 5px;
-  background: var(--session-fill);
-  color: var(--session-dim);
+  background: var(--hover);
+  color: var(--dim);
 }
 
 .session-avatar .session-icon {
@@ -209,12 +173,12 @@ main.session-view {
   max-width: 88%;
   padding: 6px 10px;
   border-radius: 6px;
-  background: var(--session-fill);
+  background: var(--hover);
 }
 
 .session-message[data-selected] .session-message-body,
 .session-message[data-role='user']:focus-visible .session-message-body {
-  outline: 2px solid var(--session-blue);
+  outline: 2px solid var(--blue);
 }
 
 .session-message[data-role='user']:focus-visible {
@@ -233,7 +197,7 @@ main.session-view {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 2px 7px;
-  color: var(--session-muted);
+  color: var(--muted);
   font-size: 11px;
 }
 
@@ -267,9 +231,9 @@ main.session-view {
 
 .session-attachment-record {
   min-width: 0;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 7px;
-  background: var(--session-surface);
+  background: var(--surface);
   font-size: 13px;
 }
 
@@ -282,7 +246,6 @@ main.session-view {
   padding: 5px 9px;
   border-radius: 6px;
   list-style: none;
-  cursor: pointer;
 }
 
 .session-attachment-record > summary::-webkit-details-marker {
@@ -290,7 +253,7 @@ main.session-view {
 }
 
 .session-attachment-record > summary:hover {
-  background: var(--session-fill);
+  background: var(--hover);
 }
 
 .session-attachment-record > summary:focus-visible {
@@ -300,7 +263,7 @@ main.session-view {
 .session-attachment-record > summary .session-icon {
   width: 15px;
   height: 15px;
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-attachment-record[open] > summary > .session-icon:last-child {
@@ -317,8 +280,8 @@ main.session-view {
 .session-attachment-kind {
   padding: 1px 6px;
   border-radius: 4px;
-  background: var(--session-fill);
-  color: var(--session-dim);
+  background: var(--hover);
+  color: var(--dim);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -328,8 +291,8 @@ main.session-view {
   min-width: 0;
   gap: 6px;
   padding: 7px 9px 9px;
-  border-block-start: 1px solid var(--session-line);
-  color: var(--session-dim);
+  border-block-start: 1px solid var(--line);
+  color: var(--dim);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -344,16 +307,16 @@ main.session-view {
   margin: 0;
   padding: 8px;
   overflow: auto;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--session-sub);
+  background: var(--sub);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
 }
 
 .session-attachment-record-body [role='alert'] {
-  color: var(--session-amber);
+  color: var(--red);
 }
 
 .session-message-text,
@@ -395,11 +358,11 @@ main.session-view {
 .session-markdown blockquote {
   margin-inline: 0;
   padding-inline-start: .7em;
-  border-inline-start: 2px solid var(--session-line);
+  border-inline-start: 2px solid var(--line);
 }
 
 .session-markdown a {
-  color: var(--session-blue);
+  color: var(--blue);
   text-decoration: underline;
 }
 
@@ -412,7 +375,7 @@ main.session-view {
 .session-markdown :not(pre) > code {
   padding: .1em .3em;
   border-radius: 3px;
-  background: var(--session-sub);
+  background: var(--sub);
 }
 
 .session-markdown pre,
@@ -420,14 +383,14 @@ main.session-view {
 .session-markdown-table {
   max-inline-size: 100%;
   overflow: auto;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 5px;
 }
 
 .session-markdown pre,
 .session-markdown-raw {
   padding: 7px 9px;
-  background: var(--session-sub);
+  background: var(--sub);
 }
 
 .session-markdown-raw {
@@ -447,13 +410,13 @@ main.session-view {
 
 .session-markdown-table :is(th, td) {
   padding: 4px 8px;
-  border-block-end: 1px solid var(--session-line);
-  border-inline-end: 1px solid var(--session-line);
+  border-block-end: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
   overflow-wrap: normal;
 }
 
 .session-markdown-table th {
-  background: var(--session-sub);
+  background: var(--sub);
   text-align: start;
 }
 
@@ -474,9 +437,9 @@ main.session-view {
 
 .session-tool {
   min-width: 0;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 7px;
-  background: var(--session-surface);
+  background: var(--surface);
   font-size: 13px;
 }
 
@@ -492,7 +455,6 @@ main.session-view {
   padding: 6px 9px;
   border-radius: 6px;
   list-style: none;
-  cursor: pointer;
 }
 
 .session-tool > summary::-webkit-details-marker {
@@ -500,7 +462,7 @@ main.session-view {
 }
 
 .session-tool > summary:hover {
-  background: var(--session-fill);
+  background: var(--hover);
 }
 
 .session-tool > summary:focus-visible {
@@ -519,7 +481,7 @@ main.session-view {
 .session-tool > summary .session-icon {
   width: 15px;
   height: 15px;
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-tool[open] > summary > .session-icon {
@@ -530,7 +492,7 @@ main.session-view {
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
-  color: var(--session-muted);
+  color: var(--muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -540,37 +502,37 @@ main.session-view {
   margin-inline-start: auto;
   padding: 2px 7px;
   border-radius: 5px;
-  background: var(--session-fill);
-  color: var(--session-dim);
+  background: var(--hover);
+  color: var(--dim);
   font-size: 11px;
   line-height: 17px;
   white-space: nowrap;
 }
 
 .session-tool[data-state='running'] .session-tool-status {
-  background: var(--session-blue-bg);
-  color: var(--session-blue);
+  background: var(--blue-bg);
+  color: var(--blue);
 }
 
 .session-tool[data-state='success'] .session-tool-status {
-  background: var(--session-green-bg);
-  color: var(--session-green);
+  background: var(--green-bg);
+  color: var(--green);
 }
 
 .session-tool[data-state='error'] .session-tool-status {
-  background: var(--session-red-bg);
-  color: var(--session-red);
+  background: var(--red-bg);
+  color: var(--red);
 }
 
 .session-tool[data-state='unknown'] .session-tool-status {
-  background: var(--session-amber-bg);
-  color: var(--session-amber);
+  background: var(--amber-bg);
+  color: var(--amber);
 }
 
 .session-tool[data-inline] {
   margin-inline-start: 34px;
   border-radius: 4px;
-  background: var(--session-sub);
+  background: var(--sub);
   font-size: 14px;
 }
 
@@ -614,8 +576,8 @@ main.session-view {
   min-width: 0;
   gap: 7px;
   padding: 8px 9px 9px;
-  border-block-start: 1px solid var(--session-line);
-  color: var(--session-dim);
+  border-block-start: 1px solid var(--line);
+  color: var(--dim);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -625,21 +587,21 @@ main.session-view {
   margin: 0;
   padding: 8px;
   overflow: auto;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--session-sub);
+  background: var(--sub);
   font: 12px/1.6 "IBM Plex Mono", ui-monospace, monospace;
   white-space: pre-wrap;
 }
 
 .session-tool-diff [data-change='add'] {
-  background: var(--session-green-bg);
-  color: var(--session-green);
+  background: var(--green-bg);
+  color: var(--green);
 }
 
 .session-tool-diff [data-change='remove'] {
-  background: var(--session-red-bg);
-  color: var(--session-red);
+  background: var(--red-bg);
+  color: var(--red);
 }
 
 .session-dock {
@@ -649,7 +611,7 @@ main.session-view {
   max-height: 60dvh;
   padding: 4px 12px 10px;
   overflow: auto;
-  border-top: 1px solid var(--session-line);
+  border-top: 1px solid var(--line);
 }
 
 .session-dock > * {
@@ -666,7 +628,7 @@ main.session-view {
   margin-block-end: 5px;
   max-height: 25dvh;
   overflow: auto;
-  color: var(--session-dim);
+  color: var(--dim);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -675,22 +637,53 @@ main.session-view {
   display: none;
 }
 
+/* Ongoing states above the composer; one-off receipts are toasts (ui/toast). */
+.session-notice {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-notice[role='alert'] {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.session-notice ul {
+  margin: 3px 0 0;
+  padding-left: 18px;
+}
+
+.session-view .history-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* A session without any history yet (design panes.js empty('开启一段新对话。')). */
+.session-empty-note {
+  justify-self: stretch;
+  padding: 28px 18px;
+  color: var(--muted);
+  text-align: center;
+}
+
 .session-queue {
   display: grid;
   gap: 3px;
   padding: 5px 8px;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--session-sub);
+  background: var(--sub);
 }
 
 .session-queue strong {
   font-weight: 500;
 }
 
-.session-queue p,
-.session-delivery {
-  color: var(--session-muted);
+.session-queue p {
+  color: var(--muted);
 }
 
 .session-queue ol {
@@ -700,7 +693,7 @@ main.session-view {
   margin: 0;
   padding-left: 22px;
   overflow: auto;
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-queue li {
@@ -717,7 +710,7 @@ main.session-view {
   gap: 5px;
   min-height: 28px;
   padding: 0 2px 3px;
-  color: var(--session-muted);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -744,21 +737,21 @@ main.session-view {
 .session-state {
   padding: 2px 7px;
   border-radius: 5px;
-  background: var(--session-fill);
-  color: var(--session-dim);
+  background: var(--hover);
+  color: var(--dim);
   font-size: 11px;
   line-height: 17px;
   white-space: nowrap;
 }
 
 .session-state[data-tone='running'] {
-  background: var(--session-blue-bg);
-  color: var(--session-blue);
+  background: var(--blue-bg);
+  color: var(--blue);
 }
 
 .session-state[data-tone='awaiting'] {
-  background: var(--session-amber-bg);
-  color: var(--session-amber);
+  background: var(--amber-bg);
+  color: var(--amber);
 }
 
 .session-plain {
@@ -767,7 +760,7 @@ main.session-view {
   border-color: transparent;
   border-radius: 5px;
   background: transparent;
-  color: var(--session-muted);
+  color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -813,9 +806,9 @@ main.session-view {
   margin-block-end: 5px;
   padding: 7px 9px;
   overflow: auto;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--session-sub);
+  background: var(--sub);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -828,7 +821,7 @@ main.session-view {
 }
 
 .session-summary dt {
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-summary dd {
@@ -842,7 +835,7 @@ main.session-view {
 }
 
 .session-summary p {
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-composer {
@@ -850,17 +843,17 @@ main.session-view {
   flex: none;
   min-width: 0;
   padding: 4px 6px 7px;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 7px;
-  background: var(--session-surface);
+  background: var(--surface);
 }
 
 .session-composer[data-running] {
-  border-color: var(--session-amber);
+  border-color: var(--amber);
 }
 
 .session-composer:focus-within {
-  border-color: var(--session-blue);
+  border-color: var(--blue);
 }
 
 .session-composer > textarea {
@@ -897,8 +890,8 @@ main.session-view {
   max-width: 100%;
   padding-inline-end: 6px;
   border-radius: 4px;
-  background: var(--session-blue-bg);
-  color: var(--session-blue);
+  background: var(--blue-bg);
+  color: var(--blue);
   font-size: 12px;
 }
 
@@ -931,7 +924,7 @@ main.session-view {
   align-items: center;
   gap: 8px;
   margin: 4px 4px 0;
-  color: var(--session-muted);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -940,7 +933,7 @@ main.session-view {
   padding: 0 2px;
   border: 0;
   background: transparent;
-  color: var(--session-blue);
+  color: var(--blue);
   font-size: inherit;
   text-decoration: underline;
 }
@@ -950,7 +943,7 @@ main.session-view {
   align-items: center;
   gap: 4px;
   min-height: 30px;
-  color: var(--session-dim);
+  color: var(--dim);
 }
 
 .session-resume .session-icon {
@@ -995,7 +988,7 @@ main.session-view {
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
-  color: var(--session-dim);
+  color: var(--dim);
   font-size: 12px;
 }
 
@@ -1017,18 +1010,18 @@ main.session-view {
 .session-picker-group {
   display: flex;
   min-width: 0;
-  border: 1px solid var(--session-line);
+  border: 1px solid var(--line);
   border-radius: 7px;
-  background: var(--session-sub);
+  background: var(--sub);
 }
 
 .session-view .session-permission:disabled {
   opacity: 1;
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-permission .session-icon {
-  color: var(--session-blue);
+  color: var(--blue);
 }
 
 .session-context-meter {
@@ -1052,7 +1045,7 @@ main.session-view {
 }
 
 .session-context-meter small {
-  color: var(--session-muted);
+  color: var(--muted);
   font-size: 10px;
 }
 
@@ -1061,7 +1054,7 @@ main.session-view {
   height: 15px;
   flex: none;
   border-radius: 50%;
-  background: conic-gradient(var(--session-blue) var(--context-used, 0%), var(--session-line) 0);
+  background: conic-gradient(var(--blue) var(--context-used, 0%), var(--line) 0);
   mask-image: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
 }
 
@@ -1071,7 +1064,7 @@ main.session-view {
 }
 
 .session-view button.session-context-meter[aria-expanded='true'] {
-  background: var(--session-blue-bg);
+  background: var(--blue-bg);
 }
 
 /* The usage detail opens centred over the window, like the design's dialog. */
@@ -1079,11 +1072,11 @@ main.session-view {
   box-sizing: border-box;
   width: min(340px, calc(100vw - 32px));
   padding: 14px 16px;
-  border: 1px solid var(--session-line);
-  border-radius: 10px;
-  background: var(--session-surface);
-  color: var(--session-text);
-  box-shadow: 0 8px 28px #0003;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-dialog-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-dialog-shadow);
 }
 
 .session-context-detail h2 {
@@ -1099,7 +1092,7 @@ main.session-view {
 }
 
 .session-context-detail p:last-child {
-  color: var(--session-muted);
+  color: var(--muted);
 }
 
 .session-context-detail strong {
@@ -1125,14 +1118,14 @@ main.session-view {
 .session-view .session-stop,
 .session-view .session-steer {
   border-color: transparent;
-  background: var(--session-amber-bg);
-  color: var(--session-amber);
+  background: var(--amber-bg);
+  color: var(--amber);
 }
 
 .session-view .session-followup {
   border-color: transparent;
-  background: var(--session-blue-bg);
-  color: var(--session-blue);
+  background: var(--blue-bg);
+  color: var(--blue);
 }
 
 .session-view .session-actions > .session-turn {
@@ -1150,15 +1143,15 @@ main.session-view {
   min-width: 0;
   margin: 0;
   padding: 8px 10px;
-  border: 1px solid var(--session-line);
-  border-inline-start: 2px solid var(--session-blue);
+  border: 1px solid var(--line);
+  border-inline-start: 2px solid var(--blue);
   border-radius: 7px;
-  background: var(--session-sub);
+  background: var(--sub);
 }
 
 .session-dialog[data-confirm] {
-  border-inline-start-color: var(--session-amber);
-  background: var(--session-amber-bg);
+  border-inline-start-color: var(--amber);
+  background: var(--amber-bg);
 }
 
 .session-dialog-body {
@@ -1172,11 +1165,11 @@ main.session-view {
   width: 16px;
   height: 16px;
   margin-block-start: 3px;
-  color: var(--session-blue);
+  color: var(--blue);
 }
 
 .session-dialog[data-confirm] .session-dialog-body > .session-icon {
-  color: var(--session-amber);
+  color: var(--amber);
 }
 
 .session-dialog-content {
@@ -1190,7 +1183,7 @@ main.session-view {
 }
 
 .session-dialog-title {
-  color: var(--session-text);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -1219,7 +1212,7 @@ main.session-view {
 }
 
 .session-dialog-content p[role='alert'] {
-  color: var(--session-red);
+  color: var(--red);
 }
 
 @container (max-width: 430px) {
