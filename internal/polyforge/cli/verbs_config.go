@@ -1065,13 +1065,12 @@ func parseProjectsValue(arg string) ([]string, error) {
 // applyConfigEdit is the shared set/unset flow: preflight the proposed
 // bytes (parse + shared validator + mapping removal check), then take the
 // writer flock and re-run the edit against the current file before the
-// atomic write. A refusal writes nothing. The mapping/workspace checks are
-// scoped to a write that touches the mapping or leaves a mapping in place
-// (owner ruling on review finding 9); a flat/[daemon] write to a
-// mapping-less file is accepted and the daemon's start refusal is noted.
-// The flock guards only the local read-modify-write: it is released
-// before the daemon is notified, because that round trip is a
-// cross-process wait (F1).
+// atomic write. A refusal writes nothing. A write may leave the file with
+// no mapping (polyforge#286: the Cell is unbound — the daemon closes its
+// execution plane, or refuses while the Cell holds work); the note names
+// the daemon's start rule. The flock guards only the local
+// read-modify-write: it is released before the daemon is notified,
+// because that round trip is a cross-process wait (F1).
 func applyConfigEdit(ctx *Context, k configKey, apply func([]byte) []byte, exp configExpectation) error {
 	path := configPath(ctx)
 	touchesMapping := k.isWorkspace()
@@ -1083,9 +1082,9 @@ func applyConfigEdit(ctx *Context, k configKey, apply func([]byte) []byte, exp c
 	proposed := apply(oldRaw)
 	proposedCfg, err := ParseConfigBytes(path, proposed)
 	if err != nil {
-		return err
+		return projectTakenError(path, k, err)
 	}
-	if err := ValidateConfigWrite(proposedCfg, touchesMapping); err != nil {
+	if err := ValidateConfigForDaemon(proposedCfg); err != nil {
 		return err
 	}
 	if !oldExists {
@@ -1096,7 +1095,7 @@ func applyConfigEdit(ctx *Context, k configKey, apply func([]byte) []byte, exp c
 
 	finalCfg, err := editConfigFileLocked(ctx, path, apply, touchesMapping, exp)
 	if err != nil {
-		return err
+		return projectTakenError(path, k, err)
 	}
 	// The flock is free again: this notification is a UDS round trip
 	// (POST /config/reload, 120 s client timeout), and holding the writer
@@ -1132,7 +1131,7 @@ func editConfigFileLocked(ctx *Context, path string, apply func([]byte) []byte, 
 	if err != nil {
 		return Config{}, err
 	}
-	if err := ValidateConfigWrite(finalCfg, touchesMapping); err != nil {
+	if err := ValidateConfigForDaemon(finalCfg); err != nil {
 		return Config{}, err
 	}
 	if touchesMapping {
@@ -1152,9 +1151,34 @@ func editConfigFileLocked(ctx *Context, path string, apply func([]byte) []byte, 
 		return Config{}, fmt.Errorf("config: write %s: %w", path, err)
 	}
 	if finalCfg.Mapping.Empty() {
-		fmt.Fprintln(ctx.Stderr, "note: no [workspace] mapping is configured in "+path+"; `pf daemon ensure` starts the daemon only once at least one Cell has one — add one with `pf config set '[workspace.\"<path>\"]' projects=...`")
+		fmt.Fprintln(ctx.Stderr, "note: no [workspace] mapping is configured in "+path+": this Cell is unbound — its reads are served, it executes no work item; `pf daemon ensure` starts the daemon only once at least one Cell has one — bind one with `pf config set '[workspace.\"<path>\"]' projects=...`")
 	}
 	return finalCfg, nil
+}
+
+// projectTakenError restates the same-Cell rule a [workspace."<path>"]
+// set breaks — a project maps to one workspace per Cell (mapping.Build's
+// AmbiguityError) — naming the workspace that already maps the project,
+// so a caller can show it as it is. Any other error passes unchanged.
+func projectTakenError(path string, k configKey, err error) error {
+	var amb *mapping.AmbiguityError
+	if !k.isWorkspace() || !errors.As(err, &amb) || len(amb.Workspaces) != 2 {
+		return err
+	}
+	target, terr := mapping.Build([]mapping.Entry{{Workspace: k.name}})
+	if terr != nil || len(target.Workspaces()) != 1 {
+		return err
+	}
+	here := target.Workspaces()[0]
+	other := amb.Workspaces[0]
+	switch here {
+	case amb.Workspaces[0]:
+		other = amb.Workspaces[1]
+	case amb.Workspaces[1]:
+	default:
+		return err
+	}
+	return fmt.Errorf("config %s: project %q is already mapped to workspace %s in this Cell — a project maps to one workspace per Cell: unmap it from %s first, then map it to %s; nothing was written", path, amb.Project, other, other, here)
 }
 
 // preflightMapping refuses a mapping removal/re-route that would strand a
@@ -1272,7 +1296,11 @@ func renderConfigOutcome(o ConfigKeyOutcome) string {
 		}
 		return s
 	case "next-claim":
-		return o.Key + ": next-claim (applies to the next claim; no restart needed)"
+		s := o.Key + ": next-claim (applies to the next claim; no restart needed)"
+		if o.Detail != "" {
+			s += " — " + o.Detail
+		}
+		return s
 	case "pending-restart":
 		return o.Key + ": pending restart (the running daemon keeps its current value)"
 	case "overridden":
@@ -1331,11 +1359,7 @@ func runConfigValidateSet(ctx *Context) error {
 	hostReason := ""
 	if _, statErr := os.Stat(set.HostPath); statErr != nil {
 		hostReason = set.HostPath + " does not exist"
-	} else if !set.Host.Mapping.Empty() {
-		if verr := ValidateConfigForDaemon(set.Host); verr != nil {
-			hostReason = verr.Error()
-		}
-	} else if verr := validateOperatorAgentDir(set.Host); verr != nil {
+	} else if verr := ValidateConfigForDaemon(set.Host); verr != nil {
 		hostReason = verr.Error()
 	}
 	rows := []row{{Profile: cellcfg.DefaultProfile, Path: set.HostPath, Valid: hostReason == "", Reason: hostReason}}

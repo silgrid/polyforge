@@ -679,17 +679,20 @@ func runDoctorChecks(ctx *Context, pruneScratch, pruneCapsules, pruneRebuildable
 
 // mappingCheck runs the SHARED mapping/workspace validator (the same one
 // daemon startup and `pf config` use) and judges the mapping row
-// machine-wide (polyforge#20, Q2=c): a Cell without a mapping warns —
-// its execution plane is closed, and another Cell's mapping keeps
-// `pf daemon ensure` starting — while any Cell of the machine has one;
-// a machine whose every Cell lacks a mapping fails with the
-// fresh-template shape guidance, exactly as before (and as `pf daemon
-// ensure` refuses).
+// machine-wide (polyforge#20, Q2=c): a Cell without a mapping is unbound
+// (polyforge#286) and warns — its reads are served, it executes no work
+// item, and another Cell's mapping keeps `pf daemon ensure` starting —
+// while any Cell of the machine has one; a machine whose every Cell lacks
+// a mapping fails with the fresh-template shape guidance, exactly as
+// before (and as `pf daemon ensure` refuses).
 func mappingCheck(r *doctorRun) (string, string) {
-	if err := ValidateMappingForDaemon(r.cfg); err != nil {
-		if r.cfg.Mapping.Empty() && r.anyMapped {
-			return "warn", "no [workspace] mapping in this Cell — its execution plane is closed (the daemon serves its data plane only); another Cell of this machine has a mapping, so `pf daemon ensure` still starts — add one with `pf config set '[workspace.\"<path>\"]' projects=...` to open it"
+	if r.cfg.Mapping.Empty() {
+		if r.anyMapped {
+			return "warn", "unbound: no [workspace] mapping in this Cell — its reads are served, it executes no work item (its execution plane is closed); another Cell of this machine has a mapping, so `pf daemon ensure` still starts — bind one with `pf config set '[workspace.\"<path>\"]' projects=...` to open it"
 		}
+		return "fail", "no [workspace] mapping is configured — add at least one [workspace.\"<path>\"] section with a projects list; " + extensionsPointer
+	}
+	if err := ValidateMappingForDaemon(r.cfg); err != nil {
 		return "fail", err.Error() + "; " + extensionsPointer
 	}
 	return "pass", fmt.Sprintf("%d workspace(s) mapping %d project(s)", len(r.cfg.Mapping.Workspaces()), len(r.cfg.Mapping.Projects()))

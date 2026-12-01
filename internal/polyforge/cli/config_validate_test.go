@@ -21,8 +21,8 @@ func TestValidateConfigForDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateConfigForDaemon(empty); err == nil || !strings.Contains(err.Error(), "mapping") {
-		t.Fatalf("an empty mapping must be refused naming it, got %v", err)
+	if err := ValidateConfigForDaemon(empty); err != nil {
+		t.Fatalf("an empty mapping is an unbound Cell, accepted (polyforge#286): %v", err)
 	}
 
 	missing := t.TempDir() + "/does-not-exist"
@@ -76,30 +76,17 @@ func TestParseConfigBytesRoundTripsDurations(t *testing.T) {
 	}
 }
 
-// TestValidateConfigWriteMappingScope pins the owner's A1 scoping: the
-// mapping-non-empty/usable checks apply only to a write that touches the
-// mapping or leaves one in place; a flat/[daemon] write to a mapping-less
-// file is accepted.
-func TestValidateConfigWriteMappingScope(t *testing.T) {
+// TestValidateConfigLeavesCellUnbound (polyforge#286, superseding the
+// review finding 9 ruling): a write may leave a file with no mapping — the
+// Cell is unbound — while a mapping left in place must still be usable.
+func TestValidateConfigLeavesCellUnbound(t *testing.T) {
 	clearEnv(t)
-	empty, err := ParseConfigBytes("/tmp/cli.toml", []byte("server = \"http://x\"\n"))
+	empty, err := ParseConfigBytes("/tmp/cli-alpha.toml", []byte("server = \"http://x\"\napi_key = \"k\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateConfigWrite(empty, false); err != nil {
-		t.Fatalf("a flat write to a mapping-less file must be accepted: %v", err)
-	}
-	if err := ValidateConfigWrite(empty, true); err == nil || !strings.Contains(err.Error(), "mapping") {
-		t.Fatalf("a mapping-touching write to an empty mapping must refuse naming it, got %v", err)
-	}
-
-	ws := t.TempDir()
-	mapped, err := ParseConfigBytes("/tmp/cli.toml", []byte("[workspace.\""+ws+"\"]\nprojects = [\"e2e\"]\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ValidateConfigWrite(mapped, false); err != nil {
-		t.Fatalf("a flat write leaving a usable mapping in place must be accepted: %v", err)
+	if err := ValidateConfigForDaemon(empty); err != nil {
+		t.Fatalf("a file with no mapping (an unbound Cell) must be accepted: %v", err)
 	}
 
 	missing := t.TempDir() + "/does-not-exist"
@@ -107,7 +94,7 @@ func TestValidateConfigWriteMappingScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateConfigWrite(bad, false); err == nil {
-		t.Fatal("a non-mapping write must still refuse an unusable mapping left in place")
+	if err := ValidateConfigForDaemon(bad); err == nil {
+		t.Fatal("an unusable mapping left in place must still be refused")
 	}
 }

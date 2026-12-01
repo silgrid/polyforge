@@ -373,6 +373,21 @@ func (q *jobQueue) IsRunning(wi string) bool {
 	return q.occupied()[wi]
 }
 
+// LenQueued counts the entries that are not a job yet: the pending ones
+// and the claims under way the runtime does not list yet.
+func (q *jobQueue) LenQueued() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	n := len(q.pending)
+	busy := q.occupied()
+	for wi := range q.inflight {
+		if !busy[wi] {
+			n++
+		}
+	}
+	return n
+}
+
 func (q *jobQueue) LenPending() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()

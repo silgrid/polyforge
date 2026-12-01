@@ -4,7 +4,8 @@ package cli
 // `pf config` before it writes, by `pf config validate`, by the daemon's
 // reload path and (through ValidateMappingForDaemon) by the daemon's
 // startup. A file that fails here is never written / never applied — a
-// refused write leaves the on-disk bytes untouched.
+// refused write leaves the on-disk bytes untouched. A file with no
+// [workspace] mapping passes: its Cell is unbound (polyforge#286).
 
 import (
 	"errors"
@@ -102,13 +103,15 @@ func ParseConfigBytes(path string, data []byte) (Config, error) {
 }
 
 // ValidateMappingForDaemon is the mapping/workspace half of the shared
-// daemon-acceptance validator: a config carries a non-empty mapping and
-// every mapped workspace is usable. Daemon startup (daemon.New),
-// `pf config` and `pf doctor` all share it, so the workspace contract has
-// exactly one implementation.
+// daemon-acceptance validator: every mapped workspace is usable. A config
+// with no mapping passes — its Cell is unbound (polyforge#286, owner
+// 2026-12-01: an AIHub may have no workspace): the data plane serves and
+// the execution plane stays closed until a mapping exists. Daemon startup
+// (daemon.New), `pf config` and `pf doctor` all share it, so the workspace
+// contract has exactly one implementation.
 func ValidateMappingForDaemon(cfg Config) error {
-	if cfg.Mapping == nil || cfg.Mapping.Empty() {
-		return fmt.Errorf("no [workspace] mapping is configured — add at least one [workspace.\"<path>\"] section with a projects list")
+	if cfg.Mapping == nil {
+		return nil
 	}
 	for _, ws := range cfg.Mapping.Workspaces() {
 		if err := ValidateWorkspaceRoot(ws); err != nil {
@@ -118,29 +121,17 @@ func ValidateMappingForDaemon(cfg Config) error {
 	return nil
 }
 
-// ValidateConfigForDaemon is the shared validator: a config is
-// daemon-acceptable when it carries a non-empty mapping, every mapped
-// workspace is a usable directory (capsules/ creatable and writable) and
-// an explicitly configured operator-agent dir carries a readable
-// auth.json.
+// ValidateConfigForDaemon is the shared validator `pf config set|unset`
+// runs before it writes, `pf config validate` and the daemon's reload: a
+// config is daemon-acceptable when every mapped workspace is a usable
+// directory (capsules/ creatable and writable) and an explicitly
+// configured operator-agent dir carries a readable auth.json. A write may
+// remove a Cell's last mapping (polyforge#286, superseding the review
+// finding 9 ruling): the Cell is unbound, and the caller notes that pf
+// daemon ensure starts the daemon only once at least one Cell has a mapping.
 func ValidateConfigForDaemon(cfg Config) error {
 	if err := ValidateMappingForDaemon(cfg); err != nil {
 		return err
-	}
-	return validateOperatorAgentDir(cfg)
-}
-
-// ValidateConfigWrite is the write-time validator `pf config set|unset`
-// runs (owner ruling on review finding 9): the mapping-non-empty and
-// workspace-usability checks apply only when the write touches the mapping
-// (`touchesMapping`, a [workspace] set/unset) or the resulting file
-// already carries a mapping. A flat/[daemon] write to a mapping-less file
-// is accepted; the caller notes that pf daemon ensure starts the daemon only once at least one Cell has a mapping. The operator-agent-dir check always applies.
-func ValidateConfigWrite(cfg Config, touchesMapping bool) error {
-	if touchesMapping || !cfg.Mapping.Empty() {
-		if err := ValidateMappingForDaemon(cfg); err != nil {
-			return err
-		}
 	}
 	return validateOperatorAgentDir(cfg)
 }

@@ -206,11 +206,33 @@ projects = ["demo"]
 silently trimmed). Every mapped
 workspace directory must pre-exist; the daemon creates and writes only
 `capsules/` inside each and refuses to start when any is missing or
-unusable (or when the config carries zero sections). Capsules route per
+unusable. Capsules route per
 claimed work item's project through the inverse mapping;
 `<workspace>/capsules/<project>-<seq>/`. Inside a section only the
 `projects` key is legal (an array of quoted strings); duplicates and
-other keys are line-named parse errors. `pf doctor` checks the mapping.
+other keys are line-named parse errors. A project maps to one workspace
+per Cell: a project in two sections of one file is a load error naming
+both, and a `pf config set` of a section that adds a project another
+section of the Cell already maps is refused naming it — `project "<p>" is
+already mapped to workspace <dir> in this Cell` — with nothing written
+(unmap it there first). `pf doctor` checks the mapping.
+
+A Cell with no section is **unbound** (polyforge#286): its data plane
+serves, its execution plane is closed — nothing is claimed, submitted,
+resumed or spawned, with `execution_disabled` `no workspace configured …`
+on `GET /status` and `GET /profiles` — until a section is added, which
+opens it at the reload with no restart. A Cell starts unbound when its
+file has no section, and becomes unbound when a write removes its last
+section (`pf config unset '[workspace."<path>"]'`): the running daemon
+closes the execution plane at once, and refuses the change (`DAEMON-409`
+naming the work, nothing applied) while the Cell holds work — a job record
+of any state (running, paused, waiting on a human, or a blocked close the
+hub has not taken), a queued or claiming submit, a running one-off task. A
+blocked work item holds nothing here: `pf resume` claims it afresh and
+clones its capsule into the workspace its project maps to then. A section
+left with `projects = []` keeps its workspace mapped (the Cell is not
+unbound). Moving a project between two workspaces of one Cell is two
+writes — unmap it from the first, map it to the second.
 
 One directory may be a `[workspace."<path>"]` of several Cells when the
 projects they map there are disjoint (symlinks resolved; a project both
@@ -454,10 +476,10 @@ key; `pf cell rotate-key <profile>` (same stdin rule) has the Host verify
 the key against the Cell's AIHub identity before it writes, so a refused
 key never reaches the file ([commands](commands.md#pf-cell--the-hosts-cells-owner-only)). A write whose result the shared validator refuses (an unusable
 workspace, an invalid `[daemon]` value, a removal that would strand an
-in-flight job) leaves the file untouched and names the key. The
-mapping-non-empty and workspace-usability checks apply to a write that
-touches the mapping or leaves a mapping in place; a flat/`[daemon]` write
-to a file with no mapping is accepted, and `pf daemon ensure` starts the
+in-flight job, a last mapping removed while the Cell holds work) leaves
+the file untouched and names the key. A write may leave a file with no
+mapping — its Cell is unbound ([above](#workspacepath--the-repo-mapping)),
+and the write notes it on stderr — and `pf daemon ensure` starts the
 daemon only once at least one Cell has a mapping.
 
 Reload classes (one class per key):
@@ -465,7 +487,7 @@ Reload classes (one class per key):
 | Class | Keys | What a reload does |
 | --- | --- | --- |
 | live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, `summarize.models`, `summarize.language`, `summarize.interval_sec`, the whole `[step_tiers]` catalog | applied in the running daemon (the summarize lane's next call uses the new table; the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; the catalog now has a daemon consumer — the dispatch-time expansion of a per-ticket capability tier — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`) take the new value too) |
-| next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; a mapping that would conflict with another serving Cell's live mapping is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
+| next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; removing the Cell's last mapping closes its execution plane at once — refused while the Cell holds work — and the first mapping opens it again, the `[workspace]` outcome's `detail` saying which; a mapping that would conflict with another serving Cell's live mapping is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
 | connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits, automatic claims **and task spawns** (`DAEMON-409` naming the pending connection rotation; nothing is queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload. Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, `pf cell add`/`repair`) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
 | restart-only | `daemon_socket`, `harness_root`, `operator_agent_dir`, `python`, `container_engine` | reported pending; the running daemon keeps its value and a restart applies it |
 | CLI-only | `user_id` | never read by the daemon |

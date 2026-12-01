@@ -1934,3 +1934,50 @@ against the new AIHub sends no `after` and reads the list it always did,
 plus the `next_cursor` key it ignores. A rollback to the previous AIHub
 needs no SQL: only the compression, the summary route and the paging go
 away.
+
+## v0.3.0, an AIHub may have no workspace: unbound Cells (polyforge#286)
+
+A Cell (one AIHub connection) may now have no `[workspace."<path>"]`
+section — it is **unbound** — the owner's ruling of 2026-12-01, which
+supersedes the review finding 9 ruling ("a write touching the mapping
+must leave one"). An unbound Cell's data plane serves; its execution
+plane is closed: nothing is claimed, submitted, resumed or spawned, and
+`execution_disabled` reads `no workspace configured …` on `GET /status`,
+`GET /profiles` and `pf cell list`. A Cell already started that way when
+its file had no section; now it can also get there, and back, while the
+daemon runs:
+
+- **Unbinding.** `pf config unset '[workspace."<path>"]'` may remove a
+  Cell's last section (it was refused `no [workspace] mapping is
+  configured`), and the reload that follows closes the Cell's execution
+  plane at once (it was refused "restart the Host"). The write and the
+  reload are refused `DAEMON-409` naming the work, nothing applied, while
+  the Cell holds work: a job record of any state (running, paused, waiting
+  on a human, a blocked close the hub has not taken), a queued or claiming
+  submit, a running one-off task. A blocked work item does not stop it —
+  `pf resume` claims it afresh and clones its capsule into the workspace
+  its project maps to then. The first section added opens the plane again
+  at its reload, as before; a Cell closed for another reason (no `[model]
+  source`) keeps that reason. The reload's `[workspace]` outcome carries a
+  `detail` saying the plane closed or opened. `pf config validate --config
+  <file>` accepts a file with no section.
+- **A project taken in the same Cell.** A `pf config set` of a section that
+  adds a project another section of the Cell maps is refused `project
+  "<p>" is already mapped to workspace <dir> in this Cell` (it read
+  `mapped under two workspaces (<a> and <b>)`), nothing written. Moving a
+  project between two workspaces of one Cell is two writes — unmap it from
+  the first, map it to the second.
+- **doctor.** The `workspace mapping` row of an unbound Cell reads
+  `unbound: … its reads are served, it executes no work item` (still
+  `warn` while another Cell is mapped); a machine whose every Cell is
+  unbound still fails it, and `pf daemon ensure` still starts the daemon
+  only once at least one Cell has a mapping.
+- **The Host's turns.** A Cell whose execution plane is closed keeps its
+  queue but takes no round-robin turn, so it never holds back another
+  Cell's starts.
+
+No AIHub change, no SQL, no configuration change. Upgrade `pf` (CLI and
+daemon together). A rollback needs nothing: an older daemon loads an
+unbound Cell with its execution plane closed, and an older `pf config set`
+adding a section to an unbound file is accepted; only removing a Cell's
+last section is refused again.

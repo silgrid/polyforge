@@ -1894,6 +1894,15 @@ it, a named Cell's scope refuses it), a memory_policy list
 (`memory_policy.<default|project>.record|skip '<JSON list>'`, which needs
 `--workspace <mapped path>` or `--cwd <dir>` and writes only that path's
 entry) or a whole `[workspace."<path>"]` section (`projects=a,b,c`).
+`unset` may remove a Cell's last section: the Cell is **unbound** — its
+data plane serves, its execution plane closes at once (`execution_disabled`
+on `GET /status` / `GET /profiles`, stderr notes it), refused `DAEMON-409`
+naming the work while the Cell holds any (a job record of any state, a
+queued or claiming submit, a running task) — and the next section opens it
+with no restart ([config](config.md#workspacepath--the-repo-mapping)). A
+`set` that maps a project another section of the Cell already maps is
+refused `project "<p>" is already mapped to workspace <dir> in this Cell`,
+nothing written: moving a project is two writes, unmap then map.
 `pf config list` is the one read face of the summarize keys, the
 per-path memory_policy blocks and the `[step_tiers]` catalog; `get` refuses
 them pointing at it. Writes preserve every

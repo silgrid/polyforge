@@ -1,7 +1,8 @@
 package daemon
 
 // reload_refusal_key_test.go: a reload refused for its mapping — a
-// cross-Cell conflict, a stranding removal, an emptied mapping — leaves
+// cross-Cell conflict, a stranding removal, an emptied mapping of a busy
+// Cell — leaves
 // no api_key rotation behind (review of polyforge#289 × #291): the
 // connection check records a rotation, so it runs after every refusal
 // that applies nothing.
@@ -70,10 +71,11 @@ func TestRefusedReloadRecordsNoKeyRotation(t *testing.T) {
 	}
 	noRotation("cross-Cell conflict")
 
-	// an emptied mapping while the Cell runs with one
+	// an emptied mapping while the Cell holds work (polyforge#286: an idle
+	// Cell may go unbound; a busy one is refused)
 	write("")
-	if _, err := td.reloadConfig(); err == nil || !strings.Contains(err.Error(), "no [workspace] mapping") {
-		t.Fatalf("an emptied mapping must be refused: %v", err)
+	if _, err := td.reloadConfig(); err == nil || !strings.Contains(err.Error(), "holds work") {
+		t.Fatalf("an emptied mapping of a busy Cell must be refused: %v", err)
 	}
 	noRotation("emptied mapping")
 

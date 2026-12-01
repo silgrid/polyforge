@@ -161,9 +161,20 @@ parent).
 ### Presenting a queue result
 
 The CLI's terminal table truncates the GOAL column (60 runes), so read the
-rows with `pf --json queue` (global `--json` flag BEFORE the verb). Build
-the default presentation from the full GOAL data, but do not paste the GOAL
-in full.
+rows with `pf --json queue --summary --limit N` (global `--json` flag
+BEFORE the verb): summary rows carry everything the presentation below
+needs — slug, status, priority, lane, the full GOAL and the
+needs-interaction marks — without each ticket's body, so the read stays
+small (polyforge's list is 5.3 MB in full, about 200 KB as summary rows).
+`--limit N` bounds each query; with `--project P` a non-empty
+`next_cursor` means more rows — read on with `--after <next_cursor>` (same
+flags) while the requested scope needs them; the merged form (no
+`--project`) does not page, so its `--limit` must cover the scope (a
+`--status` filter narrows it) or go project by project. A ticket's full
+body (content, attrs, comments) is a deep read: `pf file show <id>` for
+that one ticket, only when the asker names it or the answer needs it —
+never the full list to reach one body. Build the default presentation from
+the full GOAL data, but do not paste the GOAL in full.
 
 A request for the list itself — "有哪些票 / what work items are there /
 list work items / show the queue / 哪些在排队" — defaults to a compact
@@ -187,8 +198,9 @@ must not replace it; a grouped statistic with no per-row table the asker
 can check does not satisfy this default.
 
 Full GOAL text itself is not part of the default. It is a deep read: expand
-a particular item when the asker names it and asks for it, or give the raw
-`pf --json queue` output when the asker asks for it.
+a particular item when the asker names it and asks for it (`pf file show
+<id>` for its body too), or give the raw `pf --json queue` output when the
+asker asks for it.
 
 A non-list request keeps the verb's own shape and is not bound by that
 default: "现在能领什么" is the `--ready` view, "X 啥情况" is `watch`.

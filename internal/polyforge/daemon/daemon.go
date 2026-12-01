@@ -635,15 +635,14 @@ func New(cfg Config) (*Daemon, error) {
 	if cfg.Mapping == nil {
 		cfg.Mapping = &mapping.Plan{}
 	}
-	if cfg.Mapping.Empty() {
-		// A Cell with a complete connection and no workspace loads: its data
-		// plane serves, its execution plane stays closed until a mapping
-		// exists (the reason rides GET /status and GET /profiles).
-		if cfg.ExecutionDisabled == "" {
-			cfg.ExecutionDisabled = execDisabledNoWorkspace
-		}
-	} else if err := cli.ValidateMappingForDaemon(cli.Config{Mapping: cfg.Mapping}); err != nil {
+	if err := cli.ValidateMappingForDaemon(cli.Config{Mapping: cfg.Mapping}); err != nil {
 		return nil, fmt.Errorf("daemon: %w", err)
+	}
+	if cfg.Mapping.Empty() && cfg.ExecutionDisabled == "" {
+		// A Cell with a complete connection and no workspace loads unbound:
+		// its data plane serves, its execution plane stays closed until a
+		// mapping exists (the reason rides GET /status and GET /profiles).
+		cfg.ExecutionDisabled = execDisabledNoWorkspace
 	}
 	// Relative paths are a footgun measured live on the window rig: the
 	// spawned git commands run with cmd.Dir = the capsule, so a relative

@@ -19,9 +19,12 @@ package daemon
 //     file);
 //   - next-claim: the [workspace] mapping (additions take effect at the
 //     next claim; a removal/re-route that would strand a held job is
-//     refused and the work items are listed) and the whole
-//     [memory_policy] family (the next claim writes the new effective
-//     policy into its capsule; a running job keeps its own);
+//     refused and the work items are listed; removing the Cell's last
+//     mapping leaves it unbound — refused while the Cell holds work, else
+//     its execution plane closes at once, and the first mapping opens it
+//     again, polyforge#286) and the whole [memory_policy] family (the
+//     next claim writes the new effective policy into its capsule; a
+//     running job keeps its own);
 //   - restart-only: server, api_key, daemon_socket, harness_root,
 //     operator_agent_dir — recorded as pending against the running
 //     baseline, never applied;
@@ -87,13 +90,8 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 		newKey = d.effectiveKey
 		d.reloadMu.Unlock()
 	}
-	if newCfg.Mapping.Empty() && !d.plan().Empty() {
-		return nil, d.reloadFailed(api.ErrDaemonBadInput, "config reload: the reload would leave this Cell with no [workspace] mapping while it runs with one; restart the Host to close its execution plane", nil)
-	}
-	if !newCfg.Mapping.Empty() {
-		if err := cli.ValidateConfigForDaemon(newCfg); err != nil {
-			return nil, d.reloadFailed(api.ErrDaemonBadInput, "config reload: "+err.Error(), nil)
-		}
+	if err := cli.ValidateConfigForDaemon(newCfg); err != nil {
+		return nil, d.reloadFailed(api.ErrDaemonBadInput, "config reload: "+err.Error(), nil)
 	}
 	// The cross-Cell conflict check (against every other serving Cell's
 	// live mapping; a named Cell's file is judged against the others'
@@ -105,7 +103,7 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 		}
 	}
 	if err := d.checkMappingRemoval(newCfg.Mapping); err != nil {
-		return nil, d.reloadFailed(api.ErrDaemonConflict, err.Error(), nil)
+		return nil, d.reloadFailed(api.ErrDaemonConflict, err.Detail, nil)
 	}
 	// The connection check is the last refusal: on success it records an
 	// adopted key or a pending rotation (effective.json), so it runs only
@@ -189,9 +187,19 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 
 	// The mapping is next-claim: report it only when it actually changed
 	// (a set that rewrites the same projects is handled by the CLI
-	// fallback, which still reports the next-claim class).
+	// fallback, which still reports the next-claim class). Its detail
+	// names an execution plane the change closes or opens.
+	unbinding := newCfg.Mapping.Empty() && !d.plan().Empty()
+	binding := !newCfg.Mapping.Empty() && d.plan().Empty()
 	if !d.plan().Equal(newCfg.Mapping) {
-		add("[workspace]", cli.ConfigSectionClass, "next-claim", "")
+		detail := ""
+		switch {
+		case unbinding:
+			detail = "this Cell is now unbound: no workspace is mapped, its execution plane is closed (nothing is claimed or started; reads are served) until a [workspace] mapping is added"
+		case binding && d.executionDisabled() == execDisabledNoWorkspace:
+			detail = "this Cell's first workspace is mapped: its execution plane is open"
+		}
+		add("[workspace]", cli.ConfigSectionClass, "next-claim", detail)
 	}
 	if !reflect.DeepEqual(prev.MemoryPolicy, newCfg.MemoryPolicy) {
 		add(cli.MemoryPolicyLabel, cli.MemoryPolicyClass, "next-claim", "")
@@ -208,19 +216,24 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 		add(cli.StepTiersLabel, cli.ConfigLive, "applied", "")
 	}
 	mappingChanged := !d.plan().Equal(newCfg.Mapping)
+	// The last mapping's removal closes the execution plane before the
+	// mapping goes, so nothing starts against an empty mapping; a Cell
+	// already closed for another reason keeps that reason. The first
+	// mapping opens a plane closed only for want of a workspace.
+	d.reloadMu.Lock()
+	switch {
+	case newCfg.Mapping.Empty() && d.execDisabled == "":
+		d.execDisabled = execDisabledNoWorkspace
+	case !newCfg.Mapping.Empty() && d.execDisabled == execDisabledNoWorkspace:
+		d.execDisabled = ""
+	}
+	d.reloadMu.Unlock()
 	d.live.SetMapping(newCfg.Mapping)
 	d.live.SetMemoryPolicy(newCfg.MemoryPolicy)
 	if mappingChanged {
 		d.reportUserLanes() // a newly mapped workspace's user lanes are judged now
 	}
 	d.lastAppliedFile = newCfg
-	if !newCfg.Mapping.Empty() {
-		d.reloadMu.Lock()
-		if d.execDisabled == execDisabledNoWorkspace {
-			d.execDisabled = "" // the first valid mapping opens the execution plane
-		}
-		d.reloadMu.Unlock()
-	}
 
 	sort.Strings(pending)
 	sort.Strings(overridden)
@@ -473,8 +486,23 @@ func summarizeKeyValue(cfg cli.Config, key string) any {
 }
 
 // checkMappingRemoval refuses a mapping change that unmaps or re-routes a
-// project with a held (in-flight) job, listing the affected work items.
-func (d *Daemon) checkMappingRemoval(proposed *mapping.Plan) error {
+// project with a held (in-flight) job, listing the affected work items. A
+// change that removes the Cell's last mapping (it leaves the Cell unbound,
+// polyforge#286) is refused while the Cell holds any work — the held-work
+// rule a Cell removal applies: a job record of any state (a paused one, or
+// one whose blocked close the hub has not taken, keeps its capsule here),
+// a queued or claiming submit, a running task (it runs in the workspace).
+// A blocked work item holds nothing here: `pf resume` claims it afresh and
+// clones its capsule into the workspace mapped then.
+func (d *Daemon) checkMappingRemoval(proposed *mapping.Plan) *api.Error {
+	if proposed.Empty() && !d.plan().Empty() {
+		if held := d.heldWork(); len(held) > 0 {
+			return &api.Error{Code: api.ErrDaemonConflict, Detail: fmt.Sprintf(
+				"refusing the mapping change: it removes this Cell's last workspace while the Cell holds work (%s) — finish, wrap or cancel it first, or keep a [workspace] mapping; nothing was applied",
+				strings.Join(held, ", "))}
+		}
+		return nil
+	}
 	var affected []string
 	for _, ji := range d.rt.List() {
 		oldWS, err := d.plan().WorkspaceFor(ji.Project)
@@ -506,7 +534,10 @@ func (d *Daemon) checkMappingProposal(entries []cli.ConfigMappingEntry) error {
 	if err != nil {
 		return &api.Error{Code: api.ErrDaemonBadInput, Detail: err.Error()}
 	}
-	return d.checkMappingRemoval(plan)
+	if err := d.checkMappingRemoval(plan); err != nil {
+		return err
+	}
+	return nil
 }
 
 // readReloadFile reads this Cell's file config (the Host's loader when
