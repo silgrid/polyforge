@@ -61,7 +61,7 @@ var cmdWhoami = &Command{
 var cmdUsers = &Command{
 	Name:    "users",
 	Group:   GroupMgmt,
-	Summary: "User management (M1, admin only; search also for project maintainers)",
+	Summary: "User management (M1, admin only; search also for active-project maintainers)",
 	Usage: "pf users create --display-name N [--email E] [--user-type human|machine] [--role writer|admin]\n" +
 		"pf users list\n" +
 		"pf users get <id>\n" +
@@ -70,9 +70,9 @@ var cmdUsers = &Command{
 		"\n" +
 		"create: a human user (the default type) needs --email; a machine user\n" +
 		"needs none. Give the new user an api key with `pf api-keys create --user <id>`.\n" +
-		"search (an admin or a project maintainer) lists the human users whose\n" +
-		"display name contains <text>: id, type and display name only, at most\n" +
-		"20 rows (total counts every match).",
+		"search (an admin, or a human maintainer of an active project) lists the\n" +
+		"human users whose display name contains <text>: id, type and display\n" +
+		"name only, at most 20 rows (total counts every match).",
 	Setup: func(fs *flag.FlagSet) {},
 	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
 		if len(args) == 0 {

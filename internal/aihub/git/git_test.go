@@ -65,7 +65,7 @@ func newGitEnv(t *testing.T) *gitEnv {
 		t.Fatalf("user: %v", err)
 	}
 	env.userID = u.ID
-	if _, err := env.admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, ""); err != nil {
+	if _, err := env.admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, u.ID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	mgr, err := NewManager(dataDir, env.owners)

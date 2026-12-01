@@ -72,12 +72,17 @@ on the last page. `--after <cursor>` continues that walk; it needs
 `--project` (a cursor continues one project's list — the merged form runs
 one query per project and does not page) and is refused with `--ready`; it
 combines with `--status`, `--bundle`, `--attr`, `--limit` and `--summary`
-(keep them the same on every page). Every work item that existed when the
-walk began is listed exactly once, whatever changes status or is edited
-meanwhile — the order is the creation stamp, which nothing moves; one
-created during the walk sorts before the cursor and leads the next walk's
-first page. An AIHub that predates paging answers no `next_cursor`: `pf
-queue --after` then fails instead of showing the first page again.
+(keep them the same on every page). Without `--status`, `--bundle` or
+`--attr`, every work item that existed when the walk began is listed
+exactly once, whatever changes status or is edited meanwhile — the order is
+the creation stamp, which nothing moves; one created during the walk sorts
+before the cursor and leads the next walk's first page. With one of those
+filters each page applies it as it is read, so the walk is not complete: a
+work item that leaves the filter (a status change, an edit) before the walk
+reaches it, or enters it after the walk passed its place, is not listed —
+none is listed twice. Walk without the filter when every row must appear.
+An AIHub that predates paging answers no `next_cursor`: `pf queue --after`
+then fails instead of showing the first page again.
 
 ## Success
 

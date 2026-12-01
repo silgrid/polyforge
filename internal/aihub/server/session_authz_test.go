@@ -228,7 +228,7 @@ func TestRelayConcealsCallersWithoutAccess(t *testing.T) {
 
 	// A key scoped to another project is concealed the same way, while
 	// its own project route stays unchanged.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74b-scope"}, ""); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74b-scope"}, e.adminID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	var scopeID string

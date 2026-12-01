@@ -843,9 +843,6 @@ func renderMachines(w io.Writer, list *aihubclient.MachinesList) {
 	printTable(w, []string{"ID", "ROLE", "LAUNCHER", "MODE", "RUNTIME", "LIVE WI", "HEARTBEAT AGE", "LAST HEARTBEAT", "STATE"}, rows)
 }
 
-// renderProjects renders the M3 list; a deactivated project carries
-// its marker beside the name (polyforge#30) so the --show-deactivated
-// view keeps the default view's column shape.
 // renderUserSearch renders the user search (polyforge#286): one row per
 // match, then a refine hint when the page holds fewer than every match.
 func renderUserSearch(w io.Writer, l *api.ListResponse[api.UserSummary]) {
@@ -873,6 +870,9 @@ func renderProjectMembers(w io.Writer, items []api.ProjectMember) {
 	printTable(w, []string{"USER ID", "TYPE", "ROLE", "DISPLAY NAME"}, rows)
 }
 
+// renderProjects renders the M3 list; a deactivated project carries
+// its marker beside the name (polyforge#30) so the --show-deactivated
+// view keeps the default view's column shape.
 func renderProjects(w io.Writer, items []api.Project) {
 	rows := make([][]string, 0, len(items))
 	for _, it := range items {

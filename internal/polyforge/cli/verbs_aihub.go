@@ -1123,9 +1123,13 @@ var cmdQueue = &Command{
 			NextCursor *string `json:"next_cursor"`
 		}
 		if filter.After != "" {
-			// An AIHub that predates paging ignores ?after= and answers the
-			// first page again, with no next_cursor: refused, never shown
-			// as the page after the cursor.
+			// The paged list's answer contract (reference.md §4.1): a page
+			// always carries next_cursor ("" on the last page). An answer
+			// to ?after= without it is not a page — an AIHub that predates
+			// paging ignores ?after= and answers the first page again — so
+			// it is refused, never shown as the page after the cursor. A
+			// check on the answer's shape, not a version branch: there is
+			// no fallback path, and it stays while the contract does.
 			if json.Unmarshal(raw, &page) != nil || page.NextCursor == nil {
 				return fmt.Errorf("queue --after: this AIHub does not page the work-item list (its answer " +
 					"carries no next_cursor: it predates paging) — upgrade the AIHub, or list without --after")
@@ -1245,6 +1249,13 @@ func queueDoc(items []WIView, missing []laneMissing, summary bool) any {
 // An AIHub that predates GET /work-items/summary resolves "summary" as a
 // work-item reference and answers CORE-404: the verb fails naming that
 // cause — it never reads the full list instead.
+//
+// The CORE-404 rewrite is version-mismatch transition code (AGENTS.md,
+// No backward-compatibility code): the route always exists from v0.3.0 on
+// and answers no CORE-404 of its own, so delete the rewrite — and its
+// sentence in commands.md and verbs/queue.md — once v0.3.0 is tagged and
+// the PUBLIC AIHub runs v0.3.0 or later; the plain CORE-404 then passes
+// through.
 func queueSummaries(ctx *Context, filter aihubclient.WorkItemFilter) (json.RawMessage, error) {
 	raw, err := ctx.aihub().ListWorkItemSummariesRaw(filter)
 	var ae *api.Error

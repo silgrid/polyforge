@@ -57,7 +57,7 @@ func reposProject(t *testing.T, env *testEnv) {
 			{Name: "lib", URL: "file:///srv/lib.git"},
 			{Name: "big", URL: "file:///srv/big.git"},
 		},
-	}, ""); err != nil {
+	}, env.UserID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 }

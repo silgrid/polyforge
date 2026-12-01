@@ -40,7 +40,7 @@ func benchCorpus(b testing.TB, n int) (*Store, string) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	p, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, "")
+	p, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, u.ID)
 	if err != nil {
 		b.Fatal(err)
 	}

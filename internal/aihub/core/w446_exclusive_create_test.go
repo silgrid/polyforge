@@ -37,7 +37,7 @@ func w446Count(t *testing.T, env *testEnv) int {
 func TestW446ExclusiveCreate(t *testing.T) {
 	env, sm := sessionEnv(t)
 	for _, name := range []string{"p", "q"} {
-		if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: name}, ""); err != nil {
+		if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: name}, env.UserID); err != nil {
 			t.Fatalf("create project %s: %v", name, err)
 		}
 	}
@@ -114,7 +114,7 @@ func TestW446ExclusiveCreate(t *testing.T) {
 	}
 
 	// Racing creators: exactly one commits.
-	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "r"}, ""); err != nil {
+	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "r"}, env.UserID); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup

@@ -7,8 +7,10 @@ package server
 //
 //   - GET /api/v1/me answers every key its own identity (and the key's
 //     project scope);
-//   - GET /api/v1/users/search answers an admin or a project maintainer
-//     only, human users only, id + display name + type only;
+//   - GET /api/v1/users/search answers an admin or a human maintainer of
+//     an active project only (a machine maintainer, a maintainer of
+//     deactivated projects only: AUTH-403), human users only, id +
+//     display name + type only;
 //   - POST /api/v1/projects admits an admin and any human user's
 //     unscoped key, and the creator becomes the project's maintainer; a
 //     machine key or a scoped key is AUTH-403 and creates nothing;
@@ -36,8 +38,10 @@ type w286Who struct {
 }
 
 // w286Identities seeds the six identities on project alpha (newSrvEnv's
-// project, created with no member): the admin (root), a maintainer, a
-// writer, a viewer, a non-member and a machine user (writer member).
+// project, created by the admin): the admin (root), a maintainer, a
+// writer, a viewer, a non-member and a machine user (writer member). The
+// admin then leaves alpha, so the maintainer is its one maintainer and
+// the admin acts by its global role alone.
 func w286Identities(t *testing.T, e *srvEnv) map[string]w286Who {
 	t.Helper()
 	alpha := e.adminProjectID(t, "alpha")
@@ -67,6 +71,9 @@ func w286Identities(t *testing.T, e *srvEnv) map[string]w286Who {
 			}
 		}
 		out[s.name] = w286Who{s.name, u.ID, k.Plain}
+	}
+	if _, err := e.admin.PatchProject(alpha, core.ProjectPatchRequest{RemoveMembers: &[]string{e.adminID}}); err != nil {
+		t.Fatal(err)
 	}
 	return out
 }
@@ -163,7 +170,7 @@ func TestW286UserSearchGate(t *testing.T) {
 	}
 	// A maintainer's key scoped to a project it does not maintain is
 	// refused; scoped to the one it maintains, admitted.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "other"}, ""); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "other"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
 	elsewhere, err := e.admin.CreateAPIKey(ids["maintainer"].id, "elsewhere", e.adminProjectID(t, "other"))
@@ -179,6 +186,39 @@ func TestW286UserSearchGate(t *testing.T) {
 	}
 	if code, raw := e.do(t, "GET", path, here.Plain, nil, nil); code != http.StatusOK {
 		t.Fatalf("maintainer key scoped to its project: %d %s, want 200", code, raw)
+	}
+	// The maintainer must be a human user: a machine user made maintainer
+	// of the active project alpha is still refused.
+	if err := e.admin.AddMember(e.adminProjectID(t, "alpha"), ids["machine"].id, "maintainer"); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := e.do(t, "GET", path, ids["machine"].key, nil, nil); code != http.StatusForbidden ||
+		!strings.Contains(string(raw), api.ErrAuthForbidden) {
+		t.Fatalf("machine maintainer: %d %s, want 403 %s", code, raw, api.ErrAuthForbidden)
+	}
+	// The maintained project must be active: the viewer, maintainer of
+	// parked alone, searches while parked is active, is refused once it
+	// is deactivated, and searches again once it is restored.
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "parked"}, ids["viewer"].id); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name string
+		act  func() (*api.Project, error)
+		want int
+	}{
+		{"active", nil, http.StatusOK},
+		{"deactivated", func() (*api.Project, error) { return e.admin.DeactivateProject("parked") }, http.StatusForbidden},
+		{"restored", func() (*api.Project, error) { return e.admin.RestoreProject("parked") }, http.StatusOK},
+	} {
+		if step.act != nil {
+			if _, err := step.act(); err != nil {
+				t.Fatalf("%s: %v", step.name, err)
+			}
+		}
+		if code, raw := e.do(t, "GET", path, ids["viewer"].key, nil, nil); code != step.want {
+			t.Fatalf("maintainer of a %s project only: %d %s, want %d", step.name, code, raw, step.want)
+		}
 	}
 }
 

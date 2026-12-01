@@ -287,11 +287,11 @@ the omitted content carries. No `content`, `attrs`, `labels`, `comments`,
 `reporter`, `assignee` or `repo_inventory` is sent. The human table is the
 plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败)
 read off `content_facts`; `--json` with `--project` is the server's raw
-`{items, total}`, without it the merged document whose items are summary
-rows carrying the same `acceptance_missing` / `analysis_missing` /
-`analysis_unconfirmed` / `child_failed` / `cell` keys as the plain merged
-document. It is the list mode's flag: with `--ready` it is refused, nothing
-sent. An AIHub that predates the route reads `summary` as a work-item
+page, `{items, total, next_cursor}`, without it the merged document whose
+items are summary rows carrying the same `acceptance_missing` /
+`analysis_missing` / `analysis_unconfirmed` / `child_failed` / `cell` keys
+as the plain merged document. It is the list mode's flag: with `--ready`
+it is refused, nothing sent. An AIHub that predates the route reads `summary` as a work-item
 reference and answers `CORE-404`; the verb then fails `CORE-404 queue
 --summary: this AIHub has no work-item summary list …` naming the cause —
 it never reads the full list instead. Read one ticket's body with `pf file
@@ -304,10 +304,14 @@ is always present — the next page's cursor, `""` on the last page.
 `--after <cursor>` (`?after=`) continues the walk with the same filters,
 `--limit` and `--summary`; it needs `--project` (a cursor continues one
 project's list; the merged form does not page) and is refused with
-`--ready`, nothing sent. Every work item that existed when the walk began
-is listed exactly once even when it changes status or is edited meanwhile
-(the creation stamp, which nothing moves, is the order); one created during
-the walk sorts before the cursor and leads the next walk. A cursor the
+`--ready`, nothing sent. Without `--status`, `--bundle` or `--attr`, every
+work item that existed when the walk began is listed exactly once even when
+it changes status or is edited meanwhile (the creation stamp, which nothing
+moves, is the order); one created during the walk sorts before the cursor
+and leads the next walk. With one of those filters each page applies it as
+it is read: a work item that leaves the filter before the walk reaches it,
+or enters it after the walk passed its place, is not listed (none is listed
+twice) — walk without the filter when every row must appear. A cursor the
 AIHub did not issue is `CORE-400 invalid cursor`; an AIHub that predates
 paging answers no `next_cursor`, and `pf queue --after` then fails `queue
 --after: this AIHub does not page the work-item list …` rather than show
@@ -517,12 +521,13 @@ reason `LAST_MAINTAINER` and writes nothing, for an admin too: make
 another member maintainer first.
 
 `pf users search <text>` (`GET /api/v1/users/search`, polyforge#286) is
-the member picker: an admin, or a maintainer of some project (a scoped
-key: of its one project), lists the human users whose display name
-contains the text (case-insensitive for ASCII letters); anyone else is
-`AUTH-403`, and a blank text is refused before any request. A row is id,
-type and display name — never the email, role or keys; machine users
-never match. One page of 20; its `--json` is
+the member picker: an admin, or a human user maintaining an active
+project (a scoped key: its one project), lists the human users whose
+display name contains the text (case-insensitive for ASCII letters); a
+machine user's key, a maintainer of deactivated projects only and anyone
+else is `AUTH-403`, and a blank text is refused before any request. A row
+is id, type and display name — never the email, role or keys; machine
+users never match. One page of 20; its `--json` is
 `{"items":[{"id","display_name","user_type"}…],"total":N}`, `total`
 counting every match (refine the text when it exceeds the page).
 

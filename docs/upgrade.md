@@ -1856,8 +1856,9 @@ list` prints them; any member reads them). Two routes are new, neither
 reachable by a step agent: `GET /api/v1/me` (`pf whoami`, any key: `{id,
 display_name, user_type, role, project_scope?}`) and `GET
 /api/v1/users/search?q=` (`pf users search <text>`, an admin or a
-project maintainer: human users by display-name substring, `{items:[{id,
-display_name, user_type}], total}`, 20 per page, no email). Creating
+human maintainer of an active project: human users by display-name
+substring, `{items:[{id, display_name, user_type}], total}`, 20 per
+page, no email). Creating
 users stays with the admin (`pf users create`); hard delete stays admin
 and CLI only; projects are not renamed.
 
@@ -1915,8 +1916,10 @@ exceeded (Client.Timeout … while reading body)`). Three changes:
 - **Pages.** Both list routes answer `{items, total, next_cursor}`,
   ordered `created_at DESC, id DESC` (the list's order, now with a
   tie-break); `next_cursor` is always present, `""` on the last page, and
-  `?after=<next_cursor>` continues the walk — every work item that existed
-  when it began listed once, whatever changes status meanwhile. `pf queue
+  `?after=<next_cursor>` continues the walk — without a status, bundle or
+  attr filter every work item that existed when it began listed once,
+  whatever changes status meanwhile; with one, a work item that leaves or
+  enters the filter mid-walk can be missed, never listed twice. `pf queue
   --project P --after <cursor>` reads the next page (with `--limit`,
   `--summary` and the filters; refused without `--project` or with
   `--ready`). `total` stays the page's row count, and a request without

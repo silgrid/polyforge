@@ -1033,10 +1033,9 @@ var projectNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-_]{0,39}$`)
 type CreateProjectRequest = api.ProjectCreateRequest
 
 // CreateProject inserts a project and, in the same transaction, makes
-// creatorID its first maintainer (polyforge#286: the creator manages the
-// project's members from the start; the server always passes the
-// caller). An empty creatorID inserts the project with no member — the
-// shape every project created before polyforge#286 has.
+// creatorID — an existing user, the server's caller — its first
+// maintainer (polyforge#286: the creator manages the project's members
+// from the start).
 func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string) (*api.Project, error) {
 	if !projectNameRe.MatchString(req.Name) {
 		return nil, Fail(api.ErrCoreBadInput, "", "project name must be 1-40 chars of [a-z0-9-_]")
@@ -1066,10 +1065,8 @@ func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string)
 		}
 		return nil, err
 	}
-	if creatorID != "" {
-		if err := upsertMember(tx, id, creatorID, "maintainer"); err != nil {
-			return nil, err
-		}
+	if err := upsertMember(tx, id, creatorID, "maintainer"); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

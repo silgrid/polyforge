@@ -25,18 +25,15 @@ func w290Names(items []api.Project) []string {
 
 func TestW290ListProjectsReadableSet(t *testing.T) {
 	env := newEnv(t) // alpha
-	beta, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, "")
+	beta, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, env.UserID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gamma, err := env.Admin.CreateProject(CreateProjectRequest{Name: "gamma", Description: "the parked one"}, "")
+	gamma, err := env.Admin.CreateProject(CreateProjectRequest{Name: "gamma", Description: "the parked one"}, env.UserIDB)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := env.Admin.AddMember(env.Project, env.UserIDB, "writer"); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.Admin.AddMember(gamma.ID, env.UserIDB, "maintainer"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.Admin.DeactivateProject("gamma"); err != nil {

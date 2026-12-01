@@ -24,7 +24,7 @@ import (
 func w30StatusEnv(t *testing.T) *testEnv {
 	t.Helper()
 	env := newEnv(t)
-	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "w30"}, ""); err != nil {
+	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "w30"}, env.UserID); err != nil {
 		t.Fatalf("create w30: %v", err)
 	}
 	return env

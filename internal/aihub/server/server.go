@@ -183,7 +183,8 @@ func (s *Server) routes() {
 
 	// Admin face.
 	// polyforge#286: the caller's own identity (any key) and the user
-	// picker's search (an admin or a project maintainer; hSearchUsers).
+	// picker's search (an admin or a human maintainer of an active
+	// project; hSearchUsers).
 	// Reachability: a step agent cannot reach either — `pf whoami` and
 	// `pf users` are refused inside a workflow step (cli/stepctx.go), the
 	// daemon's /aihub proxy refuses a step or task agent (DAEMON-403), and
@@ -1912,21 +1913,28 @@ func (s *Server) hMe(w http.ResponseWriter, r *http.Request, idn *identity) erro
 // hSearchUsers serves GET /api/v1/users/search?q=<text> (polyforge#286),
 // the member picker's search: human users whose display name contains q,
 // as id + display name + type only (core.SearchUsers; one page of 20,
-// total = every match). The caller must be able to add a member
-// somewhere: a global admin, or a maintainer of a project its key may
-// reach (a scoped key: of that one project); anyone else is AUTH-403.
+// total = every match). The caller must be one who staffs a working
+// project: a global admin, or a human user maintaining an active project
+// its key may reach (a scoped key: that one project). A machine user's
+// key, and a maintainer of deactivated projects only, are AUTH-403 like
+// anyone else.
 func (s *Server) hSearchUsers(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if idn.Role != "admin" {
+		denied := core.Fail(api.ErrAuthForbidden, "", "user search requires admin or a human maintainer of an active project")
+		if idn.UserType != "human" {
+			return denied
+		}
 		scope := ""
 		if idn.KeyScope != nil {
 			scope = *idn.KeyScope
 		}
 		var one int
-		err := s.DB.QueryRow(`SELECT 1 FROM project_members
-			WHERE user_id=?1 AND role='maintainer' AND (?2='' OR project_id=?2) LIMIT 1`,
+		err := s.DB.QueryRow(`SELECT 1 FROM project_members m JOIN projects p ON p.id = m.project_id
+			WHERE m.user_id=?1 AND m.role='maintainer' AND p.status='active' AND (?2='' OR m.project_id=?2)
+			LIMIT 1`,
 			idn.UserID, scope).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
-			return core.Fail(api.ErrAuthForbidden, "", "user search requires admin or a project maintainer")
+			return denied
 		}
 		if err != nil {
 			return err

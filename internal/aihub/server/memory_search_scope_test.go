@@ -59,7 +59,7 @@ func scopeSearch(t *testing.T, e *srvEnv, key, params string) (int, []string, []
 // its id.
 func seedBeta(t *testing.T, e *srvEnv) string {
 	t.Helper()
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, ""); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatalf("create beta: %v", err)
 	}
 	return projectIDOfName(t, e, "beta")
