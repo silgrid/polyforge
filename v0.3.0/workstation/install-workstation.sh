@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
-# Install the Linux workstation: the image of the Mac seed (linux/amd64) under
-# Docker Compose, with compose.linux.yaml and Caddyfile.linux from this directory.
+# Install a Polyforge host on Linux: the image of the Mac seed (linux/amd64)
+# under Docker Compose, with compose.linux.yaml and Caddyfile.linux from this
+# directory. The host keeps everything in two host directories: --data-dir
+# (the installer's configuration in .pf-station/, the host's data in station/,
+# the container's /var/lib/polyforge/station) and --workspace-dir (the
+# container's /workspace).
 set +x +v
 set -euo pipefail
 umask 077
 export LC_ALL=C
 
 usage() {
-  printf '%s\n' 'Usage: install-workstation.sh --scheme http|https --host HOST --port PORT --data-dir /PATH' \
-    '       [--mount /SOURCE:/workspace/NAME:ro|rw]... (--key KEY | --key-stdin)' \
-    '       [--bind IPV4 (HTTPS only)] [--version vX.Y.Z | --image REPO:TAG|REPO@sha256:DIGEST] [--offline]' \
-    'HTTP serves localhost or 127.0.0.1 only. Defaults to ghcr.io/silgrid/polyforge-workstation:v0.3.0.' \
-    '--offline uses local images only.'
+  printf '%s\n' 'Usage: install-workstation.sh --scheme http|https --host HOST --port PORT' \
+    '       --data-dir /PATH --workspace-dir /PATH (--key KEY | --key-stdin)' \
+    '       [--bind IPV4] [--version vX.Y.Z | --image REPO:TAG|REPO@sha256:DIGEST] [--offline]' \
+    'HTTP sends the key in clear text: use it on a trusted network or VPN only.' \
+    'Defaults to ghcr.io/silgrid/polyforge-workstation:v0.3.0. --offline uses local images only.'
 }
 
 die() { printf 'install-workstation: %s\n' "$1" >&2; exit 1; }
@@ -19,19 +23,19 @@ die() { printf 'install-workstation: %s\n' "$1" >&2; exit 1; }
 unset key PF_STATION_PASSWORD PF_STATION_ORIGIN WORKSTATION_IMAGE WORKSTATION_HTTPS_HOST DOCKER_CONTEXT
 for var in ${!COMPOSE_@}; do unset "$var"; done
 
-key='' scheme='' host='' port='' data_dir='' version='' image='' offline=0 bind_override=''
-mount_specs=()
+key='' scheme='' host='' port='' data_dir='' workspace_dir='' version='' image='' offline=0 bind_override=''
 declare -A seen=()
 while (($#)); do
   case $1 in
     -h|--help) usage; exit 0 ;;
+    --mount) die '--mount was removed: put each directory under --workspace-dir (README: 迁移)' ;;
     --offline|--key-stdin) ;;
-    --scheme|--host|--port|--data-dir|--key|--mount|--version|--image|--bind)
+    --scheme|--host|--port|--data-dir|--workspace-dir|--key|--version|--image|--bind)
       if (($# < 2)) || [[ $2 == --* ]]; then die "missing value for $1"; fi
       ;;
     *) die 'unknown argument (see --help)' ;;
   esac
-  [[ $1 == --mount || ! ${seen[$1]+yes} ]] || die "repeated option: $1"
+  [[ ! ${seen[$1]+yes} ]] || die "repeated option: $1"
   seen[$1]=1
   case $1 in
     --offline) offline=1; shift; continue ;;
@@ -41,8 +45,8 @@ while (($#)); do
     --port) port=$2 ;;
     --bind) bind_override=$2 ;;
     --data-dir) data_dir=$2 ;;
+    --workspace-dir) workspace_dir=$2 ;;
     --key) key=$2 ;;
-    --mount) mount_specs+=("$2") ;;
     --version) version=$2 ;;
     --image) image=$2 ;;
   esac
@@ -66,24 +70,21 @@ if [[ ! $port =~ ^[0-9]{1,5}$ ]] || ((10#$port < 1 || 10#$port > 65535)); then
   die '--port must be between 1 and 65535'
 fi
 port=$((10#$port))
-# The station accepts an HTTP origin only on a loopback name it knows
-# (service/config.ts). Anything reachable beyond this host goes through HTTPS.
-if [[ $scheme == http ]]; then
-  [[ $host == localhost || $host == 127.0.0.1 ]] || die 'HTTP serves only localhost or 127.0.0.1; use --scheme https for other hosts'
-  [[ ! ${seen[--bind]+yes} ]] || die '--bind applies to --scheme https only'
-  bind_ip=127.0.0.1
-  origin=http://$host:$port
-else
-  bind_ip=0.0.0.0
-  if [[ $host == localhost || $host == *.localhost ]]; then bind_ip=127.0.0.1; fi
-  if [[ $host == 127.* && $host =~ ^[0-9.]+$ ]]; then bind_ip=$host; fi
-  if [[ ${seen[--bind]+yes} ]]; then
-    valid_ipv4 "$bind_override" || die '--bind must be an IPv4 literal'
-    bind_ip=$bind_override
-  fi
-  origin=https://$host
-  ((port == 443)) || origin+=":$port"
+# HTTP publishes the station itself, HTTPS publishes the Caddy front. A
+# loopback host stays on loopback; any other host listens on every interface.
+# HTTP sends the key and the session cookie in clear text (README).
+bind_ip=0.0.0.0
+if [[ $host == localhost || $host == *.localhost ]]; then bind_ip=127.0.0.1; fi
+if [[ $host == 127.* && $host =~ ^[0-9.]+$ ]]; then bind_ip=$host; fi
+if [[ ${seen[--bind]+yes} ]]; then
+  valid_ipv4 "$bind_override" || die '--bind must be an IPv4 literal'
+  bind_ip=$bind_override
 fi
+# The origin omits the scheme's default port, as a browser's Origin header does.
+default_port=443
+[[ $scheme == https ]] || default_port=80
+origin=$scheme://$host
+((port == default_port)) || origin+=":$port"
 
 if [[ ${seen[--key-stdin]+yes} ]]; then
   [[ ! ${seen[--key]+yes} ]] || die 'choose either --key or --key-stdin'
@@ -102,7 +103,7 @@ fi
   die '--image requires an explicit non-latest tag or a sha256 digest'
 
 [[ $(uname -sm) == 'Linux x86_64' ]] || die 'the installer supports Linux amd64'
-for tool in cmp docker flock mktemp realpath sha256sum stat; do
+for tool in cmp docker find flock mktemp realpath sha256sum stat; do
   command -v "$tool" >/dev/null || die "required command not found: $tool"
 done
 
@@ -111,40 +112,33 @@ valid_path() {
 }
 overlap() { [[ $1 == "$2" || $1 == "$2/"* || $2 == "$1/"* ]]; }
 protected=(/run /proc /sys /dev)
-
-valid_path "$data_dir" || die '--data-dir must be a non-root absolute directory path'
-IFS= read -r -d '' data_dir < <(realpath -zm -- "$data_dir" 2>/dev/null) || die 'cannot resolve --data-dir'
-valid_path "$data_dir" || die 'invalid canonical data directory'
-for system_dir in "${protected[@]}"; do
-  ! overlap "$data_dir" "$system_dir" || die '--data-dir overlaps a protected host directory'
-done
-# Each --mount adds one workspace directory under the container's /workspace.
-# The container runs as node (uid 1000), which must own a writable source.
-sources=() targets=() modes=()
-for spec in "${mount_specs[@]}"; do
-  [[ $spec =~ ^([^:]+):([^:]+):(ro|rw)$ ]] || die '--mount must be /SOURCE:/workspace/NAME:ro|rw'
-  source=${BASH_REMATCH[1]} target=${BASH_REMATCH[2]%/} mode=${BASH_REMATCH[3]}
-  [[ $target =~ ^/workspace/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] ||
-    die '--mount target must be /workspace/NAME (NAME: letters, digits, ".", "_", "-")'
-  for path in "${targets[@]}"; do [[ $path != "$target" ]] || die '--mount targets must be distinct'; done
-  valid_path "$source" || die '--mount source must be a non-root absolute directory path'
-  [[ -d $source ]] || die '--mount source must be an existing directory'
-  IFS= read -r -d '' source < <(realpath -ze -- "$source" 2>/dev/null) || die 'cannot resolve --mount source'
-  valid_path "$source" || die 'invalid canonical --mount source'
-  ! overlap "$source" "$data_dir" || die '--mount source overlaps the data directory'
+# canonical OPTION VALUE: the canonical path of a valid directory option, in REPLY.
+canonical() {
+  local system_dir
+  [[ -n $2 ]] || die "$1 is required"
+  valid_path "$2" || die "$1 must be a non-root absolute directory path"
+  IFS= read -r -d '' REPLY < <(realpath -zm -- "$2" 2>/dev/null) || die "cannot resolve $1"
+  valid_path "$REPLY" || die "invalid canonical $1"
   for system_dir in "${protected[@]}"; do
-    ! overlap "$source" "$system_dir" || die '--mount source overlaps a protected host directory'
+    ! overlap "$REPLY" "$system_dir" || die "$1 overlaps a protected host directory"
   done
-  if [[ $mode == rw && $(stat -c %u -- "$source") != 1000 ]]; then
-    die '--mount rw source must be owned by uid 1000 (the container user node)'
+}
+canonical --data-dir "$data_dir"
+data_dir=$REPLY
+canonical --workspace-dir "$workspace_dir"
+workspace_dir=$REPLY
+! overlap "$data_dir" "$workspace_dir" || die '--data-dir and --workspace-dir must be two directories, neither inside the other'
+station_dir=$data_dir/station
+# q PATH: PATH quoted for a command line the user can paste.
+q() { printf '%q' "$1"; }
+# The container runs as node (uid 1000), which owns both bind sources.
+empty_dir() { [[ -z $(find "$1" -mindepth 1 -maxdepth 1 -print -quit 2>&1) ]]; }
+if [[ -e $workspace_dir || -L $workspace_dir ]]; then
+  [[ -d $workspace_dir ]] || die '--workspace-dir must be a directory'
+  if [[ $(stat -c %u -- "$workspace_dir") != 1000 ]] && ! empty_dir "$workspace_dir"; then
+    die "the workspace directory must belong to uid 1000 (the container user node): sudo chown 1000:1000 $(q "$workspace_dir")"
   fi
-  for i in "${!sources[@]}"; do
-    if overlap "$source" "${sources[i]}" && [[ $mode == rw || ${modes[i]} == rw ]]; then
-      die 'overlapping --mount sources must both be read-only'
-    fi
-  done
-  sources+=("$source") targets+=("$target") modes+=("$mode")
-done
+fi
 
 # Bind sources refer to the local daemon's host paths. Fix the endpoint and
 # do not let a context, .env or Compose setting change the project or profiles.
@@ -157,6 +151,14 @@ mkdir -p -- "$data_dir" 2>/dev/null || die 'cannot create the data directory'
 [[ -O $data_dir && $(stat -c '%a' -- "$data_dir") == 700 ]] || die 'the data directory must be owned by the installer user with mode 0700'
 { exec 9<"$data_dir"; } 2>/dev/null || die 'cannot open the data directory for locking'
 flock -n 9 2>/dev/null || die 'another install holds the data directory lock'
+# station/ belongs to node with mode 0700. An empty one still owned by this
+# user is the leftover of a run that stopped before handing it over.
+if [[ -e $station_dir || -L $station_dir ]]; then
+  [[ -d $station_dir && ! -L $station_dir ]] || die "$station_dir must be a directory, not a symbolic link"
+  if [[ $(stat -c '%u %a' -- "$station_dir") != '1000 700' ]] && ! { [[ -O $station_dir ]] && empty_dir "$station_dir"; }; then
+    die "$station_dir must belong to uid 1000 with mode 0700: sudo chown 1000:1000 $(q "$station_dir") && sudo chmod 0700 $(q "$station_dir")"
+  fi
+fi
 
 inspect_image() {
   "${docker_cli[@]}" image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image" 2>/dev/null
@@ -170,7 +172,7 @@ fi
 image_id=${BASH_REMATCH[1]}
 
 # The project name derives from the data directory, so a rerun reuses the
-# project and its named volumes. Installers before v0.3.0 used pf-ws-<same hash>.
+# project. Installers before v0.3.0 used pf-ws-<same hash>.
 project_hash=$(printf '%s' "$data_dir" | sha256sum)
 project=pf-station-${project_hash:0:24}
 config=$data_dir/.pf-station
@@ -197,17 +199,14 @@ yaml_path() {
   printf "'%s'" "${value//\'/\'\'}"
 }
 {
-  printf '%s\n' 'services:' '  station:' '    platform: linux/amd64'
+  printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    environment:'
+  printf '      PF_STATION_WORKSPACE_HOST: %s\n' "$(yaml_path "$workspace_dir")"
   if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$bind_ip" "$port"; fi
-  if ((${#sources[@]})); then
-    printf '%s\n' '    volumes:'
-    for i in "${!sources[@]}"; do
-      read_only=false
-      [[ ${modes[i]} == rw ]] || read_only=true
-      printf '      - type: bind\n        source: %s\n        target: %s\n        read_only: %s\n        bind:\n          create_host_path: false\n' \
-        "$(yaml_path "${sources[i]}")" "$(yaml_path "${targets[i]}")" "$read_only"
-    done
-  fi
+  printf '%s\n' '    volumes:'
+  for bind in "$station_dir:/var/lib/polyforge/station" "$workspace_dir:/workspace"; do
+    printf '      - type: bind\n        source: %s\n        target: %s\n        bind:\n          create_host_path: false\n' \
+      "$(yaml_path "${bind%:*}")" "${bind##*:}"
+  done
   if [[ $scheme == https ]]; then
     # A changed Caddyfile changes this label, so Compose replaces the front.
     printf '%s\n' '  caddy:' '    platform: linux/amd64' '    labels:'
@@ -237,6 +236,229 @@ if [[ $scheme == https ]] && ((offline == 0)); then
     die 'HTTPS front image pull failed'
 fi
 
+# listing ARGS...: one Docker listing into the array `listed`, or stop.
+listing() {
+  local out
+  out=$("${docker_cli[@]}" "$@" 2>/dev/null) || die 'cannot list Docker resources for the old installation check'
+  listed=()
+  [[ -z $out ]] || readarray -t listed <<< "$out"
+}
+# as_root OPTION... -- ARG...: a one-off root container of the host image
+# without network (`-v` takes host paths, which never contain a colon), so
+# changing owners needs no sudo on the host. Its init passes a signal the
+# Docker client forwards (Ctrl-C) to the helper's whole process group.
+as_root() {
+  local -a options=()
+  while [[ $1 != -- ]]; do options+=("$1"); shift; done
+  shift
+  "${docker_cli[@]}" run --rm --pull=never --network none --user 0:0 --init -e TINI_KILL_PROCESS_GROUP=1 \
+    "${options[@]}" "$image_id" "$@"
+}
+# own DIR MODE: hand DIR (not its content) to node with MODE.
+own() {
+  chmod "$2" -- "$1" 2>/dev/null || true
+  [[ $(stat -c '%u:%g %a' -- "$1") != "1000:1000 ${2#0}" ]] || return 0
+  # shellcheck disable=SC2016 # Expanded by the helper's shell.
+  as_root --entrypoint sh -v "$1:/target" -- -c 'chown 1000:1000 "$1" && chmod "$2" "$1"' own /target "$2" >/dev/null 2>&1 ||
+    die "cannot hand $1 to uid 1000"
+}
+# The workspace directory: created, or empty and not node's yet (checked above).
+if [[ ! -e $workspace_dir ]]; then
+  mkdir -p -- "$workspace_dir" 2>/dev/null || die 'cannot create the workspace directory'
+  own "$workspace_dir" 0750
+elif [[ $(stat -c %u -- "$workspace_dir") != 1000 ]]; then
+  own "$workspace_dir" 0750
+fi
+
+# Transition code: installs from v0.3.0-dev builds before the two host
+# directories kept the host's data in this project's Compose volumes `state`
+# and `workspace`, with workspaces outside the volume bound by --mount. Copy
+# both volumes into the two directories once, keep the volumes and tell how to
+# remove them. Delete after the first formal v0.3.0 tag is released and every
+# owner machine has migrated (README.md, 迁移).
+migrated=$config/migrated.json
+listing volume ls -q --filter "label=com.docker.compose.project=$project"
+old_state=- old_workspace=-
+for volume in "${listed[@]}"; do
+  role=$("${docker_cli[@]}" volume inspect --format '{{index .Labels "com.docker.compose.volume"}}' "$volume" 2>/dev/null) ||
+    die "cannot inspect the old volume $volume"
+  case $role in
+    state) old_state=$volume ;;
+    workspace) old_workspace=$volume ;;
+  esac
+done
+old_volumes=()
+for volume in "$old_state" "$old_workspace"; do [[ $volume == - ]] || old_volumes+=("$volume"); done
+# The migration helper as one bash program run by as_root. Phases: `check`
+# (read only: name conflicts and free space) and `copy` (state volume to
+# station.migrating, verified, renamed to station; workspace volume entries to
+# .polyforge-migrating/copy, verified, renamed to .polyforge-migrating/ready,
+# then each into the workspace directory; then the migrated.json marker). Each
+# step is redone or skipped by what exists, so a rerun continues after any
+# interruption. Sockets are not copied. Exit 3: refused with a message.
+read -r -d '' migrate_program <<'MIGRATE' || true
+set -euo pipefail
+shopt -s nullglob dotglob
+umask 077
+export LC_ALL=C
+phase=$1 old_state=$2 old_workspace=$3 data=$4 workspace=$5 owner=$6 marker=$7 record=$8
+shift 8
+declare -A mounted=()
+for name; do mounted[$name]=1; done
+refuse() { printf 'install-workstation: %s\n' "$1" >&2; shift; printf '%s\n' "$@" >&2; exit 3; }
+stage=$workspace/.polyforge-migrating
+# tree PATH: entries (no sockets) with type, size, mode, owner and link target,
+# then the SHA-256 of every regular file. Directory sizes depend on the file system.
+tree() {
+  { find "$1" ! -type s ! -type d -printf '%P\t%y\t%s\t%m\t%U:%G\t%l\n'
+    find "$1" -type d -printf '%P\td\t-\t%m\t%U:%G\t\n'; } | sort
+  if [[ -d $1 && ! -L $1 ]]; then (cd -- "$1" && find . -type f -print0 | sort -z | xargs -0r sha256sum --)
+  elif [[ -f $1 && ! -L $1 ]]; then sha256sum < "$1"
+  fi
+}
+copy_verified() {
+  cp -a -- "$1" "$2"
+  find "$2" -type s -delete
+  cmp -s <(tree "$1") <(tree "$2") || refuse "the copy of $1 differs from its source; nothing was renamed, rerun to copy again"
+}
+# Entries of the old workspace volume to move: not the mount point of an old
+# --mount bind, not an empty directory whose name the workspace directory has.
+picked=() conflicts=()
+if [[ -d $stage/ready ]]; then
+  for path in "$stage/ready"/*; do
+    name=${path##*/}
+    if [[ -e $workspace/$name || -L $workspace/$name ]]; then conflicts+=("$name"); else picked+=("$name"); fi
+  done
+elif [[ $old_workspace != - ]]; then
+  for path in "$old_workspace"/*; do
+    name=${path##*/}
+    [[ ! ${mounted[$name]+yes} ]] || continue
+    if [[ -e $workspace/$name || -L $workspace/$name ]]; then
+      if [[ -d $path && ! -L $path && -z $(find "$path" -mindepth 1 -maxdepth 1 -print -quit) ]]; then continue; fi
+      conflicts+=("$name")
+    else
+      picked+=("$name")
+    fi
+  done
+fi
+if ((${#conflicts[@]})); then
+  refuse 'the old workspace volume and --workspace-dir both have these names; rename or move the ones in --workspace-dir and rerun:' \
+    "${conflicts[@]/#/  }"
+fi
+copy_state=0
+if [[ $old_state != - && ! -e $data/station ]]; then copy_state=1; fi
+if [[ $phase == check ]]; then
+  # Free space: what is still to be copied, per file system.
+  need_data=0 need_workspace=0
+  if ((copy_state)); then need_data=$(du -sk -- "$old_state" | cut -f1); fi
+  if [[ ! -d $stage/ready ]] && ((${#picked[@]})); then
+    need_workspace=$(cd -- "$old_workspace" && du -skc -- "${picked[@]}" | tail -n1 | cut -f1)
+  fi
+  free() { df -Pk -- "$1" | tail -n1 | tr -s ' ' | cut -d' ' -f4; }
+  if [[ $(stat -c %d -- "$data") == "$(stat -c %d -- "$workspace")" ]]; then
+    ((need_data + need_workspace < $(free "$data"))) ||
+      refuse "not enough free space: the migration copies $((need_data + need_workspace)) KiB next to $data"
+  else
+    ((need_data < $(free "$data"))) || refuse "not enough free space: the migration copies $need_data KiB into $data"
+    ((need_workspace < $(free "$workspace"))) || refuse "not enough free space: the migration copies $need_workspace KiB into $workspace"
+  fi
+  exit 0
+fi
+if ((copy_state)); then
+  rm -rf -- "$data/station.migrating"
+  copy_verified "$old_state" "$data/station.migrating"
+  chown 1000:1000 -- "$data/station.migrating"
+  chmod 0700 -- "$data/station.migrating"
+  sync -f -- "$data/station.migrating"
+  mv -T -- "$data/station.migrating" "$data/station"
+  sync -f -- "$data"
+fi
+if [[ ! -d $stage/ready ]] && ((${#picked[@]})); then
+  rm -rf -- "$stage"
+  mkdir -m 0700 -- "$stage" "$stage/copy"
+  for name in "${picked[@]}"; do copy_verified "$old_workspace/$name" "$stage/copy/$name"; done
+  sync -f -- "$stage"
+  mv -T -- "$stage/copy" "$stage/ready"
+fi
+for name in "${picked[@]}"; do mv -T -- "$stage/ready/$name" "$workspace/$name"; done
+sync -f -- "$workspace"
+printf '%s\n' "$record" > "$marker.new"
+chown -- "$owner" "$marker.new"
+sync -f -- "$marker.new"
+mv -T -- "$marker.new" "$marker"
+rm -rf -- "$stage"
+MIGRATE
+# migrate PHASE: run the helper with the old volumes and both directories.
+migrate() {
+  local writable=:ro state_arg=- workspace_arg=- record
+  local -a helper_mounts=()
+  [[ $1 == check ]] || writable=''
+  if [[ $old_state != - ]]; then helper_mounts+=(-v "$old_state:/old/state:ro,nocopy"); state_arg=/old/state; fi
+  if [[ $old_workspace != - ]]; then helper_mounts+=(-v "$old_workspace:/old/workspace:ro,nocopy"); workspace_arg=/old/workspace; fi
+  helper_mounts+=(-v "$data_dir:/data$writable" -v "$workspace_dir:/workspace$writable")
+  record=$(printf '"%s",' "${old_volumes[@]}")
+  record="{\"schema\":1,\"volumes\":[${record%,}]}"
+  as_root --name "$project-migrate" --entrypoint bash "${helper_mounts[@]}" -- -c "$migrate_program" migrate "$1" \
+    "$state_arg" "$workspace_arg" /data /workspace "$(id -u):$(id -g)" /data/.pf-station/migrated.json "$record" "${mount_names[@]}"
+}
+# A helper left running by an installer killed with its Docker client
+# finishes first; it may complete the migration itself.
+if ((${#old_volumes[@]})) &&
+   "${docker_cli[@]}" container inspect --format '{{.State.Status}}' "$project-migrate" >/dev/null 2>&1; then
+  printf 'Waiting for the migration helper of an interrupted run to finish...\n'
+  "${docker_cli[@]}" wait "$project-migrate" >/dev/null 2>&1 || true
+  "${docker_cli[@]}" rm --force "$project-migrate" >/dev/null 2>&1 || true
+fi
+if ((${#old_volumes[@]})) && [[ ! -e $migrated ]]; then
+  # The old station's --mount binds: each source must already be the
+  # workspace of the same name in --workspace-dir, or be gone with that
+  # workspace in place (moved by hand after the old install).
+  listing ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station
+  mount_names=() moves=() parents=()
+  for id in "${listed[@]}"; do
+    binds=$("${docker_cli[@]}" container inspect --format \
+      '{{range .Mounts}}{{if eq .Type "bind"}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}{{end}}' "$id" 2>/dev/null) ||
+      die 'cannot inspect the old station container'
+    while IFS=$'\t' read -r target source; do
+      [[ $target =~ ^/workspace/([^/]+)$ ]] || continue
+      name=${BASH_REMATCH[1]}
+      mount_names+=("$name")
+      if [[ -e $source ]]; then
+        [[ $(realpath -e -- "$source") == "$workspace_dir/$name" ]] && continue
+      elif [[ -d $workspace_dir/$name ]]; then
+        continue
+      fi
+      moves+=("  mv -T -- $(q "$source") $(q "$workspace_dir/$name")")
+      parents+=("${source%/*}:${source##*/}:$name")
+    done <<< "$binds"
+  done
+  if ((${#moves[@]})); then
+    printf 'install-workstation: the old install binds these workspaces from outside --workspace-dir; move them and rerun:\n' >&2
+    printf '%s\n' "${moves[@]}" >&2
+    parent=${parents[0]%%:*}
+    for entry in "${parents[@]}"; do
+      IFS=: read -r dir base name <<< "$entry"
+      [[ $dir == "$parent" && $base == "$name" && -n $dir ]] || { parent=''; break; }
+    done
+    if [[ -n $parent ]]; then printf 'or keep them in place with --workspace-dir %s\n' "$(q "$parent")" >&2; fi
+    exit 1
+  fi
+  migrate check || die 'the migration check failed; nothing was changed'
+  listing ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station
+  if ((${#listed[@]})); then
+    "${docker_cli[@]}" stop --time 90 "${listed[@]}" >/dev/null 2>&1 || die 'cannot stop the old station for the migration'
+  fi
+  migrate copy || die 'the migration stopped with the old station stopped and its volumes unchanged; rerun the same command to continue'
+  printf 'Copied the old volumes into %s and %s.\n' "$station_dir" "$workspace_dir"
+fi
+# station/: created here unless migrated, or the empty leftover checked above.
+if [[ ! -e $station_dir ]]; then
+  mkdir -m 0700 -- "$station_dir" 2>/dev/null || die "cannot create $station_dir"
+  own "$station_dir" 0700
+elif [[ -O $station_dir && $(stat -c '%u %a' -- "$station_dir") != '1000 700' ]]; then
+  own "$station_dir" 0700
+fi
+
 # Retire installs made by the installer before v0.3.0: the project named after
 # this data directory, and any other pf-ws-* project whose container binds this
 # very directory, whatever its name. Docker keeps a bind source as the path it
@@ -245,15 +467,7 @@ fi
 # (README.md, 旧安装). Their containers, networks and named volumes go
 # (pf-home and aihub included), except a non-empty `workspace` volume, which
 # may hold workspaces that never existed on the host. Host paths (--data-dir,
-# --mount sources) are never removed.
-
-# listing ARGS...: one Docker listing into the array `listed`, or stop.
-listing() {
-  local out
-  out=$("${docker_cli[@]}" "$@" 2>/dev/null) || die 'cannot list Docker resources for the old installation check'
-  listed=()
-  [[ -z $out ]] || readarray -t listed <<< "$out"
-}
+# --workspace-dir and old bind sources) are never removed.
 volume_empty() {
   local entry
   entry=$("${docker_cli[@]}" run --rm --pull=never --network none --user 0:0 --entrypoint find \
@@ -283,7 +497,7 @@ retire() {
       die "cannot inspect the old volume $volume"
     if [[ $role == workspace ]] && ! volume_empty "$volume"; then
       printf 'Kept the old volume %s: it is not empty and may hold workspaces that were never on the host.\n' "$volume"
-      printf '  Copy what you need into a --mount source, then remove it: docker volume rm %s\n' "$volume"
+      printf '  Copy what you need into --workspace-dir, then remove it: docker volume rm %s\n' "$volume"
       continue
     fi
     "${docker_cli[@]}" volume rm "$volume" >/dev/null 2>&1 || die "cannot remove the old volume $volume"
@@ -323,7 +537,18 @@ fi
 
 if ! PF_STATION_PASSWORD="$key" compose "$config" up -d --no-build --pull never --wait --wait-timeout 180 \
     "${services[@]}" >/dev/null 2>&1; then
-  die "workstation startup failed (or timed out) in project $project; volumes were retained. Check the project in Docker and retry."
+  die "workstation startup failed (or timed out) in project $project; both directories were retained. Check the project in Docker and retry."
 fi
 unset key
 printf 'Workstation available at %s/app/ (Compose project %s)\n' "$origin" "$project"
+printf 'Data directory: %s\nWorkspace directory: %s\n' "$data_dir" "$workspace_dir"
+# The old volumes stay until their owner removes them.
+if [[ -e $migrated ]]; then
+  kept=()
+  for volume in "${old_volumes[@]}"; do
+    if "${docker_cli[@]}" volume inspect "$volume" >/dev/null 2>&1; then kept+=("$volume"); fi
+  done
+  if ((${#kept[@]})); then
+    printf 'The old volumes were kept. Once the host works, remove them: docker volume rm %s\n' "${kept[*]}"
+  fi
+fi

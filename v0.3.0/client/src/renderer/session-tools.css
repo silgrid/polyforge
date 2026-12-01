@@ -56,6 +56,7 @@
   border-radius: 5px;
   background: var(--hover);
   color: var(--dim);
+  font-weight: 620;
   line-height: 17px;
 }
 
@@ -82,8 +83,9 @@
   clip-path: inset(50%);
 }
 
-.session-tool[data-kind] .session-tool-label > span:last-child {
-  font-weight: 600;
+/* A card's title (design session-showcase.css .showcase-detail-title 650); an inline call reads as text. */
+.session-tool:not([data-inline]) .session-tool-label > span:last-child {
+  font-weight: 650;
 }
 
 .session-tool-path {
@@ -128,6 +130,7 @@
   background: var(--hover);
   color: var(--dim);
   font-size: 11px;
+  font-weight: 620;
   line-height: 18px;
   vertical-align: middle;
   white-space: nowrap;
@@ -163,11 +166,103 @@
   margin: 3px 0 0;
   color: var(--dim);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .session-tool-group > .session-tool + .session-tool {
   margin-block-start: 0;
+}
+
+/* Running sub-agents above the composer (pi-web's running list; design: spark icon, blue 运行中). */
+.session-running {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 4px;
+  max-height: 80px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.session-running > li {
+  min-width: 0;
+}
+
+.session-view .session-running button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--sub);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: start;
+}
+
+.session-view .session-running button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.session-view .session-running button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.session-running .session-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
+/* A task, as against a sub-agent: a small badge after its terminal icon. */
+.session-running-kind {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.session-running-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-running-state {
+  flex: none;
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 620;
+  animation: session-running-pulse 1.5s ease-in-out infinite;
+}
+
+.session-running-time {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes session-running-pulse {
+  50% { opacity: .45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-running-state {
+    animation: none;
+  }
 }
 
 @media (max-width: 400px) {

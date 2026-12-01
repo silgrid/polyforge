@@ -1,0 +1,50 @@
+/* A side panel's tab header (SidePanelTabs): the session tab bar's look (session-panes.css .pane-tab) at the shared
+   --shell-tabs-height, tabs 72–160px wide, the pinned tab sticky at the start, actions and collapse on the right. */
+.shell-sidepanel > .side-tabs-head { flex: none; align-items: stretch; gap: 0; padding-inline: 0 4px; user-select: none; }
+.side-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.side-tabs::-webkit-scrollbar { display: none; }
+.side-tab {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 72px;
+  max-width: 160px;
+  border-inline-end: 1px solid var(--line);
+  border-top: 2px solid transparent;
+  background: var(--sub);
+}
+.side-tab[data-active='true'] { background: var(--surface); border-top-color: var(--blue); }
+.side-tab[data-pinned='true'] { position: sticky; inset-inline-start: 0; z-index: 1; }
+.side-tab-select {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.side-tab[data-closable='true'] .side-tab-select { padding-inline-end: 2px; }
+.side-tab-select[aria-selected='true'] { color: var(--text); }
+.side-tab-select .shell-icon { width: 13px; height: 13px; }
+.side-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side-tab-count { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.side-tab-select:focus-visible, .side-tabs-head .shell-icon-button:focus-visible { outline-offset: -2px; }
+.shell-button.side-tab-close { align-self: center; width: 20px; min-height: 20px; flex: none; margin-inline-end: 2px; color: var(--dim); }
+.side-tab-close .shell-icon { width: 11px; height: 11px; }
+/* A closable tab shows its × when active, hovered or focused, like an editor tab. */
+@media (hover: hover) {
+  .side-tab[data-active='false']:not(:hover, :focus-within) .side-tab-close { opacity: 0; }
+}
+.side-tabs-actions { display: flex; align-items: center; gap: 2px; flex: none; padding-inline-start: 4px; }
+.side-tabs-actions .shell-icon-button { width: 24px; min-height: 24px; }
+.side-tabs-actions .shell-icon { width: 14px; height: 14px; }
+@media (pointer: coarse) {
+  .side-tabs-actions .shell-icon-button { width: 34px; min-height: 34px; }
+  .shell-button.side-tab-close { width: 30px; min-height: 30px; }
+}

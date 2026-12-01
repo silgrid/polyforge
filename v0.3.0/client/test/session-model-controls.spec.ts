@@ -7,7 +7,9 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     expect((await request.post('/__fixture/reset')).ok()).toBe(true);
     await page.setViewportSize(size);
     const model = { id: 'pi-standard', provider: 'fixture' };
-    const catalog = { models: [{ ...model, name: 'Pi Standard', efforts: ['low', 'medium', 'high', 'xhigh'] }] };
+    // A connection added in 设置 → Harness: Pi lists it under an internal provider key, the host adds its name.
+    const managed = { id: 'team-chat', provider: 'polyforge-303e0d39-c89f-47b2-82b9-303985308626', providerName: '团队网关', name: 'Team Chat' };
+    const catalog = { models: [{ ...model, name: 'Pi Standard', efforts: ['low', 'medium', 'high', 'xhigh'] }, managed] };
     let requested: HarnessPicks = {};
     let runtime: HarnessPicks = {};
     let running = false;
@@ -33,10 +35,8 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     });
 
     await page.goto('/');
-    await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-    await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-    await page.getByLabel('认证').selectOption('cookie');
-    await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     const history = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ });
@@ -52,6 +52,10 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     // Model and Effort facts live in the chips' titles; there is no facts row under the composer.
     await expect(page.getByRole('group', { name: '模型与 Effort', exact: true })).toHaveCount(0);
     await modelButton.click();
+    // Under each model its connection's name, or Pi's own provider; never the internal key.
+    await expect(page.getByRole('option', { name: /Team Chat/ }).locator('small')).toHaveText('团队网关');
+    await expect(page.getByRole('option', { name: /Pi Standard/ }).locator('small')).toHaveText('fixture');
+    await expect(page.locator('.session-option-menu')).not.toContainText('polyforge-');
     const modelOption = page.getByRole('option', { name: /Pi Standard/ });
     await expect(modelOption).toBeInViewport();
     await modelOption.click();
@@ -87,21 +91,19 @@ test('an empty model catalog says so under the composer before the menu opens, a
     return route.fulfill({ json: { requested: {}, runtime: {}, locked: false, ...(body.catalog ? { catalog: { models: [] } } : {}) } });
   });
   await page.goto('/');
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('认证').selectOption('cookie');
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
   const modelButton = page.getByRole('button', { name: '选择模型', exact: true });
   const hint = page.locator('.session-composer-hint');
-  await expect(hint).toContainText('当前 Agent 暂无可用模型。');
+  await expect(hint).toContainText('暂无可用模型。');
   await expect(hint.getByRole('button', { name: '管理连接', exact: true })).toBeVisible();
   await expect(modelButton).toHaveText('暂无可用模型');
   await page.getByLabel('消息', { exact: true }).fill('没有模型时不发送');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
   await modelButton.click();
-  await expect(page.locator('.session-option-menu')).toContainText('当前 Agent 暂无可用模型。');
+  await expect(page.locator('.session-option-menu')).toContainText('暂无可用模型。');
   const trace: { type?: string }[] = await (await request.get('/__fixture/trace')).json();
   expect(trace.filter(entry => entry.type === 'prompt')).toEqual([]);
 });

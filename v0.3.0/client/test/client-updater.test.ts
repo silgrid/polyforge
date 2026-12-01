@@ -88,7 +88,7 @@ test('failed workstation cleanup keeps the native installer from quitting the cl
   assert.equal(f.controller.busy, false);
   assert.equal(f.calls.includes('install'), false);
   assert.deepEqual(f.calls.slice(-2), ['cleanup', 'reset']);
-  assert.match(f.notices[0], /无法完成客户端更新/);
+  assert.match(f.notices[0], /无法完成 Polyforge 更新/);
 });
 
 test('a failed check says so natively and leaves the next check free', t => {
@@ -96,7 +96,7 @@ test('a failed check says so natively and leaves the next check free', t => {
   f.controller.check();
   f.native.emit('error', new Error('offline'));
   assert.equal(f.controller.busy, false);
-  assert.match(f.notices[0], /无法完成客户端更新/);
+  assert.match(f.notices[0], /无法完成 Polyforge 更新/);
   f.controller.check();
   assert.deepEqual(f.calls.filter(call => call === 'check'), ['check', 'check']);
 });

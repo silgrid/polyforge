@@ -52,8 +52,8 @@ export function ProviderKeyForm({ provider: fixed, authorizations, disabled, pen
     <p className="pf-settings-muted">地址和协议由 Pi 预设，只需填写 API Key。</p>
     <Field label="预设服务商"><Select label="预设服务商" value={provider} options={fixed ? [{ value: fixed, label: providerLabel(fixed) }] : options}
       placeholder="选择服务商" disabled={disabled} onChange={fixed ? undefined : setProvider} /></Field>
-    <Field label="API Key" hint={blocked ? '此服务商已使用 OAuth 等其他方式授权，请在 Pi 中管理。' :
-      existing ? '保存后替换 Pi 已记录的 API Key。' : '写入 Pi 原生 auth.json，保存后不再显示。'}>
+    <Field label="API Key" hint={blocked ? '此服务商已用其他方式授权，请在 Pi 中管理。' :
+      existing ? '保存后替换现有 API Key。' : '保存后不再显示。'}>
       <input ref={key} name="apiKey" type="password" autoComplete="new-password" maxLength={4096} required disabled={disabled} /></Field>
     {error && <p className="desktop-form-error" role="alert">{error}</p>}
   </Dialog>;

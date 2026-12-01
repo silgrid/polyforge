@@ -24,11 +24,11 @@ type Frame = Record<string, any>;
 test('Claude capability returns only confirm in defaults and on unsupported architectures', async t => {
   const cwd = '/private/pf-capability-test/project';
   assert.deepEqual(await claude.permissionCapability!(cwd), {
-    profiles: ['confirm'], reason: '受限 Claude 档位要求已有可续接的原生会话。',
+    profiles: ['confirm'], reason: '项目内授权和只读需要可续接的 Claude 会话。',
   });
   t.mock.property(process, 'arch', 'arm64');
   assert.deepEqual(await claude.permissionCapability!(cwd, undefined, '/private/pf-capability-test/runtime'), {
-    profiles: ['confirm'], reason: '受限 Claude 档位需要 Linux x64。',
+    profiles: ['confirm'], reason: '项目内授权和只读仅支持 Linux x64。',
   });
 });
 
@@ -40,11 +40,11 @@ test('Claude capability maps filesystem and unexpected failures to fixed message
   const cwd = join(privatePath, 'project');
   const stateDir = join(privatePath, 'runtime');
   assert.deepEqual(await claude.permissionCapability!(cwd, undefined, stateDir), {
-    profiles: ['confirm'], reason: '受限 Claude 档位需要可验证的工作区、私有运行状态目录和工作区外的可执行文件。',
+    profiles: ['confirm'], reason: '项目内授权和只读需要工作区外的运行目录和可执行文件。',
   });
   const requested = { get model(): never { throw new Error(`unlisted diagnostic ${privatePath}`); } };
   assert.deepEqual(await claude.permissionCapability!(cwd, requested, stateDir), {
-    profiles: ['confirm'], reason: '无法核验受限 Claude 的运行环境。',
+    profiles: ['confirm'], reason: '无法核验 Claude 运行环境。',
   });
 });
 
@@ -132,10 +132,10 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
   await writeFile(settingsPath, JSON.stringify(settings), { mode: 0o600 });
   assert.deepEqual((await claude.permissionCapability!(cwd)).profiles, ['confirm']);
   assert.deepEqual(await claude.permissionCapability!(cwd, undefined, stateDir), {
-    profiles: ['confirm'], reason: '请先在按需确认档位完成一轮，生成可验证的原生 Claude transcript。',
+    profiles: ['confirm'], reason: '请先在按需确认下完成一轮对话。',
   });
   for (const permissionProfile of ['workspace', 'read-only'] as const) {
-    await assert.rejects(claude.start({ id, cwd, stateDir, permissionProfile, onEvent() {}, onExit() {} }), /生成可验证/);
+    await assert.rejects(claude.start({ id, cwd, stateDir, permissionProfile, onEvent() {}, onExit() {} }), /完成一轮/);
   }
   const clearTurn = () => { requests = []; index = 0; steps = []; };
   async function nativeTurn(prompt: string, session: { id: string; cwd: string; stateDir: string }, profile: 'confirm' | 'workspace' | 'read-only') {
@@ -288,7 +288,7 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
   process.env.CLAUDE_CODE_OAUTH_TOKEN = 'synthetic-oauth';
   try {
     assert.deepEqual(await claude.permissionCapability!(cwd, undefined, stateDir), {
-      profiles: ['confirm'], reason: '受限 Claude 档位仅支持工作站保存的网关，环境鉴权和原生 OAuth 未纳入验证。',
+      profiles: ['confirm'], reason: '项目内授权和只读只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。',
     });
     await assert.rejects(claude.start({ id, cwd, stateDir, permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /OAuth/);
   } finally {
@@ -297,14 +297,14 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
   }
   await writeFile(settingsPath, JSON.stringify({ ...settings, hooks: {} }));
   assert.deepEqual(await claude.permissionCapability!(cwd, undefined, stateDir), {
-    profiles: ['confirm'], reason: '受限 Claude 档位需要工作区外的私有 settings.json，且仅包含 Polyforge 网关地址和 Bearer token。',
+    profiles: ['confirm'], reason: '项目内授权和只读要求 Claude 的 settings.json 只含网关地址和 Token。',
   });
   await assert.rejects(claude.start({ id, cwd, stateDir, permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /settings\.json/);
 });
 
 test('a real system managed settings mount refuses the restricted Claude profile', { skip: !managed }, async () => {
   assert.match((await claude.permissionCapability!('/tmp', undefined, '/tmp')).reason ?? '', /managed 设置/);
-  await assert.rejects(claude.start({ id: randomUUID(), cwd: '/tmp', stateDir: '/tmp', permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /managed 设置/);
+  await assert.rejects(claude.start({ id: randomUUID(), cwd: '/tmp', stateDir: '/tmp', permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /托管设置/);
 });
 
 test('kernel refusal of Landlock leaves Claude restricted profiles unavailable', { skip: !blockedWorker }, async t => {

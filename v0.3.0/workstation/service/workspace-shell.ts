@@ -4,19 +4,19 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, constants, existsSync, openSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable, Writable } from 'node:stream';
 import { authorizedCwd } from './config.ts';
-import { HttpError, json, readJson } from './http.ts';
+import { HttpError } from './http.ts';
 import type { Data } from './http.ts';
 
-export const workspaceShellRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/shell(?:\/([a-f0-9-]{36}))?$/;
-export const maxWorkspaceShells = 4;
+/** Terminals the whole workstation runs at once, for every login and page (two windows of four). */
+export const maxWorkspaceShells = 8;
 const maxInputBytes = 16 * 1024;
+/** A terminal request body: one input chunk, JSON-escaped, and its channel. */
+export const maxShellRequestBytes = 6 * maxInputBytes + 512;
 const maxOutputBytes = 8 * 1024 * 1024;
 const maxQueuedBytes = 256 * 1024;
 const lifetimeMs = 60 * 60 * 1000;
-const heartbeatMs = 5_000;
 const python = '/usr/bin/python3';
 const bash = '/bin/bash';
 
@@ -148,7 +148,7 @@ def run(home):
 sys.exit(run(sys.argv[3]))
 `;
 
-function size(body: Data) {
+export function shellSize(body: Data) {
   const { cols, rows } = body;
   if (typeof cols !== 'number' || !Number.isInteger(cols) || cols < 2 || cols > 400 ||
       typeof rows !== 'number' || !Number.isInteger(rows) || rows < 1 || rows > 200) {
@@ -157,29 +157,47 @@ function size(body: Data) {
   return { cols, rows };
 }
 
+/** A descriptor of `dir`, which must be a canonical path (no symlink anywhere) to a directory; else `refusal`. */
+function pin(dir: string, refusal: HttpError): number {
+  let fd: number | undefined;
+  try {
+    fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    if (readlinkSync(`/proc/self/fd/${fd}`) === dir) return fd;
+  } catch { /* the directory may have been replaced after authorization */ }
+  if (fd !== undefined) closeSync(fd);
+  throw refusal;
+}
+
+/** The session's directory, inside the workspace. */
 function pinCwd(workspace: string, path: string): number {
   const cwd = authorizedCwd(workspace, path);
   if (!cwd) throw new HttpError(403, 'Session directory must resolve inside the workstation workspace.');
-  let fd: number | undefined;
-  try {
-    fd = openSync(cwd, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-    if (readlinkSync(`/proc/self/fd/${fd}`) === cwd) return fd;
-  } catch { /* the directory may have been replaced after authorization */ }
-  if (fd !== undefined) closeSync(fd);
-  throw new HttpError(409, 'Session directory changed while opening the terminal.');
+  return pin(cwd, new HttpError(409, 'Session directory changed while opening the terminal.'));
 }
 
 type Shell = {
   token: string;
-  sessionId: string;
   child: ChildProcessByStdio<Writable, Readable, null>;
   stop(reason?: string, code?: number | null): void;
   done: Promise<void>;
   stopping: boolean;
 };
 
-/** Call only after the station's Host, Origin and owner-cookie checks. The
- * stored session supplies the initial cwd. Bash has the workstation account's
+/** Where a terminal's events go: its channel on a page's event stream (event-stream.ts). */
+export type ShellSink = {
+  /** Writes one event; false once the stream is gone. */
+  send(event: Data): boolean;
+  /** Pauses `output` while the stream has too much unsent, until it drains. */
+  throttle(output: Readable): void;
+  /** The terminal stopped: told once, whatever stopped it. */
+  end(): void;
+};
+
+/** Call only after the station's Host, Origin and owner-cookie checks. A
+ * terminal starts in HOME, or in a stored session's directory when the page
+ * names one. A login may run several, even for one session; the station caps
+ * them per page stream (event-stream.ts) and here for the whole workstation.
+ * Bash has the workstation account's
  * OS permissions, including access outside the initial cwd, and the service's
  * own HOME (on the state volume in the image), so dotfiles, git and ssh
  * configuration persist across terminals; history is never written. PATH
@@ -198,9 +216,9 @@ export class WorkspaceShell {
 
   get busy(): boolean { return this.shells.size > 0; }
 
-  /** Whether a terminal of the session is open (for any login). */
-  serves(sessionId: string): boolean {
-    return [...this.shells.values()].some(shell => !shell.stopping && shell.sessionId === sessionId);
+  /** The terminals running now, for every login (stopping ones not counted). */
+  get running(): number {
+    return [...this.shells.values()].filter(shell => !shell.stopping).length;
   }
 
   private authorize(token: string): void {
@@ -208,28 +226,17 @@ export class WorkspaceShell {
     if (this.closing) throw new HttpError(503, 'Workstation is shutting down.');
   }
 
-  async handle(req: IncomingMessage, res: ServerResponse, url: URL, token: string,
-    session: { id: string; cwd: string }, terminalId?: string): Promise<void> {
+  /** Terminal input (`{type:'input', data}`) or a new size (`{type:'resize', cols, rows}`). */
+  write(id: string, token: string, body: Data): void {
     this.authorize(token);
-    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    if (url.search) throw new HttpError(400, 'Shell endpoint does not accept query parameters.');
-    const body = await readJson(req, terminalId ? 6 * maxInputBytes + 256 : 256);
-    this.authorize(token);
-    if (res.destroyed) return;
-    if (!terminalId) {
-      if (Object.keys(body).some(key => key !== 'cols' && key !== 'rows')) throw new HttpError(400, 'Expected cols and rows.');
-      return this.open(res, token, session, size(body));
-    }
-    const shell = this.shells.get(terminalId);
-    if (!shell || shell.stopping || shell.token !== token || shell.sessionId !== session.id) {
-      throw new HttpError(404, 'Terminal not found.');
-    }
+    const shell = this.shells.get(id);
+    if (!shell || shell.stopping || shell.token !== token) throw new HttpError(404, 'Terminal not found.');
     let message: Data;
     if (body.type === 'input' && typeof body.data === 'string' && body.data) {
       if (Buffer.byteLength(body.data) > maxInputBytes) throw new HttpError(413, 'Terminal input is too large.');
       message = { type: 'input', data: Buffer.from(body.data).toString('base64') };
     } else if (body.type === 'resize') {
-      message = { type: 'resize', ...size(body) };
+      message = { type: 'resize', ...shellSize(body) };
     } else {
       throw new HttpError(400, 'Expected terminal input or resize.');
     }
@@ -238,21 +245,30 @@ export class WorkspaceShell {
       throw new HttpError(429, 'Terminal input is backed up.');
     }
     shell.child.stdin.write(frame);
-    json(res, 200, { ok: true });
   }
 
-  private open(res: ServerResponse, token: string, session: { id: string; cwd: string }, dimensions: ReturnType<typeof size>): void {
+  /** Stops a terminal its page closed: no exit event. */
+  stop(id: string): void {
+    this.shells.get(id)?.stop();
+  }
+
+  /**
+   * Starts a terminal in HOME, or in `sessionCwd` (a stored session's directory) when given; its events go to `sink`.
+   * Returns the terminal's id.
+   */
+  open(sink: ShellSink, token: string, sessionCwd: string | undefined, dimensions: ReturnType<typeof shellSize>): string {
+    this.authorize(token);
     this.revokeInactive();
     if (process.platform !== 'linux' || !existsSync(python) || !existsSync(bash)) {
       throw new HttpError(503, 'Linux terminal support is unavailable.');
     }
-    if ([...this.shells.values()].some(shell => !shell.stopping && shell.token === token && shell.sessionId === session.id)) {
-      throw new HttpError(409, 'This session already has a terminal for this login.');
+    if (this.shells.size >= maxWorkspaceShells) {
+      throw new HttpError(429, `主机最多同时运行 ${maxWorkspaceShells} 个终端，请先关闭其他终端。`);
     }
-    if (this.shells.size >= maxWorkspaceShells) throw new HttpError(429, 'Too many running terminals.');
     const home = homedir();
-    if (!isAbsolute(home)) throw new HttpError(503, 'The workstation HOME is unavailable.');
-    const cwd = pinCwd(this.workspace, session.cwd);
+    const homeUnavailable = new HttpError(503, 'The workstation HOME is unavailable.');
+    if (!isAbsolute(home)) throw homeUnavailable;
+    const cwd = sessionCwd === undefined ? pin(home, homeUnavailable) : pinCwd(this.workspace, sessionCwd);
     const id = randomUUID();
     let child: Shell['child'];
     try {
@@ -269,37 +285,23 @@ export class WorkspaceShell {
     let force: ReturnType<typeof setTimeout> | undefined;
     let resolveDone!: () => void;
     const shell: Shell = {
-      token, sessionId: session.id, child, stopping: false,
+      token, child, stopping: false,
       done: new Promise<void>(resolve => { resolveDone = resolve; }),
       stop: (reason, code = null) => {
         if (shell.stopping) return;
         shell.stopping = true;
-        clearInterval(heartbeat);
         clearTimeout(expiry);
         // Destroying the pipe drops queued input and delivers EOF to the helper.
         child.stdin.destroy();
         force = setTimeout(() => child.kill('SIGKILL'), 3_000);
         force.unref();
-        if (res.destroyed || res.writableEnded) return;
-        if (reason && this.active(token) && send({ type: 'exit', code, reason })) res.end();
-        else res.destroy();
+        if (reason && this.active(token)) sink.send({ type: 'exit', code, reason });
+        sink.end();
       },
     };
-    const send = (value: Data) => {
-      if (res.destroyed || res.writableEnded || !this.active(token)) return false;
-      const frame = `data: ${JSON.stringify(value)}\n\n`;
-      if (res.writableLength + Buffer.byteLength(frame) > maxQueuedBytes) return false;
-      res.write(frame);
-      return true;
-    };
-    const heartbeat = setInterval(() => {
-      if (!send({ type: 'heartbeat' })) shell.stop();
-    }, heartbeatMs);
-    heartbeat.unref();
     const expiry = setTimeout(() => shell.stop('timeout'), lifetimeMs);
     expiry.unref();
     this.shells.set(id, shell);
-    res.once('close', () => shell.stop());
     child.stdin.on('error', () => shell.stop('failed'));
     child.stdout.on('error', () => shell.stop('failed'));
     child.on('error', () => shell.stop('failed'));
@@ -315,16 +317,28 @@ export class WorkspaceShell {
       if (outputBytes > maxOutputBytes) return shell.stop('output-limit');
       // Bound each frame independently of Node's pipe read size.
       for (let start = 0; start < chunk.length; start += 8192) {
-        if (!send({ type: 'output', data: chunk.subarray(start, start + 8192).toString('base64') })) return shell.stop();
+        if (!sink.send({ type: 'output', data: chunk.subarray(start, start + 8192).toString('base64') })) return shell.stop();
       }
+      sink.throttle(child.stdout);
     });
-    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff', 'x-accel-buffering': 'no' });
-    if (!send({ type: 'ready', id })) shell.stop();
+    if (!sink.send({ type: 'ready' })) shell.stop();
+    return id;
   }
 
   revokeInactive(): void {
     for (const shell of this.shells.values()) if (!this.active(shell.token)) shell.stop();
+  }
+
+  /**
+   * Stops every terminal before a workstation update (exit reason `update`) and resolves once their processes are
+   * gone, so the update's maintenance lease no longer finds one. Returns how many were running.
+   */
+  async closeAll(): Promise<number> {
+    const current = [...this.shells.values()];
+    const running = current.filter(shell => !shell.stopping).length;
+    for (const shell of current) shell.stop('update');
+    await Promise.all(current.map(shell => shell.done));
+    return running;
   }
 
   async close(): Promise<void> {

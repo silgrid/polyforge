@@ -60,8 +60,11 @@ let thinkingLevel = 'medium';
 let holding = false;
 let browserQueue;
 let steerId;
-// Pi omits contextUsage until a model has answered; the fixture reports it after 'report usage'.
+// Pi omits contextUsage until a model has answered; the fixture reports it after 'report usage', with the session's
+// running totals. get_state reports the compaction switch when PF_STATION_PI_FIXTURE_COMPACTION is on or off.
 let contextUsage;
+let sessionTotals;
+const compaction = process.env.PF_STATION_PI_FIXTURE_COMPACTION;
 for await (const line of lines(process.stdin)) {
   const command = JSON.parse(line);
   const respond = (data, error) => send({
@@ -71,7 +74,7 @@ for await (const line of lines(process.stdin)) {
   switch (command.type) {
     case 'get_state':
       respond({ sessionId, sessionFile: basename(process.cwd()) === 'wrong' ? join(process.cwd(), 'native.jsonl') : sessionFile,
-        model, thinkingLevel, isStreaming: holding });
+        model, thinkingLevel, isStreaming: holding, ...(compaction ? { autoCompactionEnabled: compaction === 'on' } : {}) });
       break;
     case 'get_available_models': respond({ models }); break;
     case 'set_model': {
@@ -136,6 +139,7 @@ for await (const line of lines(process.stdin)) {
       }
       if (command.message === 'report usage') {
         contextUsage = { tokens: 4321.4, contextWindow: 200000, percent: 2.16 };
+        sessionTotals = { tokens: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, total: 5150 }, cost: 0.00945 };
         send({ type: 'agent_start' });
         send({ type: 'agent_end' });
         send({ type: 'agent_settled', aborted: false });
@@ -222,7 +226,7 @@ for await (const line of lines(process.stdin)) {
       send({ id: steerId, type: 'response', command: 'steer', success: true, data: { disposition: 'queued' } });
       break;
     case 'get_session_stats':
-      respond({ sessionId, sessionFile, totalMessages: 0, ...(contextUsage ? { contextUsage } : {}) });
+      respond({ sessionId, sessionFile, totalMessages: 0, ...(contextUsage ? { contextUsage } : {}), ...sessionTotals });
       break;
     case 'clear_queue':
       send({ type: 'queue_update', steering: [], followUp: [] });

@@ -23,17 +23,22 @@ const account = '/api/settings/claude-account';
 const login = '/api/settings/claude-login';
 const piPackage = '@earendil-works/pi-coding-agent';
 const claudePackage = `@anthropic-ai/claude-code-linux-${process.arch}`;
-const piSpec = `${piPackage}@1.4.0`;
-const claudeSpec = `${claudePackage}@2.1.326`;
+// The first install takes whatever npm offers as the newest supported release, as an update does.
+const firstPi = '1.5.0';
+const firstClaude = '2.1.330';
+const piSpec = `${piPackage}@${firstPi}`;
+const claudeSpec = `${claudePackage}@${firstClaude}`;
 const latestPi = '1.7.0';
 const latestClaude = '2.1.332';
 const updateFailed = 'Harness update failed. Check the installed version and retry.';
+const installFailed = '安装失败，请重试。';
+const checkFailed = (label: string, minimum: string) => `无法从 npm 查询 ${label} 的最新受支持版本（不低于 ${minimum}），请检查主机网络后重试。`;
 const credentials = { CLAUDE_CODE_OAUTH_REFRESH_TOKEN: 'fixture-refresh-token', NPM_TOKEN: 'fixture-npm-token' };
 const piFixture = new URL('../adapters/fixtures/pi.mjs', import.meta.url).href;
 const claudeFixture = new URL('../adapters/fixtures/claude.mjs', import.meta.url).href;
 const accountFixture = new URL('./fixtures/claude-account.mjs', import.meta.url).href;
 
-const foreignInstall = (id: string) => `~/.local/bin/${id} 不是工作站安装的，工作站不会替换它。请按它原来的安装方式更新；移走它后工作站才能安装。`;
+const foreignInstall = (id: string) => `~/.local/bin/${id} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
 const noLookup: typeof fetch = async () => assert.fail('a harness the workstation does not manage is never looked up on npm');
 
 function restoreEnv(keys: string[]) {
@@ -82,7 +87,8 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
 
   const gate = Promise.withResolvers<void>();
   const updateGate = Promise.withResolvers<void>();
-  let piTag = latestPi;
+  let piTag = firstPi;
+  let claudeNewest = firstClaude;
   let registryError = false;
   let mismatchedPi = false;
   let installError = false;
@@ -102,7 +108,7 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
       return Response.json({ name, 'dist-tags': { latest: piTag }, versions: { [piTag]: {}, '1.20.0': {} } });
     }
     return Response.json({ name, 'dist-tags': { latest: '3.0.0-rc.1' }, versions: {
-      [latestClaude]: {}, '2.1.1000-beta.2': {}, '2.1.99': {}, '3.0.0': {}, 'https://unrelated.test/fixture.tgz': {},
+      [claudeNewest]: {}, '2.1.1000-beta.2': {}, '2.1.99': {}, '3.0.0': {}, 'https://unrelated.test/fixture.tgz': {},
     } });
   };
   const calls: { spec: string; prefix: string; scratch: string }[] = [];
@@ -117,7 +123,7 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
     await Promise.race([(initializing ? gate : updateGate).promise, once(signal, 'abort')]);
     signal.throwIfAborted();
     const pi = spec.startsWith(`${piPackage}@`);
-    assert.ok(pi ? spec === piSpec || spec === `${piPackage}@${piTag}` : spec === claudeSpec || spec === `${claudePackage}@${latestClaude}`);
+    assert.ok(pi ? spec === piSpec || spec === `${piPackage}@${piTag}` : spec === claudeSpec || spec === `${claudePackage}@${claudeNewest}`);
     if (!initializing && installError) throw new Error('fixture installer error');
     if (spec === piSpec && firstPiFails) {
       firstPiFails = false;
@@ -213,7 +219,7 @@ if (args.includes('--version')) {
   }
   assert.equal((await app.ok(harnessPath, piUpdate)).harnesses[0].updateStatus, 'failed');
   assert.deepEqual(lookups, []);
-  assert.deepEqual(calls, []);
+  assert.equal(calls.length, 0);
   await assert.rejects(lstat(prefix), { code: 'ENOENT' });
   await app.ok(maintenance, { action: 'enter' });
   assert.equal((await app.send(harnessPath, { harness: 'pi' })).status, 409);
@@ -229,13 +235,16 @@ if (args.includes('--version')) {
   assert.equal((await app.send('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd })).status, 503);
   gate.resolve();
   const initial = (await app.waitFor(harnessPath, body => body.harnesses.every((row: { state: string }) => row.state !== 'installing'))).harnesses;
-  assert.deepEqual(initial, [{ id: 'pi', state: 'failed', error: 'Harness installation failed. Retry initialization.' },
-    { id: 'claude', state: 'ready', version: '2.1.326' }]);
+  assert.deepEqual(initial, [{ id: 'pi', state: 'failed', error: installFailed },
+    { id: 'claude', state: 'ready', version: firstClaude }]);
   assert.equal((await app.send(harnessPath, { harness: 'pi' })).status, 202);
-  const final = [{ id: 'pi', state: 'ready', version: '1.4.0' }, { id: 'claude', state: 'ready', version: '2.1.326' }];
+  const final = [{ id: 'pi', state: 'ready', version: firstPi }, { id: 'claude', state: 'ready', version: firstClaude }];
   assert.deepEqual((await app.waitFor(harnessPath, body => body.harnesses[0].state === 'ready')).harnesses, final);
   assert.deepEqual((await app.ok(harnessPath, { harness: 'pi' })).harnesses, final);
   assert.equal(calls.length, 3);
+  // Each install attempt asked npm first: Pi twice (the failed one and its retry), Claude once.
+  assert.deepEqual([...lookups].sort(), [claudePackage, piPackage, piPackage].sort());
+  const installLookups = lookups.length;
   for (const call of calls) await assert.rejects(lstat(call.scratch), { code: 'ENOENT' });
   // The commands are ordinary user-prefix links; nothing is kept in the state directory.
   assert.equal(await readlink(join(prefix, 'bin', 'pi')), `../lib/node_modules/${piPackage}/dist/bundle/cli.js`);
@@ -254,7 +263,7 @@ if (args.includes('--version')) {
   const permissions = `/api/sessions/${sessionId}/permissions`;
   const capability = await app.ok(permissions);
   assert.deepEqual(capability.available, ['confirm']);
-  if (process.arch === 'x64') assert.match(capability.reason, /root 管理/);
+  if (process.arch === 'x64') assert.match(capability.reason, /root 安装/);
   assert.equal((await app.send(permissions, { profile: 'workspace' })).status, 409);
   await app.ok(permissions, { profile: 'confirm' });
   await app.ok(`/api/agent/${sessionId}`, { type: 'prompt', message: 'fixture run' });
@@ -268,16 +277,18 @@ if (args.includes('--version')) {
 
   const { sessionId: piSession } = await app.ok('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd });
   await app.ok(`/api/agent/${piSession}`, { type: 'resume' });
+  piTag = latestPi;
+  claudeNewest = latestClaude;
   const updating = await Promise.all([app.send(harnessPath, piUpdate), app.send(harnessPath, piUpdate),
     app.send(harnessPath, { harness: 'claude', action: 'update' })]);
   assert.ok(updating.every(reply => reply.status === 202));
-  assert.deepEqual(updating[0].body.harnesses[0], { id: 'pi', state: 'installing', version: '1.4.0', updateStatus: 'updating' });
+  assert.deepEqual(updating[0].body.harnesses[0], { id: 'pi', state: 'installing', version: firstPi, updateStatus: 'updating' });
   assert.equal((await app.send(maintenance, { action: 'enter' })).status, 409);
   updateGate.resolve();
   const settle = (target: typeof app) => target.waitFor(harnessPath, body => body.harnesses.every((row: { state: string }) => row.state !== 'installing'));
   const newest = [{ id: 'pi', state: 'ready', version: latestPi }, { id: 'claude', state: 'ready', version: latestClaude }];
   assert.deepEqual((await settle(app)).harnesses, newest.map(row => ({ ...row, updateStatus: 'updated' })));
-  assert.deepEqual(lookups.sort(), [piPackage, claudePackage].sort());
+  assert.deepEqual(lookups.slice(installLookups).sort(), [piPackage, claudePackage].sort());
   assert.deepEqual(calls.slice(3).map(call => call.spec).sort(), [`${piPackage}@${latestPi}`, `${claudePackage}@${latestClaude}`].sort());
 
   assert.ok([200, 202].includes((await app.send(harnessPath, piUpdate)).status));
@@ -290,7 +301,7 @@ if (args.includes('--version')) {
   registryError = true;
   await app.send(harnessPath, piUpdate);
   assert.deepEqual((await settle(app)).harnesses[0], { ...newest[0], updateStatus: 'failed',
-    error: 'Could not check npm for a supported harness version. Retry the update.' });
+    error: checkFailed('Pi', '1.4.0') });
   registryError = false;
   piTag = '1.8.0';
   // npm refuses: the previous installation stays in place and keeps answering.
@@ -323,20 +334,26 @@ if (args.includes('--version')) {
   assert.equal((await restarted.send(permissions, { profile: 'workspace' })).status, 409);
   await restarted.station.close();
 
-  // A session saved with a restricted profile blocks the in-place update before npm runs.
+  // Pi's restricted profiles accept every 1.x from 1.4.0 on, so a session saved with one does not hold Pi back.
   const sessions = new SessionStore(state);
   sessions.update(sessions.sessions.get(piSession)!, { permissionProfile: 'read-only' });
+  // Claude's restricted profiles need their one verified version: a session saved with one blocks the in-place update
+  // before npm runs.
+  sessions.update(sessions.sessions.get(sessionId)!, { permissionProfile: 'workspace' });
   const guarded = await serve();
   await guarded.auth();
   piTag = '1.9.0';
+  claudeNewest = '2.1.340';
   await guarded.send(harnessPath, piUpdate);
-  const blocked = (await settle(guarded)).harnesses[0];
+  assert.deepEqual((await settle(guarded)).harnesses[0], { id: 'pi', state: 'ready', version: '1.9.0', updateStatus: 'updated' });
+  await guarded.send(harnessPath, { harness: 'claude', action: 'update' });
+  const blocked = (await settle(guarded)).harnesses[1];
   assert.equal(blocked.state, 'ready');
-  assert.equal(blocked.version, '1.8.0');
+  assert.equal(blocked.version, latestClaude);
   assert.equal(blocked.updateStatus, 'failed');
   assert.match(blocked.error, /saved permission profile unavailable for resume/);
   assert.equal((await guarded.send(`/api/agent/${piSession}`, { type: 'resume' })).status, 502);
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 9);
 });
 
 test('an override or an operator-installed command is reported from its version; overrides are never installed over', async t => {
@@ -347,7 +364,7 @@ test('an override or an operator-installed command is reported from its version;
   const home = join(root, 'home');
   const compat = join(root, 'old-pi');
   for (const dir of [workspace, join(home, '.local', 'bin'), join(home, '.local', 'share')]) await mkdir(dir, { recursive: true });
-  await writeFile(compat, '#!/bin/sh\nprintf "1.2.3\\n"\n', { mode: 0o700 });
+  await writeFile(compat, '#!/bin/sh\nprintf "1.4.3\\n"\n', { mode: 0o700 });
   // Claude's own installer puts a versioned binary under ~/.local/share and links ~/.local/bin/claude to it.
   const native = join(home, '.local', 'share', 'claude-2.1.330');
   await writeFile(native, '#!/bin/sh\nprintf "2.1.330 (Claude Code)\\n"\n', { mode: 0o700 });
@@ -356,14 +373,14 @@ test('an override or an operator-installed command is reported from its version;
   process.env.PF_STATION_PI = compat;
   const harnesses = createHarnesses({ workspace }, async () => assert.fail('a detected harness must not be installed'), noLookup, home);
   t.after(() => harnesses.close());
-  assert.deepEqual((await harnesses.snapshot()).harnesses, [{ id: 'pi', state: 'ready', version: '1.2.3' },
+  assert.deepEqual((await harnesses.snapshot()).harnesses, [{ id: 'pi', state: 'ready', version: '1.4.3' },
     { id: 'claude', state: 'ready', version: '2.1.330' }]);
   await harnesses.initialize('pi', () => {});
   await harnesses.initialize('claude', () => {});
   assert.equal(harnesses.executable('pi'), compat);
   assert.equal(harnesses.executable('claude'), native);
   await harnesses.update('pi', () => {}, () => undefined);
-  assert.deepEqual((await harnesses.snapshot()).harnesses[0], { id: 'pi', state: 'ready', version: '1.2.3', updateStatus: 'failed',
+  assert.deepEqual((await harnesses.snapshot()).harnesses[0], { id: 'pi', state: 'ready', version: '1.4.3', updateStatus: 'failed',
     error: 'This harness is set by PF_STATION_PI; manage it outside the workstation.' });
   // The official installer's Claude keeps working and is updated its own way, never replaced by npm.
   await harnesses.update('claude', () => {}, () => undefined);
@@ -412,4 +429,61 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
   assert.equal(await readFile(join(bin, 'pi'), 'utf8'), pi);
   assert.equal(await readlink(join(bin, 'claude')), wrapper);
   await assert.rejects(lstat(join(home, '.local', 'lib')), { code: 'ENOENT' });
+});
+
+test('the first install takes the newest supported release from npm, never a pinned one; an older release is reported as too old', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-newest-'));
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_PI;
+  delete process.env.PF_STATION_CLAUDE;
+  const workspace = join(root, 'workspace');
+  const home = join(root, 'home');
+  const prefix = join(home, '.local');
+  const relative = `lib/node_modules/${piPackage}/dist/bundle/cli.js`;
+  await mkdir(workspace, { recursive: true });
+  // A workstation (npm) installation the way npm leaves it: the package's command and the ~/.local/bin link.
+  async function place(version: string) {
+    const bin = join(prefix, relative);
+    await mkdir(dirname(bin), { recursive: true });
+    await mkdir(join(prefix, 'bin'), { recursive: true });
+    await rm(bin, { force: true });
+    await writeFile(bin, `#!/bin/sh\nprintf "${version}\\n"\n`, { mode: 0o700 });
+    await rm(join(prefix, 'bin', 'pi'), { force: true });
+    await symlink(`../${relative}`, join(prefix, 'bin', 'pi'));
+  }
+  let npm: 'down' | 'only-old' | 'current' = 'down';
+  const lookups: string[] = [];
+  const request: typeof fetch = async url => {
+    const name = decodeURIComponent(new URL(url as URL).pathname.slice(1));
+    lookups.push(name);
+    if (npm === 'down') return new Response('', { status: 503 });
+    // Releases below the minimum are never candidates, not even as the latest tag.
+    const versions = npm === 'only-old' ? { '1.3.9': {}, '1.0.0': {}, '2.0.0-rc.1': {} } : { '1.3.9': {}, '1.7.0': {}, '1.6.2': {} };
+    return Response.json({ name, 'dist-tags': { latest: npm === 'only-old' ? '1.3.9' : '1.7.0' }, versions });
+  };
+  const specs: string[] = [];
+  const harnesses = createHarnesses({ workspace }, async spec => {
+    specs.push(spec);
+    await place(spec.split('@').at(-1)!);
+  }, request, home);
+  t.after(() => harnesses.close());
+  const initialize = async () => {
+    const settled = new Promise<void>(resolve => harnesses.onSettled(resolve));
+    await harnesses.initialize('pi', () => {});
+    if (harnesses.busy) await settled;
+    return (await harnesses.snapshot()).harnesses[0];
+  };
+
+  await place('1.3.9');
+  assert.deepEqual((await harnesses.snapshot()).harnesses[0], { id: 'pi', state: 'failed', error: '已安装的 Pi 1.3.9 低于最低支持版本 1.4.0。' });
+  const unanswered = checkFailed('Pi', '1.4.0');
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', error: unanswered });
+  npm = 'only-old';
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', error: unanswered });
+  assert.deepEqual(specs, []);
+  npm = 'current';
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'ready', version: '1.7.0' });
+  assert.deepEqual(specs, [`${piPackage}@1.7.0`]);
+  assert.deepEqual(lookups, [piPackage, piPackage, piPackage]);
 });

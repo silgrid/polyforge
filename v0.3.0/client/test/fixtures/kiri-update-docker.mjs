@@ -82,7 +82,7 @@ if (command === 'version' && verb === '--format') {
       }
       if (!f.bundle.lostReceipt) {
         const version = f.bundle.supervisorUnavailable ? null : db.bundleVersion ?? current;
-        console.log(JSON.stringify({ status, version, reason: f.password }));
+        console.log(JSON.stringify({ status, version, reason: f.bundle.reason ?? f.password }));
       }
       if (f.bundle.lostReceipt || f.bundle.supervisorUnavailable) process.exitCode = 1;
     }

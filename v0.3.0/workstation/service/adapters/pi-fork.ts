@@ -1,6 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import {
   closeSync, constants, fstatSync, linkSync, mkdtempSync, openSync, readSync, readdirSync,
-  realpathSync, rmSync, writeFileSync,
+  realpathSync, rmSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { record } from '../http.ts';
@@ -42,7 +43,7 @@ type Entry = {
   message?: Record<string, unknown>;
 };
 
-type Branch = { sessionFile: string; entries: Entry[] };
+type Branch = { sessionFile: string; entries: Entry[]; ids: ReadonlySet<string>; terminated: boolean };
 
 function readTranscript(path: string): string {
   // SessionManager.open can migrate/repair files. Read through a read-only fd
@@ -115,7 +116,7 @@ function loadBranch(source: PiForkSource): Branch | undefined {
   for (let entry = leaf; entry; entry = entry.parentId === null ? undefined : byId.get(entry.parentId)) {
     entries.push(entry);
   }
-  return { sessionFile, entries: entries.reverse() };
+  return { sessionFile, entries: entries.reverse(), ids: new Set(byId.keys()), terminated: data.endsWith('\n') };
 }
 
 function projectMessage(entry: Entry): PiForkMessage | undefined {
@@ -200,4 +201,24 @@ export function forkPiSession(source: PiForkSource, destination: PiForkDestinati
     rmSync(staging, { recursive: true, force: true });
   }
   return { sessionFile, history };
+}
+
+/**
+ * 「从此处编辑」 in the same session: the next prompt continues from before user entry `entryId` on the active branch.
+ * Pi's RPC has no tree navigation, and Pi 1.4 rebuilds its leaf from the last entry in append order, so this appends a
+ * custom entry (never part of the model context) under the prompt's parent: the old turns stay in the file on a branch
+ * of their own, as after Pi's own /tree. The caller has stopped the session's runtime: nothing else writes the file.
+ */
+export function rewindPiSession(source: PiForkSource, entryId: string): void {
+  const branch = loadBranch(source);
+  if (!branch) throw new PiForkError('source-missing', 'Pi native transcript has not been saved.');
+  const entry = branch.entries.find(item => item.id === entryId);
+  if (!entry || !anchorFor(entry)) throw new PiForkError('anchor-not-found', 'Pi user anchor was not found on the current branch.');
+  let id: string;
+  do id = randomBytes(4).toString('hex'); while (branch.ids.has(id));
+  const line = JSON.stringify({ type: 'custom', id, parentId: entry.parentId, timestamp: new Date().toISOString(),
+    customType: 'polyforge.rewind', data: { before: entryId } });
+  const fd = openSync(branch.sessionFile, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+  try { writeSync(fd, `${branch.terminated ? '' : '\n'}${line}\n`); }
+  finally { closeSync(fd); }
 }

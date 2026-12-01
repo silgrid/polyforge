@@ -6,6 +6,6 @@
   "engines": { "node": ">=24 <25" },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src.ts",
-    "test": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-transform-types --test --test-timeout=60000 test/*.test.ts adapters/*.test.ts"
+    "test": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-transform-types --test --test-timeout=60000 test/*.test.ts adapters/*.test.ts pi-extensions/test/*.test.ts"
   }
 }

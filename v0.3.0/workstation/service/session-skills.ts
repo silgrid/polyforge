@@ -88,8 +88,8 @@ export function skillIssue(links: readonly SkillLink[], home: string): string | 
   const kept = links.filter(link => link.outcome === 'kept').map(link => shown(link.target));
   const failed = links.filter(link => link.outcome === 'failed').map(link => shown(link.target));
   const notes = [
-    kept.length ? `${kept.join('、')} 已存在且不是工作站建立的链接，工作站未替换：会话使用其中的 skill，而不是当前 Bundle 附带的 polyforge skill。移走后重启工作站即可改用 Bundle 的版本。` : '',
-    failed.length ? `工作站无法建立 ${failed.join('、')}，会话暂时没有 polyforge skill。` : '',
+    kept.length ? `${kept.join('、')} 已存在且非主机建立，会话将使用其中的 skill；移走后重启主机即可改用内置版本。` : '',
+    failed.length ? `无法建立 ${failed.join('、')}，会话暂无 polyforge skill。` : '',
   ].filter(Boolean);
   return notes.length ? notes.join(' ') : undefined;
 }

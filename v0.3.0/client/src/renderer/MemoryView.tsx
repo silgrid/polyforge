@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
-import { Button, EmptyState } from './ui/index.ts';
+import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
 import './memory-view.css';
 
 type MemoryItem = { id: string; title: string; project: string; type: string; updatedAt: string };
@@ -62,8 +62,8 @@ async function getMemory(path: string, signal: AbortSignal) {
   const response = await fetch(path, {
     method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
   });
-  if (response.status === 401) throw new Error('无法读取记忆，请检查工作站登录。');
-  if (response.status === 403) throw new Error('所选 Cell · 项目不在此工作空间的范围内，无法读取记忆。');
+  if (response.status === 401) throw new Error('无法读取记忆，请检查主机登录。');
+  if (response.status === 403) throw new Error('所选 AIHub · 项目不属于此工作空间，无法读取记忆。');
   if (!response.ok) throw new Error(`记忆请求失败（HTTP ${response.status}）。`);
   return record(await response.json().catch(() => undefined));
 }
@@ -77,9 +77,9 @@ async function readListing({ pair, q }: Filters, cursor: string | undefined, sig
   if (!Array.isArray(items) || !items.every(isMemoryItem)
       || (nextCursor !== undefined && typeof nextCursor !== 'string')
       || (unavailable !== undefined && typeof unavailable !== 'string')) {
-    throw new Error('工作站返回了无效的记忆列表。');
+    throw new Error('主机返回了无效的记忆列表。');
   }
-  if (items.some(item => item.project !== pair.project)) throw new Error('工作站返回了其他项目的记忆。');
+  if (items.some(item => item.project !== pair.project)) throw new Error('主机返回了其他项目的记忆。');
   return { items, nextCursor, unavailable };
 }
 
@@ -90,7 +90,7 @@ async function readDetail(item: MemoryItem, pair: Pair, signal: AbortSignal): Pr
   const { memory } = await getMemory(detailPath(item, pair), signal);
   const { text } = record(memory);
   if (!isMemoryItem(memory) || memoryKey(memory) !== memoryKey(item) || typeof text !== 'string') {
-    throw new Error('工作站返回了无效的记忆详情。');
+    throw new Error('主机返回了无效的记忆详情。');
   }
   return { ...memory, text };
 }
@@ -109,9 +109,9 @@ function updatedLabel(value: string) {
   return date.toDateString() === today.toDateString() ? '昨天' : dateFormat.format(date);
 }
 
-function MemoryNote({ message, error = false, retry }: { message: string; error?: boolean; retry?: () => void }) {
+function MemoryNote({ message, error = false, detail, retry }: { message: string; error?: boolean; detail?: string; retry?: () => void }) {
   return <div className="memory-note">
-    <p role={error ? 'alert' : 'status'}>{message}</p>
+    {error ? <ErrorDetail detail={detail}>{message}</ErrorDetail> : <p role="status">{message}</p>}
     {retry && <Button onClick={retry}>重试</Button>}
   </div>;
 }
@@ -119,9 +119,9 @@ function MemoryNote({ message, error = false, retry }: { message: string; error?
 /** Why the open session cannot take a reference to this Pair's memories; undefined when it can (or none is open). */
 function referenceRefusal(target: string | undefined, sessionWorkspace: string | undefined, workspace: { path: string; name: string } | undefined) {
   if (target === undefined) return;
-  if (sessionWorkspace === undefined) return `「${target}」是普通对话或未初始化目录中的会话，不能引用记忆。`;
+  if (sessionWorkspace === undefined) return `「${target}」不在工作空间中，不能引用记忆。`;
   if (workspace?.path !== sessionWorkspace) {
-    return `此记忆属于工作空间「${workspace?.name ?? '其他'}」，只能引用到同一工作空间的会话；「${target}」在其他工作空间。`;
+    return `此记忆属于工作空间「${workspace?.name ?? '其他'}」，只能引用到该工作空间的会话。`;
   }
 }
 
@@ -136,8 +136,8 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
   const referenced = referencedIds?.includes(item.id) ?? false;
   const refusal = referenceRefusal(target, sessionWorkspace, workspace);
   const note = target === undefined ? '请先打开可编辑的会话。'
-    : refusal ?? (referenced ? truncatedIds?.includes(item.id) ? `已引用到「${target}」，正文因长度上限已截断。` : `已引用到「${target}」。`
-      : attached ? '草稿已接近 100,000 字符上限，没有足够空间引用此记忆。'
+    : refusal ?? (referenced ? truncatedIds?.includes(item.id) ? `已引用到「${target}」，正文已截断。` : `已引用到「${target}」。`
+      : attached ? '草稿接近 100,000 字符上限，无法引用此记忆。'
         : referencedIds?.length ? `「${target}」已引用另一条记忆，引用此条将替换它。` : '');
   useEffect(() => {
     const controller = new AbortController();
@@ -251,15 +251,15 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
         setPending({ cursor: failure.cursor });
       }} /> : pending ? <MemoryNote message={pending.cursor ? '正在加载更多记忆…' : '正在读取记忆…'} />
         : listing?.unavailable !== undefined ? <MemoryNote error
-          message={`当前无法读取此项目的记忆${listing.unavailable ? `：${listing.unavailable}` : '。'}`} />
-          : available && !rows.length ? <MemoryNote message={q ? '没有匹配的记忆。' : '此项目暂无记忆。'} /> : null}
+          message="无法读取此项目的记忆。" detail={listing.unavailable} />
+          : available && !rows.length ? <MemoryNote message={q ? '没有匹配的记忆' : '暂无记忆'} /> : null}
       {!pending && !failure && available && listing.nextCursor && <div className="memory-more">
         <Button onClick={() => setPending({ cursor: listing.nextCursor })}>加载更多</Button>
       </div>}
     </section>
     <section className="memory-detail" ref={detail} aria-label="记忆详情">
       {active ? <MemoryDetail key={memoryKey(active)} item={active} pair={pair} workspace={workspace} icon={Icon} {...actions} />
-        : <p className="memory-detail-empty">{pending ? '正在加载列表…' : '暂无可显示的详情。'}</p>}
+        : <p className="memory-detail-empty">{pending ? '正在加载列表…' : '暂无详情'}</p>}
     </section>
   </>;
 }

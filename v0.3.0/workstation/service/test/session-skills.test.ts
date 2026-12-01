@@ -73,7 +73,7 @@ test("the operator's own entries are never replaced, and the settings note names
   assert.equal(await readFile(join(claude, 'SKILL.md'), 'utf8'), 'operator copy\n');
   assert.equal(await readlink(pi), own);
   const note = skillIssue(links, home);
-  assert.match(note ?? '', /~\/\.claude\/skills\/polyforge、~\/\.pi\/agent\/skills\/polyforge 已存在且不是工作站建立的链接/);
+  assert.match(note ?? '', /~\/\.claude\/skills\/polyforge、~\/\.pi\/agent\/skills\/polyforge 已存在且非主机建立/);
 
   // A link of this workstation that is not the skill directory itself (another file of a release) is the operator's too.
   await rm(pi);

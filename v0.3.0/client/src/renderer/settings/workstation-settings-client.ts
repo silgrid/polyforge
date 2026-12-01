@@ -8,6 +8,11 @@ class SettingsHttpError extends Error {
   constructor(readonly status: number, message: string, readonly source?: string) { super(message); }
 }
 
+/** A refusal worded for the page; pf's own words ride along as `detail` for the 「详情」 fold (useSettingsAction). */
+class DetailedError extends Error {
+  constructor(message: string, readonly detail: string) { super(message); }
+}
+
 async function request(path: string, signal?: AbortSignal, method = 'GET', body?: unknown,
   failureMessage?: (status: number) => string): Promise<Record<string, unknown>> {
   const response = await fetch(path, { method, signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
@@ -16,11 +21,11 @@ async function request(path: string, signal?: AbortSignal, method = 'GET', body?
   if (!response.ok && failureMessage) throw new SettingsHttpError(response.status, failureMessage(response.status));
   const data: unknown = await response.json().catch(() => undefined);
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new SettingsHttpError(response.status, `工作站未返回设置数据（HTTP ${response.status}）。`);
+    throw new SettingsHttpError(response.status, `主机未返回设置数据（HTTP ${response.status}）。`);
   }
   const row = data as Record<string, unknown>;
   if (!response.ok) throw new SettingsHttpError(response.status,
-    typeof row.error === 'string' ? row.error : `工作站请求失败（HTTP ${response.status}）。`, typeof row.source === 'string' ? row.source : undefined);
+    typeof row.error === 'string' ? row.error : `主机请求失败（HTTP ${response.status}）。`, typeof row.source === 'string' ? row.source : undefined);
   return row;
 }
 
@@ -39,19 +44,20 @@ function nonnegativeNumber(value: unknown): value is number {
 function readHarnessCatalogs(value: unknown): SettingsHarnessCatalogs | undefined {
   if (value === undefined) return;
   const catalogs = object(value);
-  if (!catalogs) throw new Error('工作站返回了无效的 Harness 模型目录。');
+  if (!catalogs) throw new Error('主机返回了无效的 Harness 模型目录。');
   const result: SettingsHarnessCatalogs = {};
   for (const harness of ['pi', 'claude'] as const) {
     const rows = catalogs[harness];
     if (rows === undefined) continue;
-    if (!Array.isArray(rows)) throw new Error('工作站返回了无效的 Harness 模型目录。');
+    if (!Array.isArray(rows)) throw new Error('主机返回了无效的 Harness 模型目录。');
     result[harness] = rows.map((item: unknown): SettingsCatalogModel => {
-      const { id, name, provider, reasoning, efforts, contextTokens, imageInput, inputPrice, outputPrice } = object(item) ?? {};
-      if (!nonempty(id) || !nonempty(name) || (provider !== undefined && !nonempty(provider))) {
-        throw new Error('工作站返回了无效的 Harness 模型目录。');
+      const { id, name, provider, providerName, reasoning, efforts, contextTokens, imageInput, inputPrice, outputPrice } = object(item) ?? {};
+      if (!nonempty(id) || !nonempty(name) || (provider !== undefined && !nonempty(provider)) || (providerName !== undefined && !nonempty(providerName))) {
+        throw new Error('主机返回了无效的 Harness 模型目录。');
       }
       return {
         id, name, provider,
+        ...(providerName !== undefined && { providerName }),
         ...(typeof reasoning === 'boolean' && { reasoning }),
         ...(Array.isArray(efforts) && efforts.every(nonempty) && { efforts: [...new Set(efforts)] }),
         ...(nonnegativeNumber(contextTokens) && { contextTokens }),
@@ -66,11 +72,11 @@ function readHarnessCatalogs(value: unknown): SettingsHarnessCatalogs | undefine
 
 function readPiAuthorizations(value: unknown): SettingsPiAuthorization[] | undefined {
   if (value === undefined) return;
-  if (!Array.isArray(value)) throw new Error('工作站返回了无效的 Pi 授权状态。');
+  if (!Array.isArray(value)) throw new Error('主机返回了无效的 Pi 授权状态。');
   return value.map((item: unknown) => {
     const { provider, method } = object(item) ?? {};
     if (!nonempty(provider) || (method !== 'api-key' && method !== 'oauth' && method !== 'unknown')) {
-      throw new Error('工作站返回了无效的 Pi 授权状态。');
+      throw new Error('主机返回了无效的 Pi 授权状态。');
     }
     return { provider, method };
   });
@@ -80,33 +86,33 @@ async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
   const row = await request('/api/settings', signal);
   const lists = ['connections', 'harnessDefaults', 'cells', 'tiers', 'workflows'] as const;
   for (const field of lists) {
-    if (row[field] !== undefined && !Array.isArray(row[field])) throw new Error('工作站返回了无效的设置列表。');
+    if (row[field] !== undefined && !Array.isArray(row[field])) throw new Error('主机返回了无效的设置列表。');
   }
   const { bundleVersion, bundlePreviousVersion } = row;
   if (bundleVersion !== undefined && (typeof bundleVersion !== 'string' || !bundleVersion.trim())) {
-    throw new Error('工作站返回了无效的版本号。');
+    throw new Error('主机返回了无效的版本号。');
   }
   if (bundlePreviousVersion !== undefined) {
     if (!bundleVersion || (bundlePreviousVersion !== null && (typeof bundlePreviousVersion !== 'string' || !bundlePreviousVersion.trim()))) {
-      throw new Error('工作站返回了无效的上一版版本号。');
+      throw new Error('主机返回了无效的上一版版本号。');
     }
   }
   const harnessCatalogs = readHarnessCatalogs(row.harnessCatalogs);
   const piAuthorizations = readPiAuthorizations(row.piAuthorizations);
   if (!lists.some(field => Object.hasOwn(row, field)) && !harnessCatalogs && !piAuthorizations && !row.issues && !row.version && !bundleVersion) {
-    throw new Error('工作站未返回设置数据。');
+    throw new Error('主机未返回设置数据。');
   }
-  if (row.canAddCells !== undefined && typeof row.canAddCells !== 'boolean') throw new Error('工作站返回了无效的新增 Cell 权限。');
+  if (row.canAddCells !== undefined && typeof row.canAddCells !== 'boolean') throw new Error('主机返回了无效的添加 AIHub 权限。');
   return { ...row as SettingsSnapshot, harnessCatalogs, piAuthorizations };
 }
 
 function cellAddFailure(status: number) {
-  if (status === 401) return '工作站登录已失效，请重新登录后重试。';
-  if (status === 403) return '当前登录没有新增 Cell 的权限。';
-  if (status === 404 || status === 405 || status === 501) return '当前工作站不支持新增 Cell。';
-  if (status === 400 || status === 422) return '工作站拒绝了此配置，请检查 Cell ID、AIHub 地址和密钥。';
-  if (status === 409) return '工作站报告 Cell 配置冲突或无法确认写入，请刷新 Cell 列表后核对。';
-  return '工作站暂时无法确认新增 Cell，请刷新 Cell 列表后核对。';
+  if (status === 401) return '主机登录已失效，请重新登录后重试。';
+  if (status === 403) return '当前账号无权添加 AIHub。';
+  if (status === 404 || status === 405 || status === 501) return '当前主机不支持添加 AIHub。';
+  if (status === 400 || status === 422) return '主机拒绝了此配置，请检查 AIHub ID、地址和密钥。';
+  if (status === 409) return 'AIHub 配置冲突或无法确认写入，请刷新列表核对。';
+  return '无法确认是否已添加 AIHub，请刷新列表核对。';
 }
 
 async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<SettingsCell> {
@@ -116,12 +122,12 @@ async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<Setti
     result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-add', id, server, apiKey }, cellAddFailure);
   } catch (error) {
     if (error instanceof SettingsHttpError && error.status >= 400) throw error;
-    throw new Error(error instanceof SettingsHttpError ? '无法确认新增 Cell，请刷新 Cell 列表后核对。' :
-      '无法连接工作站以确认新增 Cell，请刷新 Cell 列表后核对。');
+    throw new Error(error instanceof SettingsHttpError ? '无法确认是否已添加 AIHub，请刷新列表核对。' :
+      '无法连接主机，请稍后刷新列表核对是否已添加。');
   }
   const cell = result.cell as SettingsCell | undefined;
   if (result.kind !== 'cell-add' || cell?.id !== id || typeof cell.name !== 'string' || !cell.name) {
-    throw new Error('无法确认新增 Cell，请刷新 Cell 列表后核对。');
+    throw new Error('无法确认是否已添加 AIHub，请刷新列表核对。');
   }
   // Keep only the public projection, even if the receipt contains extra fields.
   const { name, state, server: address, description, configPath, workspaces, machineId, running, pending, limit,
@@ -133,12 +139,12 @@ async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<Setti
 const rotateStatuses = new Set<unknown>(['pending-drain', 'applied', 'unchanged', 'saved', 'overridden'] satisfies SettingsRotateStatus[]);
 
 function rotateFailure(error: SettingsHttpError, apiKey: string) {
-  if (error.status === 401) return '工作站登录已失效，请重新登录后重试。';
-  if (error.status === 503) return '工作站的 pf daemon 未运行，无法校验新 Token，未做任何更改。';
+  if (error.status === 401) return new Error('主机登录已失效，请重新登录后重试。');
+  if (error.status === 503) return new Error('Polyforge 服务未运行，无法校验新 Token，未做更改。');
   // pf never echoes the key; a reply that does is not shown.
   const text = error.message.includes(apiKey) ? '' : error.message;
-  if (error.status === 409) return text ? `pf 未接受新 Token：${text}` : 'pf 未接受新 Token。';
-  return text || `工作站请求失败（HTTP ${error.status}）。`;
+  if (error.status === 409) return new DetailedError('新 Token 未通过校验，未做更改。', text);
+  return new Error(text || `主机请求失败（HTTP ${error.status}）。`);
 }
 
 /** pf cell rotate-key verifies the key against the Cell's Hub before writing it (polyforge#289). */
@@ -147,10 +153,10 @@ async function rotateCellKey({ id, apiKey }: { id: string; apiKey: string }): Pr
   try {
     result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-rotate-key', id, apiKey });
   } catch (error) {
-    throw new Error(error instanceof SettingsHttpError ? rotateFailure(error, apiKey) : '无法连接工作站以确认 Token 是否已更换，请刷新 Cell 列表后核对。');
+    throw error instanceof SettingsHttpError ? rotateFailure(error, apiKey) : new Error('无法连接主机，请稍后刷新列表核对 Token 是否已更换。');
   }
   if (result.kind !== 'cell-rotate-key' || result.id !== id || !rotateStatuses.has(result.status)) {
-    throw new Error('无法确认 Token 是否已更换，请刷新 Cell 列表后核对。');
+    throw new Error('无法确认 Token 是否已更换，请刷新列表核对。');
   }
   const detail = typeof result.detail === 'string' && !result.detail.includes(apiKey) ? result.detail.slice(0, 500) : '';
   return { status: result.status as SettingsRotateStatus, ...(detail ? { detail } : {}) };
@@ -162,11 +168,11 @@ async function removeCell({ id }: { id: string }): Promise<void> {
   try {
     result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-remove', id });
   } catch (error) {
-    if (!(error instanceof SettingsHttpError)) throw new Error('无法连接工作站以确认 Cell 是否已移除，请刷新 Cell 列表后核对。');
-    if (error.status === 401) throw new Error('工作站登录已失效，请重新登录后重试。');
-    throw new Error(error.source === 'pf' ? `pf 拒绝移除：${error.message}` : error.message);
+    if (!(error instanceof SettingsHttpError)) throw new Error('无法连接主机，请稍后刷新列表核对 AIHub 是否已移除。');
+    if (error.status === 401) throw new Error('主机登录已失效，请重新登录后重试。');
+    throw error.source === 'pf' ? new DetailedError('无法移除 AIHub，未做更改。', error.message) : new Error(error.message);
   }
-  if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 Cell 是否已移除，请刷新 Cell 列表后核对。');
+  if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 AIHub 是否已移除，请刷新列表核对。');
 }
 
 async function validateWorkflow(): Promise<SettingsValidation> {
@@ -175,7 +181,7 @@ async function validateWorkflow(): Promise<SettingsValidation> {
       !result.lanes.every(lane => lane && typeof lane.name === 'string' && typeof lane.ok === 'boolean' &&
         Array.isArray(lane.errors) && lane.errors.every((error: { code?: unknown }) => typeof error?.code === 'string')) ||
       result.ok !== result.lanes.every(lane => lane.ok)) {
-    throw new Error('工作站未返回有效的 Workflow 校验报告。');
+    throw new Error('主机未返回有效的工作流校验报告。');
   }
   return result as SettingsValidation;
 }
@@ -184,12 +190,26 @@ async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsC
   const { current, latest, previous, kind, upgradable } = await request('/api/settings/components', signal);
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
       (previous !== undefined && previous !== null && typeof previous !== 'string')) {
-    throw new Error('工作站未返回有效的组件版本。');
+    throw new Error('主机未返回有效的组件版本。');
   }
   const versions = { current, latest, previous };
   if (kind === undefined) return versions;
   if (kind === 'bundle' && typeof upgradable === 'boolean') return { ...versions, kind, upgradable };
-  throw new Error('工作站未返回有效的组件更新状态。');
+  throw new Error('主机未返回有效的组件更新状态。');
+}
+
+const terminalsPath = '/api/workstation/terminals';
+
+/** The terminals running on this page's workstation, every login's: an update closes them. */
+export async function runningTerminals(): Promise<number> {
+  const { running } = await request(terminalsPath);
+  if (typeof running !== 'number' || !Number.isSafeInteger(running) || running < 0) throw new Error('主机未返回有效的终端数量。');
+  return running;
+}
+
+/** Closes every terminal on this page's workstation, once its user confirmed an update; resolves when they are gone. */
+export async function closeTerminals(): Promise<void> {
+  await request(terminalsPath, undefined, 'DELETE');
 }
 
 const sessionDefaultsPath = '/api/settings/session-defaults';
@@ -215,7 +235,7 @@ function sessionDefaultsFrom(value: unknown): SettingsHarnessDefaults[] {
       });
   };
   if (!Array.isArray(value) || value.length !== 2 || !value.every(validRow) || value[0].harness === value[1].harness) {
-    throw new Error('工作站未返回有效的会话默认值。');
+    throw new Error('主机未返回有效的会话默认值。');
   }
   return value;
 }
@@ -306,7 +326,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     readSettings(controller.signal).then(snapshot => finish(() => setLoad({ scope: generation, revision, snapshot })), error => finish(() => {
       setLoad(previous => ({ scope: generation, revision, snapshot: previous?.scope === generation ? previous.snapshot : undefined,
         status: error instanceof SettingsHttpError ? error.status : undefined,
-        error: error instanceof Error ? error.message : '当前无法读取工作站设置。' }));
+        error: error instanceof Error ? error.message : '当前无法读取主机设置。' }));
     }));
     return () => controller.abort();
   }, [generation, active, revision, refresh]);
@@ -333,7 +353,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   const onSetCellLimit: SettingsViewProps['onSetCellLimit'] = current?.snapshot?.canWriteCells ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-limit', ...input });
     const cell = result.cell as SettingsCell | undefined;
-    if (result.kind !== 'cell-limit' || cell?.id !== input.id || cell.limit !== input.limit) throw new Error('无法确认 Cell 写入结果。');
+    if (result.kind !== 'cell-limit' || cell?.id !== input.id || cell.limit !== input.limit) throw new Error('无法确认 AIHub 写入结果。');
     // The limit receipt carries no timeouts; keep the ones already read.
     update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === cell.id ? { ...row, ...cell } : row) }));
   } : undefined;
@@ -343,7 +363,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     const value = result.value;
     if (result.kind !== 'cell-timeout' || result.id !== input.id || result.key !== input.key ||
         (value !== null && typeof value !== 'string') || (value === null) !== (input.value === null)) {
-      throw new Error('无法确认 Cell 超时设置写入结果。');
+      throw new Error('无法确认 AIHub 超时设置写入结果。');
     }
     update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === input.id ? { ...row, [field]: value } : row) }));
   } : undefined;

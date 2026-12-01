@@ -1,4 +1,4 @@
-// carries: v0.3.0/client/src/renderer/SessionView.tsx, v0.3.0/client/src/renderer/SessionTools.tsx, v0.3.0/client/src/renderer/session-tools.css, v0.3.0/client/src/renderer/session-view.css, v0.3.0/client/src/shared/contract.ts, v0.3.0/client/src/shared/wire.ts, v0.3.0/client/src/shared/pi-web.ts, v0.3.0/client/src/shared/workstation.ts
+// carries: v0.3.0/client/src/renderer/SessionView.tsx, v0.3.0/client/src/renderer/SessionTools.tsx, v0.3.0/client/src/renderer/session-tools.css, v0.3.0/client/src/renderer/session-view.css, v0.3.0/client/src/shared/contract.ts, v0.3.0/client/src/shared/wire.ts, v0.3.0/client/src/shared/pi-web.ts, v0.3.0/client/src/shared/workstation.ts, v0.3.0/client/src/shared/page-stream.ts
 import { expect, test } from '@playwright/test';
 import { agentEvent } from '../src/shared/wire.ts';
 
@@ -10,6 +10,41 @@ declare global {
 }
 
 const content = (text: string) => ({ content: [{ type: 'text', text }] });
+/**
+ * In the page: a fake of the page's event stream (GET /api/stream) whose watch answers with seed-pi's running
+ * `connected`; `testToolStream.emit` writes seed-pi's events on the watch's channel, `disconnect` ends the stream.
+ */
+function fakePageStream() {
+  const originalFetch = window.fetch.bind(window);
+  const encoder = new TextEncoder();
+  let serial = 0;
+  let channel = '';
+  window.fetch = (input, init) => {
+    const path = typeof input === 'string' ? new URL(input, location.href).pathname : '';
+    if (path === '/api/stream') {
+      const id = `tool-page-${++serial}`;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const write = (frames: object[]) => {
+            controller.enqueue(encoder.encode(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
+          };
+          window.testToolStream = { emit: frames => write(frames.map(event => ({ channel, event }))), disconnect: () => controller.close() };
+          write([{ type: 'stream', id }]);
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+    }
+    if (/^\/api\/stream\/tool-page-\d+\/(?:watch|close)$/.test(path)) {
+      if (path.endsWith('/watch')) {
+        channel = JSON.parse(String(init?.body)).channel;
+        window.testToolStream.emit([{ type: 'connected', sessionId: 'seed-pi', isStreaming: true }]);
+      }
+      return Promise.resolve(Response.json({ ok: true }));
+    }
+    return originalFetch(input, init);
+  };
+}
+
 const execution = (phase: 'start' | 'update' | 'end', id: string, name: string, fields: Record<string, unknown> = {}): Frame => ({
   type: `tool_execution_${phase}`, toolCallId: id, toolName: name, ...fields,
 });
@@ -48,29 +83,11 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
     } } });
   });
   await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running } }));
-  await page.addInitScript(() => {
-    const originalFetch = window.fetch.bind(window);
-    window.fetch = (input, init) => {
-      if (typeof input !== 'string' || !input.includes('/api/agent/seed-pi/events?')) return originalFetch(input, init);
-      const encoder = new TextEncoder();
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          const emit = (frames: Frame[]) => {
-            controller.enqueue(encoder.encode(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
-          };
-          window.testToolStream = { emit, disconnect: () => controller.close() };
-          emit([{ type: 'connected', sessionId: 'seed-pi', isStreaming: true }]);
-        },
-      });
-      return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
-    };
-  });
+  await page.addInitScript(fakePageStream);
   const emit = (...frames: Frame[]) => page.evaluate(events => window.testToolStream.emit(events), frames);
   async function connect() {
-    await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-    await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-    await page.getByLabel('认证').selectOption('cookie');
-    await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
   }
   await page.goto('/');
@@ -135,14 +152,17 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await emit({ type: 'agent_settled' }, { type: 'prompt_done' });
   await expect(write).toHaveAttribute('data-state', 'unknown');
   await expect(page.getByText('空闲', { exact: true })).toBeVisible();
+  // The older page loads by itself once its sentinel is in reach; the history refreshes by a pull past the top.
   const loadOlder = page.getByRole('button', { name: '加载更早记录' });
-  const refresh = page.getByRole('button', { name: '刷新历史' });
-  await expect(loadOlder).toBeVisible();
-  await expect(cards).toHaveCount(4);
-  await expect(read.locator('pre')).toHaveText(literal);
-  await loadOlder.click();
   await expect(cards).toHaveCount(5);
-  await refresh.click();
+  await expect(read.locator('pre')).toHaveText(literal);
+  const thread = page.getByRole('region', { name: '会话历史' });
+  await thread.evaluate(el => { el.scrollTop = 0; });
+  await thread.hover();
+  await page.waitForTimeout(350);
+  const reread = page.waitForResponse(response => /\/api\/sessions\/seed-pi\?/.test(response.url()));
+  await page.mouse.wheel(0, -120);
+  await reread;
   await expect(cards.filter({ hasText: 'older tool' })).toHaveAttribute('data-state', 'error');
   await expect(read).toHaveCount(1);
   await expect(loadOlder).toHaveCount(0);
@@ -164,8 +184,10 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await expect(page.getByText('Claude 历史回答', { exact: true })).toBeVisible();
   await expect(cards).toHaveCount(0);
 
+  // The page above loads by itself as well: the stored tools of both pages.
   async function expectStoredTools() {
-    await expect(cards).toHaveCount(3);
+    await expect(cards).toHaveCount(4);
+    await expect(loadOlder).toHaveCount(0);
     await expect(write).toHaveAttribute('data-state', 'unknown');
     await expect(read.first()).toHaveAttribute('data-state', 'success');
     await expect(read.last().locator('summary')).toContainText('new turn');
@@ -176,12 +198,10 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   const openPi = navigation.getByRole('button', { name: 'Pi 历史' });
   await openPi.click();
   await expectStoredTools();
+  // The browser login resumes on reload.
   await page.reload();
-  await connect();
   await openPi.click();
   await expectStoredTools();
-  await loadOlder.click();
-  await expect(cards).toHaveCount(4);
   await expect(read).toHaveCount(2);
 });
 
@@ -231,28 +251,10 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   } } }));
   let running = true;
   await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running } }));
-  await page.addInitScript(() => {
-    const originalFetch = window.fetch.bind(window);
-    window.fetch = (input, init) => {
-      if (typeof input !== 'string' || !input.includes('/api/agent/seed-pi/events?')) return originalFetch(input, init);
-      const encoder = new TextEncoder();
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          const emit = (frames: Frame[]) => {
-            controller.enqueue(encoder.encode(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
-          };
-          window.testToolStream = { emit, disconnect: () => controller.close() };
-          emit([{ type: 'connected', sessionId: 'seed-pi', isStreaming: true }]);
-        },
-      });
-      return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
-    };
-  });
+  await page.addInitScript(fakePageStream);
   await page.goto('/');
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('认证').selectOption('cookie');
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await expect(page.getByText('实时事件已连接', { exact: false })).toBeVisible();
@@ -275,7 +277,9 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   const diff = edit.getByLabel('文件变更');
   await expect(diff.locator('[data-change="add"]')).toHaveText('+new line');
   await expect(diff.locator('[data-change="remove"]')).toHaveText('-old line');
-  await expect(diff.locator('[data-change="meta"]')).toHaveText(['--- notes.md', '+++ notes.md']);
+  // The card names its one file, so its diff starts at the hunk; a multi-file patch keeps each file's headers.
+  await expect(diff.locator('[data-change="meta"]')).toHaveCount(0);
+  await expect(diff.locator('[data-change="hunk"]')).toHaveText('@@ -1,2 +1,2 @@');
   await expect(edit.getByLabel('调用参数')).toHaveCount(0);
   const write = tools.locator('details[data-kind="edit"]').filter({ hasText: 'new.md' });
   await expect(write.locator('summary')).toContainText('写入文件 · new.md');

@@ -215,7 +215,7 @@ test('a Pair outside the scope is 403, an unregistered workspace 404, malformed 
     `/api/memory/mem_first?profile=cell-2&project=web&${inB}`, '/api/memory?profile=cell-3&project=docs']) {
     const res = await f.raw(path);
     assert.equal(res.status, 403, path);
-    assert.equal(res.body.error, '此 Cell 项目不在当前工作空间范围内。');
+    assert.equal(res.body.error, '该 AIHub · 项目不属于此工作空间。');
   }
   assert.deepEqual(await f.raw('/api/memory?profile=cell-1&project=polyforge&workspace=/elsewhere'), { status: 404, body: { error: unregistered } });
   for (const path of ['/api/memory', '/api/memory?project=polyforge', '/api/memory?profile=cell-1',
@@ -232,7 +232,7 @@ test('a Pair outside the scope is 403, an unregistered workspace 404, malformed 
 test('an unreadable scope degrades the list and refuses the detail without calling pf', async t => {
   const f = await routeFixture(t, false);
   assert.deepEqual((await f.raw('/api/memory?profile=cell-1&project=polyforge')).body,
-    { pair: null, pairs: [], items: [], unavailable: '当前无法读取工作空间的 Cell 配置。' });
+    { pair: null, pairs: [], items: [], unavailable: '无法读取工作空间的 AIHub 配置。' });
   assert.equal((await f.raw('/api/memory/mem_first?profile=cell-1&project=polyforge')).status, 503);
   await f.replies({ recall: { kind: 'exit' } });
   assert.deepEqual(await f.calls(), []);
@@ -242,7 +242,7 @@ test('an unreadable recall is reported with the Pair, and a logout during the re
   const f = await routeFixture(t);
   await f.replies({ recall: { kind: 'exit' } });
   assert.deepEqual((await f.raw('/api/memory?profile=cell-1&project=polyforge')).body,
-    { pair: f.pairs[0], pairs: f.pairs, items: [], unavailable: '当前无法读取项目记忆。' });
+    { pair: f.pairs[0], pairs: f.pairs, items: [], unavailable: '无法读取项目记忆。' });
   await f.replies({ recall: { kind: 'wait', release: 'release-recall', body: { items: [row] } } });
   const pending = f.raw('/api/memory?profile=cell-1&project=polyforge');
   const deadline = Date.now() + 4000;

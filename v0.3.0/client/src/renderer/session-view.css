@@ -2,6 +2,9 @@ main.session-view {
   /* Colours come from the document tokens (style.css :root / [data-theme='dark']). */
   /* Shell preferences: data-chat-width on <html> and --pf-chat-font-size. */
   --session-chat-width: 100%;
+  /* The message column: the transcript's inline padding inside the chat width; the dock below uses the same column. */
+  --session-gutter: 14px;
+  --session-rail-width: 13px;
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -33,7 +36,6 @@ main.session-view {
   border-color: transparent;
   background: var(--blue);
   color: var(--surface);
-  font-weight: 400;
 }
 
 .session-view .primary:not(:disabled):hover {
@@ -80,11 +82,16 @@ main.session-view {
   width: 100%;
   max-width: var(--session-chat-width);
   margin-inline: auto;
-  padding: 12px 14px;
+  padding: 12px var(--session-gutter);
+}
+
+/* The next page loads as it comes near (SessionView's IntersectionObserver); the button stays for keyboard use. */
+.session-transcript > .session-older {
+  justify-self: center;
 }
 
 .session-turn-rail {
-  flex: 0 0 13px;
+  flex: 0 0 var(--session-rail-width);
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -144,6 +151,11 @@ main.session-view {
   gap: 2px;
 }
 
+.session-message[data-role='assistant'] {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
 .session-avatar {
   display: grid;
   place-items: center;
@@ -185,12 +197,26 @@ main.session-view {
   outline: none;
 }
 
+/* The harness name (design panes.js <strong>, 14px/700), then the reply's model in the line's lighter type. */
 .session-message-body > h2 {
   margin-bottom: 3px;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 700;
 }
 
+.session-model-name {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.session-message[data-editing] .session-message-body {
+  outline: 2px solid var(--blue);
+  background: var(--blue-bg);
+}
+
+/* The design's user message actions (index.html .user-message-actions): 复制 · 从此处编辑 · 新会话 · time, always shown.
+   A reply keeps pi-web's 复制, shown on hover or focus (always on touch). */
 .session-message-actions {
   display: flex;
   align-items: center;
@@ -201,12 +227,49 @@ main.session-view {
   font-size: 11px;
 }
 
+.session-message[data-role='assistant'] > .session-message-actions {
+  flex: 1 0 100%;
+  justify-content: flex-start;
+  padding-inline-start: 34px;
+}
+
+.session-message[data-role='assistant'] > .session-message-actions > time {
+  margin-inline-start: auto;
+}
+
+.session-message-actions > time {
+  white-space: nowrap;
+}
+
 .session-message-actions .session-plain {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  min-height: 24px;
   padding: 2px;
+  border-radius: 8px;
+  color: inherit;
   font-size: inherit;
+  transition: opacity .12s, color .12s;
+}
+
+.session-message[data-role='assistant'] .session-message-actions .session-plain {
+  opacity: 0;
+}
+
+.session-message[data-role='assistant']:is(:hover, :focus-within) .session-message-actions .session-plain,
+.session-message-actions .session-plain:is([data-active], [data-copied]) {
+  opacity: 1;
+}
+
+.session-message-actions .session-plain:is(:not(:disabled):hover, [data-active], [data-copied]) {
+  color: var(--blue);
+}
+
+@media (hover: none) {
+  .session-message[data-role='assistant'] .session-message-actions .session-plain {
+    opacity: 1;
+  }
 }
 
 .session-message-actions .session-icon {
@@ -283,6 +346,7 @@ main.session-view {
   background: var(--hover);
   color: var(--dim);
   font-size: 11px;
+  font-weight: 620;
   white-space: nowrap;
 }
 
@@ -319,120 +383,123 @@ main.session-view {
   color: var(--red);
 }
 
-.session-message-text,
-.session-markdown-raw {
+.session-message-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.session-markdown {
-  overflow-wrap: anywhere;
-}
-
-.session-markdown > * {
-  margin: 0;
-}
-
-.session-markdown > * + *,
-.session-markdown li > p + p {
-  margin-block-start: .65em;
-}
-
-.session-markdown p {
-  white-space: pre-line;
-}
-
-.session-markdown :is(h1, h2, h3, h4, h5, h6) {
-  font-size: 1.1em;
-  font-weight: 650;
-}
-
-.session-markdown :is(ul, ol) {
-  padding-inline-start: 1.8em;
-}
-
-.session-markdown li > :is(ul, ol) {
-  margin-block: .2em;
-}
-
-.session-markdown blockquote {
-  margin-inline: 0;
-  padding-inline-start: .7em;
-  border-inline-start: 2px solid var(--line);
-}
-
-.session-markdown a {
-  color: var(--blue);
-  text-decoration: underline;
-}
-
-.session-markdown code,
-.session-markdown-raw {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: .9em;
-}
-
-.session-markdown :not(pre) > code {
-  padding: .1em .3em;
-  border-radius: 3px;
-  background: var(--sub);
-}
-
-.session-markdown pre,
-.session-markdown-raw,
-.session-markdown-table {
-  max-inline-size: 100%;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-}
-
-.session-markdown pre,
-.session-markdown-raw {
-  padding: 7px 9px;
-  background: var(--sub);
-}
-
-.session-markdown-raw {
-  max-block-size: 420px;
-  margin: 0;
-}
-
-.session-markdown pre {
-  white-space: pre;
-  overflow-wrap: normal;
-}
-
-.session-markdown-table table {
-  min-inline-size: 100%;
-  border-collapse: collapse;
-}
-
-.session-markdown-table :is(th, td) {
-  padding: 4px 8px;
-  border-block-end: 1px solid var(--line);
-  border-inline-end: 1px solid var(--line);
-  overflow-wrap: normal;
-}
-
-.session-markdown-table th {
-  background: var(--sub);
-  text-align: start;
-}
-
-.session-markdown-table :is(th, td):last-child {
-  border-inline-end: 0;
-}
-
-.session-markdown-table tbody tr:last-child td {
-  border-block-end: 0;
-}
+/* Markdown in a reply: session-markdown.css, with SafeSessionMarkdown. */
 
 .session-tools {
   display: grid;
   width: 100%;
   min-width: 0;
   gap: 9px;
+}
+
+/* A new turn: the user message after a reply or the turn's activity sits apart by the design's thread gap (16px). */
+.session-tools > :not(.session-message[data-role='user']) + :is(.session-message[data-role='user'], .session-notice-row) {
+  margin-block-start: 16px;
+}
+
+/* Tool rows line up with the reply text, right of the avatar (24px + 10px gap; design --chat-tool-indent). */
+:is(.session-tools, .session-process-body) > :is(.session-tool, .session-tool-group, .session-notice-row) {
+  margin-inline-start: 34px;
+}
+
+/* Background work that ended and woke the agent: the line a turn of its own starts with. */
+.session-notice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.session-notice-row .session-icon {
+  width: 13px;
+  height: 13px;
+  margin-block-start: 2px;
+}
+
+/* While a turn runs with nothing streaming and no tool running: a line that it is at work (design: undefined; plan §P1-4). */
+.session-working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.session-working-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.session-working-dots > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: session-working-pulse 1.2s ease-in-out infinite;
+}
+
+.session-working-dots > i:nth-child(2) { animation-delay: .2s; }
+.session-working-dots > i:nth-child(3) { animation-delay: .4s; }
+
+@keyframes session-working-pulse {
+  0%, 80%, 100% { opacity: .25; }
+  40% { opacity: 1; }
+}
+
+/* A finished turn's process folds under one line (pi-web ProcessDetailsGroup); its rows keep the transcript's layout. */
+.session-process,
+.session-process-body {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+
+.session-view .session-process-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+  min-height: 24px;
+  margin-inline-start: 28px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: start;
+}
+
+.session-view .session-process-toggle:not(:disabled):hover {
+  color: var(--text);
+}
+
+.session-process-toggle > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform .15s;
+}
+
+.session-process-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.session-process-toggle > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .session-tool {
@@ -447,14 +514,20 @@ main.session-view {
   margin-block-start: -3px;
 }
 
+/* The header is a --sub band over the card (the design's dialog head colour), 10% shorter than the design's 42px. */
 .session-tool > summary {
   display: flex;
   align-items: center;
   gap: 7px;
-  min-height: 42px;
-  padding: 6px 9px;
+  min-height: 38px;
+  padding: 4px 9px;
   border-radius: 6px;
+  background: var(--sub);
   list-style: none;
+}
+
+.session-tool:not([data-inline])[open] > summary {
+  border-radius: 6px 6px 0 0;
 }
 
 .session-tool > summary::-webkit-details-marker {
@@ -505,6 +578,7 @@ main.session-view {
   background: var(--hover);
   color: var(--dim);
   font-size: 11px;
+  font-weight: 620;
   line-height: 17px;
   white-space: nowrap;
 }
@@ -512,6 +586,19 @@ main.session-view {
 .session-tool[data-state='running'] .session-tool-status {
   background: var(--blue-bg);
   color: var(--blue);
+}
+
+/* A running call's pill pulses a dot. */
+.session-tool[data-state='running'] .session-tool-status::before {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+  content: '';
+  animation: session-working-pulse 1.2s ease-in-out infinite;
 }
 
 .session-tool[data-state='success'] .session-tool-status {
@@ -530,7 +617,6 @@ main.session-view {
 }
 
 .session-tool[data-inline] {
-  margin-inline-start: 34px;
   border-radius: 4px;
   background: var(--sub);
   font-size: 14px;
@@ -538,8 +624,8 @@ main.session-view {
 
 .session-tool[data-inline] > summary {
   gap: 5px;
-  min-height: 34px;
-  padding: 5px 8px;
+  min-height: 31px;
+  padding: 4px 8px;
   border-radius: 3px;
 }
 
@@ -609,16 +695,29 @@ main.session-view {
   flex-direction: column;
   min-width: 0;
   max-height: 60dvh;
-  padding: 4px 12px 10px;
+  padding: 0 0 10px;
   overflow: auto;
+}
+
+/* The dock sits under the thread, so beside the turn rail it leaves the rail's width free: both center the same column. */
+.session-view[data-rail] .session-dock {
+  padding-inline-end: var(--session-rail-width);
+}
+
+/* The rule above the composer, the notices, the meta row and the composer share the message column. */
+.session-dock-column {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: calc(min(100%, var(--session-chat-width)) - 2 * var(--session-gutter));
+  margin-inline: auto;
+  padding-top: 4px;
   border-top: 1px solid var(--line);
 }
 
-.session-dock > * {
+.session-dock-column > * {
   box-sizing: border-box;
   width: 100%;
-  max-width: var(--session-chat-width);
-  margin-inline: auto;
 }
 
 .session-notices {
@@ -635,6 +734,14 @@ main.session-view {
 
 .session-notices:empty {
   display: none;
+}
+
+/* A notice with its own action (已核对, 取消编辑). */
+.session-notice-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
 }
 
 /* Ongoing states above the composer; one-off receipts are toasts (ui/toast). */
@@ -679,7 +786,7 @@ main.session-view {
 }
 
 .session-queue strong {
-  font-weight: 500;
+  font-weight: 700;
 }
 
 .session-queue p {
@@ -740,6 +847,7 @@ main.session-view {
   background: var(--hover);
   color: var(--dim);
   font-size: 11px;
+  font-weight: 620;
   line-height: 17px;
   white-space: nowrap;
 }
@@ -762,6 +870,7 @@ main.session-view {
   background: transparent;
   color: var(--muted);
   font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -772,13 +881,6 @@ main.session-view {
 
 .session-meta .session-plain {
   min-height: 25px;
-}
-
-.session-utility {
-  display: inline-grid;
-  place-items: center;
-  width: 25px;
-  padding: 0;
 }
 
 .session-meta .session-stop {
@@ -793,11 +895,6 @@ main.session-view {
 .session-meta .session-stop .session-icon {
   width: 15px;
   height: 15px;
-}
-
-.session-utility .session-icon {
-  width: 13px;
-  height: 13px;
 }
 
 .session-summary {
@@ -935,6 +1032,7 @@ main.session-view {
   background: transparent;
   color: var(--blue);
   font-size: inherit;
+  font-weight: 600;
   text-decoration: underline;
 }
 
@@ -1070,7 +1168,9 @@ main.session-view {
 /* The usage detail opens centred over the window, like the design's dialog. */
 .session-context-detail {
   box-sizing: border-box;
-  width: min(340px, calc(100vw - 32px));
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--desktop-dialog-radius);
@@ -1097,6 +1197,124 @@ main.session-view {
 
 .session-context-detail strong {
   font-variant-numeric: tabular-nums;
+}
+
+.session-context-detail .session-context-subtitle {
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.session-context-total {
+  margin-top: 10px;
+}
+
+.session-context-total p {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.session-context-total p span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Used share of the window; the dashed mark is the auto-compaction threshold. */
+.session-context-bar {
+  position: relative;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--blue) var(--context-used, 0%), var(--line) 0);
+}
+
+.session-context-bar i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: var(--context-mark);
+  border-left: 1px dashed var(--text);
+  opacity: .7;
+}
+
+.session-context-detail .session-context-compact {
+  margin-top: 8px;
+}
+
+.session-context-section {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+}
+
+.session-context-section h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.session-context-categories {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 3px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.session-context-categories li {
+  display: contents;
+}
+
+.session-context-categories li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-context-categories li span + span {
+  text-align: end;
+}
+
+.session-context-categories li span:last-child {
+  color: var(--muted);
+}
+
+.session-context-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 16px;
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.session-context-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Derived rows span both columns. */
+.session-context-totals .session-context-wide {
+  grid-column: 1 / -1;
+}
+
+.session-context-totals dt {
+  color: var(--muted);
+}
+
+.session-context-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-context-detail .session-context-note {
+  color: var(--muted);
 }
 
 .session-actions > button {
@@ -1132,6 +1350,7 @@ main.session-view {
   min-height: 30px;
   padding: 4px 8px;
   border-radius: 7px;
+  font-weight: 650;
   white-space: nowrap;
 }
 
@@ -1207,8 +1426,11 @@ main.session-view {
   overflow-wrap: anywhere;
 }
 
+/* The design's .btn: 600, r8. */
 .session-dialog-content .session-actions > button {
   min-height: 28px;
+  border-radius: 8px;
+  font-weight: 600;
 }
 
 .session-dialog-content p[role='alert'] {
@@ -1233,23 +1455,31 @@ main.session-view {
 }
 
 @media (max-width: 700px) {
-  .session-turn-rail {
-    flex-basis: 16px;
+  main.session-view {
+    --session-gutter: 10px;
+    --session-rail-width: 16px;
   }
 
   .session-turn-rail button {
     min-height: 34px;
   }
 
-  .session-transcript {
-    padding-inline: 10px;
-  }
-
-  .session-dock {
-    padding-inline: 8px;
+  .session-tools > :not(.session-message[data-role='user']) + :is(.session-message[data-role='user'], .session-notice-row) {
+    margin-block-start: 12px;
   }
 
   .session-dialog-content .session-actions button {
     min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-process-toggle > svg {
+    transition: none;
+  }
+
+  :is(.session-working-dots > i, .session-tool[data-state='running'] .session-tool-status::before) {
+    animation: none;
+    opacity: 1;
   }
 }

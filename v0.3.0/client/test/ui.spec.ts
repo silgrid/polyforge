@@ -102,8 +102,8 @@ test('ConfirmDialog starts on cancel, confirms, and ignores Esc while busy', asy
   await expect(page.getByRole('status')).toHaveText('已重置');
   expect(await events(page)).toEqual(['confirm:cancel', 'confirm:ok']);
 
-  await page.getByRole('button', { name: '移除 Cell' }).click();
-  const remove = page.getByRole('dialog', { name: '移除 Cell lab？' });
+  await page.getByRole('button', { name: '移除 AIHub' }).click();
+  const remove = page.getByRole('dialog', { name: '移除 AIHub lab？' });
   const action = remove.getByRole('button', { name: '确认移除' });
   await expect(action).toHaveAttribute('data-kind', 'danger');
   expect(await action.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(156, 51, 65)');
@@ -113,7 +113,7 @@ test('ConfirmDialog starts on cancel, confirms, and ignores Esc while busy', asy
   await page.keyboard.press('Escape');
   await expect(remove).toBeVisible();
   await expect(remove).toHaveCount(0);
-  await expect(page.getByRole('status')).toHaveText('已移除 Cell lab');
+  await expect(page.getByRole('status')).toHaveText('已移除 AIHub lab');
   expect(await events(page)).toEqual(['confirm:cancel', 'confirm:ok', 'confirm:ok']);
 });
 
@@ -132,7 +132,7 @@ test('a toast opens above an open dialog, and an error toast is an alert', async
 
   // A newer message replaces the shown one.
   await page.getByRole('button', { name: '触发错误' }).click();
-  await expect(page.getByRole('alert')).toHaveText('工作站拒绝了请求。');
+  await expect(page.getByRole('alert')).toHaveText('主机拒绝了请求。');
   await expect(page.locator('.desktop-toast')).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 3_000 });
 });

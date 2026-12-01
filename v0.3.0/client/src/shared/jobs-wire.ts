@@ -1,6 +1,6 @@
 import type {
   JobAnswerResult, JobCandidate, JobContext, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
-  JobQuestion, JobReplyReceipt, JobRow, Output,
+  JobQuestion, JobReplyReceipt, JobRow, Output, TaskRow,
 } from './contract.ts';
 import { record } from './wire.ts';
 
@@ -70,9 +70,9 @@ export function workflowSteps(detail: JobDetail): JobDetail['steps'] {
 export function jobList(data: Record<string, unknown>): Output<'jobs'> {
   const failure = [data.unavailable, data.error].find((value): value is string => words(value, 2_000));
   if (!Array.isArray(data.cards)) {
-    return { jobs: null, reason: failure ?? (data.pfPresent === false ? '工作站未安装 Polyforge。' : '工作站的 Polyforge 工单列表读取失败。') };
+    return { jobs: null, reason: failure ?? (data.pfPresent === false ? '主机未安装 Polyforge。' : '无法读取工单列表。') };
   }
-  if (data.pfPresent !== true) return { jobs: null, reason: '工作站的 Polyforge 工单列表读取失败。' };
+  if (data.pfPresent !== true) return { jobs: null, reason: '无法读取工单列表。' };
   const rows = new Map<string, JobRow | null>();
   let ignored = false;
   for (const value of data.cards) {
@@ -100,9 +100,44 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
     });
   }
   const jobs = [...rows.values()].filter(row => row !== null);
-  const notes = [failure, ignored ? '有工单的 Cell 或标识无法确认，已隐藏这些工单。' : undefined].filter(Boolean);
+  const notes = [failure, ignored ? '部分工单的 AIHub 或编号无法确认，已隐藏。' : undefined].filter(Boolean);
   if (!notes.length) return { jobs };
   return { jobs: jobs.length ? jobs : null, reason: notes.join(' ') };
+}
+
+/**
+ * `GET /api/polyforge/tasks` without a workspace: the tasks of every registered workspace's Cells. A row that does not
+ * name its Cell, or names a duplicate id, is hidden; `unavailable` names the Cells that could not be read.
+ */
+export function taskList(data: Record<string, unknown>): Output<'tasks'> {
+  const failure = [data.unavailable, data.error].find((value): value is string => words(value, 2_000));
+  if (!Array.isArray(data.tasks)) return { tasks: null, reason: failure ?? '无法读取任务列表。' };
+  const rows = new Map<string, TaskRow | null>();
+  let ignored = false;
+  for (const value of data.tasks) {
+    const { id, profile, project, status, goal, summary, model, startedAt, endedAt, wallMs } = record(value);
+    if (!line(id, 128) || !validProfile(profile) || !line(project, 128) || !line(status, 64) || typeof goal !== 'string') {
+      ignored = true;
+      continue;
+    }
+    const key = `${profile}/${id}`;
+    if (rows.has(key)) {
+      rows.set(key, null);
+      ignored = true;
+      continue;
+    }
+    rows.set(key, { id, profile, project, status, goal: goal.slice(0, 16_000),
+      ...(words(summary, 4096) ? { summary } : {}),
+      ...(line(model) ? { model } : {}),
+      ...(isoTime(startedAt) ? { startedAt } : {}),
+      ...(isoTime(endedAt) ? { endedAt } : {}),
+      ...(typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? { wallMs } : {}),
+    });
+  }
+  const tasks = [...rows.values()].filter(row => row !== null);
+  const notes = [failure, ignored ? '部分任务的 AIHub 或编号无法确认，已隐藏。' : undefined].filter(Boolean);
+  if (!notes.length) return { tasks };
+  return { tasks: tasks.length ? tasks : null, reason: notes.join(' ') };
 }
 
 /** `GET /api/polyforge/running`: a count, or null when the workstation reports it cannot read its jobs. */
@@ -211,6 +246,21 @@ export function jobAck(data: Record<string, unknown>): Extract<JobAnswerResult, 
 export function jobRefusal(data: Record<string, unknown>): string | undefined {
   const { error } = data;
   return data.ok === false && data.outcome === 'refused' && words(error, 2_000) ? error : undefined;
+}
+
+/** The longest reason a receipt repeats in its own sentence; longer text stays in 「详情」. */
+const shortReason = 40;
+
+/**
+ * The short Chinese reason a refusal message ends with, or undefined. The workstation words it last: the whole message
+ * (`已有工单答复正在处理…`), or after pf's code and English context on the last line (`DAEMON-409: …: 当前 Cell 禁用了运行。`,
+ * `<context>\nCORE-403: 当前身份无权恢复工单。`). English-only or long text carries none.
+ */
+export function refusalReason(message: string): string | undefined {
+  const last = message.trim().split('\n').at(-1) ?? '';
+  const cut = last.lastIndexOf(': ');
+  const reason = (cut < 0 ? last : last.slice(cut + 2)).trim();
+  return /\p{Script=Han}/u.test(reason) && [...reason].length <= shortReason ? reason : undefined;
 }
 
 /** One dispatch of a work item's step agent, as `pf watch --transcript` indexes them (polyforge#287). */

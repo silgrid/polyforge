@@ -1,6 +1,7 @@
-# Linux workstation: the image of the Mac seed (workstation/kiri/Containerfile,
+# Linux host: the image of the Mac seed (workstation/kiri/Containerfile,
 # linux/amd64). install-workstation.sh copies this file next to its override
-# (published ports, --mount binds) and supplies the project name,
+# (published ports, the two host directories bound to /var/lib/polyforge/station
+# and /workspace, PF_STATION_WORKSPACE_HOST) and supplies the project name,
 # WORKSTATION_IMAGE, PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password.
 services:
   station:
@@ -13,9 +14,6 @@ services:
     environment:
       PF_STATION_ORIGIN: ${PF_STATION_ORIGIN:?Set PF_STATION_ORIGIN}
       PF_STATION_PASSWORD: ${PF_STATION_PASSWORD:?Set PF_STATION_PASSWORD}
-    volumes:
-      - state:/var/lib/polyforge/station
-      - workspace:/workspace
     healthcheck:
       # Ready once the bootstrap exposes the station on 30141: GET
       # /api/web-auth with the origin's Host answers 200 and enabled:true.
@@ -48,8 +46,7 @@ services:
       - caddy-data:/data
       - caddy-config:/config
 
+# The HTTPS front's CA: clients that trust it keep working across reinstalls.
 volumes:
-  state:
-  workspace:
   caddy-data:
   caddy-config:

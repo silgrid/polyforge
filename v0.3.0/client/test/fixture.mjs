@@ -14,7 +14,7 @@ const seeds = [
 const baseRows = structuredClone(seeds);
 
 // Workspaces (wave2 C): the workstation root, its registration, pf's mappings per Cell and the
-// directories the add dialog browses. `reset({ workspaces })` overrides any part of it.
+// directories on its disk the add dialog lists. `reset({ workspaces })` overrides any part of it.
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
   return {
@@ -22,15 +22,17 @@ function fixtureWorkspaces(options = {}) {
     unregistered: structuredClone(options.unregistered ?? []),
     cells: structuredClone(options.cells ?? [{ profile: 'default', state: 'serving', configHash: 'sha-1' }]),
     unavailable: options.unavailable,
-    // Plain directories under the root (registered paths are directories too).
+    // PF_STATION_WORKSPACE_HOST: where the root lives on the machine that runs the workstation (null: not named).
+    hostRoot: options.hostRoot ?? null,
+    // Plain directories under the root (registered paths and every ancestor are directories too).
     directories: new Set(options.directories ?? ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/readonly']),
     readonly: new Set(options.readonly ?? ['/fixture/readonly']),
-    // Directories that hold files: deleting them is refused like a non-empty directory.
-    nonEmpty: new Set(options.nonEmpty ?? []),
     // Project candidates per Cell; `{ reason }` answers candidates: null.
     candidates: options.candidates ?? { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] },
     // Projects that pass `pf projects get`.
     known: new Set(options.known ?? ['polyforge', 'sandbox', 'docs']),
+    // Cells whose mapping write pf refuses when a workspace is added (the add answers bindingErrors).
+    bindingFailures: options.bindingFailures ?? [],
     // The next N pf init runs fail with this text.
     initFailures: options.initFailures ?? 0,
     initError: options.initError ?? 'pf: init: open /fixture/x/AGENTS.md: permission denied',
@@ -43,7 +45,7 @@ export function createFixture({ tls, assets } = {}) {
   let rows, streams, calls, next, claude, reject, eventFailures, offline, losePrompt, loseAnswer;
   let job, jobQuestion, jobMode, harnesses, clientState, spaces, stationIssue, deleteRefusals;
   function reset(options = {}) {
-    for (const sockets of streams?.values() ?? []) for (const response of sockets) response.end();
+    for (const page of streams?.values() ?? []) page.response.end();
     eventFailures = 0;
     offline = false;
     streams = new Map();
@@ -59,6 +61,8 @@ export function createFixture({ tls, assets } = {}) {
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
     // Context usage the lease reports for seed-pi, and a native time on its first prompt.
     if (options.usage && rows.has('seed-pi')) rows.get('seed-pi').contextUsage = options.usage;
+    // The statistics that lease reports next to it, as `usageStats`.
+    if (options.usageStats && rows.has('seed-pi')) rows.get('seed-pi').usageStats = options.usageStats;
     if (options.timestamp && rows.has('seed-pi')) rows.get('seed-pi').context[0].timestamp = options.timestamp;
     next = 0;
     claude = options.claude ?? true;
@@ -91,7 +95,76 @@ export function createFixture({ tls, assets } = {}) {
     response.write('{"success":');
     setTimeout(() => response.destroy(), 25);
   }
-  const emit = (id, value) => { for (const socket of streams.get(id) ?? []) event(socket, value); };
+  // Page event streams (GET /api/stream), like the workstation's event-stream.ts: id → { response, channels }, a
+  // channel being { session } for a watch or { terminal } for a terminal. A session's events go to every channel watching it.
+  const watchers = id => [...streams.values()].flatMap(page => [...page.channels]
+    .filter(([, channel]) => channel.session === id).map(([name]) => ({ page, name })));
+  const emit = (id, value) => { for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value }); };
+  let pageSerial = 0;
+  function streamRoute(response, method, pathname, input) {
+    // Every page's terminals, as the workstation counts them and closes them all before an update.
+    if (pathname === '/api/workstation/terminals' && (method === 'GET' || method === 'DELETE')) {
+      const terminals = [...streams.values()].flatMap(page => [...page.channels]
+        .filter(([, channel]) => channel.terminal).map(([name]) => ({ page, name })));
+      if (method === 'GET') return json(response, { running: terminals.length }) ?? true;
+      for (const { page, name } of terminals) {
+        page.channels.delete(name);
+        event(page.response, { channel: name, event: { type: 'exit', code: null, reason: 'update' } });
+        event(page.response, { channel: name, end: true });
+      }
+      return json(response, { ok: true, closed: terminals.length }) ?? true;
+    }
+    if (pathname === '/api/stream' && method === 'GET') {
+      const id = `page-${++pageSerial}`;
+      streams.set(id, { response, channels: new Map() });
+      response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+      response.on('close', () => streams.delete(id));
+      event(response, { type: 'stream', id });
+      return true;
+    }
+    const [, id, action] = /^\/api\/stream\/([\w-]+)\/(watch|shell|close)$/.exec(pathname) ?? [];
+    if (!action || method !== 'POST') return false;
+    const page = streams.get(id);
+    if (!page) return json(response, { error: 'Event stream not found.' }, 404) ?? true;
+    const name = input?.channel;
+    const send = value => event(page.response, { channel: name, event: value });
+    const refuse = (status, error) => json(response, { error }, status) ?? true;
+    if (action === 'close') {
+      page.channels.delete(name);
+      return json(response, { ok: true }) ?? true;
+    }
+    if (action === 'watch') {
+      if (eventFailures > 0) {
+        eventFailures--;
+        return refuse(503, 'Fixture stream unavailable');
+      }
+      const row = rows.get(input?.session);
+      if (!row) return refuse(404, 'Session not found.');
+      if (page.channels.has(name)) return refuse(409, 'The channel is already open.');
+      if ([...page.channels.values()].filter(channel => channel.session).length >= 4) return refuse(429, 'An event stream watches at most 4 sessions.');
+      page.channels.set(name, { session: row.id });
+      send({ type: 'connected', sessionId: row.id, isStreaming: row.running });
+      if (row.dialog) send(row.dialog);
+      if (row.running) send({ type: 'message_start', message: assistant('流式') });
+      return json(response, { ok: true }) ?? true;
+    }
+    // A fake terminal: a prompt naming its directory (HOME, `~`, without a session; else the session's), then its
+    // input echoed. A stream runs at most 4.
+    const base64 = text => Buffer.from(text).toString('base64');
+    if (input?.type === 'open') {
+      const row = input.session === undefined ? undefined : rows.get(input.session);
+      if (input.session !== undefined && !row) return refuse(404, 'Session not found.');
+      if (page.channels.has(name)) return refuse(409, 'The channel is already open.');
+      if ([...page.channels.values()].filter(channel => channel.terminal).length >= 4) return refuse(429, '每个窗口最多运行 4 个终端。');
+      page.channels.set(name, { terminal: row?.id ?? 'home' });
+      send({ type: 'ready' });
+      send({ type: 'output', data: base64(`${row?.cwd ?? '~'} $ `) });
+      return json(response, { ok: true }) ?? true;
+    }
+    if (!page.channels.get(name)?.terminal) return refuse(404, 'Terminal not found.');
+    if (input.type === 'input') send({ type: 'output', data: base64(String(input.data).replaceAll('\r', '\r\n')) });
+    return json(response, { ok: true }) ?? true;
+  }
   function end(row, aborted = false) {
     if (row.dialog) emit(row.id, { type: 'extension_ui_closed', id: row.dialog.id });
     row.dialog = undefined;
@@ -103,7 +176,7 @@ export function createFixture({ tls, assets } = {}) {
 
   const matchSpace = cwd => spaces.list.filter(item => insideOf(cwd, item.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path;
   function index() {
-    return { root: workspaceRoot, workspaces: spaces.list, unregistered: spaces.unregistered, cells: spaces.cells,
+    return { root: workspaceRoot, hostRoot: spaces.hostRoot, workspaces: spaces.list, unregistered: spaces.unregistered, cells: spaces.cells,
       ...(spaces.unavailable ? { unavailable: spaces.unavailable } : {}) };
   }
   function init(profile) {
@@ -115,74 +188,61 @@ export function createFixture({ tls, assets } = {}) {
   }
   // The workspace routes of wave2-plan-v2 §2, on fixture state.
   function workspaceRoute(response, method, pathname, searchParams, input) {
-    const known = path => spaces.directories.has(path) || spaces.list.some(item => item.path === path);
+    // A directory exists when it, or one below it, is listed or registered.
+    const known = path => [...spaces.directories, ...spaces.list.map(item => item.path)].some(item => insideOf(item, path));
     const registered = path => spaces.list.find(item => item.path === path);
-    // Like the workstation (workspaces.ts directories): registered workspaces and pf mappings key their directories.
+    // Like the workstation (workspaces.ts folders): registered workspaces and pf mappings below a folder keep it out.
     const keyed = () => [...spaces.list, ...spaces.unregistered].map(item => item.path);
-    const stateOf = path => registered(path) ? 'workspace'
-      : keyed().some(other => other !== path && insideOf(path, other)) ? 'inside'
-        : keyed().some(other => other !== path && insideOf(other, path)) ? 'contains' : spaces.readonly.has(path) ? 'readonly' : 'free';
-    const childrenOf = path => [...new Set([...spaces.directories, ...spaces.list.map(item => item.path)])]
-      .filter(item => item.startsWith(`${path}/`) && !item.slice(path.length + 1).includes('/')).sort();
-    // A folder write's refusal: nothing changed (the workstation's `outcome: 'refused'`).
-    const refuseFolder = (error, status = 409) => json(response, { ok: false, outcome: 'refused', error }, status);
-    const folderBlocker = path => {
-      const state = stateOf(path);
-      return state === 'workspace' ? '这是已登记的工作空间：pf 按目录路径映射它，不能重命名或删除。'
-        : state === 'inside' ? '该目录位于工作空间内，不能在这里重命名或删除。' : state === 'contains' ? '该目录包含工作空间，不能重命名或删除。' : '';
-    };
     if (pathname === '/api/workspaces' && method === 'GET') return json(response, index());
-    if (pathname === '/api/workspaces/directories' && method === 'GET') {
-      const path = searchParams.get('path') ?? workspaceRoot;
-      if (!insideOf(path, workspaceRoot)) return json(response, { error: '只能浏览工作站根目录下的真实目录（不含符号链接）。' }, 403);
-      if (path !== workspaceRoot && !known(path)) return json(response, { error: '目录不存在。' }, 404);
-      const hidden = searchParams.get('hidden') === '1';
-      const entries = childrenOf(path).map(item => ({ name: item.slice(path.length + 1), path: item, state: stateOf(item) }))
-        .filter(entry => hidden || !entry.name.startsWith('.'));
-      return json(response, { path, parent: path === workspaceRoot ? null : path.slice(0, path.lastIndexOf('/')), state: stateOf(path),
-        entries, truncated: false });
-    }
-    if (pathname === '/api/workspaces/directories' && method !== 'GET') {
-      const path = method === 'DELETE' ? searchParams.get('path') : input?.path;
-      if (typeof path !== 'string' || !path.startsWith(`${workspaceRoot}/`)) return refuseFolder('只能管理工作站根目录下的目录。', 403);
-      const parent = path.slice(0, path.lastIndexOf('/'));
-      if (method === 'POST') {
-        if (parent !== workspaceRoot && !known(parent)) return refuseFolder('上级目录不存在。');
-        if (known(path)) return refuseFolder('已存在同名目录或文件。');
-        spaces.directories.add(path);
-        return json(response, { ok: true, path });
-      }
-      if (!known(path)) return refuseFolder('目录不存在。', 404);
-      const blocker = folderBlocker(path);
-      if (blocker) return refuseFolder(blocker);
-      if (method === 'PATCH') {
-        const target = `${parent}/${input?.name}`;
-        if (typeof input?.name !== 'string' || !input.name || input.name.includes('/')) return refuseFolder('目录名无效。', 400);
-        if (known(target)) return refuseFolder('已存在同名目录或文件。');
-        const moved = item => item === path || item.startsWith(`${path}/`) ? target + item.slice(path.length) : item;
-        for (const key of ['directories', 'readonly', 'nonEmpty']) spaces[key] = new Set([...spaces[key]].map(moved));
-        return json(response, { ok: true, path: target });
-      }
-      if (method === 'DELETE') {
-        if (childrenOf(path).length || spaces.nonEmpty.has(path)) return refuseFolder('目录不为空：只能删除空目录。');
-        spaces.directories.delete(path);
-        return json(response, { ok: true, path });
-      }
+    if (pathname === '/api/workspaces/folders' && method === 'GET') {
+      const names = [...new Set([...spaces.directories, ...spaces.list.map(item => item.path)]
+        .filter(item => item.startsWith(`${workspaceRoot}/`)).map(item => item.slice(workspaceRoot.length + 1).split('/')[0]))]
+        .filter(name => !name.startsWith('.') && !registered(`${workspaceRoot}/${name}`)).sort();
+      return json(response, { truncated: false, folders: names.map(name => {
+        const path = `${workspaceRoot}/${name}`;
+        return { name, state: keyed().some(other => other !== path && insideOf(other, path)) ? 'contains' : spaces.readonly.has(path) ? 'readonly' : 'free' };
+      }) });
     }
     if (pathname === '/api/workspaces' && method === 'POST') {
-      // Registers an existing folder only, as the workstation does; a new folder comes from POST /api/workspaces/directories.
-      const { path } = input ?? {};
-      if (Object.keys(input ?? {}).length !== 1) return json(response, { error: '需要 path。' }, 400);
-      if (typeof path !== 'string' || !path.startsWith(`${workspaceRoot}/`)) return json(response, { error: 'Path must be inside the workstation root.' }, 403);
-      if (registered(path) || spaces.list.some(item => insideOf(path, item.path) || insideOf(item.path, path))) {
-        return json(response, { error: `${path} 已登记或与已登记的工作空间嵌套。` }, 409);
+      // Like the workstation (workspaces.ts add): every check comes first and a refusal changes nothing.
+      const { name, create, bindings } = input ?? {};
+      if (Object.keys(input ?? {}).sort().join(',') !== 'bindings,create,name' || typeof create !== 'boolean' || !Array.isArray(bindings)) {
+        return json(response, { error: '需要 name、create 与 bindings。' }, 400);
       }
-      if (!known(path)) return json(response, { error: `${path} 不存在。` }, 409);
-      const mapped = spaces.unregistered.filter(item => item.path === path);
+      if (typeof name !== 'string' || !name.trim() || name.length > 64 || name.startsWith('.') || /["/\\\p{Cc}]/u.test(name)) {
+        return json(response, { error: '名称须为 1–64 个字符，不含斜杠、反斜杠、引号或控制字符，也不能以 . 开头。' }, 400);
+      }
+      const path = `${workspaceRoot}/${name}`;
+      if (create && known(path)) return json(response, { error: '已存在同名文件夹或文件。' }, 409);
+      if (!create && !known(path)) return json(response, { error: '文件夹不存在。' }, 409);
+      if (!create && spaces.readonly.has(path)) return json(response, { error: '主机对该文件夹没有写权限。' }, 403);
+      if (registered(path)) return json(response, { error: '该文件夹已登记为工作空间。' }, 409);
+      if (spaces.list.some(item => insideOf(item.path, path))) return json(response, { error: '工作空间不能与已登记的工作空间互相嵌套。' }, 409);
+      if (spaces.unregistered.some(item => item.path !== path && insideOf(item.path, path))) {
+        return json(response, { error: '工作空间不能与 AIHub 已映射的目录互相嵌套。' }, 409);
+      }
+      const problems = bindings.flatMap(({ profile, projects }) => {
+        const cell = spaces.cells.find(item => item.profile === profile);
+        if (cell?.state !== 'serving' && cell?.state !== 'degraded') return [`AIHub ${profile} 当前不可写。`];
+        if (cell.unreadable) return [`当前无法读取 AIHub ${profile} 的配置。`];
+        const missing = projects.filter(project => !spaces.known.has(project));
+        return missing.length ? [`无法通过 AIHub ${profile} 读取项目 ${missing.join('、')}。`] : [];
+      });
+      if (problems.length) return json(response, { error: [...problems, '未做任何更改。'].join('\n') }, 422);
+      if (create) spaces.directories.add(path);
+      const mapped = spaces.unregistered.filter(item => item.path === path).map(({ profile, projects }) => ({ profile, projects }));
       spaces.unregistered = spaces.unregistered.filter(item => item.path !== path);
-      const workspace = { path, name: path.slice(path.lastIndexOf('/') + 1), bindings: mapped.map(({ profile, projects }) => ({ profile, projects })) };
+      const failed = bindings.filter(item => spaces.bindingFailures.includes(item.profile));
+      const written = bindings.filter(item => !failed.includes(item)).map(({ profile, projects }) => ({ profile, projects }));
+      for (const { profile } of written) {
+        const cell = spaces.cells.find(item => item.profile === profile);
+        cell.configHash = `${cell.configHash}+`;
+      }
+      const workspace = { path, name, bindings: [...mapped.filter(item => !written.some(row => row.profile === item.profile)), ...written] };
       spaces.list.push(workspace);
-      return json(response, { workspace, init: mapped.length ? mapped.map(item => init(item.profile)) : [init(null)] });
+      const profiles = workspace.bindings.map(item => item.profile);
+      return json(response, { workspace, init: profiles.length ? profiles.map(init) : [init(null)], ...(failed.length ? { bindingErrors:
+        failed.map(({ profile }) => ({ profile, error: `config ${profile}: [workspace."${path}"] refused by fixture`, code: 'CORE-400' })) } : {}) });
     }
     if (pathname === '/api/workspaces' && method === 'PATCH') {
       const workspace = registered(input?.path);
@@ -199,9 +259,10 @@ export function createFixture({ tls, assets } = {}) {
         const only = workspace.bindings.map(item => item.profile).filter(profile =>
           [...spaces.list.flatMap(item => item.bindings), ...spaces.unregistered].filter(row => row.profile === profile).length === 1);
         return json(response, { error: only.length ? only.map(profile => profile === 'default'
-          ? '这是 Cell default 唯一的工作空间：请先给 Cell default 绑定其他工作空间（默认 Cell 不能移除）。'
-          : `这是 Cell ${profile} 唯一的工作空间：请先给 Cell ${profile} 绑定其他工作空间，或在 Cells 中移除 Cell ${profile}。`).join('\n')
-          : 'Cells still map this directory.', profiles: workspace.bindings.map(item => item.profile) }, 409);
+          ? '这是 AIHub default 唯一的工作空间，请先为它绑定其他工作空间。'
+          : `这是 AIHub ${profile} 唯一的工作空间，请先为它绑定其他工作空间，或移除该 AIHub。`).join('\n')
+          : `AIHub ${workspace.bindings.map(item => item.profile).join('、')} 仍映射此目录，请先清空其项目再移除。`,
+        profiles: workspace.bindings.map(item => item.profile) }, 409);
       }
       spaces.list = spaces.list.filter(item => item !== workspace);
       return json(response, { removed: true });
@@ -231,8 +292,8 @@ export function createFixture({ tls, assets } = {}) {
         .filter(row => row.profile === profile);
       if (!projects.length && mappings.length === 1 && mappings[0].path === path) {
         return json(response, { error: profile === 'default'
-          ? '这是 Cell default 唯一的工作空间：请先给 Cell default 绑定其他工作空间（默认 Cell 不能移除）。'
-          : `这是 Cell ${profile} 唯一的工作空间：请先给 Cell ${profile} 绑定其他工作空间，或在 Cells 中移除 Cell ${profile}。`, cell: profile }, 409);
+          ? '这是 AIHub default 唯一的工作空间，请先为它绑定其他工作空间。'
+          : `这是 AIHub ${profile} 唯一的工作空间，请先为它绑定其他工作空间，或移除该 AIHub。`, cell: profile }, 409);
       }
       cell.configHash = `${cell.configHash}+`;
       workspace.bindings = [...workspace.bindings.filter(item => item.profile !== profile), ...(projects.length ? [{ profile, projects }] : [])];
@@ -248,6 +309,10 @@ export function createFixture({ tls, assets } = {}) {
       const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
+      // The open page streams and their channels.
+      if (pathname === '/__fixture/streams' && method === 'GET') {
+        return json(response, [...streams.values()].map(page => Object.fromEntries(page.channels)));
+      }
       if (pathname === '/__fixture/harness-finish' && method === 'POST') {
         const row = harnesses?.get(input?.harness);
         if (row?.updateStatus === 'updating') {
@@ -288,10 +353,11 @@ export function createFixture({ tls, assets } = {}) {
       }
       if (pathname === '/__fixture/emit' && method === 'POST') {
         if (!rows.has(input?.id)) return json(response, { error: 'Fixture session not found' }, 404);
-        // Like the workstation's meta.json, the lease keeps the last reported usage.
+        // Like the workstation's meta.json, the lease keeps the last reported usage and its statistics, whole.
         if (input.event?.type === 'context_usage') {
-          const { usedTokens, contextWindow } = input.event;
+          const { usedTokens, contextWindow, stats } = input.event;
           rows.get(input.id).contextUsage = { usedTokens, contextWindow };
+          rows.get(input.id).usageStats = stats;
         }
         emit(input.id, input.event);
         return json(response, { ok: true });
@@ -299,7 +365,8 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/__fixture/drop' && method === 'POST') {
         eventFailures = input?.failures ?? 0;
         if (input?.missedText) rows.get(input.id).context.push(assistant(input.missedText));
-        for (const socket of streams.get(input?.id) ?? []) socket.end();
+        // A dropped connection: every page stream watching the session ends, with all its channels.
+        for (const { page } of watchers(input?.id)) page.response.end();
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/outage' && method === 'POST') {
@@ -310,15 +377,20 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname.startsWith('/api/')) {
         // The call trace records the workstation commands; saving UI state is not one of them.
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
+          ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
+          ...(pathname.startsWith('/api/stream/') ? { session: input?.session, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' || pathname === '/api/polyforge/answer' ? { answer: input } : {}) });
         if (offline) return json(response, { error: 'Fixture workstation unavailable' }, 503);
-        const auth = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '') ||
-          request.headers.authorization === `Basic ${Buffer.from(`pi:${password}`).toString('base64')}`;
+        // The workstation's browser login (service/station.ts, auth.ts): only the session cookie authenticates.
+        const auth = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
         if (pathname === '/api/web-auth') {
+          // The token stays fixed (specs wrapping this fixture match it), so signing out only expires the cookie.
+          const cookie = (value, age) => `pi_web_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${tls ? '; Secure' : ''}`;
           if (method === 'GET') return json(response, { enabled: true, authenticated: auth });
-          if (input?.password !== password) return json(response, { error: 'Invalid password' }, 401);
-          return json(response, { ok: true }, 200,
-            { 'set-cookie': `pi_web_session=fixture.token; Path=/; HttpOnly; SameSite=Lax${tls ? '; Secure' : ''}` });
+          if (method === 'DELETE') return json(response, { ok: true }, 200, { 'set-cookie': cookie('', 0) });
+          if (method !== 'POST') return json(response, { error: 'Method not allowed.' }, 405);
+          if (input?.password !== password) return json(response, { error: 'Incorrect workstation password.' }, 401);
+          return json(response, { ok: true }, 200, { 'set-cookie': cookie('fixture.token', 43200) });
         }
         if (!auth) return json(response, { error: 'Authentication required' }, 401);
         if (pathname === '/api/client-state') {
@@ -415,6 +487,7 @@ export function createFixture({ tls, assets } = {}) {
           rows.set(id, { id, harness: input.harness, cwd: input.cwd, context: [], running: false });
           return json(response, { success: true, sessionId: id, ...(input.harness === 'claude' ? { harness: 'claude' } : {}) });
         }
+        if (streamRoute(response, method, pathname, input)) return;
         const [, family, id, resource] = /^\/api\/(agent|sessions)\/([^/]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
         const row = rows.get(id);
         if (family === 'sessions' && !resource && method === 'DELETE') {
@@ -428,8 +501,10 @@ export function createFixture({ tls, assets } = {}) {
           if (row.running || row.awaiting) return refuse(409, '会话正在运行，不能删除。');
           if (row.context.length) return refuse(409, '会话已有消息，不能删除。');
           rows.delete(id);
-          for (const socket of streams.get(id) ?? []) socket.end();
-          streams.delete(id);
+          for (const { page, name } of watchers(id)) {
+            page.channels.delete(name);
+            event(page.response, { channel: name, end: true });
+          }
           return json(response, { ok: true, sessionId: id });
         }
         if (!row) return json(response, { error: 'Session not found' }, 404);
@@ -444,23 +519,7 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (resource === 'lease' && method === 'POST') {
           return json(response, { success: true, running: row.running, awaitingInput: row.awaiting === true,
-            ...(row.contextUsage ? { contextUsage: row.contextUsage } : {}) });
-        }
-        if (resource === 'events' && method === 'GET') {
-          if (eventFailures > 0) {
-            eventFailures--;
-            return json(response, { error: 'Fixture stream unavailable' }, 503);
-          }
-          response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-          response.write(':\n\n');
-          const set = streams.get(id) ?? new Set();
-          set.add(response);
-          streams.set(id, set);
-          response.on('close', () => set.delete(response));
-          event(response, { type: 'connected', sessionId: id, isStreaming: row.running, pendingExtensionUiIds: row.dialog ? [row.dialog.id] : [] });
-          if (row.dialog) event(response, row.dialog);
-          if (row.running) event(response, { type: 'message_start', message: assistant('流式') });
-          return;
+            ...(row.contextUsage ? { contextUsage: row.contextUsage } : {}), ...(row.usageStats ? { usageStats: row.usageStats } : {}) });
         }
         if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
@@ -478,7 +537,15 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (input?.type === 'prompt' && typeof input.message === 'string') {
           if (reject) return json(response, { accepted: false, error: 'Fixture rejected prompt' }, 400);
-          if (!streams.get(id)?.size) return json(response, { error: 'Open SSE before submitting' }, 409);
+          if (!watchers(id).length) return json(response, { error: 'Open SSE before submitting' }, 409);
+          if (input.editOf !== undefined) {
+            // 「从此处编辑」: the history continues from before that user message (entry ids are positions).
+            const at = /^entry-(\d+)$/.exec(String(input.editOf));
+            if (!at || row.context[Number(at[1])]?.role !== 'user') {
+              return json(response, { accepted: false, error: 'Fork point was not found on the active branch.' }, 404);
+            }
+            row.context.splice(Number(at[1]));
+          }
           const turn = user(input.message);
           row.running = true;
           row.awaiting = input.message.includes('权限');

@@ -15,8 +15,14 @@ const saveDelayMs = 300;
 const maxFileTrees = 16;
 const maxExpandedPaths = 128;
 const maxFileTreeBytes = 32 * 1024;
+/** Open file tabs per session in the files panel. */
+export const maxFileTabs = 10;
+const maxFileTabSessions = 16;
+const maxFileTabBytes = 32 * 1024;
+const maxFileTabPath = 4_096;
 
 export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'closed';
+export type FileTabs = { paths: readonly string[]; active: string };
 
 export type ClientState = ShellPreferences & {
   /** The client's theme; `system` (the default) follows the operating system. */
@@ -39,14 +45,16 @@ export type ClientState = ShellPreferences & {
   showFilteredSessions: boolean;
   /** Lists only sessions from the last N days; 0 lists all. */
   sessionRecentDays: number;
-  /** Expanded directories of the file panel per session; `''` is the session's working directory. */
+  /** Expanded directories of the file panel per session, relative to its working directory (always open itself). */
   fileTrees: Readonly<Record<string, readonly string[]>>;
+  /** Open file tabs of the file panel per session, in tab order; `active` is the shown file, '' the tree. */
+  fileTabs: Readonly<Record<string, FileTabs>>;
   /** Step capability tier suggestions, keyed by the Workflow page. */
   workflowTiers: Readonly<Record<string, string>>;
 };
 
 export const defaultClientState: ClientState = {
-  ...defaultPreferences, theme: 'system', aihubTheme: 'light', fileTrees: {}, workflowTiers: {},
+  ...defaultPreferences, theme: 'system', aihubTheme: 'light', fileTrees: {}, fileTabs: {}, workflowTiers: {},
   sessionHideRules: [], showFilteredSessions: false, sessionRecentDays: defaultRecentDays,
 };
 
@@ -83,8 +91,17 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   const trees = object(saved.fileTrees);
   if (trees) {
     result.fileTrees = Object.fromEntries(Object.entries(trees).flatMap(([id, paths]) => {
-      const list = strings(paths);
+      const list = strings(paths)?.filter(Boolean);
       return list ? [[id, list]] : [];
+    }));
+  }
+  const tabs = object(saved.fileTabs);
+  if (tabs) {
+    result.fileTabs = Object.fromEntries(Object.entries(tabs).flatMap(([id, value]) => {
+      const paths = [...new Set(strings(object(value)?.paths)?.filter(path => path && path.length <= maxFileTabPath))].slice(-maxFileTabs);
+      if (!paths.length) return [];
+      const active = object(value)?.active;
+      return [[id, { paths, active: typeof active === 'string' && paths.includes(active) ? active : '' }]];
     }));
   }
   const tiers = object(saved.workflowTiers);
@@ -98,6 +115,19 @@ export function withFileTree(trees: ClientState['fileTrees'], session: string, e
     .slice(-maxFileTrees);
   while (entries.length > 1 && JSON.stringify(Object.fromEntries(entries)).length > maxFileTreeBytes) entries.shift();
   return Object.fromEntries(entries);
+}
+
+/**
+ * Records one session's open file tabs as the most recent, dropping the oldest sessions past the limits;
+ * a session without open files is removed.
+ */
+export function withFileTabs(all: ClientState['fileTabs'], session: string, tabs: FileTabs): Record<string, FileTabs> {
+  const paths = tabs.paths.slice(-maxFileTabs);
+  const entries: [string, FileTabs][] = Object.entries(all).filter(([key]) => key !== session);
+  if (paths.length) entries.push([session, { paths, active: paths.includes(tabs.active) ? tabs.active : '' }]);
+  const kept = entries.slice(-maxFileTabSessions);
+  while (kept.length > 1 && JSON.stringify(Object.fromEntries(kept)).length > maxFileTabBytes) kept.shift();
+  return Object.fromEntries(kept);
 }
 
 function same(a: unknown, b: unknown) {

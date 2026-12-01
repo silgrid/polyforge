@@ -21,7 +21,7 @@ const attachmentLimitText = '每条消息最多 8 个附件，合计不超过 20
 const imageLimitText = '最多发送 4 张图片，单张不超过 2 MiB，合计不超过 4 MiB。';
 const invalidImage = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
 const readFailed = '无法读取图片，请重试。';
-const filesUnavailable = '当前连接只能附加图片。其他文件请在工作站浏览器页面上传。';
+const filesUnavailable = '此连接只能附加图片，其他文件请在主机网页上传。';
 
 const isImage = (file: File) => imageTypes.has(file.type);
 

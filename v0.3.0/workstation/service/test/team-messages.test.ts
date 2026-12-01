@@ -29,7 +29,7 @@ const projectArgs = (name: string) => ['projects', 'get', name];
 const sendArgs = (to: string, text: string) => ['msg', 'send', '--to', to, '--text', text];
 const groupSendArgs = (conv: string, text: string) => ['msg', 'send', '--conversation', conv, '--text', text];
 const line = (args: string[]) => JSON.stringify(args);
-const scopeUnavailable = '当前无法读取工作空间的 Cell 配置。';
+const scopeUnavailable = '无法读取工作空间的 AIHub 配置。';
 const conversation = {
   id, kind: 'direct', members: [owner, peer], member_names: { [owner]: 'Owner', [peer]: '同行', outsider: 'private name' },
   created_at: createdAt, last_seq: 7, unread: 3,
@@ -145,7 +145,7 @@ test('every request names a Cell with a pair in the scope; an unreadable scope d
     at(groupsApi, 'nobody')]) {
     const res = await f.raw(path, path.startsWith(groupsApi) ? { method: 'POST', body: { name: 'x', members: [peer] } } : {});
     assert.equal(res.status, 403, path);
-    assert.equal(res.body.error, '此 Cell 不在当前工作空间范围内。');
+    assert.equal(res.body.error, '该 AIHub 不属于此工作空间。');
   }
   assert.deepEqual(await f.raw(at(api, 'fixture-cell', '/elsewhere')), { status: 404, body: { error: unregistered } });
   assert.deepEqual(await f.allCalls(), []);
@@ -220,7 +220,7 @@ test('reading a conversation is pure; opening it acknowledges exactly the shown 
   assert.deepEqual((await acks()).at(-1), ackArgs(id, 6));
 
   await f.replies({ ack: { kind: 'exit', body: { ok: true } } });
-  assert.deepEqual(await f.raw(read, { method: 'POST', body: { seq: sent.seq } }), { status: 502, body: { error: '当前无法标记团队会话已读。' } });
+  assert.deepEqual(await f.raw(read, { method: 'POST', body: { seq: sent.seq } }), { status: 502, body: { error: '无法标记会话已读。' } });
   await f.replies({ ack: json({ ok: false }) });
   assert.equal((await f.raw(read, { method: 'POST', body: { seq: sent.seq } })).status, 502);
   assert.equal((await acks()).length, 4);
@@ -292,7 +292,7 @@ test('unreadable project membership is explicit and leaves the inbox available',
     assert.equal(index.status, 200);
     assert.equal(index.body.unavailable, undefined);
     assert.deepEqual(index.body.projects, []);
-    assert.equal(index.body.projectsUnavailable, '当前无法读取项目成员。');
+    assert.equal(index.body.projectsUnavailable, '无法读取项目成员。');
     assert.equal(index.body.conversations[0].id, id);
   }
 });
@@ -354,7 +354,7 @@ test('absent identity and invalid history fail closed, while partial list failur
     await f.replies({ history: json({ messages: [row] }) });
     const res = await f.raw(at(`${api}/${id}`));
     assert.equal(res.status, 502);
-    assert.deepEqual(res.body, { error: '当前无法读取会话正文。' });
+    assert.deepEqual(res.body, { error: '无法读取会话正文。' });
   }
 });
 
@@ -415,7 +415,7 @@ test('indeterminate writes are distinguished and never retried, including a time
     const request = { method: 'POST', body: { to: peer, text: sent.text }, messageKey: randomUUID() };
     const res = await f.raw(at(api), request);
     assert.equal(res.status, 502);
-    assert.deepEqual(res.body, { error: '无法确认消息是否已发送。请先检查会话记录。', outcomeUnknown: true });
+    assert.deepEqual(res.body, { error: '无法确认消息是否已发送，请刷新核对。', outcomeUnknown: true });
     assert.deepEqual(await f.raw(at(api), request), res);
   }
   assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), failures.map(() => sendArgs(peer, sent.text)));
@@ -452,7 +452,7 @@ test('logout after dispatch hides the raw receipt and reports unknown to the rev
   await f.release('release-send');
   const outcome = await pending;
   assert.equal(outcome.status, 401);
-  assert.deepEqual(outcome.body, { error: '工作站登录已失效，请重新登录。', outcomeUnknown: true });
+  assert.deepEqual(outcome.body, { error: '主机登录已失效，请重新登录。', outcomeUnknown: true });
   assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), [sendArgs(peer, sent.text)]);
 });
 
@@ -500,7 +500,7 @@ test('groups: the owner creates one with fixed argv, and an AIHub without groups
   for (const [code, detail] of [['HTTP-405', 'HTTP 405: Method Not Allowed\n'], ['HTTP-404', 'HTTP 404: 404 page not found\n']]) {
     await f.replies({ 'group-create': refuse(code, detail) });
     assert.deepEqual(await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } }),
-      { status: 501, body: { error: '此 Cell 连接的 AIHub 版本过旧，暂不支持群聊。', unsupported: true } });
+      { status: 501, body: { error: 'AIHub 版本过旧，暂不支持群聊。', unsupported: true } });
   }
   for (const reply of [json({ ...created, created_by: peer }), json({ ok: true }), { kind: 'timeout' }]) {
     await f.replies({ 'group-create': reply });

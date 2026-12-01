@@ -10,12 +10,12 @@ import './aihub-view.css';
 export const aiHubPath = '/app/aihub';
 const clientPath = '/app/';
 const workItemsPath = '/api/polyforge/work-items';
-const permissionMessage = '当前工作站会话没有此资源的访问权限。';
-const watchUnavailable = '当前无法读取执行状态。';
+const permissionMessage = '当前登录无权访问此资源。';
+const watchUnavailable = '无法读取执行状态。';
 const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 
 const nav = [
-  ['overview', '管理总览', 'grid'], ['queue', '全部工单', 'flow'], ['stations', '工作机', 'computer'],
+  ['overview', '管理总览', 'grid'], ['queue', '全部工单', 'flow'], ['stations', '主机', 'computer'],
   ['memory', '团队记忆', 'folder'], ['settings', '设置', 'settings'],
 ] as const;
 type Screen = typeof nav[number][0];
@@ -44,16 +44,16 @@ async function get(path: string, signal: AbortSignal) {
   let response: Response;
   try {
     response = await fetch(path, { method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
-  } catch { throw new ReadFailure('无法连接当前工作站。'); }
+  } catch { throw new ReadFailure('无法连接当前主机。'); }
   if (response.status === 401 || response.status === 403) throw new ReadFailure(permissionMessage, response.status);
-  if (!response.ok) throw new ReadFailure(`工作站读取失败（HTTP ${response.status}）。`, response.status);
+  if (!response.ok) throw new ReadFailure(`主机读取失败（HTTP ${response.status}）。`, response.status);
   try { return record(await response.json()); }
-  catch { throw new ReadFailure('工作站返回了无效的响应。'); }
+  catch { throw new ReadFailure('主机返回了无效的响应。'); }
 }
 
 async function session(_key: string, signal: AbortSignal) {
   const { enabled, authenticated } = await get('/api/web-auth', signal);
-  if (enabled !== true || typeof authenticated !== 'boolean') throw new ReadFailure('当前站点没有可用的工作站会话。');
+  if (enabled !== true || typeof authenticated !== 'boolean') throw new ReadFailure('当前站点没有可用的主机会话。');
   return authenticated;
 }
 
@@ -62,7 +62,7 @@ function workItem(value: unknown): Row {
   if (!validWorkItem(id) || !validProfile(profile) || typeof project !== 'string' || !project ||
       typeof slug !== 'string' || !slug.startsWith(`${project}#`) || !/^#\d{1,19}$/.test(slug.slice(project.length)) ||
       typeof goal !== 'string' || typeof status !== 'string' || !status) {
-    throw new ReadFailure('工作站返回了无效的工单。');
+    throw new ReadFailure('主机返回了无效的工单。');
   }
   return { id, slug, project, profile, goal, status, bundle: typeof bundle_name === 'string' ? bundle_name : undefined,
     content: typeof content === 'string' ? content : undefined };
@@ -74,10 +74,10 @@ function workItem(value: unknown): Row {
  */
 async function listing(path: string, signal: AbortSignal) {
   const { items, unavailable } = await get(path, signal);
-  if (!Array.isArray(items) || (unavailable !== undefined && typeof unavailable !== 'string')) throw new ReadFailure('工作站返回了无效的工单列表。');
+  if (!Array.isArray(items) || (unavailable !== undefined && typeof unavailable !== 'string')) throw new ReadFailure('主机返回了无效的工单列表。');
   const rows = items.map(workItem);
-  if (unavailable !== undefined && !rows.length) throw new ReadFailure(unavailable || '当前无法读取工单列表。');
-  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new ReadFailure('工作站返回了重复的工单。');
+  if (unavailable !== undefined && !rows.length) throw new ReadFailure(unavailable || '无法读取工单列表。');
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new ReadFailure('主机返回了重复的工单。');
   return { rows, ...(unavailable ? { partial: unavailable } : {}) };
 }
 
@@ -87,7 +87,7 @@ async function item(key: string, signal: AbortSignal) {
   const query = new URLSearchParams({ profile });
   const row = workItem((await get(`${workItemsPath}/${id}?${query}`, signal)).item);
   if (row.id !== id || row.profile !== profile || row.project !== project || row.slug !== slug) {
-    throw new ReadFailure('工作站返回的详情与所选工单不符。');
+    throw new ReadFailure('主机返回的详情与所选工单不符。');
   }
   return row;
 }
@@ -103,7 +103,7 @@ async function watch(key: string, signal: AbortSignal) {
   if (data.status === null) return null;
   const status = record(data.status);
   const detail = status.profile === profile && status.slug === slug && jobDetail(data, wi, profile);
-  if (!detail) throw new ReadFailure('工作站返回的执行状态与所选工单不符。');
+  if (!detail) throw new ReadFailure('主机返回的执行状态与所选工单不符。');
   const events = Array.isArray(status.events) ? status.events.slice(-40).flatMap(value => {
     const { at, kind, step } = record(value);
     return isoTime(at) && typeof kind === 'string' ? [{ at, kind, step: typeof step === 'string' ? step : undefined }] : [];
@@ -143,7 +143,7 @@ function useRead<T>(key: string | undefined, read: (key: string, signal: AbortSi
         if (!controller.signal.aborted) setResult({ key: requestKey, revision, result: { value } });
       } catch (error) {
         if (!controller.signal.aborted) setResult({ key: requestKey, revision, result: {
-          error: error instanceof ReadFailure ? error : new ReadFailure('无法读取当前工作站的数据。'),
+          error: error instanceof ReadFailure ? error : new ReadFailure('无法读取主机数据。'),
         } });
       } finally {
         busy = false;
@@ -231,7 +231,7 @@ function Detail({ row, onBack, onExpired }: { row: Row; onBack: () => void; onEx
           <Card title="执行步骤" action={<Status value={question ? 'awaiting_owner' : current?.status ?? source.status} />}>
             {progress.result?.error ? <Note retry={progress.refresh}>{progress.result.error.message}</Note>
               : !progress.result ? <Note loading>正在读取执行状态…</Note>
-                : !current?.steps.length ? <Note>暂无可读取的执行步骤。</Note>
+                : !current?.steps.length ? <Note>暂无执行步骤</Note>
                   : <ol className="hub-steps">{current.steps.map((step, index) => <li key={step.name}
                     aria-current={step.name === current.currentStep ? 'step' : undefined}>
                     <span>{index + 1}</span><strong>{stepLabel(step.name)}</strong><Status value={step.status} />
@@ -240,11 +240,11 @@ function Detail({ row, onBack, onExpired }: { row: Row; onBack: () => void; onEx
           {source.content && <Card title="工单内容"><p className="hub-body hub-prose">{source.content}</p></Card>}
           {current && <Card title="步骤记录">{current.events.length ? <ul className="hub-events">{current.events.map(({ at, kind, step }, i) =>
             <li key={`${at}:${i}`}><Time at={at} /><span>{step && `${stepLabel(step)} · `}{kind === 'owner_message' ? '负责人消息已记录' : kind}</span></li>,
-          )}</ul> : <Note>暂无步骤记录。</Note>}</Card>}
+          )}</ul> : <Note>暂无步骤记录</Note>}</Card>}
         </div><div className="hub-stack">
           {question && <Card title="等待你的答复"><div className="hub-body hub-stack"><p className="hub-prose">{question.question}</p>
             <a className="hub-link" href={`${clientPath}?${new URLSearchParams({ 'work-item': row.id })}`}
-              target={/\bElectron\//.test(navigator.userAgent) ? undefined : '_blank'} rel="noopener noreferrer">在 Client App 处理 <Icon name="arrow" /></a>
+              target={/\bElectron\//.test(navigator.userAgent) ? undefined : '_blank'} rel="noopener noreferrer">在 Polyforge 中处理 <Icon name="arrow" /></a>
           </div></Card>}
           {Boolean(current?.replies.length) && <Card title="答复回执"><div className="hub-body">
             <ul className="hub-receipt-events">{current?.replies.map(({ step, askedAt, recordedAt, deliveredAt }) => <li key={`${step}:${recordedAt}`}>
@@ -253,12 +253,11 @@ function Detail({ row, onBack, onExpired }: { row: Row; onBack: () => void; onEx
             </li>)}</ul>
           </div></Card>}
           {Boolean(ownerEvents?.length) && <Card title="负责人消息记录"><div className="hub-body hub-stack">
-            <p>以下记录来自当前工作站的执行事件。</p>
             <ul className="hub-receipt-events">{ownerEvents?.map(({ at, step }, i) => <li key={`${at}:${i}`}>
               {step && `${stepLabel(step)} · `}<Time at={at} />
             </li>)}</ul>
           </div></Card>}
-          <Card title="工单信息"><dl className="hub-body hub-fields"><dt>项目</dt><dd>{row.project}</dd><dt>Cell</dt><dd>{row.profile}</dd>
+          <Card title="工单信息"><dl className="hub-body hub-fields"><dt>项目</dt><dd>{row.project}</dd><dt>AIHub</dt><dd>{row.profile}</dd>
             {source.bundle && <><dt>执行方案</dt><dd>{source.bundle}</dd></>}
             {current?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(current.currentStep)}</dd></>}
             {current?.updatedAt && <><dt>最近更新</dt><dd><Time at={current.updatedAt} /></dd></>}
@@ -268,12 +267,12 @@ function Detail({ row, onBack, onExpired }: { row: Row; onBack: () => void; onEx
 }
 
 function StationCard({ overview, onOpen }: { overview?: boolean; onOpen?: () => void }) {
-  return <Card title={overview ? '工作机' : '当前工作站'} action={onOpen && <button className="hub-link" type="button" onClick={onOpen}>查看工作机</button>}>
+  return <Card title={overview ? '主机' : '当前主机'} action={onOpen && <button className="hub-link" type="button" onClick={onOpen}>查看主机</button>}>
     <div className="hub-row"><span className="hub-tile"><Icon name="computer" /></span>
       <span className="hub-grow"><strong>{location.host}</strong><small>当前浏览器连接</small></span>
       <span className="hub-pill" data-tone="green">会话有效</span>
     </div>
-    {!overview && <p className="hub-body">工作站清单和运行状态需要独立的管理服务。此处显示当前站点的浏览器会话。</p>}
+    {!overview && <p className="hub-body">主机清单暂未接入，这里只显示当前浏览器会话。</p>}
   </Card>;
 }
 
@@ -379,9 +378,9 @@ export function AIHubView() {
   }
 
   const heading = selected && canRead ? undefined : <div className="hub-page-head"><div><h1 tabIndex={-1}>{screenLabel}</h1>
-    {screen === 'overview' && <p>查看当前授权范围内的执行队列、待答工单和工作站会话。</p>}
+    {screen === 'overview' && <p>授权范围内的工单、待答问题和主机会话。</p>}
     {screen === 'queue' && <p>按项目、状态或编号查看执行进度。</p>}
-    {screen === 'settings' && <p>查看管理台的权限范围和显示偏好。</p>}
+    {screen === 'settings' && <p>权限范围与显示偏好。</p>}
   </div>{screen === 'overview' && canRead && <button className="hub-primary" type="button" onClick={() => open('queue')}>
     <Icon name="flow" />查看全部工单</button>}
     {screen === 'queue' && canRead && <button type="button" onClick={queue.refresh}>刷新列表</button>}
@@ -398,7 +397,7 @@ export function AIHubView() {
       )}</nav>
       <div className="hub-rail-foot">
         <button type="button" aria-current={screen === 'settings' ? 'page' : undefined} onClick={() => open('settings')}><Icon name="settings" />设置</button>
-        <a href={clientPath}><Icon name="chat" />打开 Client App<Icon name="arrow" /></a>
+        <a href={clientPath}><Icon name="chat" />打开 Polyforge<Icon name="arrow" /></a>
       </div>
     </aside>
     {menu && <button className="hub-backdrop" type="button" onClick={closeMenu} aria-label="关闭导航" />}
@@ -408,7 +407,7 @@ export function AIHubView() {
           <Icon name="menu" />
         </button>
         <nav aria-label="面包屑">AIHub <span aria-hidden="true">/</span> <strong aria-current="page">{selected && canRead ? '工单详情' : screenLabel}</strong></nav>
-        <span className="hub-session">{canRead ? '工作站会话' : '需工作站授权'}</span>
+        <span className="hub-session">{canRead ? '主机会话' : '需主机授权'}</span>
         <button type="button" className="hub-theme" aria-label={theme === 'light' ? '切换深色主题' : '切换浅色主题'}
           onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}><Icon name={theme === 'light' ? 'moon' : 'sun'} /></button>
       </header>
@@ -417,9 +416,9 @@ export function AIHubView() {
           {heading}
           {!canRead && screen !== 'settings' ? <div className="hub-card">
             {auth.result?.error ? <Note retry={retryAuth}>{auth.result.error.message}</Note>
-              : !auth.result && !expired ? <Note loading>正在检查工作站登录状态…</Note>
-                : <div className="hub-body hub-stack"><p role="status">请在同源 Client App 登录工作站，再返回管理台读取授权数据。</p>
-                  <div className="hub-actions"><a className="hub-link" href={clientPath}>打开 Client App 登录</a>
+              : !auth.result && !expired ? <Note loading>正在检查主机登录状态…</Note>
+                : <div className="hub-body hub-stack"><p role="status">请先在 Polyforge 中登录主机，再返回此页。</p>
+                  <div className="hub-actions"><a className="hub-link" href={clientPath}>打开 Polyforge 登录</a>
                     <button type="button" onClick={retryAuth}>重新检查会话</button></div>
                 </div>}
           </div> : null}
@@ -430,16 +429,16 @@ export function AIHubView() {
                 ? scoped.filter(row => statusLabel(row.status) === value).length : '—'}</strong><small>{text}</small></span>
             </button>)}</div>
             <div className="hub-grid"><div className="hub-stack">
-              <Card title="近期工单" action={queueAction}>{queueNote ?? (scoped.length ? scoped.slice(0, 5).map(row => jobRow(row)) : <Note>当前项目暂无工单。</Note>)}</Card>
+              <Card title="近期工单" action={queueAction}>{queueNote ?? (scoped.length ? scoped.slice(0, 5).map(row => jobRow(row)) : <Note>暂无工单</Note>)}</Card>
               <StationCard overview onOpen={() => open('stations')} />
             </div><div className="hub-stack">
               <Card title="等待处理的工单">{queueNote ? <Note>工单列表暂未就绪。</Note> : waiting.length
-                ? waiting.slice(0, 5).map(row => jobRow(row, true)) : <Note>当前项目暂无待答工单。</Note>}</Card>
+                ? waiting.slice(0, 5).map(row => jobRow(row, true)) : <Note>暂无待答工单</Note>}</Card>
               <Card title="项目分布">{projects.length ? projects.map(name => <button className="hub-row" key={name} type="button"
                 onClick={() => { changeProject(name); open('queue'); }}>
                 <span className="hub-tile"><Icon name="folder" /></span><span className="hub-grow"><strong>{name}</strong>
                   <small>{rows.filter(row => row.project === name).length} 张工单</small></span><Icon name="arrow" />
-              </button>) : <Note>暂无可显示的项目。</Note>}</Card>
+              </button>) : <Note>暂无项目</Note>}</Card>
             </div></div>
           </>}
           {canRead && screen === 'queue' && (selected ? <Detail key={selected.id} row={selected} onExpired={() => setExpired(true)}
@@ -453,16 +452,16 @@ export function AIHubView() {
                 aria-pressed={filter === value} onClick={() => setFilter(value)}>{value || '全部'}</button>)}</div>
             </div>
             <section className="hub-card hub-table">{queueNote ?? <table aria-label="工单队列"><thead><tr>
-              {['工单', '项目', '状态', 'Cell', '执行方案'].map(column => <th key={column} scope="col">{column}</th>)}
+              {['工单', '项目', '状态', 'AIHub', '执行方案'].map(column => <th key={column} scope="col">{column}</th>)}
             </tr></thead><tbody>{visible.length ? visible.map(row => <tr key={row.id}>
               <td><button className="hub-link" type="button" onClick={() => openItem(row)}><span className="hub-number">{numberOf(row)}</span>{titleOf(row)}</button></td>
               <td data-label="项目">{row.project}</td><td data-label="状态"><Status value={row.status} /></td>
-              <td data-label="Cell">{row.profile}</td><td data-label="执行方案">{row.bundle || '—'}</td>
-            </tr>) : <tr><td colSpan={5}><Note>没有符合当前条件的工单。</Note></td></tr>}</tbody></table>}</section>
+              <td data-label="AIHub">{row.profile}</td><td data-label="执行方案">{row.bundle || '—'}</td>
+            </tr>) : <tr><td colSpan={5}><Note>没有匹配的工单</Note></td></tr>}</tbody></table>}</section>
           </>)}
           {canRead && screen === 'stations' && <StationCard />}
           {screen === 'settings' && <Card title="管理台偏好"><dl className="hub-body hub-fields">
-            <dt>工作站</dt><dd>{location.host}</dd><dt>授权</dt><dd>同源工作站会话 · 已添加工作空间的全部 Cell · 项目</dd>
+            <dt>主机</dt><dd>{location.host}</dd><dt>授权</dt><dd>同源主机会话 · 已添加工作空间的全部 AIHub · 项目</dd>
             <dt>显示范围</dt><dd>{scope || '全部已授权项目'}</dd><dt>主题</dt><dd><select aria-label="主题" value={theme}
               onChange={event => setTheme(event.target.value === 'dark' ? 'dark' : 'light')}>
               <option value="light">浅色</option><option value="dark">深色</option>

@@ -1,13 +1,23 @@
-.shell-sidepanel.workspace-shell {
+/* Hidden (another panel, collapsed) it stays mounted, so its terminals keep running. */
+.shell-sidepanel.workspace-shell:not([hidden]) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.workspace-shell > header,
-.workspace-shell > .shell-terminal-location {
-  flex: none;
-}
+.workspace-shell-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+/* Every terminal stays mounted; only the active tab's run shows. */
+.workspace-shell-run:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* A tab's status dot: connecting, running, ended, failed. */
+.workspace-shell-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.workspace-shell-dot[data-status='connecting'] { background: var(--amber); }
+.workspace-shell-dot[data-status='ready'] { background: var(--green); }
+.workspace-shell-dot[data-status='error'] { background: var(--red); }
+
+/* 「+」's menu opens under it, right-aligned in the header. */
+.workspace-shell-menu .shell-group-popover { min-width: 150px; color: var(--text); }
+.workspace-shell-menu .shell-group-popover .shell-button { justify-content: flex-start; white-space: nowrap; }
 
 .workspace-shell-controls {
   display: flex;
@@ -20,7 +30,8 @@
   color: #bbc6d6;
 }
 
-.workspace-shell-controls button {
+.workspace-shell-controls button,
+.workspace-shell-empty button {
   flex: none;
   min-height: 29px;
   padding: 2px 9px;
@@ -30,9 +41,15 @@
   color: #e2eaf7;
 }
 
-.workspace-shell-controls button:hover { background: #303e52; }
-.workspace-shell-controls button:focus-visible { outline: 2px solid #8bbaff; outline-offset: 2px; }
-.workspace-shell-controls [role='status'] { overflow-wrap: anywhere; }
+/* Beats style.css's neutral button hover (same specificity, later sheet), which left light text on a light tint. */
+.workspace-shell-controls button:hover:not(:disabled),
+.workspace-shell-empty button:hover:not(:disabled) { background: #303e52; }
+.workspace-shell-controls button:focus-visible,
+.workspace-shell-empty button:focus-visible { outline: 2px solid #8bbaff; outline-offset: 2px; }
+.workspace-shell-controls [role='status'] { flex: 1; overflow-wrap: anywhere; }
+
+.workspace-shell-empty { display: grid; justify-items: start; gap: 8px; padding: 10px; color: #bbc6d6; font-size: 12px; line-height: 1.5; }
+.workspace-shell-empty p { margin: 0; }
 
 .workspace-shell-info {
   flex: none;

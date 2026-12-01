@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Connection } from '../src/shared/contract.ts';
-import { fixtureTransport } from '../src/renderer/fixture-transport.ts';
+import { browserTransport } from '../src/renderer/browser-transport.ts';
 import { call } from '../src/renderer/transport.ts';
 import { emptyComposer, SessionView, toggleReference } from '../src/renderer/SessionView.tsx';
 import type { ComposerState } from '../src/renderer/SessionView.tsx';
@@ -9,7 +9,7 @@ import '../src/renderer/style.css';
 
 // Mounts one SessionView with the props App.tsx passes, so they can be exercised without the shell.
 const query = new URLSearchParams(location.search);
-const transport = fixtureTransport();
+const transport = browserTransport();
 const memory = { id: 'memory-1', title: '首期平台评审', text: '首期只支持 Linux 与 macOS。\n远端连接走 HTTPS。' };
 const other = { id: 'memory-2', title: '连接名称和标识分开', text: '显示名称可以修改，模型引用仍用稳定标识。' };
 
@@ -32,7 +32,7 @@ function Fixture() {
       {error && <p role="alert">{error}</p>}
     </div>
     {connection && session && <SessionView transport={transport} session={session} connection={connection} onSettled={() => undefined}
-      composer={composer} updateComposer={setComposer} onFork={() => undefined}
+      composer={composer} updateComposer={setComposer}
       sendKey={query.get('sendKey') === 'modifier' ? 'modifier' : 'enter'}
       location={{ project: query.get('project') ?? undefined, workstation: '开发工作机' }}
       onManageConnections={() => setManaged(count => count + 1)} />}

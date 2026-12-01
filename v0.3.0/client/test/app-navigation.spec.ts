@@ -1,6 +1,6 @@
-// carries: v0.3.0/client/src/renderer/App.tsx, v0.3.0/client/src/renderer/app-shell.css, v0.3.0/client/src/renderer/WorkspaceAdd.tsx, v0.3.0/client/src/renderer/workspace-add.css, v0.3.0/client/src/renderer/session-filter.ts, v0.3.0/client/src/shared/workspace-wire.ts, v0.3.0/client/src/renderer/pane-layout.ts, v0.3.0/client/src/renderer/shell-preferences.ts, v0.3.0/client/src/renderer/client-state.ts, v0.3.0/client/src/renderer/settings/SettingsVersionPopover.tsx, v0.3.0/client/src/renderer/settings/settings-version.css, v0.3.0/client/src/renderer/pull-refresh.ts, v0.3.0/client/src/renderer/LocalUpdateStatus.tsx, v0.3.0/client/src/renderer/local-update-status.css
+// carries: v0.3.0/client/src/renderer/App.tsx, v0.3.0/client/src/renderer/app-shell.css, v0.3.0/client/src/renderer/WorkspaceAdd.tsx, v0.3.0/client/src/renderer/workspace-add.css, v0.3.0/client/src/renderer/session-filter.ts, v0.3.0/client/src/shared/workspace-wire.ts, v0.3.0/client/src/renderer/pane-layout.ts, v0.3.0/client/src/renderer/shell-preferences.ts, v0.3.0/client/src/renderer/client-state.ts, v0.3.0/client/src/renderer/pull-refresh.ts, v0.3.0/client/src/renderer/LocalUpdateStatus.tsx, v0.3.0/client/src/renderer/local-update-status.css
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -10,13 +10,15 @@ const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '工�
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact: true });
 
-/** `restored` expects the panes saved by an earlier visit instead of the empty first pane. */
+/**
+ * Signs in the way a host's page does: only the host password. `restored` expects the panes saved by an earlier visit
+ * instead of the empty first pane. A reload needs no sign-in: the browser login resumes.
+ */
 async function signIn(page: Page, restored = false) {
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
-  if (restored) await expect(page.getByRole('heading', { name: '连接工作站' })).toHaveCount(0);
+  if (restored) await expect(page.getByRole('heading', { name: '连接主机' })).toHaveCount(0);
   else await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
@@ -68,7 +70,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
   await topJobs(page).click();
   await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(jobsPanel(page).getByRole('heading', { name: /进行中的工单/ })).toBeVisible();
+  await expect(jobsPanel(page).getByRole('tab', { name: /进行中的工单/ })).toHaveAttribute('aria-selected', 'true');
   await expect(workNav).toHaveAttribute('aria-current', 'page');
   await expect(workPage).toBeVisible();
   await topJobs(page).click();
@@ -96,8 +98,10 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await tool.click();
   await expect(tool).toHaveAttribute('aria-expanded', 'true');
   await expect(shell).toBeVisible();
-  await expect(shell.getByText('选择一个已连接工作站的会话以启动终端。')).toBeVisible();
-  await expect(shell.getByRole('button', { name: '启动终端', exact: true })).toHaveCount(0);
+  // On the host's own page opening Shell starts a terminal in HOME; its 「+」 menu offers the open session's directory.
+  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 主目录 · 运行中$/);
+  await shell.locator('summary[aria-label="新建终端的位置"]').click();
+  await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
   await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
   await expect(tool).toHaveAttribute('aria-expanded', 'false');
   await expect(shell).toBeHidden();
@@ -164,7 +168,6 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
   // The workstation marks the session general by its cwd; nothing about it is kept in the page state.
   expect(await savedState(page)).not.toHaveProperty('generalSessions');
   await page.reload();
-  await signIn(page, true);
   await expect(renamed).toBeVisible();
   await expect(page.locator('.conversation-pane')).toHaveCount(2);
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
@@ -179,17 +182,17 @@ test('a reload reopens the last panes and tabs of this workstation and skips ses
   await rail(page).getByRole('button', { name: 'Claude 历史', exact: false }).click();
   await rail(page).getByRole('button', { name: '未知会话', exact: false }).click();
   await selected(page).getByRole('tab', { name: 'Claude 历史', exact: true }).click();
-  // The workstation keeps the layout; the browser keeps only the endpoints this test transport connects to.
+  // The workstation keeps the layout; the browser keeps nothing.
   await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"seed-claude"');
-  expect(await browserStorage(page)).toEqual({ local: ['polyforge.workstation.address', 'polyforge.workstation.names'], session: [] });
+  expect(await browserStorage(page)).toEqual({ local: [], session: [] });
 
-  await page.reload();
+  // The browser login resumes on reload and reads the list at once, so the list is filtered before it.
   await page.route(/\/api\/sessions\?summary=1$/, async route => {
     const response = await route.fetch();
     const body = await response.json() as { sessions: { id: string }[] };
     await route.fulfill({ response, json: { ...body, sessions: body.sessions.filter(row => row.id !== 'seed-claude') } });
   });
-  await signIn(page, true);
+  await page.reload();
   const panes = page.locator('.conversation-pane');
   await expect(panes).toHaveCount(2);
   await expect(panes.first()).toHaveAttribute('data-session', 'seed-pi');
@@ -214,7 +217,7 @@ test('general preferences persist and reach the conversation, the panes and the 
   expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(28);
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Client App 设置' });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByLabel('对话字号').selectOption('18');
   await settings.getByLabel('会话宽度').selectOption('narrow');
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
@@ -237,7 +240,6 @@ test('general preferences persist and reach the conversation, the panes and the 
     chatFontSize: '18', chatContentWidth: 'narrow', chatSendKey: 'modifier', paneMinWidth: '280', compact: true,
   });
   await page.reload();
-  await signIn(page, true);
   await expectApplied();
 });
 
@@ -248,7 +250,7 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await rail(page).getByRole('button', { name: 'Claude 历史', exact: false }).click();
   await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Client App 设置' });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByLabel('对话字号').selectOption('18');
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByRole('switch', { name: '紧凑列表' }).check();
@@ -259,7 +261,7 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
     theme: 'dark', chatFontSize: '18', compact: true, leftSidebarWidth: 340, conversationPanel: 'messages',
   });
   await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"seed-claude"');
-  expect(await browserStorage(page)).toEqual({ local: ['polyforge.workstation.address', 'polyforge.workstation.names'], session: [] });
+  expect(await browserStorage(page)).toEqual({ local: [], session: [] });
 
   // The desktop app opens a workstation in a memory-only profile: after a restart there is no cookie and no browser storage.
   const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 } });
@@ -291,7 +293,17 @@ test('the jobs tool counts running work items and the breadcrumb starts at Polyf
   await expect(tool(page, '工单')).toHaveAccessibleDescription('1 个工单进行中');
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   // No toolbar refresh or workstation shortcut: the list refreshes by pulling past its top with the wheel.
-  await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /刷新会话|工作站设置/ })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /刷新会话|主机设置/ })).toHaveCount(0);
+  // Nor does the station menu: the pull and the refresh after each reply keep the list current. On the host's own
+  // page it lists that host only, by its host and port (本机 names the Mac's own host); signing out is on Settings → 主机.
+  const stationMenu = page.locator('.shell-station-menu summary');
+  await stationMenu.click();
+  await expect(page.locator('.shell-station-popover').getByRole('button')).toHaveText([/^127\.0\.0\.1:\d+/]);
+  // The current workstation is chosen already: picking it closes the menu and opens nothing.
+  await page.locator('.shell-station-popover').getByRole('button', { name: /^127\.0\.0\.1:\d+/ }).click();
+  await expect(page.locator('.shell-station-popover')).toBeHidden();
+  await expect(stationMenu).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const list = rail(page).getByLabel('会话列表', { exact: true });
   await list.hover();
   // Scrolling down is no pull; a wheel gesture ends after 300ms without events.
@@ -307,8 +319,8 @@ test('the jobs tool counts running work items and the breadcrumb starts at Polyf
 test('without a workspace the sidebar says so in one line, and an empty list adds no line of its own', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [] } } })).ok()).toBe(true);
   await signIn(page);
-  await expect(rail(page).getByRole('region', { name: '工作空间', exact: true })).toHaveText('无工作空间，点 + 添加');
-  await expect(rail(page).getByText('工作站暂无会话')).toHaveCount(0);
+  await expect(rail(page).getByRole('region', { name: '工作空间', exact: true })).toHaveText('暂无工作空间');
+  await expect(rail(page).getByText('暂无会话')).toHaveCount(0);
 });
 
 test('a local workstation update shows its steps in the window and ends with a toast; without the bridge nothing shows', async ({ page }) => {
@@ -320,7 +332,7 @@ test('a local workstation update shows its steps in the window and ends with a t
     type Listener = (value: unknown) => void;
     const phases = new Set<Listener>();
     const results = new Set<Listener>();
-    let pending: unknown = { status: 'switched', message: '本地工作站已更新到 0.3.1。' };
+    let pending: unknown = { status: 'switched', message: '本机已更新到 0.3.1。' };
     Object.assign(window, {
       polyforgeLocalWorkstation: {
         update: async () => {},
@@ -336,25 +348,25 @@ test('a local workstation update shows its steps in the window and ends with a t
     });
   });
   await page.reload();
-  await expect(notice).toHaveText('本地工作站已更新到 0.3.1。');
+  await expect(notice).toHaveText('本机已更新到 0.3.1。');
   await expect(notice).toHaveAttribute('data-tone', 'info');
   const send = (kind: 'phase' | 'result', value: unknown) => page.evaluate(([which, payload]) =>
     (window as unknown as { fixtureLocalUpdate: Record<string, (value: unknown) => void> }).fixtureLocalUpdate[which as string](payload), [kind, value] as const);
-  await send('phase', { step: 'downloading', text: '正在下载本地工作站 v0.3.2…' });
-  await expect(strip).toHaveText('正在下载本地工作站 v0.3.2…');
-  await expect(strip.getByRole('progressbar', { name: '本地工作站更新进度' })).toHaveAttribute('aria-valuenow', '2');
+  await send('phase', { step: 'downloading', text: '正在下载本机 v0.3.2…' });
+  await expect(strip).toHaveText('正在下载本机 v0.3.2…');
+  await expect(strip.getByRole('progressbar', { name: '本机更新进度' })).toHaveAttribute('aria-valuenow', '2');
   await send('phase', { step: 'installing', text: '正在安装新镜像，服务会短暂中断…' });
   await expect(strip.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
-  await send('result', { status: 'rolled-back', message: '本地工作站更新失败，已恢复更新前的版本。' });
+  await send('result', { status: 'rolled-back', message: '本机更新失败，已恢复更新前的版本。' });
   await expect(strip).toHaveCount(0);
-  await expect(notice).toHaveText('本地工作站更新失败，已恢复更新前的版本。');
+  await expect(notice).toHaveText('本机更新失败，已恢复更新前的版本。');
   await expect(notice).toHaveAttribute('data-tone', 'error');
   // A cancelled update only clears the strip.
-  await send('phase', { step: 'checking', text: '正在检查本地工作站更新…' });
+  await send('phase', { step: 'checking', text: '正在检查本机更新…' });
   await expect(strip).toBeVisible();
   await send('result', { status: 'cancelled', message: '' });
   await expect(strip).toHaveCount(0);
-  await expect(notice).toHaveText('本地工作站更新失败，已恢复更新前的版本。');
+  await expect(notice).toHaveText('本机更新失败，已恢复更新前的版本。');
 });
 
 test('side panels take focus, close with Esc, keep a choice per page, and make covered panes inert', async ({ page }) => {
@@ -438,6 +450,48 @@ test('workspace groups expand one at a time, follow the opened session, and the 
   await expect(rail(page).locator('.shell-directory-toggle[aria-expanded="true"]')).toHaveText(['普通对话']);
 });
 
+test('工作空间 folds every workspace group at once, as 普通对话 folds its rows; a search or a workspace session unfolds it', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {
+    sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }],
+  } })).ok()).toBe(true);
+  await signIn(page);
+  const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
+  const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
+  const groups = rail(page).getByRole('region', { name: '工作空间', exact: true });
+  const generalRow = rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true });
+  await expect(spaces).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/work')).toBeVisible();
+
+  await spaces.click();
+  await expect(spaces).toHaveAttribute('aria-expanded', 'false');
+  await expect(groups).toHaveCount(0);
+  await expect(project(page, '/fixture/work')).toHaveCount(0);
+  await expect(rail(page).getByRole('button', { name: '添加工作空间', exact: true })).toBeVisible();
+  await expect(generalRow).toBeVisible();
+  // The two folds are independent of each other.
+  await general.click();
+  await expect(general).toHaveAttribute('aria-expanded', 'false');
+  await expect(generalRow).toHaveCount(0);
+  await expect(spaces).toHaveAttribute('aria-expanded', 'false');
+  await spaces.click();
+  await expect(spaces).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/work')).toBeVisible();
+  await expect(general).toHaveAttribute('aria-expanded', 'false');
+
+  // Folded, a search still lists the workspace sessions it matches; opening one keeps 工作空间 open after the search.
+  await spaces.click();
+  await expect(groups).toHaveCount(0);
+  const filterToggle = rail(page).getByRole('button', { name: '筛选会话', exact: true });
+  await filterToggle.click();
+  await rail(page).getByRole('textbox', { name: '筛选会话', exact: true }).fill('Pi 历史');
+  await expect(spaces).toHaveAttribute('aria-expanded', 'true');
+  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await filterToggle.click();
+  await expect(rail(page).getByRole('textbox', { name: '筛选会话', exact: true })).toHaveCount(0);
+  await expect(spaces).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/work')).toBeVisible();
+});
+
 test('the sidebar groups sessions into workspaces with their Cell projects, general chats, and uninitialized directories', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {
     sessions: [
@@ -462,19 +516,88 @@ test('the sidebar groups sessions into workspaces with their Cell projects, gene
   await project(page, '/fixture/scratch/tmp').click();
   await expect(loose.getByRole('button', { name: '临时目录会话 Pi', exact: true })).toBeVisible();
 
-  await loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true }).click();
-  const add = page.getByRole('dialog', { name: '添加工作空间' });
-  // The picker opens in the directory, ready to add it.
-  await expect(add.getByText('将添加：/fixture/scratch/tmp')).toBeVisible();
-  await expect(add.getByLabel('目录路径', { exact: true })).toHaveValue('/fixture/scratch/tmp');
-  await add.getByRole('button', { name: '添加此文件夹', exact: true }).click();
-  await expect(add.getByRole('status')).toContainText('已添加工作空间 tmp');
-  await expect(add.getByRole('list', { name: '初始化结果' })).toHaveText(['pf init已初始化。尚未配置项目：配置项目后会补写记忆策略。']);
-  await add.getByRole('button', { name: '完成', exact: true }).click();
-  await expect(loose).toHaveCount(0);
-  await expect(spaces.locator('.shell-directory-toggle')).toHaveText([/^work/, /^alpha/, /^tmp.*未配置项目.*1$/]);
-  await expect(project(page, '/fixture/scratch/tmp')).toHaveAttribute('aria-expanded', 'true');
-  await expect(spaces.getByRole('button', { name: '临时目录会话 Pi', exact: true })).toBeVisible();
+  await expect(loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true })).toHaveCount(0);
+});
+
+test('a workspace header shows its folder, its name over its projects, and its count and 「+」 on the right; its rows and 普通对话 rows share one indent and guide line', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {
+    sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }],
+  } })).ok()).toBe(true);
+  await signIn(page);
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  const workHead = project(page, '/fixture/work');
+  const generalHead = rail(page).getByRole('button', { name: '普通对话', exact: true });
+  const workRow = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
+  const generalRow = rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true });
+
+  // A session row's icon and title start the same distance right of its group header in both groups, with a 1px guide
+  // line between the header's left edge and the row.
+  const indent = async (head: Locator, row: Locator) => {
+    const left = (await box(head)).x;
+    const guide = await row.evaluate(node => {
+      const style = getComputedStyle(node.parentElement!);
+      return { x: node.parentElement!.getBoundingClientRect().left, width: style.borderInlineStartWidth,
+        style: style.borderInlineStartStyle, color: style.borderInlineStartColor };
+    });
+    const icon = (await box(row.locator('svg'))).x;
+    expect(guide).toMatchObject({ width: '1px', style: 'solid' });
+    expect(guide.color).not.toBe('rgba(0, 0, 0, 0)');
+    expect(guide.x).toBeGreaterThan(left);
+    expect(guide.x).toBeLessThan(icon);
+    return { guide: guide.x - left, color: guide.color, icon: icon - left, title: (await box(row.locator('.shell-session-title'))).x - left };
+  };
+  const work = await indent(workHead, workRow);
+  const general = await indent(generalHead, generalRow);
+  expect(work.icon).toBeGreaterThan(0);
+  expect(general.color).toBe(work.color);
+  for (const edge of ['guide', 'icon', 'title'] as const) expect(Math.abs(general[edge] - work[edge])).toBeLessThanOrEqual(1);
+
+  // The workspace header: chevron, then a folder, then the name over its 「AIHub · 项目」 line. It has a session title's
+  // weight (design 550) and stands apart by its colour: an open group's name reads in the text colour, a row's muted.
+  const icons = workHead.locator('svg');
+  await expect(icons).toHaveCount(2);
+  const name = workHead.locator('.shell-workspace-label > span');
+  const tags = workHead.locator('.shell-workspace-tags');
+  await expect(name).toHaveText('work');
+  await expect(tags).toHaveText('未配置项目');
+  const [chevron, folder, nameBox, tagsBox] = await Promise.all([box(icons.nth(0)), box(icons.nth(1)), box(name), box(tags)]);
+  expect(folder.x).toBeGreaterThanOrEqual(chevron.x + chevron.width);
+  expect(nameBox.x).toBeGreaterThanOrEqual(folder.x + folder.width);
+  expect(Math.abs(tagsBox.x - nameBox.x)).toBeLessThanOrEqual(1);
+  expect(tagsBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
+  const style = (locator: Locator) => locator.evaluate(node => ({ weight: getComputedStyle(node).fontWeight, color: getComputedStyle(node).color }));
+  const [header, title] = await Promise.all([style(name), style(workRow.locator('.shell-session-title'))]);
+  expect(header.weight).toBe(title.weight);
+  expect(header.color).not.toBe(title.color);
+
+  // Count then 「+」 on the right; the 「+」 is the rightmost control of both groups, in one column.
+  const count = workHead.locator('.shell-group-count');
+  await expect(count).toHaveText('3');
+  const countBox = await box(count);
+  const workPlus = await box(rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }));
+  const generalPlus = await box(rail(page).getByRole('button', { name: '新建普通对话', exact: true }));
+  expect(countBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width);
+  expect(countBox.x + countBox.width).toBeLessThanOrEqual(workPlus.x);
+  expect(Math.abs(workPlus.x + workPlus.width - (generalPlus.x + generalPlus.width))).toBeLessThanOrEqual(1);
+  // Under the pointer the workspace menu takes the count's place, still left of the 「+」, beside the header button
+  // rather than drawn over it.
+  await workHead.hover();
+  await expect(count).toBeHidden();
+  const summary = rail(page).locator('summary[aria-label="work 工作空间菜单"]');
+  const menu = await box(summary);
+  expect(menu.x).toBeLessThanOrEqual(countBox.x);
+  expect(menu.x + menu.width).toBeGreaterThanOrEqual(countBox.x + countBox.width);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(workPlus.x);
+  const toggle = await box(workHead);
+  expect(menu.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+  // Away from the pointer the count is back; Tab from the header button reaches the ⋯, which takes the same place.
+  await page.mouse.move(1000, 700);
+  await expect(count).toBeVisible();
+  await workHead.focus();
+  await page.keyboard.press('Tab');
+  await expect(summary).toBeFocused();
+  await expect(count).toBeHidden();
+  expect(Math.abs((await box(summary)).x - menu.x)).toBeLessThan(1);
 });
 
 test('a new tab takes its workspace from the context and starts general outside a workspace', async ({ page, request }) => {
@@ -596,7 +719,7 @@ test('a refused delete of the left session keeps the new one, leaves the old one
   await composer(page).fill('草稿');
   await chip.click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
-  await expect(page.locator('.desktop-toast')).toHaveText('切换前的空会话未能删除，仍列在侧栏：会话正在运行，不能删除。');
+  await expect(page.locator('.desktop-toast')).toHaveText('空会话删除失败：会话正在运行，不能删除。');
   await expect(page.locator('.desktop-toast')).toHaveAttribute('role', 'status');
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await expect(selected(page).getByRole('tab')).toHaveCount(1);
@@ -606,13 +729,32 @@ test('a refused delete of the left session keeps the new one, leaves the old one
   await chip.click();
   await page.getByRole('option', { name: 'pi', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
-  await expect(page.locator('.desktop-toast')).toHaveText('切换前的空会话未能删除，仍列在侧栏：会话正在运行，不能删除。');
+  await expect(page.locator('.desktop-toast')).toHaveText('空会话删除失败：会话正在运行，不能删除。');
   await expect(rail(page).getByRole('button', { name: '未命名会话 Claude Code', exact: true })).toBeVisible();
   await expect(composer(page)).toHaveValue('草稿');
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(selected(page).locator('[data-streaming]')).toBeVisible();
   expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-3']);
 });
+
+/** The characters a paragraph shows on its last rendered line, measured one character at a time. */
+function lastLine(paragraph: Locator) {
+  return paragraph.evaluate(element => {
+    const chars: { text: string; middle: number }[] = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      for (let index = 0; index < node.length; index++) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const rect = range.getBoundingClientRect();
+        if (rect.width) chars.push({ text: node.data[index], middle: rect.top + rect.height / 2 });
+      }
+    }
+    const last = Math.max(...chars.map(char => char.middle));
+    return chars.filter(char => last - char.middle < 6).map(char => char.text).join('').trim();
+  });
+}
 
 test('the workspace menu renames, initializes again, and removes only an unmapped workspace', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [
@@ -621,7 +763,10 @@ test('the workspace menu renames, initializes again, and removes only an unmappe
   ] } } })).ok()).toBe(true);
   await signIn(page);
   const menu = async (name: string, item: string) => {
-    await rail(page).locator(`summary[aria-label="${name} 工作空间菜单"]`).click();
+    // As a pointer user: the ⋯ takes the count's slot once the header is hovered.
+    const summary = rail(page).locator(`summary[aria-label="${name} 工作空间菜单"]`);
+    await rail(page).locator('.shell-directory-head').filter({ has: page.locator(`summary[aria-label="${name} 工作空间菜单"]`) }).hover();
+    await summary.click();
     await rail(page).getByRole('menu', { name: `${name} 工作空间菜单` }).getByRole('menuitem', { name: item, exact: true }).click();
   };
   await menu('work', '重命名');
@@ -633,19 +778,27 @@ test('the workspace menu renames, initializes again, and removes only an unmappe
 
   await menu('Polyforge 主仓', '重新初始化');
   const again = page.getByRole('dialog', { name: '重新初始化工作空间' });
-  await expect(again.getByRole('list', { name: '初始化结果' })).toHaveText(['Cell default已初始化，并写入默认记忆策略。']);
+  await expect(again.getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
   await again.getByRole('button', { name: '完成', exact: true }).click();
 
   await menu('Polyforge 主仓', '移除');
   const remove = page.getByRole('dialog', { name: '移除工作空间' });
+  // The path takes its own line, and the kept-files phrase wraps as one piece: never a character or two alone on the
+  // sentence's last line, at the dialog's width or squeezed so a long name wraps.
+  await expect(remove.locator('.workspace-remove-path')).toHaveText('/fixture/work');
+  const sentence = remove.locator('.desktop-dialog-message > p').first();
+  expect(await lastLine(sentence)).toMatch(/^(移除 Polyforge 主仓？)?目录和文件都保留。$/);
+  await remove.evaluate(dialog => { dialog.style.width = '200px'; });
+  expect(await lastLine(sentence)).toBe('目录和文件都保留。');
+  await remove.evaluate(dialog => { dialog.style.width = ''; });
   await expect(remove.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
   await remove.getByRole('button', { name: '移除', exact: true }).click();
-  await expect(remove.getByRole('alert')).toContainText('仍有 Cell 映射这个目录：default');
+  await expect(remove.getByRole('alert')).toContainText('这是 AIHub default 唯一的工作空间');
   await remove.getByRole('button', { name: '配置项目', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Client App 设置' });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
   const detail = settings.getByRole('region', { name: '工作空间详情' });
   await expect(detail.getByRole('heading', { name: 'Polyforge 主仓' })).toBeVisible();
-  await expect(detail.getByRole('region', { name: 'Cell default' }).getByRole('list', { name: '项目', exact: true })).toHaveText('polyforge');
+  await expect(detail.getByRole('region', { name: 'AIHub default' }).getByRole('list', { name: '项目', exact: true })).toHaveText('polyforge');
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   await menu('alpha', '移除');
@@ -666,7 +819,7 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await expect(note).toHaveText('另有 1 个会话早于 15 天，未列出');
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Client App 设置' });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByRole('textbox', { name: /^隐藏规则/ }).fill('EXECUTE\n\n');
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -693,15 +846,80 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await expect.poll(() => savedState(page)).toMatchObject({ sessionHideRules: ['EXECUTE'], showFilteredSessions: false, sessionRecentDays: 0 });
 });
 
-test('the version popover shows the workstation only; the desktop client updates itself from its app menu', async ({ page }) => {
-  const trigger = page.locator('summary[aria-label="Polyforge 版本"]');
-  const panel = page.getByRole('region', { name: '当前版本', exact: true });
-  await expect(trigger).toHaveText('Polyforgev0.3.0');
+test('the brand names the connected host\'s version and opens its version popover under it (as Settings → 主机 does)', async ({ page }, info) => {
+  const checks: string[] = [];
+  await page.route('**/api/settings', route => route.fulfill({
+    json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.18', bundlePreviousVersion: '0.3.0-dev.17' } }));
+  await page.route('**/api/settings/components', route => {
+    checks.push(route.request().method());
+    return route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.18', latest: '0.3.0-dev.19', upgradable: true } });
+  });
+  const brand = rail(page).locator('.shell-brand');
+  // Not connected: the name alone, no version, nothing to open.
+  await expect(brand).toHaveText('Polyforge');
+  await expect(brand.locator('small, button, summary, a, [tabindex]')).toHaveCount(0);
+  await brand.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.pf-version')).toHaveCount(0);
+  await signIn(page);
+  // Connected: the host's Bundle version under the name, without a 「v」 or a prefix; the app's own version is gone.
+  await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');
+  await expect(brand).toHaveText('Polyforge0.3.0-dev.18');
+  const trigger = brand.getByRole('button', { name: '主机版本 0.3.0-dev.18', exact: true });
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+  expect(checks).toEqual([]);
   await trigger.click();
-  await expect(panel).toBeVisible();
-  await expect(panel.getByRole('region', { name: 'Client App 版本', exact: true })).toHaveCount(0);
-  await expect(panel.getByText(/Client App|自动更新/)).toHaveCount(0);
-  await expect(panel.locator('.pf-version-body')).toHaveText('工作站版本 · 未知');
-  await expect(panel.getByRole('link', { name: '查看发布', exact: true }))
-    .toHaveAttribute('href', 'https://github.com/silgrid/polyforge/releases');
+  const panel = page.getByRole('dialog', { name: '当前版本', exact: true });
+  await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.19');
+  await expect(panel.locator('.pf-version-number strong')).toHaveText('0.3.0-dev.18');
+  expect(checks).toEqual(['GET']);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  // Under the brand, left edges aligned, inside the window.
+  const button = (await trigger.boundingBox())!;
+  const box = (await panel.boundingBox())!;
+  expect(box.y - (button.y + button.height)).toBeGreaterThan(0);
+  expect(box.y - (button.y + button.height)).toBeLessThan(10);
+  expect(Math.abs(box.x - button.x)).toBeLessThan(1);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ path: info.outputPath('brand-version.png') });
+  await panel.getByText('版本回退', { exact: true }).click();
+  await expect(panel.getByText('上一版本 0.3.0-dev.17。', { exact: true })).toBeVisible();
+  // Esc closes it and hands focus back to the brand.
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the sidebar takes the design\'s type: 550 rows, 12px/700 section titles, a plain count and 10px harness labels', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }] } })).ok()).toBe(true);
+  await page.goto('/');
+  await signIn(page);
+  const type = (locator: Locator) => locator.evaluate(node => {
+    const style = getComputedStyle(node);
+    return { size: style.fontSize, weight: style.fontWeight, background: style.backgroundColor };
+  });
+  const row = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
+  for (const item of [rail(page).getByRole('button', { name: '工单入口' }), row, rail(page).getByRole('button', { name: '设置', exact: true })]) {
+    expect(await type(item)).toMatchObject({ size: '12px', weight: '550' });
+  }
+  // 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): both 12px/700 in the muted colour, each with
+  // its chevron, the two chevrons and the two names in one column.
+  const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
+  const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
+  for (const item of [spaces, general]) expect(await type(item)).toMatchObject({ size: '12px', weight: '700' });
+  const color = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).color);
+  const workNav = rail(page).getByRole('button', { name: '工单入口' });
+  await expect(workNav).not.toHaveAttribute('aria-current', 'page');
+  expect(await color(spaces)).toBe(await color(workNav));
+  expect(await color(general)).toBe(await color(spaces));
+  const left = async (locator: Locator) => (await locator.boundingBox())!.x;
+  for (const part of ['svg', 'span']) {
+    expect(Math.abs(await left(spaces.locator(part)) - await left(general.locator(part)))).toBeLessThanOrEqual(1);
+  }
+  expect(await type(row.locator('small'))).toMatchObject({ size: '10px', weight: '550' });
+  const head = project(page, '/fixture/work');
+  const count = head.locator('.shell-group-count');
+  expect(await type(count)).toEqual({ size: '10px', weight: (await type(head)).weight, background: 'rgba(0, 0, 0, 0)' });
+  expect(await rail(page).evaluate(node => getComputedStyle(node).lineHeight)).toBe('21.7px');
 });

@@ -1,4 +1,4 @@
-// carries: v0.3.0/client/src/renderer/SettingsView.tsx v0.3.0/client/src/renderer/settings/ConnectionForm.tsx v0.3.0/client/src/renderer/settings/ProviderKeyForm.tsx v0.3.0/client/src/renderer/settings/SettingsModels.tsx v0.3.0/client/src/renderer/settings/SettingsOnboarding.tsx v0.3.0/client/src/renderer/settings/SettingsWorkstationAdd.tsx v0.3.0/client/src/renderer/settings/feedback.tsx v0.3.0/client/src/renderer/settings/workstation-connections-client.ts v0.3.0/client/src/renderer/settings-view.css v0.3.0/workstation/service/model-connections.ts
+// carries: v0.3.0/client/src/renderer/SettingsView.tsx v0.3.0/client/src/renderer/settings/ConnectionForm.tsx v0.3.0/client/src/renderer/settings/ProviderKeyForm.tsx v0.3.0/client/src/renderer/settings/SettingsModels.tsx v0.3.0/client/src/renderer/settings/SettingsOnboarding.tsx v0.3.0/client/src/renderer/settings/feedback.tsx v0.3.0/client/src/renderer/settings/workstation-connections-client.ts v0.3.0/client/src/renderer/settings-view.css v0.3.0/workstation/service/model-connections.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
@@ -133,7 +133,7 @@ test('third-party connection forms isolate native config by Harness without retu
     await expect(form).toHaveCount(0);
     await expect(pi).toHaveAttribute('aria-pressed', 'true');
     await expect(connection(piName)).toBeVisible();
-    await expect(piGroup(piName).getByText('此连接尚未添加模型。')).toBeVisible();
+    await expect(piGroup(piName).getByText('暂无模型', { exact: true })).toBeVisible();
     expect(await readFile(piConfigPath, 'utf8')).toContain(piKey);
     await piGroup(piName).getByRole('button', { name: '添加模型' }).click();
     const modelForm = page.getByRole('dialog', { name: '添加模型', exact: true });
@@ -147,7 +147,7 @@ test('third-party connection forms isolate native config by Harness without retu
     await expect(modelForm).toHaveCount(0);
     await expect(piModel).toBeVisible();
     await page.reload();
-    await expect(piModel.getByText('推理能力未知', { exact: true })).toBeVisible();
+    await expect(piModel.getByText('思考：Pi 默认', { exact: true })).toBeVisible();
     await expect(connection(piName)).toBeVisible();
     await expect(auth.getByText('最近核验：', { exact: false })).toHaveCount(0);
     await auth.getByRole('button', { name: '核验配置', exact: true }).click();
@@ -191,7 +191,7 @@ test('third-party connection forms isolate native config by Harness without retu
     await expect(piModel).toHaveCount(0);
     await expect(models.getByRole('button', { name: '添加模型' })).toHaveCount(0);
     await expect(add).toHaveCount(0);
-    await expect(models.getByText('工作站未返回 Claude Code 原生模型目录。')).toBeVisible();
+    await expect(models.getByText('主机未返回 Claude Code 原生模型目录。')).toBeVisible();
     expect(JSON.parse(await readFile(claudeConfigPath, 'utf8')).env).toEqual({
       ANTHROPIC_AUTH_TOKEN: claudeKey, ANTHROPIC_BASE_URL: claudeAddress,
     });
@@ -219,7 +219,7 @@ test('third-party connection forms isolate native config by Harness without retu
 
 test('Pi connection picker, preset key, model parameters, enable switch, discard on close and onboarding', async ({ page }) => {
   await withFixture(async ({ origin, root, piDir }) => {
-    const dialog = page.getByRole('dialog', { name: 'Client App 设置' });
+    const dialog = page.getByRole('dialog', { name: '设置', exact: true });
     const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
     const models = page.getByRole('region', { name: '模型列表管理', exact: true });
     const footer = dialog.locator('.pf-settings-footer');
@@ -235,7 +235,7 @@ test('Pi connection picker, preset key, model parameters, enable switch, discard
     // 添加连接 offers Pi's two ways in a dialog; each opens its form in place of the picker.
     await add.click();
     await expect(picker.getByRole('button', { name: /^(第三方 API|预设服务商 API Key)/ }))
-      .toHaveText([/^第三方 API自填接口地址/, /^预设服务商 API Key地址和协议已预设/]);
+      .toHaveText([/^第三方 API自填接口地址/, /^预设服务商 API Key预设地址/]);
     await picker.getByRole('button', { name: /^第三方 API/ }).click();
     await expect(picker).toHaveCount(0);
     await expect(form.getByLabel('显示名称')).toBeFocused();
@@ -297,7 +297,7 @@ test('Pi connection picker, preset key, model parameters, enable switch, discard
     expect(metadataReceipt.request().postDataJSON()).toEqual({ action: 'set-model-metadata', id, version: expect.any(String),
       modelId: 'fixture-chat', contextTokens: 200000, imageInput: true, efforts: ['low', 'high', 'xhigh'] });
     await expect(feedback).toHaveText('fixture-chat 的参数已保存');
-    await expect(group.locator('summary').filter({ hasText: 'fixture-chat' }).getByText('支持推理', { exact: true })).toBeVisible();
+    await expect(group.locator('summary').filter({ hasText: 'fixture-chat' }).getByText('思考 低–极高', { exact: true })).toBeVisible();
     await expect(parameters.getByLabel('上下文长度（tokens）')).toHaveValue('200000');
     await expect(parameters.getByRole('checkbox', { name: '中', exact: true })).not.toBeChecked();
     await expect(parameters.getByRole('checkbox', { name: '极高', exact: true })).toBeChecked();
@@ -321,7 +321,7 @@ test('Pi connection picker, preset key, model parameters, enable switch, discard
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].models).toEqual([expect.objectContaining({ id: 'fixture-chat', contextWindow: 200000 })]);
     await writeFile(join(root, 'session-defaults.json'), JSON.stringify({ pi: { requested: { model: { provider: id, id: 'fixture-chat' } } } }));
     await group.getByRole('button', { name: '停用 fixture-chat' }).click();
-    await expect(group.getByRole('alert')).toHaveText('此模型是新会话默认值。请先在「默认值」中改用其他模型，再停用。');
+    await expect(group.getByRole('alert')).toHaveText('此模型是新会话默认值，请先在「默认值」中改用其他模型。');
 
     // A preset provider key goes to Pi's auth.json and never comes back.
     const providerKey = 'fixture-provider-browser-secret';
@@ -356,7 +356,7 @@ test('Pi connection picker, preset key, model parameters, enable switch, discard
     await dialog.getByRole('button', { name: '打开引导' }).click();
     const guide = page.getByRole('dialog', { name: '首次使用' });
     await expect(guide.getByRole('listitem')).toHaveCount(3);
-    await expect(guide.getByRole('heading', { level: 3 })).toHaveText(['1. 连接工作站已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
+    await expect(guide.getByRole('heading', { level: 3 })).toHaveText(['1. 连接主机已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
     await expect(guide.getByRole('button', { name: '新建会话' })).toBeDisabled();
     await guide.getByRole('button', { name: '管理连接' }).click();
     await expect(guide).toBeHidden();
@@ -372,7 +372,7 @@ test('a managed model restores Pi\'s default thinking levels', async ({ page }) 
     await writeFile(modelsPath, JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions',
       apiKey: 'fixture-pi-browser-secret', models: [{ id: 'deep-chat', reasoning: true, thinkingLevelMap: { off: null, xhigh: 'xhigh' } }],
       polyforgeConnection: { name: '团队网关', address, modelIds: ['deep-chat'] } } } }), { mode: 0o600 });
-    const dialog = page.getByRole('dialog', { name: 'Client App 设置' });
+    const dialog = page.getByRole('dialog', { name: '设置', exact: true });
     const group = page.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
     const parameters = group.getByRole('form', { name: 'deep-chat · 模型参数' });
     const piDefault = parameters.getByRole('checkbox', { name: '沿用 Pi 默认', exact: true });
@@ -398,39 +398,5 @@ test('a managed model restores Pi\'s default thinking levels', async ({ page }) 
     await expect(parameters.getByRole('button', { name: '保存模型参数' })).toBeEnabled();
     await piDefault.check();
     await expect(parameters.getByRole('button', { name: '保存模型参数' })).toBeDisabled();
-  });
-});
-
-test('a Docker workstation opens with its name, address and key, and the key stays out of the command and logs', async ({ page }) => {
-  await withFixture(async ({ origin }) => {
-    const logs: string[] = [];
-    page.on('console', message => logs.push(message.text()));
-    const add = page.getByRole('dialog', { name: '添加远程工作站' });
-    const open = add.getByRole('button', { name: '添加并打开' });
-    await page.goto(`${origin}/?page=workstation-add`);
-    await expect(add.getByRole('button', { name: '新建 Docker 工作站' })).toHaveAttribute('aria-pressed', 'true');
-    const secret = add.getByLabel('密钥', { exact: true });
-    await expect(secret).toHaveAttribute('type', 'password');
-    const key = await secret.inputValue();
-    expect(key.length).toBeGreaterThanOrEqual(32);
-    await add.getByLabel('工作站名称').fill('办公室 Linux');
-    await expect(open).toBeDisabled();
-    await add.getByRole('combobox', { name: '协议' }).selectOption('https');
-    await add.getByLabel('工作站地址').fill('Office.Example.com');
-    await add.getByLabel('对外端口').fill('9443');
-    const command = add.getByLabel('安装命令');
-    await expect(command).toContainText("--scheme https --host 'office.example.com' --port 9443");
-    expect(await command.textContent()).not.toContain(key);
-
-    // A failed open keeps the key the installer used, so the operator can retry.
-    await open.click();
-    await expect(add.getByRole('alert')).toHaveText('无法连接 https://office.example.com:9443/');
-    await expect(secret).toHaveValue(key);
-    await open.click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { openedWorkstations: unknown[] }).openedWorkstations.length)).toBe(2);
-    const input = { name: '办公室 Linux', address: 'https://office.example.com:9443/', auth: 'cookie', password: key };
-    expect(await page.evaluate(() => (window as unknown as { openedWorkstations: unknown[] }).openedWorkstations)).toEqual([input, input]);
-    await expect(add.getByRole('alert')).toHaveCount(0);
-    expect(logs.join('\n')).not.toContain(key);
   });
 });

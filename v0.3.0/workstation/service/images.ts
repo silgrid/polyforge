@@ -8,7 +8,7 @@ export const maxSessionCommandBytes = 6 * 1024 * 1024;
 
 type Mime = ImageAttachment['mimeType'];
 
-function matchesMime(bytes: Buffer, mimeType: Mime): boolean {
+export function matchesMime(bytes: Buffer, mimeType: Mime): boolean {
   switch (mimeType) {
     case 'image/png': return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     case 'image/jpeg': return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;

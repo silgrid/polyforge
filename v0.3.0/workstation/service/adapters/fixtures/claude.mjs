@@ -184,6 +184,25 @@ function finish(text, authoritative = true) {
   emit({ type: 'result', subtype: 'success' });
 }
 
+// Claude's local_bash tasks (pi-web claude-adapter shellTask): a background Bash that ends within the turn, a Monitor
+// that outlives it, and a foreground Bash, whose task is no background work.
+function backgroundShell() {
+  const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
+  const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+  const bash = { type: 'tool_use', id: 'toolu_bg_bash', name: 'Bash', input: { command: 'npm run build', run_in_background: true } };
+  const monitor = { type: 'tool_use', id: 'toolu_monitor', name: 'Monitor', input: { command: 'tail -f build.log', description: '盯构建日志' } };
+  const foreground = { type: 'tool_use', id: 'toolu_fg_bash', name: 'Bash', input: { command: 'ls' } };
+  assistant([bash, monitor, foreground]);
+  emit({ type: 'system', subtype: 'task_started', task_id: 'shell-build', tool_use_id: bash.id, task_type: 'local_bash', description: 'npm run build' });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'shell-monitor', tool_use_id: monitor.id, task_type: 'local_bash' });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'shell-ls', tool_use_id: foreground.id, task_type: 'local_bash' });
+  user([{ type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: shell-build' },
+    { type: 'tool_result', tool_use_id: monitor.id, content: 'Monitoring.' }, { type: 'tool_result', tool_use_id: foreground.id, content: 'a.md' }]);
+  emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-ls', tool_use_id: foreground.id, status: 'completed' });
+  emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-build', tool_use_id: bash.id, status: 'completed' });
+  finish('build started');
+}
+
 // Shapes follow pi-web/lib/__fixtures__/claude-2.1.312/subagent and claude-2.1.319 (usage, modelUsage).
 function subagentSequence() {
   const usage = (input, cached, output) => ({ input_tokens: input, cache_creation_input_tokens: 0, cache_read_input_tokens: cached, output_tokens: output });
@@ -210,6 +229,47 @@ function subagentSequence() {
   assistant([edit, write, failed], { message: { usage: usage(20, 1500, 30) } });
   user([result(edit.id, 'The file notes.md has been updated.'), result(write.id, 'File created.'), result(failed.id, 'String not found', { is_error: true })]);
   emit({ type: 'result', subtype: 'success', modelUsage: { [activeModel]: { contextWindow: 200000 }, 'fixture-other': { contextWindow: 1 } } });
+}
+
+// Shapes follow claude 2.1.326 and 2.1.329 stream-json: the assistant frame carries a placeholder output count and
+// message_delta the real one; modelUsage and total_cost_usd are the session's totals, so each turn reports them grown.
+let usageTurns = 0;
+function usageTurn() {
+  usageTurns += 1;
+  const messageId = `msg_fixture_${usageTurns}`;
+  const usage = { input_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 };
+  emit({ type: 'system', subtype: 'init', model: activeModel, claude_code_version: '2.1.326' });
+  stream({ type: 'message_start', message: { id: messageId, model: activeModel, usage: { ...usage, output_tokens: 1 } } });
+  emit({ type: 'assistant', parent_tool_use_id: null, message: {
+    id: messageId, model: activeModel, content: [textFrame('统计')], usage: { ...usage, output_tokens: 1 },
+  } });
+  stream({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 50 } });
+  emit({ type: 'result', subtype: 'success', total_cost_usd: 0.00945 * usageTurns, modelUsage: { [activeModel]: {
+    inputTokens: 100 * usageTurns, outputTokens: 50 * usageTurns, cacheReadInputTokens: 3000 * usageTurns,
+    cacheCreationInputTokens: 2000 * usageTurns, costUSD: 0.00945 * usageTurns, contextWindow: 200000,
+  } } });
+}
+
+// get_context_usage { detail: 'summary' } as 2.1.326 answers it (memoryFiles keeps its paths; the adapter drops them).
+function contextUsageReply(requestId) {
+  const mode = process.env.PF_STATION_CLAUDE_FIXTURE_USAGE;
+  if (mode === 'silent') return;
+  if (mode === 'error') {
+    emit({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'fixture usage refused' } });
+    return;
+  }
+  emit({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: {
+    categories: [
+      { id: 'system_prompt', name: 'System prompt', tokens: 7105, color: 'promptBorder', kind: 'used' },
+      { id: 'system_tools', name: 'System tools', tokens: 11317, color: 'inactive', kind: 'used' },
+      { id: 'system_tools_deferred', name: 'System tools (deferred)', tokens: 11946, color: 'inactive', isDeferred: true, kind: 'deferred' },
+      { id: 'memory_files', name: 'Memory files', tokens: 1793, color: 'claude', kind: 'used' },
+      { id: 'free_space', name: 'Free space', tokens: 177823, color: 'promptBorder', kind: 'free' },
+    ],
+    totalTokens: 22177, maxTokens: 200000, percentage: 11, model: activeModel, autoCompactThreshold: 167000, isAutoCompactEnabled: true,
+    memoryFiles: [{ path: '/fixture-home/.claude/CLAUDE.md', type: 'User', tokens: 1793 }],
+    apiUsage: { input_tokens: 100, output_tokens: 50, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 },
+  } } });
 }
 
 function toolSequence() {
@@ -290,6 +350,19 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'subagent sequence') {
       subagentSequence();
+      continue;
+    }
+    if (prompt === 'background shell') {
+      backgroundShell();
+      continue;
+    }
+    if (prompt === 'background shell done') {
+      emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-monitor', tool_use_id: 'toolu_monitor', status: 'killed' });
+      finish('monitor stopped');
+      continue;
+    }
+    if (prompt === 'usage stats') {
+      usageTurn();
       continue;
     }
     if (prompt === 'after tool sequence') {
@@ -381,6 +454,11 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       }
       emit({ type: 'control_response', response: { subtype: selected ? 'success' : 'error', request_id: frame.request_id,
         ...(selected ? { response: { model: activeModel } } : { error: 'Model refused' }) } });
+      continue;
+    }
+    if (frame.request.subtype === 'get_context_usage') {
+      assert.deepEqual(frame.request, { subtype: 'get_context_usage', detail: 'summary' });
+      contextUsageReply(frame.request_id);
       continue;
     }
     if (frame.request.subtype === 'apply_flag_settings') {

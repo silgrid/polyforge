@@ -101,6 +101,12 @@
 .desktop-field-error { margin: 0; color: var(--red); font-size: 12px; }
 /* A form-level error, e.g. the workstation refused the submit (index.html:18 .form-error); pf's reasons keep their lines. */
 .desktop-form-error { margin: 0; padding: 8px 9px; border-radius: 7px; background: var(--red-bg); color: var(--red); font-size: 12px; white-space: pre-wrap; }
+/* ErrorDetail: the sentence keeps the caller's colour; the raw reason folds under 「详情」 in muted text. */
+.desktop-error { display: grid; gap: 4px; min-width: 0; }
+.desktop-error > p { margin: 0; }
+.desktop-error-detail { color: var(--muted); font-size: 12px; }
+.desktop-error-detail > summary { width: max-content; cursor: pointer; }
+.desktop-error-detail > pre { margin: 4px 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Empty and unavailable states of a data page: a bordered card, centred icon tile, title, muted explanation, actions. */
 .desktop-empty {

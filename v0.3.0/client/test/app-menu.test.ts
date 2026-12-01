@@ -22,7 +22,7 @@ test('the macOS app menu names Polyforge in Chinese, with 「检查更新…」 
   const { all, calls } = actions();
   const menu = applicationMenu('darwin', all);
   assert.equal(APP_NAME, 'Polyforge');
-  assert.deepEqual(menu.map(item => item.label), ['Polyforge', '编辑', '工作站']);
+  assert.deepEqual(menu.map(item => item.label), ['Polyforge', '编辑', '主机']);
   assert.deepEqual(items(menu[0]), [
     'about:关于 Polyforge', 'update-mac-client:检查更新…', '—', 'hide:隐藏 Polyforge', 'hideOthers:隐藏其他', 'unhide:全部显示',
     '—', 'quit:退出 Polyforge',
@@ -37,13 +37,13 @@ test('the macOS app menu names Polyforge in Chinese, with 「检查更新…」 
 test('the edit and workstation menus keep their items; other platforms have no app menu', () => {
   const { all, calls } = actions();
   for (const platform of ['linux', 'win32']) {
-    assert.deepEqual(applicationMenu(platform, all).map(item => item.label), ['编辑', '工作站']);
+    assert.deepEqual(applicationMenu(platform, all).map(item => item.label), ['编辑', '主机']);
   }
   const [edit, workstation] = applicationMenu('linux', all);
   assert.deepEqual(items(edit), ['undo:撤销', 'redo:重做', '—', 'cut:剪切', 'copy:复制', 'paste:粘贴', 'selectAll:全选']);
   assert.deepEqual(items(workstation), [
-    'connection-settings:连接设置', 'reload-workstation:刷新工作站界面', 'update-local-workstation:检查本地工作站更新…',
-    'cancel-local-update:取消本地工作站更新', '—', 'close:关闭窗口', 'quit:退出 Polyforge',
+    'connection-settings:连接设置', 'reload-workstation:刷新主机界面', 'update-local-workstation:检查本机更新…',
+    'cancel-local-update:取消本机更新', '—', 'close:关闭窗口', 'quit:退出 Polyforge',
   ]);
   for (const item of workstation.submenu as MenuItemConstructorOptions[]) (item.click as (() => void) | undefined)?.();
   assert.deepEqual(calls, ['connectionSettings', 'reloadWorkstation', 'updateLocalWorkstation', 'cancelLocalUpdate']);

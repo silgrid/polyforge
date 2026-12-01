@@ -1,4 +1,4 @@
-import type { AuthMode, Availability, BindingResult, Harness, ProjectCandidates, WorkspaceAdded, WorkspaceBinding } from '../../shared/contract.ts';
+import type { Availability, BindingResult, Harness, ProjectCandidates, WorkspaceAdded, WorkspaceBinding } from '../../shared/contract.ts';
 import type { InitResult, WorkspaceIndex } from '../../shared/workspaces.ts';
 import type * as nativeClaude from '../claude-account-client.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
@@ -6,7 +6,7 @@ import type { ThemeChoice } from '../ui/theme.ts';
 
 export type SettingsClaudeLoginTransport = Pick<typeof nativeClaude, 'readClaudeAccount' | 'readClaudeLogin' | 'updateClaudeLogin'>;
 
-export type SettingsEntry = 'general' | 'models' | 'workstation' | 'workstation-add' | 'cells' | 'workflow' | 'workspaces';
+export type SettingsEntry = 'general' | 'models' | 'workstation' | 'cells' | 'workflow' | 'workspaces';
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
 export type SettingsChoice = { value: string; label: string };
 
@@ -18,8 +18,6 @@ export type SettingsWorkstation = {
   local?: boolean;
   claude?: Availability;
 };
-
-export type SettingsWorkstationInput = { name: string; address: string; auth: AuthMode; password: string };
 
 export type SettingsPreferences = {
   /** `system` follows the operating system's light or dark setting. */
@@ -44,7 +42,8 @@ export type SettingsModel = {
   reasoning?: boolean;
 };
 
-export type SettingsCatalogModel = Omit<SettingsModel, 'enabled'> & { provider?: string };
+/** providerName: what a managed connection's provider key reads as, its name in 设置 (the host sets it). */
+export type SettingsCatalogModel = Omit<SettingsModel, 'enabled'> & { provider?: string; providerName?: string };
 /** Pi models.json fields of one managed model. null restores Pi's default; an empty efforts list means no reasoning. */
 export type SettingsModelMetadata = Partial<{
   contextTokens: number | null; imageInput: boolean | null; efforts: readonly string[] | null;
@@ -145,7 +144,7 @@ export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' |
 
 /**
  * App owns data, persistence and network actions. Publish confirmed data via props.
- * SettingsView keeps navigation and the workstation form draft local. It never receives
+ * SettingsView keeps navigation local; the Mac app's host list comes from its bridge (client-workstations.ts). It never receives
  * Claude credentials. The CLI panel sends the one-time input only to its login transport.
  */
 export type SettingsViewProps = {
@@ -155,10 +154,6 @@ export type SettingsViewProps = {
   workstation?: SettingsWorkstation;
   claudeLoginEnabled?: boolean;
   claudeLoginTransport?: SettingsClaudeLoginTransport;
-  workstationAddress?: string;
-  allowWorkstationAddressChange?: boolean;
-  onConnectWorkstation?: SettingsAction<SettingsWorkstationInput>;
-  onTestWorkstation?: SettingsAction<SettingsWorkstationInput>;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
   onOpenOnboarding?: SettingsAction;
@@ -194,7 +189,12 @@ export type SettingsViewProps = {
   settingsError?: string;
   onRefreshSettings?: SettingsAction;
   bundleVersion?: string;
-  onDisconnectWorkstation?: SettingsAction;
+  /** The installed Bundle's previous version; null when it has none. */
+  bundlePreviousVersion?: string | null;
+  /** Asks the workstation's channel for its newest version (the 主机 page's 「检查更新」). */
+  checkComponents?: (signal: AbortSignal) => Promise<SettingsComponentsCheck>;
+  /** 「退出登录」 on the 主机 page; App gives it to a browser only: the Mac app signs each host in by itself. */
+  onSignOut?: SettingsAction;
   onAddCell?: SettingsAction<SettingsCellInput>;
   onSetCellLimit?: SettingsAction<{ id: string; limit: number; expected: number }>;
   onSetCellTimeout?: SettingsAction<SettingsCellTimeout>;
@@ -212,7 +212,8 @@ export type SettingsViewProps = {
   onRefreshWorkspaces?: () => void;
   onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
   onBindWorkspace?: (input: WorkspaceBinding) => Promise<BindingResult>;
-  onRegisterWorkspace?: (path: string) => Promise<WorkspaceAdded>;
+  /** Registers an unregistered pf mapping: an existing first-level folder of the root, by name (nothing made, nothing mapped). */
+  onRegisterWorkspace?: (name: string) => Promise<WorkspaceAdded>;
   onInitWorkspace?: (path: string, profile: string | null) => Promise<InitResult>;
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
 };

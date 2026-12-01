@@ -56,12 +56,16 @@ async function fixture(context: BrowserContext, assets: string, options: Partial
         if (path === '/api/sessions') return send({ sessions: [] });
         if (path === '/api/claude') return send({ available: false });
         if (path === '/api/harnesses') return send({}, 404);
+        // The rail's brand reads the host's version on connecting.
+        if (path === '/api/settings') return send({ version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.19' });
         if (path === '/api/polyforge/cards') return send({ pfPresent: true, cards: [{ job: { wi: work[0].id, slug: work[0].slug, profile, status: 'needs_input' } }] });
-        // The Client App's top bar counts running jobs.
+        // The app's top bar counts running jobs.
         if (path === '/api/polyforge/running') return send({ running: 1 });
+        // The app's running-job pane also counts running tasks, across every registered workspace (no query).
+        if (path === '/api/polyforge/tasks' && !url.search) return send({ tasks: [], pairs: [] });
         if (path === '/api/workspaces') return send(workspaceIndex);
-        if (path === '/api/polyforge/work-items') return send(state.listUnavailable ? { items: [], pairs: [], unavailable: '当前无法读取工单。' }
-          : state.partialList ? { items: work.filter(row => row.project === 'polyforge'), pairs: [], unavailable: '当前无法读取 fixture-cell · sandbox 的工单。' }
+        if (path === '/api/polyforge/work-items') return send(state.listUnavailable ? { items: [], pairs: [], unavailable: '无法读取工单。' }
+          : state.partialList ? { items: work.filter(row => row.project === 'polyforge'), pairs: [], unavailable: '无法读取 fixture-cell · sandbox 的工单。' }
             : { items: work, pairs: [] });
         // The workstation's route accepts only these query keys and answers any other with 400 (work-items.ts).
         const keys = [...url.searchParams.keys()];
@@ -80,7 +84,7 @@ async function fixture(context: BrowserContext, assets: string, options: Partial
             events: state.recorded ? [{ at, kind: 'owner_message', step: 'review' }] : [],
           } });
         }
-        // The running-job pane of the Client App reads the next-dispatch view.
+        // The app's running-job pane reads the next-dispatch view.
         if (path === '/api/polyforge/override') return send({ view: { wi: work[0].id, posture: 'running', steps: [] } });
         if (path === '/api/memory') {
           const pair = { workspace: '/workspace/polyforge', profile: url.searchParams.get('profile'), project: url.searchParams.get('project') };
@@ -99,7 +103,7 @@ const queue = (page: Page) => page.getByRole('table', { name: '工单队列' }).
 const nav = (page: Page) => page.getByRole('navigation', { name: '主要导航' });
 const noOverflow = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-test('独立入口和跨入口工作站读取，展示筛选、待答问题及服务端消息事件', async ({ page, context, baseURL }, testInfo) => {
+test('独立入口和跨入口主机读取，展示筛选、待答问题及服务端消息事件', async ({ page, context, baseURL }, testInfo) => {
   const { state, api, blocked } = await fixture(context, baseURL!);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -129,7 +133,7 @@ test('独立入口和跨入口工作站读取，展示筛选、待答问题及�
   await expect(hub.getByText('当前工单正文。')).toBeVisible();
   await expect(hub.getByText(question)).toBeVisible();
   await expect(hub.locator('.hub-steps [aria-current="step"]')).toContainText('等待答复');
-  const [client] = await Promise.all([context.waitForEvent('page'), hub.getByRole('link', { name: '在 Client App 处理' }).click()]);
+  const [client] = await Promise.all([context.waitForEvent('page'), hub.getByRole('link', { name: '在 Polyforge 中处理' }).click()]);
   await expect(client).toHaveURL(`${origin}/app/?work-item=wi_286`);
   await expect(client.getByText(question)).toBeVisible();
   // Advance only fixture output. This test never submits an answer.
@@ -149,19 +153,19 @@ test('独立入口和跨入口工作站读取，展示筛选、待答问题及�
   expect(errors).toEqual([]);
 });
 
-test('先检查会话，区分工作站未配置、权限拒绝和会话过期', async ({ page, context, baseURL }) => {
+test('先检查会话，区分主机未配置、权限拒绝和会话过期', async ({ page, context, baseURL }) => {
   const { state, api } = await fixture(context, baseURL!, { authenticated: false, listUnavailable: true });
   await page.goto(`${origin}/app/aihub?address=https%3A%2F%2Funrelated.test&token=untrusted`);
-  await expect(page.getByRole('link', { name: '打开 Client App 登录' })).toHaveAttribute('href', '/app/');
+  await expect(page.getByRole('link', { name: '打开 Polyforge 登录' })).toHaveAttribute('href', '/app/');
   expect(api.map(({ path }) => path)).toEqual(['/api/web-auth']);
   state.authenticated = true;
   await page.getByRole('button', { name: '重新检查会话' }).click();
-  await expect(page.getByRole('alert')).toHaveText('当前无法读取工单。');
+  await expect(page.getByRole('alert')).toHaveText('无法读取工单。');
   state.listUnavailable = false;
   state.partialList = true;
   await page.getByRole('button', { name: '重试' }).click();
   // One pair unreadable: the others' work items list, the failure is named.
-  await expect(page.getByRole('alert')).toHaveText('当前无法读取 fixture-cell · sandbox 的工单。');
+  await expect(page.getByRole('alert')).toHaveText('无法读取 fixture-cell · sandbox 的工单。');
   await page.getByRole('button', { name: '查看全部工单' }).click();
   await expect(queue(page).getByRole('row')).toHaveCount(3);
   state.partialList = false;
@@ -171,11 +175,11 @@ test('先检查会话，区分工作站未配置、权限拒绝和会话过期',
   await page.getByRole('button', { name: '查看全部工单' }).click();
   state.watchDenied = true;
   await queue(page).getByRole('button', { name: /#286/ }).click();
-  await expect(page.getByRole('alert')).toHaveText('当前工作站会话没有此资源的访问权限。');
-  await expect(page.getByRole('link', { name: '在 Client App 处理' })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveText('当前登录无权访问此资源。');
+  await expect(page.getByRole('link', { name: '在 Polyforge 中处理' })).toHaveCount(0);
   state.authenticated = false;
   await page.getByRole('button', { name: '刷新执行状态' }).click();
-  await expect(page.getByRole('link', { name: '打开 Client App 登录' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '打开 Polyforge 登录' })).toBeVisible();
   await expect(page.getByText('当前工单正文。')).toHaveCount(0);
   expect(api.every(({ method, path }) => method === 'GET' && !path.includes('untrusted'))).toBe(true);
 });
@@ -188,7 +192,7 @@ test('拒绝身份不匹配的详情，移动导航和列表无横向溢出', as
   await nav(page).getByRole('button', { name: '全部工单' }).click();
   await noOverflow(page);
   await queue(page).getByRole('button', { name: /#286/ }).click();
-  await expect(page.getByRole('alert')).toHaveText('工作站返回的详情与所选工单不符。');
+  await expect(page.getByRole('alert')).toHaveText('主机返回的详情与所选工单不符。');
   expect(api.some(({ path }) => path.includes('/watch'))).toBe(false);
   state.wrongDetail = false;
   await page.getByRole('button', { name: '重试' }).click();
@@ -201,11 +205,11 @@ test('拒绝身份不匹配的详情，移动导航和列表无横向溢出', as
   await page.getByRole('button', { name: '打开导航' }).click();
   await nav(page).getByRole('button', { name: '团队记忆' }).click();
   await expect(page.getByRole('heading', { level: 1, name: '记忆' })).toBeVisible();
-  await expect(page.getByText('此项目暂无记忆。')).toBeVisible();
+  await expect(page.getByText('暂无记忆', { exact: true })).toBeVisible();
   // The global memory view lists every workspace's Cell·项目 and reads without a workspace.
   await expect(page.getByRole('group', { name: '数据范围' }).getByRole('combobox', { name: '工作空间' })).toHaveCount(0);
-  await expect(page.getByRole('group', { name: '数据范围' }).getByRole('combobox', { name: 'Cell · 项目' }).locator('option'))
-    .toHaveText(['fixture-cell · polyforge', 'fixture-cell · sandbox']);
+  await expect(page.getByRole('group', { name: '数据范围' }).getByRole('combobox', { name: 'AIHub · 项目' }).locator('option'))
+    .toHaveText(['fixture-cell.polyforge', 'fixture-cell.sandbox']);
   expect(api.filter(({ path }) => path.startsWith('/api/memory'))).toEqual(expect.arrayContaining([
     expect.objectContaining({ path: `/api/memory?${new URLSearchParams({ profile, project: 'polyforge' })}` })]));
   expect(api.some(({ path }) => path.startsWith('/api/memory') && path.includes('workspace='))).toBe(false);

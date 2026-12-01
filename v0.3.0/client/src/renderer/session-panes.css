@@ -120,6 +120,5 @@
 .pane-workspace[data-single='true'] .pane-viewport { position: relative; overflow: hidden; }
 .pane-workspace[data-single='true'] .pane-canvas, .pane-workspace[data-single='true'] .pane-placement { position: absolute; inset: 0; }
 @media (pointer: coarse) {
-  .pane-workspace { --shell-tabs-height: 42px; }
   .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { width: 34px; min-height: 38px; }
 }

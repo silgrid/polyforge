@@ -7,6 +7,8 @@ export interface RuntimeInput {
   stateDir: string;
   requested?: Picks;
   permissionProfile?: PermissionProfile;
+  /** Claude only: a truncating resume keeps the native conversation up to this entry (「从此处编辑」). */
+  resumeAt?: string;
   authorizePermissionApplication?(): void;
   onEvent(event: Record<string, unknown>): void;
   onExit(error?: Error): void;
@@ -37,6 +39,8 @@ export interface Adapter {
   permissionProfiles?: readonly PermissionProfile[];
   permissionCapability?(cwd: string, requested?: Picks, stateDir?: string): Promise<PermissionCapability>;
   permissionChangesRequireRestart?: boolean;
+  /** Why part of this harness's workstation setup is unavailable, once known (Settings shows it), e.g. Pi's Bundle extensions. */
+  setupIssue?(): string | undefined;
   catalog?(cwd: string): Promise<Catalog | null>;
   available(): Promise<boolean>;
   start(input: RuntimeInput): Promise<Runtime>;

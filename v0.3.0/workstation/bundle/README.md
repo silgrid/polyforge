@@ -24,9 +24,9 @@ node workstation/bundle/package.mjs 0.3.0-dev.2 dev amd64 \
 
 每个 `<channel>/<arch>/` 包含 `bundle-<version>-<arch>.zip`、`manifest.json` 和 `manifest.sig`。清单字段为 `version`、`platform`（`linux/arm64` 或 `linux/amd64`）、`archive`（ZIP 文件名）、`sha256`（整个 ZIP 的小写十六进制 SHA-256）和 `size`（ZIP 字节数）。`manifest.sig` 是直接对 `manifest.json` 原始字节签名的 64 字节 Ed25519 数据。
 
-ZIP 根目录包含可执行的 `bin/pf`、`station/` 下的生产 TypeScript 文件和 `.py`、`.mjs` 适配器、`web/` 下的 Vite 入口及资源，以及 `workflows/`。pf 的 polyforge skill 放在 `station/skills/polyforge/`：镜像里的 Bundle 运行时只解压 `bin/`、`station/`、`web/`、`workflows/` 四个根目录，新的根目录会让已部署的镜像拒绝整个 Bundle。工作站每次启动（含 Bundle 切换后的启动）把它链接到 `~/.claude/skills/polyforge` 与 Pi 默认 agent 目录的 `~/.pi/agent/skills/polyforge`；目标已是运维自己的目录或指向别处的链接时不替换，并在设置 → Polyforge → Cells 提示。`station/package.json` 来自生产服务，其 `type: module` 将 `station/src.ts` 明确标记为 ESM。种子和升级使用同一份签名 ZIP。打包固定文件顺序、时间戳及权限，同一套工具对相同输入和私钥生成相同字节。
+ZIP 根目录包含可执行的 `bin/pf`、`station/` 下的生产 TypeScript 文件和 `.py`、`.mjs` 适配器、`web/` 下的 Vite 入口及资源，以及 `workflows/`。pf 的 polyforge skill 放在 `station/skills/polyforge/`：镜像里的 Bundle 运行时只解压 `bin/`、`station/`、`web/`、`workflows/` 四个根目录，新的根目录会让已部署的镜像拒绝整个 Bundle。工作站每次启动（含 Bundle 切换后的启动）把它链接到 `~/.claude/skills/polyforge` 与 Pi 默认 agent 目录的 `~/.pi/agent/skills/polyforge`；目标已是运维自己的目录或指向别处的链接时不替换，并在设置 → Polyforge → Cells 提示。`station/package.json` 来自生产服务，其 `type: module` 将 `station/src.ts` 明确标记为 ESM。工作站的两个 Pi 扩展放在 `station/pi-extensions/`（`bg-tasks/`、`subagents/`、共用的 `common.ts`，以及许可证说明 `SOURCE.md` 和协议 `PROTOCOL.md`）：取自 `service/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`；其余文件只能是 `.ts` 或 `.md`，否则打包失败，两个 `index.ts` 缺一也失败。主机只在原生 Pi 会话上用 `pi -e station/pi-extensions/<id>/index.ts` 加载它们，不装进 `~/.pi/agent`，所以随 Bundle 切换与回退。种子和升级使用同一份签名 ZIP。打包固定文件顺序、时间戳及权限，同一套工具对相同输入和私钥生成相同字节。
 
-本地 fixture 需要 `unzip`，覆盖双架构、原始签名、归档内容与权限（含 skill 与四个根目录）、缺少 skill 的制品被拒、生产 ESM 导入、可重复构建和失败清理。
+本地 fixture 需要 `unzip`，覆盖双架构、原始签名、归档内容与权限（含 skill、Pi 扩展与四个根目录）、缺少 skill 的制品被拒、生产 ESM 导入（含解压后的两个 Pi 扩展）、可重复构建和失败清理。
 
 ```sh
 node --test workstation/bundle/package.test.mjs

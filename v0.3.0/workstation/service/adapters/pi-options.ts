@@ -1,8 +1,10 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { label, modelRef, piEfforts } from '../harness-options.ts';
 import type { Catalog, CatalogModel, RuntimeOptions } from '../harness-options.ts';
 import { record } from '../http.ts';
 
-type PiCatalogModel = Pick<CatalogModel, 'id' | 'name' | 'efforts'> & {
+type PiCatalogModel = Pick<CatalogModel, 'id' | 'name' | 'providerName' | 'efforts'> & {
   provider: string;
   reasoning?: boolean;
   contextTokens?: number;
@@ -54,6 +56,38 @@ export function piCatalog(result: { models: unknown; state: unknown } | undefine
     });
   }
   return { models, defaultModel: modelRef(record(result.state)?.model, true) };
+}
+
+const piDefaultReserve = 16_384;
+
+// undefined: no such file; null: a file that cannot be read as a JSON object.
+async function piSettings(path: string): Promise<Record<string, unknown> | null | undefined> {
+  try { return record(JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))) ?? null; }
+  catch (error) { return record(error)?.code === 'ENOENT' ? undefined : null; }
+}
+
+/**
+ * Whether the project's `.pi/settings.json` may change Pi's compaction: it has compaction settings of its own, or it
+ * cannot be read. Pi applies them only to a trusted project, and the service does not repeat Pi's trust rule, so
+ * then neither the switch nor the threshold is known.
+ */
+export async function piProjectCompaction(cwd: string): Promise<boolean> {
+  const project = await piSettings(join(cwd, '.pi', 'settings.json'));
+  return project === null || project?.compaction !== undefined;
+}
+
+/**
+ * The tokens Pi keeps free before it compacts automatically (it compacts above the window minus this reserve):
+ * `compaction.modelOverrides["provider/id"]`, then `compaction.reserveTokens`, then Pi's 16384, from the global
+ * settings.json. Unknown when that file cannot be read.
+ */
+export async function piReserveTokens(agentDir: string, model: { provider: string; id: string }): Promise<number | undefined> {
+  const global = await piSettings(join(agentDir, 'settings.json'));
+  if (global === null) return;
+  const compaction = record(global?.compaction);
+  const reserve = record(record(compaction?.modelOverrides)?.[`${model.provider}/${model.id}`])?.reserveTokens ??
+    compaction?.reserveTokens ?? piDefaultReserve;
+  return typeof reserve === 'number' && Number.isSafeInteger(reserve) && reserve >= 0 ? reserve : undefined;
 }
 
 export function piRuntimeOptions(value: unknown): RuntimeOptions {

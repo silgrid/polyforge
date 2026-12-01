@@ -39,6 +39,8 @@ let archiveWait;
 let holdCandidate = false;
 let pageLoads = 0;
 let logins = 0;
+// The local host's terminals (station.ts GET/DELETE /api/workstation/terminals); `status` other than 200 fails the count.
+const terminals = { running: 0, status: 200, requests: [] };
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 const events = async () => (await readFile(eventsFile, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const stops = async () => (await events()).filter(x => x.args?.slice(0, 2).join(' ') === 'container stop').map(x => x.args.at(-1));
@@ -67,6 +69,20 @@ const local = createServer(route(async (req, res) => {
     return json(res, !active || (active.role === 'candidate' && holdCandidate) ? 503 : 200,
       { enabled: true, authenticated: false });
   }
+  if (req.url === '/api/workstation/terminals') {
+    // The main process asks with the local window's own login, as a same-origin request (a DELETE is a write).
+    terminals.requests.push(req.method);
+    assert.equal(req.headers.cookie, cookie);
+    // workstation/service/auth.ts sameOrigin.
+    const read = req.method === 'GET', site = req.headers['sec-fetch-site'];
+    assert.ok(req.headers.origin === undefined || req.headers.origin === origin);
+    assert.ok(site === undefined || (read ? ['same-origin', 'none'].includes(site) : site === 'same-origin' && req.headers.origin === origin));
+    if (read) return json(res, terminals.status, terminals.status === 200 ? { running: terminals.running } : { error: 'down' });
+    assert.equal(req.method, 'DELETE');
+    const closed = terminals.running;
+    terminals.running = 0;
+    return json(res, 200, { ok: true, closed });
+  }
   const body = JSON.parse(await new Promise(resolve => {
     let raw = '';
     req.setEncoding('utf8').on('data', chunk => { raw += chunk; }).on('end', () => resolve(raw));
@@ -87,8 +103,22 @@ const local = createServer(route(async (req, res) => {
   json(res, 200, { maintenance: state.lease });
 }));
 let secure;
+// A remote host over plain HTTP with its own login (workstation/service auth.ts), added from the launcher's list.
+const remoteKey = 'remote host key';
+const remoteHost = createServer(route(async (req, res) => {
+  const signedIn = req.headers.cookie === 'pi_web_session=remote-token';
+  if (req.url === '/api/web-auth' && req.method === 'GET') return json(res, 200, { enabled: true, authenticated: signedIn });
+  if (req.url === '/api/web-auth' && req.method === 'POST') {
+    let raw = '';
+    for await (const chunk of req.setEncoding('utf8')) raw += chunk;
+    if (JSON.parse(raw).password !== remoteKey) return json(res, 401, { error: 'Incorrect workstation password.' });
+    return json(res, 200, { ok: true }, { 'set-cookie': 'pi_web_session=remote-token; HttpOnly; SameSite=Strict; Path=/' });
+  }
+  if (req.url === '/app/') return res.writeHead(200, { 'content-type': 'text/html' }).end('<p>Remote host</p>');
+  res.writeHead(404).end();
+}));
 
-const localButton = launcher => launcher.getByRole('button', { name: '本地工作站', exact: true });
+const localButton = launcher => launcher.getByRole('button', { name: '本机', exact: true });
 const retryButton = launcher => launcher.getByRole('button', { name: '重试', exact: true });
 const menuId = 'update-local-workstation';
 const menu = (id = menuId) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).enabled, id);
@@ -129,6 +159,7 @@ async function prepare(name, docker = {}) {
   release = {};
   confirm = true;
   requests.length = 0;
+  Object.assign(terminals, { running: 0, status: 200, requests: [] });
 }
 
 async function launch() {
@@ -181,6 +212,7 @@ try {
   }));
   await once(secure.listen(0, '127.0.0.1'), 'listening');
   await once(local.listen(30143, '127.0.0.1'), 'listening');
+  await once(remoteHost.listen(0, '127.0.0.1'), 'listening');
   channel = `https://127.0.0.1:${secure.address().port}`;
   for (const name of ['main', 'preload', 'renderer']) await cp(resolve(`out/${name}`), join(appPath, `out/${name}`), { recursive: true });
   for (const name of ['start.mjs', 'switch.mjs', 'update.mjs']) await cp(resolve(`../workstation/kiri/${name}`), join(kiri, name));
@@ -199,9 +231,11 @@ try {
     Object.defineProperty(process, 'resourcesPath', { value: ${JSON.stringify(resources)} });
     globalThis.fixtureDialogs = [];
     globalThis.fixtureDetails = [];
+    globalThis.fixtureButtons = [];
     dialog.showMessageBox = async (_owner, options) => {
       globalThis.fixtureDialogs.push(options.message);
       globalThis.fixtureDetails.push(options.detail);
+      globalThis.fixtureButtons.push(options.buttons);
       return { response: options.type === 'question' && globalThis.fixtureConfirm ? 1 : 0 };
     };
     app.on('certificate-error', (event, _contents, url, _error, _cert, answer) => {
@@ -216,7 +250,7 @@ try {
   await prepare('seed only');
   await start(await launch());
   await click();
-  await notice('更新不可用');
+  await notice('此安装包不支持更新本机');
   assert.deepEqual(requests, []);
   await exit();
 
@@ -247,13 +281,13 @@ try {
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('Fixture workstation');
   console.log('PASS: selected workstation text copies through the standard shortcut');
   assert.deepEqual(await app.evaluate(({ Menu }, id) => {
-    const workstationMenu = Menu.getApplicationMenu().items.find(item => item.label === '工作站');
+    const workstationMenu = Menu.getApplicationMenu().items.find(item => item.label === '主机');
     const item = workstationMenu.submenu.getMenuItemById(id);
     return { label: item.label, visible: workstationMenu.visible && item.visible, enabled: item.enabled, accelerator: item.accelerator };
-  }, menuId), { label: '检查本地工作站更新…', visible: true, enabled: true, accelerator: 'CommandOrControl+Shift+U' });
+  }, menuId), { label: '检查本机更新…', visible: true, enabled: true, accelerator: 'CommandOrControl+Shift+U' });
   assert.equal(await launcher.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
   assert.deepEqual(await ownedPage.evaluate(() => Object.keys(window.polyforgeLocalWorkstation).sort()),
-    ['onUpdatePhase', 'onUpdateResult', 'update']);
+    ['exportData', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'revealExport', 'revealWorkspace', 'update']);
   assert.equal(await ownedPage.evaluate(() => {
     const frame = document.body.appendChild(document.createElement('iframe'));
     try { return typeof frame.contentWindow.polyforgeLocalWorkstation; }
@@ -308,22 +342,22 @@ try {
 
   await configureBundle({}, 'unix:///unexpected/kiri.sock');
   await click();
-  await notice('无法检查本地工作站更新');
+  await notice('无法检查本机更新');
   assert.equal((await results()).at(-1).status, 'failed');
   assert.ok((await events()).slice(baseline).every(({ args }) => args[0] === 'context'));
   await configureBundle({ checkError: true });
   let resultCount = (await results()).length;
   await click();
   await expect.poll(async () => (await results()).length).toBe(resultCount + 1);
-  await notice('无法检查本地工作站更新');
+  await notice('无法检查本机更新');
   await configureBundle({ latest: '--invalid' });
   resultCount++;
   await click();
   await expect.poll(async () => (await results()).length).toBe(resultCount + 1);
-  await notice('无法检查本地工作站更新');
+  await notice('无法检查本机更新');
   await configureBundle({ latest: 'v0.3.0' });
   await click();
-  await notice('没有可用的本地工作站更新');
+  await notice('没有可用的本机更新');
   assert.equal((await results()).at(-1).status, 'unchanged');
   assert.deepEqual(await dialogs(), ['已是最新版本']);
 
@@ -345,8 +379,8 @@ try {
   await expect.poll(async () => (await results()).at(-1)).toEqual({ status: 'cancelled', message: '' });
   await app.evaluate(() => { globalThis.fixtureConfirm = false; });
   await updateFromPage(ownedPage);
-  await asked('更新本地工作站到 v0.4.0');
-  assert.match(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), /完成后页面会自动刷新/);
+  await asked('更新本机到 v0.4.0');
+  assert.equal(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), '更新期间本机会短暂中断，完成后页面自动刷新并显示结果。');
   await expect.poll(menu).toBe(true);
   assert.equal((await execs('upgrade')).length, 0);
 
@@ -374,14 +408,54 @@ try {
   assert.equal(pageLoads, loadsBeforeUpgrade + 1);
   assert.equal(logins, loginsBeforeUpgrade + 1);
   assert.deepEqual((await updates()).slice(logBeforeUpgrade), [{ step: 'checking' }, { step: 'installing' }, { step: 'reloading' },
-    { status: 'switched', message: '本地工作站已更新到 v0.4.0。' }]);
+    { status: 'switched', message: '本机已更新到 v0.4.0。' }]);
   assert.deepEqual((await windowUrls()).filter(isEntry), [ownedPage.url()]);
 
+  // A refusal the client has no sentence for still never claims 「本机版本未变更」 nor shows the reason it got.
   await configureBundle({ latest: 'v0.5.0', status: 'unchanged' });
   const loadsBeforeUnchanged = pageLoads;
   await click();
-  await notice('本地工作站版本未变更');
+  await notice('本机未更新，请稍后重试');
+  assert.equal((await results()).at(-1).status, 'failed');
   assert.equal(pageLoads, loadsBeforeUnchanged);
+
+  // Terminals run: the menu's 「检查本机更新…」 asks as the page does; 「取消」 leaves them running and updates nothing.
+  const lastButtons = () => app.evaluate(() => globalThis.fixtureButtons.at(-1));
+  terminals.running = 2;
+  const upgradesBeforeTerminals = (await execs('upgrade')).length;
+  await app.evaluate(() => { globalThis.fixtureConfirm = false; });
+  await configureBundle({ latest: 'v0.5.0' });
+  await click();
+  await asked('有 2 个终端在运行，更新会关闭它们。');
+  assert.equal(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), '更新本机到 v0.5.0。更新期间本机会短暂中断，完成后页面自动刷新并显示结果。');
+  assert.deepEqual(await lastButtons(), ['取消', '关闭终端并更新']);
+  await expect.poll(menu).toBe(true);
+  assert.equal(terminals.running, 2);
+  assert.deepEqual(terminals.requests.slice(-1), ['GET']);
+  assert.equal((await execs('upgrade')).length, upgradesBeforeTerminals);
+  // 「关闭终端并更新」 closes them before the upgrade starts; a host still busy then says so.
+  await app.evaluate(() => { globalThis.fixtureConfirm = true; });
+  await configureBundle({ latest: 'v0.5.0', status: 'unchanged', reason: 'maintenance-busy' });
+  await writeFile(upgradeGate, '');
+  await click();
+  await expect.poll(async () => (await execs('upgrade')).length).toBe(upgradesBeforeTerminals + 1);
+  assert.equal(terminals.running, 0);
+  assert.deepEqual(terminals.requests.slice(-2), ['GET', 'DELETE']);
+  await rm(upgradeGate);
+  await notice('本机未更新：主机正忙');
+  assert.equal((await results()).at(-1).status, 'failed');
+  // A count that fails leaves the update as it was: the plain question, and the host's real reason after.
+  terminals.status = 500;
+  terminals.running = 1;
+  const resultsBeforeFailedCount = (await results()).length;
+  await click();
+  await expect.poll(async () => (await results()).length).toBe(resultsBeforeFailedCount + 1);
+  assert.equal((await dialogs()).at(-1), '更新本机到 v0.5.0？');
+  assert.deepEqual(await lastButtons(), ['取消', '下载并更新']);
+  await notice('本机未更新：主机正忙');
+  assert.deepEqual(terminals.requests.slice(-1), ['GET']);
+  assert.equal(terminals.running, 1);
+  Object.assign(terminals, { running: 0, status: 200 });
 
   await configureBundle({ latest: 'v0.5.0', status: 'rolled-back' });
   const loadsBeforeRollback = pageLoads;
@@ -401,10 +475,11 @@ try {
 
   await configureBundle({ latest: 'v0.5.0' });
   await writeFile(upgradeGate, '');
+  const upgradesBeforeShutdown = (await execs('upgrade')).length;
   await click();
-  await expect.poll(async () => (await execs('upgrade')).length).toBe(4);
+  await expect.poll(async () => (await execs('upgrade')).length).toBe(upgradesBeforeShutdown + 1);
   const bundleShutdown = exit({ shutdown: true });
-  await expect(launcher.getByRole('status')).toContainText('等待本地工作站清理后退出');
+  await expect(launcher.getByRole('status')).toContainText('等待本机清理后退出');
   assert.deepEqual(await stops(), []);
   await rm(upgradeGate);
   await bundleShutdown;
@@ -422,7 +497,7 @@ try {
     await click(appMenu);
     await asked('此版本未配置自动更新');
     await click();
-    await expect(launcher.getByRole('status')).toContainText('本地工作站更新结果无法确认');
+    await expect(launcher.getByRole('status')).toContainText('本机更新结果无法确认');
     await exit();
     assert.deepEqual(await stops(), []);
     assert.deepEqual(Object.keys((await readJson(db)).containers), [old]);
@@ -432,13 +507,16 @@ try {
   await prepare('success');
   await rename(runtimeManifest, `${runtimeManifest}.disabled`);
   launcher = await launch();
-  await expect(launcher.getByText('此安装包缺少可用的 Kiri 运行时资源。')).toBeVisible();
-  await expect(launcher.getByLabel('工作站地址')).toBeHidden();
+  await expect(launcher.getByText('此安装包不含本地运行环境。')).toBeVisible();
+  await expect(launcher.getByLabel('主机地址')).toBeHidden();
   await click('connection-settings');
-  await launcher.getByLabel('工作站地址').fill(channel);
-  await launcher.getByRole('button', { name: '连接', exact: true }).click();
-  await expect.poll(windowUrls).toContain(`${channel}/app/`);
-  const remotePage = app.windows().find(window => window.url() === `${channel}/app/`);
+  const remoteOrigin = `http://127.0.0.1:${remoteHost.address().port}`;
+  await launcher.getByLabel('主机名称').fill('远程');
+  await launcher.getByLabel('主机地址').fill(remoteOrigin);
+  await launcher.getByLabel('密钥').fill(remoteKey);
+  await launcher.getByRole('button', { name: '保存并连接' }).click();
+  await expect.poll(windowUrls).toContain(`${remoteOrigin}/app/`);
+  const remotePage = app.windows().find(window => window.url() === `${remoteOrigin}/app/`);
   assert.equal(await remotePage.evaluate(() => typeof window.polyforgeLauncher), 'undefined');
   assert.equal(await remotePage.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
   assert.equal(await menu(), false);
@@ -465,8 +543,8 @@ try {
   release = {};
   await app.evaluate(() => { globalThis.fixtureConfirm = false; });
   await click();
-  await asked('更新本地工作站到 0.4.0');
-  assert.match(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), /完成后重新打开工作站窗口/);
+  await asked('更新本机到 0.4.0');
+  assert.equal(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), '会先下载更新并复制当前数据；切换时本机短暂中断，完成后重新打开窗口。');
   await expect.poll(menu).toBe(true);
   assert.ok(!requests.includes('/seed.tar'));
   await rejectFile(join(root, 'pending.json'));
@@ -518,7 +596,7 @@ try {
   const savedSignature = join(root, deployment.source, 'signature');
   await writeFile(savedSignature, Buffer.alloc(64));
   launcher = await launch();
-  await expect(launcher.getByText(/已保留卷和恢复记录/)).toBeVisible();
+  await expect(launcher.getByText(/数据和恢复记录已保留/)).toBeVisible();
   await expect(retryButton(launcher)).toBeEnabled();
   await exit();
   assert.deepEqual(await stops(), [old, candidate, restarted]);
@@ -555,7 +633,7 @@ try {
   await exit();
   assert.deepEqual(await stops(), [old, candidate]);
   launcher = await launch();
-  await expect(launcher.getByText(/已保留卷和恢复记录/)).toBeVisible();
+  await expect(launcher.getByText(/数据和恢复记录已保留/)).toBeVisible();
   assert.match((await launcher.evaluate(() => window.polyforgeLauncher.startLocal())).error, /结果无法确认/);
   await exit();
   assert.deepEqual(await stops(), [old, candidate]);
@@ -570,7 +648,7 @@ try {
   assert.equal(await menu('cancel-local-update'), false);
   assert.equal((await pending()).previousContainer, old);
   const shutdown = exit({ shutdown: true });
-  await expect(launcher.getByRole('status')).toContainText('等待本地工作站清理后退出');
+  await expect(launcher.getByRole('status')).toContainText('等待本机清理后退出');
   assert.deepEqual(await stops(), [old]);
   holdCandidate = false;
   await shutdown;
@@ -590,7 +668,7 @@ try {
   // verification call before attempting to open the same Electron profile.
   await expect.poll(async () => (await events()).filter(x => x.args?.at(-1) === candidate && x.args?.[1] === 'inspect').length).toBe(2);
   launcher = await launch();
-  await expect(launcher.getByText(/已保留卷和恢复记录/)).toBeVisible();
+  await expect(launcher.getByText(/数据和恢复记录已保留/)).toBeVisible();
   await expect(retryButton(launcher)).toBeEnabled();
   await exit();
   assert.deepEqual(await pending(), interrupted);
@@ -603,7 +681,7 @@ try {
   holdCandidate = false;
   archiveWait?.();
   await app?.close().catch(() => {});
-  for (const server of [local, secure].filter(Boolean)) {
+  for (const server of [local, secure, remoteHost].filter(Boolean)) {
     server.closeAllConnections();
     server.close();
   }

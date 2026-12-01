@@ -1,12 +1,12 @@
 // Reads the workstation's workspace replies (/api/workspaces…, wave2 plan §2) into the
 // shapes of ./workspaces.ts and ./contract.ts. Anything that does not match is refused
 // whole: the shell then shows a read error instead of a partial workspace list.
-import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceDirectories, WorkspaceDirectory, WorkspaceRemoval } from './contract.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceRemoval } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
 import { record } from './wire.ts';
-import type { Binding, CellRef, InitResult, Workspace, WorkspaceIndex } from './workspaces.ts';
+import type { Binding, BindingError, CellRef, InitResult, Workspace, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from './workspaces.ts';
 
-const invalid = () => new Error('工作站返回了无效的工作空间数据。');
+const invalid = () => new Error('主机返回了无效的工作空间数据。');
 const text = (value: unknown, max = 2000) => typeof value === 'string' ? value.slice(0, max) : '';
 
 export const validWorkspacePath = (value: unknown): value is string =>
@@ -16,6 +16,13 @@ export const validProjectName = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
 const validName = (value: unknown): value is string =>
   typeof value === 'string' && value.length >= 1 && value.length <= 64 && !/\p{Cc}/u.test(value);
+/**
+ * A first-level folder name the workstation takes (workspaces.ts validFolder and validPath): 1–64 characters, not
+ * blank, no slash, backslash, quote or control character, no leading `.`.
+ */
+export const validFolderName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length >= 1 && value.length <= 64 && value.isWellFormed() && Boolean(value.trim()) &&
+  !/["/\\\x00-\x1f\x7f]/.test(value) && !value.startsWith('.');
 const cellStates = new Set<unknown>(['serving', 'degraded', 'invalid', 'removed', 'pending']);
 
 function list<T>(value: unknown, read: (item: unknown) => T): T[] {
@@ -44,14 +51,17 @@ function cell(value: unknown): CellRef {
 
 export function workspaceIndex(value: unknown): WorkspaceIndex {
   const row = record(value);
-  if (!validWorkspacePath(row.root)) throw invalid();
+  // hostRoot is a path on the machine that runs the workstation: shown, never opened.
+  if (!validWorkspacePath(row.root) || (row.hostRoot !== null && (!validWorkspacePath(row.hostRoot) || /\p{Cc}/u.test(row.hostRoot)))) {
+    throw invalid();
+  }
   const unregistered = list(row.unregistered, item => {
     const path = record(item).path;
     if (!validWorkspacePath(path)) throw invalid();
     return { path, ...binding(item) };
   });
   const unavailable = text(row.unavailable);
-  return { root: row.root, workspaces: list(row.workspaces, workspace), unregistered, cells: list(row.cells, cell),
+  return { root: row.root, hostRoot: row.hostRoot, workspaces: list(row.workspaces, workspace), unregistered, cells: list(row.cells, cell),
     ...(unavailable ? { unavailable } : {}) };
 }
 
@@ -59,7 +69,7 @@ export function initResult(value: unknown): InitResult {
   const row = record(value);
   const profile = row.profile === null ? null : validProfile(row.profile) ? row.profile : undefined;
   if (profile === undefined) throw invalid();
-  if (row.ok === false) return { ok: false, profile, error: text(row.error) || 'pf init 失败，未返回原因。' };
+  if (row.ok === false) return { ok: false, profile, error: text(row.error) || '初始化失败，未返回原因。' };
   const policy = row.memoryPolicy;
   if (row.ok !== true || typeof row.notesFile !== 'string' || (policy !== 'inserted' && policy !== 'unchanged' && policy !== 'unmapped')) {
     throw invalid();
@@ -67,31 +77,27 @@ export function initResult(value: unknown): InitResult {
   return { ok: true, profile, notesFile: text(row.notesFile, 256), memoryPolicy: policy };
 }
 
-const directoryStates = new Set<unknown>(['free', 'workspace', 'inside', 'contains', 'readonly']);
+const folderStates = new Set<unknown>(['free', 'readonly', 'contains']);
 
-export function workspaceDirectories(value: unknown): WorkspaceDirectories {
+export function workspaceFolders(value: unknown): WorkspaceFolders {
   const row = record(value);
-  if (!validWorkspacePath(row.path) || (row.parent !== null && !validWorkspacePath(row.parent)) || typeof row.truncated !== 'boolean' ||
-      !directoryStates.has(row.state)) {
-    throw invalid();
-  }
-  const entries = list(row.entries, (item): WorkspaceDirectory => {
-    const { name, path, state } = record(item);
-    if (typeof name !== 'string' || !name || name.length > 255 || !validWorkspacePath(path) || !directoryStates.has(state)) throw invalid();
-    return { name, path, state: state as WorkspaceDirectory['state'] };
-  });
-  return { path: row.path, parent: row.parent, state: row.state as WorkspaceDirectory['state'], entries, truncated: row.truncated };
-}
-
-/** A folder write's success: the workstation names the folder's path (the new one after a rename). */
-export function folderWritten(value: unknown): string | undefined {
-  const row = record(value);
-  return row.ok === true && validWorkspacePath(row.path) ? row.path : undefined;
+  if (typeof row.truncated !== 'boolean') throw invalid();
+  return { folders: list(row.folders, (item): WorkspaceFolder => {
+    const { name, state } = record(item);
+    if (!validFolderName(name) || !folderStates.has(state)) throw invalid();
+    return { name, state: state as WorkspaceFolder['state'] };
+  }), truncated: row.truncated };
 }
 
 export function workspaceAdded(value: unknown): WorkspaceAdded {
   const row = record(value);
-  return { workspace: workspace(row.workspace), init: list(row.init, initResult) };
+  const errors = row.bindingErrors === undefined ? [] : list(row.bindingErrors, (item): BindingError => {
+    const { profile, error, code } = record(item);
+    if (!validProfile(profile)) throw invalid();
+    const detail = text(code, 32);
+    return { profile, error: text(error) || '未写入，未返回原因。', ...(detail ? { code: detail } : {}) };
+  });
+  return { workspace: workspace(row.workspace), init: list(row.init, initResult), ...(errors.length ? { bindingErrors: errors } : {}) };
 }
 
 /** A 409 from DELETE /api/workspaces names the Cells that still map the directory, or those whose config it cannot read. */

@@ -26,11 +26,11 @@ async function readConnections(signal: AbortSignal, body?: Record<string, unknow
     ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
   const result = await response.json().catch(() => undefined);
-  if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : `工作站请求失败（HTTP ${response.status}）。`);
-  if (!Array.isArray(result?.connections)) throw new Error('工作站未返回连接列表。');
+  if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : `主机请求失败（HTTP ${response.status}）。`);
+  if (!Array.isArray(result?.connections)) throw new Error('主机未返回连接列表。');
   const rows: SettingsModelConnection[] = result.connections;
   if (!rows.every(row => row && typeof row.id === 'string' && typeof row.name === 'string' && isEditableConnection(row))) {
-    throw new Error('工作站返回了无效的连接列表。');
+    throw new Error('主机返回了无效的连接列表。');
   }
   return rows.filter(isEditableConnection);
 }
@@ -65,10 +65,10 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
   const current = scope && load?.scope === scope ? load : undefined;
   async function update(input: Record<string, unknown>, confirm?: (rows: readonly EditableConnection[]) => boolean) {
     const signal = connectionScope.current?.signal;
-    if (!scope || !signal || signal.aborted) throw new Error('当前工作站已切换。');
+    if (!scope || !signal || signal.aborted) throw new Error('当前主机已切换。');
     const before = ++epoch.current;
     const rows = await readConnections(signal, input);
-    if (signal.aborted) throw new Error('当前工作站已切换。');
+    if (signal.aborted) throw new Error('当前主机已切换。');
     if (confirm && !confirm(rows)) throw new Error('无法确认设置已保存，请刷新模型列表后核对。');
     if (before === epoch.current) setLoad({ scope, rows });
   }

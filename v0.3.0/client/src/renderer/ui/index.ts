@@ -4,6 +4,8 @@ export type { ButtonKind, ButtonProps, ButtonSize } from './Button.tsx';
 export { ConfirmDialog, Dialog } from './Dialog.tsx';
 export type { ConfirmDialogProps, DialogProps, DialogSize } from './Dialog.tsx';
 export { EmptyState } from './EmptyState.tsx';
+export { ErrorDetail } from './ErrorDetail.tsx';
+export type { ErrorDetailProps } from './ErrorDetail.tsx';
 export type { EmptyStateProps } from './EmptyState.tsx';
 export { Field } from './Field.tsx';
 export type { FieldProps } from './Field.tsx';

@@ -26,20 +26,20 @@ const unsupportedEnv = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC
   'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_HOST_CREDS_FILE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 
 const refusalReasons = {
-  platform: '受限 Claude 档位需要 Linux x64。',
-  managedOverride: '受限 Claude 档位无法验证自定义 managed settings。',
-  managedPolicy: '受限 Claude 档位要求系统没有 managed 设置或插件目录。',
-  authentication: '受限 Claude 档位仅支持工作站保存的网关，环境鉴权和原生 OAuth 未纳入验证。',
-  gateway: '受限 Claude 档位需要工作区外的私有 settings.json，且仅包含 Polyforge 网关地址和 Bearer token。',
+  platform: '项目内授权和只读仅支持 Linux x64。',
+  managedOverride: '项目内授权和只读无法核验自定义的 Claude 托管设置。',
+  managedPolicy: '项目内授权和只读要求系统中没有 Claude 托管设置或插件目录。',
+  authentication: '项目内授权和只读只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。',
+  gateway: '项目内授权和只读要求 Claude 的 settings.json 只含网关地址和 Token。',
   model: 'Claude 模型或 Effort 选择不受支持。',
-  executable: '受限 Claude 档位需要 root 管理的 Claude Code 2.1.326。按需安装仅支持按需确认档位。',
-  version: '受限 Claude 档位仅支持已验证的 Claude Code 2.1.326 Linux x64 构建。',
-  paths: '受限 Claude 档位需要可验证的工作区、私有运行状态目录和工作区外的可执行文件。',
-  worker: 'Claude 文件 worker 需要可用的 Linux Landlock 和 seccomp。',
+  executable: '项目内授权和只读需要 root 安装的 Claude Code 2.1.326。',
+  version: '项目内授权和只读仅支持 Claude Code 2.1.326（Linux x64）。',
+  paths: '项目内授权和只读需要工作区外的运行目录和可执行文件。',
+  worker: '项目内授权和只读需要系统支持 Landlock 和 seccomp。',
   transcript: '无法验证原生 Claude 会话记录。',
-  missingTranscript: '请先在按需确认档位完成一轮，生成可验证的原生 Claude transcript。',
-  noSession: '受限 Claude 档位要求已有可续接的原生会话。',
-  unknown: '无法核验受限 Claude 的运行环境。',
+  missingTranscript: '请先在按需确认下完成一轮对话。',
+  noSession: '项目内授权和只读需要可续接的 Claude 会话。',
+  unknown: '无法核验 Claude 运行环境。',
 } as const;
 
 class ClaudeReadinessError extends Error {

@@ -16,12 +16,12 @@ const prefix = '/api/polyforge';
 const watch = `/watch?wi=${wi}&profile=fixture-cell`;
 const row = { id: wi, slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running', bundle_name: 'quick-fix' };
 const task = { id: taskId, spec: { project: 'polyforge' }, state: 'completed', prompt_summary: '验证任务', report_tail: '任务结论' };
-const noPairs = '工作空间尚未配置 Cell 项目。';
-const cellOutOfScope = '此 Cell 不在当前工作空间范围内。';
-const pairOutOfScope = '此 Cell 项目不在当前工作空间范围内。';
-const workOutOfScope = '工单所属项目不在当前工作空间范围内。';
+const noPairs = '工作空间未配置 AIHub · 项目。';
+const cellOutOfScope = '该 AIHub 不属于此工作空间。';
+const pairOutOfScope = '该 AIHub · 项目不属于此工作空间。';
+const workOutOfScope = '工单所属项目不属于此工作空间。';
 const workMissing = '未找到此工单。';
-const scopeUnavailable = '当前无法读取工作空间的 Cell 配置。';
+const scopeUnavailable = '无法读取工作空间的 AIHub 配置。';
 type Call = { profile: string; cwd: string; argv: string[] };
 
 // The station's credentials stay in its environment while it serves, as in the real service. The pf fixture reports
@@ -186,12 +186,12 @@ test('a failed pair leaves the others listed and names itself', async t => {
   await f.replies({ ...multiReplies, 'queue/web': { exit: 1, stderr: 'private failure' } });
   const { body } = await f.raw(`${prefix}/work-items`);
   assert.deepEqual(body.items.map((item: { slug: string }) => item.slug), ['polyforge#286', 'docs#9']);
-  assert.equal(body.unavailable, '当前无法读取 fixture-cell·web 的工单。');
+  assert.equal(body.unavailable, '无法读取 fixture-cell·web 的工单。');
   assert.doesNotMatch(JSON.stringify(body), /private failure/);
   await f.replies({ ...multiReplies, 'other-cell/task list': { exit: 1, stderr: 'down' } });
   const tasks = (await f.raw(`${prefix}/tasks`)).body;
   assert.deepEqual(tasks.tasks.map((row: { profile: string }) => row.profile), ['fixture-cell']);
-  assert.equal(tasks.unavailable, '当前无法读取 other-cell 的任务。');
+  assert.equal(tasks.unavailable, '无法读取 other-cell 的任务。');
 });
 
 test('pair queues run at most four at a time', async t => {
@@ -242,10 +242,10 @@ test('cards and running read one ops status per Cell and keep its jobs in scope'
   assert.deepEqual(unordered((await f.fullCalls()).slice(before).map(call => [call.profile, ...call.argv])),
     unordered([['fixture-cell', 'ops', 'status'], ['other-cell', 'ops', 'status']]));
   await f.replies({ ...multiReplies, 'other-cell/ops status': { exit: 1, stderr: 'daemon down' } });
-  assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 1, pairs: f.pairs, error: '当前无法读取 other-cell 的运行工单。' });
+  assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 1, pairs: f.pairs, error: '无法读取 other-cell 的运行工单。' });
   const partial = (await f.raw(`${prefix}/cards`)).body;
   assert.equal(partial.cards.length, 1);
-  assert.equal(partial.error, '当前无法读取 other-cell 的运行工单。');
+  assert.equal(partial.error, '无法读取 other-cell 的运行工单。');
 });
 
 test('the queue names the current step of each item this Cell runs', async t => {
@@ -395,7 +395,7 @@ test('an in-progress answer excludes concurrent sends and auth is rechecked afte
   assert.equal(second.body.outcome, 'refused');
   f.logout();
   assert.deepEqual(await first, { status: 401,
-    body: { error: '工作站登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' } });
+    body: { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' } });
   assert.deepEqual(await f.calls(), [['file', 'show', wi]]);
 });
 
@@ -408,7 +408,7 @@ test('a login that ends while pf runs the write leaves its outcome unknown', asy
   assert.deepEqual(await f.calls(), [['file', 'show', wi], ['answer', wi, '--text=确认']]);
   f.logout();
   assert.deepEqual(await pending, { status: 401,
-    body: { error: '工作站登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'unknown' } });
+    body: { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'unknown' } });
 });
 
 test('every write the station turns down answers ok false and outcome refused, an unregistered workspace included', async t => {
@@ -640,7 +640,7 @@ test('the running count reads ops status alone and counts the jobs that run or w
   assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 2, pairs: f.pairs });
   assert.deepEqual(await f.calls(), [['ops', 'status']]);
   await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
-  assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: null, pairs: f.pairs, error: '当前无法读取运行工单。' });
+  assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: null, pairs: f.pairs, error: '无法读取运行工单。' });
   assert.equal((await f.raw(`${prefix}/running?command=ops`)).status, 400);
   assert.equal((await f.raw(`${prefix}/running`, { method: 'POST', body: {} })).status, 405);
   const empty = await fixture(t, { pairs: () => [] });

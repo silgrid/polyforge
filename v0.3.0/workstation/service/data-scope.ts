@@ -9,10 +9,10 @@ import type { Pair, WorkspaceScope } from './workspace-index.ts';
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 export const profileName = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const projectName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-export const scopeUnavailable = '当前无法读取工作空间的 Cell 配置。';
-export const noPairs = '工作空间尚未配置 Cell 项目。';
-export const cellOutOfScope = '此 Cell 不在当前工作空间范围内。';
-export const pairOutOfScope = '此 Cell 项目不在当前工作空间范围内。';
+export const scopeUnavailable = '无法读取工作空间的 AIHub 配置。';
+export const noPairs = '工作空间未配置 AIHub · 项目。';
+export const cellOutOfScope = '该 AIHub 不属于此工作空间。';
+export const pairOutOfScope = '该 AIHub · 项目不属于此工作空间。';
 
 /** One Cell within a request's scope: the directory its pf calls run in and its projects there. */
 export type Cell = Readonly<{ profile: string; cwd: string; projects: readonly string[] }>;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { Harness, HarnessInstallation, Transport } from '../shared/contract.ts';
+import { invalidateSessionOptions } from './useSessionOptions.ts';
 
 const pollInterval = 1500;
 const canInstall = (row?: HarnessInstallation) => row?.state === 'missing' || row?.state === 'failed';
@@ -24,6 +25,9 @@ export type HarnessSetup = {
   install?: (id: Harness) => void;
   update?: (id: Harness) => void;
 };
+
+const installed = (rows: readonly HarnessInstallation[] | undefined) =>
+  rows && JSON.stringify(rows.map(row => [row.id, row.state, row.version]));
 
 export function useHarnessSetup(transport: Transport, key: string | undefined, onExpired: (key: string) => void): HarnessSetup {
   const [view, setView] = useState<{ key: string; setup: HarnessSetup }>();
@@ -106,7 +110,10 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
           onExpired(scope);
           return;
         }
+        const before = installed(rows);
         rows = result.kind === 'snapshot' ? result.harnesses : undefined;
+        // An install or update that finished changes what the sessions can run.
+        if (before !== undefined && before !== installed(rows)) invalidateSessionOptions();
         for (const row of rows ?? []) {
           if (!canInstall(row)) delete installErrors[row.id];
           if (row.updateStatus === 'updating') delete updateErrors[row.id];

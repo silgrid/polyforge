@@ -8,8 +8,9 @@ import { createClientState, maxClientStateRequestBytes } from './client-state.ts
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
 import { readSessionFiles } from './files.ts';
-import { forkSession, listForkAnchors } from './fork.ts';
+import { forkSession, rewindSession } from './fork.ts';
 import { createHarnesses } from './harnesses.ts';
+import { nameProviders } from './harness-options.ts';
 import { SessionHost } from './host.ts';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
@@ -21,7 +22,9 @@ import type { PermissionProfile } from './permissions.ts';
 import { createSettingsService } from './settings-service.ts';
 import { linkSessionSkills, skillIssue } from './session-skills.ts';
 import { createSessionDefaults } from './session-defaults.ts';
-import { WorkspaceShell, workspaceShellRoute } from './workspace-shell.ts';
+import { WorkspaceShell } from './workspace-shell.ts';
+import { createEventStreams, streamRoute } from './event-stream.ts';
+import { withNativeModels } from './native-models.ts';
 import { serveApp } from './static.ts';
 import { isHarness, SessionStore, validId } from './store.ts';
 import type { Harness, Session } from './store.ts';
@@ -33,15 +36,15 @@ import { createWorkspaces } from './workspaces.ts';
 
 const maintenanceLeaseMs = 60_000;
 // Refusals a client shows as is (a work item answer, the dispatch settings).
-const loginRequired = '工作站登录已失效，请重新登录。';
-const shuttingDown = '工作站正在关闭，请稍后再试。';
-const agentRoute = /^\/api\/agent\/([A-Za-z0-9_-]{1,128})(\/(?:events|lease))?$/;
+const loginRequired = '主机登录已失效，请重新登录。';
+const shuttingDown = '主机正在关闭，请稍后再试。';
+const agentRoute = /^\/api\/agent\/([A-Za-z0-9_-]{1,128})(\/lease)?$/;
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config)) {
   const { state, workspace, origin, web } = config;
   const { executable } = harnesses;
   const auth = new Auth(config.password, origin, state);
-  const workspaces = createWorkspaces({ pf: config.pf, root: workspace, state });
+  const workspaces = createWorkspaces({ pf: config.pf, root: workspace, state, host: config.workspaceHost });
   // The data routes read pf for the (workspace, Cell, project) pairs the workspace registry allows.
   const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(config.pf, workspaces.scope),
     createTeamMessagesRoute(config.pf, workspaces.scope), createWorkItemsRoute(config.pf, workspaces.scope)];
@@ -50,10 +53,18 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const modelConnections = createModelConnections({ state, cwd: workspace, executable,
     modelReferences: (provider, modelId) => settings.modelReferences(provider, modelId) });
   const clientState = createClientState(state);
-  const { adapters, ...sessionDefaults } = createSessionDefaults({ state, cwd: workspace, adapters: nativeAdapters,
-    readPiGatewayNames: () => new Map(modelConnections.read().connections
-      .filter(connection => connection.harness === 'pi')
-      .map(({ id, name }) => [id, name])),
+  // Each managed Pi connection's name by its provider key; empty when the connections cannot be read.
+  const piConnectionNames = (): ReadonlyMap<string, string> => {
+    try {
+      return new Map(modelConnections.read().connections.filter(connection => connection.harness === 'pi').map(({ id, name }) => [id, name]));
+    } catch { return new Map(); }
+  };
+  // A session's model menu names a managed connection's models by the connection, not by its provider key.
+  const piCatalog = nativeAdapters.pi.catalog;
+  const namedAdapters: Record<Harness, Adapter> = { ...nativeAdapters, pi: { ...nativeAdapters.pi,
+    ...(piCatalog && { catalog: async cwd => nameProviders(await piCatalog.call(nativeAdapters.pi, cwd), piConnectionNames()) }) } };
+  const { adapters, ...sessionDefaults } = createSessionDefaults({ state, cwd: workspace, adapters: namedAdapters,
+    readPiGatewayNames: piConnectionNames,
   });
   // Every start links the Bundle's polyforge skill for the harness sessions; after a Bundle switch the new release's
   // station moves the links to its own copy. An outdated Mac app or image (stationIssue) has HOME off the state
@@ -62,11 +73,20 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const home = homedir();
   const sessionSkills = config.skill && !stationIssue ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
   const settings = createSettingsService({ bin: config.pf, cwd: workspace, state,
-    selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), stationIssue,
-    skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
+    selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames, stationIssue,
+    skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate(),
+    piExtensionIssue: () => nativeAdapters.pi.setupIssue?.() });
   const store = new SessionStore(state);
   const hosts = new Map<string, SessionHost>();
-  const streams = new Map<ServerResponse, { token: string; id: string }>();
+  // A settings write can change any session's catalog; the next read of each is fresh.
+  const catalogsChanged = <T>(result: T): T => {
+    for (const host of hosts.values()) host.forgetCatalog();
+    return result;
+  };
+  // An install or update ends after its request: the catalogs change with the harness binary.
+  harnesses.onSettled(() => catalogsChanged(undefined));
+  const events = createEventStreams({ active: token => auth.active(token), session: id => store.sessions.get(id),
+    host: session => hostFor(session), shells: workspaceShell });
   const forks = new Set<Promise<Session>>();
   let closing = false;
   let writes = 0;
@@ -136,6 +156,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   }
 
   function updateBlock(harness: Harness): string | undefined {
+    // Pi's restricted profiles take any 1.x from 1.4.0 on and an update stays within 1.x; Claude's need their one version.
+    if (harness === 'pi') return;
     if (needsAttestation(harness, sessionDefaults.initialOptions(harness)?.permissionProfile)) {
       return 'Harness update would make the saved default permission profile unavailable.';
     }
@@ -160,33 +182,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     catch { return false; }
   }
 
-  function openStream(res: ServerResponse, id: string, token: string, host: SessionHost): void {
-    if (streams.size >= 64) throw new HttpError(503, 'Too many open event streams.');
-    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
-    streams.set(res, { token, id });
-    const send = (event: Data) => {
-      if (!auth.active(token)) { res.end(); return; }
-      if (res.writableEnded || res.destroyed) return;
-      const frame = `data: ${JSON.stringify(event)}\n\n`;
-      if (res.writableLength + Buffer.byteLength(frame) > 4 * 1024 * 1024) res.destroy();
-      else res.write(frame);
-    };
-    send({ type: 'connected', sessionId: id, isStreaming: host.status().running });
-    const unsubscribe = host.subscribe(send);
-    // The client resets its idle timer on data frames, not on SSE comments.
-    const heartbeat = setInterval(() => send({ type: 'heartbeat' }), 15_000);
-    heartbeat.unref();
-    res.once('close', () => {
-      clearInterval(heartbeat);
-      streams.delete(res);
-      unsubscribe();
-    });
-  }
-
   /**
    * DELETE /api/sessions/<id>, admitted as a write: removes a session nobody used — no message, no history, nothing
-   * running and no open terminal (a client's Harness switch before the first message leaves one). Anything else is
-   * refused with 409; the checks and the removal run without awaiting, so no prompt can slip in between.
+   * running (a client's Harness switch before the first message leaves one). Anything else is refused with 409; the
+   * checks and the removal run without awaiting, so no prompt can slip in between. Its directory stays, and so does a
+   * terminal running there.
    */
   function removeSession(res: ServerResponse, url: URL, id: string): void {
     const refuse = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
@@ -195,13 +195,13 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (!session) throw refuse(404, 'Session not found.');
     const host = hosts.get(id);
     const status = host?.status();
-    if (status?.running || status?.awaitingInput || host?.held || workspaceShell.serves(id)) {
+    if (status?.running || status?.awaitingInput || host?.held) {
       throw refuse(409, '会话正在运行，不能删除。');
     }
     if (!store.unused(session)) throw refuse(409, '会话已有消息，不能删除。');
     host?.close();
     hosts.delete(id);
-    for (const [stream, owner] of streams) if (owner.id === id) stream.end();
+    events.endSession(id);
     store.remove(id);
     json(res, 200, { ok: true, sessionId: id });
   }
@@ -214,7 +214,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const refused = (status: number, message: string, extra: Data = {}) =>
       new HttpError(status, message, write ? { ...extra, ok: false, outcome: 'refused' } : extra);
     if (closing) throw refused(503, shuttingDown);
-    if (!allowedHost(req, origin)) throw refused(403, '请求的主机地址不属于此工作站。');
+    if (!allowedHost(req, origin)) throw refused(403, '请求的 Host 地址不属于此主机。');
     if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.includes('\\')) throw refused(400, '请求路径无效。');
     const url = new URL(req.url, origin);
     const path = url.pathname;
@@ -228,7 +228,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         auth.logout(req, res);
         claudeAccount.revokeInactive();
         workspaceShell.revokeInactive();
-        for (const [stream, { token }] of streams) if (!auth.active(token)) stream.end();
+        events.revokeInactive();
         return json(res, 200, { ok: true });
       }
       if (method === 'POST') {
@@ -261,7 +261,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       }
       if (checkingMaintenance || currentMaintenance()) {
         if (!req.complete) res.setHeader('connection', 'close');
-        throw refused(409, '工作站正在维护，请稍后再试。', { accepted: false });
+        throw refused(409, '主机正在维护，请稍后再试。', { accepted: false });
       }
       writing = true;
       writes++;
@@ -269,8 +269,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     try {
       // Agent POSTs also carry read-only lease/options queries. Admit their
       // writes after decoding the command, before any runtime or store effects.
+      // Watching a session and closing a channel of the page's event stream write nothing; a terminal does.
       if (method !== 'GET' && method !== 'HEAD' &&
-          !(method === 'POST' && (agent || path === '/api/settings/workflows/validate'))) {
+          !(method === 'POST' && (agent || path === '/api/settings/workflows/validate' || /\/(?:watch|close)$/.test(streamRoute.exec(path)?.[0] ?? '')))) {
         admitWrite();
       }
       return await handleApi(req, res, url, token, agent, admitWrite);
@@ -314,7 +315,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (method === 'POST') {
         const body = await readJson(req, maxModelConnectionsRequestBytes);
         verify();
-        return json(res, 200, await modelConnections.write(body, verify));
+        return json(res, 200, catalogsChanged(await modelConnections.write(body, verify)));
       }
       throw new HttpError(405, 'Method not allowed.');
     }
@@ -327,7 +328,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         verify();
         const verifyWrite = isHarness(body.harness) && body.field === 'permission' && isPermissionProfile(body.value)
           ? verifyPermissionWrite(token, body.harness, body.value) : verify;
-        return json(res, 200, await sessionDefaults.write(body, verifyWrite));
+        return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verifyWrite)));
       }
       throw new HttpError(405, 'Method not allowed.');
     }
@@ -357,11 +358,21 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       }
       throw new HttpError(405, 'Method not allowed.');
     }
-    const shellRoute = workspaceShellRoute.exec(path);
-    if (shellRoute) {
-      const session = store.sessions.get(shellRoute[1]);
-      if (!session) throw new HttpError(404, 'Session not found.');
-      return workspaceShell.handle(req, res, url, token, session, shellRoute[2]);
+    if (path === '/api/stream') {
+      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+      if (url.search) throw new HttpError(400, 'The event stream does not accept query parameters.');
+      authorizeRequest(token);
+      return events.open(res, token);
+    }
+    const stream = streamRoute.exec(path);
+    if (stream) return events.handle(req, res, url, token, stream[1], stream[2]);
+    // Every login's terminals: how many run, and, admitted as a write, closing them all once the page confirmed an
+    // update (a running terminal keeps the update's maintenance lease busy).
+    if (path === '/api/workstation/terminals') {
+      if (url.search) throw new HttpError(400, 'Terminals do not accept query parameters.');
+      if (method === 'GET') return json(res, 200, { running: workspaceShell.running });
+      if (method === 'DELETE') return json(res, 200, { ok: true, closed: await workspaceShell.closeAll() });
+      throw new HttpError(405, 'Method not allowed.');
     }
     if (path === '/api/settings/claude-account') {
       if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
@@ -370,11 +381,14 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       return json(res, 200, status);
     }
     if (path === '/api/settings/claude-login') {
-      if (method === 'GET') return json(res, 200, claudeAccount.get(token, url.searchParams.get('id')));
+      if (method === 'GET') {
+        const login = claudeAccount.get(token, url.searchParams.get('id'));
+        return json(res, 200, login.state === 'done' ? catalogsChanged(login) : login);
+      }
       if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
       const body = await readJson(req, maxClaudeLoginRequestBytes);
       authorizeRequest(token);
-      return json(res, 200, await claudeAccount.action(token, body));
+      return json(res, 200, catalogsChanged(await claudeAccount.action(token, body)));
     }
     if (path === '/api/sessions' && method === 'GET') {
       const runningSessionIds: string[] = [];
@@ -398,7 +412,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const cwd = authorizedCwd(workspace, input.cwd);
       if (!cwd) throw new HttpError(403, 'Working directory must resolve inside the workstation workspace.');
       if (cwd !== workspace && !workspaces.workspaceOf(cwd)) {
-        throw new HttpError(403, '会话目录须为工作站根目录（普通对话）或位于已登记的工作空间内。');
+        throw new HttpError(403, '会话只能建在工作空间或主机根目录。');
       }
       if (!await available(input.harness)) throw new HttpError(503, 'Session harness is unavailable.');
       if (!auth.active(token)) throw new HttpError(401, loginRequired);
@@ -423,12 +437,13 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const profile = input.profile ?? undefined;
       return json(res, 200, await host.configurePermissions(profile, verifyPermissionWrite(token, session.harness, profile)));
     }
-    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview)$/.exec(path);
+    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image)$/.exec(path);
     if (filesRoute) {
       if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
       const session = store.sessions.get(filesRoute[1]);
       if (!session) throw new HttpError(404, 'Session not found.');
-      const result = await readSessionFiles(workspace, session.cwd, url.search, filesRoute[2] === 'file-preview');
+      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image';
+      const result = await readSessionFiles(workspace, session.cwd, url.search, route);
       authorizeRequest(token);
       return json(res, 200, result);
     }
@@ -461,18 +476,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         throw error;
       }
     }
-    const anchorRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/fork-anchors$/.exec(path);
-    if (anchorRoute) {
-      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      const session = store.sessions.get(anchorRoute[1]);
-      if (!session) throw new HttpError(404, 'Session not found.');
-      const host = hostFor(session);
-      host.authorizeCommand();
-      const anchors = await listForkAnchors(store, session);
-      authorizeRequest(token);
-      host.authorizeCommand();
-      return json(res, 200, { anchors });
-    }
     const historyRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})(\/context)?$/.exec(path);
     if (historyRoute && !historyRoute[2] && method === 'DELETE') return removeSession(res, url, historyRoute[1]);
     if (historyRoute && method === 'GET') {
@@ -482,16 +485,19 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const tail = Number(url.searchParams.get('tail') ?? '50');
       if ((contextRoute && !validId(before)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
       const context = store.history(id, tail, before ?? undefined);
-      return json(res, 200, { sessionId: id, before, context });
+      // Replies recorded before the projection kept their model take it from the native transcript.
+      const session = store.sessions.get(id)!;
+      const messages = await withNativeModels({ id, harness: session.harness, runtimeDir: () => store.runtimeDir(id),
+        claudeConfig: `${home}/.claude` }, context.messages);
+      return json(res, 200, { sessionId: id, before, context: { ...context, messages } });
     }
     if (agent) {
       const [, id, action] = agent;
       const session = store.sessions.get(id);
       if (!session) throw new HttpError(404, 'Session not found.', { accepted: false });
-      if (method !== (action === '/events' ? 'GET' : 'POST')) throw new HttpError(405, 'Method not allowed.');
+      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
       const host = hostFor(session);
       if (action === '/lease') return json(res, 200, { success: true, ...host.status() });
-      if (action === '/events') return openStream(res, id, token, host);
       const input = await readJson(req, maxSessionCommandBytes).catch((error: unknown) => {
         if (error instanceof HttpError) throw new HttpError(error.status, error.message, { accepted: false });
         throw error;
@@ -523,7 +529,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
               (!input.message.trim() && !images.length)) {
             throw new HttpError(400, 'Prompt is empty or invalid.', { accepted: false });
           }
-          if (input.streamingBehavior === undefined) host.prompt(input.message, images);
+          if (input.editOf !== undefined) {
+            if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw new HttpError(400, 'Invalid message to edit from.', { accepted: false });
+            const rowId = input.editOf;
+            await host.edit(input.message, images, rowId, () => rewindSession(store, session, rowId), () => authorizeRequest(token));
+          } else if (input.streamingBehavior === undefined) host.prompt(input.message, images);
           else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
             await host.deliver(input.message, input.streamingBehavior, images);
           } else throw new HttpError(400, 'Invalid prompt delivery mode.', { accepted: false });
@@ -557,8 +567,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     closing = true;
     const harnessesClosed = harnesses.close();
     const accountClosed = claudeAccount.close();
+    // Terminals tell their pages why (an exit frame) before the streams end.
     const shellClosed = workspaceShell.close();
-    for (const res of streams.keys()) res.end();
+    events.close();
     for (const host of hosts.values()) host.close();
     await new Promise<void>(resolve => {
       server.close(() => resolve());

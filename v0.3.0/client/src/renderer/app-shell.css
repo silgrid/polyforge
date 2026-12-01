@@ -1,7 +1,8 @@
 .app-shell {
   /* Colours come from the document tokens (style.css :root / [data-theme='dark'], design client-chrome.css). */
   --shell-toolbar-height: 44px;
-  --shell-tabs-height: 35px;
+  /* The session tab bar and every side panel's header: 35 × .9 rounded to whole pixels, 42 on touch (below). */
+  --shell-tabs-height: 32px;
   display: grid;
   grid-template-columns: var(--shell-rail-width) 5px minmax(0, 1fr);
   grid-template-rows: var(--shell-toolbar-height) minmax(0, 1fr);
@@ -10,16 +11,20 @@
   color: var(--text);
   background: var(--canvas);
 }
+/* Here, after the default: session-panes.css loads before this sheet, so a rule there would lose to it. */
+@media (pointer: coarse) { .app-shell { --shell-tabs-height: 42px; } }
 .app-shell [hidden] { display: none; }
-/* The sidebar and the toolbar are chrome: out of a selection (style.css); the version panel's text stays copyable. */
+/* The sidebar and the toolbar are chrome: out of a selection (style.css). */
 .shell-rail, .shell-topbar { user-select: none; }
-.shell-rail .pf-version-panel { user-select: text; }
-/* The Mac app's inset title bar (ui/window-chrome.ts): the toolbar row moves the window, its controls and popovers stay
-   clickable, and the traffic lights keep --titlebar-inset at the window's top left (the brand row, or the toolbar
-   when the sidebar is folded away). */
-:root[data-titlebar='inset'] :is(.shell-topbar, .pf-version) { -webkit-app-region: drag; }
-:root[data-titlebar='inset'] :is(.shell-topbar, .pf-version) :is(button, a, input, select, textarea, summary, label,
-  [tabindex], [role='menu'], [role='listbox'], [popover], .shell-station-popover, .pf-version-panel) { -webkit-app-region: no-drag; }
+/* The Mac app's inset title bar (ui/window-chrome.ts): the toolbar row and the brand row move the window, the
+   toolbar's controls and popovers stay clickable, and the traffic lights keep --titlebar-inset at the window's top
+   left (the brand row, or the toolbar when the sidebar is folded away). */
+:root[data-titlebar='inset'] :is(.shell-topbar, .shell-brand) { -webkit-app-region: drag; }
+:root[data-titlebar='inset'] .shell-topbar :is(button, a, input, select, textarea, summary, label,
+  [tabindex], [role='menu'], [role='listbox'], [popover], .shell-station-popover) { -webkit-app-region: no-drag; }
+/* A press on a drag region never reaches the page: while the version popover is open the two rows do not move the
+   window, so a click there closes it (SettingsVersionPopover.tsx). */
+:root[data-titlebar='inset']:has(.pf-version:popover-open) :is(.shell-topbar, .shell-brand) { -webkit-app-region: no-drag; }
 :root[data-titlebar='inset'] .shell-brand { padding-inline-start: max(12px, var(--titlebar-inset)); }
 /* Until the workstation returns the saved theme, show nothing rather than the default theme. */
 .app-shell[data-state-pending] { visibility: hidden; }
@@ -53,6 +58,8 @@
   padding: 0 8px 8px;
   border-inline-end: 1px solid var(--line);
   background: var(--sub);
+  /* The design's body line height (index.html body 14px/1.55); the rest of the window keeps its own. */
+  line-height: 1.55;
 }
 .shell-brand {
   display: flex;
@@ -64,20 +71,45 @@
   padding-inline: 12px;
   border-bottom: 1px solid var(--line);
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 740;
   line-height: 1.2;
   letter-spacing: -.02em;
+  cursor: default;
 }
 .shell-brand-mark, .shell-empty-icon { display: grid; place-items: center; flex: none; background: var(--nav-active); }
 .shell-brand-mark { width: 23px; height: 23px; border-radius: 5px; }
 .shell-brand-mark .shell-icon { width: 16px; height: 16px; }
 .shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: 10px; font-weight: 400; letter-spacing: 0; }
+/* Connected, the mark and name open the host's version popover; the bar around it stays a title-bar drag region. */
+.shell-brand-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-inline: -4px;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  -webkit-app-region: no-drag;
+}
+.shell-brand-button:hover, .shell-brand-button[aria-expanded='true'] { background: var(--hover); }
 .shell-rail-links { display: grid; gap: 2px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .shell-rail-links .shell-button, .shell-rail-footer { color: var(--muted); }
+/* The design's navigation weight (index.html .nav-btn 550): the links, the session rows and the footer. */
+.shell-rail-links .shell-button, .shell-session-row, .shell-rail-footer .shell-button { font-weight: 550; }
 .shell-rail-links .shell-button[aria-current='page'] { color: var(--text); background: var(--nav-active); }
-.shell-projects-heading { display: flex; align-items: center; padding-inline: 6px 3px; color: var(--muted); font-size: 11px; min-height: 20px; }
-.shell-projects-heading > span { margin-inline-end: auto; }
+.shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: 12px; font-weight: 700; min-height: 20px; }
 .shell-projects-heading .shell-icon-button { min-height: 20px; }
+/* 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): 12px/700 muted, each folds its groups with a
+   chevron, and both start at the rail's edge so their chevrons and names line up. */
+.shell-section-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; }
+.shell-section-toggle .shell-icon { width: 13px; height: 13px; }
+.shell-section-toggle, .shell-general-group > .shell-directory-head > .shell-directory-toggle { font-size: 12px; font-weight: 700; color: var(--muted); }
 .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 0; }
 .shell-projects-heading:hover .shell-filter-toggle:enabled { opacity: 1; }
 .shell-filter {
@@ -95,33 +127,29 @@
 .shell-filter input::placeholder { color: var(--muted); }
 .shell-filter input:focus-visible { outline: 0; }
 .shell-session-list { flex: 1; overflow: auto; padding-block-start: 2px; overscroll-behavior: contain; }
-/* Pull-to-refresh: the list's top opens by the pull (0–1) into a thin blue line and a muted 11px note; while the list
-   refreshes the line runs. Nothing shows at rest. */
-.shell-pull { user-select: none; display: grid; justify-items: center; align-content: start; gap: 2px; height: calc(var(--pull, 0) * 22px); overflow: hidden;
-  color: var(--muted); font-size: 11px; line-height: 16px; pointer-events: none; }
-.shell-pull-bar { justify-self: stretch; height: 2px; border-radius: 1px; background: var(--blue);
-  transform: scaleX(var(--pull, 0)); transform-origin: center; opacity: .7; }
-.shell-pull[data-refreshing] .shell-pull-bar { transform: none; animation: shell-pull-run 1.1s ease-in-out infinite; }
-@keyframes shell-pull-run { 0%, 100% { opacity: .25; } 50% { opacity: .9; } }
-@media (prefers-reduced-motion: reduce) { .shell-pull[data-refreshing] .shell-pull-bar { animation: none; } }
 .shell-directory { min-width: 0; margin-block: 1px; }
-.shell-directory-head { display: flex; align-items: center; gap: 1px; }
-.shell-directory-toggle { flex: 1; min-width: 0; justify-content: start; color: var(--muted); }
-.shell-directory-toggle[data-current='true'] { color: var(--text); }
-.shell-directory-toggle small { margin-inline-start: auto; font-size: 10px; }
+/* A group header: its chevron (a workspace adds a folder), a name in the rows' weight (design 550) told apart by its colour,
+   folder and second line, and its count and 「+」 on the right; the 「+」 is the rightmost control of every group. */
+.shell-directory-head { position: relative; display: flex; align-items: center; gap: 1px; }
+.shell-directory-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; color: var(--muted); font-weight: 550; }
+.shell-directory-toggle:is([data-current='true'], [aria-expanded='true']) { color: var(--text); }
 .shell-directory-toggle .shell-icon { width: 13px; height: 13px; }
+/* A plain number in the header's weight and colour (design sidebar.css); 16px keeps the ⋯ swap below at 28px. */
+.shell-group-count { flex: none; margin-inline-start: auto; min-width: 16px;
+  font-size: 10px; font-weight: inherit; color: inherit; line-height: 16px; text-align: end; font-variant-numeric: tabular-nums; }
 .shell-directory-toggle span, .shell-session-title, .shell-station-menu summary span, .shell-crumbs span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Every group's sessions — a workspace's, 普通对话's, a directory's — hang off its header by one indent and guide line. */
 .shell-directory-rows { display: grid; gap: 1px; margin: 2px 0 4px 10px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
 .shell-general-group { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
-.shell-general-rows { margin-inline-start: 4px; }
+/* 普通对话 reads as a section title, as 工作空间 does (its type is with .shell-section-toggle); its rows keep the group indent. */
 .shell-session-row { width: 100%; gap: 6px; color: var(--muted); }
 .shell-session-row[aria-current] { background: var(--nav-active); color: var(--text); }
-.shell-session-row small { flex: none; color: var(--muted); font-size: 9px; white-space: nowrap; }
+.shell-session-row small { flex: none; color: var(--muted); font-size: 10px; white-space: nowrap; }
 .shell-session-row .shell-icon { width: 12px; height: 12px; }
 .shell-activity { margin-inline-start: auto; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--blue); }
 .shell-activity[data-awaiting] { background: var(--amber); }
@@ -129,16 +157,26 @@
 .shell-list-note[role='alert'], .shell-station-issue { color: var(--red); }
 .shell-group-empty { padding-block: 4px; font-size: 11px; }
 /* Workspace groups: name over its Cell·project labels, a menu, and the uninitialized directories below the general group. */
-.shell-workspace-label { display: grid; flex: 1; min-width: 0; text-align: start; }
+.shell-workspace .shell-directory-toggle { padding-block: 3px; }
+.shell-workspace-label { display: grid; flex: 1; min-width: 0; line-height: 1.2; text-align: start; }
 .shell-directory-toggle .shell-workspace-tags { margin: 0; color: var(--muted); font-size: 10px; font-weight: 400;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-group-menu { position: relative; flex: none; }
 .shell-group-menu summary { list-style: none; }
 .shell-group-menu summary::-webkit-details-marker { display: none; }
 .shell-group-menu[open] summary { background: var(--hover); }
-.shell-group-menu:not([open]) summary:not(:focus-visible) { opacity: 0; }
-.shell-directory-head:hover .shell-group-menu summary { opacity: 1; }
-@media (hover: none) { .shell-group-menu summary { opacity: 1; } }
+/* With a pointer the ⋯ replaces the count in the row while the header is hovered, holds keyboard focus or has its menu
+   open: the count leaves the row and the ⋯ takes that slot beside the toggle, never drawn over it. At rest the ⋯ is
+   zero-width yet still in the tab order, and Tab onto it brings it back. The count, its gap and the toggle's end
+   padding make 28px, the ⋯'s width, so the toggle drops its end padding then and the name does not reflow. */
+@media (hover: hover) {
+  .shell-directory-head:not(:hover, :has(:focus-visible)) > .shell-group-menu:not([open]) { width: 0; overflow: hidden; }
+  .shell-directory-head:not(:hover, :has(:focus-visible)) > .shell-group-menu:not([open]) summary { opacity: 0; }
+  .shell-directory-head:has(> .shell-group-menu):is(:hover, :has(:focus-visible), :has(> .shell-group-menu[open])) .shell-group-count {
+    display: none; }
+  .shell-directory-head:has(> .shell-group-menu):is(:hover, :has(:focus-visible), :has(> .shell-group-menu[open])) > .shell-directory-toggle {
+    padding-inline-end: 0; }
+}
 .shell-group-popover {
   position: absolute; z-index: 3; inset-block-start: calc(100% + 3px); inset-inline-end: 0;
   display: grid; gap: 1px; min-width: 120px; padding: 4px;
@@ -146,15 +184,15 @@
 }
 .shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
 .shell-directory-section { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
-.shell-section-heading { margin: 0; padding: 4px 6px 2px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.shell-section-heading { margin: 0; padding: 4px 6px 2px; color: var(--muted); font-size: 11px; font-weight: 650; }
 .shell-filter-note { display: grid; gap: 2px; margin-top: 7px; padding: 5px 6px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .shell-filter-note label { display: flex; align-items: center; gap: 5px; }
 .shell-filter-note input { margin: 0; }
 .shell-inline-action { display: inline-flex; min-height: 0; margin-inline-start: 4px; padding: 0 4px; color: var(--blue); text-decoration: underline; }
 /* 紧凑列表 preference: shorter rows in the navigation lists; phones keep their touch targets. */
 @media (min-width: 701px) {
-  .app-shell[data-compact] :is(.shell-session-row, .shell-directory-toggle) { min-height: 22px; padding-block: 1px; }
-  .app-shell[data-compact] :is(.shell-directory-rows, .shell-general-rows) { gap: 0; }
+  .app-shell[data-compact] :is(.shell-session-row, .shell-directory-toggle, .shell-section-toggle) { min-height: 22px; padding-block: 1px; }
+  .app-shell[data-compact] .shell-directory-rows { gap: 0; }
 }
 .shell-rail-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 .shell-footer-destination { display: flex; align-items: center; gap: 7px; padding-inline: 6px; font-size: 12px; color: inherit; text-decoration: none; }
@@ -230,13 +268,12 @@
 .shell-panel-slot { position: relative; flex: 0 0 var(--shell-panel-width); min-width: 0; }
 .shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: 1px solid var(--line); overflow: auto; }
 /* The panel's own head only (a direct child): headers and dialogs inside a panel keep their own styles. */
-.shell-sidepanel > header { display: flex; justify-content: space-between; align-items: center; min-height: 43px; padding-inline: 8px; border-bottom: 1px solid var(--line); background: var(--sub); }
+.shell-sidepanel > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: 1px solid var(--line); background: var(--sub); }
+.shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; }
 .shell-sidepanel > header h2 { font-size: 13px; font-weight: 500; }
 .shell-panel-empty { display: flex; gap: 9px; align-items: center; padding: 10px; color: var(--muted); font-size: 13px; }
 .shell-shell-panel { background: #171c24; color: #dce0e6; }
 .shell-shell-panel > header { color: var(--text); }
-.shell-terminal-location { display: grid; gap: 2px; padding: 6px 10px; border-bottom: 1px solid #333a45; }
-.shell-terminal-location code { color: #aeb8c8; font-size: 12px; overflow-wrap: anywhere; }
 
 .shell-resize { position: relative; cursor: col-resize; touch-action: none; user-select: none; }
 .shell-resize::after { position: absolute; inset: 0 2px; content: ''; pointer-events: none; }
@@ -275,7 +312,7 @@
   .shell-rail { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .shell-panel-slot { width: 100%; }
   .shell-sidepanel { border-inline: 0; }
-  .shell-sidepanel > header .shell-icon-button { width: 32px; min-height: 32px; }
+  .shell-sidepanel > header .shell-icon-button { width: 32px; min-height: 28px; }
 }
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }

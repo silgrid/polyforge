@@ -1,22 +1,19 @@
-import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { harnessLabel } from '../shared/contract.ts';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ClaudeLogin } from './settings/ClaudeLogin.tsx';
 import { SettingsFeedbackContext } from './settings/feedback.tsx';
 import type { SettingsFeedback } from './settings/feedback.tsx';
-import { harnesses, installationState, SettingsModels } from './settings/SettingsModels.tsx';
+import { SettingsModels } from './settings/SettingsModels.tsx';
 import { SettingsPolyforge } from './settings/SettingsPolyforge.tsx';
 import type { PolyforgeTab } from './settings/SettingsPolyforge.tsx';
 import { SettingsTiers } from './settings/SettingsTiers.tsx';
-import { SettingsWorkstationAdd } from './settings/SettingsWorkstationAdd.tsx';
+import { SettingsWorkstations } from './settings/SettingsWorkstations.tsx';
 import type { SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './settings/types.ts';
 import { hideRules, maxRecentDays, recentDays } from './session-filter.ts';
 import { Button, choices, Empty, Icon, PageHead, Row, SectionHead, Select, Switch, useSettingsAction } from './settings/ui.tsx';
 import { useResolvedTheme } from './ui/theme.ts';
-import { installationLabels } from './useHarnessSetup.ts';
 import './settings-view.css';
 
 export type * from './settings/types.ts';
-export { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 export { SettingsOnboarding } from './settings/SettingsOnboarding.tsx';
 export { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 
@@ -26,7 +23,7 @@ const categories = [
 ] as const;
 const generalSections = [
   ['appearance', '外观', 'moon'], ['preferences', '使用偏好', 'settings'],
-  ['workstation', '当前工作站', 'computer'], ['onboarding', '入门与演示', 'spark'],
+  ['workstation', '主机', 'computer'], ['onboarding', '入门与演示', 'spark'],
 ] as const;
 
 type Category = typeof categories[number][0];
@@ -45,7 +42,6 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
     initialPage === 'cells' || initialPage === 'workflow' || initialPage === 'workspaces' ? 'polyforge' : 'general');
   const [general, setGeneral] = useState<GeneralSection>(initialPage === 'workstation' ? 'workstation' : 'appearance');
   const [polyTab, setPolyTab] = useState<PolyforgeTab>(initialPage === 'workflow' || initialPage === 'workspaces' ? initialPage : 'cells');
-  const [addingWorkstation, setAddingWorkstation] = useState(initialPage === 'workstation-add');
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -54,7 +50,7 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   const feedback = useMemo<SettingsFeedback>(() => ({ notify: setMessage }), []);
   const stationScope = page === 'general' && general === 'workstation';
   const clientScope = page === 'account' || (page === 'general' && !stationScope);
-  const workstationName = workstation ? (workstation.local && workstation.name !== '本机' ? `本机 · ${workstation.name}` : workstation.name) : '未连接工作站';
+  const workstationName = workstation ? (workstation.local && workstation.name !== '本机' ? `本机 · ${workstation.name}` : workstation.name) : '未连接';
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -71,10 +67,9 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   useLayoutEffect(() => {
     if (!navigated.current) return;
     scroll.current?.scrollTo(0, 0);
-    const target = addingWorkstation ? dialog.current?.querySelector('[data-settings-focus]') :
-      scroll.current?.querySelector('section:not([hidden]) > .pf-settings-page-head h2');
+    const target = scroll.current?.querySelector('section:not([hidden]) > .pf-settings-page-head h2');
     if (target instanceof HTMLElement) target.focus({ preventScroll: true });
-  }, [page, polyTab, addingWorkstation]);
+  }, [page, polyTab]);
 
   function navigate(next: Category) {
     if (next === page) return;
@@ -83,89 +78,69 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   }
 
   function close() {
-    if (addingWorkstation && initialPage !== 'workstation-add') setAddingWorkstation(false);
-    else onClose();
+    onClose();
   }
 
-  return <dialog className="pf-settings" data-view={addingWorkstation ? 'workstation-add' : page} data-theme={shownTheme}
+  return <dialog className="pf-settings" data-view={page} data-theme={shownTheme}
     ref={dialog} aria-labelledby={titleId} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
     // React bubbles a nested dialog's cancel here; Escape in an edit dialog closes only that dialog.
     onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); close(); }}>
     <header className="pf-settings-head">
-      <h2 id={titleId} tabIndex={-1} data-settings-focus>{!addingWorkstation && <Icon name="settings" />}{addingWorkstation ? '添加远程工作站' : 'Client App 设置'}</h2>
+      <h2 id={titleId} tabIndex={-1} data-settings-focus><Icon name="settings" />设置</h2>
       <Button icon={<Icon name="close" />} kind="icon" size="small" aria-label="关闭设置" onClick={close} />
     </header>
-    {addingWorkstation ? <SettingsWorkstationAdd props={props} onBack={close} /> : <>
-      <div className="pf-settings-layout">
-        <nav className="pf-settings-categories" aria-label="设置分类">
-          {categories.map(([id, label, glyph]) => <button key={id} type="button" aria-current={page === id ? 'page' : undefined}
-            onClick={() => navigate(id)}><Icon name={glyph} />{label}</button>)}
-        </nav>
-        <div className="pf-settings-content" ref={scroll}>
-          <p className="pf-settings-scope"><Icon name={clientScope ? 'settings' : 'computer'} />
-            {clientScope ? 'Client App' : `${stationScope ? '当前工作站' : 'Workspace'} / ${workstationName}`}</p>
-          {props.issues?.station && <p className="pf-settings-error pf-settings-station-issue" role="note">{props.issues.station}</p>}
-          {(props.settingsLoading || props.settingsError) && !clientScope && page !== 'polyforge' && <div className="pf-settings-read-state">
-            {props.settingsLoading && <p className="pf-settings-muted" role="status">正在读取工作站设置…</p>}
-            {props.settingsError && <p className="pf-settings-error" role="alert">{props.settingsError}</p>}
-            {props.settingsError && props.onRefreshSettings && <Button onClick={() => void props.onRefreshSettings?.()}>重试</Button>}
-          </div>}
-          <SettingsFeedbackContext value={feedback}>
-          <section className="pf-settings-harness-page" aria-label="Harness 设置" hidden={page !== 'models'} key={`${workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled || props.claudeLoginTransport)}`}>
-            <SettingsModels props={props} claudePanel={onAuthenticated => <ClaudeLogin active={page === 'models'}
-              enabled={Boolean(props.claudeLoginEnabled || props.claudeLoginTransport)} transport={props.claudeLoginTransport}
-              onAuthenticated={onAuthenticated} />} />
-          </section>
-          {page === 'account' && <section aria-label="账户设置">
-            <PageHead title="账户" />
-            {props.account ? <section className="pf-settings-info-block"><h3>{props.account.name}</h3><p>{props.account.description}</p></section> :
-              <Empty>Client App 账户尚未接入。Claude Code 登录位于「Harness」。</Empty>}
-          </section>}
-          {page === 'general' && <section aria-label="常规设置">
-            <PageHead title="常规" description={stationScope ? '此处的配置仅用于当前工作站。' : '这些偏好随客户端应用到所有工作站。'} />
-            <div className="pf-settings-split pf-settings-general">
-              <nav aria-label="常规分类">
-                {generalSections.map(([id, label, glyph]) => <button key={id} type="button" className="pf-settings-list-row"
-                  aria-pressed={general === id} onClick={() => setGeneral(id)}><Icon name={glyph} />{label}</button>)}
-              </nav>
-              <div className="pf-settings-detail" aria-label="常规设置详情">
-                <General props={props} section={general} onAddWorkstation={() => { navigated.current = true; setAddingWorkstation(true); }} />
-              </div>
+    <div className="pf-settings-layout">
+      <nav className="pf-settings-categories" aria-label="设置分类">
+        {categories.map(([id, label, glyph]) => <button key={id} type="button" aria-current={page === id ? 'page' : undefined}
+          onClick={() => navigate(id)}><Icon name={glyph} />{label}</button>)}
+      </nav>
+      <div className="pf-settings-content" ref={scroll}>
+        <p className="pf-settings-scope"><Icon name={clientScope ? 'settings' : 'computer'} />
+          {clientScope ? '所有主机' : `主机 / ${workstationName}`}</p>
+        {props.issues?.station && <p className="pf-settings-error pf-settings-station-issue" role="note">{props.issues.station}</p>}
+        {(props.settingsLoading || props.settingsError) && !clientScope && page !== 'polyforge' && <div className="pf-settings-read-state">
+          {props.settingsLoading && <p className="pf-settings-muted" role="status">正在读取主机设置…</p>}
+          {props.settingsError && <p className="pf-settings-error" role="alert">{props.settingsError}</p>}
+          {props.settingsError && props.onRefreshSettings && <Button onClick={() => void props.onRefreshSettings?.()}>重试</Button>}
+        </div>}
+        <SettingsFeedbackContext value={feedback}>
+        <section className="pf-settings-harness-page" aria-label="Harness 设置" hidden={page !== 'models'} key={`${workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled || props.claudeLoginTransport)}`}>
+          <SettingsModels props={props} claudePanel={onAuthenticated => <ClaudeLogin active={page === 'models'}
+            enabled={Boolean(props.claudeLoginEnabled || props.claudeLoginTransport)} transport={props.claudeLoginTransport}
+            onAuthenticated={onAuthenticated} />} />
+        </section>
+        {page === 'account' && <section aria-label="账户设置">
+          <PageHead title="账户" />
+          {props.account ? <section className="pf-settings-info-block"><h3>{props.account.name}</h3><p>{props.account.description}</p></section> :
+            <Empty>账户暂未接入，Claude Code 登录见「Harness」</Empty>}
+        </section>}
+        {page === 'general' && <section aria-label="常规设置">
+          <PageHead title="常规" description={stationScope ? '仅作用于当前主机。' : '作用于所有主机。'} />
+          <div className="pf-settings-split pf-settings-general">
+            <nav aria-label="常规分类">
+              {generalSections.map(([id, label, glyph]) => <button key={id} type="button" className="pf-settings-list-row"
+                aria-pressed={general === id} onClick={() => setGeneral(id)}><Icon name={glyph} />{label}</button>)}
+            </nav>
+            <div className="pf-settings-detail" aria-label="常规设置详情">
+              <General props={props} section={general} />
             </div>
-          </section>}
-          {page === 'tiers' && <section aria-label="能力档设置" key={`tiers-${workstation?.id}`}><SettingsTiers props={props} /></section>}
-          {page === 'polyforge' && <section aria-label="Polyforge 设置" key={`polyforge-${workstation?.id}`}>
-            <SettingsPolyforge props={props} tab={polyTab} selectTab={tab => { navigated.current = true; setPolyTab(tab); }}
-              focusWorkspace={initialPage === 'workspaces' ? props.focusWorkspace : undefined} />
-          </section>}
-          </SettingsFeedbackContext>
-        </div>
+          </div>
+        </section>}
+        {page === 'tiers' && <section aria-label="能力档设置" key={`tiers-${workstation?.id}`}><SettingsTiers props={props} /></section>}
+        {page === 'polyforge' && <section aria-label="Polyforge 设置" key={`polyforge-${workstation?.id}`}>
+          <SettingsPolyforge props={props} tab={polyTab} selectTab={tab => { navigated.current = true; setPolyTab(tab); }}
+            focusWorkspace={initialPage === 'workspaces' ? props.focusWorkspace : undefined} />
+        </section>}
+        </SettingsFeedbackContext>
       </div>
-      <footer className="pf-settings-footer">
-        <div className="pf-settings-footer-notes">
-          <p className="pf-settings-feedback" role="status">{message}</p>
-        </div>
-        <Button kind="primary" onClick={close}>完成</Button>
-      </footer>
-    </>}
+    </div>
+    <footer className="pf-settings-footer">
+      <div className="pf-settings-footer-notes">
+        <p className="pf-settings-feedback" role="status">{message}</p>
+      </div>
+      <Button kind="primary" onClick={close}>完成</Button>
+    </footer>
   </dialog>;
-}
-
-/** Each Harness's install state on the current workstation, as the Harness page reads it. */
-function WorkstationHarnesses({ setup }: { setup: SettingsViewProps['harnessSetup'] }) {
-  return <section className="pf-settings-group" aria-label="Harness">
-    <SectionHead title="Harness" />
-    <dl className="pf-settings-info">{harnesses.map(harness => {
-      const { state, version } = installationState(setup, harness);
-      const tone = state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
-      return <Fragment key={harness}>
-        <dt>{harnessLabel(harness)}</dt>
-        <dd><span className="pf-settings-badge" data-tone={tone}>{state ? installationLabels[state] : setup?.loading ? '正在检查…' : '未知'}
-          {state === 'ready' && version ? ` · ${version}` : ''}</span></dd>
-      </Fragment>;
-    })}</dl>
-    {setup?.readError && <p className="pf-settings-error" role="alert">无法检查 Harness 安装状态。{setup.readError}</p>}
-  </section>;
 }
 
 const px = (values: readonly string[]) => values.map(value => ({ value, label: `${value} px` }));
@@ -179,13 +154,13 @@ function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter
   const daysValid = Number.isSafeInteger(daysValue) && daysValue >= 0 && daysValue <= maxRecentDays;
   return <>
     <label className="pf-settings-row pf-settings-filter-rules">
-      <span>隐藏规则<small>每行一个关键词，会话名称或首条消息包含它（不区分大小写）就不在侧栏列出。</small></span>
+      <span>隐藏规则<small>每行一个关键词，名称或首条消息含该词的会话不在侧栏列出（不分大小写）。</small></span>
       <textarea rows={4} value={rules} spellCheck={false} disabled={!onChange} placeholder="例如 Execute the pinned skill entry"
         onChange={event => { setRules(event.target.value); onChange?.({ hideRules: hideRules(event.target.value.split('\n')) }); }} />
     </label>
     <Row label="显示已过滤的会话" description="仍列出被隐藏规则命中的会话。"><Switch checked={filter.showFiltered}
       onChange={onChange && (showFiltered => onChange({ showFiltered }))} /></Row>
-    <Row label="只显示最近 N 天" description={`按会话最近活动时间，0 表示全部，范围 0–${maxRecentDays}。正在使用的会话始终列出。`}>
+    <Row label="只显示最近 N 天" description={`按最近活动时间，0–${maxRecentDays}，0 为不限；打开中的会话始终列出。`}>
       <input className="pf-settings-days" type="number" min={0} max={maxRecentDays} step={1} value={days} disabled={!onChange}
         aria-invalid={!daysValid || undefined} onChange={event => {
           setDays(event.target.value);
@@ -200,8 +175,8 @@ const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '�
 const shortcuts = choices([['enter', 'Enter'], ['modifier', 'Ctrl / ⌘ + Enter']]);
 const themeChoices = [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const;
 
-function General({ props, section, onAddWorkstation }: { props: SettingsViewProps; section: GeneralSection; onAddWorkstation: () => void }) {
-  const { preferences: prefs, onChangePreferences, onOpenOnboarding, workstation } = props;
+function General({ props, section }: { props: SettingsViewProps; section: GeneralSection }) {
+  const { preferences: prefs, onChangePreferences, onOpenOnboarding } = props;
   const action = useSettingsAction();
   // Controls stay enabled while a change saves, so a switch keeps keyboard focus; run drops a second change meanwhile.
   const change = onChangePreferences && ((patch: Partial<SettingsPreferences>) => void action.run(() => onChangePreferences(patch)));
@@ -232,42 +207,29 @@ function General({ props, section, onAddWorkstation }: { props: SettingsViewProp
       <Row label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。"><Select value={prefs?.paneMinWidth} options={px(['280', '320', '380', '440', '640'])}
         onChange={change && prefs?.paneMinWidth !== undefined ? value => change({ paneMinWidth: value as SettingsPreferences['paneMinWidth'] }) : undefined} /></Row>
       <section className="pf-settings-group"><SectionHead title="侧栏" />
-        <Row label="紧凑列表" description="缩减列表行高，在同一屏显示更多内容。"><Switch checked={prefs?.compact ?? false}
+        <Row label="紧凑列表" description="缩小行高，一屏显示更多。"><Switch checked={prefs?.compact ?? false}
           onChange={change && prefs?.compact !== undefined ? compact => change({ compact }) : undefined} /></Row>
         {props.sessionFilter && <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />}
       </section>
       <section className="pf-settings-group"><SectionHead title="通知" />
-        <Row label="接收权限与工单问题提醒"><Switch checked={prefs?.notifications ?? false}
-          onChange={change && prefs?.notifications !== undefined ? notifications => change({ notifications }) : undefined} /></Row>
+        {/* Browsers offer system notifications only in a secure context: not over plain HTTP elsewhere than loopback. */}
+        <Row label="接收权限与工单问题提醒" description={window.isSecureContext ? undefined : 'HTTP 主机不支持系统通知。'}>
+          <Switch checked={window.isSecureContext && (prefs?.notifications ?? false)} onChange={change && window.isSecureContext &&
+            prefs?.notifications !== undefined ? notifications => change({ notifications }) : undefined} /></Row>
       </section>
     </>}
-    {section === 'workstation' && <>
-      <PageHead title={workstation?.name ?? '当前工作站'} actions={<>
-        {workstation?.connected && props.onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={action.pending} onClick={() => void action.run(() => props.onRefreshSettings?.())}>刷新配置</Button>}
-        {workstation?.connected && props.onDisconnectWorkstation && <Button disabled={action.pending} onClick={() => void action.run(() => props.onDisconnectWorkstation?.())}>断开连接</Button>}
-        <Button icon={<Icon name="plus" />} onClick={onAddWorkstation}>{props.allowWorkstationAddressChange === false ? '连接工作站' : '添加远程工作站'}</Button>
-      </>} />
-      <section className="pf-settings-group" aria-label="连接与运行环境">
-        <SectionHead title="连接与运行环境" />
-        {workstation ? <dl className="pf-settings-info">
-          <dt>工作站地址</dt><dd><code>{workstation.address}</code></dd>
-          <dt>连接状态</dt><dd>{workstation.connected ? '已连接' : '未连接'}</dd>
-          <dt>工作站版本</dt><dd><code>{props.bundleVersion ?? '未知'}</code></dd>
-        </dl> : <Empty>当前未连接工作站。</Empty>}
-      </section>
-      {workstation && <WorkstationHarnesses setup={props.harnessSetup} />}
-    </>}
+    {section === 'workstation' && <SettingsWorkstations props={props} />}
     {section === 'onboarding' && <>
       <SectionHead title="入门与演示" />
-      <div className="pf-settings-row"><span>首次使用<small>从连接工作站到打开第一个会话。</small></span>
+      <div className="pf-settings-row"><span>首次使用<small>从连接主机到打开第一个会话。</small></span>
         <Button icon={<Icon name="arrow" />} disabled={!onOpenOnboarding || action.pending}
           onClick={() => onOpenOnboarding && void action.run(() => onOpenOnboarding())}>打开引导</Button>
       </div>
-      {!onOpenOnboarding && <Empty>入门引导尚未接入。</Empty>}
+      {!onOpenOnboarding && <Empty>入门引导暂未接入</Empty>}
     </>}
-    {display && !onChangePreferences && <Empty>客户端偏好尚未接入{prefs ? '，当前值仅供查看' : ''}。</Empty>}
+    {display && !onChangePreferences && <Empty>偏好暂未接入{prefs ? '，当前值只读' : ''}</Empty>}
     {section === 'preferences' && onChangePreferences && prefs?.chatSendKey === undefined && prefs?.paneMinWidth === undefined &&
-      prefs?.compact === undefined && prefs?.notifications === undefined && <Empty>使用偏好尚未接入。</Empty>}
+      prefs?.compact === undefined && prefs?.notifications === undefined && <Empty>使用偏好暂未接入</Empty>}
     {action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
   </>;
 }

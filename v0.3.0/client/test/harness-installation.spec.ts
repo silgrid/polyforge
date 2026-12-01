@@ -10,12 +10,22 @@ const harnessButton = (page: Page, name: string) => harnessPanel(page).getByRole
 const installation = (page: Page, harness: 'pi' | 'claude') => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true })
   .and(page.locator(`[data-harness="${harness}"]`)).getByRole('region', { name: '安装状态', exact: true });
 
+/** The browser login, as on a host's page: only the host password. */
 async function signIn(page: Page) {
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+}
+
+/** Settings → 主机's 「退出登录」 ends the browser login on the host; Settings closes with the connection. */
+async function signOut(page: Page) {
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expect(settings).toHaveCount(0);
+  expect((await page.context().cookies()).filter(cookie => cookie.name === 'pi_web_session')).toEqual([]);
 }
 
 async function trace(page: Page) {
@@ -50,7 +60,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
 
   // With no Harness that can run, 「+」 opens no tab: it says why and opens the Harness settings.
   await page.getByRole('button', { name: '新建普通对话', exact: true }).click();
-  await expect(page.getByText('没有可用的 Harness：Pi 未安装，Claude Code 未安装。请先在设置中安装。', { exact: true })).toBeVisible();
+  await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
   const pi = installation(page, 'pi');
   const claude = installation(page, 'claude');
   await expect(harnessButton(page, 'Pi')).toHaveAttribute('aria-pressed', 'true');
@@ -67,7 +77,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
     await checkButton.click();
     await expect(pi.getByRole('button', { name: '正在检查…', exact: true })).toBeDisabled();
   } finally { releaseCheck.resolve(); }
-  await expect(pi.getByRole('alert')).toContainText('无法检查 Harness 安装状态。');
+  await expect(pi.getByRole('alert')).toContainText('无法检查 Harness 安装状态');
   await expect(pi.getByRole('status')).toHaveText('未安装');
   await checkButton.click();
   await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(2);
@@ -202,7 +212,7 @@ test('a pending read from the previous connection cannot change the new session 
   await page.goto('/');
   await signIn(page);
   await openNewSession(page);
-  await expect(page.getByText('没有可用的 Harness：Pi 安装中…，Claude Code 未安装。请先在设置中安装。', { exact: true })).toBeVisible();
+  await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '完成', exact: true }).click();
 
   const staleRead = Promise.withResolvers<void>();
@@ -216,10 +226,8 @@ test('a pending read from the previous connection cannot change the new session 
   try {
     await staleRead.promise;
     await page.request.post('/__fixture/reset', { data: { harnesses: { pi: 'ready' } } });
-    await page.locator('.shell-station-menu summary').click();
-    await page.getByRole('button', { name: '编辑当前连接', exact: true }).click();
-    await page.getByLabel('Pi Web 密码').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await signOut(page);
+    await signIn(page);
     // The stale read said Pi is installing; the new connection's read says it is ready, so the tab opens with Pi.
     await openNewSession(page);
     await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
@@ -238,18 +246,16 @@ for (const event of ['disconnect', 'expired'] as const) {
     await page.goto('/');
     await signIn(page);
     await openNewSession(page);
-    await expect(page.getByText('没有可用的 Harness：Pi 安装中…，Claude Code 未安装。请先在设置中安装。', { exact: true })).toBeVisible();
+    await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
     await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBeGreaterThan(1);
     if (event === 'expired') {
       await page.context().clearCookies();
-      await expect(page.getByText('工作站认证已过期，请重新连接。')).toBeVisible();
+      await expect(page.getByText('主机认证已过期，请重新连接。')).toBeVisible();
     } else {
       await page.getByRole('button', { name: '完成', exact: true }).click();
-      await page.locator('.shell-station-menu summary').click();
-      await page.getByRole('button', { name: '编辑当前连接', exact: true }).click();
-      await page.getByRole('button', { name: '断开连接' }).click();
+      await signOut(page);
     }
-    await expect(page.getByRole('heading', { name: '连接工作站' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();
     const reads = (await harnessCalls(page, 'GET')).length;
     // Wait longer than a poll interval to detect a timer that lived past disconnect.
     await page.waitForTimeout(1800);

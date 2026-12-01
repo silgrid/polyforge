@@ -6,7 +6,7 @@ import { jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, validProf
 import { record } from '../shared/wire.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
-import { Button, Dialog, EmptyState, Field, toast } from './ui/index.ts';
+import { Button, Dialog, EmptyState, ErrorDetail, Field, toast } from './ui/index.ts';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, dateTime, durationLabel, relativeTime, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
@@ -22,12 +22,16 @@ type Props = {
   scope?: DataScope;
   /** The shell's workspace signal; see useScope. */
   workspaceRevision?: number;
-  /** Select this work item by wi_ ID or slug, e.g. the running-jobs pane's 「完整工单」 or a team message link. */
-  focusRequest?: { wi: string };
+  /**
+   * Select this work item by wi_ ID or slug, e.g. the running-jobs pane's 「完整工单」 or a team message link, or this task
+   * (the side panel's 「在任务页查看」) on the 任务 section.
+   */
+  focusRequest?: WorkItemFocus;
   /** The request was handled — selected, or reported as not on this workstation — and must not run again. */
   onFocusDone?: () => void;
 };
 type Section = 'work-items' | 'tasks';
+export type WorkItemFocus = { wi: string } | { task: string; profile: string };
 type Row = {
   id: string; project: string; goal: string; status: string; profile: string; slug?: string; bundle_name?: string; summary?: string;
   content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string; wallMs?: number;
@@ -72,12 +76,12 @@ async function request(path: string, { body, signal }: { body?: unknown; signal?
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new Error(write ? '工作站请求未收到响应，请刷新核对结果。' : '无法连接工作站，请稍后重试。', { cause: error });
+    throw new Error(write ? '主机请求未收到响应，请刷新核对结果。' : '无法连接主机，请稍后重试。', { cause: error });
   }
   const data = record(await response.json().catch(() => null));
   if (response.ok) return data;
-  const message = response.status === 401 ? '工作站登录已失效，请重新登录工作站。'
-    : typeof data.error === 'string' && data.error.trim() ? data.error.slice(0, 2000) : `工作站请求失败（HTTP ${response.status}）。`;
+  const message = response.status === 401 ? '主机登录已失效，请重新登录。'
+    : typeof data.error === 'string' && data.error.trim() ? data.error.slice(0, 2000) : `主机请求失败（HTTP ${response.status}）。`;
   throw write && data.outcome === 'refused' ? new WriteRefused(message) : new Error(message);
 }
 
@@ -90,12 +94,12 @@ function dispatchClient(wi: string, profile: string, workspace: string | undefin
     key: JSON.stringify([wi, profile, workspace]),
     async view(signal) {
       const view = jobDispatchView(await request(`${api}/override?${new URLSearchParams(query)}`, { signal }), wi);
-      if (!view) throw new Error('工作站返回了无效的派发设置。');
+      if (!view) throw new Error('主机返回了无效的派发设置。');
       return view;
     },
     async save(step, change) {
       const result = jobDispatchResult(await request(`${api}/override`, { body: { ...query, step, ...change } }));
-      if (!result) throw new Error('无法确认派发设置是否已保存。请刷新派发设置核对。');
+      if (!result) throw new Error('无法确认派发设置是否已保存，请刷新核对。');
       return result;
     },
   };
@@ -111,7 +115,7 @@ function transcriptSource(wi: string, profile: string, workspace: string | undef
         : { step, ...(round !== undefined ? { round: String(round) } : {}) };
       const query = new URLSearchParams({ ...cellQuery(wi, profile, workspace), ...selection, ...(after ? { after: String(after) } : {}) });
       const read = jobTranscript(await request(`${api}/transcript?${query}`, { signal }), wi);
-      if (!read) throw new Error('工作站返回了无效的步骤对话。');
+      if (!read) throw new Error('主机返回了无效的步骤对话。');
       return read;
     },
   };
@@ -123,7 +127,7 @@ function parseRow(value: unknown, task: boolean): Row {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
-      (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('工作站返回了无效的记录。');
+      (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
   return {
     id, project, goal, status, profile,
     slug: !task && typeof slug === 'string' ? slug : undefined,
@@ -147,20 +151,20 @@ async function readListing(path: string, signal: AbortSignal): Promise<Listing> 
   const task = sectionOf(path) === 'tasks';
   const { unavailable } = data;
   const values = task ? data.tasks : data.items;
-  if (!Array.isArray(values) || (unavailable !== undefined && typeof unavailable !== 'string')) throw new Error('工作站返回了无效的列表。');
+  if (!Array.isArray(values) || (unavailable !== undefined && typeof unavailable !== 'string')) throw new Error('主机返回了无效的列表。');
   const rows = values.map(value => parseRow(value, task));
-  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('工作站返回了重复的记录标识。');
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('主机返回了重复的记录标识。');
   return { rows, ...(unavailable !== undefined ? { unavailable } : {}) };
 }
 
 async function readDetail(path: string, signal: AbortSignal): Promise<Row> {
   const data = await request(path, { signal });
   const task = sectionOf(path).startsWith('tasks/');
-  if (data.error !== undefined) throw new Error(`工作站暂时无法读取${task ? '任务' : '工单'}详情。`);
+  if (data.error !== undefined) throw new Error(`无法读取${task ? '任务' : '工单'}详情。`);
   const row = parseRow(task ? data.task : data.item, task);
   const { pathname, searchParams } = new URL(path, location.origin);
   if (pathname !== `${api}/${task ? 'tasks' : 'work-items'}/${encodeURIComponent(row.id)}` || row.profile !== searchParams.get('profile')) {
-    throw new Error('工作站返回的详情与所选记录不符。');
+    throw new Error('主机返回的详情与所选记录不符。');
   }
   return row;
 }
@@ -168,7 +172,7 @@ async function readDetail(path: string, signal: AbortSignal): Promise<Row> {
 async function readExecution(path: string, signal: AbortSignal): Promise<Watch | null> {
   const data = await request(path, { signal });
   if (data.error !== undefined || data.unavailable !== undefined) {
-    throw new Error('工作站暂时无法读取执行步骤。');
+    throw new Error('无法读取执行步骤。');
   }
   if (data.status === null) return null;
   const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
@@ -177,7 +181,7 @@ async function readExecution(path: string, signal: AbortSignal): Promise<Watch |
   const profile = params.get('profile') ?? status.profile ?? '';
   // The queue already provides the identity shown on this page. The watch only needs to prove the wi and execution state.
   const detail = wi && typeof profile === 'string' && jobDetail({ status: { ...status, slug: status.slug ?? wi } }, wi, profile);
-  if (!detail) throw new Error('工作站返回了无效的执行步骤。');
+  if (!detail) throw new Error('主机返回了无效的执行步骤。');
   return { ...detail, profile: validProfile(profile) ? profile : undefined,
     reportedSlug: typeof status.slug === 'string' ? status.slug : undefined };
 }
@@ -304,7 +308,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
       <dl className="work-fields">
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
-        {profile && <><dt>Cell</dt><dd>{profile}</dd></>}
+        {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
         {!task && item.bundle_name && <><dt>执行方案</dt><dd>{item.bundle_name}</dd></>}
         {!task && progress?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(progress.currentStep)}</dd></>}
         {!task && progress?.context?.model && <><dt>当前模型</dt><dd>{progress.context.model}</dd></>}
@@ -330,14 +334,14 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
           </button>}
         </div>
       </header>
-      {!watchable ? <Note>此工单暂无可读取的执行步骤。</Note>
+      {!watchable ? <Note>暂无执行步骤</Note>
         : read?.error ? <Note>读取工单详情后才能查看执行步骤。</Note>
           : !execution.read ? <Note loading>正在读取执行步骤…</Note>
             : execution.read.error ? <Note retry={execution.retry}>{execution.read.error}</Note>
               : progress && steps.length ? <div className="work-execution-body">
                 <StepProgress detail={progress} selected={step} onSelect={setSelectedStep} hiddenQuestionStep={hiddenQuestionStep}
                   dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" />
-              </div> : <Note>暂无执行步骤。</Note>}
+              </div> : <Note>暂无执行步骤</Note>}
     </section>}
     {!task && <footer className="work-job-answer" id="work-job-reply">
       <JobAnswerHistory answers={answers} target={target} question={question} />
@@ -345,7 +349,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         ? <JobAnswerForm answers={answers} target={target} question={question} readStartedAt={execution.startedAt} enabled
           canSubmit={execution.isCurrent} onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') execution.retry(); }} />
         : <div className="work-callout"><strong>待答问题</strong><p>{question.question}</p>
-          <small>当前无法确认此问题的答复目标，请刷新执行步骤。</small></div>)}
+          <small>无法确认答复目标，请刷新执行步骤。</small></div>)}
     </footer>}
   </>;
 }
@@ -365,7 +369,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
   const [goal, setGoal] = useState('');
   const [content, setContent] = useState('');
   const [bundle, setBundle] = useState(lanes[0] ?? '');
-  const [state, setState] = useState<{ sending?: true; error?: string; unknown?: true }>({});
+  const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; unknown?: true }>({});
   const lane = bundle.trim();
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '' &&
     (!lane || /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(lane));
@@ -381,14 +385,14 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
         workspace, profile: pair.profile, project: pair.project, goal: goal.trim(), content, ...(lane ? { bundle: lane } : {}),
       } });
     } catch (error) {
-      setState(error instanceof WriteRefused ? { error: `已拒绝：${error.message}` } : { error: errorText(error), unknown: true });
+      setState(error instanceof WriteRefused ? { error: '主机拒绝创建工单。', detail: error.message } : { error: errorText(error), unknown: true });
       return;
     }
     let item: Row;
     try { item = parseRow(data.item, false); }
     catch {
       // pf answered with a record this page cannot read: the work item may exist all the same.
-      setState({ error: '工作站返回的工单记录无法读取，无法确认工单是否已创建。请刷新工单列表核对，勿重复提交。', unknown: true });
+      setState({ error: '无法确认工单是否已创建，请刷新核对，勿重复提交。', unknown: true });
       return;
     }
     onCreated(item);
@@ -398,7 +402,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
     <Button disabled={Boolean(state.sending)} onClick={close}>{state.unknown ? '关闭并刷新列表' : '取消'}</Button>
     <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : '加入队列'}</Button>
   </>}>
-    <Field label="Cell · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="Cell · 项目"
+    <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
       onChange={event => setPairKey(event.target.value)}>
       {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></Field>
     <Field label="标题"><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
@@ -408,7 +412,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
     <Field label="执行方案"><input aria-label="执行方案" list={`${id}-lanes`} value={bundle} readOnly={locked}
       placeholder="留空则只登记，不执行" spellCheck={false} onChange={event => setBundle(event.target.value)} /></Field>
     <datalist id={`${id}-lanes`}>{lanes.map(name => <option key={name} value={name} />)}</datalist>
-    {state.error && <p className="desktop-form-error" role="alert">{state.error}</p>}
+    {state.error && <ErrorDetail className="desktop-form-error" detail={state.detail}>{state.error}</ErrorDetail>}
   </Dialog>;
 }
 
@@ -417,14 +421,14 @@ function notFoundText(wi: string, range: Scope) {
   const owner = wi.match(/^(.+)#\d+$/)?.[1];
   const where = range.workspace ? `工作空间「${range.workspace.name}」` : '已添加的工作空间';
   return owner && !range.options.some(option => option.project === owner)
-    ? `${wi} 属于项目 ${owner}，不在${where}配置的项目中，无法在此打开。`
-    : `${where}的工单中没有 ${wi}，无法在此打开。`;
+    ? `${wi} 属于项目 ${owner}，${where}未配置此项目。`
+    : `${where}中没有工单 ${wi}。`;
 }
 
 function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers, models, focus, onFocused }: {
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope;
   filter: string; onFilter: (value: string) => void; answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
-  focus?: { wi: string }; onFocused: () => void;
+  focus?: WorkItemFocus; onFocused: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
@@ -456,9 +460,10 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
     }
   }, [selection]);
   useEffect(() => {
-    if (!focus || task || !listing) return;
+    if (!focus || task !== 'task' in focus || !listing) return;
     // Team messages may name a work item by its slug (polyforge#286) instead of its wi_ ID.
-    const found = rows.find(row => row.id === focus.wi || row.slug === focus.wi);
+    const found = 'task' in focus ? rows.find(row => row.id === focus.task && row.profile === focus.profile)
+      : rows.find(row => row.id === focus.wi || row.slug === focus.wi);
     if (found) {
       setNotice(undefined);
       setQuery('');
@@ -469,7 +474,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
       range.selectOption('');
       return;
     } else if (listing.unavailable === undefined) {
-      setNotice({ text: notFoundText(focus.wi, range) });
+      setNotice({ text: 'task' in focus
+        ? `${range.workspace ? `工作空间「${range.workspace.name}」` : '已添加的工作空间'}中没有任务 ${focus.task}。`
+        : notFoundText(focus.wi, range) });
     }
     onFocused();
   }, [focus, listing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -478,7 +485,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
     <header className="work-page-head">
       <div>
         <h1>{task ? '任务' : '工单队列'}</h1>
-        <p>{task ? '查看工作机上一次性任务的状态和报告。' : '查看自动任务的进度、交付，以及需要你提供的决定。'}</p>
+        <p>{task ? '一次性任务的状态与报告。' : '工单的进度、交付与待答问题。'}</p>
       </div>
       {!task && listing && workspace && pairs.length > 0 && <Button kind="primary" className="work-create-open" icon={<Icon name="plus" />}
         onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>}
@@ -487,12 +494,12 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
       setCreating(undefined);
       if (!unknown) return;
       // The work item may exist: read the list again, and keep a way to read it once more.
-      setNotice({ text: '无法确认工单是否已创建，已重新读取工单列表。请核对后再决定是否重建。', refresh: true });
+      setNotice({ text: '无法确认工单是否已创建，请核对列表，勿重复创建。', refresh: true });
       retry();
     }} onCreated={item => {
       setCreating(undefined);
       setNotice(undefined);
-      toast(`已创建 ${displayRef(item)}。`);
+      toast(`已创建 ${displayRef(item)}`);
       setQuery('');
       onFilter('');
       if (range.option && range.option.key !== JSON.stringify([item.profile, item.project])) range.selectOption('');
@@ -506,18 +513,17 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
     {listing?.unavailable !== undefined && rows.length > 0 && <div className="work-notice"><p role="alert">{listing.unavailable}</p></div>}
     {listing?.unavailable !== undefined && !rows.length ? <>
       <ScopePicker scope={range} className="work-unavailable-scope" />
-      <EmptyState tone="alert">{listing.unavailable || `工作站${label}列表暂不可用。`}</EmptyState>
+      <EmptyState tone="alert">{listing.unavailable || `${label}列表暂不可用。`}</EmptyState>
     </> : <div className={`work-columns${selection ? ' has-selection' : ''}`}>
       <div className="work-list-pane">
+        {/* The filter row heads the list column only, so the detail column starts level with it (design work.js:141):
+            the scope dropdown, search in the remaining width, then the status segments on a row of their own. */}
         <div className="work-toolbar">
-          {/* Search and the scope dropdown share a row (split-prototype work.js: search, then 全部项目). */}
-          <div className="work-filters">
-            <label className="work-search"><Icon name="search" />
-              <input type="search" aria-label={prompt} placeholder={prompt} value={query}
-                onChange={event => { setQuery(event.target.value); setSelected(undefined); }} />
-            </label>
-            <ScopePicker scope={range} />
-          </div>
+          <ScopePicker scope={range} />
+          <label className="work-search"><Icon name="search" />
+            <input type="search" aria-label={prompt} placeholder={prompt} value={query}
+              onChange={event => { setQuery(event.target.value); setSelected(undefined); }} />
+          </label>
           {!task && <div className="work-segments work-status-filters" role="group" aria-label="工单状态">
             {['', ...statusGroups.map(group => group.label)].map(name => <button type="button" key={name} aria-pressed={filter === name}
               onClick={() => { onFilter(name); setSelected(undefined); }}>{name || '全部'}</button>)}
@@ -534,7 +540,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
               <Status value={row.status} />
             </button>
           </li>)}</ul> : read?.error ? <Note retry={retry}>{read.error}</Note> : !listing ? <Note loading>正在读取{label}…</Note>
-            : <Note>{query || range.option || (!task && filter) ? `没有符合当前筛选条件的${label}。` : `此范围暂无${label}。`}</Note>}
+            : <Note>{query || range.option || (!task && filter) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
         </section>
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
@@ -560,7 +566,7 @@ export function WorkItemsView({ onBack, onOpenRunning, blocked, connectionAction
   const label = useId();
   useLayoutEffect(() => { back.current?.focus({ preventScroll: true }); }, []);
   // The work item list resolves the request; the owner calls it done so it never runs again.
-  useEffect(() => { if (focusRequest) setSection('work-items'); }, [focusRequest]);
+  useEffect(() => { if (focusRequest) setSection('task' in focusRequest ? 'tasks' : 'work-items'); }, [focusRequest]);
   return <main ref={setElement} className="work-workspace" aria-labelledby={label}>
     <div className="work-content">
       <span className="shell-visually-hidden" id={label}>工作</span>
@@ -578,7 +584,7 @@ export function WorkItemsView({ onBack, onOpenRunning, blocked, connectionAction
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
           filter={filter} onFilter={setFilter} answers={answers} models={models}
-          focus={section === 'work-items' ? focusRequest : undefined} onFocused={() => onFocusDone?.()} />}
+          focus={focusRequest} onFocused={() => onFocusDone?.()} />}
     </div>
   </main>;
 }

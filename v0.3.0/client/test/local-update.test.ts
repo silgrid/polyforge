@@ -8,12 +8,12 @@ import {
 import type { LocalUpdateResult } from '../src/shared/local-workstation-bridge.ts';
 
 test('a Bundle update keeps the window and reloads it; only an image switch opens a new window', () => {
-  assert.deepEqual(finishUpdate({ status: 'switched', kind: 'bundle', message: '本地工作站已更新到 v0.4.0。' }),
-    { action: 'reload', result: { status: 'switched', message: '本地工作站已更新到 v0.4.0。' } });
+  assert.deepEqual(finishUpdate({ status: 'switched', kind: 'bundle', message: '本机已更新到 v0.4.0。' }),
+    { action: 'reload', result: { status: 'switched', message: '本机已更新到 v0.4.0。' } });
   assert.deepEqual(finishUpdate({ status: 'rolled-back', kind: 'bundle', message: '已恢复更新前的版本。' }),
     { action: 'reload', result: { status: 'rolled-back', message: '已恢复更新前的版本。' } });
-  assert.deepEqual(finishUpdate({ status: 'switched', kind: 'image', message: '本地工作站已更新到 0.4.0。' }),
-    { action: 'reopen', result: { status: 'switched', message: '本地工作站已更新到 0.4.0。' } });
+  assert.deepEqual(finishUpdate({ status: 'switched', kind: 'image', message: '本机已更新到 0.4.0。' }),
+    { action: 'reopen', result: { status: 'switched', message: '本机已更新到 0.4.0。' } });
   assert.deepEqual(finishUpdate({ status: 'rolled-back', kind: 'image', message: '已恢复原镜像与卷。' }),
     { action: 'reopen', result: { status: 'rolled-back', message: '已恢复原镜像与卷。' } });
 });
@@ -73,7 +73,7 @@ function fakeIpc(pending: LocalUpdateResult | null = null) {
 }
 
 test('the page that an update reloaded gets that outcome once, even after a StrictMode remount', () => {
-  const outcome: LocalUpdateResult = { status: 'switched', message: '本地工作站已更新到 v0.4.0。' };
+  const outcome: LocalUpdateResult = { status: 'switched', message: '本机已更新到 v0.4.0。' };
   const { ipc, sent, defer, settle } = fakeIpc(outcome);
   const events = exposedLocalUpdates(ipc, defer);
   assert.deepEqual(sent, [LOCAL_UPDATE_PENDING]);
@@ -96,8 +96,8 @@ test('an outcome reaches the current subscribers at once, or waits for the next 
   const seen: LocalUpdateResult[] = [];
   const stop = events.onUpdateResult(result => seen.push(result));
   settle();
-  ipc.emit(LOCAL_UPDATE_RESULT, {}, { status: 'unchanged', message: '当前没有可用的本地工作站更新。' });
-  assert.deepEqual(seen, [{ status: 'unchanged', message: '当前没有可用的本地工作站更新。' }]);
+  ipc.emit(LOCAL_UPDATE_RESULT, {}, { status: 'unchanged', message: '当前没有可用的本机更新。' });
+  assert.deepEqual(seen, [{ status: 'unchanged', message: '当前没有可用的本机更新。' }]);
   stop();
   ipc.emit(LOCAL_UPDATE_RESULT, {}, { status: 'cancelled', message: '' });
   assert.equal(seen.length, 1);
@@ -112,10 +112,10 @@ test('update steps reach the page while it listens', () => {
   const events = exposedLocalUpdates(ipc, defer);
   const steps: string[] = [];
   const stop = events.onUpdatePhase(phase => steps.push(`${phase.step}:${phase.text}`));
-  ipc.emit(LOCAL_UPDATE_PHASE, {}, { step: 'checking', text: '正在检查本地工作站更新…' });
-  ipc.emit(LOCAL_UPDATE_PHASE, {}, { step: 'reloading', text: '正在刷新工作站界面…' });
+  ipc.emit(LOCAL_UPDATE_PHASE, {}, { step: 'checking', text: '正在检查本机更新…' });
+  ipc.emit(LOCAL_UPDATE_PHASE, {}, { step: 'reloading', text: '正在刷新主机界面…' });
   stop();
   ipc.emit(LOCAL_UPDATE_PHASE, {}, { step: 'checking', text: 'late' });
-  assert.deepEqual(steps, ['checking:正在检查本地工作站更新…', 'reloading:正在刷新工作站界面…']);
+  assert.deepEqual(steps, ['checking:正在检查本机更新…', 'reloading:正在刷新主机界面…']);
   assert.equal(ipc.listenerCount(LOCAL_UPDATE_PHASE), 0);
 });

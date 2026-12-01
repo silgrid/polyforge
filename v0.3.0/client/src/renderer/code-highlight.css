@@ -1,0 +1,37 @@
+/* Token colours for code-highlight.ts (refractor/Prism class names). Theme variables only, so light and dark both read.
+   Wrap highlighted nodes in an element with class code-highlight. */
+.code-highlight .token.comment,
+.code-highlight .token.prolog,
+.code-highlight .token.doctype,
+.code-highlight .token.cdata,
+.code-highlight .token.shebang { color: var(--muted); font-style: italic; }
+.code-highlight .token.punctuation,
+.code-highlight .token.operator { color: var(--dim); }
+.code-highlight .token.keyword,
+.code-highlight .token.atrule,
+.code-highlight .token.important,
+.code-highlight .token.selector,
+.code-highlight .token.tag,
+.code-highlight .token.title { color: var(--blue); }
+.code-highlight .token.string,
+.code-highlight .token.char,
+.code-highlight .token.attr-value,
+.code-highlight .token.template-string,
+.code-highlight .token.regex,
+.code-highlight .token.url,
+.code-highlight .token.inserted { color: var(--green); }
+.code-highlight .token.number,
+.code-highlight .token.boolean,
+.code-highlight .token.constant,
+.code-highlight .token.symbol,
+.code-highlight .token.builtin,
+.code-highlight .token.class-name,
+.code-highlight .token.attr-name,
+.code-highlight .token.property,
+.code-highlight .token.key { color: var(--amber); }
+.code-highlight .token.function,
+.code-highlight .token.variable,
+.code-highlight .token.entity { color: var(--text); font-weight: 600; }
+.code-highlight .token.deleted { color: var(--red); }
+.code-highlight .token.bold { font-weight: 700; }
+.code-highlight .token.italic { font-style: italic; }

@@ -323,13 +323,13 @@ test('Pi models named by a capability tier or a lane step cannot be disabled, an
   const off = { action: 'set-model-enabled', ...ref(saved), modelId: legacyModelId, enabled: false };
   const before = await readFile(fx.models, 'utf8');
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) &&
-    (error as Error).message === '此模型仍被以下位置引用：能力档 strong、Workflow develop · 步骤 build。请先在这些位置改用其他模型，再停用。');
+    (error as Error).message === '此模型仍被引用：能力档 strong、Workflow develop · 步骤 build。请先改用其他模型。');
   assert.deepEqual(asked, [[saved.id, legacyModelId]]);
   references = Array.from({ length: 7 }, (_, index) => `Workflow develop · 步骤 s${index}`);
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /步骤 s4 等 7 处。/.test((error as Error).message) &&
     !(error as Error).message.includes('s5'));
   references = undefined;
-  await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /无法读取能力档与 Workflow 的模型引用/.test((error as Error).message));
+  await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /无法读取能力档与工作流的模型引用/.test((error as Error).message));
   assert.equal(await readFile(fx.models, 'utf8'), before);
   references = [];
   const [disabled] = (await service.write(off)).connections;

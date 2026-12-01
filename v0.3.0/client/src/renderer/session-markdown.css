@@ -1,0 +1,188 @@
+/* Markdown in a reply (SafeSessionMarkdown), where the design draws plain text: the rules of plan §4 (owner, 2026-12-01),
+   theme tokens only, so light and dark both read. Token colours of highlighted code: code-highlight.css. */
+
+.session-markdown-raw {
+  max-block-size: 420px;
+  margin: 0;
+  padding: 7px 9px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--sub);
+  font: 12px/1.6 "IBM Plex Mono", ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.session-markdown {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.session-markdown > * {
+  margin: 0;
+}
+
+.session-markdown > * + *,
+.session-markdown li > p + p {
+  margin-block-start: .65em;
+}
+
+.session-markdown p {
+  white-space: pre-line;
+}
+
+/* Headings: a level each, then .9em above, none for the first. */
+.session-markdown :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.4;
+}
+
+.session-markdown > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  margin-block-start: .9em;
+}
+
+.session-markdown h1 { font-size: 18px; font-weight: 700; }
+.session-markdown h2 { font-size: 16px; font-weight: 650; }
+.session-markdown h3 { font-size: 14px; font-weight: 650; }
+
+.session-markdown :is(h4, h5, h6) {
+  color: var(--dim);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.session-markdown :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.session-markdown li + li {
+  margin-block-start: .25em;
+}
+
+.session-markdown li::marker {
+  color: var(--muted);
+}
+
+.session-markdown li > :is(ul, ol) {
+  margin-block: .25em 0;
+}
+
+.session-markdown blockquote {
+  margin-inline: 0;
+  padding-inline-start: .75em;
+  border-inline-start: 3px solid var(--line);
+  color: var(--dim);
+}
+
+.session-markdown a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.session-markdown :not(pre) > code {
+  padding: 1px 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--sub);
+  font: 12.5px "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* A code block is a card: a --sub head band (the tool cards' colour) with the language and 复制, then the code. */
+.session-code {
+  max-inline-size: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+.session-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px 0 10px;
+  border-block-end: 1px solid var(--line);
+  background: var(--sub);
+}
+
+.session-code-language {
+  color: var(--muted);
+  font: 11px "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.session-view .session-code-copy,
+.session-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.session-code-copy:not(:disabled):hover,
+.session-code-copy[data-copied] {
+  color: var(--blue);
+}
+
+.session-code-copy .session-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.session-code pre {
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  background: var(--surface);
+  font: 12px/1.6 "IBM Plex Mono", ui-monospace, monospace;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.session-code code {
+  font: inherit;
+}
+
+/* Tables are as wide as their content, up to the column. */
+.session-markdown-table {
+  max-inline-size: 100%;
+  inline-size: max-content;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.session-markdown-table table {
+  border-collapse: collapse;
+}
+
+.session-markdown-table :is(th, td) {
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
+  overflow-wrap: normal;
+}
+
+.session-markdown-table th {
+  background: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: start;
+}
+
+.session-markdown-table :is(th, td):last-child {
+  border-inline-end: 0;
+}
+
+.session-markdown-table tbody tr:last-child td {
+  border-block-end: 0;
+}

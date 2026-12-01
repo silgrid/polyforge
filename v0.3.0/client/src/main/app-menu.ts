@@ -21,8 +21,10 @@ export function nameApp(app: Naming): string {
 export type MenuActions = {
   /** 「检查更新…」: the client updater's check, or its install once an update has downloaded. */
   checkClientUpdate(): void;
+  /** 「连接设置」: the launcher's host list; the host windows hide and the local host keeps running. */
   connectionSettings(): void;
   reloadWorkstation(): void;
+  /** 「检查本机更新…」: enabled only while the local host's window is the one shown (index.ts refreshUpdateMenu). */
   updateLocalWorkstation(): void;
   cancelLocalUpdate(): void;
 };
@@ -49,12 +51,12 @@ export function applicationMenu(platform: string, actions: MenuActions): MenuIte
       { role: 'paste', label: '粘贴' },
       { role: 'selectAll', label: '全选' },
     ] },
-    { label: '工作站', submenu: [
+    { label: '主机', submenu: [
       { id: 'connection-settings', label: '连接设置', accelerator: 'CmdOrCtrl+,', click: actions.connectionSettings },
-      { id: 'reload-workstation', label: '刷新工作站界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
-      { id: 'update-local-workstation', label: '检查本地工作站更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U',
+      { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
+      { id: 'update-local-workstation', label: '检查本机更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U',
         click: actions.updateLocalWorkstation },
-      { id: 'cancel-local-update', label: '取消本地工作站更新', enabled: false, click: actions.cancelLocalUpdate },
+      { id: 'cancel-local-update', label: '取消本机更新', enabled: false, click: actions.cancelLocalUpdate },
       { type: 'separator' },
       { role: 'close', label: '关闭窗口' },
       { role: 'quit', label: `退出 ${APP_NAME}` },

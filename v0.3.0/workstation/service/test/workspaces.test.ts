@@ -6,7 +6,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat,
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { HttpError, json } from '../http.ts';
@@ -33,8 +33,8 @@ async function fixture(t: TestContext, world: Record<string, unknown> = {}) {
   const servers: ReturnType<typeof createServer>[] = [];
   t.after(() => { for (const server of servers) server.close(); });
 
-  async function start() {
-    const service = createWorkspaces({ pf: bin, root, state, now: () => clock.now });
+  async function start(host?: string | null) {
+    const service = createWorkspaces({ pf: bin, root, state, host, now: () => clock.now });
     const server = createServer((req, res) => {
       const url = new URL(req.url!, 'http://station.test');
       service.handle(req, res, url, { token: 'fixture-token', verify: () => {} })
@@ -67,18 +67,21 @@ async function fixture(t: TestContext, world: Record<string, unknown> = {}) {
 }
 
 const q = encodeURIComponent;
-/** Makes a folder and registers it, as the add dialog does (its folder first, then POST /api/workspaces). */
-async function addNew(call: (method: string, path: string, body?: unknown) => Promise<Reply>, path: string) {
-  await mkdir(path);
-  return call('POST', '/api/workspaces', { path });
-}
+type Call_ = (method: string, path: string, body?: unknown) => Promise<Reply>;
+/** Adds a new first-level folder, as the add dialog's 「新建文件夹」 does. */
+const addNew = (call: Call_, path: string, bindings: unknown[] = []) =>
+  call('POST', '/api/workspaces', { name: basename(path), create: true, bindings });
+/** Adds an existing first-level folder, as 「选择已有文件夹」 and Settings' 「登记」 do. */
+const addExisting = (call: Call_, path: string, bindings: unknown[] = []) =>
+  call('POST', '/api/workspaces', { name: basename(path), create: false, bindings });
+const register = (state: string, paths: string[]) => writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
+  workspaces: paths.map(path => ({ path, name: basename(path), addedAt: '2026-11-30T00:00:00.000Z' })) }), { mode: 0o600 });
 
-test('a folder made by the directories route registers 0600 and runs the unmapped first init in that folder', async t => {
+test('a new folder is made 0750, registered 0600 and gets the unmapped first init in that folder; the index names the host root', async t => {
   const f = await fixture(t);
-  const { call } = await f.start();
+  const { call } = await f.start('/srv/polyforge/workspace');
   const path = join(f.root, 'proj');
-  assert.equal((await call('POST', '/api/workspaces/directories', { path })).status, 200);
-  const reply = await call('POST', '/api/workspaces', { path });
+  const reply = await addNew(call, path);
   assert.equal(reply.status, 200, JSON.stringify(reply.body));
   assert.deepEqual(reply.body, {
     workspace: { path, name: 'proj', bindings: [] },
@@ -94,9 +97,25 @@ test('a folder made by the directories route registers 0600 and runs the unmappe
     ['--json', 'init', path],
   ]);
   assert.equal(log[2].cwd, path);
+  const index = (await call('GET', '/api/workspaces')).body;
+  assert.equal(index.root, f.root);
+  assert.equal(index.hostRoot, '/srv/polyforge/workspace');
+  // Without a host path (an older image or the Mac app) the index says so with null.
+  assert.equal((await (await f.start()).call('GET', '/api/workspaces')).body.hostRoot, null);
 });
 
-test('registering a directory pf already maps initializes it once per mapping Cell, with an explicit --profile', async t => {
+test('a new folder is 0750 under the station\'s umask 077 too (mkdir\'s mode alone gives 0700 there)', async t => {
+  const f = await fixture(t);
+  const { call } = await f.start();
+  const previous = process.umask(0o077);
+  t.after(() => { process.umask(previous); });
+  const path = join(f.root, 'tight');
+  const reply = await addNew(call, path);
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  assert.equal((await stat(path)).mode & 0o777, 0o750);
+});
+
+test('adding an existing folder pf already maps initializes it once per mapping Cell, with an explicit --profile', async t => {
   const f = await fixture(t);
   const path = join(f.root, 'shared');
   await mkdir(path);
@@ -112,7 +131,7 @@ test('registering a directory pf already maps initializes it once per mapping Ce
     [['default', 'serving'], ['alpha', 'serving'], ['beta', 'degraded'], ['gamma', 'invalid']]);
   assert.equal(before.body.cells[3].configHash, null);
   await f.resetCalls();
-  const reply = await call('POST', '/api/workspaces', { path });
+  const reply = await addExisting(call, path);
   assert.equal(reply.status, 200, JSON.stringify(reply.body));
   assert.deepEqual(reply.body.workspace.bindings, [{ profile: 'alpha', projects: ['x'] }, { profile: 'beta', projects: ['y', 'z'] }]);
   assert.deepEqual(reply.body.init.map((row: { profile: string; memoryPolicy: string }) => [row.profile, row.memoryPolicy]),
@@ -125,50 +144,188 @@ test('registering a directory pf already maps initializes it once per mapping Ce
   assert.deepEqual((await call('GET', '/api/workspaces')).body.unregistered, []);
 });
 
-test('symlinks, the root, paths outside it, nesting and existence conflicts are refused without writing', async t => {
+test('a malformed request, a bad name, a symlink, a taken or missing folder and nesting are refused without writing', async t => {
   const f = await fixture(t);
-  const target = join(f.root, 'real');
   const mapped = join(f.root, 'mapped');
-  for (const dir of [target, mapped, join(mapped, 'inner'), join(f.root, 'existing')]) await mkdir(dir);
-  await symlink(target, join(f.root, 'link'));
-  await f.world(world => { world.mappings = { default: { [mapped]: 'alpha' } }; });
+  for (const dir of ['real', 'mapped', 'mapped/inner', 'existing', 'outer', 'outer/inner']) await mkdir(join(f.root, dir));
+  await symlink(join(f.root, 'real'), join(f.root, 'link'));
+  await writeFile(join(f.root, 'file.txt'), '');
+  await f.world(world => { world.mappings = { default: { [join(mapped, 'inner')]: 'alpha' } }; });
+  // A workspace registered below the root's first level before this dialog existed still nests.
+  await register(f.state, [join(f.root, 'outer', 'inner')]);
   const { call } = await f.start();
   const registered = join(f.root, 'registered');
   assert.equal((await addNew(call, registered)).status, 200);
-  await mkdir(join(registered, 'sub'));
-  await writeFile(join(f.root, 'file.txt'), '');
   await f.resetCalls();
-  const refusals: [unknown, number][] = [
-    [{ path: f.root }, 403],
-    [{ path: join(f.outside, 'x') }, 403],
-    [{ path: f.outside }, 403],
-    [{ path: join(f.root, 'link') }, 403],
-    [{ path: join(f.root, 'link', 'sub') }, 403],
-    [{ path: join(registered, 'sub') }, 409],
-    [{ path: join(mapped, 'inner') }, 409],
-    [{ path: registered }, 409],
-    [{ path: join(f.root, 'missing') }, 409],
-    [{ path: join(f.root, 'missing-parent', 'x') }, 409],
-    [{ path: join(f.root, 'file.txt') }, 409],
-    [{ path: join(f.root, 'n'.repeat(65)) }, 400],
-    [{ path: join(f.root, 'quote"d') }, 400],
-    [{ path: `${f.root}/a/../b` }, 400],
-    [{ path: join(f.root, 'existing'), name: 'x' }, 400],
-    // The old shape: a new folder is made by the directories route, never by this one.
-    [{ path: join(f.root, 'existing'), create: false }, 400],
-    [{ path: 'relative' }, 400],
+  const named = (name: unknown, create = true) => ({ name, create, bindings: [] });
+  const refusals: [unknown, number, string?][] = [
+    [{ path: join(f.root, 'existing') }, 400, '需要 name、create 与 bindings。'],
+    [{ name: 'x', create: true }, 400],
+    [{ name: 'x', create: 'yes', bindings: [] }, 400],
+    [{ name: 'x', create: true, bindings: [], path: '/x' }, 400],
+    [named(''), 400],
+    [named('.hidden'), 400],
+    [named('..'), 400],
+    [named('a/b'), 400],
+    [named('n'.repeat(65)), 400],
+    [named('quote"d'), 400],
+    [named('back\\slash'), 400],
+    [named('tab\there'), 400],
+    [named('   '), 400],
+    [named(7), 400],
+    [{ name: 'x', create: true, bindings: [{ profile: 'default', projects: [] }] }, 400],
+    [{ name: 'x', create: true, bindings: [{ profile: 'default', projects: ['a', 'a'] }] }, 400],
+    [{ name: 'x', create: true, bindings: [{ profile: 'default', projects: ['-x'] }] }, 400],
+    [{ name: 'x', create: true, bindings: [{ profile: 'Bad', projects: ['alpha'] }] }, 400],
+    [{ name: 'x', create: true, bindings: [{ profile: 'default', projects: ['alpha'] }, { profile: 'default', projects: ['beta'] }] }, 400],
+    [{ name: 'x', create: true, bindings: [{ profile: 'default', projects: ['alpha'], extra: 1 }] }, 400],
+    [{ name: 'x', create: true, bindings: {} }, 400],
+    [named('existing'), 409, '已存在同名文件夹或文件。'],
+    [named('file.txt'), 409, '已存在同名文件夹或文件。'],
+    [named('link'), 409, '已存在同名文件夹或文件。'],
+    [named('link', false), 403, '工作空间不能是符号链接。'],
+    [named('missing', false), 409, '文件夹不存在。'],
+    [named('file.txt', false), 409, '该路径不是文件夹。'],
+    [named('registered', false), 409, '该文件夹已登记为工作空间。'],
+    [named('outer', false), 409, '工作空间不能与已登记的工作空间互相嵌套。'],
+    [named('mapped', false), 409, '工作空间不能与 AIHub 已映射的目录互相嵌套。'],
   ];
-  for (const [body, status] of refusals) {
+  for (const [body, status, error] of refusals) {
     const reply = await call('POST', '/api/workspaces', body);
     assert.equal(reply.status, status, `${JSON.stringify(body)} → ${JSON.stringify(reply.body)}`);
+    if (error) assert.equal(reply.body.error, error);
   }
-  // A registered workspace's ancestor would nest it.
-  await mkdir(join(f.root, 'outer'));
-  assert.equal((await addNew(call, join(f.root, 'outer', 'inner'))).status, 200);
-  assert.equal((await call('POST', '/api/workspaces', { path: join(f.root, 'outer') })).status, 409);
-  assert.deepEqual((await f.registry()).workspaces.map((row: { path: string }) => row.path), [registered, join(f.root, 'outer', 'inner')]);
-  assert.equal((await f.calls()).filter(row => row.argv.includes('init')).length, 1);
-  assert.equal(existsSync(join(target, 'sub')), false);
+  assert.equal((await call('POST', '/api/workspaces?x=1', named('q'))).status, 400);
+  assert.deepEqual((await f.registry()).workspaces.map((row: { path: string }) => row.path), [join(f.root, 'outer', 'inner'), registered]);
+  assert.equal((await f.calls()).some(row => row.argv.includes('init')), false);
+  for (const name of ['x', 'q', 'missing', '.hidden']) assert.equal(existsSync(join(f.root, name)), false, name);
+  assert.equal(existsSync(join(f.root, 'real', 'link')), false);
+});
+
+test('a folder the workstation cannot write is listed read-only and refused', { skip: process.getuid?.() === 0 && 'root writes any folder' }, async t => {
+  const f = await fixture(t);
+  const locked = join(f.root, 'locked');
+  await mkdir(locked, { mode: 0o500 });
+  t.after(() => chmod(locked, 0o700));
+  const { call } = await f.start();
+  assert.deepEqual((await call('GET', '/api/workspaces/folders')).body.folders, [{ name: 'locked', state: 'readonly' }]);
+  const reply = await addExisting(call, locked);
+  assert.deepEqual(reply, { status: 403, body: { error: '主机对该文件夹没有写权限。' } });
+});
+
+test('bindings are checked before anything is made: an unwritable Cell or an unreadable project is 422 and nothing changes', async t => {
+  const f = await fixture(t, { cells: [{ profile: 'default', state: 'serving' }, { profile: 'gamma', state: 'invalid' },
+    { profile: 'beta', state: 'degraded' }] });
+  await f.world(world => { world.configListFails = ['beta']; });
+  const { call } = await f.start();
+  const path = join(f.root, 'proj');
+  await f.resetCalls();
+  const refused = await addNew(call, path, [{ profile: 'default', projects: ['alpha', 'nope'] }, { profile: 'gamma', projects: ['alpha'] },
+    { profile: 'beta', projects: ['alpha'] }]);
+  assert.equal(refused.status, 422, JSON.stringify(refused.body));
+  assert.equal(refused.body.error, ['无法通过 AIHub default 读取项目 nope。', 'AIHub gamma 当前不可写。', '当前无法读取 AIHub beta 的配置。', '未做任何更改。'].join('\n'));
+  assert.equal(existsSync(path), false);
+  assert.equal(existsSync(join(f.state, 'workspaces.json')), false);
+  assert.equal((await f.calls()).some(row => row.argv.includes('set') || row.argv.includes('init')), false);
+  // Bindings need pf: when it cannot be read nothing is made either.
+  await f.world(world => { world.cellListFails = true; });
+  const down = await addNew(call, path, [{ profile: 'default', projects: ['alpha'] }]);
+  assert.equal(down.status, 503);
+  assert.match(down.body.error, /DAEMON-410/);
+  assert.equal(existsSync(path), false);
+});
+
+test('an add with bindings maps each Cell with the hash read just before, then initializes once per bound Cell', async t => {
+  const f = await fixture(t, { cells: [{ profile: 'default', state: 'serving' }, { profile: 'alpha', state: 'serving' }] });
+  // pf keeps a mapping per Cell already: the new section is one more.
+  await f.world(world => { world.mappings = { default: { [join(f.root, 'elsewhere')]: 'beta' } }; });
+  const { call } = await f.start();
+  const path = join(f.root, 'proj');
+  const hash = (await call('GET', '/api/workspaces')).body.cells[0].configHash as string;
+  await f.resetCalls();
+  const reply = await addNew(call, path, [{ profile: 'default', projects: ['alpha', 'beta'] }]);
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  assert.deepEqual(reply.body, {
+    workspace: { path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha', 'beta'] }] },
+    init: [{ ok: true, profile: 'default', notesFile: 'AGENTS.md', memoryPolicy: 'inserted' }],
+  });
+  const argv = (await f.calls()).map(row => row.argv);
+  // A fresh read of the Cells (their configs in parallel), the checks, the write, the init, and the read for the answer.
+  const reads = (rows: string[][]) => rows.map(row => row.join(' ')).sort();
+  const fresh = ['--json cell list', '--profile alpha --json config list', '--profile default --json config list'];
+  assert.equal(argv.length, 11);
+  assert.deepEqual(reads(argv.slice(0, 3)), fresh);
+  assert.deepEqual(argv.slice(3, 8), [
+    ['--profile', 'default', '--json', 'projects', 'get', 'alpha'],
+    ['--profile', 'default', '--json', 'projects', 'get', 'beta'],
+    ['--profile', 'default', '--json', 'config', 'list'],
+    ['--profile', 'default', '--json', 'config', 'set', `[workspace."${path}"]`, 'projects=alpha,beta', '--expect-hash', hash],
+    ['--profile', 'default', '--json', 'init', path],
+  ]);
+  assert.deepEqual(reads(argv.slice(8)), fresh);
+  assert.deepEqual((await call('GET', '/api/workspaces')).body.workspaces, [reply.body.workspace]);
+});
+
+test('a binding pf refuses lands in bindingErrors: the folder stays registered and the others are written', async t => {
+  const f = await fixture(t, { cells: [{ profile: 'default', state: 'serving' }, { profile: 'alpha', state: 'serving' }] });
+  await f.world(world => { world.configSetFails = ['default']; });
+  const { call } = await f.start();
+  const path = join(f.root, 'proj');
+  const reply = await addNew(call, path, [{ profile: 'default', projects: ['alpha'] }, { profile: 'alpha', projects: ['beta'] }]);
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  assert.deepEqual(reply.body, {
+    workspace: { path, name: 'proj', bindings: [{ profile: 'alpha', projects: ['beta'] }] },
+    init: [{ ok: true, profile: 'alpha', notesFile: 'AGENTS.md', memoryPolicy: 'inserted' }],
+    bindingErrors: [{ profile: 'default', error: 'nested mapping refused by fixture', code: 'CORE-400' }],
+  });
+  assert.deepEqual((await f.registry()).workspaces.map((row: { path: string }) => row.path), [path]);
+  // Every binding refused: the unmapped first init still runs.
+  await f.world(world => { world.configSetFails = true; });
+  const other = join(f.root, 'other');
+  const failed = await addNew(call, other, [{ profile: 'alpha', projects: ['alpha'] }]);
+  assert.deepEqual(failed.body.init, [{ ok: true, profile: null, notesFile: 'AGENTS.md', memoryPolicy: 'unmapped' }]);
+  assert.deepEqual(failed.body.bindingErrors, [{ profile: 'alpha', error: 'nested mapping refused by fixture', code: 'CORE-400' }]);
+  assert.deepEqual(failed.body.workspace.bindings, []);
+});
+
+test('a registry write that fails takes back the folder it made', async t => {
+  const f = await fixture(t);
+  const { call } = await f.start();
+  // The registry file turns into a non-empty directory after the service read it: the atomic rename fails.
+  await mkdir(join(f.state, 'workspaces.json', 'blocker'), { recursive: true });
+  const path = join(f.root, 'proj');
+  assert.deepEqual(await addNew(call, path), { status: 503, body: { error: '无法保存工作空间登记表。' } });
+  assert.equal(existsSync(path), false);
+  // An existing folder is never removed.
+  await mkdir(path);
+  assert.equal((await addExisting(call, path)).status, 503);
+  assert.ok(existsSync(path));
+});
+
+test('folders lists the root\'s first-level real folders a workspace can be added from, with why the others cannot', async t => {
+  const f = await fixture(t);
+  for (const dir of ['a', 'free', '.hidden', 'mapped', 'parent', 'parent/child', 'outer', 'outer/inner', 'quote"d', 'n'.repeat(65)]) {
+    await mkdir(join(f.root, dir));
+  }
+  await writeFile(join(f.root, 'file.txt'), 'x');
+  await symlink(join(f.root, 'free'), join(f.root, 'link'));
+  await f.world(world => { world.mappings = { default: { [join(f.root, 'mapped')]: 'alpha', [join(f.root, 'parent', 'child')]: 'beta' } }; });
+  await register(f.state, [join(f.root, 'outer', 'inner')]);
+  const { call } = await f.start();
+  assert.equal((await addExisting(call, join(f.root, 'a'))).status, 200);
+  const listed = await call('GET', '/api/workspaces/folders');
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  // A folder pf maps itself can still be added (Settings' 「登记」 does that); one holding a workspace or mapping cannot.
+  assert.deepEqual(listed.body, { truncated: false, folders: [
+    { name: 'free', state: 'free' }, { name: 'mapped', state: 'free' }, { name: 'outer', state: 'contains' }, { name: 'parent', state: 'contains' },
+  ] });
+  assert.equal((await call('GET', '/api/workspaces/folders?hidden=1')).status, 400);
+  assert.equal((await call('POST', '/api/workspaces/folders', {})).status, 405);
+  assert.equal((await call('GET', '/api/workspaces/directories')).status, 404);
+  for (let i = 0; i < 500; i++) await mkdir(join(f.root, `many-${String(i).padStart(3, '0')}`));
+  const many = (await call('GET', '/api/workspaces/folders')).body;
+  assert.equal(many.folders.length, 500);
+  assert.equal(many.truncated, true);
 });
 
 test('a failed init keeps the registration and returns pf\'s own text', async t => {
@@ -340,7 +497,7 @@ test('narrowing the projects drops the memory_policy tables of the dropped proje
     world.policy = { default: { [path]: { default: ['record', 'skip'], beta: ['record'] } } };
   });
   const { call } = await f.start();
-  assert.equal((await call('POST', '/api/workspaces', { path })).status, 200);
+  assert.equal((await addExisting(call, path)).status, 200);
   const hash = (await call('GET', '/api/workspaces')).body.cells[0].configHash;
   await f.resetCalls();
   const narrowed = await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: ['alpha'], expectHash: hash });
@@ -365,7 +522,7 @@ test('clearing a Cell\'s only workspace is refused before any write, names the C
   const refused = await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: [], expectHash: current });
   assert.equal(refused.status, 409);
   // pf refuses removing the default Cell, so its message offers only binding another workspace.
-  assert.deepEqual(refused.body, { error: '这是 Cell default 唯一的工作空间：请先给 Cell default 绑定其他工作空间（默认 Cell 不能移除）。', cell: 'default' });
+  assert.deepEqual(refused.body, { error: '这是 AIHub default 唯一的工作空间，请先为它绑定其他工作空间。', cell: 'default' });
   assert.equal((await f.calls()).some(row => row.argv.includes('unset')), false);
   assert.deepEqual((await call('GET', '/api/workspaces')).body.workspaces[0].bindings, [{ profile: 'default', projects: ['alpha'] }]);
 
@@ -376,7 +533,7 @@ test('clearing a Cell\'s only workspace is refused before any write, names the C
   await f.resetCalls();
   const other = await call('PUT', '/api/workspaces/binding', { path, profile: 'alpha', projects: [], expectHash: next });
   assert.equal(other.status, 409);
-  assert.deepEqual(other.body, { error: '这是 Cell alpha 唯一的工作空间：请先给 Cell alpha 绑定其他工作空间，或在 Cells 中移除 Cell alpha。', cell: 'alpha' });
+  assert.deepEqual(other.body, { error: '这是 AIHub alpha 唯一的工作空间，请先为它绑定其他工作空间，或移除该 AIHub。', cell: 'alpha' });
   assert.equal((await f.calls()).some(row => row.argv.includes('unset')), false);
 });
 
@@ -395,7 +552,7 @@ test('a Cell whose config cannot be read is marked unreadable: its mappings are 
   assert.equal((await f.registry()).workspaces.length, 1);
   const bind = await call('PUT', '/api/workspaces/binding', { path, profile: 'beta', projects: ['alpha'], expectHash: 'absent' });
   assert.equal(bind.status, 409);
-  assert.equal(bind.body.error, '当前无法读取该 Cell 的配置。');
+  assert.equal(bind.body.error, '当前无法读取该 AIHub 的配置。');
   await f.world(world => { world.configListFails = []; });
   assert.deepEqual((await call('DELETE', `/api/workspaces?path=${q(path)}`)).body, { removed: true });
 });
@@ -431,41 +588,6 @@ test('the index is shared for 10 s, re-read after own pf writes, and degrades wh
   assert.equal((await call('DELETE', `/api/workspaces?path=${q(path)}`)).status, 503);
 });
 
-test('directory browsing labels entries and refuses symlinks, missing paths and paths outside the root', async t => {
-  const f = await fixture(t);
-  const mapped = join(f.root, 'mapped');
-  for (const dir of ['a', 'a/inner', 'free', '.hidden', 'mapped', 'mapped/deep', 'parent', 'parent/child']) await mkdir(join(f.root, dir));
-  await writeFile(join(f.root, 'file.txt'), 'x');
-  await symlink(join(f.root, 'free'), join(f.root, 'link'));
-  await f.world(world => { world.mappings = { default: { [mapped]: 'alpha', [join(f.root, 'parent', 'child')]: 'beta' } }; });
-  const { call } = await f.start();
-  await call('POST', '/api/workspaces', { path: join(f.root, 'a') });
-  const top = await call('GET', '/api/workspaces/directories');
-  assert.equal(top.status, 200, JSON.stringify(top.body));
-  assert.deepEqual(top.body, { path: f.root, parent: null, state: 'contains', truncated: false, entries: [
-    { name: 'a', path: join(f.root, 'a'), state: 'workspace' },
-    { name: 'free', path: join(f.root, 'free'), state: 'free' },
-    { name: 'mapped', path: mapped, state: 'free' },
-    { name: 'parent', path: join(f.root, 'parent'), state: 'contains' },
-  ] });
-  const inner = await call('GET', `/api/workspaces/directories?path=${q(join(f.root, 'a'))}`);
-  assert.deepEqual(inner.body, { path: join(f.root, 'a'), parent: f.root, state: 'workspace', truncated: false,
-    entries: [{ name: 'inner', path: join(f.root, 'a', 'inner'), state: 'inside' }] });
-  assert.equal((await call('GET', `/api/workspaces/directories?path=${q(join(mapped))}`)).body.entries[0].state, 'inside');
-  assert.equal((await call('GET', `/api/workspaces/directories?path=${q(join(f.root, 'free'))}`)).body.state, 'free');
-  // Dot directories only on request; any other query is refused.
-  const hidden = await call('GET', `/api/workspaces/directories?path=${q(f.root)}&hidden=1`);
-  assert.deepEqual(hidden.body.entries.map((entry: { name: string }) => entry.name), ['.hidden', 'a', 'free', 'mapped', 'parent']);
-  for (const query of ['hidden=0', 'hidden=1&hidden=1', 'other=1']) {
-    assert.equal((await call('GET', `/api/workspaces/directories?${query}`)).status, 400, query);
-  }
-  assert.equal((await call('GET', `/api/workspaces/directories?path=${q(join(f.root, 'link'))}`)).status, 403);
-  assert.equal((await call('GET', `/api/workspaces/directories?path=${q(f.outside)}`)).status, 403);
-  assert.equal((await call('GET', `/api/workspaces/directories?path=${q(join(f.root, 'missing'))}`)).status, 404);
-  assert.equal((await call('GET', '/api/workspaces/directories?path=relative')).status, 400);
-  assert.equal((await call('PUT', '/api/workspaces/directories', {})).status, 405);
-});
-
 test('removing a Cell\'s only workspace names that Cell up front; another mapping keeps the plain refusal', async t => {
   const f = await fixture(t);
   const { call } = await f.start();
@@ -475,141 +597,9 @@ test('removing a Cell\'s only workspace names that Cell up front; another mappin
   assert.equal((await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: ['alpha'], expectHash: hash })).status, 200);
   const only = await call('DELETE', `/api/workspaces?path=${q(path)}`);
   assert.equal(only.status, 409);
-  assert.deepEqual(only.body, { error: '这是 Cell default 唯一的工作空间：请先给 Cell default 绑定其他工作空间（默认 Cell 不能移除）。', profiles: ['default'] });
+  assert.deepEqual(only.body, { error: '这是 AIHub default 唯一的工作空间，请先为它绑定其他工作空间。', profiles: ['default'] });
   await f.world(world => { world.mappings.default[join(f.root, 'elsewhere')] = 'beta'; });
   const mapped = await call('DELETE', `/api/workspaces?path=${q(path)}`);
-  assert.deepEqual(mapped.body, { error: '该工作空间仍有 Cell 映射，请先清空其项目配置。', profiles: ['default'] });
+  assert.deepEqual(mapped.body, { error: 'AIHub default 仍映射此目录，请先清空其项目再移除。', profiles: ['default'] });
   assert.equal((await f.registry()).workspaces.length, 1);
-});
-
-test('creating a folder makes one 0750 directory below the root and registers nothing; a refusal says nothing changed', async t => {
-  const f = await fixture(t);
-  await mkdir(join(f.root, 'real'));
-  await symlink(join(f.root, 'real'), join(f.root, 'link'));
-  await writeFile(join(f.root, 'file.txt'), 'x');
-  const { call } = await f.start();
-  const path = join(f.root, 'real', 'new');
-  assert.deepEqual(await call('POST', '/api/workspaces/directories', { path }), { status: 200, body: { ok: true, path } });
-  assert.equal((await stat(path)).mode & 0o777, 0o750);
-  assert.deepEqual((await call('GET', '/api/workspaces')).body.workspaces, []);
-  assert.equal((await f.calls()).some(row => row.argv.includes('init')), false);
-  const refusals: [unknown, number][] = [
-    [{ path }, 409],
-    [{ path: join(f.root, 'file.txt') }, 409],
-    [{ path: f.root }, 403],
-    [{ path: join(f.outside, 'x') }, 403],
-    [{ path: join(f.root, 'link', 'x') }, 403],
-    [{ path: join(f.root, 'missing', 'x') }, 409],
-    [{ path: join(f.root, 'n'.repeat(65)) }, 400],
-    [{ path: join(f.root, 'quote"d') }, 400],
-    [{ path: `${f.root}/a/../b` }, 400],
-    [{ path: 'relative' }, 400],
-    [{ path: join(f.root, 'x'), create: true }, 400],
-  ];
-  for (const [body, status] of refusals) {
-    const reply = await call('POST', '/api/workspaces/directories', body);
-    assert.equal(reply.status, status, `${JSON.stringify(body)} → ${JSON.stringify(reply.body)}`);
-    assert.equal(reply.body.ok, false);
-    assert.equal(reply.body.outcome, 'refused');
-  }
-  assert.equal((await call('POST', '/api/workspaces/directories?path=x', { path: join(f.root, 'q') })).status, 400);
-  assert.equal(existsSync(join(f.outside, 'x')), false);
-  assert.equal(existsSync(join(f.root, 'real', 'x')), false);
-  assert.equal(existsSync(join(f.root, 'q')), false);
-});
-
-test('renaming refuses a workspace, a folder inside or holding one, pf mappings, symlinks and a taken name', async t => {
-  const f = await fixture(t);
-  for (const dir of ['free', 'taken', 'ws', 'ws/sub', 'outer', 'outer/ws2', 'mapped', 'holder', 'holder/m', 'real']) await mkdir(join(f.root, dir));
-  await writeFile(join(f.root, 'file.txt'), 'x');
-  await symlink(join(f.root, 'real'), join(f.root, 'link'));
-  await f.world(world => {
-    world.mappings = { default: { [join(f.root, 'mapped')]: 'alpha', [join(f.root, 'holder', 'm')]: 'beta', [join(f.root, 'gone')]: 'beta' } };
-  });
-  const { call } = await f.start();
-  for (const path of [join(f.root, 'ws'), join(f.root, 'outer', 'ws2')]) {
-    assert.equal((await call('POST', '/api/workspaces', { path })).status, 200);
-  }
-  const rename = (path: string, name: string) => call('PATCH', '/api/workspaces/directories', { path, name });
-  const refusals: [string, string, number, RegExp?][] = [
-    [join(f.root, 'ws'), 'renamed', 409, /已登记的工作空间/],
-    [join(f.root, 'ws', 'sub'), 'renamed', 409, /位于工作空间内/],
-    [join(f.root, 'outer'), 'renamed', 409, /包含工作空间/],
-    [join(f.root, 'mapped'), 'renamed', 409, /pf 映射/],
-    [join(f.root, 'holder'), 'renamed', 409, /pf 映射/],
-    // The new name is a path pf maps.
-    [join(f.root, 'free'), 'gone', 409, /pf 映射/],
-    // rename(2) would replace an empty directory.
-    [join(f.root, 'free'), 'taken', 409, /同名/],
-    [join(f.root, 'free'), 'file.txt', 409, /同名/],
-    [join(f.root, 'link'), 'renamed', 403, /符号链接/],
-    [join(f.root, 'link', 'x'), 'renamed', 403, /符号链接/],
-    [join(f.root, 'file.txt'), 'renamed', 409],
-    [join(f.root, 'missing'), 'renamed', 404],
-    [f.outside, 'renamed', 403],
-    [f.root, 'renamed', 403],
-    [join(f.root, 'free'), 'a/b', 400],
-    [join(f.root, 'free'), '..', 400],
-    [join(f.root, 'free'), 'free', 400],
-    [join(f.root, 'free'), 'quote"d', 400],
-  ];
-  for (const [path, name, status, message] of refusals) {
-    const reply = await rename(path, name);
-    assert.equal(reply.status, status, `${path} → ${name}: ${JSON.stringify(reply.body)}`);
-    assert.equal(reply.body.outcome, 'refused');
-    if (message) assert.match(reply.body.error, message);
-  }
-  for (const dir of ['free', 'taken', 'ws', 'outer', 'mapped', 'real', 'link']) assert.ok(existsSync(join(f.root, dir)), dir);
-  assert.equal((await call('PATCH', '/api/workspaces/directories', { path: join(f.root, 'free') })).status, 400);
-
-  const target = join(f.root, '新名字');
-  assert.deepEqual(await rename(join(f.root, 'free'), '新名字'), { status: 200, body: { ok: true, path: target } });
-  assert.ok(existsSync(target) && !existsSync(join(f.root, 'free')));
-  // Mappings pf cannot show might key the folder: refused until pf can be read again.
-  await f.world(world => { world.configListFails = ['default']; });
-  const unreadable = await rename(target, 'again');
-  assert.equal(unreadable.status, 409);
-  assert.deepEqual(unreadable.body.unreadable, ['default']);
-  await f.world(world => { world.configListFails = []; world.cellListFails = true; });
-  assert.equal((await rename(target, 'again')).status, 503);
-  assert.ok(existsSync(target));
-});
-
-test('deleting takes only an empty folder no workspace or pf mapping keys; a symlink is never followed', async t => {
-  const f = await fixture(t);
-  for (const dir of ['empty', 'full', 'ws', 'ws/sub', 'outer', 'outer/ws2', 'mapped', 'real', 'real/keep']) await mkdir(join(f.root, dir));
-  await writeFile(join(f.root, 'full', '.keep'), 'x');
-  await symlink(join(f.root, 'real'), join(f.root, 'link'));
-  await f.world(world => { world.mappings = { default: { [join(f.root, 'mapped')]: 'alpha' } }; });
-  const { call } = await f.start();
-  for (const path of [join(f.root, 'ws'), join(f.root, 'outer', 'ws2')]) {
-    assert.equal((await call('POST', '/api/workspaces', { path })).status, 200);
-  }
-  const remove = (path: string) => call('DELETE', `/api/workspaces/directories?path=${q(path)}`);
-  const refusals: [string, number, RegExp?][] = [
-    [join(f.root, 'full'), 409, /只能删除空目录/],
-    [join(f.root, 'ws'), 409, /已登记的工作空间/],
-    [join(f.root, 'ws', 'sub'), 409, /位于工作空间内/],
-    [join(f.root, 'outer'), 409, /包含工作空间/],
-    [join(f.root, 'mapped'), 409, /pf 映射/],
-    [join(f.root, 'link'), 403, /符号链接/],
-    [join(f.root, 'link', 'keep'), 403, /符号链接/],
-    [join(f.root, 'missing'), 404],
-    [f.root, 403],
-    [f.outside, 403],
-  ];
-  for (const [path, status, message] of refusals) {
-    const reply = await remove(path);
-    assert.equal(reply.status, status, `${path}: ${JSON.stringify(reply.body)}`);
-    assert.equal(reply.body.outcome, 'refused');
-    if (message) assert.match(reply.body.error, message);
-  }
-  for (const dir of ['full', 'full/.keep', 'ws/sub', 'outer', 'mapped', 'real/keep', 'link']) assert.ok(existsSync(join(f.root, dir)), dir);
-  assert.ok(existsSync(f.outside));
-  assert.equal((await call('DELETE', '/api/workspaces/directories')).status, 400);
-  assert.equal((await call('DELETE', `/api/workspaces/directories?path=${q(join(f.root, 'empty'))}&path=${q(join(f.root, 'full'))}`)).status, 400);
-
-  assert.deepEqual(await remove(join(f.root, 'empty')), { status: 200, body: { ok: true, path: join(f.root, 'empty') } });
-  assert.equal(existsSync(join(f.root, 'empty')), false);
-  assert.equal((await f.registry()).workspaces.length, 2);
 });

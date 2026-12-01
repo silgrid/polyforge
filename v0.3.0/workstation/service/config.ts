@@ -16,9 +16,12 @@ export type Config = {
   skill?: string;
   /** The failed start precondition (station-preflight.ts) that src.ts found, if any: an outdated Mac app or image. */
   stationIssue?: string;
+  /**
+   * Where the workspace root lives on the machine that runs the container (PF_STATION_WORKSPACE_HOST, set by the
+   * installer); shown to the owner, never opened. null when unset or malformed (an older image or the Mac app).
+   */
+  workspaceHost?: string | null;
 };
-
-const loopback = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 export function contains(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -41,12 +44,10 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   let origin: URL;
   try {
     origin = new URL(rawOrigin);
-    if (!/^https?:\/\/[^/?#\\\s]+\/?$/.test(rawOrigin) || origin.username || origin.password ||
-        !(origin.protocol === 'https:' || (origin.protocol === 'http:' && loopback.has(origin.hostname) && loopback.has(host)))) {
-      throw new Error();
-    }
+    // Plain HTTP is allowed on any host name: a remote workstation may be reached without TLS (the owner's call).
+    if (!/^https?:\/\/[^/?#\\\s]+\/?$/.test(rawOrigin) || origin.username || origin.password) throw new Error();
   } catch {
-    throw new Error('PF_STATION_ORIGIN must be an HTTPS origin or an HTTP origin on a loopback listener.');
+    throw new Error('PF_STATION_ORIGIN must be an HTTP or HTTPS origin without path, query, fragment or credentials.');
   }
   const rawPort = env.PF_STATION_PORT ?? '30141';
   const port = Number(rawPort);
@@ -67,7 +68,13 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (web && (contains(web, state) || contains(state, web))) throw new Error('PF_STATION_WEB and PF_STATION_STATE must be disjoint.');
   const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
   if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
-  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, web, pf };
+  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, web, pf,
+    workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST) };
+}
+
+/** An absolute path of at most 4096 characters without control characters; anything else is no path at all. */
+function hostPath(value: string | undefined): string | null {
+  return value && value.length <= 4096 && isAbsolute(value) && !/[\x00-\x1f\x7f]/.test(value) ? value : null;
 }
 
 export function authorizedCwd(root: string, input: unknown): string | undefined {

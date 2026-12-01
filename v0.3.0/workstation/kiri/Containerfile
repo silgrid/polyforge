@@ -27,6 +27,9 @@ COPY --from=pf-artifact /workflows/ /opt/polyforge/bootstrap/seed/workflows/
 # The seed's station is /opt/polyforge/service: its skills/polyforge is what a Bundle ZIP carries as
 # station/skills/polyforge, linked by the station into the harnesses' skill directories.
 COPY --from=pf-artifact /skills/polyforge/ /opt/polyforge/service/skills/polyforge/
+# Its Pi extensions too, as a Bundle ZIP carries them in station/pi-extensions (workstation/bundle/package.mjs: the
+# TypeScript sources and notes, no tests); the runtime target copies only the service's top level and adapters/.
+COPY workstation/service/pi-extensions/ /opt/polyforge/service/pi-extensions/
 COPY --from=bundle-channel --chmod=0444 /channel.json /opt/polyforge/bootstrap/channel.json
 COPY --chmod=0444 workstation/bundle/runtime.mjs /opt/polyforge/bootstrap/bundle.mjs
 COPY --chmod=0555 workstation/kiri/boot-station.sh /opt/polyforge/bootstrap/boot-station.sh
@@ -42,6 +45,9 @@ RUN --network=none set -eu; \
     "$seed/bin/pf" --json version | node -e 'const info = JSON.parse(require("node:fs").readFileSync(0)); if (info.version !== process.argv[1] || info.commit !== process.argv[2]) process.exit(1)' "$PF_ARTIFACT_VERSION" "$PF_ARTIFACT_COMMIT"; \
     test -s /opt/polyforge/service/src.ts; \
     test -s /opt/polyforge/service/skills/polyforge/SKILL.md; \
+    test -s /opt/polyforge/service/pi-extensions/bg-tasks/index.ts; \
+    test -s /opt/polyforge/service/pi-extensions/subagents/index.ts; \
+    ! test -e /opt/polyforge/service/pi-extensions/test; \
     test -s /opt/polyforge/web/index.html; \
     command -v flock; \
     ln -s /opt/polyforge/service "$seed/station"; \

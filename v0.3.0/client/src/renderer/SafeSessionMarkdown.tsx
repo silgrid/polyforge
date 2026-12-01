@@ -1,8 +1,14 @@
-import { Component, memo } from 'react';
+import { Component, memo, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components, Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import type { Element, ElementContent } from 'hast';
+import { copyText } from './clipboard.ts';
+import { useHighlightedCode } from './code-highlight.ts';
+import { SessionIcon } from './SessionIcon.tsx';
+import './code-highlight.css';
+import './session-markdown.css';
 
 // Match pi-web's limit for running the Markdown pipeline on large messages.
 const MAX_MARKDOWN_CHARS = 100_000;
@@ -19,24 +25,62 @@ const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
   }
 };
 
-const components: Components = {
-  a({ href, title, children }) {
-    return href ? <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>;
-  },
-  img({ alt }) {
-    return <span>{alt ? `[图片：${alt}]` : '[图片]'}</span>;
-  },
-  pre({ children }) {
-    return <pre tabIndex={0}>{children}</pre>;
-  },
-  table({ children }) {
-    return (
-      <div className="session-markdown-table" tabIndex={0}>
-        <table>{children}</table>
-      </div>
-    );
-  },
-};
+const nodeText = (node: ElementContent): string => node.type === 'text' ? node.value : node.type === 'element' ? node.children.map(nodeText).join('') : '';
+
+const copiedMs = 1_500;
+
+/**
+ * A fenced block as a card: its language and 复制 over the code, coloured by the language (code-highlight.ts); plain until
+ * the grammar loads, and while the reply streams.
+ */
+function CodeBlock({ code, language, highlight }: { code: string; language?: string; highlight: boolean }) {
+  const nodes = useHighlightedCode(code, highlight ? language : undefined);
+  const [copy, setCopy] = useState<'copied' | 'failed'>();
+  useEffect(() => {
+    if (!copy) return;
+    const timer = setTimeout(() => setCopy(undefined), copiedMs);
+    return () => clearTimeout(timer);
+  }, [copy]);
+  return <div className="session-code">
+    <div className="session-code-head">
+      <span className="session-code-language">{language || '文本'}</span>
+      <button type="button" className="session-code-copy" title="复制代码" data-copied={copy === 'copied' || undefined}
+        onClick={() => copyText(code.replace(/\n$/, '')).then(() => setCopy('copied'), () => setCopy('failed'))}>
+        <SessionIcon name={copy === 'copied' ? 'check' : 'copy'} />{copy === 'copied' ? '已复制' : copy === 'failed' ? '复制失败' : '复制'}
+      </button>
+    </div>
+    <pre tabIndex={0} className="code-highlight" data-language={language}><code>{nodes ?? code}</code></pre>
+  </div>;
+}
+
+function markdownComponents(highlight: boolean): Components {
+  return {
+    a({ href, title, children }) {
+      return href ? <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>;
+    },
+    img({ alt }) {
+      return <span>{alt ? `[图片：${alt}]` : '[图片]'}</span>;
+    },
+    pre({ node, children }) {
+      const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
+      if (!code) return <pre tabIndex={0}>{children}</pre>;
+      const classes = code.properties.className;
+      const language = (Array.isArray(classes) ? classes : []).map(String).find(name => name.startsWith('language-'))?.slice(9);
+      return <CodeBlock code={nodeText(code)} language={language} highlight={highlight} />;
+    },
+    table({ children }) {
+      return (
+        <div className="session-markdown-table" tabIndex={0}>
+          <table>{children}</table>
+        </div>
+      );
+    },
+  };
+}
+
+// A streaming reply re-renders on every delta: its code stays plain until the reply ends.
+const settledComponents = markdownComponents(true);
+const streamingComponents = markdownComponents(false);
 
 function RawMessage({ text }: { text: string }) {
   return <pre className="session-markdown-raw" tabIndex={0}>{text}</pre>;
@@ -61,7 +105,8 @@ export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, str
   // No rehype-raw: ReactMarkdown emits any raw HTML as escaped text.
   return <MarkdownBoundary key={streaming ? null : text} text={text}>
     <div className="session-markdown">
-      <ReactMarkdown components={components} remarkPlugins={remarkPlugins} urlTransform={urlTransform}>{text}</ReactMarkdown>
+      <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={remarkPlugins}
+        urlTransform={urlTransform}>{text}</ReactMarkdown>
     </div>
   </MarkdownBoundary>;
 });

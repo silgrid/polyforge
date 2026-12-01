@@ -1,6 +1,5 @@
-import { LOCAL_ORIGIN } from '../launcher/bridge.ts';
 import type { Connection, Transport } from '../shared/contract.ts';
-import { httpsOrigin, PiWeb } from '../shared/pi-web.ts';
+import { PiWeb } from '../shared/pi-web.ts';
 import { call, workstationTransport } from './transport.ts';
 
 export interface BrowserTransport extends Transport {
@@ -9,12 +8,15 @@ export interface BrowserTransport extends Transport {
   signOut(): Promise<void>;
 }
 
+/**
+ * The page's own host, whatever its name and over HTTPS or plain HTTP (the host's certificate is the system's
+ * business): every request stays same-origin and the browser's login cookie authenticates it.
+ */
 export function browserTransport(): BrowserTransport {
-  const origin = location.origin === LOCAL_ORIGIN ? LOCAL_ORIGIN : httpsOrigin(location.origin);
+  const origin = location.origin;
   const makeApi = () => new PiWeb(origin, 'browser');
   const transport = workstationTransport(address => {
-    const target = origin === LOCAL_ORIGIN ? address : httpsOrigin(address);
-    if (target !== origin) throw new Error('工作站地址必须等于当前页面的源地址。');
+    if (address.trim() !== origin && address.trim() !== `${origin}/`) throw new Error('主机地址必须等于当前页面的源地址。');
     return makeApi();
   });
 

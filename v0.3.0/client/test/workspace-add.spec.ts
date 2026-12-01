@@ -1,232 +1,225 @@
 // carries: v0.3.0/client/src/renderer/WorkspaceAdd.tsx, v0.3.0/client/src/renderer/workspace-add.css, v0.3.0/client/src/shared/workspace-wire.ts, v0.3.0/client/src/renderer/App.tsx
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const dialog = (page: Page) => page.getByRole('dialog', { name: '添加工作空间' });
-const entries = (page: Page) => dialog(page).getByRole('list', { name: '目录列表' });
-const spaces = (page: Page) => dialog(page).getByRole('region', { name: '已添加的工作空间' });
-const location = (page: Page) => dialog(page).getByLabel('目录路径', { exact: true });
-const addHere = (page: Page) => dialog(page).getByRole('button', { name: '添加此文件夹', exact: true });
+const mode = (page: Page, name: '新建文件夹' | '选择已有文件夹') => dialog(page).getByRole('button', { name, exact: true });
+const nameField = (page: Page) => dialog(page).getByRole('textbox', { name: '名称', exact: true });
+const folders = (page: Page) => dialog(page).getByRole('radiogroup', { name: '已有文件夹' });
+const addButton = (page: Page) => dialog(page).getByRole('button', { name: '添加', exact: true });
+const location = (page: Page) => dialog(page).locator('.workspace-add-location');
+const linkBox = (page: Page) => dialog(page).getByRole('checkbox', { name: /^关联 AIHub 项目/ });
+const posted = (page: Page) => page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces' && request.method() === 'POST');
 
 async function signIn(page: Page) {
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-async function openAdd(page: Page, workspaces: Record<string, unknown> = {}) {
-  expect((await page.request.post('/__fixture/reset', { data: { workspaces: {
-    directories: ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/readonly', '/fixture/team', '/fixture/team/app',
-      '/fixture/.cache'],
+async function reset(page: Page, workspaces: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: { ...extra, workspaces: {
+    directories: ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/readonly', '/fixture/team', '/fixture/.cache'],
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/team/app', name: 'app', bindings: [] }],
     ...workspaces,
   } } })).ok()).toBe(true);
+}
+
+async function openAdd(page: Page, workspaces: Record<string, unknown> = {}) {
+  await reset(page, workspaces);
   await page.goto('/');
   await signIn(page);
   await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await expect(location(page)).toHaveValue('/fixture');
+  await expect(dialog(page)).toBeVisible();
 }
-
-const writes = (page: Page, method: string) => page.waitForRequest(request =>
-  new URL(request.url()).pathname === '/api/workspaces/directories' && request.method() === method);
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test('the picker browses like Pi Web\'s: path bar, parent row, row states, typed paths and hidden folders', async ({ page }) => {
-  await openAdd(page);
-  await expect(entries(page).locator('.workspace-add-entry')).toHaveText(['alpha', 'beta', 'readonly只读', 'team包含工作空间', 'work已是工作空间']);
-  // Only a free folder carries the row actions; the others say why they cannot be added.
-  await expect(entries(page).getByRole('button', { name: '将 alpha 添加为工作空间', exact: true })).toBeVisible();
-  for (const name of ['work', 'team', 'readonly']) {
-    await expect(entries(page).getByRole('button', { name: `重命名 ${name}`, exact: true })).toHaveCount(0);
+test('a new folder: the name is checked as it is typed, the host location follows it, and the result lists pf init', async ({ page }) => {
+  const legacy: Request[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/workspaces/directories')) legacy.push(request); });
+  await openAdd(page, { hostRoot: '/srv/polyforge/workspace', initFailures: 1 });
+  await expect(mode(page, '新建文件夹')).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode(page, '选择已有文件夹')).toHaveAttribute('aria-pressed', 'false');
+  await expect(nameField(page)).toBeFocused();
+  await expect(addButton(page)).toBeDisabled();
+  await expect(location(page)).toHaveText('主机位置：/srv/polyforge/workspace/');
+  // Outside the Mac app's own workstation there is no Finder.
+  await expect(dialog(page).getByRole('button', { name: '在访达中查看（只读）' })).toHaveCount(0);
+
+  // Names compare without case (APFS), against the listed folders and the registered workspaces.
+  for (const [typed, problem] of [['Alpha', '已有同名文件夹。'], ['WORK', '已有同名文件夹。'], ['.cache', '名称不能以 . 开头。'],
+    ['a/b', '名称不能包含斜杠、反斜杠、引号或控制字符。'], ['say "hi"', '名称不能包含斜杠、反斜杠、引号或控制字符。'],
+    ['x'.repeat(65), '名称最多 64 个字符。']]) {
+    await nameField(page).fill(typed);
+    await expect(dialog(page).getByRole('alert')).toHaveText(problem);
+    await expect(addButton(page)).toBeDisabled();
   }
-  await expect(addHere(page)).toBeDisabled();
-  await expect(dialog(page).locator('.workspace-add-target')).toHaveText('工作站根目录本身不能作为工作空间：进入或新建一个子文件夹。');
-  await expect(dialog(page).getByRole('button', { name: '上级目录', exact: true })).toBeDisabled();
+  await nameField(page).fill('  新项目 ');
+  await expect(dialog(page).getByRole('alert')).toHaveCount(0);
+  await expect(location(page)).toHaveText('主机位置：/srv/polyforge/workspace/新项目');
+  const sent = posted(page);
+  await nameField(page).press('Enter');
+  expect((await sent).postDataJSON()).toEqual({ name: '新项目', create: true, bindings: [] });
 
-  await entries(page).getByRole('button', { name: 'beta', exact: true }).click();
-  await expect(location(page)).toHaveValue('/fixture/beta');
-  await expect(entries(page).locator('.workspace-add-entry')).toHaveText(['转到上级目录', 'inner']);
-  await expect(dialog(page).getByText('将添加：/fixture/beta')).toBeVisible();
-  await expect(addHere(page)).toBeEnabled();
-  await entries(page).getByRole('button', { name: '转到上级目录', exact: true }).click();
-  await expect(location(page)).toHaveValue('/fixture');
-  await entries(page).getByRole('button', { name: /^team/ }).click();
-  await expect(dialog(page).locator('.workspace-add-target')).toHaveText('此目录包含工作空间，不能作为工作空间。');
-  await expect(entries(page).locator('.workspace-add-entry')).toHaveText(['转到上级目录', 'app已是工作空间']);
-  await dialog(page).getByRole('button', { name: '上级目录', exact: true }).click();
-  await expect(location(page)).toHaveValue('/fixture');
-
-  // A typed path is relative to the listed folder; a path the workstation refuses keeps the listing and says why.
-  await location(page).fill('beta/./inner/');
-  await expect(addHere(page)).toBeDisabled();
-  await expect(dialog(page).locator('.workspace-add-target')).toHaveText('按「转到」打开输入的路径后再添加。');
-  await dialog(page).getByRole('button', { name: '转到', exact: true }).click();
-  await expect(location(page)).toHaveValue('/fixture/beta/inner');
-  await location(page).fill('/fixture/../etc');
-  await location(page).press('Enter');
-  await expect(dialog(page).getByRole('alert')).toHaveText('无法打开 /etc：只能浏览工作站根目录下的真实目录（不含符号链接）。');
-  await expect(entries(page).locator('.workspace-add-entry')).toHaveText(['转到上级目录']);
-  await location(page).fill('/fixture/missing');
-  await location(page).press('Enter');
-  await expect(dialog(page).getByRole('alert')).toHaveText('无法打开 /fixture/missing：目录不存在。');
-
-  await location(page).fill('/fixture');
-  await location(page).press('Enter');
-  await expect(entries(page).getByRole('button', { name: '.cache', exact: true })).toHaveCount(0);
-  const listed = page.waitForRequest(request => new URL(request.url()).searchParams.get('hidden') === '1');
-  await dialog(page).getByLabel('显示隐藏目录').check();
-  await listed;
-  await expect(entries(page).getByRole('button', { name: '.cache', exact: true })).toBeVisible();
-  await expect(dialog(page)).toBeVisible();
-});
-
-test('folders are created, renamed and deleted in inline steps; the workstation\'s refusals show in place', async ({ page }) => {
-  await openAdd(page, { nonEmpty: ['/fixture/alpha'] });
-  await dialog(page).getByRole('button', { name: '在此新建文件夹', exact: true }).click();
-  const name = dialog(page).getByRole('textbox', { name: '新文件夹名称', exact: true });
-  await expect(name).toBeFocused();
-  await expect(name).toHaveAttribute('maxlength', '64');
-  await name.fill('../x');
-  await expect(dialog(page).getByRole('group', { name: '新文件夹名称' }).getByRole('alert')).toContainText('不能包含斜杠');
-  await expect(dialog(page).getByRole('button', { name: '新建', exact: true })).toBeDisabled();
-  // Escape ends the step, not the dialog.
-  await name.press('Escape');
-  await expect(name).toHaveCount(0);
-  await expect(dialog(page)).toBeVisible();
-
-  await dialog(page).getByRole('button', { name: '在此新建文件夹', exact: true }).click();
-  await name.fill('beta');
-  await name.press('Enter');
-  await expect(dialog(page).getByRole('group', { name: '新文件夹名称' }).getByRole('alert')).toHaveText('已存在同名目录或文件。');
-  await name.fill('gamma');
-  const created = writes(page, 'POST');
-  await name.press('Enter');
-  expect((await created).postDataJSON()).toEqual({ path: '/fixture/gamma' });
-  // The picker opens the new folder, ready to add.
-  await expect(location(page)).toHaveValue('/fixture/gamma');
-  await expect(dialog(page).getByRole('status')).toHaveText('已新建文件夹 gamma。');
-  await expect(dialog(page).getByText('将添加：/fixture/gamma')).toBeVisible();
-
-  await dialog(page).getByRole('button', { name: '上级目录', exact: true }).click();
-  await entries(page).getByRole('button', { name: '在 beta 中新建文件夹', exact: true }).click();
-  await entries(page).getByRole('textbox', { name: '新文件夹名称', exact: true }).fill('deep');
-  await entries(page).getByRole('button', { name: '新建', exact: true }).click();
-  await expect(location(page)).toHaveValue('/fixture/beta/deep');
-  await dialog(page).getByRole('button', { name: '上级目录', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '上级目录', exact: true }).click();
-
-  await entries(page).getByRole('button', { name: '重命名 gamma', exact: true }).click();
-  const rename = entries(page).getByRole('textbox', { name: '新的目录名称', exact: true });
-  await expect(rename).toHaveValue('gamma');
-  await expect(entries(page).getByRole('button', { name: '重命名', exact: true })).toBeDisabled();
-  await rename.fill('alpha');
-  await rename.press('Enter');
-  await expect(entries(page).getByRole('group', { name: '新的目录名称' }).getByRole('alert')).toHaveText('已存在同名目录或文件。');
-  await rename.fill('delta');
-  const renamed = writes(page, 'PATCH');
-  await entries(page).getByRole('button', { name: '重命名', exact: true }).click();
-  expect((await renamed).postDataJSON()).toEqual({ path: '/fixture/gamma', name: 'delta' });
-  await expect(dialog(page).getByRole('status')).toHaveText('已将 gamma 重命名为 delta。');
-  await expect(entries(page).getByRole('button', { name: 'delta', exact: true })).toBeVisible();
-  await expect(entries(page).getByRole('button', { name: 'gamma', exact: true })).toHaveCount(0);
-
-  // Only an empty folder can be deleted: one with a subfolder or files is refused and stays.
-  for (const full of ['alpha', 'beta']) {
-    await entries(page).getByRole('button', { name: `删除 ${full}`, exact: true }).click();
-    const confirm = entries(page).getByRole('group', { name: '删除目录' });
-    await expect(confirm).toContainText(`删除空目录 ${full}？`);
-    await confirm.getByRole('button', { name: '删除', exact: true }).click();
-    await expect(confirm.getByRole('alert')).toHaveText('目录不为空：只能删除空目录。');
-    await confirm.getByRole('button', { name: '取消', exact: true }).click();
-  }
-  await entries(page).getByRole('button', { name: '删除 delta', exact: true }).click();
-  const deleted = writes(page, 'DELETE');
-  await entries(page).getByRole('group', { name: '删除目录' }).getByRole('button', { name: '删除', exact: true }).click();
-  expect(new URL((await deleted).url()).searchParams.get('path')).toBe('/fixture/delta');
-  await expect(dialog(page).getByRole('status')).toHaveText('已删除 delta。');
-  await expect(entries(page).locator('.workspace-add-entry')).toHaveText(['alpha', 'beta', 'readonly只读', 'team包含工作空间', 'work已是工作空间']);
-});
-
-test('adding registers the browsed folder or a row\'s, runs pf init and retries a failed init with pf\'s own text', async ({ page }) => {
-  await openAdd(page, { initFailures: 1 });
-  const posted = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces' && request.method() === 'POST');
-  await entries(page).getByRole('button', { name: '将 alpha 添加为工作空间', exact: true }).click();
-  expect((await posted).postDataJSON()).toEqual({ path: '/fixture/alpha' });
-  await expect(dialog(page).getByRole('status')).toContainText('已添加工作空间 alpha');
-  await expect(dialog(page).getByRole('status')).toContainText('初始化未全部成功');
+  await expect(dialog(page).getByRole('status').first()).toHaveText('已添加工作空间 新项目。 部分初始化失败，可重试。');
+  await expect(location(page)).toHaveText('主机位置：/srv/polyforge/workspace/新项目');
   const results = dialog(page).getByRole('list', { name: '初始化结果' });
   await expect(results).toContainText('pf: init: open /fixture/x/AGENTS.md: permission denied');
-  // The registration stays: the sidebar lists the workspace while its init failed.
-  await expect(rail(page).getByTitle('/fixture/alpha', { exact: true })).toBeVisible();
+  // The registration stays while its init failed: the sidebar lists it.
+  await expect(rail(page).getByTitle('/fixture/新项目', { exact: true })).toBeVisible();
   const retried = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/init');
   await results.getByRole('button', { name: '重试初始化', exact: true }).click();
-  expect((await retried).postDataJSON()).toEqual({ path: '/fixture/alpha', profile: null });
-  await expect(results).toHaveText(['pf init已初始化。尚未配置项目：配置项目后会补写记忆策略。']);
+  expect((await retried).postDataJSON()).toEqual({ path: '/fixture/新项目', profile: null });
+  await expect(results).toHaveText(['无 AIHub已初始化；配置项目后会补写记忆策略。']);
   await dialog(page).getByRole('button', { name: '完成', exact: true }).click();
   await expect(dialog(page)).toHaveCount(0);
+  expect(legacy).toHaveLength(0);
+});
 
-  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await expect(entries(page).getByRole('button', { name: /^alpha/ })).toHaveText('alpha已是工作空间');
-  await expect(spaces(page).getByRole('listitem')).toHaveText([/^work/, /^app/, /^alpha/]);
-  await entries(page).getByRole('button', { name: 'beta', exact: true }).click();
-  await addHere(page).click();
-  await expect(dialog(page).getByRole('status')).toContainText('已添加工作空间 beta');
-  await expect(dialog(page).getByRole('list', { name: '初始化结果' })).toHaveText(['pf init已初始化。尚未配置项目：配置项目后会补写记忆策略。']);
+test('an existing folder: first-level folders only, read-only ones and ones holding a workspace grey with the reason', async ({ page }) => {
+  await openAdd(page);
+  await mode(page, '选择已有文件夹').click();
+  await expect(mode(page, '选择已有文件夹')).toHaveAttribute('aria-pressed', 'true');
+  // No dot folder, no registered one, nothing below the first level.
+  await expect(folders(page).locator('label')).toHaveText(['alpha', 'beta', 'readonly主机无写权限', 'team内含工作空间或已映射目录']);
+  await expect(folders(page).getByRole('radio', { name: /^readonly/ })).toBeDisabled();
+  await expect(folders(page).getByRole('radio', { name: /^team/ })).toBeDisabled();
+  await expect(nameField(page)).toHaveAttribute('readonly', '');
+  await expect(nameField(page)).toHaveValue('');
+  await expect(addButton(page)).toBeDisabled();
+  // Without a host path (the Mac app's own workstation, or an older image) the location is the workstation's root.
+  await expect(location(page)).toHaveText('主机位置：/fixture/');
+  await folders(page).getByRole('radio', { name: 'beta', exact: true }).check();
+  await expect(nameField(page)).toHaveValue('beta');
+  await expect(location(page)).toHaveText('主机位置：/fixture/beta');
+  const sent = posted(page);
+  await addButton(page).click();
+  expect((await sent).postDataJSON()).toEqual({ name: 'beta', create: false, bindings: [] });
+  await expect(dialog(page).getByRole('status').first()).toHaveText('已添加工作空间 beta。');
   await dialog(page).getByRole('button', { name: '完成', exact: true }).click();
   await expect(rail(page).getByTitle('/fixture/beta', { exact: true })).toBeVisible();
+
+  // An added folder leaves the list; a refusal keeps the dialog open with the workstation's own text.
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await mode(page, '选择已有文件夹').click();
+  await expect(folders(page).locator('label')).toHaveText(['alpha', 'readonly主机无写权限', 'team内含工作空间或已映射目录']);
+  await page.route('**/api/workspaces', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 409, json: { error: '已有一项工作空间操作正在进行。' } }) : route.fallback());
+  await folders(page).getByRole('radio', { name: 'alpha', exact: true }).check();
+  await addButton(page).click();
+  await expect(dialog(page).getByRole('alert')).toHaveText('已有一项工作空间操作正在进行。');
+  await expect(addButton(page)).toBeEnabled();
+  await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
 });
 
-test('the added workspaces rename their display name and are removed only as the workstation allows', async ({ page }) => {
-  await openAdd(page, { list: [
-    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
-    { path: '/fixture/alpha', name: 'alpha', bindings: [] },
+test('linking AIHub projects: AIHub.项目 choices from each writable AIHub, a hint where none is listed, and what could not be linked', async ({ page }) => {
+  await openAdd(page, {
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'manual', state: 'degraded', configHash: 'sha-2' },
+      { profile: 'broken', state: 'invalid', configHash: null }, { profile: 'locked', state: 'serving', configHash: null, unreadable: true },
+      { profile: 'team', state: 'serving', configHash: 'sha-3' }],
+    candidates: { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }, { name: 'ghost' }],
+      manual: { reason: 'unsupported' }, team: [{ name: 'docs' }] },
+    known: ['polyforge', 'sandbox', 'docs'],
+    bindingFailures: ['team'],
+  });
+  await nameField(page).fill('linked');
+  await expect(dialog(page).getByRole('group', { name: 'AIHub 项目' })).toHaveCount(0);
+  await linkBox(page).check();
+  const picker = dialog(page).getByRole('group', { name: 'AIHub 项目' });
+  // Only serving or degraded AIHubs whose config the workstation can read; names read AIHub.项目.
+  await expect(picker.getByRole('checkbox')).toHaveCount(4);
+  await expect(picker.locator('label')).toHaveText(['default.polyforge主仓库', 'default.sandbox', 'default.ghost', 'team.docs']);
+  await expect(picker).toContainText('AIHub manual 未提供项目列表，添加后可在「设置 → 工作空间」里填写。');
+  await expect(picker).not.toContainText('locked');
+  await expect(picker).not.toContainText('broken');
+
+  // A project the AIHub cannot read: nothing is made or registered, and the dialog says which.
+  await picker.getByRole('checkbox', { name: 'default.ghost', exact: true }).check();
+  await addButton(page).click();
+  await expect(dialog(page).getByRole('alert')).toHaveText('无法通过 AIHub default 读取项目 ghost。\n未做任何更改。');
+  await expect(rail(page).getByTitle('/fixture/linked', { exact: true })).toHaveCount(0);
+
+  await picker.getByRole('checkbox', { name: 'default.ghost', exact: true }).uncheck();
+  await picker.getByRole('checkbox', { name: /^default\.polyforge/ }).check();
+  await picker.getByRole('checkbox', { name: 'team.docs', exact: true }).check();
+  const sent = posted(page);
+  await addButton(page).click();
+  expect((await sent).postDataJSON()).toEqual({ name: 'linked', create: true, bindings: [
+    { profile: 'default', projects: ['polyforge'] }, { profile: 'team', projects: ['docs'] }] });
+  // pf refused team's mapping: the workspace is added all the same, and the result says what is left to do.
+  await expect(dialog(page).getByRole('status').first()).toHaveText('已添加工作空间 linked。');
+  const unlinked = dialog(page).getByRole('region', { name: '未关联的项目' });
+  await expect(unlinked).toContainText('以下 AIHub 的项目未能关联，可稍后在「设置 → 工作空间」里重试：');
+  await expect(unlinked.getByRole('alert')).toContainText('AIHub team 未关联。');
+  await unlinked.getByText('详情').click();
+  await expect(unlinked).toContainText('CORE-400: config team: [workspace."/fixture/linked"] refused by fixture');
+  await expect(dialog(page).getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
+  await dialog(page).getByRole('button', { name: '完成', exact: true }).click();
+  await expect(rail(page).getByTitle('/fixture/linked', { exact: true })).toContainText('default·polyforge');
+});
+
+test('an uninitialized first-level directory opens the dialog on it; a deeper one offers no add', async ({ page }) => {
+  await reset(page, { directories: ['/fixture/scratch', '/fixture/scratch/tmp', '/fixture/alpha'] }, { sessions: [
+    { id: 'loose-1', name: '临时会话', cwd: '/fixture/scratch' },
+    { id: 'loose-2', name: '更深的会话', cwd: '/fixture/scratch/tmp' },
   ] });
-  const rows = spaces(page).getByRole('listitem');
-  await expect(rows).toHaveText(['work/fixture/work', 'alpha/fixture/alpha']);
-  await spaces(page).getByRole('button', { name: '重命名工作空间 alpha', exact: true }).click();
-  const display = spaces(page).getByRole('textbox', { name: '显示名称', exact: true });
-  await expect(display).toHaveValue('alpha');
-  await expect(spaces(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
-  await display.fill('Alpha 项目');
-  await display.press('Enter');
-  await expect(rows).toHaveText(['work/fixture/work', 'Alpha 项目/fixture/alpha']);
-  // The sidebar behind the dialog reads the workspaces again at once.
-  const sidebarAlpha = rail(page).getByTitle('/fixture/alpha', { exact: true });
-  await expect(sidebarAlpha).toContainText('Alpha 项目');
-
-  // A Cell still maps work, and it is that Cell's only workspace: the refusal says both.
-  await spaces(page).getByRole('button', { name: '移除工作空间 work', exact: true }).click();
-  const confirm = spaces(page).getByRole('group', { name: '移除工作空间' });
-  await expect(confirm).toContainText('目录和其中的文件都保留');
-  await confirm.getByRole('button', { name: '移除', exact: true }).click();
-  await expect(confirm.getByRole('alert')).toContainText('仍有 Cell 映射这个目录：default');
-  await expect(confirm.getByRole('alert')).toContainText('这是 Cell default 唯一的工作空间：请先给 Cell default 绑定其他工作空间（默认 Cell 不能移除）。');
-  await confirm.getByRole('button', { name: '取消', exact: true }).click();
-
-  await spaces(page).getByRole('button', { name: '移除工作空间 Alpha 项目', exact: true }).click();
-  await spaces(page).getByRole('group', { name: '移除工作空间' }).getByRole('button', { name: '移除', exact: true }).click();
-  await expect(rows).toHaveText(['work/fixture/work']);
-  await expect(sidebarAlpha).toHaveCount(0);
-  // The folder stays and can be added again.
-  await expect(entries(page).getByRole('button', { name: 'alpha', exact: true })).toBeVisible();
-  await expect(entries(page).getByRole('button', { name: '将 alpha 添加为工作空间', exact: true })).toBeVisible();
+  await page.goto('/');
+  await signIn(page);
+  const loose = rail(page).getByRole('region', { name: '未初始化目录', exact: true });
+  await expect(loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true })).toHaveCount(0);
+  await loose.getByRole('button', { name: '将 /fixture/scratch 添加为工作空间', exact: true }).click();
+  await expect(mode(page, '选择已有文件夹')).toHaveAttribute('aria-pressed', 'true');
+  await expect(folders(page).getByRole('radio', { name: 'scratch', exact: true })).toBeChecked();
+  await expect(nameField(page)).toHaveValue('scratch');
+  const sent = posted(page);
+  await addButton(page).click();
+  expect((await sent).postDataJSON()).toEqual({ name: 'scratch', create: false, bindings: [] });
+  await dialog(page).getByRole('button', { name: '完成', exact: true }).click();
+  // Both sessions now belong to the workspace: nothing is left uninitialized.
+  await expect(loose).toHaveCount(0);
 });
 
-test('the picker in light and dark', async ({ page }, testInfo) => {
+test('on the Mac app\'s own workstation 「在访达中查看（只读）」 shows the folder and says when Finder cannot', async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { revealed: (string | null)[]; revealAnswer: boolean };
+    state.revealed = [];
+    state.revealAnswer = true;
+    Object.assign(window, { polyforgeLocalWorkstation: {
+      revealWorkspace: async (name: string | null) => { state.revealed.push(name); return state.revealAnswer; },
+    } });
+  });
+  await openAdd(page);
+  const reveal = dialog(page).getByRole('button', { name: '在访达中查看（只读）', exact: true });
+  // A new folder does not exist yet: Finder opens the workspace directory itself.
+  await nameField(page).fill('fresh');
+  await reveal.click();
+  await mode(page, '选择已有文件夹').click();
+  await folders(page).getByRole('radio', { name: 'alpha', exact: true }).check();
+  await reveal.click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { revealed: unknown[] }).revealed)).toEqual([null, 'alpha']);
+  await page.evaluate(() => { (window as unknown as { revealAnswer: boolean }).revealAnswer = false; });
+  await reveal.click();
+  await expect(page.getByText('访达里暂时看不到这个文件夹，请确认本机正在运行。')).toBeVisible();
+});
+
+test('the dialog in light and dark', async ({ page }, testInfo) => {
   for (const colorScheme of ['light', 'dark'] as const) {
+    // Each pass signs in afresh.
+    await page.context().clearCookies();
     await page.emulateMedia({ colorScheme });
-    await openAdd(page, { list: [
-      { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
-      { path: '/fixture/team/app', name: 'Team App', bindings: [] },
-    ] });
+    await openAdd(page, { hostRoot: '/home/owner/polyforge/workspace',
+      cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'manual', state: 'degraded', configHash: 'sha-2' }],
+      candidates: { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }], manual: { reason: 'unsupported' } } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
-    await entries(page).getByRole('button', { name: '重命名 beta', exact: true }).click();
-    await entries(page).getByRole('textbox', { name: '新的目录名称', exact: true }).fill('beta-2');
+    await mode(page, '选择已有文件夹').click();
+    await folders(page).getByRole('radio', { name: 'alpha', exact: true }).check();
+    await linkBox(page).check();
+    await dialog(page).getByRole('checkbox', { name: /^default\.polyforge/ }).check();
+    await expect(dialog(page).getByRole('group', { name: 'AIHub 项目' })).toContainText('AIHub manual 未提供项目列表');
     await dialog(page).screenshot({ path: testInfo.outputPath(`workspace-add-${colorScheme}.png`) });
-    await page.screenshot({ path: testInfo.outputPath(`workspace-add-${colorScheme}-window.png`) });
   }
 });

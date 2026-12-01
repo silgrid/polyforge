@@ -94,7 +94,6 @@ h1 { font-size: 15px; font-weight: 600; line-height: 1.35; }
 #startup .hint { margin-top: 12px; }
 
 label { display: block; margin: 16px 0 4px; font-size: 12px; font-weight: 650; }
-.field-row { display: flex; gap: 6px; }
 input, button { font: inherit; color: inherit; }
 input {
   flex: 1;
@@ -134,9 +133,46 @@ input:focus-visible { outline-offset: -1px; }
 .button.plain { border-color: transparent; background: transparent; color: var(--dim); }
 .button:disabled { opacity: .55; }
 
-.divider { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; color: var(--muted); font-size: 12px; }
-.divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
-#local { width: 100%; }
+/* The saved hosts: one row per host, its name as the button, the address (or 「这台设备」) and a status badge. */
+.label { margin: 16px 0 6px; color: var(--muted); font-size: 12px; font-weight: 650; }
+#hosts { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+#hosts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name badge" "hint badge";
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+#hosts li:has(.host:hover:not(:disabled)) { background: var(--hover); }
+.host {
+  grid-area: name;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.host::after { content: ''; position: absolute; inset: 0; }
+#hosts li { position: relative; }
+.host:disabled { opacity: .55; }
+.host-hint { grid-area: hint; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.badge { grid-area: badge; padding: 1px 6px; border-radius: 4px; background: var(--sub); color: var(--dim); font-size: 11px; }
+.badge.offline, .badge.host-mismatch { background: var(--red-bg); color: var(--red); }
+#hosts-empty, #local-requirements { margin-top: 6px; }
+
+details { margin-top: 14px; }
+summary { color: var(--dim); font-size: 12px; font-weight: 650; cursor: default; }
+details label { margin-top: 10px; }
+details input { width: 100%; }
+details .button { width: 100%; margin-top: 12px; }
 #cancel { margin-top: 8px; padding-inline: 8px; }
 
 #status { margin-top: 12px; color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

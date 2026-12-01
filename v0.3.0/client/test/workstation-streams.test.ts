@@ -13,26 +13,40 @@ const awaiting = { running: true, awaitingInput: true };
 const watched = { ok: true, value: undefined };
 const nativeRequest = { type: 'extension_ui_request', id: 'shared', method: 'confirm', title: 'Confirm', message: 'Proceed?' };
 
-function fixtureStream(id: string, token: string, signal: AbortSignal) {
+/** One `GET /api/stream`: the page's event stream, written by the test. */
+function fixtureStream(id: string, signal: AbortSignal) {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start: value => { controller = value; } });
   signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+  const write = (...frames: unknown[]) => {
+    controller.enqueue(new TextEncoder().encode(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
+  };
+  write({ type: 'stream', id });
   return {
-    id, token, signal,
+    id, signal,
     response: new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
-    emit(...frames: unknown[]) {
-      controller.enqueue(new TextEncoder().encode(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
-    },
+    /** Events of one channel. */
+    emit(channel: string, ...events: unknown[]) { write(...events.map(event => ({ channel, event }))); },
+    write,
     fail() { controller.error(new Error('fixture stream failed')); },
   };
 }
 
+type Post = { stream: string; action: string; body: Record<string, unknown> };
+
 function fixture() {
   const packets: EventPacket[] = [];
   const streams: ReturnType<typeof fixtureStream>[] = [];
+  const posts: Post[] = [];
   const commands: { id: string; body: unknown }[] = [];
   const leases = new Map<string, typeof idle>();
-  const mock = { status: (id: string): typeof idle | Promise<typeof idle> => leases.get(id) ?? idle };
+  const mock = {
+    status: (id: string): typeof idle | Promise<typeof idle> => leases.get(id) ?? idle,
+    /** The page stream's answer: a status other than 200 refuses it. */
+    open: 200,
+    /** A short request's answer; undefined is `{ok: true}`. */
+    reply: (_post: Post): Response | Promise<Response> | undefined => undefined,
+  };
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     assert.ok([address, 'https://other.example'].includes(url.origin));
@@ -41,18 +55,24 @@ function fixture() {
     if (url.pathname === '/api/sessions') return Response.json({ sessions: sessionIds.map(id => ({
       id, harness: id.startsWith('pi') ? 'pi' : 'claude', cwd: '/fixture', name: id,
     })) });
-    const match = /^\/api\/agent\/([\w-]+)(?:\/(events|lease))?$/.exec(url.pathname);
-    assert.ok(match && init?.signal, `Unexpected mock request: ${url}`);
-    const [, id, endpoint] = match;
-    assert.ok(sessionIds.includes(id));
-    if (endpoint === 'events') {
-      assert.equal(init.method, 'GET');
-      const token = url.searchParams.get('holder');
-      assert.ok(token);
-      const stream = fixtureStream(id, token, init.signal);
+    if (url.pathname === '/api/stream') {
+      assert.equal(init?.method, 'GET');
+      if (mock.open !== 200) return Response.json({ error: 'refused' }, { status: mock.open });
+      const stream = fixtureStream(`stream-${streams.length + 1}`, init!.signal!);
       streams.push(stream);
       return stream.response;
     }
+    const short = /^\/api\/stream\/([\w-]+)\/(watch|shell|close)$/.exec(url.pathname);
+    if (short) {
+      assert.equal(init?.method, 'POST');
+      const post = { stream: short[1], action: short[2], body: JSON.parse(String(init!.body)) };
+      posts.push(post);
+      return await mock.reply(post) ?? Response.json({ ok: true });
+    }
+    const match = /^\/api\/agent\/([\w-]+)(?:\/(lease))?$/.exec(url.pathname);
+    assert.ok(match && init?.signal, `Unexpected mock request: ${url}`);
+    const [, id, endpoint] = match;
+    assert.ok(sessionIds.includes(id));
     assert.equal(init.method, 'POST');
     if (endpoint === 'lease') return Response.json({ success: true, ...await mock.status(id) });
     commands.push({ id, body: JSON.parse(String(init.body)) });
@@ -64,7 +84,14 @@ function fixture() {
     assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);
     return reply.value.key;
   }
-  return { ws, connect, streams, packets, commands, leases, mock };
+  const watches = () => posts.filter(post => post.action === 'watch').map(post => [post.body.channel, post.body.session]);
+  const closes = () => posts.filter(post => post.action === 'close').map(post => post.body.channel);
+  return { ws, connect, streams, posts, watches, closes, packets, commands, leases, mock };
+}
+
+/** Lets the stream's reads and the short requests run. */
+async function settle() {
+  for (let i = 0; i < 20; i++) await setImmediate();
 }
 
 const connected = (sessionId: string, isStreaming = true) => ({ type: 'connected', sessionId, isStreaming });
@@ -75,96 +102,87 @@ function rejected(reply: Awaited<ReturnType<Workstation['call']>>, pattern: RegE
   assert.match(reply.error, pattern);
 }
 
-test('simultaneous streams route running, queue and native permission events to their own sessions', async t => {
-  const { ws, connect, streams, packets, commands, leases } = fixture();
+test('one page stream carries every watch; events reach their own session by channel', async t => {
+  const { ws, connect, streams, watches, packets, commands, leases } = fixture();
   t.after(() => ws.close());
   const key = await connect();
+  assert.equal(streams.length, 0, 'no stream before the first watch');
   const pi = { key, id: 'pi-a', watch: 'pi-view' };
   const claude = { key, id: 'claude-b', watch: 'claude-view' };
   assert.deepEqual(await Promise.all([ws.call('watch', pi), ws.call('watch', claude)]), [watched, watched]);
-  assert.deepEqual(streams.map(({ id, token }) => [id, token]), [[pi.id, pi.watch], [claude.id, claude.watch]]);
-  assert.ok(streams.every(({ signal }) => !signal.aborted));
+  await settle();
+  assert.equal(streams.length, 1);
+  assert.deepEqual(watches(), [[pi.watch, pi.id], [claude.watch, claude.id]]);
   rejected(await ws.call('resume', pi), /事件流/);
-  streams[0].emit(connected(pi.id), { type: 'agent_start' }, { type: 'queue_update', steeringCount: 1, followUpCount: 2 }, nativeRequest);
-  streams[1].emit(connected(claude.id), { type: 'agent_start' }, { type: 'queue_update', steeringCount: 3, followUpCount: 0 });
-  await setImmediate();
+  const [stream] = streams;
+  stream.emit(pi.watch, connected(pi.id), { type: 'agent_start' }, { type: 'queue_update', steeringCount: 1, followUpCount: 2 }, nativeRequest);
+  stream.emit(claude.watch, connected(claude.id), { type: 'agent_start' }, { type: 'queue_update', steeringCount: 3, followUpCount: 0 });
+  stream.write({ type: 'heartbeat' }, { channel: 'unknown', event: { type: 'agent_start' } });
+  await settle();
   assert.deepEqual(packets.filter(packet => packet.watch === pi.watch).map(({ event }) => event.type), ['connected', 'started', 'queue', 'dialog']);
   assert.deepEqual(packets.filter(packet => packet.watch === claude.watch).map(({ event }) => event.type), ['connected', 'started', 'queue']);
-  const queues = packets.flatMap(({ watch, event }) => event.type === 'queue' ? [{ watch, ...event }] : []);
-  assert.deepEqual(queues.find(packet => packet.watch === pi.watch), { watch: pi.watch, type: 'queue', steeringCount: 1, followUpCount: 2 });
-  assert.deepEqual(queues.find(packet => packet.watch === claude.watch), { watch: claude.watch, type: 'queue', steeringCount: 3, followUpCount: 0 });
+  assert.equal(packets.length, 7);
   leases.set(pi.id, awaiting);
   leases.set(claude.id, awaiting);
   rejected(await ws.call('answer', { ...pi, watch: claude.watch, ...answer }), /事件流/);
   rejected(await ws.call('answer', { ...claude, ...answer }), /已关闭/);
-  rejected(await ws.call('send', { ...pi, text: 'blocked', delivery: 'steer' }), /状态已变化/);
-  assert.deepEqual(commands, []);
-
-  streams[1].emit(nativeRequest);
-  await setImmediate();
-  assert.equal(packets.at(-1)?.watch, claude.watch);
-  assert.equal(packets.at(-1)?.event.type, 'dialog');
-  assert.deepEqual(await Promise.all([
-    ws.call('answer', { ...pi, ...answer }),
-    ws.call('answer', { ...claude, ...answer }),
-  ]), [watched, watched]);
+  stream.emit(claude.watch, nativeRequest);
+  await settle();
+  assert.deepEqual(await Promise.all([ws.call('answer', { ...pi, ...answer }), ws.call('answer', { ...claude, ...answer })]), [watched, watched]);
   rejected(await ws.call('answer', { ...pi, ...answer }), /已提交/);
-  rejected(await ws.call('answer', { ...claude, ...answer }), /已提交/);
-
   leases.set(pi.id, running);
   leases.set(claude.id, running);
-  rejected(await ws.call('send', { ...pi, text: 'blocked' }), /状态已变化/);
-  rejected(await ws.call('send', { ...claude, text: 'blocked', delivery: 'followUp' }), /不支持/);
-  assert.deepEqual(await Promise.all([
-    ws.call('send', { ...pi, text: 'pi queued', delivery: 'followUp' }),
-    ws.call('send', { ...claude, text: 'claude queued', delivery: 'steer' }),
-  ]), [watched, watched]);
+  assert.deepEqual(await ws.call('send', { ...pi, text: 'pi queued', delivery: 'followUp' }), watched);
   assert.deepEqual(commands, [
     { id: pi.id, body: { type: 'extension_ui_response', id: 'shared', confirmed: true } },
     { id: claude.id, body: { type: 'extension_ui_response', id: 'shared', confirmed: true } },
     { id: pi.id, body: { type: 'prompt', message: 'pi queued', streamingBehavior: 'followUp' } },
-    { id: claude.id, body: { type: 'prompt', message: 'claude queued', streamingBehavior: 'steer' } },
   ]);
+  assert.equal(streams.length, 1);
 });
 
-test('token-only unwatch and stream failure clean up independently, and stop works without a watch', async t => {
-  const { ws, connect, streams, packets, commands, leases } = fixture();
+test('unwatch closes only its channel; a lost stream reaches every watch, and the next watch opens a new stream', async t => {
+  const { ws, connect, streams, watches, closes, packets, commands, leases } = fixture();
   t.after(() => ws.close());
   const key = await connect();
   const pi = { key, id: 'pi-a', watch: 'pi-view' };
   const claude = { key, id: 'claude-b', watch: 'claude-view' };
   await ws.call('watch', pi);
   await ws.call('watch', claude);
-  streams[0].emit(connected(pi.id));
-  streams[1].emit(connected(claude.id));
-  await setImmediate();
+  await settle();
+  streams[0].emit(pi.watch, connected(pi.id));
+  streams[0].emit(claude.watch, connected(claude.id));
+  await settle();
   leases.set(pi.id, running);
   assert.deepEqual(await ws.call('unwatch', { key, watch: pi.watch }), watched);
-  assert.equal(streams[0].signal.aborted, true);
-  assert.equal(streams[1].signal.aborted, false);
+  await settle();
+  assert.deepEqual(closes(), [pi.watch]);
+  assert.equal(streams[0].signal.aborted, false);
   rejected(await ws.call('resume', pi), /事件流/);
   assert.deepEqual(await ws.call('stop', { key, id: pi.id }), { ok: true, value: 'requested' });
-  assert.deepEqual(await ws.call('stop', { key, id: claude.id }), { ok: true, value: 'idle' });
-  streams[1].emit({ type: 'agent_start' });
-  await setImmediate();
+  streams[0].emit(pi.watch, { type: 'agent_start' });
+  streams[0].emit(claude.watch, { type: 'agent_start' });
+  await settle();
   assert.deepEqual(packets.at(-1), { watch: claude.watch, event: { type: 'started' } });
-  assert.ok(packets.every(({ event }) => event.type !== 'lost'));
+  assert.ok(packets.every(({ watch, event }) => watch !== pi.watch || event.type === 'connected'));
 
-  const nextPi = { ...pi, watch: 'new-pi' };
-  await ws.call('watch', nextPi);
-  streams[2].emit(connected(nextPi.id, false));
-  streams[1].fail();
-  await setImmediate();
-  assert.deepEqual(packets.filter(({ event }) => event.type === 'lost'), [
-    { watch: claude.watch, event: { type: 'lost', text: 'fixture stream failed' } },
-  ]);
+  streams[0].fail();
+  await settle();
+  assert.deepEqual(packets.filter(({ event }) => event.type === 'lost'), [{ watch: claude.watch, event: { type: 'lost', text: 'fixture stream failed' } }]);
   rejected(await ws.call('resume', claude), /事件流/);
-  assert.deepEqual(await ws.call('resume', nextPi), watched);
-  assert.deepEqual(commands, [{ id: pi.id, body: { type: 'abort' } }, { id: pi.id, body: { type: 'resume' } }]);
+  const again = { ...claude, watch: 'claude-again' };
+  await ws.call('watch', again);
+  await settle();
+  assert.equal(streams.length, 2);
+  assert.deepEqual(watches().at(-1), [again.watch, claude.id]);
+  streams[1].emit(again.watch, connected(claude.id, false));
+  await settle();
+  assert.deepEqual(await ws.call('resume', again), watched);
+  assert.deepEqual(commands, [{ id: pi.id, body: { type: 'abort' } }, { id: claude.id, body: { type: 'resume' } }]);
 });
 
-test('four watches fit, duplicate tokens cannot cross sessions, and replacement frees only its own stream', async t => {
-  const { ws, connect, streams, packets, commands } = fixture();
+test('four watches fit; a replacement closes the old channel before it opens; the host ends a channel with end', async t => {
+  const { ws, connect, streams, posts, packets, commands } = fixture();
   t.after(() => ws.close());
   const key = await connect();
   const [first, second, third, fourth, fifth] = sessionIds.map(id => ({ key, id, watch: `${id}-view` }));
@@ -173,25 +191,112 @@ test('four watches fit, duplicate tokens cannot cross sessions, and replacement 
   rejected(await ws.call('watch', { ...second, watch: first.watch }), /标识/);
   for (const input of [second, third, fourth]) assert.deepEqual(await ws.call('watch', input), watched);
   rejected(await ws.call('watch', fifth), /上限/);
-  assert.equal(streams.length, 4);
-  assert.ok(streams.every(({ signal }) => !signal.aborted));
+  await settle();
+  assert.equal(streams.length, 1);
 
-  streams[0].emit(connected(first.id), nativeRequest);
+  streams[0].emit(first.watch, connected(first.id), nativeRequest);
   const replacement = { ...first, watch: 'replacement' };
   assert.deepEqual(await ws.call('watch', replacement), watched);
-  await ws.call('unwatch', { key, watch: first.watch });
-  assert.deepEqual(streams.map(({ signal }) => signal.aborted), [true, false, false, false, false]);
-  streams[4].emit(connected(first.id));
-  await setImmediate();
+  await settle();
+  assert.deepEqual(posts.slice(-2).map(post => [post.action, post.body.channel]), [['close', first.watch], ['watch', replacement.watch]]);
+  streams[0].emit(first.watch, { type: 'agent_start' });
+  streams[0].emit(replacement.watch, connected(first.id));
+  await settle();
   assert.deepEqual(packets, [{ watch: replacement.watch, event: { type: 'connected', running: true } }]);
   rejected(await ws.call('answer', { ...first, ...answer }), /事件流/);
   rejected(await ws.call('answer', { ...replacement, ...answer }), /已关闭/);
   assert.deepEqual(commands, []);
   rejected(await ws.call('watch', fifth), /上限/);
-  streams[1].fail();
-  await setImmediate();
+  // The host ended a watch (its session was deleted): the view hears lost and the place is free.
+  streams[0].write({ channel: second.watch, end: true });
+  await settle();
+  assert.deepEqual(packets.at(-1), { watch: second.watch, event: { type: 'lost', text: '事件流已关闭。可刷新历史并重新连接会话。' } });
   assert.deepEqual(await ws.call('watch', fifth), watched);
-  assert.equal(streams[5].id, fifth.id);
+});
+
+test('a refused watch, a refused stream and a startup error end only what they concern', async t => {
+  const { ws, connect, streams, closes, packets, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  mock.open = 401;
+  await ws.call('watch', { key, id: 'pi-a', watch: 'expired' });
+  await settle();
+  assert.deepEqual(packets, [{ watch: 'expired', event: { type: 'lost', text: '主机认证失败或已过期，请重新连接。' } }]);
+  mock.open = 200;
+  mock.reply = post => post.body.channel === 'busy' ? Response.json({ error: 'An event stream watches at most 4 sessions.' }, { status: 429 }) : undefined;
+  await ws.call('watch', { key, id: 'pi-a', watch: 'busy' });
+  await ws.call('watch', { key, id: 'claude-b', watch: 'kept' });
+  await settle();
+  const busy = packets.find(packet => packet.watch === 'busy')?.event;
+  assert.ok(busy?.type === 'lost' && /HTTP 429/.test(busy.text), JSON.stringify(busy));
+  assert.equal(streams.length, 1);
+  streams[0].emit('kept', connected('claude-b', false));
+  streams[0].emit('kept', { type: 'startup_error', errorMessage: '无法启动。' });
+  await settle();
+  assert.deepEqual(packets.at(-1), { watch: 'kept', event: { type: 'lost', text: '无法启动。' } });
+  assert.deepEqual(closes(), ['kept']);
+  assert.equal(streams[0].signal.aborted, false);
+});
+
+test('a watch closed while the host opens it is closed again once the open is confirmed', async t => {
+  const { ws, connect, closes, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const opening = Promise.withResolvers<Response>();
+  mock.reply = post => post.action === 'watch' ? opening.promise : undefined;
+  await ws.call('watch', { key, id: 'pi-a', watch: 'quick' });
+  await settle();
+  await ws.call('unwatch', { key, watch: 'quick' });
+  await settle();
+  assert.deepEqual(closes(), ['quick']);
+  opening.resolve(Response.json({ ok: true }));
+  await settle();
+  assert.deepEqual(closes(), ['quick', 'quick']);
+});
+
+test('a terminal is a channel of the same stream: open, output, input, exit and close', async t => {
+  const { ws, connect, streams, posts, packets } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  await ws.call('watch', { key, id: 'pi-a', watch: 'pane' });
+  assert.deepEqual(await ws.call('openTerminal', { key, id: 'pi-c', terminal: 'term-1', cols: 80, rows: 24 }), watched);
+  assert.equal(streams.length, 1);
+  assert.deepEqual(posts.find(post => post.action === 'shell')?.body, { channel: 'term-1', type: 'open', session: 'pi-c', cols: 80, rows: 24 });
+  rejected(await ws.call('openTerminal', { key, id: 'pi-c', terminal: 'pane', cols: 80, rows: 24 }), /已被使用/);
+  streams[0].emit('term-1', { type: 'ready' }, { type: 'output', data: btoa('hi') });
+  await settle();
+  assert.deepEqual(packets, [{ watch: 'term-1', event: { type: 'terminal-ready' } }, { watch: 'term-1', event: { type: 'terminal-output', data: btoa('hi') } }]);
+  assert.deepEqual(await ws.call('terminalInput', { key, terminal: 'term-1', type: 'input', data: 'ls\r' }), watched);
+  assert.deepEqual(await ws.call('terminalInput', { key, terminal: 'term-1', type: 'resize', cols: 100, rows: 30 }), watched);
+  assert.deepEqual(posts.filter(post => post.action === 'shell').slice(1).map(post => post.body), [
+    { channel: 'term-1', type: 'input', data: 'ls\r' }, { channel: 'term-1', type: 'resize', cols: 100, rows: 30 },
+  ]);
+  streams[0].emit('term-1', { type: 'exit', code: 7, reason: 'exited' });
+  streams[0].write({ channel: 'term-1', end: true });
+  await settle();
+  assert.deepEqual(packets.slice(2), [
+    { watch: 'term-1', event: { type: 'terminal-exit', code: 7, reason: 'exited' } },
+    { watch: 'term-1', event: { type: 'lost', text: '事件流已关闭。可刷新历史并重新连接会话。' } },
+  ]);
+  rejected(await ws.call('terminalInput', { key, terminal: 'term-1', type: 'input', data: 'x' }), /终端已关闭/);
+
+  // Without a session the terminal starts in HOME: the open names none. A terminal the page stops is closed on the host.
+  rejected(await ws.call('openTerminal', { key, id: 'missing', terminal: 'term-2', cols: 80, rows: 24 }), /会话不在/);
+  assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-2', cols: 80, rows: 24 }), watched);
+  assert.deepEqual(posts.filter(post => post.action === 'shell').at(-1)?.body, { channel: 'term-2', type: 'open', cols: 80, rows: 24 });
+  assert.deepEqual(await ws.call('closeTerminal', { key, terminal: 'term-2' }), watched);
+  await settle();
+  assert.deepEqual(posts.at(-1), { stream: 'stream-1', action: 'close', body: { channel: 'term-2' } });
+  rejected(await ws.call('terminalInput', { key, terminal: 'term-2', type: 'input', data: 'x' }), /终端已关闭/);
+});
+
+test('a refused terminal fails its call with the host text', async t => {
+  const { ws, connect, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  mock.reply = () => Response.json({ error: '每个窗口最多运行 4 个终端。' }, { status: 429 });
+  rejected(await ws.call('openTerminal', { key, terminal: 'term', cols: 80, rows: 24 }), /HTTP 429）：每个窗口最多运行 4 个终端。/);
+  rejected(await ws.call('terminalInput', { key, terminal: 'term', type: 'input', data: 'x' }), /终端已关闭/);
 });
 
 test('same-session send guard spans token re-registration, while another session can send', async t => {
@@ -202,9 +307,10 @@ test('same-session send guard spans token re-registration, while another session
   const second = { key, id: 'claude-b', watch: 'claude-view' };
   await ws.call('watch', first);
   await ws.call('watch', second);
-  streams[0].emit(connected(first.id, false));
-  streams[1].emit(connected(second.id, false));
-  await setImmediate();
+  await settle();
+  streams[0].emit(first.watch, connected(first.id, false));
+  streams[0].emit(second.watch, connected(second.id, false));
+  await settle();
   const lease = Promise.withResolvers<typeof idle>();
   let held = false;
   mock.status = id => {
@@ -216,8 +322,9 @@ test('same-session send guard spans token re-registration, while another session
   const oldSend = ws.call('send', { ...first, text: 'stale' });
   await ws.call('unwatch', { key, watch: first.watch });
   assert.deepEqual(await ws.call('watch', first), watched);
-  streams[2].emit(connected(first.id, false));
-  await setImmediate();
+  await settle();
+  streams[0].emit(first.watch, connected(first.id, false));
+  await settle();
   rejected(await ws.call('send', { ...first, text: 'duplicate' }), /正在提交/);
   assert.deepEqual(await ws.call('send', { ...second, text: 'independent' }), watched);
   lease.resolve(idle);
@@ -229,7 +336,7 @@ test('same-session send guard spans token re-registration, while another session
   ]);
 });
 
-test('switch and disconnect abort all streams and reject stale actions', async t => {
+test('switch and disconnect end the stream and reject stale actions', async t => {
   const { ws, connect, streams, packets, commands, mock } = fixture();
   t.after(() => ws.close());
   const key = await connect();
@@ -237,23 +344,25 @@ test('switch and disconnect abort all streams and reject stale actions', async t
   const claude = { key, id: 'claude-b', watch: 'claude-view' };
   await ws.call('watch', pi);
   await ws.call('watch', claude);
+  await settle();
   const lease = Promise.withResolvers<typeof idle>();
   mock.status = () => lease.promise;
   const oldStop = ws.call('stop', { key, id: pi.id });
   const switched = await connect('https://other.example');
   assert.notEqual(switched, key);
-  assert.deepEqual(streams.map(({ signal }) => signal.aborted), [true, true]);
+  assert.deepEqual(streams.map(({ signal }) => signal.aborted), [true]);
   lease.resolve(running);
   rejected(await oldStop, /连接已切换/);
   rejected(await ws.call('watch', pi), /连接已切换/);
   await ws.call('watch', { ...pi, key: switched });
   await ws.call('watch', { ...claude, key: switched });
   rejected(await ws.call('unwatch', claude), /连接已切换/);
-  assert.deepEqual(streams.map(({ signal }) => signal.aborted), [true, true, false, false]);
+  await settle();
+  assert.deepEqual(streams.map(({ signal }) => signal.aborted), [true, false]);
   assert.deepEqual(await ws.call('disconnect', null), watched);
   assert.ok(streams.every(({ signal }) => signal.aborted));
   rejected(await ws.call('stop', { key: switched, id: pi.id }), /连接已切换/);
-  await setImmediate();
+  await settle();
   assert.deepEqual(packets, []);
   assert.deepEqual(commands, []);
 });

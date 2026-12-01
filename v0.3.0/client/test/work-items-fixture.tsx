@@ -4,6 +4,7 @@ import { PiWeb } from '../src/shared/pi-web.ts';
 import { JobsPane } from '../src/renderer/JobsPane.tsx';
 import { MemoryView } from '../src/renderer/MemoryView.tsx';
 import { WorkItemsView } from '../src/renderer/WorkItemsView.tsx';
+import type { WorkItemFocus } from '../src/renderer/WorkItemsView.tsx';
 import { ToastHost } from '../src/renderer/ui/index.ts';
 import { call, workstationTransport } from '../src/renderer/transport.ts';
 import '../src/renderer/style.css';
@@ -29,7 +30,7 @@ const scope = { workspace: scoped === 'none' ? undefined : scoped };
 
 // The running-jobs pane on its own, connected through the browser transport, with the work page's focus wired the way App does.
 function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeof workstationTransport>; connectionKey: string }) {
-  const [focus, setFocus] = useState<{ wi: string }>();
+  const [focus, setFocus] = useState<WorkItemFocus>();
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span></header>
@@ -37,7 +38,8 @@ function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeo
       <div className="shell-center"><WorkItemsView onBack={() => undefined} scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)} /></div>
       <div className="shell-panel-slot">
         <JobsPane transport={transport} connectionKey={connectionKey} open onClose={() => undefined} modelScope="fixture"
-          onOpenWorkItem={wi => setFocus({ wi })} icon={<Icon name="jobs" />} closeIcon={<Icon name="back" />} />
+          onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
+          icon={<Icon name="jobs" />} closeIcon={<Icon name="back" />} />
       </div>
     </div>
   </div>;

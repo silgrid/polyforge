@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { sse } from '../../../client/src/shared/wire.ts';
 import { createStation } from '../station.ts';
-import { pi } from './pi.ts';
+import type { PiExtensions } from '../pi-extensions.ts';
+import { createPiAdapter, pi } from './pi.ts';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'pi-rpc-fixture-'));
   const binary = join(dir, 'pi');
   await copyFile(new URL('./fixtures/pi.mjs', import.meta.url), `${binary}.mjs`);
   await chmod(`${binary}.mjs`, 0o700);
-  const old = new Map<string, string | undefined>();
+  // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches.
+  const old = new Map<string, string | undefined>([['PF_STATION_PI_FIXTURE_ARGS', process.env.PF_STATION_PI_FIXTURE_ARGS]]);
   for (const [key, value] of Object.entries({
     PF_STATION_PI: `${binary}.mjs`, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret',
   })) {
@@ -56,9 +58,120 @@ test('without a permission profile Pi runs natively: skills load, the shell tool
   runtime.close();
   assert.equal(await exit, undefined);
   const launches = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  // The fixture cannot pass the Bundle extensions' self-check, so the session goes without them.
   assert.deepEqual(launches, [{ args: ['--mode', 'rpc', '--session-dir', input.stateDir, '--session-id', input.id,
     '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates', '--tools', 'read,bash,grep,find,ls,edit,write,ask_question'],
   configDirs: [] }]);
+});
+
+const extensionArgs = ['-e', '/bundle/station/pi-extensions/bg-tasks/index.ts', '-e', '/bundle/station/pi-extensions/subagents/index.ts'];
+const nativeArgs = (input: { id: string; stateDir: string }, tools: string, extensions: string[] = []) => ['--mode', 'rpc',
+  '--session-dir', input.stateDir, '--session-id', input.id, '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
+  '--tools', tools, ...extensions];
+const baseTools = 'read,bash,grep,find,ls,edit,write,ask_question';
+
+/** Extensions that passed their self-check; `startFailed` records what the adapter reports. */
+function checkedExtensions(failed: unknown[] = [], ours = true): PiExtensions {
+  return {
+    launch: async () => ({ args: extensionArgs, tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent'] }),
+    startFailed: (_binary, error) => { failed.push(error); return ours; },
+    issue: () => undefined,
+  };
+}
+
+/** A Pi in front of the fixture: `prelude` runs first, with `args` and `log` (the fixture's argument log) in scope. */
+async function wrappedFixture(dir: string, prelude: string) {
+  const log = join(dir, 'args.jsonl');
+  const wrapper = join(dir, 'wrapped-pi.mjs');
+  await writeFile(wrapper, `#!/usr/bin/env node
+import { appendFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+const log = ${JSON.stringify(log)};
+${prelude}
+await import(${JSON.stringify(new URL('./fixtures/pi.mjs', import.meta.url).href)});
+`, { mode: 0o700 });
+  // fixture() restores both.
+  Object.assign(process.env, { PF_STATION_PI: wrapper, PF_STATION_PI_FIXTURE_ARGS: log });
+  return async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line).args as string[]);
+}
+
+test('a native session loads the checked Bundle extensions with -e, allows their tools and keeps their handshakes out of its events', { timeout: 5_000 }, async t => {
+  const { dir, events, exit, input } = await fixture(t);
+  // Each extension announces itself from session_start, before Pi reads its first command.
+  const launches = await wrappedFixture(dir, `if (args.includes('-e')) for (const polyforgeExtension of ['bg-tasks', 'subagents']) {
+  process.stdout.write(JSON.stringify({ type: 'extension_ui_request', id: polyforgeExtension, method: 'notify',
+    message: JSON.stringify({ polyforgeExtension, protocol: 1, version: '0.3.0' }) }) + '\\n');
+}`);
+  const runtime = await createPiAdapter(undefined, checkedExtensions()).start(input);
+  await runtime.prompt('hello');
+  assert.deepEqual(events.map(event => event.type), ['agent_start', 'message_end', 'agent_end', 'agent_settled', 'prompt_done']);
+  runtime.close();
+  assert.equal(await exit, undefined);
+  assert.deepEqual(await launches(), [nativeArgs(input, `${baseTools},bg_run,bg_status,bg_output,bg_stop,Agent`, extensionArgs)]);
+});
+
+test('Settings learns why the extensions are off from the adapter, for the Pi it would start', () => {
+  const asked: string[] = [];
+  const extensions: PiExtensions = { ...checkedExtensions(), issue: binary => { asked.push(binary!); return 'Pi 扩展不可用：fixture'; } };
+  assert.equal(createPiAdapter(() => '/fixture/pi', extensions).setupIssue?.(), 'Pi 扩展不可用：fixture');
+  assert.equal(createPiAdapter(() => undefined, extensions).setupIssue?.(), undefined);
+  assert.deepEqual(asked, ['/fixture/pi']);
+});
+
+test('a session with a permission profile never asks for the Bundle extensions', { timeout: 5_000 }, async t => {
+  const { input } = await fixture(t);
+  const asked: string[] = [];
+  const extensions: PiExtensions = { ...checkedExtensions(), launch: async binary => { asked.push(binary); return undefined; } };
+  // The fixture has no restricted configuration, so readiness fails; the extensions are not consulted on the way.
+  await assert.rejects(createPiAdapter(undefined, extensions).start({ ...input, permissionProfile: 'read-only' }));
+  assert.deepEqual(asked, []);
+});
+
+test('running background commands and sub-agents of the extensions hold the session against a retiring change', { timeout: 10_000 }, async t => {
+  const { dir, input } = await fixture(t);
+  // The entries the extensions append on each status change, as Pi forwards them.
+  const entry = (customType: string, data: Record<string, unknown>) =>
+    JSON.stringify({ type: 'entry_appended', entry: { type: 'custom', customType, data, id: 'e', parentId: null } });
+  const bg = (status: string, id = 'task-1') => entry('polyforge.bg-task', { id, status });
+  const agent = (status: string) => entry('polyforge.subagent', { agentId: 'task-1', status });
+  for (const [lines, busy] of [
+    [[bg('running')], true],
+    [[bg('running'), bg('succeeded')], false],
+    [[agent('running')], true],
+    [[agent('running'), agent('completed')], false],
+    // An interrupted record from an earlier process, and entries of other kinds, hold nothing.
+    [[bg('interrupted', 'task-2'), entry('polyforge.other', { id: 'task-3', status: 'running' })], false],
+    // A command and a sub-agent are tracked apart, even under one id.
+    [[bg('running'), agent('running'), bg('stopped')], true],
+  ] as const) {
+    await wrappedFixture(dir, lines.map(line => `process.stdout.write(${JSON.stringify(line)} + '\\n');`).join('\n'));
+    const runtime = await createPiAdapter(undefined, checkedExtensions()).start(input);
+    assert.equal(runtime.permissionsBusy?.(), busy, lines.join('\n'));
+    runtime.close();
+  }
+});
+
+test('a native start that dies loading a Bundle extension starts the same session once more without them', { timeout: 5_000 }, async t => {
+  const { dir, events, exit, input } = await fixture(t);
+  const launches = await wrappedFixture(dir, `if (args.includes('-e')) {
+  appendFileSync(log, JSON.stringify({ args }) + '\\n');
+  process.stderr.write('Error: Failed to load extension "' + args[args.indexOf('-e') + 1] + '": boom\\n');
+  process.exit(1);
+}`);
+  const failed: unknown[] = [];
+  const runtime = await createPiAdapter(undefined, checkedExtensions(failed)).start(input);
+  await runtime.prompt('hello');
+  assert.equal(events.at(-1)?.type, 'prompt_done');
+  runtime.close();
+  assert.equal(await exit, undefined);
+  assert.deepEqual(await launches(), [nativeArgs(input, `${baseTools},bg_run,bg_status,bg_output,bg_stop,Agent`, extensionArgs),
+    nativeArgs(input, baseTools)]);
+  assert.equal(failed.length, 1);
+  assert.match((failed[0] as Error).message, /^Pi RPC exited \(1\): Error: Failed to load extension "\/bundle\/station\/pi-extensions\/bg-tasks\/index\.ts": boom$/);
+
+  // A failure that is not the extensions' stays the start's failure.
+  await assert.rejects(createPiAdapter(undefined, checkedExtensions([], false)).start(input), /Failed to load extension/);
+  assert.equal((await launches()).length, 3);
 });
 
 test('accepts a split UTF-8/CRLF stream, ignores unmatched responses, and settles a fast prompt once', { timeout: 5_000 }, async t => {
@@ -121,7 +234,73 @@ test('forwards an applied edit patch, builds a write patch and reports context u
   await runtime.prompt('report usage');
   const deadline = Date.now() + 2_000;
   while (!events.some(event => event.type === 'context_usage') && Date.now() < deadline) await setImmediate();
-  assert.deepEqual(events.filter(event => event.type === 'context_usage'), [{ type: 'context_usage', usedTokens: 4321, contextWindow: 200000 }]);
+  assert.deepEqual(events.filter(event => event.type === 'context_usage'), [{ type: 'context_usage', usedTokens: 4321, contextWindow: 200000,
+    stats: { model: 'fixture/pi-standard', totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 } } }]);
+});
+
+async function usageReports(t: TestContext, compaction: 'on' | 'off') {
+  const setup = await fixture(t);
+  const home = join(setup.dir, 'home');
+  const env = { HOME: home, PF_STATION_PI_FIXTURE_COMPACTION: compaction };
+  const old = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const [key, value] of old) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const runtime = await pi.start(setup.input);
+  t.after(() => runtime.close());
+  const report = async () => {
+    const before = setup.events.filter(event => event.type === 'context_usage').length;
+    await runtime.prompt('report usage');
+    const deadline = Date.now() + 2_000;
+    let reports = setup.events.filter(event => event.type === 'context_usage');
+    while (reports.length === before && Date.now() < deadline) {
+      await setImmediate();
+      reports = setup.events.filter(event => event.type === 'context_usage');
+    }
+    return (reports.at(-1)?.stats ?? {}) as Record<string, unknown>;
+  };
+  return { ...setup, home, report };
+}
+
+test('the auto-compaction threshold follows the reserve in Pi global settings; project compaction settings leave it out', { timeout: 5_000 }, async t => {
+  const { home, input, report } = await usageReports(t, 'on');
+  // No settings file: Pi's default reserve of 16384 tokens.
+  assert.equal((await report()).autoCompact, 200000 - 16384);
+  const settings = join(home, '.pi', 'agent', 'settings.json');
+  await mkdir(dirname(settings), { recursive: true });
+  await writeFile(settings, JSON.stringify({ compaction: { reserveTokens: 20000 } }));
+  assert.equal((await report()).autoCompact, 180000);
+  // A model override comes first.
+  await writeFile(settings, `\uFEFF${JSON.stringify({ compaction: { reserveTokens: 20000, modelOverrides: { 'fixture/pi-standard': { reserveTokens: 50000 } } } })}`);
+  assert.equal((await report()).autoCompact, 150000);
+  // An unreadable global file or a project file with its own compaction settings: the line stays out.
+  await writeFile(settings, '{ not json');
+  assert.equal(Object.hasOwn(await report(), 'autoCompact'), false);
+  await writeFile(settings, '{}');
+  await mkdir(join(input.cwd, '.pi'));
+  await writeFile(join(input.cwd, '.pi', 'settings.json'), JSON.stringify({ compaction: { enabled: true } }));
+  const stats = await report();
+  assert.equal(Object.hasOwn(stats, 'autoCompact'), false);
+  assert.deepEqual(stats, { model: 'fixture/pi-standard', totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 } });
+});
+
+test('Pi reporting auto-compaction off is reported as off, unless the project has compaction settings of its own', { timeout: 5_000 }, async t => {
+  const { input, report } = await usageReports(t, 'off');
+  assert.equal((await report()).autoCompact, false);
+  // Project settings may turn it back on: neither 「已关闭」 nor a threshold is known then.
+  await mkdir(join(input.cwd, '.pi'));
+  await writeFile(join(input.cwd, '.pi', 'settings.json'), JSON.stringify({ compaction: { reserveTokens: 1000 } }));
+  assert.equal(Object.hasOwn(await report(), 'autoCompact'), false);
+  // An unreadable project file is no better.
+  await writeFile(join(input.cwd, '.pi', 'settings.json'), '{ not json');
+  assert.equal(Object.hasOwn(await report(), 'autoCompact'), false);
+  // Project settings without compaction leave Pi's switch in charge.
+  await writeFile(join(input.cwd, '.pi', 'settings.json'), JSON.stringify({ defaultThinkingLevel: 'off' }));
+  assert.equal((await report()).autoCompact, false);
 });
 
 test('reports a rejected prompt without mistaking it for a run', { timeout: 5_000 }, async t => {
@@ -195,6 +374,24 @@ test('preserves a normal settlement when abort races a pending prompt response',
   assert.deepEqual(events.filter(event => event.type === 'prompt_done'), [{ type: 'prompt_done' }]);
 });
 
+test('permission profiles name the Pi versions they need instead of silently going missing', { timeout: 10_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'pi-restricted-versions-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = join(dir, 'work');
+  await mkdir(cwd);
+  const capability = async (version: string) => {
+    const binary = join(dir, `pi-${version.length}-${Buffer.from(version).toString('hex')}`);
+    await writeFile(binary, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, { mode: 0o700 });
+    return (await createPiAdapter(() => binary).permissionCapability!(cwd)).reason ?? '';
+  };
+  const outside = (version: string) => `项目内授权和只读需要 Pi 1.x（不低于 1.4.0），当前 Pi ${version}。`;
+  for (const version of ['1.3.9', '1.0.0', '2.0.0', '0.74.2', '1.4']) assert.equal(await capability(version), outside(version));
+  assert.equal(await capability(''), outside('未报告版本'));
+  // A supported version passes this gate; what follows (Landlock, models) decides the rest.
+  for (const version of ['1.4.0', '1.7.0', '1.12.3']) assert.doesNotMatch(await capability(version), /需要 Pi 1\.x/);
+  assert.equal((await createPiAdapter(() => undefined).permissionCapability!(cwd)).reason, '需要已安装的 Pi 1.x（不低于 1.4.0）。');
+});
+
 test('rejects a wrong native state directory and a missing executable', { timeout: 5_000 }, async t => {
   const { dir, input } = await fixture(t);
   const wrong = join(dir, 'wrong');
@@ -205,7 +402,7 @@ test('rejects a wrong native state directory and a missing executable', { timeou
   await assert.rejects(pi.start(input), /ENOENT/);
 });
 
-test('the workstation SSE route subscribes and only a POST prompt starts Pi RPC', { timeout: 5_000 }, async t => {
+test('a watch on the page event stream subscribes and only a POST prompt starts Pi RPC', { timeout: 5_000 }, async t => {
   const { input } = await fixture(t);
   let starts = 0;
   const counted = { ...pi, start: (...args: Parameters<typeof pi.start>) => { starts++; return pi.start(...args); } };
@@ -231,14 +428,18 @@ test('the workstation SSE route subscribes and only a POST prompt starts Pi RPC'
   await login.body?.cancel();
   const created = await post('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: input.cwd });
   assert.equal(created.status, 200);
-  const { sessionId } = await created.json();
+  const { sessionId } = await created.json() as { sessionId: string };
   const route = `/api/agent/${sessionId}`;
-  const response = await fetch(new URL(`${route}/events`, origin), { signal, headers: { cookie } });
+  const response = await fetch(new URL('/api/stream', origin), { signal, headers: { cookie } });
   assert.equal(response.status, 200);
   assert.ok(response.body);
   const stream = sse(response.body);
   try {
-    assert.deepEqual((await stream.next()).value, { type: 'connected', sessionId, isStreaming: false });
+    const { id } = (await stream.next()).value as { id: string };
+    const watched = await post(`/api/stream/${id}/watch`, { channel: 'pi', session: sessionId });
+    assert.equal(watched.status, 200);
+    await watched.body?.cancel();
+    assert.deepEqual((await stream.next()).value, { channel: 'pi', event: { type: 'connected', sessionId, isStreaming: false } });
     assert.equal(starts, 0);
     const text = '你好\u2028Pi';
     const submitted = await post(route, { type: 'prompt', message: text });
@@ -246,13 +447,19 @@ test('the workstation SSE route subscribes and only a POST prompt starts Pi RPC'
     await submitted.body?.cancel();
     const events: Record<string, unknown>[] = [];
     for await (const value of stream) {
-      const event = value as Record<string, unknown>;
+      const frame = value as { channel?: string; event: Record<string, unknown> };
+      if (frame.channel !== 'pi') continue;
+      const event = frame.event;
       events.push(event);
       if (event.type === 'prompt_done') break;
     }
     assert.equal(starts, 1);
     assert.deepEqual(events.find(event => event.type === 'message_end')?.message, { role: 'user', content: text });
     assert.equal(events.at(-1)?.type, 'prompt_done');
+    // The fixture cannot pass the Bundle extensions' self-check; once a start has run it, Settings says so.
+    const settings = await fetch(new URL('/api/settings', origin), { signal, headers: { cookie } });
+    assert.equal(settings.status, 200);
+    assert.match(((await settings.json()) as { issues: { piExtensions?: string } }).issues.piExtensions ?? '', /^Pi 扩展不可用：/);
   } finally {
     await stream.return(undefined);
   }

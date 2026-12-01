@@ -18,9 +18,9 @@ export async function uploadSessionFile(sessionId: string, file: File): Promise<
   });
   const body: unknown = await response.json().catch(() => null);
   const result = body && typeof body === 'object' ? body as Record<string, unknown> : {};
-  if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : '工作站未确认文件上传。');
+  if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : '主机未确认文件上传。');
   if (typeof result.path !== 'string' || !attachmentPath.test(result.path)) {
-    throw new Error('工作站未返回可用的文件引用。');
+    throw new Error('主机未返回可用的文件引用。');
   }
   return result.path;
 }
@@ -61,7 +61,7 @@ export async function previewSessionFile(sessionId: string, path: string, signal
   if (response.status === 415) throw new Error('此附件不是 UTF-8 文本，无法预览。');
   if (response.status === 404) throw new Error('工作目录中已找不到此附件。');
   if (!response.ok || typeof result.text !== 'string' || typeof result.truncated !== 'boolean') {
-    throw new Error(typeof result.error === 'string' ? result.error : '工作站未返回附件预览。');
+    throw new Error(typeof result.error === 'string' ? result.error : '主机未返回附件预览。');
   }
   return { text: result.text, truncated: result.truncated };
 }

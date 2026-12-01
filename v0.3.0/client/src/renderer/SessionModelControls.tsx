@@ -10,9 +10,12 @@ import './session-model-controls.css';
 const effortNames: Record<string, string> = { off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' };
 const effortName = (value?: string) => value ? effortNames[value] ?? value : '未报告';
 const modelKey = ({ id, provider }: ModelRef) => JSON.stringify([provider, id]);
-const modelRefName = (model?: ModelRef) => model ? [model.provider, model.id].filter(Boolean).join(' / ') : '未报告';
 const findModel = (models: CatalogModel[], ref?: ModelRef) => models.find(model => sameModel(model, ref)) ??
   models.find(model => model.resolvedModel && model.resolvedModel === ref?.id);
+/** A managed connection's provider key reads as the connection's name, which the host sends as providerName. */
+const providerName = (models: CatalogModel[], provider?: string) => provider && (models.find(model => model.provider === provider)?.providerName ?? provider);
+const modelRefName = (models: CatalogModel[], model?: ModelRef) => model
+  ? [providerName(models, model.provider), model.id].filter(Boolean).join(' / ') : '未报告';
 
 type Row = { key: string; label: string; description?: string; disabled?: boolean; choose: () => void };
 type Picker = 'harness' | 'model' | 'effort';
@@ -89,9 +92,9 @@ export function SessionModelControls({ options, disabled, harness, harnessChoice
   const efforts = runtime?.efforts && (!requested?.model || sameModel(requested.model, runtime.model)) ? runtime.efforts : model?.efforts;
   const effort = requested?.effort ?? runtime?.effort;
   const modelLabel = model?.name ?? active?.id ?? (options.noModels ? '暂无可用模型' : '模型 —');
-  const runtimeFact = runtime?.model ? `运行时 ${modelRefName(runtime.model)} · Effort ${effortName(runtime.effort)}` : '';
-  const modelRows = models.map(({ id, provider, name, resolvedModel }): Row => ({
-    key: modelKey({ id, provider }), label: name, description: provider ?? resolvedModel,
+  const runtimeFact = runtime?.model ? `运行时 ${modelRefName(models, runtime.model)} · Effort ${effortName(runtime.effort)}` : '';
+  const modelRows = models.map(({ id, provider, providerName, name, resolvedModel }): Row => ({
+    key: modelKey({ id, provider }), label: name, description: providerName ?? provider ?? resolvedModel,
     choose: () => void change({ model: provider ? { id, provider } : { id } }),
   }));
   const effortRows = (efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) }));
@@ -139,8 +142,8 @@ export function SessionModelControls({ options, disabled, harness, harnessChoice
             {row.key === selected && <span aria-hidden="true">✓</span>}
           </button>)}
         </div>
-        {!rows.length && <p role="status">{catalogLoading ? '正在读取工作站目录…' : catalog === null ? '工作站模型目录不可用。关闭后可重试。'
-          : kind === 'model' ? '当前 Agent 暂无可用模型。' : active ? '当前模型未提供 Effort 档位。' : '请先选择模型。'}
+        {!rows.length && <p role="status">{catalogLoading ? '正在读取模型…' : catalog === null ? '无法读取模型目录，请关闭后重试。'
+          : kind === 'model' ? '暂无可用模型。' : active ? '此模型不支持 Effort。' : '请先选择模型。'}
           {kind === 'model' && catalog?.models.length === 0 && onManageConnections && <button type="button" className="session-link"
             onClick={() => { setOpen(undefined); onManageConnections(); }}>管理连接</button>}</p>}
         {kind === 'harness' && rows.some(row => row.disabled) && harnessChoice?.onManage && <p>
@@ -156,7 +159,7 @@ export function SessionModelControls({ options, disabled, harness, harnessChoice
     {picker('model', '选择模型', modelLabel, [`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；'),
       '选择模型', modelRows, active && modelKey(active))}
     {picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,
-      !efforts?.length && catalog ? '当前模型未提供 Effort 档位' : `调整 Effort，当前为${effort ? effortName(effort) : '未设置'}`,
+      !efforts?.length && catalog ? '此模型不支持 Effort' : `调整 Effort，当前为${effort ? effortName(effort) : '未设置'}`,
       `${harness} · ${modelLabel} · Effort`, effortRows, effort)}
   </div>;
 }

@@ -1,0 +1,189 @@
+// Probing and signing in to a remote host with its saved key, from the main process, by the rules of the host's
+// /api/web-auth (workstation/service/auth.ts, station.ts): GET is open and reports { enabled, authenticated }; POST
+// { password } sets the pi_web_session cookie (12 h) or answers 401, and 429 with retry-after after 8 failures a
+// minute; a Host that is not the installed origin's gets 403 before any route. The request function is injected:
+// index.ts passes netRequest, bound to the host's own partition, so the cookie lands where its window reads it.
+import type { ClientRequest, IncomingMessage, Net, Session } from 'electron';
+import type { WorkstationFailure, WorkstationFailureCode, WorkstationResult, WorkstationStatus } from '../shared/client-app-bridge.ts';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+
+const { fail } = WORKSTATION_COPY;
+export const PROBE_TIMEOUT = 5_000;
+export const LOGIN_TIMEOUT = 10_000;
+const maxBody = 64 * 1024;
+
+export type AuthRequest = (request: {
+  method: 'GET' | 'POST' | 'DELETE';
+  /** JSON for a POST. */
+  body?: string;
+  /** 'include' sends and stores the partition's cookies; 'omit' neither sends nor stores any. */
+  credentials: 'include' | 'omit';
+  timeout: number;
+}) => Promise<{ status: number; body: string; retryAfter?: string }>;
+
+/** Why a request got no answer. A redirect is refused: the host answers /api/web-auth itself. */
+export class AuthNetworkError extends Error {
+  constructor(readonly kind: 'timeout' | 'tls' | 'unreachable' | 'redirect', detail: string = kind) {
+    super(detail);
+  }
+}
+
+/** Chromium's error text → why the request failed. */
+export function networkErrorKind(message: string): AuthNetworkError['kind'] {
+  if (/redirect/i.test(message)) return 'redirect';
+  if (/ERR_(?:CERT_|SSL_|BAD_SSL_|CERTIFICATE_)/.test(message)) return 'tls';
+  if (/ERR_(?:CONNECTION_)?TIMED_OUT/.test(message)) return 'timeout';
+  return 'unreachable';
+}
+
+/**
+ * An AuthRequest to `${origin}${path}` through Electron's network stack in `profile`, the host's partition: the
+ * system trust store as the page uses it, and the partition's cookies. `origin` makes Chromium send the Origin header
+ * and count the request same-origin (Sec-Fetch-Site), which the host requires of a POST or DELETE.
+ */
+export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth'): AuthRequest {
+  return ({ method, body, credentials, timeout }) => new Promise((resolve, reject) => {
+    let request: ClientRequest;
+    let done = false;
+    const finish = (error?: AuthNetworkError, value?: { status: number; body: string; retryAfter?: string }) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (error) {
+        try { request.abort(); } catch { /* already ended */ }
+        reject(error);
+      } else resolve(value!);
+    };
+    const timer = setTimeout(() => finish(new AuthNetworkError('timeout')), timeout);
+    try {
+      request = net.request({
+        method, url: `${origin}${path}`, session: profile, origin, credentials, redirect: 'error', cache: 'no-store',
+      });
+    } catch (error) {
+      finish(new AuthNetworkError(networkErrorKind(String(error)), String(error)));
+      return;
+    }
+    request.on('response', (response: IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      response.on('data', chunk => {
+        size += chunk.length;
+        if (size > maxBody) finish(new AuthNetworkError('unreachable', 'Response too large.'));
+        else chunks.push(chunk);
+      });
+      response.on('end', () => {
+        const header = response.headers['retry-after'];
+        const retryAfter = Array.isArray(header) ? header[0] : header;
+        finish(undefined, { status: response.statusCode, body: Buffer.concat(chunks).toString('utf8'), ...(retryAfter && { retryAfter }) });
+      });
+      response.on('error', () => finish(new AuthNetworkError('unreachable')));
+    });
+    request.on('error', error => finish(new AuthNetworkError(networkErrorKind(error.message), error.message)));
+    if (body !== undefined) {
+      request.setHeader('content-type', 'application/json');
+      request.end(body);
+    } else request.end();
+  });
+}
+
+function json(text: string): unknown {
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
+/** The failure for `code` in the page's words; `name` is the host's name, or its address while it has none. */
+export function authFailure(code: WorkstationFailureCode, name: string, retryAfter?: number): WorkstationFailure {
+  const message = {
+    'key-rejected': fail.keyRejected(name),
+    'rate-limited': fail.rateLimited(retryAfter ?? 60),
+    'host-mismatch': fail.hostMismatch,
+    tls: fail.tls(name),
+    unreachable: fail.offline(name),
+    timeout: fail.timeout,
+    'not-workstation': fail.notWorkstation,
+    'load-failed': fail.loadFailed,
+    busy: fail.busy,
+    'not-found': fail.notFound,
+    invalid: fail.notWorkstation,
+    duplicate: fail.notWorkstation,
+  }[code];
+  return {
+    ok: false, code, message,
+    ...(code === 'key-rejected' && { field: 'key' as const }),
+    ...(code === 'host-mismatch' && { field: 'origin' as const }),
+    ...(code === 'rate-limited' && { retryAfter: retryAfter ?? 60 }),
+  };
+}
+
+function networkFailure(error: unknown, name: string): WorkstationFailure {
+  if (!(error instanceof AuthNetworkError)) return authFailure('unreachable', name);
+  return authFailure(error.kind === 'redirect' ? 'not-workstation' : error.kind, name);
+}
+
+/** The status a failed sign-in or probe leaves in the list. */
+export function failureStatus(code: WorkstationFailureCode): WorkstationStatus | undefined {
+  if (code === 'unreachable' || code === 'timeout' || code === 'tls') return 'offline';
+  if (code === 'host-mismatch') return 'host-mismatch';
+  return undefined;
+}
+
+type HostAnswer = { ok: true; authenticated: boolean } | WorkstationFailure;
+
+/** GET /api/web-auth: whether the address is a Polyforge host for this Host header, and signed in. */
+async function ask(request: AuthRequest, name: string, credentials: 'include' | 'omit'): Promise<HostAnswer> {
+  let response;
+  try {
+    response = await request({ method: 'GET', credentials, timeout: PROBE_TIMEOUT });
+  } catch (error) { return networkFailure(error, name); }
+  // A GET without an Origin header passes the host's origin check, so its only 403 is the Host check.
+  if (response.status === 403) return authFailure('host-mismatch', name);
+  if (response.status >= 500) return authFailure('unreachable', name);
+  const answer = json(response.body) as { enabled?: unknown; authenticated?: unknown } | undefined;
+  if (response.status !== 200 || answer?.enabled !== true || typeof answer.authenticated !== 'boolean') {
+    return authFailure('not-workstation', name);
+  }
+  return { ok: true, authenticated: answer.authenticated };
+}
+
+/** A background probe, credentials omitted (§4): online, host-mismatch, or offline for anything else. */
+export async function probe(request: AuthRequest): Promise<WorkstationStatus> {
+  const answer = await ask(request, '', 'omit');
+  if (answer.ok) return 'online';
+  return answer.code === 'host-mismatch' ? 'host-mismatch' : 'offline';
+}
+
+export type SignIn = {
+  request: AuthRequest;
+  /** The host's name for the failure sentences. */
+  name: string;
+  key: string;
+  /** Whether the partition now holds the host's login cookie; checked after a successful POST. */
+  hasCookie: () => Promise<boolean>;
+  /** Keep a login the partition already has (open), or always check the key (test, a changed key, signInAgain). */
+  reuse: boolean;
+};
+
+/**
+ * Signs `request`'s partition in to the host with `key`: a GET (reusing a live login when `reuse`), then the POST.
+ * Every failure comes back as a value with the code the page acts on; nothing throws.
+ */
+export async function signIn({ request, name, key, hasCookie, reuse }: SignIn): Promise<WorkstationResult> {
+  const answer = await ask(request, name, reuse ? 'include' : 'omit');
+  if (!answer.ok) return answer;
+  if (reuse && answer.authenticated) return { ok: true };
+  let response;
+  try {
+    response = await request({ method: 'POST', body: JSON.stringify({ password: key }), credentials: 'include', timeout: LOGIN_TIMEOUT });
+  } catch (error) { return networkFailure(error, name); }
+  if (response.status === 401) return authFailure('key-rejected', name);
+  if (response.status === 429) {
+    const seconds = Number(response.retryAfter);
+    return authFailure('rate-limited', name, Number.isInteger(seconds) && seconds > 0 ? seconds : 60);
+  }
+  if (response.status === 403) return authFailure(/Host/.test(response.body) ? 'host-mismatch' : 'not-workstation', name);
+  if (response.status >= 500) return authFailure('unreachable', name);
+  const result = json(response.body) as { ok?: unknown } | undefined;
+  if (response.status !== 200 || result?.ok !== true) return authFailure('not-workstation', name);
+  // The cookie is the login the window uses: a 200 that left none (a proxy dropping Set-Cookie) is no login.
+  if (!await hasCookie()) return authFailure('not-workstation', name);
+  return { ok: true };
+}

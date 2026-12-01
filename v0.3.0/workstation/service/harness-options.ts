@@ -2,11 +2,31 @@ import { HttpError, record } from './http.ts';
 
 export type ModelRef = { id: string; provider?: string };
 export type Picks = { model?: ModelRef; effort?: string };
-export type CatalogModel = ModelRef & { name: string; resolvedModel?: string; efforts?: string[] };
+/** providerName: what the provider reads as on a page (providerLabel), set only where it differs from the provider. */
+export type CatalogModel = ModelRef & { name: string; providerName?: string; resolvedModel?: string; efforts?: string[] };
 export type Catalog = { models: CatalogModel[]; defaultModel?: ModelRef };
 export type RuntimeOptions = Picks & { busy?: boolean; efforts?: string[] };
 export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** The Pi provider key of a connection added in 设置 → Harness (model-connections.ts): internal, never shown. */
+export const managedPiProvider = /^polyforge-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/**
+ * The name a managed connection's provider key reads as: the connection's name in 设置 (names: key → name), or
+ * 第三方网关 when that name cannot be read. Pi's own providers (fixture, openai, …) read as they are: undefined.
+ */
+export function providerLabel(provider: string | undefined, names: ReadonlyMap<string, string>): string | undefined {
+  return provider && managedPiProvider.test(provider) ? names.get(provider) || '第三方网关' : undefined;
+}
+
+/** The catalog with each managed connection's models carrying their connection's name (providerName). */
+export function nameProviders<T extends { models: (ModelRef & { providerName?: string })[] }>(catalog: T | null,
+  names: ReadonlyMap<string, string>): T | null {
+  return catalog && { ...catalog, models: catalog.models.map(row => {
+    const providerName = providerLabel(row.provider, names);
+    return providerName ? { ...row, providerName } : row;
+  }) } as T;
+}
 
 export function label(value: unknown): string | undefined {
   return typeof value === 'string' && value.length <= 256 && value.trim() && !/[\u0000-\u001f\u007f]/.test(value) ? value : undefined;

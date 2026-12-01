@@ -123,7 +123,7 @@ export class KiriDeployments {
     this.root = join(userData, 'kiri-deployment');
     this.active = join(this.root, 'deployment.json');
     this.pending = join(this.root, 'pending.json');
-    this.recoveryMessage = `本地工作站的更新结果无法确认。已保留卷和恢复记录，请检查 ${this.root} 后再启动。`;
+    this.recoveryMessage = `本机更新结果无法确认，数据和恢复记录已保留，请检查 ${this.root} 后再启动。`;
     try {
       for (const name of ['update.mjs', 'switch.mjs']) file(join(resources, name));
       this.config = updateConfig(JSON.parse(readSmall(join(resources, 'update-config.json')).toString('utf8')));

@@ -53,15 +53,15 @@ export function SettingsTiers({ props }: { props: SettingsViewProps }) {
   }
 
   return <>
-    <PageHead title="能力档" description="工作站 Host 的工单步骤模型目录，候选按配置顺序排列。" />
+    <PageHead title="能力档" description="工单步骤可用的模型档位，候选按顺序尝试。" />
     <div className="pf-settings-split pf-settings-tiers">
       <nav aria-label="能力档列表">
-        <SectionHead title="Host 档位" actions={<Button icon={<Icon name="plus" />} disabled={!editable || action.pending} onClick={() => open('tier')}>新增档位</Button>} />
+        <SectionHead title="档位" actions={<Button icon={<Icon name="plus" />} disabled={!editable || action.pending} onClick={() => open('tier')}>新增档位</Button>} />
         {tiers?.map(tier => <button type="button" className="pf-settings-list-row" aria-pressed={tier.id === selected?.id} key={tier.id}
           onClick={() => { select(tier.id); action.clearError(); }}>
           <span className="pf-settings-grow">{tier.name}</span><small>{tier.candidates ? `${tier.candidates.length} 个候选` : '未知'}</small>
         </button>)}
-        {!tiers?.length && <Empty>{props.issues?.tiers ?? (tiers ? '当前工作站没有能力档。' : '能力档尚未接入。')}</Empty>}
+        {!tiers?.length && <Empty>{props.issues?.tiers ?? (tiers ? '暂无能力档' : '能力档暂未接入')}</Empty>}
       </nav>
       <section className="pf-settings-detail" aria-label="能力档详情">
         {selected ? <>
@@ -71,26 +71,26 @@ export function SettingsTiers({ props }: { props: SettingsViewProps }) {
           {candidates?.length ? <CandidateList candidates={candidates} editable={editable} pending={action.pending} hintId={hintId}
             onMove={move} onRemove={index => save(selected.id, candidates.filter((_, i) => i !== index), `已删除 ${candidates[index]}`)} /> :
             <Empty>{candidates ? '暂无候选模型。' : '候选模型未加载。'}</Empty>}
-          {editable && <p id={hintId} className="pf-settings-sr">拖动抓手调整顺序。聚焦抓手后，按上、下方向键移动一位，按 Home 或 End 移到首位或末位。顺序自动保存。</p>}
+          {editable && <p id={hintId} className="pf-settings-sr">拖动抓手或用上下方向键调整顺序，Home、End 移到首末位，自动保存。</p>}
           <p className="pf-settings-sr" role="status" aria-atomic="true">{announcement}</p>
         </> : <Empty>选择档位查看候选顺序。</Empty>}
-        {!editable && tiers && <p className="pf-settings-muted">当前档位目录为只读。工作站操作员可通过 <code>pf config set step_tiers.&lt;tier&gt; … --host</code> 修改。</p>}
+        {!editable && tiers && <p className="pf-settings-muted">档位只读，可在主机运行 <code>pf config set step_tiers.&lt;tier&gt; … --host</code> 修改。</p>}
       </section>
     </div>
     <footer className="pf-settings-page-footer">
       <details className="pf-settings-help">
         <summary>一张工单怎么用</summary>
-        <p>同一张工单的构建可以选 <code>strong</code>，审查可以选 <code>judge</code>。步骤从所选档位的首选模型开始，遇到可回退的故障时试下一项。</p>
-        <p>LLM 按工单步骤推荐档位，当前由会话用 <code>pf override --tier</code> 应用。步骤覆盖选择 <code>default</code> 时沿用基础配置。</p>
+        <p>例如构建用 <code>strong</code>、审查用 <code>judge</code>；步骤从首选模型开始，遇可回退故障时换下一项。</p>
+        <p>会话用 <code>pf override --tier</code> 为步骤指定档位；选 <code>default</code> 则沿用基础配置。</p>
       </details>
     </footer>
     {adding === 'tier' && <AddDialog title="新增档位" label="档位名称" placeholder="例如 fast-review" maxLength={40} pending={action.pending}
-      error={action.error} onClose={() => open()} check={tier => !tierPattern.test(tier) ? '请使用小写字母开头的小写字母、数字或连字符，最多 40 字符。' :
+      error={action.error} onClose={() => open()} check={tier => !tierPattern.test(tier) ? '仅限小写字母、数字和连字符，以字母开头，最多 40 位。' :
         tiers?.some(row => row.id === tier) ? '此档位已存在。' : undefined} onAdd={tier => save(tier, [], `已新增档位 ${tier}`)} />}
     {adding === 'candidate' && selected && candidates && <AddDialog title="新增候选" label="候选模型" placeholder="例如 pi:provider/model:high"
       maxLength={256} pending={action.pending} error={action.error} onClose={() => open()}
-      check={candidate => !candidatePattern.test(candidate) ? '填写 Harness:模型，必要时在末尾加 :Effort，例如 pi:provider/model:high。' :
-        candidates.includes(candidate) ? '这个模型候选已存在。' : undefined}
+      check={candidate => !candidatePattern.test(candidate) ? '格式为 Harness:模型[:Effort]，如 pi:provider/model:high。' :
+        candidates.includes(candidate) ? '此候选已存在。' : undefined}
       onAdd={candidate => save(selected.id, [...candidates, candidate], `已新增候选 ${candidate}`)} />}
   </>;
 }

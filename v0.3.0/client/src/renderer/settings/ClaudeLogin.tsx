@@ -143,7 +143,7 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
       if (alive.current) accept(status);
       else if (status.state === 'running') void transport.updateClaudeLogin({ action: 'cancel', id: status.id }).catch(() => {});
     } catch (error) {
-      if (alive.current) setCommandError(action.action === 'input' ? '无法确认输入是否已送达。请查看登录状态。' : errorText(error));
+      if (alive.current) setCommandError(action.action === 'input' ? '无法确认输入是否送达，请刷新状态。' : errorText(error));
     } finally {
       busy.current = false;
       if (alive.current) setPending(false);
@@ -159,7 +159,7 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
     if (value) void command({ action: 'input', id: runningId, input: value });
   }
 
-  const status = !enabled ? '尚未接入' : accountError ? '无法读取' : !account ? '正在读取…' :
+  const status = !enabled ? '暂未接入' : accountError ? '无法读取' : !account ? '正在读取…' :
     !account.available ? '不可用' : account.loggedIn === true ? '已登录' : account.loggedIn === false ? '未登录' : '状态未知';
 
   const canInput = !submitted && output.split(/\s+/).some(part => officialApproval(part));
@@ -180,17 +180,17 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
           onClick={() => void command({ action: 'start' })}>{account?.loggedIn ? '重新登录' : '开始登录'}</Button>
       </div>
     </div>
-    {!enabled && <Empty>当前客户端入口未接入工作站的 Claude 登录服务。</Empty>}
+    {!enabled && <Empty>当前入口暂未接入 Claude 登录</Empty>}
     {account?.reason && <Empty>{account.reason}</Empty>}
     {progress && <p className="pf-settings-muted" role="status">{progress}</p>}
     {accountError && <p className="pf-settings-error" role="alert">{accountError}</p>}
     {commandError && <p className="pf-settings-error" role="alert">{commandError}</p>}
-    {pollError && <p className="pf-settings-error" role="status">暂时无法读取登录进度，正在重试。</p>}
+    {pollError && <p className="pf-settings-error" role="status">无法读取登录进度，正在重试。</p>}
     {output && <pre className="pf-settings-terminal" aria-label="Claude CLI 输出">{terminalLinks(output)}</pre>}
     {runningId && <form className="pf-settings-claude-form" onSubmit={submit}>
       {canInput && <>
         <label htmlFor={inputId}>一次性授权输入</label>
-        <p className="pf-settings-muted">打开官方授权链接后，按 CLI 提示操作。仅当 CLI 要求输入时提交。</p>
+        <p className="pf-settings-muted">按 CLI 提示完成授权，仅在要求输入时提交。</p>
       </>}
       <div className="pf-settings-actions">
         {canInput && <>

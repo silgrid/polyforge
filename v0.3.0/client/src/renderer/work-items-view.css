@@ -57,13 +57,14 @@
 .work-notice button { flex: none; }
 .work-page-head h1 { font-size: 21px; font-weight: 700; line-height: 27px; }
 .work-page-head p { margin-top: 4px; color: var(--muted); font-size: 12px; }
-.work-columns { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.3fr); align-items: start; gap: 14px; }
+.work-columns { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.3fr); align-items: start; gap: 16px 14px; }
 .work-list-pane, .work-detail { display: grid; gap: 16px; min-width: 0; }
-.work-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 6px; }
-/* Search fills the row; the scope dropdown sits at its end (index.html work toolbar: 7px gap). */
-.work-filters { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.work-filters .work-search { flex: 1; }
-.work-filters .scope-picker { flex: none; max-width: 60%; flex-wrap: nowrap; }
+/* The filter row heads the list column only, so the detail column's top is level with it (design work.js:141): the
+   scope dropdown at its content width and search in the rest share the first row, the status segments take the next
+   (design .memory-toolbar grid with .tabs on 1 / -1; the design client's 6px toolbar gap). */
+.work-toolbar { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr); align-items: center; gap: 6px; min-width: 0; }
+.work-toolbar > .scope-picker { max-width: 100%; flex-wrap: nowrap; }
+.work-toolbar > .work-status-filters { grid-column: 1 / -1; }
 .work-unavailable-scope { margin-bottom: 10px; }
 .work-search {
   min-height: 30px;
@@ -193,7 +194,7 @@
   .work-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
   .work-content .work-link { min-height: 40px; }
   .work-page-head { margin-bottom: 8px; }
-  .work-list-pane, .work-detail { gap: 6px; }
+  .work-columns, .work-list-pane, .work-detail { row-gap: 6px; }
   .work-search, .work-segments button, .work-page-head .work-create-open { min-height: 44px; }
   .work-status-filters button { padding-inline: 6px; }
   .work-row { gap: 6px; min-height: 48px; }

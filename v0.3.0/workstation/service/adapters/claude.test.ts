@@ -170,7 +170,8 @@ test('one stream-json process per live session, with native history loaded by --
     { type: 'snapshot', blocks: {} },
     { type: 'delta', index: 2, text: '你好，' },
     { type: 'delta', index: 2, text: 'echo 密语\nblue' },
-    { type: 'message', message: { role: 'assistant', text: '你好，echo 密语\nblue' } },
+    // A reply carries the model that wrote it.
+    { type: 'message', message: { role: 'assistant', text: '你好，echo 密语\nblue', model: 'fixture-model', provider: 'claude' } },
     { type: 'settled', aborted: false },
   ]);
   const from = fresh.events.length;
@@ -186,7 +187,7 @@ test('one stream-json process per live session, with native history loaded by --
   ]);
   assert.deepEqual(resume.events.map(event => untimed(agentEvent(event, h.id))).filter(event => event?.type === 'message'), [
     { type: 'message', message: { role: 'user', text: 'recall' } },
-    { type: 'message', message: { role: 'assistant', text: '你好，remembered 密语\nblue' } },
+    { type: 'message', message: { role: 'assistant', text: '你好，remembered 密语\nblue', model: 'fixture-model', provider: 'claude' } },
   ]);
   await resume.close();
   const records = await h.records();
@@ -430,20 +431,130 @@ test('projects call arguments, applied edits, sub-agents and context usage from 
   // A background agent outlives its call's launch receipt and reports its own end.
   assert.deepEqual(updates('toolu_bg').map(agent => agent.status), ['running', 'running', 'running', 'failed']);
   assert.deepEqual(updates('toolu_bg').at(-1), {
-    status: 'failed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'error' }], result: 'Tests failed.',
+    status: 'failed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'error' }], result: 'Tests failed.', background: true,
   });
+  assert.ok(updates('toolu_bg').every(agent => agent.background === true));
+  assert.ok(updates('toolu_agent').every(agent => agent.background === undefined));
   const order = s.events.map(event => `${event.type}:${event.toolCallId ?? ''}`);
   assert.ok(order.lastIndexOf('subagent_update:toolu_agent') < order.indexOf('tool_execution_end:toolu_agent'));
   assert.ok(order.indexOf('tool_execution_end:toolu_bg') < order.lastIndexOf('subagent_update:toolu_bg'));
 
   // The context holds the latest top-level request; a sub-agent's own requests do not count.
-  assert.deepEqual(s.events.filter(event => event.type === 'context_usage'), [{ type: 'context_usage', usedTokens: 1550, contextWindow: 200000 }]);
+  // This result reports no token totals, and a CLI without a reported version is not asked for its breakdown.
+  assert.deepEqual(s.events.filter(event => event.type === 'context_usage'), [
+    { type: 'context_usage', usedTokens: 1550, contextWindow: 200000, stats: { model: 'fixture-model' } },
+  ]);
   assert.ok(order.indexOf('context_usage:') < order.indexOf('agent_settled:'));
   const projected = s.events.map(event => agentEvent(event, 'session')).filter(event => event?.type === 'tool' && event.phase === 'agent');
   assert.equal(projected.length, 8);
   assert.equal(agentEvent(s.events.find(event => event.type === 'context_usage'), 'session')?.type, 'usage');
   await s.close();
 });
+
+test('a background Bash or Monitor is reported as background work while it runs; a foreground Bash is not', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background shell');
+  await s.event('agent_settled');
+  const tasks = () => s.events.filter(event => event.type === 'background_task')
+    .map(({ taskId, kind, label, status, toolCallId, startedAt }) => ({ taskId, kind, label, status, toolCallId, started: typeof startedAt === 'number' }));
+  assert.deepEqual(tasks(), [
+    { taskId: 'shell-build', kind: 'bash', label: 'npm run build', status: 'running', toolCallId: 'toolu_bg_bash', started: true },
+    { taskId: 'shell-monitor', kind: 'monitor', label: '盯构建日志', status: 'running', toolCallId: 'toolu_monitor', started: true },
+    { taskId: 'shell-build', kind: 'bash', label: 'npm run build', status: 'completed', toolCallId: 'toolu_bg_bash', started: true },
+  ]);
+  // The Monitor outlives the turn; its end comes with a later one.
+  const from = s.events.length;
+  await s.runtime.prompt('background shell done');
+  await s.event('agent_settled', from);
+  assert.deepEqual(tasks().at(-1), { taskId: 'shell-monitor', kind: 'monitor', label: '盯构建日志', status: 'stopped', toolCallId: 'toolu_monitor', started: true });
+  assert.equal(agentEvent(s.events.findLast(event => event.type === 'background_task'), 'session')?.type, 'background');
+  await s.close();
+});
+
+async function usageSession(t: TestContext, mode = '') {
+  const previous = process.env.PF_STATION_CLAUDE_FIXTURE_USAGE;
+  process.env.PF_STATION_CLAUDE_FIXTURE_USAGE = mode;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PF_STATION_CLAUDE_FIXTURE_USAGE;
+    else process.env.PF_STATION_CLAUDE_FIXTURE_USAGE = previous;
+  });
+  const h = await environment(t);
+  const s = await h.launch();
+  const usage = () => s.events.filter(event => event.type === 'context_usage');
+  // Waits for the report count to reach `count` (the breakdown arrives after the result's own report).
+  const reports = async (count: number, wait = 3000) => {
+    const deadline = Date.now() + wait;
+    while (usage().length < count && Date.now() < deadline) await pause(5);
+    assert.equal(usage().length, count, JSON.stringify(usage()));
+    return usage();
+  };
+  return { h, s, reports };
+}
+
+const fixtureCategories = [
+  { id: 'system_prompt', name: 'System prompt', tokens: 7105, kind: 'used' },
+  { id: 'system_tools', name: 'System tools', tokens: 11317, kind: 'used' },
+  { id: 'system_tools_deferred', name: 'System tools (deferred)', tokens: 11946, kind: 'deferred' },
+  { id: 'memory_files', name: 'Memory files', tokens: 1793, kind: 'used' },
+  { id: 'free_space', name: 'Free space', tokens: 177823, kind: 'free' },
+];
+const fixtureTotals = (turns: number) => ({ input: 100 * turns, output: 50 * turns, cacheRead: 3000 * turns, cacheWrite: 2000 * turns, cost: 0.00945 * turns });
+
+test('each result reports session totals, then the summary breakdown and auto-compaction threshold', testOptions, async t => {
+  const { h, s, reports } = await usageSession(t);
+  // An init without claude_code_version (an unverified CLI) is never asked for its breakdown.
+  await s.runtime.prompt('hello');
+  await s.event('agent_settled');
+  let from = s.events.length;
+  await s.runtime.prompt('usage stats');
+  await s.event('agent_settled', from);
+  const [settled, breakdown] = await reports(2);
+  // The result's own report comes before the turn settles; the breakdown follows it.
+  const order = s.events.slice(from).map(event => event.type);
+  assert.ok(order.indexOf('context_usage') < order.indexOf('agent_settled'));
+  // The real output count (message_delta) replaces the assistant frame's placeholder: 100 + 2000 + 3000 + 50.
+  assert.deepEqual(settled, { type: 'context_usage', usedTokens: 5150, contextWindow: 200000,
+    stats: { model: 'fixture-model', totals: fixtureTotals(1) } });
+  assert.deepEqual(breakdown, { type: 'context_usage', usedTokens: 5150, contextWindow: 200000,
+    stats: { model: 'fixture-model', autoCompact: 167000, categories: fixtureCategories, totals: fixtureTotals(1) } });
+  assert.doesNotMatch(JSON.stringify(s.events), /fixture-home|promptBorder/);
+  const asked = turns(await h.records()).filter(frame => frame.type === 'control_request');
+  assert.deepEqual(asked.map(frame => frame.request), [{ subtype: 'get_context_usage', detail: 'summary' }]);
+
+  // Totals are the CLI's running totals: the latest report replaces the last, never adds to it. Until the new
+  // breakdown arrives the last one stands.
+  from = s.events.length;
+  await s.runtime.prompt('usage stats');
+  await s.event('agent_settled', from);
+  const second = await reports(4);
+  for (const report of second.slice(2)) {
+    assert.deepEqual(report.stats, { model: 'fixture-model', autoCompact: 167000, categories: fixtureCategories, totals: fixtureTotals(2) });
+  }
+  // An errored result without totals keeps the last ones.
+  from = s.events.length;
+  await s.runtime.prompt('error');
+  await s.event('agent_settled', from);
+  const third = await reports(6);
+  assert.deepEqual(third.slice(4).map(report => report.stats.totals), [fixtureTotals(2), fixtureTotals(2)]);
+  await s.close();
+});
+
+for (const mode of ['error', 'silent']) {
+  test(`a breakdown request that ${mode === 'error' ? 'is refused' : 'gets no answer'} only leaves the breakdown out`, { timeout: 15_000 }, async t => {
+    const { s, reports } = await usageSession(t, mode);
+    await s.runtime.prompt('usage stats');
+    assert.deepEqual(await s.event('agent_settled'), { type: 'agent_settled', aborted: false });
+    assert.equal(s.events.some(event => event.type === 'prompt_error'), false);
+    // The request times out after five seconds.
+    const [first, second] = await reports(2, 7000);
+    assert.deepEqual(first, second);
+    assert.deepEqual(second.stats, { model: 'fixture-model', totals: fixtureTotals(1) });
+    const from = s.events.length;
+    await s.runtime.prompt('hello');
+    assert.deepEqual(await s.event('agent_settled', from), { type: 'agent_settled', aborted: false });
+    await s.close();
+  });
+}
 
 test('host approval writes a scoped native decision only after an explicit answer', testOptions, async t => {
   const h = await environment(t);

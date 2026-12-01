@@ -16,7 +16,7 @@ export type SettingsOnboardingProps = {
 };
 
 const steps = [
-  { id: 'workstation', icon: 'computer', title: '连接工作站', hint: '在本机或远端运行 Agent，凭据留在所选工作站。', action: '添加或切换工作站' },
+  { id: 'workstation', icon: 'computer', title: '连接主机', hint: '在本机或远程主机运行 Agent，凭据留在所选主机。', action: '添加或切换主机' },
   { id: 'connection', icon: 'key', title: '连接账号或 API', hint: '为 Pi 或 Claude Code 准备一个可用的连接。', action: '管理连接' },
   { id: 'session', icon: 'spark', title: '打开第一个会话', hint: '选择项目、Agent 和模型，检查能否开始对话。', action: '新建会话' },
 ] as const;
@@ -30,7 +30,7 @@ function OnboardingDialog({ onClose, progress, onOpenWorkstation, onManageConnec
   const actions: Record<Step, (() => void) | undefined> = { workstation: onOpenWorkstation, connection: onManageConnections, session: onNewSession };
   return <Dialog title="首次使用" onClose={onClose} footer={<Button kind="primary" onClick={onClose}>完成</Button>}>
     <div className="pf-settings-onboarding-body">
-      <p className="pf-settings-muted">按顺序完成三项设置，就可以开始工作。</p>
+      <p className="pf-settings-muted">按顺序完成三项设置即可开始。</p>
       <ol className="pf-settings-onboarding-steps">
         {steps.map(({ id, icon, title, hint, action }, index) => {
           const run = actions[id];

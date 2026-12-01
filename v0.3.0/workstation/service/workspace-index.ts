@@ -14,6 +14,8 @@ export type CellState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pendin
 export type CellRef = { profile: string; state: CellState; configHash: string | null; unreadable?: true };
 export type WorkspaceIndex = {
   root: string;
+  /** Where the root lives on the machine that runs the workstation (PF_STATION_WORKSPACE_HOST); null when unknown. */
+  hostRoot: string | null;
   workspaces: Workspace[];
   /** pf mappings whose directory the workstation has not registered. */
   unregistered: (Binding & { path: string })[];
@@ -21,6 +23,16 @@ export type WorkspaceIndex = {
   /** Set when pf could not be read; bindings are then empty. */
   unavailable?: string;
 };
+/**
+ * A first-level folder of the root the add dialog offers (GET /api/workspaces/folders): `readonly` the workstation
+ * cannot write it, `contains` a workspace or pf mapping lies below it. Hidden and registered folders are not listed.
+ */
+export type WorkspaceFolder = { name: string; state: 'free' | 'readonly' | 'contains' };
+export type WorkspaceFolders = { folders: WorkspaceFolder[]; truncated: boolean };
+/** POST /api/workspaces: a first-level folder of the root, made first when `create`, with the Cell projects to map. */
+export type WorkspaceAddRequest = { name: string; create: boolean; bindings: Binding[] };
+/** A binding the add could not write (pf's own text); the workspace stays registered. */
+export type BindingError = { profile: string; error: string; code?: string };
 /** One (workspace, Cell, project) scope a data view reads. */
 export type Pair = { workspace: string; profile: string; project: string };
 /** One `pf init` of a workspace: `notesFile` is the notes file pf chose (AGENTS.md, else CLAUDE.md); `error` is pf's own text. */

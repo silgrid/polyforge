@@ -34,21 +34,21 @@ const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 const requestId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 const identityUnavailable = '无法核实团队消息账号。';
-const contactsUnavailable = '当前无法读取团队联系人。';
-const conversationsUnavailable = '当前无法读取团队会话。';
-const historyUnavailable = '当前无法读取会话正文。';
-const projectsUnavailable = '当前无法读取项目成员。';
-const readUnavailable = '当前无法标记团队会话已读。';
-const sendUnknown = '无法确认消息是否已发送。请先检查会话记录。';
+const contactsUnavailable = '无法读取团队联系人。';
+const conversationsUnavailable = '无法读取团队会话。';
+const historyUnavailable = '无法读取会话正文。';
+const projectsUnavailable = '无法读取项目成员。';
+const readUnavailable = '无法标记会话已读。';
+const sendUnknown = '无法确认消息是否已发送，请刷新核对。';
 const conversationMissing = '未找到当前账号的团队会话。';
 const groupGone = '此群聊已删除或你已不在群内。';
 // Transition: an AIHub without polyforge#288 has no POST /api/v1/conversations; pf reports its router's untyped 405
 // (or a proxy's untyped 404) as HTTP-405 (HTTP-404), exit 1. Delete condition: once the PUBLIC AIHub deploys a
 // version that includes polyforge#288/#290.
-const groupsUnsupported = '此 Cell 连接的 AIHub 版本过旧，暂不支持群聊。';
+const groupsUnsupported = 'AIHub 版本过旧，暂不支持群聊。';
 const hubWithoutGroups = /^HTTP-40[45]$/;
-const createUnknown = '无法确认群聊是否已创建。请先刷新团队消息核对。';
-const deleteUnknown = '无法确认群聊是否已删除。请先刷新团队消息核对。';
+const createUnknown = '无法确认群聊是否已创建，请刷新核对。';
+const deleteUnknown = '无法确认群聊是否已删除，请刷新核对。';
 
 type Contact = { id: string; name: string };
 type Preview = { text: string; createdAt: string; mine: boolean };
@@ -182,7 +182,7 @@ function validSend(input: Data): SendInput {
   const { to, conversation, text } = input;
   if (Object.keys(input).length !== 2 || !messageText(text) ||
       (to !== undefined ? !token(to, userId) : !token(conversation, conversationId))) {
-    throw new HttpError(400, '请提供有效的联系人 ID 或群聊 ID，以及非空正文（最多 4096 字节）。');
+    throw new HttpError(400, '收件人或正文无效（正文最多 4096 字节）。');
   }
   return to !== undefined ? { to: to as string, text } : { conversation: conversation as string, text };
 }
@@ -200,7 +200,7 @@ function validGroup(input: Data): { name: string; members: string[] } {
   if (Object.keys(input).length !== 2 || typeof name !== 'string' || !name.trim() || !bounded(name.trim(), groupNameBytes) ||
       controls.test(name) || !Array.isArray(members) || members.length < 1 || members.length >= groupMaxMembers ||
       !members.every(member => token(member, userId)) || new Set(members).size !== members.length) {
-    throw new HttpError(400, `请提供群名（最多 ${groupNameBytes} 字节）和 1–${groupMaxMembers - 1} 位不重复的成员。`);
+    throw new HttpError(400, `群名最多 ${groupNameBytes} 字节，成员需 1–${groupMaxMembers - 1} 位且不重复。`);
   }
   return { name: name.trim(), members: members as string[] };
 }
@@ -416,7 +416,7 @@ function createTeamCell(pf: string, profile: string) {
           verify();
           existing = conversations?.find(c => c.kind === 'direct' && c.peer === input.to);
           if (!existing && !contacts?.some(contact => contact.id === input.to)) {
-            if (!contacts || !conversations) throw new HttpError(503, '当前无法核实团队消息收件人。');
+            if (!contacts || !conversations) throw new HttpError(503, '无法核实收件人。');
             throw new HttpError(403, '只能向联系人或已有私聊的对方发送消息。');
           }
           // Go's string flags take the next argv entry literally.
@@ -527,11 +527,11 @@ export function createTeamMessagesRoute(pf: string, scope: WorkspaceScope): Rout
     const query = url.searchParams;
     for (const key of query.keys()) {
       if ((key !== 'profile' && key !== 'workspace') || query.getAll(key).length !== 1) {
-        throw new HttpError(400, '团队消息接口只接受 profile 与 workspace 查询参数。');
+        throw new HttpError(400, '查询参数无效。');
       }
     }
     const profile = query.get('profile');
-    if (!isProfile(profile)) throw new HttpError(400, '请指定有效的 Cell。');
+    if (!isProfile(profile)) throw new HttpError(400, '请指定有效的 AIHub。');
     const workspace = workspaceParam(query.get('workspace'));
     if (id !== undefined && !token(id, conversationId)) throw new HttpError(400, '团队会话 ID 无效。');
 

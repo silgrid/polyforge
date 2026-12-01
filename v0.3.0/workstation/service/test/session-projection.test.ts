@@ -1,6 +1,6 @@
 // carries: v0.3.0/workstation/service/host.ts v0.3.0/workstation/service/store.ts v0.3.0/workstation/service/tool-projection.ts v0.3.0/client/src/shared/wire.ts
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -46,7 +46,7 @@ async function session(t: TestContext) {
     const page = store.history(id, 50);
     return page.messages.map((row, index) => message(row) ?? historyTool(row, page.entryIds[index]));
   };
-  return { id, state, store, host, events, history, emit: starts[0].onEvent, stateDir: starts[0].stateDir };
+  return { id, state, store, host, events, history, emit: starts[0].onEvent, exit: starts[0].onExit, stateDir: starts[0].stateDir };
 }
 
 test('tool rows keep bounded arguments and only an applied patch', async t => {
@@ -101,9 +101,12 @@ test('a sub-agent that outlives its call saves its final state once', async t =>
   emit({ type: 'subagent_update', ...agent, agent: snapshot('completed', 'Tests passed.') });
   emit({ type: 'subagent_update', ...agent, agent: snapshot('completed', 'Repeated.') });
   assert.equal(updates().length, 3);
+  // The sub-agent started with its call.
+  const startedAt = events.find(event => event.type === 'tool_execution_start')!.startedAt;
+  assert.equal(typeof startedAt, 'number');
   assert.deepEqual(agentEvent(updates()[1], 'session'), {
     type: 'tool', toolCallId: 'agent', toolName: 'Agent', toolKey: updates()[1].toolKey, phase: 'agent',
-    agent: { status: 'completed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'running' }], result: 'Tests passed.' },
+    agent: { status: 'completed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'running' }], result: 'Tests passed.', startedAt },
   });
 
   // The call's start, end and final rows all resolve to its final state.
@@ -148,4 +151,118 @@ test('message time, queue previews and context usage reach history, events, leas
   assert.deepEqual(replayed, [{ type: 'context_usage', usedTokens: 1550, contextWindow: 200000 }]);
   const restarted = new SessionStore(state);
   assert.deepEqual(restarted.sessions.get(id)?.contextUsage, { usedTokens: 1550, contextWindow: 200000 });
+});
+
+test('usage statistics replace the last report whole and keep their own meta.json key', async t => {
+  const { id, state, host, events, emit } = await session(t);
+  const meta = async () => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
+  const stats = {
+    model: 'claude-sonnet-4-5', autoCompact: 167000,
+    categories: [{ id: 'system_prompt', name: 'System prompt', tokens: 7105, kind: 'used' }, { id: 'broken', name: 'Broken', tokens: -1, kind: 'used' }],
+    totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 },
+  };
+  const kept = { ...stats, categories: [stats.categories[0]] };
+  emit({ type: 'context_usage', usedTokens: 5150, contextWindow: 200000, stats });
+  assert.deepEqual(events.at(-1), { type: 'context_usage', usedTokens: 5150, contextWindow: 200000, stats: kept });
+  assert.deepEqual(agentEvent(events.at(-1), id), { type: 'usage', usage: { usedTokens: 5150, contextWindow: 200000, stats: kept } });
+  // contextUsage keeps the shape an older service checks field by field.
+  const saved = await meta();
+  assert.deepEqual([saved.contextUsage, saved.usageStats], [{ usedTokens: 5150, contextWindow: 200000 }, kept]);
+  emit({ type: 'agent_settled' });
+  assert.deepEqual(host.status(), { running: false, awaitingInput: false, interrupted: false,
+    contextUsage: { usedTokens: 5150, contextWindow: 200000 }, usageStats: kept });
+  const replayed: Event[] = [];
+  host.subscribe(event => replayed.push(event));
+  assert.deepEqual(replayed, [{ type: 'context_usage', usedTokens: 5150, contextWindow: 200000, stats: kept }]);
+  assert.deepEqual(new SessionStore(state).sessions.get(id)?.usageStats, kept);
+
+  // Statistics alone are a report too; a report without them clears the last ones.
+  emit({ type: 'context_usage', stats: { totals: kept.totals } });
+  assert.deepEqual(events.at(-1), { type: 'context_usage', stats: { totals: kept.totals } });
+  assert.deepEqual(host.status().usageStats, { totals: kept.totals });
+  assert.equal(host.status().contextUsage, undefined);
+  emit({ type: 'context_usage', usedTokens: 6000 });
+  assert.equal(Object.hasOwn(await meta(), 'usageStats'), false);
+  assert.equal(host.status().usageStats, undefined);
+});
+
+test('meta.json without statistics, or with parts this version does not accept, still loads', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-usage-meta-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new SessionStore(root);
+  const rewrite = async (id: string, extra: Event) => {
+    const file = join(root, 'sessions', id, 'meta.json');
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), ...extra }));
+  };
+  const legacy = store.create('pi', root).id;
+  const garbage = store.create('claude', root).id;
+  const partial = store.create('claude', root).id;
+  await rewrite(legacy, { contextUsage: { usedTokens: 10, contextWindow: 100 } });
+  await rewrite(garbage, { usageStats: 'garbage' });
+  await rewrite(partial, { usageStats: { model: 'm', autoCompact: 0, categories: 'rows', totals: { input: -1, output: 0, cacheRead: 0, cacheWrite: 0 } } });
+  const loaded = new SessionStore(root).sessions;
+  assert.deepEqual(loaded.get(legacy)?.contextUsage, { usedTokens: 10, contextWindow: 100 });
+  assert.equal(loaded.get(legacy)?.usageStats, undefined);
+  assert.equal(Object.hasOwn(loaded.get(garbage)!, 'usageStats'), false);
+  assert.deepEqual(loaded.get(partial)?.usageStats, { model: 'm' });
+});
+
+test('each reply keeps the model that wrote it, across a mid-session switch and a restart', async t => {
+  const { id, state, history, emit } = await session(t);
+  const reply = (text: string, model?: unknown, provider?: unknown) =>
+    emit({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], model, provider } });
+  reply('第一答', 'glm-5.3', 'polyforge-1');
+  reply('换模型之后', 'claude-sonnet-4-5-20250929', 'claude');
+  reply('自造的', '<synthetic>', 'claude');
+  reply('名字过长', 'x'.repeat(129));
+  emit({ type: 'message_end', message: { role: 'user', content: '用户没有模型', model: 'glm-5.3' } });
+  const models = () => history().map(row => row && 'text' in row ? [row.text, row.model, row.provider] : row);
+  const expected = [
+    ['hold', undefined, undefined],
+    ['第一答', 'glm-5.3', 'polyforge-1'],
+    ['换模型之后', 'claude-sonnet-4-5-20250929', 'claude'],
+    ['自造的', undefined, 'claude'],
+    ['名字过长', undefined, undefined],
+    ['用户没有模型', undefined, undefined],
+  ];
+  assert.deepEqual(models(), expected);
+  const page = new SessionStore(state).history(id, 50);
+  assert.deepEqual(page.messages.map(row => message(row)).map(row => row && [row.text, row.model, row.provider]), expected);
+});
+
+test('a watch that joins later gets the running sub-agents and background work, which leave as they end', async t => {
+  const { host, events, emit, exit } = await session(t);
+  emit({ type: 'tool_execution_start', toolCallId: 'agent', toolName: 'Agent', args: { description: '后台复核' } });
+  emit({ type: 'subagent_update', toolCallId: 'agent', toolName: 'Agent', agent: { status: 'running', toolCount: 0, tools: [], background: true } });
+  emit({ type: 'tool_execution_start', toolCallId: 'bash', toolName: 'Bash', args: { command: 'npm run build', run_in_background: true } });
+  emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', toolCallId: 'bash', startedAt: 5 });
+  emit({ type: 'background_task', taskId: 'odd', kind: 'shell', label: 'x', status: 'running' });
+  emit({ type: 'background_task', taskId: 'never-ran', kind: 'bash', label: 'x', status: 'completed' });
+  const keys = Object.fromEntries(events.filter(event => event.type === 'tool_execution_start').map(event => [event.toolCallId, event.toolKey]));
+  assert.deepEqual(events.filter(event => event.type === 'background_task'),
+    [{ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt: 5, toolKey: keys.bash }]);
+
+  const watch = () => {
+    const replayed: Event[] = [];
+    const stop = host.subscribe(event => replayed.push(event));
+    stop();
+    return replayed;
+  };
+  const replay = watch();
+  assert.deepEqual(replay.map(event => [event.type, event.toolCallId ?? event.taskId]),
+    [['tool_execution_start', 'agent'], ['subagent_update', 'agent'], ['background_task', 'build']]);
+  assert.deepEqual(replay[0], { type: 'tool_execution_start', toolCallId: 'agent', toolName: 'Agent', toolKey: keys.agent,
+    args: { description: '后台复核' }, startedAt: events.find(event => event.toolCallId === 'agent')!.startedAt });
+  assert.deepEqual(agentEvent(replay[1], 'session'), { type: 'tool', toolCallId: 'agent', toolName: 'Agent', toolKey: keys.agent, phase: 'agent',
+    agent: { status: 'running', toolCount: 0, tools: [], startedAt: replay[0].startedAt, background: true } });
+
+  emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolCallId: 'bash' });
+  assert.deepEqual(events.at(-1), { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolKey: keys.bash });
+  assert.deepEqual(watch().map(event => event.type), ['tool_execution_start', 'subagent_update']);
+
+  // Background work does not outlive its runtime.
+  emit({ type: 'background_task', taskId: 'watch', kind: 'monitor', label: '盯日志', status: 'running' });
+  exit();
+  assert.deepEqual(events.filter(event => event.taskId === 'watch').map(event => event.status), ['running', 'stopped']);
+  assert.deepEqual(watch(), []);
 });

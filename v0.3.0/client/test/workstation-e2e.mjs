@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer as httpServer, request } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -119,7 +119,7 @@ if (verb === 'msg') {
   const conversation = 'conv_fixture1';
   const createdAt = '2026-11-29T12:00:00Z';
   const archive = new URL('./team-messages.jsonl', import.meta.url);
-  const initial = { id: 'msg_fixture1', seq: 1, sender_id: peer, conversation_id: conversation, created_at: createdAt, text: '请确认工作站升级安排。' };
+  const initial = { id: 'msg_fixture1', seq: 1, sender_id: peer, conversation_id: conversation, created_at: createdAt, text: '请确认主机升级安排。' };
   const sent = existsSync(archive) ? readFileSync(archive, 'utf8').trim().split('\\n').map(JSON.parse) : [];
   const mine = profile === 'messages-e2e';
   if (args[0] === 'ack') {
@@ -152,7 +152,7 @@ if (verb === 'recall') {
 }
 if (verb === 'memory') {
   assert.deepEqual(args, ['show', item.id]);
-  out({ ...item, content: '确认工作站健康后再切换。' });
+  out({ ...item, content: '确认主机健康后再切换。' });
 }
 // Work items: fixture-cell runs one work item of polyforge.
 const work = profile === 'fixture-cell';
@@ -172,7 +172,7 @@ if (verb === 'task' && args[0] === 'list') out({ tasks: work ? [task] : [] });
 assert.ok(work, 'work-item calls name fixture-cell: ' + JSON.stringify(process.argv.slice(2)));
 if (verb === 'file' && args[0] === 'show') {
   assert.equal(args[1], row.id);
-  out({ ...row, content: '# 工单正文\\n验证工单详情来自工作站。' });
+  out({ ...row, content: '# 工单正文\\n验证工单详情来自主机。' });
 }
 if (verb === 'task' && args[0] === 'show' && args[1] === task.id) out(task);
 if (verb === 'override' && args.length === 1 && args[0] === row.id) out({ work_item: row.id, posture: 'running', steps: [] });
@@ -243,9 +243,9 @@ function postResponse(page, path, action, click) {
 
 /** `restored` expects the panes the workstation saved for this page instead of the empty first pane. */
 async function login(page, password, { checkRejection = false, restored = false } = {}) {
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '工作站设置' });
-  const field = settings.getByLabel('工作站密码');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '主机设置' });
+  const field = settings.getByLabel('主机密码');
   const connect = () => settings.getByRole('button', { name: '连接', exact: true }).click();
   if (checkRejection) {
     await field.fill(`wrong-${password}`);
@@ -269,14 +269,26 @@ async function send(page, id, prompt) {
   assert.equal((await postResponse(page, `/api/agent/${id}`, 'prompt', click)).status(), 200);
 }
 
-// An idle session has no event stream; its first send opens the authenticated SSE before posting.
+// An idle session is not watched; its first send watches it on the page's one authenticated event stream before posting.
 async function sendOpeningStream(page, id, prompt) {
-  const stream = page.waitForResponse(response => new URL(response.url()).pathname === `/api/agent/${id}/events`);
+  const watched = page.waitForResponse(response => /^\/api\/stream\/[\w-]+\/watch$/.test(new URL(response.url()).pathname) &&
+    response.request().postDataJSON()?.session === id);
   await send(page, id, prompt);
-  const opened = await stream;
+  const opened = await watched;
   assert.equal(opened.status(), 200);
-  assert.match(opened.headers()['content-type'], /^text\/event-stream\b/);
   assert.match((await opened.request().allHeaders()).cookie ?? '', /\bpi_web_session=/);
+}
+
+/** Counts the page's event stream opens and its watches from now on. */
+function countStreams(page) {
+  const counts = { streams: 0, watches: 0 };
+  const count = request => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/stream') counts.streams++;
+    if (/^\/api\/stream\/[\w-]+\/watch$/.test(path)) counts.watches++;
+  };
+  page.on('request', count);
+  return { counts, stop: () => page.off('request', count) };
 }
 
 async function transcript(page, role, text) {
@@ -346,7 +358,7 @@ async function run() {
   try {
     await Promise.all([mkdir(join(project, 'docs'), { recursive: true }), mkdir(claudeConfig, { recursive: true }),
       mkdir(piConfig, { recursive: true })]);
-    await writeFile(join(project, 'docs', 'README.md'), '# 工作站验收\n\n这是会话工作区里的文件。\n');
+    await writeFile(join(project, 'docs', 'README.md'), '# 主机验收\n\n这是会话工作区里的文件。\n');
     const { pi, claude, pf } = await prepareFixtures(root, project);
     const pfCalls = async () => (await readFile(join(root, 'pf-calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
     execFileSync('npm', ['run', 'build:web', '--', '--outDir', web], {
@@ -438,17 +450,22 @@ async function run() {
     assert.deepEqual(Object.fromEntries(harnesses.map(({ id, state }) => [id, state])), { pi: 'ready', claude: 'ready' });
     console.log('PASS workstation detects both existing harnesses without installing');
 
-    // Register the workspace. pf already maps it for the work-item and memory Cells, so adding runs pf init once per mapping Cell.
+    // Register the workspace, an existing first-level folder of the root. pf already maps it for the work-item and
+    // memory Cells, so adding runs pf init once per mapping Cell.
     const sidebar = page.getByRole('complementary', { name: '会话导航', exact: true });
     await sidebar.getByRole('button', { name: '添加工作空间', exact: true }).click();
     const addDialog = page.getByRole('dialog', { name: '添加工作空间', exact: true });
-    await addDialog.getByRole('list', { name: '目录列表' }).getByRole('button', { name: 'project', exact: true }).click();
-    await check(addDialog.getByText(`将添加：${project}`)).toBeVisible();
-    const added = await postResponse(page, '/api/workspaces', null, () => addDialog.getByRole('button', { name: '添加此文件夹', exact: true }).click());
+    await addDialog.getByRole('button', { name: '选择已有文件夹', exact: true }).click();
+    // The service lists the root's own first-level folders; a pf-mapped folder is free to add.
+    await addDialog.getByRole('radiogroup', { name: '已有文件夹' }).getByRole('radio', { name: 'project', exact: true }).check();
+    await check(addDialog.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('project');
+    // Without PF_STATION_WORKSPACE_HOST the host location is the service's own root.
+    await check(addDialog.locator('.workspace-add-location')).toHaveText(`主机位置：${await realpath(workspace)}/project`);
+    const added = await postResponse(page, '/api/workspaces', null, () => addDialog.getByRole('button', { name: '添加', exact: true }).click());
     assert.equal(added.status(), 200);
-    assert.deepEqual(added.request().postDataJSON(), { path: project });
+    assert.deepEqual(added.request().postDataJSON(), { name: 'project', create: false, bindings: [] });
     await check(addDialog.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
-      .toHaveText([/^Cell fixture-cell已初始化，记忆策略未变。$/, /^Cell memory-e2e已初始化，记忆策略未变。$/]);
+      .toHaveText([/^AIHub fixture-cell已初始化，记忆策略未变。$/, /^AIHub memory-e2e已初始化，记忆策略未变。$/]);
     await addDialog.getByRole('button', { name: '完成', exact: true }).click();
     await check(sidebar.getByTitle(project, { exact: true })).toContainText('fixture-cell·polyforge memory-e2e·sandbox');
     assert.deepEqual((await pfCalls()).filter(call => call.argv.includes('init')), [
@@ -460,15 +477,15 @@ async function run() {
 
     // The team-message Cell maps the workspace from its project candidates; the workstation writes it through pf.
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
-    const bindDialog = page.getByRole('dialog', { name: 'Client App 设置', exact: true });
+    const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
     await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: 'Polyforge', exact: true }).click();
     // Workspaces are their own tab beside Cells and Workflow.
     await bindDialog.getByRole('navigation', { name: 'Polyforge 配置', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
     await bindDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
-    const messagesCell = bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'Cell messages-e2e', exact: true });
+    const messagesCell = bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub messages-e2e', exact: true });
     // The Cell's projects read as a list; 编辑项目 opens a dialog that closes on save.
     await messagesCell.getByRole('button', { name: '编辑项目', exact: true }).click();
-    const projectsDialog = page.getByRole('dialog', { name: '编辑项目 · Cell messages-e2e', exact: true });
+    const projectsDialog = page.getByRole('dialog', { name: '编辑项目 · AIHub messages-e2e', exact: true });
     await projectsDialog.getByRole('checkbox', { name: /^sandbox/ }).check();
     const [bound] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding' && response.request().method() === 'PUT'),
@@ -527,7 +544,7 @@ async function run() {
       await page.getByRole('option', { name: '低', exact: true }).click();
       await check(model).toHaveAttribute('title', pi ? /；运行时 fixture \/ pi-standard · Effort 低$/ : /；运行时 fixture-opus · Effort 低$/);
       console.log(`PASS ${exchange.harness} sends with saved Composer selections and shows runtime receipts`);
-      console.log(`PASS ${exchange.harness} first send opens authenticated SSE and shows exact user/assistant text`);
+      console.log(`PASS ${exchange.harness} first send watches on the authenticated page stream and shows exact user/assistant text`);
     }
 
     console.log('PASS permission picker exposes only evidenced profiles and displays the Claude runtime acknowledgement');
@@ -555,7 +572,8 @@ async function run() {
     await check(panes).toHaveCount(2);
     const leftComposer = panes.nth(0).getByRole('textbox', { name: '消息', exact: true });
     const rightComposer = panes.nth(1).getByRole('textbox', { name: '消息', exact: true });
-    // Remounted panes start without a stream; one send in each opens its own SSE.
+    // Remounted panes start without a watch; one send in each watches its session on the page's existing stream.
+    const splitStreams = countStreams(page);
     for (let index = 0; index < exchanges.length; index++) {
       const pane = panes.nth(index);
       await pane.getByRole('textbox', { name: '消息', exact: true }).fill(`分屏 ${index + 1}`);
@@ -565,6 +583,8 @@ async function run() {
       await check(pane.getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
     }
     await check(page.getByText(/实时事件已连接/)).toHaveCount(2);
+    splitStreams.stop();
+    assert.deepEqual(splitStreams.counts, { streams: 0, watches: 2 });
     await leftComposer.fill('左侧草稿');
     await rightComposer.fill('右侧草稿');
     await check(leftComposer).toHaveValue('左侧草稿');
@@ -573,7 +593,7 @@ async function run() {
     await leftComposer.fill('');
     await panes.nth(1).getByRole('button', { name: '关闭窗格', exact: true }).click();
     await check(panes).toHaveCount(1);
-    console.log('PASS split panes keep independent drafts and two authenticated session streams');
+    console.log('PASS split panes keep independent drafts and two session watches on one page stream');
 
     await page.getByRole('button', { name: new RegExp(`^${exchanges[0].prompt} `) }).click();
     await send(page, piId, 'browser-queue');
@@ -651,8 +671,9 @@ async function run() {
     const files = page.getByRole('complementary', { name: '文件', exact: true });
     await files.getByRole('button', { name: 'docs', exact: true }).click();
     await files.getByRole('button', { name: 'README.md', exact: true }).click();
-    const preview = files.getByRole('region', { name: '文件预览', exact: true });
-    await check(preview.locator('pre')).toContainText('这是会话工作区里的文件。');
+    await check(files.getByRole('tab', { name: 'README.md', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const preview = files.locator('.file-view');
+    await check(preview).toContainText('这是会话工作区里的文件。');
     await preview.getByRole('button', { name: '插入草稿', exact: true }).click();
     await check(composer).toHaveValue(/@docs\/README\.md/);
     await composer.fill('');
@@ -669,12 +690,12 @@ async function run() {
     // its memories live in the memory-e2e Cell's project.
     const memoryScope = page.getByRole('group', { name: '数据范围', exact: true });
     await check(memoryScope.getByRole('combobox', { name: '工作空间', exact: true })).toHaveCount(0);
-    await memoryScope.getByRole('combobox', { name: 'Cell · 项目', exact: true }).selectOption({ label: 'memory-e2e · sandbox' });
+    await memoryScope.getByRole('combobox', { name: 'AIHub · 项目', exact: true }).selectOption({ label: 'memory-e2e.sandbox' });
     await page.getByRole('searchbox', { name: '搜索记忆标题或正文' }).fill('部署');
     const memoryList = page.getByRole('region', { name: '记忆列表' });
     await memoryList.getByRole('button', { name: /部署检查表/ }).click();
     const memoryDetail = page.getByRole('region', { name: '记忆详情' });
-    await check(memoryDetail.getByText('确认工作站健康后再切换。', { exact: true })).toBeVisible();
+    await check(memoryDetail.getByText('确认主机健康后再切换。', { exact: true })).toBeVisible();
     await memoryDetail.getByRole('button', { name: '引用到当前会话', exact: true }).click();
     await check(memoryDetail.getByRole('button', { name: '取消引用', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '返回会话', exact: true }).click();
@@ -689,7 +710,7 @@ async function run() {
     await check(page.getByRole('complementary', { name: '工单', exact: true })).toHaveCount(0);
     const workList = page.getByRole('region', { name: '工单列表', exact: true });
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
-    await check(page.getByRole('region', { name: '工单详情', exact: true })).toContainText('验证工单详情来自工作站。');
+    await check(page.getByRole('region', { name: '工单详情', exact: true })).toContainText('验证工单详情来自主机。');
     await page.getByRole('button', { name: '打开运行工单', exact: true }).click();
     const runningJobPane = page.getByRole('complementary', { name: '工单', exact: true });
     await check(runningJobPane.getByText('从这里继续吗？', { exact: true })).toBeVisible();
@@ -713,16 +734,20 @@ async function run() {
     assert.equal((await workflowValidation.json()).ok, true);
     console.log('PASS settings returns authorized Cell and Workflow fixtures and a validation report');
 
-    const versionTrigger = page.getByLabel('Polyforge 版本', { exact: true });
-    await versionTrigger.click();
-    const versionPanel = page.getByRole('region', { name: '当前版本', exact: true });
-    await versionPanel.getByRole('button', { name: '检查更新', exact: true }).click();
-    await check(versionPanel.getByRole('status')).toHaveText('工作站渠道最新版 v0.2.27（当前 v0.2.26）');
-    await versionTrigger.click();
+    // The version popover is on Settings → 主机 and checks as it opens.
+    await page.getByRole('button', { name: '设置', exact: true }).first().click();
+    const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
+    await stationSettings.getByRole('navigation', { name: '常规分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
+    await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' }).click();
+    const versionPanel = page.getByRole('dialog', { name: '当前版本', exact: true });
+    await check(versionPanel.getByRole('status')).toHaveText('可更新到 v0.2.27');
+    await page.keyboard.press('Escape');
+    await check(versionPanel).toBeHidden();
+    await stationSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
     console.log('PASS the version popover shows the fixture component update result');
 
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
-    const settingsDialog = page.getByRole('dialog', { name: 'Client App 设置', exact: true });
+    const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });
     await settingsDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: 'Harness', exact: true }).click();
     const harnessSettings = settingsDialog.getByRole('region', { name: 'Harness 设置', exact: true });
     const harnessList = harnessSettings.getByRole('navigation', { name: 'Harness 列表', exact: true });
@@ -809,13 +834,13 @@ async function run() {
     const beforeFirst = await getOptions(newPi);
     assert.deepEqual(beforeFirst.requested, { model: { provider: 'fixture', id: 'pi-standard' }, effort: 'high' });
     assert.equal((await getOptions(piId)).requested.effort, 'low');
-    await page.getByRole('tab', { selected: true }).locator('..').getByRole('button', { name: /关闭/ }).click();
+    await page.getByRole('tablist', { name: '会话标签' }).getByRole('tab', { selected: true }).locator('..').getByRole('button', { name: /关闭/ }).click();
     await page.getByRole('button', { name: new RegExp(`^${exchanges[1].prompt} `) }).click();
     console.log('PASS settings defaults initialize new sessions without changing existing session picks');
 
     await page.getByRole('button', { name: 'Shell', exact: true }).click();
     const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
-    await shell.getByRole('button', { name: '启动终端', exact: true }).click();
+    // Opening Shell starts 「终端 1」 by itself.
     await check(shell.getByRole('status')).toHaveText('已连接');
     const shellInput = shell.locator('.xterm-helper-textarea');
     await shellInput.focus();
@@ -827,17 +852,17 @@ async function run() {
 
     await page.getByRole('button', { name: '团队消息', exact: true }).click();
     const team = page.getByRole('complementary', { name: '团队消息', exact: true });
-    await team.getByRole('group', { name: '数据范围', exact: true }).getByRole('combobox', { name: 'Cell', exact: true })
+    await team.getByRole('group', { name: '数据范围', exact: true }).getByRole('combobox', { name: 'AIHub', exact: true })
       .selectOption({ label: 'messages-e2e' });
     await team.getByRole('region', { name: '联系人分组' }).getByRole('button', { name: /测试同事/ }).click();
     const teamHistory = team.getByRole('list', { name: '会话消息', exact: true });
-    await check(teamHistory.getByText('请确认工作站升级安排。', { exact: true })).toBeVisible();
+    await check(teamHistory.getByText('请确认主机升级安排。', { exact: true })).toBeVisible();
     // Opening the conversation acknowledges the newest shown message through POST …/read; reading is pure.
     await check.poll(async () => (await readFile(join(root, 'team-acks.jsonl'), 'utf8').catch(() => '')).trim())
       .toBe(JSON.stringify(['conv_fixture1', '--seq', '1']));
     await check(page.getByRole('button', { name: '团队消息', exact: true })).not.toHaveAccessibleDescription(/未读/);
     await team.getByRole('button', { name: '引用到会话草稿', exact: true }).click();
-    await check(composer).toHaveValue(/测试同事[\s\S]*请确认工作站升级安排。/);
+    await check(composer).toHaveValue(/测试同事[\s\S]*请确认主机升级安排。/);
     await team.getByRole('textbox', { name: '给 测试同事 的消息', exact: true }).fill('升级安排已核对。');
     const teamReply = await postResponse(page, '/api/team-messages', null, () => team.getByRole('button', { name: '回复', exact: true }).click());
     assert.equal(teamReply.status(), 200);
@@ -911,19 +936,23 @@ async function run() {
     assert.deepEqual(launches.map(frame => frame.args.slice(-2)), [['--session-id', claudeId], ['--resume', claudeId]]);
     console.log('PASS Claude resumes the original native transcript on the first send after restart');
 
+    // A user message's own actions (pi-web): 新会话 forks before it, 从此处编辑 continues the same session from before it.
+    const userMessage = text => page.getByRole('region', { name: '会话历史' }).locator('article[data-role="user"]')
+      .filter({ has: page.getByText(text, { exact: true }) });
     for (const [exchange, anchor] of [[exchanges[0], 'browser-queue'], [exchanges[1], 'approve']]) {
       const sourceId = ids.get(exchange.harness);
       const sourceUrl = `${origin}/api/sessions/${sourceId}`;
       const before = await (await page.request.get(sourceUrl)).json();
       await page.getByRole('button', { name: new RegExp(`^${exchange.prompt} `) }).click();
-      await page.getByRole('button', { name: '从消息分支', exact: true }).click();
-      const forkDialog = page.getByRole('dialog', { name: '创建会话分支' });
-      await forkDialog.getByRole('radio', { name: anchor, exact: true }).check();
-      const created = await postResponse(page, `/api/agent/${sourceId}`, 'fork', () => forkDialog.getByRole('button', { name: '创建分支', exact: true }).click());
+      await userMessage(anchor).hover();
+      const created = await postResponse(page, `/api/agent/${sourceId}`, 'fork',
+        () => userMessage(anchor).getByRole('button', { name: '新会话', exact: true }).click());
       assert.equal(created.status(), 200);
+      const anchorRow = before.context.entryIds[before.context.messages.findIndex(message => message.role === 'user' &&
+        JSON.stringify(message.content).includes(anchor))];
+      assert.equal(created.request().postDataJSON().entryId, anchorRow);
       const { sessionId } = await created.json();
       assert.ok(sessionId && sessionId !== sourceId);
-      await check(forkDialog).toBeHidden();
       await verifyExchange(page, exchange);
       const transcript = page.getByRole('region', { name: '会话历史' });
       await check(transcript.getByText(anchor, { exact: true })).toHaveCount(0);
@@ -931,13 +960,40 @@ async function run() {
       assert.equal(child.sessionId, sessionId);
       assert.deepEqual(await (await page.request.get(sourceUrl)).json(), before);
       console.log(`PASS ${exchange.harness} browser fork preserves the prefix, creates a new session, and preserves source history`);
+
+      // The fork's tab is open: edit its first prompt in place.
+      await userMessage(exchange.prompt).hover();
+      await userMessage(exchange.prompt).getByRole('button', { name: '从此处编辑', exact: true }).click();
+      const input = page.getByRole('textbox', { name: '消息', exact: true });
+      await check(input).toHaveValue(exchange.prompt);
+      const rewritten = `改写：${exchange.prompt}`;
+      await input.fill(rewritten);
+      const edited = await postResponse(page, `/api/agent/${sessionId}`, 'prompt',
+        () => page.getByRole('button', { name: '发送', exact: true }).click());
+      assert.equal(edited.request().postDataJSON().editOf, child.context.entryIds[0]);
+      if (exchange.harness === 'pi') {
+        assert.equal(edited.status(), 200);
+        await verifyExchange(page, { prompt: rewritten, reply: `Pi fixture 回复：${rewritten}` });
+        await check(transcript.getByText(exchange.prompt, { exact: true })).toHaveCount(0);
+        const continued = await (await page.request.get(`${origin}/api/sessions/${sessionId}`)).json();
+        assert.deepEqual(continued.context.messages.map(message => message.role), ['user', 'assistant']);
+        console.log('PASS pi 从此处编辑 continues the same session from before the edited prompt');
+      } else {
+        // Claude keeps the conversation up to an entry before the prompt; a first prompt has none.
+        assert.equal(edited.status(), 409);
+        assert.equal((await edited.json()).accepted, false);
+        await check(page.getByRole('alert').filter({ hasText: '新会话' })).toBeVisible();
+        await check(input).toHaveValue(rewritten);
+        await check(transcript.getByText(exchange.prompt, { exact: true })).toBeVisible();
+        console.log('PASS claude 从此处编辑 refuses a first prompt and keeps the draft and the history');
+      }
     }
 
     await page.getByRole('link', { name: 'aihub', exact: true }).click();
     await check(page).toHaveURL(`${origin}/app/aihub`);
     await page.getByRole('button', { name: '查看全部工单', exact: true }).click();
     await page.getByRole('table', { name: '工单队列', exact: true }).getByRole('button', { name: /#286/ }).click();
-    const [workPage] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: '在 Client App 处理' }).click()]);
+    const [workPage] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: '在 Polyforge 中处理' }).click()]);
     await check(workPage).toHaveURL(`${origin}/app/?work-item=wi_fixture1`);
     const pending = workPage.getByRole('complementary', { name: '工单', exact: true });
     await check(pending.getByText('从这里继续吗？', { exact: true })).toBeVisible();
@@ -984,11 +1040,12 @@ async function run() {
       console.log('PASS browser saves Pi read-only and can clear it after the selected model becomes unavailable');
     }
 
-    // The workstation dialog opens from the station menu (no toolbar shortcut).
-    await page.locator('.shell-station-menu summary').click();
-    await page.getByRole('button', { name: '工作站认证', exact: true }).click();
-    await page.getByRole('button', { name: '退出工作站', exact: true }).click();
-    await check(page.getByRole('heading', { name: '连接工作站', exact: true })).toBeVisible();
+    // Signing out is on Settings → 主机 (the station menu lists workstations only).
+    await page.getByRole('button', { name: '设置', exact: true }).first().click();
+    const signOutSettings = page.getByRole('dialog', { name: '设置', exact: true });
+    await signOutSettings.getByRole('navigation', { name: '常规分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
+    await signOutSettings.getByRole('button', { name: '退出登录', exact: true }).click();
+    await check(page.getByRole('heading', { name: '连接主机', exact: true })).toBeVisible();
     assert.ok(!(await page.context().cookies()).some(cookie => cookie.name === 'pi_web_session'));
     console.log('PASS logout clears the workstation session cookie');
   } catch (error) {

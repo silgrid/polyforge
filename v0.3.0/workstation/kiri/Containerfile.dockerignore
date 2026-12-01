@@ -1,3 +1,10 @@
 **
 !workstation/bundle/runtime.mjs
 !workstation/kiri/boot-station.sh
+# The station's Pi extensions as workstation/bundle/package.mjs packs them: TypeScript sources and notes, no tests.
+!workstation/service/pi-extensions/**/*.ts
+!workstation/service/pi-extensions/**/*.md
+**/test/**
+**/*.test.ts
+**/*.spec.ts
+**/*.d.ts

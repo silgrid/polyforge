@@ -15,6 +15,17 @@ const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const key = privateKey.export({ type: 'pkcs8', format: 'pem' });
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
+/** Every file of the service's pi-extensions tree outside its test/ directories, named as the ZIP should. */
+async function piExtensionSources(dir = join(source, 'pi-extensions'), parent = 'station/pi-extensions') {
+  const found = [];
+  for (const item of await readdir(dir, { withFileTypes: true })) {
+    if (item.isDirectory()) {
+      if (item.name !== 'test') found.push(...await piExtensionSources(join(dir, item.name), `${parent}/${item.name}`));
+    } else if (!/\.test\.ts$/.test(item.name)) found.push(`${parent}/${item.name}`);
+  }
+  return found;
+}
+
 async function fixture(t, arch = 'arm64') {
   const root = await mkdtemp(join(tmpdir(), 'polyforge-bundle-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -76,7 +87,13 @@ for (const arch of ['arm64', 'amd64']) {
       'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py',
       'web/index.html', 'web/assets/index-test.js', 'workflows/micro/workflow.yaml', 'workflows/micro/run.sh',
       'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh',
+      'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
+      'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
+      'station/pi-extensions/subagents/index.ts', 'station/pi-extensions/subagents/guard.ts',
     ]) assert.ok(entries.includes(expected), expected);
+    // The extensions ship without their tests and fixtures, and exactly as the service tree holds them.
+    assert.deepEqual(entries.filter(entry => entry.startsWith('station/pi-extensions/')), (await piExtensionSources()).sort());
+    assert.ok(entries.every(entry => !/^station\/pi-extensions\/.*(?:\/test\/|\.test\.ts$|\.mjs$)/.test(entry)));
     // Images already in use extract only these roots (runtime.mjs); a new root would refuse the whole Bundle.
     assert.deepEqual([...new Set(entries.map(entry => entry.split('/')[0]))].sort(), ['bin', 'station', 'web', 'workflows']);
     assert.ok(entries.every(entry => !/\.test\.ts$|\.d\.mts$|(?:^|\/)(?:fixtures|test)\/|unrelated\.txt$/.test(entry)));
@@ -93,6 +110,14 @@ for (const arch of ['arm64', 'amd64']) {
     assert.equal(JSON.parse(servicePackage).type, 'module');
     execFileSync(process.execPath, ['--input-type=module', '-e',
       'await import("./station/adapters/pi.ts"); await import("./station/adapters/claude.ts");'], { cwd: extracted });
+    // The extensions import only each other and Node: the extracted copies load on their own.
+    assert.deepEqual(await readFile(join(extracted, 'station', 'pi-extensions', 'common.ts')), await readFile(join(source, 'pi-extensions', 'common.ts')));
+    assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', `
+      const tools = [];
+      const pi = { registerTool: tool => tools.push(tool.name), on() {}, sendMessage() {}, appendEntry() {} };
+      (await import("./station/pi-extensions/bg-tasks/index.ts")).default(pi);
+      (await import("./station/pi-extensions/subagents/index.ts")).default(pi);
+      process.stdout.write(tools.join(","));`], { cwd: extracted, encoding: 'utf8' }), 'bg_run,bg_status,bg_output,bg_stop,Agent');
 
     const existing = run();
     assert.equal(existing.status, 1);

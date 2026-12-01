@@ -11,7 +11,14 @@ import { sameModel } from '../harness-options.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import type { PermissionCapability, RuntimeInput } from './types.ts';
 
-const pin = '1.4.0'; // workstation/Containerfile
+// Tested on Pi 1.4.0 and 1.7.0 (pi-restricted.native.test.ts). Any later 1.x is accepted: each start still proves the
+// nonce, the exact tool set, an empty command list and the model endpoint, and refuses a Pi that does not.
+const supportedPi = 'Pi 1.x（不低于 1.4.0）';
+export const restrictedPiMissing = `需要已安装的 ${supportedPi}。`;
+function supportedVersion(version: string | undefined): boolean {
+  const match = /^1\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/.exec(version ?? '');
+  return match !== null && Number(match[1]) >= 4;
+}
 const extension = fileURLToPath(new URL('./pi-restricted-extension.mjs', import.meta.url));
 const worker = fileURLToPath(new URL('./workspace-worker.py', import.meta.url));
 const python = '/usr/bin/python3';
@@ -29,7 +36,7 @@ const providerFields = new Set(['name', 'api', 'apiKey', 'baseUrl', 'models', 'm
 const modelFields = new Set(['id', 'name', 'api', 'baseUrl', 'contextWindow', 'maxTokens', 'input', 'reasoning', 'cost']);
 
 class ReadinessError extends Error {}
-const unsafeSession = () => new ReadinessError('Pi 原生会话文件不一致、过大或无法安全续接。');
+const unsafeSession = () => new ReadinessError('Pi 会话文件无法安全续接。');
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -42,7 +49,7 @@ function restrictedBinary(executable: string): string {
       return realpathSync(candidate);
     } catch { /* try the next installed binary */ }
   }
-  throw new ReadinessError('需要已安装的 Pi 1.4.0。');
+  throw new ReadinessError(restrictedPiMissing);
 }
 
 function includesPath(base: string, target: string): boolean {
@@ -80,7 +87,7 @@ async function readConfig(dir: string, name: string, cwd: string, optional = fal
   catch (error) { if (optional && missing(error)) return undefined; throw error; }
   if (includesPath(cwd, target)) throw new Error('Configuration must be outside the workspace');
   const input = await readBounded(target, configLimit);
-  // Pi 1.4.0 models.json accepts line comments and trailing commas, preserving quoted strings.
+  // Pi's models.json (1.4.0 and 1.7.0) accepts line comments and trailing commas, preserving quoted strings.
   const text = name === 'models.json' ? input
     .replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, match => match[0] === '"' ? match : '')
     .replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (match, tail: string | undefined) => tail ?? match) : input;
@@ -167,7 +174,7 @@ async function modelSnapshot(cwd: string, readDefault: boolean) {
     const defaultModel = modelRef(settings?.defaultProvider, settings?.defaultModel);
     return { providers, models, keys, defaultModel };
   } catch {
-    throw new ReadinessError('无法读取工作区外的 Pi 模型配置。请检查 models.json、auth.json 和模型默认值。');
+    throw new ReadinessError('无法读取 Pi 模型配置，请检查 models.json 和 auth.json。');
   }
 }
 
@@ -199,7 +206,7 @@ async function inspectTranscript(stateDir: string, cwd: string, expectedId?: str
       }
       nodes.set(entry.id, entry);
     }
-    // Pi 1.4.0 walks from the last appended entry, and the latest model_change or assistant on that branch wins.
+    // Pi (1.4.0 and 1.7.0) walks from the last appended entry, and the latest model_change or assistant on that branch wins.
     let model: PiModel | undefined;
     let hasHistory = false;
     let foundModel = false;
@@ -223,7 +230,7 @@ async function inspectTranscript(stateDir: string, cwd: string, expectedId?: str
 }
 
 async function inspectReadiness(executable: string, project: string, requested?: Picks, state?: string, expectedId?: string) {
-  if (process.platform !== 'linux') throw new ReadinessError('此系统不支持受限 Pi 权限档位。');
+  if (process.platform !== 'linux') throw new ReadinessError('此系统不支持项目内授权和只读。');
   const cwd = await realpath(project);
   if (!(await stat(cwd)).isDirectory()) throw new ReadinessError('Pi 工作区必须是目录。');
   const stateDir = state === undefined ? undefined : await realpath(state);
@@ -231,18 +238,21 @@ async function inspectReadiness(executable: string, project: string, requested?:
   const bin = restrictedBinary(executable);
   const outside = [bin, await realpath(extension), await realpath(worker), await realpath(python)];
   if (stateDir !== undefined) outside.push(dirname(stateDir), stateDir);
-  if (outside.some(target => includesPath(cwd, target))) throw new ReadinessError('Pi 运行状态和安装文件必须位于授权工作区之外。');
+  if (outside.some(target => includesPath(cwd, target))) throw new ReadinessError('Pi 运行目录和安装文件须在工作区之外。');
   const [version, probe] = await Promise.all([
     run(bin, ['--version'], probeOptions).catch(() => undefined),
     run(python, ['-I', '-S', worker, '--probe'], { ...probeOptions, cwd }).catch(() => undefined),
   ]);
-  if (version?.stdout.trim() !== pin) throw new ReadinessError('受限 Pi 档位需要 Pi 1.4.0。');
+  const reported = version?.stdout.trim();
+  if (!supportedVersion(reported)) {
+    throw new ReadinessError(`项目内授权和只读需要 ${supportedPi}，当前 Pi ${reported?.replace(/[^ -~]/g, '').slice(0, 32) || '未报告版本'}。`);
+  }
   let workerReady = false;
   try {
     const result = probe && record(JSON.parse(probe.stdout));
     workerReady = result?.ok === true && result.text === 'available';
   } catch { /* invalid probe */ }
-  if (!workerReady) throw new ReadinessError('Pi 文件 worker 需要可用的 Linux Landlock 和 seccomp。');
+  if (!workerReady) throw new ReadinessError('项目内授权和只读需要系统支持 Landlock 和 seccomp。');
   const inferredId = stateDir === undefined ? undefined : basename(dirname(stateDir));
   const transcript = stateDir === undefined ? undefined : await inspectTranscript(stateDir, cwd,
     expectedId ?? (inferredId && uuidPattern.test(inferredId) ? inferredId : undefined));
@@ -252,10 +262,10 @@ async function inspectReadiness(executable: string, project: string, requested?:
   const selected: ModelRef | undefined = requested?.model ?? (readDefault ? snapshot.defaultModel : existing ? transcript.model : undefined);
   const selectedModel = snapshot.models.find(model => sameModel(model, selected));
   if (!selectedModel) {
-    if (!snapshot.models.length) throw new ReadinessError('受限 Pi 需要使用字面量密钥和安全模型配置的 openai-completions 模型。');
+    if (!snapshot.models.length) throw new ReadinessError('项目内授权和只读只支持直接填写密钥的 openai-completions 模型。');
     throw new ReadinessError(requested?.model
-      ? '所选模型无法在受限 Pi 档位使用，请选用支持的模型配置。'
-      : '无法沿用 Pi 原生会话或默认模型，请显式选择支持的模型。');
+      ? '所选模型不支持项目内授权和只读，请换用其他模型。'
+      : '无法沿用 Pi 原生会话或默认模型，请显式选择模型。');
   }
   return { bin, cwd, transcript, snapshot, selected: selectedModel };
 }
@@ -265,13 +275,13 @@ export async function restrictedPiCapability(executable: string, cwd: string, re
     await inspectReadiness(executable, cwd, requested, stateDir);
     return { profiles: restrictedPiProfiles };
   } catch (error) {
-    return { profiles: [], reason: error instanceof ReadinessError ? error.message : '无法核验受限 Pi 的运行环境。' };
+    return { profiles: [], reason: error instanceof ReadinessError ? error.message : '无法核验 Pi 运行环境。' };
   }
 }
 
 export type RestrictedPi = Awaited<ReturnType<typeof prepareRestrictedPi>>;
 export async function prepareRestrictedPi(input: RuntimeInput, stateDir: string, executable: string, profile: PermissionProfile) {
-  if (!restrictedPiProfiles.includes(profile)) throw new ReadinessError('未知的 Pi 权限档位。');
+  if (!restrictedPiProfiles.includes(profile)) throw new ReadinessError('未知的 Pi 权限档。');
   const { bin, cwd, transcript, snapshot, selected } = await inspectReadiness(executable, input.cwd, input.requested, stateDir, input.id);
   const config = await mkdtemp(join(dirname(stateDir), '.pi-restricted-'));
   const cleanup = () => rm(config, { recursive: true, force: true });

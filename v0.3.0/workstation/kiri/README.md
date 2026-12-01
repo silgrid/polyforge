@@ -52,6 +52,37 @@ node workstation/kiri/start.mjs /path/to/trusted-seed.json /path/to/seed.tar [PO
 
 容器名固定为 `polyforge-kiri-workstation`。状态卷 `polyforge-kiri-state` 挂载到 `/var/lib/polyforge/station`，工作区卷 `polyforge-kiri-workspace` 挂载到 `/workspace`。启动器遇到已在运行的同名容器会返回失败，已有实例由调用方管理。通过 `docker --context kiri container stop polyforge-kiri-workstation` 停机后可重跑，两个卷会保留。映射或健康检查失败时，启动器尝试停止本次新建的容器。
 
+## 在访达中查看与导出数据
+
+两个卷都在 Kiri 的虚拟磁盘里（`~/Library/Application Support/Kiri/vm/data.img`），不在 Mac 的文件夹中。Mac 应用（`client/src/main/local-data.ts`）提供两项能力：
+
+- 只读查看：Kiri 守护进程启动时把运行中容器的文件以只读 NFS 挂到 `~/Kiri/<容器名>/`（设置 `KIRI_NO_FINDER=1` 时不挂）。应用打开 `~/Kiri/polyforge-kiri-workstation/workspace[/<工作空间>]`；容器没在运行或挂载关着时打不开。
+- 导出：选一个文件夹，生成 `polyforge-backup-<UTC 时间>.tar.gz`（0600），顶层是 `state/` 和 `workspace/`。导出期间本机容器 `docker pause`，同一镜像的一次性辅助容器（`--network none`，root，两个卷只读）经 `--mount type=bind` 写入该文件夹，先写临时名，校验 gzip 后改名，最后 `unpause`。文件夹须在个人文件夹或 `/Volumes` 下，路径不能含逗号、双引号或换行。**备份含 AIHub Token、模型密钥和登录凭据，按密码保管。**
+
+恢复（手工，在 Mac 终端执行）。`B` 是导出的文件，`IMG` 在应用运行时取：
+
+```sh
+D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"
+B="$HOME/Documents/polyforge-backup-20261201T074512Z.tar.gz"
+IMG=$("$D" --context kiri container inspect polyforge-kiri-workstation --format '{{.Image}}')
+```
+
+1. 设目标卷名 `S`、`W`：`~/Library/Application Support/polyforge-client/kiri-deployment/deployment.json` 存在时取其中 `deployment.volumes` 的 `state`、`workspace`，否则 `S=polyforge-kiri-state W=polyforge-kiri-workspace`。只想核对备份内容时，用两个不存在的新名字（例如 `S=polyforge-restore-state W=polyforge-restore-workspace`），并跳过第 3 步。
+2. 退出 Polyforge（容器停止并删除，卷保留），再确认归档可读：`tar -tzf "$B" > /dev/null`。
+3. 删除要替换的两个旧卷（会丢掉其中的现有数据；需要时先导出一份）：`"$D" --context kiri volume rm "$S" "$W"`。
+4. 建卷并解包：
+
+```sh
+"$D" --context kiri volume create "$S"
+"$D" --context kiri volume create "$W"
+"$D" --context kiri run --rm --network none --user 0:0 --entrypoint /bin/tar \
+  --mount "type=bind,src=$(dirname "$B"),dst=/from,readonly" \
+  --mount "type=volume,src=$S,dst=/to/state" --mount "type=volume,src=$W,dst=/to/workspace" \
+  "$IMG" --extract --gzip --file="/from/$(basename "$B")" --directory=/to --numeric-owner --same-owner --same-permissions
+```
+
+5. 重新打开 Polyforge。
+
 ## 工作站 Bundle 更新
 
 Mac 的「工作站 → 检查本地工作站更新」（`⌘⇧U`）会通过容器内的 Bundle 启动器查询版本。Bundle 在校验签名与摘要后解压到版本目录，等工作站空闲再切换并重启服务。只有健康检查通过才提交新版本。启动器用 `PF_STATION_ORIGIN` 的 Host 和 Origin 登录工作站并取得维护租约，因此 Kiri 的回环 HTTP 和 Linux 的 HTTPS 安装都能升级。开发频道的构建与发布见 [Bundle 打包](../bundle/README.md)。测试频道的版本使用同一数据格式。

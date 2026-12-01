@@ -15,14 +15,13 @@ async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
 }
 
 async function signIn(page: Page) {
-  const login = page.getByRole('button', { name: '设置工作站', exact: true });
+  const login = page.getByRole('button', { name: '设置主机', exact: true });
   await expect.poll(() => login.evaluate(button => {
     const { x, y, width, height } = button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   })).toBe(true);
   await login.click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
@@ -46,11 +45,14 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
   await message(upper).fill('右上 Claude 的草稿');
   await split(upper, '上下分屏');
-  // A new session starts in a registered workspace: register one beside the seeds' and reread the sidebar.
-  expect((await page.request.post('/api/workspaces/directories', { data: { path: '/fixture/third-pane' } })).ok()).toBe(true);
-  expect((await page.request.post('/api/workspaces', { data: { path: '/fixture/third-pane' } })).ok()).toBe(true);
-  await page.locator('.shell-station-menu summary').click();
-  await page.getByRole('button', { name: '刷新会话列表', exact: true }).click();
+  // A new session starts in a registered workspace: add a new one beside the seeds' and reread the sidebar.
+  expect((await page.request.post('/api/workspaces', { data: { name: 'third-pane', create: true, bindings: [] } })).ok()).toBe(true);
+  // The list rereads by a wheel pulled past its top (the station menu has no refresh item).
+  const list = page.getByLabel('会话列表', { exact: true });
+  await list.evaluate(el => { el.scrollTop = 0; });
+  await list.hover();
+  await page.waitForTimeout(350);
+  await page.mouse.wheel(0, -120);
   await expect(sidebar(page).getByTitle('/fixture/third-pane', { exact: true })).toBeVisible();
   // The lower pane is selected; a workspace's 「+」 opens the new tab there at once.
   await lower.getByRole('button', { name: '选择会话', exact: true }).click();
@@ -184,16 +186,17 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
     expect((await request.post('/__fixture/release', { data: { id } })).ok()).toBe(true);
   }
   for (const pane of [left, right]) await expect(pane.getByText('流式回答完成', { exact: true })).toHaveCount(1);
-  const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string }[];
-  expect(trace.filter(row => row.pathname.endsWith('/events')).map(row => row.pathname).sort()).toEqual([
-    '/api/agent/seed-claude/events', '/api/agent/seed-pi/events',
-  ]);
+  const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string; session?: string }[];
+  // Both panes watch on the page's one event stream.
+  expect(trace.filter(row => row.pathname === '/api/stream')).toHaveLength(1);
+  expect(trace.filter(row => row.pathname.endsWith('/watch')).map(row => row.session).sort()).toEqual(['seed-claude', 'seed-pi']);
 });
 
 test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '380' } } })).ok()).toBe(true);
+  // The browser login resumes on reload.
   await page.reload();
-  await signIn(page);
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
   await open(page, 'Pi 历史');
   await split(panes(page).first(), '左右分屏');

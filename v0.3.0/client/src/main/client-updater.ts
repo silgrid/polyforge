@@ -39,7 +39,7 @@ export function createClientUpdater(updater: AutoUpdater, resources: string, sup
   function failure() {
     if (phase === 'installing') host.installFailed();
     setPhase('idle');
-    host.notice('无法完成客户端更新。请检查网络和安装包签名后重试。');
+    host.notice('无法完成 Polyforge 更新。请检查网络和安装包签名后重试。');
   }
 
   async function offerInstall() {

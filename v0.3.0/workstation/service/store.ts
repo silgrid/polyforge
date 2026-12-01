@@ -6,8 +6,8 @@ import { readPicks } from './harness-options.ts';
 import type { Picks } from './harness-options.ts';
 import { isPermissionProfile } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
-import { contextUsage } from './tool-projection.ts';
-import type { ContextUsage, SubagentProjection, ToolArgs, ToolDiff } from './tool-projection.ts';
+import { contextUsage, usageStats } from './tool-projection.ts';
+import type { ContextUsage, SubagentProjection, ToolArgs, ToolDiff, UsageStats } from './tool-projection.ts';
 
 export type Harness = 'pi' | 'claude';
 export type Session = {
@@ -21,13 +21,24 @@ export type Session = {
   permissionProfile?: PermissionProfile;
   /** The runtime's last report, kept so an idle session still shows it. */
   contextUsage?: ContextUsage;
+  /**
+   * The statistics of that report. A key of its own: an older service reads `contextUsage` strictly and would refuse
+   * to start on extra fields there, while it carries an unknown key along.
+   */
+  usageStats?: UsageStats;
 };
 export type SessionInitialOptions = Pick<Session, 'requested' | 'permissionProfile'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentProjection } & (
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff }
 );
-export type MessageProjection = { role: 'user' | 'assistant'; content: ({ type: 'text'; text: string } | { type: 'image' })[] };
+/** An assistant message keeps the model that wrote it (`model`, and Pi's `provider`), so a mid-session switch reads per message. */
+export type MessageProjection = {
+  role: 'user' | 'assistant';
+  content: ({ type: 'text'; text: string } | { type: 'image' })[];
+  model?: string;
+  provider?: string;
+};
 // `at` is the native message time in epoch milliseconds. Rows without one have no known time.
 type Entry = { id: string } & ({ message: MessageProjection; at?: number } | { tool: ToolProjection });
 
@@ -48,8 +59,15 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
     if (block?.type === 'text' && typeof block.text === 'string' && block.text) content.push({ type: 'text', text: block.text });
     if (block?.type === 'image') content.push({ type: 'image' });
   }
-  if (content.length) return { role: message.role, content };
+  if (!content.length) return;
+  if (message.role === 'user') return { role: 'user', content };
+  const { model, provider } = message;
+  return { role: 'assistant', content, ...(modelLabel(model) ? { model } : {}), ...(modelLabel(provider) ? { provider } : {}) };
 }
+
+/** A model or provider name worth keeping: Claude's placeholder for a reply it made up itself is no model. */
+export const modelLabel = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\u0000-\u001f]/.test(value) && value !== '<synthetic>';
 
 export function toolResultText(result: unknown): string | undefined {
   const content = typeof result === 'string' ? result : record(result)?.content;
@@ -116,6 +134,12 @@ export class SessionStore {
           (value.contextUsage !== undefined && JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage))) {
         throw new Error('Invalid station session metadata.');
       }
+      // Statistics are display-only: a part this version does not accept is dropped, never a start failure.
+      if (value.usageStats !== undefined) {
+        const stats = usageStats(value.usageStats);
+        if (stats) value.usageStats = stats;
+        else delete value.usageStats;
+      }
       this.sessions.set(entry.name, value as Session);
     }
     for (const [kind, { found, failed }] of leftovers) {
@@ -164,7 +188,7 @@ export class SessionStore {
     return path;
   }
 
-  update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'permissionProfile' | 'contextUsage'>>): void {
+  update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'permissionProfile' | 'contextUsage' | 'usageStats'>>): void {
     const next = { ...session, ...patch };
     const dir = join(this.root, session.id);
     const tmp = join(dir, '.meta.tmp');
@@ -177,7 +201,7 @@ export class SessionStore {
   /** A session nobody used: no message was sent to it and its history projection holds no row. */
   unused(session: Session): boolean {
     return session.firstMessage === undefined && !session.inFlight && session.contextUsage === undefined &&
-      this.historyBytes(session.id).length === 0;
+      session.usageStats === undefined && this.historyBytes(session.id).length === 0;
   }
 
   /**
@@ -242,7 +266,9 @@ export class SessionStore {
         if (row.message.role === 'user' && isAnchor(row.message)) return rows.slice(0, at);
         break;
       }
-      if (JSON.stringify(row.message) !== JSON.stringify(nativePrefix[index])) break;
+      // The text decides; a row's model, which the native prefix does not carry, does not.
+      const native = nativePrefix[index];
+      if (row.message.role !== native.role || JSON.stringify(row.message.content) !== JSON.stringify(native.content)) break;
       index++;
     }
     // An abandoned branch or a missing projection cannot supply reliable tool previews.
@@ -253,6 +279,34 @@ export class SessionStore {
     const data = this.historyBytes(id);
     const complete = data.lastIndexOf(10);
     return complete < 0 ? [] : data.subarray(0, complete).toString('utf8').split('\n').map(line => JSON.parse(line) as Entry);
+  }
+
+  /** The user messages up to and including history row `rowId`, which must be one (its native prompt is at the same position). */
+  userRows(id: string, rowId: string): MessageProjection[] | undefined {
+    const rows = this.historyRows(id);
+    const at = rows.findIndex(row => row.id === rowId);
+    const row = rows[at];
+    if (!row || !('message' in row) || row.message.role !== 'user') return;
+    return rows.slice(0, at + 1).flatMap(row => 'message' in row && row.message.role === 'user' ? [row.message] : []);
+  }
+
+  /**
+   * Cuts the history projection before row `rowId` (「从此处编辑」 once the native branch moved). The rows are rewritten
+   * through a temporary file and a rename, so a crash leaves the old or the new projection. Returns whether a user message
+   * remains.
+   */
+  truncateHistory(id: string, rowId: string): boolean {
+    const rows = this.historyRows(id);
+    const at = rows.findIndex(row => row.id === rowId);
+    if (at < 0) throw new HttpError(404, 'History cursor was not found.');
+    const kept = rows.slice(0, at);
+    const dir = join(this.root, id);
+    const tmp = join(dir, '.history.tmp');
+    rmSync(tmp, { force: true });
+    writeFileSync(tmp, kept.map(row => `${JSON.stringify(row)}\n`).join(''), { mode: 0o600, flag: 'wx' });
+    renameSync(tmp, this.historyFile(id));
+    this.prepared.delete(id);
+    return kept.some(row => 'message' in row && row.message.role === 'user');
   }
 
   history(id: string, tail: number, before?: string) {

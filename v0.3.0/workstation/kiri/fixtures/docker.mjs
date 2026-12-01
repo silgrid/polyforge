@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const fixture = JSON.parse(readFileSync(process.env.KIRI_FIXTURE, 'utf8'));
 const [contextFlag, context, ...args] = process.argv.slice(2);
@@ -13,6 +13,7 @@ if (args[0] === 'load') {
   call.dirMode = statSync(dirname(staged)).mode & 0o777;
 }
 appendFileSync(fixture.calls, `${JSON.stringify(call)}\n`);
+const paused = `${fixture.calls}.paused`;
 if (contextFlag !== '--context' || context !== 'kiri' || call.overridesPresent) process.exit(2);
 if (args[0] === fixture.fail) {
   process.stderr.write(`fixture docker diagnostic ${process.env.PF_STATION_PASSWORD ?? ''}\n`);
@@ -48,7 +49,38 @@ switch (args.slice(0, 2).join(' ')) {
     console.log(fixture.container);
     break;
   case 'container inspect':
-    console.log(JSON.stringify(fixture.ports));
+    // The client's data export (client/src/main/local-data.ts) reads the pause state and the volume mounts.
+    if (args[3] === '{{json .State.Paused}}') console.log(JSON.stringify(existsSync(paused)));
+    else if (args[3].includes('.Mounts')) {
+      console.log(JSON.stringify([`/${fixture.containerName ?? 'polyforge-kiri-workstation'}`, fixture.imageId, true, existsSync(paused), [
+        { Type: 'volume', Name: 'polyforge-kiri-state', Destination: '/var/lib/polyforge/station', RW: true },
+        { Type: 'volume', Name: 'polyforge-kiri-workspace', Destination: '/workspace', RW: true },
+      ]]));
+    } else console.log(JSON.stringify(fixture.ports));
+    break;
+  case `pause ${fixture.container}`:
+    if (fixture.exportFail === 'pause') process.exit(1);
+    writeFileSync(paused, '');
+    console.log(fixture.container);
+    break;
+  case `unpause ${fixture.container}`:
+    rmSync(paused, { force: true });
+    console.log(fixture.container);
+    break;
+  case 'run --rm': {
+    // The export helper: `check` proves the bind mount is writable, `copy` writes the archive while the host is paused.
+    const [, folder] = /(?:^|,)src=([^,]+),dst=\/to$/.exec(args.find(arg => arg.startsWith('type=bind,')));
+    const [action, name] = args.slice(-2);
+    if (action === 'copy') {
+      if (!existsSync(paused)) process.exit(3);
+      writeFileSync(join(folder, name), 'fixture partial archive');
+      if (fixture.exportFail === 'copy') process.exit(1);
+      writeFileSync(join(folder, name), 'fixture archive');
+    } else if (action !== 'check') process.exit(2);
+    break;
+  }
+  case 'container rm':
+    console.log(args.at(-1));
     break;
   case 'container stop':
     if (args[2] !== fixture.container) process.exit(2);

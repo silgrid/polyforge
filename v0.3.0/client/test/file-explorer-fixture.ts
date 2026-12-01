@@ -1,12 +1,18 @@
 import type { Page } from '@playwright/test';
 
-export type FileRequest = { id: string; endpoint: 'files' | 'file-preview'; path: string | null; method: string };
-type Reply = { status?: number; json: unknown };
+export type FileEndpoint = 'files' | 'file-preview' | 'file-image';
+export type FileRequest = { id: string; endpoint: FileEndpoint; path: string | null; method: string };
+export type Reply = { status?: number; json: unknown };
 
-const directory = (path: string) => ({ path, name: path.split('/').at(-1), kind: 'directory' });
-const file = (path: string) => ({ path, name: path.split('/').at(-1), kind: 'file' });
-const listing = (path: string, entries: ReturnType<typeof file>[], truncated = false) => ({ json: { path, entries, truncated } });
-export const preview = (path: string, text: string, truncated = false) => ({ json: { path, text, truncated } });
+export const directory = (path: string) => ({ path, name: path.split('/').at(-1), kind: 'directory' });
+export const file = (path: string) => ({ path, name: path.split('/').at(-1), kind: 'file' });
+export const listing = (path: string, entries: ReturnType<typeof file>[], truncated = false) => ({ json: { path, entries, truncated } });
+/** A file-preview reply as the host sends it: the first 256 KiB as text and the file's whole size. */
+export const preview = (path: string, text: string, truncated = false, size = Buffer.byteLength(text)) =>
+  ({ json: { path, text, truncated, size } });
+/** A file-image reply: the bytes as base64 with their MIME type. */
+export const image = (path: string, mime: string, bytes: Buffer) =>
+  ({ json: { path, mime, data: bytes.toString('base64'), size: bytes.length } });
 
 function fileReply({ id, endpoint, path, method }: FileRequest): Reply {
   if (method !== 'GET' || path === null) return { status: 400, json: { error: 'GET with a path query required' } };
@@ -14,18 +20,18 @@ function fileReply({ id, endpoint, path, method }: FileRequest): Reply {
     if (endpoint === 'files') {
       if (path === '') return listing(path, [directory('docs'), directory('pi-web'), file('README.md')]);
       if (path === 'docs') return listing(path, [file('docs/upgrade.md'), file('docs/workstation.md')]);
-      if (path === 'pi-web') return { status: 403, json: { error: '工作站拒绝读取 pi-web。' } };
-    } else {
+      if (path === 'pi-web') return { status: 403, json: { error: '主机拒绝读取 pi-web。' } };
+    } else if (endpoint === 'file-preview') {
       if (path === 'docs/upgrade.md') return preview(path, '# 升级说明\n\n首启记录、工作机命令及模型设置的修改见本次更新。');
-      if (path === 'docs/workstation.md') return { status: 415, json: { error: '此文件无法预览为文本。' } };
-      if (path === 'README.md') return preview(path, '<img src="/unexpected">\n真实预览内容', true);
+      if (path === 'docs/workstation.md') return { status: 415, json: { error: 'Preview requires UTF-8 text.', size: 3_481 } };
+      if (path === 'README.md') return preview(path, '<img src="/unexpected">\n真实预览内容', true, 400_000);
     }
   }
   if (id === 'seed-claude') {
     if (endpoint === 'files') {
       if (path === '') return listing(path, [directory('docs')], true);
       if (path === 'docs') return listing(path, [file('docs/upgrade.md'), file('docs/design brief #1.md')]);
-    } else {
+    } else if (endpoint === 'file-preview') {
       if (path === 'docs/upgrade.md') return preview(path, '右侧窗格中的独立文件。');
       if (path === 'docs/design brief #1.md') return preview(path, '文件名包含空格和井号。');
     }
@@ -35,11 +41,11 @@ function fileReply({ id, endpoint, path, method }: FileRequest): Reply {
 
 export async function routeFiles(page: Page, override?: (request: FileRequest) => Promise<Reply | undefined>) {
   const requests: FileRequest[] = [];
-  await page.route(/\/api\/sessions\/[^/?]+\/(?:files|file-preview)\?/, async route => {
+  await page.route(/\/api\/sessions\/[^/?]+\/(?:files|file-preview|file-image)\?/, async route => {
     const url = new URL(route.request().url());
-    const [, id, endpoint] = url.pathname.match(/^\/api\/sessions\/([^/]+)\/(files|file-preview)$/) ?? [];
+    const [, id, endpoint] = url.pathname.match(/^\/api\/sessions\/([^/]+)\/(files|file-preview|file-image)$/) ?? [];
     const request: FileRequest = {
-      id: decodeURIComponent(id), endpoint: endpoint as FileRequest['endpoint'],
+      id: decodeURIComponent(id), endpoint: endpoint as FileEndpoint,
       path: url.searchParams.get('path'), method: route.request().method(),
     };
     requests.push(request);

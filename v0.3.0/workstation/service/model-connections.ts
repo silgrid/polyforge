@@ -162,7 +162,7 @@ function exposesKey(fields: readonly (string | undefined)[], key: unknown): bool
 
 function normalizeAddress(raw: unknown, fixtureOrigin?: string): string {
   const input = text(raw, 1024);
-  const error = () => invalid('请输入 HTTP 或 HTTPS 公网接口地址，可指定端口，且不能包含凭据、查询参数或片段。');
+  const error = () => invalid('请输入 HTTP(S) 公网接口地址，不含凭据或参数。');
   const authority = input && /^https?:\/\/(\[[\da-f:.]+\]|[^/:]+)(?::\d+)?(?:\/|$)/i.exec(input);
   if (!input || !authority || /[\s\\?#@%]/u.test(input)) throw error();
   let url: URL;
@@ -386,7 +386,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
     const shadowing = [managedPath, join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json')];
     if (claudeAuthKeys.some(key => !!process.env[key]) || authConflict(file.value, existing ? [tokenName, baseUrlName] : []) ||
         shadowing.some(path => authConflict(readNative(path).value))) {
-      throw conflict('Claude 的环境或原生配置已设置认证。请在原配置中管理，以免覆盖凭据。');
+      throw conflict('Claude 已在环境或原生配置中设置认证，请在原处管理。');
     }
   }
 
@@ -431,17 +431,17 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
       catch { /* Without readable Pi settings only the saved default is known. */ }
     }
     if (saved ? saved.provider === provider && saved.id === modelId : native.defaultProvider === provider && native.defaultModel === modelId) {
-      throw conflict('此模型是新会话默认值。请先在「默认值」中改用其他模型，再停用。');
+      throw conflict('此模型是新会话默认值，请先在「默认值」中改用其他模型。');
     }
   }
 
   // pf dispatches the tiers' and lanes' pi candidates, and the daemon refuses a pi model Pi no longer lists.
   async function refuseReferencedModel(provider: string, modelId: string) {
     const references = await modelReferences(provider, modelId);
-    if (!references) throw conflict('无法读取能力档与 Workflow 的模型引用，请确认 pf 可用后重试。');
+    if (!references) throw conflict('无法读取能力档与工作流的模型引用，请稍后重试。');
     if (references.length) {
       const shown = references.slice(0, 5).join('、') + (references.length > 5 ? ` 等 ${references.length} 处` : '');
-      throw conflict(`此模型仍被以下位置引用：${shown}。请先在这些位置改用其他模型，再停用。`);
+      throw conflict(`此模型仍被引用：${shown}。请先改用其他模型。`);
     }
   }
 
@@ -463,7 +463,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
     const locked = () => lstatSync(`${file.target}.lock`, { throwIfNoEntry: false }) !== undefined;
     if (before.target !== file.target || before.version !== file.version || locked()) throw changed();
     if (Object.hasOwn(file.value, provider) && record(file.value[provider])?.type !== 'api_key') {
-      throw conflict('此服务商已使用其他方式授权，请在 Pi 中管理。');
+      throw conflict('此服务商已用其他方式授权，请在 Pi 中管理。');
     }
     mkdirSync(dirname(file.target), { recursive: true, mode: 0o700 });
     writePrivate(file.target, { ...file.value, [provider]: { type: 'api_key', key: apiKey } }, () => {
@@ -521,7 +521,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
     const selected = rows.find(row => row.id === id);
     if (action !== 'add' && (!selected || selected.file.version !== version)) throw conflict();
     if (protocol === anthropic) {
-      if (action === 'add' && rows.length) throw conflict('工作站只支持一个 Claude 网关，请编辑现有连接。');
+      if (action === 'add' && rows.length) throw conflict('主机只支持一个 Claude 网关，请编辑现有连接。');
       claudeWriteGate(file, !!selected);
     }
     if (action === 'test') {
@@ -541,7 +541,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
         do { key = `polyforge-${randomUUID()}`; } while (Object.hasOwn(providers, key));
       }
       const current = record(providers[key]);
-      if (selected && !selected.ready) throw conflict('Pi provider 已在原生配置中变更，请先修复该配置。');
+      if (selected && !selected.ready) throw conflict('此连接已在 Pi 配置中被改动，请先修复。');
       const priorModels = Array.isArray(current?.models) ? current.models as Data[] : [];
       let models = priorModels;
       let disabled = selected?.disabled ?? [];

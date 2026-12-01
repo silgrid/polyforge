@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { Transport } from '../shared/contract.ts';
 import type { HarnessOptions, HarnessPicks } from '../shared/harness-options.ts';
@@ -11,6 +11,23 @@ type Catalog = NonNullable<HarnessOptions['catalog']>;
 // caches it (30 seconds per session); a failed read is not kept.
 const catalogTtl = 30_000;
 const catalogReads = new Map<string, { result: Promise<Catalog | null>; expiresAt: number }>();
+
+// Harness settings shape every session's options: a saved change (connections, models, defaults, Effort levels,
+// installs, logins) or a closed settings dialog drops the shared catalogs, and each session view reads its options again.
+let optionsEpoch = 0;
+const optionsListeners = new Set<() => void>();
+const subscribeOptions = (listener: () => void) => {
+  optionsListeners.add(listener);
+  return () => { optionsListeners.delete(listener); };
+};
+const readOptionsEpoch = () => optionsEpoch;
+
+/** Harness settings changed: every open session reads its harness, model and Effort options again. */
+export function invalidateSessionOptions() {
+  catalogReads.clear();
+  optionsEpoch++;
+  for (const listener of optionsListeners) listener();
+}
 
 function readCatalog(transport: Transport, key: string, id: string, scope: string): Promise<Catalog | null> {
   const cacheKey = JSON.stringify([key, scope]);
@@ -39,6 +56,10 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
   const savingRef = useRef(false);
   const pendingCatalog = useRef(false);
   const generation = useRef(0);
+  const epoch = useSyncExternalStore(subscribeOptions, readOptionsEpoch);
+  const seenEpoch = useRef(epoch);
+  // A catalog read once is read again after a settings change; until then the old one stays on screen.
+  const catalogWanted = useRef(false);
 
   const refresh = useCallback(async () => {
     if (!enabled || savingRef.current) return;
@@ -63,8 +84,10 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
 
   async function loadCatalog() {
     if (!enabled || pendingCatalog.current || savingRef.current) return;
+    catalogWanted.current = true;
     pendingCatalog.current = true;
     setCatalogLoading(true);
+    const readAt = optionsEpoch;
     try {
       const catalog = await readCatalog(transport, key, id, scope);
       setValue(previous => ({ requested: {}, runtime: {}, locked: false, ...previous, catalog }));
@@ -74,7 +97,16 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
       pendingCatalog.current = false;
       setCatalogLoading(false);
     }
+    // Settings changed while the catalog was read: that read may be stale.
+    if (readAt !== optionsEpoch) void loadCatalog();
   }
+
+  useEffect(() => {
+    if (seenEpoch.current === epoch) return;
+    seenEpoch.current = epoch;
+    if (leaseKnown) void refresh();
+    if (catalogWanted.current) void loadCatalog();
+  }, [epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unpicked = value !== undefined && !value.requested.model && !value.runtime.model;
   const catalogNeeded = enabled && unpicked && value.catalog === undefined;

@@ -162,7 +162,7 @@ test('refuses a Cell timeout that keeps the same duration with its own message',
   assert.equal((await service.write(step, verify)).value, '45m0s');
   for (const same of ['2700s', '0h45m', '45m0s']) {
     await assert.rejects(service.write({ ...step, value: same, expected: '45m0s' }, verify),
-      (error: { status?: number; message?: string }) => error.status === 400 && error.message === '新值与当前设置的时长相同，无需保存。');
+      (error: { status?: number; message?: string }) => error.status === 400 && error.message === '时长未变化，无需保存。');
   }
   await assert.rejects(service.write({ ...step, value: null, expected: null }, verify), /无需保存/);
   assert.equal((await service.write({ ...step, value: '1h30m', expected: '45m' }, verify)).value, '1h30m');
@@ -203,7 +203,7 @@ test('distinguishes pending reload, unknown outcome, and expired auth', async co
   await assert.rejects(service.write(tier, verify), /无法确认能力档写入结果/);
   await rm(join(cwd, 'write-failed'));
   await writeFile(join(cwd, 'pending'), '1');
-  await assert.rejects(service.write(tier, verify), /无法确认运行中的 Host 已应用/);
+  await assert.rejects(service.write(tier, verify), /能力档已写入，但无法确认已生效/);
   assert.deepEqual((await service.read(verify)).tiers?.[0]?.candidates, tier.candidates);
 });
 
@@ -253,12 +253,12 @@ test('refuses before writes when the registry or shared writable configuration i
     await writeFile(join(cwd, flag), '1');
     const data = await service.read(verify);
     assert.equal(data.canAddCells, false);
-    assert.match(data.issues.cellAdd ?? '', flag === 'other-config' ? /可写的 Cell 配置目录/ : /daemon/);
+    assert.match(data.issues.cellAdd ?? '', flag === 'other-config' ? /可写的 AIHub 配置目录/ : /Polyforge 服务/);
     await assert.rejects(service.write(newCell, verify), { status: 503, message: data.issues.cellAdd });
     await rm(join(cwd, flag));
   }
   await symlink('nonexistent', join(configDir, 'cli-second.toml'));
-  await assert.rejects(service.write(newCell, verify), /配置文件已存在/);
+  await assert.rejects(service.write(newCell, verify), /配置已存在/);
   await rm(join(configDir, 'cli-second.toml'));
   await assert.rejects(service.write(newCell, () => { throw new Error('revoked'); }), /revoked/);
   assert.ok(!(await trace()).some(argv => argv.includes('add')));
@@ -271,7 +271,7 @@ for (const scenario of ['write-failed', 'saved-only', 'invalid-key']) {
     await writeFile(join(cwd, scenario), '1');
     await assert.rejects(service.write({ ...newCell, apiKey }, verify), (error: Error & { status?: number }) => {
       assert.equal(error.status, 409);
-      assert.match(error.message, scenario === 'write-failed' ? /无法确认 Cell 配置已写入/ : /已写入，但未能确认已向 AIHub 注册/);
+      assert.match(error.message, scenario === 'write-failed' ? /无法确认 AIHub 配置已写入/ : /已写入，但未能确认已在 AIHub 注册/);
       assert.ok(!error.message.includes(apiKey));
       return true;
     });
@@ -331,7 +331,7 @@ test('removes a Cell through pf cell remove, which deletes its file and leaves i
 test('refuses to remove the default Cell or a malformed name before pf runs', async context => {
   const { cwd, service } = await setup(context);
   await assert.rejects(service.write({ kind: 'cell-remove', id: 'default' }, verify),
-    { status: 400, message: '默认 Cell 不能移除：它是工作站 Host 自身配置文件的 Cell。' });
+    { status: 400, message: '默认 AIHub 不能移除。' });
   for (const part of [{ id: 'Bad' }, { id: '../x' }, { id: 7 }, { extra: 1 }]) {
     await assert.rejects(service.write({ ...removal, ...part }, verify), { status: 400 });
   }
@@ -372,7 +372,32 @@ test('a Cell add, token rotation or removal, refused or not, tells the workspace
 test('reports the station start precondition as issues.station', async context => {
   const { cwd } = await setup(context);
   const bin = join(cwd, 'fake-pf');
-  const stationIssue = '需要更新 Mac 应用/工作站镜像：fixture';
+  const stationIssue = '需要更新 Mac 应用/主机镜像：fixture';
   const service = createSettingsService({ bin, cwd, piBin: bin, stationIssue });
   assert.equal((await service.read(verify)).issues.station, stationIssue);
+});
+
+test('names a managed connection\'s Pi models by the connection, never by its internal provider key', async context => {
+  const { cwd } = await setup(context);
+  const bin = join(cwd, 'fake-pf');
+  const managed = 'polyforge-303e0d39-c89f-47b2-82b9-303985308626';
+  await writeFile(join(cwd, 'managed-model'), managed);
+  const project = async (names?: Map<string, string>) => {
+    const data = await createSettingsService({ bin, cwd, piBin: bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
+    return {
+      catalog: data.harnessCatalogs?.pi?.map(({ provider, providerName, id }) => ({ provider, providerName, id })),
+      option: data.harnessDefaults?.[0]?.modelOptions.find(option => option.value === `${managed} / team-chat`)?.label,
+      connection: data.connections?.find(row => row.id === `pi:${managed}`)?.name,
+    };
+  };
+  assert.deepEqual(await project(new Map([[managed, '团队网关']])), {
+    catalog: [{ provider: 'fixture', providerName: undefined, id: 'swift' }, { provider: 'gateway-fixture', providerName: undefined, id: 'swift' },
+      { provider: 'gateway-fixture', providerName: undefined, id: 'looks-like-reasoning' }, { provider: managed, providerName: '团队网关', id: 'team-chat' }],
+    option: 'Team Chat · 团队网关', connection: '团队网关',
+  });
+  // Without the connection's name the key still stays out of sight; Pi's own providers keep their IDs.
+  const unnamed = await project();
+  assert.equal(unnamed.catalog?.at(-1)?.providerName, '第三方网关');
+  assert.equal(unnamed.option, 'Team Chat · 第三方网关');
+  assert.equal((await project(new Map())).connection, '第三方网关');
 });

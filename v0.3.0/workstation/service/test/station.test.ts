@@ -30,8 +30,10 @@ const authorization = { address: origin, auth: 'cookie' as const, password };
 
 type Event = Record<string, unknown>;
 
-function fakeAdapter({ available = true, onStart, isNativeBusy }: {
+function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = false }: {
   available?: boolean; onStart?: () => Promise<void>; isNativeBusy?: () => boolean;
+  /** A closed runtime reports its exit, as the native adapters do. */
+  exitOnClose?: boolean;
 } = {}) {
   const calls = { starts: [] as RuntimeInput[], prompts: [] as string[], closes: 0, aborts: 0, answers: [] as unknown[] };
   const adapter: Adapter = {
@@ -63,7 +65,10 @@ function fakeAdapter({ available = true, onStart, isNativeBusy }: {
           emit({ type: 'extension_ui_closed', id });
           emit({ type: 'prompt_done' });
         },
-        close() { calls.closes++; },
+        close() {
+          calls.closes++;
+          if (exitOnClose) setImmediate(() => input.onExit());
+        },
       };
     },
   };
@@ -132,13 +137,42 @@ async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adap
   return { api, raw, seen, server: station.server, close: station.close };
 }
 
+async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean, timeout = 5_000): Promise<T> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() > deadline) assert.fail(`Condition not met: ${JSON.stringify(value)}`);
+    await delay(20);
+  }
+}
+
+/** A page event stream opened with `cookie`: its id, its frames and the short requests on it. */
+async function pageStream(raw: Awaited<ReturnType<typeof serve>>['raw'], cookie: string) {
+  const controller = new AbortController();
+  const response = await raw('/api/stream', { headers: { cookie }, signal: controller.signal });
+  assert.equal(response.status, 200);
+  const frames = sse(response.body!);
+  const { id } = (await frames.next()).value as Event;
+  const post = (action: string, body: unknown) => raw(`/api/stream/${id}/${action}`, {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { id: id as string, frames, post, close: () => controller.abort() };
+}
+
+/** Watches one session on a page event stream of its own and reads that channel's events. */
 async function watch(api: PiWeb, id: string) {
   const controller = new AbortController();
-  const stream = sse(await api.stream(id, 'station-test', controller.signal));
-  const next = async () => {
+  const stream = sse(await api.openStream(controller.signal));
+  const first = await stream.next();
+  assert.equal((first.value as Event).type, 'stream');
+  await api.streamCommand((first.value as Event).id as string, 'watch', { channel: 'station-test', session: id });
+  const next = async (): Promise<Event> => {
     const item = await stream.next();
     assert.equal(item.done, false);
-    return item.value as Event;
+    const frame = item.value as Event;
+    if (frame.type === 'heartbeat') return next();
+    assert.equal(frame.channel, 'station-test');
+    return frame.event as Event;
   };
   const until = async (type: string) => {
     for (let i = 0; i < 12; i++) {
@@ -186,9 +220,24 @@ function fork(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie:
   return postAgent(raw, id, cookie, { type: 'fork', entryId });
 }
 
-function forkAnchors(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie = '') {
-  return raw(`/api/sessions/${id}/fork-anchors`, { headers: { cookie } });
+function edit(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie: string, editOf: unknown, message = '改过的问题') {
+  return postAgent(raw, id, cookie, { type: 'prompt', message, editOf });
 }
+
+/** Writes a session's history projection, one message row per [role, content]; returns the row ids. */
+async function seedHistory(state: string, id: string, rows: [string, unknown[]][]) {
+  const ids = rows.map((_, index) => `row-${index}`);
+  await writeFile(join(state, 'sessions', id, 'history.jsonl'),
+    rows.map(([role, content], index) => `${JSON.stringify({ id: ids[index], message: { role, content } })}\n`).join(''), { mode: 0o600 });
+  return ids;
+}
+
+const text = (value: string) => [{ type: 'text', text: value }];
+/** The station history of the Claude fixture transcript's active chain (claude-fork.jsonl). */
+const claudeRows: [string, unknown[]][] = [
+  ['user', text('第一问\n原样')], ['assistant', text('第一答')], ['user', [{ type: 'image' }]], ['assistant', text('已查看')],
+  ['user', text('branch here')],
+];
 
 async function seedClaude(t: TestContext, root: string, id: string, cwd: string) {
   // Claude's configuration is the default ~/.claude of the station's HOME.
@@ -241,11 +290,11 @@ test('session permission profiles validate scope and persist requested separatel
   for (const profile of ['workspace', 'read-only']) {
     const response = await post(id, { profile });
     assert.equal(response.status, 409);
-    assert.match((await response.json()).reason, /原生会话历史恢复/);
+    assert.match((await response.json()).reason, /尚未验证项目内授权和只读/);
   }
   const piState = await (await get(raw, piId, cookie)).json();
   assert.deepEqual(piState.available, []);
-  assert.match(piState.reason, /Pi.*项目边界/);
+  assert.match(piState.reason, /Pi.*隔离检查/);
   assert.equal((await post(piId, { profile: 'confirm' })).status, 409);
   assert.equal(pi.calls.starts.length, 0);
   assert.equal(claude.calls.starts.length, 0);
@@ -401,34 +450,15 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
   const { id } = await api.create('pi', workspace);
-  assert.equal((await forkAnchors(raw, id)).status, 401);
-  assert.equal((await fork(raw, id, '', '00000001')).status, 401);
-  assert.equal((await raw(`/api/sessions/${id}/fork-anchors`, { headers: { cookie, origin: 'https://other.test' } })).status, 403);
-  assert.equal((await forkAnchors(raw, 'missing', cookie)).status, 404);
-  assert.deepEqual(await (await forkAnchors(raw, id, cookie)).json(), { anchors: [] });
+  assert.equal((await fork(raw, id, '', 'row')).status, 401);
+  assert.equal((await fork(raw, 'missing', cookie, 'row')).status, 404);
+  assert.equal((await fork(raw, id, cookie, 'row')).status, 404);
   assert.equal(pi.calls.starts.length, 0);
   const runtime = join(state, 'sessions', id, 'runtime');
   const transcript = (await readFile(new URL('../adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
     .replace('28df7aba-8de0-40c6-83d8-788bfa4aaff8', id).replace('/fixture/project', workspace);
   const native = join(runtime, 'main.jsonl');
   await writeFile(native, transcript);
-  assert.deepEqual(await (await forkAnchors(raw, id, cookie)).json(), { anchors: [
-    { entryId: '00000001', text: '第一条', imageCount: 0 },
-    { entryId: '00000006', text: '看图', imageCount: 1 },
-    { entryId: '00000007', text: '', imageCount: 1 },
-    { entryId: '00000009', text: 'tail', imageCount: 0 },
-  ] });
-  assert.equal((await fork(raw, id, cookie, '../bad')).status, 400);
-  assert.equal((await fork(raw, id, cookie, '00000003')).status, 404);
-  assert.equal((await fork(raw, id, cookie, '00000002')).status, 404);
-  const extra = join(runtime, 'ambiguous.jsonl');
-  await writeFile(extra, transcript);
-  for (const response of [await forkAnchors(raw, id, cookie), await fork(raw, id, cookie, '00000006')]) {
-    assert.equal(response.status, 409);
-    assert.doesNotMatch(JSON.stringify(await response.json()), /ambiguous\.jsonl|fixture\/project/);
-  }
-  await rm(extra);
-  assert.deepEqual(await readdir(join(state, 'sessions')), [id]);
   assert.equal((await resume(raw, id, cookie)).status, 200);
   const { onEvent: emit } = pi.calls.starts[0];
   const message = (role: string, content: unknown) => emit({ type: 'message_end', message: { role, content } });
@@ -440,13 +470,25 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   message('assistant', '答复');
   const across = { toolCallId: 'tool-across-anchor', toolName: 'Read' };
   emit({ type: 'tool_execution_start', ...across });
-  assert.equal((await fork(raw, id, cookie, '00000006')).status, 409);
+  const [firstRow] = (await api.history(id)).messages;
+  assert.equal((await fork(raw, id, cookie, firstRow.entryId)).status, 409);
   message('user', [{ type: 'text', text: '看图' }, { type: 'image', data: 'private' }]);
   emit({ type: 'tool_execution_end', ...across, result: 'outside the fork', isError: false });
   message('assistant', 'outside the fork');
   emit({ type: 'agent_settled' });
   const sourceHistory = await api.history(id);
-  const response = await fork(raw, id, cookie, '00000006');
+  const [, replyRow, imageRow] = sourceHistory.messages;
+  assert.equal((await fork(raw, id, cookie, '../bad')).status, 400);
+  assert.equal((await fork(raw, id, cookie, 'missing-row')).status, 404);
+  assert.equal((await fork(raw, id, cookie, replyRow.entryId)).status, 404);
+  const extra = join(runtime, 'ambiguous.jsonl');
+  await writeFile(extra, transcript);
+  const ambiguous = await fork(raw, id, cookie, imageRow.entryId);
+  assert.equal(ambiguous.status, 409);
+  assert.doesNotMatch(JSON.stringify(await ambiguous.json()), /ambiguous\.jsonl|fixture\/project/);
+  await rm(extra);
+  assert.deepEqual(await readdir(join(state, 'sessions')), [id]);
+  const response = await fork(raw, id, cookie, imageRow.entryId);
   assert.equal(response.status, 200);
   const child = await response.json();
   assert.match(child.sessionId, /^[a-f0-9-]{36}$/);
@@ -475,14 +517,16 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   assert.deepEqual(savedProjection.filter(row => row.tool).map(row => [row.id, row.tool.ended]), [
     [start.entryId, undefined], [end.entryId, true], [pending.entryId, undefined],
   ]);
-  const rebuilt = await (await fork(raw, id, cookie, '00000009')).json();
-  assert.deepEqual((await api.history(rebuilt.sessionId)).messages.map(row => row.text), ['第一条', '答复', '看图\n[图片]', '[图片]']);
-  const first = await (await fork(raw, id, cookie, '00000001')).json();
+  const first = await (await fork(raw, id, cookie, firstRow.entryId)).json();
   assert.deepEqual((await api.history(first.sessionId)).messages, []);
-  assert.deepEqual(await (await forkAnchors(raw, first.sessionId, cookie)).json(), { anchors: [] });
+  // The native branch runs on with two more prompts; a projection that left it is rebuilt from the native prefix.
+  message('user', [{ type: 'image', data: 'private' }]);
+  message('user', 'tail');
+  const tailRow = (await api.history(id)).messages.at(-1)!;
+  const rebuilt = await (await fork(raw, id, cookie, tailRow.entryId)).json();
+  assert.deepEqual((await api.history(rebuilt.sessionId)).messages.map(row => row.text), ['第一条', '答复', '看图\n[图片]', '[图片]']);
   assert.equal(pi.calls.starts.length, 1);
   assert.equal(await readFile(native, 'utf8'), transcript);
-  assert.deepEqual(await api.history(id), sourceHistory);
   await close();
 
   const next = fakeAdapter();
@@ -497,32 +541,159 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   assert.equal((await restarted.api.list()).sessions.find(row => row.id === child.sessionId)?.title, '第一条');
 });
 
-test('Claude forks validate native UUIDs and restore the active projected prefix', { timeout: 10_000 }, async t => {
-  const { config, root, workspace } = await setup(t);
+test('Claude forks map history rows to native prompts and restore the active projected prefix', { timeout: 10_000 }, async t => {
+  const { config, root, state, workspace } = await setup(t);
   const adapter = fakeAdapter();
   const { api, raw } = await serve(t, config, adapter.adapter);
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
   const { id } = await api.create('claude', workspace);
   const { project, transcript } = await seedClaude(t, root, id, workspace);
-  assert.deepEqual(await (await forkAnchors(raw, id, cookie)).json(), { anchors: [
-    { entryId: claudeEntry(2), text: '第一问\n原样', imageCount: 0 },
-    { entryId: claudeEntry(6), text: '', imageCount: 1 },
-    { entryId: claudeEntry(12), text: 'branch here', imageCount: 0 },
-  ] });
-  for (const invalid of [4, 8, 10]) assert.equal((await fork(raw, id, cookie, claudeEntry(invalid))).status, 404);
-  const child = await (await fork(raw, id, cookie, claudeEntry(12))).json();
+  const rows = await seedHistory(state, id, claudeRows);
+  for (const invalid of [rows[1], rows[3], 'missing-row']) assert.equal((await fork(raw, id, cookie, invalid)).status, 404);
+  const child = await (await fork(raw, id, cookie, rows[4])).json();
   assert.deepEqual(child, { success: true, sessionId: child.sessionId, harness: 'claude', cwd: workspace });
   const copy = (await readFile(join(project, `${child.sessionId}.jsonl`), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(copy.map(row => row.uuid), [1, 2, 3, 6, 7, 9, 10, 11].map(claudeEntry));
   assert.ok(copy.every(row => row.sessionId === child.sessionId));
   assert.deepEqual((await api.history(child.sessionId)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看']);
-  const fresh = await (await fork(raw, id, cookie, claudeEntry(2))).json();
+  const fresh = await (await fork(raw, id, cookie, rows[0])).json();
   assert.deepEqual((await api.history(fresh.sessionId)).messages, []);
   assert.ok(!(await readdir(project)).includes(`${fresh.sessionId}.jsonl`));
   assert.equal(adapter.calls.starts.length, 0);
   assert.equal((await resume(raw, fresh.sessionId, cookie)).status, 200);
   assert.equal(await readFile(join(project, `${id}.jsonl`), 'utf8'), transcript);
+  // A projection whose prompt differs from the native one at that position is no fork point.
+  await seedHistory(state, id, [...claudeRows.slice(0, 4), ['user', text('another prompt')]]);
+  assert.equal((await fork(raw, id, cookie, rows[4])).status, 404);
+});
+
+test('a saved settings write drops every session\'s shared catalog, so the next options read is fresh', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const pi = fakeAdapter();
+  let reads = 0;
+  pi.adapter.catalog = async () => {
+    reads++;
+    return { models: [{ provider: 'fixture', id: `model-${reads}`, name: `Model ${reads}` }] };
+  };
+  const { api, raw } = await serve(t, config, pi.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const options = async () => (await (await postAgent(raw, id, cookie, { type: 'get_harness_options', catalog: true })).json()).catalog;
+  assert.equal((await options()).models[0].id, 'model-1');
+  assert.equal((await options()).models[0].id, 'model-1');
+  assert.equal(reads, 1);
+  const saved = await raw('/api/settings/session-defaults', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ harness: 'pi', field: 'effort', value: '' }) });
+  assert.equal(saved.status, 200);
+  // The settings service reads catalogs for its own checks; the session's read after the save is a new one.
+  const afterSave = reads;
+  const fresh = (await options()).models[0].id;
+  assert.equal(reads, afterSave + 1);
+  assert.equal(fresh, `model-${reads}`);
+  // A refused write changes nothing and keeps the shared catalog.
+  const refused = await raw('/api/settings/session-defaults', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ harness: 'pi', field: 'unknown', value: '' }) });
+  assert.equal(refused.status, 400);
+  const afterRefusal = reads;
+  assert.equal((await options()).models[0].id, fresh);
+  assert.equal(reads, afterRefusal);
+});
+
+test('从此处编辑 continues a Pi session from before an earlier prompt through a native branch', { timeout: 10_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const pi = fakeAdapter({ exitOnClose: true });
+  const { api, raw } = await serve(t, config, pi.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const native = join(state, 'sessions', id, 'runtime', 'main.jsonl');
+  const transcript = (await readFile(new URL('../adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
+    .replace('28df7aba-8de0-40c6-83d8-788bfa4aaff8', id).replace('/fixture/project', workspace);
+  await writeFile(native, transcript);
+  const rows = await seedHistory(state, id, [
+    ['user', text('第一条')], ['assistant', text('答复')], ['user', [...text('看图'), { type: 'image' }]], ['assistant', text('看过了')],
+  ]);
+  assert.equal((await edit(raw, id, '', rows[2])).status, 401);
+  assert.equal((await edit(raw, id, cookie, '../bad')).status, 400);
+  assert.equal((await postAgent(raw, id, cookie, { type: 'prompt', message: 'x', editOf: rows[2], streamingBehavior: 'steer' })).status, 400);
+  for (const invalid of [rows[1], 'missing-row']) {
+    const refused = await edit(raw, id, cookie, invalid);
+    assert.equal(refused.status, 404);
+    assert.equal((await refused.json()).accepted, false);
+  }
+  assert.equal(await readFile(native, 'utf8'), transcript);
+  // A live runtime is stopped first, so the native file holds still while its branch moves.
+  assert.equal((await resume(raw, id, cookie)).status, 200);
+  const stream = await watch(api, id);
+  await stream.until('connected');
+  assert.equal((await edit(raw, id, cookie, rows[2], '看这张图')).status, 200);
+  await stream.until('agent_settled');
+  await stream.close();
+  assert.equal(pi.calls.closes, 1);
+  assert.equal(pi.calls.starts.length, 2);
+  assert.equal(pi.calls.starts[1].resumeAt, undefined);
+  assert.deepEqual(pi.calls.prompts, ['看这张图']);
+  const appended = (await readFile(native, 'utf8')).slice(transcript.length).trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.equal(appended.length, 1);
+  assert.deepEqual({ ...appended[0], id: undefined, timestamp: undefined },
+    { type: 'custom', id: undefined, parentId: '00000005', timestamp: undefined, customType: 'polyforge.rewind', data: { before: '00000006' } });
+  assert.match(appended[0].id, /^[0-9a-f]{8}$/);
+  assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一条', '答复', '看这张图', '收到\n[图片]']);
+  // Editing the first prompt starts the session over; its title follows the new first prompt.
+  const [first] = (await api.history(id)).messages;
+  assert.equal((await edit(raw, id, cookie, first.entryId, '重新开始')).status, 200);
+  await eventually(async () => (await api.history(id)).messages.map(row => row.text), texts => texts.join() === '重新开始,收到\n[图片]');
+  assert.equal((await api.list()).sessions.find(row => row.id === id)?.title, '重新开始');
+  assert.equal(JSON.parse((await readFile(native, 'utf8')).trimEnd().split('\n').at(-1)!).parentId, null);
+});
+
+test('从此处编辑 resumes a Claude session at the prompt\'s parent and cuts the history with the new turn', { timeout: 10_000 }, async t => {
+  const { config, root, state, workspace } = await setup(t);
+  let failStart = false;
+  const claude = fakeAdapter({ exitOnClose: true, onStart: async () => { if (failStart) throw new Error('fixture start failure'); } });
+  const { api, raw } = await serve(t, config, claude.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  const { project, transcript } = await seedClaude(t, root, id, workspace);
+  const rows = await seedHistory(state, id, claudeRows);
+  // The first prompt has nothing before it to resume at.
+  const first = await edit(raw, id, cookie, rows[0]);
+  assert.equal(first.status, 409);
+  assert.match((await first.json()).error, /新会话/);
+  // A failed start leaves the native transcript and the projection as they were.
+  failStart = true;
+  assert.equal((await edit(raw, id, cookie, rows[4])).status, 200);
+  await eventually(() => api.status(id), lease => !lease.running);
+  assert.equal(claude.calls.starts[0].resumeAt, claudeEntry(11));
+  assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', 'branch here']);
+  failStart = false;
+  // A runtime that exits before Claude answers anything leaves both as they were, the echoed prompt included.
+  assert.equal((await edit(raw, id, cookie, rows[4], 'hold')).status, 200);
+  await eventually(() => api.status(id), lease => lease.running);
+  assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', 'branch here']);
+  claude.calls.starts.at(-1)!.onExit(new Error('fixture exit'));
+  await eventually(() => api.status(id), lease => !lease.running);
+  assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', 'branch here']);
+  const stream = await watch(api, id);
+  await stream.until('connected');
+  assert.equal((await edit(raw, id, cookie, rows[4], '换个问法')).status, 200);
+  await stream.until('agent_settled');
+  await stream.close();
+  assert.equal(claude.calls.starts[2].resumeAt, claudeEntry(11));
+  assert.deepEqual(claude.calls.prompts, ['hold', '换个问法']);
+  assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', '换个问法', '收到\n[图片]']);
+  assert.equal(await readFile(join(project, `${id}.jsonl`), 'utf8'), transcript);
+  // A running turn holds the session: no edit until it ends.
+  const { id: other } = await api.create('pi', workspace);
+  assert.equal((await postAgent(raw, other, cookie, { type: 'prompt', message: 'hold' })).status, 200);
+  await eventually(() => api.status(other), lease => lease.running);
+  const [heldRow] = (await api.history(other)).messages;
+  const busy = await edit(raw, other, cookie, heldRow.entryId);
+  assert.equal(busy.status, 409);
+  assert.equal((await busy.json()).accepted, false);
 });
 
 test('a failed Claude fork releases its source lock and rolls back both state roots', { timeout: 10_000 }, async t => {
@@ -534,6 +705,7 @@ test('a failed Claude fork releases its source lock and rolls back both state ro
   const cookie = await stationCookie(raw);
   const { id } = await api.create('claude', workspace);
   const { project, transcript } = await seedClaude(t, root, id, workspace);
+  const [, , , , branchRow] = await seedHistory(state, id, claudeRows);
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const originalRead = fs.readFile;
@@ -547,14 +719,15 @@ test('a failed Claude fork releases its source lock and rolls back both state ro
     return originalRead(...args);
   });
   syncBuiltinESMExports();
-  const pending = fork(raw, id, cookie, claudeEntry(12));
+  const pending = fork(raw, id, cookie, branchRow);
   try {
     await Promise.race([entered.promise, pending.then(response => assert.fail(`Fork returned ${response.status} before staging`))]);
     assert.equal((await maintenance(raw, cookie)).status, 409);
     assert.deepEqual((await api.list()).sessions.map(session => session.id), [id]);
     for (const input of [
-      { type: 'fork', entryId: claudeEntry(12) },
+      { type: 'fork', entryId: branchRow },
       { type: 'prompt', message: 'too soon' },
+      { type: 'prompt', message: 'too soon', editOf: branchRow },
       { type: 'resume' },
       { type: 'prompt', message: 'too soon', streamingBehavior: 'steer' },
     ]) {
@@ -579,9 +752,9 @@ test('a failed Claude fork releases its source lock and rolls back both state ro
   assert.deepEqual(await readdir(project), [`${id}.jsonl`]);
   assert.equal(await readFile(sourceFile, 'utf8'), transcript);
   await expectMaintenance(await maintenance(raw, cookie), true);
-  assert.equal((await fork(raw, id, cookie, claudeEntry(12))).status, 409);
+  assert.equal((await fork(raw, id, cookie, branchRow)).status, 409);
   await expectMaintenance(await maintenance(raw, cookie, 'leave'), false);
-  assert.equal((await fork(raw, id, cookie, claudeEntry(12))).status, 200);
+  assert.equal((await fork(raw, id, cookie, branchRow)).status, 200);
   assert.equal((await resume(raw, id, cookie)).status, 200);
 });
 
@@ -685,14 +858,20 @@ test('maintenance rejects active startup, native work, turns and dialogs while k
   const reconnected = await watch(api, id);
   assert.equal((await reconnected.until('connected')).isStreaming, false);
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['hold', 'ask']);
-  for (const path of ['/api/sessions', `/api/sessions/${id}/fork-anchors`]) {
+  for (const path of ['/api/sessions', `/api/sessions/${id}`]) {
     assert.equal((await raw(path, { headers: { cookie } })).status, 200);
   }
   assert.equal((await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } })).status, 200);
   assert.equal((await postAgent(raw, id, cookie, { type: 'get_harness_options' })).status, 200);
   for (const path of ['/api/settings/config', '/api/team-messages', '/api/polyforge/answer',
-    '/api/settings/claude-login', `/api/sessions/${id}/shell`]) {
+    '/api/settings/claude-login', '/api/stream/00000000-0000-4000-8000-000000000000/shell']) {
     assert.equal((await raw(path, { method: 'POST', headers: { cookie } })).status, 409, path);
+  }
+  // Watching and closing a channel write nothing: they reach their route (here: no such stream).
+  for (const action of ['watch', 'close']) {
+    const response = await raw(`/api/stream/00000000-0000-4000-8000-000000000000/${action}`, { method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'c', session: id }) });
+    assert.equal(response.status, 404, action);
   }
   for (const [session, input] of [[id, { type: 'resume' }], [id, { type: 'prompt', message: 'blocked' }],
     [id, { type: 'set_harness_options', change: {} }], ['new', { type: 'ensure_session', harness: 'pi' }]] as const) {
@@ -763,13 +942,13 @@ test('maintenance waits for a workspace shell to close', {
   const cookie = await stationCookie(raw);
   const created = await postAgent(raw, 'new', cookie, { type: 'ensure_session', harness: 'pi', cwd: workspace });
   const { sessionId } = await created.json();
-  const path = `/api/sessions/${sessionId}/shell`;
-  const open = () => raw(path, { method: 'POST', body: JSON.stringify({ cols: 80, rows: 24 }),
-    headers: { cookie, 'content-type': 'application/json' } });
+  const page = await pageStream(raw, cookie);
+  const open = () => page.post('shell', { channel: 'shell', type: 'open', session: sessionId, cols: 80, rows: 24 });
   const shell = await open();
   assert.equal(shell.status, 200);
   assert.equal((await maintenance(raw, cookie)).status, 409);
-  await shell.body!.cancel();
+  // Closing the page's stream stops its terminal.
+  page.close();
   for (let attempt = 0; attempt < 100; attempt++) {
     const response = await maintenance(raw, cookie);
     if (response.ok) {
@@ -934,7 +1113,9 @@ test('raw attachment writes recheck auth after opening the exclusive file', linu
 
 const linuxFiles = { timeout: 10_000, skip: process.platform !== 'linux' };
 
-function sessionFilePath(id: string, route: 'files' | 'file-preview', path?: string) {
+type SessionFileRoute = 'files' | 'file-preview' | 'file-image';
+
+function sessionFilePath(id: string, route: SessionFileRoute, path?: string) {
   return `/api/sessions/${id}/${route}${path === undefined ? '' : `?path=${encodeURIComponent(path)}`}`;
 }
 
@@ -962,6 +1143,7 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   const headers = { cookie: await stationCookie(raw), origin, 'sec-fetch-site': 'same-origin' };
   const list = (path?: string) => raw(sessionFilePath(id, 'files', path), { headers });
   const preview = (path: string) => raw(sessionFilePath(id, 'file-preview', path), { headers });
+  const image = (path: string) => raw(sessionFilePath(id, 'file-image', path), { headers });
   for (const response of [await list(), await list('')]) {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { path: '', entries: [
@@ -976,13 +1158,14 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   const file = await preview(child);
   assert.equal(file.status, 200);
   assert.equal(file.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await file.json(), { path: child, text: '\uFEFF你好\r\nhello\t!', truncated: false });
-  assert.deepEqual(await (await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false });
+  assert.deepEqual(await file.json(), { path: child, text: '\uFEFF你好\r\nhello\t!', truncated: false, size: 18 });
+  assert.deepEqual(await (await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false, size: 0 });
   for (const path of ['empty.txt', 'directory-link', 'directory-link/private.txt', 'missing']) {
     assert.equal((await list(path)).status, 404, path);
   }
   for (const path of [folder, 'file-link', 'directory-link/private.txt', 'device-link', 'pipe', 'missing']) {
     assert.equal((await preview(path)).status, 404, path);
+    assert.equal((await image(path)).status, 404, path);
   }
   assert.equal(calls.starts.length, 0);
 });
@@ -999,7 +1182,7 @@ test('session files enforce login, same origin, session cwd and strict query pat
   await api.authenticate(authorization);
   const { id } = await api.create('pi', cwd);
   const cookie = await stationCookie(raw);
-  for (const route of ['files', 'file-preview'] as const) {
+  for (const route of ['files', 'file-preview', 'file-image'] as const) {
     const endpoint = sessionFilePath(id, route, route === 'files' ? '' : 'file.txt');
     assert.equal((await raw(endpoint)).status, 401);
     for (const headers of [{ origin: 'https://other.test' }, { 'sec-fetch-site': 'cross-site' }, { host: 'other.test' }]) {
@@ -1016,11 +1199,13 @@ test('session files enforce login, same origin, session cwd and strict query pat
       assert.equal((await raw(`/api/sessions/${id}/${route}?${query}`, { headers: { cookie } })).status, 400, query);
     }
   }
-  assert.equal((await raw(sessionFilePath(id, 'file-preview'), { headers: { cookie } })).status, 400);
-  assert.equal((await raw(sessionFilePath(id, 'file-preview', ''), { headers: { cookie } })).status, 400);
+  for (const route of ['file-preview', 'file-image'] as const) {
+    assert.equal((await raw(sessionFilePath(id, route), { headers: { cookie } })).status, 400);
+    assert.equal((await raw(sessionFilePath(id, route, ''), { headers: { cookie } })).status, 400);
+  }
   await rename(cwd, join(workspace, 'moved'));
   await symlink(outside, cwd);
-  for (const route of ['files', 'file-preview'] as const) {
+  for (const route of ['files', 'file-preview', 'file-image'] as const) {
     const response = await raw(sessionFilePath(id, route, route === 'files' ? '' : 'file.txt'), { headers: { cookie } });
     assert.equal(response.status, 403);
     assert.equal((await response.text()).includes(root), false);
@@ -1035,10 +1220,11 @@ test('session files bound directory scans, listing size and UTF-8 preview bytes'
   await mkdir(filtered);
   for (let i = 0; i < 201; i++) await writeFile(join(busy, `${i}.txt`), '');
   for (let i = 0; i < 1_001; i++) await symlink('../busy', join(filtered, String(i)));
-  const maxBytes = 64 * 1024;
+  const maxBytes = 256 * 1024;
   const exact = 'a'.repeat(maxBytes - 3) + '中';
   const prefix = 'a'.repeat(maxBytes - 1);
   await writeFile(join(workspace, 'exact.txt'), exact);
+  await writeFile(join(workspace, 'over.txt'), 'a'.repeat(maxBytes + 1));
   await writeFile(join(workspace, 'large.txt'), `${prefix}中${'b'.repeat(maxBytes)}`);
   await writeFile(join(workspace, 'binary.bin'), Buffer.from([0x41, 0, 0x42]));
   await writeFile(join(workspace, 'invalid.txt'), Buffer.from([0xe2, 0x82]));
@@ -1047,7 +1233,7 @@ test('session files bound directory scans, listing size and UTF-8 preview bytes'
   await api.authenticate(authorization);
   const { id } = await api.create('pi', workspace);
   const headers = { cookie: await stationCookie(raw) };
-  const get = (route: 'files' | 'file-preview', path: string) => raw(sessionFilePath(id, route, path), { headers });
+  const get = (route: SessionFileRoute, path: string) => raw(sessionFilePath(id, route, path), { headers });
   const busyResponse = await get('files', 'busy');
   assert.equal(busyResponse.status, 200);
   const busyPage = await busyResponse.json();
@@ -1055,9 +1241,68 @@ test('session files bound directory scans, listing size and UTF-8 preview bytes'
   assert.equal(busyPage.entries.length, 200);
   assert.equal(busyPage.truncated, true);
   assert.deepEqual(await (await get('files', 'filtered')).json(), { path: 'filtered', entries: [], truncated: true });
-  assert.deepEqual(await (await get('file-preview', 'exact.txt')).json(), { path: 'exact.txt', text: exact, truncated: false });
-  assert.deepEqual(await (await get('file-preview', 'large.txt')).json(), { path: 'large.txt', text: prefix, truncated: true });
-  for (const path of ['binary.bin', 'invalid.txt']) assert.equal((await get('file-preview', path)).status, 415);
+  assert.deepEqual(await (await get('file-preview', 'exact.txt')).json(), { path: 'exact.txt', text: exact, truncated: false, size: maxBytes });
+  assert.deepEqual(await (await get('file-preview', 'over.txt')).json(),
+    { path: 'over.txt', text: 'a'.repeat(maxBytes), truncated: true, size: maxBytes + 1 });
+  assert.deepEqual(await (await get('file-preview', 'large.txt')).json(),
+    { path: 'large.txt', text: prefix, truncated: true, size: 2 * maxBytes + 2 });
+  for (const [path, size] of [['binary.bin', 3], ['invalid.txt', 2]] as const) {
+    const response = await get('file-preview', path);
+    assert.equal(response.status, 415, path);
+    assert.deepEqual(await response.json(), { error: 'Preview requires UTF-8 text.', size }, path);
+  }
+});
+
+test('session file images return PNG, JPEG, GIF and WebP bytes whose content matches the extension', linuxFiles, async t => {
+  const { config, workspace } = await setup(t);
+  const maxBytes = 5 * 1024 * 1024;
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=', 'base64');
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 0xff, 0xd9]);
+  const gif = Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00\x00;', 'latin1');
+  const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([4, 0, 0, 0]), Buffer.from('WEBPVP8 ')]);
+  const images = [['a.png', 'image/png', png], ['b.jpg', 'image/jpeg', jpeg], ['C.JPEG', 'image/jpeg', jpeg],
+    ['d.gif', 'image/gif', gif], ['e.webp', 'image/webp', webp]] as const;
+  for (const [name, , bytes] of images) await writeFile(join(workspace, name), bytes);
+  await writeFile(join(workspace, 'gif.png'), gif);
+  await writeFile(join(workspace, 'text.jpg'), 'not an image');
+  await writeFile(join(workspace, 'image.bmp'), png);
+  await writeFile(join(workspace, 'png'), png);
+  await writeFile(join(workspace, 'exact.png'), Buffer.concat([png, Buffer.alloc(maxBytes - png.length)]));
+  await writeFile(join(workspace, 'large.png'), Buffer.concat([png, Buffer.alloc(maxBytes + 1 - png.length)]));
+  await mkdir(join(workspace, 'folder.png'));
+  await symlink(join(workspace, 'a.png'), join(workspace, 'link.png'));
+  const { adapter } = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', workspace);
+  const headers = { cookie: await stationCookie(raw) };
+  const get = (path: string) => raw(sessionFilePath(id, 'file-image', path), { headers });
+  for (const [path, mime, bytes] of images) {
+    const response = await get(path);
+    assert.equal(response.status, 200, path);
+    const body = await response.json() as { data: string };
+    assert.deepEqual(body, { path, mime, data: bytes.toString('base64'), size: bytes.length });
+    assert.equal(Buffer.from(body.data, 'base64').equals(bytes), true, path);
+  }
+  const exact = await get('exact.png');
+  assert.equal(exact.status, 200);
+  const exactBody = await exact.json() as { data: string; size: number };
+  assert.equal(exactBody.size, maxBytes);
+  assert.equal(Buffer.from(exactBody.data, 'base64').length, maxBytes);
+  const large = await get('large.png');
+  assert.equal(large.status, 413);
+  assert.deepEqual(await large.json(), { error: 'Image preview is limited to 5 MiB.', size: maxBytes + 1 });
+  for (const [path, size] of [['gif.png', gif.length], ['text.jpg', 12]] as const) {
+    const response = await get(path);
+    assert.equal(response.status, 415, path);
+    assert.deepEqual(await response.json(), { error: 'Image content does not match its file extension.', size }, path);
+  }
+  for (const path of ['image.bmp', 'png']) {
+    const response = await get(path);
+    assert.equal(response.status, 415, path);
+    assert.deepEqual(await response.json(), { error: 'Image preview requires a PNG, JPEG, GIF or WebP file.', size: png.length }, path);
+  }
+  for (const path of ['folder.png', 'link.png', 'missing.png']) assert.equal((await get(path)).status, 404, path);
 });
 
 test('session files reject a preview if the named file changes during the read', linuxFiles, async t => {
@@ -1265,9 +1510,13 @@ test('trusted proxy preserves public Host and Origin; cross-site writes and forg
   assert.equal(calls.starts.length, 0);
   await api.authenticate(authorization);
   const session = await api.create('pi', workspace);
-  const response = await raw(`/api/agent/${session.id}/events`, { headers: { cookie, 'sec-fetch-site': 'same-origin' } });
+  const response = await raw('/api/stream', { headers: { cookie, 'sec-fetch-site': 'same-origin' } });
   const events = sse(response.body!);
-  assert.equal((await events.next()).done, false);
+  const { id: stream } = (await events.next()).value as Event;
+  const watched = await raw(`/api/stream/${stream}/watch`, { method: 'POST', headers: { ...browser, cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ channel: 'logout', session: session.id }) });
+  assert.equal(watched.status, 200);
+  assert.equal(((await events.next()).value as Event).channel, 'logout');
   assert.equal((await raw('/api/web-auth', { method: 'DELETE', headers: { cookie, ...browser } })).status, 200);
   assert.equal((await events.next()).done, true);
   assert.equal((await raw('/api/sessions', { headers: { cookie } })).status, 401);
@@ -1295,11 +1544,11 @@ test('a refusal before any route says a write request wrote nothing, like the da
   for (const [method, path, body] of writes) {
     const anonymous = await send(method, path, body, { origin: maintenanceOrigin });
     assert.equal(anonymous.status, 401, path);
-    assert.deepEqual(await anonymous.json(), { error: '工作站登录已失效，请重新登录。', accepted: false, ...refused }, path);
+    assert.deepEqual(await anonymous.json(), { error: '主机登录已失效，请重新登录。', accepted: false, ...refused }, path);
   }
   const foreign = await send('POST', '/api/polyforge/work-items', { title: 'x' }, { host: 'other.station.test', origin: maintenanceOrigin });
   assert.equal(foreign.status, 403);
-  assert.deepEqual(await foreign.json(), { error: '请求的主机地址不属于此工作站。', ...refused });
+  assert.deepEqual(await foreign.json(), { error: '请求的 Host 地址不属于此主机。', ...refused });
   const cookie = await stationCookie(raw);
   for (const [method, path, body] of writes) {
     const crossSite = await send(method, path, body, { cookie, origin: 'https://evil.test' });
@@ -1310,13 +1559,13 @@ test('a refusal before any route says a write request wrote nothing, like the da
   for (const [method, path, body] of writes) {
     const held = await send(method, path, body, { cookie, origin: maintenanceOrigin });
     assert.equal(held.status, 409, path);
-    assert.deepEqual(await held.json(), { error: '工作站正在维护，请稍后再试。', accepted: false, ...refused }, path);
+    assert.deepEqual(await held.json(), { error: '主机正在维护，请稍后再试。', accepted: false, ...refused }, path);
   }
   await expectMaintenance(await maintenance(raw, cookie, 'leave'), false);
   // A read refused before its route stays a plain error: there is no write outcome to report.
   const read = await raw('/api/polyforge/cards', { headers: { origin: maintenanceOrigin } });
   assert.equal(read.status, 401);
-  assert.deepEqual(await read.json(), { error: '工作站登录已失效，请重新登录。', accepted: false });
+  assert.deepEqual(await read.json(), { error: '主机登录已失效，请重新登录。', accepted: false });
 });
 
 test('Cell creation, token rotation and removal require an operator cookie, trusted Host and explicit same Origin', async t => {
@@ -1402,7 +1651,7 @@ test('Cell creation, token rotation and removal require an operator cookie, trus
   }
   const refusedDefault = await remove('default', { cookie, origin, 'sec-fetch-site': 'same-origin' });
   assert.equal(refusedDefault.status, 400);
-  assert.match((await refusedDefault.json()).error, /默认 Cell 不能移除/);
+  assert.match((await refusedDefault.json()).error, /默认 AIHub 不能移除/);
   assert.doesNotMatch(await calls(), /"remove"/);
   const removed = await remove('second', { cookie, origin, 'sec-fetch-site': 'same-origin' });
   assert.equal(removed.status, 200);
@@ -1750,21 +1999,52 @@ test('cwd is constrained at creation and checked again before runtime startup', 
   await assert.rejects(api.command(id, { type: 'prompt', message: 'outside' }), /403/);
   const cookie = await stationCookie(raw);
   assert.equal((await resume(raw, id, cookie)).status, 403);
-  assert.equal((await forkAnchors(raw, id, cookie)).status, 403);
-  assert.equal((await fork(raw, id, cookie, '00000001')).status, 403);
+  assert.equal((await fork(raw, id, cookie, 'row')).status, 403);
+  assert.equal((await edit(raw, id, cookie, 'row')).status, 403);
   assert.equal(calls.starts.length, 0);
 });
 
-test('configuration requires a password and public HTTPS, with a loopback HTTP exception', async t => {
+test('configuration requires a password and an HTTP or HTTPS origin on any host name; the workspace host path is optional', async t => {
   const { workspace, state } = await setup(t);
   const env = { PF_STATION_PASSWORD: password, PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: state };
   assert.throws(() => readConfig({}), /PF_STATION_PASSWORD/);
   assert.throws(() => readConfig(env), /PF_STATION_ORIGIN/);
-  assert.throws(() => readConfig({ ...env, PF_STATION_ORIGIN: 'http://127.0.0.1:30141', PF_STATION_HOST: '0.0.0.0' }), /PF_STATION_ORIGIN/);
-  assert.throws(() => readConfig({ ...env, PF_STATION_ORIGIN: 'https://station.test/../' }), /PF_STATION_ORIGIN/);
+  for (const bad of ['https://station.test/../', 'http://station.test/app', 'http://user:pw@station.test', 'ftp://station.test',
+    'http://station.test?x=1', 'station.test']) {
+    assert.throws(() => readConfig({ ...env, PF_STATION_ORIGIN: bad }), /PF_STATION_ORIGIN/, bad);
+  }
   const result = readConfig({ ...env, PF_STATION_ORIGIN: 'http://127.0.0.1:30141' });
   assert.equal(result.host, '127.0.0.1');
   assert.equal(result.port, 30141);
+  assert.equal(result.workspaceHost, null);
+  // A remote workstation may be reached over plain HTTP by any name, also from a listener on every address.
+  const remote = readConfig({ ...env, PF_STATION_ORIGIN: 'http://office.example.test:30141', PF_STATION_HOST: '0.0.0.0' });
+  assert.equal(remote.origin.origin, 'http://office.example.test:30141');
+  assert.equal(readConfig({ ...env, PF_STATION_ORIGIN: 'http://192.168.1.20:8080/' }).origin.host, '192.168.1.20:8080');
+  const host = (value: string) => readConfig({ ...env, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE_HOST: value }).workspaceHost;
+  assert.equal(host('/home/owner/polyforge/workspace'), '/home/owner/polyforge/workspace');
+  for (const bad of ['', 'relative/dir', '/tab\there', `/${'x'.repeat(4096)}`]) assert.equal(host(bad), null, bad);
+});
+
+test('over plain HTTP the login cookie has no Secure flag, and Host and Origin are still checked', { timeout: 10_000 }, async t => {
+  const { workspace, state, root } = await setup(t);
+  const httpOrigin = 'http://office.example.test:30141';
+  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: httpOrigin, PF_STATION_STATE: state,
+    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_HOST: '0.0.0.0' });
+  const { raw } = await serve(t, config, fakeAdapter().adapter);
+  const browser = { origin: httpOrigin, 'sec-fetch-site': 'same-origin' };
+  assert.equal((await login(raw, { ...browser, host: 'other.example.test:30141' })).status, 403);
+  assert.equal((await login(raw, { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' })).status, 403);
+  const res = await login(raw, browser);
+  assert.equal(res.status, 200);
+  const setCookie = res.headers.get('set-cookie')!;
+  assert.match(setCookie, /^pi_web_session=[^;]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+$/);
+  const cookie = setCookie.split(';', 1)[0];
+  assert.equal((await raw('/api/sessions', { headers: { cookie, 'sec-fetch-site': 'same-origin' } })).status, 200);
+  assert.equal((await raw('/api/sessions', { headers: { cookie, host: 'office.example.test' } })).status, 403);
+  assert.equal((await raw('/api/sessions', { headers: { cookie, 'sec-fetch-site': 'cross-site' } })).status, 403);
+  const logout = await raw('/api/web-auth', { method: 'DELETE', headers: { cookie, ...browser } });
+  assert.equal(logout.headers.get('set-cookie'), 'pi_web_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
 });
 
 test('sessions carry their registered workspace and the general flag; new sessions need the root or a registered workspace', { timeout: 10_000 }, async t => {
@@ -1803,14 +2083,14 @@ test('an unused session is deleted with its directory and stream; a used, runnin
   };
   const listed = async () => (await api.list()).sessions.map(row => row.id);
 
-  // An open event stream does not make a session used; it ends with the session.
+  // A watch does not make a session used; the service ends the watch's channel with the session.
   const unused = await api.create('pi', workspace);
-  const controller = new AbortController();
-  t.after(() => controller.abort());
-  const stream = sse(await api.stream(unused.id, 'station-test', controller.signal));
-  assert.equal(((await stream.next()).value as Event).type, 'connected');
+  const page = await pageStream(raw, cookie);
+  t.after(() => page.close());
+  assert.equal((await page.post('watch', { channel: 'unused', session: unused.id })).status, 200);
+  assert.deepEqual((await page.frames.next()).value, { channel: 'unused', event: { type: 'connected', sessionId: unused.id, isStreaming: false } });
   await api.deleteSession(unused.id);
-  assert.equal((await stream.next()).done, true);
+  assert.deepEqual((await page.frames.next()).value, { channel: 'unused', end: true });
   assert.equal(existsSync(join(state, 'sessions', unused.id)), false);
   assert.deepEqual((await readdir(join(state, 'sessions'))).filter(name => name.startsWith('.removed-')), []);
   assert.equal((await listed()).includes(unused.id), false);
@@ -1837,7 +2117,7 @@ test('an unused session is deleted with its directory and stream; a used, runnin
   const idle = await api.create('claude', workspace);
   await refused(await remove(idle.id, '?force=1'), 400, '删除会话不接受查询参数。');
   await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
-  await refused(await remove(idle.id), 409, '工作站正在维护，请稍后再试。', { accepted: false });
+  await refused(await remove(idle.id), 409, '主机正在维护，请稍后再试。', { accepted: false });
   await expectMaintenance(await maintenance(raw, cookie, 'leave', { origin }), false);
   assert.deepEqual(new Set(await listed()), new Set([used.id, running.id, idle.id]));
   await events.close();
@@ -1915,7 +2195,7 @@ test('a start removes the trash and staging directories a crash left behind and 
   assert.deepEqual(await readdir(join(root, 'outside')), ['kept.txt']);
 });
 
-test('a session with an open terminal is not deleted until the terminal closes', {
+test('a Harness switch before the first message deletes the unused session, even with a terminal running in its directory, which keeps running', {
   timeout: 10_000,
   skip: process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash'),
 }, async t => {
@@ -1924,23 +2204,30 @@ test('a session with an open terminal is not deleted until the terminal closes',
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
   const { id } = await api.create('pi', workspace);
-  const shell = await raw(`/api/sessions/${id}/shell`, { method: 'POST', body: JSON.stringify({ cols: 80, rows: 24 }),
-    headers: { cookie, 'content-type': 'application/json' } });
+  const page = await pageStream(raw, cookie);
+  t.after(() => page.close());
+  const shell = await page.post('shell', { channel: 'terminal', type: 'open', session: id, cols: 80, rows: 24 });
   assert.equal(shell.status, 200);
-  const refused = await raw(`/api/sessions/${id}`, { method: 'DELETE', headers: { cookie } });
-  assert.equal(refused.status, 409);
-  assert.deepEqual(await refused.json(), { error: '会话正在运行，不能删除。', ok: false, outcome: 'refused' });
-  await shell.body!.cancel();
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const response = await raw(`/api/sessions/${id}`, { method: 'DELETE', headers: { cookie } });
-    if (response.ok) {
-      assert.deepEqual(await response.json(), { ok: true, sessionId: id });
-      return;
-    }
-    assert.equal(response.status, 409);
-    await delay(25);
+  // The switch: the page starts the session again with the other Harness and deletes the unused one.
+  const { id: switched } = await api.create('claude', workspace);
+  const removed = await raw(`/api/sessions/${id}`, { method: 'DELETE', headers: { cookie } });
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { ok: true, sessionId: id });
+  const { sessions } = await (await raw('/api/sessions', { headers: { cookie } })).json() as { sessions: { id: string }[] };
+  const listed = sessions.map(session => session.id);
+  assert.ok(listed.includes(switched) && !listed.includes(id), JSON.stringify(listed));
+  // The terminal neither ended nor stopped answering: it still runs in the session's directory.
+  assert.equal((await page.post('shell', { channel: 'terminal', type: 'input', data: "printf 'STILL_%s\\n' RUNNING; pwd\r" })).status, 200);
+  let output = '';
+  while (!output.replace(/\x1b\[\?2004[hl]/g, '').includes(`STILL_RUNNING\r\n${workspace}\r\n`)) {
+    const { value, done } = await page.frames.next();
+    assert.equal(done, false, `The stream ended after ${JSON.stringify(output)}`);
+    const frame = value as Event;
+    if (frame.channel !== 'terminal') continue;
+    const event = frame.event as Event;
+    assert.ok(event && event.type !== 'exit', JSON.stringify(frame));
+    if (event.type === 'output') output += Buffer.from(event.data as string, 'base64').toString();
   }
-  assert.fail('Workspace shell did not exit');
 });
 
 test('workspace routes sit behind login, refuse writes during maintenance and report pf as unavailable without it', { timeout: 10_000 }, async t => {
@@ -1950,15 +2237,17 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   const cookie = await stationCookie(raw);
   const index = await (await raw('/api/workspaces', { headers: { cookie } })).json();
   assert.equal(index.root, workspace);
+  // The test environment names no PF_STATION_WORKSPACE_HOST.
+  assert.equal(index.hostRoot, null);
   assert.deepEqual(index.workspaces, [{ path: join(workspace, 'project'), name: 'project', bindings: [] }]);
-  assert.match(index.unavailable, /工作站未找到 pf/);
+  assert.match(index.unavailable, /主机未找到 pf/);
   await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
-  // A folder write (the add dialog's new folder) is refused in maintenance and makes nothing.
-  const add = await raw('/api/workspaces/directories', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ path: join(workspace, 'next') }) });
+  // Adding a new folder is refused in maintenance and makes nothing; listing folders is a read and still answers.
+  const add = await raw('/api/workspaces', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'next', create: true, bindings: [] }) });
   assert.equal(add.status, 409);
   assert.equal(existsSync(join(workspace, 'next')), false);
-  assert.equal((await raw('/api/workspaces/directories', { headers: { cookie } })).status, 200);
+  assert.equal((await raw('/api/workspaces/folders', { headers: { cookie } })).status, 200);
 });
 
 test('login cookies survive a restart in a 0600 file without the cookie or password, and a new password revokes them', { timeout: 10_000 }, async t => {
@@ -2006,7 +2295,7 @@ test('the station links the Bundle skill for the harness sessions at start and n
   const { raw } = await serve(t, { ...config, skill }, fakeAdapter().adapter);
   const cookie = await stationCookie(raw);
   const settings = await (await raw('/api/settings', { headers: { cookie } })).json();
-  assert.match(settings.issues.skill, /^~\/\.claude\/skills\/polyforge 已存在且不是工作站建立的链接/);
+  assert.match(settings.issues.skill, /^~\/\.claude\/skills\/polyforge 已存在且非主机建立/);
   assert.equal(await fs.readlink(join(home, '.pi', 'agent', 'skills', 'polyforge')), skill);
   assert.equal((await fs.lstat(join(home, '.claude', 'skills', 'polyforge'))).isDirectory(), true);
 });
@@ -2024,7 +2313,7 @@ test('an outdated Mac app or image is reported in settings and the session list,
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
   });
-  const stationIssue = '需要更新 Mac 应用/工作站镜像：fixture reason。';
+  const stationIssue = '需要更新 Mac 应用/主机镜像：fixture reason。';
   const { raw } = await serve(t, { ...config, skill, stationIssue }, fakeAdapter().adapter);
   const cookie = await stationCookie(raw);
   const settings = await (await raw('/api/settings', { headers: { cookie } })).json();

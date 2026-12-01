@@ -50,13 +50,13 @@ export function ConnectionForm({ current, defaultProtocol, workstation, disabled
     <Button disabled={pending} onClick={onCancel}>取消</Button>
     <Button type="submit" kind="primary" disabled={disabled}>{current ? '保存连接' : '添加连接'}</Button>
   </>}>
-    {workstation && <p className="pf-settings-muted">工作站 · {workstation}</p>}
+    {workstation && <p className="pf-settings-muted">主机 · {workstation}</p>}
     <Field label="显示名称"><input name="name" defaultValue={current?.name} required maxLength={60} placeholder="例如 团队网关" disabled={disabled} /></Field>
     <Field label="接口协议"><Select value={protocol} options={[{ value: protocol, label: protocolLabels[protocol] }]} /></Field>
     <Field label="接口地址" hint={http ? 'HTTP 会以明文传输 API Key 和会话内容。' : undefined}>
       <input name="address" type="url" required maxLength={1024} value={address} disabled={disabled}
         placeholder={pi ? 'https://gateway.example.com/v1' : 'https://gateway.example.com'} onChange={event => setAddress(event.target.value)} /></Field>
-    {!pi && <p className="pf-settings-muted">设置写入 <code>settings.json</code>，此网关用于该工作站新启动的 Claude Code 会话。</p>}
+    {!pi && <p className="pf-settings-muted">此网关用于之后新建的 Claude Code 会话。</p>}
     <Field label="API Key" hint={replacingKey ? '更换地址或补齐配置时须输入 API Key。' : current ? '留空保留现有 API Key。' : '仅用于此接口地址。'}>
       <input name="apiKey" type="password" autoComplete="new-password" maxLength={4096} disabled={disabled}
         placeholder={current?.hasApiKey && !replacingKey ? '已配置' : undefined} required={keyRequired} /></Field>

@@ -6,7 +6,7 @@ import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '.
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 import { StepTranscript } from './StepTranscript.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
-import { Button } from './ui/index.ts';
+import { Button, ErrorDetail } from './ui/index.ts';
 import './work-step-preview.css';
 
 // Lane step ids are project-neutral; an id without a label shows as is.
@@ -114,7 +114,7 @@ export function useDispatchModels(scope: string | undefined): DispatchModels | u
     [harness, (catalogs[harness] ?? []).flatMap(row => {
       // pf hands a Pi candidate to `pi --model <provider>/<id>` and a Claude one to `claude --model <id>`.
       const model = harness === 'pi' && row.provider ? `${row.provider}/${row.id}` : row.id;
-      return validCandidate({ harness, model }) ? [{ model, label: harness === 'pi' && row.provider ? `${row.name} · ${row.provider}` : row.name,
+      return validCandidate({ harness, model }) ? [{ model, label: harness === 'pi' && row.provider ? `${row.name} · ${row.providerName ?? row.provider}` : row.name,
         efforts: (row.efforts ?? []).filter(level => harnessEfforts[harness].includes(level)) }] : [];
     })])), [catalogs]);
   const request = useCallback(() => setWanted(true), []);
@@ -162,10 +162,10 @@ const sameCandidate = (value: string | undefined, candidate: JobCandidate) => {
 };
 
 function catalogNote(models: DispatchModels | undefined, harness: JobCandidate['harness']) {
-  if (!models) return '此连接无法读取工作站的模型目录，只能沿用默认或保留当前设置。';
-  if (models.models) return models.models[harness]?.length ? undefined : `工作站暂无已连接的 ${harnessLabels[harness]} 模型。`;
-  if (models.loading) return '正在读取工作站的模型目录…';
-  return `无法读取工作站的模型目录${models.error ? `：${models.error}` : '。'}`;
+  if (!models) return '无法读取模型目录，只能沿用默认或保留当前设置。';
+  if (models.models) return models.models[harness]?.length ? undefined : `暂无已连接的 ${harnessLabels[harness]} 模型`;
+  if (models.loading) return '正在读取模型目录…';
+  return `无法读取模型目录${models.error ? `：${models.error}` : '。'}`;
 }
 
 function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
@@ -175,7 +175,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
   const id = useId();
   const [base, setBase] = useState(row);
   const [draft, setDraft] = useState(() => draftOf(row));
-  const [state, setState] = useState<{ saving?: true; saved?: string; error?: string }>({});
+  const [state, setState] = useState<{ saving?: true; saved?: string; error?: string; detail?: string }>({});
   if (base !== row) {
     // A fresh read replaces an untouched or just-saved draft; unsaved edits stay and are compared with the fresh read.
     setBase(row);
@@ -204,7 +204,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
     else if (model && (row.models?.length !== 1 || !sameCandidate(row.models[0], candidate))) changes.push({ action: 'models', models: [candidate] });
   }
   const effective = row.effective?.length ? row.effective.map(candidateLabel).join(' → ') : 'Harness 默认模型';
-  const hint = canSkip ? '关闭后跳过此步骤' : '只有尚未开始且工作流允许跳过的步骤可修改';
+  const hint = canSkip ? '关闭后跳过此步骤' : '仅未开始且允许跳过的步骤可修改';
   const note = canModels ? catalogNote(models, harness) : undefined;
 
   function change(next: Partial<Draft>) {
@@ -224,7 +224,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
       const skipped = changes.some(change => change.action === 'skip');
       setState({ saved: [skipped ? '已保存 · 跳过此步骤' : '已保存', ...notes].join(' · ') });
     } catch (error) {
-      setState({ error: error instanceof WriteRefused ? `已拒绝：${error.message}` : errorText(error) });
+      setState(error instanceof WriteRefused ? { error: '主机拒绝了此设置。', detail: error.message } : { error: errorText(error) });
     }
     onSaved();
   }
@@ -232,8 +232,8 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
   return <fieldset className="step-dispatch" aria-describedby={`${id}-next`}>
     <legend>下次派发设置</legend>
     <div className="step-dispatch-fields">
-      <label className="step-dispatch-enable" title={hint}><span>Enable</span>
-        <input type="checkbox" aria-label="Enable" checked={enabled} disabled={!canSkip || state.saving}
+      <label className="step-dispatch-enable" title={hint}><span>启用</span>
+        <input type="checkbox" aria-label="启用" checked={enabled} disabled={!canSkip || state.saving}
           onChange={event => change({ enabled: event.target.checked })} /></label>
       <label><span>Harness</span>
         <select aria-label="Harness" value={harness} disabled={!canModels || state.saving}
@@ -260,12 +260,12 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
     </div>
     <p id={`${id}-next`} className="step-dispatch-next">
       下次派发：{effective}{row.source ? `（${row.source}）` : ''}
-      {row.models && row.models.length > 1 && `。当前覆盖含 ${row.models.length} 个候选，保存会替换为所选模型。`}
+      {row.models && row.models.length > 1 && `。现有 ${row.models.length} 个候选，保存后替换为所选模型。`}
     </p>
-    {queued ? <p className="step-dispatch-hint">工单开始运行后才能调整模型和跳过步骤。</p>
+    {queued ? <p className="step-dispatch-hint">工单开始运行后才能调整。</p>
       : !row.canOverrideModels && <p className="step-dispatch-hint">此步骤的模型不可调整{row.modelOverrideReason ? `：${row.modelOverrideReason}` : '。'}</p>}
     {note && <p className="step-dispatch-hint">{note}</p>}
-    {state.error ? <p className="step-dispatch-error" role="alert">{state.error}</p>
+    {state.error ? <ErrorDetail className="step-dispatch-error" detail={state.detail}>{state.error}</ErrorDetail>
       : <p className="step-dispatch-saved" role="status">{state.saved ?? ''}</p>}
   </fieldset>;
 }
@@ -277,10 +277,10 @@ function Dispatch({ client, step, refresh, models }: { client: DispatchClient; s
   if (!read) return <fieldset className="step-dispatch"><legend>下次派发设置</legend>
     <p className="step-dispatch-hint" role="status">正在读取派发设置…</p></fieldset>;
   if (read.error !== undefined) return <fieldset className="step-dispatch"><legend>下次派发设置</legend>
-    <p className="step-dispatch-error">无法读取派发设置：{read.error}</p>
+    <ErrorDetail className="step-dispatch-error" detail={read.error}>无法读取派发设置。</ErrorDetail>
     <Button size="small" className="step-dispatch-save" disabled={loading} onClick={reload}>重试</Button></fieldset>;
   if (!view || !row) return <fieldset className="step-dispatch"><legend>下次派发设置</legend>
-    <p className="step-dispatch-hint">此步骤暂无派发设置。</p></fieldset>;
+    <p className="step-dispatch-hint">暂无派发设置</p></fieldset>;
   return <DispatchEditor key={`${client.key}:${step}`} row={row} posture={view.posture} models={models} reading={loading}
     save={client.save} onSaved={reload} />;
 }
@@ -331,7 +331,7 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
             <time dateTime={at} title={dateTime.format(new Date(at))}>{clockTime.format(new Date(at))}</time>
             <span title={kind}>{eventLabels.get(kind) ?? kind}</span>
           </li>)}
-        </ol> : <p className="step-empty">暂无步骤事件。</p>}
+        </ol> : <p className="step-empty">暂无步骤事件</p>}
         {receipts.length > 0 && <ul className="step-receipts" aria-label="答复回执">{receipts.map(({ askedAt, recordedAt, deliveredAt }) =>
           <li key={recordedAt}><strong>{deliveredAt ? '答复已投递' : '答复已记录，投递待确认'}</strong>
             <small>提问 <time dateTime={askedAt}>{clockTime.format(new Date(askedAt))}</time>
@@ -343,6 +343,6 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
         startable={startable(step.status) && !ended(detail.status)} />}
       {hiddenQuestionStep && <p className="step-question-note">待答问题位于 <button type="button"
         onClick={() => onSelect(hiddenQuestionStep)}>{stepLabel(hiddenQuestionStep)}</button> 步骤。</p>}
-    </section> : <p className="step-empty">暂无执行步骤。</p>}
+    </section> : <p className="step-empty">暂无执行步骤</p>}
   </div>;
 }

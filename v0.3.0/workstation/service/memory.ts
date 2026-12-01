@@ -163,7 +163,7 @@ export function createMemoryRoute(pf: string, scope: WorkspaceScope): RouteHandl
     const workspace = workspaceParam(query.get('workspace'));
     const profile = query.get('profile');
     const project = query.get('project');
-    if (!profile || !project) throw new HttpError(400, '请指定 Cell 和项目。');
+    if (!profile || !project) throw new HttpError(400, '请指定 AIHub 和项目。');
     const pairs = await scopePairs(scope, workspace);
     verify();
     if (!pairs) {
@@ -185,7 +185,7 @@ export function createMemoryRoute(pf: string, scope: WorkspaceScope): RouteHandl
     verify();
     if (!result.ok) {
       if (result.reason === 'invalid') throw new HttpError(400, '记忆搜索条件无效。');
-      json(res, 200, { pair, pairs, items: [], unavailable: '当前无法读取项目记忆。' });
+      json(res, 200, { pair, pairs, items: [], unavailable: '无法读取项目记忆。' });
       return true;
     }
     json(res, 200, { pair, pairs, ...result.value });

@@ -1,49 +1,62 @@
-# Polyforge Workstation v0.3.0
+# Polyforge 主机 v0.3.0
 
-Mac 和 Linux 使用同一个工作站镜像：先用 `workstation/Containerfile` 构建 `runtime` 目标，再用 `workstation/kiri/Containerfile` 叠加 `pf`、Bundle 启动器和启动脚本。Mac 由 Kiri 种子以 `linux/arm64` 运行（见 [Kiri 本机工作站种子](kiri/README.md)），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
+Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/Containerfile` 构建 `runtime` 目标，再用 `workstation/kiri/Containerfile` 叠加 `pf`、Bundle 启动器和启动脚本。Mac 由 Kiri 种子以 `linux/arm64` 运行（见 [Kiri 本机主机种子](kiri/README.md)），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
 
 ## 持久化与 harness
 
-容器以 `node` 用户（UID/GID `1000`）运行，挂载两个卷。
+容器以 `node` 用户（UID/GID `1000`）运行。Linux 安装把两个宿主机目录绑定进容器，不再使用 `state`、`workspace` 两个命名卷：
 
-| 卷 | 容器路径 | 内容 |
+| 宿主机目录 | 容器路径 | 内容 |
 | --- | --- | --- |
-| `state` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、工作站数据，以及 `node` 的家目录 `home/` |
-| `workspace` | `/workspace` | 工作空间根目录。`--mount` 的宿主机目录挂在它的子目录 |
+| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、会话与主机数据，以及 `node` 的家目录 `home/`（含 Pi、Claude Code 的登录） |
+| 工作空间目录 `--workspace-dir` | `/workspace` | 工作空间根目录，每个一级子目录是一个工作空间 |
 
-镜像把 `HOME` 和 `node` 的 passwd 家目录都设为 `/var/lib/polyforge/station/home`，`PATH` 末尾包含 `/var/lib/polyforge/station/home/.local/bin`。启动脚本在启动组件前以 `0700` 创建 `HOME`。服务、浏览器终端、pf daemon 和工单步骤使用同一个 `HOME`，git、ssh 和 harness 状态随状态卷保留。
+数据目录的 `.pf-station/` 放安装配置，不进容器。`station/` 属 UID `1000`、权限 `0700`，其中有密钥，备份时按密钥对待。容器内路径与旧版本相同，会话、pf 映射和 `~/.claude*` 都不需要改写。
+
+镜像把 `HOME` 和 `node` 的 passwd 家目录都设为 `/var/lib/polyforge/station/home`，`PATH` 末尾包含 `/var/lib/polyforge/station/home/.local/bin`。启动脚本在启动组件前以 `0700` 创建 `HOME`。服务、浏览器终端、pf daemon 和工单步骤使用同一个 `HOME`，git、ssh 和 harness 状态随数据目录保留。
 
 镜像不预装 Pi 和 Claude Code。设置页的「安装 / 更新」把它们正常安装到 npm 前缀 `~/.local`，可执行文件在 `~/.local/bin`，daemon 从 `PATH` 找到它们。配置使用默认位置 `~/.pi/agent`、`~/.claude` 和 Claude Code 的主状态文件 `~/.claude.json`。从旧镜像升级时，启动脚本只在默认位置不存在时把旧目录 `<state>/pi`、`<state>/claude` 移过去一次，并把旧目录中的 `.claude.json` 移到 `~/.claude.json`；旧的 `<state>/harnesses` 不迁移，需要在设置页重新安装。迁移细节见 [Kiri 启动脚本](kiri/README.md#启动脚本)。
 
 ## Linux 安装
 
-在目标 Linux amd64 主机上，从含 `install-workstation.sh`、`compose.linux.yaml` 和 `Caddyfile.linux` 的目录运行。需要 Bash、GNU Coreutils、`flock`、能访问本机 `/var/run/docker.sock` 的 Docker CLI 和 Docker Compose v2。默认镜像为 `ghcr.io/silgrid/polyforge-workstation:v0.3.0`。只运行可信镜像，只挂载工作站可以访问的目录。
+在目标 Linux amd64 机器上，从含 `install-workstation.sh`、`compose.linux.yaml` 和 `Caddyfile.linux` 的目录运行（`package-installer.sh` 生成的安装包解开后就是这样的目录）。需要 Bash、GNU Coreutils、`flock`、能访问本机 `/var/run/docker.sock` 的 Docker CLI 和 Docker Compose v2，不需要 sudo。默认镜像为 `ghcr.io/silgrid/polyforge-workstation:v0.3.0`。只运行可信镜像。
 
 ```bash
 set +x
-read -rsp 'Workstation key: ' ws_key
+read -rsp '主机密钥: ' ws_key
 printf '\n' >&2
 printf '%s\n' "$ws_key" | ./install-workstation.sh \
   --scheme https --host office.example.com --port 8443 \
-  --data-dir /srv/polyforge/station \
-  --mount /srv/projects/polyforge:/workspace/polyforge:rw --key-stdin
+  --data-dir ~/polyforge/data --workspace-dir ~/polyforge/workspace --key-stdin
 unset ws_key
 ```
 
 | 参数 | 用途 |
 | --- | --- |
-| `--scheme http\|https` | HTTP 只接受 `--host localhost` 或 `127.0.0.1`，并只发布到 `127.0.0.1`。其他主机名或地址使用 HTTPS，由 Caddy 发布并转发到工作站。 |
-| `--host HOST`、`--port PORT` | 浏览器访问的主机名或 IPv4 地址，以及宿主机端口（1–65535）。工作站的 origin 为 `scheme://HOST[:PORT]`，HTTPS 的 `443` 省略端口。 |
-| `--bind IPV4` | 仅 HTTPS。指定 Caddy 的宿主机监听地址。默认 `localhost`、`*.localhost` 绑定 `127.0.0.1`，`127.0.0.0/8` 字面量绑定该地址，其余绑定 `0.0.0.0`。外层代理在同一主机时可用 `--bind 127.0.0.1`。 |
-| `--data-dir /PATH` | 安装目录。决定 Compose 项目名，保存安装配置和目录锁。不存在时创建；已存在时须归安装用户所有、权限 `0700`。工作站数据在 `state` 卷中，不在此目录。 |
-| `--mount /SOURCE:/workspace/NAME:ro\|rw` | 可重复。把宿主机目录挂成工作空间 `/workspace/NAME`，`NAME` 由字母、数字、`.`、`_`、`-` 组成。见下文。 |
-| `--key KEY` 或 `--key-stdin` | 工作站登录密码。手动执行时用 `--key-stdin` 读取一行，避免进入 shell 历史和进程参数。 |
+| `--scheme http\|https` | HTTP 由主机服务直接发布；HTTPS 由 Caddy 发布并转发到主机服务。 |
+| `--host HOST`、`--port PORT` | 浏览器访问的主机名或 IPv4 地址（不带协议和端口），以及宿主机端口（1–65535）。主机的 origin 为 `scheme://HOST[:PORT]`，HTTP 的 `80` 和 HTTPS 的 `443` 省略端口。 |
+| `--bind IPV4` | 发布端口的宿主机监听地址，HTTP 和 HTTPS 都适用。默认 `localhost`、`*.localhost` 绑定 `127.0.0.1`，`127.0.0.0/8` 字面量绑定该地址，其余绑定 `0.0.0.0`。外层代理在同一台机器时可用 `--bind 127.0.0.1`。 |
+| `--data-dir /PATH` | 必填，数据目录。`station/` 挂到容器的 `/var/lib/polyforge/station`，`.pf-station/` 放安装配置和目录锁。Compose 项目名由它的规范路径决定，重装、升级或迁移已有主机时必须沿用原来的值。 |
+| `--workspace-dir /PATH` | 必填，工作空间目录，整个挂到容器的 `/workspace`。 |
+| `--key KEY` 或 `--key-stdin` | 主机登录密钥。手动执行时用 `--key-stdin` 读取一行，避免进入 shell 历史和进程参数。 |
 | `--version vX.Y.Z` 或 `--image REF` | `--version` 选择默认仓库的版本标签（含 `-dev.N`、`-gmi.N`）。`--image` 接受带显式标签或 `@sha256:…` 的引用。优先使用本地镜像，并按解析出的镜像 ID 启动。 |
 | `--offline` | 只用本机缓存的镜像。HTTPS 还需要缓存 `compose.linux.yaml` 固定的 Caddy 镜像。 |
 
-### 挂载工作空间
+`--mount` 已删除，出现时安装器报错并指向下文「迁移」。
 
-宿主机目录须已存在，不能与 `--data-dir` 或 `/run`、`/proc`、`/sys`、`/dev` 重叠。`rw` 的源目录须属 UID `1000`（容器中的 `node`），例如 `sudo chown -R 1000:1000 /srv/projects/polyforge`；`ro` 的源目录须能被 UID `1000` 读取。互相重叠的源目录只能都以 `ro` 挂载。挂载后在工作站主页面「添加工作空间」选中 `/workspace/NAME`，工作站随后执行 `pf init`，需要 `rw`。不挂载的工作空间建在 `workspace` 卷中，宿主机上看不到。
+### 两个目录
+
+安装器先校验，全部通过才动手：
+
+1. 两个路径都是绝对路径，不是 `/`，不含控制字符和 `:`，没有 `//`、`.` 或 `..` 段；规范化（`realpath -m`）后再校验一次。
+2. 两个规范路径不同，且互不包含。
+3. 都不与 `/run`、`/proc`、`/sys`、`/dev` 重叠。
+4. 数据目录不存在时以 `0700` 创建；已存在时须属安装用户、权限 `0700`。
+5. `<data-dir>/station` 由安装器创建，属 `1000:1000`、权限 `0700`。已存在时须属 UID `1000`、权限 `0700`、不是符号链接，否则报错并给出 `sudo chown 1000:1000 … && sudo chmod 0700 …`。
+6. 工作空间目录不存在时连同上级目录创建，属 `1000:1000`、权限 `0750`。已存在时须是目录且属 UID `1000`；不属 `1000` 的空目录由安装器改属主，非空目录报错并给出 `sudo chown 1000:1000 DIR`。其下不属 `1000` 的子目录在「添加工作空间」里显示为不可写。
+7. 改属主由一次性辅助容器完成（同一镜像，`--user 0:0 --network none`，只挂这一个目录），只改目录本身，不递归。
+
+主机服务从环境变量 `PF_STATION_WORKSPACE_HOST` 得知工作空间目录在宿主机上的规范路径，界面据此显示「主机位置」。安装用户不是 UID `1000` 时，在宿主机上直接编辑工作空间需要 sudo 或把用户加入 GID `1000` 的组。
 
 ### HTTPS 与外层代理
 
@@ -69,19 +82,29 @@ office.example.com {
 }
 ```
 
-HTTP 的登录密码以明文传输，只适合本机访问。
+风险：HTTP 明文传输密钥和登录 Cookie，只适合内网或 VPN。
 
 ### 重装、停机与故障
 
-- Compose 项目名为 `pf-station-` 加 `--data-dir` 规范路径的 SHA-256 前 24 位。用同一个 `--data-dir` 重跑会复用项目和两个卷，只重建配置有变化的容器；移动或改名目录会得到新项目。安装器用目录锁拒绝并发安装。
-- 安装配置在 `--data-dir/.pf-station/`（`0700`），包括 `compose.linux.yaml`、`Caddyfile.linux` 和生成的 `install.override.yaml`（端口与 `--mount`，均为 `0600`），不含密码。密码经容器环境传入，能查看容器配置的用户可以读取它。
-- 安装器在 `/api/web-auth` 健康检查通过后报告成功。失败时返回非零并保留卷，纠正后用同一命令重跑。从 HTTPS 改为 HTTP 时先移除 Caddy 容器，保留其 CA 卷。
-- 停机用 `docker stop`（`stop_grace_period` 为 90 秒），恢复时重跑安装命令。备份时保存两个命名卷和 `--mount` 的源目录。
+- Compose 项目名为 `pf-station-` 加 `--data-dir` 规范路径的 SHA-256 前 24 位。用同一个 `--data-dir` 重跑会复用项目和两个目录，只重建配置有变化的容器；移动或改名数据目录会得到新项目。安装器用目录锁拒绝并发安装。
+- 安装配置在 `<data-dir>/.pf-station/`（`0700`），包括 `compose.linux.yaml`、`Caddyfile.linux` 和生成的 `install.override.yaml`（端口、两个目录的绑定和 `PF_STATION_WORKSPACE_HOST`，均为 `0600`），不含密钥。密钥经容器环境传入，能查看容器配置的用户可以读取它。
+- 安装器在 `/api/web-auth` 健康检查通过后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑。从 HTTPS 改为 HTTP 时先移除 Caddy 容器，保留其 CA 卷。
+- 停机用 `docker stop`（`stop_grace_period` 为 90 秒），恢复时重跑安装命令。备份时保存两个目录（数据目录含密钥）和 Caddy 的 CA 卷。
 
 ```bash
 docker ps -a --filter "label=com.docker.compose.project=$project"
 docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container"
 ```
+
+### 迁移
+
+v0.3.0 开发版的安装把主机数据放在 Compose 卷 `<项目>_state` 和 `<项目>_workspace` 里，用 `--mount /源:/workspace/NAME:ro|rw` 挂宿主机目录。用新安装器、**同一个 `--data-dir`** 重跑即迁移，容器内路径不变：
+
+1. 前检，全部通过才动手：旧 station 容器的每个 `--mount` 源须已经是 `<workspace-dir>/NAME`（或已被移走、而 `<workspace-dir>/NAME` 已在）；`workspace` 卷里的一级名称不能与工作空间目录里已有的重名（旧挂载点留下的空目录不算）；磁盘空间够复制。不满足时停下并说明，例如逐条打印 `mv -T -- /旧源 <workspace-dir>/NAME`，源都在同一个上级目录且名字相同时，提示改用 `--workspace-dir 该上级目录`。
+2. 停旧 station 容器，用一次性辅助容器（同一镜像，root，`--network none`，旧卷只读）复制：`state` 卷到 `<data-dir>/station.migrating`，`workspace` 卷的条目到 `<workspace-dir>/.polyforge-migrating/`。不复制套接字。逐项比较类型、大小、权限、属主、链接目标和文件 SHA-256，一致后才改名为 `station` 和各工作空间。
+3. 写 `.pf-station/migrated.json`，以两个目录启动。旧卷一律保留，成功后打印 `docker volume rm <项目>_state <项目>_workspace`，确认主机正常后自行删除。
+
+中断（Ctrl-C、断电、进程被杀）后重跑同一条命令即可：已改名的步骤跳过，未完成的副本删掉重做。只杀掉安装器进程时，它的 Docker 客户端和辅助容器继续运行并占着目录锁，重跑会报目录锁被占用，等复制结束再跑；安装器和 Docker 客户端都被杀、辅助容器还在运行时，重跑先等它结束。迁移成功后重跑就是普通重装。原来以 `ro` 挂载的目录不再只读挂载，能否写入取决于属主：不属 UID `1000` 的在「添加工作空间」里显示为不可写。回滚：用旧版安装器和同一个 `--data-dir` 重装，旧卷里是迁移前的数据，迁移之后的新数据不在其中。迁移代码是过渡代码，v0.3.0 正式 tag 发布、且 owner 的机器都迁完之后删除。
 
 ### 旧安装
 
@@ -92,7 +115,7 @@ v0.3.0 之前的安装器使用项目名 `pf-ws-<同一哈希>`，带本地 AIHu
 | `<旧项目>_pf-home` | `/root`（整个家目录） | pf 配置 `/root/.config/polyforge/cli.toml`（默认 Cell 及其 AIHub 密钥）、`/root/.ssh` 中的 ssh 密钥、Pi 登录 `/root/.pi/agent`、Claude Code 登录 `/root/.claude` 和 `/root/.claude.json`，以及其他存放在 `/root` 的配置（如 git 配置） |
 | `<旧项目>_aihub` | `/var/lib/polyforge/aihub` | 旧本地 AIHub 的 SQLite 库和 git 仓库：用户与密钥、本地项目的工单和记忆 |
 
-另外删除 `components`、`podman-storage` 和 HTTPS 前端的 `caddy-data`（旧 Caddy CA，客户端曾信任的根证书随之失效）。旧的 `workspace` 卷不为空时保留，并提示复制其中的工作空间后用 `docker volume rm` 删除。任何宿主机路径都不删除：`--data-dir` 中旧安装的 daemon 数据和 `.workstation-install/` 保持原样，可在确认不再需要后自行清理。旧项目的工作空间目录用 `--mount /旧目录:/workspace/NAME:rw` 接回。旧本地 AIHub 的数据不迁移，pf-home 中的内容也不会进入新工作站。
+另外删除 `components`、`podman-storage` 和 HTTPS 前端的 `caddy-data`（旧 Caddy CA，客户端曾信任的根证书随之失效）。旧的 `workspace` 卷不为空时保留，并提示把其中的工作空间复制进 `--workspace-dir` 后用 `docker volume rm` 删除。任何宿主机路径都不删除：`--data-dir` 中旧安装的 daemon 数据和 `.workstation-install/` 保持原样，可在确认不再需要后自行清理。旧项目的工作空间目录移到 `--workspace-dir` 下即可接回。旧本地 AIHub 的数据不迁移，pf-home 中的内容也不会进入新主机。
 
 需要保留这些数据时，先在运行新安装器之前备份。以下命令按安装器的命名规则算出旧项目名，列出会被一并清理的其他项目，再把两个卷各打成一个 tar 包。备份中有 ssh 私钥和 AIHub 密钥，`umask 077` 让文件只有当前用户可读。`alpine` 可换成任何带 `tar` 的镜像。
 
@@ -118,7 +141,7 @@ tar tzf "${old}_pf-home.tgz" --wildcards '*.config/polyforge/cli.toml'   # 核�
 
 ### Bundle 更新
 
-工作站 Bundle（服务、Web 页面、pf、workflows 与 polyforge skill）在容器内更新，与 Mac 相同。维护租约使用安装时的 origin，HTTP 和 HTTPS 安装都可用。
+主机 Bundle（服务、Web 页面、pf、workflows 与 polyforge skill）在容器内更新，与 Mac 相同。维护租约使用安装时的 origin，HTTP 和 HTTPS 安装都可用。
 
 ```bash
 station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)
@@ -133,9 +156,18 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs upgrade 0.3.0-de
 WORKSTATION_TEST_REAL_COMPOSE=1 ./test-install-workstation.sh
 ./smoke-local.sh polyforge-workstation-kiri:amd64
 ./smoke-local.sh --https polyforge-workstation-kiri:amd64
+./smoke-local.sh --http-remote polyforge-workstation-kiri:amd64
 ```
 
-第一条用记录命令的 Docker 替身，无需 Docker daemon。覆盖生成的 override、origin、各类拒绝（`--mount` 目标、非 UID `1000` 的 `rw` 源、非本机 HTTP）、重跑、故障路径和旧安装清理（不删除宿主机路径、保留非空 `workspace` 卷、不碰改名目录留下的旧项目）。第二条另用本机 Compose 渲染配置。后两条在本机 Docker 上用缓存的 `linux/amd64` 镜像安装，检查 `/app/`、登录、跨源拒绝、`HOME`、`--mount`、Bundle 检查、重复安装不替换容器和重建后数据保留，HTTPS 还检查 Caddy CA 与端口发布。测试使用独立项目、临时目录和回环端口，结束后清理。可用 `TMPDIR` 指定临时目录。
+第一条用记录命令的 Docker 替身，无需 Docker daemon；替身按挂载把安装器的辅助容器换成宿主机路径直接执行。覆盖生成的 override（两个绑定、`PF_STATION_WORKSPACE_HOST`）、origin（HTTP 任意地址、`80`/`443` 省略端口、`--bind`）、各类拒绝（路径规则、目录重叠、`--mount`、非 UID `1000` 的非空工作空间目录）、两个目录的属主、重跑、故障路径和旧安装清理；以 root 运行时还覆盖卷迁移（绑定前检、重名、空间不足、复制校验、中断续做、幂等重跑、旧卷保留）。第二条另用本机 Compose 渲染配置。后三条在本机 Docker 上用缓存的 `linux/amd64` 镜像安装，检查 `/app/`、登录、跨源拒绝、`HOME`、两个目录（属主、双向读写、`PF_STATION_WORKSPACE_HOST`、数据目录上的套接字）、Bundle 检查、重复安装不替换容器和重建后数据保留；HTTPS 还检查 Caddy CA 与端口发布。`--http-remote` 用非回环主机名走 HTTP（`--bind 127.0.0.1`），需要接受任意地址 HTTP 的主机服务。测试使用独立项目、临时目录和回环端口，结束后清理。可用 `TMPDIR` 指定临时目录，`SMOKE_PORT` 指定端口。
+
+### 安装包
+
+```bash
+./package-installer.sh v0.3.0-dev.19 /path/to/output
+```
+
+生成 `polyforge-host-installer-v0.3.0-dev.19.tar.gz` 和同名 `.sha256`。包内只有顶层目录 `polyforge-host-installer/`（客户端的安装命令依赖这个名字），含 `install-workstation.sh`、`compose.linux.yaml`、`Caddyfile.linux` 和一份简短的 README。条目排序，属主、权限和时间固定（`SOURCE_DATE_EPOCH`，默认 0），同样的输入得到同样的字节。脚本只生成，不发布。
 
 ## 浏览器预览
 

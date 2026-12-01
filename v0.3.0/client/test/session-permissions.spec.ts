@@ -20,10 +20,8 @@ async function openSession(page: Page, title = 'Pi 历史') {
 
 async function connectFixture(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('认证').selectOption('cookie');
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
@@ -46,7 +44,7 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
       const body = route.request().postDataJSON();
       changes.push(body);
       if (body.profile === 'confirm') {
-        return route.fulfill({ status: 409, json: { ...value, reason: '工作站拒绝切换档位。' } });
+        return route.fulfill({ status: 409, json: { ...value, reason: '主机拒绝切换档位。' } });
       }
       await letSaveFinish;
       value = { ...value, requested: body.profile };
@@ -75,8 +73,8 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     const workspace = menu.getByRole('menuitemradio', { name: '项目内授权' });
     await expect(confirm).toHaveAttribute('aria-checked', 'true');
     await expect(confirm).toHaveAccessibleName('按需确认，当前生效');
-    await expect(confirm).toContainText('允许读取项目文件，修改前逐项确认。不能运行命令、联网或访问项目外文件。');
-    await expect(workspace).toContainText('允许读取和修改项目文件。不能运行命令、联网或访问项目外文件。');
+    await expect(confirm).toContainText('只能访问项目文件，修改需逐项确认；不能运行命令或联网。');
+    await expect(workspace).toContainText('只能访问项目文件，可直接修改；不能运行命令或联网。');
     await expect(menu.getByRole('menuitemradio')).toHaveCount(2);
     await expect(workspace).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath(`permission-menu-${size.width}x${size.height}.png`), animations: 'disabled' });
@@ -98,7 +96,7 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     await expect(chip).toHaveAttribute('title', '正在请求权限档…');
     await expect(notices(page)).not.toContainText('权限档');
     release();
-    await expect(toast(page)).toHaveText('工作站已确认请求「项目内授权」。将在后续运行中生效。');
+    await expect(toast(page)).toHaveText('已请求「项目内授权」：将在后续运行中生效。');
     await expect(toast(page)).toHaveAttribute('role', 'status');
     await expect(notices(page)).not.toContainText('权限档');
     await expect(chip).toHaveAccessibleName('会话权限，已请求 项目内授权，当前生效 按需确认');
@@ -110,7 +108,7 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     await expect(workspace).toHaveAttribute('aria-checked', 'true');
     await confirm.click();
     await expect(toast(page)).toHaveAttribute('role', 'alert');
-    await expect(toast(page)).toContainText('权限档请求未获确认，保留上次报告的状态。 工作站拒绝切换档位。');
+    await expect(toast(page)).toContainText('权限档未更改：主机拒绝切换档位。');
     await expect(chip).toHaveAccessibleName('会话权限，已请求 项目内授权，当前生效 按需确认');
     expect(changes).toEqual([{ profile: 'workspace' }, { profile: 'confirm' }]);
   });
@@ -225,7 +223,7 @@ test('resume waits to reread while a permission POST is in flight', async ({ pag
   expect(calls.slice(posted)).toEqual([]);
   release();
   await expect(permissions(page)).toHaveAccessibleName(/当前生效 项目内授权/);
-  await expect(toast(page)).toContainText('工作站已确认请求「项目内授权」');
+  await expect(toast(page)).toContainText('已请求「项目内授权」');
   expect(calls.slice(posted)).toEqual(['GET']);
 });
 
@@ -252,10 +250,10 @@ for (const { id, title, name } of [
     await chip.click();
     await expect(picker(page)).toContainText('当前模型不支持只读。');
     const restore = picker(page).getByRole('menuitem', { name: '恢复原生默认权限', exact: true });
-    await expect(restore).toContainText('「只读」当前不可用。');
-    await expect(restore).toContainText(`下次启动按 ${name} 原生默认运行：可直接运行终端命令（不逐条确认），并加载技能。`);
+    await expect(restore).toContainText('「只读」不可用。');
+    await expect(restore).toContainText(`下次启动按 ${name} 原生默认：可直接运行命令并加载技能。`);
     await restore.click();
-    await expect(toast(page)).toHaveText('下次启动将使用原生默认权限。');
+    await expect(toast(page)).toHaveText('下次启动使用原生默认权限');
     await expect(chip).toHaveAccessibleName(/已请求 未报告/);
     expect(changes).toEqual([{ profile: null }]);
   });

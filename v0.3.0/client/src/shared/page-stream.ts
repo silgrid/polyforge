@@ -1,0 +1,151 @@
+import { errorText } from './contract.ts';
+import type { Event } from './contract.ts';
+import { validId } from './pi-web.ts';
+import type { PiWeb } from './pi-web.ts';
+import { record, sse } from './wire.ts';
+
+export type ChannelListener = {
+  /** One event of the channel; a throw ends the channel with the error's text. */
+  event(value: unknown): void;
+  /** The channel ended without the page closing it: the stream closed, or the host ended the channel. */
+  lost(text: string): void;
+};
+
+const closedText = '事件流已关闭。可刷新历史并重新连接会话。';
+const openTimeoutMs = 25_000;
+// The host sends a heartbeat every 15 s.
+const idleTimeoutMs = 75_000;
+
+/**
+ * The page's one event stream (`GET /api/stream`, workstation/service/README.md「Event stream」). Every watched session
+ * and every terminal is a channel on it, opened and closed with short POSTs. It opens when the first channel needs it;
+ * when it ends, every channel still on it is told (`lost`), and the next channel opens a new stream.
+ */
+export class PageStream {
+  private readonly controller = new AbortController();
+  private readonly channels = new Map<string, ChannelListener>();
+  // Closes still in flight: a new channel waits for them, so the host never counts a closed watch against the limit.
+  private readonly closing = new Set<Promise<void>>();
+  private readonly id = Promise.withResolvers<string>();
+  private ended = false;
+
+  constructor(private readonly api: PiWeb, private readonly onEnd: () => void) {
+    this.id.promise.catch(() => undefined);
+    void this.read();
+  }
+
+  has(channel: string) {
+    return this.channels.has(channel);
+  }
+
+  /**
+   * Adds a channel, then asks the host for it (`watch` a session or `shell` to start a terminal). Rejects when the host
+   * refused it or the stream ended first; the channel is then gone and `listener` is not told.
+   */
+  async open(action: 'watch' | 'shell', channel: string, body: Record<string, unknown>, listener: ChannelListener) {
+    if (this.ended) throw new Error(closedText);
+    this.channels.set(channel, listener);
+    try {
+      const id = await this.id.promise;
+      await Promise.all(this.closing);
+      if (this.channels.get(channel) !== listener) throw new Error(closedText);
+      await this.api.streamCommand(id, action, { channel, ...body });
+      // Closed while the host was opening it: that close may have reached the host first, so close it again.
+      if (this.channels.get(channel) !== listener) {
+        this.tell(channel);
+        throw new Error(closedText);
+      }
+    } catch (error) {
+      if (this.channels.get(channel) === listener) this.channels.delete(channel);
+      throw error;
+    }
+  }
+
+  /** Terminal input or a new size, on an open terminal channel. */
+  async command(channel: string, body: Record<string, unknown>) {
+    if (!this.channels.has(channel)) throw new Error('终端已关闭。');
+    await this.api.streamCommand(await this.id.promise, 'shell', { channel, ...body });
+  }
+
+  /** The page closes a channel: an unwatch or a stopped terminal. */
+  close(channel: string) {
+    if (this.channels.delete(channel)) this.tell(channel);
+  }
+
+  private tell(channel: string) {
+    if (this.ended) return;
+    const request: Promise<void> = this.id.promise
+      .then(id => this.api.streamCommand(id, 'close', { channel }))
+      .catch(() => undefined)
+      .finally(() => { this.closing.delete(request); });
+    this.closing.add(request);
+  }
+
+  /** Ends the stream without telling its channels (a disconnect or a host switch). */
+  end() {
+    this.channels.clear();
+    this.finish(closedText);
+  }
+
+  private async read() {
+    let timedOut = false;
+    const abort = () => { timedOut = true; this.controller.abort(); };
+    let timer = setTimeout(abort, openTimeoutMs);
+    let text = closedText;
+    try {
+      const body = await this.api.openStream(this.controller.signal);
+      for await (const value of sse(body)) {
+        if (this.ended) break;
+        clearTimeout(timer);
+        timer = setTimeout(abort, idleTimeoutMs);
+        const frame = record(value);
+        if (frame.type === 'stream') {
+          if (!validId(frame.id)) throw new Error('主机未返回有效的事件流标识。');
+          this.id.resolve(frame.id);
+          continue;
+        }
+        const channel = typeof frame.channel === 'string' ? frame.channel : '';
+        const listener = this.channels.get(channel);
+        if (!listener) continue;
+        if (frame.end === true) {
+          this.channels.delete(channel);
+          listener.lost(closedText);
+          continue;
+        }
+        try { listener.event(frame.event); } catch (error) {
+          if (this.channels.get(channel) !== listener) continue;
+          this.close(channel);
+          listener.lost(errorText(error));
+        }
+      }
+    } catch (error) {
+      text = timedOut ? '等待主机事件超时。' : errorText(error);
+    } finally {
+      clearTimeout(timer);
+      this.finish(text);
+    }
+  }
+
+  private finish(text: string) {
+    if (this.ended) return;
+    this.ended = true;
+    this.id.reject(new Error(text));
+    this.controller.abort();
+    this.onEnd();
+    const listeners = [...this.channels.values()];
+    this.channels.clear();
+    for (const listener of listeners) listener.lost(text);
+  }
+}
+
+/** A terminal channel's event (workspace-shell.ts): `ready`, base64 `output`, then `exit` when the host ended it. */
+export function terminalEvent(value: unknown): Event {
+  const event = record(value);
+  if (event.type === 'ready') return { type: 'terminal-ready' };
+  if (event.type === 'output' && typeof event.data === 'string' && event.data.length <= 10_924) return { type: 'terminal-output', data: event.data };
+  if (event.type === 'exit') {
+    const code = typeof event.code === 'number' && Number.isInteger(event.code) ? event.code : null;
+    return { type: 'terminal-exit', code, ...(typeof event.reason === 'string' ? { reason: event.reason.slice(0, 64) } : {}) };
+  }
+  throw new Error('主机返回了无法识别的终端事件。');
+}

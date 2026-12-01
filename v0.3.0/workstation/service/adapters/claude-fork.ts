@@ -355,3 +355,28 @@ export async function forkClaudeSession(
   }
   return { transcriptPath };
 }
+
+/**
+ * 「从此处编辑」 in the same session: the native entry a truncating resume (`--resume <id> --resume-session-at <entry>`)
+ * keeps up to, included, so that the next prompt replaces user prompt `entryId` and everything after it on the active
+ * chain. It is the chain entry right before the prompt; the prefix up to it must be as safe as a fork's. A first prompt
+ * has nothing before it to resume at.
+ */
+export async function claudeRewindPoint(source: ClaudeForkSource, entryId: string): Promise<string> {
+  if (!isUuid(entryId)) throw new ClaudeForkError('invalid-input', 'Claude rewind needs a native entry UUID.');
+  const project = await locate(source);
+  if (!project) throw new ClaudeForkError('invalid-entry', 'Claude source has no native transcript.');
+  const { rows, chain } = conversation(await readTranscript(join(project, `${source.id}.jsonl`)), source);
+  const at = chain.findIndex(row => row.id === entryId && userContent(row.frame));
+  if (at < 0) throw new ClaudeForkError('invalid-entry', 'Claude rewind point is not a user prompt on the active chain.');
+  // Claude resumes no further back than its latest compaction.
+  if (chain.slice(at).some(row => row.frame.type === 'system' && row.frame.subtype === 'compact_boundary')) {
+    throw unsafe('Claude cannot resume before its latest compaction.');
+  }
+  const prefix = verifyPrefix(rows, chain, at);
+  const parent = prefix.at(-1);
+  if (!parent || !prefix.some(row => row.frame.type === 'assistant' || userContent(row.frame))) {
+    throw unsafe('Claude cannot resume before its first prompt.');
+  }
+  return parent.id;
+}

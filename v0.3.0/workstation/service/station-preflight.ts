@@ -19,9 +19,9 @@ export function stationPreflight(state: string, env: NodeJS.ProcessEnv = process
     try { canonicalHome = realpathSync(canonicalHome); } catch { /* not created yet: compare the path itself */ }
   }
   if (!canonicalHome || canonicalHome === state || !contains(state, canonicalHome)) {
-    reasons.push(`HOME（${home || '未设置'}）不在工作站状态目录 ${state} 内`);
+    reasons.push(`HOME（${home || '未设置'}）不在主机状态目录 ${state} 内`);
   }
   const named = configVariables.filter(name => env[name] !== undefined);
   if (named.length) reasons.push(`镜像仍设置了 ${named.join('、')}`);
-  return reasons.length ? `需要更新 Mac 应用/工作站镜像：${reasons.join('；')}。` : undefined;
+  return reasons.length ? `需要更新 Mac 应用/主机镜像：${reasons.join('；')}。` : undefined;
 }

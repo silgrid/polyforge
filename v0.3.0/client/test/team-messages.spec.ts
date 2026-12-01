@@ -20,7 +20,7 @@ const owner = 'target-me';
 // The App's sessions run in /fixture/work: that workspace maps two Cells. A test may add `other`, which maps public too.
 const home = '/fixture/work';
 const other = '/fixture/other';
-const workspaceIndex = { root: '/workspace', unregistered: [], cells: [], workspaces: [
+const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], cells: [], workspaces: [
   { path: home, name: 'fixture', bindings: [{ profile: 'public', projects: ['polyforge', 'web', 'sandbox'] }, { profile: 'lab', projects: ['lab'] }] },
 ] };
 const scope = (profile = 'public') => `?${new URLSearchParams({ workspace: home, profile })}`;
@@ -86,8 +86,8 @@ const groupCalls = () => calls.filter(call => call.path.startsWith(groupsEndpoin
 const reads = () => calls.filter(call => call.path.endsWith('/read')).map(call => [call.method, call.path, call.input]);
 
 async function signIn(page: Page) {
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站密码', { exact: true }).fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码', { exact: true }).fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话', exact: true })).toBeVisible();
 }
@@ -136,7 +136,7 @@ test.beforeAll(async ({}, testInfo) => {
     // Every team request names the workspace and one of its Cells.
     if (!workspaceIndex.workspaces.some(row => row.path === searchParams.get('workspace') &&
       row.bindings.some(binding => binding.profile === searchParams.get('profile')))) {
-      return json(response, { error: '此 Cell 不在工作空间的范围内。' }, 403);
+      return json(response, { error: '此 AIHub 不在工作空间的范围内。' }, 403);
     }
     if (searchParams.get('profile') === 'lab') {
       if (method === 'GET' && path === endpoint) return json(response, { owner, contacts: [], conversations: [], projects: [] });
@@ -145,7 +145,7 @@ test.beforeAll(async ({}, testInfo) => {
     if (groups) {
       // Transition: an AIHub without polyforge#288 answers group create so. 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
       if (groupMode === 'unsupported' && method === 'POST') {
-        return json(response, { error: '此 Cell 连接的 AIHub 版本过旧，暂不支持群聊。', unsupported: true }, 501);
+        return json(response, { error: 'AIHub 版本过旧，暂不支持群聊。', unsupported: true }, 501);
       }
       if (method === 'POST') {
         const conversation: Conversation = { id: `group-${index.length}`, kind: 'group', name: input!.name!, unread: 0, createdBy: owner,
@@ -157,7 +157,7 @@ test.beforeAll(async ({}, testInfo) => {
       }
       if (groupMode === 'delete-fails-once' && method === 'DELETE') {
         groupMode = 'ok';
-        return json(response, { error: '工作站暂时无法删除群聊。' }, 503);
+        return json(response, { error: '主机暂时无法删除群聊。' }, 503);
       }
       const id = decodeURIComponent(path.slice(groupsEndpoint.length + 1));
       const group = index.find(item => item.id === id && item.kind === 'group');
@@ -240,7 +240,7 @@ test.beforeEach(async ({ page }) => {
 test('same-origin cookie inbox, unread counts, direct replies, and group conversations', async ({ page }, testInfo) => {
   threads.get(zhouId)![1].text = multiline.split('\n')[0];
   await toggle(page).click();
-  await expect(panel(page).getByText('登录工作站后即可查看团队消息。')).toBeVisible();
+  await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   expect(calls).toEqual([]);
   await signIn(page);
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
@@ -321,7 +321,7 @@ test('unknown outcome retains the draft, requires a readable refresh, and never 
   mode = 'unknown';
   await reply(page, '周遥').fill(text);
   await sendButton.click();
-  await expect(thread(page).getByRole('alert')).toContainText('草稿已保留，请先刷新核对');
+  await expect(thread(page).getByRole('alert')).toContainText('草稿已保留，请刷新核对');
   await expect(reply(page, '周遥')).toHaveValue(text);
   await expect(sendButton).toBeDisabled();
   failDetail = zhouId;
@@ -445,11 +445,12 @@ test('late history and send results stay with their conversation and connection'
   await reply(page, '陈嘉').fill('旧连接在途消息');
   await thread(page).getByRole('button', { name: '回复', exact: true }).click();
   await expect.poll(posts).toHaveLength(2);
-  // The workstation dialog opens from the station menu (no toolbar shortcut).
-  await page.locator('.shell-station-menu summary').click();
-  await page.getByRole('button', { name: '工作站认证', exact: true }).click();
-  await page.getByRole('button', { name: '退出工作站', exact: true }).click();
-  await expect(panel(page).getByText('登录工作站后即可查看团队消息。')).toBeVisible();
+  // Signing out is on Settings → 主机 (the station menu lists workstations only).
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   index = structuredClone(conversations);
   threads = new Map([[zhouId, [message('new-login', '新连接正文', '09:55')]]]);
   await signIn(page);
@@ -485,7 +486,7 @@ test('project groups list member contacts and open their direct conversation', a
 });
 
 test('unavailable and empty responses show distinct states', async ({ page }) => {
-  unavailable = '工作站暂未配置团队消息。';
+  unavailable = '主机暂未配置团队消息。';
   await signIn(page);
   await toggle(page).click();
   await expect(panel(page).getByRole('status')).toHaveText(unavailable);
@@ -508,12 +509,14 @@ test('groups: create with a name and members, write into it, and only the creato
   const dialog = page.getByRole('dialog', { name: '建群' });
   const create = dialog.getByRole('button', { name: '建群', exact: true });
   // Mounted inside the 13px side panel, the dialog keeps ui/Dialog's look: 14px base, a 14px title and the 12px band
-  // padding, not the panel's 13px text or its 43px head.
+  // padding, not the panel's 13px text or its --shell-tabs-height head.
   await expect(dialog).toHaveCSS('font-size', '14px');
   const head = dialog.locator('.desktop-dialog-head');
   await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', '14px');
   await expect(head).toHaveCSS('padding-left', '12px');
-  expect(await head.evaluate(element => getComputedStyle(element).minHeight)).not.toBe('43px');
+  const panelHead = page.locator('.team-messages > header');
+  await expect(panelHead).toHaveCSS('height', '32px');
+  expect(await head.evaluate(element => getComputedStyle(element).height)).not.toBe('32px');
   await expect(create).toBeDisabled();
   await dialog.getByRole('textbox', { name: '群名' }).fill('发布小组');
   await expect(create).toBeDisabled();
@@ -533,7 +536,7 @@ test('groups: create with a name and members, write into it, and only the creato
 
   await thread(page).getByRole('button', { name: '删群', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
-  await expect(confirm).toHaveAccessibleDescription('删除群「发布小组」会同时删除群内全部消息，所有成员都将看不到它。');
+  await expect(confirm).toHaveAccessibleDescription('群内全部消息将一并删除，所有成员都看不到。');
   // A delete confirms in red, as every delete or remove confirmation does.
   await expect(confirm.getByRole('button', { name: '确认删群', exact: true })).toHaveAttribute('data-kind', 'danger');
   await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
@@ -556,7 +559,7 @@ test('a failed group removal keeps the confirmation open with the reason, and co
   await thread(page).getByRole('button', { name: '删群', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
   await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
-  await expect(confirm.getByRole('alert')).toHaveText('工作站暂时无法删除群聊。');
+  await expect(confirm.getByRole('alert')).toHaveText('主机暂时无法删除群聊。');
   await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toBeVisible();
   await confirm.getByRole('button', { name: '重试删群', exact: true }).click();
   await expect(confirm).toBeHidden();
@@ -568,7 +571,7 @@ test('a deleted or left group leaves the list with a notice; sender names fall b
   threads.set('team-review', [
     { ...message('review-1', '已离开的成员留下的话。', '09:30'), sender: contacts[2].id },
     { ...message('review-2', '未知成员的话。', '09:31'), sender: 'usr_gone' },
-    { ...message('review-3', '工作站已解析的名字。', '09:32'), sender: contacts[0].id, senderName: '周遥（评审）' },
+    { ...message('review-3', '主机已解析的名字。', '09:32'), sender: contacts[0].id, senderName: '周遥（评审）' },
   ]);
   await signIn(page);
   await toggle(page).click();
@@ -595,7 +598,7 @@ test('an AIHub without group chat answers 501: group creation hides and shows th
   await dialog.getByRole('button', { name: '建群', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(groupList(page).getByRole('button', { name: '建群', exact: true })).toHaveCount(0);
-  await expect(groupList(page).getByRole('status')).toHaveText('此 Cell 连接的 AIHub 版本过旧，暂不支持群聊。');
+  await expect(groupList(page).getByRole('status')).toHaveText('AIHub 版本过旧，暂不支持群聊。');
   await expect(row(page, '首期评审组')).toBeVisible();
 });
 
@@ -606,8 +609,12 @@ test('another workspace appearing, or switching to one of the same Cell, keeps t
   await reply(page, '周遥').fill('切换工作空间前的草稿');
   // A workspace added elsewhere: the shell reads the index again and the panel follows it in place.
   workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'public', projects: ['web'] }] });
-  await page.locator('.shell-station-menu summary').click();
-  await page.getByRole('button', { name: '刷新会话列表', exact: true }).click();
+  // The list rereads by a wheel pulled past its top (the station menu has no refresh item).
+  const list = page.getByLabel('会话列表', { exact: true });
+  await list.evaluate(el => { el.scrollTop = 0; });
+  await list.hover();
+  await page.waitForTimeout(350);
+  await page.mouse.wheel(0, -120);
   const picker = scopeGroup(page).getByRole('combobox', { name: '工作空间' });
   await expect(picker.locator('option')).toHaveText(['fixture', 'other']);
   await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
@@ -625,10 +632,10 @@ test('the panel reads one Cell of the session workspace; another Cell is read on
   await expect(row(page, '周遥')).toBeVisible();
   // One registered workspace: nothing to pick, so only the Cell dropdown shows.
   await expect(scopeGroup(page).getByRole('combobox', { name: '工作空间' })).toHaveCount(0);
-  const cellPicker = scopeGroup(page).getByRole('combobox', { name: 'Cell', exact: true });
+  const cellPicker = scopeGroup(page).getByRole('combobox', { name: 'AIHub', exact: true });
   await expect(cellPicker.locator('option')).toHaveText(['public', 'lab']);
   await cellPicker.selectOption('["lab"]');
-  await expect(panel(page).getByText('暂无联系人或会话。')).toBeVisible();
+  await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
   await expect(row(page, '周遥')).toHaveCount(0);
   expect(calls.map(call => call.search)).toEqual([scope(), scope('lab')]);
 });
@@ -657,7 +664,7 @@ test.describe('work item references', () => {
       } });
       if (pathname.endsWith('/read')) {
         readBodies.push(route.request().postDataJSON());
-        return readFails ? route.fulfill({ status: 502, json: { error: '当前无法标记团队会话已读。' } }) : route.fulfill({ json: { unread: 0 } });
+        return readFails ? route.fulfill({ status: 502, json: { error: '无法标记会话已读。' } }) : route.fulfill({ json: { unread: 0 } });
       }
       return route.fulfill({ json: { unread: 2, newestSeq: 9, messages: [
         message('ref-1', '请看 polyforge#286 和 wi_abc123；C#1、other#7、wi_bad-id 不是工单。', '09:38', false, 'polyforge#286'),

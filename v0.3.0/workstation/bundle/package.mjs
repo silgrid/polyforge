@@ -75,6 +75,30 @@ async function tree(root, prefix, allowedFile) {
   return entries;
 }
 
+// The station's Pi extensions (pi-extensions/PROTOCOL.md), loaded with `pi -e` by native sessions: the whole tree
+// but its tests, as TypeScript sources and the license/protocol notes. Anything else there is refused, so a module an
+// extension imports cannot be left out silently.
+async function piExtensionEntries() {
+  const entries = [];
+  async function walk(dir, parent) {
+    for (const item of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, item.name);
+      if (!entryName.test(item.name)) throw new Error(`Unexpected bundle input: ${path}`);
+      if (item.isDirectory()) {
+        if (item.name !== 'test') await walk(path, `${parent}/${item.name}`);
+      } else if (/\.(?:test|spec)\.ts$/.test(item.name)) {
+        continue;
+      } else if (/\.(?:ts|md)$/.test(item.name) && !/\.d\.ts$/.test(item.name)) {
+        entries.push(await fileEntry(path, `${parent}/${item.name}`, 0o644));
+      } else {
+        throw new Error(`Unexpected bundle input: ${path}`);
+      }
+    }
+  }
+  await walk(await directory(join(service, 'pi-extensions')), 'station/pi-extensions');
+  return entries;
+}
+
 async function stationEntries() {
   const entries = [await fileEntry(join(service, 'package.json'), 'station/package.json', 0o644)];
   for (const [subdir, pattern] of [['', /\.ts$/], ['adapters', /\.(?:ts|mjs|py)$/]]) {
@@ -86,7 +110,8 @@ async function stationEntries() {
       }
     }
   }
-  for (const name of ['src.ts', 'adapters/pi.ts', 'adapters/claude.ts']) {
+  entries.push(...await piExtensionEntries());
+  for (const name of ['src.ts', 'adapters/pi.ts', 'adapters/claude.ts', 'pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts']) {
     if (!entries.some(entry => entry[1] === `station/${name}`)) throw new Error(`Missing production service file: ${name}`);
   }
   return entries;

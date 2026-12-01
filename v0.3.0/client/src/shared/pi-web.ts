@@ -1,35 +1,27 @@
 import { CommandOutcomeUnknown, WriteRefused } from './contract.ts';
-import type { Answer, Availability, Config, ForkAnchor, Harness, HarnessInstallation, HarnessInstallations, History, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
-import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount } from './jobs-wire.ts';
+import type { Answer, Availability, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
+import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { harnessChange, parseHarnessOptions } from './harness-options.ts';
-import { contextUsage, historyTool, message, record } from './wire.ts';
-import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDirectories, WorkspaceRemoval } from './contract.ts';
-import { bindingResult, folderWritten, initResult, projectCandidates, workspaceAdded, workspaceDirectories, workspaceIndex, workspaceRemoval } from './workspace-wire.ts';
-import type { InitResult, WorkspaceIndex } from './workspaces.ts';
+import { contextUsage, historyNotice, historyTool, message, record } from './wire.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceRemoval } from './contract.ts';
+import { bindingResult, initResult, projectCandidates, workspaceAdded, workspaceFolders, workspaceIndex, workspaceRemoval } from './workspace-wire.ts';
+import type { InitResult, WorkspaceAddRequest, WorkspaceFolders, WorkspaceIndex } from './workspaces.ts';
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [];
-
-export function httpsOrigin(address: string): string {
-  let url: URL;
-  try { url = new URL(address.trim()); } catch { throw new Error('请输入有效的 HTTPS 工作站地址。'); }
-  if (url.protocol !== 'https:' || url.username || url.password || url.href !== `${url.origin}/` || /\\/.test(address)) {
-    throw new Error('工作站地址仅接受 HTTPS 源地址，不含路径、查询、片段或凭据。');
-  }
-  return url.origin;
-}
 
 class HttpError extends Error {
   constructor(message: string, readonly status: number, readonly payload: Record<string, unknown>) { super(message); }
 }
 
 const workspaceStatus: Record<number, string> = {
-  400: '工作站拒绝了这个请求。',
-  403: '该目录不在工作站根目录内，或不能登记为工作空间。',
+  400: '主机拒绝了这个请求。',
+  403: '该目录不在主机根目录内，或不能登记为工作空间。',
   404: '工作空间不存在，请刷新后重试。',
-  409: '目录已登记、与其他工作空间嵌套，或状态已变化。请刷新后重试。',
-  503: '工作站暂时无法读取工作空间登记表。',
+  409: '目录已登记、与工作空间嵌套或状态已变化，请刷新后重试。',
+  422: '有 AIHub 或项目未通过校验，未做任何更改。',
+  503: '无法读取工作空间登记表。',
 };
 
 /** A workspace refusal reads as the workstation's own text; a lost login keeps its reconnect hint. */
@@ -40,7 +32,7 @@ function workspaceRefusal(error: unknown) {
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp' } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
+type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
 export class PiWeb {
   private readonly lifetime = new AbortController();
@@ -68,22 +60,23 @@ export class PiWeb {
         signal: AbortSignal.any([signal, this.lifetime.signal]),
       });
     } catch (error) {
-      if (signal.aborted) throw new Error('工作站请求超时或已取消。');
-      if (this.lifetime.signal.aborted) throw new Error('工作站已断开。');
-      throw new Error('工作站请求未收到响应。请检查地址、TLS 证书和代理重定向；如已发送命令，请先查看会话状态。', { cause: error });
+      if (signal.aborted) throw new Error('主机请求超时或已取消。');
+      if (this.lifetime.signal.aborted) throw new Error('主机已断开。');
+      throw new Error('主机无响应，请检查地址、证书和代理；若已发送命令，先查看会话状态。', { cause: error });
     }
     const contentType = response.headers.get('content-type') ?? '';
     if (response.ok && contentType.startsWith(stream ? 'text/event-stream' : 'application/json')) return response;
     const result = contentType.startsWith('application/json') ? record(await response.json().catch(() => null)) : {};
     await response.body?.cancel().catch(() => undefined);
-    if (response.status === 401) throw new HttpError('工作站认证失败或已过期，请重新连接。', 401, result);
-    if (response.status === 429) {
+    if (response.status === 401) throw new HttpError('主机认证失败或已过期，请重新连接。', 401, result);
+    // Only a login attempt is rate-limited; another 429 (a stream's watch or terminal limit) reads as the host's text.
+    if (response.status === 429 && path === '/api/web-auth') {
       const retry = response.headers.get('retry-after') ?? '';
-      throw new Error(`工作站限制了认证尝试。${/^\d+$/.test(retry) ? `请在 ${retry} 秒后重试。` : '请稍后重试。'}`);
+      throw new Error(`主机限制了认证尝试。${/^\d+$/.test(retry) ? `请在 ${retry} 秒后重试。` : '请稍后重试。'}`);
     }
-    if (response.ok) throw new Error('工作站返回了与 Pi Web API 不符的内容。');
-    const detail = string(result.error).slice(0, 2000) || (response.status === 403 ? '请检查工作站允许的 Host 与访问设置。' : '');
-    throw new HttpError(`工作站请求失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`, response.status, result);
+    if (response.ok) throw new Error('主机返回了与 Pi Web API 不符的内容。');
+    const detail = string(result.error).slice(0, 2000) || (response.status === 403 ? '请检查主机允许的 Host 与访问设置。' : '');
+    throw new HttpError(`主机请求失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`, response.status, result);
   }
 
   private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000) {
@@ -95,7 +88,7 @@ export class PiWeb {
     if (this.mode !== 'browser') throw new Error('此认证操作仅适用于浏览器。');
     const status = await this.json('/api/web-auth', 'GET', undefined, 15_000);
     if (typeof status.enabled !== 'boolean' || typeof status.authenticated !== 'boolean') {
-      throw new Error('工作站未返回有效的 Pi Web 认证状态。');
+      throw new Error('主机未返回有效的 Pi Web 认证状态。');
     }
     return { enabled: status.enabled, authenticated: status.authenticated };
   }
@@ -118,11 +111,11 @@ export class PiWeb {
     }
     if (config.auth === 'cookie') {
       const response = await this.request('/api/web-auth', 'POST', { password: config.password }, AbortSignal.timeout(15_000));
-      if (record(await response.json()).ok !== true) throw new Error('工作站 Cookie 登录未成功。');
+      if (record(await response.json()).ok !== true) throw new Error('主机 Cookie 登录未成功。');
       if (!this.mode) {
         const cookie = response.headers.getSetCookie().map(value => value.split(';', 1)[0])
           .find(value => /^pi_web_session=[A-Za-z0-9_.%-]+$/.test(value));
-        if (!cookie) throw new Error('工作站未返回 Pi Web 会话 Cookie。');
+        if (!cookie) throw new Error('主机未返回 Pi Web 会话 Cookie。');
         this.cookie = cookie;
       }
     }
@@ -130,15 +123,15 @@ export class PiWeb {
       // Workstation's 'none' mode sends no credentials and reuses the browser session.
       const status = await this.browserAuth();
       if (!status.authenticated || (config.auth === 'cookie' && !status.enabled)) {
-        throw new Error('工作站认证失败或已过期，请重新连接。');
+        throw new Error('主机认证失败或已过期，请重新连接。');
       }
       return;
     }
     const status = await this.json('/api/web-auth');
     if (typeof status.enabled !== 'boolean' || status.authenticated !== true || (config.auth !== 'none' && !status.enabled)) {
-      throw new Error('认证方式不匹配或工作站未通过认证。');
+      throw new Error('认证方式不匹配或主机未通过认证。');
     }
-    if (config.auth === 'none' && status.enabled) throw new Error('该工作站要求认证，请选择 Cookie 或 Basic。');
+    if (config.auth === 'none' && status.enabled) throw new Error('该主机要求认证，请选择 Cookie 或 Basic。');
   }
 
   async claudeAvailability(): Promise<Availability> {
@@ -153,7 +146,7 @@ export class PiWeb {
       const response = await this.request('/api/harnesses', harness ? 'POST' : 'GET',
         harness ? { harness, ...(action && { action }) } : undefined, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
       const { harnesses } = record(await response.json());
-      const invalid = () => new Error('工作站未返回有效的 Harness 安装状态。');
+      const invalid = () => new Error('主机未返回有效的 Harness 安装状态。');
       if (!Array.isArray(harnesses)) throw invalid();
       const seen = new Set<Harness>();
       const rows = harnesses.map((item): HarnessInstallation => {
@@ -180,7 +173,7 @@ export class PiWeb {
 
   async list(): Promise<SessionList> {
     const data = await this.json('/api/sessions?summary=1');
-    if (!Array.isArray(data.sessions)) throw new Error('工作站未返回会话列表。');
+    if (!Array.isArray(data.sessions)) throw new Error('主机未返回会话列表。');
     const sessions = data.sessions.map(record).filter(row => validId(row.id)).map((row): Session => ({
       id: row.id as string,
       title: string(row.name) || string(row.firstMessageDisplay) || string(row.firstMessage) || '未命名会话',
@@ -218,43 +211,22 @@ export class PiWeb {
     return workspaceIndex(await this.workspaceJson('/api/workspaces'));
   }
 
-  async workspaceDirectories(path?: string, hidden = false): Promise<WorkspaceDirectories> {
-    const query = new URLSearchParams({ ...(path ? { path } : {}), ...(hidden ? { hidden: '1' } : {}) }).toString();
-    return workspaceDirectories(await this.workspaceJson(`/api/workspaces/directories${query ? `?${query}` : ''}`));
+  async workspaceFolders(): Promise<WorkspaceFolders> {
+    return workspaceFolders(await this.workspaceJson('/api/workspaces/folders'));
   }
 
   /**
-   * A folder write under the root (create, rename, delete): `outcome: 'refused'` changed nothing and reads as the
-   * workstation's text; any other failure may have changed the folder.
+   * Adding checks first and writes nothing on a refusal (the workstation's own text); then it may make the folder,
+   * write a mapping per Cell and run pf init once per Cell, each bounded by the service, so a lost answer is unknown.
    */
-  private async folderWrite(path: string, method: Method, body?: unknown): Promise<string> {
+  async addWorkspace({ name, create, bindings }: WorkspaceAddRequest): Promise<WorkspaceAdded> {
     let data: Record<string, unknown>;
-    try { data = await this.json(path, method, body); }
+    try { data = await this.workspaceJson('/api/workspaces', 'POST', { name, create, bindings }, 305_000); }
     catch (error) {
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      if (refusal) throw new WriteRefused(refusal);
-      throw new CommandOutcomeUnknown('无法确认目录操作是否完成，请刷新目录后核对。', { cause: error });
+      if (error instanceof HttpError) throw error;
+      throw new CommandOutcomeUnknown('无法确认工作空间是否已添加，请刷新后核对。', { cause: error });
     }
-    const written = folderWritten(data);
-    if (!written) throw new CommandOutcomeUnknown('工作站未确认目录操作，请刷新目录后核对。');
-    return written;
-  }
-
-  async createWorkspaceFolder(path: string): Promise<string> {
-    return this.folderWrite('/api/workspaces/directories', 'POST', { path });
-  }
-
-  async renameWorkspaceFolder(path: string, name: string): Promise<string> {
-    return this.folderWrite('/api/workspaces/directories', 'PATCH', { path, name });
-  }
-
-  async deleteWorkspaceFolder(path: string): Promise<string> {
-    return this.folderWrite(`/api/workspaces/directories?${new URLSearchParams({ path })}`, 'DELETE');
-  }
-
-  // Adding and initializing run pf init once per Cell; the service bounds each call.
-  async addWorkspace(path: string): Promise<WorkspaceAdded> {
-    return workspaceAdded(await this.workspaceJson('/api/workspaces', 'POST', { path }, 125_000));
+    return workspaceAdded(data);
   }
 
   async renameWorkspace(path: string, name: string): Promise<WorkspaceIndex> {
@@ -264,7 +236,7 @@ export class PiWeb {
   async removeWorkspace(path: string): Promise<WorkspaceRemoval> {
     const { status, payload } = await this.workspaceReply(`/api/workspaces?${new URLSearchParams({ path })}`, 'DELETE', undefined, 25_000, [409]);
     const result = workspaceRemoval(status, payload);
-    if (!result) throw new Error('工作站未确认移除工作空间，请刷新后核对。');
+    if (!result) throw new Error('主机未确认移除工作空间，请刷新后核对。');
     return result;
   }
 
@@ -286,7 +258,7 @@ export class PiWeb {
       throw new Error('无法确认项目配置是否已保存，请刷新后核对。', { cause: error });
     }
     const result = bindingResult(reply.status, reply.payload);
-    if (!result) throw new Error('工作站返回了无效的项目配置结果。');
+    if (!result) throw new Error('主机返回了无效的项目配置结果。');
     return result;
   }
 
@@ -295,9 +267,21 @@ export class PiWeb {
       return jobList(await this.json('/api/polyforge/cards'));
     } catch (error) {
       const reason = error instanceof HttpError && error.status === 404
-        ? '工作站未提供 Pi Web 工单列表接口（HTTP 404）。'
-        : '无法读取工作站工单列表，请检查连接和 Polyforge 后端。';
+        ? '主机不支持读取工单列表（HTTP 404）。'
+        : '无法读取工单列表，请检查连接。';
       return { jobs: null, reason };
+    }
+  }
+
+  /** The side panel's running tasks: `pf task list` of every registered workspace's Cells (no workspace parameter). */
+  async tasks(): Promise<Output<'tasks'>> {
+    try {
+      return taskList(await this.json('/api/polyforge/tasks'));
+    } catch (error) {
+      const reason = error instanceof HttpError && error.status === 404
+        ? '主机不支持读取任务列表（HTTP 404）。'
+        : '无法读取任务列表，请检查连接。';
+      return { tasks: null, reason };
     }
   }
 
@@ -326,12 +310,12 @@ export class PiWeb {
         if (message) return { kind: 'refused', message };
       }
     }
-    return { kind: 'unknown', message: '无法确认工单答复是否已记录。请刷新工单核对，勿重复提交。' };
+    return { kind: 'unknown', message: '无法确认答复是否已记录，请刷新核对，勿重复提交。' };
   }
 
   async jobDispatch(wi: string, profile: string): Promise<JobDispatchView> {
     const view = jobDispatchView(await this.json(`/api/polyforge/override?${new URLSearchParams({ wi, profile })}`), wi);
-    if (!view) throw new Error('工作站返回了无效的派发设置。');
+    if (!view) throw new Error('主机返回了无效的派发设置。');
     return view;
   }
 
@@ -346,7 +330,7 @@ export class PiWeb {
       throw refusal ? new WriteRefused(refusal) : error;
     }
     const result = jobDispatchResult(data);
-    if (!result) throw new Error('无法确认派发设置是否已保存。请刷新派发设置核对。');
+    if (!result) throw new Error('无法确认派发设置是否已保存，请刷新核对。');
     return result;
   }
 
@@ -358,11 +342,12 @@ export class PiWeb {
       : await this.json(`/api/sessions/${id}?${params}&tree=summary`);
     const context = record(response.context);
     if ((before ? response.before !== before : response.sessionId !== id) || !Array.isArray(context.messages)) {
-      throw new Error('工作站未返回此会话的历史。');
+      throw new Error('主机未返回此会话的历史。');
     }
     const entryIds: unknown[] = Array.isArray(context.entryIds) && context.entryIds.length === context.messages.length ? context.entryIds : [];
     const messages: Message[] = [];
     const tools: HistoryTool[] = [];
+    const notices: HistoryNotice[] = [];
     context.messages.forEach((item, index) => {
       const entryId = entryIds[index];
       const row = message(item);
@@ -370,25 +355,27 @@ export class PiWeb {
       else if (validId(entryId)) {
         const tool = historyTool(item, entryId);
         if (tool) tools.push(tool);
+        const notice = historyNotice(item, entryId);
+        if (notice) notices.push(notice);
       }
     });
     const cursor = validId(context.oldestEntryId) ? context.oldestEntryId : undefined;
-    if (before && context.hasMore === true && (!cursor || cursor === before)) throw new Error('工作站未推进历史分页。');
-    return { messages, tools, entryIds: entryIds.filter(validId), hasMore: context.hasMore === true, before: cursor };
+    if (before && context.hasMore === true && (!cursor || cursor === before)) throw new Error('主机未推进历史分页。');
+    return { messages, tools, ...(notices.length ? { notices } : {}), entryIds: entryIds.filter(validId), hasMore: context.hasMore === true, before: cursor };
   }
 
   async create(harness: Harness, cwd: string): Promise<Session> {
     const response = await this.json('/api/agent/new', 'POST', { type: 'ensure_session', harness, cwd });
     if (response.success !== true || !validId(response.sessionId) || (harness === 'claude' && response.harness !== 'claude')) {
-      throw new Error('工作站未确认新会话。请刷新列表查看结果。');
+      throw new Error('主机未确认新会话，请刷新列表核对。');
     }
     // The list places a session by its cwd; until the next list the shell places it the same way.
     return { id: response.sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false };
   }
 
   /**
-   * Deletes a session nobody used. The workstation refuses one with messages, a run or an open terminal (409) and a
-   * missing one (404), with `outcome: 'refused'`: nothing was deleted.
+   * Deletes a session nobody used; a terminal running in its directory keeps running. The workstation refuses one with
+   * messages or a run (409) and a missing one (404), with `outcome: 'refused'`: nothing was deleted.
    */
   async deleteSession(id: string): Promise<void> {
     let response: Record<string, unknown>;
@@ -398,41 +385,29 @@ export class PiWeb {
       const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
       throw refusal ? new WriteRefused(refusal) : error;
     }
-    if (response.ok !== true || response.sessionId !== id) throw new Error('工作站未确认删除会话。请刷新列表查看结果。');
+    if (response.ok !== true || response.sessionId !== id) throw new Error('主机未确认删除会话，请刷新列表核对。');
   }
 
-  async forkAnchors(id: string): Promise<ForkAnchor[]> {
-    const { anchors } = await this.json(`/api/sessions/${id}/fork-anchors`);
-    const invalid = () => new Error('工作站未返回有效的分支锚点。');
-    if (!Array.isArray(anchors)) throw invalid();
-    const seen = new Set<string>();
-    return anchors.map(anchor => {
-      const { entryId, text, imageCount } = record(anchor);
-      if (!validId(entryId) || seen.has(entryId) || typeof text !== 'string' ||
-          typeof imageCount !== 'number' || !Number.isSafeInteger(imageCount) || imageCount < 0) throw invalid();
-      seen.add(entryId);
-      return { entryId, text, imageCount };
-    });
-  }
-
+  /** A new session holding the history before the user message of history row `entryId`. */
   async fork(id: string, entryId: string, harness: Harness): Promise<Session> {
     try {
       const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'fork', entryId });
       if (response.success !== true || !validId(response.sessionId) || response.sessionId === id ||
           response.harness !== harness || typeof response.cwd !== 'string' || !response.cwd.trim()) {
-        throw new Error('工作站未确认新会话。');
+        throw new Error('主机未确认新会话。');
       }
       return { id: response.sessionId, harness, cwd: response.cwd, title: '分支会话', archived: false, workspace: null, general: false };
     } catch (error) {
       if (error instanceof HttpError && error.payload.accepted === false) throw error;
-      throw new CommandOutcomeUnknown('分支提交结果未知。请刷新会话列表核对。', { cause: error });
+      throw new CommandOutcomeUnknown('分支结果未知，请刷新会话列表核对。', { cause: error });
     }
   }
 
   async status(id: string): Promise<Lease> {
     const response = await this.json(`/api/agent/${id}/lease`, 'POST');
-    if (response.success !== true || typeof response.running !== 'boolean') throw new Error('工作站未返回会话运行状态。');
-    const usage = contextUsage(response.contextUsage);
+    if (response.success !== true || typeof response.running !== 'boolean') throw new Error('主机未返回会话运行状态。');
+    // The lease keeps the statistics next to the usage (`usageStats`); the client reads them as one report.
+    const usage = contextUsage({ ...record(response.contextUsage), stats: response.usageStats });
     return { running: response.running, awaiting: response.awaitingInput === true, ...(usage ? { contextUsage: usage } : {}) };
   }
 
@@ -449,23 +424,31 @@ export class PiWeb {
       return parseHarnessOptions(response);
     } catch (error) {
       if (error instanceof HttpError && error.payload.accepted === false) throw error;
-      throw new CommandOutcomeUnknown('选项变更结果未知。请核对工作站返回的当前值。', { cause: error });
+      throw new CommandOutcomeUnknown('选项变更结果未知，请核对当前值。', { cause: error });
     }
   }
 
   async command(id: string, command: Command) {
     try {
       const response = await this.json(`/api/agent/${id}`, 'POST', command);
-      if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '工作站未确认命令。', 200, response);
+      if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) throw error;
-      throw new CommandOutcomeUnknown('命令结果未知。请先查看会话状态。', { cause: error });
+      throw new CommandOutcomeUnknown('命令结果未知，请查看会话状态。', { cause: error });
     }
   }
 
-  async stream(id: string, holder: string, signal: AbortSignal) {
-    const response = await this.request(`/api/agent/${id}/events?holder=${holder}`, 'GET', undefined, signal, true);
-    if (!response.body) throw new Error('工作站未返回事件流。');
+  /** The page's one event stream (`GET /api/stream`); its first frame names it. */
+  async openStream(signal: AbortSignal) {
+    const response = await this.request('/api/stream', 'GET', undefined, signal, true);
+    if (!response.body) throw new Error('主机未返回事件流。');
     return response.body;
+  }
+
+  /** A short request on the page's event stream: watch a session, a terminal command, or close a channel. */
+  async streamCommand(stream: string, action: 'watch' | 'shell' | 'close', body: Record<string, unknown>) {
+    if (!validId(stream)) throw new Error('事件流标识无效。');
+    const result = await this.json(`/api/stream/${stream}/${action}`, 'POST', body, 15_000);
+    if (result.ok !== true) throw new Error('主机未确认事件流请求。');
   }
 }

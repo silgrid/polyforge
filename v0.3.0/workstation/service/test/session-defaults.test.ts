@@ -174,7 +174,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.deepEqual(await findGateway(), { value: gatewayValue, label: 'Custom Model · 第三方网关' });
   await writeFile(nativePaths[1], native);
   managedModel = undefined;
-  assert.deepEqual(await findGateway(), { value: gatewayValue, label: 'custom-model · 新网关名（已保存，目录当前未报告）' });
+  assert.deepEqual(await findGateway(), { value: gatewayValue, label: 'custom-model · 新网关名（已保存，目录未报告）' });
   await app.ok(defaultsPath, { ...selectGateway, value: '' });
 
   const oldPi = await app.create('pi');
@@ -191,6 +191,9 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.ok(piDefaults.effortOptions.some((item: { value: string }) => item.value === 'high'));
   assert.equal((await app.send(defaultsPath, { harness: 'pi', field: 'effort', value: 'max' })).status, 409);
   assert.equal((await app.send(defaultsPath, { harness: 'claude', field: 'effort', value: 'high' })).status, 409);
+  // Claude Code names no default model, so with 沿用原生默认值 its levels are unknown: the page says to pick a model first.
+  assert.deepEqual(claudeDefaults.effortOptions, []);
+  assert.equal(claudeDefaults.effortDescription, '默认模型为「沿用原生默认值」时无法确定可选档位；在上方选定一个模型后即可设置。');
   assert.equal((await app.send(defaultsPath, { harness: 'pi', field: 'model', value: piValue }, 'https://elsewhere.test')).status, 403);
   const save = (harness: 'pi' | 'claude', field: string, value: string) => app.ok(defaultsPath, { harness, field, value });
   const { harnessDefaults: [nativeEffort] } = await save('pi', 'effort', 'high');
@@ -207,7 +210,8 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal((await save('pi', 'model', '')).harnessDefaults[0].effort, 'high');
   await save('pi', 'model', piValue);
   assert.deepEqual((await save('pi', 'effort', 'xhigh')).saved, { harness: 'pi', field: 'effort', value: 'xhigh' });
-  await save('claude', 'model', 'opus');
+  const { harnessDefaults: [, claudeModel] } = await save('claude', 'model', 'opus');
+  assert.deepEqual(claudeModel.effortOptions.map((item: { value: string }) => item.value), ['', 'low', 'medium', 'high', 'xhigh', 'max']);
   await save('claude', 'effort', 'max');
   await save('claude', 'permission', 'confirm');
 
@@ -222,8 +226,8 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const { harnessDefaults: [afterModel] } = await save('pi', 'model', JSON.stringify(['fixture', 'pi-fast']));
   assert.equal(afterModel.effort, '');
   assert.equal((await app.send(defaultsPath, { harness: 'pi', field: 'effort', value: 'high' })).status, 409);
-  const { anchors } = await app.ok(`/api/sessions/${newPi}/fork-anchors`);
-  const { sessionId: child } = await app.ok(`/api/agent/${newPi}`, { type: 'fork', entryId: anchors[0].entryId });
+  const { context } = await app.ok(`/api/sessions/${newPi}`);
+  const { sessionId: child } = await app.ok(`/api/agent/${newPi}`, { type: 'fork', entryId: context.entryIds[0] });
   assert.deepEqual((await app.options(child)).requested, { model, effort: 'xhigh' });
   assert.deepEqual((await app.options(newPi)).requested, { model, effort: 'xhigh' });
 

@@ -41,21 +41,21 @@ const transcriptMaxAfter = 2n ** 62n;
 const transcriptFieldCap = 256 * 1024;
 // The jobs a person follows: running, or waiting for the owner's answer.
 const activeJobStatuses = new Set(['running', 'in_progress', 'awaiting_owner', 'needs_input']);
-const workOutOfScope = '工单所属项目不在当前工作空间范围内。';
+const workOutOfScope = '工单所属项目不属于此工作空间。';
 const workMissing = '未找到此工单。';
-const workUnavailable = '当前无法读取工单。';
-const taskUnavailable = '当前无法读取任务。';
-const jobsUnavailable = '当前无法读取运行工单。';
-const watchUnavailable = '当前无法读取工单运行状态。';
-const dispatchUnavailable = '当前无法读取派发设置。';
-const answerUnknown = '无法确认工单答复是否已记录。请刷新工单核对，勿重复提交。';
-const overrideUnknown = '无法确认派发设置是否已保存。请刷新派发设置核对。';
-const createUnknown = '无法确认工单是否已创建。请刷新工单列表核对，勿重复提交。';
-const transcriptUnavailable = '当前无法读取步骤记录。';
+const workUnavailable = '无法读取工单。';
+const taskUnavailable = '无法读取任务。';
+const jobsUnavailable = '无法读取运行工单。';
+const watchUnavailable = '无法读取工单运行状态。';
+const dispatchUnavailable = '无法读取派发设置。';
+const answerUnknown = '无法确认答复是否已记录，请刷新核对，勿重复提交。';
+const overrideUnknown = '无法确认派发设置是否已保存，请刷新核对。';
+const createUnknown = '无法确认工单是否已创建，请刷新核对，勿重复提交。';
+const transcriptUnavailable = '无法读取步骤记录。';
 const transcriptNoCapsule = '本机无此工单的步骤记录';
 const wakeRefusals = new Map([
-  ['WAKE_CANNOT_START', '当前暂停的步骤无法启动。'],
-  ['WAKE_CANNOT_START_CONTRACT', '当前工作流合同无法恢复此步骤。'],
+  ['WAKE_CANNOT_START', '暂停的步骤无法启动。'],
+  ['WAKE_CANNOT_START_CONTRACT', '工作流不允许恢复此步骤。'],
   ['WAKE_PARK_CHANGED', '工单的暂停状态已变化，请刷新后核对。'],
 ]);
 
@@ -316,7 +316,7 @@ function overrideArgs(input: Data): string[] {
         // pf reads a trailing effort word as the effort, so a model ID may not end in one.
         (model.includes(':') && effortWords.has(model.slice(model.lastIndexOf(':') + 1))) ||
         (effort !== undefined && (typeof effort !== 'string' || !harnessEfforts[harness].includes(effort)))) {
-      throw refused(400, '模型候选无效：需为 pi 或 claude、模型 ID 与该 Harness 支持的 Effort。');
+      throw refused(400, '模型候选无效，请检查 Harness、模型与 Effort。');
     }
     return `${harness}:${model}${effort ? `:${effort}` : ''}`;
   });
@@ -376,7 +376,7 @@ function answerRefusal(result: Refused, wi: string): HttpError | undefined {
   if (code === 'DAEMON-400' && detail) return refused(409, 'DAEMON-400: 工单答复参数被拒绝。');
   if (code === 'DAEMON-404' && detail === 'work item is not running on this daemon') return refused(409, `DAEMON-404: ${detail}`);
   if (code !== 'DAEMON-409' || !detail) return;
-  if (detail.startsWith('execution is disabled on this Cell: ')) return refused(409, 'DAEMON-409: execution is disabled on this Cell: 当前 Cell 禁用了运行。');
+  if (detail.startsWith('execution is disabled on this Cell: ')) return refused(409, 'DAEMON-409: execution is disabled on this Cell: 当前 AIHub 禁用了运行。');
   if (/^driver: the workflow is [a-z_]+; no step agent to talk to$/.test(detail)) return refused(409, `DAEMON-409: ${detail}`);
   if (detail.startsWith(`no live driver for work item ${wi}: `)) return refused(409, `DAEMON-409: no live driver for work item ${wi}: 当前没有运行步骤。`);
   if (detail === `${wi} is wrapped: no step agent to talk to`) return refused(409, `DAEMON-409: ${detail}`);
@@ -543,7 +543,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope): RouteHa
     const failed = cells.filter((_, index) => !daemons[index].jobs);
     if (failed.length === cells.length) return { running: null, error: jobsUnavailable };
     return { running: daemons.reduce((sum, daemon) => sum + (daemon.jobs?.filter(job => activeJobStatuses.has(job.status)).length ?? 0), 0),
-      ...(failed.length ? { error: `当前无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}) };
+      ...(failed.length ? { error: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}) };
   }
 
   async function cards(cells: Cell[], verify: Verify) {
@@ -565,7 +565,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope): RouteHa
           ...(currentStep ? { currentStep } : {}), ...(question ? { question } : {}),
           ...(model ? { model } : {}), ...(context ? { context } : {}) };
       })),
-    ...(failed.length ? { error: `当前无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}) };
+    ...(failed.length ? { error: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}) };
   }
 
   /** Every pair's queue, with the current step of each item its Cell's daemon runs. */
@@ -585,7 +585,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope): RouteHa
     });
     const failed = pairs.filter((_, index) => !queues[index]);
     if (failed.length === pairs.length) return { items: [], unavailable: workUnavailable };
-    return { items, ...(failed.length ? { unavailable: `当前无法读取 ${failed.map(pairName).join('、')} 的工单。` } : {}) };
+    return { items, ...(failed.length ? { unavailable: `无法读取 ${failed.map(pairName).join('、')} 的工单。` } : {}) };
   }
 
   async function tasks(cells: Cell[], verify: Verify) {
@@ -596,7 +596,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope): RouteHa
       const raw = lists[index]?.tasks;
       return Array.isArray(raw) ? projectRows(raw, value => taskRow(value, cell)) : [];
     });
-    return { tasks: rows, ...(failed.length ? { unavailable: `当前无法读取 ${failed.map(cell => cell.profile).join('、')} 的任务。` } : {}) };
+    return { tasks: rows, ...(failed.length ? { unavailable: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的任务。` } : {}) };
   }
 
   async function dispatchView(cell: Cell, wi: string, verify: Verify) {
@@ -725,7 +725,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope): RouteHa
 
   /** The Cell a single-item request names; refused when the Cell has no pair in scope. */
   async function cellFor(profile: unknown, workspace: string | undefined, verify: Verify): Promise<Cell> {
-    if (!isProfile(profile)) throw refused(400, 'Cell 名称无效。');
+    if (!isProfile(profile)) throw refused(400, 'AIHub 名称无效。');
     const pairs = await scopePairs(scope, workspace);
     verify();
     if (!pairs) throw new HttpError(503, scopeUnavailable);
@@ -758,7 +758,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope): RouteHa
         textControls.test(content) || (bundle !== undefined && !matches(bundle, bundleName))) {
       throw refused(400, '工单标题、目标或执行方案无效。');
     }
-    if (!isProfile(profile) || !isProject(project)) throw refused(400, '请指定工单的 Cell 和项目。');
+    if (!isProfile(profile) || !isProject(project)) throw refused(400, '请指定工单的 AIHub 和项目。');
     const directory = workspaceParam(workspace);
     if (!directory) throw refused(400, '请指定工单所属的工作空间。');
     const pairs = await scopePairs(scope, directory);
@@ -805,10 +805,10 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope): RouteHa
     const workspace = workspaceParam(query.get('workspace'));
     const profile = query.get('profile');
     const project = query.get('project');
-    if ((profile !== null && !isProfile(profile)) || (project !== null && !isProject(project))) throw refused(400, 'Cell 或项目名称无效。');
+    if ((profile !== null && !isProfile(profile)) || (project !== null && !isProject(project))) throw refused(400, 'AIHub 或项目名称无效。');
 
     if (single) {
-      if (profile === null) throw refused(400, '请指定 Cell。');
+      if (profile === null) throw refused(400, '请指定 AIHub。');
       const cell = await cellFor(profile, workspace, verify);
       if (kind === 'transcript') {
         json(res, 200, await transcript(cell, wi as string, selection, verify));
@@ -828,7 +828,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope): RouteHa
         const value = decoded(result);
         if (!value || value.id !== id) throw new HttpError(503, taskUnavailable);
         const owner = record(value.spec)?.project;
-        if (!isProject(owner) || !cell.projects.includes(owner)) throw new HttpError(403, '任务所属项目不在当前工作空间范围内。');
+        if (!isProject(owner) || !cell.projects.includes(owner)) throw new HttpError(403, '任务所属项目不属于此工作空间。');
         const task = taskRow(value, cell, true);
         if (!task) throw new HttpError(503, taskUnavailable);
         const content = cappedText(value.report, bodyCap);

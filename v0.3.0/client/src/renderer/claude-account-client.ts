@@ -24,13 +24,13 @@ async function request(path: string, signal?: AbortSignal, body?: LoginAction): 
   });
   const data: unknown = await response.json().catch(() => null);
   const record = data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
-  if (!response.ok) throw new Error(typeof record.error === 'string' ? record.error : `工作站请求失败（HTTP ${response.status}）。`);
+  if (!response.ok) throw new Error(typeof record.error === 'string' ? record.error : `主机请求失败（HTTP ${response.status}）。`);
   return record;
 }
 
 export async function readClaudeAccount(signal?: AbortSignal): Promise<ClaudeAccountStatus> {
   const { available, loggedIn, authMethod, reason } = await request('/api/settings/claude-account', signal);
-  if (typeof available !== 'boolean' || (loggedIn !== null && typeof loggedIn !== 'boolean')) throw new Error('工作站未返回 Claude 登录状态。');
+  if (typeof available !== 'boolean' || (loggedIn !== null && typeof loggedIn !== 'boolean')) throw new Error('主机未返回 Claude 登录状态。');
   return {
     available,
     loggedIn,
@@ -42,7 +42,7 @@ export async function readClaudeAccount(signal?: AbortSignal): Promise<ClaudeAcc
 function loginStatus({ id, state, output }: Record<string, unknown>): ClaudeLoginStatus {
   if (typeof id !== 'string' || typeof output !== 'string' ||
       (state !== 'running' && state !== 'done' && state !== 'failed' && state !== 'cancelled')) {
-    throw new Error('工作站未返回 Claude 原生登录终端状态。');
+    throw new Error('主机未返回 Claude 原生登录终端状态。');
   }
   return { id, state, output };
 }

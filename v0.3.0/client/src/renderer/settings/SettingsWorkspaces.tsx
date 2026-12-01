@@ -1,12 +1,12 @@
 // Settings → Polyforge → 工作空间: each registered workspace's projects per writable Cell
 // (pf's [workspace."<path>"] section, written by the workstation through pf config set), and the
-// pf mappings whose directory the workstation has not registered.
+// pf mappings whose directory the workstation has not registered. A workspace reads as its host location.
 import { useEffect, useState } from 'react';
 import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts';
 import { validProjectName } from '../../shared/workspace-wire.ts';
 import type { CellRef, InitResult, Workspace } from '../../shared/workspaces.ts';
-import { InitResults } from '../WorkspaceAdd.tsx';
-import { Dialog, Field } from '../ui/index.ts';
+import { hostLocation, InitResults, RevealInFinder, topFolder } from '../WorkspaceAdd.tsx';
+import { Dialog, ErrorDetail, Field } from '../ui/index.ts';
 import type { SettingsViewProps } from './types.ts';
 import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 
@@ -21,16 +21,17 @@ export function WorkspaceNav({ props, selected, onSelect }: {
     <SectionHead title="工作空间列表" />
     {workspaces?.workspaces.map(workspace => <button type="button" key={workspace.path} className="pf-settings-list-row"
       aria-pressed={selected === workspace.path} onClick={() => onSelect(workspace.path)}>
-      <span className="pf-settings-grow">{workspace.name}<small className="pf-settings-cell-url">{workspace.path}</small></span>
-      <small>{workspace.bindings.length ? `${workspace.bindings.length} 个 Cell` : '未配置项目'}</small>
+      <span className="pf-settings-grow">{workspace.name}<small className="pf-settings-cell-url">{hostLocation(workspaces, workspace.path)}</small></span>
+      <small>{workspace.bindings.length ? `${workspace.bindings.length} 个 AIHub` : '未配置项目'}</small>
     </button>)}
     {Boolean(workspaces?.unregistered.length) && <button type="button" className="pf-settings-list-row"
       aria-pressed={selected === 'unregistered'} onClick={() => onSelect('unregistered')}>
-      <span className="pf-settings-grow">未登记的 pf 映射</span><small>{workspaces?.unregistered.length}</small>
+      <span className="pf-settings-grow">未登记的映射</span><small>{workspaces?.unregistered.length}</small>
     </button>}
-    {workspaces && !workspaces.workspaces.length && <Empty>尚未添加工作空间。在侧栏「工作空间」旁点「+」添加。</Empty>}
+    {workspaces && !workspaces.workspaces.length && <Empty>暂无工作空间，在侧栏点「+」添加</Empty>}
     {!workspaces && (workspacesRead?.loading ? <p className="pf-settings-muted" role="status">正在读取工作空间…</p>
-      : <Empty>{workspacesRead?.error ? `无法读取工作空间。${workspacesRead.error}` : '连接工作站后即可配置工作空间。'}</Empty>)}
+      : workspacesRead?.error ? <ErrorDetail className="pf-settings-error" detail={workspacesRead.error}>无法读取工作空间。</ErrorDetail>
+      : <Empty>未连接主机</Empty>)}
   </nav>;
 }
 
@@ -38,24 +39,28 @@ export function WorkspaceNav({ props, selected, onSelect }: {
 export function WorkspaceDetail({ props, path, onOpenCell }: { props: SettingsViewProps; path: string; onOpenCell?: (profile: string) => void }) {
   const index = props.workspaces;
   const workspace = index?.workspaces.find(item => item.path === path);
-  if (!index || !workspace) return <Empty>这个工作空间已不在登记表中。</Empty>;
+  if (!index || !workspace) return <Empty>此工作空间已移除</Empty>;
   const cells = index.cells.filter(writable);
+  const folder = topFolder(index.root, workspace.path);
   return <>
-    <PageHead title={workspace.name} description={workspace.path} actions={props.onRefreshWorkspaces &&
-      <Button icon={<Icon name="refresh" />} disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>} />
-    <p className="pf-settings-muted">每个 Cell 一段 <code>[workspace."{workspace.path}"]</code> 映射。保存后工作站会再运行一次 pf init，为新项目补写记忆策略。</p>
-    {index.unavailable && <p className="pf-settings-error" role="alert">无法读取 pf 的 Cell 配置：{index.unavailable}</p>}
+    <PageHead title={workspace.name} description={`主机位置：${hostLocation(index, workspace.path)}`} actions={<>
+      {folder && <RevealInFinder name={folder} />}
+      {props.onRefreshWorkspaces &&
+        <Button icon={<Icon name="refresh" />} disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>}
+    </>} />
+    <p className="pf-settings-muted">保存项目后会重新初始化此工作空间。</p>
+    {index.unavailable && <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>}
     {cells.length ? cells.map(cell => <CellBinding key={cell.profile} props={props} workspace={workspace} cell={cell}
       readOnly={Boolean(index.unavailable || cell.unreadable)} onOpenCell={onOpenCell} />)
-      : <Empty>没有运行中或降级的 Cell 可以配置。先在 Cells 中新增 Cell。</Empty>}
+      : <Empty>暂无可用 AIHub，请先在「AIHub」中添加</Empty>}
   </>;
 }
 
 const reasonText = {
   // Transition: an AIHub without polyforge#290 has no member project list (AUTH-403).
   // 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
-  unsupported: '这个 Cell 的 AIHub 不提供成员可见的项目列表，请手动填写项目名。',
-  unavailable: '暂时无法读取项目列表，请手动填写项目名。',
+  unsupported: '此 AIHub 不提供项目列表，请手动填写。',
+  unavailable: '无法读取项目列表，请手动填写。',
 };
 
 function CellBinding({ props, workspace, cell, readOnly, onOpenCell }: {
@@ -64,12 +69,12 @@ function CellBinding({ props, workspace, cell, readOnly, onOpenCell }: {
   const bound = workspace.bindings.find(binding => binding.profile === cell.profile)?.projects ?? [];
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<{ init: InitResult | null }>();
-  return <section className="pf-settings-group pf-settings-binding" aria-label={`Cell ${cell.profile}`}>
+  return <section className="pf-settings-group pf-settings-binding" aria-label={`AIHub ${cell.profile}`}>
     <div className="pf-settings-section-head">
-      <h3>Cell · {cell.profile}{cell.state === 'degraded' && <small className="pf-settings-badge">降级</small>}</h3>
+      <h3>AIHub · {cell.profile}{cell.state === 'degraded' && <small className="pf-settings-badge">降级</small>}</h3>
       <Button icon={<Icon name="pencil" />} disabled={readOnly || !props.onBindWorkspace} onClick={() => { setSaved(undefined); setEditing(true); }}>编辑项目</Button>
     </div>
-    {cell.unreadable && <p className="pf-settings-error" role="note">无法读取这个 Cell 的 pf 配置，暂不能保存它的项目。</p>}
+    {cell.unreadable && <p className="pf-settings-error" role="note">无法读取此 AIHub 的配置，暂不能保存项目。</p>}
     <dl className="pf-settings-info">
       <dt>项目</dt>
       <dd>{bound.length ? <ul className="pf-settings-project-names" aria-label="项目">{bound.map(name => <li key={name}><code>{name}</code></li>)}</ul> : '未配置项目'}</dd>
@@ -128,11 +133,11 @@ function ProjectsDialog({ props, workspace, cell, bound, onClose, onSaved, onOpe
     });
   }
 
-  return <Dialog title={`编辑项目 · Cell ${cell.profile}`} onClose={onClose} onSubmit={save} footer={<>
+  return <Dialog title={`编辑项目 · AIHub ${cell.profile}`} onClose={onClose} onSubmit={save} footer={<>
     <Button disabled={action.pending} onClick={onClose}>取消</Button>
     <Button kind="primary" type="submit" disabled={!canSave}>{action.pending ? '正在保存…' : '保存项目'}</Button>
   </>}>
-    <p className="pf-settings-muted">工作空间 {workspace.name}（<code>{workspace.path}</code>）。保存后工作站会再运行一次 pf init，为新项目补写记忆策略。</p>
+    <p className="pf-settings-muted">工作空间 {workspace.name}：保存后会重新初始化。</p>
     {!candidates ? <p className="pf-settings-muted" role="status">正在读取项目列表…</p> : listed ? <fieldset className="pf-settings-projects">
       <legend>项目</legend>
       {names.map(name => <label key={name} data-invalid={invalid.has(name) || undefined}>
@@ -141,26 +146,27 @@ function ProjectsDialog({ props, workspace, cell, bound, onClose, onSaved, onOpe
         <span>{name}{listed.find(item => item.name === name)?.description && <small>{listed.find(item => item.name === name)?.description}</small>}
           {!listed.some(item => item.name === name) && <small>不在可见项目列表中</small>}</span>
       </label>)}
-      {!names.length && <Empty>这个 Cell 的账号没有可见的项目。</Empty>}
+      {!names.length && <Empty>暂无可见项目</Empty>}
     </fieldset> : <>
-      <p className="pf-settings-muted">{'error' in candidates ? `无法读取项目列表：${candidates.error} 请手动填写项目名。`
-        : 'reason' in candidates ? reasonText[candidates.reason] : ''}</p>
+      {'error' in candidates ? <ErrorDetail className="pf-settings-muted" role="status" detail={candidates.error}>无法读取项目列表，请手动填写。</ErrorDetail>
+        : <p className="pf-settings-muted">{'reason' in candidates ? reasonText[candidates.reason] : ''}</p>}
       <Field label="项目名（逗号或空格分隔）"><input value={typed} spellCheck={false} disabled={action.pending}
         aria-invalid={Boolean(malformed.length || invalid.size) || undefined} placeholder="例如 polyforge, sandbox"
         onChange={event => setTyped(event.target.value)} /></Field>
       {malformed.length > 0 && <p className="pf-settings-error" role="alert">项目名格式无效：{malformed.join('、')}</p>}
     </>}
-    {!projects.length && changed && <small className="pf-settings-muted">保存空列表会移除这个 Cell 对该目录的映射。</small>}
+    {!projects.length && changed && <small className="pf-settings-muted">保存空列表会移除此 AIHub 的映射。</small>}
     {action.error && <p className="desktop-form-error" role="alert">{action.error}</p>}
     {result?.kind === 'invalid' && <div className="desktop-form-error" role="alert">
-      <p>以下项目未通过校验，没有写入任何更改：{[...invalid].join('、') || '未知'}</p>
-      {result.error && <p>{result.error}</p>}
+      <p>以下项目未通过校验，未做更改：{[...invalid].join('、') || '未知'}</p>
+      {result.error && <details className="desktop-error-detail"><summary>详情</summary><pre>{result.error}</pre></details>}
       {manual && <ul className="pf-settings-errors" aria-label="未通过校验的项目">{[...invalid].map(name => <li key={name}>{name}</li>)}</ul>}
     </div>}
     {result?.kind === 'conflict' && <div className="desktop-form-error" role="alert">
-      {result.code === 'CORE-409' && <p>配置已变，刷新后重试。</p>}
-      <p>{result.source === 'pf' ? 'pf：' : ''}{result.error || '写入被拒绝。'}</p>
-      {result.cell && onOpenCell ? <Button onClick={() => onOpenCell(result.cell!)}>打开 Cell {result.cell} 设置</Button>
+      {result.code === 'CORE-409' ? <p>配置已变，请刷新后重试。</p> : result.source === 'pf' && <p>保存被拒绝。</p>}
+      {result.source === 'pf' ? result.error && <details className="desktop-error-detail"><summary>详情</summary><pre>{result.error}</pre></details>
+        : <p>{result.error || '保存被拒绝。'}</p>}
+      {result.cell && onOpenCell ? <Button onClick={() => onOpenCell(result.cell!)}>打开 AIHub {result.cell} 设置</Button>
         : onRefreshWorkspaces && <Button icon={<Icon name="refresh" />} onClick={() => { setResult(undefined); onRefreshWorkspaces(); }}>刷新</Button>}
     </div>}
   </Dialog>;
@@ -172,11 +178,14 @@ function InitBlock({ props, path, result, onRetried }: {
   const { onInitWorkspace } = props;
   return <InitResults results={[result]} onRetry={onInitWorkspace ? async () => {
     try { onRetried(await onInitWorkspace(path, result.profile)); }
-    catch (failure) { onRetried({ ok: false, profile: result.profile, error: failure instanceof Error ? failure.message : 'pf init 失败。' }); }
+    catch (failure) { onRetried({ ok: false, profile: result.profile, error: failure instanceof Error ? failure.message : '初始化失败。' }); }
   } : undefined} />;
 }
 
-/** pf maps these directories, but the workstation has not registered them; registering runs pf init there. */
+/**
+ * pf maps these directories, but the workstation has not registered them; registering runs pf init there. Only a
+ * first-level folder of the root can be registered, as every workspace now is.
+ */
 export function UnregisteredMappings({ props }: { props: SettingsViewProps }) {
   // A registered row leaves the index's unregistered list; it stays here to show its pf init.
   const [registered, setRegistered] = useState<ReadonlyMap<string, Mapping[]>>(new Map());
@@ -185,26 +194,29 @@ export function UnregisteredMappings({ props }: { props: SettingsViewProps }) {
   for (const { path, ...binding } of rows) pending.set(path, [...pending.get(path) ?? [], binding]);
   const paths = [...new Set([...pending.keys(), ...registered.keys()])];
   return <>
-    <PageHead title="未登记的 pf 映射" description="这些目录在 pf 的 Cell 配置中映射了项目，但工作站尚未登记为工作空间。" />
-    {paths.length ? paths.map(path => <RegisterRow key={path} props={props} path={path}
+    <PageHead title="未登记的映射" description="已在 AIHub 中映射项目、但未登记为工作空间的目录。" />
+    {paths.length ? paths.map(path => <RegisterRow key={path} props={props} path={path} name={topFolder(props.workspaces?.root ?? '', path)}
       bindings={pending.get(path) ?? registered.get(path) ?? []}
       onRegistered={() => setRegistered(current => new Map(current).set(path, pending.get(path) ?? []))} />)
-      : <Empty>没有未登记的映射。</Empty>}
+      : <Empty>暂无未登记的映射</Empty>}
   </>;
 }
 
 type Mapping = { profile: string; projects: string[] };
 
-function RegisterRow({ props, path, bindings, onRegistered }: { props: SettingsViewProps; path: string; bindings: Mapping[]; onRegistered: () => void }) {
+function RegisterRow({ props, path, name, bindings, onRegistered }: {
+  props: SettingsViewProps; path: string; name?: string; bindings: Mapping[]; onRegistered: () => void;
+}) {
   const action = useSettingsAction();
   const [init, setInit] = useState<InitResult[]>();
   const { onRegisterWorkspace, onInitWorkspace } = props;
   return <section className="pf-settings-group" aria-label={path}>
     <h3><code>{path}</code></h3>
     <p className="pf-settings-muted">{bindings.map(binding => `${binding.profile}·${binding.projects.join(', ') || '无项目'}`).join('；')}</p>
-    {!init && <Button disabled={!onRegisterWorkspace || action.pending} onClick={() => onRegisterWorkspace &&
+    {!init && !name && <p className="pf-settings-muted" role="note">只有主机根目录下的一级文件夹能登记为工作空间，此目录不能登记。</p>}
+    {!init && name && <Button disabled={!onRegisterWorkspace || action.pending} onClick={() => onRegisterWorkspace &&
       void action.run(async () => {
-        const result = await onRegisterWorkspace(path);
+        const result = await onRegisterWorkspace(name);
         setInit(result.init);
         onRegistered();
       })}>{action.pending ? '正在登记…' : '登记'}</Button>}
@@ -213,7 +225,7 @@ function RegisterRow({ props, path, bindings, onRegistered }: { props: SettingsV
       <InitResults results={init} onRetry={onInitWorkspace ? async index => {
         let result: InitResult;
         try { result = await onInitWorkspace(path, init[index].profile); }
-        catch (failure) { result = { ok: false, profile: init[index].profile, error: failure instanceof Error ? failure.message : 'pf init 失败。' }; }
+        catch (failure) { result = { ok: false, profile: init[index].profile, error: failure instanceof Error ? failure.message : '初始化失败。' }; }
         setInit(current => current?.map((item, at) => at === index ? result : item));
       } : undefined} /></div>}
   </section>;

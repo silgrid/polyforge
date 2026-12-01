@@ -1,12 +1,16 @@
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { label, piEfforts, sameModel } from '../harness-options.ts';
+import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
 import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
-import { piCatalog, piRuntimeOptions } from './pi-options.ts';
-import { prepareRestrictedPi, restrictedPiCapability, restrictedPiProfiles } from './pi-restricted.ts';
+import { createPiExtensions, piBackgroundEntries, piExtensionHandshake } from '../pi-extensions.ts';
+import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
+import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
+import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing, restrictedPiProfiles } from './pi-restricted.ts';
 import type { RestrictedPi } from './pi-restricted.ts';
 import { argumentDiff } from '../tool-projection.ts';
 
@@ -29,9 +33,17 @@ const childEnv = () => {
 };
 // Without a permission profile Pi runs natively: it loads the operator's skills (the Bundle's polyforge skill among
 // them) and has a shell whose commands run without a per-command confirmation. The restricted profiles keep neither.
-const nativeTools = ['--tools', 'read,bash,grep,find,ls,edit,write,ask_question'];
+// A native session also loads the Bundle's Pi extensions (pi-extensions.ts) when they passed their self-check; the
+// allowlist then names their tools too, since `--tools` filters extension tools as well.
+const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question'];
+// In a Bundle the station runs from <release>/station, whose pi-extensions/ holds the extensions; from source the same
+// relative path holds them.
+const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
+const nativeArgs = (extensions?: PiExtensionLaunch) =>
+  ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','), ...(extensions?.args ?? [])];
 const record = (value: unknown): RecordValue | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : undefined;
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const rpcLineLimit = 32 * 1024 * 1024;
 const toolResultLimit = 8 * 1024;
 
@@ -113,15 +125,17 @@ class PiRuntime implements Runtime {
   private observed: RuntimeOptions = {};
   private restrictedReady = false;
   private readonly restricted?: RestrictedPi;
+  // Background commands and sub-agents of the Bundle extensions still running; they end with this Pi process.
+  private readonly background = new Set<string>();
 
-  constructor(input: RuntimeInput, stateDir: string, binary: string, restricted?: RestrictedPi) {
+  constructor(input: RuntimeInput, stateDir: string, binary: string, restricted?: RestrictedPi, extensions?: PiExtensionLaunch) {
     this.input = input;
     this.restricted = restricted;
     this.child = spawn(restricted?.bin ?? binary, [
       '--mode', 'rpc', '--session-dir', stateDir,
       ...(restricted ? [] : ['--session-id', input.id]),
       '--offline', '--no-approve', '--no-mcp', ...(restricted ? ['--no-skills'] : []), '--no-prompt-templates',
-      ...(restricted?.args ?? nativeTools),
+      ...(restricted?.args ?? nativeArgs(extensions)),
     ], { cwd: restricted?.cwd ?? input.cwd, env: restricted?.env ?? childEnv(), stdio: 'pipe', windowsHide: true });
     this.child.stdout.setEncoding('utf8').on('data', (chunk: string) => this.read(chunk));
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
@@ -181,6 +195,20 @@ class PiRuntime implements Runtime {
   options(): RuntimeOptions { return { ...this.observed, busy: this.running || this.observed.busy }; }
 
   permissionProfile() { return this.ready && !this.closing && this.restrictedReady ? this.restricted?.profile : undefined; }
+
+  /** Retiring this runtime (a rewind, a permission change) would end its background work: the host refuses those meanwhile. */
+  permissionsBusy() { return this.background.size > 0; }
+
+  private trackBackground(value: unknown) {
+    const entry = record(value);
+    const data = record(entry?.data);
+    const type = entry?.type === 'custom' ? entry.customType : undefined;
+    if (typeof type !== 'string' || !Object.hasOwn(piBackgroundEntries, type)) return;
+    const id = data?.[piBackgroundEntries[type]];
+    if (typeof id !== 'string') return;
+    if (data?.status === 'running') this.background.add(`${type}:${id}`);
+    else this.background.delete(`${type}:${id}`);
+  }
 
   private restrictedModelMatches(state: unknown) {
     const native = record(record(state)?.model);
@@ -407,6 +435,9 @@ class PiRuntime implements Runtime {
         }
         if (!this.ready || this.restricted.profile !== 'confirm' || event.method !== 'confirm' ||
             event.title !== 'Approve workspace write') return;
+      } else if (piExtensionHandshake(event)) {
+        // A Bundle extension announcing itself (checked by pi-extensions.ts); not a message for the page.
+        return;
       }
       this.openDialog(event);
       return;
@@ -432,6 +463,7 @@ class PiRuntime implements Runtime {
       return;
     }
     const turn = this.turn;
+    if (event.type === 'entry_appended' && !this.restricted) this.trackBackground(event.entry);
     if (event.type === 'agent_start') {
       this.running = true;
       if (turn) turn.settled = undefined;
@@ -461,20 +493,52 @@ class PiRuntime implements Runtime {
     this.input.onEvent(projectMessageEvent(event));
     // A listener can submit a new prompt as soon as an independent run settles.
     if (event.type === 'agent_settled' && turn?.accepted) this.finishPrompt(turn, event.aborted === true);
-    if (event.type === 'agent_settled') this.refreshUsage();
+    if (event.type === 'agent_settled' || event.type === 'compaction_end') this.refreshUsage();
   }
 
-  // Pi reports the context of the active branch only on request. A settled run is the point it changes.
+  // Pi reports the context of the active branch, the session's running totals (sub-sessions and compaction summaries
+  // included, rebuilt from its entries) and its compaction switch only on request. A settled run and a finished
+  // compaction are the points they change.
   private refreshUsage(): void {
     if (this.closing) return;
-    this.request('get_session_stats').then(response => {
-      const usage = record(record(response.data)?.contextUsage);
-      if (!usage || this.closing) return;
-      const { tokens, contextWindow } = usage;
+    const state = this.request('get_state').catch(() => undefined);
+    void Promise.all([this.request('get_session_stats'), state]).then(async ([response, stateResponse]) => {
+      const data = record(response.data);
+      const usage = record(data?.contextUsage);
+      const tokens = record(data?.tokens);
+      const counts = (['input', 'output', 'cacheRead', 'cacheWrite'] as const).map(key => tokens?.[key]);
+      const cost = data?.cost;
+      const priced = typeof cost === 'number' && Number.isFinite(cost) && cost > 0;
+      const [input, output, cacheRead, cacheWrite] = counts.every(isCount) ? counts : [];
+      const totals = input !== undefined && (input || output || cacheRead || cacheWrite || priced)
+        ? { input, output, cacheRead, cacheWrite, ...(priced ? { cost } : {}) } : undefined;
+      if (!usage && !totals) return;
+      const native = record(stateResponse?.data);
+      const model = modelRef(native?.model, true) ?? this.observed.model;
+      const size = usage?.contextWindow ?? record(native?.model)?.contextWindow;
+      const contextWindow = isCount(size) && size > 0 ? size : undefined;
+      // Owner ruling: with compaction settings in the project directory neither the threshold nor 「已关闭」 is shown,
+      // since those settings may turn it back on. Otherwise Pi's switch and the global reserve decide.
+      let autoCompact: number | false | undefined;
+      const enabled = native?.autoCompactionEnabled;
+      if (typeof enabled === 'boolean' && !await piProjectCompaction(this.restricted?.cwd ?? this.input.cwd).catch(() => true)) {
+        if (!enabled) autoCompact = false;
+        else if (model?.provider && contextWindow) {
+          const agentDir = this.restricted?.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent');
+          const reserve = await piReserveTokens(agentDir, { provider: model.provider, id: model.id }).catch(() => undefined);
+          if (reserve !== undefined && contextWindow > reserve) autoCompact = contextWindow - reserve;
+        }
+      }
+      if (this.closing) return;
+      const stats = {
+        ...(model?.provider ? { model: `${model.provider}/${model.id}` } : {}),
+        ...(autoCompact !== undefined ? { autoCompact } : {}), ...(totals ? { totals } : {}),
+      };
       this.input.onEvent({
         type: 'context_usage',
-        ...(typeof tokens === 'number' && Number.isFinite(tokens) ? { usedTokens: Math.round(tokens) } : {}),
-        ...(typeof contextWindow === 'number' ? { contextWindow } : {}),
+        ...(typeof usage?.tokens === 'number' && Number.isFinite(usage.tokens) ? { usedTokens: Math.round(usage.tokens) } : {}),
+        ...(typeof usage?.contextWindow === 'number' ? { contextWindow: usage.contextWindow } : {}),
+        ...(Object.keys(stats).length ? { stats } : {}),
       });
     }, () => undefined);
   }
@@ -518,15 +582,19 @@ class PiRuntime implements Runtime {
   }
 }
 
-export function createPiAdapter(select = executable as () => string | undefined): Adapter {
+export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions): Adapter {
   return {
     permissionProfiles: restrictedPiProfiles,
     permissionCapability(cwd, requested, stateDir) {
       const binary = select();
       return binary ? restrictedPiCapability(binary, cwd, requested, stateDir)
-        : Promise.resolve({ profiles: [], reason: '需要已安装的 Pi 1.4.0。' });
+        : Promise.resolve({ profiles: [], reason: restrictedPiMissing });
     },
     permissionChangesRequireRestart: true,
+    setupIssue() {
+      const binary = select();
+      return binary ? extensions.issue(binary) : undefined;
+    },
     async catalog(cwd) {
       const binary = select();
       return binary ? piCatalog(await readPi(cwd, binary)) : null;
@@ -544,9 +612,20 @@ export function createPiAdapter(select = executable as () => string | undefined)
       if (!binary) throw new Error('Pi executable not found.');
       const stateDir = resolve(input.stateDir);
       if (input.permissionProfile === undefined) {
-        const runtime = new PiRuntime(input, stateDir, binary);
-        await runtime.initialize(stateDir);
-        return runtime;
+        const native = async (launch?: PiExtensionLaunch) => {
+          const runtime = new PiRuntime(input, stateDir, binary, undefined, launch);
+          await runtime.initialize(stateDir);
+          return runtime;
+        };
+        const launch = await extensions.launch(binary);
+        if (!launch) return native();
+        try {
+          return await native(launch);
+        } catch (error) {
+          // Pi exits on an extension it cannot load: this installation goes without them, starting with this session.
+          if (!extensions.startFailed(binary, error)) throw error;
+          return native();
+        }
       }
       input.authorizePermissionApplication?.();
       const restricted = await prepareRestrictedPi(input, stateDir, binary, input.permissionProfile);

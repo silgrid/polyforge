@@ -36,9 +36,8 @@ const themeSources = (page: Page) => page.evaluate(() => (window as unknown as {
 
 async function signIn(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
@@ -50,7 +49,7 @@ test.beforeEach(async ({ request }) => {
 test('a browser or an older app keeps the plain title area', async ({ page }) => {
   await desktopBridge(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: '设置工作站', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '设置主机', exact: true })).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-titlebar');
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('12px');
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('none');
@@ -64,8 +63,9 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
   expect((await page.locator('.shell-brand-mark').boundingBox())!.x).toBeGreaterThanOrEqual(78);
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('drag');
-  // Every control in the dragging row stays clickable.
-  for (const selector of ['.shell-topbar button', '.shell-topbar summary', '.shell-brand']) {
+  // The brand row is only the mark, so it moves the window too; every control in the toolbar stays clickable.
+  expect(await style(page, '.shell-brand', '-webkit-app-region')).toBe('drag');
+  for (const selector of ['.shell-topbar button', '.shell-topbar summary']) {
     expect(await style(page, selector, '-webkit-app-region'), selector).toBe('no-drag');
   }
   await page.locator('.shell-station-menu summary').click();
@@ -91,7 +91,7 @@ test('a window that starts full screen leaves no room; a bad width changes nothi
 
   await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: '78px' } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: '设置工作站', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '设置主机', exact: true })).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-titlebar');
 });
 
@@ -148,7 +148,7 @@ test('the theme follows the system until Settings picks light or dark, and follo
   await expect(page.getByRole('button', { name: '切换深色主题', exact: true })).toBeVisible();
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Client App 设置' });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings.getByRole('radio', { name: '跟随系统' })).toBeChecked();
   await settings.getByText('深色', { exact: true }).click();
   await expect(html).toHaveAttribute('data-theme', 'dark');

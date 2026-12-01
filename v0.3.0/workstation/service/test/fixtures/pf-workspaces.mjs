@@ -123,7 +123,8 @@ if (command === 'cell list') {
   const section = /^\[workspace\."(.+)"\]$/.exec(rest[2])?.[1];
   if (!section) refuse(undefined, `fixture: unexpected config edit ${command}`, 2);
   checkHash(rest, profile);
-  if (state.configSetFails) refuse('CORE-400', 'nested mapping refused by fixture');
+  // `configSetFails`: true for every Cell, or the profiles whose mapping writes pf refuses.
+  if (state.configSetFails === true || state.configSetFails?.includes?.(profile)) refuse('CORE-400', 'nested mapping refused by fixture');
   const mappings = { ...state.mappings[profile] };
   if (rest[1] === 'set') mappings[section] = rest[3].replace(/^projects=/, '');
   else delete mappings[section];

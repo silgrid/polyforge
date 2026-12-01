@@ -12,6 +12,8 @@ import { claudeOptionArgs, probeClaudeCatalog } from './claude-options.ts';
 import { claudePermissionCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
 import { workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
 import { argumentDiff, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
+import { usageStats } from '../tool-projection.ts';
+import type { UsageCategory, UsageStats } from '../tool-projection.ts';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -26,6 +28,16 @@ const toolResultLimit = 8 * 1024;
 const allowOnce = '允许一次';
 const allowSession = '本会话内总是允许';
 const deny = '拒绝';
+const usageParts = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
+
+// get_context_usage honors `detail: 'summary'` (a local estimate, no count_tokens request) from the versions verified
+// here on. An older CLI may ignore the field and count every category with the API, so it is not asked.
+function summaryUsage(version: unknown): boolean {
+  const match = typeof version === 'string' ? /^(\d+)\.(\d+)\.(\d+)$/.exec(version) : null;
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  return major !== 2 ? major > 2 : minor !== 1 ? minor > 1 : patch >= 326;
+}
 
 async function binary(): Promise<string | undefined> {
   const name = process.env.PF_STATION_CLAUDE?.trim() || 'claude';
@@ -65,6 +77,18 @@ async function hasTranscript(configDir: string, id: string): Promise<boolean> {
 
 type TextBlock = { type: 'text'; text: string };
 type ToolCall = { toolCallId: string; toolName: string; ended: boolean; input: unknown };
+// A `local_bash` task by its task id: what it runs, the call that started it, and whether it runs in the background.
+type ShellTask = { kind: 'bash' | 'monitor'; label: string; toolCallId?: string; startedAt: number; background: boolean };
+
+/** A task's word for how it ended (pi-web claudeTaskStatus); undefined when it says nothing this version knows. */
+function shellTaskStatus(value: unknown): 'running' | 'completed' | 'failed' | 'stopped' | undefined {
+  switch (value) {
+    case 'running': case 'pending': return 'running';
+    case 'completed': case 'success': return 'completed';
+    case 'failed': case 'error': return 'failed';
+    case 'killed': case 'stopped': case 'cancelled': return 'stopped';
+  }
+}
 // A sub-agent is keyed by the parent tool call whose ID its frames carry in parent_tool_use_id.
 type Subagent = {
   toolName: string;
@@ -241,8 +265,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const cwd = restricted?.cwd ?? input.cwd;
   const env = restricted?.env ?? childEnv();
   const resume = restricted ? restricted.transcript : (await hasTranscript(join(homedir(), '.claude'), input.id) ? input.id : undefined);
-  try { if (profile) input.authorizePermissionApplication?.(); }
-  catch (error) { await restricted?.dispose(); throw error; }
+  try {
+    if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
+    if (profile) input.authorizePermissionApplication?.();
+  } catch (error) { await restricted?.dispose(); throw error; }
   // Native stderr can contain provider diagnostics or credentials. Report only exit status.
   // Owner ruling: a session without a profile runs with full native permissions (no per-command
   // confirmation), like Pi's native default; the profiles stay opt-in restrictions. Claude refuses
@@ -253,6 +279,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     '--permission-mode', profile ? 'default' : 'bypassPermissions',
     '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio',
     resume ? '--resume' : '--session-id', resume ?? input.id,
+    ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
     ...(restricted?.args ?? []),
   ], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
 
@@ -279,8 +306,16 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const agents = new Map<string, Subagent>();
   const approvals = new Map<string, Approval>();
   const nativeTasks = new Set<string>();
+  const shellTasks = new Map<string, ShellTask>();
   let usedTokens: number | undefined;
   let contextWindow: number | undefined;
+  // The latest top-level request's usage, keyed by its message id: its frames report the output count as it grows.
+  let step: { id?: string; parts: Record<string, number> } = { parts: {} };
+  let totals: UsageStats['totals'];
+  let autoCompact: number | false | undefined;
+  let categories: UsageCategory[] | undefined;
+  let askUsage = false;
+  let usageRequest: { id: string; timer: ReturnType<typeof setTimeout>; failed: () => void } | undefined;
   const emit = (event: Frame) => input.onEvent(event);
 
   function write(frame: Frame): Promise<void> {
@@ -359,6 +394,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (closing || exited) return;
     closing = true;
     clearTimeout(interruptTimer);
+    clearTimeout(usageRequest?.timer);
+    usageRequest = undefined;
     clearBoundaryTimer();
     optionRequest?.finish(new Error('Claude process closed'));
     rejectReceipts(failure ?? new Error('Claude closed before acknowledging the steer'));
@@ -402,6 +439,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (event.type === 'message_start') {
       flushReply();
       reportModel(record(event.message).model);
+      reportUsage(record(event.message).usage, event.message);
+      return;
+    }
+    if (event.type === 'message_delta') {
+      reportUsage(event.usage);
       return;
     }
     const index = event.index;
@@ -443,8 +485,49 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     const result = agent.summary ?? agent.lastText;
     emit({ type: 'subagent_update', toolCallId: parentId, toolName: agent.toolName, agent: {
       status: agent.status, toolCount: agent.toolCount, tools: [...agent.tools.values()].slice(-subagentToolsShown),
-      ...(result ? { result } : {}),
+      ...(result ? { result } : {}), ...(agent.background ? { background: true } : {}),
     } });
+  }
+
+  /**
+   * Claude's `local_bash` tasks: a `Bash` command run in the background, or a `Monitor`. A background one is reported as
+   * a `background_task` while it runs and once when it ends; a foreground command is its own tool call's business.
+   */
+  function shellTask(raw: Frame): void {
+    const taskId = raw.task_id as string;
+    if (raw.subtype === 'task_started') {
+      if (raw.task_type !== 'local_bash' || shellTasks.has(taskId)) return;
+      const toolCallId = typeof raw.tool_use_id === 'string' && raw.tool_use_id ? raw.tool_use_id : undefined;
+      const call = toolCallId ? tools.get(toolCallId) : undefined;
+      const monitor = call?.toolName === 'Monitor';
+      const args = record(call?.input);
+      const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+      const command = text(args.command);
+      const description = text(raw.description) || text(args.description);
+      const task: ShellTask = {
+        kind: monitor ? 'monitor' : 'bash', label: (monitor ? description || command : command || description) || taskId,
+        toolCallId, startedAt: Date.now(), background: raw.is_backgrounded === true || monitor || args.run_in_background === true,
+      };
+      shellTasks.set(taskId, task);
+      if (task.background) reportShellTask(taskId, task, 'running');
+      return;
+    }
+    const task = shellTasks.get(taskId);
+    if (!task) return;
+    const patch = record(raw.patch);
+    const status = shellTaskStatus(raw.subtype === 'task_notification' ? raw.status ?? 'completed' : patch.status);
+    if (raw.subtype === 'task_updated' && patch.is_backgrounded === true && !task.background) {
+      task.background = true;
+      if (status === undefined || status === 'running') reportShellTask(taskId, task, 'running');
+    }
+    if ((raw.subtype !== 'task_notification' && raw.subtype !== 'task_updated') || !status || status === 'running') return;
+    shellTasks.delete(taskId);
+    if (task.background) reportShellTask(taskId, task, status);
+  }
+
+  function reportShellTask(taskId: string, task: ShellTask, status: 'running' | 'completed' | 'failed' | 'stopped'): void {
+    emit({ type: 'background_task', taskId, kind: task.kind, label: task.label, status, startedAt: task.startedAt,
+      ...(task.toolCallId ? { toolCallId: task.toolCallId } : {}) });
   }
 
   function subagent(parentId: string): Subagent | undefined {
@@ -499,11 +582,20 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
   }
 
-  // The context window holds the latest request: its input, both cache parts and the reply.
-  function reportUsage(value: unknown): void {
+  // The context window holds the latest request: its input, both cache parts and the reply. The frames of one request
+  // share its message id; its assistant frames carry a placeholder output count, message_delta (no message) the real one.
+  function reportUsage(value: unknown, message?: unknown): void {
     const usage = record(value);
-    const parts = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'].map(key => usage[key]);
-    if (parts.some(count)) usedTokens = parts.reduce<number>((sum, part) => sum + (count(part) ? part : 0), 0);
+    if (message !== undefined) {
+      const id = record(message).id;
+      if (typeof id !== 'string' || !id || id !== step.id) step = { id: typeof id === 'string' && id ? id : undefined, parts: {} };
+    }
+    for (const key of usageParts) {
+      const part = usage[key];
+      if (count(part)) step.parts[key] = key === 'output_tokens' ? Math.max(step.parts[key] ?? 0, part) : part;
+    }
+    const parts = Object.values(step.parts);
+    if (parts.length) usedTokens = parts.reduce((sum, part) => sum + part, 0);
   }
 
   function reportContextWindow(value: unknown): void {
@@ -511,9 +603,65 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     const names = Object.keys(models);
     const entry = record(model && Object.hasOwn(models, model) ? models[model] : names.length === 1 ? models[names[0]] : undefined);
     if (count(entry.contextWindow) && entry.contextWindow > 0) contextWindow = entry.contextWindow;
-    if (usedTokens !== undefined || contextWindow !== undefined) {
-      emit({ type: 'context_usage', ...(usedTokens !== undefined ? { usedTokens } : {}), ...(contextWindow !== undefined ? { contextWindow } : {}) });
+  }
+
+  // result.modelUsage is the session's running total per model, sub-agents included, and it continues across a
+  // --resume; total_cost_usd is its list-price estimate. Both are totals, never added up. An errored result can
+  // report zeros: the last totals stay.
+  function reportTotals(raw: Frame): void {
+    const sums = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    for (const value of Object.values(record(raw.modelUsage))) {
+      const entry = record(value);
+      const add = (part: unknown) => count(part) ? part : 0;
+      sums.input += add(entry.inputTokens);
+      sums.output += add(entry.outputTokens);
+      sums.cacheRead += add(entry.cacheReadInputTokens);
+      sums.cacheWrite += add(entry.cacheCreationInputTokens);
     }
+    const cost = raw.total_cost_usd;
+    const priced = typeof cost === 'number' && Number.isFinite(cost) && cost > 0;
+    if (!sums.input && !sums.output && !sums.cacheRead && !sums.cacheWrite && !priced) return;
+    totals = { ...sums, ...(priced ? { cost } : {}) };
+  }
+
+  function emitUsage(): void {
+    if (usedTokens === undefined && contextWindow === undefined && !totals && !categories) return;
+    const stats: UsageStats = {
+      ...(model ? { model } : {}), ...(autoCompact !== undefined ? { autoCompact } : {}),
+      ...(categories ? { categories } : {}), ...(totals ? { totals } : {}),
+    };
+    emit({ type: 'context_usage', ...(usedTokens !== undefined ? { usedTokens } : {}), ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(Object.keys(stats).length ? { stats } : {}) });
+  }
+
+  // Asked after each native result; it answers in milliseconds, also mid-turn, and writes nothing to the transcript.
+  // Until its answer the last breakdown stands; a refusal or a timeout leaves the breakdown out, the rest stays.
+  function requestContextUsage(): void {
+    if (!askUsage || closing || exited) return;
+    // A newer result supersedes an unanswered request; its late answer is ignored.
+    clearTimeout(usageRequest?.timer);
+    const id = randomUUID();
+    const failed = () => {
+      if (usageRequest?.id !== id) return;
+      clearTimeout(usageRequest.timer);
+      usageRequest = undefined;
+      categories = undefined;
+      if (!closing && !exited) emitUsage();
+    };
+    usageRequest = { id, failed, timer: setTimeout(failed, receiptTimeout).unref() };
+    void write({ type: 'control_request', request_id: id, request: { subtype: 'get_context_usage', detail: 'summary' } }).catch(failed);
+  }
+
+  function receiveContextUsage(reply: Frame): void {
+    // Only the ids, names, sizes and kinds: the reply also lists memory files and skills by path.
+    categories = usageStats({ categories: reply.categories })?.categories;
+    autoCompact = reply.isAutoCompactEnabled === false ? false
+      : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0 ? reply.autoCompactThreshold
+      : undefined;
+    // apiUsage is the latest request's final usage, its output count included.
+    const api = usageParts.map(key => record(reply.apiUsage)[key]).filter(count);
+    if (api.length) usedTokens = api.reduce((sum, part) => sum + part, 0);
+    emitUsage();
   }
 
   function updateTool(id: unknown, text: string): void {
@@ -699,6 +847,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       current.error ??= message.slice(0, 2000);
     }
     reportContextWindow(raw.modelUsage);
+    reportTotals(raw);
+    emitUsage();
+    requestContextUsage();
     settle();
   }
 
@@ -722,6 +873,13 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
     if (raw.type === 'control_response') {
       const response = record(raw.response);
+      if (usageRequest && usageRequest.id === response.request_id) {
+        if (response.subtype !== 'success') return usageRequest.failed();
+        clearTimeout(usageRequest.timer);
+        usageRequest = undefined;
+        receiveContextUsage(record(response.response));
+        return;
+      }
       if (optionRequest && optionRequest.id === response.request_id) {
         if (response.subtype === 'success') optionRequest.finish(undefined, record(response.response));
         else optionRequest.finish(new Error('Claude refused the option request'));
@@ -748,24 +906,26 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       if (raw.subtype === 'task_started') nativeTasks.add(raw.task_id);
       if (raw.subtype === 'task_notification') nativeTasks.delete(raw.task_id);
       if (turn && typeof raw.tool_use_id === 'string') subagentTask(raw.tool_use_id, raw);
+      shellTask(raw);
     }
     if (raw.type === 'system' && raw.subtype === 'init') {
       if (restricted) {
         if (raw.session_id !== input.id || !confirmsRestrictedClaude(raw, restricted.profile)) {
-          fail(new Error('Claude 未确认受限权限档位的 MCP 工具清单。'));
+          fail(new Error('Claude 未确认受限权限档的工具清单。'));
           return;
         }
         permissionProfile = restricted.profile;
       }
       reportModel(raw.model);
+      askUsage = summaryUsage(raw.claude_code_version);
     } else if (restricted && !permissionProfile && (raw.type === 'result' || raw.type === 'assistant')) {
-      fail(new Error('Claude 未报告受限权限档位的原生初始化。'));
+      fail(new Error('Claude 未确认受限权限档已启用。'));
       return;
     }
     if (raw.type === 'system' && (raw.subtype === 'init' || raw.subtype === 'status') &&
         typeof raw.permissionMode === 'string' && raw.permissionMode !== 'default') {
       permissionProfile = undefined;
-      if (restricted) { fail(new Error('Claude 偏离了受限权限档位。')); return; }
+      if (restricted) { fail(new Error('Claude 超出了受限权限档。')); return; }
     }
     if (raw.type === 'command_lifecycle') return lifecycle(raw);
     if (!turn?.nativeActive) return;
@@ -774,7 +934,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     } else if (raw.type === 'assistant') {
       const message = record(raw.message);
       reportModel(message.model);
-      reportUsage(message.usage);
+      reportUsage(message.usage, message);
       const content = textContent(message.content);
       if (content.length) finishReply(content);
       startTools(message.content);
@@ -831,6 +991,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     clearTimeout(stopTimer);
     clearTimeout(killTimer);
     clearTimeout(interruptTimer);
+    clearTimeout(usageRequest?.timer);
+    usageRequest = undefined;
     clearBoundaryTimer();
     const error = failure ?? (!closing && (code !== 0 || turn) ? new Error(`Claude exited (${signal ?? code})`) : undefined);
     optionRequest?.finish(error ?? new Error('Claude exited before acknowledging the option'));

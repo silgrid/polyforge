@@ -1,85 +1,51 @@
-.shell-sidepanel.shell-files-panel {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+/* The files panel: a tab header (side-panel-tabs.css), then the tree or one file (file-view.css).
+   Tree rows follow pi-web's FileExplorer: 24px, no gap, 14px per level with a 1px guide line per level. */
+.shell-sidepanel.shell-files-panel { display: flex; flex-direction: column; overflow: hidden; }
+.file-explorer-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.file-explorer-panel > .file-view { flex: 1; }
+.file-explorer-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px; }
+.file-explorer-list { position: relative; display: grid; gap: 0; list-style: none; margin: 0; padding: 0; }
+/* The guide line of a nested level sits under its folder's chevron (8px padding + half the 10px chevron). */
+.file-explorer-list .file-explorer-list::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc((var(--depth) - 1) * 14px + 12.5px);
+  width: 1px;
+  background: var(--line);
+  content: '';
+  pointer-events: none;
 }
-.shell-files-panel > header { flex: none; }
-.file-explorer-body {
-  min-height: 0;
-  overflow: auto;
-  padding: 10px;
-}
-.file-explorer-root-body {
-  margin: 2px 0 4px 11px;
-  padding-inline-start: 4px;
-  border-inline-start: 1px solid var(--line);
-}
-.file-explorer-directory {
-  padding: 5px 9px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 16px;
-  overflow-wrap: anywhere;
-}
-.file-explorer-list { display: grid; gap: 1px; list-style: none; margin: 0; padding: 0; }
 .shell-button.file-explorer-row {
-  width: 100%;
-  min-height: 31px;
-  gap: 5px;
-  padding: 5px 9px;
-  border-radius: 8px;
+  position: relative;
+  width: auto;
+  height: 24px;
+  min-height: 0;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 4px;
   font-size: 12px;
+  line-height: 24px;
 }
-.file-explorer-row + div { margin-block-start: 1px; }
-@media (min-width: 701px) { .app-shell[data-compact] .shell-button.file-explorer-row { min-height: 22px; padding-block: 1px; } }
-.file-explorer-row .shell-icon { width: 12px; height: 12px; }
-.file-explorer-row span, .file-explorer-preview h3 {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.file-explorer-row.file-explorer-root[aria-expanded='true'] { background: var(--hover); }
+.app-shell[data-compact] .shell-button.file-explorer-row { height: 22px; line-height: 22px; }
+.file-explorer-twisty { display: grid; place-items: center; flex: none; width: 10px; height: 10px; color: var(--muted); }
+.file-explorer-twisty .shell-icon { width: 10px; height: 10px; transition: transform .12s; }
+.file-explorer-row[aria-expanded='false'] .file-explorer-twisty .shell-icon { transform: rotate(-90deg); }
+.file-explorer-row .file-type-icon { width: 14px; height: 14px; color: var(--muted); }
+.file-explorer-row > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-button.file-explorer-row[aria-current='true'],
 .shell-button.file-explorer-row[aria-current='true']:hover:not(:disabled) {
-  background: var(--blue-bg);
-  color: var(--blue);
+  background: var(--nav-active);
+  box-shadow: inset 2px 0 0 var(--blue);
 }
 .file-explorer-note {
-  padding: 5px 9px;
+  margin: 0;
+  padding: 3px 8px;
   color: var(--muted);
   font-size: 12px;
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
 .file-explorer-note[role='alert'] { color: var(--red); }
-.file-explorer-preview {
-  margin-top: 10px;
-  padding: 9px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--sub);
-}
-.file-explorer-preview-bar { display: flex; align-items: center; gap: 6px; }
-.file-explorer-preview h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 500; }
-.file-explorer-insert, .shell-button.file-explorer-preview-close {
-  min-height: 34px;
-  flex: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.file-explorer-insert { padding: 3px 7px; font-size: 11px; color: var(--blue); }
-.shell-button.file-explorer-preview-close { width: 34px; }
-.file-explorer-preview .file-explorer-note { padding-inline: 0; }
-.file-explorer-preview pre {
-  max-height: 45vh;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: 5px 0 0;
-  font-size: 12px;
-  line-height: 1.55;
-}
 @media (max-width: 700px) {
-  .shell-button.file-explorer-row { min-height: 40px; }
+  .shell-button.file-explorer-row, .app-shell[data-compact] .shell-button.file-explorer-row { height: 36px; line-height: 36px; }
 }

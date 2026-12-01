@@ -19,8 +19,11 @@ const icons = {
   pencil: 'm3 10.5 7.1-7.1a1.7 1.7 0 0 1 2.5 2.4l-7.2 7.1H3Zm5.6-5.6 2.5 2.5',
   chevron: 'm3.5 6 4.5 4 4.5-4',
   arrow: 'M1.5 8h12.8m-4-4 4 4-4 4',
+  back: 'M14.5 8H1.7m4-4-4 4 4 4',
+  download: 'M8 2v8.5m-3.5-3.5L8 10.5 11.5 7M2.5 13.5h11',
   folder: 'M1.8 4.3c0-.7.5-1.2 1.2-1.2h3.1l1.5 1.6H13c.7 0 1.2.5 1.2 1.2v6c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2Z',
   check: 'm3.2 8.3 3 3 6.6-6.6',
+  clock: 'M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2Zm0 2.8V8l2.2 1.5',
 } as const;
 
 type IconName = keyof typeof icons;
@@ -78,23 +81,29 @@ export function Select({ value, options, onChange, label, placeholder = '未配�
 
 export const choices = (entries: readonly (readonly [string, string])[]) => entries.map(([value, label]) => ({ value, label }));
 
+/** pf's or the workstation's own words a refusal carries beside its sentence, shown under 「详情」. */
+const failureDetail = (failure: unknown) =>
+  failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
+
 export function useSettingsAction() {
   const running = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [detail, setDetail] = useState('');
 
   async function run(action: () => void | Promise<void>) {
     if (running.current) return;
     running.current = true;
     setPending(true);
     setError('');
+    setDetail('');
     try { await action(); }
-    catch (failure) { setError(errorText(failure)); }
+    catch (failure) { setError(errorText(failure)); setDetail(failureDetail(failure)); }
     finally {
       running.current = false;
       setPending(false);
     }
   }
 
-  return { pending, error, run, clearError: () => setError('') };
+  return { pending, error, detail, run, clearError: () => { setError(''); setDetail(''); } };
 }

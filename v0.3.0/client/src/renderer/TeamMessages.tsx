@@ -1,9 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
+import { randomUuid } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
-import { Button, ConfirmDialog, Dialog, Field } from './ui/index.ts';
+import { Button, ConfirmDialog, Dialog, ErrorDetail, Field } from './ui/index.ts';
 import './team-messages.css';
 
 const endpoint = '/api/team-messages';
@@ -131,7 +132,7 @@ async function readListing(params: Params, signal: AbortSignal): Promise<Listing
       || (projectsUnavailable !== undefined && typeof projectsUnavailable !== 'string')
       || (unavailable !== undefined && typeof unavailable !== 'string')
       || (owner !== null && !optionalString(owner))) {
-    throw new Error('工作站返回了无效的团队消息列表。');
+    throw new Error('主机返回了无效的团队消息列表。');
   }
   return { contacts, conversations, projects, projectsUnavailable, unavailable, ...(nonempty(owner) ? { owner } : {}) };
 }
@@ -140,7 +141,7 @@ async function readListing(params: Params, signal: AbortSignal): Promise<Listing
 async function readThread(params: Params, id: string, signal: AbortSignal): Promise<Thread> {
   const { messages, unread, newestSeq } = await request(at(`${endpoint}/${encodeURIComponent(id)}`, params), signal);
   if (!Array.isArray(messages) || !messages.every(isMessage) || !isCount(unread)
-      || (newestSeq !== undefined && (!isCount(newestSeq) || !newestSeq))) throw new Error('工作站返回了无效的消息正文。');
+      || (newestSeq !== undefined && (!isCount(newestSeq) || !newestSeq))) throw new Error('主机返回了无效的消息正文。');
   return { messages, unread, newestSeq };
 }
 
@@ -152,7 +153,7 @@ async function markRead(params: Params, id: string, seq: number, signal: AbortSi
     headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seq }),
   });
   const { unread } = record(await response.json().catch(() => undefined));
-  if (!response.ok || !isCount(unread)) throw new Error('工作站未能标记会话已读。');
+  if (!response.ok || !isCount(unread)) throw new Error('主机未能标记会话已读。');
   return unread;
 }
 
@@ -160,7 +161,7 @@ async function markRead(params: Params, id: string, seq: number, signal: AbortSi
 async function postMessage(params: Params, target: { to: string } | { conversation: string }, text: string, signal: AbortSignal) {
   let answer: Record<string, unknown>;
   try {
-    answer = await request(at(endpoint, params), signal, { method: 'POST', body: { ...target, text }, requestId: crypto.randomUUID() });
+    answer = await request(at(endpoint, params), signal, { method: 'POST', body: { ...target, text }, requestId: randomUuid() });
   } catch (error) {
     if (error instanceof CommandOutcomeUnknown && error.message === '没有收到可确认的回执。') {
       throw new CommandOutcomeUnknown('没有收到可确认的发送回执。', { cause: error });
@@ -169,7 +170,7 @@ async function postMessage(params: Params, target: { to: string } | { conversati
   }
   const { message, conversationId } = answer;
   if (!isMessage(message) || !message.mine || message.text !== text || !nonempty(conversationId)) {
-    throw new CommandOutcomeUnknown('工作站返回的发送回执不完整。');
+    throw new CommandOutcomeUnknown('主机返回的发送回执不完整。');
   }
   return { message, conversationId };
 }
@@ -241,7 +242,7 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
 }) {
   const [name, setName] = useState('');
   const [members, setMembers] = useState<string[]>([]);
-  const [state, setState] = useState<{ sending?: true; error?: string; unknown?: true }>({});
+  const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; unknown?: true }>({});
   const title = name.trim();
   const valid = title !== '' && utf8.encode(title).byteLength <= groupNameLimitBytes && !/[\u0000-\u001f\u007f]/.test(title) &&
     members.length > 0 && members.length <= groupMemberLimit;
@@ -254,7 +255,7 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
       const { conversation } = await request(at(groupsEndpoint, params), new AbortController().signal,
         { method: 'POST', body: { name: title, members } });
       if (!isConversation(conversation) || conversation.kind !== 'group') {
-        setState({ error: '工作站返回的群记录无法读取，无法确认群是否已建立。请关闭后刷新核对，勿重复建群。', unknown: true });
+        setState({ error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', unknown: true });
         return;
       }
       onCreated(conversation);
@@ -265,7 +266,7 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
         return;
       }
       setState(error instanceof CommandOutcomeUnknown
-        ? { error: `建群结果未知：${errorText(error)} 请关闭后刷新核对，确认未建成再重试。`, unknown: true }
+        ? { error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', detail: errorText(error), unknown: true }
         : { error: errorText(error) });
     }
   }
@@ -282,9 +283,9 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
       {contacts.length ? <ul>{contacts.map(contact => <li key={contact.id}><label>
         <input type="checkbox" checked={members.includes(contact.id)} onChange={event => setMembers(current => event.target.checked
           ? [...current, contact.id] : current.filter(member => member !== contact.id))} />
-        <span>{contact.name || contact.id}</span></label></li>)}</ul> : <p className="team-messages-note">暂无联系人可加入群。</p>}
+        <span>{contact.name || contact.id}</span></label></li>)}</ul> : <p className="team-messages-note">暂无联系人</p>}
     </fieldset>
-    {state.error && <p className="desktop-form-error" role="alert">{state.error}</p>}
+    {state.error && <ErrorDetail className="desktop-form-error" detail={state.detail}>{state.error}</ErrorDetail>}
   </Dialog>;
 }
 
@@ -306,9 +307,9 @@ export function TeamMessages({ scope, workspaceRevision, ...props }: Props) {
       {/* One inbox per Cell: another workspace of the same Cell (or a refreshed scope) keeps drafts and the open conversation. */}
       {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} {...props} />
         : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
-          : status.kind === 'error' ? <div className="team-messages-note"><p role="alert">{status.message}</p>
+          : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
             <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
-            : <p className="team-messages-note" role="status">{status.title ? `${status.title}。` : ''}{status.message}</p>}
+            : <p className="team-messages-note" role="status">{status.message}</p>}
     </>}
   </aside>;
 }
@@ -334,7 +335,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
   // Transition: the Cell's AIHub answered group create with 501, its reason kept here; it predates groups (polyforge#288).
   // 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
   const [unsupported, setUnsupported] = useState<string>();
-  const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string }>();
+  const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
   const columns = useRef<HTMLDivElement>(null);
   const stream = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -543,15 +544,15 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
     try {
       const { deleted } = await request(at(`${groupsEndpoint}/${encodeURIComponent(groupId)}`, params), new AbortController().signal,
         { method: 'DELETE' });
-      if (deleted !== true) throw new CommandOutcomeUnknown('工作站返回的删群回执不完整。');
+      if (deleted !== true) throw new CommandOutcomeUnknown('主机返回的删群回执不完整。');
       dropGroup(groupId, row.name, `已删除群「${row.name}」。`);
     } catch (error) {
       if (error instanceof RequestFailure && error.status === 404) {
         dropGroup(groupId, row.name, `群「${row.name}」已被删除，已从列表移除。`);
         return;
       }
-      setRemoval({ id: groupId, phase: 'failed', error: error instanceof CommandOutcomeUnknown
-        ? `删群结果未知：${errorText(error)} 请刷新核对。` : errorText(error) });
+      setRemoval({ id: groupId, phase: 'failed', ...error instanceof CommandOutcomeUnknown
+        ? { error: '无法确认是否已删群，请刷新核对。', detail: errorText(error) } : { error: errorText(error) } });
     }
   }
 
@@ -662,7 +663,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
     {indexResult?.error ? <p className="team-messages-note" role="alert">{indexResult.error}</p>
       : !listing ? <p className="team-messages-note" role="status">正在读取团队消息…</p>
       : listing.unavailable !== undefined ? <p className="team-messages-note" role="status">
-        {listing.unavailable || '当前无法读取团队消息。'}</p>
+        {listing.unavailable || '无法读取团队消息。'}</p>
       : <div ref={columns} className="team-messages-columns" data-collapsed={collapsed}
         style={{ '--team-contacts-width': `${width}px` } as CSSProperties}>
         <section className="team-messages-conversation" aria-label="消息对话">
@@ -682,8 +683,8 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
             </div>
             {removing && <ConfirmDialog title={`删除群「${active.name}」？`} danger busy={removing.phase === 'sending'}
               message={<>
-                <p>删除群「{active.name}」会同时删除群内全部消息，所有成员都将看不到它。</p>
-                {removing.phase === 'failed' && <p className="desktop-form-error team-messages-removal-error" role="alert">{removing.error}</p>}
+                <p>群内全部消息将一并删除，所有成员都看不到。</p>
+                {removing.phase === 'failed' && <ErrorDetail className="desktop-form-error team-messages-removal-error" detail={removing.detail}>{removing.error}</ErrorDetail>}
               </>}
               confirmLabel={removing.phase === 'sending' ? '正在删群…' : removing.phase === 'failed' ? '重试删群' : '确认删群'}
               onConfirm={() => void removeGroup(active)} onCancel={() => setRemoval(undefined)} />}
@@ -702,15 +703,16 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
                 </li>)}</ol>}
               {detail?.error ? <p className="team-messages-note" role="alert">{detail.error}</p>
                 : id && !detail && !history ? <p className="team-messages-note" role="status">正在读取会话…</p>
-                : !messages.length ? <p className="team-messages-note">暂无消息。</p> : null}
+                : !messages.length ? <p className="team-messages-note">暂无消息</p> : null}
             </div>
             {quoted && <p className="team-messages-note" role="status">{quoted.inserted
               ? '已填入当前会话草稿。' : '会话草稿空间不足，未添加引用。'}</p>}
             <form className="team-messages-reply" onSubmit={event => void send(event)}>
               {attempt && attempt.phase !== 'sending' && <div className="team-messages-feedback">
-                <p role={attempt.phase === 'reviewed' ? 'status' : 'alert'}>{attempt.phase === 'unknown'
-                  ? `发送结果未知：${attempt.error} 草稿已保留，请先刷新核对。`
-                  : attempt.phase === 'reviewed' ? '刷新完成。请核对消息记录，确认未送达后再发送。' : attempt.error}</p>
+                {attempt.phase === 'unknown'
+                  ? <ErrorDetail detail={attempt.error}>发送结果未知，草稿已保留，请刷新核对。</ErrorDetail>
+                  : <p role={attempt.phase === 'reviewed' ? 'status' : 'alert'}>{attempt.phase === 'reviewed'
+                    ? '已刷新，请核对消息记录，确认未送达再重发。' : attempt.error}</p>}
                 {attempt.phase === 'unknown' && <button type="button" className="shell-button team-messages-link"
                   disabled={refreshing || sending} onClick={reload}>刷新核对</button>}
               </div>}
@@ -723,7 +725,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
             </form>
           </> : <>
             {notice && <p className="team-messages-note" role="status">{notice}</p>}
-            <p className="team-messages-placeholder">{rows.length ? '从右侧选择联系人或群聊' : '暂无联系人或会话。'}</p>
+            <p className="team-messages-placeholder">{rows.length ? '从右侧选择联系人或群聊' : '暂无联系人或会话'}</p>
           </>}
         </section>
         {!collapsed && <ContactsDivider width={width} min={min} max={max} resize={value => onContactsWidth(clampWidth(value))} />}

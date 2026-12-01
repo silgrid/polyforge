@@ -50,7 +50,7 @@ export async function localSecret(userData: string): Promise<string> {
 export function localSessionToken(password: string): Promise<string> {
   const body = JSON.stringify({ password });
   return new Promise((resolve, reject) => {
-    const failure = () => reject(new Error('无法登录本地工作站。'));
+    const failure = () => reject(new Error('无法登录本机。'));
     const req = request(`${LOCAL_ORIGIN}/api/web-auth`, {
       method: 'POST', agent: false, signal: AbortSignal.timeout(3000),
       headers: { origin: LOCAL_ORIGIN, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },

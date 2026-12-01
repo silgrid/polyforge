@@ -14,6 +14,8 @@ if (args[0] === '--mode') {
     apiKey: 'fixture-secret', headers: { Authorization: 'fixture-secret' }, baseUrl: 'https://fixture-secret.test' };
   const models = [model, { id: 'swift', name: 'Gateway Model', provider: 'gateway-fixture', reasoning: false, input: ['text'] },
     { id: 'looks-like-reasoning', name: 'Unreported Model', provider: 'gateway-fixture', reasoning: 'true', cost: { input: 'unknown', output: -1 } }];
+  // A connection added in 设置 → Harness: Pi lists it under its internal provider key.
+  if (existsSync('managed-model')) models.push({ id: 'team-chat', name: 'Team Chat', provider: readFileSync('managed-model', 'utf8').trim() });
   for await (const line of createInterface({ input: process.stdin })) {
     const { id, type } = JSON.parse(line);
     if (!['get_state', 'get_available_models'].includes(type)) process.exit(7);

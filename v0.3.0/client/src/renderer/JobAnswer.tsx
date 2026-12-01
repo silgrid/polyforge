@@ -1,7 +1,8 @@
 import { useId, useSyncExternalStore } from 'react';
 import type { JobAnswerResult, JobQuestion, Transport } from '../shared/contract.ts';
-import { validOwnerText } from '../shared/jobs-wire.ts';
+import { refusalReason, validOwnerText } from '../shared/jobs-wire.ts';
 import { call } from './transport.ts';
+import { ErrorDetail } from './ui/index.ts';
 import { clockTime, stepLabel } from './WorkStepPreview.tsx';
 import './jobs-pane.css';
 
@@ -121,20 +122,24 @@ function AnswerReceipt({ entry }: { entry: Draft }) {
         {!ack.delivered && ack.disposition === 'queued' && '（已排队）'}
         {!ack.delivered && ack.disposition === 'resume' && '（待会话恢复后投递）'}
       </p>
-      {ack.kind === 'message' && <p>工作站将这段文字记录为普通消息。请刷新核对待答问题。</p>}
+      {ack.kind === 'message' && <p>已记为普通消息，请刷新核对待答问题。</p>}
       {ack.kind === 'reply' && (askMismatch || stepMismatch) && <p>回执指向另一问题或步骤，请刷新核对。</p>}
       {(ack.step || ack.at) && <small title={ack.at}>
         {[ack.step && stepLabel(ack.step), ack.at && clockTime.format(new Date(ack.at))].filter(Boolean).join(' · ')}</small>}
       <small>步骤进度以工单详情为准。</small>
     </div>;
   }
-  return <div className="jobs-receipt jobs-receipt-warning" role="alert">
-    <p>{result.kind === 'unknown' ? '结果未知' : result.kind === 'changed' ? '待答问题已变化' : '已拒绝'}</p>
-    {result.message && <p>{result.message}</p>}
-    <p>{result.kind === 'unknown'
-      ? '原文已保留。请刷新核对。同一问题仍显示待答时，请在工作站核对提交记录。'
-      : '原文已保留。请刷新核对当前待答问题。'}</p>
-  </div>;
+  // A refusal's short Chinese reason goes into the sentence; 「详情」 keeps the full text unless the sentence shows all of it.
+  const reason = result.kind === 'refused' ? refusalReason(result.message) : undefined;
+  if (reason) {
+    return <ErrorDetail className="jobs-receipt jobs-receipt-warning" detail={reason === result.message.trim() ? undefined : result.message}>
+      {`已拒绝：${reason}${/[。！？.!?]$/.test(reason) ? '' : '。'}原文已保留。`}
+    </ErrorDetail>;
+  }
+  return <ErrorDetail className="jobs-receipt jobs-receipt-warning" detail={result.message}>
+    {result.kind === 'unknown' ? '结果未知，原文已保留，请刷新核对，勿重复提交。'
+      : `${result.kind === 'changed' ? '待答问题已变化' : '已拒绝'}，原文已保留，请刷新核对。`}
+  </ErrorDetail>;
 }
 
 export function JobAnswerHistory({ answers, target, question }: { answers?: JobAnswers; target?: Target; question?: JobQuestion }) {
@@ -177,7 +182,7 @@ export function JobAnswerForm({ answers, target, question, readStartedAt, enable
         <h4 id={id}>待答问题{question.step && <small>{stepLabel(question.step)}</small>}</h4>
         <p className="jobs-original">{question.question}</p>
       </div>
-      <small id={`${id}-hint`} className="jobs-answer-hint">Enter 提交，Shift+Enter 换行。提交前核对问题，工作站按实际接收时的状态处理。</small>
+      <small id={`${id}-hint`} className="jobs-answer-hint">Enter 提交，Shift+Enter 换行。</small>
       <div className="jobs-reply-input">
         <textarea aria-label="答复原文" aria-describedby={`${id}-hint`} rows={2} maxLength={16_000}
           placeholder="给当前步骤发消息…" value={draft?.text ?? ''} readOnly={locked}

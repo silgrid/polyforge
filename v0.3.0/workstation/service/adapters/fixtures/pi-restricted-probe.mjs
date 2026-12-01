@@ -79,7 +79,8 @@ async function probe(rawArg, sessionArg) {
   const version = execFileSync(bin, ['--version'], { env: cleanEnv, cwd: temp, encoding: 'utf8' }).trim();
   const sdkVersion = JSON.parse(readFileSync(join(sdkDir, 'package.json'), 'utf8')).version;
   const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex');
-  assert.equal(version, '1.4.0');
+  // The station accepts Pi 1.x from 1.4.0 on (pi-restricted.ts); this probe has run on 1.4.0 and 1.7.0.
+  assert.match(version, /^1\.([4-9]|[1-9]\d+)\.\d+$/);
   assert.equal(sdkVersion, version);
   const workerProbe = JSON.parse(execFileSync('/usr/bin/python3', ['-I', '-S', worker, '--probe'], {
     cwd: temp, env: cleanEnv, encoding: 'utf8', timeout: 5000,

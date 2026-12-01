@@ -13,9 +13,10 @@
   white-space: nowrap;
 }
 
+/* As wide as the model name, its ▾ right after it (design index.html .composer-chip), up to the same cap as before. */
 .session-option-anchor > .session-chip[data-picker='model'] {
-  justify-content: space-between;
-  width: clamp(90px, 30cqw, 155px);
+  width: auto;
+  max-width: clamp(90px, 30cqw, 155px);
 }
 
 .session-option-anchor > .session-chip span {

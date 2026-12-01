@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { stationPreflight } from '../station-preflight.ts';
 
-const update = /^需要更新 Mac 应用\/工作站镜像：/;
+const update = /^需要更新 Mac 应用\/主机镜像：/;
 
 test('the preflight accepts a HOME strictly inside the state directory and no configuration directory variables', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-station-preflight-')));
@@ -26,7 +26,7 @@ test('the preflight accepts a HOME strictly inside the state directory and no co
   for (const home of [state, outside, join(state, 'escape'), join(state, '..', 'outside'), 'relative/home', '']) {
     const issue = stationPreflight(state, {}, home);
     assert.match(issue ?? '', update, home);
-    assert.match(issue ?? '', /HOME（.*）不在工作站状态目录 .* 内/, home);
+    assert.match(issue ?? '', /HOME（.*）不在主机状态目录 .* 内/, home);
   }
 
   const one = stationPreflight(state, { PI_CODING_AGENT_DIR: '' }, join(state, 'home'));
@@ -35,5 +35,5 @@ test('the preflight accepts a HOME strictly inside the state directory and no co
   assert.doesNotMatch(one ?? '', /HOME/);
   const both = stationPreflight(state, { PI_CODING_AGENT_DIR: '/a', CLAUDE_CONFIG_DIR: '/b' }, outside);
   assert.match(both ?? '', update);
-  assert.equal(both, `需要更新 Mac 应用/工作站镜像：HOME（${outside}）不在工作站状态目录 ${state} 内；镜像仍设置了 PI_CODING_AGENT_DIR、CLAUDE_CONFIG_DIR。`);
+  assert.equal(both, `需要更新 Mac 应用/主机镜像：HOME（${outside}）不在主机状态目录 ${state} 内；镜像仍设置了 PI_CODING_AGENT_DIR、CLAUDE_CONFIG_DIR。`);
 });

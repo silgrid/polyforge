@@ -1,7 +1,20 @@
-import type { ContextUsage, Dialog, HistoryTool, Message, Event, SubagentRun, ToolArgs, ToolDetail, ToolDiff } from './contract.ts';
+import type { BackgroundTask, ContextUsage, Dialog, HistoryNotice, HistoryTool, Message, Event, SubagentRun, ToolArgs, ToolDetail, ToolDiff } from './contract.ts';
+import type { UsageCategory, UsageStats } from './contract.ts';
 
 export const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+
+/**
+ * A random RFC 4122 version 4 UUID. Not crypto.randomUUID: browsers offer it only in a secure context, and a host page
+ * served over plain HTTP on another address than loopback is none; crypto.getRandomValues works in every context.
+ */
+export function randomUuid(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 export function textBlocks(value: unknown): Record<number, string> {
   if (typeof value === 'string') return { 0: value };
@@ -20,10 +33,17 @@ export function message(value: unknown): Message | null {
   if (source.role !== 'user' && source.role !== 'assistant') return null;
   const text = Object.values(textBlocks(source.content)).join('\n');
   if (!text) return null;
-  const { timestamp } = source;
-  return typeof timestamp === 'number' && Number.isSafeInteger(timestamp) && timestamp > 0
-    ? { role: source.role, text, timestamp } : { role: source.role, text };
+  const { timestamp, model, provider } = source;
+  return {
+    role: source.role, text, ...(typeof timestamp === 'number' && Number.isSafeInteger(timestamp) && timestamp > 0 ? { timestamp } : {}),
+    // The model that wrote a reply, as the workstation keeps it per message.
+    ...(source.role === 'assistant' && modelName(model) ? { model } : {}),
+    ...(source.role === 'assistant' && modelName(provider) ? { provider } : {}),
+  };
 }
+
+const modelName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\u0000-\u001f]/.test(value);
 
 export function validRequestId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\u0000-\u001f]/.test(value);
@@ -95,7 +115,37 @@ function subagent(value: unknown): SubagentRun | undefined {
     tools.push({ name: item.name, status: item.status as SubagentRun['tools'][number]['status'], ...(args ? { args } : {}) });
   }
   const result = typeof value.result === 'string' && value.result ? value.result.slice(0, 4_000) : undefined;
-  return { status: value.status as SubagentRun['status'], toolCount: value.toolCount, tools, ...(result ? { result } : {}) };
+  return {
+    status: value.status as SubagentRun['status'], toolCount: value.toolCount, tools, ...(result ? { result } : {}),
+    ...(epochMs(value.startedAt) ? { startedAt: value.startedAt } : {}), ...(value.background === true ? { background: true } : {}),
+  };
+}
+
+const epochMs = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const taskKinds = new Set(['bash', 'monitor', 'agent']);
+const taskStates = new Set(['running', 'completed', 'failed', 'stopped']);
+
+/** A `background_task` event: background work outside a call's own frames, bounded as the workstation sends it. */
+export function backgroundTask(value: unknown): BackgroundTask | undefined {
+  const event = record(value);
+  if (!validRequestId(event.taskId) || event.taskId.length > 128 || !taskKinds.has(event.kind as string) ||
+      !taskStates.has(event.status as string) || typeof event.label !== 'string') return;
+  return {
+    taskId: event.taskId, kind: event.kind as BackgroundTask['kind'], status: event.status as BackgroundTask['status'],
+    label: event.label.slice(0, 500),
+    ...(epochMs(event.startedAt) ? { startedAt: event.startedAt } : {}),
+    ...(validToolKey(event.toolKey) ? { toolKey: event.toolKey } : {}),
+    ...(event.detail === 'output' || event.detail === 'transcript' ? { detail: event.detail } : {}),
+  };
+}
+
+/** A notice row of the history (`role: 'notice'`): background work that ended and woke the agent. */
+export function historyNotice(value: unknown, entryId: string): HistoryNotice | undefined {
+  const row = record(value);
+  if (row.role !== 'notice' || (row.source !== 'background_task' && row.source !== 'subagent')) return;
+  const text = Object.values(textBlocks(row.content)).join('\n').trim();
+  if (!text) return;
+  return { entryId, source: row.source, text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };
 }
 
 function toolDetail(row: Record<string, unknown>): ToolDetail {
@@ -105,13 +155,42 @@ function toolDetail(row: Record<string, unknown>): ToolDetail {
   return { ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(agent ? { agent } : {}) };
 }
 
-/** Reads `usedTokens` and `contextWindow` from a `context_usage` event or a lease's `contextUsage`. */
+const categoryKinds = new Set(['used', 'free', 'buffer', 'deferred']);
+const usageLabel = (value: unknown, limit: number): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\u0000-\u001f]/.test(value);
+
+/** The workstation's bounds on a report's `stats`; a part outside them is left out. */
+function usageStats(value: unknown): UsageStats | undefined {
+  const input = record(value);
+  const stats: UsageStats = {};
+  if (usageLabel(input.model, 200)) stats.model = input.model;
+  if (input.autoCompact === false || (isCount(input.autoCompact) && input.autoCompact > 0)) stats.autoCompact = input.autoCompact;
+  if (Array.isArray(input.categories)) {
+    const categories = input.categories.slice(0, 20).flatMap(item => {
+      const row = record(item);
+      return usageLabel(row.id, 64) && usageLabel(row.name, 80) && isCount(row.tokens) && categoryKinds.has(row.kind as string)
+        ? [{ id: row.id, name: row.name, tokens: row.tokens, kind: row.kind as UsageCategory['kind'] }] : [];
+    });
+    if (categories.length) stats.categories = categories;
+  }
+  const totals = record(input.totals);
+  if (isCount(totals.input) && isCount(totals.output) && isCount(totals.cacheRead) && isCount(totals.cacheWrite)) {
+    const { cost } = totals;
+    stats.totals = { input: totals.input, output: totals.output, cacheRead: totals.cacheRead, cacheWrite: totals.cacheWrite,
+      ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && cost < 1e9 ? { cost } : {}) };
+  }
+  return Object.keys(stats).length ? stats : undefined;
+}
+
+/** Reads `usedTokens`, `contextWindow` and `stats` from a `context_usage` event, or a lease's `contextUsage` with its `usageStats` as `stats`. */
 export function contextUsage(value: unknown): ContextUsage | undefined {
   const event = record(value);
   const usage: ContextUsage = {};
   if (isCount(event.usedTokens)) usage.usedTokens = event.usedTokens;
   if (isCount(event.contextWindow) && event.contextWindow > 0) usage.contextWindow = event.contextWindow;
-  return usage.usedTokens === undefined && usage.contextWindow === undefined ? undefined : usage;
+  const stats = usageStats(event.stats);
+  if (stats) usage.stats = stats;
+  return Object.keys(usage).length ? usage : undefined;
 }
 
 function queuePreview(value: unknown): string[] | undefined {
@@ -180,12 +259,19 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       const tool = { type: 'tool' as const, toolCallId, toolName, ...(toolKey === undefined ? {} : { toolKey }) };
       const { args, diff, agent } = toolDetail(event);
       if (event.type === 'subagent_update') return agent ? { ...tool, phase: 'agent', agent } : undefined;
-      if (event.type === 'tool_execution_start') return { ...tool, phase: 'start', ...(args ? { args } : {}) };
+      if (event.type === 'tool_execution_start') {
+        return { ...tool, phase: 'start', ...(args ? { args } : {}), ...(epochMs(event.startedAt) ? { startedAt: event.startedAt } : {}) };
+      }
       if (event.type === 'tool_execution_update') return { ...tool, phase: 'update', output: toolOutput(event.partialResult) };
       return {
         ...tool, phase: 'end', output: toolOutput(event.result), isError: typeof event.isError === 'boolean' ? event.isError : undefined,
         ...(args ? { args } : {}), ...(diff ? { diff } : {}),
       };
+    }
+    case 'background_task': {
+      const task = backgroundTask(event);
+      if (task) return { type: 'background', task };
+      return;
     }
     case 'agent_settled':
     case 'prompt_done': return { type: 'settled', aborted: event.aborted === true };
@@ -209,9 +295,9 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
     }
     case 'prompt_error':
     case 'extension_error':
-      return { type: 'notice', text: String(event.errorMessage ?? event.error ?? '工作站报告了运行错误。').slice(0, 2000) };
+      return { type: 'notice', text: String(event.errorMessage ?? event.error ?? '主机报告了运行错误。').slice(0, 2000) };
     case 'startup_error':
-      throw new Error(typeof event.errorMessage === 'string' ? event.errorMessage.slice(0, 2000) : '工作站无法启动会话。');
+      throw new Error(typeof event.errorMessage === 'string' ? event.errorMessage.slice(0, 2000) : '主机无法启动会话。');
   }
 }
 
@@ -240,12 +326,12 @@ export async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<unk
         } else if (line.startsWith('data:') || line === 'data') {
           const field = line.slice(5).replace(/^ /, '');
           dataLength += field.length + 1;
-          if (dataLength > limit) throw new Error('单个事件超过客户端读取上限。');
+          if (dataLength > limit) throw new Error('单个事件超过读取上限。');
           data.push(field);
         }
       }
       buffer = buffer.slice(start);
-      if (buffer.length > limit) throw new Error('单个事件超过客户端读取上限。');
+      if (buffer.length > limit) throw new Error('单个事件超过读取上限。');
     }
   } finally {
     await reader.cancel().catch(() => undefined);

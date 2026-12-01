@@ -23,7 +23,7 @@ export async function call<A extends Action>(transport: Transport, action: A, in
     result = await transport.call(action, input);
   } catch (failure) {
     if (action === 'send' || action === 'answer' || action === 'stop') {
-      throw new CommandOutcomeUnknown('命令结果未知。请先查看会话状态。', { cause: failure });
+      throw new CommandOutcomeUnknown('命令结果未知，请查看会话状态。', { cause: failure });
     }
     throw failure;
   }

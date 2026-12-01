@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { workstationOrigin } from '../src/main/workstation-url.ts';
 import { runtimeCapability } from '../src/shared/contract.ts';
-import { httpsOrigin, PiWeb } from '../src/shared/pi-web.ts';
-import { agentEvent, historyTool, message, sse } from '../src/shared/wire.ts';
+import { PiWeb } from '../src/shared/pi-web.ts';
+import { agentEvent, historyTool, message, randomUuid, sse } from '../src/shared/wire.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
-test('HTTPS origin validation and capability defaults', () => {
-  assert.equal(httpsOrigin(' https://work.example:8443/ '), 'https://work.example:8443');
-  for (const url of ['http://work.example', 'https://pi:pw@work.example', 'https://work.example/api', 'https://work.example/?', 'file:///tmp/x']) {
-    assert.throws(() => httpsOrigin(url), /HTTPS/);
+test('host origin validation and capability defaults', () => {
+  assert.equal(workstationOrigin(' https://work.example:8443/ '), 'https://work.example:8443');
+  // A remote host may be reached over plain HTTP on any address (the owner's call); the host checks Host and Origin either way.
+  assert.equal(workstationOrigin('http://work.example'), 'http://work.example');
+  assert.equal(workstationOrigin('http://192.168.1.20:30141/'), 'http://192.168.1.20:30141');
+  for (const url of ['https://pi:pw@work.example', 'https://work.example/api', 'https://work.example/?', 'file:///tmp/x']) {
+    assert.throws(() => workstationOrigin(url), Error, url);
   }
   assert.equal(runtimeCapability('pi', 'unknown'), null);
   assert.equal(runtimeCapability('claude', 'available'), null);
@@ -64,6 +68,19 @@ test('tool, sub-agent, queue and usage events project their documented fields', 
   assert.deepEqual(agentEvent({ type: 'context_usage', usedTokens: 1550 }, 's'), { type: 'usage', usage: { usedTokens: 1550 } });
   assert.deepEqual(agentEvent({ type: 'context_usage', contextWindow: 200_000 }, 's'), { type: 'usage', usage: { contextWindow: 200_000 } });
   assert.equal(agentEvent({ type: 'context_usage', usedTokens: -1, contextWindow: 0 }, 's'), undefined);
+  // Statistics: a part outside the workstation's bounds is left out; statistics alone are a report too.
+  const category = { id: 'system_prompt', name: 'System prompt', tokens: 7105, kind: 'used' };
+  assert.deepEqual(agentEvent({ type: 'context_usage', usedTokens: 5150, stats: {
+    model: 'claude-sonnet-4-5', autoCompact: 167_000, path: '/private',
+    categories: [{ ...category, color: 'promptBorder' }, { ...category, id: 'x'.repeat(65) }, { ...category, kind: 'other' }, ...Array(25).fill(category)],
+    totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 },
+  } }, 's'), { type: 'usage', usage: { usedTokens: 5150, stats: {
+    model: 'claude-sonnet-4-5', autoCompact: 167_000, categories: Array(18).fill(category),
+    totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 },
+  } } });
+  assert.deepEqual(agentEvent({ type: 'context_usage', stats: { autoCompact: false, totals: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0, cost: -1 } } }, 's'),
+    { type: 'usage', usage: { stats: { autoCompact: false, totals: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 } } } });
+  assert.equal(agentEvent({ type: 'context_usage', stats: { autoCompact: 0, categories: 'rows', totals: { input: -1, output: 0, cacheRead: 0, cacheWrite: 0 } } }, 's'), undefined);
   assert.deepEqual(agentEvent({ type: 'queue_update', steeringCount: 1, followUpCount: 0, steering: ['先停一下'], followUp: [] }, 's'), {
     type: 'queue', steeringCount: 1, followUpCount: 0, steering: ['先停一下'], followUp: [],
   });
@@ -80,7 +97,7 @@ test('transport binds authentication, disables redirects and rejects arbitrary I
     if (path === '/api/sessions') return Response.json({ sessions: [{ id: 'test-session' }, { id: '../agent/new' }] });
     return Response.json({ available: true });
   };
-  const ws = new Workstation(url => new PiWeb(httpsOrigin(url), false, fetchImpl), () => undefined);
+  const ws = new Workstation(url => new PiWeb(url, false, fetchImpl), () => undefined);
   const connection = await ws.call('connect', { address: 'https://host.local', auth: 'cookie', password: 'secret' });
   assert.ok(connection.ok && connection.value && typeof connection.value === 'object' && 'key' in connection.value);
   const { key, list } = connection.value;
@@ -93,4 +110,16 @@ test('transport binds authentication, disables redirects and rejects arbitrary I
   assert.equal(new Headers(calls[2].init.headers).get('cookie'), 'pi_web_session=test.token');
   ws.close();
   assert.equal((await ws.call('list', { key })).ok, false);
+});
+
+test('randomUuid makes distinct RFC 4122 v4 ids without crypto.randomUUID (absent outside a secure context)', () => {
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    const ids = Array.from({ length: 200 }, () => randomUuid());
+    for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(new Set(ids).size, ids.length);
+  } finally {
+    delete (crypto as { randomUUID?: unknown }).randomUUID;
+  }
+  assert.equal(typeof crypto.randomUUID, 'function');
 });

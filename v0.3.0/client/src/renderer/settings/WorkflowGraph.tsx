@@ -16,7 +16,7 @@ export function WorkflowGraph({ workflow, tier }: { workflow: SettingsWorkflow; 
   return <div className="pf-settings-dag" role="region" aria-label="前进路径与同轨回退" tabIndex={0}>
     <Track steps={forward} rewinds={workflow.rewind} label="首轮前进路径" tier={tier} />
     {conditional.length > 0 && <>
-      <p className="pf-settings-muted">标记「仅回退」的步骤首轮跳过，回退覆盖时才补跑，随后汇入主流程。</p>
+      <p className="pf-settings-muted">「仅回退」步骤首轮跳过，回退时补跑后汇入主流程。</p>
       <Track steps={rejoin ? [...conditional, rejoin] : conditional} rewinds={workflow.rewind} label="回退后补跑路径" tier={tier} />
     </>}
   </div>;
@@ -48,6 +48,7 @@ function Track({ steps, rewinds, label, tier }: {
       </li>)}
     </ol>
     {arrows.map(({ from, to, source, target }, level) => <div key={`${from}-${to}`} className="pf-settings-dag-rewind"
-      data-from={from} data-to={to} aria-hidden="true" style={{ gridColumn: `${target + 1} / ${source + 2}`, gridRow: level + 2 }} />)}
+      data-from={from} data-to={to} aria-hidden="true"
+      style={{ gridColumn: `${target + 1} / ${source + 2}`, gridRow: level + 2, '--pf-dag-span': source - target + 1 } as CSSProperties} />)}
   </div>;
 }

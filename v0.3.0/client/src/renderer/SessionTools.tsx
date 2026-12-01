@@ -1,7 +1,8 @@
-import { memo } from 'react';
+import { memo, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { History, Message, SubagentRun, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
+import type { History, HistoryNotice, Message, SubagentRun, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
 import { SessionIcon } from './SessionIcon.tsx';
+import { layoutTurns, processLabel } from './session-turns.ts';
 import './session-tools.css';
 
 type ToolRun = {
@@ -14,6 +15,8 @@ type ToolRun = {
   args?: ToolArgs;
   diff?: ToolDiff;
   agent?: SubagentRun;
+  /** When this page saw the call start (epoch ms); unknown for one picked up after a reconnect. */
+  startedAt?: number;
 };
 
 type ToolRuns = {
@@ -27,7 +30,8 @@ type ToolRuns = {
 
 export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, previous: [], current: new Map() };
 
-type ToolAction = ToolEvent | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' };
+/** `seenAt`: when the page received the event, for a call's start. */
+type ToolAction = (ToolEvent & { seenAt?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' };
 
 function markUnknown(run: ToolRun): ToolRun {
   return run.status === 'running' ? { ...run, status: 'unknown' } : run;
@@ -63,6 +67,9 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
   let run: ToolRun = existing ?? { key: toolKey ?? `${state.turn}:${toolCallId}`, name: toolName, status: initialStatus };
   if (phase === 'start') {
     if (action.args) run = { ...run, args: action.args };
+    // The host's start time, else when this page saw the start.
+    const startedAt = action.startedAt ?? action.seenAt;
+    if (startedAt !== undefined && run.startedAt === undefined) run = { ...run, startedAt };
   } else if (phase === 'update') {
     // Pi sends cumulative snapshots. A fresh update after reconnect proves the call is active again.
     const partial = action.output ?? run.partial;
@@ -158,7 +165,8 @@ function ToolOutput({ output, label }: { output: string; label: string }) {
 
 const hunkHeader = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 
-function DiffView({ patch }: { patch: string }) {
+/** `headers`: show the file headers; a card that names its one file starts at the first hunk (design session-showcase.js). */
+function DiffView({ patch, headers }: { patch: string; headers: boolean }) {
   // Lines left in the current hunk, from its header; outside a hunk lines are file headers, as between the
   // files of a multi-file patch. A bare @@ separates replacements in a patch built from call arguments,
   // which has no line numbers, and lasts until the next @@.
@@ -170,8 +178,10 @@ function DiffView({ patch }: { patch: string }) {
       const counts = hunkHeader.exec(line);
       [before, after] = counts ? [Number(counts[1] ?? 1), Number(counts[2] ?? 1)] : [Infinity, Infinity];
       change = 'hunk';
-    } else if (before <= 0 && after <= 0) change = 'meta';
-    else if (line.startsWith('+')) {
+    } else if (before <= 0 && after <= 0) {
+      if (!headers) return null;
+      change = 'meta';
+    } else if (line.startsWith('+')) {
       change = 'add';
       after--;
     } else if (line.startsWith('-')) {
@@ -196,14 +206,14 @@ function ToolArguments({ args, omit = [] }: { args: ToolArgs; omit?: readonly st
 
 function ResultBlock({ run }: { run: ToolRun }) {
   const output = run.result ?? run.partial;
-  if (!output) return <p>{run.result === '' ? '结果没有可显示的文本。' : '未收到可显示的输出。'}</p>;
+  if (!output) return <p>{run.result === '' ? '结果为空。' : '暂无输出。'}</p>;
   const label = run.result === undefined ? '最近进度' : '工具结果';
   return <><p>{label}</p><ToolOutput output={output} label={label} /></>;
 }
 
 function PlanCard({ run, items, open }: { run: ToolRun; items: PlanItem[]; open: boolean }) {
   const done = items.filter(item => item.status === 'completed').length;
-  return <details className="session-tool" data-kind="plan" data-state={run.status} open={open}>
+  return <details className="session-tool" data-kind="plan" data-tool-key={run.key} data-state={run.status} open={open}>
     <summary>
       <span className="session-tool-label"><LocalIcon name="check" /><span>计划任务</span></span>
       <span className="session-tool-count">{done} / {items.length} 已完成</span>
@@ -225,7 +235,7 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
   const prompt = argText(run.args, 'prompt');
   // `settled`: the live turn does not report on this call, so a running sub-agent can no longer report how it ended.
   const unconfirmed = agent.status === 'running' && (settled || run.status === 'unknown');
-  return <details className="session-tool" data-kind="agent" data-state={unconfirmed ? 'unknown' : agentState[agent.status]}>
+  return <details className="session-tool" data-kind="agent" data-tool-key={run.key} data-state={unconfirmed ? 'unknown' : agentState[agent.status]}>
     <summary>
       <span className="session-tool-label"><SessionIcon name="spark" /><span>{description ? oneLine(description) : run.name}</span></span>
       {agent.toolCount > 0 && <span className="session-tool-preview">工具调用 {agent.toolCount} 次</span>}
@@ -246,7 +256,8 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
       </>}
       {agent.result && <><p>{agent.status === 'running' ? '最新输出' : '结果摘要'}</p>
         <pre tabIndex={0} aria-label="子 Agent 结果">{agent.result}</pre></>}
-      {(run.result ?? run.partial) && <ResultBlock run={run} />}
+      {/* The call's own result repeats the agent's, or is a background launch's receipt; a failure still shows. */}
+      {(run.result ?? run.partial) && (run.status === 'error' || (!agent.result && run.args?.run_in_background !== true)) && <ResultBlock run={run} />}
     </div>
   </details>;
 }
@@ -258,7 +269,7 @@ function EditCard({ run }: { run: ToolRun }) {
   const path = argText(run.args, 'file_path', 'path', 'notebook_path');
   // A whole-file write reports no removed count: the content it replaced, if any, is unknown.
   const written = diff.removed === undefined;
-  return <details className="session-tool" data-kind="edit" data-state={run.status}>
+  return <details className="session-tool" data-kind="edit" data-tool-key={run.key} data-state={run.status}>
     <summary>
       <span className="session-tool-label"><LocalIcon name="file" /><span>{written ? '写入文件' : '文件编辑'}{path && <> · <span className="session-tool-path">{path}</span></>}</span></span>
       {written ? <span className="session-tool-delta">写入 {diff.added} 行</span>
@@ -269,9 +280,10 @@ function EditCard({ run }: { run: ToolRun }) {
       <SessionIcon name="down" />
     </summary>
     <div className="session-tool-body">
-      <DiffView patch={diff.patch} />
+      <DiffView patch={diff.patch} headers={!path} />
       {run.args && <ToolArguments args={run.args} omit={['file_path', 'path', 'notebook_path', ...diffArguments]} />}
-      <ResultBlock run={run} />
+      {/* An applied edit's result only says it was applied. */}
+      {run.status !== 'success' && <ResultBlock run={run} />}
     </div>
   </details>;
 }
@@ -284,7 +296,7 @@ const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: T
   const output = run.result ?? run.partial;
   const preview = output?.trim().split('\n', 1)[0];
   const title = toolTitle(run.name, run.args);
-  return <details className="session-tool" data-state={run.status} data-inline={inline || undefined}>
+  return <details className="session-tool" data-tool-key={run.key} data-state={run.status} data-inline={inline || undefined}>
     <summary>
       <span className="session-tool-label">
         <SessionIcon name="terminal" />
@@ -304,12 +316,64 @@ const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: T
 
 const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(run));
 
-export function SessionTools({ runs, history, live, renderMessage, streamed }: {
+// Opened or closed by hand, a fold keeps that across the remount a tab switch causes (as SessionView's reading
+// positions do): keyed by connection, session, the turn's anchor and whether the turn was answered.
+const foldStates = new Map<string, boolean>();
+
+/** A finished turn's process under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
+function ProcessFold({ id, label, defaultOpen, reveal, children }: {
+  id: string; label: string; defaultOpen: boolean;
+  /** A card inside is to be shown (the running list): the fold opens, as pi-web's does for a search hit. */
+  reveal: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(() => foldStates.get(id) ?? defaultOpen);
+  const bodyId = useId();
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    foldStates.set(id, true);
+    setOpen(true);
+  }, [reveal, id]);
+  return <div className="session-process" data-open={open || undefined}>
+    <button type="button" className="session-process-toggle" aria-expanded={open} aria-controls={open ? bodyId : undefined}
+      title={open ? '收起过程' : '展开过程'} onClick={() => {
+        foldStates.set(id, !open);
+        setOpen(!open);
+      }}>
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+        aria-hidden="true"><polyline points="4 2.5 7.5 6 4 9.5" /></svg>
+      <span><span className="session-sr-only">过程详情：</span>{label}</span>
+    </button>
+    {open && <div id={bodyId} className="session-process-body">{children}</div>}
+  </div>;
+}
+
+type Row = { node: ReactNode; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string; active?: boolean; timestamp?: number; tool?: boolean };
+
+const noticeSource = { background_task: '后台任务', subagent: '子 Agent' };
+
+/** Background work that ended and woke the agent: a turn of its own, under a line that says so. */
+function NoticeRow({ notice }: { notice: HistoryNotice }) {
+  return <p className="session-notice-row" data-source={notice.source}>
+    <SessionIcon name={notice.source === 'subagent' ? 'spark' : 'terminal'} />
+    <span><span className="session-sr-only">{noticeSource[notice.source]}：</span>{notice.text}</span>
+  </p>;
+}
+
+export function SessionTools({ runs, history, live, renderMessage, streamed, running = false, interrupted = false, foldKey = '', reveal }: {
   runs: ToolRuns;
   history: History;
   live: Message[];
   renderMessage: (message: Message, index: number) => ReactNode;
   streamed?: ReactNode;
+  /** The last turn is in progress: it stays unfolded. */
+  running?: boolean;
+  /** The last turn was stopped or failed in this connection: its process stays open. */
+  interrupted?: boolean;
+  /** Identifies the session for the folds' remembered state. */
+  foldKey?: string;
+  /** The key of a tool card to show: the fold that holds it opens. */
+  reveal?: string;
 }) {
   const cards = new Map<string, ToolRun>();
   const positions = new Map(history.entryIds.map((id, index) => [id, index]));
@@ -328,50 +392,76 @@ export function SessionTools({ runs, history, live, renderMessage, streamed }: {
     }
   }
 
-  // Interleave positioned tools with history without moving text that has no entry ID.
-  const rows: { node: ReactNode; run?: ToolRun; role?: Message['role'] }[] = [];
-  const positioned = Array.from(cards.values()).filter(run => firstToolEntry.has(run.key))
-    .sort((a, b) => firstToolEntry.get(a.key)! - firstToolEntry.get(b.key)!);
-  let next = 0;
-  history.messages.forEach((message, index) => {
-    const position = message.entryId ? positions.get(message.entryId) : undefined;
-    while (position !== undefined && next < positioned.length && firstToolEntry.get(positioned[next].key)! < position) {
-      rows.push({ node: null, run: positioned[next++] });
-    }
-    rows.push({ node: renderMessage(message, index), role: message.role });
-  });
-  for (const run of positioned.slice(next)) rows.push({ node: null, run });
-  live.forEach((message, index) => rows.push({ node: renderMessage(message, history.messages.length + index), role: message.role }));
-  if (streamed) rows.push({ node: streamed, role: 'assistant' });
-  for (const run of cards.values()) {
-    if (!firstToolEntry.has(run.key)) rows.push({ node: null, run });
-  }
-
   // The workstation reports sub-agents only for calls of the turn in progress. A sub-agent saved as running
   // that the live turn has not reported on, such as a background one from an earlier turn, cannot report its end.
   const reporting = new Set(runs.live ? Array.from(runs.current.values(), run => run.key) : []);
+  const toolRow = (run: ToolRun): Row => ({ node: null, run, tool: true, active: run.agent?.status === 'running' && reporting.has(run.key) });
+  const messageRow = (message: Message, index: number): Row => ({
+    node: renderMessage(message, index), role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
+  });
+
+  // Interleave positioned tools and notices with history without moving text that has no entry ID.
+  const rows: Row[] = [];
+  const positioned = [
+    ...Array.from(cards.values()).filter(run => firstToolEntry.has(run.key)).map(run => ({ at: firstToolEntry.get(run.key)!, row: toolRow(run) })),
+    ...(history.notices ?? []).flatMap(notice => {
+      const at = positions.get(notice.entryId);
+      return at === undefined ? [] : [{ at, row: {
+        node: <NoticeRow key={`notice:${notice.entryId}`} notice={notice} />, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
+      } }];
+    }),
+  ].sort((a, b) => a.at - b.at);
+  let next = 0;
+  history.messages.forEach((message, index) => {
+    const position = message.entryId ? positions.get(message.entryId) : undefined;
+    while (position !== undefined && next < positioned.length && positioned[next].at < position) rows.push(positioned[next++].row);
+    rows.push(messageRow(message, index));
+  });
+  for (const item of positioned.slice(next)) rows.push(item.row);
+  live.forEach((message, index) => rows.push(messageRow(message, history.messages.length + index)));
+  if (streamed) rows.push({ node: streamed, role: 'assistant' });
+  for (const run of cards.values()) {
+    if (!firstToolEntry.has(run.key)) rows.push(toolRow(run));
+  }
+
   const latestPlan = rows.findLast(row => row.run && planItems(row.run))?.run?.key;
   const card = (run: ToolRun, inline: boolean) =>
     <ToolCard key={`tool:${run.key}`} run={run} inline={inline} settled={!reporting.has(run.key)} open={run.key === latestPlan} />;
-  const nodes: ReactNode[] = [];
-  for (let index = 0; index < rows.length; index++) {
-    const { node, run } = rows[index];
-    if (!run) {
-      nodes.push(node);
-    } else if (run.agent) {
-      // Consecutive sub-agents form one group, as one turn usually starts them together.
-      const group: ToolRun[] = [];
-      for (; rows[index]?.run?.agent; index++) group.push(rows[index].run!);
-      index--;
-      nodes.push(<section key={`agents:${group[0].key}`} className="session-tool-group" aria-label="子 Agent">
-        <h3>子 Agent</h3>
-        {group.map(item => card(item, false))}
-      </section>);
-    } else {
-      const inline = !richCard(run) && firstToolEntry.has(run.key) && rows[index - 1]?.role === 'assistant' && !rows[index + 1]?.run;
-      nodes.push(card(run, inline));
+  function renderRows(list: Row[]) {
+    const nodes: ReactNode[] = [];
+    for (let index = 0; index < list.length; index++) {
+      const { node, run } = list[index];
+      if (!run) {
+        nodes.push(node);
+      } else if (run.agent) {
+        // Consecutive sub-agents form one group, as one turn usually starts them together.
+        const group: ToolRun[] = [];
+        for (; list[index]?.run?.agent; index++) group.push(list[index].run!);
+        index--;
+        nodes.push(<section key={`agents:${group[0].key}`} className="session-tool-group" aria-label="子 Agent">
+          <h3>子 Agent</h3>
+          {group.map(item => card(item, false))}
+        </section>);
+      } else {
+        const inline = !richCard(run) && firstToolEntry.has(run.key) && list[index - 1]?.role === 'assistant' && !list[index + 1]?.run;
+        nodes.push(card(run, inline));
+      }
     }
+    return nodes;
   }
+
+  const nodes = layoutTurns(rows, { running, interrupted }).flatMap(turn => {
+    if (turn.kind === 'flat') return renderRows(turn.rows);
+    const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? 'answered' : 'open'}`;
+    return [
+      ...(turn.anchor ? renderRows([turn.anchor]) : []),
+      // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered.
+      <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={!turn.answered}
+        reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}>{renderRows(turn.process)}</ProcessFold>,
+      ...renderRows(turn.outside),
+      ...(turn.final ? renderRows([turn.final]) : []),
+    ];
+  });
 
   return <section className="session-tools" aria-label="工具活动">{nodes}</section>;
 }

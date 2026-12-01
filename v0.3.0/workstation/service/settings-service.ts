@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { piCatalog } from './adapters/pi-options.ts';
-import { piEfforts } from './harness-options.ts';
+import { nameProviders, piEfforts } from './harness-options.ts';
 import type { Catalog } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
 import { pfEnv, runPf } from './pf-run.ts';
@@ -23,8 +23,8 @@ type CellTimeoutKey = keyof typeof cellTimeoutKeys;
 const durationPattern = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;
 const durationUnits: Record<string, number> = { ns: 1, us: 1e3, 'µs': 1e3, ms: 1e6, s: 1e9, m: 6e10, h: 3.6e12 };
 const candidatePattern = /^(pi|claude|codex):[^:\s]+(?::[^:\s]+)?$/;
-const registryUnavailable = '当前无法连接 pf daemon 的 Cell 注册表。此工作站或预览环境可能未接入 daemon，或没有访问权限。';
-const cellConfigUnavailable = 'pf daemon 与工作站必须共享同一个可写的 Cell 配置目录。';
+const registryUnavailable = '无法连接 Polyforge 服务，AIHub 列表不可用。';
+const cellConfigUnavailable = 'Polyforge 服务与主机须共享可写的 AIHub 配置目录。';
 const bundleBootstrap = '/opt/polyforge/bootstrap/bundle.mjs';
 const bundleVersionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const bundleIDPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -313,22 +313,24 @@ export function readPi(cwd: string, piBin: string | undefined, enabled = true) {
 
 function piSettings(catalog: ReturnType<typeof piCatalog>, state: unknown) {
   if (!catalog) return;
-  type Model = Omit<(typeof catalog.models)[number], 'provider'>;
-  const groups = new Map<string, Model[]>();
-  for (const { provider, ...row } of catalog.models) {
-    const models = groups.get(provider) ?? [];
-    if (!groups.has(provider)) groups.set(provider, models);
-    models.push(row);
+  type Model = Omit<(typeof catalog.models)[number], 'provider' | 'providerName'>;
+  // A managed connection's provider key reads as the connection's name (providerName).
+  const groups = new Map<string, { name: string; models: Model[] }>();
+  for (const { provider, providerName, ...row } of catalog.models) {
+    const group = groups.get(provider) ?? { name: providerName ?? provider, models: [] };
+    if (!groups.has(provider)) groups.set(provider, group);
+    group.models.push(row);
   }
   const native = catalog.defaultModel;
   const model = native?.provider ? `${native.provider} / ${native.id}` : undefined;
-  const modelOptions = [...groups].flatMap(([provider, models]) => models.map(row => ({ value: `${provider} / ${row.id}`, label: `${row.name} · ${provider}` })));
+  const modelOptions = [...groups].flatMap(([provider, { name, models }]) => models.map(row => ({ value: `${provider} / ${row.id}`,
+    label: `${row.name} · ${name}` })));
   const effort = valueOrUndefined(record(state)?.thinkingLevel);
   return {
-    connections: [...groups].map(([provider, models]) => ({ id: `pi:${provider}`, name: provider, harness: 'pi' as const,
+    connections: [...groups].map(([provider, { name, models }]) => ({ id: `pi:${provider}`, name, harness: 'pi' as const,
       authentication: 'pi-native' as const, status: { label: 'Pi 目录可见' }, models })),
     harnessDefaults: [{ harness: 'pi' as const, model, modelOptions, effort,
-      effortDescription: 'Pi 启动时报告的档位。实际可用档位由模型决定。' }],
+      effortDescription: '可用档位由模型决定。' }],
   };
 }
 
@@ -392,16 +394,20 @@ async function installedBundle(state: string | undefined, bin: string) {
 }
 
 /** Only the authenticated workstation operator can read these management projections. */
-export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = true, catalogClaude, state, skillIssue, stationIssue,
-  onCellsChanged }: {
+export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = true, catalogClaude, piConnectionNames, state, skillIssue,
+  stationIssue, onCellsChanged, piExtensionIssue }: {
   bin: string; cwd: string; piBin?: string; selectPi?: () => string | undefined; probePi?: boolean;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined; state?: string;
+  /** Each managed Pi connection's name by its provider key (polyforge-<uuid>), so the Pi catalog names it. */
+  piConnectionNames?: () => ReadonlyMap<string, string>;
   /** Why the Bundle's polyforge skill is not linked for the harness sessions (session-skills.ts), if it is not. */
   skillIssue?: () => Promise<string | undefined>;
   /** The station's failed start precondition (an outdated Mac app or workstation image), shown as issues.station. */
   stationIssue?: string;
   /** Called after pf added a Cell, replaced its token or removed it, so the workspace index reads pf's Cells again. */
   onCellsChanged?: () => void;
+  /** Why native Pi sessions run without the Bundle's Pi extensions, once a self-check or start found out (the Pi adapter's). */
+  piExtensionIssue?: () => string | undefined;
 }) {
   const configured = isAbsolute(bin) && !bin.includes('\0') && isAbsolute(cwd) && !cwd.includes('\0');
   const env = pfEnv();
@@ -463,7 +469,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     const tiers = tiersFrom(tierDoc);
     const workflows = workflowsFrom(workflowDoc);
     const version = valueOrUndefined(versionDoc?.version);
-    const catalog = piCatalog(piResult);
+    const catalog = nameProviders(piCatalog(piResult), piConnectionNames?.() ?? new Map());
     const native = piSettings(catalog, piResult?.state);
     const piModels = catalog?.models;
     const claudeModels = publicClaudeModels(claudeResult);
@@ -472,14 +478,15 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     } : undefined;
     const issues = {
       station: stationIssue,
-      cells: cells ? undefined : '当前无法读取工作站的 Cell 注册表。',
+      cells: cells ? undefined : '无法读取 AIHub 列表。',
       cellAdd: cellAdd.issue,
-      tiers: tiers ? undefined : '当前无法读取工作站的能力档目录。',
-      workflows: !workflows ? '当前无法读取工作站的 Workflow。' : workflowDoc?.reason ||
-        (Array.isArray(workflowDoc?.bundle_errors) && workflowDoc.bundle_errors.length) ? '部分 Workflow 配置无法加载。可校验查看问题。' : undefined,
-      version: version ? undefined : '当前无法读取工作站 pf 版本。',
-      models: piModels ? '模型来自 Pi 原生目录。连接凭据和服务可用性需单独验证。' : '当前无法读取 Pi 原生模型目录。',
+      tiers: tiers ? undefined : '无法读取能力档。',
+      workflows: !workflows ? '无法读取工作流。' : workflowDoc?.reason ||
+        (Array.isArray(workflowDoc?.bundle_errors) && workflowDoc.bundle_errors.length) ? '部分工作流无法加载，可校验查看原因。' : undefined,
+      version: version ? undefined : '无法读取 Polyforge 版本。',
+      models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       skill,
+      piExtensions: piExtensionIssue?.(),
     };
     return { cells, tiers, workflows, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
       canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(cellAdd.dir),
@@ -523,7 +530,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     const hash = fileHash(current);
     const tiers = tiersFrom(current);
     verify();
-    if (!hash || !tiers) throw new HttpError(503, '当前无法读取 Host 配置。');
+    if (!hash || !tiers) throw new HttpError(503, '无法读取主机配置。');
     if (!sameList(tiers.find(tier => tier.id === id)?.candidates ?? null, before)) {
       throw new HttpError(409, '能力档配置已变化，请刷新后重试。');
     }
@@ -533,7 +540,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     if (!receipt || !confirmed || !sameList(confirmed.candidates, next)) {
       throw new HttpError(409, '无法确认能力档写入结果，请刷新配置后核对。');
     }
-    if (!tierOutcome(receipt)) throw new HttpError(409, '能力档已写入配置文件，当前无法确认运行中的 Host 已应用。');
+    if (!tierOutcome(receipt)) throw new HttpError(409, '能力档已写入，但无法确认已生效。');
     return { kind: 'tier', tier: confirmed };
   }
 
@@ -541,26 +548,26 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     const { id, limit, expected } = input;
     if (Object.keys(input).length !== 4 || typeof id !== 'string' || !profilePattern.test(id) ||
         typeof limit !== 'number' || count(limit) === undefined || count(expected) === undefined || limit === expected) {
-      throw new HttpError(400, 'Cell 或并发上限无效。');
+      throw new HttpError(400, 'AIHub 或并发上限无效。');
     }
     const [registry, config] = await Promise.all([pf(['cell', 'list']), pf(['--profile', id, 'config', 'list'])]);
     verify();
     const hash = fileHash(config);
     const cell = cellsFrom(registry)?.find(row => row.id === id);
     if (!cell || (cell.state !== 'serving' && cell.state !== 'degraded') || !hash || hash === 'absent') {
-      throw new HttpError(409, '当前无法修改此 Cell 配置。');
+      throw new HttpError(409, '当前无法修改此 AIHub 配置。');
     }
     // Refuse if the file differs from the effective value shown to the operator.
     const row = Array.isArray(config?.items) && config.items.map(record).find(item => item?.key === cellLimitKey);
     if (!row || cell.limit !== expected || (row.value === undefined ? 0 : row.value) !== expected) {
-      throw new HttpError(409, 'Cell 并发上限已变化，请刷新后重试。');
+      throw new HttpError(409, 'AIHub 并发上限已变化，请刷新后重试。');
     }
     const edit = limit === 0 ? ['unset', cellLimitKey] : ['set', cellLimitKey, String(limit)];
     const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash]);
     const confirmed = cellsFrom(await pf(['cell', 'list']))?.find(row => row.id === id);
     verify();
     if (!receipt || !confirmed || confirmed.limit !== limit) {
-      throw new HttpError(409, '无法确认 Cell 并发上限已应用，请刷新配置后核对。');
+      throw new HttpError(409, '无法确认 AIHub 并发上限已应用，请刷新配置后核对。');
     }
     return { kind: 'cell-limit', cell: confirmed };
   }
@@ -572,23 +579,23 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
         !valid(value) || !valid(expected)) {
       throw new HttpError(400, key === 'step_timeout' ? '单步超时须为正时长，例如 45m 或 1h30m。' : '停滞／空闲超时须为非零时长，例如 10m；负值关闭停滞检测。');
     }
-    if (sameDuration(value as string | null, expected as string | null)) throw new HttpError(400, '新值与当前设置的时长相同，无需保存。');
+    if (sameDuration(value as string | null, expected as string | null)) throw new HttpError(400, '时长未变化，无需保存。');
     const timeoutKey = key as CellTimeoutKey;
     const [registry, config] = await Promise.all([listCells(), pf(['--profile', id, 'config', 'list'])]);
     verify();
     const hash = fileHash(config);
     const cell = cellsFrom(registry)?.find(row => row.id === id);
-    if (!cell || !writableCell(cell) || !hash || hash === 'absent') throw new HttpError(409, '当前无法修改此 Cell 配置。');
+    if (!cell || !writableCell(cell) || !hash || hash === 'absent') throw new HttpError(409, '当前无法修改此 AIHub 配置。');
     const current = cellTimeout(config, timeoutKey);
     if (current === undefined || !sameDuration(current, expected as string | null)) {
-      throw new HttpError(409, 'Cell 超时设置已变化，请刷新后重试。');
+      throw new HttpError(409, 'AIHub 超时设置已变化，请刷新后重试。');
     }
     const edit = value === null ? ['unset', timeoutKey] : ['set', timeoutKey, value as string];
     const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash]);
     const confirmed = cellTimeout(await pf(['--profile', id, 'config', 'list']), timeoutKey);
     verify();
     if (!receipt || confirmed === undefined || !sameDuration(confirmed, value as string | null)) {
-      throw new HttpError(409, '无法确认 Cell 超时设置已保存，请刷新配置后核对。');
+      throw new HttpError(409, '无法确认 AIHub 超时设置已保存，请刷新配置后核对。');
     }
     return { kind: 'cell-timeout' as const, id, key: timeoutKey, value: confirmed };
   }
@@ -599,7 +606,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     if (Object.keys(input).length !== 4 || !text(id, 32) || /[^a-z0-9-]/.test(id) ||
         !profilePattern.test(id) || id === 'default' || !origin ||
         typeof apiKey !== 'string' || apiKey.length < 1 || apiKey.length > 512 || /[^A-Za-z0-9_.~+\/=-]/.test(apiKey)) {
-      throw new HttpError(400, 'Cell 名称、AIHub 地址或 API 密钥无效。');
+      throw new HttpError(400, 'AIHub 名称、地址或 API 密钥无效。');
     }
 
     const registry = await listCells();
@@ -608,13 +615,13 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     verify();
     if (!capability.dir) throw new HttpError(503, capability.issue ?? cellConfigUnavailable);
     if (cells?.some(cell => cell.id === id || (cell.state !== 'removed' && cell.server === `${origin}/`))) {
-      throw new HttpError(409, '此 Cell 名称或 AIHub 地址已在注册表中。');
+      throw new HttpError(409, '此 AIHub 名称或地址已在注册表中。');
     }
     const file = `cli-${id}.toml`;
     const path = join(capability.localDir, file);
     const existing = await fileAt(path);
     verify();
-    if (existing) throw new HttpError(409, '此 Cell 的配置文件已存在，请先核对当前配置与注册状态。');
+    if (existing) throw new HttpError(409, '此 AIHub 的配置已存在，请刷新列表核对。');
     if (existing === undefined) throw new HttpError(503, cellConfigUnavailable);
 
     const receipt = await pf(['cell', 'add', id, '--server', origin], false, `${apiKey}\n`, 12_000);
@@ -640,8 +647,8 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
           performance.now() + 250 >= deadline) break;
       await delay(250);
     } while (performance.now() < deadline);
-    if (written) throw new HttpError(409, 'Cell 配置已写入，但未能确认已向 AIHub 注册。请刷新并核对 daemon、AIHub 地址与密钥。');
-    throw new HttpError(409, '无法确认 Cell 配置已写入。请刷新并核对工作站配置。');
+    if (written) throw new HttpError(409, 'AIHub 配置已写入，但未能确认已在 AIHub 注册，请刷新并核对地址与密钥。');
+    throw new HttpError(409, '无法确认 AIHub 配置已写入，请刷新核对。');
   }
 
   /** Replaces a Cell's AIHub token through `pf cell rotate-key` (polyforge#289): the token travels on stdin only. */
@@ -649,11 +656,11 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     const { id, apiKey } = input;
     if (Object.keys(input).length !== 3 || typeof id !== 'string' || !profilePattern.test(id) ||
         typeof apiKey !== 'string' || apiKey.length < 1 || apiKey.length > 512 || /[^A-Za-z0-9_.~+\/=-]/.test(apiKey)) {
-      throw new HttpError(400, 'Cell 名称或 API 密钥无效。');
+      throw new HttpError(400, 'AIHub 名称或 API 密钥无效。');
     }
     const result = await runPf(bin, ['--json', 'cell', 'rotate-key', id], { cwd, stdin: `${apiKey}\n`, secret: apiKey, timeoutMs: 20_000 });
     verify();
-    if (result.kind === 'missing') throw new HttpError(503, '工作站未找到 pf。');
+    if (result.kind === 'missing') throw new HttpError(503, '主机未找到 pf。');
     if (result.kind === 'refused') {
       const extra = result.code ? { code: result.code } : {};
       // DAEMON-410: no daemon answers, so the token could not be verified and nothing was written.
@@ -671,14 +678,14 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
    */
   async function removeCell(input: Record<string, unknown>, verify: () => void) {
     const { id } = input;
-    if (Object.keys(input).length !== 2 || typeof id !== 'string' || !profilePattern.test(id)) throw new HttpError(400, 'Cell 名称无效。');
-    if (id === 'default') throw new HttpError(400, '默认 Cell 不能移除：它是工作站 Host 自身配置文件的 Cell。');
+    if (Object.keys(input).length !== 2 || typeof id !== 'string' || !profilePattern.test(id)) throw new HttpError(400, 'AIHub 名称无效。');
+    if (id === 'default') throw new HttpError(400, '默认 AIHub 不能移除。');
     const result = await runPf(bin, ['--json', 'cell', 'remove', id], { cwd, timeoutMs: 20_000 });
     verify();
-    if (result.kind === 'missing') throw new HttpError(503, '工作站未找到 pf。');
+    if (result.kind === 'missing') throw new HttpError(503, '主机未找到 pf。');
     if (result.kind === 'refused') throw new HttpError(409, result.detail, { source: 'pf', ...(result.code ? { code: result.code } : {}) });
     const doc = record(result.value);
-    if (doc?.profile !== id || doc.state !== 'removed') throw new HttpError(502, '无法确认 Cell 是否已移除，请刷新 Cell 列表后核对。');
+    if (doc?.profile !== id || doc.state !== 'removed') throw new HttpError(502, '无法确认 AIHub 是否已移除，请刷新列表核对。');
     return { kind: 'cell-remove' as const, id };
   }
 
@@ -689,7 +696,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
           input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove') {
         throw new HttpError(400, '未提供可编辑的设置类型。');
       }
-      if (writing) throw new HttpError(409, '已有一项工作站设置正在写入。');
+      if (writing) throw new HttpError(409, '已有一项主机设置正在写入。');
       writing = true;
       try {
         if (input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-remove') {
@@ -713,7 +720,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
       checking ??= readComponents().finally(() => { checking = undefined; });
       const result = await checking;
       verify();
-      if (!result) throw new HttpError(502, '无法读取工作站组件的发布渠道或版本。');
+      if (!result) throw new HttpError(502, '无法读取主机版本或频道。');
       return result;
     },
     /** Tiers and lane steps that name a Pi model; undefined when pf cannot report them. Callers check auth again. */
@@ -725,7 +732,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
       validating ??= pf(['workflows', 'validate'], true).then(validationFrom).finally(() => { validating = undefined; });
       const result = await validating;
       verify();
-      if (!result) throw new HttpError(502, '无法取得 Workflow 校验报告。');
+      if (!result) throw new HttpError(502, '无法取得工作流校验报告。');
       return result;
     },
   };

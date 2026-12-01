@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Adapter } from './adapters/types.ts';
-import { claudeEfforts, piEfforts, readPicks, sameModel } from './harness-options.ts';
+import { claudeEfforts, piEfforts, providerLabel, readPicks, sameModel } from './harness-options.ts';
 import type { Catalog, ModelRef, Picks } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
 import { isPermissionProfile } from './permissions.ts';
@@ -13,7 +13,6 @@ import type { Harness, SessionInitialOptions } from './store.ts';
 const harnesses = ['pi', 'claude'] as const;
 const fileName = 'session-defaults.json';
 const nativeChoice = { value: '', label: '沿用原生默认值' };
-const managedPiProvider = /^polyforge-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const effortLabels: Readonly<Record<string, string>> = {
   off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
 };
@@ -33,7 +32,7 @@ function load(path: string): SavedDefaults {
   try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new HttpError(503, '无法读取工作站的会话默认值。');
+    throw new HttpError(503, '无法读取主机的会话默认值。');
   }
   try {
     const stat = fstatSync(fd);
@@ -52,7 +51,7 @@ function load(path: string): SavedDefaults {
     }
     return saved;
   } catch {
-    throw new HttpError(503, '无法读取工作站的会话默认值。');
+    throw new HttpError(503, '无法读取主机的会话默认值。');
   } finally { closeSync(fd); }
 }
 
@@ -76,7 +75,7 @@ function save(state: string, path: string, data: SavedDefaults): void {
     if (created) {
       try { rmSync(temp, { force: true }); } catch { /* preserve the write failure */ }
     }
-    throw new HttpError(503, '无法保存工作站的会话默认值。');
+    throw new HttpError(503, '无法保存主机的会话默认值。');
   }
 }
 
@@ -90,7 +89,7 @@ function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
 }
 
 function unsupportedEffort() {
-  return new HttpError(409, '工作站未报告当前模型支持此 Effort。');
+  return new HttpError(409, '主机未报告当前模型支持此 Effort。');
 }
 
 function validateRuntimeEfforts(adapters: Record<Harness, Adapter>): Record<Harness, Adapter> {
@@ -140,13 +139,12 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, pe
   const permission = defaults?.permissionProfile;
   const nativeModel = catalog?.models.find(row => sameModel(row, catalog.defaultModel));
   const modelLabel = ({ name, id, provider }: ModelRef & { name?: string }) => {
-    const suffix = harness === 'pi' && provider && managedPiProvider.test(provider)
-      ? piGatewayNames.get(provider) || '第三方网关' : provider;
+    const suffix = (harness === 'pi' ? providerLabel(provider, piGatewayNames) : undefined) ?? provider;
     return `${name ?? id}${suffix ? ` · ${suffix}` : ''}`;
   };
   const models = new Map((catalog?.models ?? []).map(row => [modelValue(row), { value: modelValue(row), label: modelLabel(row) }]));
   const model = selected ? modelValue(selected) : '';
-  if (selected && !models.has(model)) models.set(model, { value: model, label: `${modelLabel(selected)}（已保存，目录当前未报告）` });
+  if (selected && !models.has(model)) models.set(model, { value: model, label: `${modelLabel(selected)}（已保存，目录未报告）` });
   const modelOptions = models.size ? [
     { ...nativeChoice, label: nativeModel ? `沿用原生默认值 · ${modelLabel(nativeModel)}` : nativeChoice.label }, ...models.values(),
   ] : [];
@@ -164,12 +162,13 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, pe
   if (permissionOptions.length) permissionOptions.unshift(nativeChoice);
   return {
     harness, model, modelOptions, effort: effort ?? '', effortOptions, permission: permission ?? '', permissionOptions,
-    effortDescription: staleEffort ? '当前模型未确认支持已保存的 Effort，请更改或清除该设置。'
-      : efforts.length ? '保存值仅作为新会话的请求。实际生效档位以会话运行时为准。'
-      : !catalog ? '当前无法读取模型目录。' : !selected && !nativeModel ? '目录未报告原生默认模型，请选择一个支持 Effort 的模型。'
+    effortDescription: staleEffort ? '当前模型可能不支持已保存的 Effort，请更改或清除。'
+      : efforts.length ? '仅作为新会话的请求，以运行时实际生效为准。'
+      // Claude Code's catalog names no default model: with 沿用原生默认值 nothing says which levels the session gets.
+      : !catalog ? '无法读取模型目录。' : !selected && !nativeModel ? '默认模型为「沿用原生默认值」时无法确定可选档位；在上方选定一个模型后即可设置。'
       : '目录未报告当前模型的可用 Effort。',
-    permissionDescription: permissions.length ? '保存值作为新会话的权限请求。实际生效档位以运行时报告为准。'
-      : permissionReason ?? '当前适配器未报告可用的权限档。',
+    permissionDescription: permissions.length ? '仅作为新会话的请求，以运行时实际生效为准。'
+      : permissionReason ?? '运行时未报告可选的权限档。',
   };
 }
 
@@ -178,7 +177,7 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
   let permissionProfile = before?.permissionProfile;
   if (field === 'model') {
     const model = value ? catalog?.models.find(row => modelValue(row) === value) : undefined;
-    if (value && !model) throw new HttpError(409, '工作站目录未报告此模型。');
+    if (value && !model) throw new HttpError(409, '主机的模型目录未报告此模型。');
     if (model) requested.model = { id: model.id, ...(model.provider ? { provider: model.provider } : {}) };
     else delete requested.model;
     if (requested.effort && !supportedEfforts(harness, catalog, requested.model).includes(requested.effort)) delete requested.effort;
@@ -188,7 +187,7 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
     else delete requested.effort;
   } else {
     if (value && (!isPermissionProfile(value) || !permissions.includes(value))) {
-      throw new HttpError(409, permissionReason ?? '当前适配器未报告此权限档。');
+      throw new HttpError(409, permissionReason ?? '运行时未报告此权限档。');
     }
     permissionProfile = isPermissionProfile(value) ? value : undefined;
   }

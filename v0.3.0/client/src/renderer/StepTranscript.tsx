@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { TranscriptEntry, TranscriptPage, TranscriptRead } from '../shared/jobs-wire.ts';
-import { Button } from './ui/index.ts';
+import { Button, ErrorDetail } from './ui/index.ts';
 import './step-transcript.css';
 
 /** Polling interval while a selected dispatch is still running. */
@@ -61,8 +61,10 @@ function Entry({ entry }: { entry: TranscriptEntry }) {
     return <li className="step-transcript-entry" data-kind={kind}>
       <details>
         <summary><span>{label}</span>{tool && <strong>{tool}</strong>}{entry.isError && <em>出错</em>}<When at={entry.at} /></summary>
-        {kind === 'thinking' ? <p>{body}</p> : <pre>{body || '（空）'}</pre>}
-        <Cut entry={entry} />
+        <div className="step-transcript-detail">
+          {kind === 'thinking' ? <p>{body}</p> : <pre>{body || '（空）'}</pre>}
+          <Cut entry={entry} />
+        </div>
       </details>
     </li>;
   }
@@ -76,6 +78,34 @@ function Entry({ entry }: { entry: TranscriptEntry }) {
     <p>{text}</p>
     <Cut entry={entry} />
   </li>;
+}
+
+/** A tool call with its result, when read, as one folded row (design step-agent-preview.js 「工具 name 已返回」). */
+function ToolEntry({ call, result }: { call: TranscriptEntry; result?: TranscriptEntry }) {
+  return <li className="step-transcript-entry" data-kind="tool">
+    <details>
+      <summary><span>工具</span>{call.tool && <strong>{call.tool}</strong>}
+        {result?.isError ? <em>出错</em> : <small>{result ? '已返回' : '等待结果'}</small>}<When at={call.at} /></summary>
+      <div className="step-transcript-detail">
+        <small>输入</small><pre>{pretty(call.input ?? '') || '（空）'}</pre><Cut entry={call} />
+        {result && <><small>结果</small><pre>{result.text || '（空）'}</pre><Cut entry={result} /></>}
+      </div>
+    </details>
+  </li>;
+}
+
+/** The timeline's rows: a call and its result share a row; a result whose call is not loaded keeps its own. */
+function timeline(entries: TranscriptEntry[]) {
+  const id = (entry: TranscriptEntry) => entry.toolCallId === undefined ? undefined : `${entry.spawn}:${entry.toolCallId}`;
+  const calls = new Set(entries.flatMap(entry => entry.kind === 'tool_call' ? [id(entry)] : []).filter(Boolean));
+  const results = new Map(entries.flatMap(entry => entry.kind === 'tool_result' && id(entry) ? [[id(entry)!, entry] as const] : []));
+  return entries.flatMap(entry => {
+    const key = `${entry.spawn}:${entry.seq}`;
+    const call = id(entry);
+    if (entry.kind === 'tool_result' && call && calls.has(call)) return [];
+    if (entry.kind === 'tool_call' && call) return [<ToolEntry key={key} call={entry} result={results.get(call)} />];
+    return [<Entry key={key} entry={entry} />];
+  });
 }
 
 /** The step's dispatch choices: its rounds, then each dispatch without a recorded round by its spawn. */
@@ -191,7 +221,7 @@ export function StepTranscript({ source, step, startable = false }: { source: Tr
   const choices = choicesOf(page, step);
   const selected = pick ?? selectedOf(page);
   const live = running(page);
-  return <section className="step-transcript" aria-labelledby={`${id}-title`}>
+  return <section className="step-transcript" aria-labelledby={`${id}-title`} data-live={live || undefined}>
     <header>
       <span id={`${id}-title`}>Agent 对话</span>
       {choices.length > 1 && <select aria-label="轮次" value={selected ? pickKey(selected) : ''}
@@ -203,12 +233,12 @@ export function StepTranscript({ source, step, startable = false }: { source: Tr
     </header>
     {unavailable !== undefined ? <p className="step-transcript-note" role="status">{unavailable}</p> : <>
       {entries.length > 0 && <ol className="step-transcript-list" aria-label="对话记录">
-        {entries.map(entry => <Entry key={`${entry.spawn}:${entry.seq}`} entry={entry} />)}
+        {timeline(entries)}
       </ol>}
-      {error ? <div className="step-transcript-note"><p role="alert">无法读取步骤对话：{error}</p>
+      {error ? <div className="step-transcript-note"><ErrorDetail detail={error}>无法读取步骤对话。</ErrorDetail>
         <Button size="small" disabled={loading} onClick={() => next.current()}>重试</Button></div>
         : !page ? <p className="step-transcript-note" role="status">正在读取步骤对话…</p>
-          : !entries.length ? <p className="step-transcript-note">{page.dispatches.length ? '此步骤暂无对话记录。' : '此工单暂无步骤记录。'}</p>
+          : !entries.length ? <p className="step-transcript-note">{page.dispatches.length ? '暂无对话记录' : '暂无步骤记录'}</p>
             : null}
       {page?.more && !error && <Button size="small" className="step-transcript-more" disabled={loading}
         onClick={() => next.current()}>{loading ? '正在加载…' : '加载更多'}</Button>}

@@ -209,7 +209,7 @@ test('a file pasted while another is still uploading is reported, not dropped si
   await paste('first.txt');
   await expect(page.getByText('正在添加附件…', { exact: true })).toBeVisible();
   await paste('second.txt');
-  await expect(page.getByRole('alert')).toHaveText('正在添加附件，这次的文件未加入。请等当前附件完成后再添加。');
+  await expect(page.getByRole('alert')).toHaveText('正在添加附件，文件未加入，请稍后再添加。');
   release();
   const pending = page.getByRole('list', { name: '待发送附件' });
   await expect(pending.getByRole('listitem')).toHaveCount(1);
@@ -236,7 +236,7 @@ test('with no model available the composer says so before any menu opens and blo
   const managed = page.getByLabel('管理连接次数');
   const model = page.getByRole('button', { name: '选择模型', exact: true });
   const hint = page.locator('.session-composer-hint');
-  await expect(hint).toContainText('当前 Agent 暂无可用模型。');
+  await expect(hint).toContainText('暂无可用模型。');
   await expect(model).toHaveText('暂无可用模型');
   const draft = page.getByRole('textbox', { name: '消息' });
   await draft.fill('没有模型时不发送');
@@ -248,7 +248,7 @@ test('with no model available the composer says so before any menu opens and blo
   await expect(managed).toHaveText('1');
   await model.click();
   const menu = page.locator('.session-option-menu');
-  await expect(menu).toContainText('当前 Agent 暂无可用模型。');
+  await expect(menu).toContainText('暂无可用模型。');
   await menu.getByRole('button', { name: '管理连接', exact: true }).click();
   await expect(managed).toHaveText('2');
   await expect(menu).toHaveCount(0);

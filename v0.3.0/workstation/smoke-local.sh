@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# Opt-in smoke for the local Docker engine: install a cached linux/amd64
-# workstation image with install-workstation.sh, then check login, HOME,
-# --mount binds, the Bundle check, repeat install and recreation.
+# Opt-in smoke for the local Docker engine: install a cached linux/amd64 host
+# image with install-workstation.sh, then check login, HOME, the two host
+# directories (owners, content in both directions, PF_STATION_WORKSPACE_HOST),
+# the Unix sockets on the bound data directory, the Bundle check, a repeat install and
+# the recreation of the container with its data kept.
+#   --https        HTTPS front on workstation.localhost
+#   --http-remote  HTTP on a host name that is not loopback (published on
+#                  127.0.0.1 with --bind); needs a station that accepts HTTP
+#                  on any address
+# SMOKE_PORT sets the host port (default: a free one; 80 checks an HTTP origin without a port).
 set -euo pipefail
 umask 077
-scheme=http
+scheme=http mode=loopback
 case ${1:-} in
-  --https) scheme=https; shift ;;
+  --https) scheme=https mode=https; shift ;;
+  --http-remote) mode=remote; shift ;;
 esac
-[[ $# == 1 ]] || { printf 'Usage: %s [--https] REPO:TAG|REPO@sha256:DIGEST\n' "$0" >&2; exit 1; }
+[[ $# == 1 ]] || { printf 'Usage: %s [--https | --http-remote] REPO:TAG|REPO@sha256:DIGEST\n' "$0" >&2; exit 1; }
 image_ref=$1
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 unset DOCKER_CONTEXT
@@ -17,13 +25,13 @@ fail() { printf 'Smoke: %s\n' "$1" >&2; exit 1; }
 identity=$("${engine[@]}" image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image_ref") ||
   fail "cannot inspect $image_ref locally (offline smoke)"
 read -r expected_image platform <<< "$identity"
-[[ $expected_image =~ ^sha256:[a-f0-9]{64}$ && $platform == linux/amd64 ]] || fail 'workstation image must be Linux amd64'
-printf 'Workstation image (offline) ref=%s id=%s\n' "$image_ref" "$expected_image"
+[[ $expected_image =~ ^sha256:[a-f0-9]{64}$ && $platform == linux/amd64 ]] || fail 'host image must be Linux amd64'
+printf 'Host image (offline) ref=%s id=%s\n' "$image_ref" "$expected_image"
 tmp=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
 work=$(mktemp -d -- "$tmp/pf-station-smoke.XXXXXXXX")
+# Both host directories carry spaces, quotes and Compose interpolation syntax.
 data="$work/install data"
-ro="$work/reference 'docs' \$example"
-rw=$work/projects
+ws="$work/work 'space' \$HOME"
 hash=$(printf '%s' "$data" | sha256sum)
 project=pf-station-${hash:0:24}
 cleanup() {
@@ -37,7 +45,12 @@ cleanup() {
   while IFS= read -r item; do
     [[ -z $item ]] || "${engine[@]}" volume rm "$item" >/dev/null || failed=1
   done < <("${engine[@]}" volume ls -q --filter "label=com.docker.compose.project=$project")
-  rm -rf -- "$work" || failed=1
+  # Both directories belong to uid 1000: a user other than root or 1000 removes them as root in the image.
+  if ! rm -rf -- "$work" 2>/dev/null; then
+    "${engine[@]}" run --rm --pull=never --network none --user 0:0 --entrypoint rm -v "$work:/smoke" "$expected_image" \
+      -rf /smoke/install\ data "/smoke/work 'space' \$HOME" >/dev/null || failed=1
+    rm -rf -- "$work" || failed=1
+  fi
   return "$failed"
 }
 finish() {
@@ -51,29 +64,19 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir "$ro" "$rw"
-printf 'reference fixture\n' > "$ro/reference"
-# A read-only source only has to be readable by uid 1000.
-chmod 0755 "$ro"
-chmod 0644 "$ro/reference"
-# The container user node (uid 1000) must own a writable --mount source.
-mounts=(--mount "$ro:/workspace/reference:ro")
-if [[ $(id -u) == 0 ]]; then chown 1000:1000 "$rw"; fi
-if [[ $(stat -c %u "$rw") == 1000 ]]; then
-  mounts+=(--mount "$rw:/workspace/projects:rw")
-else
-  rw=''
-  printf 'Smoke: no uid 1000 directory available; skipping the rw --mount check\n'
-fi
-port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+port=${SMOKE_PORT:-$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}
 # shellcheck disable=SC2016 # Verify a literal Compose-like reference survives Docker transport.
 key='workstation-local-smoke-${LITERAL}:$ fixture'
-ws_host=127.0.0.1
-if [[ $scheme == https ]]; then ws_host=workstation.localhost; fi
-origin=$scheme://$ws_host:$port
+ws_host=127.0.0.1 extra=()
+case $mode in
+  https) ws_host=workstation.localhost ;;
+  remote) ws_host=station.example.test extra=(--bind 127.0.0.1) ;;
+esac
+origin=$scheme://$ws_host
+if [[ $scheme == http && $port != 80 || $scheme == https && $port != 443 ]]; then origin+=":$port"; fi
 install() {
   printf '%s\n' "$key" | "$here/install-workstation.sh" --scheme "$scheme" --host "$ws_host" --port "$port" \
-    --data-dir "$data" "${mounts[@]}" --offline --image "$image_ref" --key-stdin
+    --data-dir "$data" --workspace-dir "$ws" "${extra[@]}" --offline --image "$image_ref" --key-stdin
 }
 container() {
   "${engine[@]}" ps -q --no-trunc --filter "label=com.docker.compose.project=$project" \
@@ -87,7 +90,8 @@ check_image() {
   printf '%s station container=%s image_id=%s\n' "$phase" "$id" "$actual"
 }
 request=(curl -q --noproxy '*' --max-time 5 -sS)
-if [[ $scheme == https ]]; then request+=(--resolve "$ws_host:$port:127.0.0.1" --cacert "$work/ca.crt"); fi
+if [[ $mode != loopback ]]; then request+=(--resolve "$ws_host:$port:127.0.0.1"); fi
+if [[ $scheme == https ]]; then request+=(--cacert "$work/ca.crt"); fi
 status() { "${request[@]}" -o "$work/body" -D "$work/headers" -w '%{http_code}' "$@"; }
 verify_web() {
   local phase=$1 attempt
@@ -120,40 +124,57 @@ verify_web() {
   grep -q '"authenticated":true' "$work/body" || fail "$phase: session cookie body"
   printf 'PASS: %s %s /app/, login, cross-origin refusal and session at %s\n' "$phase" "$scheme" "$origin"
 }
+# verify_container PHASE ID: HOME, both binds and the sockets on the data directory.
+verify_container() {
+  # shellcheck disable=SC2016 # Expanded by the container shell.
+  "${engine[@]}" exec "$2" bash -ec '
+    test "$HOME" = /var/lib/polyforge/station/home
+    test "$(getent passwd node | cut -d: -f6)" = "$HOME"
+    test "$(stat -c %a "$HOME")" = 700
+    test "$PF_STATION_WORKSPACE_HOST" = "$1"
+    s=/var/lib/polyforge/station
+    for i in $(seq 50); do test -S "$s/components/control.sock" && break; sleep 0.2; done
+    test -S "$s/components/control.sock"
+    test -S "$s/polyforge-data/daemon.sock"
+    grep -q " /var/lib/polyforge/station " /proc/self/mountinfo
+    grep -q " /workspace " /proc/self/mountinfo
+  ' smoke "$ws" || fail "$1: HOME, binds, PF_STATION_WORKSPACE_HOST or sockets in the container"
+}
 
-install
+install > "$work/install.out"
+if ! grep -Fxq "Data directory: $data" "$work/install.out" || ! grep -Fxq "Workspace directory: $ws" "$work/install.out"; then
+  fail 'install did not report the two directories'
+fi
 id=$(container station)
 check_image initial "$id"
 verify_web initial
+verify_container initial "$id"
+[[ $(stat -c '%u %a' "$data/station") == '1000 700' && $(stat -c '%u %a' "$ws") == '1000 750' ]] ||
+  fail 'owners or modes of the two host directories'
 # shellcheck disable=SC2016 # Expanded by the container shell.
-"${engine[@]}" exec "$id" bash -ec '
-  test "$HOME" = /var/lib/polyforge/station/home
-  test "$(getent passwd node | cut -d: -f6)" = "$HOME"
-  test "$(stat -c %a "$HOME")" = 700
-  test -s /workspace/reference/reference
-  ! touch /workspace/reference/should-not-exist 2>/dev/null
-  touch "$HOME/smoke-home" /workspace/smoke-volume
-' || fail 'HOME, workspace volume or read-only --mount check in the container'
-if [[ -n $rw ]]; then
-  "${engine[@]}" exec "$id" touch /workspace/projects/write-test
-  [[ -f $rw/write-test ]] || fail 'rw --mount write did not reach the host'
+"${engine[@]}" exec "$id" bash -ec 'touch "$HOME/smoke-home" /workspace/smoke-workspace && mkdir /workspace/smoke-ws' ||
+  fail 'writes to HOME and /workspace'
+if ((EUID == 0)); then
+  [[ -f $data/station/home/smoke-home && -f $ws/smoke-workspace && -d $ws/smoke-ws ]] || fail 'container writes did not reach the host'
+  printf 'from the host\n' > "$ws/smoke-ws/host-file"
+  chown 1000:1000 "$ws/smoke-ws/host-file"
+  "${engine[@]}" exec "$id" grep -qx 'from the host' /workspace/smoke-ws/host-file || fail 'a host write did not reach the container'
 fi
-[[ ! -e $ro/should-not-exist ]] || fail 'ro --mount accepted a write'
-bundle=$("${engine[@]}" exec "$id" node /opt/polyforge/bootstrap/bundle.mjs check) || fail 'Bundle check failed'
+bundle=$("${engine[@]}" exec "$id" node /opt/polyforge/bootstrap/bundle.mjs check) || fail 'Bundle check (control socket) failed'
 python3 -c 'import json, sys; info = json.loads(sys.argv[1]); assert info["current"] and info["latest"], info' "$bundle" ||
   fail "unexpected Bundle check result: $bundle"
-printf 'PASS: HOME 0700 on the state volume, --mount binds, Bundle check %s\n' "$bundle"
-install
+printf 'PASS: HOME 0700, two host directories, sockets on the data directory, Bundle check %s\n' "$bundle"
+install > /dev/null
 [[ $(container station) == "$id" ]] || fail 'repeat install replaced the station container'
 "${engine[@]}" rm -fv "$(container station)" >/dev/null
 if [[ $scheme == https ]]; then "${engine[@]}" rm -fv "$(container caddy)" >/dev/null; fi
-install
+install > /dev/null
 new_id=$(container station)
 check_image recreated "$new_id"
 [[ $new_id != "$id" ]] || fail 'station container was not recreated'
+verify_container recreated "$new_id"
 # shellcheck disable=SC2016 # Expanded by the container shell.
-"${engine[@]}" exec "$new_id" bash -ec 'test -f "$HOME/smoke-home" && test -f /workspace/smoke-volume && test "$(stat -c %a "$HOME")" = 700' ||
-  fail 'state or workspace volume content lost after recreation'
-if [[ -n $rw ]]; then "${engine[@]}" exec "$new_id" test -f /workspace/projects/write-test; fi
+"${engine[@]}" exec "$new_id" bash -ec 'test -f "$HOME/smoke-home" && test -f /workspace/smoke-workspace && test -d /workspace/smoke-ws' ||
+  fail 'data or workspace content lost after recreation'
 verify_web recreated
-printf 'PASS: local %s install, repeat install without replacement, recreation and data retention\n' "$scheme"
+printf 'PASS: local %s install (%s), repeat install without replacement, recreation and data retention\n' "$scheme" "$mode"

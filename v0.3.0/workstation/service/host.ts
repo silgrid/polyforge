@@ -8,16 +8,26 @@ import type { Data } from './http.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
-import { contextUsage, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
+import { backgroundTask, contextUsage, subagentProjection, toolArgs, toolDiff, usageStats } from './tool-projection.ts';
+import type { BackgroundTask } from './tool-projection.ts';
 
-type RuntimeSlot = { starting?: Promise<Runtime>; runtime?: Runtime; retiring?: boolean };
-// `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row.
-type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean };
+// `resumeAt` and `cut` belong to a Claude 「从此处编辑」: the runtime starts with a truncating resume, and the history
+// projection is cut before row `cut` once Claude's own output shows it took the new turn; until then the prompt it echoed
+// is held (`echo`). `exited` is told when the runtime has exited.
+type RuntimeSlot = {
+  starting?: Promise<Runtime>; runtime?: Runtime; retiring?: boolean;
+  resumeAt?: string; cut?: string; echo?: Data; exited?: () => void;
+};
+// Events a runtime emits by itself around a prompt, before the native harness has answered anything.
+const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_error']);
+// `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row. `startedAt` is when
+// the call's first frame arrived (epoch ms).
+type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
 type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
 type Listener = (event: Data) => void;
 
-const claudePermissionScope = '按需确认由 Claude 原生规则判定。';
+const claudePermissionScope = '按需确认沿用 Claude 原生规则。';
 const queuePreviewItems = 20;
 const queuePreviewText = 200;
 
@@ -32,6 +42,8 @@ export class SessionHost {
   private closed = false;
   private readonly listeners = new Set<Listener>();
   private readonly dialogs = new Map<string, Dialog>();
+  // The runtime's background work still running, by task id. It lives no longer than the runtime that runs it.
+  private readonly background = new Map<string, BackgroundTask>();
 
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string) {
     this.store = store;
@@ -49,8 +61,9 @@ export class SessionHost {
     const running = this.turn !== undefined;
     const awaitingInput = [...this.dialogs.values()].some(dialog => this.dialogActive(dialog));
     // The lease carries the last usage, since an idle client does not open the event stream.
-    const { contextUsage } = this.session;
-    return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}) };
+    const { contextUsage, usageStats } = this.session;
+    return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}),
+      ...(usageStats ? { usageStats } : {}) };
   }
 
   /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
@@ -63,6 +76,11 @@ export class SessionHost {
     this.catalogRead = cached;
     void result.then(value => { cached.expiresAt = value ? Date.now() + 30_000 : 0; });
     return result;
+  }
+
+  /** Settings that shape the catalog (connections, models, defaults, Harness installs, logins) changed: read it again. */
+  forgetCatalog(): void {
+    this.catalogRead = undefined;
   }
 
   private optionsSnapshot() {
@@ -97,17 +115,17 @@ export class SessionHost {
     const active = this.slot?.retiring ? undefined : runtime?.permissionProfile?.();
     let reason: string;
     if (this.session.harness === 'pi' && !available.length) {
-      reason = unavailableReason ?? '当前 Pi 运行环境未通过项目边界的隔离检查。';
+      reason = unavailableReason ?? 'Pi 运行环境未通过隔离检查。';
     } else if (!available.length) {
-      reason = unavailableReason ?? '当前 Claude 适配器没有可验证的权限档位。';
+      reason = unavailableReason ?? 'Claude 暂无可用的权限档。';
     } else {
-      const state = requested && !available.includes(requested) ? '已请求的档位当前不可用。' : requested && requested !== active
-        ? runtime && !this.slot?.retiring ? '当前运行时未确认已请求的档位。' : '将在下次启动会话时应用。' : '';
+      const state = requested && !available.includes(requested) ? '已请求的权限档不可用。' : requested && requested !== active
+        ? runtime && !this.slot?.retiring ? '运行时未确认已请求的权限档。' : '下次启动会话时生效。' : '';
       const scope = this.session.harness === 'pi'
-        ? '项目文件由隔离进程处理。分档控制写入和单次确认。文件工具无法执行命令或联网，模型请求仍会发送到已配置端点。'
+        ? '文件经隔离进程处理，模型请求仍发往已配置端点。'
         : claudePermissionScope + (available.includes('workspace') || available.includes('read-only')
-          ? '项目内授权和只读仅使用隔离文件工具。模型请求仍会发送到已配置端点。'
-          : unavailableReason ?? '当前环境尚未验证项目内授权和只读的执行边界及原生会话历史恢复。');
+          ? '其余权限档只用隔离文件工具，模型请求仍发往已配置端点。'
+          : unavailableReason ?? '此环境尚未验证项目内授权和只读。');
       reason = state + scope;
     }
     return { requested, active, available, reason };
@@ -126,7 +144,7 @@ export class SessionHost {
     if (this.slot !== slot || this.session.requested !== picks || this.optionsSnapshot().locked || runtime?.permissionsBusy?.()) throw this.busy();
     const snapshot = this.permissionsSnapshot(capability);
     if (profile && !snapshot.available.includes(profile)) {
-      throw new HttpError(409, '此权限档位不可用。', { ...snapshot, accepted: false });
+      throw new HttpError(409, '此权限档不可用。', { ...snapshot, accepted: false });
     }
     if (!profile && !snapshot.requested) return snapshot;
     this.controlling = true;
@@ -139,7 +157,7 @@ export class SessionHost {
       }
       if (runtime && profile && snapshot.active !== profile) {
         if (!runtime.configurePermissions) {
-          throw new HttpError(409, '当前运行时无法修改权限档位。', { ...snapshot, accepted: false });
+          throw new HttpError(409, '运行时无法修改权限档。', { ...snapshot, accepted: false });
         }
         try {
           await runtime.configurePermissions(profile);
@@ -147,7 +165,7 @@ export class SessionHost {
             throw new Error('Permission profile is not active');
           }
         } catch {
-          throw new HttpError(502, '运行时未确认权限档位变更。', { ...this.permissionsSnapshot(capability), accepted: false });
+          throw new HttpError(502, '运行时未确认权限档变更。', { ...this.permissionsSnapshot(capability), accepted: false });
         }
         // The command was authorized before sending it. Record the acknowledged result.
       }
@@ -181,9 +199,9 @@ export class SessionHost {
       const model = catalogModel(catalog, change.model ?? old.model ?? observed?.model ?? catalog?.defaultModel);
       const selected = change.model && catalog?.models.find(row => sameModel(row, change.model));
       const efforts = observed?.efforts && (!old.model || sameModel(old.model, observed.model)) ? observed.efforts : model?.efforts;
-      if (change.model && !selected) throw new HttpError(409, '工作站目录未报告此模型。', { accepted: false });
+      if (change.model && !selected) throw new HttpError(409, '主机的模型目录未报告此模型。', { accepted: false });
       if (change.effort && !efforts?.includes(change.effort)) {
-        throw new HttpError(409, '工作站未报告当前模型支持此 Effort。', { accepted: false });
+        throw new HttpError(409, '主机未报告当前模型支持此 Effort。', { accepted: false });
       }
       const requested: Picks = { ...old, ...change };
       if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
@@ -198,9 +216,9 @@ export class SessionHost {
         }
       }
       if (runtime) {
-        if (!runtime.configure) throw new HttpError(409, '当前运行时未报告可修改的选项。', { accepted: false });
+        if (!runtime.configure) throw new HttpError(409, '运行时不支持修改选项。', { accepted: false });
         try { await runtime.configure(change); }
-        catch { throw new HttpError(502, '运行时未确认选项变更。请查看当前值。', { accepted: false }); }
+        catch { throw new HttpError(502, '运行时未确认选项变更，请查看当前值。', { accepted: false }); }
         // Admission was authorized before writing to the runtime. Save the result
         // even if the browser disconnects while the runtime acknowledges it.
       }
@@ -211,11 +229,21 @@ export class SessionHost {
 
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
-    const usage = this.session.contextUsage;
-    if (usage) listener({ type: 'context_usage', ...usage });
+    const { contextUsage: usage, usageStats: stats } = this.session;
+    if (usage || stats) listener({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
     const queue = this.turn?.queue;
     if (queue) listener(queue);
     for (const dialog of this.dialogs.values()) if (this.dialogActive(dialog)) listener(dialog.event);
+    // A watch that joins later still lists the running sub-agents of this turn and the background work: each sub-agent
+    // as its call's start and its latest snapshot.
+    for (const [toolCallId, call] of this.turn?.tools ?? []) {
+      const { agent, args } = call.saved;
+      if (agent?.status !== 'running') continue;
+      const identity = { toolCallId, toolName: call.toolName, toolKey: call.toolKey };
+      listener({ type: 'tool_execution_start', ...identity, ...(args ? { args } : {}), startedAt: call.startedAt });
+      listener({ type: 'subagent_update', ...identity, agent });
+    }
+    for (const task of this.background.values()) listener({ type: 'background_task', ...task });
     return () => this.listeners.delete(listener);
   }
 
@@ -228,13 +256,14 @@ export class SessionHost {
     await (slot.starting ?? this.start(slot, this.store.runtimeDir(this.session.id)));
   }
 
-  prompt(text: string, images: readonly ImageAttachment[] = []): void {
+  prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }): void {
     this.authorizeCommand();
     this.rejectDuringFork();
     const slot = this.slot ?? {};
     if (this.turn || this.dispatching || this.delivering || this.controlling || slot.retiring || slot.starting) {
       throw new HttpError(409, 'Session is busy.', { accepted: false });
     }
+    if (rewound) Object.assign(slot, rewound);
     const stateDir = this.store.runtimeDir(this.session.id);
     const wasInterrupted = this.session.inFlight;
     this.store.update(this.session, { inFlight: true });
@@ -242,6 +271,42 @@ export class SessionHost {
     this.turn = turn;
     this.dispatching = true;
     void this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
+  }
+
+  /**
+   * 「从此处编辑」: the prompt continues the session from before the user message of history row `rowId`. The runtime is
+   * stopped first, so the native transcript holds still while `rewind` moves its branch; a Claude rewind returns the
+   * entry its truncating resume keeps up to. Refused, changing nothing, while the session is held or background work runs.
+   */
+  async edit(text: string, images: readonly ImageAttachment[], rowId: string, rewind: () => Promise<{ resumeAt?: string }>,
+    verify: () => void): Promise<void> {
+    this.authorizeCommand();
+    this.rejectDuringFork();
+    const slot = this.slot;
+    if (this.turn || this.dispatching || this.delivering || this.controlling || slot?.retiring || slot?.starting ||
+        this.status().awaitingInput || slot?.runtime?.permissionsBusy?.()) throw this.busy();
+    this.controlling = true;
+    let resumeAt: string | undefined;
+    try {
+      if (slot?.runtime) await this.stop(slot);
+      verify();
+      this.authorizeCommand();
+      ({ resumeAt } = await rewind());
+    } finally { this.controlling = false; }
+    this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId });
+  }
+
+  /** Closes an idle runtime and waits until it has exited (it flushes its native transcript first). */
+  private async stop(slot: RuntimeSlot): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    slot.exited = resolve;
+    this.interrupt(slot, 'The session is continuing from an earlier message.');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new HttpError(502, 'The runtime did not stop.', { accepted: false })), 10_000);
+    });
+    try { await Promise.race([promise, timeout]); }
+    finally { clearTimeout(timer); }
   }
 
   async deliver(text: string, mode: 'steer' | 'followUp', images: readonly ImageAttachment[]): Promise<void> {
@@ -309,7 +374,7 @@ export class SessionHost {
     try {
       runtime = await this.adapter.start({
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
-        permissionProfile: this.session.permissionProfile,
+        permissionProfile: this.session.permissionProfile, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),
         onEvent: event => this.onEvent(slot, event),
         onExit: () => this.interrupt(slot, 'Runtime exited before the prompt completed.', true),
@@ -394,6 +459,7 @@ export class SessionHost {
     const slot = this.slot;
     this.slot = undefined;
     this.dialogs.clear();
+    this.background.clear();
     this.listeners.clear();
     if (slot?.runtime) this.closeRuntime(slot.runtime);
   }
@@ -403,6 +469,20 @@ export class SessionHost {
     if (this.forkLock && ['agent_start', 'message_end', 'extension_ui_request', 'tool_execution_start',
       'tool_execution_update', 'tool_execution_end', 'subagent_update'].includes(event.type)) this.forkLock.changed = true;
     try {
+      if (slot.cut !== undefined) {
+        if (event.type === 'message_end' && record(event.message)?.role === 'user' && !slot.echo) {
+          slot.echo = event;
+          this.publish(event);
+          return;
+        }
+        if (!ownEvents.has(event.type)) {
+          // Claude answered the truncating resume: the native branch moved, and the projection follows it.
+          if (!this.store.truncateHistory(this.session.id, slot.cut)) this.store.update(this.session, { firstMessage: undefined });
+          const echo = slot.echo;
+          slot.cut = slot.echo = undefined;
+          if (echo) this.recordMessage(echo.message);
+        }
+      }
       switch (event.type) {
         case 'connected': return;
         case 'agent_start':
@@ -439,10 +519,14 @@ export class SessionHost {
           return;
         }
         case 'context_usage': {
+          // Each report replaces the last one whole: usage and statistics are one snapshot.
           const usage = contextUsage(event);
-          if (!usage) return;
-          if (JSON.stringify(usage) !== JSON.stringify(this.session.contextUsage)) this.store.update(this.session, { contextUsage: usage });
-          this.publish({ type: 'context_usage', ...usage });
+          const stats = usageStats(event.stats);
+          if (!usage && !stats) return;
+          if (JSON.stringify([usage, stats]) !== JSON.stringify([this.session.contextUsage, this.session.usageStats])) {
+            this.store.update(this.session, { contextUsage: usage, usageStats: stats });
+          }
+          this.publish({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
           return;
         }
         case 'tool_execution_start':
@@ -453,16 +537,12 @@ export class SessionHost {
         case 'subagent_update':
           this.subagentEvent(event);
           return;
-        case 'message_end': {
-          this.store.append(this.session.id, event.message);
-          const message = record(event.message);
-          if (!this.session.firstMessage && message?.role === 'user') {
-            const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
-            const text = blocks.map(block => record(block)).find(block => block?.type === 'text' && typeof block.text === 'string')?.text;
-            if (typeof text === 'string' && text.trim()) this.store.update(this.session, { firstMessage: text.trim().slice(0, 160) });
-          }
+        case 'background_task':
+          this.backgroundEvent(event);
+          return;
+        case 'message_end':
+          this.recordMessage(event.message);
           break;
-        }
         case 'agent_settled':
         case 'prompt_done':
           if (this.turn?.started) this.finish();
@@ -471,6 +551,16 @@ export class SessionHost {
       this.publish(event);
     } catch {
       this.interrupt(slot, 'Session could not record runtime output.');
+    }
+  }
+
+  private recordMessage(input: unknown): void {
+    this.store.append(this.session.id, input);
+    const message = record(input);
+    if (!this.session.firstMessage && message?.role === 'user') {
+      const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
+      const text = blocks.map(block => record(block)).find(block => block?.type === 'text' && typeof block.text === 'string')?.text;
+      if (typeof text === 'string' && text.trim()) this.store.update(this.session, { firstMessage: text.trim().slice(0, 160) });
     }
   }
 
@@ -484,11 +574,12 @@ export class SessionHost {
     const existing = turn.tools.get(toolCallId);
     if (existing && (existing.ended || existing.toolName !== toolName || event.type === 'tool_execution_start')) return;
     const toolKey = existing?.toolKey ?? randomUUID();
+    const startedAt = existing?.startedAt ?? Date.now();
     // Arguments come from the first frame of a call, normally its start.
     const { args, agent } = existing?.saved ?? { args: toolArgs(event.args), agent: undefined };
     const tool: ToolProjection = { type: 'tool', toolKey, toolName, ...(args ? { args } : {}), ...(agent ? { agent } : {}) };
     const ended = event.type === 'tool_execution_end';
-    const published: Data = { ...event, toolKey, args };
+    const published: Data = { ...event, toolKey, args, ...(event.type === 'tool_execution_start' ? { startedAt } : {}) };
     delete published.diff;
     let saved = existing?.saved ?? tool;
     if (ended) {
@@ -501,14 +592,16 @@ export class SessionHost {
     } else if (!existing) {
       this.store.appendTool(this.session.id, tool);
     }
-    turn.tools.set(toolCallId, { toolKey, toolName, ended, saved, agentSaved: ended && agent !== undefined && agent.status !== 'running' });
+    turn.tools.set(toolCallId, { toolKey, toolName, ended, saved, agentSaved: ended && agent !== undefined && agent.status !== 'running', startedAt });
     this.publish(published);
   }
 
   private subagentEvent(event: Data): void {
     const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) : undefined;
-    const agent = subagentProjection(event.agent);
-    if (!this.turn?.started || !call || call.toolName !== event.toolName || !agent) return;
+    const reported = subagentProjection(event.agent);
+    if (!this.turn?.started || !call || call.toolName !== event.toolName || !reported) return;
+    // A sub-agent started with its call unless the runtime knows better.
+    const agent = { ...reported, startedAt: reported.startedAt ?? call.startedAt };
     call.saved = { ...call.saved, agent };
     // A running call saves its sub-agent with its end row. A finished call records only the final state.
     if (call.ended && !call.agentSaved && agent.status !== 'running') {
@@ -516,6 +609,25 @@ export class SessionHost {
       call.agentSaved = true;
     }
     this.publish({ type: 'subagent_update', toolCallId: event.toolCallId, toolName: call.toolName, toolKey: call.toolKey, agent });
+  }
+
+  /**
+   * Background work outside a call's own frames. The runtime names the call that started it by `toolCallId`, which
+   * becomes that call's `toolKey`; a task that ends leaves the table.
+   */
+  private backgroundEvent(event: Data): void {
+    const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) : undefined;
+    const task = backgroundTask({ ...event, toolKey: event.toolKey ?? call?.toolKey });
+    if (!task) return;
+    if (task.status === 'running') this.background.set(task.taskId, { ...task, startedAt: task.startedAt ?? Date.now() });
+    else if (!this.background.delete(task.taskId)) return;
+    this.publish({ type: 'background_task', ...(this.background.get(task.taskId) ?? task) });
+  }
+
+  /** The runtime is gone, and its background work with it. */
+  private endBackground(): void {
+    for (const task of this.background.values()) this.publish({ type: 'background_task', ...task, status: 'stopped' });
+    this.background.clear();
   }
 
   private finish(inFlight = false): void {
@@ -528,11 +640,14 @@ export class SessionHost {
     if (this.slot !== slot) return;
     if (this.forkLock) this.forkLock.changed = true;
     const retiring = !exited && !slot.retiring && slot.runtime;
-    if (exited) this.slot = undefined;
-    else slot.retiring = true;
+    if (exited) {
+      this.slot = undefined;
+      slot.exited?.();
+    } else slot.retiring = true;
     const running = this.turn !== undefined;
     this.turn = undefined;
     for (const id of this.dialogs.keys()) this.closeDialog(id);
+    this.endBackground();
     if (retiring) this.closeRuntime(retiring);
     if (running) {
       this.publish({ type: 'prompt_error', errorMessage: message });

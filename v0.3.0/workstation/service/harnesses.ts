@@ -14,14 +14,22 @@ import type { Harness } from './store.ts';
 // `~/.claude`. Settings → install/update checks and upgrades this one installation in place. Any other command at
 // `~/.local/bin/<id>` (Claude's official installer links it to `~/.local/share/claude/versions/<v>`) belongs to
 // whoever installed it: the workstation reports its version and never replaces it.
+// Initialize and update both install the newest supported release npm has; there is no pinned install version.
 const ids = ['pi', 'claude'] as const;
-export const harnessVersions = { pi: '1.4.0', claude: '2.1.326' } as const;
+const labels = { pi: 'Pi', claude: 'Claude Code' } as const;
+/**
+ * The oldest supported release of each harness, within its major version (Pi 1.x, Claude Code 2.x): the adapters
+ * are tested from Pi 1.4.0 on, and Claude Code 2.1.326 is the first that answers `get_context_usage`.
+ */
+export const minimumHarnessVersions = { pi: '1.4.0', claude: '2.1.326' } as const;
 const fixedPath = '/usr/local/bin:/usr/bin:/bin';
 const registry = 'https://registry.npmjs.org/';
 const run = promisify(execFile);
 const unavailable = 'Harness executable did not report a supported version.';
-const installFailed = 'Harness installation failed. Retry initialization.';
-const checkFailed = 'Could not check npm for a supported harness version. Retry the update.';
+const installFailed = '安装失败，请重试。';
+const checkFailed = (id: Harness) =>
+  `无法从 npm 查询 ${labels[id]} 的最新受支持版本（不低于 ${minimumHarnessVersions[id]}），请检查主机网络后重试。`;
+const tooOld = (id: Harness, version: string) => `已安装的 ${labels[id]} ${version} 低于最低支持版本 ${minimumHarnessVersions[id]}。`;
 const updateFailed = 'Harness update failed. Check the installed version and retry.';
 
 type Package = { name: string; binary: string };
@@ -42,7 +50,7 @@ function linkTarget(pkg: Package): string {
 }
 
 function foreignInstall(id: Harness): string {
-  return `~/.local/bin/${id} 不是工作站安装的，工作站不会替换它。请按它原来的安装方式更新；移走它后工作站才能安装。`;
+  return `~/.local/bin/${id} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
 }
 
 export type HarnessExecutable = (id: Harness) => string | undefined;
@@ -53,9 +61,14 @@ type Row = { id: Harness; state: 'missing' | 'installing' | 'ready' | 'failed'; 
 type Installer = (spec: string, prefix: string, scratch: string, signal: AbortSignal) => Promise<void>;
 type UpdateBlock = () => string | undefined;
 
-function supportedVersion(id: Harness, version: unknown): version is string {
+/** A stable release of the harness's major version (Pi 1.x, Claude Code 2.x). */
+function releaseVersion(id: Harness, version: unknown): version is string {
   return typeof version === 'string' && /^(1|2)\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/.test(version) &&
     version.startsWith(id === 'pi' ? '1.' : '2.');
+}
+
+function supportedVersion(id: Harness, version: unknown): version is string {
+  return releaseVersion(id, version) && compareVersions(version, minimumHarnessVersions[id]) >= 0;
 }
 
 function compareVersions(a: string, b: string): number {
@@ -65,8 +78,9 @@ function compareVersions(a: string, b: string): number {
 }
 
 async function latestVersion(id: Harness, pkg: Package, signal: AbortSignal, request: typeof fetch): Promise<string | undefined> {
+  // Node's fetch keeps no HTTP cache, so every lookup reaches the registry (Node's RequestInit has no `cache` field).
   const response = await request(new URL(encodeURIComponent(pkg.name), registry), {
-    headers: { accept: 'application/vnd.npm.install-v1+json' }, redirect: 'error', cache: 'no-store',
+    headers: { accept: 'application/vnd.npm.install-v1+json' }, redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
   });
   if (!response.ok || !response.body) {
@@ -153,7 +167,8 @@ async function probe(id: Harness, bin: string, home: string, signal?: AbortSigna
     cwd: '/', env: cleanEnv(home), signal, timeout: 5000, maxBuffer: 4096, killSignal: 'SIGKILL',
   }).catch(() => undefined);
   const version = /^(\d+\.\d+\.\d+)(?: \(Claude Code\))?$/.exec(reply?.stdout.trim() ?? '')?.[1];
-  return supportedVersion(id, version) ? version : undefined;
+  // A release older than the minimum is reported as such; anything else is no harness.
+  return releaseVersion(id, version) ? version : undefined;
 }
 
 export function createHarnesses({ workspace }: { workspace: string },
@@ -164,6 +179,7 @@ export function createHarnesses({ workspace }: { workspace: string },
   const failures = new Map<Harness, string>();
   const updates = new Map<Harness, UpdateResult>();
   const abort = new AbortController();
+  const settled = new Set<() => void>();
   const command = (id: Harness) => join(prefix, 'bin', id);
   // Session tools write inside the workspace; the harness they run must live outside it.
   const separate = () => isAbsolute(home) && !contains(workspace, prefix) && !contains(prefix, workspace);
@@ -198,12 +214,10 @@ export function createHarnesses({ workspace }: { workspace: string },
 
   async function detected(id: Harness): Promise<Row> {
     const bin = executable(id);
-    if (bin) {
-      const version = await inspect(id, bin);
-      if (version) return { id, state: 'ready', version };
-    }
+    const version = bin ? await inspect(id, bin) : undefined;
+    if (supportedVersion(id, version)) return { id, state: 'ready', version };
     const present = bin || overrideOf(id) || lstatSync(command(id), { throwIfNoEntry: false });
-    const error = failures.get(id) ?? (present ? unavailable : undefined);
+    const error = failures.get(id) ?? (version ? tooOld(id, version) : present ? unavailable : undefined);
     return error ? { id, state: 'failed', error } : { id, state: 'missing' };
   }
 
@@ -265,17 +279,31 @@ export function createHarnesses({ workspace }: { workspace: string },
     if (foreign(id)) return foreignInstall(id);
   }
 
+  /** The newest supported release on npm, which both the first install and an update take; undefined when npm cannot tell. */
+  function newestVersion(id: Harness, pkg: Package) {
+    return latestVersion(id, pkg, abort.signal, request).catch(() => undefined);
+  }
+
   async function performInstall(id: Harness) {
     const pkg = packageFor(id);
     if (!pkg) {
-      failures.set(id, 'Harness installation is unavailable on this platform.');
+      failures.set(id, `此平台不支持安装 ${labels[id]}。`);
       return;
     }
-    await installVersion(id, pkg, harnessVersions[id]).catch(() => failures.set(id, installFailed));
+    // No fallback: without an answer from npm nothing is installed.
+    const version = await newestVersion(id, pkg);
+    if (!version) {
+      failures.set(id, checkFailed(id));
+      return;
+    }
+    await installVersion(id, pkg, version).catch(() => failures.set(id, installFailed));
   }
 
   function startJob(id: Harness, task: Promise<void>, previousVersion?: string) {
-    jobs.set(id, { pending: task.finally(() => jobs.delete(id)), previousVersion });
+    jobs.set(id, { pending: task.finally(() => {
+      jobs.delete(id);
+      for (const listener of settled) listener();
+    }), previousVersion });
   }
 
   async function initialize(id: Harness, authorize: () => void): Promise<void> {
@@ -298,8 +326,8 @@ export function createHarnesses({ workspace }: { workspace: string },
   }
 
   async function performUpdate(id: Harness, pkg: Package, previousVersion: string, checkSessions: UpdateBlock) {
-    const version = await latestVersion(id, pkg, abort.signal, request).catch(() => undefined);
-    if (!version) return failUpdate(id, checkFailed);
+    const version = await newestVersion(id, pkg);
+    if (!version) return failUpdate(id, checkFailed(id));
     if (compareVersions(version, previousVersion) <= 0) {
       updates.set(id, { updateStatus: 'up-to-date' });
       return;
@@ -334,5 +362,7 @@ export function createHarnesses({ workspace }: { workspace: string },
     const pendingJobs = [...jobs.values()].map(job => job.pending);
     await Promise.allSettled([...pendingJobs, ...probes.values()]);
   }
-  return { executable, revision, initialize, update, snapshot, close, get busy() { return jobs.size > 0; } };
+  /** `listener` runs when an install or update has ended, whatever its outcome. */
+  const onSettled = (listener: () => void) => { settled.add(listener); };
+  return { executable, revision, initialize, update, snapshot, close, onSettled, get busy() { return jobs.size > 0; } };
 }

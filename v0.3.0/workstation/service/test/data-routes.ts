@@ -32,7 +32,7 @@ export async function serveRoute(t: TestContext, handler: RouteHandler) {
     const token = session;
     const url = new URL(req.url ?? '/', 'https://station.test');
     const verify = () => {
-      if (revoked.has(token)) throw new HttpError(401, '工作站登录已失效，请重新登录。', { accepted: false });
+      if (revoked.has(token)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false });
     };
     void handler(req, res, url, { token, verify }).then(answered => {
       if (!answered) json(res, 404, { error: 'Not found.' });

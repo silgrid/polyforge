@@ -2,7 +2,8 @@ import { record } from './wire.ts';
 
 export type ModelRef = { id: string; provider?: string };
 export type HarnessPicks = { model?: ModelRef; effort?: string };
-export type CatalogModel = ModelRef & { name: string; resolvedModel?: string; efforts?: string[] };
+/** providerName: what a managed connection's provider key (polyforge-<uuid>) reads as, its name in 设置. */
+export type CatalogModel = ModelRef & { name: string; providerName?: string; resolvedModel?: string; efforts?: string[] };
 export type HarnessOptions = {
   requested: HarnessPicks;
   runtime: HarnessPicks & { efforts?: string[] };
@@ -36,7 +37,7 @@ export function harnessChange(value: unknown): HarnessPicks | undefined {
 export function parseHarnessOptions(value: unknown): HarnessOptions {
   const row = record(value);
   if (typeof row.locked !== 'boolean' || !row.requested || !row.runtime) {
-    throw new Error('工作站未报告会话的模型与 Effort。');
+    throw new Error('主机未报告会话的模型与 Effort。');
   }
   const requested = record(row.requested);
   const runtime = record(row.runtime);
@@ -51,7 +52,8 @@ export function parseHarnessOptions(value: unknown): HarnessOptions {
     models: catalog.models.flatMap(value => {
       const row = record(value);
       const ref = modelRef(row);
-      return ref ? [{ ...ref, name: text(row.name) ?? ref.id, resolvedModel: text(row.resolvedModel), efforts: levels(row.efforts) }] : [];
+      return ref ? [{ ...ref, name: text(row.name) ?? ref.id, providerName: text(row.providerName), resolvedModel: text(row.resolvedModel),
+        efforts: levels(row.efforts) }] : [];
     }),
   } : null;
   return result;

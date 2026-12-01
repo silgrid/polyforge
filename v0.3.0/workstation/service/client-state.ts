@@ -14,7 +14,7 @@ const maxValueBytes = 64 * 1024;
 const maxKeys = 64;
 const maxDepth = 16;
 const keyPattern = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
-const readFailure = '无法读取工作站保存的界面状态。';
+const readFailure = '无法读取主机保存的界面状态。';
 
 function shallowEnough(value: unknown, depth: number): boolean {
   if (value === null || typeof value !== 'object') return true;
@@ -74,7 +74,7 @@ function save(state: string, path: string, text: string): void {
     if (created) {
       try { rmSync(temp, { force: true }); } catch { /* preserve the write failure */ }
     }
-    throw new HttpError(503, '无法保存工作站的界面状态。');
+    throw new HttpError(503, '无法保存主机的界面状态。');
   }
 }
 
@@ -108,7 +108,7 @@ export function createClientState(state: string) {
       if (damaged) {
         // Keep the damaged bytes for inspection; the valid entries carry over into the new file.
         try { renameSync(path, join(state, `${fileName}.damaged-${Date.now()}-${randomUUID().slice(0, 8)}`)); }
-        catch { throw new HttpError(503, '无法保存工作站的界面状态。'); }
+        catch { throw new HttpError(503, '无法保存主机的界面状态。'); }
       }
       save(state, path, text);
       return { state: values };

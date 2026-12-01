@@ -1,0 +1,128 @@
+// carries: v0.3.0/client/src/renderer/settings/SettingsVersionPopover.tsx
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const panel = (page: Page) => page.getByRole('dialog', { name: '当前版本', exact: true });
+const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
+/** Whether focus is inside the version popover. */
+const focusInside = (page: Page) => page.evaluate(() => Boolean(document.activeElement?.closest('.pf-version')));
+
+test.beforeEach(async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.19' } }));
+  await page.route('**/api/settings/components', route =>
+    route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.20', upgradable: true } }));
+});
+
+async function signIn(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+}
+
+async function open(page: Page, trigger: Locator) {
+  await trigger.click();
+  await expect(panel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.20');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+}
+
+async function closed(page: Page, trigger: Locator) {
+  await expect(panel(page)).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+}
+
+/** Tab through the popover and out of it: focus moves on to the next control, and the popover closes. */
+async function tabOut(page: Page, trigger: Locator) {
+  await page.keyboard.press('Tab');
+  expect(await focusInside(page)).toBe(true);
+  for (let i = 0; i < 12 && await focusInside(page); i++) await page.keyboard.press('Tab');
+  await closed(page, trigger);
+  expect(await focusInside(page)).toBe(false);
+  await expect(trigger).not.toBeFocused();
+}
+
+test('the brand\'s version popover closes on a click outside, its button, Tab, Esc, the terminal and the window losing focus', async ({ page }) => {
+  await signIn(page);
+  const trigger = rail(page).locator('.shell-brand-button');
+  // A click on the session area, on the toolbar, and on another panel's button.
+  await open(page, trigger);
+  await page.getByRole('heading', { name: '选择会话' }).click();
+  await closed(page, trigger);
+  await open(page, trigger);
+  await page.locator('.shell-topbar').click({ position: { x: 200, y: 10 } });
+  await closed(page, trigger);
+  await open(page, trigger);
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true }).click();
+  await closed(page, trigger);
+  // A click into the terminal, which takes focus into its own textarea.
+  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await expect(shell.getByRole('status')).toHaveText('已连接');
+  await open(page, trigger);
+  await shell.locator('.xterm-screen').click();
+  await closed(page, trigger);
+  // Its button again.
+  await open(page, trigger);
+  await trigger.click();
+  await closed(page, trigger);
+  // Tab moves focus out of it.
+  await open(page, trigger);
+  await tabOut(page, trigger);
+  // Esc hands focus back to its button.
+  await open(page, trigger);
+  await panel(page).getByRole('button', { name: '检查更新', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await closed(page, trigger);
+  await expect(trigger).toBeFocused();
+  // The window loses focus (another app, an iframe).
+  await open(page, trigger);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await closed(page, trigger);
+  // A click on its own text keeps it open.
+  await open(page, trigger);
+  await panel(page).locator('.pf-version-number').click();
+  await expect(panel(page)).toBeVisible();
+});
+
+test('in the Mac app the toolbar and brand rows stop moving the window while the popover is open, so a click there reaches the page', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, { polyforgeClient: {
+    windowChrome: { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false, onFullScreenChange: () => () => undefined },
+    setThemeSource: () => undefined, state: async () => ({}), check: async () => ({}), install: async () => ({}), onChange: () => () => undefined,
+  } }));
+  await signIn(page);
+  const region = (selector: string) => page.locator(selector).evaluate(node => getComputedStyle(node).getPropertyValue('-webkit-app-region'));
+  const trigger = rail(page).locator('.shell-brand-button');
+  expect([await region('.shell-topbar'), await region('.shell-brand')]).toEqual(['drag', 'drag']);
+  await open(page, trigger);
+  expect([await region('.shell-topbar'), await region('.shell-brand')]).toEqual(['no-drag', 'no-drag']);
+  await page.locator('.shell-topbar').click({ position: { x: 200, y: 10 } });
+  await closed(page, trigger);
+  expect([await region('.shell-topbar'), await region('.shell-brand')]).toEqual(['drag', 'drag']);
+});
+
+test('Settings → 主机\'s version popover closes on a click outside, its button, Tab, Esc and the window losing focus', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  const trigger = settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' });
+  await open(page, trigger);
+  await settings(page).getByRole('heading', { name: '设置', exact: true }).click();
+  await closed(page, trigger);
+  await open(page, trigger);
+  await trigger.click();
+  await closed(page, trigger);
+  await open(page, trigger);
+  await tabOut(page, trigger);
+  // Esc closes the popover alone: Settings stays open and its button takes focus.
+  await open(page, trigger);
+  await page.keyboard.press('Escape');
+  await closed(page, trigger);
+  await expect(trigger).toBeFocused();
+  await expect(settings(page)).toBeVisible();
+  await open(page, trigger);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await closed(page, trigger);
+  await expect(settings(page)).toBeVisible();
+});

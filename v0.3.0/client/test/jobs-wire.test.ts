@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobList, jobTranscript, parseCandidate, workflowSteps } from '../src/shared/jobs-wire.ts';
-import { httpsOrigin, PiWeb } from '../src/shared/pi-web.ts';
+import { jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobList, jobTranscript, parseCandidate, refusalReason, taskList, workflowSteps } from '../src/shared/jobs-wire.ts';
+import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
 const wi = 'wi_A1';
@@ -49,7 +49,7 @@ function mockStation() {
       default: throw new Error('Unexpected mock path');
     }
   };
-  const ws = new Workstation(address => new PiWeb(httpsOrigin(address), false, fetchImpl), () => undefined);
+  const ws = new Workstation(address => new PiWeb(address, false, fetchImpl), () => undefined);
   const connect = async () => {
     const reply = await ws.call('connect', opts);
     assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);
@@ -85,14 +85,14 @@ test('cards projects explicit Cells and distinguishes empty, unsupported, unavai
   assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { jobs: [] } });
   const failures = [
     [() => Response.json({ pfPresent: false, cards: null }), /未安装/],
-    [() => new Response('not found', { status: 404 }), /未提供/],
-    [() => Response.json({ pfPresent: true, cards: null, error: '当前无法读取运行工单。' }), /当前无法读取运行工单/],
-    [() => Response.json({ pfPresent: false, cards: null, unavailable: '当前无法读取运行工单。' }), /当前无法读取运行工单/],
-    [() => Response.json({ pfPresent: true, cards: [], error: '当前无法读取 lab 的运行工单。' }), /lab/],
-    [() => Response.json({ pfPresent: true, cards: {} }), /读取失败/],
-    [() => Response.json({ error: 'gateway' }, { status: 503 }), /后端/],
-    [() => Response.json({ pfPresent: true, cards: [card()] }), /Cell/],
-    [() => Response.json({ pfPresent: true, cards: [card('lab'), card('lab')] }), /Cell/],
+    [() => new Response('not found', { status: 404 }), /不支持/],
+    [() => Response.json({ pfPresent: true, cards: null, error: '无法读取运行工单。' }), /无法读取运行工单/],
+    [() => Response.json({ pfPresent: false, cards: null, unavailable: '无法读取运行工单。' }), /无法读取运行工单/],
+    [() => Response.json({ pfPresent: true, cards: [], error: '无法读取 lab 的运行工单。' }), /lab/],
+    [() => Response.json({ pfPresent: true, cards: {} }), /^无法读取工单列表。$/],
+    [() => Response.json({ error: 'gateway' }, { status: 503 }), /请检查连接/],
+    [() => Response.json({ pfPresent: true, cards: [card()] }), /AIHub/],
+    [() => Response.json({ pfPresent: true, cards: [card('lab'), card('lab')] }), /AIHub/],
   ] as const;
   for (const [response, reason] of failures) {
     mock.cards = response;
@@ -105,14 +105,14 @@ test('cards projects explicit Cells and distinguishes empty, unsupported, unavai
   const partial = await ws.call('jobs', { key });
   assert.ok(partial.ok && partial.value && typeof partial.value === 'object' && 'jobs' in partial.value);
   assert.deepEqual(partial.value.jobs?.map(row => row.profile), ['lab']);
-  assert.match(partial.value.reason ?? '', /Cell/);
+  assert.match(partial.value.reason ?? '', /AIHub/);
   // One Cell unreadable: the others' rows stay, the failure is named.
-  mock.cards = () => Response.json({ pfPresent: true, pairs: [], error: '当前无法读取 lab 的运行工单。',
+  mock.cards = () => Response.json({ pfPresent: true, pairs: [], error: '无法读取 lab 的运行工单。',
     cards: [{ ...card('default'), job: { ...card('default').job, project: 'polyforge' } }] });
   const some = await ws.call('jobs', { key });
   assert.ok(some.ok && some.value && typeof some.value === 'object' && 'jobs' in some.value);
   assert.deepEqual(some.value.jobs?.map(row => [row.profile, row.project]), [['default', 'polyforge']]);
-  assert.equal(some.value.reason, '当前无法读取 lab 的运行工单。');
+  assert.equal(some.value.reason, '无法读取 lab 的运行工单。');
 });
 
 test('the running count is one light read; an unreadable count is null, never a guess', async t => {
@@ -121,7 +121,7 @@ test('the running count is one light read; an unreadable count is null, never a 
   const key = await connect();
   assert.deepEqual(await ws.call('runningJobs', { key }), { ok: true, value: 2 });
   assert.deepEqual(calls.map(({ url, init }) => [init.method, url.pathname + url.search]), [['GET', '/api/polyforge/running']]);
-  for (const response of [() => Response.json({ running: null, error: '当前无法读取运行工单。' }), () => Response.json({ running: -1 }),
+  for (const response of [() => Response.json({ running: null, error: '无法读取运行工单。' }), () => Response.json({ running: -1 }),
     () => Response.json({ running: 1.5 }), () => new Response('not found', { status: 404 })]) {
     mock.running = response;
     assert.deepEqual(await ws.call('runningJobs', { key }), { ok: true, value: null });
@@ -230,7 +230,7 @@ test('an answer is refused only when the workstation marks outcome refused; anyt
   const key = await connect();
   for (const [status, error] of [
     [409, 'DAEMON-409: the park’s agent cannot start (nothing was recorded)'],
-    [403, '工单所属项目不在当前工作空间范围内。'],
+    [403, '工单所属项目不属于此工作空间。'],
     [404, '未找到此工单。'],
   ] as const) {
     mock.answer = () => Response.json({ ok: false, outcome: 'refused', error }, { status });
@@ -250,6 +250,18 @@ test('an answer is refused only when the workstation marks outcome refused; anyt
     mock.answer = response;
     assert.equal(kind(await ws.call('jobAnswer', submit(key))), 'unknown');
   }
+});
+
+test('a refusal carries the short Chinese reason it ends with; English-only or long text carries none', () => {
+  assert.equal(refusalReason('DAEMON-409: execution is disabled on this Cell: 当前 AIHub 禁用了运行。'), '当前 AIHub 禁用了运行。');
+  assert.equal(refusalReason(`answer: ${wi} is parked blocked; opening its door was refused, so nothing was recorded:\nCORE-403: 当前身份无权恢复工单。`),
+    '当前身份无权恢复工单。');
+  assert.equal(refusalReason(`DAEMON-409: no live driver for work item ${wi}: 当前没有运行步骤。`), '当前没有运行步骤。');
+  assert.equal(refusalReason(' 已有工单答复正在处理，请等待并刷新工单。\n'), '已有工单答复正在处理，请等待并刷新工单。');
+  assert.equal(refusalReason('DAEMON-404: work item is not running on this daemon'), undefined);
+  assert.equal(refusalReason('DAEMON-409: driver: the workflow is done; no step agent to talk to'), undefined);
+  assert.equal(refusalReason(`CORE-409: ${'一二三四五六七八九十'.repeat(4)}`), '一二三四五六七八九十'.repeat(4));
+  assert.equal(refusalReason(`CORE-409: ${'一二三四五六七八九十'.repeat(4)}。`), undefined);
 });
 
 test('disconnect and reconnect during preflight prevents the old POST', async t => {
@@ -358,7 +370,7 @@ test('dispatch settings travel through the connected workstation with the select
   mock.override = () => Response.json({ ok: false, outcome: 'refused', error: 'DAEMON-409: skip: step merge already started' }, { status: 409 });
   const refused = await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } });
   assert.deepEqual(refused, { ok: false, error: 'DAEMON-409: skip: step merge already started', refused: true });
-  mock.override = () => Response.json({ ok: false, outcome: 'unknown', error: '无法确认派发设置是否已保存。请刷新派发设置核对。' }, { status: 502 });
+  mock.override = () => Response.json({ ok: false, outcome: 'unknown', error: '无法确认派发设置是否已保存，请刷新核对。' }, { status: 502 });
   const unknown = await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } });
   assert.ok(!unknown.ok && !unknown.refused);
   assert.match(unknown.error, /无法确认派发设置是否已保存/);
@@ -409,4 +421,21 @@ test('transcript pages keep the pf timeline, skip unreadable entries and name wh
   assert.deepEqual(jobTranscript({ transcript: null, unavailable: '本机无此工单的步骤记录' }, 'wi_A1'), { unavailable: '本机无此工单的步骤记录' });
   assert.equal(jobTranscript({ transcript: null }, 'wi_A1'), null);
   assert.equal(jobTranscript({ transcript: null, unavailable: '' }, 'wi_A1'), null);
+});
+
+test('the side panel task list keeps rows that name their Cell, hides the rest and reports unread Cells', () => {
+  const task = { id: 'task_01', profile: 'public', project: 'polyforge', status: 'running', goal: '核对范围',
+    summary: '进行中', model: 'claude:claude-opus-5-5:high', startedAt: '2026-12-01T09:00:00Z', wallMs: 1_500 };
+  assert.deepEqual(taskList({ tasks: [task], pairs: [] }), { tasks: [task] });
+  assert.deepEqual(taskList({ tasks: [{ ...task, startedAt: 'yesterday', wallMs: -1, summary: '' }] }), {
+    tasks: [{ id: 'task_01', profile: 'public', project: 'polyforge', status: 'running', goal: '核对范围', model: 'claude:claude-opus-5-5:high' }],
+  });
+  // Without a Cell, or twice the same id in one Cell, a row is hidden and the reason says so.
+  assert.deepEqual(taskList({ tasks: [{ ...task, profile: 'Bad Cell' }, task, task, { ...task, id: 'task_02' }] }), {
+    tasks: [{ ...task, id: 'task_02' }], reason: '部分任务的 AIHub 或编号无法确认，已隐藏。',
+  });
+  assert.deepEqual(taskList({ tasks: [task], unavailable: '无法读取 lab 的任务。' }), { tasks: [task], reason: '无法读取 lab 的任务。' });
+  assert.deepEqual(taskList({ tasks: [], unavailable: '无法读取任务。' }), { tasks: null, reason: '无法读取任务。' });
+  assert.deepEqual(taskList({ error: 'boom' }), { tasks: null, reason: 'boom' });
+  assert.deepEqual(taskList({}), { tasks: null, reason: '无法读取任务列表。' });
 });

@@ -7,13 +7,27 @@ export type ToolArgs = Data;
 /** `removed` is absent for a whole-file write: the content it replaced, if any, is unknown. */
 export type ToolDiff = { patch: string; added: number; removed?: number };
 export type SubagentTool = { name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' };
+/** `startedAt`: when its call started (epoch ms); `background`: it runs on after its call ended. */
 export type SubagentProjection = {
   status: 'running' | 'completed' | 'failed' | 'stopped';
   toolCount: number;
   tools: SubagentTool[];
   result?: string;
+  startedAt?: number;
+  background?: true;
 };
 export type ContextUsage = { usedTokens?: number; contextWindow?: number };
+export type UsageCategory = { id: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' };
+/**
+ * A runtime's session statistics next to its context usage: the model, the auto-compaction threshold (false: off),
+ * Claude's estimated context categories, and the session's running token totals with the list-price cost estimate.
+ */
+export type UsageStats = {
+  model?: string;
+  autoCompact?: number | false;
+  categories?: UsageCategory[];
+  totals?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number };
+};
 
 export const argsBudget = 3_072;
 export const subagentArgsBudget = 384;
@@ -176,7 +190,40 @@ export function subagentProjection(input: unknown): SubagentProjection | undefin
     const result = value.result.trim();
     projection.result = result.length > subagentResultLimit ? `${unpaired(result.slice(0, subagentResultLimit))}…` : result;
   }
+  if (Number.isSafeInteger(value.startedAt) && (value.startedAt as number) > 0) projection.startedAt = value.startedAt as number;
+  if (value.background === true) projection.background = true;
   return projection;
+}
+
+/**
+ * Background work a runtime reports outside a tool call's own frames: Claude's background Bash and Monitor tasks, and
+ * (from the Pi extensions) background commands and sub-agents. `toolKey` names the transcript card it belongs to;
+ * `detail` says which detail route can read it.
+ */
+export type BackgroundTask = {
+  taskId: string;
+  kind: 'bash' | 'monitor' | 'agent';
+  label: string;
+  status: 'running' | 'completed' | 'failed' | 'stopped';
+  startedAt?: number;
+  toolKey?: string;
+  detail?: 'output' | 'transcript';
+};
+const backgroundLabelLimit = 200;
+
+export function backgroundTask(input: unknown): BackgroundTask | undefined {
+  const value = record(input);
+  if (!value || !validToolName(value.taskId) || value.taskId.length > 128 || !['bash', 'monitor', 'agent'].includes(value.kind as string) ||
+      !['running', 'completed', 'failed', 'stopped'].includes(value.status as string) || typeof value.label !== 'string') return;
+  const line = value.label.replace(/\s+/g, ' ').trim();
+  const task: BackgroundTask = {
+    taskId: value.taskId, kind: value.kind as BackgroundTask['kind'], status: value.status as BackgroundTask['status'],
+    label: line.length > backgroundLabelLimit ? `${unpaired(line.slice(0, backgroundLabelLimit))}…` : line,
+  };
+  if (Number.isSafeInteger(value.startedAt) && (value.startedAt as number) > 0) task.startedAt = value.startedAt as number;
+  if (typeof value.toolKey === 'string' && /^[a-f0-9-]{36}$/.test(value.toolKey)) task.toolKey = value.toolKey;
+  if (value.detail === 'output' || value.detail === 'transcript') task.detail = value.detail;
+  return task;
 }
 
 export function contextUsage(input: unknown): ContextUsage | undefined {
@@ -185,4 +232,33 @@ export function contextUsage(input: unknown): ContextUsage | undefined {
   if (count(value?.usedTokens)) usage.usedTokens = value.usedTokens;
   if (count(value?.contextWindow) && value.contextWindow > 0) usage.contextWindow = value.contextWindow;
   return usage.usedTokens === undefined && usage.contextWindow === undefined ? undefined : usage;
+}
+
+const categoryKinds = new Set(['used', 'free', 'buffer', 'deferred']);
+const usageCategoryLimit = 20;
+const label = (value: unknown, limit: number): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\u0000-\u001f]/.test(value);
+
+/** Bounds a `context_usage` event's `stats`: an invalid part is left out, never an error (meta.json reads it too). */
+export function usageStats(input: unknown): UsageStats | undefined {
+  const value = record(input);
+  if (!value) return;
+  const stats: UsageStats = {};
+  if (label(value.model, 200)) stats.model = value.model;
+  if (value.autoCompact === false || (count(value.autoCompact) && value.autoCompact > 0)) stats.autoCompact = value.autoCompact;
+  if (Array.isArray(value.categories)) {
+    const categories = value.categories.slice(0, usageCategoryLimit).flatMap(item => {
+      const row = record(item);
+      return row && label(row.id, 64) && label(row.name, 80) && count(row.tokens) && categoryKinds.has(row.kind as string)
+        ? [{ id: row.id, name: row.name, tokens: row.tokens, kind: row.kind as UsageCategory['kind'] }] : [];
+    });
+    if (categories.length) stats.categories = categories;
+  }
+  const totals = record(value.totals);
+  if (totals && count(totals.input) && count(totals.output) && count(totals.cacheRead) && count(totals.cacheWrite)) {
+    const { input, output, cacheRead, cacheWrite, cost } = totals;
+    stats.totals = { input, output, cacheRead, cacheWrite,
+      ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && cost < 1e9 ? { cost } : {}) };
+  }
+  return Object.keys(stats).length ? stats : undefined;
 }

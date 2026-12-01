@@ -7,17 +7,26 @@ async function commandTrace(request: APIRequestContext): Promise<TraceEntry[]> {
   return (await request.get('/__fixture/trace')).json();
 }
 
-async function connect(page: Page, mode: 'cookie' | 'basic' = 'cookie') {
+/** Signs in the way a host's page does: the address is the page's own, only the host password is asked. */
+async function connect(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await page.getByLabel('工作站地址').fill(new URL(page.url()).origin);
-  await page.getByLabel('认证').selectOption(mode);
-  await page.getByLabel('Pi Web 密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
 test.beforeEach(async ({ request }) => { expect((await request.post('/__fixture/reset')).ok()).toBe(true); });
+
+/** Refreshes the history the way the session list refreshes: a wheel pulled past the top of the thread. */
+async function pullHistory(page: Page) {
+  const thread = page.getByRole('region', { name: '会话历史' });
+  await thread.evaluate(el => { el.scrollTop = 0; });
+  await thread.hover();
+  // A wheel gesture ends after 300ms without events; each pull starts its own.
+  await page.waitForTimeout(350);
+  await page.mouse.wheel(0, -120);
+}
 
 test('Cookie, both histories and a new Pi turn, reconciled once', async ({ page, request }) => {
   await connect(page);
@@ -26,7 +35,7 @@ test('Cookie, both histories and a new Pi turn, reconciled once', async ({ page,
   await page.getByRole('button', { name: 'Claude 历史' }).click();
   await expect(page.getByText('Claude 历史回答')).toBeVisible();
   const beforeCreate = await (await request.get('/__fixture/trace')).json();
-  expect(beforeCreate.some((entry: { pathname: string }) => entry.pathname.endsWith('/events'))).toBe(false);
+  expect(beforeCreate.some((entry: { pathname: string }) => entry.pathname.startsWith('/api/stream'))).toBe(false);
   // 「+」 opens the new session's tab at once, in the workspace of the session the pane shows.
   const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
   await page.getByRole('button', { name: '新建标签', exact: true }).click();
@@ -59,8 +68,9 @@ test.describe('composer facts', () => {
     // The ring opens the usage detail.
     const detail = page.getByRole('dialog', { name: '上下文用量' });
     await meter.click();
-    await expect(detail.locator('strong')).toHaveText('68,600 / 272,000 tokens · 25.22%');
-    await expect(detail).toContainText('工作站在最近一次模型回复后报告用量。');
+    await expect(detail.locator('strong')).toHaveText('68,600 / 272,000 tokens');
+    await expect(detail.locator('.session-context-total')).toContainText('25.22%');
+    await expect(detail).toContainText('按最近一次回复统计');
     await page.keyboard.press('Escape');
     await expect(detail).toBeHidden();
     const prompt = page.getByRole('region', { name: '会话历史' }).locator('article[data-role="user"]').first();
@@ -76,7 +86,10 @@ test.describe('composer facts', () => {
     await expect(meter).toHaveText('—1,000 / —');
     // Esc closes the detail without stopping the running turn.
     await meter.click();
-    await expect(detail.locator('strong')).toHaveText('1,000 tokens · 当前模型上限未知');
+    // A window the host did not report leaves its part out.
+    await expect(detail.locator('strong')).toHaveText('1,000 tokens');
+    await expect(detail.getByRole('meter')).toHaveCount(0);
+    await expect(detail).not.toContainText('未知');
     await page.keyboard.press('Escape');
     await expect(detail).toBeHidden();
     await expect(page.locator('.session-state')).toHaveText('运行中');
@@ -95,6 +108,94 @@ test.describe('composer facts', () => {
     await expect(meter).toHaveText('—用量未报告');
     await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
     await expect(meter).toHaveText('0.5%1,000 / 200,000');
+  });
+
+  // Rows of the usage detail (lanes/audit-context/plan.md §3); the statistics come from the lease's usageStats.
+  const piStats = { model: 'stub/stub-model', autoCompact: 272_000 - 16_384,
+    totals: { input: 200, output: 100, cacheRead: 6_000, cacheWrite: 4_000, cost: 0.0189 } };
+  const claudeReport = { type: 'context_usage', usedTokens: 5_150, contextWindow: 200_000, stats: {
+    model: 'claude-sonnet-4-5', autoCompact: 167_000,
+    categories: [
+      { id: 'system_prompt', name: 'System prompt', tokens: 7_105, kind: 'used' },
+      { id: 'system_tools', name: 'System tools', tokens: 11_317, kind: 'used' },
+      { id: 'system_tools_deferred', name: 'System tools (deferred)', tokens: 11_946, kind: 'deferred' },
+      { id: 'memory_files', name: 'Memory files', tokens: 1_793, kind: 'used' },
+      { id: 'skills', name: 'Skills', tokens: 1_962, kind: 'used' },
+      { id: 'later_kind', name: 'Later kind', tokens: 400, kind: 'used' },
+      { id: 'autocompact_buffer', name: 'Autocompact buffer', tokens: 33_000, kind: 'buffer' },
+      { id: 'free_space', name: 'Free space', tokens: 177_823, kind: 'free' },
+    ],
+    totals: { input: 100, output: 50, cacheRead: 3_000, cacheWrite: 2_000, cost: 0.00945 },
+  } };
+
+  test('the usage detail shows the model, room before auto-compaction, breakdown and totals, in light and dark', async ({ page, request }, testInfo) => {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.context().clearCookies();
+      await page.emulateMedia({ colorScheme });
+      await request.post('/__fixture/reset', { data: { usage: { usedTokens: 68_600, contextWindow: 272_000 }, usageStats: piStats } });
+      await connect(page);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      const meter = page.locator('.session-context-meter');
+      const detail = page.getByRole('dialog', { name: '上下文用量' });
+      await page.getByRole('button', { name: 'Pi 历史' }).click();
+      await meter.click();
+      await expect(detail.locator('.session-context-subtitle')).toHaveText('Pi · stub/stub-model');
+      await expect(detail.locator('strong')).toHaveText('68,600 / 272,000 tokens');
+      await expect(detail.getByRole('meter', { name: '上下文用量' })).toHaveAttribute('aria-valuenow', '68600');
+      await expect(detail.getByText('距自动压缩还剩 187,016 tokens')).toBeVisible();
+      // Pi has no breakdown.
+      await expect(detail.getByRole('heading', { name: '上下文构成（估算）' })).toHaveCount(0);
+      const piTotals = detail.getByRole('region', { name: '本会话累计' });
+      await expect(piTotals.locator('dl > div')).toHaveText(['输入200', '输出100', '缓存读6,000', '缓存写4,000', '缓存命中率58.8%', '估算费用（按标价）$0.0189']);
+      await page.keyboard.press('Escape');
+      await expect(detail).toBeHidden();
+
+      expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: claudeReport } })).ok()).toBe(true);
+      await page.getByRole('button', { name: 'Claude 历史' }).click();
+      await expect(meter).toHaveText('2.58%5,150 / 200,000');
+      await meter.click();
+      await expect(detail.locator('.session-context-subtitle')).toHaveText('Claude Code · claude-sonnet-4-5');
+      await expect(detail.getByText('距自动压缩还剩 161,850 tokens')).toBeVisible();
+      // Used rows in Claude's order, by their Chinese names; an unknown id keeps Claude's name. Free space and the
+      // compaction buffer are the bar's; deferred tool definitions take no room.
+      const breakdown = detail.getByRole('region', { name: '上下文构成（估算）' });
+      await expect(breakdown.getByRole('listitem')).toHaveText(['系统提示7,1053.6%', '系统工具11,3175.7%', '记忆文件1,7930.9%', '技能1,9621%', 'Later kind4000.2%']);
+      await expect(breakdown).toContainText('另有延迟加载的工具定义 11,946 tokens，不占窗口');
+      await expect(detail).not.toContainText(/Free space|Autocompact|剩余空间/);
+      await expect(detail.getByRole('region', { name: '本会话累计（含子 Agent）' }).locator('dl > div'))
+        .toHaveText(['输入100', '输出50', '缓存读3,000', '缓存写2,000', '缓存命中率58.8%', '估算费用（按标价）$0.0095']);
+      await expect(detail).not.toContainText('未知');
+      await detail.screenshot({ path: testInfo.outputPath(`context-usage-${colorScheme}.png`) });
+      await page.keyboard.press('Escape');
+      await expect(detail).toBeHidden();
+    }
+  });
+
+  test('the usage detail leaves out every row the host did not report', async ({ page, request }) => {
+    await connect(page);
+    const meter = page.locator('.session-context-meter');
+    const detail = page.getByRole('dialog', { name: '上下文用量' });
+    await page.getByRole('button', { name: 'Pi 历史' }).click();
+    await meter.click();
+    await expect(detail.locator('.session-context-subtitle')).toHaveText('Pi');
+    await expect(detail).toContainText('发送消息并收到回复后显示用量。');
+    await expect(detail.locator('.session-context-section')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // No window, model, cost, cache or breakdown; auto-compaction off.
+    const report = { type: 'context_usage', usedTokens: 1_000, stats: { autoCompact: false, totals: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } } };
+    expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: report } })).ok()).toBe(true);
+    await page.getByRole('button', { name: 'Claude 历史' }).click();
+    await meter.click();
+    await expect(detail.locator('.session-context-subtitle')).toHaveText('Claude Code');
+    await expect(detail.locator('strong')).toHaveText('1,000 tokens');
+    await expect(detail.getByRole('meter')).toHaveCount(0);
+    await expect(detail.getByText('自动压缩已关闭')).toBeVisible();
+    await expect(detail.getByRole('heading', { name: '上下文构成（估算）' })).toHaveCount(0);
+    await expect(detail.locator('dl > div')).toHaveText(['输入10', '输出5', '缓存读0', '缓存写0']);
+    await expect(detail).not.toContainText(/未知|未报告|—/);
+    await page.keyboard.press('Escape');
+    await expect(detail).toBeHidden();
   });
 });
 
@@ -146,7 +247,7 @@ test('job pane refreshes a changed question without submitting the stale reply',
   await jobs.getByRole('button', { name: /提交答复/ }).click();
   await expect(jobs.getByText('请回答更新后的问题。', { exact: true })).toBeVisible();
   await jobs.getByText('先前问题的草稿与提交记录', { exact: true }).click();
-  await expect(jobs.getByText('待答问题已变化', { exact: true })).toBeVisible();
+  await expect(jobs.getByText('待答问题已变化，原文已保留，请刷新核对。', { exact: true })).toBeVisible();
   await expect(jobs.getByText('答复原问题', { exact: true })).toBeVisible();
   expect(await jobAnswerPosts(request)).toEqual([]);
 });
@@ -180,11 +281,11 @@ test('desktop session tabs open and close without starting idle runtimes', async
   await expect(tabs.getByRole('tab', { name: 'Claude 历史' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Claude 历史回答')).toBeVisible();
   const trace = await (await request.get('/__fixture/trace')).json();
-  expect(trace.some((entry: { pathname: string }) => entry.pathname.endsWith('/events'))).toBe(false);
+  expect(trace.some((entry: { pathname: string }) => entry.pathname.startsWith('/api/stream'))).toBe(false);
 });
 
-test('Basic and a Claude turn recover history and SSE without replaying the prompt', async ({ page, request }) => {
-  await connect(page, 'basic');
+test('a Claude turn recovers history and SSE without replaying the prompt', async ({ page, request }) => {
+  await connect(page);
   await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
   // Before the first message the composer's Harness chip moves the tab to a Claude Code session (fixture-2).
@@ -197,7 +298,7 @@ test('Basic and a Claude turn recover history and SSE without replaying the prom
   await expect(page.getByText('等待权限或输入', { exact: true })).toBeVisible();
   await page.getByLabel('消息', { exact: true }).fill('保留下一条草稿');
   await request.post('/__fixture/drop', { data: { id: 'fixture-2', failures: 1, missedText: '断线期间完成的消息' } });
-  await expect(page.getByText(/正在重新连接/)).toBeVisible();
+  await expect(page.getByText(/正在重连/)).toBeVisible();
   await expect(page.getByText(/实时事件已连接/)).toBeVisible();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
@@ -208,19 +309,23 @@ test('Basic and a Claude turn recover history and SSE without replaying the prom
   await expect(page.getByText('已暂停', { exact: true })).toBeVisible();
   const trace = await (await request.get('/__fixture/trace')).json();
   expect(trace.filter((entry: { type?: string }) => entry.type === 'prompt')).toHaveLength(1);
-  expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/events'))).toHaveLength(3);
+  expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/watch'))).toHaveLength(3);
   expect(trace).toEqual(expect.arrayContaining([
     expect.objectContaining({ pathname: '/api/agent/new', type: 'ensure_session', harness: 'claude' }),
     expect.objectContaining({ pathname: '/api/agent/fixture-2', type: 'abort' }),
   ]));
-  // The workstation dialog opens from the station menu; once disconnected, from the empty state.
-  await page.locator('.shell-station-menu summary').click();
-  await page.getByRole('button', { name: '编辑当前连接', exact: true }).click();
-  await page.getByRole('button', { name: '断开连接' }).click();
-  await expect(page.getByRole('heading', { name: '连接工作站' })).toBeVisible();
-  await page.getByRole('button', { name: '设置工作站', exact: true }).click();
-  await expect(page.getByLabel('工作站地址')).toHaveValue(new URL(page.url()).origin);
-  await expect(page.getByLabel('Pi Web 密码')).toHaveValue('');
+  // Signing out is on Settings → 主机; once signed out, the workstation dialog opens from the empty state.
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();
+  // The browser login ends on the host, and the cookie with it.
+  expect(await commandTrace(request)).toContainEqual(expect.objectContaining({ method: 'DELETE', pathname: '/api/web-auth' }));
+  expect((await page.context().cookies()).filter(cookie => cookie.name === 'pi_web_session')).toEqual([]);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await expect(page.getByLabel('主机地址')).toHaveValue(new URL(page.url()).origin);
+  await expect(page.getByLabel('主机密码')).toHaveValue('');
 });
 
 test('foreground retry stops after three failed attempts and allows manual recovery', async ({ page, request }) => {
@@ -230,11 +335,11 @@ test('foreground retry stops after three failed attempts and allows manual recov
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
-  await expect(page.getByRole('alert')).toContainText('请刷新历史以重试');
+  await expect(page.getByRole('alert')).toContainText('下拉刷新重试');
   const trace = await (await request.get('/__fixture/trace')).json();
-  expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/events'))).toHaveLength(4);
+  expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/watch'))).toHaveLength(4);
   expect(trace.filter((entry: { type?: string }) => entry.type === 'prompt')).toHaveLength(1);
-  await page.getByRole('button', { name: '刷新历史' }).click();
+  await pullHistory(page);
   await expect(page.locator('[data-streaming]')).toContainText('流式');
 });
 
@@ -245,31 +350,34 @@ test('idle history without SSE recovers after an API outage and retains its unse
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
   const composer = page.getByLabel('消息', { exact: true });
   const send = page.getByRole('button', { name: '发送', exact: true });
-  await composer.fill('工作站重启期间保留的草稿');
+  await composer.fill('主机重启期间保留的草稿');
   const trace = async () => (await (await request.get('/__fixture/trace')).json()) as { pathname: string; type?: string }[];
   const leases = async () => (await trace()).filter(entry => entry.pathname.endsWith('/lease')).length;
   await expect.poll(leases).toBe(1);
   await request.post('/__fixture/outage', { data: { offline: true } });
   await page.clock.fastForward(32_500);
-  await expect(page.getByText(/正在重新连接/)).toBeVisible();
+  await expect(page.getByText(/正在重连/)).toBeVisible();
   await expect(send).toBeDisabled();
   // Initial lease, failed idle poll, and three failed recovery probes.
   await expect.poll(leases, { timeout: 7_000 }).toBeGreaterThanOrEqual(5);
-  await expect(page.getByText(/正在重新连接/)).toBeVisible();
+  await expect(page.getByText(/正在重连/)).toBeVisible();
   await request.post('/__fixture/outage', { data: { offline: false, id: 'seed-pi', missedText: '恢复后读到的历史' } });
   await expect(page.getByText('恢复后读到的历史', { exact: true })).toHaveCount(1, { timeout: 8_000 });
+  // The reply read back is now the turn's last reply, so it is the final answer; the earlier reply folds into the
+  // turn's process (pi-web's findFinalAssistantIndex), where it appears once.
+  await page.getByRole('region', { name: '会话历史' }).getByRole('button', { name: /^过程详情：\s*1 条消息$/ }).click();
   await expect(page.getByText('Pi 历史回答')).toHaveCount(1);
-  await expect(composer).toHaveValue('工作站重启期间保留的草稿');
+  await expect(composer).toHaveValue('主机重启期间保留的草稿');
   await expect(send).toBeEnabled();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  expect((await trace()).filter(entry => entry.type === 'prompt' || entry.pathname.endsWith('/events'))).toHaveLength(0);
+  expect((await trace()).filter(entry => entry.type === 'prompt' || entry.pathname.startsWith('/api/stream'))).toHaveLength(0);
 });
 
 test('unknown capabilities remain read-only and failed send retains the draft', async ({ page, request }) => {
   await request.post('/__fixture/reset', { data: { claude: 'unknown', reject: true } });
   await connect(page);
   await page.getByRole('button', { name: 'Claude 历史' }).click();
-  await expect(page.getByText(/无法确认工作站的 Claude/)).toBeVisible();
+  await expect(page.getByText(/无法确认 Claude Code 是否可用/)).toBeVisible();
   await expect(page.getByLabel('消息', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '未知会话' }).click();
   await expect(page.getByText(/未知 Harness/)).toBeVisible();
@@ -290,7 +398,7 @@ test('Pi answers a native confirmation, pauses on stop, and resumes the same his
   await draft.fill('测试 Pi 会话');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toBeVisible();
-  const data = { id: 'seed-pi', dialog: { id: 'pi-confirm', method: 'confirm', title: '确认操作？', message: '测试工作站的确认' } };
+  const data = { id: 'seed-pi', dialog: { id: 'pi-confirm', method: 'confirm', title: '确认操作？', message: '测试主机的确认' } };
   expect((await request.post('/__fixture/dialog', { data })).ok()).toBe(true);
   await page.getByRole('button', { name: '拒绝', exact: true }).click();
   await expect(page.getByText('确认操作？')).toHaveCount(0);
@@ -340,7 +448,7 @@ test('Claude replays a pending input and the desktop never repeats an answer wit
   await page.getByRole('button', { name: '提交答复' }).click();
   await expect(page.getByText(/命令结果未知/)).toBeVisible();
   await post('drop', { failures: 0 });
-  await expect(page.getByText(/此请求此前已提交过答复/)).toBeVisible();
+  await expect(page.getByText(/此请求已答复过/)).toBeVisible();
   await expect(page.getByRole('button', { name: '提交答复' })).toBeDisabled();
   const trace = await commandTrace(request);
   expect(trace.filter(entry => entry.type === 'extension_ui_response').map(entry => entry.answer)).toEqual([
@@ -362,28 +470,39 @@ test('lost prompt response retains the draft for manual history reconciliation',
   await expect(page.getByText(/发送结果未知/)).toBeVisible();
   await expect(draft).toHaveValue(text);
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: '刷新历史' }).click();
+  await pullHistory(page);
   await expect(page.getByRole('region', { name: '会话历史' }).getByText(text, { exact: true })).toHaveCount(1);
   await expect(page.getByRole('button', { name: '再次发送' })).toBeVisible();
   const trace = await commandTrace(request);
   expect(trace.filter(entry => entry.type === 'prompt')).toHaveLength(1);
 });
 
-test('Pi pages older transcript entries without starting the session or duplicating messages', async ({ page, request }) => {
+test('Pi pages older transcript entries as the top comes near, without starting the session or duplicating messages', async ({ page, request }) => {
   await request.post('/__fixture/reset', { data: { pagination: true } });
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
-  await page.getByRole('button', { name: '加载更早记录' }).click();
+  // The page above loads by itself once its sentinel is in reach (pi-web's sentinel), no click needed.
   const thread = page.getByRole('region', { name: '会话历史' });
   await expect(thread.getByText('更早的 Pi 记录')).toHaveCount(1);
   await expect(thread.getByRole('article').first()).toContainText('更早的 Pi 记录');
-  await page.getByRole('button', { name: '刷新历史' }).click();
+  // A short pull opens the thin indicator without refreshing; pulled on past 64px in the same gesture, it refreshes.
+  const indicator = page.locator('.session-thread > .shell-pull');
+  await thread.hover();
+  await page.mouse.wheel(0, -30);
+  await expect(indicator).toContainText('继续下拉刷新');
+  await expect.poll(() => indicator.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(5);
+  const reread = page.waitForResponse(response => /\/api\/sessions\/seed-pi\?/.test(response.url()));
+  await page.mouse.wheel(0, -60);
+  await reread;
+  await expect.poll(() => indicator.evaluate(el => el.getBoundingClientRect().height)).toBe(0);
   await expect(thread.getByText('更早的 Pi 记录')).toHaveCount(1);
   await expect(thread.getByText('Pi 历史回答')).toHaveCount(1);
   await expect(page.getByRole('button', { name: '加载更早记录' })).toHaveCount(0);
   const trace: { pathname: string; type?: string }[] = await (await request.get('/__fixture/trace')).json();
   expect(trace.filter(entry => entry.pathname.endsWith('/context'))).toHaveLength(1);
-  expect(trace.filter(entry => entry.pathname.endsWith('/events') || entry.type === 'prompt')).toHaveLength(0);
+  // The pull read the history again: one read on open, one on the pull.
+  expect(trace.filter(entry => /\/api\/sessions\/seed-pi$/.test(entry.pathname))).toHaveLength(2);
+  expect(trace.filter(entry => entry.pathname.startsWith('/api/stream') || entry.type === 'prompt')).toHaveLength(0);
 });
 
 // A scroll event and the rAF that saves the reading position both land within two frames.
@@ -508,6 +627,46 @@ test('turn rail moves between markers with arrow keys and Esc returns from the t
   await expect(markers.nth(1)).toBeFocused();
 });
 
+test('at narrow and moderate widths the rule above the composer, the meta row and the composer share the message column', async ({ page }) => {
+  await connect(page);
+  await page.getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(page.getByText('Pi 历史回答')).toBeVisible();
+  await expect(page.locator('main.session-view')).toHaveAttribute('data-rail', 'true');
+  for (const [width, viewport, inset] of [['narrow', 1300, true], ['moderate', 1900, true], ['moderate', 1100, false]] as const) {
+    await page.setViewportSize({ width: viewport, height: 800 });
+    await page.evaluate(value => { document.documentElement.dataset.chatWidth = value; }, width);
+    await expect.poll(() => page.locator('.session-transcript').evaluate(el => getComputedStyle(el).maxWidth)).not.toBe('100%');
+    const geometry = await page.evaluate(() => {
+      const edges = (selector: string) => {
+        const rect = document.querySelector(selector)!.getBoundingClientRect();
+        return { left: rect.left, right: rect.right };
+      };
+      // The message column: the transcript's content box, where prompts end and replies begin.
+      const transcript = document.querySelector('.session-transcript')!;
+      const style = getComputedStyle(transcript);
+      const box = transcript.getBoundingClientRect();
+      const rule = document.querySelector('.session-dock-column')!;
+      return {
+        column: { left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight) },
+        rule: edges('.session-dock-column'), meta: edges('.session-meta'), composer: edges('.session-composer'),
+        dock: edges('.session-dock'), border: getComputedStyle(rule).borderTopWidth,
+        prompt: edges('.session-message[data-role="user"] .session-message-body'),
+      };
+    });
+    for (const part of [geometry.rule, geometry.meta, geometry.composer]) {
+      expect(Math.abs(part.left - geometry.column.left), `${width}@${viewport}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(part.right - geometry.column.right), `${width}@${viewport}`).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(geometry.prompt.right - geometry.column.right)).toBeLessThanOrEqual(1);
+    expect(geometry.border).toBe('1px');
+    // The rule is centered and no longer spans the pane.
+    if (inset) {
+      expect(geometry.rule.left - geometry.dock.left).toBeGreaterThan(20);
+      expect(geometry.dock.right - geometry.rule.right).toBeGreaterThan(20);
+    }
+  }
+});
+
 test('conversation width and font size follow the shell preferences on the document element', async ({ page }) => {
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
@@ -523,7 +682,6 @@ test('conversation width and font size follow the shell preferences on the docum
     document.documentElement.style.setProperty('--pf-chat-font-size', '18px');
   });
   await expect.poll(() => maxWidth(transcript)).toBe('680px');
-  await expect.poll(() => maxWidth(composer)).toBe('680px');
   await expect.poll(() => composer.evaluate(el => el.getBoundingClientRect().width)).toBeLessThanOrEqual(680);
   await expect.poll(() => body.evaluate(el => getComputedStyle(el).fontSize)).toBe('18px');
   await page.evaluate(() => { document.documentElement.dataset.chatWidth = 'moderate'; });

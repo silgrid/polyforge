@@ -22,7 +22,6 @@
     "test:browser": "playwright test",
     "test:e2e:workstation": "node test/workstation-e2e.mjs",
     "test:desktop": "node test/desktop-smoke.mjs",
-    "test:legacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/legacy-smoke.mjs",
     "test": "npm run typecheck && npm run test:unit && npm run test:browser"
   },
   "devDependencies": {
@@ -36,9 +35,11 @@
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "electron-vite": "5.0.0",
+    "hast-util-to-jsx-runtime": "2.3.7",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
+    "refractor": "5.0.0",
     "remark-gfm": "4.0.1",
     "typescript": "5.9.3",
     "vite": "7.3.8"

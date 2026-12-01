@@ -8,7 +8,8 @@ import './local-update-status.css';
 const steps: readonly LocalUpdatePhase['step'][] = ['checking', 'downloading', 'switching', 'reloading'];
 const position = (step: LocalUpdatePhase['step']) => (step === 'installing' ? steps.indexOf('switching') : steps.indexOf(step)) + 1;
 
-function localBridge(): Partial<LocalWorkstationBridge> | undefined {
+/** The desktop client's bridge, present only on its own local workstation page (which signs in by itself). */
+export function localBridge(): Partial<LocalWorkstationBridge> | undefined {
   return (window as Window & { polyforgeLocalWorkstation?: Partial<LocalWorkstationBridge> }).polyforgeLocalWorkstation;
 }
 
@@ -36,7 +37,7 @@ export function LocalUpdateStatus() {
   const done = position(phase.step);
   return <div className="local-update-status" role="status">
     <span>{phase.text}</span>
-    <span className="local-update-progress" role="progressbar" aria-label="本地工作站更新进度" aria-valuemin={0}
+    <span className="local-update-progress" role="progressbar" aria-label="本机更新进度" aria-valuemin={0}
       aria-valuemax={steps.length} aria-valuenow={done} style={{ '--progress': done / steps.length } as CSSProperties} />
   </div>;
 }

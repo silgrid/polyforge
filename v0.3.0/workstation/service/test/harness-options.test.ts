@@ -39,8 +39,8 @@ async function fixture(t: TestContext) {
   });
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace });
-  async function serve() {
-    const station = createStation(config, { pi, claude });
+  async function serve(adapters: Parameters<typeof createStation>[1] = { pi, claude }) {
+    const station = createStation(config, adapters);
     t.after(() => station.close());
     station.server.listen(0, '127.0.0.1');
     await once(station.server, 'listening');
@@ -76,7 +76,7 @@ async function fixture(t: TestContext) {
       return result.value;
     };
     const configure = (id: string, change: unknown) => command(id, 'set_harness_options', { change });
-    return { create, command, options, configure, close: station.close };
+    return { post, create, command, options, configure, close: station.close };
   }
   return { serve, log };
 }
@@ -153,4 +153,24 @@ test('Claude uses launch flags, reports the resolved model, and waits for a live
   const resumed = (await readFile(log, 'utf8')).trim().split('\n').map(row => JSON.parse(row)).filter(row => row.kind === 'launch');
   assert.deepEqual(resumed[1].args.slice(7, 11), ['--model', 'sonnet', '--effort', 'high']);
   assert.deepEqual(resumed[1].args.slice(-2), ['--resume', id]);
+});
+
+test('a Pi session names a managed connection\'s models by the connection, not by its internal provider key', async t => {
+  const { serve } = await fixture(t);
+  let managed: { id: string; provider: string; name: string } | undefined;
+  const station = await serve({ pi: { ...pi, async catalog(cwd) {
+    const catalog = await pi.catalog?.(cwd);
+    return catalog && managed ? { ...catalog, models: [...catalog.models, managed] } : catalog ?? null;
+  } }, claude });
+  const added = await station.post('/api/settings/connections', { action: 'add', name: '团队网关', protocol: 'openai-completions',
+    address: 'https://fixture.example', modelId: 'team-chat', apiKey: 'fixture-managed-key' });
+  assert.equal(added.status, 200, JSON.stringify(added.value));
+  const [connection] = added.value.connections;
+  assert.match(connection.id, /^polyforge-[0-9a-f-]{36}$/);
+  managed = { id: 'team-chat', provider: connection.id, name: 'Team Chat' };
+  const { catalog } = await station.options(await station.create('pi'), true);
+  assert.deepEqual(catalog.models.find((row: { provider?: string }) => row.provider === connection.id), { ...managed, providerName: '团队网关' });
+  // Pi's own providers read as they are.
+  assert.equal(catalog.models.find((row: { provider?: string }) => row.provider === 'fixture').providerName, undefined);
+  assert.doesNotMatch(JSON.stringify(catalog), /fixture-managed-key/);
 });
