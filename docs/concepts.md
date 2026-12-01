@@ -234,13 +234,15 @@ The plan that decides where a claimed work item's capsule lives: the
 `[workspace."<path>"]` sections of a Cell's mapping file — `cli.toml` for
 the default Cell, `cli-<profile>.toml` for a named one — each listing the
 projects whose capsules live under that path. It is the daemon's only
-placement source, read per Cell — and the CLI's placement verbs
-(`file create`, `recall`, `remember`) validate their `--project` against
-the same routed Cell's mapping (polyforge#17). Within one Cell a project
-maps to one directory. Every mapped directory
-must pre-exist; a Cell may map none (unbound, above), and `pf daemon
-ensure` starts the daemon only once at
-least one Cell carries a real mapping. A (directory, project) pair names
+placement source, read per Cell — and on a bound Cell the CLI's placement
+verbs (`file create`, `recall`, `remember`) validate their `--project`
+against the same routed Cell's mapping (polyforge#17); on an unbound Cell
+they take any `--project` they are given and leave membership to AIHub,
+and without one they refuse naming the unbound Cell. Within one Cell a
+project maps to one directory. Every mapped directory
+must pre-exist; a Cell may map none (unbound, above), and so may every
+Cell of a machine: `pf daemon ensure` starts the daemon all the same, and
+it serves every Cell's reads while it executes nothing. A (directory, project) pair names
 one Cell: one directory may be a workspace of several Cells when the
 projects they map there are disjoint — capsules, delivery branches and
 the yaml's `steps.<project>` keys are named by project, so they never

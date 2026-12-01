@@ -197,15 +197,20 @@ func TestDoctorHealthyMachineAllPassExit0(t *testing.T) {
 
 func TestDoctorMappingChecksFailDistinctly(t *testing.T) {
 	t.Run("mapping absent", func(t *testing.T) {
+		// an unbound Cell is legal (polyforge#286): the row warns naming
+		// the shape, the mapping-dependent rows skip, nothing fails
 		srv := aiSever(t, &reqRecorder{}, nil, 0, "")
 		env := doctorServerConfig(t, srv.URL, "k", "")
 		code, _, doc := doctorStatus(t, env, "--json", "doctor")
-		if code != 1 || doc.OK {
-			t.Fatalf("exit %d ok %v", code, doc.OK)
+		if code != 0 || !doc.OK {
+			t.Fatalf("exit %d ok %v (%+v)", code, doc.OK, doc.Checks)
 		}
 		st, detail := doctorFind(t, doc, "workspace mapping")
-		if st != "fail" || !strings.Contains(detail, "[workspace") {
+		if st != "warn" || !strings.HasPrefix(detail, "unbound:") || !strings.Contains(detail, "[workspace") {
 			t.Fatalf("mapping check = %s %q", st, detail)
+		}
+		if st, detail := doctorFind(t, doc, "workspace dirs"); st != "skip" || !strings.Contains(detail, "the mapping is absent") {
+			t.Fatalf("dirs check = %s %q, want the mapping-dependent skip", st, detail)
 		}
 	})
 	t.Run("workspace dir missing", func(t *testing.T) {

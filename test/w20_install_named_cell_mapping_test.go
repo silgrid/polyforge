@@ -7,7 +7,8 @@ package test
 // Cell's file (Q8=a) — a machine whose only mapping lives in a named
 // Cell (cli-alpha.toml) gets `pf daemon ensure` run by step 4 and no
 // "the daemon refuses to start" wording; a fresh install (no mapping
-// anywhere) behaves as before (pinned by TestW113InstallFreshTemplate).
+// anywhere) starts the daemon unbound too (polyforge#286, pinned by
+// TestW113InstallFreshTemplate).
 
 import (
 	"os"

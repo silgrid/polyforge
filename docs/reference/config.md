@@ -232,7 +232,14 @@ blocked work item holds nothing here: `pf resume` claims it afresh and
 clones its capsule into the workspace its project maps to then. A section
 left with `projects = []` keeps its workspace mapped (the Cell is not
 unbound). Moving a project between two workspaces of one Cell is two
-writes — unmap it from the first, map it to the second.
+writes — unmap it from the first, map it to the second. Every Cell of a
+machine may be unbound (owner ruling 2026-12-01): `pf daemon ensure`
+starts the daemon all the same, and it serves every Cell's reads. On an
+unbound Cell `pf recall`, `pf remember` and `pf file create` take any
+`--project` they are given — AIHub decides membership, its refusal shown
+as-is — and they, like `pf queue`, refuse without `--project`, naming the
+unbound Cell; on a bound Cell they keep validating it against the
+mapping.
 
 One directory may be a `[workspace."<path>"]` of several Cells when the
 projects they map there are disjoint (symlinks resolved; a project both
@@ -479,8 +486,8 @@ workspace, an invalid `[daemon]` value, a removal that would strand an
 in-flight job, a last mapping removed while the Cell holds work) leaves
 the file untouched and names the key. A write may leave a file with no
 mapping — its Cell is unbound ([above](#workspacepath--the-repo-mapping)),
-and the write notes it on stderr — and `pf daemon ensure` starts the
-daemon only once at least one Cell has a mapping.
+and the write notes it on stderr; a machine whose every Cell is unbound is
+legal too, and `pf daemon ensure` starts its daemon.
 
 Reload classes (one class per key):
 

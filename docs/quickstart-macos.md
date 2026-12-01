@@ -81,12 +81,13 @@ curl -s -H "Authorization: token $(gh auth token)" \
   | bash -s -- "$PF_KEY" 127.0.0.1
 ```
 
-**5. Add the `[workspace]` mapping to your config** — `pf daemon ensure`
-does not start the daemon until at least one Cell has one
-(polyforge#113): the installer writes only the flat
-connection keys, so the mapping below is what makes `pf daemon ensure`
-startable, and the mapped directory must pre-exist. Use `pf config` (the
-one supported writer) rather than editing the file:
+**5. Add the `[workspace]` mapping to your config** — the installer
+writes only the flat connection keys (polyforge#113), so until a Cell has
+a mapping the daemon serves reads only and executes no work item
+(polyforge#286); the mapping below is what lets it run work, and the
+mapped directory must pre-exist. Use `pf config` (the one supported
+writer) rather than editing the file — the running daemon takes it
+without a restart:
 
 ```
 mkdir -p "$HOME/polyforge-workspace"
@@ -97,7 +98,7 @@ pf config set '[workspace."'"$HOME"'/polyforge-workspace"]' projects=demo
 it (the same single supervision path as on Linux):
 
 ```
-pf daemon ensure      # starts the daemon; tmux session polyforge-daemon supervises it
+pf daemon ensure      # starts the daemon (a no-op when it already runs); tmux session polyforge-daemon supervises it
 ```
 
 The daemon's first heartbeat registers this machine — because its key's

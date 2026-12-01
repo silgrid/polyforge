@@ -24,9 +24,9 @@ of the Cell the invocation routes to (cli.toml for the default Cell,
 its project; `--json`
 emits one merged items array. With `--project P` the value is passed to
 aihub UNVALIDATED (mapped or not — the mapping governs placement, not
-knowledge; exactly one query). Without `--project` AND without any
-mapping the verb fails loudly with guidance to add a `[workspace]`
-section or pass `--project` — it never silently lists nothing. In a
+knowledge; exactly one query). Without `--project` on an unbound Cell (no
+mapping at all, polyforge#286) the verb fails loudly saying the Cell is
+unbound and asking for `--project` — it never silently lists nothing. In a
 shared directory — one several Cells map, each with its own projects
 (polyforge#291), and no `--profile` / `PF_PROFILE` naming one — the form
 without `--project` (`--ready` too) covers every Cell mapping it, while
@@ -221,7 +221,7 @@ fixed, not a judgment call.
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
 | `CORE-400` | Bad filter value | A filter flag is malformed (an `--attr` path aihub refuses included) — read `detail` and fix the flag. |
 | `CORE-404` | Unknown project | No such project (or no access to it) — that is aihub's own answer for an explicit `--project`; read-only queries are never locally rejected (outside a shared directory, `DAEMON-400` below). |
-| (no code) `queue: --project is required — no [workspace] mapping` | No `--project` and no mapping configured on the routed Cell | Add a `[workspace."<path>"]` section to the routed Cell's file — cli.toml for the default Cell, `cli-<profile>.toml` for a named one (the error names it; `pf doctor` checks the mapping) — or pass `--project P`. |
+| (no code) `queue: --project is required — this Cell is unbound (no [workspace] mapping is configured in <file>) …` | No `--project` and the routed Cell maps no workspace (unbound) — local refusal, exit 1, nothing sent | Pass `--project P` (any project; AIHub decides whether you may read it), or bind a workspace to the routed Cell — `pf [--profile NAME] config set '[workspace."<path>"]' projects=...` (the error names its file). |
 | (no code) `queue: --attr "…" is not <path>=<value>` | An `--attr` with no `=` or an empty path | Nothing was sent — write it as `<path>=<value>`. |
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |
 | (no code) `queue: --summary cannot be combined with --ready` | `--summary` with `--ready` | Nothing was sent — `--summary` summarizes the list mode only; drop one of them. |

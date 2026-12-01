@@ -111,6 +111,14 @@ func newW359AIHub(t *testing.T) (hub *httptest.Server, sees *w359HubSees, db *co
 // the drain/dispatch cadences parked — this repro drives the data plane only.
 func w359Host(t *testing.T, hubURL, key string) *testHost {
 	t.Helper()
+	return w359HostMapped(t, hubURL, key, true)
+}
+
+// w359HostMapped is w359Host whose Cell maps its workspace (mapped) or
+// none — an unbound Cell (polyforge#286): its execution plane closed, its
+// data plane served.
+func w359HostMapped(t *testing.T, hubURL, key string, mapped bool) *testHost {
+	t.Helper()
 	setGitIdentity(t)
 	root := t.TempDir()
 	cfgDir := filepath.Join(root, "cfg")
@@ -123,11 +131,15 @@ func w359Host(t *testing.T, hubURL, key string) *testHost {
 	}
 	th := &testHost{sock: filepath.Join(root, "h.sock"), done: make(chan error, 1)}
 	set := &cli.HostSet{HostPath: filepath.Join(cfgDir, "cli.toml"), Dir: cfgDir, Host: cli.Config{Mapping: &mapping.Plan{}}}
+	plan := &mapping.Plan{}
+	if mapped {
+		plan = mappingFor(ws)
+	}
 	build := func(profile string, _ cli.Config) (Config, error) {
 		return Config{
 			MachineID:     "m-w359",
 			SocketPath:    th.sock,
-			Mapping:       mappingFor(ws),
+			Mapping:       plan,
 			DataDir:       filepath.Join(data, "cells", profile),
 			GitRemoteBase: filepath.Join(root, "hub"),
 			MaxConcurrent: 4,

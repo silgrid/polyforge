@@ -3,8 +3,8 @@ package daemon
 // ensure_container_test.go (polyforge#160, AC1): `pf daemon ensure` under
 // the container supervisor is a successful no-op that starts nothing —
 // the branch short-circuits before the workflows-dir refusal the host
-// path raises — while the machine-wide mapping gate still runs (the
-// no-op skips STARTING, never CHECKING).
+// path raises — while the start gate still runs (the no-op skips
+// STARTING, never CHECKING): a machine with no Cell to serve is refused.
 
 import (
 	"bytes"
@@ -16,15 +16,17 @@ import (
 	"github.com/silgrid/polyforge/internal/polyforge/supervisor"
 )
 
-// ensureContainerFixture answers a cli.toml whose mapping admits the
-// plan and a container marker file the probe is pointed at.
-func ensureContainerFixture(t *testing.T, mapping bool) (cfg string) {
+// ensureContainerFixture answers a cli.toml — with its api_key it admits
+// the plan (no mapping needed: every Cell unbound is legal,
+// polyforge#286), without one it is refused — and a container marker
+// file the probe is pointed at.
+func ensureContainerFixture(t *testing.T, connected bool) (cfg string) {
 	t.Helper()
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "d.sock")
 	body := "server = \"http://127.0.0.1:1\"\ndaemon_socket = \"" + sock + "\"\n"
-	if mapping {
-		body += "[workspace.\"" + filepath.Join(dir, "ws") + "\"]\nprojects = [\"e2e\"]\n"
+	if connected {
+		body += "api_key = \"k\"\n"
 	}
 	cfg = filepath.Join(dir, "cli.toml")
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
@@ -43,8 +45,8 @@ func ensureContainerFixture(t *testing.T, mapping bool) (cfg string) {
 // TestEnsureContainerNoop: under the container supervisor (the marker
 // variable AND the container marker file) ensure answers 0 and starts
 // nothing — a missing workflows dir, a hard refusal on the host path,
-// proves the start was skipped — and the mapping gate still refuses a
-// machine with no mapping in any Cell.
+// proves the start was skipped — and the start gate still refuses a
+// machine with no Cell to serve.
 func TestEnsureContainerNoop(t *testing.T) {
 	cfg := ensureContainerFixture(t, true)
 	t.Setenv(supervisor.MarkerEnv, supervisor.MarkerContainerValue)
@@ -61,13 +63,13 @@ func TestEnsureContainerNoop(t *testing.T) {
 		t.Fatalf("container no-op must not mention the tmux loop: out %q err %q", out.String(), errb.String())
 	}
 
-	// the mapping gate still runs: a machine whose no Cell has a mapping
-	// is refused even under the container supervisor
-	noMap := ensureContainerFixture(t, false)
+	// the start gate still runs: a machine with no Cell to serve is
+	// refused even under the container supervisor
+	noKey := ensureContainerFixture(t, false)
 	out.Reset()
 	errb.Reset()
-	if code := Main([]string{"ensure", "--config", noMap, "--timeout", "1s"}, nil, &out, &errb); code != 1 || !strings.Contains(errb.String(), "[workspace") {
-		t.Fatalf("no mapping under the container supervisor: exit %d stderr %q, want 1 naming the mapping", code, errb.String())
+	if code := Main([]string{"ensure", "--config", noKey, "--timeout", "1s"}, nil, &out, &errb); code != 1 || !strings.Contains(errb.String(), "no Cell has an AIHub connection") {
+		t.Fatalf("no credential under the container supervisor: exit %d stderr %q, want 1 naming the missing connection", code, errb.String())
 	}
 
 	// the same first config on the HOST path still refuses the missing

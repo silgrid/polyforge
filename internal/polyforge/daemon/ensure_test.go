@@ -185,7 +185,8 @@ func TestEnsureUsageAndRefusals(t *testing.T) {
 	if code := Main([]string{"ensure", "extra"}, nil, &out, &errb); code != 2 {
 		t.Fatalf("stray argument: exit %d, want 2", code)
 	}
-	// no mapping: refused before any tmux / process work
+	// no Cell to serve (no credential anywhere): refused before any tmux
+	// / process work
 	cfg := filepath.Join(t.TempDir(), "cli.toml")
 	sock := filepath.Join(t.TempDir(), "d.sock")
 	if err := os.WriteFile(cfg, []byte("server = \"http://127.0.0.1:1\"\ndaemon_socket = \""+sock+"\"\n"), 0o600); err != nil {
@@ -193,16 +194,16 @@ func TestEnsureUsageAndRefusals(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir()) // no tmux reachable at all
 	errb.Reset()
-	if code := Main([]string{"ensure", "--config", cfg, "--timeout", "1s"}, nil, &out, &errb); code != 1 || !strings.Contains(errb.String(), "[workspace") {
-		t.Fatalf("no mapping: exit %d stderr %q, want 1 naming the mapping", code, errb.String())
+	if code := Main([]string{"ensure", "--config", cfg, "--timeout", "1s"}, nil, &out, &errb); code != 1 || !strings.Contains(errb.String(), "no Cell has an AIHub connection") {
+		t.Fatalf("no credential: exit %d stderr %q, want 1 naming the missing connection", code, errb.String())
 	}
-	// a mapping but no workflows dir: refused, nothing started
-	ws := t.TempDir()
-	if err := os.WriteFile(cfg, []byte("server = \"http://127.0.0.1:1\"\ndaemon_socket = \""+sock+"\"\n[workspace.\""+ws+"\"]\nprojects = [\"e2e\"]\n"), 0o600); err != nil {
+	// a connection and no mapping (the Cell unbound, polyforge#286) passes
+	// the gate; no workflows dir is what refuses here, nothing started
+	if err := os.WriteFile(cfg, []byte("server = \"http://127.0.0.1:1\"\napi_key = \"k\"\ndaemon_socket = \""+sock+"\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	errb.Reset()
-	if code := Main([]string{"ensure", "--config", cfg, "--timeout", "1s", "--workflows-dir", filepath.Join(ws, "absent")}, nil, &out, &errb); code != 1 || !strings.Contains(errb.String(), "workflows dir") {
+	if code := Main([]string{"ensure", "--config", cfg, "--timeout", "1s", "--workflows-dir", filepath.Join(t.TempDir(), "absent")}, nil, &out, &errb); code != 1 || !strings.Contains(errb.String(), "workflows dir") {
 		t.Fatalf("missing workflows: exit %d stderr %q", code, errb.String())
 	}
 }

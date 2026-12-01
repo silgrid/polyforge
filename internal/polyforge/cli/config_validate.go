@@ -127,8 +127,10 @@ func ValidateMappingForDaemon(cfg Config) error {
 // directory (capsules/ creatable and writable) and an explicitly
 // configured operator-agent dir carries a readable auth.json. A write may
 // remove a Cell's last mapping (polyforge#286, superseding the review
-// finding 9 ruling): the Cell is unbound, and the caller notes that pf
-// daemon ensure starts the daemon only once at least one Cell has a mapping.
+// finding 9 ruling): the Cell is unbound — its reads are served, it
+// executes no work item — and the caller notes so;
+// a machine whose every Cell is unbound still runs its daemon (owner
+// ruling 2026-12-01).
 func ValidateConfigForDaemon(cfg Config) error {
 	if err := ValidateMappingForDaemon(cfg); err != nil {
 		return err

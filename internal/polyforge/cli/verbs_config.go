@@ -1067,8 +1067,8 @@ func parseProjectsValue(arg string) ([]string, error) {
 // writer flock and re-run the edit against the current file before the
 // atomic write. A refusal writes nothing. A write may leave the file with
 // no mapping (polyforge#286: the Cell is unbound — the daemon closes its
-// execution plane, or refuses while the Cell holds work); the note names
-// the daemon's start rule. The flock guards only the local
+// execution plane, or refuses while the Cell holds work); the note says
+// so. The flock guards only the local
 // read-modify-write: it is released before the daemon is notified,
 // because that round trip is a cross-process wait (F1).
 func applyConfigEdit(ctx *Context, k configKey, apply func([]byte) []byte, exp configExpectation) error {
@@ -1151,7 +1151,7 @@ func editConfigFileLocked(ctx *Context, path string, apply func([]byte) []byte, 
 		return Config{}, fmt.Errorf("config: write %s: %w", path, err)
 	}
 	if finalCfg.Mapping.Empty() {
-		fmt.Fprintln(ctx.Stderr, "note: no [workspace] mapping is configured in "+path+": this Cell is unbound — its reads are served, it executes no work item; `pf daemon ensure` starts the daemon only once at least one Cell has one — bind one with `pf config set '[workspace.\"<path>\"]' projects=...`")
+		fmt.Fprintln(ctx.Stderr, "note: no [workspace] mapping is configured in "+path+": this Cell is unbound — its reads are served, it executes no work item — bind one with `pf config set '[workspace.\"<path>\"]' projects=...`")
 	}
 	return finalCfg, nil
 }

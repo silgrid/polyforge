@@ -191,6 +191,28 @@ func requiredProjectFlagErrorIn(file string) string {
 	return strings.Replace(requiredProjectFlagError, "sections of cli.toml", "sections of "+file, 1)
 }
 
+// unboundProjectRequired is a project-taking verb's refusal without
+// --project on an unbound Cell (polyforge#286): the Cell maps no
+// workspace, so nothing implies a project — the verb needs one named,
+// and AIHub decides whether the caller may use it. file is the routed
+// Cell's mapping file. Nothing is sent.
+func unboundProjectRequired(verb, file string) error {
+	return fmt.Errorf("%s: --project is required — this Cell is unbound (no [workspace] mapping is configured in %s), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace with `pf config set '[workspace.\"<path>\"]' projects=...`", verb, file)
+}
+
+// projectRequired answers recall's and remember's refusal without
+// --project: the unbound wording when the human invocation routes to an
+// unbound Cell, else the verb's own required-flag error (a step or task
+// agent's Cell is the Host's ownership record, never read here).
+func projectRequired(ctx *Context, verb string, required error) error {
+	if ctx.Step == "" && ctx.Task == "" {
+		if plan, file, err := ctx.routedCellMapping(); err == nil && plan.Empty() {
+			return unboundProjectRequired(verb, file)
+		}
+	}
+	return required
+}
+
 // inferProjectFromCwd is the file-create default: the process cwd
 // resolved against the expanded [workspace] mapping of the routed Cell
 // (profile.go's routedCellMapping) by containment (cwd equal to or inside
@@ -217,8 +239,11 @@ func inferProjectFromCwd(ctx *Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("file create: %w", err)
 	}
+	if plan.Empty() {
+		return "", unboundProjectRequired("file create", file)
+	}
 	cwd, err := osGetwd()
-	if err != nil || plan == nil || plan.Empty() {
+	if err != nil {
 		return "", errors.New(requiredProjectFlagErrorIn(file))
 	}
 	var containing []string
@@ -258,15 +283,17 @@ func inferAcrossCells(cwd string, cands []cellcfg.CwdCandidate) (string, error) 
 	return "", fmt.Errorf("file create: --project is required — the working directory %s is a workspace of %d Cells mapping %d project(s) there (%s); pass --project explicitly, it names the Cell too (no default is invented)", cwd, len(cands), len(pairs), strings.Join(pairs, ", "))
 }
 
-// requireMappedProject validates a placement verb's --project (file
+// checkPlacementProject validates a placement verb's --project (file
 // create, recall, remember) against the [workspace] mapping of the Cell
 // the invocation routes to (polyforge#113; polyforge#17: the routed
-// Cell's, not the Host file's). An unmapped (or unvalidatable — no
-// mapping configured) project is a loud local error — wrapping the typed
+// Cell's, not the Host file's). On a bound Cell a project it does not map
+// is a loud local error (owner ruling 2026-10-16) — wrapping the typed
 // *mapping.UnmappedError, naming the projects the routed Cell does map
-// and pointing at the [workspace] shape and `pf doctor` — and nothing
-// is sent to aihub.
-func requireMappedProject(ctx *Context, verb, project string) error {
+// and pointing at the [workspace] shape and `pf doctor` — and nothing is
+// sent to aihub. An unbound Cell (no mapping) places nothing here, so
+// any named project passes (polyforge#286, owner ruling 2026-12-01):
+// AIHub decides membership and its refusal is shown as-is.
+func checkPlacementProject(ctx *Context, verb, project string) error {
 	// the named project tells the Cells of a shared directory apart
 	// (polyforge#291); bound before the first resolution
 	ctx.bindProject(project)
@@ -275,7 +302,7 @@ func requireMappedProject(ctx *Context, verb, project string) error {
 		return fmt.Errorf("%s: %w", verb, err)
 	}
 	if plan.Empty() {
-		return fmt.Errorf("%s: project %q cannot be placed: no [workspace] mapping is configured in %s — add a [workspace.\"<path>\"] section (`pf doctor` checks the mapping)", verb, project, file)
+		return nil
 	}
 	if _, err := plan.WorkspaceFor(project); err != nil {
 		var ue *mapping.UnmappedError
@@ -291,7 +318,7 @@ func requireMappedProject(ctx *Context, verb, project string) error {
 func fileCreate(ctx *Context, args []string) error {
 	f := subFlags(ctx, "file create")
 	var (
-		project   = f.String("project", "", "project name (required; validated against the [workspace] mapping)")
+		project   = f.String("project", "", "project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)")
 		goal      = f.String("goal", "", "one-line goal (<=500 chars)")
 		content   optString
 		labels    stringList
@@ -358,7 +385,7 @@ func fileCreate(ctx *Context, args []string) error {
 		}
 		req.Project = proj
 	}
-	if err := requireMappedProject(ctx, "file create", req.Project); err != nil {
+	if err := checkPlacementProject(ctx, "file create", req.Project); err != nil {
 		return err
 	}
 	if req.Goal == "" {
@@ -1099,7 +1126,7 @@ var cmdQueue = &Command{
 			// presentation; with no mapping at all it fails loudly with
 			// guidance — it never silently lists nothing.
 			if plan.Empty() {
-				return fmt.Errorf("queue: --project is required — no [workspace] mapping is configured in %s; add a [workspace.\"<path>\"] section (`pf doctor` checks the mapping) or pass --project P", mapFile)
+				return unboundProjectRequired("queue", mapFile)
 			}
 			return queueMerged(ctx, plan, boolFlag(fs, "ready"), summary, filter)
 		}
@@ -1372,7 +1399,7 @@ var cmdRecall = &Command{
 	Summary: "Search project memories (or browse them, with no query)",
 	Usage:   "pf recall --project P <query> [--any] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]\n       pf recall --project P [--after CURSOR] [--sort updated|created] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]",
 	Setup: func(fs *flag.FlagSet) {
-		fs.String("project", "", "project name (required; validated against the [workspace] mapping)")
+		fs.String("project", "", "project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)")
 		fs.String("q", "", "query text (alternative to the positional argument); none = browse mode")
 		fs.String("type", "", "memory type filter: exact (experience.debug), prefix (experience.*), or * (all types)")
 		fs.String("tags", "", "comma-separated tags")
@@ -1434,9 +1461,9 @@ var cmdRecall = &Command{
 		}
 		proj := stringFlag(fs, "project")
 		if proj == "" {
-			return fmt.Errorf("recall: --project is required — there is no default project (polyforge#113); the routing skill derives it from the WI under discussion")
+			return projectRequired(ctx, "recall", errors.New("recall: --project is required — there is no default project (polyforge#113); the routing skill derives it from the WI under discussion"))
 		}
-		if err := requireMappedProject(ctx, "recall", proj); err != nil && ctx.Task == "" {
+		if err := checkPlacementProject(ctx, "recall", proj); err != nil && ctx.Task == "" {
 			return err
 		}
 		var tagList []string
@@ -1549,7 +1576,7 @@ var cmdRemember = &Command{
 	Usage: "pf remember --project P --type T [--title S] [--visibility V] [--tags a,b] " +
 		"[--work-item ID] <content | - (stdin) | @file>",
 	Setup: func(fs *flag.FlagSet) {
-		fs.String("project", "", "project name (required; validated against the [workspace] mapping)")
+		fs.String("project", "", "project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)")
 		fs.String("type", "", "memory type (required, e.g. experience.debug, fact.note)")
 		fs.String("title", "", "memory title")
 		fs.String("visibility", "project", "admin|private|project|team|public")
@@ -1563,9 +1590,9 @@ var cmdRemember = &Command{
 		}
 		proj := stringFlag(fs, "project")
 		if proj == "" {
-			return fmt.Errorf("remember: --project is required — there is no default project (polyforge#113)")
+			return projectRequired(ctx, "remember", errors.New("remember: --project is required — there is no default project (polyforge#113)"))
 		}
-		if err := requireMappedProject(ctx, "remember", proj); err != nil {
+		if err := checkPlacementProject(ctx, "remember", proj); err != nil {
 			return err
 		}
 		// The content: positional text, '-' for stdin, '@file' for a file.

@@ -1970,11 +1970,26 @@ daemon runs:
   `mapped under two workspaces (<a> and <b>)`), nothing written. Moving a
   project between two workspaces of one Cell is two writes — unmap it from
   the first, map it to the second.
-- **doctor.** The `workspace mapping` row of an unbound Cell reads
-  `unbound: … its reads are served, it executes no work item` (still
-  `warn` while another Cell is mapped); a machine whose every Cell is
-  unbound still fails it, and `pf daemon ensure` still starts the daemon
-  only once at least one Cell has a mapping.
+- **Every Cell unbound.** A machine whose every Cell is unbound is legal
+  too. The `workspace mapping` row of an unbound Cell reads `warn`
+  `unbound: … its reads are served, it executes no work item` whatever the
+  other Cells map (a machine with no mapping at all failed it), and
+  `pf daemon ensure` starts the daemon (it was refused `no [workspace]
+  mapping in any Cell`); it is refused only when no Cell has an AIHub
+  connection — no `api_key` in cli.toml and no valid `cli-<profile>.toml`
+  — or the config does not load. `tools/install.sh` runs it the same way:
+  a fresh install, or one keeping a config with no mapping, now starts the
+  daemon (it printed `SKIP: no [workspace] section in any Cell yet`), which
+  serves reads until a mapping is added — the running daemon takes it
+  without a restart.
+- **`--project` on an unbound Cell.** `pf recall`, `pf remember` and `pf
+  file create` send any `--project` on an unbound Cell (they refused it
+  locally, `project "<p>" cannot be placed: no [workspace] mapping is
+  configured`); AIHub decides membership and its refusal is shown as-is.
+  Without `--project` they and `pf queue` refuse `<verb>: --project is
+  required — this Cell is unbound (no [workspace] mapping is configured in
+  <file>) …`, nothing sent. A bound Cell is unchanged: a project its
+  mapping does not list is refused locally, naming the mapped ones.
 - **The Host's turns.** A Cell whose execution plane is closed keeps its
   queue but takes no round-robin turn, so it never holds back another
   Cell's starts.
@@ -1983,4 +1998,6 @@ No AIHub change, no SQL, no configuration change. Upgrade `pf` (CLI and
 daemon together). A rollback needs nothing: an older daemon loads an
 unbound Cell with its execution plane closed, and an older `pf config set`
 adding a section to an unbound file is accepted; only removing a Cell's
-last section is refused again.
+last section is refused again, an older `pf daemon ensure` again refuses
+a machine with no mapping in any Cell (a daemon already running keeps
+running), and an older `pf` again refuses `--project` on an unbound Cell.

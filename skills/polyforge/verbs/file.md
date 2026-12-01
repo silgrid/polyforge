@@ -28,11 +28,13 @@ pf file dep list <id>
 
 `create` flags: `--project` (REQUIRED — there is no default project
 anymore, polyforge#113; filing places work through the Cell this
-invocation routes to, so the value is validated against that Cell's
-`[workspace]` mapping — cli.toml for the default Cell,
+invocation routes to, so on a bound Cell the value is validated against
+that Cell's `[workspace]` mapping — cli.toml for the default Cell,
 `cli-<profile>.toml` for a named one, polyforge#17 — and a project with
 no mapping there fails loudly naming the Cell's mapped projects, as
-`pf recall` / `pf remember` do too, owner ruling 2026-10-16),
+`pf recall` / `pf remember` do too, owner ruling 2026-10-16; on an
+unbound Cell — no mapping at all, polyforge#286, owner ruling 2026-12-01 —
+any `--project` is sent and AIHub decides),
 `--goal` (required, one line ≤500 chars),
 `--content` (markdown background; `-` reads stdin, `@file` reads a file),
 `--label` (repeatable), `--priority low|normal|high|urgent`, `--milestone`,
@@ -321,7 +323,9 @@ cwd inside exactly one mapped workspace that lists exactly ONE project
 gets that project as the default and the create proceeds as if the flag
 had been passed. A workspace listing two or more projects errors asking
 for `--project` (never a silent pick); a cwd matching no mapped workspace
-keeps the #113 required-flag error. An explicit `--project` always
+keeps the #113 required-flag error; an unbound Cell infers nothing and
+refuses `file create: --project is required — this Cell is unbound (no
+[workspace] mapping is configured in <file>) …`. An explicit `--project` always
 bypasses inference byte-for-byte. In a shared directory — one several
 Cells map, each with its own projects (polyforge#291), and no
 `--profile` / `PF_PROFILE` naming one — inference runs over the union of

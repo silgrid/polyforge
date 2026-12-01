@@ -2,11 +2,12 @@ package cli
 
 // carries: internal/polyforge/cli/verbs_doctor.go, internal/polyforge/cli/w20_doctor_*_test.go
 
-// w20_doctor_mapping_test.go (polyforge#20): the `workspace mapping` row's
-// verdict is machine-wide (Q2=c): a Cell without a [workspace] mapping
-// warns — naming its closed execution plane — while any other Cell of
-// the machine has one; only a machine whose every Cell lacks a mapping
-// fails (exit 1), matching `pf daemon ensure`'s gate.
+// w20_doctor_mapping_test.go (polyforge#20): the `workspace mapping` row
+// is judged per Cell: a Cell without a [workspace] mapping is unbound and
+// warns — naming its closed execution plane — whatever the other Cells
+// map (polyforge#286, owner ruling 2026-12-01: a machine whose every Cell
+// is unbound is legal, and `pf daemon ensure` starts its daemon); a Cell
+// with a mapping passes as before.
 
 import (
 	"encoding/json"
@@ -57,10 +58,10 @@ func w20MappingFixture(t *testing.T, defMapping, alphaMapping string) (map[strin
 	return map[string]string{"XDG_CONFIG_HOME": xdg, "POLYFORGE_DATA_DIR": t.TempDir()}, cfgDir, def, alpha
 }
 
-// TestW20DoctorMappingVerdict (AC3): the mapping row judges the whole
-// machine — a mapping-less Cell warns (its execution plane closed) while
-// another Cell has a mapping; every Cell mapping-less fails with exit 1;
-// a Cell with a mapping passes as before.
+// TestW20DoctorMappingVerdict (AC3): a mapping-less Cell warns (its
+// execution plane closed) beside a mapped one; a Cell with a mapping
+// passes as before. A machine whose every Cell is unbound:
+// TestW286DoctorEveryCellUnbound.
 func TestW20DoctorMappingVerdict(t *testing.T) {
 	t.Run("default unmapped, alpha mapped", func(t *testing.T) {
 		env, _, _, _ := w20MappingFixture(t, "", t.TempDir())
@@ -84,26 +85,6 @@ func TestW20DoctorMappingVerdict(t *testing.T) {
 		}
 		if st, _ := w20Find(t, doc, "alpha", "workspace mapping"); st != "pass" {
 			t.Fatalf("alpha mapping row = %s, want pass", st)
-		}
-	})
-	t.Run("every Cell unmapped", func(t *testing.T) {
-		env, _, _, _ := w20MappingFixture(t, "", "")
-		code, stdout, _ := runPf(t, env, "--json", "doctor")
-		if code != 1 {
-			t.Fatalf("a machine no Cell maps: exit %d, want 1 (stdout %s)", code, stdout)
-		}
-		var doc w20Doc
-		if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
-			t.Fatalf("doctor --json: %v", err)
-		}
-		if doc.OK {
-			t.Fatalf("ok = true on a machine no Cell maps")
-		}
-		for _, cell := range []string{"default", "alpha"} {
-			st, detail := w20Find(t, doc, cell, "workspace mapping")
-			if st != "fail" || !strings.Contains(detail, "[workspace") {
-				t.Fatalf("%s mapping row = %s %q, want fail naming the [workspace] shape", cell, st, detail)
-			}
 		}
 	})
 	t.Run("only the default Cell mapped", func(t *testing.T) {

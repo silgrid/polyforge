@@ -107,12 +107,15 @@ func Ensure(argv []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// planEnsure resolves the canonical launch. The mapping gate is
-// machine-wide (polyforge#20): any Cell — the Host file's, or a valid
-// named Cell's (Q7=b) — carrying a [workspace] mapping admits the
-// plan; a machine whose every Cell lacks one is refused, because
-// nothing could ever execute on it (the daemon itself starts fine with
-// empty mappings — its execution plane just stays closed).
+// planEnsure resolves the canonical launch. A machine whose every Cell
+// is unbound (no [workspace] mapping anywhere) is a legal state
+// (polyforge#286, owner ruling 2026-12-01): the daemon serves every
+// Cell's data plane with the execution plane closed, so no mapping is
+// asked for. Refused are only a config that cannot load (the loaders'
+// errors) and a machine with no Cell to serve: the Host file carries no
+// api_key (the default Cell holds no AIHub credential — its server has a
+// built-in default, its key has none) and no named Cell is valid (a valid
+// named Cell always has its server and api_key) — nothing configured yet.
 func planEnsure(cfgPath, workflowsDir string, timeout time.Duration) (*ensurePlan, error) {
 	if cfgPath == "" {
 		cfgPath = cli.DefaultConfigPath()
@@ -138,18 +141,18 @@ func planEnsure(cfgPath, workflowsDir string, timeout time.Duration) (*ensurePla
 	p := &ensurePlan{pfBin: exe, configPath: cfgPath, dataDir: dataDir, socket: shared.DaemonSocket,
 		workflowsDir: absOr(workflowsDir), machineID: ensureMachineID(dataDir), home: home, timeout: timeout,
 		launcher: launcherFromEnv(os.Environ())}
-	mapped := !set.Host.Mapping.Empty()
+	served := strings.TrimSpace(set.Host.APIKey) != ""
 	for _, c := range set.Cells {
-		if c.Invalid == "" && !c.Cfg.Mapping.Empty() {
-			mapped = true
+		if c.Invalid == "" {
+			served = true
 		}
 	}
-	if !mapped {
+	if !served {
 		files := []string{cfgPath}
 		for _, c := range set.Cells {
 			files = append(files, c.Path)
 		}
-		p.refuse = fmt.Errorf("not starting the daemon: no [workspace] mapping in any Cell — checked %s — add one with `pf config set '[workspace.\"<path>\"]' projects=...`, check it with `pf doctor`, then run `pf daemon ensure` again", strings.Join(files, ", "))
+		p.refuse = fmt.Errorf("not starting the daemon: no Cell has an AIHub connection — cli.toml sets no api_key and no named Cell is valid (checked %s) — set one with `pf config set server <url>` and `pf config set api_key` (stdin), check it with `pf doctor`, then run `pf daemon ensure` again", strings.Join(files, ", "))
 	}
 	return p, nil
 }
@@ -187,9 +190,9 @@ func (p *ensurePlan) run(stdout, stderr io.Writer) error {
 	// Under the container supervisor (polyforge#160) the daemon is a
 	// child of `pf supervise`, which restarts it on a crash: starting
 	// anything here would race that supervision. The no-op skips only
-	// the STARTING — the checks above (config load, the machine-wide
-	// mapping gate) still run, so a machine nothing could execute on is
-	// refused here too.
+	// the STARTING — the checks above (config load, a Cell to serve)
+	// still run, so a machine with nothing configured is refused here
+	// too.
 	if supervisor.ContainerSupervisedEnv(os.Environ()) {
 		if p.refuse != nil {
 			return p.refuse

@@ -55,11 +55,12 @@ operator's; AUTH-401: signature or clock) and `daemon.log` shows which.
 The one step the installer leaves to you: add the `[workspace."<path>"]`
 mapping with the projects you work in through the one supported writer,
 `pf config set '[workspace."<path>"]' projects=a,b,c` — the installer writes
-only the flat connection keys and never fabricates a mapping; `pf daemon
-ensure` starts the daemon only once at least one Cell (cli.toml or a
-`cli-*.toml` beside it) has a real mapping, and the installer skips the daemon
-start until one exists (a Host file with a connection and no mapping now
-loads with execution disabled). One daemon serves several AIHubs, one Cell
+only the flat connection keys and never fabricates a mapping. Until a Cell
+(cli.toml or a `cli-*.toml` beside it) has a real mapping every Cell is
+unbound: `pf daemon ensure` — and the installer — still start the daemon,
+which serves the reads (`pf recall --project P`, `pf queue --project P`,
+`pf msg`) and executes no work item (polyforge#286); the running daemon
+takes a mapping added later without a restart. One daemon serves several AIHubs, one Cell
 per profile: `printf '%s\n' "$KEY" | pf cell add <name> --server <url>
 --model-source shared-default` adds one at runtime (no restart; `pf cell
 list` shows it), `pf --profile <name> …` addresses it, `pf cell repair
@@ -72,8 +73,8 @@ reference) or its Cell (`--profile`), else it is refused `DAEMON-400`
 with nothing sent. Every AIHub business command — `pf file`,
 `pf queue`, `pf recall`, `pf projects`, … — goes through the running daemon
 to the Cell's configured connection, so the daemon must be up for them;
-`pf config`, `pf init`, `pf profile` and `pf doctor` work without it. With
-the mapping in place, run `pf daemon ensure` (or open a new harness session, which runs the
+`pf config`, `pf init`, `pf profile` and `pf doctor` work without it. If
+the daemon is not up, run `pf daemon ensure` (or open a new harness session, which runs the
 same ensure), then `pf doctor`. Later edits go through `pf config` too; the
 running daemon applies live keys without a restart (`pf config reload` after a
 hand edit).

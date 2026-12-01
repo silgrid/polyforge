@@ -100,6 +100,19 @@ never dial it. Local commands — `pf config`, `pf init`, `pf profile`,
 `pf doctor` (its Hub-dependent checks are skipped), `pf migrate`,
 `pf version` — keep working with the daemon down.
 
+**`--project` on a bound and an unbound Cell.** On a Cell whose file maps
+a workspace, the placement verbs (`file create`, `recall`, `remember`)
+refuse locally a `--project` that Cell's mapping does not list
+(`<verb>: project "<p>" is not mapped …; mapped here: …`, exit 1, nothing
+sent). On an unbound Cell (no `[workspace]` section, polyforge#286) they
+send any `--project` they are given — AIHub decides membership, and its
+refusal (`CORE-404`, `MEM-403`, …) is shown as-is. Without `--project`,
+an unbound Cell refuses them and `queue` locally, exit 1, nothing sent:
+`<verb>: --project is required — this Cell is unbound (no [workspace]
+mapping is configured in <file>), so no project is implied: pass
+--project P (AIHub decides whether you may use it), or bind a workspace
+with pf config set '[workspace."<path>"]' projects=...`.
+
 **Work references across Cells.** The decision feed is Host-wide: `pf
 watch decisions` lists the human decisions of every Cell, and each entry
 names its `profile`, so equal work-item literals of two Cells never share
@@ -1904,7 +1917,9 @@ data plane serves, its execution plane closes at once (`execution_disabled`
 on `GET /status` / `GET /profiles`, stderr notes it), refused `DAEMON-409`
 naming the work while the Cell holds any (a job record of any state, a
 queued or claiming submit, a running task) — and the next section opens it
-with no restart ([config](config.md#workspacepath--the-repo-mapping)). A
+with no restart ([config](config.md#workspacepath--the-repo-mapping)).
+Every Cell of the machine may be unbound: `pf daemon ensure` starts the
+daemon all the same and it serves every Cell's reads. A
 `set` that maps a project another section of the Cell already maps is
 refused `project "<p>" is already mapped to workspace <dir> in this Cell`,
 nothing written: moving a project is two writes, unmap then map.
@@ -2299,8 +2314,9 @@ non-zero exit is still restarted after 5s. To recover: read
 the workstation container's entry point is `pf supervise` (above), which
 starts the daemon as its own child and restarts a crash itself. Under
 that supervision `pf daemon ensure` is a successful no-op that starts
-nothing (the machine-wide mapping check still runs — the no-op skips
-only the starting), and `pf doctor`'s supervision row passes on the
+nothing (its start gate still runs — a machine with no Cell to serve, no
+`api_key` in `cli.toml` and no valid named Cell, is refused; the no-op
+skips only the starting), and `pf doctor`'s supervision row passes on the
 daemon's `POLYFORGE_SUPERVISOR=container:pf-supervise` marker. A shell
 opened with `docker exec` carries no marker and keeps the host
 behavior.

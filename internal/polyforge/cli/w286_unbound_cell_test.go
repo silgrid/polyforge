@@ -6,9 +6,15 @@ package cli
 // workspace to another is two plain writes (unbind A, bind B); a set that
 // maps a project the Cell already maps elsewhere is refused naming that
 // workspace, and writes nothing; doctor's mapping row reads an unbound Cell
-// as a warning while another Cell is mapped.
+// as a warning, whatever the other Cells map (owner ruling 2026-12-01: a
+// machine whose every Cell is unbound is legal too). On an unbound Cell
+// the placement verbs send any named --project to aihub, which decides;
+// without --project they — and queue — refuse saying the Cell is unbound.
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,8 +51,8 @@ func TestW286UnbindThenBindMovesAProject(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("unsetting the Cell's last mapping must be accepted: exit %d %q %q", code, stdout, stderr)
 	}
-	if !strings.Contains(stderr, "this Cell is unbound") || !strings.Contains(stderr, "starts the daemon only once at least one Cell has one") {
-		t.Fatalf("the unbinding write must note the unbound Cell: %q", stderr)
+	if !strings.Contains(stderr, "this Cell is unbound") || strings.Contains(stderr, "pf daemon ensure") {
+		t.Fatalf("the unbinding write must note the unbound Cell, and no daemon start rule: %q", stderr)
 	}
 	raw, _ := os.ReadFile(alphaFile)
 	if strings.Contains(string(raw), "[workspace.") {
@@ -94,13 +100,143 @@ func TestW286ProjectTakenNamesItsWorkspace(t *testing.T) {
 }
 
 func TestW286DoctorReadsAnUnboundCellAsAWarning(t *testing.T) {
-	mapped := &doctorRun{cfg: Config{}, anyMapped: true}
-	status, detail := mappingCheck(mapped)
+	status, detail := mappingCheck(&doctorRun{cfg: Config{}})
 	if status != "warn" || !strings.Contains(detail, "unbound") || !strings.Contains(detail, "its reads are served, it executes no work item") || !strings.Contains(detail, "execution plane is closed") {
-		t.Fatalf("an unbound Cell beside a mapped one: %s %q", status, detail)
+		t.Fatalf("an unbound Cell: %s %q", status, detail)
 	}
-	status, detail = mappingCheck(&doctorRun{cfg: Config{}})
-	if status != "fail" || !strings.Contains(detail, "no [workspace] mapping is configured") {
-		t.Fatalf("a machine whose every Cell is unbound keeps the fresh-install failure: %s %q", status, detail)
+	if strings.Contains(detail, "another Cell") || strings.Contains(detail, "pf daemon ensure") {
+		t.Fatalf("the unbound verdict no longer depends on the other Cells: %q", detail)
+	}
+}
+
+// TestW286DoctorEveryCellUnbound: a machine whose every Cell is unbound
+// (the default Cell and alpha) warns on both mapping rows — the same
+// unbound wording a single unbound Cell gets — and the report stays ok.
+func TestW286DoctorEveryCellUnbound(t *testing.T) {
+	env, _, _, _ := w20MappingFixture(t, "", "")
+	code, stdout, stderr := runPf(t, env, "--json", "doctor")
+	if code != 0 {
+		t.Fatalf("a machine every Cell of is unbound: exit %d, want 0 (stdout %s stderr %s)", code, stdout, stderr)
+	}
+	var doc w20Doc
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("doctor --json: %v", err)
+	}
+	if !doc.OK {
+		t.Fatalf("ok = false on a machine every Cell of is unbound: %+v", doc.Checks)
+	}
+	for _, cell := range []string{"default", "alpha"} {
+		st, detail := w20Find(t, doc, cell, "workspace mapping")
+		if st != "warn" || !strings.HasPrefix(detail, "unbound: no [workspace] mapping in this Cell") {
+			t.Fatalf("%s mapping row = %s %q, want the unbound warn", cell, st, detail)
+		}
+	}
+}
+
+// w286UnboundHub is a fake aihub recording every request (the recorder
+// reads the body before the answer runs), answering a memory search, a
+// memory write and a work-item create; the project "denied" is refused
+// the way aihub refuses a project the caller cannot use (a non-leaking
+// CORE-404).
+func w286UnboundHub(t *testing.T) (*reqRecorder, string) {
+	t.Helper()
+	rec := &reqRecorder{}
+	srv := newFakeAihub(t, rec, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.RawQuery, "project=denied") || strings.Contains(rec.last().Body, `"project":"denied"`):
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"code":"CORE-404","detail":"project denied not found"}`)
+		case strings.Contains(r.URL.Path, "/memories/search"):
+			io.WriteString(w, `{"items":[],"total":0}`)
+		case strings.Contains(r.URL.Path, "/memories"):
+			io.WriteString(w, `{"id":"mem_w286","type":"fact.note","visibility":"project"}`)
+		default:
+			io.WriteString(w, cannedWI)
+		}
+	})
+	return rec, srv.URL
+}
+
+// TestW286UnboundCellPlacesAnyNamedProject (owner ruling 2026-12-01):
+// with no [workspace] mapping, recall, remember and file create send an
+// explicit --project to aihub — mapped nowhere, it is aihub's to judge,
+// and aihub's own refusal comes back as-is; without --project each of
+// them, and queue, refuses locally saying the Cell is unbound, and sends
+// nothing.
+func TestW286UnboundCellPlacesAnyNamedProject(t *testing.T) {
+	rec, hub := w286UnboundHub(t)
+	env := map[string]string{"PF_SERVER": hub, "PF_API_KEY": "k_w286"} // no cli.toml: the default Cell is unbound
+	for _, c := range []struct {
+		name string
+		argv []string
+		wire string
+	}{
+		{"recall", []string{"recall", "--project", "anyproj", "probe"}, "project=anyproj"},
+		{"remember", []string{"remember", "--project", "anyproj", "--type", "fact.note", "probe"}, `"project":"anyproj"`},
+		{"file create", []string{"file", "create", "--project", "anyproj", "--goal", "w286 unbound create"}, `"project":"anyproj"`},
+	} {
+		before := len(rec.all())
+		code, _, stderr := runPf(t, env, c.argv...)
+		if code != 0 {
+			t.Fatalf("%s --project on an unbound Cell: exit %d stderr %s", c.name, code, stderr)
+		}
+		got := rec.all()
+		if len(got) != before+1 || !strings.Contains(got[len(got)-1].Path+got[len(got)-1].Body, c.wire) {
+			t.Fatalf("%s: aihub saw %d new request(s) (%+v), want one carrying %s", c.name, len(got)-before, got[before:], c.wire)
+		}
+		// aihub's refusal of a project the caller cannot use is shown as-is
+		denied := append([]string(nil), c.argv...)
+		for i := range denied {
+			if denied[i] == "anyproj" {
+				denied[i] = "denied"
+			}
+		}
+		code, _, stderr = runPf(t, env, denied...)
+		if code != 1 || !strings.Contains(stderr, "CORE-404") || strings.Contains(stderr, "unbound") {
+			t.Fatalf("%s of a project aihub refuses: exit %d stderr %q, want aihub's CORE-404 as-is", c.name, code, stderr)
+		}
+	}
+	for _, argv := range [][]string{
+		{"recall", "probe"},
+		{"remember", "--type", "fact.note", "probe"},
+		{"file", "create", "--goal", "w286 no project"},
+		{"queue"},
+	} {
+		verb := argv[0]
+		if verb == "file" {
+			verb = "file create"
+		}
+		before := len(rec.all())
+		code, _, stderr := runPf(t, env, argv...)
+		want := verb + ": --project is required — this Cell is unbound (no [workspace] mapping is configured in cli.toml)"
+		if code != 1 || !strings.Contains(stderr, want) {
+			t.Fatalf("pf %v on an unbound Cell: exit %d stderr %q, want %q", argv, code, stderr, want)
+		}
+		if n := len(rec.all()) - before; n != 0 {
+			t.Fatalf("pf %v: the local refusal still sent %d request(s)", argv, n)
+		}
+	}
+}
+
+// TestW286BoundCellKeepsTheMappingRule: a bound Cell is unchanged — a
+// project its mapping does not list is refused locally naming the mapped
+// ones, nothing sent (owner ruling 2026-10-16).
+func TestW286BoundCellKeepsTheMappingRule(t *testing.T) {
+	rec, hub := w286UnboundHub(t)
+	env := withMappingConfig(t) // maps exactly "polyforge"
+	env["PF_SERVER"], env["PF_API_KEY"] = hub, "k_w286"
+	for _, argv := range [][]string{
+		{"recall", "--project", "anyproj", "probe"},
+		{"remember", "--project", "anyproj", "--type", "fact.note", "probe"},
+		{"file", "create", "--project", "anyproj", "--goal", "w286 bound create"},
+	} {
+		before := len(rec.all())
+		code, _, stderr := runPf(t, env, argv...)
+		if code != 1 || !strings.Contains(stderr, `project "anyproj" is not mapped`) || !strings.Contains(stderr, "mapped here: polyforge") {
+			t.Fatalf("pf %v on a bound Cell: exit %d stderr %q, want the local mapping refusal", argv, code, stderr)
+		}
+		if n := len(rec.all()) - before; n != 0 {
+			t.Fatalf("pf %v: the local refusal still sent %d request(s)", argv, n)
+		}
 	}
 }
