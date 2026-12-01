@@ -25,11 +25,11 @@ func w290Names(items []api.Project) []string {
 
 func TestW290ListProjectsReadableSet(t *testing.T) {
 	env := newEnv(t) // alpha
-	beta, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"})
+	beta, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	gamma, err := env.Admin.CreateProject(CreateProjectRequest{Name: "gamma", Description: "the parked one"})
+	gamma, err := env.Admin.CreateProject(CreateProjectRequest{Name: "gamma", Description: "the parked one"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestW290ListProjectsReadableSet(t *testing.T) {
 	}
 	g := got[0]
 	if g.Description != "the parked one" || g.Status != api.ProjectStatusDeactivated ||
-		!reflect.DeepEqual(g.Members, []api.ProjectMember{{UserID: env.UserIDB, Role: "maintainer"}}) {
+		!reflect.DeepEqual(g.Members, []api.ProjectMember{{UserID: env.UserIDB, Role: "maintainer", DisplayName: "second", UserType: "human"}}) {
 		t.Fatalf("gamma row = %+v, want its description, deactivated status and the maintainer row", g)
 	}
 }

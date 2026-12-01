@@ -136,9 +136,36 @@ type ProjectRepo struct {
 	Description string `json:"description,omitempty"`
 }
 
+// ProjectMember is one membership row. Every project answer carries the
+// member's display name and user type, joined from its user row
+// (polyforge#286); a PATCH `members` entry names user_id and role only,
+// and the server ignores the two answer fields there.
 type ProjectMember struct {
-	UserID string `json:"user_id"`
-	Role   string `json:"role"` // maintainer|writer|viewer
+	UserID      string `json:"user_id"`
+	Role        string `json:"role"` // maintainer|writer|viewer
+	DisplayName string `json:"display_name,omitempty"`
+	UserType    string `json:"user_type,omitempty"` // human|machine
+}
+
+// Me is the GET /api/v1/me answer (polyforge#286): the calling key's
+// user — id, display name, user type, global role — and the key's
+// project scope (the one project id it is limited to; absent for an
+// unscoped key).
+type Me struct {
+	ID           string `json:"id"`
+	DisplayName  string `json:"display_name"`
+	UserType     string `json:"user_type"` // human|machine
+	Role         string `json:"role"`      // admin|writer (global)
+	ProjectScope string `json:"project_scope,omitempty"`
+}
+
+// UserSummary is one row of the user search (GET
+// /api/v1/users/search, polyforge#286): a human user's id, display
+// name and type — never the email, the global role or the keys.
+type UserSummary struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	UserType    string `json:"user_type"`
 }
 
 // ProjectMemberContact is one row of the project member face (GET

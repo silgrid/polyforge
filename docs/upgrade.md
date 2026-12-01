@@ -1835,3 +1835,50 @@ Upgrade:
 3. Once claude steps run, delete the old `claude-config` dirs — keep
    them while a rollback to v0.2.4 is possible: v0.2.4 reads its claude
    credentials there.
+
+## v0.3.0, project self-service: any human user creates a project, its maintainers manage the members (polyforge#286)
+
+Project management moves from the admin alone to the project's own
+maintainers. `POST /api/v1/projects` (`pf projects create --name N
+[--description D]`) admits an admin and any human user's unscoped key,
+and the creator becomes the project's maintainer in the same
+transaction — an admin's new project too; a machine user's key and a
+project-scoped key (neither an admin's) stay `AUTH-403`. A maintainer
+of a project — or an admin — adds an existing user (`pf projects members
+add`), changes a member's role (`pf projects members set-role`, a member
+only) and removes one (`pf projects members remove`), all through the
+existing `PATCH /api/v1/projects/{id}`; a patch that would leave a
+project that has a maintainer with none (removing or demoting its last
+one) is now `CORE-409` reason `LAST_MAINTAINER`, nothing written, for an
+admin too. Every project answer's `members` rows gain `display_name`
+and `user_type` and come ordered by display name (`pf projects members
+list` prints them; any member reads them). Two routes are new, neither
+reachable by a step agent: `GET /api/v1/me` (`pf whoami`, any key: `{id,
+display_name, user_type, role, project_scope?}`) and `GET
+/api/v1/users/search?q=` (`pf users search <text>`, an admin or a
+project maintainer: human users by display-name substring, `{items:[{id,
+display_name, user_type}], total}`, 20 per page, no email). Creating
+users stays with the admin (`pf users create`); hard delete stays admin
+and CLI only; projects are not renamed.
+
+No database migration and no configuration change: the creator is an
+ordinary `project_members` row (role `maintainer`), and nothing records
+who created a project. A project created before this change keeps its
+members as they are — one with no maintainer is managed by an admin as
+before, and the last-maintainer guard holds only once it has one.
+
+Upgrade order: the AIHub server first, then `pf`. An old `pf` (v0.2.4,
+v0.3.0-dev.N) keeps working against the new server: its requests and the
+fields it reads are unchanged — the member rows only add keys, which an
+old `--json` passes through and its human output ignores; a non-admin's
+`projects create` now succeeds where it was refused, and removing or
+demoting a project's last maintainer (`members add` with a lower role,
+`members remove`, Pi Web's membership toggle) is now refused
+`LAST_MAINTAINER`. A new `pf` before its AIHub: `whoami` fails `HTTP-404`,
+`users search` `AUTH-403` (an admin's reads as the unknown user
+`CORE-404`), a non-admin's `projects create` stays `AUTH-403`, `members
+list` prints empty name and type columns, and the other verbs work as
+before; `pf` has no fallback. A rollback to the previous AIHub needs no
+SQL: the projects users created and their member rows are ordinary rows
+the old server reads and writes, and only the new routes and the
+last-maintainer guard go away with it.

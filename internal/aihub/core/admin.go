@@ -171,6 +171,58 @@ func (m *AdminManager) ListUsers() ([]api.User, int, error) {
 	return out, total, nil
 }
 
+// searchUsersCap bounds one user search answer (one page, no cursor;
+// the caller refines the keyword when total says more matched).
+const searchUsersCap = 20
+
+// SearchUsers is the user picker's search (polyforge#286): the human
+// users whose display name contains q (case-insensitive for ASCII; any
+// other text matches as written), ordered by display name then id, as
+// id + display name + type only — at most searchUsersCap rows beside
+// the true match count. A blank q is CORE-400 (the search never lists
+// the whole directory); machine users never match.
+func (m *AdminManager) SearchUsers(q string) ([]api.UserSummary, int, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return nil, 0, Fail(api.ErrCoreBadInput, "", "q required: a non-blank part of a display name")
+	}
+	const match = `FROM users WHERE kind='human' AND instr(lower(display_name), lower(?1)) > 0`
+	var total int
+	if err := m.db.QueryRow(`SELECT COUNT(*) `+match, q).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := m.db.Query(`SELECT id, display_name, kind `+match+` ORDER BY display_name, id LIMIT ?2`, q, searchUsersCap)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []api.UserSummary{}
+	for rows.Next() {
+		var u api.UserSummary
+		if err := rows.Scan(&u.ID, &u.DisplayName, &u.UserType); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, u)
+	}
+	return out, total, rows.Err()
+}
+
+// Me answers the identity of userID for GET /api/v1/me (polyforge#286):
+// id, display name, user type and global role; the server adds the
+// calling key's project scope.
+func (m *AdminManager) Me(userID string) (*api.Me, error) {
+	var me api.Me
+	err := m.db.QueryRow(`SELECT id, display_name, kind, role FROM users WHERE id=?1`, userID).
+		Scan(&me.ID, &me.DisplayName, &me.UserType, &me.Role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, Fail(api.ErrCoreNotFound, "", "user %s", userID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &me, nil
+}
+
 // ---------------------------------------------------------------------------
 // API keys
 
@@ -980,8 +1032,12 @@ var projectNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-_]{0,39}$`)
 // CreateProjectRequest is the projects create body.
 type CreateProjectRequest = api.ProjectCreateRequest
 
-// CreateProject inserts a project.
-func (m *AdminManager) CreateProject(req CreateProjectRequest) (*api.Project, error) {
+// CreateProject inserts a project and, in the same transaction, makes
+// creatorID its first maintainer (polyforge#286: the creator manages the
+// project's members from the start; the server always passes the
+// caller). An empty creatorID inserts the project with no member — the
+// shape every project created before polyforge#286 has.
+func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string) (*api.Project, error) {
 	if !projectNameRe.MatchString(req.Name) {
 		return nil, Fail(api.ErrCoreBadInput, "", "project name must be 1-40 chars of [a-z0-9-_]")
 	}
@@ -996,13 +1052,26 @@ func (m *AdminManager) CreateProject(req CreateProjectRequest) (*api.Project, er
 	if err != nil {
 		return nil, err
 	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	now := Now()
-	if _, err := m.db.Exec(`INSERT INTO projects(id, name, description, status, repos, created_at, updated_at)
+	if _, err := tx.Exec(`INSERT INTO projects(id, name, description, status, repos, created_at, updated_at)
 		VALUES (?1,?2,?3,'active',?4,?5,?5)`,
 		id, req.Name, req.Description, string(repos), now); err != nil {
 		if isUniqueViolation(err) {
 			return nil, Fail(api.ErrCoreConflict, "", "project %q already exists", req.Name)
 		}
+		return nil, err
+	}
+	if creatorID != "" {
+		if err := upsertMember(tx, id, creatorID, "maintainer"); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return m.GetProject(id)
@@ -1031,8 +1100,13 @@ func (m *AdminManager) GetProject(idOrName string) (*api.Project, error) {
 	return &p, nil
 }
 
+// projectMembers answers the project's membership rows, each with the
+// member's display name and user type (polyforge#286), ordered by
+// display name then id.
 func (m *AdminManager) projectMembers(projectID string) ([]api.ProjectMember, error) {
-	rows, err := m.db.Query(`SELECT user_id, role FROM project_members WHERE project_id=?1`, projectID)
+	rows, err := m.db.Query(`SELECT pm.user_id, pm.role, u.display_name, u.kind
+		FROM project_members pm JOIN users u ON u.id=pm.user_id
+		WHERE pm.project_id=?1 ORDER BY u.display_name, u.id`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -1040,7 +1114,7 @@ func (m *AdminManager) projectMembers(projectID string) ([]api.ProjectMember, er
 	out := []api.ProjectMember{}
 	for rows.Next() {
 		var mem api.ProjectMember
-		if err := rows.Scan(&mem.UserID, &mem.Role); err != nil {
+		if err := rows.Scan(&mem.UserID, &mem.Role, &mem.DisplayName, &mem.UserType); err != nil {
 			return nil, err
 		}
 		out = append(out, mem)
@@ -1172,7 +1246,11 @@ type ProjectPatchRequest = api.ProjectPatchRequest
 // Removal runs AFTER the upsert loop, so an explicit removal wins when
 // the same user appears in both lists of one request. The whole patch is
 // one transaction: a refused entry (bad role, unknown user) leaves the
-// project exactly as it was.
+// project exactly as it was. A project that has a maintainer keeps one
+// (polyforge#286): a patch that would leave it with none — removing or
+// demoting its last maintainer — answers CORE-409 LAST_MAINTAINER and
+// writes nothing, whoever asks (an admin too); a project that never had
+// a maintainer is not held to it.
 func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*api.Project, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -1184,6 +1262,10 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
+	if err != nil {
+		return nil, err
+	}
+	maintainersBefore, err := countMaintainers(tx, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -1215,6 +1297,16 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 			}
 		}
 	}
+	if maintainersBefore > 0 {
+		after, err := countMaintainers(tx, projectID)
+		if err != nil {
+			return nil, err
+		}
+		if after == 0 {
+			return nil, Fail(api.ErrCoreConflict, "LAST_MAINTAINER",
+				"project %q would be left without a maintainer: make another member maintainer first", idOrName)
+		}
+	}
 	sets := []string{"updated_at=?"}
 	args := []any{Now()}
 	if req.Description != nil {
@@ -1237,6 +1329,14 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 		return nil, err
 	}
 	return m.GetProject(projectID)
+}
+
+// countMaintainers answers the project's maintainer count inside tx.
+func countMaintainers(tx *sql.Tx, projectID string) (int, error) {
+	var n int
+	err := tx.QueryRow(`SELECT COUNT(*) FROM project_members WHERE project_id=?1 AND role='maintainer'`,
+		projectID).Scan(&n)
+	return n, err
 }
 
 // ---------------------------------------------------------------------------

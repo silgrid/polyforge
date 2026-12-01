@@ -345,11 +345,12 @@ func TestDaemonVerbHelpOnlyExitGoldens(t *testing.T) {
 	// the #196 build string (the `--version` flag's verb form); init
 	// the #177 workspace layout; supervise is the container process
 	// supervisor of polyforge#160; first-boot the workstation container's
-	// one-time initialization of polyforge#176; chat was retired).
+	// one-time initialization of polyforge#176; whoami the caller's own
+	// identity of polyforge#286; chat was retired).
 	want := []string{
 		"file", "queue", "cancel", "recall", "remember", "memory",
 		"submit", "answer", "pause", "resume",
-		"wrap", "override", "params", "ops", "watch", "task", "step", "msg", "users", "api-keys", "machines", "projects",
+		"wrap", "override", "params", "ops", "watch", "task", "step", "msg", "whoami", "users", "api-keys", "machines", "projects",
 		"backup", "cell", "migrate",
 		"doctor", "version", "profile", "init", "config", "workflows", "daemon", "supervise", "first-boot", "components", "aihub",
 	}

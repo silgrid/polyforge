@@ -92,7 +92,7 @@ func TestWorkItemConcealmentMatrix(t *testing.T) {
 	// A key scoped to ANOTHER project is concealed on the work item even
 	// though its user is a project member; its own project routes stay
 	// unchanged.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74aother"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74aother"}, ""); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	var otherID string
@@ -176,7 +176,7 @@ func TestWorkItemRoleGates(t *testing.T) {
 
 	// The scoped-key write is concealed even for a member: the same
 	// missing-work-item answer as an unknown reference.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74a-scope"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74a-scope"}, ""); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	var scopeID string

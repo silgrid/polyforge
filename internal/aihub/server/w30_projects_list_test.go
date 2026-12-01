@@ -19,10 +19,10 @@ import (
 // its status.
 func TestW30ProjectsListDefaultHidesDeactivated(t *testing.T) {
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w30-live"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w30-live"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w30-ghost"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w30-ghost"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := e.do(t, "POST", "/api/v1/projects/w30-ghost/deactivate", e.key, nil, nil); code != http.StatusOK {

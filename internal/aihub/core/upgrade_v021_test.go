@@ -194,7 +194,7 @@ func TestW30UpgradeV021ProjectsStatus(t *testing.T) {
 			t.Fatalf("post-upgrade GetProject(%s).Status = %q, want active", name, p.Status)
 		}
 	}
-	created, err := admin.CreateProject(CreateProjectRequest{Name: "w30-fresh"})
+	created, err := admin.CreateProject(CreateProjectRequest{Name: "w30-fresh"}, "")
 	if err != nil {
 		t.Fatalf("post-upgrade CreateProject: %v", err)
 	}

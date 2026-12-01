@@ -34,10 +34,10 @@ type w30RouteUser struct {
 func w30RouteEnv(t *testing.T) (*srvEnv, map[string]w30RouteUser) {
 	t.Helper()
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w30"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w30"}, ""); err != nil {
 		t.Fatalf("create w30: %v", err)
 	}
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "elsewhere"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "elsewhere"}, ""); err != nil {
 		t.Fatalf("create elsewhere: %v", err)
 	}
 	w30ID := w30RouteProjectID(t, e, "w30")

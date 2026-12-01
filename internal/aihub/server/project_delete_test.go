@@ -28,7 +28,7 @@ import (
 func deleteFixture(t *testing.T) *srvEnv {
 	t.Helper()
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "doomed"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "doomed"}, ""); err != nil {
 		t.Fatalf("create doomed: %v", err)
 	}
 	return e
@@ -117,7 +117,7 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scoped admin user: %v", err)
 	}
-	other, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "elsewhere"})
+	other, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "elsewhere"}, "")
 	if err != nil {
 		t.Fatalf("other project: %v", err)
 	}

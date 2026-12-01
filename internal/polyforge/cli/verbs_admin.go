@@ -23,21 +23,58 @@ import (
 // (incl. membership), backup.
 
 // ---------------------------------------------------------------------------
+// whoami (polyforge#286)
+// ---------------------------------------------------------------------------
+
+var cmdWhoami = &Command{
+	Name:    "whoami",
+	Group:   GroupMgmt,
+	Summary: "The calling key's user: id, display name, type, global role, key scope",
+	Usage: "pf whoami\n" +
+		"\n" +
+		"Reads GET /api/v1/me through the Cell's connection (any key). --json is\n" +
+		"the server body: {id, display_name, user_type, role, project_scope?}.",
+	Setup: func(fs *flag.FlagSet) {},
+	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
+		if len(args) != 0 {
+			return fmt.Errorf("whoami: no arguments")
+		}
+		raw, err := ctx.aihub().Me()
+		if err != nil {
+			return err
+		}
+		finishAs(ctx, raw, func(me *api.Me) {
+			scope := "unscoped key"
+			if me.ProjectScope != "" {
+				scope = "key scoped to project " + me.ProjectScope
+			}
+			fmt.Fprintf(ctx.Stdout, "%s (%s): %s user, global role %s, %s\n", me.DisplayName, me.ID, me.UserType, me.Role, scope)
+		})
+		return nil
+	},
+}
+
+// ---------------------------------------------------------------------------
 // users (M1)
 // ---------------------------------------------------------------------------
 
 var cmdUsers = &Command{
 	Name:    "users",
 	Group:   GroupMgmt,
-	Summary: "User management (M1, admin only)",
+	Summary: "User management (M1, admin only; search also for project maintainers)",
 	Usage: "pf users create --display-name N [--user-type human|machine] [--role writer|admin]\n" +
 		"pf users list\n" +
 		"pf users get <id>\n" +
-		"pf users patch <id> [--display-name N] [--role writer|admin]",
+		"pf users patch <id> [--display-name N] [--role writer|admin]\n" +
+		"pf users search <text>\n" +
+		"\n" +
+		"search (an admin or a project maintainer) lists the human users whose\n" +
+		"display name contains <text>: id, type and display name only, at most\n" +
+		"20 rows (total counts every match).",
 	Setup: func(fs *flag.FlagSet) {},
 	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
 		if len(args) == 0 {
-			return fmt.Errorf("users: expected create|list|get|patch")
+			return fmt.Errorf("users: expected create|list|get|patch|search")
 		}
 		client := ctx.aihub()
 		sub, rest := args[0], args[1:]
@@ -104,6 +141,18 @@ var cmdUsers = &Command{
 				return err
 			}
 			ctx.finishLine(raw, "user %s updated\n", ids[0])
+			return nil
+		case "search":
+			if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
+				return fmt.Errorf("users search: expected exactly one non-blank search text (quote a name with spaces)")
+			}
+			raw, err := client.SearchUsers(rest[0])
+			if err != nil {
+				return err
+			}
+			finishAs(ctx, raw, func(l *api.ListResponse[api.UserSummary]) {
+				renderUserSearch(ctx.Stdout, l)
+			})
 			return nil
 		default:
 			return fmt.Errorf("users: unknown action %q", sub)
@@ -188,13 +237,21 @@ var cmdProjects = &Command{
 	Name:    "projects",
 	Group:   GroupMgmt,
 	Summary: "Project and membership management (M3), plus the hard delete",
-	Usage: "pf projects create --name N\n" +
+	Usage: "pf projects create --name N [--description D]\n" +
 		"pf projects list [--show-deactivated]\n" +
 		"pf projects get <id-or-name>\n" +
 		"pf projects patch <id-or-name> [--repos name=url[,name=url...]]\n" +
+		"pf projects members list <id-or-name>\n" +
 		"pf projects members add <id-or-name> --user U --role viewer|writer|maintainer\n" +
+		"pf projects members set-role <id-or-name> --user U --role viewer|writer|maintainer\n" +
 		"pf projects members remove <id-or-name> --user U [--user U ...]\n" +
 		"pf projects delete <id-or-name> [--yes]\n" +
+		"\n" +
+		"create is open to an admin and to any human user's unscoped key; the\n" +
+		"creator becomes the project's maintainer. members list answers any\n" +
+		"member (display names included); add, set-role and remove need a\n" +
+		"maintainer of the project or an admin, and the last maintainer can be\n" +
+		"neither removed nor demoted (CORE-409 LAST_MAINTAINER).\n" +
 		"\n" +
 		"list is open to every key: an admin sees every project, anyone else the\n" +
 		"projects they are a member of (any role); --show-deactivated adds the\n" +
@@ -216,6 +273,7 @@ var cmdProjects = &Command{
 		case "create":
 			f := subFlags(ctx, "projects create")
 			name := f.String("name", "", "project name (required)")
+			desc := f.String("description", "", "optional project description")
 			rest, err := parseCommandArgs(f, rest)
 			if err != nil {
 				return err
@@ -223,7 +281,7 @@ var cmdProjects = &Command{
 			if len(rest) != 0 || *name == "" {
 				return fmt.Errorf("projects create: --name is required")
 			}
-			raw, err := client.CreateProject(aihubclient.ProjectCreateRequest{Name: *name})
+			raw, err := client.CreateProject(aihubclient.ProjectCreateRequest{Name: *name, Description: *desc})
 			if err != nil {
 				return err
 			}
@@ -392,36 +450,68 @@ func projectsDelete(ctx *Context, client *aihubclient.Client, idOrName string, y
 	return nil
 }
 
-// projectsMembers handles `pf projects members add|remove ...` — both map
-// onto the M3 project PATCH (members upsert / remove_members).
+// projectsMembers handles `pf projects members list|add|set-role|remove
+// ...`: list reads the project (GET), the writes map onto the M3 project
+// PATCH (members upsert / remove_members).
 func projectsMembers(ctx *Context, client *aihubclient.Client, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("projects members: expected add|remove")
+		return fmt.Errorf("projects members: expected list|add|set-role|remove")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
-	case "add":
-		f := subFlags(ctx, "projects members add")
+	case "list":
+		if len(rest) != 1 {
+			return fmt.Errorf("projects members list: expected exactly one project id or name")
+		}
+		raw, err := client.GetProject(rest[0])
+		if err != nil {
+			return err
+		}
+		var p api.Project
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("projects members list: decode the project: %v", err)
+		}
+		// --json: the project's membership rows in the list envelope every
+		// list answers ({items, total}), each row as the server sent it.
+		out, err := json.Marshal(api.ListResponse[api.ProjectMember]{Items: p.Members, Total: len(p.Members)})
+		if err != nil {
+			return err
+		}
+		ctx.finish(out, func() { renderProjectMembers(ctx.Stdout, p.Members) })
+		return nil
+	case "add", "set-role":
+		f := subFlags(ctx, "projects members "+sub)
 		user := f.String("user", "", "user id (required)")
 		role := f.String("role", "writer", "viewer|writer|maintainer")
 		ids, err := parseCommandArgs(f, rest)
 		if err != nil {
 			return err
 		}
-		if len(ids) != 1 || *user == "" {
-			return fmt.Errorf("projects members add: expected <id-or-name> --user U --role R")
+		if len(ids) != 1 || *user == "" || (sub == "set-role" && !flagChanged(f, "role")) {
+			return fmt.Errorf("projects members %s: expected <id-or-name> --user U --role R", sub)
 		}
 		switch *role {
 		case "viewer", "writer", "maintainer":
 		default:
-			return fmt.Errorf("projects members add: --role must be viewer|writer|maintainer")
+			return fmt.Errorf("projects members %s: --role must be viewer|writer|maintainer", sub)
+		}
+		if sub == "set-role" {
+			// set-role changes an existing member only: the PATCH upsert
+			// would add a non-member, so the current rows are read first.
+			if err := requireProjectMember(client, ids[0], *user); err != nil {
+				return err
+			}
 		}
 		members := []aihubclient.ProjectMember{{UserID: *user, Role: *role}}
 		raw, err := client.PatchProject(ids[0], aihubclient.ProjectPatchRequest{Members: &members})
 		if err != nil {
 			return err
 		}
-		ctx.finishLine(raw, "member %s upserted on %s as %s\n", *user, ids[0], *role)
+		if sub == "set-role" {
+			ctx.finishLine(raw, "member %s on %s is now %s\n", *user, ids[0], *role)
+		} else {
+			ctx.finishLine(raw, "member %s upserted on %s as %s\n", *user, ids[0], *role)
+		}
 		return nil
 	case "remove", "rm":
 		f := subFlags(ctx, "projects members remove")
@@ -444,6 +534,25 @@ func projectsMembers(ctx *Context, client *aihubclient.Client, args []string) er
 	default:
 		return fmt.Errorf("projects members: unknown action %q", sub)
 	}
+}
+
+// requireProjectMember answers nil when userID is a member of the
+// project, else the refusal naming `members add` (set-role's check).
+func requireProjectMember(client *aihubclient.Client, project, userID string) error {
+	raw, err := client.GetProject(project)
+	if err != nil {
+		return err
+	}
+	var p api.Project
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return fmt.Errorf("projects members set-role: decode the project: %v", err)
+	}
+	for _, m := range p.Members {
+		if m.UserID == userID {
+			return nil
+		}
+	}
+	return fmt.Errorf("projects members set-role: %s is not a member of %s (add them with `pf projects members add`)", userID, project)
 }
 
 // ---------------------------------------------------------------------------

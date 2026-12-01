@@ -50,7 +50,7 @@ func w290UserKey(t *testing.T, e *srvEnv, name, scope string) (string, string) {
 func TestW290ProjectsListByCaller(t *testing.T) {
 	e := newSrvEnv(t) // alpha
 	for _, n := range []string{"beta", "gamma", "delta"} {
-		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: n, Description: n + " desc"}); err != nil {
+		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: n, Description: n + " desc"}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

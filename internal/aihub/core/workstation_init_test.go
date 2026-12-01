@@ -200,7 +200,7 @@ func TestWorkstationInit(t *testing.T) {
 	t.Run("an existing project by the same name is adopted, not duplicated", func(t *testing.T) {
 		db := wsInitDB(t, t.TempDir())
 		m := NewAdminManager(db)
-		pre, err := m.CreateProject(CreateProjectRequest{Name: "workstation"})
+		pre, err := m.CreateProject(CreateProjectRequest{Name: "workstation"}, "")
 		if err != nil {
 			t.Fatal(err)
 		}

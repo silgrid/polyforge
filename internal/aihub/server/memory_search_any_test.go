@@ -15,7 +15,7 @@ import (
 // unknown mode is a 400, never a silent AND.
 func TestMemorySearchMatchAny(t *testing.T) {
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, ""); err != nil {
 		t.Fatalf("create beta: %v", err)
 	}
 	alphaID := projectIDOfName(t, e, "alpha")

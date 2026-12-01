@@ -151,8 +151,12 @@ when the step hands off `done`). A step running heavy commands declares
 
 The tracked-work unit a work item belongs to: the slug namespace
 (`polyforge#140`), the memory scope, and the repo registry aihub serves
-per project. Created by an admin (`pf projects create`), routed to a
-workspace by the repo mapping.
+per project. Created by an admin or by any human user (`pf projects
+create`), routed to a workspace by the repo mapping. Its members hold one
+of three roles: a viewer reads, a writer also writes, a maintainer also
+manages the members (`pf projects members`); the creator is its first
+maintainer, a global admin does everything a maintainer does, and the
+last maintainer can be neither removed nor demoted.
 
 ### Workspace
 

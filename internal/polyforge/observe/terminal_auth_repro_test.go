@@ -102,7 +102,7 @@ func newPushProxy(t *testing.T) *pushProxy {
 		t.Fatalf("user: %v", err)
 	}
 	p.userID = u.ID
-	if _, err := p.admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}); err != nil {
+	if _, err := p.admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, ""); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	mgr, err := aihubgit.NewManager(filepath.Join(dataDir, "git"), core.NewOwnerManager(db))

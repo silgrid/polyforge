@@ -143,7 +143,7 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 	// The reference: the PathName form "<project>-<seq>" of a work item
 	// that does not exist yet, so the very same reference is first
 	// missing and then resolves.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74cov"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74cov"}, ""); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	ref := "w74cov-1"

@@ -36,7 +36,7 @@ import (
 func w30FrozenEnv(t *testing.T) (*srvEnv, string, string, string) {
 	t.Helper()
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "frozen"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "frozen"}, ""); err != nil {
 		t.Fatalf("create frozen: %v", err)
 	}
 	// A real wrapped history: create, claim, comment, end.

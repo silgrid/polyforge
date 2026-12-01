@@ -280,7 +280,7 @@ func containsIDs(items []Entry, want ...string) bool {
 // candidates).
 func seedBeta(t *testing.T, e *env) string {
 	t.Helper()
-	p, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"})
+	p, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, "")
 	if err != nil {
 		t.Fatalf("create beta: %v", err)
 	}

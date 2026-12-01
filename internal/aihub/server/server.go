@@ -176,6 +176,14 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/memories/{id}/redact", s.auth(s.hRedactMemory))
 
 	// Admin face.
+	// polyforge#286: the caller's own identity (any key) and the user
+	// picker's search (an admin or a project maintainer; hSearchUsers).
+	// Reachability: a step agent cannot reach either — `pf whoami` and
+	// `pf users` are refused inside a workflow step (cli/stepctx.go), the
+	// daemon's /aihub proxy refuses a step or task agent (DAEMON-403), and
+	// a step process holds no aihub key.
+	m.HandleFunc("GET /api/v1/me", s.auth(s.hMe))
+	m.HandleFunc("GET /api/v1/users/search", s.auth(s.hSearchUsers))
 	m.HandleFunc("POST /api/v1/users", s.authAdmin(s.hCreateUser))
 	m.HandleFunc("GET /api/v1/users", s.authAdmin(s.hListUsers))
 	m.HandleFunc("GET /api/v1/users/{id}", s.authAdmin(s.hGetUser))
@@ -183,7 +191,13 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/api-keys", s.authAdmin(s.hCreateAPIKey))
 	m.HandleFunc("GET /api/v1/api-keys", s.authAdmin(s.hListAPIKeys))
 	m.HandleFunc("DELETE /api/v1/api-keys/{id}", s.authAdmin(s.hRevokeAPIKey))
-	m.HandleFunc("POST /api/v1/projects", s.authAdmin(s.hCreateProject))
+	// polyforge#286: any human user's unscoped key, or an admin's, creates
+	// a project and becomes its maintainer (the gate is in hCreateProject).
+	// Reachability: a step agent cannot reach it — `pf projects` is
+	// refused inside a workflow step (cli/stepctx.go), the daemon's /aihub
+	// proxy refuses a step or task agent (DAEMON-403), and a step process
+	// holds no aihub key.
+	m.HandleFunc("POST /api/v1/projects", s.auth(s.hCreateProject))
 	// polyforge#290: the project list answers the caller's readable
 	// projects (every project for an unscoped admin, the caller's member
 	// projects otherwise — hListProjects). Reachability: a step agent
@@ -287,6 +301,7 @@ func decodeBody(r *http.Request, v any) error {
 type identity struct {
 	UserID   string
 	Role     string // admin|writer
+	UserType string // human|machine
 	KeyScope *string
 }
 
@@ -307,10 +322,10 @@ func (s *Server) authenticate(r *http.Request) (*identity, error) {
 func (s *Server) keyIdentity(token string) (*identity, error) {
 	var id identity
 	var scope sql.NullString
-	err := s.DB.QueryRow(`SELECT u.id, u.role, k.project_id
+	err := s.DB.QueryRow(`SELECT u.id, u.role, u.kind, k.project_id
 		FROM api_keys k JOIN users u ON u.id = k.user_id
 		WHERE k.key_hash=?1 AND k.revoked_at IS NULL`, core.Sha256Hex(token)).
-		Scan(&id.UserID, &id.Role, &scope)
+		Scan(&id.UserID, &id.Role, &id.UserType, &scope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, core.Fail(api.ErrAuthUnauthorized, "", "invalid api key")
 	}
@@ -1806,16 +1821,73 @@ func (s *Server) hRevokeAPIKey(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
+// hCreateProject serves POST /api/v1/projects (polyforge#286): a global
+// admin, or a human user calling with an unscoped key, creates a project
+// and becomes its first maintainer in the same transaction. A machine
+// user's key and a project-scoped key (neither an admin's) answer
+// AUTH-403 before the body is read.
 func (s *Server) hCreateProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if idn.Role != "admin" {
+		if idn.UserType != "human" {
+			return core.Fail(api.ErrAuthForbidden, "", "project creation requires a human user or an admin (a machine user cannot create projects)")
+		}
+		if idn.KeyScope != nil {
+			return core.Fail(api.ErrAuthForbidden, "", "project creation requires an unscoped api key (this key is scoped to one project)")
+		}
+	}
 	var req core.CreateProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	p, err := s.Admin.CreateProject(req)
+	p, err := s.Admin.CreateProject(req, idn.UserID)
 	if err != nil {
 		return err
 	}
 	return reply(w, http.StatusCreated, p)
+}
+
+// hMe serves GET /api/v1/me (polyforge#286): the calling key's user —
+// id, display name, user type, global role — and the key's project
+// scope, for any key.
+func (s *Server) hMe(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	me, err := s.Admin.Me(idn.UserID)
+	if err != nil {
+		return err
+	}
+	if idn.KeyScope != nil {
+		me.ProjectScope = *idn.KeyScope
+	}
+	return reply(w, http.StatusOK, me)
+}
+
+// hSearchUsers serves GET /api/v1/users/search?q=<text> (polyforge#286),
+// the member picker's search: human users whose display name contains q,
+// as id + display name + type only (core.SearchUsers; one page of 20,
+// total = every match). The caller must be able to add a member
+// somewhere: a global admin, or a maintainer of a project its key may
+// reach (a scoped key: of that one project); anyone else is AUTH-403.
+func (s *Server) hSearchUsers(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if idn.Role != "admin" {
+		scope := ""
+		if idn.KeyScope != nil {
+			scope = *idn.KeyScope
+		}
+		var one int
+		err := s.DB.QueryRow(`SELECT 1 FROM project_members
+			WHERE user_id=?1 AND role='maintainer' AND (?2='' OR project_id=?2) LIMIT 1`,
+			idn.UserID, scope).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return core.Fail(api.ErrAuthForbidden, "", "user search requires admin or a project maintainer")
+		}
+		if err != nil {
+			return err
+		}
+	}
+	users, total, err := s.Admin.SearchUsers(r.URL.Query().Get("q"))
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, api.ListResponse[api.UserSummary]{Items: users, Total: total})
 }
 
 // hListProjects serves GET /api/v1/projects: the caller's readable
@@ -1889,6 +1961,8 @@ func (s *Server) hListAPIKeys(w http.ResponseWriter, r *http.Request, idn *ident
 // hPatchProject serves PATCH /api/v1/projects/{id} (M3): description,
 // visibility and membership. Authorization: global admin or a maintainer
 // of THAT project (02 M3); a project-scoped key may only touch its own.
+// A patch that would leave a project with no maintainer is CORE-409
+// LAST_MAINTAINER (core.PatchProject, polyforge#286).
 func (s *Server) hPatchProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {

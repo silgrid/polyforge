@@ -195,7 +195,7 @@ func TestAihubMemberContactsRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("outsider key: %v", err)
 	}
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, ""); err != nil {
 		t.Fatalf("beta: %v", err)
 	}
 	scopedKey, err := e.admin.CreateAPIKey(e.adminID, "scoped", "beta")

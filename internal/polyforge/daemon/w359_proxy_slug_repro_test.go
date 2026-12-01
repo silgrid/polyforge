@@ -91,7 +91,7 @@ func newW359AIHub(t *testing.T) (hub *httptest.Server, sees *w359HubSees, db *co
 	if err != nil {
 		t.Fatalf("aihub: admin key: %v", err)
 	}
-	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "workbench"}); err != nil {
+	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "workbench"}, ""); err != nil {
 		t.Fatalf("aihub: project: %v", err)
 	}
 	mgr, err := git.NewManager(dataDir, core.NewOwnerManager(db))

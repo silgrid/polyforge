@@ -14,7 +14,7 @@ import (
 // mustProject creates a second project and returns its id.
 func mustProject(t *testing.T, env *testEnv, name string) string {
 	t.Helper()
-	p, err := env.Admin.CreateProject(CreateProjectRequest{Name: name})
+	p, err := env.Admin.CreateProject(CreateProjectRequest{Name: name}, "")
 	if err != nil {
 		t.Fatalf("create project %s: %v", name, err)
 	}

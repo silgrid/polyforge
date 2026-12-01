@@ -66,7 +66,7 @@ func newSrvEnvWithDB(t *testing.T, dataDir string, db *core.DB) *srvEnv {
 	if err != nil {
 		t.Fatalf("key: %v", err)
 	}
-	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}); err != nil {
+	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, ""); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	gitMgr, err := git.NewManager(dataDir, core.NewOwnerManager(db))
@@ -538,7 +538,7 @@ func TestMemoryWorkItemSlug(t *testing.T) {
 
 	// A memory belongs to one project: a readable work item of another
 	// project is refused as bad input.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, ""); err != nil {
 		t.Fatalf("project beta: %v", err)
 	}
 	for _, spelling := range []string{wi.Slug, wi.ID} {
@@ -707,9 +707,17 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 		map[string]any{"members": []map[string]string{{"user_id": "usr_nosuch", "role": "writer"}}}, nil); code != 404 {
 		t.Fatalf("unknown member user: %d", code)
 	}
-	// Explicit remove list.
+	// Explicit remove list. The project's only maintainer cannot leave it
+	// maintainer-less (polyforge#286: CORE-409 LAST_MAINTAINER, nothing
+	// written); with the admin made maintainer in the same request the
+	// removal goes through.
 	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", e.key,
-		map[string]any{"remove_members": []string{u2.ID}}, &p); code != 200 || len(p.Members) != 0 {
+		map[string]any{"remove_members": []string{u2.ID}}, nil); code != 409 || !strings.Contains(string(raw), "LAST_MAINTAINER") {
+		t.Fatalf("removing the last maintainer: %d %s, want 409 LAST_MAINTAINER", code, raw)
+	}
+	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", e.key,
+		map[string]any{"members": []map[string]string{{"user_id": e.adminID, "role": "maintainer"}},
+			"remove_members": []string{u2.ID}}, &p); code != 200 || len(p.Members) != 1 || p.Members[0].UserID != e.adminID {
 		t.Fatalf("members remove: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "PATCH", "/api/v1/projects/alpha", mk.Plain, map[string]any{}, nil); code != 403 {
@@ -756,7 +764,7 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 // the key must actually be scoped (not minted GLOBAL).
 func TestApiKeyScopeField(t *testing.T) {
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	// Seed one WI per project.
@@ -821,7 +829,7 @@ func TestClaimResponseCarriesProjectRepos(t *testing.T) {
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{
 		Name:  "bravo",
 		Repos: []api.ProjectRepo{{Name: "app", URL: "file:///srv/app.git"}},
-	}); err != nil {
+	}, ""); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	var wi struct {
@@ -1041,7 +1049,7 @@ func TestAdminListTotalIsTheRowCount(t *testing.T) {
 		t.Fatalf("list projects: %d %s", code, raw)
 	}
 	for i := 0; len(before.Items)+i < 201; i++ {
-		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: fmt.Sprintf("cap-%03d", i)}); err != nil {
+		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: fmt.Sprintf("cap-%03d", i)}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

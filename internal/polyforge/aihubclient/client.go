@@ -516,6 +516,20 @@ func (c *Client) PatchUser(id string, req UserPatchRequest) (json.RawMessage, er
 	return c.raw("PATCH", "/api/v1/users/"+url.PathEscape(id), req)
 }
 
+// SearchUsers is the member picker's search (GET /api/v1/users/search,
+// polyforge#286; an admin or a project maintainer): human users whose
+// display name contains q, as id + display name + type.
+func (c *Client) SearchUsers(q string) (json.RawMessage, error) {
+	return c.raw("GET", "/api/v1/users/search?"+url.Values{"q": {q}}.Encode(), nil)
+}
+
+// Me reads the calling key's own identity (GET /api/v1/me,
+// polyforge#286; any key): id, display name, user type, global role and
+// the key's project scope.
+func (c *Client) Me() (json.RawMessage, error) {
+	return c.raw("GET", "/api/v1/me", nil)
+}
+
 // CreateApiKey mints a key (M2).
 func (c *Client) CreateApiKey(req ApiKeyCreateRequest) (json.RawMessage, error) {
 	return c.raw("POST", "/api/v1/api-keys", req)

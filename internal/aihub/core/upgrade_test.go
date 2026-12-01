@@ -654,7 +654,7 @@ func TestOpenRunsNoAutoMigration(t *testing.T) {
 	if !rawColumnExists(t, db.DB, "projects", "identifier_hash") {
 		t.Fatal("Open dropped projects.identifier_hash: no auto migration is the contract")
 	}
-	if _, err := NewAdminManager(db).CreateProject(CreateProjectRequest{Name: "alpha"}); err == nil {
+	if _, err := NewAdminManager(db).CreateProject(CreateProjectRequest{Name: "alpha"}, ""); err == nil {
 		t.Fatal("CreateProject succeeded on an un-upgraded database; docs/upgrade.md says it fails until the SQL runs")
 	}
 }

@@ -797,6 +797,33 @@ func renderMachines(w io.Writer, list *aihubclient.MachinesList) {
 // renderProjects renders the M3 list; a deactivated project carries
 // its marker beside the name (polyforge#30) so the --show-deactivated
 // view keeps the default view's column shape.
+// renderUserSearch renders the user search (polyforge#286): one row per
+// match, then a refine hint when the page holds fewer than every match.
+func renderUserSearch(w io.Writer, l *api.ListResponse[api.UserSummary]) {
+	if len(l.Items) == 0 {
+		fmt.Fprintln(w, "no human user matches")
+		return
+	}
+	rows := make([][]string, 0, len(l.Items))
+	for _, it := range l.Items {
+		rows = append(rows, []string{it.ID, it.UserType, it.DisplayName})
+	}
+	printTable(w, []string{"ID", "TYPE", "DISPLAY NAME"}, rows)
+	if l.Total > len(l.Items) {
+		fmt.Fprintf(w, "showing %d of %d matches: refine the text\n", len(l.Items), l.Total)
+	}
+}
+
+// renderProjectMembers renders a project's membership rows
+// (polyforge#286: display name and user type beside the role).
+func renderProjectMembers(w io.Writer, items []api.ProjectMember) {
+	rows := make([][]string, 0, len(items))
+	for _, it := range items {
+		rows = append(rows, []string{it.UserID, it.UserType, it.Role, it.DisplayName})
+	}
+	printTable(w, []string{"USER ID", "TYPE", "ROLE", "DISPLAY NAME"}, rows)
+}
+
 func renderProjects(w io.Writer, items []api.Project) {
 	rows := make([][]string, 0, len(items))
 	for _, it := range items {
