@@ -452,7 +452,7 @@ concurrent writers serialize on a file lock.
 ```
 pf config get <key>              # effective value + source (flag|env|file|default)
 pf config set <key> <value>      # set a flat key, a [daemon] key, a [summarize] key or a whole [workspace] section
-pf config set step_tiers.<tier> '["pi:prov/model", …]' --host   # one step tier's recommended candidates (the [step_tiers] catalog)
+pf config set step_tiers.<tier> '["pi:prov/model", …]' --host   # one step tier's candidates (the [step_tiers] catalog, a level of every step's chain)
 pf config set '[workspace."/path"]' projects=a,b,c
 pf config set summarize.language English
 pf config set memory_policy.<default|project>.record|skip '["a", "b"]' --workspace /path   # or --cwd <dir>
