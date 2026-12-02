@@ -254,17 +254,13 @@ type queueSummaryRow struct {
 // summaryRow answers the summary row of a marked WIView read off the
 // summary list.
 func summaryRow(it WIView) queueSummaryRow {
-	var waiting []api.WaitingBlocker
-	for _, b := range it.WaitingFor {
-		waiting = append(waiting, api.WaitingBlocker{Slug: b.Slug, Status: b.Status, Via: b.Via})
-	}
 	return queueSummaryRow{
 		WorkItemSummary: api.WorkItemSummary{
 			ID: it.ID, Slug: it.Slug, Seq: it.Seq, ProjectName: it.ProjectName, Goal: it.Goal,
 			Status: it.Status, Priority: it.Priority, ParentID: it.ParentID, BundleName: it.BundleName,
 			CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, ClosedAt: it.ClosedAt,
 			SessionFingerprint: it.SessionFingerprint, LeaseProjection: it.LeaseProjection,
-			WaitingFor: waiting, ContentFacts: it.contentFacts(), ChildCount: it.ChildCount,
+			WaitingFor: it.WaitingFor, ContentFacts: it.contentFacts(), ChildCount: it.ChildCount,
 		},
 		AcceptanceMissing: it.AcceptanceMissing, AnalysisMissing: it.AnalysisMissing,
 		AnalysisUnconfirmed: it.AnalysisUnconfirmed, ChildFailed: it.ChildFailed, Cell: it.Cell,
@@ -311,13 +307,10 @@ func markNeedsInteraction(items []WIView, laneOf func(project, bundle string) *w
 	}
 }
 
-// waitingBlocker is one waiting_for entry; Via is "child" for a child of
-// a bundle-bound parent and empty for a `blocks` edge (polyforge#77).
-type waitingBlocker struct {
-	Slug   string `json:"slug"`
-	Status string `json:"status"`
-	Via    string `json:"via,omitempty"`
-}
+// waitingBlocker is one waiting_for entry (the wire shape,
+// api.WaitingBlocker); Via is "child" for a child of a bundle-bound parent
+// and empty for a `blocks` edge (polyforge#77).
+type waitingBlocker = api.WaitingBlocker
 
 const waitingViaChild = "child"
 

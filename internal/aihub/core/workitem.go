@@ -1495,16 +1495,12 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	if v.Content != nil {
 		content = *v.Content
 	}
-	var waiting []api.WaitingBlocker
-	for _, b := range v.WaitingFor {
-		waiting = append(waiting, api.WaitingBlocker{Slug: b.Slug, Status: b.Status, Via: b.Via})
-	}
 	return api.WorkItemSummary{
 		ID: v.ID, Slug: v.Slug, Seq: v.Seq, ProjectName: v.ProjectName, Goal: v.Goal,
 		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID, BundleName: v.BundleName,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
 		SessionFingerprint: v.SessionFingerprint, LeaseProjection: v.LeaseProjection,
-		WaitingFor: waiting, ContentFacts: workflow.ContentFactsOf(content), ChildCount: children,
+		WaitingFor: v.WaitingFor, ContentFacts: workflow.ContentFactsOf(content), ChildCount: children,
 	}
 }
 
