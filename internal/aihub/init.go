@@ -74,7 +74,12 @@ type InitOptions struct {
 	// `pf aihub init` subcommand: a store that is migrated by
 	// `pf aihub migrate`). The dist first boot leaves it false: its
 	// supervisor runs no migrate, and a recorded set would hold its
-	// server at the start gate.
+	// server at the start gate. The dist store therefore never receives
+	// a deploy/sql migration: a pf carrying a new one must not be put
+	// into a dist workstation. The dist workstation is retired: delete
+	// this switch — init then always records — together with
+	// dist/workstation, whose first boot is the only caller leaving it
+	// false.
 	RecordSchema bool
 }
 

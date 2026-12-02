@@ -249,7 +249,8 @@ func runFirstBoot(o firstBootOpts, stdout io.Writer) error {
 				// the dist workstation's fixed identity, passed
 				// explicitly; no schema set is recorded (its supervisor
 				// runs no `pf aihub migrate`, so the server's start
-				// gate stays off for this store)
+				// gate stays off for this store; the switch goes with
+				// dist/workstation — aihub.InitOptions.RecordSchema)
 				res, err := aihub.InitLocal(aihub.InitOptions{
 					DataDir:     o.AihubDataDir,
 					Email:       aihub.InitUserEmail,
