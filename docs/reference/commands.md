@@ -296,12 +296,13 @@ shows — `id`, `slug`, `seq`, `project`, `goal`, `status`, `priority`,
 `parent_id`, `bundle_name`, `created_at`, `updated_at`, `closed_at`, and
 when present `session_fingerprint`, `landing_lock` and `waiting_for` —
 plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
-the omitted content carries. No `content`, `attrs`, `labels`, `comments`,
+the omitted content carries, and `child_count`, how many work items name
+the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`,
 `reporter`, `assignee` or `repo_inventory` is sent. The human table is the
 plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败)
 read off `content_facts`; `--json` with `--project` is the server's raw
 page, `{items, total, next_cursor}`, without it the merged document whose
-items are summary rows carrying the same `acceptance_missing` /
+items are summary rows (`child_count` kept) carrying the same `acceptance_missing` /
 `analysis_missing` / `analysis_unconfirmed` / `child_failed` / `cell` keys
 as the plain merged document. It is the list mode's flag: with `--ready`
 it is refused, nothing sent. An AIHub that predates the route reads `summary` as a work-item

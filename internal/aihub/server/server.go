@@ -743,16 +743,25 @@ func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity)
 
 // hListWISummaries serves GET /api/v1/work-items/summary (polyforge#286):
 // the page GET /work-items answers — the same filters, gate, order, limit,
-// cursor and answer shape — each row cut to its api.WorkItemSummary, so a
-// list over a slow link moves the list and not every ticket's body.
+// cursor and answer shape — each row cut to its api.WorkItemSummary with
+// its child count, so a list over a slow link moves the list and not
+// every ticket's body.
 func (s *Server) hListWISummaries(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	items, next, err := s.listWIs(r, idn)
 	if err != nil {
 		return err
 	}
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	children, err := s.WIs.ChildCounts(ids)
+	if err != nil {
+		return err
+	}
 	rows := make([]api.WorkItemSummary, len(items))
 	for i := range items {
-		rows[i] = core.SummaryOf(items[i])
+		rows[i] = core.SummaryOf(items[i], children[items[i].ID])
 	}
 	return reply(w, http.StatusOK, struct {
 		Items      []api.WorkItemSummary `json:"items"`

@@ -74,6 +74,11 @@ type WorkItemSummary struct {
 	// blockers of a queued work item (omitted when it waits on nobody).
 	WaitingFor   []WaitingBlocker `json:"waiting_for,omitempty"`
 	ContentFacts ContentFacts     `json:"content_facts"`
+	// ChildCount is how many work items name this one their parent, of
+	// any status (a detached child no longer counts). A work item with
+	// children is an epic (v2-converge §12, ruling 1: no kind column), so
+	// a list can show the type without reading every row's children.
+	ChildCount int `json:"child_count"`
 }
 
 // WaitingBlocker is one waiting_for entry: a blocker's slug and status;

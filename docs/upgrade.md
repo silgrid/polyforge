@@ -2041,3 +2041,22 @@ No SQL, no configuration change. Upgrade `pf` as usual (the aihub server
 first, `.polyforge/release.sh` and `.polyforge/deploy.sh` unchanged). A
 rollback needs nothing: an older pf ignores `schema.json` and has neither
 the new flags nor the new subcommands.
+
+## v0.3.0, the summary list's rows carry their child count (polyforge#286)
+
+Each row of `GET /api/v1/work-items/summary` (`pf queue --summary`) now
+carries `child_count`: how many work items name it their parent, of any
+status (a detached child no longer counts; one query per page). AIHub
+stores no work-item kind — a work item with children is an epic
+(`docs/design/polyforge-vnext/v2-converge.md` §12, ruling 1) — so a list
+such as the workstation's work-item page can show the type of each row
+without reading every row's children. `pf queue --summary` without
+`--project` keeps the key in its merged document; the full list and
+`pf file show` are unchanged.
+
+No SQL and no configuration change. Upgrade order: the AIHub server first,
+then `pf` and the workstation. Against an AIHub that predates it a summary
+row has no `child_count`; a reader then sees no children (the workstation
+types a bundle-less parent as 登记 instead of epic) and nothing fails. An
+older `pf` ignores the key. A rollback to the previous AIHub needs
+nothing: the key goes away.

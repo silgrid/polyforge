@@ -219,6 +219,10 @@ type WIView struct {
 	// marks read in its place. nil on a full row, whose marks read its
 	// content.
 	ContentFacts *api.ContentFacts `json:"content_facts,omitempty"`
+	// ChildCount is a summary row's child_count (the number of its
+	// children, polyforge#286), kept for the merged summary document; a
+	// full row carries none.
+	ChildCount int `json:"child_count,omitempty"`
 }
 
 // contentFacts answers what the row's content carries: a summary row's
@@ -260,7 +264,7 @@ func summaryRow(it WIView) queueSummaryRow {
 			Status: it.Status, Priority: it.Priority, ParentID: it.ParentID, BundleName: it.BundleName,
 			CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, ClosedAt: it.ClosedAt,
 			SessionFingerprint: it.SessionFingerprint, LeaseProjection: it.LeaseProjection,
-			WaitingFor: waiting, ContentFacts: it.contentFacts(),
+			WaitingFor: waiting, ContentFacts: it.contentFacts(), ChildCount: it.ChildCount,
 		},
 		AcceptanceMissing: it.AcceptanceMissing, AnalysisMissing: it.AnalysisMissing,
 		AnalysisUnconfirmed: it.AnalysisUnconfirmed, ChildFailed: it.ChildFailed, Cell: it.Cell,

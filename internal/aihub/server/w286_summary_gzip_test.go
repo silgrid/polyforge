@@ -110,7 +110,7 @@ func TestW286SummaryListRows(t *testing.T) {
 	if sum.Total != 3 || len(sum.Items) != 3 || full.Total != 3 {
 		t.Fatalf("summary total %d (%d rows), full %d: %s", sum.Total, len(sum.Items), full.Total, raw)
 	}
-	want := []string{"bundle_name", "closed_at", "content_facts", "created_at", "goal", "id", "landing_lock",
+	want := []string{"bundle_name", "child_count", "closed_at", "content_facts", "created_at", "goal", "id", "landing_lock",
 		"parent_id", "priority", "project", "seq", "slug", "status", "updated_at"}
 	for i, row := range sum.Items {
 		var id string
@@ -176,6 +176,52 @@ func TestW286SummaryListRows(t *testing.T) {
 	}
 	if code, _ := e.do(t, "GET", "/api/v1/work-items/summary", "", nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("no key: %d", code)
+	}
+}
+
+// TestW286SummaryChildCount: each summary row carries how many work items
+// name it their parent — of any status, a detached child no longer
+// counted — and a row without children carries 0, on every page.
+func TestW286SummaryChildCount(t *testing.T) {
+	e := newSrvEnv(t)
+	epic := w286CreateWI(t, e, map[string]any{"goal": "registration parent"})
+	bound := w286CreateWI(t, e, map[string]any{"goal": "bound parent", "bundle_name": "develop"})
+	plain := w286CreateWI(t, e, map[string]any{"goal": "plain", "bundle_name": "develop"})
+	var children []string
+	for i := 0; i < 3; i++ {
+		children = append(children, w286CreateWI(t, e, map[string]any{"goal": "child", "bundle_name": "develop", "parent_id": epic}))
+	}
+	w286CreateWI(t, e, map[string]any{"goal": "bound child", "bundle_name": "develop", "parent_id": bound})
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+children[0]+"/cancel", e.key, map[string]any{}, nil); code != 200 {
+		t.Fatalf("cancel a child: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+children[1], e.key, map[string]any{"parent_id": nil}, nil); code != 200 {
+		t.Fatalf("detach a child: %d %s", code, raw)
+	}
+	counts := map[string]int{}
+	after := ""
+	for page := 0; page < 10; page++ {
+		path := "/api/v1/work-items/summary?project=alpha&limit=2"
+		if after != "" {
+			path += "&after=" + after
+		}
+		var sum struct {
+			Items      []api.WorkItemSummary `json:"items"`
+			NextCursor string                `json:"next_cursor"`
+		}
+		if code, raw := e.do(t, "GET", path, e.key, nil, &sum); code != 200 {
+			t.Fatalf("summary page: %d %s", code, raw)
+		}
+		for _, r := range sum.Items {
+			counts[r.ID] = r.ChildCount
+		}
+		if after = sum.NextCursor; after == "" {
+			break
+		}
+	}
+	// the canceled child still counts; the detached one no longer does
+	if counts[epic] != 2 || counts[bound] != 1 || counts[plain] != 0 || counts[children[2]] != 0 || len(counts) != 7 {
+		t.Fatalf("child counts = %v (epic %s, bound %s, plain %s)", counts, epic, bound, plain)
 	}
 }
 

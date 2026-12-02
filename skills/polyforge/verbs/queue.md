@@ -60,7 +60,9 @@ filters, order and limit, each without its ticket body — no `content`,
 `session_fingerprint`, `landing_lock` and `waiting_for`, plus
 `content_facts` `{acceptance, analysis, analysis_unconfirmed}` — what the
 omitted content carries, which the marks below read in its place, so the
-table is the plain one. It filters the list mode only and is refused with
+table is the plain one — and `child_count`, the number of work items
+naming the row their parent (any status; a row with children is an
+epic). It filters the list mode only and is refused with
 `--ready`. polyforge's 292 work items are 5.3 MB as the full list and
 about 200 KB as summary rows (about 42 KB gzip-compressed on the wire);
 read a ticket's body with `pf file show`.

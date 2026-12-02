@@ -1455,10 +1455,42 @@ func decodeListCursor(cursor string) (createdAt, id string, ok bool) {
 	return parts[1], parts[2], true
 }
 
+// ChildCounts answers, in one query, how many children (work items whose
+// parent_id names it, of any status) each of ids has; an id without
+// children is absent.
+func (m *WIManager) ChildCounts(ids []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?" + strconv.Itoa(i+1)
+		args[i] = id
+	}
+	rows, err := m.db.Query(`SELECT parent_id, COUNT(*) FROM work_items
+		WHERE parent_id IN (`+strings.Join(placeholders, ",")+`) GROUP BY parent_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
 // SummaryOf answers the summary-list row of v (GET
-// /api/v1/work-items/summary, polyforge#286): its list fields, and the
-// facts its content carries in place of the content itself.
-func SummaryOf(v WIView) api.WorkItemSummary {
+// /api/v1/work-items/summary, polyforge#286): its list fields, the facts
+// its content carries in place of the content itself, and its number of
+// children (ChildCounts).
+func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	content := ""
 	if v.Content != nil {
 		content = *v.Content
@@ -1472,7 +1504,7 @@ func SummaryOf(v WIView) api.WorkItemSummary {
 		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID, BundleName: v.BundleName,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
 		SessionFingerprint: v.SessionFingerprint, LeaseProjection: v.LeaseProjection,
-		WaitingFor: waiting, ContentFacts: workflow.ContentFactsOf(content),
+		WaitingFor: waiting, ContentFacts: workflow.ContentFactsOf(content), ChildCount: children,
 	}
 }
 
