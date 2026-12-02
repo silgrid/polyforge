@@ -1,10 +1,10 @@
 package components
 
 // install.go — the local install transaction every component switch
-// goes through (polyforge#162): the workstation's first boot and #92's
-// in-container upgrade verb both call Install and hold the same lock,
-// so there is one version comparator, one staging discipline and one
-// chain-switching rule, never two.
+// goes through (polyforge#162): #92's in-container upgrade verb calls
+// Install and holds its lock (the workstation's first boot, its other
+// caller, was retired in v0.3.0), so there is one version comparator,
+// one staging discipline and one chain-switching rule, never two.
 //
 // The transaction's shape is the ticket's settled one: stage the seed
 // under staging/, verify the staged copy against the manifest's

@@ -232,7 +232,6 @@ var commands = []*Command{
 	cmdWorkflows,
 	cmdDaemon,
 	cmdSupervise,
-	cmdFirstBoot,
 	cmdComponents,
 	cmdAihubServer,
 }

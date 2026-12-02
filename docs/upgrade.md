@@ -2187,3 +2187,26 @@ What changes on an existing machine: nothing, unless a restore was
 interrupted between its renames — the store is then refused instead of
 being replaced by an empty one. No SQL, no configuration change. Upgrade
 `pf` as usual; a rollback needs nothing (an older pf takes no swap lock).
+
+## v0.3.0, `pf first-boot` removed (polyforge#286)
+
+`pf first-boot` — the one-time initialization the retired single-container
+workstation image's entrypoint ran before `pf supervise` — is no longer a
+`pf` verb (owner ruling, 2026-12-02). Nothing in v0.3.0 calls it: the image
+it served left the repository with `dist/workstation`, and a published
+v0.2.x image runs its first boot with its own base pf
+(`/usr/local/libexec/polyforge/pf`), never the components volume's. This
+supersedes the closing line of the image-retirement section above:
+`pf supervise` and `pf components` stay in `pf`, `pf first-boot` does not.
+
+- `pf first-boot` and `pf help first-boot` answer as an unknown verb; its
+  section in [the command reference](reference/commands.md) and the
+  `first-boot` skill verb page are gone;
+- `pf aihub init` is unchanged (its flags, defaults, the identity
+  transaction, the `schema.json` record and the restore swap lock); it is
+  now the only entry to the local initialization.
+
+What changes on an existing machine: nothing. A machine running a published
+v0.2.x image keeps booting with that image's own pf; a host never ran the
+verb. No SQL, no configuration change, no AIHub change. Upgrade `pf` as
+usual; a rollback needs nothing.

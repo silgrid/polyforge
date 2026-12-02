@@ -1,12 +1,12 @@
 package core
 
 // workstation_init_test.go — polyforge#176 (84-components-C): the
-// combined first-boot identity transaction's behaviour. One function,
+// combined identity transaction's behaviour (`pf aihub init`). One function,
 // TestWorkstationInit: the four facts land together (user, key, project,
 // membership), a retry never duplicates the user or the project, the
 // same-named key is revoked and reissued, and the issued plaintext is
 // exactly the unrevoked key row of the daily user — never the bootstrap
-// admin's (usr_root does not exist in a first-boot-initialized store).
+// admin's (usr_root does not exist in an init-initialized store).
 
 import (
 	"testing"
@@ -162,7 +162,7 @@ func TestWorkstationInit(t *testing.T) {
 		}
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM users WHERE id='usr_root'`).Scan(&n); err != nil || n != 0 {
-			t.Fatalf("the first-boot transaction must never create usr_root (found %d)", n)
+			t.Fatalf("the init transaction must never create usr_root (found %d)", n)
 		}
 		if res.PlainKey == "" {
 			t.Fatal("the result must carry the plaintext exactly once")

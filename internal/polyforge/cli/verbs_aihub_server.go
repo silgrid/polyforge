@@ -34,15 +34,14 @@ non-empty and its own fresh-install bootstrap never fires): the user,
 found by --email or created with --display-name and --role, the project
 --project names with the user as its maintainer (an empty --project
 creates none), and a fresh API key named --key-name. The defaults are
-the dist workstation's identity. It refuses to run inside a step or task
+the retired dist workstation's identity. It refuses to run inside a step or task
 environment, beside a running server (the single-active lock) and on a
 store whose schema.json does not match this binary's migrations, and the
 issued key's plaintext lands only in the 0600 file --key-out names —
 never on stdout. On an initialized store the user is found by its email,
 never duplicated, and the same-named key is revoked and reissued. It
 records the store's schema set in <data-dir>/schema.json when the store
-has none. The workstation's pf first-boot reaches it in process (and
-records no schema set); the host's built-in AIHub runs the subcommand.
+has none. The host's built-in AIHub runs it.
 
 pf aihub migrate [--data-dir D] [--check]
 

@@ -1,8 +1,8 @@
 package core
 
 // workstation_init.go — polyforge#176 (84-components-C): the combined
-// first-boot identity transaction. The four facts the workstation's first
-// boot needs — the daily user, its API key, the local project and the
+// identity transaction behind `pf aihub init`. The four facts a boot
+// needs — the daily user, its API key, the local project and the
 // maintainer membership — are one all-or-nothing transaction, because
 // the individual AdminManager methods each commit on their own and an
 // interruption between them would leave a half-initialized hub (a user
@@ -15,9 +15,10 @@ package core
 // issuance, so a retry that lost it simply reissues.
 //
 // polyforge#286 (the host's built-in AIHub, P0 G1): the role and the
-// project are the caller's — the dist workstation's first boot passes
-// its fixed writer and `workstation` project, the host's built-in hub an
-// admin and no project at all.
+// project are the caller's — the subcommand's defaults (the retired dist
+// workstation's) are a writer and the `workstation` project, the host's
+// built-in hub passes an admin and no project at all. The name keeps the
+// retired workstation's history; v0.3.0 removed `pf first-boot`.
 
 import (
 	"database/sql"
@@ -27,10 +28,10 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// WorkstationInitRequest is the first-boot identity transaction's input.
-// The only callers are the local init entry (internal/aihub) and the
-// tests; every field is a fixed value of the caller's boot (the dist
-// workstation's constants, or the flags the host's boot passes).
+// WorkstationInitRequest is the identity transaction's input. The only
+// callers are the local init entry (internal/aihub) and the tests; every
+// field is a fixed value of the caller's boot (the flags `pf aihub init`
+// is run with).
 type WorkstationInitRequest struct {
 	// Email is the daily user's fixed identity: the find-or-create key.
 	Email string
@@ -65,7 +66,7 @@ type WorkstationInitResult struct {
 	PlainKey string
 }
 
-// WorkstationInit runs the combined first-boot identity transaction:
+// WorkstationInit runs the combined identity transaction:
 // the daily user (found by its fixed email, created as a human of the
 // requested role when absent), the local project when one is named
 // (found by name, created when absent) with the maintainer membership,
@@ -75,9 +76,7 @@ type WorkstationInitResult struct {
 //
 // The retry discipline is the ticket's settled Q2: the key's plaintext
 // exists only at issuance, so a retry that lost it revokes the
-// same-named unrevoked keys of the user and issues a fresh one. A
-// caller that completed its work (the first boot's done phase) never
-// calls this again.
+// same-named unrevoked keys of the user and issues a fresh one.
 func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*WorkstationInitResult, error) {
 	if strings.TrimSpace(req.DisplayName) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "display_name required")

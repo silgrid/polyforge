@@ -12,8 +12,8 @@ package aihub
 // AIHub, P0 G1): the defaults are exactly the dist workstation's
 // identity (writer, project workstation, the fixed key name); the
 // built-in hub's flags create an admin with no project, found again by
-// its email; the subcommand and the first boot's in-process call alike
-// record schema.json (one path: no caller opts out).
+// its email; every init records schema.json (one path: no caller opts
+// out).
 
 import (
 	"bytes"
@@ -371,24 +371,6 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 		embedded, _ := embeddedVersions()
 		if got := recordedSchema(t, dir); strings.Join(got, ",") != strings.Join(embedded, ",") {
 			t.Fatalf("schema.json = %v, want %v", got, embedded)
-		}
-	})
-
-	t.Run("the first boot's in-process call records the schema set like the subcommand", func(t *testing.T) {
-		// one path: InitLocal has no opt-out, so the in-process caller
-		// (pf first-boot) and the subcommand record the same set
-		dir := t.TempDir()
-		res, err := InitLocal(InitOptions{DataDir: dir, Email: InitUserEmail, DisplayName: InitUserDisplayName,
-			Role: InitUserRole, Project: InitProjectName, KeyName: InitKeyName})
-		if err != nil || res.PlainKey == "" {
-			t.Fatalf("InitLocal: %v", err)
-		}
-		embedded, _ := embeddedVersions()
-		if got := recordedSchema(t, dir); strings.Join(got, ",") != strings.Join(embedded, ",") {
-			t.Fatalf("schema.json = %v, want %v", got, embedded)
-		}
-		if err := schemaGate(dir); err != nil {
-			t.Fatalf("the start gate must pass on the first boot's store: %v", err)
 		}
 	})
 }

@@ -28,8 +28,8 @@ populates from the seed (#176, 84-components-C): a newer seed upgrades
 the volume, an older seed never downgrades it.
 
 The image's entrypoint runs cgroup-namespace init as root, then the
-environment boundary, then the first boot
-(`/usr/local/libexec/polyforge/pf first-boot`), then
+environment boundary, then the first boot (the base pf's `first-boot`
+verb, `/usr/local/libexec/polyforge/pf`), then
 `exec /usr/local/libexec/polyforge/pf supervise`. The host-side files —
 `compose.yaml` (the outer container's minimal parameter set, the six
 persistent volumes and the two boot modes), the pinned `seccomp.json`
@@ -266,8 +266,12 @@ change the port you see, move `WORKSTATION_WEB_PORT` — plus
 
 ## The first boot
 
-The entrypoint runs `pf first-boot` exactly once per container start,
-before `pf supervise`. Its stages, each published atomically to
+The entrypoint runs the first boot (the `first-boot` verb) exactly once
+per container start, before `pf supervise`. It is the image's own base
+pf (`/usr/local/libexec/polyforge/pf`) that runs it: the verb left pf in
+v0.3.0, so a newer pf — on a host, or switched in on the components
+volume — has no `first-boot`, and this section describes the published
+v0.2.x images only. Its stages, each published atomically to
 `<data-dir>/workstation/first-boot.json` (the phase record — on failure
 the phase is `<stage>/failed` with the reason, never a credential):
 

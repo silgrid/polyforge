@@ -29,8 +29,7 @@ const (
 	// published and never consumed.
 	StagingDirname = "staging"
 	// LockFilename serializes installs (flock, exclusive,
-	// non-blocking): the first-boot entry and #92's upgrade verb hold
-	// the same lock.
+	// non-blocking): every Install (#92's upgrade verb) holds it.
 	LockFilename = "install.lock"
 	// JournalFilename records the switch in progress ({newVersion,
 	// oldVersion}); its recovery rule is recover.go's.

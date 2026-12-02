@@ -69,7 +69,8 @@ with anything.
 
 ## 4. The first boot
 
-The container's entrypoint runs `pf first-boot` exactly once per start, before
+The container's entrypoint runs the image's first boot (with the image's own
+base pf — the verb left pf in v0.3.0) exactly once per start, before
 `pf supervise`: it installs the components, establishes the daily user and the
 local `workstation` project, writes the default Cell and points the harness
 packages at the components volume. The stages, the record it publishes and

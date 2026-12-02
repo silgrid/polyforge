@@ -155,8 +155,7 @@ files (the whole Host set) as well, so a file and a running mapping that
 disagree (a hand edit not reloaded, a refused reload) refuse by the
 stricter of the two.
 A write of any Cell's mapping — `pf config set|unset '[workspace."<path>"]'`
-in `cli.toml` or a `cli-<profile>.toml`, `pf cell add --workspace`, the
-workstation's first boot — is judged by the same rules against the other
+in `cli.toml` or a `cli-<profile>.toml`, `pf cell add --workspace` — is judged by the same rules against the other
 Cells' files on disk before anything lands: a write that would add a
 conflict with another Cell (a named Cell invalid on its own is not
 compared) is refused `DAEMON-409`, exit 1, and no file changes —

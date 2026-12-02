@@ -1,29 +1,29 @@
 package aihub
 
-// init.go — polyforge#176 (84-components-C): the local first-boot
-// initialization entry, `pf aihub init`. This is the ticket's settled
-// Q1 shape: a subcommand of `pf aihub` that opens the core database
-// IN PROCESS (no network listener, no HTTP route), so the workstation's
-// first boot can establish the daily identity before `pf supervise`
-// starts the server — the server's own fresh-install bootstrap
-// (bootstrapAdmin, usr_root) never runs on a first-boot-initialized
-// store, because the users table is no longer empty when it starts.
+// init.go — polyforge#176 (84-components-C): the local initialization
+// entry, `pf aihub init`. This is the ticket's settled Q1 shape: a
+// subcommand of `pf aihub` that opens the core database IN PROCESS (no
+// network listener, no HTTP route), so a boot process can establish the
+// daily identity before the server starts — the server's own
+// fresh-install bootstrap (bootstrapAdmin, usr_root) never runs on an
+// init-initialized store, because the users table is no longer empty
+// when it starts.
 //
 // polyforge#286 (the host's built-in AIHub, P0 G1): the identity is the
 // caller's — --email, --display-name, --role, --project and --key-name,
-// whose defaults are exactly the dist workstation's constants below —
+// whose defaults are the retired dist workstation's constants below —
 // and every init records the store's schema set (schema.json,
-// migrate.go). The workstation's first boot reaches InitLocal in process
-// with the same constants.
+// migrate.go). v0.3.0 retired `pf first-boot`, the in-process caller;
+// the subcommand is the only entry.
 //
-// Reach: a boot process only (the dist workstation's first boot, the
-// host's built-in hub's boot). The entry refuses to run inside a step
-// or task environment (PF_WI_ID / PF_TASK_ID are the daemon's spawn
-// markers — the same read `pf daemon ensure` uses), it shares the
-// server's single-active lock (service.lock), so it never runs beside a
-// live server, it opens no network listener, and the issued key's
-// plaintext never reaches stdout, the log or argv — only the 0600 file
-// --key-out names. A step agent cannot reach it.
+// Reach: a boot process only (the host's built-in hub's boot). The
+// entry refuses to run inside a step or task environment (PF_WI_ID /
+// PF_TASK_ID are the daemon's spawn markers — the same read `pf daemon
+// ensure` uses), it shares the server's single-active lock
+// (service.lock), so it never runs beside a live server, it opens no
+// network listener, and the issued key's plaintext never reaches
+// stdout, the log or argv — only the 0600 file --key-out names. A step
+// agent cannot reach it.
 
 import (
 	"flag"
@@ -35,10 +35,9 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// The dist workstation's fixed first-boot business constants (Q3/Q2):
-// the daily user, its role, the local project, and the key's fixed name
-// a retry revokes and reissues. They are the subcommand's flag defaults
-// and the values the first boot passes.
+// The retired dist workstation's fixed identity constants (Q3/Q2): the
+// daily user, its role, the local project, and the key's fixed name a
+// retry revokes and reissues. They are the subcommand's flag defaults.
 const (
 	// InitUserEmail is the daily user's fixed identity.
 	InitUserEmail = "workstation@polyforge.local"
@@ -71,14 +70,13 @@ type InitOptions struct {
 	KeyName string
 }
 
-// InitLocal runs the local first-boot initialization: it takes the
+// InitLocal runs the local initialization: it takes the
 // single-active lock (the server's own service.lock), opens the core
 // in process and runs the combined identity transaction
 // (core.WorkstationInit), recording the store's schema.json when it
 // has none (a new store before its database exists, an existing one
 // after the transaction). The result's PlainKey exists exactly once,
-// in the returned value — the caller folds it into the machine's
-// config; the standalone subcommand lands it in the --key-out file.
+// in the returned value — initMain lands it in the --key-out file.
 //
 // The entry refuses inside a step or task environment (the daemon's
 // spawn markers — a step agent or task process never reaches the hub's
@@ -87,9 +85,7 @@ type InitOptions struct {
 // embedded migrations (the server's own start gate, migrate.go). On a
 // store the identity already exists in, the transaction only verifies
 // it: the user is found by its email and never duplicated, and the key
-// is reissued under its name (the retry discipline, Q2 — a completed
-// first boot never calls here again; the caller's done-phase gate
-// decides that).
+// is reissued under its name (the retry discipline, Q2).
 func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 	if err := refuseStepEnv("aihub init"); err != nil {
 		return nil, err
@@ -134,8 +130,8 @@ type initFlags struct {
 
 // defineInitFlags registers `pf aihub init`'s own flags on fset. The
 // subcommand's flag set is deliberately NOT part of DefineFlags (the
-// server's flag set is pinned by test); the defaults are the dist
-// workstation's constants.
+// server's flag set is pinned by test); the defaults are the retired
+// dist workstation's constants.
 func defineInitFlags(fset *flag.FlagSet) *initFlags {
 	return &initFlags{
 		dataDir:     fset.String("data-dir", "/var/lib/polyforge/aihub", "AIHub data directory"),

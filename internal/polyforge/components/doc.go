@@ -17,7 +17,7 @@
 // seedtool is its thin front end), so the digests, the component set
 // and the manifest shape are defined once: the seed the image carries
 // and the volume's installed versions are judged by the same code. The
-// first-boot entry (84-components-C) and the in-container upgrade verb
-// (#92) call these primitives; they never re-implement version
-// comparison, locking or chain switching.
+// in-container upgrade verb (#92) calls these primitives (the first-boot
+// entry, 84-components-C, was retired in v0.3.0); it never
+// re-implements version comparison, locking or chain switching.
 package components

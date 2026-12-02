@@ -6,12 +6,11 @@ package cli
 // pf init (each Cell's own file), the --cwd reads (the union, each
 // project named with its Cell) — pf doctor's shared-directory rows (a
 // directory judged once; the capsule rows count this Cell's capsules), and
-// the writes of a Cell's [workspace] mapping (config set|unset, cell add,
-// first boot) judged against the other Cells' files before they land.
+// the writes of a Cell's [workspace] mapping (config set|unset, cell add)
+// judged against the other Cells' files before they land.
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -20,8 +19,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/aihub"
-	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/capsule"
 	"github.com/silgrid/polyforge/internal/polyforge/cellcfg"
 	"github.com/silgrid/polyforge/internal/polyforge/mapping"
@@ -454,37 +451,5 @@ func TestW291MappingWriteJudgesOnlyWhatItAdds(t *testing.T) {
 	stderr.Reset()
 	if code := Run([]string{"cell", "add", "gamma", "--server", "http://hub-g:1", "--workspace", shared, "--projects", "g1"}, strings.NewReader("kg\n"), &stdout, &stderr); code != 0 {
 		t.Fatalf("pf cell add with a disjoint project in the shared directory: exit %d %q", code, stderr.String())
-	}
-}
-
-// TestW291FirstBootMappingJudgedLikeAnyWrite: the workstation's first boot
-// writes the default Cell's [workspace] mapping through the same cross-Cell
-// judgement — a named Cell already mapping the boot's project in the
-// workspace refuses the config stage with no cli.toml written; a named
-// Cell with another project there leaves it free.
-func TestW291FirstBootMappingJudgedLikeAnyWrite(t *testing.T) {
-	o, _ := fbOpts(t)
-	dir := filepath.Dir(o.ConfigPath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	named := func(project string) {
-		body := "server = \"http://hub-a:1\"\napi_key = \"ka\"\n\n[workspace.\"" + o.WorkspaceDir + "\"]\nprojects = [\"" + project + "\"]\n"
-		if err := os.WriteFile(filepath.Join(dir, "cli-alpha.toml"), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	named(aihub.InitProjectName)
-	err := firstBootWriteConfig(o, "local", "kd", "usr_1", "", o.WorkspaceDir)
-	var ae *api.Error
-	if !errors.As(err, &ae) || ae.Code != api.ErrDaemonConflict || !strings.Contains(ae.Detail, "Cell alpha: workspace "+o.WorkspaceDir+" maps project(s) "+aihub.InitProjectName) {
-		t.Fatalf("a first boot onto a named Cell's project must be refused DAEMON-409: %v", err)
-	}
-	if _, serr := os.Stat(o.ConfigPath); !os.IsNotExist(serr) {
-		t.Fatalf("a refused first boot wrote cli.toml: %v", serr)
-	}
-	named("other")
-	if err := firstBootWriteConfig(o, "local", "kd", "usr_1", "", o.WorkspaceDir); err != nil {
-		t.Fatalf("a disjoint project in the shared workspace: %v", err)
 	}
 }
