@@ -32,16 +32,9 @@ import (
 // embeddedSQLVersion reads one version's files out of the embedded tree.
 func embeddedSQLVersion(t *testing.T, name string) SQLVersion {
 	t.Helper()
-	v := SQLVersion{Name: name}
-	for file, dst := range map[string]*string{"probe.sql": &v.Probe, "upgrade.sql": &v.Upgrade} {
-		raw, err := fs.ReadFile(deploysql.FS, name+"/"+file)
-		if err != nil {
-			t.Fatalf("embedded deploy/sql/%s/%s: %v", name, file, err)
-		}
-		*dst = string(raw)
-	}
-	if raw, err := fs.ReadFile(deploysql.FS, name+"/expected_deltas"); err == nil {
-		v.ExpectedDeltas = string(raw)
+	v, err := LoadSQLVersion(deploysql.FS, name)
+	if err != nil {
+		t.Fatalf("embedded %v", err)
 	}
 	return v
 }

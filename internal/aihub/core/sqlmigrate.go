@@ -21,7 +21,9 @@ package core
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -40,6 +42,28 @@ type SQLVersion struct {
 	// ExpectedDeltas is the optional expected_deltas declaration ("" when
 	// the version declares none).
 	ExpectedDeltas string
+}
+
+// LoadSQLVersion reads one version's files out of fsys (the embedded
+// deploy/sql tree): probe.sql and upgrade.sql are required,
+// expected_deltas optional.
+func LoadSQLVersion(fsys fs.FS, name string) (SQLVersion, error) {
+	v := SQLVersion{Name: name}
+	for _, f := range []struct {
+		file string
+		dst  *string
+		opt  bool
+	}{{"probe.sql", &v.Probe, false}, {"upgrade.sql", &v.Upgrade, false}, {"expected_deltas", &v.ExpectedDeltas, true}} {
+		raw, err := fs.ReadFile(fsys, name+"/"+f.file)
+		if err != nil {
+			if f.opt && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return v, fmt.Errorf("deploy/sql/%s/%s: %w", name, f.file, err)
+		}
+		*f.dst = string(raw)
+	}
+	return v, nil
 }
 
 // expectedDeltaRe is one declaration line after comments and blanks are

@@ -123,27 +123,6 @@ func embeddedVersions() ([]string, error) {
 	return out, nil
 }
 
-// loadSQLVersion reads one version's files out of fsys: probe.sql and
-// upgrade.sql are required, expected_deltas optional.
-func loadSQLVersion(fsys fs.FS, name string) (core.SQLVersion, error) {
-	v := core.SQLVersion{Name: name}
-	for _, f := range []struct {
-		file string
-		dst  *string
-		opt  bool
-	}{{"probe.sql", &v.Probe, false}, {"upgrade.sql", &v.Upgrade, false}, {"expected_deltas", &v.ExpectedDeltas, true}} {
-		raw, err := fs.ReadFile(fsys, name+"/"+f.file)
-		if err != nil {
-			if f.opt && errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			return v, fmt.Errorf("deploy/sql/%s/%s: %w", name, f.file, err)
-		}
-		*f.dst = string(raw)
-	}
-	return v, nil
-}
-
 // readSchema answers the store's recorded set; exists=false when the
 // store has no schema.json.
 func readSchema(dataDir string) (versions []string, exists bool, err error) {
@@ -269,7 +248,7 @@ func recordSchemaIfAbsent(dataDir string, db *core.DB) error {
 	}
 	var present []string
 	for _, name := range embedded {
-		v, err := loadSQLVersion(embeddedSQL, name)
+		v, err := core.LoadSQLVersion(embeddedSQL, name)
 		if err != nil {
 			return err
 		}
@@ -333,7 +312,7 @@ func migrateMain(argv []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "pf %v\n", err)
 		return 1
 	}
-	if _, err := os.Stat(filepath.Join(*dataDir, "aihub.db")); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(*dataDir, dbFile)); errors.Is(err, fs.ErrNotExist) {
 		// no store yet: nothing to migrate (`pf aihub init` creates one
 		// at this binary's schema); nothing is created here
 		fmt.Fprintf(stdout, "aihub migrate: no store at %s — nothing to migrate\n", *dataDir)
@@ -378,7 +357,7 @@ func migrateMain(argv []string, stdout, stderr io.Writer) int {
 		return migrateExitPending
 	}
 	for _, name := range pending {
-		v, err := loadSQLVersion(embeddedSQL, name)
+		v, err := core.LoadSQLVersion(embeddedSQL, name)
 		if err != nil {
 			fmt.Fprintf(stderr, "pf aihub migrate: %v\n", err)
 			return 1
