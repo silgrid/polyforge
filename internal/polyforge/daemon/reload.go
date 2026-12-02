@@ -102,6 +102,17 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 			return nil, d.reloadFailed(api.ErrDaemonConflict, "config reload: the [workspace] mapping conflicts with a serving Cell — "+why+"; nothing was applied: a directory may be a workspace of several Cells only with disjoint projects, and no Cell's workspace may lie inside another Cell's", []string{"[workspace]"})
 		}
 	}
+	// Removing the last mapping closes the execution plane BEFORE the
+	// held-work check: a submit, claim or spawn after this point is refused
+	// or takes nothing, so the check's answer cannot go stale before the
+	// mapping goes. A refused reload reopens it; a Cell already closed for
+	// another reason keeps that reason.
+	reopen := d.closeForUnbind(newCfg.Mapping)
+	defer func() {
+		if reopen {
+			d.setExecDisabled(execDisabledNoWorkspace, "")
+		}
+	}()
 	if err := d.checkMappingRemoval(newCfg.Mapping); err != nil {
 		return nil, d.reloadFailed(api.ErrDaemonConflict, err.Detail, nil)
 	}
@@ -218,19 +229,13 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 		add(cli.StepTiersLabel, cli.ConfigLive, "applied", "")
 	}
 	mappingChanged := !d.plan().Equal(newCfg.Mapping)
-	// The last mapping's removal closes the execution plane before the
-	// mapping goes, so nothing starts against an empty mapping; a Cell
-	// already closed for another reason keeps that reason. The first
-	// mapping opens a plane closed only for want of a workspace.
-	d.reloadMu.Lock()
-	switch {
-	case newCfg.Mapping.Empty() && d.execDisabled == "":
-		d.execDisabled = execDisabledNoWorkspace
-	case !newCfg.Mapping.Empty() && d.execDisabled == execDisabledNoWorkspace:
-		d.execDisabled = ""
-	}
-	d.reloadMu.Unlock()
+	reopen = false // applied: an unbinding reload's plane stays closed
 	d.live.SetMapping(newCfg.Mapping)
+	// The first mapping opens a plane closed only for want of a
+	// workspace, once the mapping is in place.
+	if !newCfg.Mapping.Empty() {
+		d.setExecDisabled(execDisabledNoWorkspace, "")
+	}
 	d.live.SetMemoryPolicy(newCfg.MemoryPolicy)
 	if mappingChanged {
 		d.reportUserLanes() // a newly mapped workspace's user lanes are judged now
@@ -523,6 +528,28 @@ func (d *Daemon) checkMappingRemoval(proposed *mapping.Plan) *api.Error {
 	return &api.Error{Code: api.ErrDaemonConflict, Detail: fmt.Sprintf(
 		"refusing the mapping change: it removes or re-routes project(s) held by in-flight work item(s) %s — finish or cancel them first, or leave the mapping unchanged",
 		strings.Join(affected, ", "))}
+}
+
+// closeForUnbind closes an open execution plane with the no-workspace
+// reason when proposed removes the Cell's last mapping, and answers
+// whether it did (the caller reopens it if the reload is refused).
+func (d *Daemon) closeForUnbind(proposed *mapping.Plan) bool {
+	if !proposed.Empty() || d.plan().Empty() {
+		return false
+	}
+	return d.setExecDisabled("", execDisabledNoWorkspace)
+}
+
+// setExecDisabled moves the execution-disabled reason from one value to
+// another under reloadMu, and answers whether it was at from.
+func (d *Daemon) setExecDisabled(from, to string) bool {
+	d.reloadMu.Lock()
+	defer d.reloadMu.Unlock()
+	if d.execDisabled != from {
+		return false
+	}
+	d.execDisabled = to
+	return true
 }
 
 // checkMappingProposal is POST /config/check's half: validate a proposed

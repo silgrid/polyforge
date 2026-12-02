@@ -227,11 +227,13 @@ section (`pf config unset '[workspace."<path>"]'`): the running daemon
 closes the execution plane at once, and refuses the change (`DAEMON-409`
 naming the work, nothing applied) while the Cell holds work — a job record
 of any state (running, paused, waiting on a human, or a blocked close the
-hub has not taken), a queued or claiming submit, a running one-off task. A
-blocked work item holds nothing here: `pf resume` claims it afresh and
-clones its capsule into the workspace its project maps to then. A section
-left with `projects = []` keeps its workspace mapped (the Cell is not
-unbound). Moving a project between two workspaces of one Cell is two
+hub has not taken), a queued or claiming submit, a running one-off task.
+The plane closes before that check, so a submit, resume or spawn arriving
+while the change applies is refused as on any closed Cell, and a refused
+change reopens it. A blocked work item holds nothing here: `pf resume`
+claims it afresh and clones its capsule into the workspace its project
+maps to then. A section left with `projects = []` keeps its workspace
+mapped (the Cell is not unbound). Moving a project between two workspaces of one Cell is two
 writes — unmap it from the first, map it to the second. Every Cell of a
 machine may be unbound (owner ruling 2026-12-01): `pf daemon ensure`
 starts the daemon all the same, and it serves every Cell's reads. On an
