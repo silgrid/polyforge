@@ -1112,7 +1112,7 @@ the next daemon start. A reload that changes max_concurrent_jobs
 overrides pf ops max (last action wins). A machine whose every Cell is
 unbound (no [workspace] mapping anywhere) is started like any other:
 the daemon serves every Cell's reads and executes no work item until a
-Cell has a mapping; only a machine with no Cell to serve (no server in
+Cell has a mapping; only a machine with no Cell to serve (no api_key in
 cli.toml and no valid cli-<profile>.toml) is refused. pf ops shutdown
 stops the daemon for good: the loop ends with the clean exit (a
 shutdown whose runtime drain runs out of its 30s deadline exits 1 and
