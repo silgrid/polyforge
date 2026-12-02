@@ -57,6 +57,10 @@ var builtinSchemaFloor = [2]int{3, 0}
 // pre-release — the directories are named after the tag that ships them).
 var builtinVersionRe = regexp.MustCompile(`^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
+// retiredVersionRe is a deploy/sql directory of the retired internal
+// line (v2.4.0 … v2.20.x), deploy.sh's alone; the line takes no new one.
+var retiredVersionRe = regexp.MustCompile(`^v2\.([4-9]|1[0-9]|20)\.(0|[1-9][0-9]*)$`)
+
 // schemaRecord is schema.json's shape.
 type schemaRecord struct {
 	// Versions is the set of deploy/sql versions the store carries,
@@ -94,7 +98,10 @@ func sortVersions(vs []string) {
 var embeddedSQL fs.FS = deploysql.FS
 
 // embeddedVersions answers the embedded deploy/sql versions the executor
-// owns, ascending.
+// owns, ascending. A directory it cannot classify — neither a
+// v0.<minor>.<patch> (owned from the floor on, deploy.sh's below) nor
+// the retired v2.x line — is an error, never skipped: a skipped version
+// would be neither applied nor held at the start gate.
 func embeddedVersions() ([]string, error) {
 	entries, err := fs.ReadDir(embeddedSQL, ".")
 	if err != nil {
@@ -102,10 +109,13 @@ func embeddedVersions() ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if e.IsDir() {
-			if _, ok := builtinVersionKey(e.Name()); ok {
-				out = append(out, e.Name())
-			}
+		if !e.IsDir() {
+			continue
+		}
+		if _, ok := builtinVersionKey(e.Name()); ok {
+			out = append(out, e.Name())
+		} else if !builtinVersionRe.MatchString(e.Name()) && !retiredVersionRe.MatchString(e.Name()) {
+			return nil, fmt.Errorf("deploy/sql/%s: a version directory this executor cannot classify (it knows v0.<minor>.<patch> and the retired v2.x line) — teach builtinVersionKey the new name before shipping it", e.Name())
 		}
 	}
 	sortVersions(out)

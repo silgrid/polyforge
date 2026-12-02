@@ -2324,7 +2324,8 @@ the same files `.polyforge/deploy.sh` applies to a deployed AIHub in its
 switch window, with the same semantics. The store's `schema.json` records
 the SET of versions it carries; the binary's set is its embedded versions
 from `v0.3.0` on (the earlier and the retired `v2.x` directories stay
-`deploy.sh`'s). Each pending version, ascending, runs under the
+`deploy.sh`'s; a directory name of neither line fails the migrate and the
+start gate rather than being skipped). Each pending version, ascending, runs under the
 single-active lock on a connection with `foreign_keys` off: its
 `probe.sql` first (0 = already present, recorded without running), then
 `upgrade.sql` as ONE transaction, after which the probe must answer 0

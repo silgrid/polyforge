@@ -291,6 +291,32 @@ func TestAihubMigrate(t *testing.T) {
 	})
 }
 
+// TestAihubUnknownVersionDirectoryFailsClosed: a deploy/sql directory
+// name the executor does not classify — neither a v0.x.y (owned from
+// v0.3.0 on, deploy.sh's below) nor the retired v2.x line — is an error
+// at every reader of the embedded set, never silently skipped: a skipped
+// v1.0.0 would be neither applied nor held at the start gate.
+func TestAihubUnknownVersionDirectoryFailsClosed(t *testing.T) {
+	if _, err := embeddedVersions(); err != nil {
+		t.Fatalf("the repo's own deploy/sql must classify: %v", err)
+	}
+	for _, name := range []string{"v1.0.0", "v0.4.0-rc.1", "v2.21.0", "v3.0.0", "v0.03.0"} {
+		t.Run(name, func(t *testing.T) {
+			dir := initStore(t)
+			withExtraVersions(t, map[string]map[string]string{name: {"probe.sql": "SELECT 0;\n", "upgrade.sql": "SELECT 1;\n"}})
+			if _, err := embeddedVersions(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("embeddedVersions with deploy/sql/%s: %v, want an error naming it", name, err)
+			}
+			if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("the start gate with deploy/sql/%s: %v, want a refusal naming it", name, err)
+			}
+			if code, out, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 1 || !strings.Contains(errb, name) {
+				t.Fatalf("migrate --check with deploy/sql/%s: %d\n%s%s", name, code, out, errb)
+			}
+		})
+	}
+}
+
 // TestAihubLocalEntriesRefuseStepEnv: every local store entry refuses a
 // step or task environment before it touches anything.
 func TestAihubLocalEntriesRefuseStepEnv(t *testing.T) {

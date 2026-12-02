@@ -13,7 +13,10 @@
 // A version directory at or above the built-in floor (v0.3.0) is never
 // deleted: a store records it, and a binary that no longer embeds it
 // reads that store as newer than itself (aihub-schema-newer) and refuses
-// to start on it.
+// to start on it. A new version line (v1.x) needs the executor taught
+// first: a directory name it cannot classify fails `pf aihub migrate` and
+// the start gate (internal/aihub/migrate.go), and deploy.sh's VLINE_AWK
+// ranks a v1.x below v0.2 until its line mapping is deleted.
 package deploysql
 
 import "embed"
