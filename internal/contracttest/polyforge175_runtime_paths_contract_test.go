@@ -1,6 +1,6 @@
 // carries: docs/reference/commands.md, docs/workstation.md, docs/upgrade.md,
 // skills/polyforge/verbs/supervise.md, skills/polyforge/verbs/doctor.md,
-// test/w254_docs_set_acceptance_test.go, dist/workstation/entrypoint.sh,
+// test/w254_docs_set_acceptance_test.go,
 // internal/polyforge/supervisor/supervise.go
 
 package test

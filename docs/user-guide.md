@@ -1,9 +1,10 @@
 # Polyforge user guide
 
 The daily-use guide for a team member on an already-running aihub. It starts
-where you start: a new machine boots the workstation image through the
-[newcomer mainline](getting-started.md) — Docker, the image, compose, the
-first boot — while a host machine joining an existing team installs with the
+where you start: a machine on a published v0.2.x workstation image boots it
+through the [newcomer mainline](getting-started.md) — Docker, the image,
+compose, the first boot; the image is retired, no release from v0.3.0 on
+publishes it — while a host machine joining an existing team installs with the
 one-liner under [Host installation](#install). From either entry it carries
 you to competent daily use: filing work, submitting it, watching it run,
 answering its questions, closing it out. Every mechanism lives one link away;

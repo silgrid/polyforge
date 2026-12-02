@@ -6,6 +6,11 @@ else — the image carries the daemon, the local AIHub, Pi Web, podman and the
 workflows. Every mechanism it touches has one owner under `docs/`; this page
 links there and never restates it.
 
+**Retired path.** The single-container workstation image is retired: its
+source left the repository in v0.3.0 and no release publishes it any more.
+This page stays for machines on a published v0.2.x image; a new host takes
+the host path, [install](install.md).
+
 ## Platform support
 
 - **Linux amd64 is the verified platform.** The engine, the image build and

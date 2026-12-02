@@ -2,9 +2,10 @@ package cli
 
 // verbs_firstboot.go — polyforge#176 (84-components-C): `pf
 // first-boot`, the workstation container's one-time initialization verb.
-// The entrypoint (dist/workstation/entrypoint.sh) runs it before
-// `pf supervise`; on a host it is never part of an install (the host
-// installer is tools/install.sh).
+// The published v0.2.x workstation images' entrypoint runs it before
+// `pf supervise` (the image's source, dist/workstation, left the
+// repository in v0.3.0); on a host it is never part of an install (the
+// host installer is tools/install.sh).
 
 import (
 	"flag"

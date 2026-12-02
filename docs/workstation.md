@@ -1,5 +1,13 @@
 # The workstation image
 
+**Retired.** This page describes the published v0.2.x single-container
+workstation images (`ghcr.io/silgrid/polyforge-workstation:v0.2.x`). Its
+source tree, `dist/workstation/`, left the repository in v0.3.0 and no
+release builds or publishes the image any more; a machine running a
+published v0.2.x image keeps running from it. The package's tags from
+v0.3.0 on are a different product — never switch a v0.2.x machine to one
+of them by changing the tag.
+
 The workstation is a whole polyforge machine inside one container: the
 daemon runs there, `pf supervise` keeps it (and, in the default boot,
 the aihub server) alive, and podman — rootful, with crun — runs the
@@ -19,17 +27,14 @@ that RUN live in the components volume — `releases/<ver>` there, with
 populates from the seed (#176, 84-components-C): a newer seed upgrades
 the volume, an older seed never downgrades it.
 
-Everything the workstation needs lives in `dist/workstation/`:
-
-| File | What it is |
-|---|---|
-| `Containerfile` | the base image: webui's dist tree and the pf binary built from this repository, on ubuntu with podman, crun, catatonit, plus the Node runtime and the seed stage |
-| `build-seed.sh` | the seed assembly, run inside the image build (Pi Web's build and prune, the two pinned harness packages, `bin/pf`, the manifest seedtool writes and verifies) |
-| `entrypoint.sh` | cgroup-namespace init as root, then the environment boundary, then the first boot (`/usr/local/libexec/polyforge/pf first-boot`), then `exec /usr/local/libexec/polyforge/pf supervise` |
-| `compose.yaml` | the outer container's minimal parameter set, the six persistent volumes and the two boot modes |
-| `containers/` | podman's storage, containers and registries configuration |
-| `seccomp.json` | the pinned seccomp profile the outer engine applies (origin and SHA beside it) |
-| `smoke.sh` | the acceptance driver: `boot`, `first-boot`, `persist`, `env`, `podman-verify` |
+The image's entrypoint runs cgroup-namespace init as root, then the
+environment boundary, then the first boot
+(`/usr/local/libexec/polyforge/pf first-boot`), then
+`exec /usr/local/libexec/polyforge/pf supervise`. The host-side files —
+`compose.yaml` (the outer container's minimal parameter set, the six
+persistent volumes and the two boot modes), the pinned `seccomp.json`
+(origin and SHA beside it), the `Caddyfile` and the acceptance driver
+`smoke.sh` — export from the image itself (next section).
 
 ## Running a published image
 
@@ -79,15 +84,12 @@ the explicit opt-out: the `workstation-noaihub` service, profile
 `no-aihub`:
 
 ```sh
-cd dist/workstation
-PI_WEB_PASSWORD='<a long, unique secret>' docker compose --profile aihub build
+# in the directory the host-side files were exported to
+export WORKSTATION_IMAGE=ghcr.io/silgrid/polyforge-workstation:v0.2.4
+docker pull "$WORKSTATION_IMAGE"
 PI_WEB_PASSWORD='<a long, unique secret>' docker compose --profile aihub up -d
-# the without-AIHub opt-out, same two steps with --profile no-aihub
+# the without-AIHub opt-out: the same with --profile no-aihub
 ```
-
-Build and start are two explicit steps, never `up --build`: measured
-once on compose v5, `up --build` left a stale image tagged when the
-Containerfile had changed, and the boot then proved the wrong tree.
 
 The default boot passes `--with-aihub` to `pf supervise`: the aihub
 server starts as another watched child on the AIHub volume, and Pi Web
@@ -253,7 +255,7 @@ inputs, and unsets everything else, the `PI_TEST_*` family included
 | `WORKSTATION_AIHUB_SERVER` | first boot only | the external AIHub to point the default Cell at, with its key — nothing is ever created on it |
 | `WORKSTATION_AIHUB_KEY` | with the server | that server's API key: read once at the first boot, then unset before supervise starts |
 | `WORKSTATION_AIHUB_PROJECT` | no | an already-existing project for the `/workspace` mapping |
-| `WORKSTATION_IMAGE` | no | run a published image instead of the local build (the exported delivery's path); unset, the local build tags `polyforge-workstation:local` |
+| `WORKSTATION_IMAGE` | yes | the published v0.2.x image to run (the exported delivery's path); unset, compose falls back to a local build from the source tree, which left the repository in v0.3.0 |
 
 The compose file also fixes the container-side values itself (no
 interpolation): `PORT: 30141` — Pi Web's port inside the container; to
@@ -336,7 +338,7 @@ set means the local mode.
 ## Harness login
 
 The seed carries the two pinned harness packages — pi and Claude Code
-(`build-seed.sh` installs both at pinned versions) — under the
+(the image build installed both at pinned versions) — under the
 components volume: after the first boot they live at
 `/components/current/harness/pi` and `/components/current/harness/claude`
 (`node_modules/…`, the packages' own executables under
@@ -381,7 +383,8 @@ placement:
 `.polyforge/Dockerfile.verify` is engine-neutral and needs no change
 for any of this: the daemon resolves the backend once at its start and
 hands it to every step process as `PF_CONTAINER_ENGINE`. The
-acceptance for the placement is the smoke's `podman-verify` pass (see
+acceptance for the placement was the smoke's `podman-verify` pass, run
+from the source tree (retired with it, see
 [The acceptance driver](#the-acceptance-driver)).
 
 ## Upgrading
@@ -396,8 +399,8 @@ upgrade's release notes and migration rules are the
 [upgrade notes](upgrade.md) (polyforge#92); this page is the operating
 guide, the upgrade notes are the version history.
 
-For the image switch, point `WORKSTATION_IMAGE` at the new image's tag
-(or rebuild the local one) and re-create the container. On the next
+For the image switch, point `WORKSTATION_IMAGE` at the new v0.2.x
+image's tag and re-create the container. On the next
 start the seed transaction upgrades the components volume — a newer
 seed switches `current` (the `previous` link moves to the old release),
 an older seed never downgrades the volume, and the same version
@@ -457,10 +460,9 @@ rolling back to one.
 ## Platform support
 
 Verified: Linux amd64 — the engine, the image build and every
-acceptance pass of the smoke ran there. The release pipeline builds the
-image for linux/amd64 AND linux/arm64 (polyforge#86, one buildx pass; the
-arm64 index is verified by `release.sh --verify`), but no acceptance pass
-has run on the arm64 index yet: a real Mac lands with polyforge#168's
+acceptance pass of the smoke ran there. The v0.2.x releases published the
+image for linux/amd64 AND linux/arm64 (polyforge#86, one buildx pass), but
+no acceptance pass has run on the arm64 index: a real Mac lands with polyforge#168's
 verification, and macOS (Docker Desktop) and Windows stay not verified
 here. The
 host-installed pf's own platform story is unchanged and wider —
@@ -469,29 +471,32 @@ host-installed pf's own platform story is unchanged and wider —
 ## The acceptance driver
 
 `smoke.sh` measures every acceptance value and exits non-zero on the
-first miss. Run it from the repository root:
+first miss. The copy exported from the image (see
+[Running a published image](#running-a-published-image)) runs against
+the published image named by `WORKSTATION_IMAGE` and builds nothing:
 
 ```sh
-sh dist/workstation/smoke.sh boot --no-aihub    # the minimal boot: parameters, PID 1, no aihub process
-sh dist/workstation/smoke.sh boot --with-aihub  # + Pi Web /login, the daemon queue, the default Cell
-sh dist/workstation/smoke.sh first-boot         # the empty-volume first boot: identity, default Cell,
-                                                #   real key authentication, no bootstrap key, restart
-sh dist/workstation/smoke.sh first-boot --external  # the external mode: only POST /api/v1/machines/heartbeat
-                                                #   crosses the whole pass; every create route and unknown
-                                                #   request fails, its method and path printed
-sh dist/workstation/smoke.sh onboarding         # the clean-room first open (polyforge#168, AC1): a fresh
-                                                #   volume's /api/onboarding is unfinished, the doctor's
-                                                #   necessary rows pass, the one default Cell serves the
-                                                #   local AIHub, and the host carries no component
-sh dist/workstation/smoke.sh persist            # the persistence acceptance: two down/up cycles and a
-                                                #   NEW TAG of the image keep the seven persisted facts
-                                                #   (six volume facts + the onboarding completion record)
-                                                #   by value, then the exported copy runs (Docker + sh host)
-sh dist/workstation/smoke.sh env                # Pi Web parameters, PI_TEST_* excluded, /api 401
-sh dist/workstation/smoke.sh podman-verify      # verification via podman end to end
+sh ./smoke.sh first-boot         # the empty-volume first boot: identity, default Cell,
+                                 #   real key authentication, no bootstrap key, restart
+sh ./smoke.sh first-boot --external  # the external mode: only POST /api/v1/machines/heartbeat
+                                 #   crosses the whole pass; every create route and unknown
+                                 #   request fails, its method and path printed (needs curl
+                                 #   and python3 on the host)
+sh ./smoke.sh onboarding         # the clean-room first open (polyforge#168, AC1): a fresh
+                                 #   volume's /api/onboarding is unfinished, the doctor's
+                                 #   necessary rows pass, the one default Cell serves the
+                                 #   local AIHub, and the host carries no component
+sh ./smoke.sh persist            # the persistence acceptance: two down/up cycles and a
+                                 #   NEW TAG of the image keep the seven persisted facts
+                                 #   (six volume facts + the onboarding completion record)
+                                 #   by value, then the exported copy runs (Docker + sh host)
 ```
 
-`boot --with-aihub`, `first-boot`, `onboarding` and `env` need the
+The script's other passes (`boot`, `env`, `podman-verify`, `upgrade`)
+built the image from, or mounted, the source tree; they left with
+`dist/workstation/` in v0.3.0.
+
+`first-boot` and `onboarding` need the
 components volume to carry the seed's Pi Web (the first boot installs
 it); `first-boot`, `onboarding` and `persist` reset volumes first —
 their own, never an operator's: the
@@ -502,11 +507,7 @@ project and volumes, and compose has no fixed `container_name` any more,
 so a concurrently running deployment never clashes with the smoke at
 all (polyforge#177). Every pass ends with a `down -v` of its own project
 and carries an EXIT trap doing the same, so a die mid-run leaves nothing
-behind either (review r1#3); `persist` also removes the retag it created. The real-engine
-smoke and the external-mode stub tests serialize their shared projects through a
-cross-process resource lock (test/w535_workstation_lock_test.go); the external-mode
-stub listens on 38422 and the real-engine counter stub on 38421, so a parallel test
-runner never lets one test clean up another's containers or volumes. The first-boot
+behind either (review r1#3); `persist` also removes the retag it created. The first-boot
 pass is the AC proof of the identity half: after the boot the record
 says done, the default Cell points at the local AIHub, the key REALLY
 authenticates (`pf recall` inside the container, through the
@@ -527,12 +528,7 @@ skip and the report's overall `ok` is never the proof), and the
 is `serving`, `valid`, on the local AIHub. It also refuses a host that
 carries `pf`, `aihub`, `pi` or `claude` — the clean-room precondition
 (AC1). An HTTP 200 alone is never a pass, and the browser's own first
-open stays the human's. The manual clean-room checklist, the sanitized
-evidence template and the owner-run parts (a sandbox ticket to a merged
-PR, the Apple-silicon Mac's arm64 boot with the in-container Podman
-pass, the team path recorded NOT RUN) live in the release reference's
-[clean-room acceptance](reference/release.md#clean-room-acceptance-workstation)
-section.
+open stays the human's.
 
 The first-boot pass also asserts AC2's layout half inside the container:
 the step agent dir is `/root/.pi/agent` (pf-home), the pi packages entry
@@ -554,28 +550,13 @@ Docker and the system sh) — then
 proves them unchanged through two `compose down && up` cycles and a
 NEW TAG of the image (`docker tag`, the second tag ups in
 `WORKSTATION_IMAGE`'s place). The image is the given
-`WORKSTATION_IMAGE` (it must already exist on the engine — no build);
-without one the pass builds and tags the local default and retags it
-for the new-tag phase. Finally it exports `smoke.sh`, `compose.yaml`,
+`WORKSTATION_IMAGE` (it must already exist on the engine — no build).
+Finally it exports `smoke.sh`, `compose.yaml`,
 the pinned seccomp files and the `Caddyfile` to an empty directory and
 runs `first-boot` and `persist` from there on the tagged image,
 building nothing — the delivered shape an operator's empty machine
 runs. A crashed run leaves its own uniquely-named project behind; the
 next run never touches it.
-
-`podman-verify` mounts the repository read-only at `/workspace` inside
-the workstation and runs, through the engine's own client, the real
-`Dockerfile.verify` build, the prepared-image path, and the three
-real-container test modules with `PF_CONTAINER_ENGINE=podman`, then
-proves no residual container, no zombie and no resident conmon survives.
-
-The in-repo Go tests pin the same facts statically
-(`test/w535_workstation_image_test.go`: `TestWorkstationImage`,
-`TestWorkstationCompose`, `TestWorkstationSmoke`,
-`TestWorkstationSmokeFirstBoot`, `TestWorkstationSmokePersist`,
-`TestWorkstationSmokeHostDependencies`) and drive the `--no-aihub` boot for
-real on a machine with an engine (`TestWorkstationImageEngine`,
-skipped without one).
 
 ## Troubleshooting
 

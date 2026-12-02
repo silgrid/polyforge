@@ -41,8 +41,9 @@ harness without it. It ships only as part of the GitHub Release (the
 by the installer's `--with-pi-web`, not from npm — see
 [install: the web workbench](docs/install.md#optional-the-web-workbench-pi-web).
 That installer step is the host path; the workstation image is the other
-path, where Pi Web is a versioned component the first boot populates and an
-in-place upgrade moves — see [the workstation page](docs/workstation.md).
+path (retired; published v0.2.x images only), where Pi Web is a versioned
+component the first boot populates and an in-place upgrade moves — see
+[the workstation page](docs/workstation.md).
 
 ## Core concepts
 
@@ -143,7 +144,7 @@ The three pillars, in features:
 - Authoring a custom workflow bundle: [bundles](docs/bundles.md)
 - Contributing, filing work items, change coverage: [contributing](docs/contributing.md)
 - Daily use, including the recommended pi-web UI: [user guide](docs/user-guide.md)
-- The workstation container — a whole machine with podman inside: [workstation](docs/workstation.md)
+- The workstation container (retired; published v0.2.x images only) — a whole machine with podman inside: [workstation](docs/workstation.md)
 
 ## Commercial licensing
 

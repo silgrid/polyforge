@@ -2134,3 +2134,31 @@ binary's versions).
 
 No SQL, no configuration change. Upgrade `pf` as usual. A rollback needs
 nothing: an older pf ignores `schema.json`.
+
+## v0.3.0, the single-container workstation image is retired (polyforge#286)
+
+The v0.2 workstation image (`ghcr.io/silgrid/polyforge-workstation`,
+polyforge#84/#86) is retired by owner ruling. Its source tree,
+`dist/workstation/` (Containerfile, compose file, seccomp profile,
+entrypoint, seed assembly and the `smoke.sh` acceptance driver), is
+removed from the repository, and `.polyforge/release.sh` no longer builds
+or publishes it:
+
+- a release carries five payload assets — the three `pf` binaries,
+  `aihub-image.digest` and the Pi Web tarball — plus `SHA256SUMS` and
+  `release-manifest.json`; `workstation-image.digest` is gone, and
+  `release.sh --verify` checks exactly that set;
+- the release no longer needs docker buildx or an arm64 builder (its
+  preflight drops that check), the notes carry no "Workstation image"
+  section, and `RELEASE_WORKSTATION_IMAGE` is no longer read (a suffixed
+  line no longer has to set it).
+
+What changes on an existing machine: nothing. A machine running a
+published v0.2.x image keeps running from it, its host-side files still
+export from that image, and [the workstation page](workstation.md) keeps
+describing it. Do not move such a machine to the package's tags from
+v0.3.0 on: they are a different product. `pf first-boot`, `pf supervise`
+and `pf components` stay in `pf`.
+
+No SQL, no configuration change, no AIHub change. Upgrade `pf` as usual;
+a rollback needs nothing on a machine.

@@ -15,7 +15,8 @@ exits 2.
 Delivery has no verb (`verbs/ship.md`). The newcomer mainline is the
 workstation image: `docs/getting-started.md` (release checkout:
 `~/.local/share/polyforge/release/current/docs/getting-started.md`) — Docker,
-the image, compose, the first boot, a first submitted work item. Host
+the image, compose, the first boot, a first submitted work item; the image
+is retired (published v0.2.x images only, no release from v0.3.0 on). Host
 install / upgrade is `tools/install.sh` (`verbs/init.md`), the path for a
 machine joining an existing team. The daily-use guide is
 `docs/user-guide.md` (release checkout:
