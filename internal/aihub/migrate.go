@@ -42,6 +42,7 @@ import (
 
 	deploysql "github.com/silgrid/polyforge/deploy/sql"
 	"github.com/silgrid/polyforge/internal/aihub/core"
+	"github.com/silgrid/polyforge/internal/common/atomicfile"
 	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
 )
 
@@ -160,8 +161,7 @@ func readSchema(dataDir string) (versions []string, exists bool, err error) {
 	return rec.Versions, true, nil
 }
 
-// writeSchema replaces schema.json atomically: a 0600 temporary file,
-// fsync, rename, fsync of the directory.
+// writeSchema replaces schema.json (0600) atomically.
 func writeSchema(dataDir string, versions []string) error {
 	seen := map[string]bool{}
 	vs := []string{}
@@ -176,35 +176,7 @@ func writeSchema(dataDir string, versions []string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(dataDir, schemaFile), append(raw, '\n'))
-}
-
-// writeFileAtomic writes path through a temporary sibling (0600), fsyncs
-// it, renames it over path and fsyncs the directory.
-func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	return syncDir(filepath.Dir(path))
+	return atomicfile.Write(filepath.Join(dataDir, schemaFile), append(raw, '\n'), 0o600)
 }
 
 // syncDir fsyncs a directory (a rename or a new entry in it is durable).
