@@ -18,8 +18,8 @@ package aihub
 // version number of the binary takes part.
 //
 // The gate is active only when schema.json exists: a deploy.sh-served
-// AIHub (no schema.json) and the dist workstation's store (its first
-// boot records none) start exactly as before.
+// AIHub (no schema.json) and a store a first boot initialized before
+// v0.3.0 (it recorded none) start exactly as before.
 //
 // Reach: `pf aihub migrate` is a host-boot process only. It refuses a
 // step or task environment (PF_WI_ID / PF_TASK_ID), holds the server's
@@ -195,7 +195,8 @@ func schemaDiff(recorded, embedded []string) (newer, pending []string) {
 // schemaGate is the start gate of every in-process opener of a store
 // (the server, `pf aihub init`), run under the single-active lock and
 // before the Core opens the database. No schema.json: no gate (a
-// deploy.sh-served AIHub, the dist workstation's store). Otherwise the
+// deploy.sh-served AIHub, a store a pre-v0.3.0 first boot initialized).
+// Otherwise the
 // store must carry exactly the embedded versions: one it records that
 // this binary does not embed refuses aihub-schema-newer, one this binary
 // embeds that it does not record refuses aihub-schema-pending.

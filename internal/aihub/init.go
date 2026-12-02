@@ -12,10 +12,9 @@ package aihub
 // polyforge#286 (the host's built-in AIHub, P0 G1): the identity is the
 // caller's — --email, --display-name, --role, --project and --key-name,
 // whose defaults are exactly the dist workstation's constants below —
-// and the subcommand records the store's schema set (schema.json,
-// migrate.go). The dist first boot reaches InitLocal in process with the
-// same constants and records no schema set, so its store and its
-// server start exactly as before.
+// and every init records the store's schema set (schema.json,
+// migrate.go). The workstation's first boot reaches InitLocal in process
+// with the same constants.
 //
 // Reach: a boot process only (the dist workstation's first boot, the
 // host's built-in hub's boot). The entry refuses to run inside a step
@@ -70,23 +69,14 @@ type InitOptions struct {
 	// KeyName is the issued key's name: a re-run revokes the user's
 	// unrevoked keys of that name and issues a fresh one.
 	KeyName string
-	// RecordSchema writes the store's schema.json when it has none (the
-	// `pf aihub init` subcommand: a store that is migrated by
-	// `pf aihub migrate`). The dist first boot leaves it false: its
-	// supervisor runs no migrate, and a recorded set would hold its
-	// server at the start gate. The dist store therefore never receives
-	// a deploy/sql migration: a pf carrying a new one must not be put
-	// into a dist workstation. The dist workstation is retired: delete
-	// this switch — init then always records — together with
-	// dist/workstation, whose first boot is the only caller leaving it
-	// false.
-	RecordSchema bool
 }
 
 // InitLocal runs the local first-boot initialization: it takes the
 // single-active lock (the server's own service.lock), opens the core
 // in process and runs the combined identity transaction
-// (core.WorkstationInit). The result's PlainKey exists exactly once,
+// (core.WorkstationInit), recording the store's schema.json when it
+// has none (a new store before its database exists, an existing one
+// after the transaction). The result's PlainKey exists exactly once,
 // in the returned value — the caller folds it into the machine's
 // config; the standalone subcommand lands it in the --key-out file.
 //
@@ -109,10 +99,8 @@ func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 		return nil, err
 	}
 	defer release()
-	if opts.RecordSchema {
-		if err := recordNewStoreSchema(opts.DataDir); err != nil {
-			return nil, fmt.Errorf("aihub init: record %s: %w", schemaFile, err)
-		}
+	if err := recordNewStoreSchema(opts.DataDir); err != nil {
+		return nil, fmt.Errorf("aihub init: record %s: %w", schemaFile, err)
 	}
 	if err := schemaGate(opts.DataDir); err != nil {
 		return nil, fmt.Errorf("aihub init: %w", err)
@@ -132,10 +120,8 @@ func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("aihub init: %w", err)
 	}
-	if opts.RecordSchema {
-		if err := recordSchemaIfAbsent(opts.DataDir, db); err != nil {
-			return nil, fmt.Errorf("aihub init: record %s: %w", schemaFile, err)
-		}
+	if err := recordSchemaIfAbsent(opts.DataDir, db); err != nil {
+		return nil, fmt.Errorf("aihub init: record %s: %w", schemaFile, err)
 	}
 	return res, nil
 }
@@ -195,13 +181,12 @@ func initMain(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	res, err := InitLocal(InitOptions{
-		DataDir:      *fl.dataDir,
-		Email:        *fl.email,
-		DisplayName:  *fl.displayName,
-		Role:         *fl.role,
-		Project:      *fl.project,
-		KeyName:      *fl.keyName,
-		RecordSchema: true,
+		DataDir:     *fl.dataDir,
+		Email:       *fl.email,
+		DisplayName: *fl.displayName,
+		Role:        *fl.role,
+		Project:     *fl.project,
+		KeyName:     *fl.keyName,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "pf aihub init: %v\n", err)

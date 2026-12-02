@@ -238,7 +238,7 @@ host passes and records the store's schema set (`schema.json`),
 `pf aihub snapshot` and `pf aihub restore` keep a copy to fall back to
 around an upgrade, and the server refuses to start on a store whose
 recorded set differs from its own. Nothing starts it yet; a deployed
-AIHub and the dist workstation's own are unchanged
+AIHub is unchanged
 ([commands: `pf aihub migrate`](reference/commands.md#pf-aihub-migrate--the-embedded-schema-migrations)).
 
 ### Repo mapping

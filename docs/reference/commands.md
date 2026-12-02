@@ -2312,9 +2312,8 @@ replaced); an existing store without one records the embedded versions
 whose probe answers 0, and an existing store's `schema.json` is left as
 it is.
 The workstation's `pf first-boot` reaches it in process with the
-defaults and records no `schema.json`, so its store and server behave
-as before; the host's built-in AIHub runs the subcommand with its own
-identity (polyforge#286).
+defaults and records `schema.json` the same way; the host's built-in
+AIHub runs the subcommand with its own identity (polyforge#286).
 
 ## `pf aihub migrate` — the embedded schema migrations
 

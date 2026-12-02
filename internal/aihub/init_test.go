@@ -12,8 +12,8 @@ package aihub
 // AIHub, P0 G1): the defaults are exactly the dist workstation's
 // identity (writer, project workstation, the fixed key name); the
 // built-in hub's flags create an admin with no project, found again by
-// its email; the subcommand records schema.json, the dist first boot's
-// in-process call records none.
+// its email; the subcommand and the first boot's in-process call alike
+// record schema.json (one path: no caller opts out).
 
 import (
 	"bytes"
@@ -256,6 +256,18 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 			strings.Join(keys, ",") != InitKeyName || strings.Join(members, ",") != InitProjectName+":maintainer" {
 			t.Fatalf("identity = role %s, name %s, email %s, keys %v, memberships %v — want the dist workstation's", role, name, email, keys, members)
 		}
+		// the default run records every embedded version, and the store
+		// passes the migrate check and the server's start gate
+		embedded, _ := embeddedVersions()
+		if got := recordedSchema(t, dir); strings.Join(got, ",") != strings.Join(embedded, ",") {
+			t.Fatalf("schema.json = %v, want %v", got, embedded)
+		}
+		if code, out, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 0 {
+			t.Fatalf("migrate --check after the default init: %d\n%s%s", code, out, errb)
+		}
+		if err := schemaGate(dir); err != nil {
+			t.Fatalf("the start gate must pass on the default init's store: %v", err)
+		}
 	})
 
 	t.Run("the built-in hub's flags: an admin, no project, found again by its email", func(t *testing.T) {
@@ -362,18 +374,21 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 		}
 	})
 
-	t.Run("the dist first boot's in-process call records no schema set", func(t *testing.T) {
+	t.Run("the first boot's in-process call records the schema set like the subcommand", func(t *testing.T) {
+		// one path: InitLocal has no opt-out, so the in-process caller
+		// (pf first-boot) and the subcommand record the same set
 		dir := t.TempDir()
 		res, err := InitLocal(InitOptions{DataDir: dir, Email: InitUserEmail, DisplayName: InitUserDisplayName,
 			Role: InitUserRole, Project: InitProjectName, KeyName: InitKeyName})
 		if err != nil || res.PlainKey == "" {
 			t.Fatalf("InitLocal: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(dir, schemaFile)); !os.IsNotExist(err) {
-			t.Fatalf("the first boot's store must carry no schema.json (its server starts as before): %v", err)
+		embedded, _ := embeddedVersions()
+		if got := recordedSchema(t, dir); strings.Join(got, ",") != strings.Join(embedded, ",") {
+			t.Fatalf("schema.json = %v, want %v", got, embedded)
 		}
 		if err := schemaGate(dir); err != nil {
-			t.Fatalf("the gate must stay off on the first boot's store: %v", err)
+			t.Fatalf("the start gate must pass on the first boot's store: %v", err)
 		}
 	})
 }

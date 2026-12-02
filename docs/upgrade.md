@@ -2114,3 +2114,23 @@ No SQL, no configuration key, no AIHub change. Upgrade `pf` as usual. A
 rollback needs nothing: an older `pf` expands the catalog only for
 `pf override --tier`, so steps return to the yaml and lane lists and a
 task spawn without a yaml list is refused again.
+
+## v0.3.0, `pf first-boot` records the AIHub store's schema set (polyforge#286)
+
+`pf first-boot`'s identity stage reaches `pf aihub init` in process, and
+now records `<data-dir>/schema.json` (0600) like the subcommand does: on
+the new store the first boot creates, every schema version the binary
+embeds from `v0.3.0` on. The opt-out that kept the dist workstation's
+first boot from recording is deleted together with the retired dist
+workstation; `pf aihub init` itself behaves as before.
+
+What changes on an existing machine: nothing. A store a first boot
+already initialized is never initialized again (the first boot's done
+phase), so it keeps having no `schema.json` and its server starts as
+before. Only a first boot of a binary from this release on records one;
+the server then applies its start gate to that store
+(`aihub-schema-pending` until `pf aihub migrate` applied a newer
+binary's versions).
+
+No SQL, no configuration change. Upgrade `pf` as usual. A rollback needs
+nothing: an older pf ignores `schema.json`.
