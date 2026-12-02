@@ -104,6 +104,11 @@ func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 		return nil, err
 	}
 	defer release()
+	if opts.RecordSchema {
+		if err := recordNewStoreSchema(opts.DataDir); err != nil {
+			return nil, fmt.Errorf("aihub init: record %s: %w", schemaFile, err)
+		}
+	}
 	if err := schemaGate(opts.DataDir); err != nil {
 		return nil, fmt.Errorf("aihub init: %w", err)
 	}

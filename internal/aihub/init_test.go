@@ -329,6 +329,39 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 		}
 	})
 
+	t.Run("a failed init on a new store leaves its schema set recorded", func(t *testing.T) {
+		// the identity transaction fails after core.Open created the
+		// database: the store must still carry schema.json, or every later
+		// `migrate --check` refuses it as unrecorded
+		dir := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--project", "Bad Name"}, nil, &out, &errb); code != 1 {
+			t.Fatalf("init --project 'Bad Name': %d %q, want exit 1", code, errb.String())
+		}
+		if _, err := os.Stat(filepath.Join(dir, dbFile)); err != nil {
+			t.Fatalf("the failed init must have opened the store: %v", err)
+		}
+		if code, out, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 0 {
+			t.Fatalf("migrate --check after a failed init: %d\n%s%s", code, out, errb)
+		}
+	})
+
+	t.Run("an orphan schema.json without a database is replaced by the embedded set", func(t *testing.T) {
+		// a killed init can leave schema.json before core.Open created the
+		// database; a pf with another embedded set must still initialize
+		dir := t.TempDir()
+		if err := writeSchema(dir, []string{"v0.99.0"}); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errb := initRun(t, dir, filepath.Join(t.TempDir(), "k")); code != 0 {
+			t.Fatalf("init over an orphan schema.json: %d\n%s%s", code, out, errb)
+		}
+		embedded, _ := embeddedVersions()
+		if got := recordedSchema(t, dir); strings.Join(got, ",") != strings.Join(embedded, ",") {
+			t.Fatalf("schema.json = %v, want %v", got, embedded)
+		}
+	})
+
 	t.Run("the dist first boot's in-process call records no schema set", func(t *testing.T) {
 		dir := t.TempDir()
 		res, err := InitLocal(InitOptions{DataDir: dir, Email: InitUserEmail, DisplayName: InitUserDisplayName,

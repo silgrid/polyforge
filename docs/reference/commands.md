@@ -2303,10 +2303,14 @@ the issued key's plaintext lands only in the 0600 file its `--key-out`
 flag names — never on stdout. `--data-dir` names the store (the server's
 own default). On an initialized store the user is found by its email,
 never duplicated (its stored name and role are kept), and the
-same-named key is revoked and reissued. When the store has no
-`<data-dir>/schema.json` it records one (0600): the embedded schema
-versions from `v0.3.0` on whose probe answers 0 — on a store it just
-created, every one of them; an existing `schema.json` is left as it is.
+same-named key is revoked and reissued. It records the store's
+`<data-dir>/schema.json` (0600) when the store has none: a new store —
+no database yet — records every embedded schema version from `v0.3.0`
+on before the database is created, so an init that fails afterwards
+still leaves a recorded store (a `schema.json` without a database is
+replaced); an existing store without one records the embedded versions
+whose probe answers 0, and an existing store's `schema.json` is left as
+it is.
 The workstation's `pf first-boot` reaches it in process with the
 defaults and records no `schema.json`, so its store and server behave
 as before; the host's built-in AIHub runs the subcommand with its own

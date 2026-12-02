@@ -257,10 +257,26 @@ func schemaGate(dataDir string) error {
 	return nil
 }
 
-// recordSchemaIfAbsent writes the store's schema.json when it has none:
-// the embedded versions whose probe answers 0 on the store (on a store
-// the Core DDL just created, every one of them — the DDL is the current
-// schema, pinned by test). An existing schema.json is left as it is.
+// recordNewStoreSchema records a store that has no database yet: its
+// schema set is every embedded version (the Core DDL about to create it
+// is the current schema, pinned by test). It runs before core.Open
+// creates the database, so an init that fails or is killed afterwards
+// never leaves a database without schema.json. A schema.json without a
+// database describes nothing and is replaced.
+func recordNewStoreSchema(dataDir string) error {
+	if _, err := os.Stat(filepath.Join(dataDir, dbFile)); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	embedded, err := embeddedVersions()
+	if err != nil {
+		return err
+	}
+	return writeSchema(dataDir, embedded)
+}
+
+// recordSchemaIfAbsent writes an existing store's schema.json when it
+// has none: the embedded versions whose probe answers 0 on the store.
+// An existing schema.json is left as it is.
 func recordSchemaIfAbsent(dataDir string, db *core.DB) error {
 	if _, exists, err := readSchema(dataDir); err != nil || exists {
 		return err
