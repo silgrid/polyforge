@@ -1,0 +1,392 @@
+package aihub
+
+// migrate_test.go — polyforge#286 (the host's built-in AIHub, P0 G2):
+// `pf aihub migrate`, the store's schema.json and the start gate.
+//
+//   - a store `pf aihub init` created records exactly the embedded
+//     versions at or above v0.3.0; migrate --check answers it up to date
+//     and the gate lets the server start;
+//   - a pending version: --check lists it (exit 3) and changes nothing,
+//     the gate refuses aihub-schema-pending, migrate applies and records
+//     it, a re-run applies nothing (idempotent);
+//   - a failing version commits nothing and records nothing;
+//   - a crash after the commit and before schema.json is written (kill
+//     -9 at aihub.migrate.committed) heals on the re-run: the probe finds
+//     the version applied and records it, the script never runs twice;
+//   - a store recording a version the binary does not embed is refused
+//     aihub-schema-newer by migrate and by the gate, nothing changed;
+//   - no schema.json: the gate is off (a deploy.sh-served AIHub starts as
+//     before) and migrate refuses; no store: nothing to migrate, nothing
+//     created;
+//   - a step or task environment is refused.
+
+import (
+	"bytes"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"testing/fstest"
+
+	deploysql "github.com/silgrid/polyforge/deploy/sql"
+	"github.com/silgrid/polyforge/internal/aihub/core"
+	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+)
+
+// testColumnProbe answers 1 until users carries the column t_note.
+const testColumnProbe = `SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='t_note') = 1 THEN 0 ELSE 1 END;
+`
+
+// withExtraVersions swaps the embedded tree for the real one plus extra
+// version directories (name → file → content) for the test's duration.
+func withExtraVersions(t *testing.T, extra map[string]map[string]string) {
+	t.Helper()
+	m := fstest.MapFS{}
+	if err := fs.WalkDir(deploysql.FS, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := fs.ReadFile(deploysql.FS, path)
+		if err != nil {
+			return err
+		}
+		m[path] = &fstest.MapFile{Data: raw}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for v, files := range extra {
+		for name, body := range files {
+			m[v+"/"+name] = &fstest.MapFile{Data: []byte(body)}
+		}
+	}
+	prev := embeddedSQL
+	embeddedSQL = m
+	t.Cleanup(func() { embeddedSQL = prev })
+}
+
+// migrateRun runs `pf aihub migrate <args>` and answers (exit, stdout, stderr).
+func migrateRun(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code := migrateMain(args, &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+// initStore runs `pf aihub init` with the built-in hub's flags into a
+// fresh data dir and answers it.
+func initStore(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "data")
+	keyOut := filepath.Join(t.TempDir(), "key")
+	var out, errb bytes.Buffer
+	if code := initMain([]string{"--data-dir", dir, "--key-out", keyOut, "--email", "owner@builtin.polyforge.local",
+		"--display-name", "Ada Owner", "--role", "admin", "--project", "", "--key-name", "builtin-owner"}, nil, &out, &errb); code != 0 {
+		t.Fatalf("init: %d\n%s%s", code, out.String(), errb.String())
+	}
+	return dir
+}
+
+// recordedSchema reads the store's schema.json set.
+func recordedSchema(t *testing.T, dir string) []string {
+	t.Helper()
+	vs, ok, err := readSchema(dir)
+	if err != nil || !ok {
+		t.Fatalf("schema.json of %s: exists=%v err=%v", dir, ok, err)
+	}
+	return vs
+}
+
+// hasTestColumn answers whether users carries t_note.
+func hasTestColumn(t *testing.T, dir string) bool {
+	t.Helper()
+	db, err := core.OpenMigration(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='t_note'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n == 1
+}
+
+func TestAihubMigrate(t *testing.T) {
+	if os.Getenv("PF_AIHUB_CRASH_DIR") != "" {
+		t.Skip("the child runs TestAihubCrashChild only")
+	}
+	embedded, err := embeddedVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(embedded) == 0 || embedded[0] != "v0.3.0" {
+		t.Fatalf("the executor owns the embedded versions from v0.3.0 on, got %v", embedded)
+	}
+	for _, v := range embedded {
+		if k, ok := builtinVersionKey(v); !ok || k[0] < 3 {
+			t.Fatalf("%s is below the built-in floor v0.3.0", v)
+		}
+	}
+
+	t.Run("a store init created records the embedded set and is up to date", func(t *testing.T) {
+		dir := initStore(t)
+		if got := recordedSchema(t, dir); !reflect.DeepEqual(got, embedded) {
+			t.Fatalf("schema.json = %v, want every embedded version from v0.3.0 on: %v", got, embedded)
+		}
+		if code, out, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 0 || !strings.Contains(out, "up to date") {
+			t.Fatalf("--check on a fresh store: %d\n%s%s", code, out, errb)
+		}
+		if err := schemaGate(dir); err != nil {
+			t.Fatalf("the gate must let the server start on a fresh store: %v", err)
+		}
+	})
+
+	t.Run("a pending version: check lists it, the gate refuses, migrate applies it once", func(t *testing.T) {
+		dir := initStore(t)
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
+			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}})
+		code, out, _ := migrateRun(t, "--data-dir", dir, "--check")
+		if code != migrateExitPending || strings.TrimSpace(out) != "pending v0.9.1" {
+			t.Fatalf("--check with v0.9.1 pending: exit %d, out %q; want exit 3 and `pending v0.9.1`", code, out)
+		}
+		if hasTestColumn(t, dir) || len(recordedSchema(t, dir)) != len(embedded) {
+			t.Fatal("--check must change nothing")
+		}
+		if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), "aihub-schema-pending") || !strings.Contains(err.Error(), "v0.9.1") {
+			t.Fatalf("the gate must refuse a pending version naming it: %v", err)
+		}
+		code, out, errb := migrateRun(t, "--data-dir", dir)
+		if code != 0 || !strings.Contains(out, "applied v0.9.1") {
+			t.Fatalf("migrate: %d\n%s%s", code, out, errb)
+		}
+		if !hasTestColumn(t, dir) {
+			t.Fatal("the applied version's change is missing")
+		}
+		want := append(append([]string(nil), embedded...), "v0.9.1")
+		if got := recordedSchema(t, dir); !reflect.DeepEqual(got, want) {
+			t.Fatalf("schema.json = %v, want %v", got, want)
+		}
+		if err := schemaGate(dir); err != nil {
+			t.Fatalf("the gate must pass once migrated: %v", err)
+		}
+		if code, out, _ := migrateRun(t, "--data-dir", dir); code != 0 || strings.Contains(out, "applied") {
+			t.Fatalf("a re-run must apply nothing: %d %q", code, out)
+		}
+	})
+
+	t.Run("a failing version commits and records nothing", func(t *testing.T) {
+		dir := initStore(t)
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
+			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\nINSERT INTO no_such_table VALUES (1);\n", "rollback.sql": "SELECT 1;\n"}})
+		code, _, errb := migrateRun(t, "--data-dir", dir)
+		if code != 1 || !strings.Contains(errb, "nothing of it applied") {
+			t.Fatalf("a failing version must exit 1 naming the rollback: %d %q", code, errb)
+		}
+		if hasTestColumn(t, dir) || len(recordedSchema(t, dir)) != len(embedded) {
+			t.Fatal("a failing version must leave the store and schema.json as they were")
+		}
+	})
+
+	t.Run("a crash between the commit and schema.json heals on the re-run", func(t *testing.T) {
+		dir := initStore(t)
+		sqlDir := t.TempDir()
+		// ADD COLUMN twice fails: a re-run that executed the script
+		// again would refuse
+		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
+		if err := os.MkdirAll(filepath.Join(sqlDir, "v0.9.1"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(sqlDir, "v0.9.1", name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		crashChild(t, crashMigrateCommitted, "migrate", dir, sqlDir)
+		if !hasTestColumn(t, dir) {
+			t.Fatal("the child died after the commit: the change must be there")
+		}
+		if got := recordedSchema(t, dir); len(got) != len(embedded) {
+			t.Fatalf("the child died before recording: schema.json = %v", got)
+		}
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
+		code, out, errb := migrateRun(t, "--data-dir", dir)
+		if code != 0 || !strings.Contains(out, "recorded v0.9.1") {
+			t.Fatalf("the re-run must record the committed version from its probe: %d\n%s%s", code, out, errb)
+		}
+		if got := recordedSchema(t, dir); got[len(got)-1] != "v0.9.1" {
+			t.Fatalf("schema.json = %v, want v0.9.1 recorded", got)
+		}
+	})
+
+	t.Run("a store newer than the binary is refused by migrate and the gate", func(t *testing.T) {
+		dir := initStore(t)
+		if err := writeSchema(dir, append(append([]string(nil), embedded...), "v0.99.0")); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := os.ReadFile(filepath.Join(dir, schemaFile))
+		for _, args := range [][]string{{"--data-dir", dir}, {"--data-dir", dir, "--check"}} {
+			code, _, errb := migrateRun(t, args...)
+			if code != 1 || !strings.Contains(errb, "aihub-schema-newer") || !strings.Contains(errb, "v0.99.0") {
+				t.Fatalf("migrate %v on a newer store: %d %q, want exit 1 aihub-schema-newer naming v0.99.0", args, code, errb)
+			}
+		}
+		if after, _ := os.ReadFile(filepath.Join(dir, schemaFile)); !bytes.Equal(before, after) {
+			t.Fatal("a refused migrate must leave schema.json as it was")
+		}
+		if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), "aihub-schema-newer") {
+			t.Fatalf("the gate must refuse a newer store: %v", err)
+		}
+		// init too: it opens the store with this binary's code
+		var out, errb bytes.Buffer
+		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k")}, nil, &out, &errb); code == 0 || !strings.Contains(errb.String(), "aihub-schema-newer") {
+			t.Fatalf("init on a newer store must refuse: %d %q", code, errb.String())
+		}
+	})
+
+	t.Run("no schema.json: the gate is off and migrate refuses; no store: nothing to do", func(t *testing.T) {
+		dir := t.TempDir()
+		db, err := core.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		if err := schemaGate(dir); err != nil {
+			t.Fatalf("a store without schema.json (a deploy.sh-served AIHub, the dist store) must start as before: %v", err)
+		}
+		if code, _, errb := migrateRun(t, "--data-dir", dir); code != 1 || !strings.Contains(errb, "schema.json") {
+			t.Fatalf("migrate of a store without schema.json must refuse: %d %q", code, errb)
+		}
+		if _, err := os.Stat(filepath.Join(dir, schemaFile)); !os.IsNotExist(err) {
+			t.Fatal("a refused migrate must write no schema.json")
+		}
+		missing := filepath.Join(t.TempDir(), "absent")
+		if code, out, _ := migrateRun(t, "--data-dir", missing, "--check"); code != 0 || !strings.Contains(out, "nothing to migrate") {
+			t.Fatalf("no store: %d %q", code, out)
+		}
+		if _, err := os.Stat(missing); !os.IsNotExist(err) {
+			t.Fatal("migrate of a missing store must create nothing")
+		}
+	})
+
+	t.Run("init leaves an existing schema.json as it is", func(t *testing.T) {
+		dir := initStore(t)
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
+			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}})
+		if code, _, _ := migrateRun(t, "--data-dir", dir); code != 0 {
+			t.Fatal("migrate")
+		}
+		before := recordedSchema(t, dir)
+		var out, errb bytes.Buffer
+		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--email", "owner@builtin.polyforge.local", "--role", "admin", "--project", ""}, nil, &out, &errb); code != 0 {
+			t.Fatalf("init re-run: %d %s", code, errb.String())
+		}
+		if after := recordedSchema(t, dir); !reflect.DeepEqual(before, after) {
+			t.Fatalf("init re-run rewrote schema.json: %v -> %v", before, after)
+		}
+	})
+}
+
+// TestAihubLocalEntriesRefuseStepEnv: every local store entry refuses a
+// step or task environment before it touches anything.
+func TestAihubLocalEntriesRefuseStepEnv(t *testing.T) {
+	dir := initStore(t)
+	snap := filepath.Join(t.TempDir(), "snap")
+	if _, err := Snapshot(dir, snap); err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{"PF_WI_ID", "PF_TASK_ID"} {
+		t.Run(marker, func(t *testing.T) {
+			t.Setenv(marker, "wi_test")
+			for name, run := range map[string]func() (int, string){
+				"migrate": func() (int, string) {
+					c, _, e := migrateRun(t, "--data-dir", dir, "--check")
+					return c, e
+				},
+				"snapshot": func() (int, string) {
+					var o, e bytes.Buffer
+					c := snapshotMain([]string{"--data-dir", dir, "--out", filepath.Join(t.TempDir(), "s")}, &o, &e)
+					return c, e.String()
+				},
+				"restore": func() (int, string) {
+					var o, e bytes.Buffer
+					c := restoreMain([]string{"--data-dir", dir, "--from", snap, "--aside", filepath.Join(t.TempDir(), "q")}, &o, &e)
+					return c, e.String()
+				},
+				"init": func() (int, string) {
+					var o, e bytes.Buffer
+					c := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k")}, nil, &o, &e)
+					return c, e.String()
+				},
+			} {
+				code, errb := run()
+				if code == 0 || !strings.Contains(errb, marker) {
+					t.Fatalf("%s under %s: exit %d %q, want a refusal naming the marker", name, marker, code, errb)
+				}
+			}
+		})
+	}
+}
+
+// crashChild runs one store entry in a child process that SIGKILLs
+// itself at point (PF_CRASH_AT) and asserts it died there. op is
+// "migrate" (dir, the extra SQL tree), "snapshot" (dir, out) or
+// "restore" (dir, from, aside).
+func crashChild(t *testing.T, point, op string, args ...string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestAihubCrashChild$", "-test.count=1")
+	cmd.Env = append(os.Environ(),
+		"PF_AIHUB_CRASH_OP="+op,
+		"PF_AIHUB_CRASH_DIR="+args[0],
+		"PF_AIHUB_CRASH_ARG1="+args[1],
+		crashpoint.EnvVar+"="+point,
+	)
+	if len(args) > 2 {
+		cmd.Env = append(cmd.Env, "PF_AIHUB_CRASH_ARG2="+args[2])
+	}
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("the child completed instead of dying at %s:\n%s", point, out)
+	}
+	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
+		t.Fatalf("the child did not die of the crash point %s: %v\n%s", point, err, out)
+	}
+}
+
+// TestAihubCrashChild is the child half of the crash tests: it runs the
+// entry the crash point kills and never returns normally.
+func TestAihubCrashChild(t *testing.T) {
+	dir := os.Getenv("PF_AIHUB_CRASH_DIR")
+	if dir == "" {
+		t.Skip("not the crash child")
+	}
+	arg1, arg2 := os.Getenv("PF_AIHUB_CRASH_ARG1"), os.Getenv("PF_AIHUB_CRASH_ARG2")
+	var out, errb bytes.Buffer
+	switch os.Getenv("PF_AIHUB_CRASH_OP") {
+	case "migrate":
+		extra, err := os.ReadDir(arg1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]map[string]string{}
+		for _, e := range extra {
+			files[e.Name()] = map[string]string{}
+			entries, _ := os.ReadDir(filepath.Join(arg1, e.Name()))
+			for _, f := range entries {
+				raw, _ := os.ReadFile(filepath.Join(arg1, e.Name(), f.Name()))
+				files[e.Name()][f.Name()] = string(raw)
+			}
+		}
+		withExtraVersions(t, files)
+		migrateMain([]string{"--data-dir", dir}, &out, &errb)
+	case "snapshot":
+		snapshotMain([]string{"--data-dir", dir, "--out", arg1}, &out, &errb)
+	case "restore":
+		restoreMain([]string{"--data-dir", dir, "--from", arg1, "--aside", arg2}, &out, &errb)
+	}
+	t.Fatalf("the crash child completed (no crash at %s):\n%s%s", os.Getenv(crashpoint.EnvVar), out.String(), errb.String())
+}

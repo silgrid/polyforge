@@ -13,6 +13,11 @@ package core
 // carries a fixed name, and a retry revokes the same-named unrevoked
 // keys before issuing a fresh one — the plaintext only exists once, at
 // issuance, so a retry that lost it simply reissues.
+//
+// polyforge#286 (the host's built-in AIHub, P0 G1): the role and the
+// project are the caller's — the dist workstation's first boot passes
+// its fixed writer and `workstation` project, the host's built-in hub an
+// admin and no project at all.
 
 import (
 	"database/sql"
@@ -23,15 +28,19 @@ import (
 )
 
 // WorkstationInitRequest is the first-boot identity transaction's input.
-// Every field is a fixed business constant of the workstation (the
-// first boot never takes them from an operator), so the only callers
-// are the local init entry (internal/aihub) and the tests.
+// The only callers are the local init entry (internal/aihub) and the
+// tests; every field is a fixed value of the caller's boot (the dist
+// workstation's constants, or the flags the host's boot passes).
 type WorkstationInitRequest struct {
 	// Email is the daily user's fixed identity: the find-or-create key.
 	Email string
 	// DisplayName is the created user's display name.
 	DisplayName string
-	// ProjectName is the local project's name (CreateProject's rules).
+	// Role is the created user's role: admin or writer. A user found by
+	// its email keeps the role it has.
+	Role string
+	// ProjectName is the local project's name (CreateProject's rules);
+	// empty means no project and no membership.
 	ProjectName string
 	// KeyName is the API key's fixed name: the revoke-and-reissue target.
 	KeyName string
@@ -43,7 +52,8 @@ type WorkstationInitResult struct {
 	UserID string
 	// UserCreated says the user was created by this call (false: found).
 	UserCreated bool
-	// ProjectID is the project's id (found or created).
+	// ProjectID is the project's id (found or created); empty when the
+	// request named no project.
 	ProjectID string
 	// ProjectCreated says the project was created by this call.
 	ProjectCreated bool
@@ -56,12 +66,12 @@ type WorkstationInitResult struct {
 }
 
 // WorkstationInit runs the combined first-boot identity transaction:
-// the daily user (found by its fixed email, created as a human writer
-// when absent), the local project (found by name, created when absent),
-// the maintainer membership, and one fresh same-named API key — all
-// inside ONE transaction, so an interruption at any point leaves none
-// of them (or, on a retry, the user and project it already wrote,
-// found again — never duplicated).
+// the daily user (found by its fixed email, created as a human of the
+// requested role when absent), the local project when one is named
+// (found by name, created when absent) with the maintainer membership,
+// and one fresh same-named API key — all inside ONE transaction, so an
+// interruption at any point leaves none of them (or, on a retry, the
+// user and project it already wrote, found again — never duplicated).
 //
 // The retry discipline is the ticket's settled Q2: the key's plaintext
 // exists only at issuance, so a retry that lost it revokes the
@@ -78,7 +88,10 @@ func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*Workstation
 	if strings.TrimSpace(req.KeyName) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "key_name required (the fixed name a retry revokes and reissues)")
 	}
-	if !projectNameRe.MatchString(req.ProjectName) {
+	if req.Role != "admin" && req.Role != "writer" {
+		return nil, Fail(api.ErrCoreBadInput, "", "role must be admin or writer, got %q", req.Role)
+	}
+	if req.ProjectName != "" && !projectNameRe.MatchString(req.ProjectName) {
 		return nil, Fail(api.ErrCoreBadInput, "", "project name must be 1-40 chars of [a-z0-9-_]")
 	}
 
@@ -89,8 +102,9 @@ func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*Workstation
 	defer tx.Rollback()
 
 	// the daily user: found by the fixed email, created when absent —
-	// the same INSERT shape CreateUser uses (role writer, kind human:
-	// the ticket's 普通用户, never an admin).
+	// the same INSERT shape CreateUser uses (kind human, the requested
+	// role: the dist workstation's 普通用户 is a writer, the host's
+	// built-in hub's owner an admin).
 	res := &WorkstationInitResult{}
 	if err := tx.QueryRow(`SELECT id FROM users WHERE email=?1`, req.Email).Scan(&res.UserID); err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -101,40 +115,43 @@ func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*Workstation
 			return nil, err
 		}
 		if _, err := tx.Exec(`INSERT INTO users(id, display_name, email, kind, role, created_at)
-			VALUES (?1,?2,?3,'human','writer',?4)`, id, req.DisplayName, req.Email, Now()); err != nil {
+			VALUES (?1,?2,?3,'human',?4,?5)`, id, req.DisplayName, req.Email, req.Role, Now()); err != nil {
 			return nil, err
 		}
 		res.UserID, res.UserCreated = id, true
 	}
 
-	// the local project: found by name, created when absent. A same-named
-	// project inserted concurrently is adopted by the re-read below (the
-	// unique violation is the CREATE-side race, never a duplicate).
-	if err := tx.QueryRow(`SELECT id FROM projects WHERE name=?1`, req.ProjectName).Scan(&res.ProjectID); err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		id, err := NewID("prj_")
-		if err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(`INSERT INTO projects(id, name, description, status, repos, created_at, updated_at)
-			VALUES (?1,?2,'','active','[]',?3,?3)`, id, req.ProjectName, Now()); err != nil {
-			if isUniqueViolation(err) {
-				if err := tx.QueryRow(`SELECT id FROM projects WHERE name=?1`, req.ProjectName).Scan(&res.ProjectID); err != nil {
+	// the local project, when one is named: found by name, created when
+	// absent. A same-named project inserted concurrently is adopted by
+	// the re-read below (the unique violation is the CREATE-side race,
+	// never a duplicate).
+	if req.ProjectName != "" {
+		if err := tx.QueryRow(`SELECT id FROM projects WHERE name=?1`, req.ProjectName).Scan(&res.ProjectID); err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			id, err := NewID("prj_")
+			if err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(`INSERT INTO projects(id, name, description, status, repos, created_at, updated_at)
+				VALUES (?1,?2,'','active','[]',?3,?3)`, id, req.ProjectName, Now()); err != nil {
+				if isUniqueViolation(err) {
+					if err := tx.QueryRow(`SELECT id FROM projects WHERE name=?1`, req.ProjectName).Scan(&res.ProjectID); err != nil {
+						return nil, err
+					}
+				} else {
 					return nil, err
 				}
 			} else {
-				return nil, err
+				res.ProjectID, res.ProjectCreated = id, true
 			}
-		} else {
-			res.ProjectID, res.ProjectCreated = id, true
 		}
-	}
 
-	// the maintainer membership (upsert: a retry keeps exactly one row).
-	if err := upsertMember(tx, res.ProjectID, res.UserID, "maintainer"); err != nil {
-		return nil, err
+		// the maintainer membership (upsert: a retry keeps exactly one row).
+		if err := upsertMember(tx, res.ProjectID, res.UserID, "maintainer"); err != nil {
+			return nil, err
+		}
 	}
 
 	// the key: revoke the same-named unrevoked keys of the user, then

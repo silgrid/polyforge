@@ -146,7 +146,7 @@ One row per group, exactly as `pf help` prints it:
 | Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `decisions` — the machine's decision feed —, `dismiss`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `models`, `auto`, `max`, `role` — the interactive/runner machine role, `--force` takes interactive over —, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits, automatic claims and task spawns are refused `DAEMON-409` while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the daemon restart —, `shutdown`, and `end-session` — aihub-direct, admin/maintainer), `task` (`spawn`, `list`, `show`, `cancel`), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
 | Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `cell` (the Host's Cells: `list`, `add`, `update`, `repair`, `rotate-key`, `remove`, `cleanup`; owner-only, below), `config` (the one `cli.toml` writer and the daemon reload entry), `workflows` (the read-only workflow face, below) |
 | Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-chat-state` deletes the retired chat-subscription files the `retired chat state` row lists (`chats.json`, `chat-subs.json`, `chat-status/` and `migration/chat-subs.json.pre-migration` in the data dir, and the runtime dir's `chat-*` and `session-*.chat` files); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it); `--fix-harness-prompts` appends the native-SVG diagram-guidance block to each installed harness's existing context file that lacks that block — legacy mermaid-only guidance, which the `harness diagram guidance` row warns as `legacy`, included and left as it is — append-only and idempotent, never creating a file; it appends the concise-output guidance block too (the `harness concise guidance` row); `--fix-install-layout` links `~/.claude/skills/polyforge` to the machine's current skill (`<data-dir>/release/current/skills/polyforge` on a host, `/components/current/skills/polyforge` in the workstation image, polyforge#175) when the `claude install layout` row finds it missing or linked elsewhere — only that entry, idempotent, a no-op on a correct link (the workstation's link to the station skill of the Bundle release this pf runs from, `<release>/station/skills/polyforge` beside `<release>/bin/pf`, is a correct link: the row passes it and the fix leaves it); a copied directory or a missing release is left to the layout's installer (`tools/install.sh` on a host; in the image the row's fix names the components volume, never `tools/install.sh`), and it never installs `pf` or a release), `version` (the verb form of `pf --version`), `profile` (the resolved Cell and its source; `--project P` is the project hint the cwd step uses in a directory several Cells map), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
-| Process | `daemon` (run the work machine; `pf daemon ensure` starts it), `supervise` (run the container process supervisor — the workstation container's entry point, below), `first-boot` (run the workstation container's one-time initialization — below), `aihub` (run the aihub server on the service host, and `pf aihub init` its local first-boot initialization entry; `main.go` intercepts `pf aihub`, this verb serves `pf help aihub` only) |
+| Process | `daemon` (run the work machine; `pf daemon ensure` starts it), `supervise` (run the container process supervisor — the workstation container's entry point, below), `first-boot` (run the workstation container's one-time initialization — below), `aihub` (run the aihub server on the service host, and its local store subcommands — `pf aihub init` the initialization entry, `pf aihub migrate` the embedded schema migrations, `pf aihub snapshot` and `pf aihub restore`, below; `main.go` intercepts `pf aihub`, this verb serves `pf help aihub` only) |
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
 
@@ -2283,15 +2283,87 @@ one without the other is refused before anything runs.
 
 A subcommand of `pf aihub` (not a CLI verb of its own): it opens the
 aihub data dir's SQLite store in process — no network listener, no
-HTTP route — and establishes the daily identity in one transaction.
-It refuses to run inside a step or task environment and beside a
-running server (the single-active lock), and the issued key's
-plaintext lands only in the 0600 file its `--key-out` flag names —
-never on stdout. `--data-dir` names the store (the server's own
-default). On an initialized store the identity is verified, never
-duplicated, and the same-named key is revoked and reissued. The
-workstation's `pf first-boot` reaches it in process; a human never
-needs it by hand.
+HTTP route — and establishes one identity in one transaction: the user
+`--email` names (found by it, or created with `--display-name` and
+`--role admin|writer`), the project `--project` names with that user as
+its maintainer (an empty `--project` creates none), and one fresh API
+key named `--key-name`. The defaults are the dist workstation's
+identity — `workstation@polyforge.local`, display name `workstation`,
+role `writer`, project `workstation`, key `workstation-first-boot`.
+It refuses to run inside a step or task environment, beside a running
+server (the single-active lock) and on a store whose `schema.json` does
+not match this binary's migrations (the server's start gate, below), and
+the issued key's plaintext lands only in the 0600 file its `--key-out`
+flag names — never on stdout. `--data-dir` names the store (the server's
+own default). On an initialized store the user is found by its email,
+never duplicated (its stored name and role are kept), and the
+same-named key is revoked and reissued. When the store has no
+`<data-dir>/schema.json` it records one (0600): the embedded schema
+versions from `v0.3.0` on whose probe answers 0 — on a store it just
+created, every one of them; an existing `schema.json` is left as it is.
+The workstation's `pf first-boot` reaches it in process with the
+defaults and records no `schema.json`, so its store and server behave
+as before; the host's built-in AIHub runs the subcommand with its own
+identity (polyforge#286).
+
+## `pf aihub migrate` — the embedded schema migrations
+
+`pf aihub migrate --data-dir D [--check]` applies the `deploy/sql/<version>/`
+migrations embedded in the pf binary to a store `pf aihub init` created —
+the same files `.polyforge/deploy.sh` applies to a deployed AIHub in its
+switch window, with the same semantics. The store's `schema.json` records
+the SET of versions it carries; the binary's set is its embedded versions
+from `v0.3.0` on (the earlier and the retired `v2.x` directories stay
+`deploy.sh`'s). Each pending version, ascending, runs under the
+single-active lock on a connection with `foreign_keys` off: its
+`probe.sql` first (0 = already present, recorded without running), then
+`upgrade.sql` as ONE transaction, after which the probe must answer 0
+and a declared `expected_deltas` must match each table's row-count change
+exactly — else nothing of the version commits — and `schema.json` is
+rewritten atomically. A crash between a commit and that write heals on the
+next run: the probe finds the version present and records it.
+`--check` lists the pending versions (`pending <version>`, one per line)
+and changes nothing. Exit status: 0 up to date (or no store at `D` —
+nothing to migrate, nothing created), 3 versions pending (`--check`
+only), 1 a refusal or a failed version, 2 usage. A store recording a
+version this binary does not embed is refused `aihub-schema-newer`,
+nothing changed; a store without `schema.json` is refused (a deployed
+AIHub migrates in the deploy's window). It refuses a step or task
+environment.
+
+**The server's start gate.** `pf aihub` refuses to start on a store whose
+`schema.json` records a version this binary does not embed
+(`aihub-schema-newer`: the store is newer than the binary — start the pf
+that migrated it, or restore the snapshot taken before) or misses one it
+embeds (`aihub-schema-pending`: run `pf aihub migrate` first). A store with
+no `schema.json` — a deployed AIHub, the dist workstation's store — starts
+exactly as before.
+
+## `pf aihub snapshot` and `pf aihub restore` — the store's safety net
+
+`pf aihub snapshot --data-dir D --out S` copies the store into the new
+directory `S` (refused when `S` exists, or when `S` and `D` nest): the
+database by `VACUUM INTO` — a consistent copy that carries a killed
+server's committed WAL frames — whose `integrity_check` must answer `ok`
+(else `aihub-integrity-failed`, no snapshot left), the bare repos'
+immutable git objects (loose objects and `pack-*.pack/.idx/.rev/.bitmap/.mtimes`)
+as hard links, every other file of `D` but the lock and the live
+database files as a copy. `S/manifest.json` records the database's size,
+sha256 and integrity, every table's row count, the store's schema set
+and the pf version; the tree is built under `S.partial`, fsynced and
+renamed to `S`.
+
+`pf aihub restore --data-dir D --from S --aside Q` checks the snapshot
+(its manifest, the copied database's sha256, `integrity_check` and every
+row count — else `aihub-snapshot-invalid`, nothing moved), builds
+`D.restore` from it (`S` is kept, usable again), then renames `D` to `Q`
+(the current data kept aside, never deleted; `Q` must not exist and must
+be on `D`'s file system) and `D.restore` to `D`. The same command
+re-entered after a crash at any point finishes the restore: a
+`D.restore` left before `D` moved aside is rebuilt, `D` gone with
+`D.restore` present takes the last rename, and a restore already
+completed answers `already restored`. Both hold the single-active lock
+(never beside a running server) and refuse a step or task environment.
 
 ## The daemon (`pf daemon`)
 

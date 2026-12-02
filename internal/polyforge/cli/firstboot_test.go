@@ -204,6 +204,12 @@ func TestFirstBoot(t *testing.T) {
 		if n := fbUsers(t, aihubDir); n != 1 {
 			t.Fatalf("users = %d, want exactly 1", n)
 		}
+		// polyforge#286: the first boot records no schema set — its
+		// supervisor runs no `pf aihub migrate`, so the server's start
+		// gate stays off for this store, exactly as before
+		if _, err := os.Stat(filepath.Join(aihubDir, "schema.json")); !os.IsNotExist(err) {
+			t.Fatalf("the first boot must write no schema.json: %v", err)
+		}
 		// the harness references
 		pi := fbSettings(t, filepath.Join(o.AgentDir, "settings.json"))
 		if pk := pi["packages"].([]any); len(pk) != 1 || pk[0] != filepath.Join(o.ComponentsRoot, "current") {

@@ -246,7 +246,18 @@ func runFirstBoot(o firstBootOpts, stdout io.Writer) error {
 					apiKey = o.ExtKey
 					return nil
 				}
-				res, err := aihub.InitLocal(aihub.InitOptions{DataDir: o.AihubDataDir})
+				// the dist workstation's fixed identity, passed
+				// explicitly; no schema set is recorded (its supervisor
+				// runs no `pf aihub migrate`, so the server's start
+				// gate stays off for this store)
+				res, err := aihub.InitLocal(aihub.InitOptions{
+					DataDir:     o.AihubDataDir,
+					Email:       aihub.InitUserEmail,
+					DisplayName: aihub.InitUserDisplayName,
+					Role:        aihub.InitUserRole,
+					Project:     aihub.InitProjectName,
+					KeyName:     aihub.InitKeyName,
+				})
 				if err != nil {
 					return err
 				}

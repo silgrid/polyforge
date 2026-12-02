@@ -19,6 +19,7 @@ import (
 var wsInitReq = WorkstationInitRequest{
 	Email:       "workstation@polyforge.local",
 	DisplayName: "workstation",
+	Role:        "writer",
 	ProjectName: "workstation",
 	KeyName:     "workstation-first-boot",
 }
@@ -178,11 +179,12 @@ func TestWorkstationInit(t *testing.T) {
 		db := wsInitDB(t, t.TempDir())
 		m := NewAdminManager(db)
 		for name, req := range map[string]WorkstationInitRequest{
-			"no email":         {DisplayName: "workstation", ProjectName: "workstation", KeyName: "k"},
-			"no display name":  {Email: "workstation@polyforge.local", ProjectName: "workstation", KeyName: "k"},
-			"no project name":  {Email: "workstation@polyforge.local", DisplayName: "workstation", KeyName: "k"},
-			"no key name":      {Email: "workstation@polyforge.local", DisplayName: "workstation", ProjectName: "workstation"},
-			"bad project name": {Email: "workstation@polyforge.local", DisplayName: "workstation", ProjectName: "Not A Name", KeyName: "k"},
+			"no email":         {DisplayName: "workstation", Role: "writer", ProjectName: "workstation", KeyName: "k"},
+			"no display name":  {Email: "workstation@polyforge.local", Role: "writer", ProjectName: "workstation", KeyName: "k"},
+			"no role":          {Email: "workstation@polyforge.local", DisplayName: "workstation", ProjectName: "workstation", KeyName: "k"},
+			"bad role":         {Email: "workstation@polyforge.local", DisplayName: "workstation", Role: "owner", ProjectName: "workstation", KeyName: "k"},
+			"no key name":      {Email: "workstation@polyforge.local", DisplayName: "workstation", Role: "writer", ProjectName: "workstation"},
+			"bad project name": {Email: "workstation@polyforge.local", DisplayName: "workstation", Role: "writer", ProjectName: "Not A Name", KeyName: "k"},
 		} {
 			if _, err := m.WorkstationInit(req); err == nil {
 				t.Fatalf("%s must be refused", name)
@@ -218,6 +220,46 @@ func TestWorkstationInit(t *testing.T) {
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("projects = %d (%v), want 1 — the transaction must not duplicate a same-named project", n, err)
+		}
+	})
+	// polyforge#286 (the host's built-in AIHub): the role and the project
+	// are the caller's — an admin with no project creates exactly the
+	// user and its key, no project and no membership, and a retry finds
+	// the same user by its email.
+	t.Run("an admin with no project: no project, no membership, the same user on a retry", func(t *testing.T) {
+		db := wsInitDB(t, t.TempDir())
+		m := NewAdminManager(db)
+		req := WorkstationInitRequest{Email: "owner@builtin.polyforge.local", DisplayName: "Ada Owner", Role: "admin", KeyName: "builtin-owner"}
+		first, err := m.WorkstationInit(req)
+		if err != nil {
+			t.Fatalf("an admin with no project must be created: %v", err)
+		}
+		if first.ProjectID != "" || first.ProjectCreated {
+			t.Fatalf("no project was named: ProjectID=%q created=%v", first.ProjectID, first.ProjectCreated)
+		}
+		var role, name string
+		if err := db.QueryRow(`SELECT role, display_name FROM users WHERE id=?1`, first.UserID).Scan(&role, &name); err != nil || role != "admin" || name != "Ada Owner" {
+			t.Fatalf("the user = (%q, %q, %v), want an admin named Ada Owner", role, name, err)
+		}
+		var projects, members int
+		_ = db.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&projects)
+		_ = db.QueryRow(`SELECT COUNT(*) FROM project_members`).Scan(&members)
+		if projects+members != 0 {
+			t.Fatalf("no project was named: projects=%d members=%d, want none", projects, members)
+		}
+		// a retry with another display name finds the same user by its
+		// email and keeps the stored name (the email is the identity)
+		req.DisplayName = "Renamed"
+		second, err := m.WorkstationInit(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if second.UserID != first.UserID || second.UserCreated {
+			t.Fatalf("the retry must find the same user (got %s created=%v, want %s)", second.UserID, second.UserCreated, first.UserID)
+		}
+		keys := wsInitKeys(t, db, first.UserID)
+		if len(keys) != 2 || keys[0].id != second.KeyID || keys[0].revoked != nil || keys[1].revoked == nil {
+			t.Fatalf("the retry must revoke the same-named key and issue one fresh key: %+v", keys)
 		}
 	})
 }

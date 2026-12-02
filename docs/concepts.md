@@ -228,6 +228,19 @@ task agent is routed by the Host's own record of which Cell runs it. The
 Cell registry is `GET /profiles`; the key partition is
 [config: Host and Cells](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml).
 
+**A built-in AIHub (upcoming host use, polyforge#286).** A Polyforge host
+is to run its own AIHub inside the host image as its default Cell
+(`http://localhost:8420`, reachable only inside the host), beside any
+external AIHub its named Cells reach. The pf binary already carries the
+pieces: `pf aihub init` creates the store's owner with the identity the
+host passes and records the store's schema set (`schema.json`),
+`pf aihub migrate` applies the schema migrations the binary embeds,
+`pf aihub snapshot` and `pf aihub restore` keep a copy to fall back to
+around an upgrade, and the server refuses to start on a store whose
+recorded set differs from its own. Nothing starts it yet; a deployed
+AIHub and the dist workstation's own are unchanged
+([commands: `pf aihub migrate`](reference/commands.md#pf-aihub-migrate--the-embedded-schema-migrations)).
+
 ### Repo mapping
 
 The plan that decides where a claimed work item's capsule lives: the

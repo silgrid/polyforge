@@ -23,33 +23,69 @@ before CLI dispatch and calls internal/aihub.Main. This CLI registration
 exists only to serve ` + "`pf help aihub`" + ` presentation. It needs no
 cli.toml and no aihub api key.
 
-pf aihub init [--data-dir D] --key-out F
+pf aihub init [--data-dir D] --key-out F [--email E] [--display-name N]
+              [--role admin|writer] [--project P] [--key-name K]
 
-The local first-boot initialization entry (polyforge#176,
-84-components-C): it opens the core database IN PROCESS — no network
-listener, no HTTP route — and establishes the workstation's daily
-identity (the user, its API key and the local project) in one
-transaction, before any server starts on the data dir (a server
-started afterwards finds the users table non-empty and its own
-fresh-install bootstrap never fires). It refuses to run inside a step
-or task environment and beside a running server (the single-active
-lock), and the issued key's plaintext lands only in the 0600 file
---key-out names — never on stdout. On an initialized store the
-identity is verified, never duplicated, and the same-named key is
-revoked and reissued (the first boot's retry discipline). The
-workstation's entrypoint reaches it through pf first-boot; a human
-never needs it by hand.
+The local initialization entry (polyforge#176, polyforge#286): it opens
+the core database IN PROCESS — no network listener, no HTTP route — and
+establishes one identity in one transaction before any server starts on
+the data dir (a server started afterwards finds the users table
+non-empty and its own fresh-install bootstrap never fires): the user,
+found by --email or created with --display-name and --role, the project
+--project names with the user as its maintainer (an empty --project
+creates none), and a fresh API key named --key-name. The defaults are
+the dist workstation's identity. It refuses to run inside a step or task
+environment, beside a running server (the single-active lock) and on a
+store whose schema.json does not match this binary's migrations, and the
+issued key's plaintext lands only in the 0600 file --key-out names —
+never on stdout. On an initialized store the user is found by its email,
+never duplicated, and the same-named key is revoked and reissued. It
+records the store's schema set in <data-dir>/schema.json when the store
+has none. The workstation's pf first-boot reaches it in process (and
+records no schema set); the host's built-in AIHub runs the subcommand.
+
+pf aihub migrate [--data-dir D] [--check]
+
+Applies the deploy/sql migrations embedded in this binary to a store pf
+aihub init created (one with a schema.json), each version in its own
+transaction with foreign_keys off, probe-guarded, its expected_deltas
+checked, and records each applied version in schema.json. --check lists
+the pending versions and changes nothing: exit 0 up to date, 3 pending.
+A store recording a version this binary does not embed is refused
+(aihub-schema-newer). The server refuses to start on a store with a
+schema.json that records such a version (aihub-schema-newer) or misses an
+embedded one (aihub-schema-pending); a store without one starts as
+before.
+
+pf aihub snapshot [--data-dir D] --out S
+pf aihub restore [--data-dir D] --from S --aside Q
+
+snapshot copies the store into the new directory S: the database by
+VACUUM INTO (integrity_check and per-table row counts in S/manifest.json),
+the immutable git objects as hard links, every other file as a copy,
+published by renaming S.partial to S. restore checks the snapshot, builds
+D.restore from it (S is kept), moves D aside to Q (never deleted) and
+renames D.restore to D; the same command re-entered after a crash
+finishes or answers that it is done. Both refuse a step or task
+environment and hold the single-active lock (aihub-integrity-failed,
+aihub-snapshot-invalid name a bad copy).
 
 Flags:
 ` + aihubServerFlagsHelp()
 
-// aihubServerFlagsHelp renders the server's flags (aihub.DefineFlags).
+// aihubServerFlagsHelp renders the server's flags (aihub.DefineFlags)
+// and each local store subcommand's (aihub.SubcommandFlagSets).
 func aihubServerFlagsHelp() string {
 	fs := flag.NewFlagSet("pf aihub", flag.ContinueOnError)
 	aihub.DefineFlags(fs)
 	var b strings.Builder
 	fs.SetOutput(&b)
 	fs.PrintDefaults()
+	for _, sub := range aihub.SubcommandFlagSets() {
+		fmt.Fprintf(&b, "\n%s flags:\n", sub.Name())
+		sub.SetOutput(&b)
+		sub.PrintDefaults()
+	}
 	return b.String()
 }
 

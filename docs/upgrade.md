@@ -2001,3 +2001,43 @@ adding a section to an unbound file is accepted; only removing a Cell's
 last section is refused again, an older `pf daemon ensure` again refuses
 a machine with no mapping in any Cell (a daemon already running keeps
 running), and an older `pf` again refuses `--project` on an unbound Cell.
+
+## v0.3.0, the AIHub store's own tools: init identity flags, embedded migrations, snapshot and restore (polyforge#286)
+
+The pieces a Polyforge host needs to run its own AIHub (P0 of the
+built-in AIHub; nothing starts one yet). Every existing setup behaves as
+before:
+
+- **`pf aihub init` takes the identity.** `--email`, `--display-name`,
+  `--role admin|writer`, `--project` (empty: no project) and `--key-name`;
+  their defaults are the old fixed identity (`workstation@polyforge.local`,
+  `workstation`, `writer`, project `workstation`, key
+  `workstation-first-boot`). The user is found by its email on a re-run,
+  never duplicated. The subcommand now also writes `<data-dir>/schema.json`
+  (0600) when the store has none — the embedded schema versions from
+  `v0.3.0` on whose probe answers 0 — and refuses a store whose
+  `schema.json` does not match the binary. Its success line now reads
+  `aihub init: created the user <id> (<role>) and the project <p>; …`.
+  `pf first-boot` calls it in process with the same identity and writes no
+  `schema.json`: the dist workstation's first boot and store are unchanged.
+- **`pf aihub migrate --data-dir D [--check]`** applies the `deploy/sql`
+  versions the binary embeds (from `v0.3.0` on) to a store with a
+  `schema.json`, with `deploy.sh`'s semantics (probe first, one
+  transaction with `foreign_keys` off, the probe 0 afterwards, a declared
+  `expected_deltas` checked) and records each in `schema.json`; `--check`
+  exits 3 when versions are pending. A store without `schema.json` is
+  refused: a deployed AIHub keeps migrating in `deploy.sh`'s window.
+- **`pf aihub snapshot --data-dir D --out S`** and **`pf aihub restore
+  --data-dir D --from S --aside Q`**: a `VACUUM INTO` copy checked by
+  `integrity_check` with its row counts in `S/manifest.json`, git objects
+  hard-linked, published by renaming `S.partial`; a restore that keeps the
+  current data dir aside at `Q` and re-enters cleanly after a crash.
+- **The server's start gate** applies only to a store with a
+  `schema.json`: `aihub-schema-newer` (a version the binary does not embed)
+  or `aihub-schema-pending` (`pf aihub migrate` first). A deployed AIHub
+  has no `schema.json` and starts exactly as before.
+
+No SQL, no configuration change. Upgrade `pf` as usual (the aihub server
+first, `.polyforge/release.sh` and `.polyforge/deploy.sh` unchanged). A
+rollback needs nothing: an older pf ignores `schema.json` and has neither
+the new flags nor the new subcommands.

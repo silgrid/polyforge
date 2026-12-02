@@ -7,7 +7,10 @@
 // Entry-point reach: Main is the service host's server entry, run by a
 // human operator (or the deployed container's entrypoint). It holds no
 // aihub client credential and adds no path by which a step agent reaches
-// aihub; a step agent still reaches memory only through its daemon.
+// aihub; a step agent still reaches memory only through its daemon. Its
+// local store subcommands — init, migrate, snapshot, restore — refuse a
+// step or task environment, hold service.lock and open no listener
+// (init.go, migrate.go, snapshot.go).
 //
 // Architecture: docs/design/polyforge-vnext/reference.md §4.
 // Modules: internal/aihub/{core,memory,git,server}.
@@ -94,15 +97,40 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 	return f
 }
 
+// SubcommandFlagSets answers each `pf aihub <subcommand>`'s own flag set
+// (init, migrate, snapshot, restore), registered by the same functions
+// the subcommands parse with — the CLI's help text and its
+// documentation-drift check read them, never a prose scan.
+func SubcommandFlagSets() []*flag.FlagSet {
+	in := flag.NewFlagSet("pf aihub init", flag.ContinueOnError)
+	defineInitFlags(in)
+	mi := flag.NewFlagSet("pf aihub migrate", flag.ContinueOnError)
+	defineMigrateFlags(mi)
+	sn := flag.NewFlagSet("pf aihub snapshot", flag.ContinueOnError)
+	defineSnapshotFlags(sn)
+	re := flag.NewFlagSet("pf aihub restore", flag.ContinueOnError)
+	defineRestoreFlags(re)
+	return []*flag.FlagSet{in, mi, sn, re}
+}
+
 // Main executes `pf aihub <flags>` and returns the process exit code.
 // Fatal start-up errors exit through log.Fatalf as before.
 func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	// `pf aihub init`: the local first-boot initialization entry
-	// (polyforge#176) — a subcommand with its own flag set, dispatched
-	// before the server's own flags so DefineFlags stays exactly the
-	// server's knobs (main_test.go pins that set).
-	if len(argv) > 0 && argv[0] == "init" {
-		return initMain(argv[1:], stdin, stdout, stderr)
+	// The local store subcommands — `pf aihub init` (polyforge#176), and
+	// migrate, snapshot and restore (polyforge#286) — each with its own
+	// flag set, dispatched before the server's own flags so DefineFlags
+	// stays exactly the server's knobs (main_test.go pins that set).
+	if len(argv) > 0 {
+		switch argv[0] {
+		case "init":
+			return initMain(argv[1:], stdin, stdout, stderr)
+		case "migrate":
+			return migrateMain(argv[1:], stdout, stderr)
+		case "snapshot":
+			return snapshotMain(argv[1:], stdout, stderr)
+		case "restore":
+			return restoreMain(argv[1:], stdout, stderr)
+		}
 	}
 	fs := flag.NewFlagSet("pf aihub", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -125,6 +153,14 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Fatalf("aihub: %v", err)
 	}
 	defer release()
+
+	// The schema start gate (polyforge#286): a store with a schema.json
+	// (one `pf aihub init` created) must carry exactly the embedded
+	// migrations — never a version this binary does not know, never one
+	// it embeds still pending. No schema.json, no gate.
+	if err := schemaGate(fl.dataDir); err != nil {
+		log.Fatalf("aihub: %v", err)
+	}
 
 	db, err := core.Open(fl.dataDir)
 	if err != nil {
