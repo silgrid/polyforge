@@ -117,20 +117,22 @@ func (r *Runtime) resolveJob(wi string) *job {
 }
 
 // TaskModels answers the one-shot task lane's candidate list of a
-// project read LIVE from its workspace yaml: the
-// bundle-less `steps.<project>.task.models` list, else
-// `steps.<project>.default.models`. It is the daemon's single read of
-// that fact (workspace.TaskModels over a fresh LoadWorkspace), so an
-// edit governs the next spawn with no daemon restart and nothing is
-// snapshotted. A yaml the shared loader refuses is answered as its typed
-// error (DAEMON-414). When neither list is declared the error is the
-// named refusal from workspace.MissingTaskModelsError.
+// project read LIVE from its workspace yaml and the Host's live
+// [step_tiers] catalog: the bundle-less `steps.<project>.task.models`
+// list, else `steps.<project>.default.models`, else the catalog's
+// `default` row (polyforge#286). It is the daemon's single read of
+// that fact (workspace.TaskModels over a fresh LoadWorkspace and the
+// catalog snapshot), so an edit or a Host reload governs the next spawn
+// with no daemon restart and nothing is snapshotted. A yaml the shared
+// loader refuses is answered as its typed error (DAEMON-414). When no
+// level is declared the error is the named refusal from
+// workspace.MissingTaskModelsError.
 func (r *Runtime) TaskModels(project string) ([]string, string, error) {
 	wcfg, err := r.LoadWorkspace(project)
 	if err != nil {
 		return nil, "", err
 	}
-	list, from := workspace.TaskModels(wcfg, project)
+	list, from := workspace.TaskModels(wcfg, project, r.StepTiersCatalog())
 	if list == nil {
 		return nil, "", workspace.MissingTaskModelsError(project)
 	}

@@ -736,7 +736,11 @@ of its own. Earlier entries win:
   `steps.<project>.<step-id>.models`, then the lane step's own
   `model_candidates` (undeclared when placeholders only), then the
   workspace yaml's `steps.<project>.default.models`, then **this
-  catalog's `default` row**, then the lane's `defaults.model_candidates`.
+  catalog's `default` row**, then the lane's `defaults.model_candidates`;
+- the task lane (`pf task`, `pf msg analyze` / `prompt`, the pre-submit
+  analysis) — `steps.<project>.task.models`, then
+  `steps.<project>.default.models`, then **this catalog's `default`
+  row** ([its section](#stepsprojecttask--the-one-shot-task-agent)).
 
 The whole chain, with its presence rules, is the
 [`steps:` section](#steps--model-candidates-per-project-and-step)'s. A
@@ -1350,20 +1354,24 @@ steps:
 
 `task` is a recognized, **bundle-less** step id (the
 re-established #40): it belongs to no workflow bundle and is never part of
-a step's precedence chain. Its only key is `models`, with the same
+a step's precedence chain — it shares only the chain's default tail. Its only key is `models`, with the same
 candidate shape and strictness as any other step entry; any other key — a
 budget key included, e.g. `max_tokens` — refuses as an unknown key
 (DAEMON-414).
 
 The task lane resolves its candidates, highest first: the
 `steps.<project>.task.models` list when declared, else
-`steps.<project>.default.models`. When **neither** is declared the spawn
-is refused with a typed error naming both keys
-(`steps.<project>.task.models` / `steps.<project>.default.models`);
-there is no hardcoded model. A declared-but-empty list is a present
+`steps.<project>.default.models`, else the Host `cli.toml`'s
+[`[step_tiers]`](#step_tiers--the-step-tier-catalog) catalog's `default`
+row (polyforge#286 — the same place a workflow step's default chain
+takes it; there is no lane below). When **none** is declared the spawn
+is refused with a typed error naming all three
+(`steps.<project>.task.models` / `steps.<project>.default.models` /
+`step_tiers.default`); there is no hardcoded model. A declared-but-empty list is a present
 level (it governs and dispatches nothing) rather than a fall-through.
-The list is read live at every spawn — an edit governs the next task
-with no daemon restart and nothing is snapshotted. Budgets are **not**
+The list is read live at every spawn — an edit, or a Host reload of the
+catalog, governs the next task with no daemon restart and nothing is
+snapshotted. Budgets are **not**
 configurable here: `--max-duration` / `--max-tokens` are spawn flags
 with fixed defaults and code-constant ceilings. A project that declares
 no `task` block and never spawns a task is unaffected. The lane carries no

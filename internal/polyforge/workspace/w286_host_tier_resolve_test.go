@@ -19,6 +19,7 @@ package workspace
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/capsule"
@@ -251,5 +252,60 @@ func TestW286NextCompositionSeesAReloadedCatalog(t *testing.T) {
 	got, _ = ComposeCandidatesWithTier(w286Lane(), cfg, "p", nil, capsule.StepOverrides{}, map[string][]string{})
 	if !reflect.DeepEqual(got["t"], []string{"pi:lane/cheap"}) || !reflect.DeepEqual(got["bare"], []string{"pi:lane/default"}) {
 		t.Fatalf("after the rows' removal: %v", got)
+	}
+}
+
+// The task lane (pf task, pf msg analyze/prompt, the pre-submit
+// analysis) takes the same default-chain tail as a step naming no tier:
+// its own task key, then the workspace yaml's project default, then the
+// Host catalog's `default` row — there is no lane below it, so with none
+// of the three the spawn refuses naming all of them. A declared-but-empty
+// yaml list still governs (no fall-through to the catalog), in the task
+// lane and in a step's chain alike.
+func TestW286TaskLaneTakesTheCatalogDefault(t *testing.T) {
+	catalog := map[string][]string{DefaultTierName: {"pi:host/default"}, "cheap": {"pi:host/cheap"}}
+	cfg := &Config{Models: map[string]map[string][]string{
+		"both":    {TaskKey: {"pi:ws/task"}, DefaultKey: {"pi:ws/default"}},
+		"default": {DefaultKey: {"pi:ws/default"}},
+		"other":   {"code": {"pi:ws/code"}},
+		"emptyd":  {DefaultKey: {}},
+	}}
+	cases := []struct {
+		project string
+		catalog map[string][]string
+		want    []string
+		from    string
+	}{
+		{"both", catalog, []string{"pi:ws/task"}, "steps.both.task.models"},
+		{"default", catalog, []string{"pi:ws/default"}, "steps.default.default.models"},
+		{"other", catalog, []string{"pi:host/default"}, "step_tiers.default"},
+		{"unlisted", catalog, []string{"pi:host/default"}, "step_tiers.default"},
+		{"other", map[string][]string{"cheap": {"pi:host/cheap"}}, nil, ""},
+		{"other", nil, nil, ""},
+	}
+	for _, c := range cases {
+		got, from := TaskModels(cfg, c.project, c.catalog)
+		if !reflect.DeepEqual(got, c.want) || from != c.from {
+			t.Fatalf("%s (catalog %v): %v from %q, want %v from %q", c.project, c.catalog, got, from, c.want, c.from)
+		}
+	}
+	// no workspace yaml at all: the catalog's default row still serves
+	if got, from := TaskModels(nil, "p", catalog); !reflect.DeepEqual(got, []string{"pi:host/default"}) || from != "step_tiers.default" {
+		t.Fatalf("no yaml: %v from %q", got, from)
+	}
+	// a declared-but-empty project default governs: no catalog fall-through
+	if got, from := TaskModels(cfg, "emptyd", catalog); got == nil || len(got) != 0 || from != "steps.emptyd.default.models" {
+		t.Fatalf("present-empty default must govern the task lane: %#v from %q", got, from)
+	}
+	r := w286Resolve(t, &Config{Models: map[string]map[string][]string{"p": {DefaultKey: {}}}}, catalog, nil, capsule.StepOverrides{}, "bare")
+	if len(r.models) != 0 || r.from != "steps.p.default.models" {
+		t.Fatalf("present-empty default must govern a step's chain too: %+v", r)
+	}
+	// the refusal names every key that could have served
+	err := MissingTaskModelsError("demo")
+	for _, want := range []string{"steps.demo.task.models", "steps.demo.default.models", "step_tiers.default"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("the refusal must name %q: %v", want, err)
+		}
 	}
 }

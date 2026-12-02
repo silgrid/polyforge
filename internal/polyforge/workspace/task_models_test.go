@@ -47,22 +47,22 @@ func TestTaskModelsPrecedence(t *testing.T) {
 		"default": {DefaultKey: {"pi:default"}},
 		"neither": {"code": {"pi:code"}},
 	}}
-	if got, from := TaskModels(cfg, "both"); !reflect.DeepEqual(got, []string{"pi:task"}) || from != "steps.both.task.models" {
+	if got, from := TaskModels(cfg, "both", nil); !reflect.DeepEqual(got, []string{"pi:task"}) || from != "steps.both.task.models" {
 		t.Fatalf("both: %v from %q; want the task list", got, from)
 	}
-	if got, from := TaskModels(cfg, "default"); !reflect.DeepEqual(got, []string{"pi:default"}) || from != "steps.default.default.models" {
+	if got, from := TaskModels(cfg, "default", nil); !reflect.DeepEqual(got, []string{"pi:default"}) || from != "steps.default.default.models" {
 		t.Fatalf("default: %v from %q; want the default list", got, from)
 	}
-	if got, from := TaskModels(cfg, "neither"); got != nil || from != "" {
+	if got, from := TaskModels(cfg, "neither", nil); got != nil || from != "" {
 		t.Fatalf("neither: %v from %q; want nil, \"\"", got, from)
 	}
 	// A declared-but-empty task list is a PRESENT level: it governs, and
 	// it does not fall through to the default.
 	empty := &Config{Models: map[string]map[string][]string{"p": {TaskKey: {}, DefaultKey: {"pi:default"}}}}
-	if got, from := TaskModels(empty, "p"); got == nil || len(got) != 0 || from != "steps.p.task.models" {
+	if got, from := TaskModels(empty, "p", nil); got == nil || len(got) != 0 || from != "steps.p.task.models" {
 		t.Fatalf("present-empty task list must govern: %#v from %q", got, from)
 	}
-	if got, from := TaskModels(nil, "p"); got != nil || from != "" {
+	if got, from := TaskModels(nil, "p", nil); got != nil || from != "" {
 		t.Fatalf("nil config: %v from %q", got, from)
 	}
 }

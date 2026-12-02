@@ -352,7 +352,7 @@ func fillEffective(doc *workflowsDoc, fms map[string]*workflow.Lane, cfg *worksp
 		}
 	}
 	for _, project := range doc.Projects {
-		list, from := workspace.TaskModels(cfg, project)
+		list, from := workspace.TaskModels(cfg, project, catalog)
 		set(&doc.Task, project, list, from)
 	}
 }

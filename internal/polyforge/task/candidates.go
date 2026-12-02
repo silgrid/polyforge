@@ -2,8 +2,9 @@ package task
 
 // candidates.go: the task lane's model-candidate resolution. It is NOT
 // part of a step's precedence chain: the task list wholly governs when
-// declared, else the project default does, else the spawn refuses naming
-// the missing key. Candidates rotate in order inside one shared budget;
+// declared, else the default chain's tail does (the project default, else
+// the Host [step_tiers] catalog's `default` row — workspace.TaskModels),
+// else the spawn refuses naming the missing keys. Candidates rotate in order inside one shared budget;
 // there is no `--models` override.
 
 import (
@@ -14,8 +15,9 @@ import (
 )
 
 // ResolveCandidates answers the effective candidate list of project from
-// a live workspace config (nil = no yaml): `steps.<project>.task.models`
-// when declared, else `steps.<project>.default.models`. A declared-but-
+// a live workspace config (nil = no yaml) and the Host catalog (nil =
+// none): `steps.<project>.task.models` when declared, else
+// `steps.<project>.default.models`, else the catalog's `default` row. A declared-but-
 // empty list is a present level — it governs and is refused as empty
 // (nothing may run), never silently falling through. When neither level
 // is declared the error is the named refusal.
@@ -23,8 +25,8 @@ import (
 // Every candidate is validated as a `<harness>:<model>[:<effort>]`
 // string (a yaml validated at load cannot reach here broken; the check
 // keeps the resolver's own contract).
-func ResolveCandidates(cfg *workspace.Config, project string) ([]string, string, error) {
-	list, from := workspace.TaskModels(cfg, project)
+func ResolveCandidates(cfg *workspace.Config, project string, catalog map[string][]string) ([]string, string, error) {
+	list, from := workspace.TaskModels(cfg, project, catalog)
 	if list == nil {
 		return nil, "", workspace.MissingTaskModelsError(project)
 	}

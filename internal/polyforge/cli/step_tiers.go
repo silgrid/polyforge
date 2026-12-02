@@ -12,8 +12,8 @@ package cli
 // does not declare is information, never a defect (Q1 A). Every step
 // resolves through it (polyforge#286, workspace.composeStepFrom): a step
 // naming a tier takes the catalog's row of that tier, a step without one
-// the `default` row, each only where the workspace yaml names no list of
-// its own.
+// — and the task lane — the `default` row, each only where the workspace
+// yaml names no list of its own.
 
 import (
 	"fmt"

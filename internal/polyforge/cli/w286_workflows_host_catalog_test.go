@@ -5,8 +5,9 @@ package cli
 // effective chains and `pf doctor`'s workspace yaml row — resolve through
 // the same chain a dispatch does, the Host [step_tiers] catalog included:
 // a step's tier row below the workspace's tier list, the `default` row
-// below the project default. The task lane is no workflow step and keeps
-// its own keys. Expected chains are this fixture's markers.
+// below the project default; the task lane takes the same `default` row
+// below its task key and project default. Expected chains are this
+// fixture's markers.
 
 import (
 	"os"
@@ -70,10 +71,12 @@ func TestW286WorkflowsEffectiveChainsReadTheHostCatalog(t *testing.T) {
 	if got := ff.Steps[1].Effective["beta"]; got.From != "step_tiers.default" {
 		t.Fatalf("spec names no list: the catalog default governs over the lane default: %+v", got)
 	}
-	// the task lane is no workflow step: it never reads the catalog
-	if _, ok := doc.Task["beta"]; ok {
-		t.Fatalf("beta declares no task/default list; the catalog does not serve the task lane: %+v", doc.Task)
-	}
+	// the task lane takes the same default-chain tail: alpha's yaml
+	// default, beta (no task/default list) the catalog's default row
+	check("task", doc.Task, map[string]effectiveChain{
+		"alpha": {Models: []string{"pi:ws-default"}, From: "steps.alpha.default.models"},
+		"beta":  {Models: []string{"pi:host-main", "claude:host-main"}, From: "step_tiers.default"},
+	})
 }
 
 // The doctor's workspace yaml row resolves through the catalog too: a

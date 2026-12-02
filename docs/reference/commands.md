@@ -684,7 +684,8 @@ text output is unchanged — `context` is a `--json` field. It is not
 - **Selectors.** `--project` takes a mapped project NAME; a filesystem path
   is refused, naming the selector.
 - **Models.** `steps.<project>.task.models` (the only key under `task`), else
-  `steps.<project>.default.models`, else the spawn is refused naming those keys.
+  `steps.<project>.default.models`, else the Host `[step_tiers]` catalog's
+  `default` row (polyforge#286), else the spawn is refused naming those keys.
   There is no `--models`, `--wait` or `--type`; each is refused.
 - **Budgets.** Wall clock 40m (ceiling 60m) and 1000000 tokens (the
   ceiling — a spawn can only lower the token budget),
@@ -2115,7 +2116,8 @@ yaml value, else `bundle <lane> step <step-id> params.<name>` for the lane
 default; a project value of a param the lane does not declare never shows,
 and a work item's `pf override --param` is no part of it — its view lists
 those); `defaults.effective.<project>` is the bundle's
-project-level fallback and `task.<project>` the task lane's list.
+project-level fallback and `task.<project>` the task lane's list (both
+end on the catalog's `default` row when the yaml names no list).
 `write_capable` / `write_reason` state whether a step-key write can land
 now (the running daemon answers and names its workflows dir, which the
 written step id is checked against). Every degradation is a

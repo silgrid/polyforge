@@ -7,13 +7,17 @@ package test
 // no list of its own — the vehicle lane's (micro) fix and review name
 // the `mid` tier, whose lane list is a placeholder — and a hand edit of
 // the Host catalog applied by `pf config reload` governs the next
-// dispatch of the same work item: no restart, no re-claim. The real
-// pf/aihub/fakepi binaries and the fakepi journal are the only surfaces
-// read; the models are this fixture's markers.
+// dispatch of the same work item: no restart, no re-claim. The task lane
+// takes the same default-chain tail: with no task list and no project
+// default a `pf task spawn` runs on the catalog's `default` row, and a
+// reload governs the next spawn. The real pf/aihub/fakepi binaries, the
+// fakepi journal and `pf task show` are the only surfaces read; the
+// models are this fixture's markers.
 
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -58,4 +62,40 @@ func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
 	// the retry and review recompose from the reloaded catalog
 	w33WantModels(t, capDir, []string{"w286-mid-a", "w286-mid-b", "w286-mid-b"})
+}
+
+func TestW286TaskLaneFallsToTheHostCatalogDefault(t *testing.T) {
+	inst := newV1Install(t)
+	ws := t.TempDir()
+	rig := w33RigAt(t, inst, ws)
+	// no .polyforge.yaml: no task list, no project default
+	if err := os.WriteFile(rig.cfg, append(w22Read(t, rig.cfg), "\n[step_tiers]\ndefault = [\"pi:w286-task-a\"]\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := rig.daemon(t)
+	env := w113Env{socket: d.sock, config: rig.cfg}
+	spawn := func(want string) {
+		t.Helper()
+		out := w113PfWant(t, inst, 0, env, "task", "spawn", "--project", "e2e", "hi")
+		id := w40TaskIDRe.FindString(out)
+		if id == "" {
+			t.Fatalf("`pf task spawn` must print a task id; output=%q", out)
+		}
+		waitUntil(t, 30*time.Second, "the task record never named "+want, func() bool {
+			show, code := w113Pf(t, inst, env, "task", "show", id, "--json")
+			return code == 0 && strings.Contains(show, want)
+		})
+	}
+	spawn("pi:w286-task-a")
+
+	raw := w22Read(t, rig.cfg)
+	edited := bytes.Replace(raw, []byte(`default = ["pi:w286-task-a"]`), []byte(`default = ["pi:w286-task-b"]`), 1)
+	if bytes.Equal(raw, edited) {
+		t.Fatal("the catalog row to edit is missing from the fixture's cli.toml")
+	}
+	if err := os.WriteFile(rig.cfg, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w113PfWant(t, inst, 0, env, "config", "reload")
+	spawn("pi:w286-task-b")
 }

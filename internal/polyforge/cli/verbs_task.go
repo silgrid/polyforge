@@ -62,7 +62,7 @@ var cmdTask = &Command{
 		fs.String("max-tokens", "", "spawn: token cap (default 1000000, the ceiling — can only be lowered)")
 		// refused, never swallowed: the lane has no spawn-level model
 		// override, no wait mode and no task type
-		fs.String("models", "", "refused: the task's candidates come from steps.<project>.task.models / default.models")
+		fs.String("models", "", "refused: the task's candidates come from steps.<project>.task.models / default.models, else the Host step_tiers.default")
 		fs.Bool("wait", false, "refused: a task never blocks the caller; poll `pf task show`")
 		fs.String("type", "", "refused: there is one task kind")
 		// the analysis task's one write (polyforge#72): the current draft of
@@ -134,7 +134,7 @@ func taskAnalysisWrite(ctx *Context, fs *flag.FlagSet, args []string) error {
 func taskSpawn(ctx *Context, fs *flag.FlagSet, args []string) error {
 	for _, f := range []string{"models", "type"} {
 		if stringFlag(fs, f) != "" {
-			return fmt.Errorf("task spawn: --%s is not supported (the lane has no spawn-level model override or task type; candidates come from steps.<project>.task.models, else steps.<project>.default.models)", f)
+			return fmt.Errorf("task spawn: --%s is not supported (the lane has no spawn-level model override or task type; candidates come from steps.<project>.task.models, else steps.<project>.default.models, else the Host catalog's step_tiers.default)", f)
 		}
 	}
 	if boolFlag(fs, "wait") {

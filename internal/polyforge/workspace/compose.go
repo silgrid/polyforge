@@ -59,36 +59,54 @@ import (
 
 // TaskModels answers the one-shot task lane's effective candidate list
 // of project: the bundle-less `steps.<project>.task.models`
-// list when declared, else `steps.<project>.default.models`. It is PURE
-// over the parsed workspace yaml and is read live by the daemon at every
-// spawn (the runtime accessor, runtime.TaskModels — no snapshot).
+// list when declared, else the default chain's shared tail
+// (projectDefault: `steps.<project>.default.models`, else the Host
+// [step_tiers] catalog's `default` row, polyforge#286 — the same place a
+// workflow step's default chain takes it, with no lane below). It is
+// PURE over the parsed workspace yaml and the catalog the caller passes
+// (nil = none); the daemon reads both live at every spawn (the runtime
+// accessor, runtime.TaskModels — no snapshot).
 //
 // list is non-nil exactly when a level governs (a declared-but-empty
 // list answers empty, non-nil — present-empty governs and dispatches
-// nothing); from names the level it came from ("" when neither is
-// declared). The named refusal for the neither case is
+// nothing); from names the level it came from ("" when none is
+// declared). The named refusal for the none case is
 // MissingTaskModelsError.
-func TaskModels(cfg *Config, project string) (list []string, from string) {
-	if cfg == nil {
-		return nil, ""
+func TaskModels(cfg *Config, project string, catalog map[string][]string) (list []string, from string) {
+	var pm map[string][]string
+	if cfg != nil {
+		pm = cfg.Models[project]
 	}
-	pm := cfg.Models[project]
 	if l, ok := pm[TaskKey]; ok {
 		return l, fmt.Sprintf("steps.%s.%s.models", project, TaskKey)
 	}
+	return projectDefault(pm, catalog, project)
+}
+
+// MissingTaskModelsError names every configuration key a task spawn of
+// project needs one of: the task list is absent, and so are the project
+// default and the Host catalog's `default` row. There is no hardcoded
+// model — the refusal is the whole answer.
+func MissingTaskModelsError(project string) error {
+	return fmt.Errorf("task model candidates for project %q are not configured: set steps.%s.%s.models or fall back to steps.%s.%s.models or the Host catalog's %s (`pf config set %s '[\"<harness>:<model>\"]' --host`; there is no default model)",
+		project, project, TaskKey, project, DefaultKey, catalogSource(DefaultTierName), catalogSource(DefaultTierName))
+}
+
+// projectDefault is the default chain's shared tail (polyforge#286), the
+// one place both the workflow steps' chain (composeStepFrom, above the
+// lane's defaults.model_candidates) and the task lane (TaskModels) read
+// it: the workspace yaml's `steps.<project>.default.models` — a
+// declared-but-empty list governs —, else the Host [step_tiers]
+// catalog's `default` row (never empty: the config parser refuses one),
+// else nothing (list nil, from "").
+func projectDefault(pm, catalog map[string][]string, project string) (list []string, from string) {
 	if l, ok := pm[DefaultKey]; ok {
 		return l, fmt.Sprintf("steps.%s.%s.models", project, DefaultKey)
 	}
+	if l := catalog[DefaultTierName]; len(l) > 0 {
+		return append([]string(nil), l...), catalogSource(DefaultTierName)
+	}
 	return nil, ""
-}
-
-// MissingTaskModelsError names both configuration keys a task spawn of
-// project needs one of: the task list is absent and so is the project
-// default. There is no hardcoded model — the refusal is the whole
-// answer.
-func MissingTaskModelsError(project string) error {
-	return fmt.Errorf("task model candidates for project %q are not configured: set steps.%s.%s.models or fall back to steps.%s.%s.models (there is no default model)",
-		project, project, TaskKey, project, DefaultKey)
 }
 
 // DefaultSummarizeLanguage is the summarize lane's narration language
@@ -149,8 +167,8 @@ func ComposeCandidates(fm *workflow.Lane, cfg *Config, project string, manual []
 }
 
 // DefaultTierName is the catalog's conventional mainline tier: the
-// catalog row a step without a tier of its own falls to when the
-// workspace yaml names no list for it (composeStepFrom). In the
+// catalog row a step without a tier of its own, and the task lane, fall
+// to when the workspace yaml names no list for it (projectDefault). In the
 // per-ticket overlay it means "unset" (polyforge#81 Q7 B): the overlay
 // expands nothing and the step composes from its usual chain below.
 const DefaultTierName = "default"
@@ -407,11 +425,8 @@ func composeStepFrom(fm *workflow.Lane, pm, pt, catalog map[string][]string, s w
 	if s.ModelCandidates != nil && !placeholdersOnly(s.ModelCandidates) {
 		return s.ModelCandidates, fmt.Sprintf("bundle %s step %s model_candidates", bundle, s.ID)
 	}
-	if list, ok := pm[DefaultKey]; ok {
-		return list, fmt.Sprintf("steps.%s.%s.models", project, DefaultKey)
-	}
-	if list := catalog[DefaultTierName]; len(list) > 0 {
-		return append([]string(nil), list...), catalogSource(DefaultTierName)
+	if list, from := projectDefault(pm, catalog, project); from != "" {
+		return list, from
 	}
 	if fm.Defaults != nil && fm.Defaults.ModelCandidates != nil {
 		return fm.Defaults.ModelCandidates, fmt.Sprintf("bundle %s defaults.model_candidates", bundle)

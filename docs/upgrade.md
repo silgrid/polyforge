@@ -2092,14 +2092,18 @@ Admission is unchanged — a pi candidate still needs the Cell's
 it warns about a placeholder (its rewrite now names
 `step_tiers.default`), and its `step tiers catalog` row no longer lists
 `default` as a tier no lane declares. The task lane (`pf task`, `pf msg
-analyze`) is no workflow step: it still reads only
-`steps.<project>.task.models`, else `steps.<project>.default.models`.
+analyze` / `prompt`, the pre-submit analysis) takes the same default
+tail: `steps.<project>.task.models`, else
+`steps.<project>.default.models`, else the catalog's `default` row; its
+refusal (`DAEMON-400`) names all three.
 
 What changes on an existing machine: a step the workspace yaml leaves
 without a list of its own now runs on the catalog's row where it ran on
 the lane's list before. With the shipped lanes that list was a
 placeholder no gateway serves, so such a step starts to run on a real
-model; a user lane whose own `defaults.tiers` or
+model; a task spawn that was refused for want of a task list and a
+project default now runs on the catalog's `default` row (each of its
+candidates must still report token usage); a user lane whose own `defaults.tiers` or
 `defaults.model_candidates` name real models is outranked by a catalog
 row of the same tier (or `default`). Check with `pf workflows --cwd
 <workspace>`; to keep the lane's list, name it in the workspace yaml
@@ -2108,4 +2112,5 @@ unset the catalog row.
 
 No SQL, no configuration key, no AIHub change. Upgrade `pf` as usual. A
 rollback needs nothing: an older `pf` expands the catalog only for
-`pf override --tier`, so steps return to the yaml and lane lists.
+`pf override --tier`, so steps return to the yaml and lane lists and a
+task spawn without a yaml list is refused again.
