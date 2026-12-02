@@ -65,10 +65,12 @@ VACUUM INTO (integrity_check and per-table row counts in S/manifest.json),
 the immutable git objects as hard links, every other file as a copy,
 published by renaming S.partial to S. restore checks the snapshot, builds
 D.restore from it (S is kept), moves D aside to Q (never deleted) and
-renames D.restore to D; the same command re-entered after a crash
-finishes or answers that it is done. Both refuse a step or task
-environment and hold the single-active lock (aihub-integrity-failed,
-aihub-snapshot-invalid name a bad copy).
+renames D.restore to D, both renames under a swap lock every opener of
+the store takes; the same command re-entered after a crash finishes or
+answers that it is done, and until it does an opener of D is refused
+aihub-restore-interrupted (it never creates a new store there). Both
+refuse a step or task environment and hold the single-active lock
+(aihub-integrity-failed, aihub-snapshot-invalid name a bad copy).
 
 Flags:
 ` + aihubServerFlagsHelp()

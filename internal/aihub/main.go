@@ -20,9 +20,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -44,7 +46,30 @@ import (
 // lockDataDir takes the exclusive single-active lock. Uses an open file
 // descriptor held for the process lifetime (flock), matching the v0
 // service.lock discipline; a second aihub fails immediately.
+//
+// The data dir is found or created under the swap lock (lockSwap), the
+// one `pf aihub restore` holds around its renames (review G-3): an
+// opener never sees D gone between restore's D → Q and D.restore → D,
+// and a D that is gone while D.restore exists — a restore killed between
+// the two — is refused aihub-restore-interrupted instead of becoming a
+// new empty store (the same restore command finishes it).
 func lockDataDir(dataDir string) (func(), error) {
+	dataDir = filepath.Clean(dataDir)
+	releaseSwap, err := lockSwap(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSwap()
+	if _, err := os.Lstat(dataDir); errors.Is(err, fs.ErrNotExist) {
+		built := dataDir + restoreSuffix
+		if ok, err := exists(built); err != nil {
+			return nil, err
+		} else if ok {
+			return nil, fmt.Errorf("aihub-restore-interrupted: %s does not exist and %s is an interrupted restore's store — finish it with the same `pf aihub restore --data-dir %s --from S --aside Q` before a store is opened here", dataDir, built, dataDir)
+		}
+	} else if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return nil, err
 	}
@@ -55,6 +80,37 @@ func lockDataDir(dataDir string) (func(), error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
 		return nil, core.Fail(api.ErrCoreLockHeld, "LOCK_HELD", "another aihub process holds %s/service.lock", dataDir)
+	}
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
+}
+
+// lockSwap takes the swap lock of dataDir: an exclusive flock on its
+// parent directory, waited for. It is held only for a few syscalls — by
+// lockDataDir while it finds or creates the data dir and takes
+// service.lock, by restore around its renames — never for a process's
+// lifetime, so stores that share a parent never wait on one another for
+// long. A lock on the directory itself adds no file to the layout.
+func lockSwap(dataDir string) (func(), error) {
+	parent := filepath.Dir(filepath.Clean(dataDir))
+	if err := os.MkdirAll(parent, 0o750); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(parent)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("the swap lock on %s: %w", parent, err)
 	}
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)

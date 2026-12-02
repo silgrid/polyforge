@@ -2162,3 +2162,28 @@ and `pf components` stay in `pf`.
 
 No SQL, no configuration change, no AIHub change. Upgrade `pf` as usual;
 a rollback needs nothing on a machine.
+
+## v0.3.0, `pf aihub restore` never leaves the data dir open to a new empty store (polyforge#286)
+
+`pf aihub restore` renames the data dir `D` aside and then `D.restore`
+into its place; between the two renames `D` did not exist, and a server
+or `pf aihub init` started on `D` in that moment (a `pf supervise
+--with-aihub` relaunching a crash-looping hub, a hand-started `pf aihub`,
+or any start after a restore was killed between the renames) created a
+new empty store there — the restore's last rename then failed and the
+host served an empty AIHub. Now:
+
+- the two renames run under a swap lock (an exclusive `flock` on `D`'s
+  parent directory, held for those few syscalls only), which every
+  opener of the store also takes while it finds or creates `D`: an
+  opener that comes during a restore waits, then finds the restored
+  store locked;
+- an opener that finds `D` gone with `D.restore` present (a restore
+  killed between the renames) is refused `aihub-restore-interrupted` and
+  creates nothing; the same `pf aihub restore` command finishes the
+  restore.
+
+What changes on an existing machine: nothing, unless a restore was
+interrupted between its renames — the store is then refused instead of
+being replaced by an empty one. No SQL, no configuration change. Upgrade
+`pf` as usual; a rollback needs nothing (an older pf takes no swap lock).

@@ -2374,6 +2374,15 @@ re-entered after a crash at any point finishes the restore: a
 `D.restore` present takes the last rename, and a restore already
 completed answers `already restored`. Both hold the single-active lock
 (never beside a running server) and refuse a step or task environment.
+The two renames run under the swap lock — an exclusive `flock` on `D`'s
+parent directory, held for those few syscalls only — which every opener
+of the store (the server, `pf aihub init`, `migrate`, `snapshot`) also
+takes while it finds or creates `D` and takes `service.lock`: no opener
+ever sees `D` gone between the renames (one that comes meanwhile waits,
+then finds the restored `D` locked). An opener that finds `D` gone with
+`D.restore` present — a restore killed between the renames — is refused
+`aihub-restore-interrupted` and creates nothing at `D` (it never starts on
+a new empty store there); the same `pf aihub restore` command finishes it.
 
 ## The daemon (`pf daemon`)
 

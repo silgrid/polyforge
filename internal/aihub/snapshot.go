@@ -20,6 +20,11 @@ package aihub
 // at any point re-enters cleanly with the same command: a D.restore
 // built before D moved aside is rebuilt; D gone and D.restore present
 // finishes the last rename; a restore that completed answers so.
+// The renames run under the swap lock (lockSwap, main.go) every opener
+// takes while it finds or creates D, so no opener sees D gone between
+// them; one that finds D gone with D.restore present (a restore killed
+// between them) is refused aihub-restore-interrupted, never handed a
+// new empty store at D (review G-3).
 //
 // Reach: both are host-boot processes only. They refuse a step or task
 // environment (PF_WI_ID / PF_TASK_ID), hold the server's single-active
@@ -55,6 +60,8 @@ const (
 	snapshotFormat = 1
 	// dbFile is the store's database file name.
 	dbFile = "aihub.db"
+	// restoreSuffix names restore's built store beside D: D.restore.
+	restoreSuffix = ".restore"
 )
 
 // snapshotSkip names the data dir's top-level entries a snapshot never
@@ -307,7 +314,7 @@ func Restore(dataDir, from, aside string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	building, built := dataDir+".restore.partial", dataDir+".restore"
+	building, built := dataDir+restoreSuffix+".partial", dataDir+restoreSuffix
 
 	haveD, err := exists(dataDir)
 	if err != nil {
@@ -328,10 +335,12 @@ func Restore(dataDir, from, aside string) (string, error) {
 			return "", err
 		}
 		defer release()
-		if err := os.Rename(built, dataDir); err != nil {
-			return "", err
-		}
-		if err := syncDir(filepath.Dir(dataDir)); err != nil {
+		if err := swapIn(dataDir, func() error {
+			if err := os.Rename(built, dataDir); err != nil {
+				return err
+			}
+			return syncDir(filepath.Dir(dataDir))
+		}); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("finished an interrupted restore: %s renamed to %s (the earlier data dir stays where that run moved it)", built, dataDir), nil
@@ -414,25 +423,38 @@ func Restore(dataDir, from, aside string) (string, error) {
 	}
 	defer releaseBuilt()
 
-	// 2. D aside, D.restore in
-	if err := os.Rename(dataDir, aside); err != nil {
-		return "", err
-	}
-	if err := syncDir(filepath.Dir(aside)); err != nil {
-		return "", err
-	}
-	if err := syncDir(filepath.Dir(dataDir)); err != nil {
-		return "", err
-	}
-	crashpoint.At(crashRestoreAside)
-	if err := os.Rename(built, dataDir); err != nil {
-		return "", err
-	}
-	if err := syncDir(filepath.Dir(dataDir)); err != nil {
+	// 2. D aside, D.restore in — under the swap lock: no opener finds
+	//    D gone between the two renames
+	if err := swapIn(dataDir, func() error {
+		if err := os.Rename(dataDir, aside); err != nil {
+			return err
+		}
+		if err := syncDir(filepath.Dir(aside)); err != nil {
+			return err
+		}
+		if err := syncDir(filepath.Dir(dataDir)); err != nil {
+			return err
+		}
+		crashpoint.At(crashRestoreAside)
+		if err := os.Rename(built, dataDir); err != nil {
+			return err
+		}
+		return syncDir(filepath.Dir(dataDir))
+	}); err != nil {
 		return "", err
 	}
 	crashpoint.At(crashRestoreSwapped)
 	return fmt.Sprintf("%s is the snapshot %s; the earlier data dir is at %s (kept)", dataDir, from, aside), nil
+}
+
+// swapIn runs restore's renames into dataDir under its swap lock.
+func swapIn(dataDir string, renames func() error) error {
+	release, err := lockSwap(dataDir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return renames()
 }
 
 // restoredFrom answers whether dataDir's database is the snapshot's,
