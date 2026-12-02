@@ -31,7 +31,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -211,11 +210,6 @@ func (q *analysisQueue) empty() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return len(q.entries) == 0
-}
-
-// analysisQueuePath answers this Cell's queue file path.
-func (d *Daemon) analysisQueuePath() string {
-	return filepath.Join(d.cfg.DataDir, analysisQueueFile)
 }
 
 // analysisNeeds judges one ticket's CURRENT record: an execution ticket

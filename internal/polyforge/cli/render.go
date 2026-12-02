@@ -751,13 +751,6 @@ func renderStatus(w io.Writer, s *StatusResponse) {
 	printTable(w, head, rows)
 }
 
-func wiName(slug, id string) string {
-	if slug != "" {
-		return slug
-	}
-	return id
-}
-
 // verifyQueueFace renders a queued daemon-run verification as
 // "queued #2: <reason>"; "-" when none waits.
 func verifyQueueFace(q *protocol.WatchVerifyQueue) string {

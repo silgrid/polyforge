@@ -678,9 +678,6 @@ func int64Flag(fs *flag.FlagSet, name string) int64 {
 func intFlag(fs *flag.FlagSet, name string) int {
 	return fs.Lookup(name).Value.(flag.Getter).Get().(int)
 }
-func durationFlag(fs *flag.FlagSet, name string) time.Duration {
-	return fs.Lookup(name).Value.(flag.Getter).Get().(time.Duration)
-}
 
 // strPtr wraps a plain string in a pointer.
 func strPtr(s string) *string { return &s }
