@@ -650,7 +650,10 @@ are resolved then, while they are its own, never in a later batch. Every
 step of the lane is an agent step: `sync`,
 `verification`, `publish` and `merge` are mechanical steps on the lane's
 `cheap` tier (a lane-declared tier, distinct from the per-ticket
-capability tier below), each following a shared skill
+capability tier below; its models are the workspace yaml's step or
+`cheap` list, else the Host `[step_tiers]` catalog's `cheap` row —
+configured once per machine, polyforge#286 — else the project default:
+the lane's own `cheap` list is a placeholder), each following a shared skill
 (`workflows/_shared/skills/<name>.md`, rendered into its prompt) that runs
 one pre-written command verbatim — `sync.py`, `verify.py`, `merge.py` — and
 routes on the exit code the command's result file carries; each first

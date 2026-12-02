@@ -2,15 +2,18 @@ package cli
 
 // step_tiers.go: the Host-only [step_tiers] model-candidate catalog
 // (polyforge#143, 85b) — the one machine-level list of the model
-// candidates each step tier recommends, defined once where daemon,
-// doctor and Pi Web all read it: the Host file. One table, one row per
-// tier, the value a list of `<harness>:<model>[:<effort>]` candidates
-// (stored per harness — a model's id differs between harnesses, so
-// "apply to every harness" is Pi Web's to expand, 85b2). The tier
-// names are not a fixed set: a name needs only the lane tier grammar,
-// the conventional `default` tier carries the mainline models, and a
-// catalog tier a lane does not declare is information, never a defect
-// (Q1 A).
+// candidates each step tier runs, defined once where daemon, doctor and
+// Pi Web all read it: the Host file. One table, one row per tier, the
+// value a list of `<harness>:<model>[:<effort>]` candidates (stored per
+// harness — a model's id differs between harnesses, so "apply to every
+// harness" is Pi Web's to expand, 85b2). The tier names are not a fixed
+// set: a name needs only the lane tier grammar, the conventional
+// `default` tier carries the mainline models, and a catalog tier a lane
+// does not declare is information, never a defect (Q1 A). Every step
+// resolves through it (polyforge#286, workspace.composeStepFrom): a step
+// naming a tier takes the catalog's row of that tier, a step without one
+// the `default` row, each only where the workspace yaml names no list of
+// its own.
 
 import (
 	"fmt"
@@ -32,10 +35,10 @@ const StepTiersSection = "step_tiers"
 // table is one family, like "[memory_policy]").
 const StepTiersLabel = "[step_tiers]"
 
-// StepTiersClass is the catalog's reload class: live — the catalog has no
-// daemon consumer (Q5 B), so a reload only reports it applied; the
-// readers (`pf doctor`, `pf config list`) take the new value with no
-// restart.
+// StepTiersClass is the catalog's reload class: live — a Host reload
+// swaps the daemon's snapshot, which every dispatch's composition reads
+// (polyforge#81, #286), and the other readers (`pf doctor`, `pf config
+// list`, `pf workflows`) read the file on each call: no restart.
 const StepTiersClass = ConfigLive
 
 // stepTierName is the grammar of a catalog tier name — the same one a
@@ -119,19 +122,22 @@ func stepTierCatalogCovers(catalog map[string][]string, candidate string) bool {
 }
 
 // stepTiersCatalogCheck is doctor's `step tiers catalog` row
-// (polyforge#143, 85b): every candidate the user wrote — the workspace
-// yaml's steps.<project>.<step>.models and tiers.<project>.<tier>.models
-// lists, and the [summarize] table's models (Q3's scope; a resolved
-// chain's lane defaults are not the user's writing) — is named in the
-// Host's catalog. A candidate outside it warns, never fails: the catalog
-// is a recommendation, not an admission rule. An empty catalog skips the
-// row; a placeholder candidate does not count (the workspace yaml row's
-// finding); a catalog tier no installed lane declares is information
-// only (Q1 A), judged when the daemon reports its workflows dir.
+// (polyforge#143, 85b; its role re-read for polyforge#286): every
+// candidate the user wrote — the workspace yaml's
+// steps.<project>.<step>.models and tiers.<project>.<tier>.models lists,
+// and the [summarize] table's models (Q3's scope; a resolved chain's lane
+// defaults are not the user's writing) — is named in the Host's catalog.
+// A candidate outside it warns, never fails: the catalog is the Host's
+// tier layer of the resolution chain, which a workspace's own list
+// outranks, never an admission rule. An empty catalog skips the row; a
+// placeholder candidate does not count (the workspace yaml row's
+// finding); a catalog tier no installed lane declares — `default`, the
+// tier of every step without one, excepted — is information only (Q1 A),
+// judged when the daemon reports its workflows dir.
 func stepTiersCatalogCheck(r *doctorRun) (string, string) {
 	catalog := r.cfg.StepTiers
 	if len(catalog) == 0 {
-		return "skip", "not run: the [step_tiers] catalog is empty — fill it with `pf config set step_tiers.<tier> '[\"pi:…\"]' --host` (it is a recommendation; this row only checks candidates against it)"
+		return "skip", "not run: the [step_tiers] catalog is empty — steps resolve from the workspace yaml and the lanes' defaults alone; fill it with `pf config set step_tiers.<tier> '[\"pi:…\"]' --host` (`default` serves the steps without a tier)"
 	}
 	checked := 0
 	var warns []string
@@ -169,7 +175,8 @@ func stepTiersCatalogCheck(r *doctorRun) (string, string) {
 			note("summarize.models", cand)
 		}
 	}
-	// a catalog tier no installed lane declares is information only
+	// a catalog tier no installed lane declares is information only;
+	// `default` serves every step without a tier, so no lane declares it
 	info := ""
 	if r.status.WorkflowsDir != "" {
 		var laneTiers []string
@@ -187,7 +194,7 @@ func stepTiersCatalogCheck(r *doctorRun) (string, string) {
 		}
 		var extra []string
 		for tier := range catalog {
-			if !slices.Contains(laneTiers, tier) {
+			if tier != workspace.DefaultTierName && !slices.Contains(laneTiers, tier) {
 				extra = append(extra, tier)
 			}
 		}
@@ -198,7 +205,7 @@ func stepTiersCatalogCheck(r *doctorRun) (string, string) {
 	}
 	if len(warns) > 0 {
 		sort.Strings(warns)
-		return "warn", fmt.Sprintf("%d of %d user-written candidate(s) are not in the [step_tiers] catalog: %s — a warn, never a fail (the catalog is a recommendation, not an admission rule; `pf override` does not read it): add each with `pf config set step_tiers.<tier> '[\"…\"]' --host` or drop the yaml entry%s",
+		return "warn", fmt.Sprintf("%d of %d user-written candidate(s) are not in the [step_tiers] catalog: %s — a warn, never a fail (a workspace's own list outranks the catalog and still runs; the catalog is the Host's tier layer, not an admission rule): add each with `pf config set step_tiers.<tier> '[\"…\"]' --host`, or drop the yaml entry to let the catalog govern%s",
 			len(warns), checked, strings.Join(capRows(warns), ", "), info)
 	}
 	return "pass", fmt.Sprintf("all %d user-written candidate(s) are in the [step_tiers] catalog's %d tier(s)%s", checked, len(catalog), info)

@@ -119,7 +119,8 @@ type Config struct {
 	// operator_agent_dir and carries no [model] table.
 	ModelSource string
 	// StepTiers is the Host-only [step_tiers] model-candidate catalog
-	// (polyforge#143, 85b): tier name → its recommended candidate list,
+	// (polyforge#143, 85b): tier name → its ordered candidate list (a
+	// level of every step's model chain, polyforge#286),
 	// every candidate in canonical `<harness>:<model>[:<effort>]` form
 	// (nil = no catalog: `pf doctor`'s catalog row skips). A named Cell
 	// inherits the Host's catalog like every Host-only value.

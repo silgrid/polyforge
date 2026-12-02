@@ -220,7 +220,12 @@ and YAML path, before a claim ever meets it. The keys:
   written and the claim keeps the default branch.
 - `defaults:` — `model_candidates`, the workflow-level fallback chain
   (the format and the whole precedence chain: the
-  [config reference](reference/config.md)), and `tiers`. The chain's
+  [config reference](reference/config.md)), and `tiers`. Both are the
+  chain's lowest levels: the Host `cli.toml`'s `[step_tiers]` catalog
+  outranks them — its row of a step's tier above `tiers`, its `default`
+  row above `model_candidates` — and the workspace yaml outranks the
+  catalog (polyforge#286), so a lane ships placeholders and the machine
+  or the workspace names the real models. The chain's
   per-ticket overlay may carry a Host `[step_tiers]` capability tier
   (`pf override <id> --step <s> --tier <name>`, polyforge#81): the
   dispatch expands it to that tier's candidates above `--models` and

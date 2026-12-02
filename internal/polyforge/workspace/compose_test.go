@@ -182,7 +182,7 @@ func TestNormalizeModels(t *testing.T) {
 func TestResolveStepsHarnessPerCandidate(t *testing.T) {
 	fm := bundleWith([]string{"pi:g/glm"}, []workflow.Step{{ID: "fix"}, {ID: "review"}, {ID: "spec", ModelCandidates: []string{}}})
 	cfg := models("p", map[string][]string{"review": {"claude:claude-opus-5-5", "pi:g/glm"}})
-	rs := ResolveSteps("bug-fix", fm, cfg, "p", nil)
+	rs := ResolveSteps("bug-fix", fm, cfg, "p", nil, nil)
 	if len(rs) != 3 {
 		t.Fatalf("resolutions %v", rs)
 	}
@@ -204,7 +204,7 @@ func TestResolveStepsHarnessPerCandidate(t *testing.T) {
 	if !reflect.DeepEqual(hs(spec), []string{"pi"}) {
 		t.Fatalf("an empty list runs on pi's default model: %+v", spec)
 	}
-	rs = ResolveSteps("bug-fix", fm, cfg, "p", []string{"claude:claude-sonnet-5"})
+	rs = ResolveSteps("bug-fix", fm, cfg, "p", []string{"claude:claude-sonnet-5"}, nil)
 	if rs[0].ModelsFrom != "pf submit --models" || !reflect.DeepEqual(hs(rs[0]), []string{"claude"}) {
 		t.Fatalf("manual %+v", rs[0])
 	}

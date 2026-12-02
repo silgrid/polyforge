@@ -38,8 +38,9 @@ type State struct {
 	agentLanguage string
 	// stepTiers is cli.toml's [step_tiers] catalog (nil = absent: an
 	// empty catalog), the Host-only step-tier candidates the dispatch
-	// expands an overlay tier into (polyforge#81). Swapped whole, never
-	// mutated in place.
+	// expands an overlay tier into (polyforge#81) and composes every
+	// step's chain over (polyforge#286). Swapped whole, never mutated in
+	// place.
 	stepTiers map[string][]string
 	// The polyforge#51 failure-classification additions: the compiled
 	// Host-configured pattern lists (nil = none) and the slow-model

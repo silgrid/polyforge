@@ -102,7 +102,7 @@ one partition; `internal/polyforge/cellcfg/schema.go` owns it):
 | `[workspace."<path>"]` | table | Cell | next-claim | the Cell's repo mapping |
 | `summarize.models` / `.language` / `.interval_sec` | `[summarize]` | Cell | live | summarize lane |
 | `[memory_policy."<path>"."<entry>"]` | table family | Cell | next-claim | wrap-summary policy |
-| `step_tiers.<tier>` | `[step_tiers]` | Host-only | live | the step tier catalog (polyforge#143): one row per tier, its recommended `<harness>:<model>[:<effort>]` candidates — the machine-level list doctor checks a workspace's user-written candidates against; Pi Web shows it in the 步骤能力档 column and edits one model's tier through the right-side drawer (polyforge#258 T3): every step re-reads the catalog with its CAS hash, moves the identity add-before-remove and unsets a vacated tier; direct edits still go through `pf config set step_tiers.<tier> … --host` (85b2). Tier names follow the lane tier grammar and are not limited to a lane's `tiers`; the conventional `default` tier carries the mainline models. [Section](#step_tiers--the-step-tier-catalog) |
+| `step_tiers.<tier>` | `[step_tiers]` | Host-only | live | the step tier catalog (polyforge#143): one row per tier, its ordered `<harness>:<model>[:<effort>]` candidates — a level of every step's model chain (polyforge#286: a step naming the tier runs on its row, a step naming none on the `default` row, wherever the workspace yaml names no list of its own — [the precedence](#steps--model-candidates-per-project-and-step)) and the machine-level list doctor checks a workspace's user-written candidates against; Pi Web shows it in the 步骤能力档 column and edits one model's tier through the right-side drawer (polyforge#258 T3): every step re-reads the catalog with its CAS hash, moves the identity add-before-remove and unsets a vacated tier; direct edits still go through `pf config set step_tiers.<tier> … --host` (85b2). Tier names follow the lane tier grammar and are not limited to a lane's `tiers`; the conventional `default` tier carries the mainline models. [Section](#step_tiers--the-step-tier-catalog) |
 
 The CLI resolves a Cell-scoped command's Cell from `--profile`, then
 `PF_PROFILE`, then the cwd matched against the Host's effective workspace
@@ -493,7 +493,7 @@ Reload classes (one class per key):
 
 | Class | Keys | What a reload does |
 | --- | --- | --- |
-| live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, `summarize.models`, `summarize.language`, `summarize.interval_sec`, the whole `[step_tiers]` catalog | applied in the running daemon (the summarize lane's next call uses the new table; the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; the catalog now has a daemon consumer — the dispatch-time expansion of a per-ticket capability tier — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`) take the new value too) |
+| live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, `summarize.models`, `summarize.language`, `summarize.interval_sec`, the whole `[step_tiers]` catalog | applied in the running daemon (the summarize lane's next call uses the new table; the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; every dispatch's composition reads the catalog — its rows are levels of every step's chain and a per-ticket capability tier expands through it — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`, `pf workflows`) take the new value too) |
 | next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; removing the Cell's last mapping closes its execution plane at once — refused while the Cell holds work — and the first mapping opens it again, the `[workspace]` outcome's `detail` saying which; a mapping that would conflict with another serving Cell's live mapping is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
 | connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits, automatic claims **and task spawns** (`DAEMON-409` naming the pending connection rotation; nothing is queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload. Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, `pf cell add`/`repair`) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
 | restart-only | `daemon_socket`, `harness_root`, `operator_agent_dir`, `python`, `container_engine` | reported pending; the running daemon keeps its value and a restart applies it |
@@ -694,10 +694,11 @@ error, no doctor row.
 ### `[step_tiers]` — the step tier catalog
 
 The step tiers' model-candidate catalog (polyforge#143, 85b): the one
-machine-level list of which models each step tier should run, defined
-once in the Host file so daemon-side checkers, `pf doctor` and Pi Web's
-step-tier page (85b2) all read the same answer. Host-only and `live`:
-the table lives in `cli.toml`, a named Cell's file refuses it, and
+machine-level list of which models each step tier runs, defined once in
+the Host file so the daemon, `pf doctor`, `pf workflows` and Pi Web's
+step-tier page (85b2) all read the same answer.
+Host-only and `live`: the table lives in `cli.toml`, a named Cell's file
+refuses it (every Cell's steps read the Host's), and
 `pf config set step_tiers.*` needs no daemon restart.
 
 ```toml
@@ -714,27 +715,55 @@ tier) — and the value a non-empty array of unique
 `models` list. The tier names are NOT limited to a lane's `tiers`: a
 catalog tier no installed lane declares is fine (doctor reports it as
 information), and the conventional `default` tier is where the mainline
-models go — the default model chain has no tier name of its own. The
+models go — the tier of every step that names none. The
 candidates are stored per harness: a model's id differs between
 harnesses, and pf cannot express "apply to every harness" — Pi Web (85b2)
 expands that per harness before it writes, and reads the per-harness
 entries back as a set.
 
-The catalog is a recommendation, never an admission rule: a candidate
-outside it still runs (a pi candidate's admission stays the Cell's
-`step-agent/models.json` hard check, `DAEMON-400` — the
-[daemon section](commands.md#the-daemon-pf-daemon)). Its one consumer is
-the per-ticket capability tier: `pf override <id> --step <s> --tier
-<name>` validates the name against **this** catalog (`DAEMON-400` naming
-the catalog's tiers when it is absent) and the step's next dispatch
-expands it to the tier's ordered candidates; a `--models` chain on the
-same step still outranks it (polyforge#81). The catalog validates the
-name, never a candidate's admissibility.
+**Every step resolves through it** (polyforge#286): configured once on
+the machine, the catalog serves every workspace that configures no list
+of its own. Earlier entries win:
+
+- a step naming `model_tier: T` — the work item's `pf override --models`
+  chain, then its `pf override --tier` (expanded through this catalog,
+  below), then `pf submit --models`, then the workspace yaml's
+  `steps.<project>.<step-id>.models`, then its
+  `tiers.<project>.T.models`, then **this catalog's `T` row**, then the
+  lane's `defaults.tiers.T` (undeclared when it is placeholders only),
+  then the chain of a step naming no tier from its project default on;
+- a step naming no tier — the same per-ticket layers, then
+  `steps.<project>.<step-id>.models`, then the lane step's own
+  `model_candidates` (undeclared when placeholders only), then the
+  workspace yaml's `steps.<project>.default.models`, then **this
+  catalog's `default` row**, then the lane's `defaults.model_candidates`.
+
+The whole chain, with its presence rules, is the
+[`steps:` section](#steps--model-candidates-per-project-and-step)'s. A
+catalog row is read live: the daemon composes every dispatch from its
+hot-reloaded snapshot, so a `pf config set step_tiers.<tier> … --host`
+(or a hand edit and `pf config reload`) governs the next dispatch of
+every running work item with no restart, and `pf workflows --cwd <dir>`
+shows each step's resulting chain (its `from` names `step_tiers.<tier>`
+when a catalog row governs).
+
+The catalog is no admission rule: a candidate outside it still runs,
+and one inside it is not admitted by being there — a pi candidate's
+admission stays the Cell's `step-agent/models.json` hard check,
+`DAEMON-400` (the [daemon section](commands.md#the-daemon-pf-daemon)).
+Its per-ticket face is the capability tier: `pf override <id> --step <s>
+--tier <name>` validates the name against **this** catalog (`DAEMON-400`
+naming the catalog's tiers when it is absent) and the step's next
+dispatch expands it to the tier's ordered candidates; a `--models` chain
+on the same step still outranks it (polyforge#81). The catalog validates
+the name, never a candidate's admissibility.
 `pf doctor`'s `step tiers catalog` row warns when a user-written
 candidate (a workspace yaml `steps.*.models` or `tiers.*.models` list, or
-the `[summarize]` models) is not in the catalog, and skips while the
-catalog is empty. A table with no rows is an empty catalog; no table at
-all is the same state.
+the `[summarize]` models) is not in the catalog — such a list outranks
+the catalog and still runs — and skips while the catalog is empty. A
+table with no rows is an empty catalog; no table at all is the same
+state: every step then resolves from the workspace yaml and the lanes
+alone.
 
 An old `pf` (before this release) refuses the whole `cli.toml` on the
 unknown section — see the upgrade notes ([../upgrade.md](../upgrade.md))
@@ -912,7 +941,7 @@ the whole file with an error naming the file, the line and
 ### `steps:` — model candidates per project and step
 
 ```yaml
-# Precedence: pf override (the per-step overlay, polyforge#25) > pf submit --models > steps.<project>.<step-id>.models > tiers.<project>.<tier>.models (a step naming that model_tier) > bundle step model_candidates (or the tier its model_tier names in the bundle's defaults.tiers) > steps.<project>.default.models > bundle defaults
+# Precedence: pf override (the per-step overlay, polyforge#25) > pf submit --models > steps.<project>.<step-id>.models > tiers.<project>.<tier>.models (a step naming that model_tier) > the Host cli.toml [step_tiers] row of that tier (polyforge#286) > bundle step model_candidates (or the tier its model_tier names in the bundle's defaults.tiers) > steps.<project>.default.models > the Host [step_tiers] default row > bundle defaults
 # polyforge#81: inside the pf override layer an explicit --models chain outranks --tier; a --tier name expands through the Host [step_tiers] catalog to that tier's whole ordered candidate list. A tier the catalog does not declare (or declares empty) falls through to the next layer and records one composition-scoped event; `--tier default` means "unset" and expands nothing.
 steps:
   polyforge:                                # a project of this workspace
@@ -929,18 +958,25 @@ tiers:                                      # optional section
 ```
 
 **Tiers.** A bundle step may name a tier instead
-of a list — `model_tier: cheap` — and the tier→model table has two
+of a list — `model_tier: cheap` — and the tier→model table has three
 places: the workspace yaml's `tiers.<project>.<tier>.models` (the
 project's own table, one key per tier, `models` its only key — the list's
-rules are a step entry's), and the bundle's `defaults.tiers` (`tiers:
+rules are a step entry's), the Host `cli.toml`'s
+[`[step_tiers]`](#step_tiers--the-step-tier-catalog) catalog (the
+machine's table, every workspace's, polyforge#286) and the bundle's
+`defaults.tiers` (`tiers:
 {cheap: [pi:prov/small], mid: [...]}`; a tier the bundle lacks is
 `WFC-198`). For a step naming a tier the chain is: the step's own yaml key
 `steps.<project>.<step-id>.models`, then the yaml tier list, then the
-bundle's tier list (at the bundle step level), then the yaml project
-default. Every shipped lane declares `cheap` and `mid` as placeholder
+Host catalog's row of the tier, then the bundle's tier list (at the
+bundle step level), then the yaml project default, then the Host
+catalog's `default` row, then the bundle's defaults. Every shipped lane
+declares `cheap` and `mid` as placeholder
 tiers (`pi:example-gateway/model-cheap`, `…/model-mid`): the real model
-of a tier is the workspace's — set `tiers.<project>.<tier>.models`, or let
-the project default govern. A bundle step list — a `model_candidates`
+of a tier is the machine's or the workspace's — set
+`step_tiers.<tier>` once on the Host (`pf config set … --host`), or
+`tiers.<project>.<tier>.models` for one project, or let the project
+default govern. A bundle step list — a `model_candidates`
 list or a tier — whose every candidate is a placeholder
 (`<harness>:example-…`) is undeclared: it never outranks the project default
 (`pf doctor`'s workspace yaml row warns when a resolved
@@ -980,9 +1016,12 @@ work item's manual `pf submit <id>
 --models pi:a,claude:b` list (every step; kept by this daemon only —
 across its restarts and `pf resume` — and a re-claim on another machine
 uses that machine's settings), else the yaml list keyed by the step's
-id, else the workflow bundle's step-level candidates, else the project's
-`default`, else the bundle's `defaults` (a declared-but-empty yaml list
-governs: no switchable chain). A project not listed keeps the bundle's.
+id, else — a step naming a tier — the yaml tier list and then the Host
+catalog's row of that tier, else the workflow bundle's step-level
+candidates (its own list or its lane tier), else the project's
+`default`, else the Host catalog's `default` row, else the bundle's
+`defaults` (a declared-but-empty yaml list governs: no switchable chain;
+a catalog row is never empty). A project not listed keeps the bundle's.
 `pf doctor` reports the same refusal (an unknown per-step key and a
 leftover `models:` section included) before any claim. Repo lists and
 clone URLs always come from the aihub project registry.
@@ -1013,7 +1052,9 @@ section) with no restart. An explicit `--models` chain on the same step
 outranks it — the view shows the tier as set and masked — and
 `--clear-models` lets the tier govern. `--tier default` requires the
 catalog to declare `default` (Q10 A: no exemption) but expands nothing:
-it means "unset", so the yaml and lane layers govern. A clear needs no
+it means "unset", so the step's usual chain governs — the yaml, the
+catalog's rows and the lane layers (a step naming no tier reaches the
+catalog's `default` row there). A clear needs no
 catalog row. A **queued** ticket's tier rides this daemon's local pending
 override record, not an attrs key: the claim that follows on this
 machine inherits it (a claim on another machine does not; set it there

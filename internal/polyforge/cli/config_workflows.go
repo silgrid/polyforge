@@ -7,8 +7,9 @@ package cli
 // bundle in bundle_errors (never failing the verb), and —
 // when --cwd resolves a mapped workspace — every mapped project's effective
 // chain per step through workspace.ResolveSteps (the precedence chain's one
-// place). Every degradation is a field: an unreachable daemon or an invalid
-// .polyforge.yaml still exits 0 with a reason. Reach: the local operator
+// place, the Host [step_tiers] catalog included). Every degradation is a
+// field: an unreachable daemon, an invalid .polyforge.yaml or a Host
+// cli.toml that does not load still exits 0 with a reason. Reach: the local operator
 // and the pi-web panel through `pf`; a step agent is refused like every
 // management verb (stepctx.go), and no daemon or aihub route is added.
 
@@ -232,8 +233,12 @@ func runWorkflows(ctx *Context, fs *flag.FlagSet, args []string) error {
 		cfg, err := workspace.Load(*doc.Workspace)
 		if err != nil {
 			doc.Reason = err.Error()
+		} else if host, herr := LoadFileConfig(ctx.ConfigPath); herr != nil {
+			// the Host [step_tiers] catalog is a level of the chain: a
+			// Host file that does not load leaves the chains unknown
+			doc.Reason = herr.Error()
 		} else {
-			fillEffective(&doc, fms, cfg)
+			fillEffective(&doc, fms, cfg, host.StepTiers)
 		}
 	}
 	return emitJSON(ctx, doc)
@@ -282,11 +287,13 @@ func fillWorkflows(doc *workflowsDoc, facts daemonFacts, ws string) map[string]*
 // one precedence implementation (workspace.ResolveSteps, TaskModels): per
 // step, the bundle's project-level fallback (`default` — resolved as a
 // step that declares no list of its own) and the bundle-less task lane.
+// catalog is the Host [step_tiers] catalog (the Host file's, read on
+// this call — the file the daemon's live snapshot reloads from).
 // An entry is absent when no level governs (the harness default runs).
 // It also marks the steps each project skips through
 // workspace.SkippedSteps, the judgment the claim fixes, and each step's
 // param values through workspace.StepParamSources.
-func fillEffective(doc *workflowsDoc, fms map[string]*workflow.Lane, cfg *workspace.Config) {
+func fillEffective(doc *workflowsDoc, fms map[string]*workflow.Lane, cfg *workspace.Config, catalog map[string][]string) {
 	set := func(m *map[string]effectiveChain, project string, list []string, from string) {
 		if from == "" {
 			return
@@ -301,10 +308,10 @@ func fillEffective(doc *workflowsDoc, fms map[string]*workflow.Lane, cfg *worksp
 		fm := fms[b.Name]
 		fallback := &workflow.Lane{Defaults: fm.Defaults, Steps: []workflow.Step{{ID: workspace.DefaultKey}}}
 		for _, project := range doc.Projects {
-			for j, r := range workspace.ResolveSteps(b.Name, fm, cfg, project, nil) {
+			for j, r := range workspace.ResolveSteps(b.Name, fm, cfg, project, nil, catalog) {
 				set(&b.Steps[j].Effective, project, r.Models, r.ModelsFrom)
 			}
-			r := workspace.ResolveSteps(b.Name, fallback, cfg, project, nil)[0]
+			r := workspace.ResolveSteps(b.Name, fallback, cfg, project, nil, catalog)[0]
 			set(&b.Defaults.Effective, project, r.Models, r.ModelsFrom)
 			skipped := map[string]bool{}
 			for _, id := range workspace.SkippedSteps(cfg, fm, project) {

@@ -2060,3 +2060,52 @@ row has no `child_count`; a reader then sees no children (the workstation
 types a bundle-less parent as 登记 instead of epic) and nothing fails. An
 older `pf` ignores the key. A rollback to the previous AIHub needs
 nothing: the key goes away.
+
+## v0.3.0, workflow steps resolve their tier through the Host catalog (polyforge#286)
+
+The Host `cli.toml`'s `[step_tiers]` catalog (`pf config set
+step_tiers.<tier> … --host`, or the Settings page that edits it) is now a
+level of every step's model chain, not only the expansion of a per-ticket
+`pf override --tier`: configured once on the machine, it serves every
+workspace that configures no list of its own. Earlier entries win:
+
+- a step naming `model_tier: T` — the work item's `pf override --models`,
+  then its `pf override --tier`, then `pf submit --models`, then the
+  workspace yaml's `steps.<project>.<step-id>.models`, then its
+  `tiers.<project>.T.models`, then **the catalog's `T` row**, then the
+  lane's `defaults.tiers.T` (a placeholder-only list is undeclared), then
+  the chain below from the project default on;
+- a step naming no tier — the same per-ticket layers, then
+  `steps.<project>.<step-id>.models`, then the lane step's own
+  `model_candidates`, then the workspace yaml's
+  `steps.<project>.default.models`, then **the catalog's `default` row**,
+  then the lane's `defaults.model_candidates`.
+
+The daemon composes every dispatch from its live catalog snapshot: a
+`pf config set step_tiers.…` (or a hand edit and `pf config reload`)
+governs the next dispatch of every running work item, no restart.
+Admission is unchanged — a pi candidate still needs the Cell's
+`step-agent/models.json` (`DAEMON-400`); the catalog admits nothing.
+`pf workflows --cwd <dir>` shows each step's chain through the catalog
+(`from`: `step_tiers.<tier>`; a Host file that does not load is its
+`reason`), `pf doctor`'s `workspace yaml` row resolves through it before
+it warns about a placeholder (its rewrite now names
+`step_tiers.default`), and its `step tiers catalog` row no longer lists
+`default` as a tier no lane declares. The task lane (`pf task`, `pf msg
+analyze`) is no workflow step: it still reads only
+`steps.<project>.task.models`, else `steps.<project>.default.models`.
+
+What changes on an existing machine: a step the workspace yaml leaves
+without a list of its own now runs on the catalog's row where it ran on
+the lane's list before. With the shipped lanes that list was a
+placeholder no gateway serves, so such a step starts to run on a real
+model; a user lane whose own `defaults.tiers` or
+`defaults.model_candidates` name real models is outranked by a catalog
+row of the same tier (or `default`). Check with `pf workflows --cwd
+<workspace>`; to keep the lane's list, name it in the workspace yaml
+(`tiers.<project>.<tier>.models` or `steps.<project>.default.models`) or
+unset the catalog row.
+
+No SQL, no configuration key, no AIHub change. Upgrade `pf` as usual. A
+rollback needs nothing: an older `pf` expands the catalog only for
+`pf override --tier`, so steps return to the yaml and lane lists.

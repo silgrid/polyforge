@@ -341,7 +341,9 @@ func (r *Runtime) startEngine(ctx context.Context, j *job, interruptedCause stri
 // the lane the claim pinned, so an edit of the lane in its lane set (a
 // release, a workspace's user lane) never reaches a work item in flight
 // (workflow contract, "User lanes") — composed through
-// workspace.ComposeCandidates with the work item's frozen manual list.
+// workspace.ComposeCandidatesWithTier with the work item's frozen manual
+// list, its overlay and the Host's live [step_tiers] catalog, read again
+// at every call (a Host reload reaches the next dispatch).
 // File reads only; the driver calls it outside its own lock. A WI without
 // a bundle has no list.
 func (r *Runtime) composeFor(wi, capsuleDir, project, bundle string, manual []string) func() (map[string][]string, error) {

@@ -83,9 +83,10 @@ type Config struct {
 	// driver's own authority, no question asked (polyforge#117, Q3/Q5).
 	EpicChildren func() ([]capsule.EpicChild, error)
 	// Compose answers the per-step candidate lists (polyforge#33): the
-	// driver calls it at EVERY dispatch (outside its mutex), so a yaml or
-	// bundle edit governs the next dispatch. It composes over every
-	// precedence level (workspace.ComposeCandidates) and holds the answer
+	// driver calls it at EVERY dispatch (outside its mutex), so a yaml,
+	// bundle or Host [step_tiers] edit governs the next dispatch. It
+	// composes over every precedence level
+	// (workspace.ComposeCandidatesWithTier) and holds the answer
 	// for that dispatch and its failure decision only; a failure blocks the
 	// workflow (the owner fixes the config and resumes). Nil means no
 	// list: the harness default model runs (tests). Every candidate is

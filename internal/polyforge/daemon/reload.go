@@ -13,10 +13,10 @@ package daemon
 //     the runtime reads);
 //   - live: summarize.models|language|interval_sec (the [summarize] table
 //     the summarize lane reads from the live state) and the whole
-//     [step_tiers] catalog (polyforge#143: a Host-only family with no
-//     daemon consumer — the reload's applied/live classification is the
-//     proof no restart is needed; doctor and `pf config list` read the
-//     file);
+//     [step_tiers] catalog (polyforge#143: a Host-only family — the
+//     Host's reload swaps the live snapshot every dispatch's composition
+//     reads, polyforge#81/#286; doctor, `pf config list` and `pf
+//     workflows` read the file);
 //   - next-claim: the [workspace] mapping (additions take effect at the
 //     next claim; a removal/re-route that would strand a held job is
 //     refused and the work items are listed; removing the Cell's last
@@ -205,13 +205,15 @@ func (d *Daemon) reloadConfig() (*cli.ConfigReloadResponse, error) {
 		add(cli.MemoryPolicyLabel, cli.MemoryPolicyClass, "next-claim", "")
 	}
 	// polyforge#143 (85b): the [step_tiers] catalog is a Host-only live
-	// family with no daemon consumer (Q5 B) — a changed catalog reports
-	// applied/live (the classification is the proof no restart is needed),
-	// and only the Host's (the default Cell's) reload reports it.
+	// family — a changed catalog reports applied/live (the classification
+	// is the proof no restart is needed), and only the Host's (the default
+	// Cell's) reload reports it.
 	if d.profile() == cellcfg.DefaultProfile && !reflect.DeepEqual(prev.StepTiers, newCfg.StepTiers) {
-		// polyforge#81: the catalog now has a daemon consumer — the
-		// dispatch-time expansion — so the Host's reload swaps the live
-		// snapshot. A named Cell's reload never reports or writes it.
+		// polyforge#81, #286: every dispatch's composition reads the
+		// catalog — an overlay tier's expansion and the chain's catalog
+		// levels — so the Host's reload swaps the live snapshot and the
+		// next dispatch of every Cell sees it. A named Cell's reload never
+		// reports or writes it.
 		d.live.SetStepTiers(newCfg.StepTiers)
 		add(cli.StepTiersLabel, cli.ConfigLive, "applied", "")
 	}

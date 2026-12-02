@@ -1954,8 +1954,8 @@ The running daemon applies live keys on the write (`max_concurrent_jobs`,
 `cell_max_concurrent_jobs`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`,
 `ask_auto_reply_enabled`, `ask_auto_reply_timeout`, `summarize.*`,
 the `[step_tiers]` catalog — reported `applied` as one `[step_tiers]`
-outcome; it has no daemon consumer, the classification itself says no
-restart is needed), takes the
+outcome; the Host's reload swaps the live snapshot every dispatch's
+composition reads, so the next dispatch takes it, polyforge#286), takes the
 `[memory_policy]` family at the next claim, takes a `[workspace]`
 mapping addition at the next claim (a removal/re-route with an in-flight
 job is refused and the work items are listed) and reports `server`,
@@ -2100,8 +2100,11 @@ projects, in order — the `[workspace]` mapping of the Cell the invocation
 routes to: cli.toml for the default Cell, `cli-<profile>.toml` for a named
 one) and, per step, `effective.<project>` — the effective
 chain (`models`) and the level it came from (`from`), resolved by the same
-precedence chain a dispatch uses (absent when no level governs, so the
-harness default runs), and `skip` — `{<project>: true}` for each project that
+precedence chain a dispatch uses — the Host `cli.toml`'s `[step_tiers]`
+catalog included, read from the file on each call (`from` names
+`step_tiers.<tier>` when a catalog row governs; a Host file that does not
+load is the `reason` and no chain, polyforge#286), absent when no level
+governs (the harness default runs), and `skip` — `{<project>: true}` for each project that
 switches the step off (`steps.<project>.<step-id>.skip: true` on a step the
 lane declares skippable — the judgment a claim fixes; a skip on any other
 step never shows; absent when no project skips it), and
@@ -2447,9 +2450,12 @@ operator's `~/.claude`: their credential and endpoint come only from its
 provider keys in `auth.json` or as literals in `models.json` — a
 `$NAME` there, or a provider `*_API_KEY`, that is not on the list never
 reaches them. The `[step_tiers]` catalog (cli.toml's step tier list,
-polyforge#143) is a recommendation, never an admission rule: it names
-which candidates each step tier should run — doctor's `step tiers
-catalog` row warns when a user-written candidate (a workspace yaml
+polyforge#143) is a level of every step's model chain, never an
+admission rule: a step naming a tier runs on its row and a step naming
+none on its `default` row wherever the workspace yaml names no list of
+its own (polyforge#286; the precedence: config.md's `steps:` section),
+the daemon reading the live snapshot at every dispatch — doctor's `step
+tiers catalog` row warns when a user-written candidate (a workspace yaml
 `steps.*.models` or `tiers.*.models` list, or the `[summarize]` models)
 sits outside it — while a pi candidate's admission stays the Cell's
 `step-agent/models.json` hard check (`pf override --models` answers
