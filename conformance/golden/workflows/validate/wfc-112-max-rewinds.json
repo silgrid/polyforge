@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-112-max-rewinds"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-112-max-rewinds\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-112-max-rewinds\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-112\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-112-max-rewinds/workflow.yaml\",\n          \"line\": 4,\n          \"path\": \"max_rewinds\",\n          \"message\": \"no step declares on_fail, so the lane has nothing to rewind: remove max_rewinds\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-195-unused"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-195-unused\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-195-unused\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-195\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-195-unused/workflow.yaml\",\n          \"line\": 6,\n          \"path\": \"steps[0](work).vars.tone\",\n          \"message\": \"var \\\"tone\\\" is used by no placeholder of the definition (definition internal/common/workflow/testdata/bad/_shared/steps/work.md)\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}
