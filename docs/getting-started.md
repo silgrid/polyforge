@@ -1,12 +1,13 @@
-# Getting started — from the Mac app to your first work item
+# Getting started — from the Mac app to a bound workspace
 
 The newcomer mainline for v0.3: install the Polyforge Mac app, let the local
 host start with its built-in AIHub, optionally add a Linux server as a remote
-host, bind a workspace to a project, then file a first work item and watch it
-finish. It assumes an Apple silicon Mac and nothing else — the app carries
-the host image, the daemon, the built-in AIHub and the workflows. Every
-mechanism it touches has one owner under `docs/`; this page links there and
-never restates it. A Chinese version of this page is
+host, bind a workspace to a project, and learn what a work item is and where
+it is created. The page explains; it does not walk a first work item
+through to the end — [the user guide](user-guide.md) does. It assumes an
+Apple silicon Mac and nothing else — the app carries the host image, the
+daemon, the built-in AIHub and the workflows. Every mechanism it touches
+has one owner under `docs/`; this page links there and never restates it. A Chinese version of this page is
 [docs/zh/getting-started.md](zh/getting-started.md).
 
 The app's interface is in Simplified Chinese. This page names each control by
@@ -14,9 +15,9 @@ its English meaning (Settings › Polyforge › Workspaces, say); the Chinese
 version quotes the exact labels.
 
 Where a command runs is always named: the install line runs **on your Mac**
-(Terminal.app); every `pf` command below runs **in the host's terminal** —
-the Shell tab of the host page's side panel, which runs inside the host as
-the host's account. You never install `pf` on the Mac itself for this path.
+(Terminal.app); every `pf` command the linked pages teach runs **in the
+host's terminal** — the Shell tab of the host page's side panel, which runs
+inside the host as the host's account. You never install `pf` on the Mac itself for this path.
 
 The words this page uses: a **host** is one machine that runs Polyforge for
 you — the daemon, the harnesses (Pi, Claude Code), the terminals and the
@@ -83,8 +84,8 @@ mix with a team AIHub's — a team AIHub is an extra (step 6).
 The first-use guide (Settings › General › Getting started, **Open guide**)
 walks the three things a session needs: a host, a model connection for Pi or
 Claude Code (Settings › Harness), and a first chat session. The model
-connection is a real prerequisite of step 5 — every workflow step is a
-harness session on the host.
+connection is a real prerequisite of running a work item (step 5) — every
+workflow step is a harness session on the host.
 
 ## 3. Optional: add a Linux remote host
 
@@ -107,8 +108,8 @@ instead, open the top bar's host menu and choose **Add remote host**. The
 5. **Done** — the app saves the host and opens it.
 
 The **Connect existing host** mode adds a host that already runs, by its
-address and key. Every host works the same from here on: steps 4 and 5 run
-on whichever host the host menu shows, and a host's own settings — its
+address and key. Every host works the same from here on: steps 4 and 5 apply
+to whichever host the host menu shows, and a host's own settings — its
 key, a remote host's resource limits, its updates — live on Settings ›
 General › Host.
 
@@ -130,54 +131,29 @@ A project binds to one workspace per AIHub; ticking an existing project
 binds it instead. The workspace now shows the pair, built-in AIHub · your
 project, and every work item of that project runs in this folder.
 
-## 5. Your first work item
+## 5. Work items
 
-The prerequisites are real, and each is set once per host:
+A **work item** is one ticket in an AIHub project: a title, a goal and,
+for work the system runs, a lane — `develop`, say — whose steps (build,
+review, verification, publish, merge) run one by one as harness sessions
+on the host, in the workspace the project is bound to. Its page shows its
+status, the current step and any question a step asks you.
 
-- **A model connection** for the harness the lane's steps run on
-  (Settings › Harness, step 2).
-- **A GitHub login on the host** (Settings › General › GitHub): the develop
-  lane's publish and merge steps push a branch and open and merge a pull
-  request with it.
-- **The project's repository.** The develop lane works on the repositories
-  the project lists, and a project created in one click lists none. In the
-  host's terminal, register the GitHub repository the work should land in
-  (the list is replaced as a whole; `pf help projects`):
-  `pf projects patch <project> --repos <name>=<https-clone-url>`.
+Work items are created in the app: **Work items** in the top bar, then
+**New work item**, with the workspace's AIHub · project pair, a title and
+the goal. This page stops at explaining them; what running one takes is
+taught in full elsewhere. In short, execution needs a project whose
+repositories are registered (a project created in one click lists none
+yet), a model connection (step 2) and the host's GitHub login (Settings ›
+General › GitHub), and the work item has to be submitted before the
+host's daemon claims it — filing alone runs nothing.
 
-Then the flow is the one [the user guide](user-guide.md) teaches in full:
-
-1. **File it.** Open **Work items** in the top bar and press **New work
-   item**. The AIHub · project field is the workspace's pair; the title is
-   the one-line goal; the goal text is the ticket body. Type `develop` into
-   the lane field and press **Queue**; an empty lane only registers the
-   ticket, which runs nothing. The list shows the new item and its
-   reference, `<project>#<n>`.
-   The develop lane requires acceptance: the body needs an `## Acceptance`
-   section with at least one list item, and an `## Analysis` section with
-   content, or `pf submit` refuses the ticket. Write the analysis yourself,
-   or leave it out: filing asks the daemon to draft it, and once you have
-   read the draft (`pf file show <ref>`) `pf file analysis confirm <ref>`
-   makes it the ticket's analysis.
-2. **Submit it.** In the host's terminal, inside the workspace folder
-   (`/workspace/<folder>`), run `pf submit <ref>`: the host's daemon claims
-   the work item, and the lane's steps run in its capsule.
-3. **Watch it.** The work item's page shows its status, current step and
-   the execution steps as they run; in the terminal, `pf watch <ref> --once`
-   shows one snapshot.
-4. **Answer it.** A step that needs you — build's plan question, a red it
-   cannot place — sets the status to awaiting reply; the question shows on
-   the work item's page and, with a reply box, in the side panel's Work
-   items tab. Type your own words there, or run
-   `pf answer <ref> --text "<your words>"` in the terminal.
-5. **Watch it finish.** The lane runs build, review, sync, verification,
-   publish and merge: publish opens the pull request and merge lands it, and
-   the work item ends **completed**. No human close verb runs — `pf wrap` is
-   the close verb for a ticket without a lane, not the workflow's completion
-   step.
-
-The command shapes are [commands](reference/commands.md) and
-`pf help <verb>`; the lanes and their steps are [concepts](concepts.md).
+[The user guide](user-guide.md#the-flow-of-a-work-item) walks the whole
+flow — filing, the acceptance a lane requires, submitting, watching,
+answering and the lane's own finish — with
+[a worked example on the develop lane](user-guide.md#a-worked-example-on-the-develop-lane);
+the command shapes are [commands](reference/commands.md), and the lanes
+and their steps are [concepts](concepts.md).
 
 ## 6. Optional extras
 

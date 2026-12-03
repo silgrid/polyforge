@@ -3,7 +3,7 @@
 The daily-use guide for a team member on an already-running aihub. It starts
 where you start: a newcomer installs the Polyforge Mac app through the
 [newcomer mainline](getting-started.md) — the app, its local host and
-built-in AIHub, a remote host added by its wizard, a first work item — while a
+built-in AIHub, a remote host added by its wizard, a bound workspace — while a
 host machine joining an existing team installs with the one-liner under
 [Host installation](#install). From either entry it carries
 you to competent daily use: filing work, submitting it, watching it run,

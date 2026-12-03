@@ -16,8 +16,8 @@ Delivery has no verb (`verbs/ship.md`). The newcomer mainline is the
 Polyforge Mac app: `docs/getting-started.md` (release checkout:
 `~/.local/share/polyforge/release/current/docs/getting-started.md`) — the
 app, its local host and built-in AIHub, a Linux remote host added by the
-app's wizard, a workspace bound to an AIHub project, a first work item
-watched to the end. Host
+app's wizard, a workspace bound to an AIHub project, and what a work item
+is (running one is the user guide's). Host
 install / upgrade is `tools/install.sh` (`verbs/init.md`), the path for a
 machine joining an existing team. The daily-use guide is
 `docs/user-guide.md` (release checkout:

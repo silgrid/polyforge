@@ -69,8 +69,8 @@ The recommended first run is the Polyforge Mac app (Apple silicon): one
 install line, and the local host starts on your Mac with its built-in AIHub,
 the daemon and the workflows on it; a Linux server joins as a remote host
 through the app's wizard —
-[getting started](docs/getting-started.md) walks it from zero to a first
-finished work item.
+[getting started](docs/getting-started.md) walks it from zero to a workspace
+bound to an AIHub project and explains work items.
 
 Already running a team's aihub on a host? The
 [host installation](docs/install.md) is one line, and the
@@ -126,8 +126,8 @@ The three pillars, in features:
 ## Documentation
 
 - 中文导读 (Chinese orientation): [docs/zh.md](docs/zh.md)
-- New to Polyforge? The Mac app mainline from the install line to your first
-  work item: [getting started](docs/getting-started.md)
+- New to Polyforge? The Mac app mainline from the install line to a bound
+  workspace: [getting started](docs/getting-started.md)
 - What a term means: [concepts and glossary](docs/concepts.md) — every
   term a newcomer meets, defined once
 - Installing, platforms, upgrading a work machine: [install](docs/install.md)

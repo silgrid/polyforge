@@ -3,18 +3,22 @@
 package test
 
 // w91_newcomer_docs_test.go — the newcomer mainline documentation: one
-// English page that walks a reader from nothing to a first finished work
-// item, with every other entry pointing at it and the other install paths
+// English page that walks a reader from nothing to a workspace bound to an
+// AIHub project and explains work items, with every other entry pointing at it and the other install paths
 // labelled for who they serve. Written for polyforge#166 (epic #91, unit
 // 91-docs), whose mainline was the single-container workstation image;
 // rewritten for polyforge#293, which retired that image from the mainline
 // (the image left the repository in v0.3.0) and replaced it with the v0.3
 // path: install the Mac app → the local host starts with its built-in
 // AIHub → optionally add a Linux remote host through the app's wizard →
-// bind a workspace to an AIHub project (one-click create) → file a first
-// work item and watch it finish → optional extras. The page now carries no
+// bind a workspace to an AIHub project (one-click create) → what a work
+// item is and where it is created → optional extras. The page carries no
 // delivery placeholder (the release ships real URLs) and has a Chinese
-// counterpart, docs/zh/getting-started.md, kept in step with it.
+// counterpart, docs/zh/getting-started.md, kept in step with it. Owner
+// decision 2026-12-03 (polyforge#293 follow-up): the page only explains —
+// its work-item step names where a work item is created and what running
+// one needs, and links the user guide and the commands reference, never
+// walking the reader through filing and running one in the terminal.
 //
 // Assertions are on the ticket's pinned facts — the teaching order, the
 // platform range, the install line, the execution boundaries, the entry
@@ -107,7 +111,7 @@ const w91HomePage = "https://polyforge.silgrid.ai"
 // TestW91NewcomerMainline: the mainline page exists, is English, and teaches
 // the v0.3 newcomer path in the order a reader takes it — install the Mac
 // app, the local host and its built-in AIHub, an optional Linux remote
-// host, a workspace bound to an AIHub project, the first work item, the
+// host, a workspace bound to an AIHub project, work items explained, the
 // optional extras — carrying the published install line and home page,
 // linking the surface that owns each mechanism rather than restating it,
 // and naming whether a command runs on the Mac or in the host's terminal.
@@ -133,7 +137,7 @@ func TestW91NewcomerMainline(t *testing.T) {
 		{"the local host and its built-in AIHub", `(?i)\blocal\s+host\b.*\bbuilt-in\s+aihub\b`},
 		{"the optional Linux remote host", `(?i)\boptional\b.*\bremote\s+host\b`},
 		{"binding a workspace to an AIHub project", `(?i)\bworkspace\b.*\baihub\s+project\b`},
-		{"the first work item", `(?i)\bwork\s+item\b`},
+		{"work items", `(?i)\bwork\s+items?\b`},
 		{"the optional extras", `(?i)\boptional\s+extras\b`},
 	} {
 		found := -1
@@ -144,7 +148,7 @@ func TestW91NewcomerMainline(t *testing.T) {
 			}
 		}
 		if found < 0 {
-			t.Fatalf("the mainline teaches the v0.3 path in order — install the Mac app, the local host and its built-in AIHub, an optional remote host, a workspace bound to an AIHub project, the first work item, optional extras — but no '## ' heading after %d teaches %s:\n%s", at, step.what, strings.Join(heads, "\n"))
+			t.Fatalf("the mainline teaches the v0.3 path in order — install the Mac app, the local host and its built-in AIHub, an optional remote host, a workspace bound to an AIHub project, work items explained, optional extras — but no '## ' heading after %d teaches %s:\n%s", at, step.what, strings.Join(heads, "\n"))
 		}
 		at = found
 	}
@@ -241,39 +245,39 @@ func TestW91BuiltinAihubAndBinding(t *testing.T) {
 	}
 }
 
-// TestW91FirstWorkItem: the first-work-item step names its real
-// prerequisites (a model connection, the host's GitHub login, the
-// project's repository) and teaches the order the system runs — file on
-// the develop lane, pf submit, pf watch, pf answer, then the lane's own
-// publish and merge finishing it — never pf wrap as the completion.
-func TestW91FirstWorkItem(t *testing.T) {
-	sec := w91Norm(w91Section(t, w91Read(t, "docs/getting-started.md"), "work item"))
+// TestW91WorkItemsExplained: the work-item step explains and links, it
+// does not walk (owner decision 2026-12-03, polyforge#293 follow-up). It
+// says what a work item is (a ticket in an AIHub project whose lane runs
+// on the host), where the app creates one (Work items › New work item),
+// and what execution needs — a project with registered repositories and a
+// submit — and links the user guide and the commands reference for the
+// rest. No step of the page is a terminal step: the page carries no pf
+// command span at all (pf projects patch, pf submit, pf file analysis
+// confirm, pf watch, pf answer were the walk-through the decision removed).
+func TestW91WorkItemsExplained(t *testing.T) {
+	body := w91Read(t, "docs/getting-started.md")
+	sec := w91Norm(w91Section(t, body, "work items"))
 	for _, want := range []struct{ what, re string }{
-		{"the model connection prerequisite", `(?i)\bmodel connection\b`},
-		{"the GitHub login prerequisite", `(?i)\bgithub login\b`},
-		{"the project's repository registration", `pf projects patch <project> --repos `},
+		{"what a work item is", `(?i)\bwork item\b.*\bticket\b.*\baihub project\b`},
+		{"its lane running on the host", `(?i)\blane\b.*\bon the host\b`},
+		{"where the app creates one", `(?i)\*\*work items\*\*.*\*\*new work item\*\*`},
+		{"that execution needs registered repositories", `(?i)\brepositories are registered\b`},
+		{"that execution needs a submit", `(?i)\bsubmitted\b`},
+		{"that filing alone runs nothing", `(?i)\bfiling alone runs nothing\b`},
+		{"the user guide link", `\]\(user-guide\.md(?:#[^)]*)?\)`},
+		{"the commands reference link", `\]\(reference/commands\.md\)`},
 	} {
 		if !regexp.MustCompile(want.re).MatchString(sec) {
-			t.Fatalf("the work-item section must name %s:\n%s", want.what, sec)
+			t.Fatalf("the work-item section explains and links — it must carry %s:\n%s", want.what, sec)
 		}
 	}
-	at := 0
-	for _, step := range []struct{ what, re string }{
-		{"filing on the develop lane", "`develop`"},
-		{"the acceptance the lane requires", `## Acceptance`},
-		{"pf submit", "`pf submit <ref>`"},
-		{"pf watch", "`pf watch <ref> --once`"},
-		{"pf answer", "`pf answer <ref> --text"},
-		{"the lane's merge finishing it", `(?i)\bmerge lands it\b`},
-	} {
-		m := regexp.MustCompile(step.re).FindStringIndex(sec[at:])
-		if m == nil {
-			t.Fatalf("the work-item section must teach the real order — file on develop, submit, watch, answer, the lane's merge — no %s after byte %d:\n%s", step.what, at, sec)
-		}
-		at += m[1]
+	if spans := w91PfSpans(body); len(spans) > 0 {
+		t.Fatalf("the mainline only explains — it walks no terminal step, so it carries no pf command (the user guide and commands reference teach them): %q", spans)
 	}
-	if !regexp.MustCompile("`pf wrap` is the close verb for a ticket without a lane, not the workflow's completion").MatchString(sec) {
-		t.Fatalf("the work-item section must say pf wrap is the human close verb for a lane-less ticket, not the completion step:\n%s", sec)
+	for _, stale := range []string{`(?i)\bpf\s+submit\b`, `(?i)\bpf\s+projects\s+patch\b`, `(?i)\bpf\s+file\s+analysis\s+confirm\b`, `(?i)\bpf\s+watch\b`, `(?i)\bpf\s+answer\b`} {
+		if m := regexp.MustCompile(stale).FindString(w91Norm(body)); m != "" {
+			t.Fatalf("the mainline no longer walks a work item through the terminal — it still says %q", m)
+		}
 	}
 }
 

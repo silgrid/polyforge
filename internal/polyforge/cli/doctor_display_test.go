@@ -203,10 +203,11 @@ func TestDoctorDisplayGapKeepsExitCode(t *testing.T) {
 }
 
 // TestPiPackageCheckNamesBothModes (polyforge#166 u3, Q2): a missing pi
-// package warns with both install modes on the same line — the image
-// mainline (docs/getting-started.md) beside the host installer pointer
-// (re-run tools/install.sh) — the existing host substring kept, no runtime
-// mode detection.
+// package warns with both install modes on the same line — the image's
+// page (docs/workstation.md, the retired v0.2.x image's owner since
+// polyforge#293 moved the newcomer mainline, docs/getting-started.md, to
+// the Mac app) beside the host installer pointer (re-run tools/install.sh)
+// — the existing host substring kept, no runtime mode detection.
 func TestPiPackageCheckNamesBothModes(t *testing.T) {
 	home := displayHome(t, "", "-")
 	t.Setenv("POLYFORGE_DATA_DIR", "")
@@ -215,9 +216,14 @@ func TestPiPackageCheckNamesBothModes(t *testing.T) {
 	if c.Status != "warn" {
 		t.Fatalf("a missing pi package must warn, got %s %q", c.Status, c.Detail)
 	}
-	for _, want := range []string{"docs/getting-started.md", "re-run tools/install.sh"} {
+	for _, want := range []string{"docs/workstation.md", "v0.2.x", "re-run tools/install.sh"} {
 		if !strings.Contains(c.Detail, want) {
 			t.Fatalf("the pi-package warn must name %q on the same line as the other mode's pointer (Q2): %s", want, c.Detail)
 		}
+	}
+	// polyforge#293: the newcomer mainline no longer teaches the image, so
+	// the image user is never sent there.
+	if strings.Contains(c.Detail, "docs/getting-started.md") {
+		t.Fatalf("the pi-package warn must not point an image user at docs/getting-started.md (the Mac app mainline since polyforge#293): %s", c.Detail)
 	}
 }
