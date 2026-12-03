@@ -311,6 +311,9 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
   already has other history; it is never overwritten and the ticket is
   blocked — tell the owner; the way out is `pf cancel <new-id>` and adopting
   into another new registration ticket.
+- A ticket canceled before any claim took its chain leaves the staged copy
+  in the daemon's data dir; `pf doctor --prune-capsules` removes it once the
+  ticket is terminal past the retention (the doctor's `capsule retention` row).
 - A team AIHub's auto-pull on another machine could claim the ticket in the
   short window between the lane binding and the claim and start it from step
   1; the built-in AIHub has no other machine. Confirm with the team first
