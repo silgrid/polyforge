@@ -393,7 +393,8 @@ items that merged.
   drops it in the change that declares the check.
 - **This repository's micro lane.** The root conf opts the docs into the
   micro lane: its `micro_path=` lines (the conf holds the exact list) cover
-  the top-level guides one by one, `docs/reference/*.md`, and the design
+  the top-level guides one by one, the Chinese pages `docs/zh/*.md`,
+  `docs/reference/*.md`, and the design
   docs `docs/design/polyforge-vnext/*.md` and its `archive/*.md`. They leave
   out `docs/upgrade.md` (append-only, and a test pins its sha256: any byte
   changed moves that pin in the same commit) and the design directory's
