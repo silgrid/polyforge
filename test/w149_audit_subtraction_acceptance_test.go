@@ -27,8 +27,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
 )
 
 // ---------------------------------------------------------------------------

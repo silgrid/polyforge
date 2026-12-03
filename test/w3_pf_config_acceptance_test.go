@@ -30,7 +30,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/cli"
+	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
 // ---------------------------------------------------------------------------
@@ -122,18 +122,15 @@ func w3NewDaemon(t *testing.T, inst *v1Install, ws []w113WS, args ...string) (*w
 	return w113NewDaemon(t, inst, opts...), cfg
 }
 
-// w3Status reads GET /status off a daemon socket.
-func w3Status(t *testing.T, sock string) cli.StatusResponse {
+// w3Status reads the engine's status document (`pf --json ops status`)
+// off a daemon socket.
+func w3Status(t *testing.T, sock string) pfstatus.StatusResponse {
 	t.Helper()
-	raw, err := cli.NewDaemonClient(sock).Status()
+	st, _, err := engineStatus(sock)
 	if err != nil {
 		t.Fatalf("daemon status on %s: %v", sock, err)
 	}
-	var st cli.StatusResponse
-	if err := json.Unmarshal(raw, &st); err != nil {
-		t.Fatalf("status undecodable: %v (%s)", err, raw)
-	}
-	return st
+	return *st
 }
 
 // w3SHA is the sha256 of path (the atomicity oracle's fact).

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
 // w177: the claim-time recalled-memories snapshot actually recalls. A

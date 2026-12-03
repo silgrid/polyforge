@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // v1_s17: a SIGKILL landing AFTER the envelope write, driver/envelope

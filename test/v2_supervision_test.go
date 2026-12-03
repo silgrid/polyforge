@@ -37,7 +37,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // failEvent is the step_failed event body.

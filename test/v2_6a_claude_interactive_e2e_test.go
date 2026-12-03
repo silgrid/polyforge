@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // w159Exits answers the claude persona's `exit` journal lines of a capsule.

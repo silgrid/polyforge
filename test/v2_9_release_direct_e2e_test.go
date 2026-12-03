@@ -51,8 +51,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/runtime"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // v29ReleaseScript is the fake release procedure the task repo carries
@@ -382,7 +381,7 @@ func TestV29ReleaseLaneRunsTheProceduresItself(t *testing.T) {
 		// the step's PATH is the daemon's pf directory, the harness binary's
 		// directory and the command PATH, each entry once; the fake harness
 		// puts its own bin dir first again for the commands it runs
-		if want := harnessDir + string(os.PathListSeparator) + runtime.JoinPath(pfDir, harnessDir, commandPath); c["path"] != want || c["command_path"] != "" {
+		if want := harnessDir + string(os.PathListSeparator) + v29JoinPath(pfDir, harnessDir, commandPath); c["path"] != want || c["command_path"] != "" {
 			t.Errorf("call %d ran under PATH %q (PF_COMMAND_PATH %q), want the step PATH behind the harness's bin dir, %q, and no PF_COMMAND_PATH", i, c["path"], c["command_path"], want)
 		}
 	}
@@ -530,4 +529,22 @@ func TestV29DeployRefusesAVerifiedVersionThatIsNotReleases(t *testing.T) {
 	if spawns := spawnJournal(t, capDir); len(spawns) != 3 {
 		t.Fatalf("the FAIL is terminal (no rewind, no re-dispatch): %d spawns", len(spawns))
 	}
+}
+
+// v29JoinPath is the dev.28 step-PATH join (internal/polyforge/runtime
+// JoinPath, frozen here as the expectation): every list's entries in
+// order, each directory once, empty entries dropped.
+func v29JoinPath(paths ...string) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		for _, dir := range filepath.SplitList(p) {
+			if dir == "" || seen[dir] {
+				continue
+			}
+			seen[dir] = true
+			out = append(out, dir)
+		}
+	}
+	return strings.Join(out, string(os.PathListSeparator))
 }

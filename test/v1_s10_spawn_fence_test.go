@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // v1_s10_spawn_fence_test.go: the spawn fence, step-call ledger edition.

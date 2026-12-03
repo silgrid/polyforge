@@ -19,6 +19,15 @@ package test
 // The bin dir is a fresh os.MkdirTemp per test binary, so both sweeps
 // only ever touch processes this run started — never a concurrent run's,
 // never the operator's installed pf.
+//
+// A process "executes from the bin dir" when its exe is there (a native
+// binary) or — for an interpreted binary under test (PF_UNDER_TEST naming a
+// script or a node entry, symlinked into the bin dir; engine_host_test.go)
+// whose exe is the interpreter — when its argv[0] or argv[1] is there and
+// its environment carries this run's marker (sweepMarkerEnv, set by
+// TestMain and inherited by every process the run starts; ownGroup stamps
+// it into an explicit environment). Every engine and AIHub process leads
+// its own process group, which its teardown kills whole.
 
 import (
 	"fmt"
@@ -39,15 +48,27 @@ import (
 // test binary (no cleanup runs then) does not linger for hours.
 const fakepiTestPIDEnv = "FAKEPI_TEST_PID"
 
+// sweepMarkerEnv names the env entry carrying this test binary's run
+// marker (TestMain): the sweeps match an interpreted binary under test by
+// it, never a concurrent run's process with the same argv.
+const sweepMarkerEnv = "PF_E2E_RUN"
+
+// sweepMarker answers this run's marker value ("" before TestMain set it).
+func sweepMarker() string { return os.Getenv(sweepMarkerEnv) }
+
 // ownGroup prepares cmd (before Start) to lead its own process group and
 // to be SIGKILLed by the kernel if the test binary dies first (a timeout
-// panic or a kill skips every t.Cleanup).
+// panic or a kill skips every t.Cleanup). An explicit environment gets the
+// run marker (an inherited one already carries it).
 func ownGroup(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.Setpgid = true
 	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
+	if m := sweepMarker(); cmd.Env != nil && m != "" {
+		cmd.Env = append(cmd.Env, sweepMarkerEnv+"="+m)
+	}
 }
 
 // killGroup SIGKILLs the whole process group cmd leads (see ownGroup).
@@ -131,13 +152,43 @@ func binProcs(dir string) map[int]string {
 		if lerr != nil { // gone, a zombie, or not ours to read
 			continue
 		}
-		if !strings.HasPrefix(strings.TrimSuffix(exe, " (deleted)"), prefix) {
+		raw, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+		if !strings.HasPrefix(strings.TrimSuffix(exe, " (deleted)"), prefix) && !interpretedFromDir(e.Name(), raw, prefix) {
 			continue
 		}
-		raw, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
 		out[pid] = strings.Join(strings.Fields(strings.ReplaceAll(string(raw), "\x00", " ")), " ")
 	}
 	return out
+}
+
+// interpretedFromDir reports whether process pid (cmdline raw) runs an
+// interpreted binary from the bin dir (prefix): its argv[0] or argv[1] lies
+// there and its environment carries this run's marker.
+func interpretedFromDir(pid string, raw []byte, prefix string) bool {
+	m := sweepMarker()
+	if m == "" {
+		return false
+	}
+	argv := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
+	hit := false
+	for i := 0; i < len(argv) && i < 2; i++ {
+		if strings.HasPrefix(filepath.Clean(argv[i]), prefix) {
+			hit = true
+		}
+	}
+	if !hit {
+		return false
+	}
+	env, err := os.ReadFile(filepath.Join("/proc", pid, "environ"))
+	if err != nil {
+		return false
+	}
+	for _, kv := range strings.Split(string(env), "\x00") {
+		if kv == sweepMarkerEnv+"="+m {
+			return true
+		}
+	}
+	return false
 }
 
 // sweepBinProcs SIGKILLs every live process executing from dir, waits

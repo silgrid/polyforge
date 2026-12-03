@@ -695,14 +695,7 @@ func TestW254InTreePointersFollowMoves(t *testing.T) {
 	// the wired surface, driven for real: `pf help extensions` — the
 	// discovery chain chat → skill → help → docs — names the new
 	// extension-point home.
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "pf"), "./cmd/pf")
-	build.Dir = root
-	build.Env = append(os.Environ(), "GOWORK=off")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build pf for the wired-surface check: %v: %s", err, out)
-	}
-	out, err := exec.Command(filepath.Join(bin, "pf"), "help", "extensions").Output()
+	out, err := exec.Command(filepath.Join(v1Bins(t), "pf"), "help", "extensions").Output()
 	if err != nil {
 		t.Fatalf("pf help extensions: %v", err)
 	}

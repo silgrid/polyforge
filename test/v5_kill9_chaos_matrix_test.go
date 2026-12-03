@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/conformance/go/oracle/crashpoint"
 )
 
 // armed is d with the crash point armed for its next start.

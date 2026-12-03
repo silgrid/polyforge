@@ -41,7 +41,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/cli"
+	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
 // TestW217DirectCancelStaleDaemonHold is the mechanical repro: the exact
@@ -116,7 +116,7 @@ func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
 // `pf ops status` — or nil when the hold is released (the record is
 // gone from the job table; a released record is dropped, not
 // re-stated).
-func w217Hold(t *testing.T, d *v1Daemon, wi string) *cli.StatusJob {
+func w217Hold(t *testing.T, d *v1Daemon, wi string) *pfstatus.StatusJob {
 	t.Helper()
 	st := d.status(t)
 	for i := range st.Jobs {

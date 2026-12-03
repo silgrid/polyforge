@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 )
 
 // v1_s03: operator pause → unpause under the v1.5 session model,

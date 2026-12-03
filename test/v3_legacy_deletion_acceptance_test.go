@@ -34,7 +34,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 )
 
 // ---------------------------------------------------------------------------
@@ -129,7 +129,6 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 	}
 	d.logFile = logf
 	args := []string{
-		"daemon",
 		"--socket", d.sock,
 		"--server", inst.url,
 		"--api-key", inst.adminKey,
@@ -142,7 +141,7 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 		// (and the config isolation file — never an operator's).
 		"--config", mappingConfigPath(t, d.workspace, []string{v1Project}),
 	}
-	cmd := exec.Command(inst.pfPath, args...)
+	cmd := underTest.command(inst.pfPath, args)
 	cmd.Dir = root // the documented executor prompt default resolves here pre-change
 	cmd.Env = append(os.Environ(),
 		"FAKEPI_PLANS="+inst.planDir,

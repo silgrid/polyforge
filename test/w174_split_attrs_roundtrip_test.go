@@ -19,7 +19,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
 const (

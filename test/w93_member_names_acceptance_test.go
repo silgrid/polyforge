@@ -16,8 +16,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
 )
 
 // w93Conversation is the wire shape a conversation row must have after the
