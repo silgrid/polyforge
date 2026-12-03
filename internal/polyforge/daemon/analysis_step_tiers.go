@@ -38,7 +38,7 @@ func (d *Daemon) analysisStepTiersSection(item *api.WorkItem) string {
 		for _, tier := range tiers {
 			fmt.Fprintf(&b, "- %s: %s\n", tier, strings.Join(catalog[tier], ", "))
 		}
-		b.WriteString("\n`default` 是约定的主力档；在本票的单票覆盖里选它等于「不设」（沿用项目现有链），目录里的 `default` 候选不会被展开。\n")
+		b.WriteString("\nstep 平时的取模型顺序里也有这个目录：标了 model_tier 的 step 在工作空间 yaml 没给它配模型时用同名档，其余 step 在 yaml 没配、车道 step 也没自带候选时用 `default` 档。`default` 是约定的主力档；在本票的单票覆盖里选它等于「不设」（沿用该 step 平时的解析链）。\n")
 	}
 
 	bundle := ""

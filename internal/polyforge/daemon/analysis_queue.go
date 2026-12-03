@@ -21,7 +21,8 @@ package daemon
 // human session's `pf` asks for an analysis. The spawned task is an
 // ordinary task-lane record: its Spec.AnalysisOf binds the ticket (u8's
 // narrow write path is the only thing that reads it), its candidates
-// come from steps.<project>.task.models (else default.models) and its
+// come from steps.<project>.task.models (else default.models, else the
+// Host catalog's step_tiers.default, polyforge#286) and its
 // budgets from the task lane's defaults (ruling 4).
 
 import (
@@ -30,7 +31,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -210,11 +210,6 @@ func (q *analysisQueue) empty() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return len(q.entries) == 0
-}
-
-// analysisQueuePath answers this Cell's queue file path.
-func (d *Daemon) analysisQueuePath() string {
-	return filepath.Join(d.cfg.DataDir, analysisQueueFile)
 }
 
 // analysisNeeds judges one ticket's CURRENT record: an execution ticket

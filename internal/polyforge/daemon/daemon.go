@@ -741,9 +741,10 @@ func New(cfg Config) (*Daemon, error) {
 		OperatorAgentDir:         cfg.OperatorAgentDir,
 		OperatorAgentDirExplicit: cfg.OperatorAgentDirExplicit,
 		EnvSecrets:               []string{cfg.APIKey},
-		// polyforge#81: the dispatch-time candidate composition expands an
-		// overlay tier through the Host's [step_tiers] catalog, read live
-		// through the same Host state the other Host-only keys use.
+		// polyforge#81, #286: the dispatch-time candidate composition reads
+		// the Host's [step_tiers] catalog — an overlay tier's expansion and
+		// the chain's catalog levels — live through the same Host state the
+		// other Host-only keys use.
 		StepTiers: func() map[string][]string { return hostLive().StepTiers() },
 	}
 	rtCfg.FillDefaults()

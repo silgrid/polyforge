@@ -60,7 +60,9 @@ filters, order and limit, each without its ticket body — no `content`,
 `session_fingerprint`, `landing_lock` and `waiting_for`, plus
 `content_facts` `{acceptance, analysis, analysis_unconfirmed}` — what the
 omitted content carries, which the marks below read in its place, so the
-table is the plain one. It filters the list mode only and is refused with
+table is the plain one — and `child_count`, the number of work items
+naming the row their parent (any status; a row with children is an
+epic). It filters the list mode only and is refused with
 `--ready`. polyforge's 292 work items are 5.3 MB as the full list and
 about 200 KB as summary rows (about 42 KB gzip-compressed on the wire);
 read a ticket's body with `pf file show`.
@@ -220,7 +222,7 @@ fixed, not a judgment call.
 |---|---|---|
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
 | `CORE-400` | Bad filter value | A filter flag is malformed (an `--attr` path aihub refuses included) — read `detail` and fix the flag. |
-| `CORE-404` | Unknown project | No such project (or no access to it) — that is aihub's own answer for an explicit `--project`; read-only queries are never locally rejected (outside a shared directory, `DAEMON-400` below). |
+| `CORE-404` | Unknown project, `--ready` only | No such project (or no access to it) — that is aihub's own answer for `--ready --project`; the list mode answers an unknown or unreadable project with an empty list instead. Read-only queries are never locally rejected (outside a shared directory, `DAEMON-400` below). |
 | (no code) `queue: --project is required — this Cell is unbound (no [workspace] mapping is configured in <file>) …` | No `--project` and the routed Cell maps no workspace (unbound) — local refusal, exit 1, nothing sent | Pass `--project P` (any project; AIHub decides whether you may read it), or bind a workspace to the routed Cell — `pf [--profile NAME] config set '[workspace."<path>"]' projects=...` (the error names its file). |
 | (no code) `queue: --attr "…" is not <path>=<value>` | An `--attr` with no `=` or an empty path | Nothing was sent — write it as `<path>=<value>`. |
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |

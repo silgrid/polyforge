@@ -90,8 +90,9 @@ type Config struct {
 	// to Mapping/ClaudeBin.
 	Live *liveconfig.State
 	// StepTiers answers the Host's live [step_tiers] catalog (polyforge#81):
-	// the dispatch-time composition expands an overlay tier through it. nil
-	// (a bare Config) is no catalog.
+	// the dispatch-time composition expands an overlay tier through it and
+	// composes every step's chain over it (polyforge#286). nil (a bare
+	// Config) is no catalog.
 	StepTiers     func() map[string][]string
 	DataDir       string // state.json + external git-dirs live here
 	GitRemoteBase string // e.g. https://aihub.example/git → <base>/<wi>.git

@@ -11,11 +11,15 @@ package daemon
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/polyforge/cli"
 	"github.com/silgrid/polyforge/internal/polyforge/task"
 )
@@ -199,5 +203,56 @@ func TestW286ClosedCellTakesNoTurn(t *testing.T) {
 	}
 	if alpha.q.LenPending() != 1 {
 		t.Fatal("a closed Cell's queue must be kept")
+	}
+}
+
+// TestW286UnbindClosesThePlaneBeforeTheHeldWorkCheck: the unbinding
+// reload closes the execution plane before it checks the Cell's held
+// work, so a submit landing between that check and the mapping's
+// removal is refused instead of starting a job on an unbound Cell. The
+// window is the reload's own key verification: the hub's heartbeat
+// handler submits while the reload waits on it.
+func TestW286UnbindClosesThePlaneBeforeTheHeldWorkCheck(t *testing.T) {
+	var cell atomic.Pointer[testDaemon]
+	var raced atomic.Bool
+	submitErr := make(chan error, 1)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if key == "k-new" && raced.CompareAndSwap(false, true) {
+			_, err := cell.Load().client.ClaimWithModels("wi_race", "normal", nil)
+			submitErr <- err
+		}
+		_ = json.NewEncoder(w).Encode(api.MachineHeartbeatResult{MachineID: "m-test", OperatorID: "usr_1"})
+	}))
+	t.Cleanup(hub.Close)
+	td := newTestDaemon(t, func(c *Config) { c.Server, c.APIKey = hub.URL, "k-old" })
+	cell.Store(td)
+	<-td.ready
+	if err := writeIdentity(td.cfg.DataDir, cellIdentity{Server: hub.URL, User: "usr_1"}); err != nil {
+		t.Fatal(err)
+	}
+	mkBare(t, td.cfg.GitRemoteBase, "wi_race")
+	path := filepath.Join(t.TempDir(), "cli.toml")
+	td.cfg.ConfigPath = path
+	if err := os.WriteFile(path, []byte("server = \""+hub.URL+"\"\napi_key = \"k-new\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, rerr := td.reloadConfig()
+	if !raced.Load() {
+		t.Fatal("the reload never verified the new key: the race window was not exercised")
+	}
+	serr := <-submitErr
+	if rerr == nil && td.plan().Empty() {
+		if held := td.heldWork(); len(held) > 0 {
+			t.Fatalf("the reload unbound a Cell that holds work %v (the submit in its window answered %v)", held, serr)
+		}
+		if serr == nil || !strings.Contains(serr.Error(), "no workspace configured") {
+			t.Fatalf("a submit inside the unbinding reload must be refused naming the closed plane: %v", serr)
+		}
+		return
+	}
+	if !td.plan().Empty() && td.executionDisabled() != "" {
+		t.Fatalf("a refused unbind left the plane closed: %q (reload %v)", td.executionDisabled(), rerr)
 	}
 }

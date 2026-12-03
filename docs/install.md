@@ -1,9 +1,10 @@
 # Install — platforms, the one-liner, upgrades
 
 **Host installation.** This page is the host-installed path — a `pf` binary on
-your own machine, for a machine joining an existing team and for macOS. A
-workstation image already carries the whole machine; newcomers on the image
-start at [getting started](getting-started.md) instead.
+your own machine, for a machine joining an existing team and for macOS. The
+Mac app already carries a whole host (and adds Linux servers as remote
+hosts); newcomers start with the app at [getting started](getting-started.md)
+instead.
 
 The ops page of the work-machine install: the platform support
 matrix, the one-line install and what an upgrade does. The two
@@ -29,10 +30,10 @@ use is the [user guide](user-guide.md). The terms this page uses
   macOS is not a CI platform.
 - WSL2 is treated as Linux.
 - Native Windows is out of scope (not supported).
-- **The workstation image ships both linux/amd64 and linux/arm64** (the
-  whole-machine container — Apple Silicon runs the arm64 index; the aihub
-  image above stays linux/amd64-only). Install and upgrade are the image
-  address plus the version, no `gh` — [workstation](workstation.md).
+- **The workstation image (retired, published for v0.2.x only) shipped both
+  linux/amd64 and linux/arm64** (the whole-machine container — Apple Silicon
+  ran the arm64 index; the aihub image above stays linux/amd64-only). No
+  release from v0.3.0 on publishes it — [workstation](workstation.md).
 
 
 ## Install (team machines — read this first)

@@ -41,8 +41,9 @@ harness without it. It ships only as part of the GitHub Release (the
 by the installer's `--with-pi-web`, not from npm — see
 [install: the web workbench](docs/install.md#optional-the-web-workbench-pi-web).
 That installer step is the host path; the workstation image is the other
-path, where Pi Web is a versioned component the first boot populates and an
-in-place upgrade moves — see [the workstation page](docs/workstation.md).
+path (retired; published v0.2.x images only), where Pi Web is a versioned
+component the first boot populates and an in-place upgrade moves — see
+[the workstation page](docs/workstation.md).
 
 ## Core concepts
 
@@ -62,13 +63,14 @@ in-place upgrade moves — see [the workstation page](docs/workstation.md).
   items, spawns a step agent per step inside the capsule, and keeps
   every run recoverable.
 
-## Try it on the workstation image
+## Try it with the Mac app
 
-The recommended first run is the workstation image: Docker on the host, the
-published image, compose up, and the first boot hands you a working machine
-with a local AIHub, Pi Web and the daemon on it —
-[getting started](docs/getting-started.md) walks it from zero to a first
-submitted work item.
+The recommended first run is the Polyforge Mac app (Apple silicon): one
+install line, and the local host starts on your Mac with its built-in AIHub,
+the daemon and the workflows on it; a Linux server joins as a remote host
+through the app's wizard —
+[getting started](docs/getting-started.md) walks it from zero to a workspace
+bound to an AIHub project and explains work items.
 
 Already running a team's aihub on a host? The
 [host installation](docs/install.md) is one line, and the
@@ -124,8 +126,8 @@ The three pillars, in features:
 ## Documentation
 
 - 中文导读 (Chinese orientation): [docs/zh.md](docs/zh.md)
-- New to Polyforge? The workstation image mainline from Docker to your first
-  work item: [getting started](docs/getting-started.md)
+- New to Polyforge? The Mac app mainline from the install line to a bound
+  workspace: [getting started](docs/getting-started.md)
 - What a term means: [concepts and glossary](docs/concepts.md) — every
   term a newcomer meets, defined once
 - Installing, platforms, upgrading a work machine: [install](docs/install.md)
@@ -143,7 +145,7 @@ The three pillars, in features:
 - Authoring a custom workflow bundle: [bundles](docs/bundles.md)
 - Contributing, filing work items, change coverage: [contributing](docs/contributing.md)
 - Daily use, including the recommended pi-web UI: [user guide](docs/user-guide.md)
-- The workstation container — a whole machine with podman inside: [workstation](docs/workstation.md)
+- The workstation container (retired; published v0.2.x images only) — a whole machine with podman inside: [workstation](docs/workstation.md)
 
 ## Commercial licensing
 

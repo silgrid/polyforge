@@ -21,7 +21,7 @@ import (
 const (
 	w286NoFacts = `{"id":"wi_bare","slug":"alpha#1","seq":1,"project":"alpha","goal":"bare develop ticket","status":"queued","priority":"normal","parent_id":null,"bundle_name":"develop","created_at":"t","updated_at":"2026-12-01T00:00:00Z","closed_at":null,"content_facts":{"acceptance":false,"analysis":false,"analysis_unconfirmed":false}}`
 	w286Draft   = `{"id":"wi_draft","slug":"alpha#2","seq":2,"project":"alpha","goal":"draft analysis","status":"queued","priority":"high","parent_id":null,"bundle_name":"develop","created_at":"t","updated_at":"2026-12-01T00:00:01Z","closed_at":null,"content_facts":{"acceptance":true,"analysis":true,"analysis_unconfirmed":true}}`
-	w286Ready   = `{"id":"wi_ready","slug":"alpha#3","seq":3,"project":"alpha","goal":"ready ticket","status":"queued","priority":"normal","parent_id":null,"bundle_name":"develop","created_at":"t","updated_at":"2026-12-01T00:00:02Z","closed_at":null,"waiting_for":[{"slug":"alpha#9","status":"failed","via":"child"}],"content_facts":{"acceptance":true,"analysis":true,"analysis_unconfirmed":false}}`
+	w286Ready   = `{"id":"wi_ready","slug":"alpha#3","seq":3,"project":"alpha","goal":"ready ticket","status":"queued","priority":"normal","parent_id":null,"bundle_name":"develop","created_at":"t","updated_at":"2026-12-01T00:00:02Z","closed_at":null,"waiting_for":[{"slug":"alpha#9","status":"failed","via":"child"}],"content_facts":{"acceptance":true,"analysis":true,"analysis_unconfirmed":false},"child_count":2}`
 )
 
 func w286SummaryHub(t *testing.T, rec *reqRecorder) map[string]string {
@@ -105,13 +105,17 @@ func TestW286QueueSummaryMerged(t *testing.T) {
 				t.Fatalf("a summary row carries %q: %s", k, stdout)
 			}
 		}
-		for _, k := range []string{"id", "slug", "project", "goal", "status", "priority", "bundle_name", "updated_at", "content_facts"} {
+		for _, k := range []string{"id", "slug", "project", "goal", "status", "priority", "bundle_name", "updated_at", "content_facts", "child_count"} {
 			if _, ok := it[k]; !ok {
 				t.Fatalf("a summary row lacks %q: %s", k, stdout)
 			}
 		}
 		var id string
 		_ = json.Unmarshal(it["id"], &id)
+		// the row's child count survives the merge (a parent is an epic)
+		if children := map[string]string{"wi_bare": "0", "wi_draft": "0", "wi_ready": "2"}[id]; string(it["child_count"]) != children {
+			t.Fatalf("%s child_count = %s, want %s", id, it["child_count"], children)
+		}
 		marks := map[string]bool{}
 		for _, k := range []string{"acceptance_missing", "analysis_missing", "analysis_unconfirmed", "child_failed"} {
 			if v, ok := it[k]; ok && string(v) == "true" {

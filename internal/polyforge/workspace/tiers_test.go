@@ -78,7 +78,7 @@ func TestTierPrecedence(t *testing.T) {
 			if got := ComposeCandidates(tierLane(), c.cfg, "p", nil); !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("compose = %v, want %v", got, c.want)
 			}
-			for _, r := range ResolveSteps("lane", tierLane(), c.cfg, "p", nil) {
+			for _, r := range ResolveSteps("lane", tierLane(), c.cfg, "p", nil, nil) {
 				if want, ok := c.from[r.Step]; ok && !strings.Contains(r.ModelsFrom, want) {
 					t.Errorf("step %s resolved from %q, want the level %q", r.Step, r.ModelsFrom, want)
 				}
@@ -138,7 +138,7 @@ func TestPlaceholderStepListIsUndeclared(t *testing.T) {
 	if got["mixed"][1] != "pi:prov/real" || got["mixed"][0] != "pi:example-claude/claude-opus-5" {
 		t.Fatalf("a list with a real candidate stays declared: %v", got["mixed"])
 	}
-	for _, r := range ResolveSteps("develop", lane, cfg, "polyforge", nil) {
+	for _, r := range ResolveSteps("develop", lane, cfg, "polyforge", nil, nil) {
 		if r.Step == "sync" && r.ModelsFrom != "steps.polyforge.default.models" {
 			t.Fatalf("sync resolves from the project default: %q", r.ModelsFrom)
 		}

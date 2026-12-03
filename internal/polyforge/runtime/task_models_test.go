@@ -56,3 +56,31 @@ func TestTaskModelsReadsLiveYaml(t *testing.T) {
 		t.Fatalf("invalid yaml must refuse naming the key; got %v", err)
 	}
 }
+
+// polyforge#286: with no task list and no project default the task lane
+// takes the Host's live [step_tiers] catalog's `default` row, read again
+// at every call — a Host reload governs the next spawn; the yaml's own
+// lists still outrank it.
+func TestTaskModelsReadsTheLiveHostCatalogDefault(t *testing.T) {
+	r, _, _ := newTestRuntime(t, newFakeHub(), &scriptedSpawner{})
+	var catalog map[string][]string
+	r.cfg.StepTiers = func() map[string][]string { return catalog }
+
+	writeTaskYaml(t, r, "steps:\n  proj:\n    code: { models: [pi:c] }\n")
+	if _, _, err := r.TaskModels("proj"); err == nil || !strings.Contains(err.Error(), "step_tiers.default") {
+		t.Fatalf("no list and no catalog: the refusal names the catalog row too; got %v", err)
+	}
+	catalog = map[string][]string{"default": {"pi:host-1"}}
+	got, from, err := r.TaskModels("proj")
+	if err != nil || !reflect.DeepEqual(got, []string{"pi:host-1"}) || from != "step_tiers.default" {
+		t.Fatalf("the catalog default: %v from %q err %v", got, from, err)
+	}
+	catalog = map[string][]string{"default": {"pi:host-2"}}
+	if got, _, _ := r.TaskModels("proj"); !reflect.DeepEqual(got, []string{"pi:host-2"}) {
+		t.Fatalf("a reloaded catalog governs the next read: %v", got)
+	}
+	writeTaskYaml(t, r, "steps:\n  proj:\n    default: { models: [pi:d] }\n")
+	if got, from, _ := r.TaskModels("proj"); !reflect.DeepEqual(got, []string{"pi:d"}) || from != "steps.proj.default.models" {
+		t.Fatalf("the yaml default outranks the catalog: %v from %q", got, from)
+	}
+}

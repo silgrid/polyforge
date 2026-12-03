@@ -1,8 +1,8 @@
 # Quickstart (developers — from-zero smoke run)
 
 **Developers, from source.** This walkthrough builds `pf` from the repository
-and drives a from-zero smoke run. A newcomer who wants the shipped machine
-starts at [getting started](getting-started.md) (the workstation image)
+and drives a from-zero smoke run. A newcomer who wants the shipped product
+starts at [getting started](getting-started.md) (the Mac app and its hosts)
 instead.
 
 A from-zero smoke run on one machine: start a local aihub, set up a

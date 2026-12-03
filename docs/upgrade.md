@@ -2001,3 +2001,212 @@ adding a section to an unbound file is accepted; only removing a Cell's
 last section is refused again, an older `pf daemon ensure` again refuses
 a machine with no mapping in any Cell (a daemon already running keeps
 running), and an older `pf` again refuses `--project` on an unbound Cell.
+
+## v0.3.0, the AIHub store's own tools: init identity flags, embedded migrations, snapshot and restore (polyforge#286)
+
+The pieces a Polyforge host needs to run its own AIHub (P0 of the
+built-in AIHub; nothing starts one yet). Every existing setup behaves as
+before:
+
+- **`pf aihub init` takes the identity.** `--email`, `--display-name`,
+  `--role admin|writer`, `--project` (empty: no project) and `--key-name`;
+  their defaults are the old fixed identity (`workstation@polyforge.local`,
+  `workstation`, `writer`, project `workstation`, key
+  `workstation-first-boot`). The user is found by its email on a re-run,
+  never duplicated. The subcommand now also writes `<data-dir>/schema.json`
+  (0600) when the store has none — the embedded schema versions from
+  `v0.3.0` on whose probe answers 0 — and refuses a store whose
+  `schema.json` does not match the binary. Its success line now reads
+  `aihub init: created the user <id> (<role>) and the project <p>; …`.
+  `pf first-boot` calls it in process with the same identity and writes no
+  `schema.json`: the dist workstation's first boot and store are unchanged.
+- **`pf aihub migrate --data-dir D [--check]`** applies the `deploy/sql`
+  versions the binary embeds (from `v0.3.0` on) to a store with a
+  `schema.json`, with `deploy.sh`'s semantics (probe first, one
+  transaction with `foreign_keys` off, the probe 0 afterwards, a declared
+  `expected_deltas` checked) and records each in `schema.json`; `--check`
+  exits 3 when versions are pending. A store without `schema.json` is
+  refused: a deployed AIHub keeps migrating in `deploy.sh`'s window.
+- **`pf aihub snapshot --data-dir D --out S`** and **`pf aihub restore
+  --data-dir D --from S --aside Q`**: a `VACUUM INTO` copy checked by
+  `integrity_check` with its row counts in `S/manifest.json`, git objects
+  hard-linked, published by renaming `S.partial`; a restore that keeps the
+  current data dir aside at `Q` and re-enters cleanly after a crash.
+- **The server's start gate** applies only to a store with a
+  `schema.json`: `aihub-schema-newer` (a version the binary does not embed)
+  or `aihub-schema-pending` (`pf aihub migrate` first). A deployed AIHub
+  has no `schema.json` and starts exactly as before.
+
+No SQL, no configuration change. Upgrade `pf` as usual (the aihub server
+first, `.polyforge/release.sh` and `.polyforge/deploy.sh` unchanged). A
+rollback needs nothing: an older pf ignores `schema.json` and has neither
+the new flags nor the new subcommands.
+
+## v0.3.0, the summary list's rows carry their child count (polyforge#286)
+
+Each row of `GET /api/v1/work-items/summary` (`pf queue --summary`) now
+carries `child_count`: how many work items name it their parent, of any
+status (a detached child no longer counts; one query per page). AIHub
+stores no work-item kind — a work item with children is an epic
+(`docs/design/polyforge-vnext/v2-converge.md` §12, ruling 1) — so a list
+such as the workstation's work-item page can show the type of each row
+without reading every row's children. `pf queue --summary` without
+`--project` keeps the key in its merged document; the full list and
+`pf file show` are unchanged.
+
+No SQL and no configuration change. Upgrade order: the AIHub server first,
+then `pf` and the workstation. Against an AIHub that predates it a summary
+row has no `child_count`; a reader then sees no children (the workstation
+types a bundle-less parent as 登记 instead of epic) and nothing fails. An
+older `pf` ignores the key. A rollback to the previous AIHub needs
+nothing: the key goes away.
+
+## v0.3.0, workflow steps resolve their tier through the Host catalog (polyforge#286)
+
+The Host `cli.toml`'s `[step_tiers]` catalog (`pf config set
+step_tiers.<tier> … --host`, or the Settings page that edits it) is now a
+level of every step's model chain, not only the expansion of a per-ticket
+`pf override --tier`: configured once on the machine, it serves every
+workspace that configures no list of its own. Earlier entries win:
+
+- a step naming `model_tier: T` — the work item's `pf override --models`,
+  then its `pf override --tier`, then `pf submit --models`, then the
+  workspace yaml's `steps.<project>.<step-id>.models`, then its
+  `tiers.<project>.T.models`, then **the catalog's `T` row**, then the
+  lane's `defaults.tiers.T` (a placeholder-only list is undeclared), then
+  the chain below from the project default on;
+- a step naming no tier — the same per-ticket layers, then
+  `steps.<project>.<step-id>.models`, then the lane step's own
+  `model_candidates`, then the workspace yaml's
+  `steps.<project>.default.models`, then **the catalog's `default` row**,
+  then the lane's `defaults.model_candidates`.
+
+The daemon composes every dispatch from its live catalog snapshot: a
+`pf config set step_tiers.…` (or a hand edit and `pf config reload`)
+governs the next dispatch of every running work item, no restart.
+Admission is unchanged — a pi candidate still needs the Cell's
+`step-agent/models.json` (`DAEMON-400`); the catalog admits nothing.
+`pf workflows --cwd <dir>` shows each step's chain through the catalog
+(`from`: `step_tiers.<tier>`; a Host file that does not load is its
+`reason`), `pf doctor`'s `workspace yaml` row resolves through it before
+it warns about a placeholder (its rewrite now names
+`step_tiers.default`), and its `step tiers catalog` row no longer lists
+`default` as a tier no lane declares. The task lane (`pf task`, `pf msg
+analyze` / `prompt`, the pre-submit analysis) takes the same default
+tail: `steps.<project>.task.models`, else
+`steps.<project>.default.models`, else the catalog's `default` row; its
+refusal (`DAEMON-400`) names all three.
+
+What changes on an existing machine: a step the workspace yaml leaves
+without a list of its own now runs on the catalog's row where it ran on
+the lane's list before. With the shipped lanes that list was a
+placeholder no gateway serves, so such a step starts to run on a real
+model; a task spawn that was refused for want of a task list and a
+project default now runs on the catalog's `default` row (each of its
+candidates must still report token usage); a user lane whose own `defaults.tiers` or
+`defaults.model_candidates` name real models is outranked by a catalog
+row of the same tier (or `default`). Check with `pf workflows --cwd
+<workspace>`; to keep the lane's list, name it in the workspace yaml
+(`tiers.<project>.<tier>.models` or `steps.<project>.default.models`) or
+unset the catalog row.
+
+No SQL, no configuration key, no AIHub change. Upgrade `pf` as usual. A
+rollback needs nothing: an older `pf` expands the catalog only for
+`pf override --tier`, so steps return to the yaml and lane lists and a
+task spawn without a yaml list is refused again.
+
+## v0.3.0, `pf first-boot` records the AIHub store's schema set (polyforge#286)
+
+`pf first-boot`'s identity stage reaches `pf aihub init` in process, and
+now records `<data-dir>/schema.json` (0600) like the subcommand does: on
+the new store the first boot creates, every schema version the binary
+embeds from `v0.3.0` on. The opt-out that kept the dist workstation's
+first boot from recording is deleted together with the retired dist
+workstation; `pf aihub init` itself behaves as before.
+
+What changes on an existing machine: nothing. A store a first boot
+already initialized is never initialized again (the first boot's done
+phase), so it keeps having no `schema.json` and its server starts as
+before. Only a first boot of a binary from this release on records one;
+the server then applies its start gate to that store
+(`aihub-schema-pending` until `pf aihub migrate` applied a newer
+binary's versions).
+
+No SQL, no configuration change. Upgrade `pf` as usual. A rollback needs
+nothing: an older pf ignores `schema.json`.
+
+## v0.3.0, the single-container workstation image is retired (polyforge#286)
+
+The v0.2 workstation image (`ghcr.io/silgrid/polyforge-workstation`,
+polyforge#84/#86) is retired by owner ruling. Its source tree,
+`dist/workstation/` (Containerfile, compose file, seccomp profile,
+entrypoint, seed assembly and the `smoke.sh` acceptance driver), is
+removed from the repository, and `.polyforge/release.sh` no longer builds
+or publishes it:
+
+- a release carries five payload assets — the three `pf` binaries,
+  `aihub-image.digest` and the Pi Web tarball — plus `SHA256SUMS` and
+  `release-manifest.json`; `workstation-image.digest` is gone, and
+  `release.sh --verify` checks exactly that set;
+- the release no longer needs docker buildx or an arm64 builder (its
+  preflight drops that check), the notes carry no "Workstation image"
+  section, and `RELEASE_WORKSTATION_IMAGE` is no longer read (a suffixed
+  line no longer has to set it).
+
+What changes on an existing machine: nothing. A machine running a
+published v0.2.x image keeps running from it, its host-side files still
+export from that image, and [the workstation page](workstation.md) keeps
+describing it. Do not move such a machine to the package's tags from
+v0.3.0 on: they are a different product. `pf first-boot`, `pf supervise`
+and `pf components` stay in `pf`.
+
+No SQL, no configuration change, no AIHub change. Upgrade `pf` as usual;
+a rollback needs nothing on a machine.
+
+## v0.3.0, `pf aihub restore` never leaves the data dir open to a new empty store (polyforge#286)
+
+`pf aihub restore` renames the data dir `D` aside and then `D.restore`
+into its place; between the two renames `D` did not exist, and a server
+or `pf aihub init` started on `D` in that moment (a `pf supervise
+--with-aihub` relaunching a crash-looping hub, a hand-started `pf aihub`,
+or any start after a restore was killed between the renames) created a
+new empty store there — the restore's last rename then failed and the
+host served an empty AIHub. Now:
+
+- the two renames run under a swap lock (an exclusive `flock` on `D`'s
+  parent directory, held for those few syscalls only), which every
+  opener of the store also takes while it finds or creates `D`: an
+  opener that comes during a restore waits, then finds the restored
+  store locked;
+- an opener that finds `D` gone with `D.restore` present (a restore
+  killed between the renames) is refused `aihub-restore-interrupted` and
+  creates nothing; the same `pf aihub restore` command finishes the
+  restore.
+
+What changes on an existing machine: nothing, unless a restore was
+interrupted between its renames — the store is then refused instead of
+being replaced by an empty one. No SQL, no configuration change. Upgrade
+`pf` as usual; a rollback needs nothing (an older pf takes no swap lock).
+
+## v0.3.0, `pf first-boot` removed (polyforge#286)
+
+`pf first-boot` — the one-time initialization the retired single-container
+workstation image's entrypoint ran before `pf supervise` — is no longer a
+`pf` verb (owner ruling, 2026-12-02). Nothing in v0.3.0 calls it: the image
+it served left the repository with `dist/workstation`, and a published
+v0.2.x image runs its first boot with its own base pf
+(`/usr/local/libexec/polyforge/pf`), never the components volume's. This
+supersedes the closing line of the image-retirement section above:
+`pf supervise` and `pf components` stay in `pf`, `pf first-boot` does not.
+
+- `pf first-boot` and `pf help first-boot` answer as an unknown verb; its
+  section in [the command reference](reference/commands.md) and the
+  `first-boot` skill verb page are gone;
+- `pf aihub init` is unchanged (its flags, defaults, the identity
+  transaction, the `schema.json` record and the restore swap lock); it is
+  now the only entry to the local initialization.
+
+What changes on an existing machine: nothing. A machine running a published
+v0.2.x image keeps booting with that image's own pf; a host never ran the
+verb. No SQL, no configuration change, no AIHub change. Upgrade `pf` as
+usual; a rollback needs nothing.

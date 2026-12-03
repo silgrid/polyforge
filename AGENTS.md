@@ -30,9 +30,15 @@ below as a blocking finding.
 - **doctor and workspace layout.** `pf doctor`'s checks and the `pf init` /
   workspace conventions stay; a simplification changes only their
   implementation.
-- **Release and deploy.** The aihub server (`pf aihub`) ships before
+- **Release and deploy.** The shared aihub server (`pf aihub`) ships before
   `tools/install.sh`; `.polyforge/release.sh` and `.polyforge/deploy.sh`
-  are the only entry points.
+  are its only entry points. A host's built-in AIHub is never deployed:
+  it ships as the `pf` inside the host Bundle and changes only through the
+  Bundle runtime's transaction (snapshot → `pf aihub migrate` → start →
+  commit, or restore), which keeps server-before-client by migrating and
+  starting the hub before the same release's daemon. A
+  `deploy/sql/<version>` directory is written once and must pass both
+  executors, deploy.sh's and `pf aihub migrate`.
 - **Coupled obligations.** A plan names, for every file it writes, the
   documents, tables and projection rules that must change with it (or an
   explicit none with a reason). A new file has no incoming references, so a

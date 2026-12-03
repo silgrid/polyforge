@@ -110,8 +110,9 @@ const (
 	// set does not carry (WFC-123).
 	docChLanes = "workflow lanes"
 	// docChStepTiers is the [step_tiers] catalog row (polyforge#143,
-	// 85b): the user-written candidates against the machine-level
-	// recommendation list — warn at most, skip on an empty catalog.
+	// 85b): the user-written candidates against the machine-level tier
+	// layer every step resolves through (polyforge#286) — warn at most,
+	// skip on an empty catalog.
 	docChStepTiers = "step tiers catalog"
 )
 
@@ -308,7 +309,7 @@ var doctorChecks = []doctorCheckSpec{
 	}},
 	{docChCommandPath, scopeCell, needConfig, commandPathCheck},
 	{docChYaml, scopeCell, needMapping, func(r *doctorRun) (string, string) {
-		st, detail, steps := workspaceYamlCheck(r.cfg.Mapping, r.yamlKeyDirs(), r.status.WorkflowsDir, r.sockOK)
+		st, detail, steps := workspaceYamlCheck(r.cfg.Mapping, r.yamlKeyDirs(), r.cfg.StepTiers, r.status.WorkflowsDir, r.sockOK)
 		r.claudeSteps = steps
 		return st, detail
 	}},
@@ -830,8 +831,9 @@ func daemonStatusProfile(sock string, timeout time.Duration, harnesses bool, pro
 // directory governs nothing and is a warn too (dirs: dirProjects —
 // polyforge#291 D2, the claim no longer refuses it; a directory dirs
 // does not carry is not judged here). It also answers every step with a `claude:` candidate (the
-// "harness claude" check's subject).
-func workspaceYamlCheck(m *mapping.Plan, dirs map[string][]string, workflowsDir string, daemonUp bool) (string, string, []workspace.StepResolution) {
+// "harness claude" check's subject). Every step resolves through the
+// dispatch's chain, the Host [step_tiers] catalog (catalog) included.
+func workspaceYamlCheck(m *mapping.Plan, dirs map[string][]string, catalog map[string][]string, workflowsDir string, daemonUp bool) (string, string, []workspace.StepResolution) {
 	var fails []string
 	var claudeSteps []workspace.StepResolution
 	_, bad, _ := workspace.Bundles(workflow.LaneSet{Builtin: workflowsDir}, "")
@@ -889,7 +891,7 @@ func workspaceYamlCheck(m *mapping.Plan, dirs map[string][]string, workflowsDir 
 		bundleNames := slices.Sorted(maps.Keys(bundles))
 		for _, project := range m.ProjectsOf(ws) {
 			for _, name := range bundleNames {
-				for _, r := range workspace.ResolveSteps(name, bundles[name], cfg, project, nil) {
+				for _, r := range workspace.ResolveSteps(name, bundles[name], cfg, project, nil, catalog) {
 					hs, herr := r.Harnesses()
 					if herr != nil {
 						fails = append(fails, herr.Error())
@@ -938,7 +940,7 @@ func workspaceYamlCheck(m *mapping.Plan, dirs map[string][]string, workflowsDir 
 		if staleNote != "" {
 			staleNote += "; "
 		}
-		staleNote += fmt.Sprintf("%d step(s) would run on a placeholder model no gateway serves (the first resolved candidate is `%s…`): %s — set steps.<project>.default.models (or the step's key) in the workspace yaml",
+		staleNote += fmt.Sprintf("%d step(s) would run on a placeholder model no gateway serves (the first resolved candidate is `%s…`): %s — set the Host catalog's step_tiers.default (or the step's tier) with `pf config set step_tiers.<tier> '[\"…\"]' --host`, or steps.<project>.default.models (or the step's key) in the workspace yaml",
 			len(placeholders), workspace.PlaceholderPrefix, strings.Join(capRows(placeholders), ", "))
 	}
 	switch {

@@ -104,10 +104,11 @@ func w241Section(t *testing.T, raw, kw string) string {
 
 // TestW241GuideExistsForNewMember: docs/user-guide.md exists, in
 // English, written for a team member on an already-running aihub —
-// starting where that reader starts, at the workstation image mainline
-// (docs/getting-started.md) for a new machine, with the host one-liner
+// starting where that reader starts, at the Mac app mainline
+// (docs/getting-started.md; the workstation image until polyforge#293
+// retired it from the mainline) for a newcomer, with the host one-liner
 // kept but labelled as the path for a machine joining an existing team
-// (polyforge#166 Q6: the image entry starts the guide, not the install
+// (polyforge#166 Q6: the newcomer entry starts the guide, not the install
 // one-liner).
 func TestW241GuideExistsForNewMember(t *testing.T) {
 	body := w241ReadGuide(t)
@@ -122,7 +123,7 @@ func TestW241GuideExistsForNewMember(t *testing.T) {
 		t.Fatalf("the guide is English-only (the spec's non-goal: no Chinese or bilingual guide); %d of %d runes are non-ASCII", nonASCII, total)
 	}
 	// the reader's start is the opening paragraph, before the first '## '
-	// heading: it names the workstation image and links the mainline.
+	// heading: it names the Mac app and links the mainline.
 	var opening []string
 	for _, line := range strings.Split(body, "\n") {
 		if strings.HasPrefix(line, "## ") {
@@ -132,15 +133,15 @@ func TestW241GuideExistsForNewMember(t *testing.T) {
 	}
 	open := strings.Join(opening, "\n")
 	if !strings.Contains(open, "getting-started.md") {
-		t.Fatalf("the guide starts at the workstation image mainline — its opening paragraph must link docs/getting-started.md; it never does:\n%s", open)
+		t.Fatalf("the guide starts at the Mac app mainline — its opening paragraph must link docs/getting-started.md; it never does:\n%s", open)
 	}
-	if !regexp.MustCompile(`(?i)\bimage\b`).MatchString(open) {
-		t.Fatalf("the guide's opening names the workstation image as the entry — it never says image:\n%s", open)
+	if !regexp.MustCompile(`(?i)\bmac\s+app\b`).MatchString(open) {
+		t.Fatalf("the guide's opening names the Mac app as the newcomer's entry — it never says Mac app:\n%s", open)
 	}
 	// the host install one-liner stays in the guide, but not at its start
 	// (polyforge#166 Q6): the opening carries no install command.
 	if regexp.MustCompile(`tools/install\.sh|curl\s+-`).MatchString(open) {
-		t.Fatalf("the guide's opening must not be the host install one-liner (polyforge#166 Q6: the image entry starts the guide); the one-liner stays under the host installation section:\n%s", open)
+		t.Fatalf("the guide's opening must not be the host install one-liner (polyforge#166 Q6: the newcomer entry starts the guide); the one-liner stays under the host installation section:\n%s", open)
 	}
 }
 

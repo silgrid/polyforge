@@ -1156,7 +1156,9 @@ var cmdQueue = &Command{
 			// paging ignores ?after= and answers the first page again — so
 			// it is refused, never shown as the page after the cursor. A
 			// check on the answer's shape, not a version branch: there is
-			// no fallback path, and it stays while the contract does.
+			// no fallback path, and it stays while the contract does. The
+			// host service matches the `queue --after:` prefix
+			// (v0.3.0/workstation/service/work-items.ts): keep it.
 			if json.Unmarshal(raw, &page) != nil || page.NextCursor == nil {
 				return fmt.Errorf("queue --after: this AIHub does not page the work-item list (its answer " +
 					"carries no next_cursor: it predates paging) — upgrade the AIHub, or list without --after")
@@ -1280,9 +1282,13 @@ func queueDoc(items []WIView, missing []laneMissing, summary bool) any {
 // The CORE-404 rewrite is version-mismatch transition code (AGENTS.md,
 // No backward-compatibility code): the route always exists from v0.3.0 on
 // and answers no CORE-404 of its own, so delete the rewrite — and its
-// sentence in commands.md and verbs/queue.md — once v0.3.0 is tagged and
-// the PUBLIC AIHub runs v0.3.0 or later; the plain CORE-404 then passes
-// through.
+// sentence in commands.md and verbs/queue.md, and the host service's
+// branch matching it (v0.3.0/workstation/service/work-items.ts, the
+// `queue --summary:` CORE-404 case of its pf error text) — once v0.3.0 is
+// tagged and the PUBLIC AIHub runs v0.3.0 or later; the plain CORE-404
+// then passes through. Until then the host service matches the error
+// prefixes `queue --summary:` (here) and `queue --after:` (the verb's
+// next_cursor check): rewording either message keeps its prefix.
 func queueSummaries(ctx *Context, filter aihubclient.WorkItemFilter) (json.RawMessage, error) {
 	raw, err := ctx.aihub().ListWorkItemSummariesRaw(filter)
 	var ae *api.Error

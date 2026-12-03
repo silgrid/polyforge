@@ -625,8 +625,9 @@ func (r *Runtime) ManualModels(wi string) []string {
 
 // StepTiersCatalog answers the Host's live [step_tiers] catalog
 // (polyforge#81), nil when no catalog is configured: the dispatch-time
-// composition expands an overlay tier through it, and the override
-// route validates a written tier name against it.
+// composition expands an overlay tier through it and takes its rows as
+// levels of every step's chain (polyforge#286), and the override route
+// validates a written tier name against it.
 func (r *Runtime) StepTiersCatalog() map[string][]string {
 	if r.cfg.StepTiers == nil {
 		return nil

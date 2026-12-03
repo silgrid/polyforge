@@ -97,8 +97,8 @@ at once, each with its code, file, line and YAML path.
 
 | Key | Rule |
 |---|---|
-| `model_candidates` | a list of `<harness>:<model>[:<effort>]` candidates (`WFC-198`) |
-| `tiers` | `{<tier>: [<candidates>]}`: the lane's tier→model table a step's `model_tier` names (`WFC-198`). The workspace yaml's `tiers.<project>.<tier>.models` outranks it and a step's own yaml key outranks both ([config.md](config.md), "Tiers") |
+| `model_candidates` | a list of `<harness>:<model>[:<effort>]` candidates (`WFC-198`): the chain's last level — the workspace yaml's `steps.<project>.default.models` and then the Host `[step_tiers]` catalog's `default` row outrank it (polyforge#286; [config.md](config.md), "`steps:`") |
+| `tiers` | `{<tier>: [<candidates>]}`: the lane's tier→model table a step's `model_tier` names (`WFC-198`). The Host `[step_tiers]` catalog's row of the same tier outranks it (polyforge#286), the workspace yaml's `tiers.<project>.<tier>.models` outranks both and a step's own yaml key outranks all three ([config.md](config.md), "Tiers") |
 
 ### Step keys
 
@@ -941,7 +941,11 @@ carry a catalog tier name (`pf override <id> --step <s> --tier <name>`),
 not the expanded chain: the daemon composes it at every dispatch through
 the Host `[step_tiers]` catalog to that tier's whole ordered candidate
 list — below an explicit overlay `--models` chain and above `pf submit
---models` and every yaml/bundle level. A tier the catalog does not
+--models` and every yaml/catalog/bundle level. Without an overlay the
+same catalog is a level of every step's chain (polyforge#286): a step's
+`model_tier` row below the workspace yaml's tier list, the `default` row
+below the yaml project default ([config.md](config.md), "`steps:`"),
+read from the daemon's live snapshot at every dispatch. A tier the catalog does not
 declare (or declares empty) falls to the next layer and records one
 composition-scoped `step_tier_fallback` event (the affected steps, the
 tier, `missing`/`empty` and the layer that now governs — never a claim

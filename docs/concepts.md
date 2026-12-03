@@ -228,6 +228,19 @@ task agent is routed by the Host's own record of which Cell runs it. The
 Cell registry is `GET /profiles`; the key partition is
 [config: Host and Cells](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml).
 
+**A built-in AIHub (upcoming host use, polyforge#286).** A Polyforge host
+is to run its own AIHub inside the host image as its default Cell
+(`http://localhost:8420`, reachable only inside the host), beside any
+external AIHub its named Cells reach. The pf binary already carries the
+pieces: `pf aihub init` creates the store's owner with the identity the
+host passes and records the store's schema set (`schema.json`),
+`pf aihub migrate` applies the schema migrations the binary embeds,
+`pf aihub snapshot` and `pf aihub restore` keep a copy to fall back to
+around an upgrade, and the server refuses to start on a store whose
+recorded set differs from its own. Nothing starts it yet; a deployed
+AIHub is unchanged
+([commands: `pf aihub migrate`](reference/commands.md#pf-aihub-migrate--the-embedded-schema-migrations)).
+
 ### Repo mapping
 
 The plan that decides where a claimed work item's capsule lives: the
@@ -637,7 +650,10 @@ are resolved then, while they are its own, never in a later batch. Every
 step of the lane is an agent step: `sync`,
 `verification`, `publish` and `merge` are mechanical steps on the lane's
 `cheap` tier (a lane-declared tier, distinct from the per-ticket
-capability tier below), each following a shared skill
+capability tier below; its models are the workspace yaml's step or
+`cheap` list, else the Host `[step_tiers]` catalog's `cheap` row —
+configured once per machine, polyforge#286 — else the project default:
+the lane's own `cheap` list is a placeholder), each following a shared skill
 (`workflows/_shared/skills/<name>.md`, rendered into its prompt) that runs
 one pre-written command verbatim — `sync.py`, `verify.py`, `merge.py` — and
 routes on the exit code the command's result file carries; each first

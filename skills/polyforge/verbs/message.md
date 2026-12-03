@@ -91,7 +91,8 @@ pf msg contacts
 - `analyze <id>`: one blocking call. The daemon spawns **one task** in the
   task lane (`verbs/task.md`) — in the message's work-item project, else the
   first mapped project — with models from `steps.<project>.task.models`
-  (else `steps.<project>.default.models`), the read/search-only tool profile,
+  (else `steps.<project>.default.models`, else the Host `[step_tiers]`
+  catalog's `default` row), the read/search-only tool profile,
   a fixed 5-minute / 100000 fresh-token budget (no flag or config key changes
   it) and the caller as the task's reporter; it waits until that task ends and
   answers one structured result: `type` (one of `requirement`, `bug`,
@@ -201,7 +202,7 @@ conversation you belong to).
 | `CORE-400` | `ack --seq` that is `0`/negative or past the conversation's newest message | Acknowledge a sequence the conversation actually has; without `--seq` the CLI uses the newest one. Nothing was written. |
 | `CORE-404` | `--to` or a `--member` names no existing human user, or an unknown message / conversation id (`ack`, `members` and `group` included) | Check the user id (a work item, machine or broadcast is not an address), the message id or the conversation id. |
 | `DAEMON-409` | `analyze` / `prompt` while the task lane's Host bound (`max_concurrent_tasks`) is full (N tasks already running, the limit is N; nothing is queued, no task was created) | The machine is busy — retry once a running task ends (`pf task list`). |
-| `DAEMON-400` | `analyze` / `prompt` for a project with no task model chain (neither `steps.<project>.task.models` nor `steps.<project>.default.models`) — no task was created | Configure `steps.<project>.task.models` in the workspace yaml, then retry. |
+| `DAEMON-400` | `analyze` / `prompt` for a project with no task model chain (neither `steps.<project>.task.models` nor `steps.<project>.default.models`, and no Host `step_tiers.default` row) — no task was created | Configure `steps.<project>.task.models` in the workspace yaml (or the machine-wide `step_tiers.default` with `pf config set … --host`), then retry. |
 | `DAEMON-412` | `analyze` / `prompt` of a message whose project is not mapped on this daemon (or no project is mapped at all) — no task was created | Map the project in `cli.toml` (`pf doctor` checks the mapping). |
 | `DAEMON-500` | the analysis task ended `failed`, `capped` (its 5-minute / 100000-token budget ran out) or `interrupted` without a usable report; the detail names the state and the task id | Read it with `pf task show <task_id>`; retry once — a retry starts a new task. |
 | `DAEMON-500` | the prompt task ended `failed`, `capped` or `interrupted`, or completed with a blank report; the detail names the state and the task id and carries no prompt text | Read it with `pf task show <task_id>`; retry once — a retry starts a new task. |

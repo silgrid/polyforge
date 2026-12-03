@@ -1,13 +1,15 @@
 package workspace
 
 // compose.go: the model-candidate precedence chain as a PURE function
-// over the bundle's workflow.yaml, the parsed workspace yaml and the claimed
-// project — no I/O, no state, fully table-testable. The runtime computes
+// over the bundle's workflow.yaml, the parsed workspace yaml, the claimed
+// project and the Host [step_tiers] catalog the caller passes — no I/O,
+// no state, fully table-testable. The runtime computes
 // it at EVERY dispatch (polyforge#33: the driver's compose closure re-reads
-// the yaml and bundle each time), so an edit governs the next dispatch;
+// the yaml and bundle each time and passes the daemon's live catalog
+// snapshot), so an edit governs the next dispatch;
 // nothing is snapshotted at claim or persisted in the daemon's record.
 //
-// The chain, outermost first (eight levels; the outermost is the work
+// The chain, outermost first (ten levels; the outermost is the work
 // item's step-overlay record, polyforge#25 — see
 // ComposeCandidatesWithTier, which the dispatch composition calls):
 //
@@ -16,8 +18,10 @@ package workspace
 //	catalog (polyforge#81) >
 //	manual `pf submit --models` > yaml steps.<project>.<step-id>.models >
 //	yaml tiers.<project>.<tier>.models (a step naming model_tier <tier>) >
+//	the Host catalog's row of that tier ([step_tiers].<tier>) >
 //	bundle step-level model_candidates, or the bundle's defaults.tiers list
 //	of the step's model_tier > yaml steps.<project>.default.models >
+//	the Host catalog's `default` row ([step_tiers].default) >
 //	bundle defaults.model_candidates
 //
 // A step's own list outranks the project yaml `default` (polyforge#164,
@@ -25,7 +29,11 @@ package workspace
 // no choice of their own, so a bundle step that pins its model (e.g. an
 // Opus-first root-cause, a flash-first verification) keeps it. A yaml
 // step-id list still overrides the step — it is the project's explicit
-// per-step decision.
+// per-step decision. The Host catalog (polyforge#286) sits right below
+// the workspace's own list at both of its places: configured once on
+// the machine, it serves every workspace that names no list of its own,
+// and a workspace list still outranks it. Its rows are read live — the
+// daemon passes its hot-reloaded snapshot at every dispatch.
 //
 // The manual list is the per-work-item level: when present it is the
 // candidate chain of EVERY step of that work item.
@@ -51,36 +59,54 @@ import (
 
 // TaskModels answers the one-shot task lane's effective candidate list
 // of project: the bundle-less `steps.<project>.task.models`
-// list when declared, else `steps.<project>.default.models`. It is PURE
-// over the parsed workspace yaml and is read live by the daemon at every
-// spawn (the runtime accessor, runtime.TaskModels — no snapshot).
+// list when declared, else the default chain's shared tail
+// (projectDefault: `steps.<project>.default.models`, else the Host
+// [step_tiers] catalog's `default` row, polyforge#286 — the same place a
+// workflow step's default chain takes it, with no lane below). It is
+// PURE over the parsed workspace yaml and the catalog the caller passes
+// (nil = none); the daemon reads both live at every spawn (the runtime
+// accessor, runtime.TaskModels — no snapshot).
 //
 // list is non-nil exactly when a level governs (a declared-but-empty
 // list answers empty, non-nil — present-empty governs and dispatches
-// nothing); from names the level it came from ("" when neither is
-// declared). The named refusal for the neither case is
+// nothing); from names the level it came from ("" when none is
+// declared). The named refusal for the none case is
 // MissingTaskModelsError.
-func TaskModels(cfg *Config, project string) (list []string, from string) {
-	if cfg == nil {
-		return nil, ""
+func TaskModels(cfg *Config, project string, catalog map[string][]string) (list []string, from string) {
+	var pm map[string][]string
+	if cfg != nil {
+		pm = cfg.Models[project]
 	}
-	pm := cfg.Models[project]
 	if l, ok := pm[TaskKey]; ok {
 		return l, fmt.Sprintf("steps.%s.%s.models", project, TaskKey)
 	}
+	return projectDefault(pm, catalog, project)
+}
+
+// MissingTaskModelsError names every configuration key a task spawn of
+// project needs one of: the task list is absent, and so are the project
+// default and the Host catalog's `default` row. There is no hardcoded
+// model — the refusal is the whole answer.
+func MissingTaskModelsError(project string) error {
+	return fmt.Errorf("task model candidates for project %q are not configured: set steps.%s.%s.models or fall back to steps.%s.%s.models or the Host catalog's %s (`pf config set %s '[\"<harness>:<model>\"]' --host`; there is no default model)",
+		project, project, TaskKey, project, DefaultKey, catalogSource(DefaultTierName), catalogSource(DefaultTierName))
+}
+
+// projectDefault is the default chain's shared tail (polyforge#286), the
+// one place both the workflow steps' chain (composeStepFrom, above the
+// lane's defaults.model_candidates) and the task lane (TaskModels) read
+// it: the workspace yaml's `steps.<project>.default.models` — a
+// declared-but-empty list governs —, else the Host [step_tiers]
+// catalog's `default` row (never empty: the config parser refuses one),
+// else nothing (list nil, from "").
+func projectDefault(pm, catalog map[string][]string, project string) (list []string, from string) {
 	if l, ok := pm[DefaultKey]; ok {
 		return l, fmt.Sprintf("steps.%s.%s.models", project, DefaultKey)
 	}
+	if l := catalog[DefaultTierName]; len(l) > 0 {
+		return append([]string(nil), l...), catalogSource(DefaultTierName)
+	}
 	return nil, ""
-}
-
-// MissingTaskModelsError names both configuration keys a task spawn of
-// project needs one of: the task list is absent and so is the project
-// default. There is no hardcoded model — the refusal is the whole
-// answer.
-func MissingTaskModelsError(project string) error {
-	return fmt.Errorf("task model candidates for project %q are not configured: set steps.%s.%s.models or fall back to steps.%s.%s.models (there is no default model)",
-		project, project, TaskKey, project, DefaultKey)
 }
 
 // DefaultSummarizeLanguage is the summarize lane's narration language
@@ -127,7 +153,9 @@ func (s *SummarizeSettings) Lane() (models []string, language string, intervalSe
 }
 
 // ComposeCandidates answers the per-step effective candidate lists of
-// one claim of project, keyed by step id. An entry exists for every step
+// one claim of project, keyed by step id, with no per-ticket overlay and
+// no Host catalog (ComposeCandidatesWithTier is the dispatch's
+// composition). An entry exists for every step
 // whose composed list is non-nil (including present-empty lists); a step
 // absent from the map (or a nil map) means no list applies anywhere. fm
 // may be nil (no bundle workflow.yaml — no steps to key on); cfg may be
@@ -138,10 +166,11 @@ func ComposeCandidates(fm *workflow.Lane, cfg *Config, project string, manual []
 	return out
 }
 
-// DefaultTierName is the catalog's conventional mainline tier. In the
-// per-ticket overlay it means "unset" (polyforge#81 Q7 B): the step
-// composes from the yaml and lane layers below and the catalog's
-// `default` candidates are never expanded.
+// DefaultTierName is the catalog's conventional mainline tier: the
+// catalog row a step without a tier of its own, and the task lane, fall
+// to when the workspace yaml names no list for it (projectDefault). In the
+// per-ticket overlay it means "unset" (polyforge#81 Q7 B): the overlay
+// expands nothing and the step composes from its usual chain below.
 const DefaultTierName = "default"
 
 // TierFallback names one step whose overlay tier did not expand at
@@ -180,10 +209,11 @@ func overlayTier(e *capsule.StepOverride, catalog map[string][]string) (list []s
 // Host [step_tiers] catalog (polyforge#81): an overlay tier the catalog
 // declares and fills expands into that tier's candidates as the step's
 // whole effective list — below an explicit overlay Models chain and above
-// the manual `pf submit --models` list and every yaml/bundle level. The
-// name `default` means "unset" and expands nothing; a tier the catalog
+// the manual `pf submit --models` list and every yaml/catalog/bundle
+// level. The name `default` means "unset" and expands nothing; a tier the catalog
 // does not declare (or declares empty) falls through to the next layer
-// and is answered as a TierFallback, one per affected step.
+// and is answered as a TierFallback, one per affected step. Below the
+// overlay the same catalog is a level of the chain too (composeStepFrom).
 func ComposeCandidatesWithTier(fm *workflow.Lane, cfg *Config, project string, manual []string, ov capsule.StepOverrides, catalog map[string][]string) (map[string][]string, []TierFallback) {
 	if fm == nil || len(fm.Steps) == 0 {
 		return nil, nil
@@ -201,14 +231,14 @@ func ComposeCandidatesWithTier(fm *workflow.Lane, cfg *Config, project string, m
 			out[s.ID] = list
 			continue
 		} else if fallback != "" {
-			list, from := composeBelow(fm, pm, pt, s, project, manual)
+			list, from := composeBelow(fm, pm, pt, catalog, s, project, manual)
 			if list != nil {
 				out[s.ID] = list
 			}
 			fallbacks = append(fallbacks, TierFallback{Step: s.ID, Tier: e.Tier, Reason: fallback, NextSource: from, Scope: "composition"})
 			continue
 		}
-		if list, _ := composeBelow(fm, pm, pt, s, project, manual); list != nil {
+		if list, _ := composeBelow(fm, pm, pt, catalog, s, project, manual); list != nil {
 			out[s.ID] = list
 		}
 	}
@@ -251,24 +281,24 @@ func StepModelSourcesWithTier(fm *workflow.Lane, cfg *Config, project string, ma
 			out[s.ID] = TieredModelSource{Models: list, Source: "step override tier " + e.Tier, FromOverlay: true, TierGoverns: true}
 			continue
 		} else if fallback != "" {
-			list, from := composeBelow(fm, pm, pt, s, project, manual)
+			list, from := composeBelow(fm, pm, pt, catalog, s, project, manual)
 			out[s.ID] = TieredModelSource{Models: list, Source: from, TierFallback: fallback}
 			continue
 		}
-		list, from := composeBelow(fm, pm, pt, s, project, manual)
+		list, from := composeBelow(fm, pm, pt, catalog, s, project, manual)
 		out[s.ID] = TieredModelSource{Models: list, Source: from}
 	}
 	return out
 }
 
 // composeBelow composes one step from the layers below the overlay: the
-// manual `--models` list first, then the yaml/bundle levels
+// manual `--models` list first, then the yaml/catalog/bundle levels
 // (composeStepFrom), naming the level.
-func composeBelow(fm *workflow.Lane, pm, pt map[string][]string, s workflow.Step, project string, manual []string) ([]string, string) {
+func composeBelow(fm *workflow.Lane, pm, pt, catalog map[string][]string, s workflow.Step, project string, manual []string) ([]string, string) {
 	if len(manual) > 0 {
 		return append([]string(nil), manual...), "pf submit --models"
 	}
-	return composeStepFrom(fm, pm, pt, s, project, "")
+	return composeStepFrom(fm, pm, pt, catalog, s, project, "")
 }
 
 // ComposeStepParams answers, per step of lane that declares params, the
@@ -361,30 +391,32 @@ func projectLists(cfg *Config, project string) (pm, pt map[string][]string) {
 	return cfg.Models[project], cfg.Tiers[project]
 }
 
-// composeStep resolves one step's effective list through the chain; pm
-// is the claimed project's yaml step entries and pt its yaml tier lists
-// (nil when it has none).
-func composeStep(fm *workflow.Lane, pm, pt map[string][]string, s workflow.Step) []string {
-	list, _ := composeStepFrom(fm, pm, pt, s, "", "")
-	return list
-}
-
-// composeStepFrom is composeStep that also names the level the list came
-// from ("" when none applies); project/bundle only label the source. A
-// step naming a `model_tier` takes, below its own yaml key, the project's
-// yaml list of that tier (tiers.<project>.<tier>.models: the workspace's
-// tier→model table), then the lane's own (`defaults.tiers`); the yaml
-// project default ranks below both. The bundle step level is the step's
-// own `model_candidates`, or that lane tier list. A bundle list that is
-// placeholders only (every candidate `<harness>:example-…`)
-// is undeclared: a shipped placeholder never outranks the project default.
-func composeStepFrom(fm *workflow.Lane, pm, pt map[string][]string, s workflow.Step, project, bundle string) ([]string, string) {
+// composeStepFrom is the one resolver of a step below the per-ticket
+// overlay and the manual list, naming the level the list came from (""
+// when none applies); project/bundle only label the source; pm is the
+// claimed project's yaml step entries, pt its yaml tier lists (nil when
+// it has none) and catalog the Host [step_tiers] catalog (nil = none).
+// A step naming a `model_tier` takes, below its own yaml key, the
+// project's yaml list of that tier (tiers.<project>.<tier>.models: the
+// workspace's tier→model table), then the Host catalog's row of that
+// tier, then the lane's own (`defaults.tiers`); the yaml project default
+// ranks below them all, and the catalog's `default` row below it, above
+// the lane's `defaults.model_candidates` (polyforge#286). The bundle step
+// level is the step's own `model_candidates`, or that lane tier list. A
+// bundle list that is placeholders only (every candidate
+// `<harness>:example-…`) is undeclared: a shipped placeholder never
+// outranks the project default. A catalog row is never empty (the
+// config parser refuses one); an empty one would govern nothing.
+func composeStepFrom(fm *workflow.Lane, pm, pt, catalog map[string][]string, s workflow.Step, project, bundle string) ([]string, string) {
 	if list, ok := pm[s.ID]; ok {
 		return list, fmt.Sprintf("steps.%s.%s.models", project, s.ID)
 	}
 	if s.ModelTier != "" {
 		if list, ok := pt[s.ModelTier]; ok {
 			return list, fmt.Sprintf("%s.%s.%s.models", TiersKey, project, s.ModelTier)
+		}
+		if list := catalog[s.ModelTier]; len(list) > 0 {
+			return append([]string(nil), list...), catalogSource(s.ModelTier)
 		}
 	}
 	if list := fm.TierCandidates(&s); list != nil && !placeholdersOnly(list) {
@@ -393,13 +425,19 @@ func composeStepFrom(fm *workflow.Lane, pm, pt map[string][]string, s workflow.S
 	if s.ModelCandidates != nil && !placeholdersOnly(s.ModelCandidates) {
 		return s.ModelCandidates, fmt.Sprintf("bundle %s step %s model_candidates", bundle, s.ID)
 	}
-	if list, ok := pm[DefaultKey]; ok {
-		return list, fmt.Sprintf("steps.%s.%s.models", project, DefaultKey)
+	if list, from := projectDefault(pm, catalog, project); from != "" {
+		return list, from
 	}
 	if fm.Defaults != nil && fm.Defaults.ModelCandidates != nil {
 		return fm.Defaults.ModelCandidates, fmt.Sprintf("bundle %s defaults.model_candidates", bundle)
 	}
 	return nil, ""
+}
+
+// catalogSource is the source label of a list the Host [step_tiers]
+// catalog's row of tier supplied: its config key, `step_tiers.<tier>`.
+func catalogSource(tier string) string {
+	return "step_tiers." + tier
 }
 
 // PlaceholderPrefix opens a placeholder model name: `example-` after the
@@ -467,8 +505,11 @@ func (r StepResolution) Harnesses() ([]string, error) {
 }
 
 // ResolveSteps answers the resolution of every step of one bundle for
-// one project (manual = the work item's `pf submit --models` list).
-func ResolveSteps(bundle string, fm *workflow.Lane, cfg *Config, project string, manual []string) []StepResolution {
+// one project (manual = the work item's `pf submit --models` list;
+// catalog = the Host [step_tiers] catalog, nil = none) — the dispatch's
+// chain below the per-ticket overlay (composeStepFrom), for the views
+// that have no work item (`pf workflows`, `pf doctor`).
+func ResolveSteps(bundle string, fm *workflow.Lane, cfg *Config, project string, manual []string, catalog map[string][]string) []StepResolution {
 	if fm == nil {
 		return nil
 	}
@@ -479,7 +520,7 @@ func ResolveSteps(bundle string, fm *workflow.Lane, cfg *Config, project string,
 		if len(manual) > 0 {
 			r.Models, r.ModelsFrom = append([]string(nil), manual...), "pf submit --models"
 		} else {
-			r.Models, r.ModelsFrom = composeStepFrom(fm, pm, pt, s, project, bundle)
+			r.Models, r.ModelsFrom = composeStepFrom(fm, pm, pt, catalog, s, project, bundle)
 		}
 		out = append(out, r)
 	}

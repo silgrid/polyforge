@@ -31,11 +31,12 @@ or duplicate candidates, else a local bad-input refusal. Every candidate is
 `<harness>:<model>[:<effort>]` (e.g. `--models
 claude:claude-opus-5-5:high,pi:example-gateway/model-a`); a candidate without a
 prefix, with an unknown prefix, an empty model or an effort the harness does
-not take is refused up front, naming it. The recommended candidates live in
+not take is refused up front, naming it. The machine's tier models live in
 cli.toml's `[step_tiers]` catalog (the step tier list, `pf config list --host`;
 doctor's `step tiers catalog` row warns when a written candidate sits outside
-it) — the catalog recommends, it never gates: a candidate it does not name
-still submits. Syntax and precedence (the
+it) — every step without a list of its own runs on it (a step's tier row, else
+the `default` row; polyforge#286), and `--models` outranks it; it never gates:
+a candidate it does not name still submits. Syntax and precedence (the
 per-step overlay, an overlay capability tier included, is the highest
 level; `--models` is the highest bulk layer): the "Model candidates" subsection of
 docs/extending.md (routing to docs/reference/config.md's `steps:`
