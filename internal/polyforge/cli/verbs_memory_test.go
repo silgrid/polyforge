@@ -304,3 +304,283 @@ func TestW107ShowWriterLines(t *testing.T) {
 		t.Errorf("unvalued details must not be listed:\n%s", stdout)
 	}
 }
+
+// redactHub is a fake aihub for `pf memory redact`: mem_1 redacts, mem_gone
+// answers MEM-404 (unknown, invisible or already redacted — the server
+// does not tell them apart), mem_other MEM-403 (not the owner), mem_down a
+// 5xx; any other request is a 418 the tests never expect.
+func redactHub(t *testing.T, rec *reqRecorder) string {
+	t.Helper()
+	srv := newFakeAihub(t, rec, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusTeapot)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/memories/mem_1/redact":
+			_, _ = io.WriteString(w, `{"id":"mem_1","status":"redacted"}`)
+		case "/api/v1/memories/mem_gone/redact":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":"MEM-404","detail":"memory mem_gone"}`)
+		case "/api/v1/memories/mem_other/redact":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"code":"MEM-403","detail":"only the owner (or admin) can redact"}`)
+		case "/api/v1/memories/mem_down/redact":
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"code":"DAEMON-503","detail":"Cell \"default\": its AIHub is unreachable"}`)
+		default:
+			w.WriteHeader(http.StatusTeapot)
+		}
+	})
+	return srv.URL
+}
+
+// TestVerbMemoryRedactRequestShape (MIG-G2): `pf memory redact <id>` is one
+// POST /api/v1/memories/{id}/redact with no body, through the daemon's
+// /aihub proxy (the fake front adds the Cell credential); human mode
+// answers `redacted <id>`, --json the server body verbatim.
+func TestVerbMemoryRedactRequestShape(t *testing.T) {
+	var rec reqRecorder
+	env := map[string]string{"PF_SERVER": redactHub(t, &rec), "PF_API_KEY": "k_cli"}
+	code, stdout, stderr := runPf(t, env, "memory", "redact", "mem_1")
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	reqs := rec.all()
+	if len(reqs) != 1 {
+		t.Fatalf("want exactly 1 request, got %d: %+v", len(reqs), reqs)
+	}
+	if reqs[0].Method != "POST" || reqs[0].Path != "/api/v1/memories/mem_1/redact" {
+		t.Errorf("request = %s %s", reqs[0].Method, reqs[0].Path)
+	}
+	if reqs[0].Body != "" {
+		t.Errorf("redact carries a body: %q", reqs[0].Body)
+	}
+	if reqs[0].Header.Get("Authorization") != "Bearer k_cli" {
+		t.Errorf("auth = %q (the Cell credential rides the proxy)", reqs[0].Header.Get("Authorization"))
+	}
+	if stdout != "redacted mem_1\n" {
+		t.Errorf("human stdout = %q, want %q", stdout, "redacted mem_1\n")
+	}
+	code, stdout, stderr = runPf(t, env, "--json", "memory", "redact", "mem_1")
+	if code != 0 {
+		t.Fatalf("--json: code=%d stderr=%s", code, stderr)
+	}
+	if strings.TrimSpace(stdout) != `{"id":"mem_1","status":"redacted"}` {
+		t.Errorf("--json stdout = %q, want the server body verbatim", stdout)
+	}
+}
+
+// TestVerbMemoryRedactFailures pins the typed failures and their exit
+// codes: MEM-404 and MEM-403 are client-class (1), a 5xx is server-class
+// (2); --json puts the typed envelope on stderr and nothing on stdout.
+func TestVerbMemoryRedactFailures(t *testing.T) {
+	env := map[string]string{"PF_SERVER": redactHub(t, &reqRecorder{}), "PF_API_KEY": "k_cli"}
+	for _, tc := range []struct {
+		id   string
+		exit int
+		code string
+	}{
+		{"mem_gone", 1, "MEM-404"},
+		{"mem_other", 1, "MEM-403"},
+		{"mem_down", 2, "DAEMON-503"},
+	} {
+		code, stdout, stderr := runPf(t, env, "memory", "redact", tc.id)
+		if code != tc.exit || !strings.Contains(stderr, "pf: "+tc.code+": ") {
+			t.Errorf("%s: code=%d stderr=%q, want exit %d and %s", tc.id, code, stderr, tc.exit, tc.code)
+		}
+		if stdout != "" {
+			t.Errorf("%s: a failure printed stdout %q", tc.id, stdout)
+		}
+		code, stdout, stderr = runPf(t, env, "--json", "memory", "redact", tc.id)
+		var typed struct {
+			Code string `json:"code"`
+		}
+		if code != tc.exit || json.Unmarshal([]byte(stderr), &typed) != nil || typed.Code != tc.code || stdout != "" {
+			t.Errorf("%s --json: code=%d stdout=%q stderr=%q, want exit %d and a %s envelope on stderr", tc.id, code, stdout, stderr, tc.exit, tc.code)
+		}
+	}
+}
+
+// TestVerbMemoryRedactLocalValidation: a missing id, two ids and any flag
+// are local refusals (exit 1) — nothing reaches the proxy.
+func TestVerbMemoryRedactLocalValidation(t *testing.T) {
+	var rec reqRecorder
+	env := map[string]string{"PF_SERVER": redactHub(t, &rec), "PF_API_KEY": "k_cli"}
+	for _, argv := range [][]string{
+		{"memory", "redact"},
+		{"memory", "redact", "mem_1", "mem_2"},
+		{"memory", "redact", "mem_1", "--project", "p"},
+	} {
+		if code, _, stderr := runPf(t, env, argv...); code != 1 ||
+			!strings.Contains(stderr, "memory redact: expected exactly one memory id") {
+			t.Errorf("%v: code=%d stderr=%q, want 1 + guidance", argv, code, stderr)
+		}
+	}
+	if code, _, stderr := runPf(t, env, "memory", "redact", "--project", "p", "mem_1"); code != 1 ||
+		!strings.Contains(stderr, "flag provided but not defined: -project") {
+		t.Errorf("--project accepted: code=%d stderr=%q, want 1 (no such flag)", code, stderr)
+	}
+	if n := len(rec.all()); n != 0 {
+		t.Fatalf("local refusals made %d requests, want 0", n)
+	}
+}
+
+// TestVerbMemoryRedactUnreachableByAgents: a step agent and a task agent
+// cannot redact. The step refusal is the whole `pf memory` verb
+// (stepRefusal); the task guard admits `memory` for `show` only, so
+// `redact` refuses DAEMON-403 inside the verb — before any daemon or aihub
+// request — while a task's `memory show` still reads through /task/memories.
+func TestVerbMemoryRedactUnreachableByAgents(t *testing.T) {
+	senv, _, sarec := stepEnv(t)
+	if code, _, stderr := runPf(t, senv, "memory", "redact", "mem_1"); code != 1 ||
+		!strings.Contains(stderr, "DAEMON-403") || !strings.Contains(stderr, "refused inside a workflow step") {
+		t.Fatalf("step: code=%d stderr=%q", code, stderr)
+	}
+	if n := len(sarec.all()); n != 0 {
+		t.Fatalf("a step's redact reached aihub %d time(s)", n)
+	}
+	drec := &reqRecorder{}
+	sock := newFakeDaemon(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		drec.record(r)
+		_, _ = io.WriteString(w, `{"meta":`+memoryMetaCanned+`,"content":"b"}`)
+	}))
+	tenv := map[string]string{"PF_DAEMON_SOCKET": sock, "PF_TASK_ID": "task_0123456789abcdef", "PF_DAEMON_ID": "d"}
+	code, _, stderr := runPf(t, tenv, "memory", "redact", "mem_1")
+	if code != 1 || !strings.Contains(stderr, "DAEMON-403") || !strings.Contains(stderr, "refused inside a task agent") {
+		t.Fatalf("task: code=%d stderr=%q", code, stderr)
+	}
+	if n := len(drec.all()); n != 0 {
+		t.Fatalf("a task's redact reached the daemon %d time(s): %+v", n, drec.all())
+	}
+	if code, _, stderr := runPf(t, tenv, "memory", "show", "mem_1"); code != 0 ||
+		!strings.HasPrefix(drec.last().Path, "/task/memories/mem_1") {
+		t.Fatalf("task memory show: code=%d stderr=%q last=%+v", code, stderr, drec.last())
+	}
+	if !taskAllowed["memory"] || len(taskAllowed) != 4 {
+		t.Fatalf("taskAllowed changed: %v (MIG-G2 keeps it as is)", taskAllowed)
+	}
+}
+
+// rememberHub answers every memory create with a canned entry.
+func rememberHub(t *testing.T, rec *reqRecorder, status int, body string) map[string]string {
+	t.Helper()
+	srv := newFakeAihub(t, rec, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	})
+	env := withMappingConfig(t)
+	env["PF_SERVER"] = srv.URL
+	env["PF_API_KEY"] = "k_cli"
+	return env
+}
+
+const rememberCanned = `{"id":"mem_new","type":"fact.note","visibility":"project","related":["mem_a","mem_b"]}`
+
+// TestVerbRememberIdempotencyKeyAndRelated (MIG-G2): --idempotency-key K
+// rides as "idempotency_key":"K" and --related a,b as "related":["a","b"];
+// without the flags (or with empty values) neither key is on the wire.
+func TestVerbRememberIdempotencyKeyAndRelated(t *testing.T) {
+	var rec reqRecorder
+	env := rememberHub(t, &rec, http.StatusCreated, rememberCanned)
+	code, stdout, stderr := runPf(t, env, "remember", "--project", "polyforge", "--type", "fact.note",
+		"--idempotency-key", "v02:abcd1234:1:mem_old", "--related", "mem_a,mem_b", "the body")
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(rec.last().Body), &body); err != nil {
+		t.Fatalf("body: %v %q", err, rec.last().Body)
+	}
+	if string(body["idempotency_key"]) != `"v02:abcd1234:1:mem_old"` {
+		t.Errorf("idempotency_key = %s", body["idempotency_key"])
+	}
+	if string(body["related"]) != `["mem_a","mem_b"]` {
+		t.Errorf("related = %s", body["related"])
+	}
+	if stdout != "stored mem_new (type fact.note, visibility project)\n" {
+		t.Errorf("stdout = %q", stdout)
+	}
+	for _, argv := range [][]string{
+		{"remember", "--project", "polyforge", "--type", "fact.note", "plain"},
+		{"remember", "--project", "polyforge", "--type", "fact.note", "--idempotency-key", "", "--related", "", "plain"},
+	} {
+		if code, _, stderr := runPf(t, env, argv...); code != 0 {
+			t.Fatalf("%v: code=%d stderr=%s", argv, code, stderr)
+		}
+		var plain map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(rec.last().Body), &plain)
+		if _, has := plain["idempotency_key"]; has {
+			t.Errorf("%v: idempotency_key on the wire: %s", argv, rec.last().Body)
+		}
+		if _, has := plain["related"]; has {
+			t.Errorf("%v: related on the wire: %s", argv, rec.last().Body)
+		}
+	}
+	code, stdout, _ = runPf(t, env, "--json", "remember", "--project", "polyforge", "--type", "fact.note",
+		"--idempotency-key", "k", "x")
+	if code != 0 || strings.TrimSpace(stdout) != rememberCanned {
+		t.Errorf("--json: code=%d stdout=%q, want the server body verbatim", code, stdout)
+	}
+}
+
+// TestVerbRememberRelatedLocalValidation: every --related element must be
+// a memory id (mem_…, no blank element, no padding) — the server stores
+// related ids unchecked, so a typo is refused here, exit 1, nothing sent.
+func TestVerbRememberRelatedLocalValidation(t *testing.T) {
+	var rec reqRecorder
+	env := rememberHub(t, &rec, http.StatusCreated, rememberCanned)
+	for _, rel := range []string{"mem_a,,mem_b", "wi_1", "mem_a, mem_b", "mem_a,"} {
+		code, _, stderr := runPf(t, env, "remember", "--project", "polyforge", "--type", "fact.note",
+			"--related", rel, "body")
+		if code != 1 || !strings.Contains(stderr, "remember: --related takes comma-separated memory ids") {
+			t.Errorf("--related %q: code=%d stderr=%q, want a local refusal", rel, code, stderr)
+		}
+	}
+	if n := len(rec.all()); n != 0 {
+		t.Fatalf("local refusals made %d requests, want 0", n)
+	}
+}
+
+// TestVerbRememberIdempotencyFailures: the server's replay refusals
+// surface as the typed error, exit 1 — a key another owner or project
+// holds (MEM-409, extra.reason IDEMPOTENCY_KEY_REUSED, carried on the
+// --json envelope) and a key whose memory was redacted (MEM-404).
+func TestVerbRememberIdempotencyFailures(t *testing.T) {
+	env := rememberHub(t, &reqRecorder{}, http.StatusConflict,
+		`{"code":"MEM-409","detail":"idempotency_key belongs to another owner or project","extra":{"reason":"IDEMPOTENCY_KEY_REUSED"}}`)
+	code, stdout, stderr := runPf(t, env, "--json", "remember", "--project", "polyforge", "--type", "fact.note",
+		"--idempotency-key", "k", "x")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, `"code":"MEM-409"`) || !strings.Contains(stderr, `"reason":"IDEMPOTENCY_KEY_REUSED"`) {
+		t.Errorf("MEM-409: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	env = rememberHub(t, &reqRecorder{}, http.StatusNotFound, `{"code":"MEM-404","detail":"memory mem_old"}`)
+	if code, _, stderr := runPf(t, env, "remember", "--project", "polyforge", "--type", "fact.note",
+		"--idempotency-key", "k", "x"); code != 1 || !strings.Contains(stderr, "pf: MEM-404: memory mem_old") {
+		t.Errorf("MEM-404: code=%d stderr=%q", code, stderr)
+	}
+}
+
+// TestVerbRememberNewFlagsStayRefusedToAgents: the new flags open no path
+// for an agent — `pf remember` stays refused inside a task (taskAllowed is
+// unchanged) and inside a step.
+func TestVerbRememberNewFlagsStayRefusedToAgents(t *testing.T) {
+	argv := []string{"remember", "--project", "polyforge", "--type", "fact.note",
+		"--idempotency-key", "k", "--related", "mem_a", "x"}
+	senv, _, sarec := stepEnv(t)
+	if code, _, stderr := runPf(t, senv, argv...); code != 1 || !strings.Contains(stderr, "refused inside a workflow step") {
+		t.Fatalf("step: code=%d stderr=%q", code, stderr)
+	}
+	if n := len(sarec.all()); n != 0 {
+		t.Fatalf("a step's remember reached aihub %d time(s)", n)
+	}
+	drec := &reqRecorder{}
+	sock := newFakeDaemon(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { drec.record(r) }))
+	tenv := map[string]string{"PF_DAEMON_SOCKET": sock, "PF_TASK_ID": "task_0123456789abcdef", "PF_DAEMON_ID": "d"}
+	if code, _, stderr := runPf(t, tenv, argv...); code != 1 || !strings.Contains(stderr, "refused inside a task agent") {
+		t.Fatalf("task: code=%d stderr=%q", code, stderr)
+	}
+	if n := len(drec.all()); n != 0 {
+		t.Fatalf("a task's remember reached the daemon %d time(s)", n)
+	}
+}
