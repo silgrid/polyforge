@@ -74,7 +74,7 @@ type AcceptanceCriterion struct {
 
 // carrierRe matches a criterion's `carried by <step id>` (the id
 // optionally in backquotes) and captures the id.
-var carrierRe = regexp.MustCompile("(?i)\\bcarried\\s+by\\s+`?([a-z][a-z0-9-]{0,39})`?")
+var carrierRe = regexp.MustCompile("(?i:\\bcarried\\s+by)\\s+`?([a-z][a-z0-9-]{0,39})\\b`?")
 
 // AcceptanceCriteria answers the criteria of doc's first acceptance
 // section with the step each names as its carrier (found=false when doc
@@ -90,16 +90,20 @@ func AcceptanceCriteria(doc string) (items []AcceptanceCriterion, found bool) {
 }
 
 // acceptanceList is the one walk of an acceptance list: each top-level
-// list item's id and text (AcceptanceItems' rules).
+// list item's id and text (AcceptanceItems' rules). An item's text takes
+// its continuation lines — the indented lines after it, blank lines
+// between them kept out — joined by a space; an unindented line ends it.
 func acceptanceList(doc string, whole bool) (items []AcceptanceCriterion, found bool) {
 	in := whole
 	found = whole
 	fenced := false
+	cont := false // the line may continue the last item
 	k := 0
 	for _, line := range strings.Split(doc, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			fenced = !fenced
+			cont = false
 			continue
 		}
 		if fenced {
@@ -119,8 +123,16 @@ func acceptanceList(doc string, whole bool) (items []AcceptanceCriterion, found 
 		}
 		m := ListItemRe.FindStringSubmatch(strings.TrimRight(line, " \t\r"))
 		if m == nil {
+			switch {
+			case trimmed == "":
+			case len(items) > 0 && cont && (line[0] == ' ' || line[0] == '\t'):
+				items[len(items)-1].Text += " " + trimmed
+			default:
+				cont = false
+			}
 			continue
 		}
+		cont = true
 		k++
 		text := checkboxRe.ReplaceAllString(strings.TrimSpace(m[1]), "")
 		id := fmt.Sprintf("AC%d", k)

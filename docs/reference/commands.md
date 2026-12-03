@@ -2194,9 +2194,14 @@ non-placeholder list); with `--cwd` inside a mapped workspace it adds
 `workspace`, `projects` and per step `effective`, `skip`, `by` and
 `param_values` — the listing's own resolution. Every field is present (an
 empty list, map or string when undeclared; `null` for an undeclared
-object). A lane name the set does not carry, a lane that cannot be read and
-a `--cwd` that is no directory exit 1 with no document. It reads files and
-the daemon's `GET /status` only; it adds no daemon route.
+object). A lane directory whose `workflow.yaml` is missing, empty or no
+YAML still prints: `ok: false` with its `WFC-110`, no steps and its files.
+A lane name the set does not carry, a directory that does not exist and a
+`--cwd` that is no directory exit 1 with no document. A file's `kind` is
+`step`, `skill`, `fragment` or `test` one level under `steps/`, `skills/`,
+`fragments/` or `tests/` (deeper is `other`) and `script` anywhere under
+`scripts/`. It reads files and the daemon's `GET /status` only; it adds
+no daemon route.
 
 ### `pf workflows check` — the authoring lint of a custom lane
 
@@ -2213,11 +2218,13 @@ under `max_rewinds: 0` (`WFL-143`); a lane whose every step may be skipped
 — each a valid scenario of the lane (`WFL-163`) and, on a lane that
 requires acceptance, each criterion of its work item naming a first-round
 step of the lane as its carrier (`WFL-160`, `WFL-161`, `WFL-162`; no
-scenario at all is `WFL-164`); a step naming a tier or a list that
-resolves to no model on this machine — the Host `[step_tiers]` catalog, or
-the `--cwd` workspace's yaml for each of its projects (`WFL-170`; a
-configuration that does not load, `WFL-171`); `exclusive` (`WFL-180`) and
-a merge-class step with no `protected_stop` at or before it (`WFL-181`);
+scenario at all is `WFL-164`); a step that resolves on this machine to
+placeholder models only or to no model at all — through the Host
+`[step_tiers]` catalog (its tier row, else its `default` row), the `--cwd`
+workspace's yaml for each of its projects, or a lane list of real models
+(`WFL-170`; a configuration that does not load, `WFL-171`); `exclusive`
+(`WFL-180`) and a merge-class step with no `protected_stop` step before it
+(`WFL-181`);
 the epic keys a custom lane may not declare (`WFL-190`), a step without
 `budget.wall_minutes` (`WFL-191`), a file outside the authoring layout —
 `workflow.yaml`, `README.md`, `steps/*.md`, `skills/*.md`,

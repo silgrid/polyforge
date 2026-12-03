@@ -189,7 +189,18 @@ func runWorkflowsShow(ctx *Context, fs *flag.FlagSet, args []string) error {
 		return fmt.Errorf("workflows show: %w", err)
 	}
 	if sl.Lane == nil {
-		return fmt.Errorf("workflows show: the lane %s cannot be read: %v", sl.Dir, workflow.AsLoadError(sl.Dir, sl.Errors))
+		// the directory is there but its workflow.yaml is missing, empty or
+		// no YAML (WFC-110): the lane shows with its defects, no steps and
+		// its files, over the shared tree it would fall back on
+		shared := workflow.SiblingShared(sl.Dir)
+		if sl.Source == workflow.SourceWorkspace {
+			root, err := builtinLanesRoot(factsCtx)
+			if err != nil {
+				return fmt.Errorf("workflows show: %w", err)
+			}
+			shared = filepath.Join(root, workflow.SharedDir)
+		}
+		sl.Lane = &workflow.Lane{Dir: sl.Dir, Shared: shared}
 	}
 	fillShow(&doc, sl)
 	if doc.Files, err = laneFiles(sl.Dir); err != nil {
@@ -224,6 +235,9 @@ func showLane(ctx *Context, arg string, ws *string) (workflow.SetLane, error) {
 		abs, err := filepath.Abs(arg)
 		if err != nil {
 			return workflow.SetLane{}, err
+		}
+		if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+			return workflow.SetLane{}, fmt.Errorf("%s is not a lane directory", arg)
 		}
 		return loadLaneDir(ctx, abs)
 	}
@@ -414,24 +428,29 @@ func laneFiles(dir string) ([]showFile, error) {
 }
 
 // laneFileKind classes a lane-relative path: the lane file, its README,
-// a step definition, a skill, a fragment, a script, a test scenario, or
+// a step definition, a skill, a fragment or a test scenario (each one
+// level under its directory), a script (anywhere under scripts/), or
 // other.
 func laneFileKind(rel string) string {
+	oneLevel := func(dir string) bool {
+		rest, ok := strings.CutPrefix(rel, dir+"/")
+		return ok && rest != "" && !strings.Contains(rest, "/")
+	}
 	switch {
 	case rel == workflow.WorkflowFile:
 		return "workflow"
 	case rel == "README.md":
 		return "readme"
-	case strings.HasPrefix(rel, "steps/"):
+	case oneLevel("steps"):
 		return "step"
-	case strings.HasPrefix(rel, workflow.SkillsDir+"/"):
+	case oneLevel(workflow.SkillsDir):
 		return "skill"
-	case strings.HasPrefix(rel, "fragments/"):
+	case oneLevel("fragments"):
 		return "fragment"
+	case oneLevel("tests"):
+		return "test"
 	case strings.HasPrefix(rel, "scripts/"):
 		return "script"
-	case strings.HasPrefix(rel, "tests/"):
-		return "test"
 	}
 	return "other"
 }

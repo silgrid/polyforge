@@ -190,6 +190,7 @@ type run struct {
 	parkPending bool
 	reply       *pendingReply
 	rewindsSeen int
+	wrap        *Event
 	dispatches  int
 	lastStamp   time.Time
 	final       string
@@ -358,6 +359,9 @@ func (r *run) run(parent context.Context, timeout time.Duration) {
 		r.events = append(r.events, Event{Kind: KindStop, Step: r.finalStep, Status: r.final, Reason: r.finalReason})
 		return
 	}
+	if r.wrap != nil {
+		r.events = append(r.events, *r.wrap)
+	}
 	ex := d.Snapshot()
 	switch {
 	case ex.WorkflowStatus == capsule.WorkflowStatusCompleted:
@@ -517,7 +521,11 @@ func (rec recorder) Append(_, kind string, body any) error {
 		}
 		r.add(Event{Kind: KindLandingLock, Step: step, Action: "exit", Reason: str("reason")})
 	case "terminal":
-		r.add(Event{Kind: KindWrap, Status: str("status")})
+		// held until the run ends: the driver releases the landing lock
+		// after a gate's terminal verdict, and the wrap stays the last event
+		r.mu.Lock()
+		r.wrap = &Event{Kind: KindWrap, Status: str("status")}
+		r.mu.Unlock()
 	}
 	return nil
 }
@@ -558,6 +566,11 @@ func (s stubSpawner) SpawnStep(_ context.Context, sp driver.StepSpawn) (driver.S
 	defer r.mu.Unlock()
 	r.dispatches++
 	if r.dispatches > r.max {
+		// the refused dispatch never runs: its step start (the driver's
+		// write just before this spawn) leaves the timeline
+		if n := len(r.events); n > 0 && r.events[n-1].Kind == KindStepStart && r.events[n-1].Step == sp.StepID {
+			r.events = r.events[:n-1]
+		}
 		r.stopLocked(FinalLimit, sp.StepID, fmt.Sprintf("the run reached %d dispatches without a stop", r.max))
 		return nil, errors.New("simulate: the dispatch bound is reached")
 	}

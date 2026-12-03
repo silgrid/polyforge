@@ -129,7 +129,7 @@ These are stricter than the contract and hold for every lane you write:
   `landing_lock`, `human_mergeable`, `waivable`,
   `fast_check_proof.command`, `facts_proof.command`. Add one only when the
   flow needs it, and say why.
-- Put a `protected_stop` step at or before every step that lands work (one
+- Put a `protected_stop` step before every step that lands work (one
   holding the merge lock, a human-mergeable one, the landing interval's
   exit) when the owner must approve it.
 - Never name a product, a project or a repository in a lane meant to
@@ -188,10 +188,10 @@ enter step.
 | `WFL-162` | error | S6 | a criterion's carrier is no first-round step of the lane |
 | `WFL-163` | error | S6 | a scenario is invalid |
 | `WFL-164` | warning | S6 | the lane requires acceptance and has no scenario |
-| `WFL-170` | warning | S7 | a step resolves to no model on this machine |
+| `WFL-170` | warning | S7 | a step resolves to placeholder models or to no model on this machine |
 | `WFL-171` | info | S7 | the machine's or the workspace's configuration does not load: models not judged |
 | `WFL-180` | info | S8 | `exclusive`: one unfinished work item per project |
-| `WFL-181` | info | S8 | a step that lands work has no protected stop at or before it |
+| `WFL-181` | info | S8 | a step that lands work has no protected stop before it |
 | `WFL-190` | error | S10 | an epic key in a custom lane |
 | `WFL-191` | error | S10 | a step without `budget.wall_minutes` |
 | `WFL-192` | error | S10 | a file outside the layout |

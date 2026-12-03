@@ -23,11 +23,12 @@ package cli
 //     lane's tests/) is a valid scenario of the lane, and on a lane that
 //     requires acceptance each criterion of its sample work item names a
 //     step of the lane that runs in the first round as its carrier;
-//   - S7 tiers on this machine: a step that names a tier or a list
-//     resolves to a model through the Host [step_tiers] catalog or the
-//     --cwd workspace's yaml, not only the lane's placeholders;
+//   - S7 models on this machine: every step resolves to a model that is
+//     no placeholder — through the Host [step_tiers] catalog (its tier
+//     row, else its default row), the --cwd workspace's yaml or a lane
+//     list of real models — not to the lane's placeholders or to nothing;
 //   - S8 lane-wide notes: exclusive, a merge-class step with no protected
-//     stop at or before it;
+//     stop before it;
 //   - S10 authoring safety: no epic keys, every step budgeted, only the
 //     authoring layout's files, no symlink, every script referenced, a
 //     lane's own definition overriding the shared one noted.
@@ -83,10 +84,10 @@ var lintCodes = map[string]lintCode{
 	"WFL-162": {sevError, "S6", "an acceptance criterion's carrier is no first-round step of the lane"},
 	"WFL-163": {sevError, "S6", "a test scenario is invalid"},
 	"WFL-164": {sevWarning, "S6", "the lane requires acceptance and has no test scenario"},
-	"WFL-170": {sevWarning, "S7", "a step resolves to no model on this machine"},
+	"WFL-170": {sevWarning, "S7", "a step resolves to placeholder models or to no model on this machine"},
 	"WFL-171": {sevInfo, "S7", "the machine's or the workspace's configuration does not load: tiers not judged"},
 	"WFL-180": {sevInfo, "S8", "exclusive: one unfinished work item per project on the lane"},
-	"WFL-181": {sevInfo, "S8", "a merge-class step has no protected stop at or before it"},
+	"WFL-181": {sevInfo, "S8", "a merge-class step has no protected stop before it"},
 	"WFL-190": {sevError, "S10", "a custom lane declares an epic key"},
 	"WFL-191": {sevError, "S10", "a step declares no budget.wall_minutes"},
 	"WFL-192": {sevError, "S10", "a file outside the authoring layout"},
@@ -215,6 +216,9 @@ func runWorkflowsCheck(ctx *Context, fs *flag.FlagSet, args []string) error {
 	if scenarios != "" {
 		if st, err := os.Stat(scenarios); err != nil || !st.IsDir() {
 			return fmt.Errorf("workflows check: --scenarios %s is not a directory", scenarios)
+		}
+		if scenarios, err = filepath.Abs(scenarios); err != nil {
+			return fmt.Errorf("workflows check: %w", err)
 		}
 	}
 	dir, err := filepath.Abs(rest[0])
@@ -450,10 +454,10 @@ func (l *linter) acceptance(dir string) {
 	}
 }
 
-// tiers is S7: each step naming a tier or a list resolves to a model on
-// this machine — the Host [step_tiers] catalog, or the yaml of the
-// workspace ws for each of its projects — not only the lane's
-// placeholders.
+// tiers is S7: each step resolves to a model on this machine — the Host
+// [step_tiers] catalog, the yaml of the workspace ws for each of its
+// projects, or a lane list of real models — not to the lane's
+// placeholders or to nothing (the harness default).
 func (l *linter) tiers(ctx *Context, ws string, projects []string) {
 	host, err := LoadFileConfig(ctx.ConfigPath)
 	if err != nil {
@@ -498,6 +502,8 @@ func (l *linter) tiers(ctx *Context, ws string, projects []string) {
 			l.add("WFL-170", l.file, s.KeyLine("model_tier"), s.YAMLPath()+".model_tier", "step %s's model_tier %s resolves to no model for %s: the lane's own list is placeholders only and neither the Host [step_tiers] catalog nor the workspace yaml names the tier — the harness default model runs; add a [step_tiers] %s row to cli.toml", s.ID, s.ModelTier, who(none[i]), s.ModelTier)
 		case len(none[i]) > 0 && s.ModelCandidates != nil:
 			l.add("WFL-170", l.file, s.KeyLine("model_candidates"), s.YAMLPath()+".model_candidates", "step %s's model_candidates resolve to no model for %s: they are placeholders only and no Host or workspace level names a list — the harness default model runs", s.ID, who(none[i]))
+		case len(none[i]) > 0:
+			l.add("WFL-170", l.file, s.KeyLine("id"), s.YAMLPath(), "step %s resolves to no model for %s: it names no tier and no list, the lane has no default list, and neither the Host catalog's [step_tiers] default row nor the workspace yaml names one — the harness default model runs; add a [step_tiers] default row to cli.toml", s.ID, who(none[i]))
 		}
 	}
 }
@@ -526,20 +532,20 @@ func placeholdersOnly(list []string) bool {
 
 // laneNotes is S8: exclusive, and each merge-class step (one holding the
 // merge lock, human-mergeable, or the landing-lock interval's exit) with
-// no protected stop at or before it.
+// no protected stop before it.
 func (l *linter) laneNotes() {
 	lane := l.lane
 	if lane.Exclusive {
 		l.add("WFL-180", l.file, lane.KeyLine("exclusive"), "exclusive", "exclusive: a project has at most one unfinished work item on this lane at a time (aihub refuses a second one)")
 	}
-	stop := false
+	stop := false // a protected_stop step before the current one
 	for i := range lane.Steps {
 		s := &lane.Steps[i]
-		stop = stop || s.ProtectedStop
 		merge := s.Resources.Holds(workflow.LockMerge) || s.HumanMergeable || (lane.LeaseInterval != nil && lane.LeaseInterval.Exit == s.ID)
 		if merge && !stop {
-			l.add("WFL-181", l.file, s.KeyLine("id"), s.YAMLPath(), "step %s lands work (the merge lock, human_mergeable or the landing-lock exit) and no step at or before it is a protected_stop: nothing stops for the owner alone before it", s.ID)
+			l.add("WFL-181", l.file, s.KeyLine("id"), s.YAMLPath(), "step %s lands work (the merge lock, human_mergeable or the landing-lock exit) and no step before it is a protected_stop: nothing stops for the owner alone before it lands", s.ID)
 		}
+		stop = stop || s.ProtectedStop
 	}
 }
 

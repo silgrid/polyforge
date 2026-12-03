@@ -11,6 +11,7 @@ package workflow_test
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/workflow"
@@ -108,5 +109,12 @@ func TestW286AcceptanceCriteriaNameTheirCarriers(t *testing.T) {
 	}
 	if _, found := workflow.AcceptanceCriteria("no section\n"); found {
 		t.Fatal("a doc without an acceptance heading has no section")
+	}
+	// a criterion wrapped onto continuation lines names its carrier there;
+	// the step id is a step id's case (the phrase is any case)
+	wrapped := "## Acceptance\n- AC1 the note renders in the index and the\n  feed — Carried By check\n\n  still AC1\n- AC2 shout — carried by Check\n- AC3 next\nNot a continuation — carried by draft\n"
+	got, _ = workflow.AcceptanceCriteria(wrapped)
+	if len(got) != 3 || got[0].Carrier != "check" || !strings.Contains(got[0].Text, "still AC1") || got[1].Carrier != "" || got[2].Carrier != "" {
+		t.Fatalf("wrapped and cased carriers: %+v", got)
 	}
 }

@@ -208,7 +208,7 @@ type workflowBundleError struct {
 
 func runWorkflows(ctx *Context, fs *flag.FlagSet, args []string) error {
 	if len(args) != 0 {
-		return fmt.Errorf("workflows: unexpected arguments %v (only --cwd <dir>, or `validate`)", args)
+		return fmt.Errorf("workflows: unexpected arguments %v (the listing takes only --cwd <dir>; the subcommands are `validate`, `show`, `check` or `simulate`)", args)
 	}
 	doc := workflowsDoc{Projects: []string{}, Bundles: []workflowBundle{}, BundleErrors: []workflowBundleError{}}
 	factsCtx := ctx

@@ -70,6 +70,9 @@ func runWorkflowsSimulate(ctx *Context, fs *flag.FlagSet, args []string) error {
 	}
 	var runs []simulate.Result
 	if scenarioArg != "" {
+		if scenarioArg, err = filepath.Abs(scenarioArg); err != nil {
+			return fmt.Errorf("workflows simulate: %w", err)
+		}
 		files := []string{scenarioArg}
 		st, err := os.Stat(scenarioArg)
 		switch {

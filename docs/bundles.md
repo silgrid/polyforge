@@ -484,7 +484,7 @@ read-only verbs before it is published
   (`epic`, `children_branch`, `resume_reset`), keeps the files to the
   authoring layout (`workflow.yaml`, `README.md`, `steps/*.md`,
   `skills/*.md`, `fragments/*.md`, `tests/*.yaml`, `scripts/*.py`), and
-  reports the rewind bound, steps no model resolves for on this machine
+  reports the rewind bound, steps that resolve to no real model on this machine
   and merge-class steps with no protected stop before them. A custom lane
   may carry `scripts/*.py`: check lists every script with its sha256 and
   the steps that run it, beside the high-risk keys (`hub.verbs`,

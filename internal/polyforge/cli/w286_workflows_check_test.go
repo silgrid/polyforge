@@ -51,6 +51,15 @@ func hasFinding(l checkLane, code, severity string) bool {
 
 func TestW286WorkflowsCheckPassesTheNotesLane(t *testing.T) {
 	f, notes := w286ShowFixture(t)
+	// a Host default row: the notes steps that name no tier resolve to it (S7)
+	cliToml := filepath.Join(f.env["XDG_CONFIG_HOME"], "polyforge", "cli.toml")
+	raw, err := os.ReadFile(cliToml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cliToml, []byte(strings.Replace(string(raw), "[step_tiers]\n", "[step_tiers]\ndefault = [\"pi:host-main\"]\n", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	code, stdout, stderr := runPf(t, f.env, "--json", "workflows", "check", notes)
 	if code != 0 {
 		t.Fatalf("check notes: exit %d\n%s%s", code, stdout, stderr)

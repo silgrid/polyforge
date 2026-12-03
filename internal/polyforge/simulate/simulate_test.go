@@ -373,3 +373,42 @@ func treeSums(t *testing.T, root string) map[string]string {
 	}
 	return out
 }
+
+// The dispatch bound stops the run before the dispatch it refuses: that
+// dispatch never ran, so its step start is not on the timeline.
+func TestSimulateDispatchBoundDropsTheUnrunStart(t *testing.T) {
+	lane := loadNotes(t)
+	res := simulate.Run(context.Background(), lane, scenario(t, "name: bounded\n"), simulate.Options{MaxDispatches: 2})
+	if res.OK || res.Final != simulate.FinalLimit || strings.Join(res.Steps, ",") != "draft,check" {
+		t.Fatalf("the bound: ok %v final %q steps %v\n%s", res.OK, res.Final, res.Steps, strings.Join(kinds(res), "\n"))
+	}
+	last := res.Timeline[len(res.Timeline)-1]
+	if last.Kind != simulate.KindStop || last.Status != simulate.FinalLimit {
+		t.Fatalf("the stop is the last event: %+v", last)
+	}
+	for _, e := range res.Timeline {
+		if e.Kind == simulate.KindStepStart && e.Step == "publish" {
+			t.Fatalf("the refused dispatch's start is on the timeline:\n%s", strings.Join(kinds(res), "\n"))
+		}
+	}
+}
+
+// The wrap (or the stop) is always the timeline's last event: a gate
+// without on_fail failing inside the landing-lock interval ends the
+// workflow, and the lock's release lands before the wrap.
+func TestSimulateWrapIsLast(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "workflows")
+	if err := os.MkdirAll(filepath.Join(root, workflow.SharedDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := workflowtest.WriteLane(t, root, "gated", "landing_lock: { enter: a, exit: b }\nsteps:\n  - id: a\n  - id: b\n    gate: true\n")
+	lane, errs := workflow.Load(dir)
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	res := runScenario(t, lane, "script:\n  b: [{fail: red}]\n")
+	got := kinds(res)
+	if res.Final != simulate.FinalFailedGate || len(got) < 2 || got[len(got)-1] != "wrap::failed_gate" || got[len(got)-2] != "landing_lock:b:exit" {
+		t.Fatalf("the wrap comes last, after the lock's release:\n%s", strings.Join(got, "\n"))
+	}
+}
