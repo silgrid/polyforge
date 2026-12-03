@@ -46,6 +46,8 @@ export const legacyImages = Object.freeze([
   'sha256:e1051c978892c849eb9d0394c70399f80c9540445b3d838e9f253c0fa1366ee5', // dev.5
 ]);
 
+// `stage0` (the image's stage 0 version, boot/CONTRACT.md 附录 B1) is optional: export-base.mjs writes it from the
+// image's label for seedless images.
 const baseKeys = ['schema', 'platform', 'version', 'level', 'imageId', 'sha256', 'size', 'rawSize'];
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exactKeys = (value, keys) => isObject(value) && Object.keys(value).length === keys.length &&
@@ -57,7 +59,8 @@ export async function readBase(path) {
   let base;
   try { base = JSON.parse(await readFile(path, 'utf8')); }
   catch { throw new Error('Cannot read the trusted base manifest.'); }
-  if (!exactKeys(base, baseKeys) || base.schema !== 1 || base.platform !== platform ||
+  if (!exactKeys(base, Object.hasOwn(base ?? {}, 'stage0') ? [...baseKeys, 'stage0'] : baseKeys) ||
+      (Object.hasOwn(base, 'stage0') && !positive(base.stage0, 1000)) || base.schema !== 1 || base.platform !== platform ||
       typeof base.version !== 'string' || base.version.length > 128 || !versionPattern.test(base.version) ||
       !positive(base.level, 1_000_000) || typeof base.imageId !== 'string' || !imageID.test(base.imageId) ||
       typeof base.sha256 !== 'string' || !containerID.test(base.sha256) ||
@@ -350,9 +353,11 @@ async function runLocal(docker, { imageId, origin, port, password, owner, aihubD
 
 /**
  * The health gate (plan-v2 §3.3): `/api/web-auth` answers as the workstation within `healthMs`. While stage 0 reports
- * a Bundle trial (CONTRACT §I1.18.1 `state: "trial"`) the gate waits for it to settle, sliding to `healthMs` after the
- * last trial report, at most `trialCapMs` in all. An image without stage 0 (an older seed) is judged by web-auth alone;
- * a container that is gone fails at once.
+ * a Bundle trial (CONTRACT §I1.18.1 `state: "trial"`) or, on an empty volume, downloads the channel's Bundle
+ * (`installing`, the seedless image of CONTRACT 附录 B2) the gate waits for it, sliding to `healthMs` after the last such
+ * report, at most `trialCapMs` in all. An image without stage 0 (an older seed) is judged by web-auth alone; a
+ * container that is gone fails at once. An empty volume whose first download keeps failing (stage 0 in `backoff`
+ * with no selection) fails with the reason: the first start needs the network (owner D2, no offline first install).
  */
 async function waitHealthy(docker, container, origin, { healthMs, trialCapMs, statusMs }) {
   const start = performance.now();
@@ -365,13 +370,16 @@ async function waitHealthy(docker, container, origin, { healthMs, trialCapMs, st
       nextStatus = now + statusMs;
       status = await liveStatus(docker, container);
       if (!status && !await containerRunning(docker, container)) break;
-      if (status?.state === 'trial') deadline = Math.min(cap, Math.max(deadline, performance.now() + healthMs));
+      if (status?.state === 'trial' || status?.state === 'installing') deadline = Math.min(cap, Math.max(deadline, performance.now() + healthMs));
     }
     const remaining = Math.ceil(deadline - performance.now());
     if (remaining <= 0) break;
-    if (await webAuthReady(origin, Math.min(1000, remaining)) && status?.state !== 'trial') return;
+    if (await webAuthReady(origin, Math.min(1000, remaining)) && status?.state !== 'trial' && status?.state !== 'installing') return;
     await delay(Math.max(0, Math.min(250, deadline - performance.now())));
   }
+  const reason = status?.selection === null && typeof status?.install?.reason === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(status.install.reason)
+    ? status.install.reason : null;
+  if (reason) throw new Error(`The first start needs the network: stage 0 could not download the channel's Bundle (${reason}).`);
   throw new Error('The workstation did not become healthy on its loopback port.');
 }
 
@@ -441,8 +449,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * - The image Kiri already has under base.json's imageId is used as is; otherwise the archive is verified and loaded.
  * - The same image as host-image.json's `current`: run it and pass the 300 s gate.
  * - Another image: a trial. host-image.json records it (with the Bundle release stage 0 reads before it ran); passing
- *   the gate commits it (`previous` = the image it replaced). Failing stops it, reverts the Bundle offline when the new
- *   image's seed was committed, runs the previous image through the same gate and remembers the new one as `rejected`
+ *   the gate commits it (`previous` = the image it replaced). Failing stops it, reverts the Bundle offline when the
+ *   trial committed another release (a dev.22–25 volume took the channel's Bundle through the new image's stage 0:
+ *   the images carry no seed since stage 0 version 2), runs the previous image through the same gate and remembers the new one as `rejected`
  *   (it is not tried again until the app brings another image). An app that quit during a trial redoes it.
  * - After any successful start, labelled images outside {current, previous, the app's image} are removed.
  *
@@ -502,7 +511,7 @@ export async function startLocal({ base: basePath, archive, hostImage, password,
 
   const previous = state.current;
   if (!failure.ran || !previous || !await hasImage(docker, previous)) throw failure;
-  // The new image's seed may have been committed: put the release it replaced back before the old image runs. Never
+  // The trial may have committed another release (a legacy volume's candidate): put the one it replaced back. Never
   // while another container holds the volume (stage 0 would hand the revert to that host).
   const status = await offlineStatus(docker, target);
   const after = status?.live === false ? status.current : null;

@@ -1,6 +1,6 @@
 // hubRun: one plan of driver steps against a temporary image and state volume inside a private network and mount
 // namespace (shared by supervise.test.mjs with the stage 0 stand-in and two-stage.test.mjs with the real bootloader).
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { channelKey, committedVolume, directory, fixturePf, here, inNamespace, installTailscale, jsonl, makeImage, publish,
   readSelection, releaseTree, writeChannel } from './fixtures.mjs';
@@ -9,7 +9,9 @@ import { channelKey, committedVolume, directory, fixturePf, here, inNamespace, i
  * A volume seeded with 0.3.0-dev.2 (pf v0.2.4, schema v0.3.0) and a channel offering 0.3.0-dev.3 (pf v0.2.5, which
  * embeds v0.3.1 too unless nextSchema says otherwise), with tailscaled installed when `tailscale` says how. `seed`
  * replaces the image's seed ({version, files}) and `volume` pre-commits a release ({version, files}) so the seed is
- * offered; `nextLauncher` breaks the candidate's stage 1. Returns the steps' outcomes, the hub commands each pf ran, the
+ * offered; `nextLauncher` breaks the candidate's stage 1. With the real (seedless) stage 0 the "seed" is a channel
+ * release: the empty volume's first boot downloads it (driver.mjs serves manifest-first.json until there is a
+ * selection), and with `seed` given the channel serves it instead of 0.3.0-dev.3 (a legacy volume's candidate). Returns the steps' outcomes, the hub commands each pf ran, the
  * fake tailscaled's events, the requests the fake station and daemon saw, and the state directory.
  */
 export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema = ['v0.3.0', 'v0.3.1'], tailscale, seed, volume,
@@ -20,18 +22,18 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
   const image = await makeImage(root, { seedFiles, seedVersion, ...(stage0File && { stage0File }) });
   const { bootstrap, state } = image;
   const signer = channelKey();
-  // The real bootloader verifies the seed: it carries its signed .release.json (CONTRACT §I2.2).
-  if (stage0File) {
-    const signed = await publish(root, signer, seedVersion, seedFiles);
-    await writeFile(join(bootstrap, 'seed/.release.json'), `${JSON.stringify({ schema: 1, envelope: JSON.parse(signed.envelope) })}\n`);
-  }
+  const first = stage0File && await publish(root, signer, seedVersion, seedFiles);
   if (tailscale) await installTailscale(state, tailscale);
   const before = volume ? await committedVolume(state, volume.version, volume.files) : undefined;
   const files = join(root, 'channel');
   const next = await publish(root, signer, '0.3.0-dev.3',
     await releaseTree('new', fixturePf('v0.2.5', 'v0.2.5', nextSchema), nextHealthy, nextLauncher ? { broken: nextLauncher } : {}),
     { mutate: nextMutate });
-  await writeChannel(files, next);
+  if (first) {
+    await writeChannel(files, first);
+    if (!seed) await rename(join(files, 'manifest.json'), join(files, 'manifest-first.json'));
+  }
+  if (!first || !seed) await writeChannel(files, next);
   await writeFile(join(files, 'channel-base.json'), JSON.stringify({ channel: signer.channel, root: signer.root, keyId: signer.keyId,
     publicKeyPem: signer.publicKeyPem }));
   const log = join(root, 'requests.jsonl');

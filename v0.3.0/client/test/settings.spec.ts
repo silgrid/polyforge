@@ -11,6 +11,7 @@ import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
 import { HttpError, readJson } from '../../workstation/service/http.ts';
+import { createHostImage } from '../../workstation/service/host-image.ts';
 import { createSettingsService } from '../../workstation/service/settings-service.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
@@ -33,7 +34,7 @@ const generalSection = (page: Page, name: string) =>
   settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name, exact: true });
 /** 常规 → 主机's 「检查更新」 (the popover's own refresh button has the same name) and the version popover it opens. */
 const versionTrigger = (page: Page) => settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' });
-const versionPanel = (page: Page) => page.getByRole('dialog', { name: '当前版本', exact: true });
+const versionPanel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
 const versionNumber = (page: Page) => versionPanel(page).locator('.pf-version-number strong');
 const polyTab = (page: Page, name: 'AIHub' | '工作空间' | 'Workflow') =>
   settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name, exact: true });
@@ -104,10 +105,22 @@ test.beforeAll(async ({}, info) => {
   await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
     build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
   server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
+  // The real image route (workstation/service/host-image.ts) on an M image's base.json: GET /api/host/image end to end.
+  writeFileSync(join(root, 'base.json'), JSON.stringify({ level: 1, version: '0.3.0-dev.26', platform: 'linux/amd64', node: '24.22.2', mise: '2026.12.0' }));
+  const hostImage = createHostImage({ baseFile: join(root, 'base.json'), channelFile: join(root, 'no-channel.json'),
+    host: {} });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
   server.removeListener('request', fallback);
   server.on('request', async (request, response) => {
-    const { pathname } = new URL(request.url ?? '/', origin);
+    const url = new URL(request.url ?? '/', origin);
+    const { pathname } = url;
+    if (pathname === '/api/host/image' || pathname === '/api/host/image/check') {
+      const verify = () => {
+        if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
+      };
+      return hostImage.handle(request, response, url, { token: 'fixture.token', verify, origin: new URL(origin) }).catch(error =>
+        json(response, { error: (error as Error).message, ...(error instanceof HttpError ? error.extra : {}) }, error instanceof HttpError ? error.status : 500));
+    }
     if (pathname !== '/api/settings' && !pathname.startsWith('/api/settings/')) return fallback.call(server, request, response);
     const verify = () => {
       if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
@@ -318,8 +331,8 @@ test('「检查更新」 opens the version popover under it and checks at once; 
   const panel = versionPanel(page);
   // The read-state line above the page shifts the layout until every settings read settles.
   await expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
-  // The button sits at the right end of the 主机版本 row.
-  const row = (await environment.getByRole('definition').nth(3).boundingBox())!;
+  // The button sits at the right end of the Bundle 版本 row (the 镜像版本 row above has the image's own 「检查更新」).
+  const row = (await environment.getByRole('definition').nth(4).boundingBox())!;
   const button = (await trigger.boundingBox())!;
   expect(Math.abs(button.x + button.width - (row.x + row.width))).toBeLessThan(1);
   expect(checks).toEqual([]);
@@ -334,7 +347,7 @@ test('「检查更新」 opens the version popover under it and checks at once; 
   expect(box.width).toBeGreaterThanOrEqual(260);
   expect(box.width).toBeLessThanOrEqual(280);
   await expect(panel).toHaveCSS('border-radius', '7px');
-  await expect(panel.getByRole('heading', { name: '当前版本', exact: true })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Bundle 版本', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: '检查更新', exact: true })).toHaveCSS('height', '28px');
   // Up to date: the version alone, large and bold, with a green round check.
   await expect(versionNumber(page)).toHaveText(currentBundle.version);
@@ -833,10 +846,18 @@ test('shows one workstation version and every Harness with its install state on 
   await expect(settings(page).getByRole('heading', { name: '主机', exact: true })).toBeVisible();
   // 当前主机 and Harness are sibling areas; the version is the Bundle's, and pf is not listed on its own.
   const environment = settings(page).getByRole('region', { name: '当前主机', exact: true });
-  await expect(environment.getByRole('term')).toHaveText(['主机名称', '主机地址', '连接状态', '主机版本']);
+  // Two layers (owner 2026-12-03): 镜像版本 (the real GET /api/host/image on an M image's base.json) and the Bundle's
+  // version with its popover.
+  await expect(environment.getByRole('term')).toHaveText(['主机名称', '主机地址', '连接状态', '镜像版本', 'Bundle 版本']);
   await expect(environment.getByRole('definition').first()).toHaveText(/^127\.0\.0\.1:\d+$/);
-  await expect(environment.getByRole('definition').nth(3).locator('code')).toHaveText(currentBundle.version);
+  await expect(environment.getByRole('definition').nth(3).locator('code')).toHaveText('0.3.0-dev.26 · base level 1 · 启动器 v1');
   await expect(environment.getByRole('definition').nth(3).getByRole('button')).toHaveText('检查更新');
+  // Its check reaches the real route too: an image whose channel.json is unreadable cannot be checked, and says so.
+  await environment.getByRole('definition').nth(3).getByRole('button').click();
+  await expect(settings(page).getByRole('group', { name: '镜像版本' }).getByRole('alert'))
+    .toHaveText('主机镜像的频道文件（channel.json）缺失或无效，无法检查镜像更新。');
+  await expect(environment.getByRole('definition').nth(4).locator('code')).toHaveText(currentBundle.version);
+  await expect(environment.getByRole('definition').nth(4).getByRole('button')).toHaveText('检查更新');
   // Without the Mac app there is no host list, no 「添加远程主机」 and no line about updating the app.
   await expect(settings(page).getByRole('region', { name: '所有主机' })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
@@ -844,7 +865,9 @@ test('shows one workstation version and every Harness with its install state on 
   const harnesses = settings(page).getByRole('region', { name: 'Harness', exact: true });
   await expect(harnesses.getByRole('term')).toHaveText(['Pi', 'Claude Code']);
   await expect(harnesses.getByRole('definition')).toHaveText([/^已安装/, '未安装']);
-  await expect(settings(page).getByRole('region', { name: '常规设置' }).getByText(/Bundle|pf 版本|运行时/)).toHaveCount(0);
+  // The Bundle is named once, as 「Bundle 版本」 (the two layers); pf and the runtime are not listed on their own.
+  await expect(settings(page).getByRole('region', { name: '常规设置' }).getByText(/Bundle/)).toHaveText(['Bundle 版本']);
+  await expect(settings(page).getByRole('region', { name: '常规设置' }).getByText(/pf 版本|运行时/)).toHaveCount(0);
   // Every label stays on one line.
   for (const term of await settings(page).getByRole('term').all()) expect((await term.boundingBox())!.height).toBeLessThan(24);
   await page.screenshot({ path: info.outputPath('client-settings-workstation.png') });

@@ -7,7 +7,7 @@
 1. 新频道用的 4 个组件 ZIP，加签名的 Bundle 信封（payload schema 2）。
 2. `/bundle/dev2` 用的老格式单 ZIP。
 
-release 布局、`.release.json` 和树摘要 `pf-tree-v1` 以 `../boot/CONTRACT.md` §I2 为准（已冻结）。本节定义 payload（I3），消费方是 R 的 stage、stage 1 的 `check`/安装，以及 IMG 的种子。
+release 布局、`.release.json` 和树摘要 `pf-tree-v1` 以 `../boot/CONTRACT.md` §I2 为准（已冻结）。本节定义 payload（I3），消费方是 R 的 stage、stage 1 的 `check`/安装，以及 stage 0 的首启下载（镜像不再带种子，CONTRACT 附录 B）。
 
 ### 输入与命令
 
@@ -35,6 +35,8 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 | `--channel` | `^[a-z][a-z0-9-]{0,31}$`，写进 payload 的 `channel` |
 | `--published` | `YYYY-MM-DDTHH:MM:SSZ`。由调用方给定（R 用本次发布的时间），这样输出可复现 |
 | `--requires-base` | 正整数，写进 `requires.base`。M 的取值是 `1` |
+| `--stage0` | 可选，正整数，缺省 `2`：随本次发布的镜像的 stage 0 版本（`base.json.stage0`），写进 payload `stage0`（只供主机的镜像检查参考，门槛仍是 `requires.base`） |
+| `--security` | 可选，`true`/`false`，缺省 `false`：写进 payload `security`（发布标记的安全更新，IMGUPD） |
 | `--key-name` | 信封 key id 的名字部分（dev 频道为 `dev`）。私钥 Ed25519 PEM **只从 stdin 读**，不进 argv、环境变量或文件 |
 | `--expect-key-id` | 可选。stdin 的私钥算出的 key id 必须等于它，否则什么都不写 |
 | `--origin` | 可选，可重复 1–8 次，值互不相同。必须是纯 `https://` origin（没有路径，结尾不带 `/`）。写进 payload 的 `origins`（CONTRACT §I6.3） |
@@ -48,11 +50,10 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 |---|---|---|
 | `manifest-<v>.json` | 签名信封 `{"key","payload","signature"}\n`（`envelope.mjs` 的 `createEnvelope`） | `<root>/bundle/<arch>/manifest-<v>.json` |
 | `payload-<v>.json` | 被签名的 payload 原始字节（紧凑 JSON，没有换行） | 不发；供核对 |
-| `release.json` | `{"schema":1,"envelope":<信封对象原样>}\n`，即 CONTRACT §I2.2 的 `.release.json` | 种子 `seed/.release.json`（IMG） |
 | `components/{pf,station,web,workflows}.zip` | 4 个组件 | `<root>/blobs/sha256/<sha256>` |
 | `legacy/bundle-<v>-<arch>.zip`、`legacy/manifest.json`、`legacy/manifest.sig` | 老格式 | `/bundle/dev2/<arch>/` |
 
-**R 的 stage 必须原样上传 `manifest-<v>.json`，不得重新组 payload 或重新签名**：种子里的 `.release.json` 与频道上的信封必须是同一份字节（stage 0 的「种子等同补签」比的就是它）。Ed25519 签名是确定性的，同一个 payload 用同一把钥匙签出来的字节相同。
+**R 的 stage 必须原样上传 `manifest-<v>.json`，不得重新组 payload 或重新签名**：stage 0/stage 1 安装时写的 `.release.json` 就是频道上的信封（stage 0 的「候选等同补签」比的就是它）。Ed25519 签名是确定性的，同一个 payload 用同一把钥匙签出来的字节相同。
 
 ### payload（I3，schema 2）
 
@@ -68,6 +69,7 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 |---|---|
 | 顺序 | 顶层字段按上面的顺序排列；`origins` 只在给了 `--origin` 时出现，放在最后。组件字段的顺序是 `name sha256 size expanded tree` |
 | `requires.base` | 正整数。基础镜像 `base.json.level` 小于它时，stage 0 判 `base-too-old`，stage 1 的 `check` 返回 `base-required` |
+| `stage0`、`security` | 整数、布尔（dev.27 起）。读者忽略未知字段，所以 M 的 stage 0/stage 1 照常接受 |
 | `components` | 正好 4 项，顺序与名字固定为 `pf → bin/`、`station → station/`、`web → web/`、`workflows → workflows/` |
 | `sha256`、`size` | 组件 ZIP 文件本身的 sha256 和字节数（也就是 blob 地址） |
 | `expanded` | 组件内全部成员解压后的字节数之和 |
@@ -104,7 +106,7 @@ pf 的 skill 和两个 Pi 扩展只在 Bundle 里，镜像不带。工作站每�
 
 ### 可复现
 
-输入、`--published` 和私钥相同时，输出逐字节相同：成员按路径字节序排列；时间戳固定为 1980-01-01；文件模式统一为 0755（有任一执行位）或 0644；Ed25519 签名是确定性的。只改 `--published` 时，只有 `manifest-<v>.json`、`payload-<v>.json`、`release.json` 三个文件变化。注意，DEFLATE 的字节取决于 Python 所链接的 zlib，跨机器复现要用同一个 Python/zlib。
+输入、`--published` 和私钥相同时，输出逐字节相同：成员按路径字节序排列；时间戳固定为 1980-01-01；文件模式统一为 0755（有任一执行位）或 0644；Ed25519 签名是确定性的。只改 `--published` 时，只有 `manifest-<v>.json`、`payload-<v>.json` 两个文件变化。注意，DEFLATE 的字节取决于 Python 所链接的 zlib，跨机器复现要用同一个 Python/zlib。
 
 ### 测试
 

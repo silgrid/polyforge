@@ -12,11 +12,11 @@ import { join } from 'node:path';
 import test from 'node:test';
 // @ts-expect-error -- ssh2 ships no type declarations.
 import ssh2 from 'ssh2';
-import type { RemoteInstallEvent, WorkstationInstall } from '../src/shared/client-app-bridge.ts';
+import type { ImageUpgradeJob, RemoteInstallEvent, WorkstationInstall } from '../src/shared/client-app-bridge.ts';
 import { RemoteInstaller, savedInstall } from '../src/main/remote-install.ts';
 import type { RemoteInstallDeps } from '../src/main/remote-install.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
-import { KNOWN_HOSTS_FILE, newEd25519Key, SSH_DIR } from '../src/main/ssh-identity.ts';
+import { KNOWN_HOSTS_FILE, newEd25519Key, SSH_DIR, SshStore } from '../src/main/ssh-identity.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-remote-install-')));
 const ubuntu = 'PRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\nID_LIKE=debian\n';
@@ -805,5 +805,169 @@ test('an install without the app\'s own installer source says so, not that the f
     const id = await session(core, server);
     assert.deepEqual(await core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } }),
       { ok: false, code: 'remote-failed', message: '读不到本应用自带的安装包信息，请重试；仍失败时重新安装 Mac 应用。' });
+  } finally { await server.close(); }
+});
+
+// ---- Image upgrade jobs (IMGUPD2): one per host, owned by the main process, not by the page ----
+
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const office = { id: 'r-00000000000000ab', name: '办公室', origin: 'https://office.example.com:8443' };
+
+/** A station container on the fake server, for `origin`, with the data directory `data`. */
+function stationOn(server: Server, container: string, { origin = office.origin, data = '/srv/pf data' } = {}) {
+  const image = `sha256:${'1'.repeat(64)}`;
+  const line = [container, `pf-station-${container.slice(0, 24)}`, `${data}/.pf-station`, image, 'running', 'healthy',
+    [{ Type: 'bind', Source: `${data}/station`, Destination: '/var/lib/polyforge/station' },
+      { Type: 'bind', Source: '/srv/ws', Destination: '/workspace' }], 0, 0, `PF_STATION_ORIGIN=${origin}`]
+    .map(field => JSON.stringify(field)).join('\t');
+  writeFileSync(join(server.dir, 'ids'), `${container}\n`);
+  writeFileSync(join(server.dir, 'hosts'), `${line}\n`);
+  writeFileSync(join(server.dir, 'images'), `${image}\n`);
+  writeFileSync(join(server.dir, 'tags'), `${JSON.stringify(image)}\t${JSON.stringify(['polyforge-base:0.3.0-dev.26'])}\n`);
+  writeFileSync(join(server.dir, 'station-key'), 'station key ✓');
+}
+
+/** An installer whose saved hosts hold `office` with the server as its SSH target (trusted, the app key authorized). */
+async function jobInstaller(server: Server, overrides: Partial<RemoteInstallDeps> = {}) {
+  const notes: [string, ImageUpgradeJob | null][] = [];
+  const waiters: (() => void)[] = [];
+  const made = installer({
+    saved: () => [office],
+    notifyImageUpgrade: (host, job) => { notes.push([host, job]); for (const wake of waiters.splice(0)) wake(); },
+    ...overrides,
+  });
+  await session(made.core, server);
+  await new SshStore(made.userData).saveTarget(office.id, server.target);
+  /** The host's job once it has ended. */
+  const ended = async (host = office.id) => {
+    for (;;) {
+      const job = made.core.imageUpgradeJob(host);
+      if (job?.result) return job;
+      await new Promise<void>(resolve => waiters.push(resolve));
+    }
+  };
+  return { ...made, notes, ended };
+}
+
+test('image upgrade job: the newest installer checked by sha256, --upgrade on the host\'s data directory, the key from its container; exit 0, 10 and failures', async () => {
+  const container = 'a'.repeat(64);
+  const latest = { ...source, version: 'v0.3.0-dev.27' };
+  const cases: [Record<string, string>, (result: any) => void][] = [
+    [{}, result => assert.deepEqual(result, { ok: true, version: '0.3.0-dev.27' })],
+    // Exit 10: the host runs its previous image again; the installer's lines come along to copy.
+    [{ FAKE_INSTALL: 'rollback' }, result => {
+      assert.deepEqual([result.ok, result.code, result.message], [false, 'rolled-back', '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。']);
+      assert.match(result.detail, /did not start \(health-timeout\); the host runs the previous image/);
+      assert.ok(!result.detail.includes('station key'));
+    }],
+    [{ FAKE_INSTALL: 'rollback-quiet' }, result => assert.deepEqual([result.code, result.message], ['rolled-back', '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。'])],
+    [{ FAKE_INSTALL: 'pull' }, result => {
+      assert.deepEqual([result.code, result.message], ['install-failed',
+        '下载镜像失败，请检查服务器能否访问 dl.polyforge.silgrid.ai（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。']);
+      assert.match(result.detail, /downloading the host image failed \(http-403\)/);
+    }],
+    [{ FAKE_DOWNLOAD_FAIL: '1' }, result => {
+      assert.deepEqual([result.code, result.message], ['install-failed',
+        '服务器访问不到下载站 dl.example.com，下载不了安装包和主机镜像。请检查服务器的代理和防火墙；需要代理时设置 https_proxy 后重新检查。']);
+      assert.match(result.detail, /404/);
+    }],
+  ];
+  for (const [env, check] of cases) {
+    const server = await sshServer({ env });
+    stationOn(server, container);
+    const { core, events, notes, ended } = await jobInstaller(server, { latestInstallerSource: async () => latest });
+    try {
+      const started = await core.startImageUpgrade(office.id);
+      assert.equal(started.ok, true, JSON.stringify(started));
+      if (!started.ok) continue;
+      assert.deepEqual([started.attached, started.job.host, started.job.phase], [false, office.id, 'connect']);
+      const job = await ended();
+      check(job.result);
+      assert.equal(job.version, '0.3.0-dev.27');
+      // The job's notices go to every page; the page events (RemoteInstallEvent) carry none of it.
+      assert.deepEqual(events, []);
+      assert.ok(!JSON.stringify(notes).includes('station key'));
+      assert.equal(core.running, false);
+      if (env.FAKE_DOWNLOAD_FAIL) continue;
+      assert.deepEqual([...new Set(notes.map(([, note]) => note?.phase))], ['connect', 'download', 'install']);
+      assert.ok(job.lines.some(line => line.includes('Downloading the host image')));
+      const run = server.execs.find(exec => exec.script.includes('install-workstation.sh'))!;
+      // The installer's arguments: --upgrade on the data directory the host's mount names (quoted), the key on stdin
+      // only after the install marker, the download checked against the envelope's sha256 first.
+      assert.deepEqual(readFileSync(join(server.dir, 'installer-args'), 'utf8').trim().split('\n'),
+        ['--upgrade', '--data-dir', '/srv/pf data', '--key-stdin']);
+      assert.deepEqual(run.stdin.map(chunk => [chunk.text, chunk.afterInstall]), [['station key ✓\n', true]]);
+      assert.equal(readFileSync(join(server.dir, 'installer-key'), 'utf8'), 'station key ✓');
+      assert.ok(run.script.includes(`printf '%s  %s\\n' ${latest.sha256} "$dir/installer.tar.gz" | sha256sum -c --quiet`));
+      // The outcome stays until dismissed.
+      assert.deepEqual(core.imageUpgradeJob(office.id), job);
+      assert.equal(core.dismissImageUpgrade(office.id), true);
+      assert.equal(core.imageUpgradeJob(office.id), null);
+      assert.deepEqual(notes.at(-1), [office.id, null]);
+    } finally { await server.close(); }
+  }
+});
+
+test('image upgrade job: the page that started it closing or reloading leaves it running; a second start attaches; one installer run', async () => {
+  const server = await sshServer({ env: { FAKE_INSTALL: 'hang' } });
+  stationOn(server, 'a'.repeat(64));
+  const { core, ended } = await jobInstaller(server);
+  try {
+    const first = await core.startImageUpgrade(office.id);
+    assert.equal(first.ok && first.attached, false);
+    // A second click before the run is up, and another once it runs: both attach.
+    const early = await core.startImageUpgrade(office.id);
+    assert.equal(early.ok && early.attached, true);
+    for (let tries = 0; core.imageUpgradeJob(office.id)?.phase !== 'install'; tries++) {
+      assert.ok(tries < 200, 'the run never reached the installer');
+      await delay(50);
+    }
+    // Settings closed, the window reloaded: the page's sessions and runs end, the job does not.
+    core.closeOwner(1);
+    await delay(300);
+    assert.equal(core.imageUpgradeJob(office.id)?.result, undefined);
+    assert.equal(core.running, true);
+    const again = await core.startImageUpgrade(office.id);
+    assert.ok(again.ok && again.attached && again.job.phase === 'install');
+    assert.equal(server.execs.filter(exec => exec.script.includes('install-workstation.sh')).length, 1);
+    // A running job is not dismissed.
+    assert.equal(core.dismissImageUpgrade(office.id), false);
+    // The app quits: Ctrl-C, and the job ends as cancelled.
+    await core.cancelAll(5000);
+    assert.equal((await ended()).result?.ok, false);
+  } finally { await server.close(); }
+});
+
+test('image upgrade job refusals: an unknown host, no SSH target, no installer on the channel, an unreadable channel, the host not on the server, a mismatched sha256', async () => {
+  const server = await sshServer();
+  writeFileSync(join(server.dir, 'ids'), '');
+  let latest: () => Promise<typeof source | null> = async () => null;
+  const { core, ended, userData } = await jobInstaller(server, { latestInstallerSource: () => latest() });
+  const outcome = async () => {
+    const started = await core.startImageUpgrade(office.id);
+    assert.equal(started.ok, true, JSON.stringify(started));
+    const job = await ended();
+    assert.equal(core.dismissImageUpgrade(office.id), true);
+    return job.result as { ok: boolean; code?: string; message?: string; detail?: string };
+  };
+  try {
+    assert.equal(code(await core.startImageUpgrade('nope')), 'invalid');
+    assert.equal(code(await core.startImageUpgrade('r-00000000000000cd')), 'not-found');
+    assert.deepEqual(await outcome(), { ok: false, code: 'remote-failed', message: '更新频道暂时没有可用的安装包，请稍后再检查。' });
+    latest = async () => { throw new Error('signature'); };
+    assert.deepEqual(await outcome(), { ok: false, code: 'remote-failed', message: '读不到更新频道的安装包信息（网络不通或签名校验失败），请稍后重试。' });
+    latest = async () => source;
+    assert.deepEqual(await outcome(), { ok: false, code: 'remote-failed', message: '找不到这个主机，它可能已被移除。' });
+    // The downloaded package does not match the envelope's sha256: the installer never runs.
+    stationOn(server, 'c'.repeat(64), { data: '/srv/d' });
+    latest = async () => ({ ...source, sha256: '0'.repeat(64) });
+    const result = await outcome();
+    assert.deepEqual([result.ok, result.code, result.message], [false, 'install-failed',
+      '服务器下载到的安装包与更新频道签名清单里的 sha256 不一致，已停止，主机没有改动。请稍后重试。']);
+    assert.match(result.detail ?? '', /FAILED/);
+    assert.ok(!existsSync(join(server.dir, 'installer-args')));
+    // No SSH target saved for the host (added by hand).
+    await new SshStore(userData).forgetTarget(office.id);
+    assert.equal(code(await core.startImageUpgrade(office.id)), 'not-found');
   } finally { await server.close(); }
 });

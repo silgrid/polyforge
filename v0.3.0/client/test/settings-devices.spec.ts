@@ -191,7 +191,7 @@ test('移除 asks first, then removes the phone; cancelling keeps it', async ({ 
   await shoot(page, testInfo, 'list');
   await list(page).getByRole('listitem', { name: 'Pixel 7' }).getByRole('button', { name: '移除' }).click();
   const confirm = page.getByRole('dialog', { name: '移除「Pixel 7」？' });
-  await expect(confirm).toContainText('这台手机会立即退出登录，之后要重新扫码才能再连接。');
+  await expect(confirm).toContainText('这台设备会立即退出登录，之后要重新扫码才能再连接。');
   await expect(confirm).not.toContainText('这是你正在使用的设备');
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(confirm).toHaveCount(0);
@@ -202,6 +202,66 @@ test('移除 asks first, then removes the phone; cancelling keeps it', async ({ 
   await expect(list(page).getByRole('listitem')).toHaveCount(1);
   await expect(list(page).getByRole('listitem', { name: 'Galaxy S24' })).toBeVisible();
   expect(devices.calls).toEqual(['DELETE 8899aabbccddeeff']);
+});
+
+test('an iPhone (platform ios) is listed as iPhone next to the Android phones, and removed the same way', async ({ page }, testInfo) => {
+  const devices = await open(page, { devices: [row('0011223344556677', 'iPhone 16', { platform: 'ios' }), row('8899aabbccddeeff', 'Pixel 7')] });
+  const iphone = list(page).getByRole('listitem', { name: 'iPhone 16' });
+  await expect(iphone).toContainText(/^iPhone 16iPhone · 添加于 \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
+  await expect(iphone.locator('.pf-settings-devices-icon')).toHaveAttribute('data-platform', 'ios');
+  await expect(list(page).getByRole('listitem', { name: 'Pixel 7' })).toContainText(/Android · 添加于/);
+  await expectFits(page, 'list-ios');
+  await shoot(page, testInfo, 'list-ios');
+  await iphone.getByRole('button', { name: '移除' }).click();
+  await page.getByRole('dialog', { name: '移除「iPhone 16」？' }).getByRole('button', { name: '移除' }).click();
+  await expect(list(page).getByRole('listitem')).toHaveCount(1);
+  expect(devices.calls).toEqual(['DELETE 0011223344556677']);
+});
+
+test('two ways in (the Android app; any phone browser with the Tailscale app, for iPhones): the copy, 复制链接, a browser device listed as 浏览器', async ({ page, context }, testInfo) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const devices = await open(page, { origin: tailnet, cleartext: false,
+    devices: [row('0011223344556677', 'iPhone · 主屏幕', { platform: 'web' }), row('8899aabbccddeeff', 'Pixel 7')] });
+  const ways = block(page).getByRole('list', { name: '两种添加方式' });
+  await expect(ways.getByRole('listitem')).toHaveText([
+    /^Polyforge 安卓 App在 App 里点「扫码添加主机」/,
+    /^任意手机浏览器 \+ Tailscale App（iPhone 用这种）先打开上面的对外访问。手机装官方 Tailscale App，登录与此主机相同的 Tailscale 账号并连接；用系统相机扫描/,
+  ]);
+  // QRLABEL's distinction: the address code of 对外访问 only opens the page; this block's code signs in.
+  await expect(block(page)).toContainText('上面的网址码只打开页面，要输入主机密钥；「添加手机」的码免输密钥');
+  await expect(block(page)).toContainText('iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录');
+  const browser = list(page).getByRole('listitem', { name: 'iPhone · 主屏幕' });
+  await expect(browser).toContainText(/^iPhone · 主屏幕浏览器 · 添加于 \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
+  await expect(browser.locator('.pf-settings-devices-icon')).toHaveAttribute('data-platform', 'web');
+
+  await block(page).getByRole('button', { name: '添加手机' }).click();
+  await expect(panel(page)).toContainText('安卓 App：点「扫码添加主机」扫描左侧二维码。');
+  await expect(panel(page)).toContainText('iPhone 或其他手机：连上 Tailscale 后用系统相机扫描，在打开的页面登录。');
+  await expect(panel(page).getByRole('note')).toHaveCount(0);
+  await panel(page).getByRole('button', { name: '复制链接' }).click();
+  await expect(panel(page).getByRole('status')).toHaveText('已复制配对链接：5 分钟内在手机的主屏幕 App 里粘贴。');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(devices.urls[0]);
+  await expectFits(page, 'two-ways');
+  // The block from its top, in the settings dialog as the owner sees it.
+  await block(page).evaluate(element => element.scrollIntoView({ block: 'start' }));
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await settings(page).screenshot({ path: testInfo.outputPath(`devices-two-ways-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  // A browser device is removed like a phone.
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await browser.getByRole('button', { name: '移除' }).click();
+  await page.getByRole('dialog', { name: '移除「iPhone · 主屏幕」？' }).getByRole('button', { name: '移除' }).click();
+  await expect(list(page).getByRole('listitem')).toHaveCount(1);
+  expect(devices.calls).toEqual(['POST pairing', 'DELETE pairing', 'DELETE 0011223344556677']);
+});
+
+test('over cleartext HTTP the code says a phone browser cannot use it (only the Android app), and how to get one that can', async ({ page }) => {
+  await open(page);
+  await block(page).getByRole('button', { name: '添加手机' }).click();
+  await expect(panel(page).getByRole('note')).toContainText('手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请先打开上面的对外访问，再重新生成。');
 });
 
 test('a phone\'s own page cannot add another phone (A4) and marks itself; an older host says it cannot pair', async ({ page }, testInfo) => {
@@ -228,23 +288,23 @@ async function landing(page: Page, hash: string) {
   page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url()); });
   await page.route(url => url.pathname === '/pair', route => route.fulfill({ contentType: 'text/html', body: html }));
   await page.goto(`/pair${hash}`);
-  await expect(page.getByRole('heading', { name: '添加到 Polyforge 安卓 App' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录 Polyforge' })).toBeVisible();
   return requests;
 }
 
-test('/app/pair in a browser says to scan with the app, drops the ticket from the address and sends nothing', async ({ page }, testInfo) => {
+test('/app/pair in a browser drops the ticket from the address and sends nothing until 登录此浏览器; the app\'s way is named', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const requests = await landing(page, `#v1.${'Ab3_-'.repeat(9).slice(0, 43)}`);
   const host = new URL(page.url()).host;
   await expect(page.getByRole('main')).toContainText(`这是主机 ${host} 的手机配对码。`);
-  await expect(page.getByRole('main')).toContainText('请打开 Polyforge 安卓 App，点「扫码添加主机」');
+  await expect(page.getByRole('button', { name: '登录此浏览器' })).toBeEnabled();
+  await expect(page.getByRole('main')).toContainText('用 Polyforge 安卓 App？不要在这里登录：在 App 里点「扫码添加主机」');
   expect(await page.evaluate(() => location.hash)).toBe('');
   expect(page.url()).not.toContain('#');
   await expect(page.getByRole('note').filter({ hasText: '只扫你自己主机设置页里的码' })).toBeVisible();
   // The fixture is plain HTTP on 127.0.0.1: the cleartext warning shows.
   await expect(page.getByRole('note').filter({ hasText: '明文连接：此地址是 http' })).toBeVisible();
   await expect(page.getByRole('link', { name: '下载安卓 App' })).toHaveAttribute('href', 'https://polyforge.silgrid.ai/#android');
-  await expect(page.getByRole('link', { name: '打开此主机的网页版' })).toHaveAttribute('href', './');
   await expect(page.getByRole('button', { name: '设置主机' })).toHaveCount(0);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -257,6 +317,8 @@ test('/app/pair with a broken link says so', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const requests = await landing(page, '#v1.short');
   await expect(page.getByRole('alert')).toHaveText(/^此配对链接不完整或已损坏。/);
+  await expect(page.getByRole('link', { name: '打开此主机的网页版' })).toHaveAttribute('href', './');
+  await expect(page.getByRole('button', { name: '登录此浏览器' })).toHaveCount(0);
   expect(await page.evaluate(() => location.hash)).toBe('');
   expect(requests).toEqual([]);
 });

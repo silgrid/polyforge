@@ -1,5 +1,4 @@
 .session-view .session-permission {
-  border-color: var(--line);
   white-space: nowrap;
 }
 
@@ -80,8 +79,9 @@
   overflow-wrap: anywhere;
 }
 
-@container (max-width: 390px) {
-  .session-view .session-permission[aria-haspopup='menu'] { min-width: 32px; border-color: transparent; }
+/* The row under the composer (session-composer-bar) shows the label while it fits beside 添加附件, model, Effort and the use. */
+@container (max-width: 360px) {
+  .session-view .session-permission[aria-haspopup='menu'] { min-width: 32px; }
   .session-permission[aria-haspopup='menu'] > span { display: none; }
 }
 

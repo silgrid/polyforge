@@ -4,107 +4,283 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Polyforge：面向编程智能体的团队级多智能体协作与记忆系统。下载 Mac 应用和 Android 应用，或在 Linux 服务器上安装主机。">
-<title>Polyforge — 编程智能体的协作与记忆系统</title>
+<meta name="description" content="Polyforge 是团队级多智能体协作平台：工单走标准工作流，智能体执行每一步，个人和团队进度一目了然。客户端支持 Mac、Android，iPhone 用浏览器。">
+<title>Polyforge — 团队按标准工作流，和智能体一起开发</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script src="/copy.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#main">跳到正文</a>
 <header class="bar">
   <div class="wrap bar-inner">
-    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="24" height="24">Polyforge</a>
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="26" height="26"><span>Polyforge</span></a>
     <nav aria-label="主导航">
-      <a href="#download">下载</a>
-      <a href="#linux">Linux 主机</a>
+      <a href="#how">工作流</a>
+      <a href="#progress">进度</a>
+      <a href="#features">平台</a>
       <a href="/verify/">校验</a>
+      <a class="nav-cta" href="#download">下载</a>
+      {{githubLink}}
     </nav>
   </div>
 </header>
 
-<main>
-<section class="hero wrap">
-  <p class="eyebrow">{{channelLabel}} · {{version}}</p>
-  <h1>让 AI 智能体的工作<br>不再随会话消失</h1>
-  <p class="lead">Polyforge 是面向编程智能体的团队级多智能体协作与记忆系统。每项任务是一张有目标、正文和验收标准的工单；领取后按工作流一步步执行，步骤之间用书面产物交接，最后经过评审和验证。整个过程记在 git 修订链上，中断后能从停下的地方继续。</p>
-  <div class="actions">
-    <a class="button primary" href="#download">下载</a>
-    <a class="button" href="#linux">安装到 Linux 服务器</a>
+<main id="main">
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>{{channelLabel}} {{version}}<span class="eb-date"> · {{published}}</span></p>
+      <h1 id="hero-title">团队按标准工作流，<br>和智能体一起开发</h1>
+      <p class="lead">团队级多智能体协作平台：工单走标准工作流，个人和团队进度一目了然。</p>
+      <div class="actions">
+        <a class="button primary big" href="{{macLatestUrl}}" download><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>下载 Mac 版</a>
+        <a class="button big" href="#how">看看团队怎么用</a>
+      </div>
+      <div class="cmd hero-cmd">
+        <span class="ps" aria-hidden="true">$</span><code id="install-cmd">{{installCmd}}</code>
+        <button type="button" class="copy" data-copy="install-cmd" aria-live="polite">复制</button>
+      </div>
+      <p class="hero-meta">Apple 芯片 · macOS {{minMacOS}} 或更新 · {{macSizeMb}} MB · <a href="#platforms">其他平台</a></p>
+    </div>
+    <figure class="hero-visual" role="img" aria-label="示意图：主机页里的一张工单，按 develop 执行方案推进到验证步骤，另一张工单在等人答复">
+      <div class="window" aria-hidden="true">
+        <div class="win-bar"><i></i><i></i><i></i><span>Polyforge · 本机</span></div>
+        <div class="win-body">
+          <div class="win-side">
+            <p class="ws-label">工作空间</p>
+            <p class="ws-item on"><b></b>web</p>
+            <p class="ws-item"><b></b>api</p>
+            <p class="ws-item"><b></b>docs</p>
+            <p class="ws-label">主机</p>
+            <p class="ws-item"><b class="ok"></b>本机</p>
+            <p class="ws-item"><b class="ok"></b>build-01</p>
+          </div>
+          <div class="win-main">
+            <p class="wi-meta"><span class="chip">内置 AIHub · web</span><span>web#42 · develop</span></p>
+            <p class="wi-title">登录页在 Safari 上会跳转两次</p>
+            <ol class="wi-steps">
+              <li class="done"><span class="st"></span>analysis<em>你确认</em><span class="tag">完成</span></li>
+              <li class="done"><span class="st"></span>build<em>Pi</em><span class="tag">完成</span></li>
+              <li class="done"><span class="st"></span>review<em>Claude Code</em><span class="tag">通过</span></li>
+              <li class="run"><span class="st"></span>verification<em>Pi</em><span class="tag">运行中</span></li>
+              <li><span class="st"></span>publish<em></em></li>
+            </ol>
+            <div class="wi-ask"><span>api#17 · build 有一个问题等你答复</span><span class="btn">答复</span></div>
+          </div>
+        </div>
+      </div>
+    </figure>
   </div>
 </section>
 
-<section class="wrap pillars" aria-label="三个支柱">
-  <article>
-    <h2>协调</h2>
-    <p>工单有完整的生命周期：领取、按工作流执行、评审、验证。运行状态可以恢复，崩溃和正常关机效果一样。</p>
-  </article>
-  <article>
-    <h2>记忆</h2>
-    <p>项目记忆沉淀经验和裁定，下一次任务直接用上，不必在每个会话里重新交代。</p>
-  </article>
-  <article>
-    <h2>沟通</h2>
-    <p>跨机器消息、需要人拍板的决定集中在一处，智能体和人在同一条线上协作。</p>
-  </article>
-</section>
-
-<section class="wrap where">
-  <h2>在哪里运行</h2>
-  <ul class="plain">
-    <li><strong>Mac 应用</strong>：自带本机主机（内置容器运行时），装好即用；也可以同时连接多台远程主机。</li>
-    <li><strong>Linux 主机</strong>：在你的服务器上以 Docker 运行，适合常开的工作机或团队共享。</li>
-    <li><strong>浏览器</strong>：主机提供网页界面，可以直接用浏览器登录使用。</li>
-  </ul>
-</section>
-
-<section id="download" class="wrap">
-  <h2 class="section-title">下载</h2>
-</section>
-
-<section id="stable" class="wrap card">
-  <h2>正式版（stable 频道）</h2>
-  <p class="placeholder">正式版尚未发布，可先使用开发版。</p>
-</section>
-
-<section id="dev" class="wrap card">
-  <h2>开发版（dev 频道）</h2>
-  <p class="small">开发版更新快，可能不稳定。</p>
-
-  <h3 id="mac">Mac 版</h3>
-  <p class="meta">版本 <strong>{{version}}</strong> · Apple 芯片（arm64）· macOS {{minMacOS}} 或更新 · {{macSizeMb}} MB · 发布于 {{published}}</p>
-
-  <h4>方式一：终端一行命令（推荐）</h4>
-  <p>分段并行下载（断网后重跑会接着下），核对 sha256 和应用签名，装进「应用程序」文件夹，不需要管理员密码。</p>
-  <div class="cmd">
-    <code id="install-cmd">{{installCmd}}</code>
-    <button type="button" class="copy" data-copy="install-cmd">复制</button>
+<section id="how" class="section" aria-labelledby="how-title">
+  <div class="wrap">
+    <h2 id="how-title">一张工单，一条标准工作流</h2>
+    <p class="section-lead">智能体完成每一步，需要人判断时，工作流会停下来问你。</p>
+    <figure class="workflow">
+{{workflowSvg}}
+      <figcaption class="sr-only">工作流示意：工单依次经过分析、构建、评审、验证、发布五步。人在分析后确认、在构建遇到问题时答复、在验证遇到无法归因的失败时裁定；每一步由 Pi 或 Claude Code 等智能体执行；每一步都读写团队记忆。</figcaption>
+    </figure>
+    <ul class="how-points">
+      <li><strong>同一套流程</strong>步骤和验收门槛人人一致</li>
+      <li><strong>人只做判断</strong>确认分析、答复、裁定异常</li>
+      <li><strong>可中断、可追溯</strong>重启后从停下的那步继续</li>
+    </ul>
   </div>
-  <p class="small">想先看看脚本：<a href="/install-mac.sh">install-mac.sh</a>（可以先下载审阅再运行，见<a href="/verify/#script">校验</a>）。加 <code>sh -s -- --dry-run</code> 只检查、不改动。</p>
-
-  <h4>方式二：浏览器下载</h4>
-  <p><a class="button primary" href="{{macLatestUrl}}" download>下载 {{macFile}}</a></p>
-  <p class="small">固定下载地址：<code>{{macLatestUrl}}</code>，总是指向这个频道的当前版本。</p>
-  <p class="small">{{signingNote}}</p>
-  <p class="small sha">sha256 <code>{{macSha}}</code></p>
-
-  {{androidBlock}}
 </section>
 
-<section id="linux" class="wrap card">
-  <h2>Linux 主机</h2>
-  <p>目前通过 Mac 应用安装：打开 Polyforge，在顶栏主机菜单选「添加远程主机」→「新建 Docker 主机」，填写服务器地址后按向导经 SSH 登录、预检并安装。向导会检查系统、架构、Docker 和端口，没有 Docker 时可以代为安装。</p>
-  <ul class="plain small">
-    <li>服务器：Linux amd64，可用 root 经 SSH 登录。</li>
-    <li>数据目录默认 <code>~/polyforge/data</code>，工作空间默认 <code>~/polyforge/workspace</code>。</li>
-    <li>主机以 HTTPS 或普通 HTTP 提供服务；普通 HTTP 只适合内网或 VPN。</li>
-  </ul>
-  <h3>命令行安装</h3>
-  <p class="placeholder">Linux 安装包上线下载站后，这里会给出一行可复制的安装命令（带 sha256 校验）。</p>
+<section id="progress" class="section alt" aria-labelledby="progress-title">
+  <div class="wrap split">
+    <div class="split-copy">
+      <h2 id="progress-title">随时看清个人和团队的项目进度</h2>
+      <p class="section-lead">每件工作都是「AIHub · 项目」里的一张工单。</p>
+      <ul class="ticks">
+        <li>谁在做、做到哪步，一眼看清</li>
+        <li>提问集中成待办，手机也能答</li>
+        <li>完成的工单留有产物，随时复查</li>
+      </ul>
+    </div>
+    <figure class="board" role="img" aria-label="示意图：工单列表，显示每张工单的状态、当前步骤和执行者">
+      <div class="board-inner" aria-hidden="true">
+        <div class="board-head">
+          <span class="b-title">工单</span>
+          <span class="b-tabs"><span>我的</span><span class="on">团队</span></span>
+        </div>
+        <div class="b-sum"><span><b>3</b>排队中</span><span><b>2</b>运行中</span><span><b>1</b>等待答复</span><span><b>24</b>已完成</span></div>
+        <ul class="b-list">
+          <li><span class="pill run">运行中</span><span class="b-main"><b>web#42</b>登录页在 Safari 上会跳转两次</span><span class="b-who">verification · Pi</span></li>
+          <li><span class="pill ask">等待答复</span><span class="b-main"><b>api#17</b>订单导出按月分片</span><span class="b-who">build 提问 · 等你</span></li>
+          <li><span class="pill run">运行中</span><span class="b-main"><b>docs#8</b>更新新手入门</span><span class="b-who">review · Claude Code</span></li>
+          <li><span class="pill queue">排队中</span><span class="b-main"><b>web#45</b>设置页加深色模式开关</span><span class="b-who">develop · 待认领</span></li>
+          <li><span class="pill done">已完成</span><span class="b-main"><b>api#15</b>token 过期后自动重新登录</span><span class="b-who">已合并 · 2 小时前</span></li>
+        </ul>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<section id="features" class="section" aria-labelledby="features-title">
+  <div class="wrap">
+    <h2 id="features-title">每个部分，都是为了让团队按流程协作</h2>
+    <div class="features">
+      <article class="feature">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="6" height="5" rx="1.2"/><rect x="15.5" y="4" width="6" height="5" rx="1.2"/><rect x="9" y="15" width="6" height="5" rx="1.2"/><path d="M8.5 6.5h7M18.5 9v3.5h-6.5V15"/></svg>
+          <h3>工作流</h3>
+        </div>
+        <p>内置标准工作流，关键节点由人审批；可在工作空间里定义团队自己的工作流。</p>
+      </article>
+      <article class="feature">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a6 6 0 0 0-3.6 10.8V17h7.2v-2.7A6 6 0 0 0 12 3.5zM9.5 20.5h5"/></svg>
+          <h3>团队记忆</h3>
+        </div>
+        <p>每一步读取项目记忆，写回新的经验和裁定，下一张工单、下一位同事直接用上。</p>
+      </article>
+      <article class="feature">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6" r="2.6"/><circle cx="5.5" cy="17.5" r="2.6"/><circle cx="18.5" cy="17.5" r="2.6"/><path d="M10.6 8.3l-3.7 6.9M13.4 8.3l3.7 6.9M8.1 17.5h7.8"/></svg>
+          <h3>多种 Harness</h3>
+        </div>
+        <p>每一步可选 Pi 或 Claude Code 执行；评审另开上下文，不受实现过程影响。</p>
+      </article>
+      <article class="feature">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v11c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-11M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/></svg>
+          <h3>内置 AIHub 与团队 AIHub</h3>
+        </div>
+        <p>内置 AIHub 装好即用；连接团队 AIHub 后，工单和记忆在团队里共享。</p>
+      </article>
+      <article class="feature">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6.5" rx="1.5"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.5"/><path d="M7 7.25h.01M7 16.75h.01"/></svg>
+          <h3>主机：本机与远程主机</h3>
+        </div>
+        <p>Mac 应用自带本机主机，智能体在容器里运行；也可把 Linux 服务器加为远程主机。</p>
+      </article>
+      <article class="feature">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="13" height="10" rx="1.5"/><path d="M6 18.5h6"/><rect x="16.5" y="9" width="5.5" height="11" rx="1.3"/></svg>
+          <h3>随处参与：应用、浏览器、手机</h3>
+        </div>
+        <p>随时在 Mac 应用、浏览器或手机上看进度、答复智能体的提问。</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="download" class="section alt" aria-labelledby="download-title">
+  <div class="wrap">
+    <h2 id="download-title">选择频道和平台</h2>
+    <div class="channels">
+      <div class="ch-switch" role="radiogroup" aria-label="发布频道">
+        <label class="ch-tab"><input type="radio" name="channel" id="ch-stable" value="stable"><span>正式版<small>stable</small></span></label>
+        <label class="ch-tab"><input type="radio" name="channel" id="ch-dev" value="dev" checked><span>开发版<small>dev</small></span></label>
+      </div>
+
+      <section id="stable" class="panel panel-stable" aria-labelledby="stable-title">
+        <h3 id="stable-title" class="panel-title">正式版（stable 频道）</h3>
+        <div class="empty">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+          <p><strong>正式版尚未发布，可先使用开发版。</strong></p>
+          <label class="button" for="ch-dev">查看开发版</label>
+        </div>
+      </section>
+
+      <section id="dev" class="panel panel-dev" aria-labelledby="dev-title">
+        <h3 id="dev-title" class="panel-title">开发版（dev 频道）<span class="badge">更新快，可能不稳定</span></h3>
+        <div id="platforms" class="platforms">
+          <article id="mac" class="platform platform-mac">
+            <header class="p-head">
+              <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M1.5 19.5h21"/></svg>
+              <div><h4>Mac</h4><p class="p-sub">版本 <strong>{{version}}</strong> · Apple 芯片 · macOS {{minMacOS}} 或更新 · {{macSizeMb}} MB</p></div>
+            </header>
+            <div class="mac-col">
+            <p class="step-label">终端一行命令（推荐）</p>
+            <div class="cmd">
+              <code id="install-cmd-mac">{{installCmd}}</code>
+              <button type="button" class="copy" data-copy="install-cmd-mac" aria-live="polite">复制</button>
+            </div>
+            </div>
+            <div class="mac-col">
+            <p class="step-label">或者浏览器下载</p>
+            <p><a class="button primary" href="{{macLatestUrl}}" download>下载 {{macFile}}</a></p>
+            {{browserHint}}
+            </div>
+            <details class="more">
+              <summary>详细信息</summary>
+              <div class="d-cols">
+                <div>
+                  <p class="d-head">命令安装</p>
+                  <ol class="steps">
+                    <li>打开「终端」，粘贴命令并回车</li>
+                    <li>分段并行下载，断网后重跑接着下</li>
+                    <li>核对 sha256 和应用签名</li>
+                    <li>装进「应用程序」，无需管理员密码</li>
+                  </ol>
+                  <p class="note">只检查、不改动：加 <code>sh -s -- --dry-run</code> · <a href="/install-mac.sh">看脚本</a></p>
+                </div>
+{{gatekeeperSteps}}
+              </div>
+              <dl class="facts">
+                <dt>签名</dt><dd>{{macSigning}}</dd>
+                <dt>发布</dt><dd>{{published}}</dd>
+                <dt>固定地址</dt><dd><code>{{macLatestUrl}}</code> <span class="note">总指向本频道当前版本</span></dd>
+                <dt>sha256</dt><dd><code id="sha-mac">{{macSha}}</code> <button type="button" class="copy" data-copy="sha-mac" aria-live="polite">复制</button></dd>
+              </dl>
+            </details>
+          </article>
+
+          <article id="windows" class="platform platform-soon">
+            <header class="p-head">
+              <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M12 3.5v17M3.5 12h17"/></svg>
+              <div><h4>Windows <span class="soon">即将推出</span></h4><p class="p-sub">Windows 桌面客户端</p></div>
+            </header>
+          </article>
+
+          <article id="linux" class="platform platform-soon">
+            <header class="p-head">
+              <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4M6.5 7.5l2.5 2-2.5 2M11 11.5h4"/></svg>
+              <div><h4>Linux <span class="soon">即将推出</span></h4><p class="p-sub">Linux 桌面客户端</p></div>
+            </header>
+          </article>
+
+          {{androidBlock}}
+
+          <article id="iphone" class="platform">
+            <header class="p-head">
+              <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+              <div><h4>iPhone</h4><p class="p-sub">用 Safari，不用装 Polyforge App</p></div>
+            </header>
+            <ol class="steps">
+              <li>主机开启「设置 → 常规 → 对外访问」</li>
+              <li>iPhone 装 Tailscale，登录同一 tailnet</li>
+              <li>在主机「对外访问 → 手机」点「添加手机」</li>
+              <li>相机扫码，在 Safari 点「登录此浏览器」</li>
+              <li>点「添加到主屏幕」，再粘贴新配对链接登录</li>
+            </ol>
+            <p class="note">主机低于 0.3.0-dev.27：扫网址码并输入主机密钥</p>
+          </article>
+        </div>
+        <p class="note hosts-note">Linux 服务器可在客户端里用向导添加为远程主机。</p>
+      </section>
+    </div>
+
+    <aside class="verify-note" aria-label="校验下载">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l7.5 3v5.7c0 4.6-3.1 8.2-7.5 9.7-4.4-1.5-7.5-5.1-7.5-9.7V5.8z"/><path class="acc" d="M8.5 12l2.4 2.4 4.6-4.7"/></svg>
+      <p><strong>每个下载都可以核对。</strong>每个发布都附 Ed25519 签名清单。<a href="/verify/">查看校验方法 →</a></p>
+    </aside>
+  </div>
 </section>
 </main>
 
-<footer class="wrap foot">
-  <p><a href="/verify/">如何校验下载</a> · 下载站 <code>dl.polyforge.silgrid.ai</code> · 本页由已签名的发布清单生成</p>
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="22" height="22"><span>Polyforge</span></a>
+    <p>{{channelLabel}} {{version}} · 下载站 <code>dl.polyforge.silgrid.ai</code></p>
+    <nav aria-label="页脚"><a href="#download">下载</a><a href="/verify/">如何校验下载</a><a href="/install-mac.sh">install-mac.sh</a></nav>
+  </div>
 </footer>
 </body>
 </html>

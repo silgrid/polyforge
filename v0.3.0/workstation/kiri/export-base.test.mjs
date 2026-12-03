@@ -70,7 +70,19 @@ test('exports the inspected arm64 ID as base.tar.zst with a base.json start.mjs 
   assert.deepEqual(readFileSync(files.archive), archive);
 });
 
+test('a seedless image\'s stage 0 label (ai.silgrid.polyforge.stage0) becomes base.json stage0', { skip: !zstd && 'zstd is not installed' }, async t => {
+  const f = await setup(t);
+  const target = join(f.root, 'output');
+  const result = f.run(['base:test', '0.3.0-dev.27', target], { PF_FIXTURE_LABELS: JSON.stringify({ ...labels, 'ai.silgrid.polyforge.base.level': '2', 'ai.silgrid.polyforge.stage0': '2' }) });
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = JSON.parse(readFileSync(join(target, 'base.json'), 'utf8'));
+  assert.deepEqual([manifest.level, manifest.stage0, manifest.version], [2, 2, '0.3.0-dev.27']);
+  assert.deepEqual(await readBase(join(target, 'base.json')), manifest);
+});
+
 for (const [name, args, extra, message] of [
+  ['a stage 0 label that is not a positive integer', ['base:test', '0.3.0-dev.27'],
+    { PF_FIXTURE_LABELS: '{"ai.silgrid.polyforge.base":"1","ai.silgrid.polyforge.base.level":"2","ai.silgrid.polyforge.stage0":"x"}' }, /stage0/],
   ['an amd64 image', ['base:test', '0.3.0-dev.26'], { PF_FIXTURE_PLATFORM: 'linux/amd64' }, /linux\/arm64/],
   ['an image without the base label', ['base:test', '0.3.0-dev.26'], { PF_FIXTURE_LABELS: '{"ai.silgrid.polyforge.base.level":"1"}' }, /labels/],
   ['an image without labels', ['base:test', '0.3.0-dev.26'], { PF_FIXTURE_LABELS: 'null' }, /labels/],

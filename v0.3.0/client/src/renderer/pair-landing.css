@@ -1,5 +1,8 @@
-/* /app/pair (PairLanding.tsx): one card, readable on a phone, in the client's tokens (light and dark). */
-.pf-pair-landing { display: grid; justify-items: center; align-content: start; min-height: 100dvh; padding: 32px 16px; }
+/* /app/pair (PairLanding.tsx) and the installed app's sign-in (PwaSignIn.tsx): one card, readable on a phone, in the
+   client's tokens (light and dark), clear of the status bar and the home indicator (index.html viewport-fit=cover). */
+.pf-pair-landing { display: grid; justify-items: center; align-content: start; min-height: 100dvh; background: var(--sub);
+  padding: max(32px, calc(env(safe-area-inset-top, 0px) + 16px)) max(16px, env(safe-area-inset-right, 0px))
+    max(32px, calc(env(safe-area-inset-bottom, 0px) + 16px)) max(16px, env(safe-area-inset-left, 0px)); }
 .pf-pair-card { display: grid; gap: 12px; width: min(100%, 480px); padding: 20px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--surface); color: var(--text); line-height: 1.55; }
 .pf-pair-card h1 { margin: 0; font-size: 20px; }
@@ -11,3 +14,15 @@
 .pf-pair-app { display: grid; gap: 8px; justify-items: start; }
 .pf-pair-app a.desktop-button { display: inline-flex; align-items: center; min-height: 40px; padding-inline: 16px; text-decoration: none; color: var(--surface); }
 .pf-pair-card a:not(.desktop-button) { color: var(--blue); }
+.pf-pair-error { padding: 8px 10px; border-radius: 8px; color: var(--red); background: var(--red-bg); font-size: 13px; }
+.pf-pair-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pf-pair-actions .desktop-button, .pf-pair-form .desktop-button { min-height: 44px; padding-inline: 18px; font-size: 15px; }
+.pf-pair-steps { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.pf-pair-steps ol { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.4em; }
+.pf-pair-steps li .desktop-button { min-height: 36px; }
+.pf-pair-form { display: grid; gap: 8px; }
+.pf-pair-form label { font-size: 13px; color: var(--muted); }
+.pf-pair-paste { display: flex; gap: 8px; }
+.pf-pair-paste input { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.pf-share-glyph { display: inline-block; vertical-align: -2px; color: var(--blue); }

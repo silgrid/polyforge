@@ -350,8 +350,9 @@ export async function releaseTree(label, pf, healthy, launcher = {}) {
 }
 
 /**
- * A temporary image: bootstrap/{bundle.mjs (the stage 0 stand-in, or `boot` = the real bootloader), seed/ (files),
- * seed-version, base.json} and an empty state directory.
+ * A temporary image: bootstrap/{bundle.mjs (the stage 0 stand-in, or `boot` = the real bootloader), segfetch.mjs, seed/
+ * (files; only the stand-in reads it: the real stage 0 is seedless, boot/CONTRACT.md 附录 B), seed-version, base.json}
+ * and an empty state directory.
  */
 export async function makeImage(root, { seedFiles, seedVersion, level = 1, stage0File = stage0 }) {
   const bootstrap = join(root, 'bootstrap');
@@ -359,9 +360,10 @@ export async function makeImage(root, { seedFiles, seedVersion, level = 1, stage
   await mkdir(bootstrap, { recursive: true });
   await mkdir(state, { recursive: true });
   await copyFile(stage0File, join(bootstrap, 'bundle.mjs'));
+  await copyFile(join(here, '..', '..', 'boot', 'segfetch.mjs'), join(bootstrap, 'segfetch.mjs'));   // the real stage 0's downloader
   await writeFiles(join(bootstrap, 'seed'), seedFiles);
   await writeFile(join(bootstrap, 'seed-version'), `${seedVersion}\n`);
-  await writeFile(join(bootstrap, 'base.json'), JSON.stringify({ level, version: seedVersion, platform: `linux/${arch}`, node: process.versions.node, mise: 'test' }));
+  await writeFile(join(bootstrap, 'base.json'), JSON.stringify({ level, version: seedVersion, platform: `linux/${arch}`, node: process.versions.node, mise: 'test', stage0: 2 }));
   return { bootstrap, state };
 }
 

@@ -241,6 +241,8 @@ export type SettingsViewProps = {
   focusWorkspace?: string;
   /** A host that refused its saved key: 常规 → 主机 opens on it with the caret in its key field. */
   focusHost?: string;
+  /** Settings → 常规 → 主机 opened at a section: 'image' is the 「镜像版本」 row (the rail's 「需要先更新镜像」). */
+  focusSection?: 'image';
   onRefreshWorkspaces?: () => void;
   onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
   onBindWorkspace?: (input: WorkspaceBinding) => Promise<BindingResult>;

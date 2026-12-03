@@ -37,12 +37,13 @@ if (!macOS && (process.platform !== 'linux' || !rcodesign)) {
 if (!macOS) accessSync(resolve(rcodesign), constants.X_OK);
 
 // The packager supplies the host image as export-base.mjs wrote it (base.json, the trusted manifest, and base.tar.zst,
-// the image with its seed Bundle) and the Kiri runtime with them: an image without the runtime would list 本机 on
-// every Mac and only ever say that the package has no runtime.
+// the seedless image: base + stage 0 only, boot/CONTRACT.md 附录 B; the first start downloads the channel's Bundle, so
+// the app ships no Bundle and its first launch needs the network) and the Kiri runtime with them: an image without the
+// runtime would list 本机 on every Mac and only ever say that the package has no runtime.
 const baseDir = process.env.PF_KIRI_BASE_DIR;
 const runtimeArchive = process.env.PF_KIRI_RUNTIME_ARCHIVE;
 if (!baseDir !== !runtimeArchive) throw new Error('PF_KIRI_BASE_DIR and PF_KIRI_RUNTIME_ARCHIVE go together.');
-const seed = baseDir ? [
+const kiriFiles = baseDir ? [
   [fileURLToPath(new URL('../../workstation/kiri/start.mjs', import.meta.url)), 'start.mjs'],
   [resolve(baseDir, 'base.json'), 'base/base.json'],
   [resolve(baseDir, 'base.tar.zst'), 'base/base.tar.zst'],
@@ -60,14 +61,16 @@ if (runtime && runtimeArchive) {
   }
   // Keep the signed upstream bundle in its original archive. The outer
   // application signature seals the archive without re-signing Kiri itself.
-  seed.push([archive, runtime.archive]);
+  kiriFiles.push([archive, runtime.archive]);
 }
-for (const [source] of seed) {
+for (const [source] of kiriFiles) {
   if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing Kiri file: ${source}`);
 }
 if (baseDir) {
   // The pair start.mjs checks on the user's Mac, checked here first: a mismatch would only fail the first start there.
   const base = await readBase(resolve(baseDir, 'base.json'));
+  // Only a seedless image (stage 0 version 2 or later, its label copied into base.json by export-base.mjs).
+  if (!(base.stage0 >= 2)) throw new Error('base.json must name a seedless host image (stage0 2 or later): rebuild the image and export it again.');
   const archive = resolve(baseDir, 'base.tar.zst');
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(archive)) hash.update(chunk);
@@ -103,10 +106,10 @@ if (runtime) builderArgs.push('--config.mac.minimumSystemVersion=14.0');
 try {
   run('npm', ['run', 'build']);
   run('electron-builder', ['--mac', 'dir', ...builderArgs]);
-  if (seed.length) {
+  if (kiriFiles.length) {
     const kiri = join(resources, 'kiri');
     mkdirSync(kiri);
-    for (const [source, name] of seed) {
+    for (const [source, name] of kiriFiles) {
       mkdirSync(dirname(join(kiri, name)), { recursive: true });
       copyFileSync(source, join(kiri, name), constants.COPYFILE_FICLONE);
     }

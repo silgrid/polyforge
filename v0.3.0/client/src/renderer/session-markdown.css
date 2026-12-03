@@ -161,14 +161,20 @@
   border-radius: 7px;
 }
 
+/* Columns as wide as their text, a cell up to 22em before it wraps: a narrow column never squeezes a cell into one
+   character per line (owner 2026-12-03, phone screenshot); a wider table scrolls inside its frame. */
 .session-markdown-table table {
+  inline-size: max-content;
   border-collapse: collapse;
 }
 
 .session-markdown-table :is(th, td) {
-  padding: 6px 10px;
+  max-inline-size: 22em;
+  padding: 4px 9px;
   border-block-end: 1px solid var(--line);
   border-inline-end: 1px solid var(--line);
+  line-height: 1.45;
+  vertical-align: top;
   overflow-wrap: normal;
 }
 

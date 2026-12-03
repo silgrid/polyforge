@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
+import { expectBooted } from './boot-marker.mjs';
+import { smokeEvidence } from './smoke-evidence.mjs';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const serviceDir = fileURLToPath(new URL('../../workstation/service/', import.meta.url));
@@ -332,6 +334,8 @@ async function createSession(page, workspaceName, harness) {
 
 async function run() {
   const root = await mkdtemp(join(tmpdir(), 'polyforge-workstation-e2e-'));
+  // A failure leaves screenshots and logs in evidence/workstation-e2e/ (smoke-evidence.mjs, README「失败证据」).
+  const evidence = smokeEvidence('workstation-e2e');
   const password = randomBytes(24).toString('hex');
   // The workstation root holds one directory pf already maps; the test registers it as the workspace `project`.
   const workspace = join(root, 'workspace');
@@ -425,7 +429,9 @@ async function run() {
       child.stdout.on('data', chunk => {
         stdout += chunk;
         process.stdout.write(chunk);
+        evidence.log(`[station stdout] ${String(chunk).trimEnd()}`);
       });
+      child.stderr.on('data', chunk => evidence.log(`[station stderr] ${String(chunk).trimEnd()}`));
       await Promise.race([
         check.poll(() => stdout).toContain(`Workstation listening on ${host}:${port}\n`),
         exited.then(result => assert.fail(`Workstation exited during startup: ${JSON.stringify(result)}`)),
@@ -435,9 +441,11 @@ async function run() {
     async function openBrowser() {
       const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
       await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-      page = await context.newPage();
+      page = evidence.watchPage(await context.newPage(), 'host');
       page.setDefaultTimeout(timeout);
       await page.goto(`${origin}/app/`);
+      // The built page started: ready, never fatal (boot-marker.mjs, README「页面启动标记」).
+      await expectBooted(page);
       return context;
     }
 
@@ -597,12 +605,12 @@ async function run() {
     await page.getByRole('button', { name: new RegExp(`^${exchanges[0].prompt} `) }).click();
     await send(page, piId, 'browser-queue');
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('请在本轮结束后执行');
-    const queued = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '排队后续', exact: true }).click());
+    const queued = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '后续消息', exact: true }).click());
     assert.equal(queued.status(), 200);
     assert.equal(queued.request().postDataJSON().streamingBehavior, 'followUp');
     await check(page.getByText(/等待投递 1 条/)).toBeVisible();
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('先完成当前工具步骤');
-    const guided = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '立即引导', exact: true }).click());
+    const guided = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '引导', exact: true }).click());
     assert.equal(guided.status(), 200);
     assert.equal(guided.request().postDataJSON().streamingBehavior, 'steer');
     await check(page.getByText(/等待投递 2 条/)).toBeVisible();
@@ -735,14 +743,16 @@ async function run() {
     assert.equal((await workflowValidation.json()).ok, true);
     console.log('PASS settings returns authorized Cell and Workflow fixtures and a validation report');
 
-    // The version popover is on Settings → 主机 and checks as it opens. This host is not run by the Bundle (no
+    // Settings → 主机 has two layers (IMGUPD, dev.27): 「镜像版本」 (this host runs from a source tree, no image) and
+    // 「Bundle 版本」, whose popover checks as it opens. This host is not run by the Bundle (no
     // components/selection.json): it has no update check (owner Q8 #16, dev.25) and answers 502 without asking pf.
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
     await stationSettings.getByRole('navigation', { name: '常规分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
+    await check(stationSettings).toContainText('开发环境（无主机镜像）');
     const callsBeforeCheck = (await pfCalls()).length;
     await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' }).click();
-    const versionPanel = page.getByRole('dialog', { name: '当前版本', exact: true });
+    const versionPanel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
     await check(versionPanel.getByRole('alert')).toHaveText('无法读取主机版本或频道。');
     await check(versionPanel.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
     assert.deepEqual((await pfCalls()).slice(callsBeforeCheck).filter(call => call.argv.includes('components')), []);
@@ -898,9 +908,9 @@ async function run() {
     console.log('PASS browser reads and quotes team messages and sends exactly one explicit reply through fixture pf');
 
     await send(page, claudeId, 'browser-steer');
-    const steerButton = page.getByRole('button', { name: '立即引导', exact: true });
+    const steerButton = page.getByRole('button', { name: '引导', exact: true });
     await check(steerButton).toBeVisible();
-    await check(page.getByRole('button', { name: '排队后续', exact: true })).toHaveCount(0);
+    await check(page.getByRole('button', { name: '后续消息', exact: true })).toBeDisabled();
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('先确认目录');
     await check(page.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
     const steered = await postResponse(page, `/api/agent/${claudeId}`, 'prompt', () => steerButton.click());
@@ -1079,6 +1089,7 @@ async function run() {
       const text = await page.locator('body').innerText({ timeout: 1_000 }).catch(() => '');
       console.error('Browser at failure:', text.slice(0, 2_000));
     }
+    await evidence.fail(error);
     throw error;
   } finally {
     try {

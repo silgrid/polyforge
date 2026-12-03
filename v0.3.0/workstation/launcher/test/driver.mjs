@@ -17,7 +17,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const [bootstrap, files, state, plan] = process.argv.slice(2);
 const channel = createServer(async (req, res) => {
-  const name = req.url.split('/').pop();
+  let name = req.url.split('/').pop();
+  // The seedless stage 0's first boot (no selection yet) gets the first release, when the run has one (hub-run.mjs).
+  if (name === 'manifest.json' && existsSync(join(files, 'manifest-first.json')) && !existsSync(join(state, 'components/selection.json'))) name = 'manifest-first.json';
   try { res.writeHead(200).end(await readFile(join(files, name.replace(/[^\w.-]/g, '')))); }
   catch { res.writeHead(404).end(); }
 });

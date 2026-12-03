@@ -1,27 +1,30 @@
 #!/usr/bin/env node
-// Stage 0 of the two-stage launcher (boot/CONTRACT.md, ABI 1), installed in the image as
-// /opt/polyforge/bootstrap/bundle.mjs. It knows the image key, the pointer files on the state volume, a release's
-// signature and tree digests, and stage 1's process and fd-3 health lines; nothing about AIHub, tailscaled or ports.
-// Zero dependencies (Node 24 stdlib). Section numbers (§…) refer to CONTRACT.md.
+// Stage 0 of the two-stage launcher (boot/CONTRACT.md, ABI 1; stage 0 version 2 = 附录 B: the image carries no seed),
+// installed in the image as /opt/polyforge/bootstrap/bundle.mjs next to segfetch.mjs (a byte copy of
+// launcher/segfetch.mjs). It knows the image key, the pointer files on the state volume, a release's signature and tree
+// digests, the channel's signed Bundle manifest (first boot of an empty volume, the foster candidate of a dev.22–25
+// volume) and stage 1's process and fd-3 health lines; nothing about AIHub, tailscaled or ports.
+// Zero dependencies (Node 24 stdlib; python3 and unzip of B extract a download). Section numbers (§…) refer to CONTRACT.md.
 // Test knobs (not frozen, never set in images): PF_BOOT_TEST_SCALE (multiplies every duration), PF_BOOT_TEST_WARP_FD
 // (lines "<ms>" move the clock forward), PF_BOOT_TEST_TRACE (file: durable-write steps), PF_BOOT_TEST_CRASH_AT (SIGKILL
 // itself at that write step), PF_BOOT_TEST_FAIL_AT (a write fails at the first step with that label).
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
-import { appendFileSync, chmodSync, closeSync, cpSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync,
-  readdirSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, createReadStream, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync,
+  readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const self = fileURLToPath(import.meta.url);
 const bootstrap = dirname(self);
-const seedDir = join(bootstrap, 'seed');
+const STAGE0 = 2;   // this implementation's stage 0 version (附录 B1); PF_BOOT_ABI stays '1'
 const NODE_ARGS = ['--disable-warning=ExperimentalWarning'];
 const scale = Number(process.env.PF_BOOT_TEST_SCALE) > 0 ? Number(process.env.PF_BOOT_TEST_SCALE) : 1;
 const T = Object.fromEntries(Object.entries({ watchdog: 60, readyCap: 1800, stable: 15, grace: 85, kill: 5, startup: 60,
   steady: 600, restart: 1, hold: 300, loop: 900, backoffMax: 60, settle: 1800 }).map(([k, s]) => [k, s * 1000 * scale]));
 const ROOTS = { pf: 'bin', station: 'station', web: 'web', workflows: 'workflows' };
+const MAX_ARCHIVE = 256 << 20, MAX_EXPANDED = 512 << 20;   // launcher/common.mjs maxArchive, maxExpanded
 const LAUNCHER = ['supervise.mjs', 'cli.mjs', 'settle.mjs'];
 const versionPattern = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const strictVersion = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
@@ -176,12 +179,13 @@ function loadImage() {
     const name = /^([a-z][a-z0-9]{0,15})-[0-9a-f]{16}$/.exec(channel.keyId)?.[1];
     const key = createPublicKey(channel.publicKeyPem);
     if (!arch || !isObj(base) || !Number.isSafeInteger(base.level) || base.level < 1 || base.platform !== `linux/${arch}` ||
-        !versionParts(base.version) || !keysAre(channel, 'channel', 'origins', 'root', 'keyId', 'publicKeyPem') ||
+        !versionParts(base.version) || base.stage0 !== STAGE0 || !keysAre(channel, 'channel', 'origins', 'root', 'keyId', 'publicKeyPem') ||
         !wordPattern.test(channel.channel) || !Array.isArray(channel.origins) || channel.origins.length < 1 ||
         channel.origins.length > 8 || new Set(channel.origins).size !== channel.origins.length || !channel.origins.every(origin) ||
         !/^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+$/.test(channel.root) || !name || key.asymmetricKeyType !== 'ed25519' ||
         keyIdFor(key, name) !== channel.keyId) throw 0;
-    return { channel: channel.channel, keyId: channel.keyId, key, level: base.level, platform: base.platform, version: base.version };
+    return { channel: channel.channel, keyId: channel.keyId, key, level: base.level, platform: base.platform, version: base.version,
+      arch, origins: channel.origins, root: channel.root };
   } catch { fail('image-invalid', 4); }
 }
 
@@ -233,6 +237,28 @@ function strictBase64(value) {
   if (bytes.toString('base64') !== value) fail('release-signature-invalid');
   return bytes;
 }
+/** Steps 4–5b of §I1.7 on an envelope object (a .release.json's or the channel manifest's): the payload. */
+function checkEnvelope(img, envelope, version) {
+  // Step 4: channel/envelope.mjs verifyEnvelope semantics on the re-serialised envelope object.
+  if (Buffer.byteLength(JSON.stringify(envelope) ?? '') > 64 << 10 || !keysAre(envelope, 'key', 'payload', 'signature') ||
+      envelope.key !== img.keyId) fail('release-signature-invalid');
+  const bytes = strictBase64(envelope.payload);
+  const signature = strictBase64(envelope.signature);
+  if (signature.length !== 64 || !verify(null, bytes, img.key, signature)) fail('release-signature-invalid');
+  // Step 5 (after envelope.mjs checkPayload).
+  let p;
+  try { p = JSON.parse(utf8.decode(bytes)); } catch { fail('release-manifest-invalid'); }
+  const names = Array.isArray(p?.components) ? p.components.map(c => c?.name).sort().join() : '';
+  if (!isObj(p) || !Number.isSafeInteger(p.schema) || p.schema < 2 || p.kind !== 'bundle' || p.channel !== img.channel ||
+      typeof p.version !== 'string' || !strictVersion.test(p.version) || typeof p.published !== 'string' ||
+      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.published) || Number.isNaN(Date.parse(p.published)) ||
+      new Date(p.published).toISOString().slice(0, 19) + 'Z' !== p.published || p.platform !== img.platform ||
+      (version !== undefined && p.version !== version) || !Number.isSafeInteger(p.requires?.base) || p.requires.base < 1 ||
+      p.components.length !== 4 || names !== 'pf,station,web,workflows' ||
+      !p.components.every(c => /^[0-9a-f]{64}$/.test(c.tree))) fail('release-manifest-invalid');
+  if (p.requires.base > img.level) fail('base-too-old');
+  return p;
+}
 /**
  * V(R) on DIR: {legacy:true} or {payload, trees}. FULL adds the layout and tree digests (step 6). LEGACY lists the
  * trusted unsigned ids (only ID is looked up there).
@@ -253,25 +279,7 @@ export function verifyRelease(img, dir, version, { full = true, legacy = [], id 
   let doc;
   try { doc = JSON.parse(utf8.decode(readFileSync(file))); } catch { fail('release-manifest-invalid'); }
   if (!keysAre(doc, 'schema', 'envelope') || doc.schema !== 1) fail('release-manifest-invalid');
-  // Step 4: channel/envelope.mjs verifyEnvelope semantics on the re-serialised envelope object.
-  const envelope = doc.envelope;
-  if (Buffer.byteLength(JSON.stringify(envelope) ?? '') > 64 << 10 || !keysAre(envelope, 'key', 'payload', 'signature') ||
-      envelope.key !== img.keyId) fail('release-signature-invalid');
-  const bytes = strictBase64(envelope.payload);
-  const signature = strictBase64(envelope.signature);
-  if (signature.length !== 64 || !verify(null, bytes, img.key, signature)) fail('release-signature-invalid');
-  // Step 5 (after envelope.mjs checkPayload).
-  let p;
-  try { p = JSON.parse(utf8.decode(bytes)); } catch { fail('release-manifest-invalid'); }
-  const names = Array.isArray(p?.components) ? p.components.map(c => c?.name).sort().join() : '';
-  if (!isObj(p) || !Number.isSafeInteger(p.schema) || p.schema < 2 || p.kind !== 'bundle' || p.channel !== img.channel ||
-      typeof p.version !== 'string' || !strictVersion.test(p.version) || typeof p.published !== 'string' ||
-      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.published) || Number.isNaN(Date.parse(p.published)) ||
-      new Date(p.published).toISOString().slice(0, 19) + 'Z' !== p.published || p.platform !== img.platform ||
-      p.version !== version || !Number.isSafeInteger(p.requires?.base) || p.requires.base < 1 ||
-      p.components.length !== 4 || names !== 'pf,station,web,workflows' ||
-      !p.components.every(c => /^[0-9a-f]{64}$/.test(c.tree))) fail('release-manifest-invalid');
-  if (p.requires.base > img.level) fail('base-too-old');
+  const p = checkEnvelope(img, doc.envelope, version);
   const signed = Object.fromEntries(p.components.map(c => [c.name, c.tree]));
   if (full) {
     if (readdirSync(dir).length !== 5) fail('release-layout-invalid');
@@ -285,11 +293,11 @@ export function verifyRelease(img, dir, version, { full = true, legacy = [], id 
 }
 
 // ---- boot-state, selection, transition (§I1.4–§I1.6) ----
-let img, bs, sel, seed;
+let img, bs, sel;
 const dirOf = r => join(RELEASES, r.id);
 function freshState() {
   return { schema: 1, abi: 1, state: 'starting', running: null, legacy: [], seedCandidate: null, seedRejected: [],
-    crash: null, lastOutcome: null };
+    crash: null, lastOutcome: null, install: null };
 }
 function readBootState() {
   const value = readState('boot-state', 64 << 10);
@@ -303,7 +311,8 @@ function readBootState() {
   return value;
 }
 function saveState(patch) {
-  Object.assign(bs, patch, { schema: 1, abi: 1, image: { version: img.version, level: img.level, seed: img.version } });
+  Object.assign(bs, patch);
+  Object.assign(bs, { schema: 1, abi: 1, stage0: STAGE0, image: { version: img.version, level: img.level, seed: bs.seedCandidate?.version ?? null } });
   W('boot-state', bs);
 }
 function saveSelection(value) { W('selection', value); sel = value; }
@@ -353,14 +362,27 @@ function removeRelease(id) {
 }
 
 // ---- process control (§I1.8–§I1.11) ----
+/**
+ * 附录 B8: no test knob reaches stage 1 or pf. PF_LAUNCHER_TEST_BOOTSTRAP would replace stage 1's image directory, its
+ * channel.json being the signing trust anchor: it passes only when it names this stage 0's own directory (the test
+ * images of launcher/test), i.e. no other anchor. Every other PF_*TEST* variable is dropped.
+ */
+function scrubbed(env) {
+  const own = k => k === 'PF_LAUNCHER_TEST_BOOTSTRAP' && (() => { try { return realpathSync(env[k]) === realpathSync(bootstrap); } catch { return false; } })();
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^PF_\w*TEST/.test(k) || own(k)));
+}
 function childEnv(r, dir, mode, { foster = false, transition = '', extra = {} } = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('PF_BOOT_')));
+  const env = Object.fromEntries(Object.entries(scrubbed(process.env)).filter(([k]) => !k.startsWith('PF_BOOT_')));
   return Object.assign(env, { PF_BOOT_ABI: '1', PF_STATION_LAUNCHER: 'm1', PF_BOOT_MODE: mode, PF_BOOT_RELEASE: r?.id ?? '',
     PF_BOOT_RELEASE_DIR: dir, PF_BOOT_VERSION: r?.version ?? img.version, PF_BOOT_FOSTER: foster ? '1' : '0',
     PF_BOOT_TRANSITION: transition, PF_BOOT_BASE_LEVEL: String(img.level), PF_BOOT_IMAGE_VERSION: img.version,
     PF_BOOT_STATE_DIR: C }, extra);
 }
-const launcherOf = (r, legacy) => legacy ? join(seedDir, 'station/launcher') : join(dirOf(r), 'station/launcher');
+// A legacy (dev.22–25) release has no stage 1: the candidate's fosters it (附录 B3; supervise() makes sure there is one).
+const launcherOf = (r, legacy) => join(legacy ? dirOf(bs.seedCandidate ?? fail('foster-missing')) : dirOf(r), 'station/launcher');
+const isLegacy = r => !!r && bs.legacy.includes(r.id);
+/** 附录 B4: a switch from a signed release to a legacy one keeps FROM as the foster when there is no candidate. */
+const fosterPatch = t => isLegacy(t.to) && !isLegacy(t.from) && !bs.seedCandidate ? { seedCandidate: ref(t.from) } : {};
 const groupGone = pgid => { try { process.kill(-pgid, 0); return false; } catch (error) { return error.code === 'ESRCH'; } };
 const signal = (pgid, name) => { try { process.kill(-pgid, name); } catch { /* already gone */ } };
 /** Stop procedure P (§I1.10): SIGTERM the group, wait up to 85 s, SIGKILL, wait up to 5 s. */
@@ -471,7 +493,7 @@ function commitWrites(t, selectionDone) {
   const next = writeTransition(t, { phase: 'committed' });
   const patch = { ...outcome(t, { upgrade: 'upgraded', seed: 'upgraded', revert: 'reverted', fallback: 'fallback' }[t.kind]), crash: null };
   if (t.kind === 'seed') patch.seedCandidate = null;
-  if (back && newer(img.version, t.to.version) && seed) rejectSeed(img.version, patch);
+  if (back && isLegacy(t.to)) rejectSeed(t.from.version, patch);   // 附录 B4: never offered again to that legacy release
   saveState(patch);
   log('trial-commit', { transition: t.id });
   if (before && !selectionDone) removeRelease(before.id);
@@ -493,7 +515,7 @@ function backOut(t, phase, reason) {
   if (sel.pending !== null) saveSelection({ ...sel, pending: null });
   writeTransition(t, { phase, reason });
   const patch = outcome(t, phase, reason);
-  if (t.kind === 'seed') { rejectSeed(img.version, patch); patch.seedCandidate = null; }
+  if (t.kind === 'seed') rejectSeed(t.to.version, patch);   // 附录 B4: the candidate stays as the foster
   saveState(patch);
   log(phase === 'rejected' ? 'transition-rejected' : 'trial-rollback', { transition: t.id, reason });
 }
@@ -514,6 +536,7 @@ function prepareSwitch(t) {
   if (reason) { backOut(t, 'rejected', reason); return null; }
   let next;
   try {
+    if (legacy && fosterPatch(t).seedCandidate) saveState(fosterPatch(t));
     saveSelection({ ...sel, pending: ref(t.to) });
     next = writeTransition(t, { phase: 'trial', trialStartedAt: iso() });
   } catch (error) {
@@ -554,7 +577,7 @@ function tryFallback(reason) {
   let legacy;
   try { legacy = !!verifyRelease(img, dirOf(sel.previous), sel.previous.version, { legacy: bs.legacy, id: sel.previous.id }).legacy; }
   catch (error) { if (!(error instanceof Failure)) throw error; log('release-rejected', { id: sel.previous.id, code: error.code }); return null; }
-  saveState({ crash: { ...crash, fallbackTried: true } });
+  saveState({ crash: { ...crash, fallbackTried: true }, ...fosterPatch({ from: sel.current, to: sel.previous }) });
   saveSelection({ ...sel, pending: ref(sel.previous) });
   const now = iso();
   const t = { schema: 1, id: randomUUID(), kind: 'fallback', from: ref(sel.current), to: ref(sel.previous), phase: 'trial',
@@ -609,8 +632,15 @@ async function supervise(plan) {
       }
       log('release-verified', { id: r.id, ms: Math.round(mono() - start) });
     }
-    const offer = mode === 'normal' && !t && bs.seedCandidate && seedOffered ? {
-      PF_BOOT_SEED_RELEASE: bs.seedCandidate.id, PF_BOOT_SEED_VERSION: bs.seedCandidate.version } : {};
+    // 附录 B3: a legacy release needs the candidate (its foster), refreshed from the channel once per boot.
+    if (legacy && (!refreshed || !bs.seedCandidate)) {
+      refreshed = true;
+      if (!await fosterFor()) return;
+    }
+    const cand = bs.seedCandidate;
+    const offer = legacy && mode === 'normal' && !t && newer(cand.version, r.version) && !bs.seedRejected.includes(cand.version)
+      ? { PF_BOOT_SEED_RELEASE: cand.id, PF_BOOT_SEED_VERSION: cand.version } : {};
+    if (offer.PF_BOOT_SEED_RELEASE && offered !== cand.id) { offered = cand.id; log('seed-offer', { id: cand.id, version: cand.version }); }
     const c = await runStage1(r, mode, t, { trial, legacy, extra: offer });
     if (c.commitFailed) {   // X7 write failure: decide as B7 would on the next boot, from what is on disk
       sel = readState('selection', 4096);
@@ -632,8 +662,178 @@ async function supervise(plan) {
   }
 }
 
+// ---- the channel's Bundle (附录 B2, B3): download, verify, install ----
+let refreshed = false, offered = null;
+const abort = new AbortController();
+const run = (file, args, options) => new Promise(resolve => execFile(file, args, options, error => resolve(!error)));
+/** The channel's current Bundle manifest for this architecture, verified as V(R) steps 4–5b plus the download fields. */
+async function fetchManifest() {
+  let code = 'download-network';
+  for (const origin of img.origins) {
+    let res;
+    try {
+      res = await fetch(`${origin}${img.root}/bundle/${img.arch}/manifest.json`, { redirect: 'error', cache: 'no-store',
+        headers: { 'user-agent': 'polyforge-bootloader/2' }, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]) });
+    } catch { code = abort.signal.aborted ? 'download-aborted' : 'download-network'; continue; }
+    if (res.status !== 200) { code = 'download-http-status'; await res.body?.cancel(); continue; }
+    let envelope;
+    try {
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (bytes.length > 64 << 10) throw 0;
+      envelope = JSON.parse(utf8.decode(bytes));
+    } catch { fail('release-manifest-invalid'); }
+    const p = checkEnvelope(img, envelope);
+    if (!p.components.every(c => /^[0-9a-f]{64}$/.test(c.sha256) && Number.isSafeInteger(c.size) && c.size > 0 &&
+        Number.isSafeInteger(c.expanded) && c.expanded >= 0) || p.components.reduce((n, c) => n + c.size, 0) > MAX_ARCHIVE ||
+        p.components.reduce((n, c) => n + c.expanded, 0) > MAX_EXPANDED) fail('release-manifest-invalid');
+    return { envelope, payload: p };
+  }
+  fail(code);
+}
+// The ZIP extractor of launcher/release.mjs, byte for byte (bootloader.test.mjs compares them).
+const extractZip = String.raw`
+import os, shutil, stat, sys, zipfile
+archive, root, limit, component = sys.argv[1:]
+with zipfile.ZipFile(archive) as bundle:
+    entries = bundle.infolist()
+    if len(entries) > 20000 or sum(item.file_size for item in entries) > int(limit):
+        raise ValueError('archive limits')
+    seen = set()
+    for item in entries:
+        name = item.orig_filename
+        directory = item.is_dir()
+        parts = name.removesuffix('/').split('/')
+        mode = item.external_attr >> 16
+        if (len(name.encode()) > 512 or len(parts) > 32 or any(p in ('', '.', '..') for p in parts)
+                or any(ord(c) < 32 or ord(c) == 127 or c in '\\:' for c in name)
+                or parts[0] != component
+                or len(parts) == 1 and not directory
+                or parts[0] == 'bin' and len(parts) > 1 and (parts != ['bin', 'pf'] or directory)
+                or stat.S_IFMT(mode) not in (0, stat.S_IFDIR if directory else stat.S_IFREG)
+                or item.flag_bits & 1 or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                or directory and item.file_size != 0 or tuple(parts) in seen):
+            raise ValueError('invalid member')
+        seen.add(tuple(parts))
+        dest = os.path.join(root, *parts)
+        if directory:
+            os.makedirs(dest, mode=0o700, exist_ok=True)
+        else:
+            os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+        with bundle.open(item) as src:
+            if not directory:
+                with open(dest, 'xb') as out:
+                    shutil.copyfileobj(src, out)
+                    if out.tell() != item.file_size:
+                        raise ValueError('invalid member size')
+                os.chmod(dest, 0o700 if name == 'bin/pf' or mode & 0o111 else 0o600)
+`;
+async function sha256File(file) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+/**
+ * §I2.4 for a download: the four ZIPs (segfetch: 10 connections, Range resume across restarts in <c>/boot-downloads/,
+ * idle timeout, no retry on a final 4xx; size and sha256 from the signed payload) are extracted into a .stage- tree,
+ * the envelope becomes .release.json, V(R) runs in full (signature, layout, every tree), then fsync and rename.
+ */
+async function installRelease({ envelope, payload }) {
+  const { segfetch } = await import('./segfetch.mjs');
+  const dl = at('boot-downloads');
+  mkdirSync(dl, { recursive: true, mode: 0o700 });
+  for (const name of readdirSync(dl)) if (!payload.components.some(c => name.startsWith(c.sha256))) rmSync(join(dl, name), { recursive: true, force: true });
+  const files = [];
+  for (const c of payload.components) {
+    const dest = join(dl, `${c.sha256}.zip`);
+    let have = false;
+    try { have = statSync(dest).size === c.size && await sha256File(dest) === c.sha256; } catch { /* not yet */ }
+    if (!have) {
+      try {
+        await segfetch({ urls: img.origins.map(o => `${o}${img.root}/blobs/sha256/${c.sha256}`), size: c.size, sha256: c.sha256, dest,
+          maxSize: MAX_ARCHIVE, signal: abort.signal });
+      } catch (error) { fail(error?.code ?? 'download-network'); }
+    }
+    files.push([c, dest]);
+  }
+  const work = mkdtempSync(join(C, '.stage-'));
+  try {
+    const tree = join(work, 'tree');
+    mkdirSync(tree, { mode: 0o700 });
+    const env = { ...process.env };
+    for (const name of ['PF_STATION_PASSWORD', 'UNZIP', 'UNZIPOPT']) delete env[name];
+    for (const [c, file] of files) {
+      if (!await run('/usr/bin/python3', ['-I', '-c', extractZip, file, tree, String(MAX_EXPANDED), ROOTS[c.name]], { env, timeout: 90000 }) ||
+          !await run('/usr/bin/unzip', ['-tq', file], { env, timeout: 30000 })) {
+        rmSync(dl, { recursive: true, force: true });
+        fail('archive-layout-invalid');
+      }
+    }
+    const fd = openSync(join(tree, '.release.json'), 'wx', 0o600);
+    try { writeSync(fd, `${JSON.stringify({ schema: 1, envelope })}\n`); } finally { closeSync(fd); }
+    normalize(tree);
+    try { verifyRelease(img, tree, payload.version); }
+    catch (error) { if (error.code !== 'base-too-old') rmSync(dl, { recursive: true, force: true }); throw error; }
+    syncTree(tree);
+    const id = randomUUID();
+    renameSync(tree, join(RELEASES, id));
+    fsyncPath(RELEASES);
+    step('after install');
+    log('release-install', { id, version: payload.version });
+    rmSync(dl, { recursive: true, force: true });
+    return { version: payload.version, id };
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+/** One failed attempt N: logged, shown by status (install), then the backoff of §I1.15 unless stopping. */
+async function attemptFailed(error, n) {
+  if (!(error instanceof Failure)) throw error;
+  if (stopping) return;
+  saveState({ state: 'backoff', running: null, install: { reason: error.code, attempts: n, at: iso() } });
+  log('install-failed', { code: error.code, n });
+  await sleepFor(Math.min(2 ** (n - 1) * 1000 * scale, T.backoffMax));
+}
+/** 附录 B2: an empty volume gets the channel's Bundle; offline it retries until the channel answers. null = stopping. */
+async function firstInstall() {
+  for (let n = 1; !stopping; n++) {
+    saveState({ state: 'installing', running: null, install: { ...bs.install, attempts: n } });
+    try { return await installRelease(await fetchManifest()); } catch (error) { await attemptFailed(error, n); }
+  }
+  return null;
+}
+/** The candidate if it passes V(R) in full; a broken one is dropped. */
+function usableCandidate() {
+  const c = bs.seedCandidate;
+  if (!c) return null;
+  try { verifyRelease(img, dirOf(c), c.version); return c; } catch (error) {
+    if (!(error instanceof Failure)) throw error;
+    log('release-rejected', { id: c.id, code: error.code });
+    saveState({ seedCandidate: null });
+    removeRelease(c.id);
+    return null;
+  }
+}
+/**
+ * 附录 B3: the candidate of a legacy volume, from the channel. A newer channel version replaces it (never an older or
+ * the same one: monotonic); offline or refused, an existing candidate goes on fostering. Without one it retries.
+ */
+async function fosterFor() {
+  const cand = usableCandidate();
+  for (let n = 1; !stopping; n++) {
+    try {
+      const info = await fetchManifest();
+      if (cand && !newer(info.payload.version, cand.version)) return true;
+      const r = await installRelease(info);
+      saveState({ seedCandidate: r, install: null });
+      if (cand) removeRelease(cand.id);
+      return true;
+    } catch (error) {
+      if (cand) { if (error instanceof Failure) log('install-failed', { code: error.code, n }); else throw error; return !stopping; }
+      await attemptFailed(error, n);
+    }
+  }
+  return false;
+}
+
 // ---- boot (§I1.12, §I1.16, §I1.17) ----
-let seedOffered = false;
 /** Locks the file through flock(1) on an inherited descriptor: returns the held fd, or null when someone holds it. */
 function tryLock(path, flags = 'r') {
   let fd;
@@ -658,40 +858,22 @@ function normalize(path) {
     if (entry.isDirectory()) normalize(item); else chmodSync(item, lstatSync(item).mode & 0o111 ? 0o700 : 0o600);
   }
 }
-/** §I2.4 for the seed: a new release directory, referenced by nothing yet. */
-function installSeed() {
-  const work = mkdtempSync(join(C, '.stage-'));
-  try {
-    const tree = join(work, 'tree');
-    cpSync(seedDir, tree, { recursive: true, dereference: true });
-    normalize(tree);
-    verifyRelease(img, tree, img.version);
-    syncTree(tree);
-    const id = randomUUID();
-    renameSync(tree, join(RELEASES, id));
-    fsyncPath(RELEASES);
-    step('after install');
-    log('seed-install', { id, version: img.version });
-    return { version: img.version, id };
-  } finally { rmSync(work, { recursive: true, force: true }); }
-}
-function checkSeed() {
-  try { seed = verifyRelease(img, seedDir, img.version); return null; }
-  catch (error) { if (!(error instanceof Failure)) throw error; seed = null; return error.code; }
-}
 const uuidDirs = () => readdirSync(RELEASES).filter(n => uuidPattern.test(n) && lstatSync(join(RELEASES, n)).isDirectory());
-/** B6: unsigned releases byte-equal to the seed get the seed's .release.json. */
-function adoptSeedEqual(t) {
-  for (const r of [sel.current, sel.previous, sel.pending, t?.from, t?.to]) {
-    if (!r || r.version !== img.version || !seed) continue;
+/** B6 (附录 B3): unsigned releases byte-equal to the candidate get the candidate's .release.json. */
+function adoptCandidateEqual(t) {
+  const cand = bs.seedCandidate;
+  let trees;
+  try { if (cand) trees = verifyRelease(img, dirOf(cand), cand.version).trees; } catch { return; }
+  for (const r of trees ? [sel.current, sel.previous, sel.pending, t?.from, t?.to] : []) {
+    if (!r || r.version !== cand.version || r.id === cand.id) continue;
     const dir = dirOf(r);
     try { lstatSync(join(dir, '.release.json')); continue; } catch { /* unsigned */ }
-    let trees;
-    try { trees = releaseTrees(dir); } catch { continue; }
-    if (Object.keys(ROOTS).some(c => trees[c] !== seed.trees[c])) continue;
+    let have;
+    try { have = releaseTrees(dir); } catch { continue; }
+    if (Object.keys(ROOTS).some(c => have[c] !== trees[c])) continue;
     const temp = at(`.release-${randomUUID()}`);
     const fd = openSync(temp, 'wx', 0o600);
-    try { writeSync(fd, readFileSync(join(seedDir, '.release.json'))); fsyncSync(fd); } finally { closeSync(fd); }
+    try { writeSync(fd, readFileSync(join(dirOf(cand), '.release.json'))); fsyncSync(fd); } finally { closeSync(fd); }
     renameSync(temp, join(dir, '.release.json'));
     fsyncPath(dir);
     log('release-adopted', { id: r.id, version: r.version });
@@ -708,24 +890,13 @@ function prune(plan) {
   const present = new Set(uuidDirs());
   if (bs.legacy.some(id => !present.has(id))) saveState({ legacy: bs.legacy.filter(id => present.has(id)) });
 }
-/** B10 (§I1.16.2). */
-function offerSeed() {
-  const candidate = bs.seedCandidate;
-  if (!readTransition() && seed && newer(img.version, sel.current.version) && !bs.seedRejected.includes(img.version)) {
-    let reuse = false;
-    if (candidate?.version === img.version) {
-      try { verifyRelease(img, dirOf(candidate), candidate.version); reuse = true; } catch { /* reinstall */ }
-    }
-    if (!reuse) {
-      saveState({ seedCandidate: installSeed() });
-      if (candidate) removeRelease(candidate.id);
-    }
-    seedOffered = true;
-    log('seed-offer', { id: bs.seedCandidate.id, version: img.version });
-  } else if (candidate) {
-    saveState({ seedCandidate: null });
-    removeRelease(candidate.id);
-  }
+/** 附录 B3: the candidate lives only while a legacy release is referenced (it fosters them). */
+function dropCandidate() {
+  const t = readTransition(sel, false);
+  const c = bs.seedCandidate;
+  if (!c || [sel.current, sel.previous, sel.pending, t?.from, t?.to].some(isLegacy)) return;
+  saveState({ seedCandidate: null });
+  removeRelease(c.id);
 }
 function adoptVolume() {
   let legacy = uuidDirs().filter(n => { try { lstatSync(join(RELEASES, n, '.release.json')); return false; } catch { return true; } });
@@ -743,7 +914,7 @@ async function boot() {
   if (!probeLive()) { logToFile = false; log('lock-not-held'); fail('lock-not-held', 3); }
   mkdirSync(RELEASES, { recursive: true, mode: 0o700 });
   log('boot-start', { abi: 1, image: img.version, level: img.level });
-  const onStop = name => { if (stopping) return; stopping = true; log('shutdown', { signal: name }); nudge(); };
+  const onStop = name => { if (stopping) return; stopping = true; abort.abort(); log('shutdown', { signal: name }); nudge(); };
   process.on('SIGTERM', onStop).on('SIGINT', onStop).on('SIGHUP', () => {});
   let first = false;
   try { bs = readBootState(); first = !bs; } catch { log('boot-state-invalid'); }
@@ -761,16 +932,15 @@ async function boot() {
     }
   }
   holding = null;
-  const seedError = checkSeed();
   let plan = null;
   if (sel === undefined) {
-    if (seedError) { log('seed-invalid', { code: seedError }); fail('seed-invalid', 4); }
-    const r = installSeed();
+    const r = await firstInstall();
+    if (!r) return finish();
     saveSelection({ current: r, previous: null, pending: null });
-    saveState({});
+    saveState({ install: null });
   } else {
     if (first) adoptVolume();
-    adoptSeedEqual(readTransition());
+    adoptCandidateEqual(readTransition());
     plan = decide();
     if (!readTransition(sel, false) && sel.pending !== null) {
       log('pending-cleared', { id: sel.pending.id });
@@ -778,7 +948,7 @@ async function boot() {
     }
   }
   prune(plan);
-  offerSeed();
+  dropCandidate();
   await supervise(plan);
   return finish();
 }
@@ -792,15 +962,18 @@ function forwardTarget() {
   const r = live && state?.running && isRef(ref(state.running)) ? ref(state.running) : selection?.current ?? null;
   const t = readTransition(selection, false);
   const transition = r && t && (same(t.from, r) || same(t.to, r)) ? t.id : '';
-  if (r) {
-    try {
-      const v = verifyRelease(img, dirOf(r), r.version, { full: false, legacy: state?.legacy ?? [], id: r.id });
-      return { r, dir: dirOf(r), launcher: launcherOf(r, v.legacy), foster: !!v.legacy, transition, pf: join(dirOf(r), 'bin/pf') };
-    } catch (error) { if (!(error instanceof Failure)) throw error; }
-  }
-  try { verifyRelease(img, seedDir, img.version, { full: false }); } catch { fail('seed-invalid', 4); }
-  return { r: r ?? { id: '', version: img.version }, dir: r ? dirOf(r) : seedDir, launcher: launcherOf(null, true),
-    foster: true, transition, pf: join(seedDir, 'bin/pf') };
+  if (!r) fail('no-release', 4);   // 附录 B5: an empty volume (first boot still installing) has nothing to forward to
+  const target = { r, dir: dirOf(r), transition, pf: join(dirOf(r), 'bin/pf') };
+  try {
+    if (!verifyRelease(img, dirOf(r), r.version, { full: false, legacy: state?.legacy ?? [], id: r.id }).legacy) {
+      return { ...target, launcher: join(dirOf(r), 'station/launcher'), foster: false };
+    }
+  } catch (error) { if (!(error instanceof Failure)) throw error; }
+  // Legacy, or failing light verification: the candidate's launcher (附录 B5), as the seed's was.
+  const cand = state?.seedCandidate;
+  try { if (cand) { verifyRelease(img, dirOf(cand), cand.version, { full: false }); return { ...target, launcher: join(dirOf(cand), 'station/launcher'), foster: true }; } }
+  catch (error) { if (!(error instanceof Failure)) throw error; }
+  fail('foster-missing', 4);
 }
 function forward(argv) {
   const t = forwardTarget();
@@ -821,18 +994,18 @@ function status() {
   catch { error = 'selection-invalid'; selection = null; }
   try { state = readBootState() ?? null; } catch { error ??= 'boot-state-invalid'; }
   try { t = readState('transition', 64 << 10) ?? null; if (t && !validTransition(t)) throw 0; } catch { error ??= 'transition-invalid'; t = null; }
-  const out = { abi: 1, image: { version: img.version, level: img.level, seed: img.version }, live,
+  const out = { abi: 1, stage0: STAGE0, image: { version: img.version, level: img.level, seed: state?.seedCandidate?.version ?? null }, live,
     state: live ? state?.state ?? 'starting' : 'stopped', running: live ? state?.running ?? null : null, selection,
     transition: t && { id: t.id, kind: t.kind, phase: t.phase, from: t.from, to: t.to, reason: t.reason, trialStartedAt: t.trialStartedAt ?? null },
     lastOutcome: state?.lastOutcome ?? null, seedRejected: state?.seedRejected ?? [], legacy: state?.legacy ?? [],
-    crash: state?.crash ?? null, error };
+    crash: state?.crash ?? null, install: state?.install ?? null, error };
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
+/** 附录 B5: the image alone (no seed): base.json, channel.json and the downloader next to bundle.mjs. */
 function selfCheck() {
-  const code = checkSeed();
-  if (code) { log('seed-invalid', { code }); fail(code, 4); }
-  process.stdout.write(`${JSON.stringify({ status: 'ok', abi: 1, image: { version: img.version, level: img.level },
-    seed: { version: img.version, trees: seed.trees } })}\n`);
+  try { if (!lstatSync(join(bootstrap, 'segfetch.mjs')).isFile()) throw 0; } catch { fail('image-invalid', 4); }
+  process.stdout.write(`${JSON.stringify({ status: 'ok', abi: 1, stage0: STAGE0, image: { version: img.version, level: img.level },
+    seed: null })}\n`);
 }
 async function runSettle(r, legacy, t) {
   const c = spawnGroup([...NODE_ARGS, join(launcherOf(r, legacy), 'settle.mjs')], { cwd: dirOf(r),
@@ -878,6 +1051,11 @@ async function revert(args) {
     try { legacy = !!verifyRelease(img, dirOf(prev), prev.version, { legacy: bs.legacy, id: prev.id }).legacy; }
     catch (error) { if (!(error instanceof Failure)) throw error; return refuse('revert-target-invalid'); }
     const from = ref(sel.current);
+    if (legacy && !usableCandidate()) {   // 附录 B4: FROM becomes the foster only when it verifies in full
+      try { verifyRelease(img, dirOf(from), from.version); } catch (error) { if (!(error instanceof Failure)) throw error; return refuse('revert-target-invalid'); }
+      if (!fosterPatch({ from, to: prev }).seedCandidate) return refuse('revert-target-invalid');
+      saveState(fosterPatch({ from, to: prev }));
+    }
     saveSelection({ ...sel, pending: ref(prev) });
     const now = iso();
     const t = { schema: 1, id: randomUUID(), kind: 'revert', from, to: ref(prev), phase: 'trial', reason: null,
@@ -888,7 +1066,7 @@ async function revert(args) {
       saveSelection({ current: ref(prev), previous: null, pending: null });
       D('transition');
       const patch = outcome(t, 'reverted');
-      if (newer(img.version, prev.version) && checkSeed() === null) rejectSeed(img.version, patch);
+      if (legacy) rejectSeed(from.version, patch);   // 附录 B4
       saveState(patch);
       return answer('reverted', null, prev, 0);
     }
@@ -900,7 +1078,7 @@ async function revert(args) {
 }
 function runPf(args) {
   const t = forwardTarget();
-  const env = { ...process.env };
+  const env = scrubbed(process.env);
   delete env.PF_STATION_PASSWORD;
   process.execve(t.pf, ['pf', ...args], env);
 }

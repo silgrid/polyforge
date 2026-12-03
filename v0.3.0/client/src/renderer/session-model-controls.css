@@ -2,14 +2,8 @@
   min-width: 0;
 }
 
-.session-picker-group .session-option-anchor + .session-option-anchor {
-  border-inline-start: 1px solid var(--line);
-}
-
 .session-view .session-option-anchor > .session-chip {
   width: 100%;
-  border: 0;
-  background: transparent;
   white-space: nowrap;
 }
 

@@ -6,11 +6,11 @@ import { lstat } from 'node:fs/promises';
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import type { BaseWindow, IpcMainInvokeEvent, WebContents } from 'electron';
 import {
-  COPY_LOCAL_HOST_KEY, EXPORT_LOCAL_DATA, LOCAL_EXPORT_PROGRESS, LOCAL_HOST_KEY, LOCAL_ORIGIN, LOCAL_RESOURCES, RESTART_LOCAL,
+  CHECK_APP_UPDATE, COPY_LOCAL_HOST_KEY, EXPORT_LOCAL_DATA, LOCAL_EXPORT_PROGRESS, LOCAL_HOST_KEY, LOCAL_ORIGIN, LOCAL_RESOURCES, RESTART_LOCAL,
   REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE, SET_LOCAL_RESOURCES, UPDATE_LOCAL_WORKSTATION,
 } from '../shared/local-workstation-bridge.ts';
 import type {
-  LocalExportResult, LocalResources, LocalResourcesSaveResult, LocalRestartResult,
+  AppUpdateCheck, LocalExportResult, LocalResources, LocalResourcesSaveResult, LocalRestartResult,
 } from '../shared/local-workstation-bridge.ts';
 import { LOCAL_EXPORT_BUSY, workspaceName } from './local-data.ts';
 import { localHostKey, ownedLocalSender, storedHostKey } from './local-host-key.ts';
@@ -48,9 +48,11 @@ type OwnedPage = { contents: WebContents; window: BaseWindow };
 
 /**
  * `owned` returns the owned local workstation page while it is the one shown, else undefined; `update` runs the local
- * host's update for that page (index.ts).
+ * host's update for that page (index.ts); `checkApp` the menu's 「检查更新…」 (app-update.ts), which Settings → 主机 →
+ * 「镜像版本」 runs on this Mac (the image ships inside the app).
  */
-export function registerLocalIpc(local: LocalWorkstation, owned: () => OwnedPage | undefined, update: () => Promise<void>) {
+export function registerLocalIpc(local: LocalWorkstation, owned: () => OwnedPage | undefined, update: () => Promise<void>,
+  checkApp: () => Promise<AppUpdateCheck> = async () => ({ status: 'unavailable' })) {
   // The backups exported since the app started: the only files the page may select in Finder.
   const exported = new Set<string>();
   function ownedSender(event: IpcMainInvokeEvent, refusal = refused) {
@@ -70,6 +72,11 @@ export function registerLocalIpc(local: LocalWorkstation, owned: () => OwnedPage
   ipcMain.handle(UPDATE_LOCAL_WORKSTATION, event => {
     ownedSender(event, '此页面无权更新本机。');
     return update();
+  });
+
+  ipcMain.handle(CHECK_APP_UPDATE, (event): Promise<AppUpdateCheck> => {
+    ownedSender(event, '此页面无权检查应用更新。');
+    return checkApp();
   });
 
   ipcMain.handle(REVEAL_LOCAL_WORKSPACE, async (event, name: unknown): Promise<boolean> => {

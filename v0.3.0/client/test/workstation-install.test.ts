@@ -17,7 +17,7 @@ import {
   installerError, installerOutcome, installerProgress, installPathIssue, installPlanIssue, issueFailure, keyIssue, linkedWorkspaceDir, MIN_MEMORY_MIB, nameIssue,
   osFamily, parseAddress, parseLimit, parseOrigin, parseOsRelease, parsePort, parseRemoteMarker, parseSshTarget,
   reinstallCommand, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS, shellPath, shellQuote, splitHostAddress, splitPastedAddress,
-  sshAuthIssue, sshInstallScript, sshTargetIssue, validAihubOwner,
+  imageUpgradeCommand, sshAuthIssue, sshImageUpgradeScript, sshInstallScript, sshTargetIssue, validAihubOwner,
 } from '../src/shared/workstation-install.ts';
 import type { InstallCommandInput, RemoteMarker, WorkstationAddress, WorkstationIssue } from '../src/shared/workstation-install.ts';
 
@@ -825,4 +825,19 @@ test('the SSH copy: root only in the owner\'s words, and the channels are distin
   assert.equal(new Set(channels).size, channels.length);
   for (const channel of channels) assert.match(channel, /^client-remote-install:[a-z-]+$/);
   assert.equal(CLIENT_REMOTE_INSTALL.installDocker, 'client-remote-install:install-docker');
+});
+
+test('the image upgrade command: download, sha256 check, unpack, then --upgrade on the data directory with the key asked for', () => {
+  const installer = { url: 'https://dl.example.com/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.27.tar.gz', sha256: 'c'.repeat(64) };
+  assert.equal(imageUpgradeCommand({ installer, dataDir: "/srv/o'k data" }),
+    `curl -fsSL --proto '=https' -o polyforge-host-installer.tar.gz '${installer.url}' && ` +
+    `printf '%s  %s\\n' ${'c'.repeat(64)} polyforge-host-installer.tar.gz | sha256sum -c --quiet && ` +
+    `tar -xzf polyforge-host-installer.tar.gz && cd polyforge-host-installer && IFS= read -rsp 'Polyforge key: ' pf_key && printf '\\n' >&2 && ` +
+    `printf '%s\\n' "$pf_key" | ./install-workstation.sh --upgrade --data-dir '/srv/o'\\''k data' --key-stdin; unset pf_key`);
+  // A host that did not say where its data is: a placeholder the owner replaces (the installer refuses it as is).
+  assert.match(imageUpgradeCommand({ installer, dataDir: null }), /--upgrade --data-dir '<安装时的数据目录>' --key-stdin;/);
+  assert.match(imageUpgradeCommand({ installer, dataDir: 'relative' }), /--data-dir '<安装时的数据目录>'/);
+  assert.equal(sshImageUpgradeScript({ installer, dataDir: '/' }).ok, false);
+  assert.equal(sshImageUpgradeScript({ installer: { ...installer, url: 'http://x/y' }, dataDir: '/srv/d' }).ok, false);
+  assert.equal(sshImageUpgradeScript({ installer: { ...installer, sha256: 'x' }, dataDir: '/srv/d' }).ok, false);
 });

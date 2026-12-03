@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { appWorker } from './app-worker.ts';
 import { contains } from './config.ts';
 import { HttpError } from './http.ts';
 
@@ -33,6 +35,16 @@ export async function serveApp(req: IncomingMessage, res: ServerResponse, root: 
   try { parts = url.pathname.slice('/app/'.length).split('/').map(decodeURIComponent); }
   catch { throw new HttpError(400, 'Invalid app path.'); }
   if (parts.some(part => part.startsWith('.') || /[/\\\0]/.test(part))) throw new HttpError(404, 'Not found.');
+  // /app/sw.js: the installable web app's service worker (app-worker.ts), generated for the index.html served now. Its
+  // default scope is /app/; like index.html it stays no-store (station.ts), so a new Bundle's worker is seen at once.
+  if (parts.length === 1 && parts[0] === 'sw.js') {
+    const index = await file(root, join(root, 'index.html'));
+    if (!index) throw new HttpError(404, 'Not found.');
+    const body = Buffer.from(appWorker(createHash('sha256').update(await readFile(index.path)).digest('hex').slice(0, 16)));
+    res.writeHead(200, { 'content-type': types['.js'], 'content-length': body.length });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
   const ext = extname(parts.filter(Boolean).at(-1) ?? '');
   const found = (parts.some(Boolean) ? await file(root, join(root, ...parts)) : undefined) ??
     (!ext && parts[0] !== 'assets' ? await file(root, join(root, 'index.html')) : undefined);

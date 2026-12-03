@@ -34,7 +34,7 @@ test('builds every page with values from the envelope', () => {
   assert.ok(index.includes(mac.file), 'the file name is still shown');
   assert.ok(index.includes(mac.sha256) && index.includes('344.1 MB') && index.includes('0.3.0-dev.25'));
   assert.ok(index.includes('curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh'));
-  assert.ok(!/\{\{|https?:\/\/(?!dl\.polyforge|polyforge\.silgrid)/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no unfilled placeholder, no foreign URL');
+  assert.ok(!/\{\{|https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge")/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no unfilled placeholder, no foreign URL');
   const verify = readFileSync(join(out, 'verify/index.html'), 'utf8');
   assert.ok(verify.includes(result.keyId) && verify.includes(result.installerSha));
   const installer = readFileSync(join(out, 'install-mac.sh'), 'utf8');
@@ -87,7 +87,7 @@ test('refuses bad options and a non-empty output directory', () => {
 test('the /verify/ commands verify a real envelope with OpenSSL 3', () => {
   const { dir, result } = run();
   const html = readFileSync(join(dir, 'out', 'verify/index.html'), 'utf8');
-  const block = html.split('2. 校验签名清单')[1].match(/<pre><code>([\s\S]*?)<\/code><\/pre>/)[1]
+  const block = html.split('校验签名清单')[1].match(/<pre><code>([\s\S]*?)<\/code><\/pre>/)[1]
     .replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
   const work = join(dir, 'w');
   mkdirSync(work);
@@ -116,7 +116,7 @@ test('stable section says it is not out yet; dev section lists the Mac app and, 
   assert.ok(dev.includes(apk.sha256) && dev.includes('11.5 MB') && dev.includes('0.3.0-s0') && dev.includes('Android 8.0'), 'APK version, size, sha256, min Android');
   assert.ok(!/\{\{/.test(index), 'no unfilled placeholder');
   assert.ok(!dev.includes('可行性测试版'), 'the APK is the real app, not the feasibility test');
-  assert.ok(dev.includes('内置 Tailscale') && dev.includes('扫码配对') && dev.includes('覆盖安装'), 'Android card copy: embedded Tailscale, QR pairing, install over');
+  assert.ok(dev.includes('内置 Tailscale') && dev.includes('扫码配对') && dev.includes('可覆盖旧版'), 'Android card copy: embedded Tailscale, QR pairing, install over');
   assert.ok(dev.includes('debug 签名') && dev.includes('先卸载'), 'debug-signed APK: release-signed builds need uninstall first');
   const verify = readFileSync(join(out, 'verify/index.html'), 'utf8');
   assert.ok(verify.includes(apk.sha256) && verify.includes(`channels/dev/android/manifest-${apk.version}.json`) && verify.includes(apk.certSha256));
@@ -144,4 +144,248 @@ test('refuses Android envelopes that do not verify or do not describe an APK', (
   rejects(/android payload: bad minSdk/, {}, { android: { minSdk: 0 } });
   rejects(/android payload: bad sha256/, {}, { android: { sha256: 'x' } });
   rejects(/android payload: bad versionName/, {}, { android: { versionName: '<b>' } });
+});
+
+// Visible text without tags and whitespace (SITE3 length rules count characters this way).
+const plain = html => html.replace(/<[^>]+>/g, '').replace(/&[a-z]+;|&#\d+;/g, 'x').replace(/\s+/g, '');
+
+test('home page: structure, concise copy (owner 12-03), secondary download details folded into <details>', () => {
+  const { dir } = run({}, { android: {} });
+  const out = join(dir, 'out');
+  const mac = macPayload();
+  const apk = androidPayload();
+  const index = readFileSync(join(out, 'index.html'), 'utf8');
+  assert.equal(readFileSync(join(out, 'style.css'), 'utf8'), readFileSync(new URL('../src/style.css', import.meta.url), 'utf8'));
+  assert.ok(!index.includes('data-design'), 'one design only');
+  for (const page of [index, readFileSync(join(out, 'verify/index.html'), 'utf8'), readFileSync(join(out, '404.html'), 'utf8')]) assert.ok(!/\{\{/.test(page), 'no unfilled placeholder');
+  assert.ok(!/https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge")/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no foreign URL');
+  assert.ok(!/<script(?![^>]*src="\/copy\.js")/.test(index) && !/\son[a-z]+=/.test(index), 'no inline script or handler (CSP)');
+  assert.ok(readFileSync(join(out, 'favicon.svg'), 'utf8').startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
+  // The first download link is the hero 「下载 Mac 版」 → stable latest URL; both install commands are copyable.
+  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/dev\/mac\/latest" download>/);
+  assert.equal(index.indexOf(' download>'), index.indexOf('mac/latest" download>') + 'mac/latest"'.length);
+  for (const id of ['install-cmd', 'install-cmd-mac']) {
+    assert.ok(index.includes(`<code id="${id}">curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh</code>`) && index.includes(`data-copy="${id}"`), id);
+  }
+  // Owner positioning: team collaboration through standard workflows, then project progress, then the pillars.
+  const order = ['id="hero-title"', 'id="how"', 'id="progress"', 'id="features"', 'id="download"'].map(m => index.indexOf(m));
+  assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])), `section order ${order}`);
+  assert.ok(index.includes('团队按标准工作流') && index.includes('多智能体协作平台') && index.includes('class="wf wf-wide"') && index.includes('class="wf wf-tall"'));
+  assert.ok(index.includes('随时看清个人和团队的项目进度') && ['排队中', '运行中', '等待答复', '已完成'].every(s => index.includes(s)));
+  for (const name of ['团队记忆', 'Harness', '内置 AIHub', '团队 AIHub', '主机', '本机', '远程主机', '「AIHub · 项目」', 'Tailscale', 'iPhone', 'Android']) assert.ok(index.includes(name), name);
+
+  // Length rules: hero = headline + one sub-line ≤ 40; section leads ≤ 35; bullets ≤ 18, at most 3 per list; feature cards one line ≤ 28.
+  const hero = index.split('class="hero-copy"')[1].split('class="actions"')[0];
+  const subs = [...hero.matchAll(/<p class="lead">([\s\S]*?)<\/p>/g)].map(m => plain(m[1]));
+  assert.equal(subs.length, 1, 'one hero sub-line');
+  assert.ok(subs[0].length <= 40, `hero sub-line ${subs[0].length} chars: ${subs[0]}`);
+  assert.equal((hero.match(/<p[\s>]/g) ?? []).length, 2, 'hero copy: eyebrow + sub-line only before the actions');
+  for (const section of index.split('<section ').slice(1)) {
+    const leads = [...section.matchAll(/<p class="section-lead">([\s\S]*?)<\/p>/g)].map(m => plain(m[1]));
+    assert.ok(leads.length <= 1, 'at most one lead per section');
+    for (const lead of leads) assert.ok(lead.length <= 35, `lead ${lead.length}: ${lead}`);
+  }
+  const main = index.split('id="download"')[0];
+  for (const [, list] of main.matchAll(/<ul class="(?:how-points|ticks)">([\s\S]*?)<\/ul>/g)) {
+    const items = [...list.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(m => plain(m[1]));
+    assert.ok(items.length <= 3, `list of ${items.length}`);
+    for (const item of items) assert.ok(item.length <= 18, `bullet ${item.length}: ${item}`);
+  }
+  // Feature cards (owner 12-03, SITE6): six, 「工作流」 first; icon and title side by side in one .f-head row; one description
+  // of one to two lines (≤ 40 characters: two lines in a 3-column card at 1100–1440 px; smoke.mjs measures it).
+  const cards = [...index.matchAll(/<article class="feature">([\s\S]*?)<\/article>/g)].map(m => m[1]);
+  assert.equal(cards.length, 6);
+  assert.deepEqual(cards.map(card => plain(card.match(/<h3>([\s\S]*?)<\/h3>/)[1])),
+    ['工作流', '团队记忆', '多种Harness', '内置AIHub与团队AIHub', '主机：本机与远程主机', '随处参与：应用、浏览器、手机']);
+  for (const card of cards) {
+    assert.match(card, /^\s*<div class="f-head">\s*<svg class="f-icon"[^>]*>[\s\S]*?<\/svg>\s*<h3>[^<]+<\/h3>\s*<\/div>\s*<p>[^<]+<\/p>\s*$/, card);
+    const lines = [...card.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/g)].map(m => plain(m[1]));
+    assert.equal(lines.length, 1, card);
+    assert.ok(lines[0].length >= 28 && lines[0].length <= 40, `card ${lines[0].length}: ${lines[0]}`);
+  }
+  assert.ok(cards[0].includes('关键节点由人审批') && cards[0].includes('可在工作空间里定义团队自己的工作流') && !/编辑器|可视化/.test(cards[0]), 'workflow card');
+  assert.ok(cards[1].includes('每一步读取项目记忆') && cards[1].includes('裁定'), 'memory card');
+
+  // Download: Mac and Android fold their secondary facts into one native <details>「详细信息」; the primary facts stay outside.
+  const dev = index.split('id="dev"')[1];
+  const platformCards = Object.fromEntries([...dev.matchAll(/<article id="(\w+)" class="platform[^"]*">([\s\S]*?)<\/article>/g)].map(m => [m[1], m[2]]));
+  assert.deepEqual(Object.keys(platformCards), ['mac', 'windows', 'linux', 'android', 'iphone']);
+  const details = {};
+  for (const [id, card] of Object.entries(platformCards)) {
+    const found = [...card.matchAll(/<details class="more">\s*<summary>详细信息<\/summary>([\s\S]*?)<\/details>/g)];
+    assert.equal(found.length, id === 'mac' || id === 'android' ? 1 : 0, `${id}: 详细信息 count`);
+    if (!found.length) continue;
+    details[id] = found[0][1];
+    platformCards[id] = card.replace(found[0][0], '');
+  }
+  assert.ok(!dev.includes('<details open'), 'details start closed');
+  assert.ok(details.mac.includes(mac.sha256) && !platformCards.mac.includes(mac.sha256), 'Mac sha256 inside details');
+  assert.ok(details.android.includes(apk.sha256) && !platformCards.android.includes(apk.sha256), 'APK sha256 inside details');
+  assert.ok(platformCards.mac.includes(mac.version) && platformCards.mac.includes('344.1 MB') && platformCards.mac.includes('data-copy="install-cmd-mac"') && platformCards.mac.includes('mac/latest" download>'));
+  assert.ok(platformCards.android.includes('11.5 MB') && platformCards.android.includes('android/latest" download>'));
+  rmSync(dir, { recursive: true });
+  assert.ok(index.includes('href="/verify/"') && index.includes('id="ch-stable"') && index.includes('id="ch-dev"'), 'verify link and channel switch kept');
+});
+
+// Step width in Chinese characters (owner 12-03, SITE4): CJK counts 1, ASCII letters/digits ½; spaces, punctuation, arrows
+// and <code> spans (commands, file names) do not count.
+const stepWidth = html => {
+  let w = 0;
+  for (const ch of html.replace(/<code[^>]*>[\s\S]*?<\/code>/g, '').replace(/<[^>]+>/g, '').replace(/&[a-z]+;|&#\d+;/g, '')) {
+    if (!/[\p{P}\p{S}\s]/u.test(ch)) w += /[\x00-\x7f]/.test(ch) ? 0.5 : 1;
+  }
+  return w;
+};
+const stepLists = html => [...html.matchAll(/<ol class="steps[^"]*">([\s\S]*?)<\/ol>/g)].map(m => [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(l => l[1]));
+const checkSteps = (lists, where) => {
+  assert.ok(lists.length >= 1, `${where}: numbered steps`);
+  for (const items of lists) {
+    assert.ok(items.length >= 1 && items.length <= 6, `${where}: ${items.length} steps`);
+    for (const item of items) assert.ok(stepWidth(item) <= 20, `${where}: step ${stepWidth(item)} wide: ${plain(item)}`);
+  }
+};
+const factList = html => Object.fromEntries([...html.matchAll(/<dt>([\s\S]*?)<\/dt><dd>([\s\S]*?)<\/dd>/g)].map(m => [m[1], m[2]]));
+
+test('procedures are numbered steps, notes are one short line, facts are a key/value list (owner 12-03)', () => {
+  const { dir } = run({}, { android: {} });
+  const index = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+  const mac = macPayload();
+  const apk = androidPayload();
+  const cards = Object.fromEntries([...index.split('id="dev"')[1].matchAll(/<article id="(\w+)" class="platform[^"]*">([\s\S]*?)<\/article>/g)].map(m => [m[1], m[2]]));
+  const steps = Object.fromEntries(Object.entries(cards).map(([id, card]) => [id, stepLists(card)]));
+  for (const [id, lists] of Object.entries(steps)) if (id !== 'windows' && id !== 'linux') checkSteps(lists, id);
+  // No prose paragraphs left in the download cards: only step lists, short notes, labels and key/value lists.
+  for (const [id, card] of Object.entries(cards)) {
+    for (const [, cls, body] of card.matchAll(/<p(?: class="([^"]*)")?>([\s\S]*?)<\/p>/g)) {
+      assert.ok(stepWidth(body) <= 24, `${id}: <p class="${cls}"> ${stepWidth(body)} wide: ${plain(body)}`);
+    }
+    assert.ok(!/<ul\b/.test(card), `${id}: no bullet prose`);
+  }
+  const text = lists => lists.flat().map(plain).join('|');
+  // Mac: the curl install, then the first open of a browser download (ad-hoc only).
+  assert.equal(steps.mac.length, 2);
+  assert.ok(text([steps.mac[0]]).includes('sha256') && text([steps.mac[0]]).includes('「应用程序」') && text([steps.mac[0]]).includes('断网'));
+  assert.ok(text([steps.mac[1]]).includes('按住Control点按') && cards.mac.includes('系统设置 → 隐私与安全性 → 「仍要打开」'));
+  assert.ok(cards.mac.includes('<code>sh -s -- --dry-run</code>') && cards.mac.includes('href="/install-mac.sh"'));
+  // Android: owner's six steps.
+  assert.equal(steps.android[0].length, 6);
+  assert.ok(cards.android.includes('<li>在主机「设置 → 对外访问 → 手机」点「添加手机」</li>') && cards.android.includes('「安装未知应用」'));
+  assert.ok(cards.android.includes('<p class="note">debug 签名：正式签名版需先卸载此版再装</p>'));
+  // iPhone (SITE6, owner 12-03): browser pairing of the PWA lane (dev.27 hosts), labels as in the host page UI
+  // (SettingsRemote, SettingsDevices 「添加手机」, PairLanding 「登录此浏览器」, InstallGuide 「添加到主屏幕」), one fallback line.
+  assert.deepEqual(steps.iphone, [[
+    '主机开启「设置 → 常规 → 对外访问」',
+    'iPhone 装 Tailscale，登录同一 tailnet',
+    '在主机「对外访问 → 手机」点「添加手机」',
+    '相机扫码，在 Safari 点「登录此浏览器」',
+    '点「添加到主屏幕」，再粘贴新配对链接登录',
+  ]]);
+  assert.deepEqual([...cards.iphone.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map(m => m[1]), ['主机低于 0.3.0-dev.27：扫网址码并输入主机密钥']);
+  assert.ok(cards.iphone.includes('<p class="p-sub">用 Safari，不用装 Polyforge App</p>'), 'Tailscale is an app to install, Polyforge is not');
+
+  const facts = Object.fromEntries(['mac', 'android'].map(id => [id, factList(cards[id].match(/<dl class="facts">([\s\S]*?)<\/dl>/)[1])]));
+  assert.deepEqual(Object.keys(facts.mac), ['签名', '发布', '固定地址', 'sha256']);
+  assert.deepEqual(Object.keys(facts.android), ['文件', '版本', '发布', '固定地址', 'sha256'], 'no minHost in the envelope: no host line');
+  assert.ok(!cards.android.includes('0.3.0-dev.26') && !cards.android.includes('主机需'), 'host requirement is not hardcoded');
+  assert.ok(facts.mac.签名.includes('ad-hoc') && facts.mac.发布 === '2026-12-02' && facts.mac.固定地址.startsWith('<code>https://dl.polyforge.silgrid.ai/channels/dev/mac/latest</code>'));
+  assert.ok(facts.android.文件 === `<code>${apk.file}</code>` && facts.android.版本.includes(`versionCode ${apk.versionCode}`) && facts.android.版本.includes(apk.version));
+  assert.ok(facts.android.固定地址.startsWith('<code>https://dl.polyforge.silgrid.ai/channels/dev/android/latest</code>'));
+  // sha256 in monospace with a copy button (copy.js copies the element named by data-copy).
+  for (const [id, sha] of [['mac', mac.sha256], ['android', apk.sha256]]) {
+    assert.equal(facts[id].sha256, `<code id="sha-${id}">${sha}</code> <button type="button" class="copy" data-copy="sha-${id}" aria-live="polite">复制</button>`);
+  }
+  rmSync(dir, { recursive: true });
+
+  // A notarized Mac build has no first-open steps; a release-signed APK has no uninstall note.
+  const signed = run({ signing: 'developer-id' }, { android: { signing: 'release' } });
+  const signedIndex = readFileSync(join(signed.dir, 'out', 'index.html'), 'utf8');
+  const signedMac = signedIndex.split('id="mac"')[1].split('</article>')[0];
+  assert.equal(stepLists(signedMac).length, 1);
+  assert.ok(!signedMac.includes('仍要打开') && !signedMac.includes('Control') && factList(signedMac).签名.includes('Developer ID'));
+  assert.ok(!signedIndex.includes('debug 签名'));
+  rmSync(signed.dir, { recursive: true });
+});
+
+test('/verify/: checking steps and the installer audit are numbered lists', () => {
+  const { dir } = run({}, { android: {} });
+  const verify = readFileSync(join(dir, 'out', 'verify/index.html'), 'utf8');
+  const vsteps = verify.match(/<ol class="vsteps">([\s\S]*?)<\/ol>/)[1];
+  assert.deepEqual([...vsteps.matchAll(/<h3>([\s\S]*?)<\/h3>/g)].map(m => m[1]), ['核对 sha256', '校验签名清单（需要 OpenSSL 3）']);
+  const lists = stepLists(verify);
+  checkSteps(lists, '/verify/');
+  assert.equal(lists.length, 2);
+  assert.deepEqual(lists[0].map(item => item.split(' ')[0]), ['下载', '核对', '审阅', '预演', '安装']);
+  assert.ok(lists[0][3].includes('<code>sh install-mac.sh --dry-run</code>') && lists[0][0].includes('curl -fsSLo install-mac.sh https://polyforge.silgrid.ai/install-mac.sh'));
+  assert.ok(lists[1].some(item => item.includes('codesign --verify --deep --strict')) && lists[1].some(item => item.includes('「未校验签名」')));
+  assert.ok(!verify.includes('先下载、审阅、核对，再运行'), 'old prose gone');
+  rmSync(dir, { recursive: true });
+});
+
+test('every page header ends with the GitHub source link (owner 12-03)', () => {
+  const { dir } = run();
+  for (const name of ['index.html', 'verify/index.html', '404.html']) {
+    const html = readFileSync(join(dir, 'out', name), 'utf8');
+    const nav = html.split('<header class="bar">')[1].split('</header>')[0];
+    const links = [...nav.matchAll(/<a class="gh"([^>]*)>([\s\S]*?)<\/a>/g)];
+    assert.equal(links.length, 1, name);
+    const [, attrs, body] = links[0];
+    assert.ok(attrs.includes(' href="https://github.com/silgrid/polyforge"') && attrs.includes(' target="_blank"') && attrs.includes(' rel="noopener noreferrer"')
+      && attrs.includes(' aria-label="GitHub 上的 Polyforge 源码"'), `${name}: ${attrs}`);
+    assert.match(body, /^<svg viewBox="0 0 16 16"[^>]* aria-hidden="true"[^>]*><path fill="currentColor" d="M8 0C[^"]+"\/><\/svg>$/, name);
+    assert.ok(/<a class="gh"[^>]*>[\s\S]*?<\/a>\s*<\/nav>/.test(nav), `${name}: last item of the header nav`);
+  }
+  rmSync(dir, { recursive: true });
+});
+
+test('download section is client downloads only: five platform cards, Windows/Linux desktop 「即将推出」, no remote-host install (owner 12-03)', () => {
+  for (const android of [{}, undefined]) {
+    const { dir } = run({}, { android });
+    const index = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+    const download = index.split('id="download"')[1].split('</section>\n</main>')[0];
+    const dev = download.split('id="dev"')[1];
+    const cards = [...dev.matchAll(/<article id="(\w+)" class="(platform[^"]*)"[^>]*>([\s\S]*?)<\/article>/g)].map(m => ({ id: m[1], cls: m[2], body: m[3] }));
+    assert.deepEqual(cards.map(c => c.id), ['mac', 'windows', 'linux', 'android', 'iphone'], 'five client platforms in order');
+    for (const { id, cls, body } of cards) {
+      const soon = id === 'windows' || id === 'linux';
+      assert.equal(cls.split(' ').includes('platform-soon'), soon, `${id}: muted class`);
+      if (!soon) { assert.ok(!body.includes('即将推出'), `${id}: available`); continue; }
+      // Not built yet: an accessible 「即将推出」 label inside the heading, no download link, no button, no details.
+      assert.match(body, /<h4>(Windows|Linux) <span class="soon">即将推出<\/span><\/h4>/, id);
+      assert.ok(!/<a\b|<button\b|\bdownload\b|<details\b|dl\.polyforge/.test(body), `${id}: no download: ${body}`);
+      assert.ok(body.includes('桌面客户端'), `${id}: desktop client`);
+    }
+    // Remote hosts are not a client download: no install steps or host facts anywhere in the download section, one hint line under the grid.
+    for (const banned of ['远程主机</h4>', '新建 Docker 主机', '添加远程主机', '连接已有主机', 'Docker', 'root SSH', 'Compose', '~/polyforge/data', '~/polyforge/workspace', 'amd64']) {
+      assert.ok(!download.includes(banned), `download section mentions ${banned}`);
+    }
+    const hint = [...download.matchAll(/<p class="note hosts-note">([\s\S]*?)<\/p>/g)].map(m => m[1]);
+    assert.deepEqual(hint, ['Linux 服务器可在客户端里用向导添加为远程主机。']);
+    assert.ok(dev.indexOf('class="note hosts-note"') > dev.lastIndexOf('</article>'), 'hint is under the grid');
+    // Stable/dev split stays; the 「主机」 feature card still mentions remote hosts.
+    assert.ok(download.split('id="stable"')[1].split('id="dev"')[0].includes('正式版尚未发布'));
+    assert.ok(/<h3>主机：本机与远程主机<\/h3>\s*<\/div>\s*<p>[^<]*Linux 服务器[^<]*远程主机[^<]*<\/p>/.test(index));
+    assert.ok(!index.includes('添加 Linux 远程主机。">'), 'meta description is about clients');
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('Android 「主机需 … 或更新」 comes from the optional minHost of the envelope (SITE6)', () => {
+  const cardOf = index => index.split('id="android"')[1].split('</article>')[0];
+  const { dir } = run({}, { android: { minHost: '0.3.0-dev.26' } });
+  const card = cardOf(readFileSync(join(dir, 'out', 'index.html'), 'utf8'));
+  const facts = factList(card.match(/<dl class="facts">([\s\S]*?)<\/dl>/)[1]);
+  assert.deepEqual(Object.keys(facts), ['文件', '版本', '发布', '主机', '固定地址', 'sha256']);
+  assert.equal(facts.主机, '需 0.3.0-dev.26 或更新');
+  assert.equal(plain(card).match(/主机需[^或]*或更新/)?.[0], '主机需0.3.0-dev.26或更新');
+  rmSync(dir, { recursive: true });
+  const other = run({}, { android: { minHost: '0.3.0-dev.29' } });
+  assert.ok(cardOf(readFileSync(join(other.dir, 'out', 'index.html'), 'utf8')).includes('<dt>主机</dt><dd>需 0.3.0-dev.29 或更新</dd>'));
+  rmSync(other.dir, { recursive: true });
+  // Absent (the live dev.26 envelope): no host line at all.
+  const without = run({}, { android: {} });
+  const plainCard = cardOf(readFileSync(join(without.dir, 'out', 'index.html'), 'utf8'));
+  assert.ok(!plainCard.includes('<dt>主机</dt>') && !plainCard.includes('主机需') && !plainCard.includes('主机要求'));
+  rmSync(without.dir, { recursive: true });
+  // A malformed minHost is refused like any other bad field.
+  for (const minHost of ['', 'dev.26', '0.3.0-dev.26<b>', 26, null]) rejects(/android payload: bad minHost/, {}, { android: { minHost } });
 });

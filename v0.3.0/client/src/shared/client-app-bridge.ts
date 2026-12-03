@@ -3,8 +3,6 @@
 export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
 /** GitHub's device-code page, which 设置 → 常规 → GitHub opens for a gh login (workstation/service/github.ts). */
 export const githubDeviceUrl = 'https://github.com/login/device';
-/** The distribution home page (install-mac.sh, the Linux installer, /verify/): the old channel's notice links it. */
-export const homePageUrl = 'https://polyforge.silgrid.ai/';
 /**
  * Tailscale's login site, whose login, admin-console and HTTPS-enable pages 设置 → 常规 → 对外访问 opens: only `https:` on
  * exactly this host (main/workstation-url.ts isTailscaleLoginPage).
@@ -141,7 +139,9 @@ export type SshFailureCode =
   | 'host-unknown' | 'host-changed'
   | 'auth-rejected' | 'password-not-allowed' | 'key-not-accepted'
   | 'not-root' | 'docker-present' | 'docker-unsupported'
-  | 'disconnected' | 'cancelled' | 'remote-failed' | 'install-failed';
+  | 'disconnected' | 'cancelled' | 'remote-failed' | 'install-failed'
+  /** An image upgrade: the installer exited 10, the new image did not become healthy; the host runs its previous image again. */
+  | 'rolled-back';
 
 export type SshFailure = {
   ok: false;
@@ -155,7 +155,7 @@ export type SshFailure = {
   knownHostKey?: SshHostKey;
   /** Commands to run on the server as root, one per line. */
   fix?: string;
-  /** updateResources: what the failed command printed (its last lines), for 「详情」 to show and copy. */
+  /** updateResources, an image upgrade: what the failed command printed (its last lines), for 「详情」 to show and copy. */
   detail?: string;
 };
 export type SshResult<T extends object = object> = ({ ok: true } & T) | SshFailure;
@@ -260,9 +260,31 @@ export type InstallPlan = WorkstationInstall & { cpus?: number; memoryMiB?: numb
 /** 'keep' reads the key from that container on the server (upgrade, keeps browser logins). */
 export type InstallKey = { kind: 'new'; key: string } | { kind: 'keep'; container: string };
 
-/** What a run does: install Docker, or install the Polyforge host. */
+/** What a run of the add dialog does: install Docker or install the Polyforge host. */
 export type RemoteRunKind = 'docker' | 'host';
 export type HostInstallPhase = 'download' | 'install' | 'verify' | 'open';
+/** An image upgrade: downloading and checking the installer, then install-workstation.sh --upgrade. */
+export type ImageUpgradePhase = 'download' | 'install';
+
+/**
+ * The image upgrade of one host, a job of the Mac main process (one per host): it runs on when the page that started it
+ * closes or reloads, and its outcome stays until dismissed (lost when the app quits). A snapshot; startImageUpgrade,
+ * imageUpgradeJob and onImageUpgrade give it.
+ */
+export type ImageUpgradeJob = {
+  host: WorkstationId;
+  /** 'connect': logging in over SSH, finding the host's container and reading its key; then the installer run's. */
+  phase: 'connect' | ImageUpgradePhase;
+  /** The installer's version, once the channel's envelope is read. */
+  version?: string;
+  /** The run's last 200 stdout lines (ANSI stripped, the key masked), for installerProgress. */
+  lines: string[];
+  /** Date.now() at the start and at the end. */
+  started: number;
+  finished?: number;
+  /** Present once it ended: done, 'rolled-back' (exit 10) or why not, a failure with the installer's lines as `detail`. */
+  result?: SshResult<{ version: string }>;
+};
 export type DockerInstallPhase = 'config' | 'download' | 'install' | 'start' | 'verify';
 
 export type RemoteInstallEvent =
@@ -311,6 +333,21 @@ export type RemoteInstall = {
    * restarts the container. 'disconnected': the connection dropped, so whether it ran is unknown.
    */
   updateResources(session: string, input: { container: string; cpus: number; memoryMiB: number }): Promise<SshResult>;
+  /**
+   * Starts the image upgrade of the saved host `host` (a remote host with a saved SSH target), a job of the main process:
+   * over SSH with the app key, the host's container found by its address, the channel's newest signed installer
+   * envelope (installer/manifest.json) downloaded and its sha256 checked on the server, then
+   * `install-workstation.sh --upgrade --data-dir <the host's> --key-stdin`, the key read from the container. The station
+   * container restarts; the state on the data directory stays. While the host's job runs, a start attaches to it
+   * (`attached: true`) instead of starting another; a start after an outcome replaces it. Absent before dev.27.
+   */
+  startImageUpgrade?(host: WorkstationId): Promise<SshResult<{ job: ImageUpgradeJob; attached: boolean }>>;
+  /** The host's image upgrade job, running or ended and not dismissed; null when there is none. */
+  imageUpgradeJob?(host: WorkstationId): Promise<ImageUpgradeJob | null>;
+  /** Drops the host's ended job (its outcome); a running job stays. */
+  dismissImageUpgrade?(host: WorkstationId): Promise<void>;
+  /** Calls `listener` with each change of any host's job (null: dismissed); returns the unsubscribe function. */
+  onImageUpgrade?(listener: (host: WorkstationId, job: ImageUpgradeJob | null) => void): () => void;
   /** Calls `listener` with every run's events; returns the unsubscribe function. */
   onEvent(listener: (event: RemoteInstallEvent) => void): () => void;
   /** Ends the session (also when the page goes away). */
@@ -340,23 +377,30 @@ export type ClientAppBridge = {
    * through polyforgeLocalWorkstation instead.
    */
   onHostUpdateRequest(listener: () => void): () => void;
-  // ---- Android app (plan-android §2.3); a Mac app and a browser have none of these ----
-  /** 'android' in the Android app: the page marks <html data-shell="android"> and hides what phones do not offer. */
-  platform?: 'android';
-  /** The Android app's version (versionName). */
+  // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
+  // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations, remoteInstall or
+  // onHostUpdateRequest: each switches hosts in its own host list. ----
+  /**
+   * 'android' in the Android app, 'ios' in the iPhone app: the page marks <html data-shell="android|ios"> and hides what
+   * phones do not offer (mobile-shell.ts). Without it the page reads the user agent's ` PolyforgeAndroid/<v>` or
+   * ` PolyforgeIOS/<v>`.
+   */
+  platform?: 'android' | 'ios';
+  /** The phone app's version (Android versionName, iOS CFBundleShortVersionString and build). */
   version?: string;
   /**
-   * The system back gesture or button: the app calls `listener` first (and waits at most 300 ms). `true`: the page
-   * closed something (a dialog, a menu, a panel, the drawer, a detail) or went back in its own history; `false`: the page
-   * has nothing to close, so the app goes on (back to its host list, else to the background). Returns the unsubscribe
-   * function; one listener at a time, a later one replaces it.
+   * The system back gesture or button (Android), the left-edge swipe (iPhone): the app calls `listener` first (and waits
+   * at most 300 ms). `true`: the page closed something (a dialog, a menu, a panel, the drawer, a detail) or went back in
+   * its own history; `false`: the page has nothing to close, so the app goes on (Android: back to its host list, else to
+   * the background; iPhone: back to its host list). Returns the unsubscribe function; one listener at a time, a later
+   * one replaces it. The iPhone app shows 「主机页面版本较旧」 when the page registers none within 5 s of loading.
    */
   onBack?(listener: () => boolean): () => void;
   /**
-   * A request of the page met a lost login (401): the app logs the device in again with its credential
-   * (POST /api/devices/login, one at a time per device), puts the new cookie in the WebView's cookie store and resolves
-   * true once it is there, without reloading; the page then sends the request again (renderer/host-login.ts). False
-   * when it could not (device removed or host key rotated, offline, rate-limited): the app tells the user itself. An app
+   * A request of the page met a lost login (401): the phone app logs the device in again with its credential
+   * (POST /api/devices/login, one at a time per device), puts the new cookie in the WebView's cookie store (the iPhone
+   * app: the host's own WKWebsiteDataStore) and resolves true once it is there, without reloading; the page then sends
+   * the request again (renderer/host-login.ts). False when it could not (device removed or host key rotated, offline, rate-limited): the app tells the user itself. An app
    * without it gets the page's host key prompt.
    */
   reauth?(): Promise<boolean>;
@@ -403,7 +447,12 @@ export const CLIENT_REMOTE_INSTALL = {
   install: 'client-remote-install:install',
   cancel: 'client-remote-install:cancel',
   updateResources: 'client-remote-install:update-resources',
+  startImageUpgrade: 'client-remote-install:start-image-upgrade',
+  imageUpgradeJob: 'client-remote-install:image-upgrade-job',
+  dismissImageUpgrade: 'client-remote-install:dismiss-image-upgrade',
   /** Main → page: RemoteInstallEvent, to the page that started the run only. */
   event: 'client-remote-install:event',
+  /** Main → every host page that used this bridge: (host, ImageUpgradeJob | null) on each change of a job. */
+  imageUpgradeEvent: 'client-remote-install:image-upgrade',
   close: 'client-remote-install:close',
-} as const satisfies Record<Exclude<keyof RemoteInstall, 'onEvent'> | 'event', string>;
+} as const satisfies Record<Exclude<keyof RemoteInstall, 'onEvent' | 'onImageUpgrade'> | 'event' | 'imageUpgradeEvent', string>;

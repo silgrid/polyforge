@@ -1,31 +1,41 @@
-// The Android app's shell around this page (plan-android §2.2–§2.4): detection, the back button's overlay stack and
-// the soft keyboard. A Mac app and a browser are detected as no shell; the stack and the keyboard inset then stay idle.
+// The phone apps' shell around this page (plan-android §2.2–§2.4; the iPhone app, plan-ios §3, the same way): detection,
+// the back gesture's overlay stack and the soft keyboard. A Mac app and a browser are detected as no shell; the stack and
+// the keyboard inset then stay idle.
 import { useEffect, useRef } from 'react';
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
 
+/** The phone apps: both offer the same page (plan-android §4); only the keyboard differs (watchKeyboard). */
+export type ShellPlatform = 'android' | 'ios';
+
 /**
- * Appended to the WebView's user agent by the Android app (`settings.userAgentString += " PolyforgeAndroid/<version>"`):
- * the fallback when the bridge did not arrive (a WebView without document-start scripts).
+ * Appended to the WebView's user agent by each phone app — Android `settings.userAgentString += " PolyforgeAndroid/<v>"`,
+ * iOS `applicationNameForUserAgent = "Mobile/15E148 PolyforgeIOS/<v>"` (V/ios/App/Sources/WebHost.swift): the fallback
+ * when the bridge did not arrive (a WebView without document-start scripts).
  */
-export const androidUserAgentToken = 'PolyforgeAndroid/';
+export const shellUserAgentTokens = { android: 'PolyforgeAndroid/', ios: 'PolyforgeIOS/' } as const satisfies Record<ShellPlatform, string>;
 
 type Bridge = Partial<ClientAppBridge>;
 const bridge = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeClient;
 
-/** The bridge says so; only a page without a bridge platform looks at the user agent. */
-export function isAndroidShell(app: Bridge | undefined, userAgent: string) {
-  if (app?.platform !== undefined) return app.platform === 'android';
-  return userAgent.includes(androidUserAgentToken);
+/** The bridge says which app; only a page without a bridge platform looks at the user agent. */
+export function shellPlatform(app: Bridge | undefined, userAgent: string): ShellPlatform | undefined {
+  const platforms = Object.keys(shellUserAgentTokens) as ShellPlatform[];
+  if (app?.platform !== undefined) return platforms.find(platform => platform === app.platform);
+  return platforms.find(platform => userAgent.includes(shellUserAgentTokens[platform]));
 }
 
-let android = false;
-/** Whether this page runs in the Android app; fixed once installMobileShell ran. */
-export const androidShell = () => android;
+let platform: ShellPlatform | undefined;
+/**
+ * Which phone app this page runs in, undefined in a Mac app or a browser; fixed once installMobileShell ran. Both apps
+ * leave out what phones do not offer: files, terminal, settings, AIHub and the page's own host menu (the app's host
+ * list switches hosts, AND2).
+ */
+export const phoneShell = () => platform;
 
-// ---- The back button's overlay stack ----
+// ---- The back gesture's overlay stack ----
 
 /**
- * What a back press closes, top first after the page's modal dialogs, popovers and menus (found in the DOM): the
+ * What a back press (Android's back button or gesture, the iPhone app's left-edge swipe) closes, top first after the page's modal dialogs, popovers and menus (found in the DOM): the
  * navigation drawer (drawn over everything else), the right panel, a detail's 「返回列表」 (`[data-back-action]`, found in the DOM), a data page
  * (工单, 记忆) back to the conversations, and an open conversation back to the session list.
  */
@@ -145,7 +155,8 @@ export function handleBack(doc: Document = document, win: Window = window) {
 /**
  * How much of the layout viewport the soft keyboard covers. Zero where the app or the browser shrinks the page for it
  * (the Android app pads the WebView by the IME inset; Chrome with interactive-widget=resizes-content); small changes
- * (a browser's address bar) are no keyboard.
+ * (a browser's address bar) are no keyboard. A visual viewport panned down (`offsetTop`, WebKit's pan to the focused
+ * field) leaves that much less to lift: the lifted content still ends at the keyboard's top edge as seen.
  */
 export function keyboardInset(layoutHeight: number, viewport: { height: number; offsetTop: number } | null | undefined) {
   if (!viewport) return 0;
@@ -156,8 +167,13 @@ export function keyboardInset(layoutHeight: number, viewport: { height: number; 
 const typing = (element: Element | null): element is HTMLElement =>
   element instanceof HTMLElement && element.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]), [contenteditable="true"]');
 
-/** Keeps the focused field (the composer) above the keyboard: --pf-keyboard-inset for app-shell.css, then scrolls it in. */
-function watchKeyboard(win: Window, root: HTMLElement) {
+/**
+ * Keeps the focused field (the composer) above the keyboard: --pf-keyboard-inset for app-shell.css, then scrolls it in.
+ * In the iPhone app the keyboard always covers the page (WKWebView keeps its size; the home indicator's safe area lies
+ * under the keyboard, app-shell.css takes the larger of the two) and WebKit pans the page up to the field: the page lifts
+ * its content by the inset instead and scrolls the window back to the top, so the top bar stays in view.
+ */
+function watchKeyboard(win: Window, root: HTMLElement, ios: boolean) {
   const viewport = win.visualViewport;
   let last = -1;
   // Only a touch screen has a soft keyboard: a desktop window's resize or focus moves nothing.
@@ -167,6 +183,9 @@ function watchKeyboard(win: Window, root: HTMLElement) {
     if (touch.matches && typing(active)) active.scrollIntoView({ block: 'nearest' });
   };
   const update = () => {
+    const covered = viewport ? win.innerHeight - viewport.height : 0;
+    // WebKit's pan hides the top bar: scroll back to the top; the scroll event then lifts the content by the whole cover.
+    if (ios && covered >= 120 && (win.scrollY !== 0 || viewport!.offsetTop !== 0)) win.scrollTo(0, 0);
     const inset = keyboardInset(win.innerHeight, viewport);
     if (inset !== last) {
       last = inset;
@@ -176,6 +195,8 @@ function watchKeyboard(win: Window, root: HTMLElement) {
     win.requestAnimationFrame(reveal);
   };
   viewport?.addEventListener('resize', update);
+  // WebKit's pan to the focused field moves the visual viewport without resizing it.
+  if (ios) viewport?.addEventListener('scroll', update);
   win.addEventListener('resize', update);
   // The keyboard opens after the focus; the resize above reveals the field then, this covers a keyboard already open.
   win.document.addEventListener('focusin', event => { if (touch.matches && typing(event.target as Element)) win.setTimeout(reveal, 300); });
@@ -183,14 +204,15 @@ function watchKeyboard(win: Window, root: HTMLElement) {
 }
 
 /**
- * Once at start: marks <html data-shell="android"> in the Android app, hands its back button to handleBack, and
- * watches the soft keyboard. Without the app nothing changes but the keyboard inset, which stays 0 on a desktop.
+ * Once at start: marks <html data-shell="android|ios"> in a phone app (app-shell.css hides there what phones do not
+ * offer), hands its back gesture to handleBack, and watches the soft keyboard. Without an app nothing changes but the
+ * keyboard inset, which stays 0 on a desktop.
  */
 export function installMobileShell(win: Window = window) {
   const root = win.document.documentElement;
   const app = bridge();
-  android = isAndroidShell(app, win.navigator.userAgent);
-  if (android) root.dataset.shell = 'android';
+  platform = shellPlatform(app, win.navigator.userAgent);
+  if (platform) root.dataset.shell = platform;
   if (typeof app?.onBack === 'function') app.onBack(() => handleBack(win.document, win));
-  watchKeyboard(win, root);
+  watchKeyboard(win, root, platform === 'ios');
 }

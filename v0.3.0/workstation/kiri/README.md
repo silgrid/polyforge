@@ -9,7 +9,7 @@
 | 层 | 文件 | 内容 |
 |---|---|---|
 | 基础镜像 B | `base/Containerfile` | Ubuntu 24.04、私有 Node、python3、git、ssh、mise，用户 `node`，label `ai.silgrid.polyforge.base=1`、`…base.level`（见 [基础镜像 B](base/README.md)）。每个 level 只构建一次，之后按镜像 ID 复用 |
-| 主机镜像（迁移版 M 起） | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0（`boot/bootloader.mjs` 装为 `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、新格式 `channel.json`、`base.json`、种子 `seed/`（[两级启动器契约 §I1.1](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
+| 主机镜像（迁移版 M 起） | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0（`boot/bootloader.mjs` 装为 `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、`segfetch.mjs`、新格式 `channel.json`、`base.json`（stage0 2）；stage 0 第 2 版起不带种子（[两级启动器契约 §I1.1 与附录 B](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
 
 Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `Containerfile`。B 的 label 由主机镜像继承：`export-base.mjs` 只导出带这两个 label 的镜像，`start.mjs` 也只回收带 label 的镜像。
 
@@ -18,46 +18,44 @@ Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `C
 | 输入 | 内容 |
 |---|---|
 | `--build-context base=…` | B，按 digest 钉住：`oci-layout:///<目录>@sha256:<manifest digest>`，B 构建时加 `--output type=oci,dest=<目录>,tar=false`（buildx `docker-container` builder 看不到本机 Docker 的镜像，按 ID 引用不可用）|
-| `--build-context bundle=…` | `bundle/package.mjs --out DIR` 输出的 `DIR/<arch>/`：`release.json` 与 `components/{pf,station,web,workflows}.zip`（[工作站 Bundle：打包](../bundle/README.md)） |
 | `--build-context bundle-channel=…` | 含 `channel.json` 的目录（新格式，契约 §I6.2：`channel`、`origins`、`root`、`keyId`、`publicKeyPem`）。签名私钥留在发布端 |
-| `PF_BUNDLE_VERSION` | 镜像版本，等于种子版本，写进 `base.json` |
-| `PF_ARTIFACT_SHA256`、`PF_ARTIFACT_VERSION`、`PF_ARTIFACT_COMMIT` | 种子里 `bin/pf` 的 SHA-256 与 `pf --json version` 的版本、提交 |
+| `PF_IMAGE_VERSION` | 镜像自己的版本（构建它的那次发布），写进 `base.json`；与卷上的 Bundle 无关 |
+| `PF_REVISION` | 可选，源码版本 label `org.opencontainers.image.revision` |
 | `PF_CHANNEL_KEY_ID` | `channel.json` 的 `keyId` 必须等于它。默认 `dev-1a312310322d2bf5`（dev 频道）；只有用测试密钥签名的一次性测试镜像才传别的值 |
-| `PF_BASE_LEVEL` | B 的 level，默认 `1`，写进 `base.json`（`base/test-in-image.sh --host` 核对它与 label 相同） |
+| `PF_BASE_LEVEL` | B 的 level，默认 `2`，写进 `base.json`（`base/test-in-image.sh --host` 核对它与 label 相同） |
 
 ```sh
 cd v0.3.0
 docker buildx build --builder BUILDER --platform linux/arm64 \
-  --output type=docker,name=polyforge-base:l1-arm64 --output type=oci,dest=/abs/b-oci-arm64,tar=false \
+  --output type=docker,name=polyforge-base:l2-arm64 --output type=oci,dest=/abs/b-oci-arm64,tar=false \
   -f workstation/kiri/base/Containerfile .
 digest=$(node -p "require('/abs/b-oci-arm64/index.json').manifests[0].digest")
 docker buildx build --builder BUILDER --platform linux/arm64 --load \
   --build-context "base=oci-layout:///abs/b-oci-arm64@$digest" \
-  --build-context bundle=/abs/staged/bundle/arm64 \
   --build-context bundle-channel=/abs/channel-config \
-  --build-arg PF_BUNDLE_VERSION=0.3.0-dev.26 \
-  --build-arg PF_ARTIFACT_SHA256="$(sha256sum /abs/pf-artifact/arm64/pf | cut -d ' ' -f 1)" \
-  --build-arg PF_ARTIFACT_VERSION=v0.3.0-dev.26 --build-arg PF_ARTIFACT_COMMIT=<40 位提交> \
-  -f workstation/kiri/Containerfile -t polyforge-host:0.3.0-dev.26-arm64 .
-workstation/kiri/base/test-in-image.sh polyforge-host:0.3.0-dev.26-arm64 --host
+  --build-arg PF_IMAGE_VERSION=0.3.0-dev.27 --build-arg PF_BASE_LEVEL=2 \
+  -f workstation/kiri/Containerfile -t polyforge-host:0.3.0-dev.27-arm64 .
+TMPDIR=/abs/shared-tmp workstation/kiri/base/test-in-image.sh polyforge-host:0.3.0-dev.27-arm64 --host
 ```
 
 构建分两个阶段：
 
-1. `bootstrap` 阶段（不进最终镜像）：核对 `release.json` 中签名 payload 的版本、平台与四个组件 ZIP 的 SHA-256 和大小，把四个 ZIP 解到 `seed/`，`release.json` 复制为 `seed/.release.json`，统一为 root 所有、只读（有可执行位的 0555，其余 0444，目录 0555），再写 `base.json`（`level`、`version`、`platform`、`node`、`mise`，后两项从 B 里实测）。
-2. 最终镜像只加两层：一条 `COPY` 把整个 `/opt/polyforge/bootstrap/` 复制进来（种子只写这一次，pf、station、Web、Workflow 只从这里进入镜像），一条不联网的 `RUN` 自检：架构；`seed/bin/pf` 的 SHA-256 与 `pf --json version`（用临时 HOME 和 pf 目录运行）；`channel.json` 的 `keyId`；环境里没有 `PF_BOOT_*`；建 `/usr/local/bin/pf` → `boot-station.sh`；镜像里只有一个名为 `pf` 的普通文件；没有 `/opt/polyforge/service`、`/opt/polyforge/web`；`bundle.mjs self-check`（种子签名、布局、四个树摘要，契约 §I1.18.2）；PATH 上没有 `pi`、`claude`；状态目录与 `HOME`、`/tmp` 为空（命名卷第一次挂载时会复制它们）。
+镜像从 stage 0 第 2 版起**不带种子 Bundle**（[契约附录 B](../boot/CONTRACT.md#附录-b-stage-0-第-2-版无种子的单一引导2026-12-03owner-批准去种子单一引导)）：空卷首启时 stage 0 从 `channel.json` 的频道下载并验签最新 Bundle（与在线更新同样的校验），装好再启动；已有卷离线照常启动。构建分两个阶段：
+
+1. `bootstrap` 阶段（不进最终镜像）：复制 `bundle.mjs`（bootloader）、`segfetch.mjs`、两个 sh、`channel.json`，写 `base.json`（`level`、`version` = 构建它的发布、`platform`、`node`、`mise`、`stage0: 2`）。
+2. 最终镜像只加两层：一条 `COPY` 把整个 `/opt/polyforge/bootstrap/` 复制进来，一条不联网的 `RUN` 自检：架构；node、flock、setpriv、python3、unzip 都在；`channel.json` 的 `keyId`；`base.json` 的 level 与 stage0；环境里没有 `PF_BOOT_*`；建 `/usr/local/bin/pf` → `boot-station.sh`；镜像里**没有**名为 `pf` 的普通文件、没有 `seed/`、`/opt/polyforge/service`、`/opt/polyforge/web`；bootstrap 正好 6 个文件；`bundle.mjs self-check`（`stage0` 2、`seed` null，附录 B5）；PATH 上没有 `pi`、`claude`；状态目录与 `HOME`、`/tmp` 为空。另加 label `ai.silgrid.polyforge.stage0=2`。
 
 最终镜像设置 `NODE_ENV=production`、`XDG_CONFIG_HOME=<state>/polyforge-config`、`POLYFORGE_DATA_DIR=<state>/polyforge-data`；`PF_STATION_HOST/PORT/WEB` 由 stage 1 传给 station（`launcher/components.mjs`），镜像不再设置。Web 页面在发布端构建（`client/` 的 `npm run build:web`），只以签名的 `web` 组件进入镜像，镜像构建不再编译 client。npm 的全局配置在 B 的 `/opt/polyforge/node/etc/npmrc`。Pi 和 Claude Code 不预装，由工作站设置页按需安装到 `$HOME/.local`；Polyforge skill 与 Pi 扩展只在 Bundle 的 `station/` 里。
 
-`base/test-in-image.sh IMAGE --host [--key-id ID]` 在构建好的镜像里跑发布前的检查：label、`base.json`、`channel.json` 的 `keyId`（默认 dev key）、只有一个 pf、`bundle.mjs self-check`、离线 `status`（node 身份与 root + `PF_STATION_USER` 两种）、新卷首启（种子装好、stage 1 READY、`docker stop --time 90` 退出码 0），再以 `node` 身份在镜像里跑 stage 0、stage 1、kiri 与 service 的测试（细节见脚本头注释）。
+`base/test-in-image.sh IMAGE --host [--key-id ID]` 在构建好的镜像里跑发布前的检查（8 道）：label（含 stage0）、`base.json`、`channel.json` 的 `keyId`（默认 dev key）、无种子、`bundle.mjs self-check`、离线 `status`（node 身份与 root + `PF_STATION_USER` 两种）、断网首启（backoff，`install.reason` download-network，不选任何 release）、本地测试频道首启（`base/test-channel.mjs`：测试向量密钥签的假 stage 1 Bundle，侧车容器提供，频道 channel.json 只挂到这一个容器；下载、验签、安装、READY、`docker stop --time 90` 退出码 0；`TMPDIR` 必须是 Docker 守护进程看得到的目录），再以 `node` 身份在镜像里跑 stage 0、stage 1、kiri 与 service 的测试（细节见脚本头注释）。
 
 镜像默认以 `node` 运行，入口是 `enter-station.sh`：Kiri 不加 `--user`、不设置 `PF_STATION_USER`，入口原样运行 `boot-station.sh`，stage 0、stage 1 和 `docker exec`（包括应用更新用的 `bundle.mjs status`、`check`、`upgrade`）都是 `node`（`1000:1000`）。只有 Linux 安装器的 Compose 配置以 root 启动容器并给出 `PF_STATION_USER`（运行安装器的用户），入口这时变成该用户后以同一进程运行 `boot-station.sh`，`--init` 的 tini 仍是 PID 1（见[主机用户](../README.md#主机用户)）。
 
-stage 1 在状态卷中保存种子和生效版本，先等 `pf` daemon 就绪，再提供工作站 HTTP 服务。配置和 daemon 数据保存在同一个状态卷的独立目录中。在设置里启动内置 AIHub 后，它自动绑定为默认 Cell（见 [二级启动器：内置 AIHub](../launcher/README.md#运行时内置-aihub)）；连接其他 AIHub 的 Cell 需要用户提供地址和密钥。内置 Workflow 可直接列出和校验。HTTP origin 检查与宿主机回环映射共同限制浏览器入口。
+stage 0 在状态卷中保存下载的 release 和生效版本，先等 `pf` daemon 就绪，再提供工作站 HTTP 服务。配置和 daemon 数据保存在同一个状态卷的独立目录中。在设置里启动内置 AIHub 后，它自动绑定为默认 Cell（见 [二级启动器：内置 AIHub](../launcher/README.md#运行时内置-aihub)）；连接其他 AIHub 的 Cell 需要用户提供地址和密钥。内置 Workflow 可直接列出和校验。HTTP origin 检查与宿主机回环映射共同限制浏览器入口。
 
 ## 基础镜像与信任来源
 
-Mac 应用随包带一个主机镜像（plan-v2 §3.1，F14）：镜像里有 stage 0 和种子 Bundle（`/opt/polyforge/bootstrap/seed/`，见 [两级启动器契约](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)），应用把它和启动器放在 `Polyforge.app/Contents/Resources/kiri/`：
+Mac 应用随包带一个主机镜像（plan-v2 §3.1，F14）：镜像里只有 base 与 stage 0，**没有 Bundle**（契约附录 B）：第一次启动（空卷）要联网，stage 0 从分发频道下载最新 Bundle，启动器的健康门在 `state: installing` 期间顺延（同试运行，上限 2000 秒），一直下载失败则报「The first start needs the network …」（应用里统一显示「无法启动本机…首次启动需要联网…」）。`base.json` 另带 `stage0`（`export-base.mjs` 从镜像 label 读）。应用把它和启动器放在 `Polyforge.app/Contents/Resources/kiri/`：
 
 | 文件 | 内容 |
 |---|---|
@@ -115,9 +113,9 @@ CLI 方式从调用方环境读这三项；`startLocal` 接收 `owner: { login, 
 
 `/api/web-auth` 在 300 秒内返回预期的未登录状态即为健康。启动器每 5 秒在容器里运行一次 stage 0 的 `status`（`docker exec … /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status`，[契约 §I1.18.1](../boot/CONTRACT.md#i1181-status)）：
 
-- `state` 为 `trial`（Bundle 正在试运行，例如种子事务）时，即使 web-auth 已就绪也继续等，期限顺延到最后一次看到 `trial` 之后 300 秒，但从容器启动算起总共不超过 2000 秒；
+- `state` 为 `trial`（Bundle 正在试运行，例如 legacy 卷的候选事务）或 `installing`（空卷首启正在下载频道 Bundle）时，即使 web-auth 已就绪也继续等，期限顺延到最后一次看到 `trial` 之后 300 秒，但从容器启动算起总共不超过 2000 秒；
 - 没有 stage 0 的镜像（dev.22–25 的种子）`status` 没有回答，只看 web-auth；
-- `status` 没有回答且容器已不在运行（`--rm` 已删除，例如 stage 0 以 4 `seed-invalid` 退出）时立即判失败。
+- `status` 没有回答且容器已不在运行（`--rm` 已删除，例如 stage 0 以 4 `image-invalid` 退出）时立即判失败。
 
 ### host-image.json 与镜像回退
 
@@ -142,7 +140,7 @@ CLI 方式从调用方环境读这三项；`startLocal` 接收 `owner: { login, 
 | 应用的镜像 = `rejected`，`current` 还在 | 直接运行 `current`，不载入、不再试新镜像（换一个带别的镜像的应用后才会再试） | `held` |
 | 其他（新镜像） | 载入；用新镜像在一次性容器里读 `status` 得到 `bundleBefore`，写 `trial`；运行新镜像并过健康门 | — |
 | 　通过 | 写 `{current: 新, previous: 旧 current, trial: null, rejected: null}` | 有旧 current 为 `upgraded`，否则 `installed` |
-| 　失败，有旧 current | 停掉新容器；新镜像再读一次 `status`，卷没有被别的容器占用（`live: false`）且 `selection.current ≠ bundleBefore`（种子已提交）时，离线 revert；写 `{current: 旧, trial: null, rejected: 新}`；运行旧镜像并过同样的健康门 | `reverted` |
+| 　失败，有旧 current | 停掉新容器；新镜像再读一次 `status`，卷没有被别的容器占用（`live: false`）且 `selection.current ≠ bundleBefore`（试运行期间提交了别的 release，例如 legacy 卷的候选）时，离线 revert；写 `{current: 旧, trial: null, rejected: 新}`；运行旧镜像并过同样的健康门 | `reverted` |
 | 　旧镜像也失败 | 停掉容器，报 `recovery-required` | （失败） |
 | 　失败，没有旧镜像 | 停掉容器并报错，`trial` 保留，下次启动重试 | （失败） |
 | 应用在试运行中途退出或崩溃 | 下次启动看到同一镜像的 `trial`，沿用记下的 `bundleBefore` 重做 | — |

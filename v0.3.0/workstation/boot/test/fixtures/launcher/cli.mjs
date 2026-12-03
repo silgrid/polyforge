@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 const env = process.env;
 appendFileSync(join(env.FAKE_DIR, 'cli.jsonl'), `${JSON.stringify({ argv: process.argv, cwd: process.cwd(), uid: process.getuid(),
-  env: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('PF_BOOT_') || k === 'PF_STATION_LAUNCHER')) })}\n`);
+  env: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('PF_BOOT_') || /^PF_\w*TEST/.test(k) || k === 'PF_STATION_LAUNCHER')) })}\n`);
 if (process.argv[2] === 'revert') {
   process.stdout.write(`${JSON.stringify({ status: 'reverted', mode: 'online', reason: null,
     current: { version: env.FAKE_REVERT_VERSION ?? '0.0.0', id: process.argv[process.argv.indexOf('--to') + 1] } })}\n`);

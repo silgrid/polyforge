@@ -138,7 +138,9 @@ export const WORKSTATION_COPY = {
     connection: '连接状态',
     connected: '已连接',
     disconnected: '未连接',
-    version: `${TERM.host}版本`,
+    /** The image layer (owner 2026-12-03): base system + stage 0; the Bundle is the rail's version. */
+    version: '镜像版本',
+    bundleVersion: 'Bundle 版本',
     notConnected: `未连接${TERM.host}`,
   },
   /** Settings → 主机 on this Mac's own host: both data volumes packed into one file the user keeps. */
@@ -253,6 +255,7 @@ export const WORKSTATION_COPY = {
       cancelled: '已取消。已开始的步骤可能留在服务器上，之后可以重新运行。',
       'remote-failed': '服务器上的命令执行失败。',
       'install-failed': '安装失败。',
+      'rolled-back': `新的${TERM.host}镜像没能启动，${TERM.host}已回到上一镜像继续运行，数据未受影响。`,
     } satisfies Record<SshFailureCode, string>,
     err: {
       host: '请输入服务器的域名或 IP 地址。',
@@ -411,6 +414,8 @@ export const WORKSTATION_COPY = {
     noResponseFix: (container: string) => `docker logs --tail 100 ${container}`,
     /** The app's own installer source (its seed's channel and version) could not be read for this install. */
     noSource: '读不到本应用自带的安装包信息，请重试；仍失败时重新安装 Mac 应用。',
+    /** An image upgrade: the channel's newest installer envelope could not be read or did not verify. */
+    noLatest: '读不到更新频道的安装包信息（网络不通或签名校验失败），请稍后重试。',
     /** Exit 10 (install-workstation.sh --upgrade): the new image did not become healthy and the host runs the previous one. */
     rolledBack: `新的${TERM.host}镜像没能启动，${TERM.host}已回到上一镜像继续运行，数据未受影响。可以直接连接这台${TERM.host}；请把这个情况反馈给我们。`,
     /** install-workstation.sh's progress lines (installerProgress); `label` is imageLabel's. */
@@ -462,6 +467,83 @@ export const WORKSTATION_COPY = {
     skipped: `这个版本的 Mac 应用不会随安装启动内置 AIHub，${TERM.host}已照常安装，可以在${TERM.host}的设置里启动。`,
   },
   /** Host resource limits: a remote host's container (docker update) and this Mac's Kiri engine. */
+  /**
+   * Settings → 主机 →「镜像版本」 (owner 2026-12-03): the image layer of the two-layer update. Its 「检查更新」 checks the
+   * image only (GET /api/host/image/check); the Bundle is the rail's version (host-update.ts).
+   */
+  image: {
+    check: '检查更新',
+    checking: '正在检查镜像更新…',
+    reading: '正在读取镜像版本…',
+    unknown: '未知',
+    /** A host whose Bundle predates GET /api/host/image (404). */
+    unsupported: '这台主机的 Bundle 还不支持检查镜像更新，请先点左上角的版本号更新 Bundle。',
+    /** base.json's version, base level and stage 0 version (lanes/D26-dist/SPLIT design §4.5). */
+    base: (version: string, level: number, stage0: number) => `${version} · base level ${level} · 启动器 v${stage0}`,
+    legacy: (version: string | null) => `旧版镜像（${version ?? '版本未知'}）`,
+    none: '开发环境（无主机镜像）',
+    latest: (level: number) => `镜像已是最新（base level ${level}）`,
+    available: (version: string) => `有新镜像可用（${version}）`,
+    availableLegacy: '有新镜像可用',
+    reasons: {
+      legacy: '这是 dev.22–25 的旧版镜像。更新镜像即迁移到新的更新频道，以后的更新都从新频道获取。',
+      'base-level': (from: number, to: number) => `新镜像的基础系统从 base level ${from} 升到 ${to}。`,
+      stage0: (from: number, to: number) => `新镜像带有新版启动器（stage 0 从 v${from} 升到 v${to}）。`,
+      security: '这次镜像更新包含安全修复。',
+    },
+    /** The newest Bundle needs a higher base level than this image (its requires.base). */
+    bundleNeeds: (bundle: string, level: number) => `Bundle ${bundle} 需要 base level ${level} 的镜像。`,
+    bundleWaits: (bundle: string, level: number) => `Bundle ${bundle} 需要 base level ${level} 的镜像，新镜像尚未发布，请稍后再检查。`,
+    noInstaller: '更新频道暂时没有可用的安装包，请稍后再检查。',
+    upgrade: '升级镜像',
+    upgrading: '正在升级镜像…',
+    confirmTitle: '升级主机镜像？',
+    /** Said once, in the confirm dialog: what an image update keeps and what it loses. */
+    confirmBody: (version: string) => [
+      `将通过 SSH 在服务器上下载新的安装包（${version}），核对 sha256 后运行 install-workstation.sh --upgrade。${TERM.host}容器会重启，进行中的会话和终端会中断；数据保留。`,
+      '保留（都在数据目录里）：已安装的 Bundle 版本（继续使用最新的那个；镜像自带的版本只有更新时才会替换它）、AIHub 数据、会话、凭据、装在 $HOME/.local 下的 Harness、mise 工具链、Tailscale 登录。',
+      '不保留：在容器里用 apt 等方式自行安装的软件，镜像更新后会丢失。',
+      `新镜像没能通过健康检查时，安装器会自动回到上一镜像，${TERM.host}继续可用。`,
+    ],
+    confirm: '升级镜像',
+    steps: ['下载并核对安装包', '下载并载入新镜像', '重启主机并等待健康检查'],
+    /** The job's first phase: SSH login, finding the host's container, reading its key. */
+    connecting: '正在连接服务器…',
+    /** The upgrade is a job of the Mac app (IMGUPD2): it outlives Settings and a reload, not the app. */
+    keepsRunning: '关闭设置或重新加载页面不会中断升级；退出 Polyforge 会中断它。',
+    /** 「升级镜像」 while the host's upgrade was running already (another window, a page that missed it). */
+    attached: '这台主机的镜像升级已在进行中，下面是它的进度。',
+    /** Quitting the Mac app while an upgrade runs (the quit gives the installer Ctrl-C). */
+    quitRunning: {
+      message: '镜像升级进行中，退出会中断升级',
+      detail: '退出 Polyforge 会向服务器上正在运行的安装器发送中断，升级不会完成，结果也不会保留。可以稍后在 设置 → 主机 重新升级。',
+      cancel: '继续升级',
+      confirm: '仍然退出',
+    },
+    /** Drops the job's outcome. */
+    dismiss: '知道了',
+    done: (version: string) => `镜像已升级到 ${version}。主机已重启，重新加载页面以连接新镜像。`,
+    reload: '重新加载页面',
+    rolledBack: `新镜像没能通过健康检查，安装器已回到上一镜像，${TERM.host}继续可用，数据未受影响。`,
+    failed: '镜像升级失败。',
+    shaMismatch: '服务器下载到的安装包与更新频道签名清单里的 sha256 不一致，已停止，主机没有改动。请稍后重试。',
+    copyDetail: '复制详情',
+    detailCopied: '已复制',
+    /** No SSH target saved for this host (added by hand) or a browser: the command to run on the server. */
+    manualTitle: '在服务器上运行以下命令升级镜像：',
+    manualHint: '以安装主机时的用户运行；命令会提示输入主机密钥。下载的安装包先核对 sha256 再运行。',
+    manualPlaceholder: '把命令里的 <安装时的数据目录> 换成安装时的 --data-dir。',
+    copyCommand: '复制命令',
+    commandCopied: '已复制命令。',
+    /** The Mac's local host: the image ships inside the app, so its check is the app's (menu 「检查更新…」). */
+    macApp: '本机镜像随 Polyforge 应用一起更新：此处的「检查更新」与菜单 Polyforge →「检查更新…」相同。',
+    macLatest: (current: string) => `Polyforge 已是最新版本（${current}）`,
+    macOffered: (version: string) => `已提示安装新版 Polyforge ${version}`,
+    macFailed: '无法检查 Polyforge 更新。请检查网络后重试。',
+    macBusy: '正在检查 Polyforge 更新…',
+    /** A Mac host's page in a browser: the app updates it. */
+    macBrowser: '在这台 Mac 上打开 Polyforge，用菜单 Polyforge →「检查更新…」安装新版应用即可更新镜像。',
+  },
   resources: {
     title: '资源上限',
     cpus: 'CPU 上限（核）',

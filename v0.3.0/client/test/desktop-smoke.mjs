@@ -9,11 +9,15 @@ import { createServer } from 'node:https';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as playwrightElectron, expect } from '@playwright/test';
+import { smokeEvidence } from './smoke-evidence.mjs';
 import ssh2 from 'ssh2';
 
 const scratchRoot = resolve(process.env.CLIENT_SESSION_SCRATCH ?? '.cache');
 await mkdir(scratchRoot, { recursive: true });
+// A failure leaves screenshots and logs in evidence/desktop-smoke/ (smoke-evidence.mjs, README「失败证据」).
+const evidence = smokeEvidence('desktop-smoke', { root: scratchRoot });
+const electron = evidence.electron(playwrightElectron);
 const scratch = await mkdtemp(join(scratchRoot, 'desktop-'));
 const xdgData = join(scratch, 'data');
 const trust = `sql:${join(xdgData, 'pki', 'nssdb')}`;
@@ -435,7 +439,12 @@ try {
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
     ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['cancel', 'close', 'connect',
-    'connectExisting', 'hosts', 'identity', 'install', 'installDocker', 'onEvent', 'precheck', 'startExisting', 'targets', 'updateResources']);
+    'connectExisting', 'dismissImageUpgrade', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onEvent',
+    'onImageUpgrade', 'precheck', 'startExisting', 'startImageUpgrade', 'targets', 'updateResources']);
+  // The image upgrade jobs answer through the main process: none for a host, a start for a host not saved is refused.
+  assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.imageUpgradeJob('r-00000000000000ff')), null);
+  assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startImageUpgrade('r-00000000000000ff'))).code, 'not-found');
+  assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.dismissImageUpgrade('r-00000000000000ff')), undefined);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.workstations).sort()), ['add', 'generateKey',
     'installerSource', 'list', 'onChange', 'open', 'refresh', 'remove', 'removeCurrent', 'signInAgain', 'test', 'update']);
   await remote.evaluate(() => window.polyforgeClient.setThemeSource('system'));
@@ -784,6 +793,9 @@ try {
   await expect(launcher.getByRole('status')).toHaveText('办公室 当前离线。', { timeout: 15_000 });
   await quit(app);
   console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+} catch (error) {
+  await evidence.fail(error);
+  throw error;
 } finally {
   await app?.close();
   for (const server of servers) {

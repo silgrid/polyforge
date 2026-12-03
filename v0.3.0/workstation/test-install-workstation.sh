@@ -692,7 +692,9 @@ case $1 in
     [[ -z ${PF_STATION_PASSWORD+x} && $2 == --user && $3 =~ ^[0-9]+:[0-9]+$ && $4 == station-*pf-station-* ]]
     if [[ ${*:5} == '/opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status' ]]; then
       # stage 0 `status` (CONTRACT.md I1.18.1). MOCK_STATUS: one state per call (the last one repeats): running,
-      # trial, starting, hold, or down (exec fails: no stage 0 yet, or no status command).
+      # trial, starting, hold, installing (the seedless first boot downloads the channel's Bundle, 附录 B2), offline
+      # (backoff with no selection and install.reason download-network: that download keeps failing), or down
+      # (exec fails: no stage 0 yet, or no status command).
       count=$(($(cat "$MOCK_STATE.status-calls" 2>/dev/null || echo 0) + 1))
       printf '%s\n' "$count" > "$MOCK_STATE.status-calls"
       read -r -a states <<< "${MOCK_STATUS:-running}"
@@ -700,7 +702,14 @@ case $1 in
       [[ $state != down ]] || exit 1
       ready=false
       [[ $state != running ]] || ready=true
-      printf '{"abi":1,"image":{"version":"0.3.0-dev.26","level":1,"seed":"0.3.0-dev.26"},"live":true,"state":"%s","running":{"id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71","version":"%s","mode":"normal","foster":false,"pid":31,"since":"2026-12-03T01:00:01.000Z","ready":%s,"readyAt":null,"transition":null},"selection":null,"transition":null,"lastOutcome":null,"seedRejected":[],"legacy":[],"crash":null,"error":null}\n' \
+      if [[ $state == installing || $state == offline ]]; then
+        install=null
+        [[ $state == installing ]] || { state=backoff install='{"reason":"download-network","attempts":3,"at":"2026-12-03T01:00:09.000Z"}'; }
+        printf '{"abi":1,"stage0":2,"image":{"version":"0.3.0-dev.27","level":2,"seed":null},"live":true,"state":"%s","running":null,"selection":null,"transition":null,"lastOutcome":null,"seedRejected":[],"legacy":[],"crash":null,"install":%s,"error":null}\n' \
+          "$state" "$install"
+        exit 0
+      fi
+      printf '{"abi":1,"stage0":2,"image":{"version":"0.3.0-dev.27","level":2,"seed":null},"live":true,"state":"%s","running":{"id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71","version":"%s","mode":"normal","foster":false,"pid":31,"since":"2026-12-03T01:00:01.000Z","ready":%s,"readyAt":null,"transition":null},"selection":null,"transition":null,"lastOutcome":null,"seedRejected":[],"legacy":[],"crash":null,"install":null,"error":null}\n' \
         "$state" "${MOCK_BUNDLE:-0.3.0-dev.26}" "$ready"
       exit 0
     fi
@@ -857,7 +866,7 @@ assert_line "Workstation available at http://127.0.0.1:3027/app/ (Compose projec
 assert_line "Data directory: $data" "$work/output"
 assert_line "Workspace directory: $ws" "$work/output"
 assert_line 'Starting the host (waiting up to 300 s for it to report healthy, up to 2000 s while a new Bundle is on trial)...' "$work/output"
-assert_line 'Bundle: 0.3.0-dev.26 (the image carries 0.3.0-dev.26)' "$work/output"
+assert_line 'Bundle: 0.3.0-dev.26' "$work/output"
 [[ $(tail -n1 "$work/output") == 'Resources: cpus=5 memory=11468m' ]] || fail 'the last line reports the resource limits'
 refute_line 'Pulling' "$work/output"
 refute_line 'Downloading' "$work/output"
@@ -1372,6 +1381,15 @@ MOCK_AIHUB=aihub-default-cell-taken run_ok "${ai[@]}" --aihub
 MOCK_AIHUB='Error: Not A Code' run_ok "${ai[@]}" --aihub
 [[ $(last_lines) == $'AIHub: failed aihub-start-failed\nResources: cpus=5 memory=11468m' ]] || fail "failed text: $(last_lines)"
 refute_line 'Not A Code' "$work/output"
+# The seedless first boot (boot/CONTRACT.md 附录 B2): while stage 0 downloads the channel's Bundle (installing) the
+# gate waits as for a trial; a download that keeps failing (offline) fails the install with the network hint.
+rm -f "$MOCK_STATE.status-calls"
+PF_INSTALL_TEST_GATE='2 30 1' MOCK_STATUS='down installing installing installing installing running' run_ok "${ai[@]}"
+[[ $(< "$MOCK_STATE.status-calls") == 6 ]] || fail "the gate polled $(< "$MOCK_STATE.status-calls") times, not through the download"
+assert_line 'Bundle: 0.3.0-dev.26' "$work/output"
+rm -f "$MOCK_STATE.status-calls"
+PF_INSTALL_TEST_GATE='2 4 1' MOCK_STATUS=offline run_bad "workstation startup failed (first-start-needs-network) in project $ai_project" "${ai[@]}"
+assert_line "The host's first start downloads the latest Bundle from the distribution channel, and this server could not (stage 0: download-network). Check its network and run the installer again." "$work/output"
 # The health gate finds no station: a failed install (it never reaches the AIHub).
 : > "$MOCK_TRACE"
 PF_INSTALL_TEST_GATE='2 4 1' MOCK_FAIL=station-ps run_bad "workstation startup failed (health-timeout) in project $ai_project" "${ai[@]}" --aihub
@@ -1535,7 +1553,7 @@ rm -f "$MOCK_STATE.segfetch" "$MOCK_STATE.status-calls"
 PF_INSTALL_TEST_GATE='2 30 1' MOCK_STATUS='down starting trial trial trial trial running' MOCK_EXPECT_IMAGE=$B_ID \
   MOCK_UP_SELECTION="$B_ID $C1 $up_data/station" MOCK_BUNDLE=0.3.0-dev.27 run_rc 0 --upgrade --data-dir "$up_data"
 assert_line "Upgrading the host of $up_data (http://localhost:3080, workspace $up_ws)." "$work/output"
-assert_line 'Bundle: 0.3.0-dev.27 (the image carries 0.3.0-dev.26)' "$work/output"
+assert_line 'Bundle: 0.3.0-dev.27' "$work/output"
 assert_line 'Removed 1 older image(s) this host no longer keeps: dddddddddddd' "$work/output"
 [[ $(< "$MOCK_STATE.status-calls") == 7 ]] || fail "the gate polled $(< "$MOCK_STATE.status-calls") times, not through the trial"
 cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || { diff "$work/up-override" "$up_data/.pf-station/install.override.yaml" >&2; fail "--upgrade changed the settings"; }

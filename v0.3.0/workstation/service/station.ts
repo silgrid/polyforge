@@ -20,6 +20,7 @@ import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
 import { createHostEnv } from './host-env.ts';
 import { createHostRemote } from './host-remote.ts';
+import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
@@ -107,10 +108,13 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token));
   // The page's update of its own host (host-update.ts): the Bundle bootstrap's upgrade, run detached; it closes the
   // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
-  // Its GET names the old channel on an old image under the old launcher (channel.legacy, transition code).
+  // The Bundle layer of the page's two-layer update; the image layer is the next route.
   routes.push(createHostUpdate({ state, terminals: workspaceShell, bootstrap: config.bootstrap,
-    host: { stateHost: config.stateHost, workspaceHost: config.workspaceHost },
     maintaining: () => checkingMaintenance || currentMaintenance() !== undefined }).handle);
+  // GET /api/host/image and /api/host/image/check (host-image.ts): the image facts (base.json, a legacy image), the
+  // channel's newest image and whether it is an image update; the Bundle check's requires.base gate rides along.
+  routes.push(createHostImage({ host: { stateHost: config.stateHost, workspaceHost: config.workspaceHost },
+    checkBundle: () => settings.checkComponents(() => {}) }).handle);
   // GET/POST /api/host/aihub: the built-in AIHub's status, start and stop; a POST is admitted as a write.
   routes.push(aihub.handle);
   // GET/POST /api/host/remote (对外访问, host-remote.ts): Tailscale through the Bundle launcher; every status read sets
@@ -151,7 +155,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const home = homedir();
   const sessionSkills = config.skill && !stationIssue ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
   const settings = createSettingsService({ bin: config.pf, cwd: workspace, state, bootstrap: config.bootstrap,
-    host: { stateHost: config.stateHost, workspaceHost: config.workspaceHost }, selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames, stationIssue,
+    selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames, stationIssue,
     skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
   const store = new SessionStore(state);
   const hosts = new Map<string, SessionHost>();
@@ -402,6 +406,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (method === 'GET') {
         const token = auth.authenticated(req);
         const device = devices.sessionDevice(token);
+        // A phone browser's 30-day session slides each time its page opens (devices.ts refresh).
+        devices.refresh(token, res, origin);
         return json(res, 200, { enabled: true, authenticated: !!token, ...(device && { device }) });
       }
       if (method === 'DELETE') {

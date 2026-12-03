@@ -1,18 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { androidUserAgentToken, backOrder, closeLayers, isAndroidShell, keyboardInset } from '../src/renderer/mobile-shell.ts';
+import { backOrder, closeLayers, keyboardInset, shellPlatform, shellUserAgentTokens } from '../src/renderer/mobile-shell.ts';
 import type { BackLayer } from '../src/renderer/mobile-shell.ts';
+import type { ClientAppBridge } from '../src/shared/client-app-bridge.ts';
 
 const chrome = 'Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/128.0.0.0 Mobile Safari/537.36';
+// WKWebView's own user agent, then applicationNameForUserAgent (V/ios/App/Sources/WebHost.swift).
+const webkit = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+const iphone = `${webkit} Mobile/15E148 ${shellUserAgentTokens.ios}0.3.0 (12)`;
 
-test('the Android shell is the bridge platform first, its user agent token only without one', () => {
-  assert.equal(isAndroidShell({ platform: 'android' }, 'Mozilla/5.0'), true);
-  // Another app's WebView (wv, Android) is no shell; the Android app appends its own token.
-  assert.equal(isAndroidShell(undefined, chrome), false);
-  assert.equal(isAndroidShell(undefined, `${chrome} ${androidUserAgentToken}0.1.0`), true);
-  // A bridge without a platform (the Mac app) falls back to the user agent; one naming another platform wins over it.
-  assert.equal(isAndroidShell({}, 'Mozilla/5.0 (Macintosh) Electron/45'), false);
-  assert.equal(isAndroidShell({ platform: 'ios' as 'android' }, `${chrome} ${androidUserAgentToken}0.1.0`), false);
+test('a phone app is the bridge platform first, its user agent token only without one', () => {
+  assert.equal(shellPlatform({ platform: 'android' }, 'Mozilla/5.0'), 'android');
+  assert.equal(shellPlatform({ platform: 'ios' }, 'Mozilla/5.0'), 'ios');
+  // Another app's WebView (wv, Android; a plain WKWebView or Safari on an iPhone) is no shell; each app appends its token.
+  assert.equal(shellPlatform(undefined, chrome), undefined);
+  assert.equal(shellPlatform(undefined, `${webkit} Mobile/15E148 Safari/604.1`), undefined);
+  assert.equal(shellPlatform(undefined, `${chrome} ${shellUserAgentTokens.android}0.1.0`), 'android');
+  assert.equal(shellPlatform(undefined, iphone), 'ios');
+  // The token is exact: no other spelling counts.
+  assert.equal(shellPlatform(undefined, `${webkit} PolyforgeiOS/0.3.0`), undefined);
+  // A bridge without a platform (the Mac app) falls back to the user agent; one naming a platform wins over it, and
+  // an unknown one is no phone app.
+  assert.equal(shellPlatform({}, 'Mozilla/5.0 (Macintosh) Electron/45'), undefined);
+  assert.equal(shellPlatform({ platform: 'ios' }, `${chrome} ${shellUserAgentTokens.android}0.1.0`), 'ios');
+  assert.equal(shellPlatform({ platform: 'android' }, iphone), 'android');
+  assert.equal(shellPlatform({ platform: 'windows' as ClientAppBridge['platform'] }, iphone), undefined);
 });
 
 test('back tries the drawer, the panel, a detail, the page, then the conversation; the latest layer of a rank first', () => {
@@ -42,4 +54,11 @@ test('the keyboard inset counts a covering keyboard only', () => {
   assert.equal(keyboardInset(800, { height: 460.4, offsetTop: 0 }), 340);
   // A page scrolled within the visual viewport keeps the same cover.
   assert.equal(keyboardInset(800, { height: 400, offsetTop: 60 }), 340);
+});
+
+test('a visual viewport WebKit panned down leaves less to lift: the lifted content ends at the keyboard as seen', () => {
+  // iPhone 15 (844 pt), a 336 pt keyboard: WebKit panned 120 pt to the composer; once the page scrolled back, all 336.
+  assert.equal(keyboardInset(844, { height: 508, offsetTop: 120 }), 216);
+  assert.equal(keyboardInset(844, { height: 508, offsetTop: 0 }), 336);
+  assert.equal(keyboardInset(844, { height: 844, offsetTop: 0 }), 0);
 });

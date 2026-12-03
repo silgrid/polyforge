@@ -1,9 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
-import type { ClientAppBridge, ClientWorkstation, ClientWorkstations, RemoteInstall, RemoteInstallEvent } from '../shared/client-app-bridge.ts';
+import type {
+  ClientAppBridge, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
+} from '../shared/client-app-bridge.ts';
 import { isLocalWorkstationEntry, UPDATE_LOCAL_WORKSTATION } from '../shared/local-workstation-bridge.ts';
 import { EXPORT_LOCAL_DATA, LOCAL_EXPORT_PHASES, LOCAL_EXPORT_PROGRESS, REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE } from '../shared/local-workstation-bridge.ts';
-import { COPY_LOCAL_HOST_KEY, LOCAL_HOST_KEY, LOCAL_RESOURCES, RESTART_LOCAL, SET_LOCAL_RESOURCES } from '../shared/local-workstation-bridge.ts';
+import { CHECK_APP_UPDATE, COPY_LOCAL_HOST_KEY, LOCAL_HOST_KEY, LOCAL_RESOURCES, RESTART_LOCAL, SET_LOCAL_RESOURCES } from '../shared/local-workstation-bridge.ts';
 import type { LocalExportPhase, LocalWorkstationBridge } from '../shared/local-workstation-bridge.ts';
 import { exposedLocalUpdates } from '../main/local-update.ts';
 import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
@@ -48,6 +50,14 @@ if (process.isMainFrame) {
     install: (session, input) => ipcRenderer.invoke(ssh.install, session, input),
     cancel: run => ipcRenderer.invoke(ssh.cancel, run),
     updateResources: (session, input) => ipcRenderer.invoke(ssh.updateResources, session, input),
+    startImageUpgrade: host => ipcRenderer.invoke(ssh.startImageUpgrade, host),
+    imageUpgradeJob: host => ipcRenderer.invoke(ssh.imageUpgradeJob, host),
+    dismissImageUpgrade: host => ipcRenderer.invoke(ssh.dismissImageUpgrade, host),
+    onImageUpgrade: listener => {
+      const forward = (_event: unknown, host: WorkstationId, job: ImageUpgradeJob | null) => listener(host, job);
+      ipcRenderer.on(ssh.imageUpgradeEvent, forward);
+      return () => { ipcRenderer.removeListener(ssh.imageUpgradeEvent, forward); };
+    },
     onEvent: listener => {
       const forward = (_event: unknown, event: RemoteInstallEvent) => listener(event);
       ipcRenderer.on(ssh.event, forward);
@@ -98,6 +108,7 @@ if (process.isMainFrame && isLocalWorkstationEntry(location.href)) {
     restartLocal: () => ipcRenderer.invoke(RESTART_LOCAL),
     hostKey: () => ipcRenderer.invoke(LOCAL_HOST_KEY),
     copyHostKey: () => ipcRenderer.invoke(COPY_LOCAL_HOST_KEY),
+    checkAppUpdate: () => ipcRenderer.invoke(CHECK_APP_UPDATE),
   };
   contextBridge.exposeInMainWorld('polyforgeLocalWorkstation', local);
 }

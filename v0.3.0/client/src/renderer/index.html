@@ -3,8 +3,19 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'" />
   <title>Polyforge</title>
+  <!-- Installable web app (pwa.ts): the manifest and icons are linked by the build (pwa-manifest.mjs). On an iPhone the
+       Home Screen web app keeps the status bar (default style: the page starts below it) and the safe areas
+       (app-shell.css). The theme colours are the light and dark --surface; pwa.ts follows the page's own theme. -->
+  <meta name="application-name" content="Polyforge" />
+  <meta name="apple-mobile-web-app-title" content="Polyforge" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1a1a1c" media="(prefers-color-scheme: dark)" />
 </head>
 <body>
   <div id="root"></div>

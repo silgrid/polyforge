@@ -1,21 +1,23 @@
 // carries: v0.3.0/workstation/boot/bootloader.mjs (CONTRACT.md §I1, §I2) and its fake stage 1 under test/fixtures/.
-// Hermetic: temporary image + state volume per test, no network. Long durations are moved with the warp clock
-// (PF_BOOT_TEST_WARP_FD), never slept. Power-loss matrix: bootloader.powerloss.test.mjs.
+// Hermetic: temporary seedless image + state volume per test; the only network is the harness's test channel on
+// 127.0.0.1 (run the file inside `unshare -n` with lo up, or a --network none container). Long durations are moved with
+// the warp clock (PF_BOOT_TEST_WARP_FD), never slept. Power-loss matrix: bootloader.powerloss.test.mjs; mutation
+// checks: test/mutate.mjs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
   unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { newer, releaseTrees, treeDigest, treeManifest, verifyRelease } from './bootloader.mjs';
-import { KEY_ID, NODE_ARGS, PLATFORM, SEED, copyTree, delay, events, holdLock, image, jsonl, randomUUID, sign, waitFor,
-  writeTree } from './test/harness.mjs';
+import { IMAGE, KEY_ID, NODE_ARGS, PLATFORM, SEGFETCH, bundle, delay, events, holdLock, image, jsonl, randomUUID, sha256, sign,
+  waitFor, writeTree } from './test/harness.mjs';
 import { TEST_PUBLIC_KEY_PEM, materialize } from './test/vectors/make-vectors.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('./test/vectors/vectors.json', import.meta.url), 'utf8'));
-const ctx = { channel: 'test', keyId: KEY_ID, key: createPublicKey(TEST_PUBLIC_KEY_PEM), level: 1, platform: PLATFORM, version: SEED };
+const ctx = { channel: 'test', keyId: KEY_ID, key: createPublicKey(TEST_PUBLIC_KEY_PEM), level: 1, platform: PLATFORM, version: IMAGE };
 const V = n => `0.3.0-dev.${n}`;
 const code = fn => { try { fn(); } catch (error) { return error.code; } return 'ok'; };
 const tmp = t => { const dir = mkdtempSync(join(tmpdir(), 'pf-boot-unit-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
@@ -146,8 +148,10 @@ describe('§I1.7 release verification', concurrent, () => {
 describe('§I1.1 image check, §I1.18 usage', concurrent, () => {
   test('a bad base.json or channel.json is image-invalid (exit 4) for every subcommand', t => {
     const bad = [
-      { base: { level: 0, version: SEED, platform: PLATFORM } },
-      { base: { level: 1, version: SEED, platform: 'linux/s390x' } },
+      { base: { level: 0, version: IMAGE, platform: PLATFORM, stage0: 2 } },
+      { base: { level: 1, version: IMAGE, platform: 'linux/s390x', stage0: 2 } },
+      { base: { level: 1, version: IMAGE, platform: PLATFORM } },                // 附录 B1: stage0 is required…
+      { base: { level: 1, version: IMAGE, platform: PLATFORM, stage0: 1 } },     // …and is this implementation's
       { channel: { origin: 'http://x', path: '/bundle/dev2', publicKeyPem: TEST_PUBLIC_KEY_PEM } },
       { channel: { channel: 'test', origins: ['https://x'], root: '/c', keyId: 'test-0000000000000000', publicKeyPem: TEST_PUBLIC_KEY_PEM } },
       { channel: { channel: 'test', origins: ['https://x/'], root: '/c', keyId: KEY_ID, publicKeyPem: TEST_PUBLIC_KEY_PEM } },
@@ -176,21 +180,26 @@ describe('§I1.1 image check, §I1.18 usage', concurrent, () => {
   });
 });
 
-describe('§I1.8 starting stage 1, §I1.16.1 first boot', concurrent, () => {
-  test('first boot installs the seed and starts it with the exact argv, cwd, fds, process group and env', async t => {
+describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the channel Bundle)', concurrent, () => {
+  test('first boot downloads the signed Bundle, installs it and starts it with the exact argv, cwd, fds, process group and env', async t => {
     const img = image(t);
+    const ch = await img.serve();
+    const b = ch.publish(V(28));
     img.env.PF_BOOT_LEFTOVER = 'x';
     const h = img.boot();
     await h.until('ready');
     const sel = img.read('selection.json');
     assert.deepEqual(Object.keys(sel), ['current', 'previous', 'pending']);
-    assert.equal(sel.current.version, SEED);
+    assert.equal(sel.current.version, V(28));
     assert.deepEqual([sel.previous, sel.pending], [null, null]);
+    assert.ok(h.events('release-install', { id: sel.current.id, version: V(28) }).length);
     const dir = join(img.c, 'releases', sel.current.id);
-    assert.equal(readFileSync(join(dir, '.release.json'), 'utf8'), readFileSync(join(img.bootstrap, 'seed/.release.json'), 'utf8'));
+    assert.equal(readFileSync(join(dir, '.release.json'), 'utf8'), `${JSON.stringify({ schema: 1, envelope: b.envelope })}\n`);
     assert.equal(statSync(dir).mode & 0o777, 0o700);
     assert.equal(statSync(join(dir, 'bin/pf')).mode & 0o777, 0o700);
     assert.equal(statSync(join(dir, 'web/index.html')).mode & 0o777, 0o600);
+    assert.equal(existsSync(join(img.c, 'boot-downloads')), false, 'the downloads are gone after the install');
+    assert.deepEqual(ch.requests.map(r => r.path.split('/').at(-1)).sort(), ['manifest.json', ...b.blobs.keys()].sort());
     const [run] = img.runs();
     assert.deepEqual([run.argv[0], ...run.execArgv, run.argv[1]], [process.execPath, ...NODE_ARGS, join(dir, 'station/launcher/supervise.mjs')]);
     assert.equal(run.cwd, dir);
@@ -199,30 +208,131 @@ describe('§I1.8 starting stage 1, §I1.16.1 first boot', concurrent, () => {
     assert.equal(run.pgid, run.pid);
     assert.equal(run.sid, run.pid);
     assert.deepEqual(run.env, { PF_STATION_PASSWORD: 'secret-pw', PF_BOOT_ABI: '1', PF_STATION_LAUNCHER: 'm1', PF_BOOT_MODE: 'normal',
-      PF_BOOT_RELEASE: sel.current.id, PF_BOOT_RELEASE_DIR: dir, PF_BOOT_VERSION: SEED, PF_BOOT_FOSTER: '0', PF_BOOT_TRANSITION: '',
-      PF_BOOT_BASE_LEVEL: '1', PF_BOOT_IMAGE_VERSION: SEED, PF_BOOT_STATE_DIR: img.c, PF_BOOT_FD: '3' });
+      PF_BOOT_RELEASE: sel.current.id, PF_BOOT_RELEASE_DIR: dir, PF_BOOT_VERSION: V(28), PF_BOOT_FOSTER: '0', PF_BOOT_TRANSITION: '',
+      PF_BOOT_BASE_LEVEL: '1', PF_BOOT_IMAGE_VERSION: IMAGE, PF_BOOT_STATE_DIR: img.c, PF_BOOT_FD: '3' });
     const state = h.state();
-    assert.deepEqual([state.legacy, state.seedCandidate, state.state, state.running.ready], [[], null, 'running', true]);
-    assert.deepEqual(state.image, { version: SEED, level: 1, seed: SEED });
+    assert.deepEqual([state.legacy, state.seedCandidate, state.state, state.running.ready, state.install], [[], null, 'running', true, null]);
+    assert.deepEqual([state.image, state.stage0], [{ version: IMAGE, level: 1, seed: null }, 2]);
     assert.deepEqual(await h.stop(), { code: 0, signal: null });
     assert.equal(h.state().state, 'stopped');
     assert.equal(h.state().running, null);
   });
-  test('a tampered seed on a new volume: exit 4 seed-invalid, nothing selected', t => {
+  test('offline first boot: backoff with the reason in status, nothing selected; installs once the channel answers', async t => {
+    const img = image(t);   // channel.json points at a closed port
+    let h = img.boot();
+    await h.until('install-failed', { code: 'download-network', n: 1 });
+    await h.stop();
+    const ch = await img.serve({ status: () => 503 });
+    ch.publish(V(28));
+    h = img.boot();
+    await h.until('install-failed', { code: 'download-http-status', n: 1 });
+    const status = img.run(['status']).json;
+    assert.deepEqual([status.live, status.state, status.selection, status.install.reason, status.install.attempts, status.stage0],
+      [true, 'backoff', null, 'download-http-status', 1, 2]);
+    assert.equal(img.exists('selection.json'), false);
+    assert.deepEqual(readdirSync(join(img.c, 'releases')), []);
+    h.warp(1000);
+    await h.until('install-failed', { n: 2 });
+    ch.status = () => null;
+    h.warp(2000);
+    await h.until('ready');
+    assert.equal(img.read('selection.json').current.version, V(28));
+    assert.equal(h.state().install, null);
+  });
+  test('refused downloads install nothing: other key or key id, other channel, platform or kind, base too old, tree or ZIP mismatch, bad member', async t => {
+    const other = generateKeyPairSync('ed25519').privateKey;
+    const badZip = (name, bytes, work) => {
+      if (name !== 'web') return bytes;
+      const out = join(work, 'bad.zip');
+      spawnSync('python3', ['-I', '-c', `import zipfile\nwith zipfile.ZipFile('${out}', 'w') as z: z.writestr('web/../x', 'x')`]);
+      return readFileSync(out);
+    };
+    const cases = [
+      ['release-signature-invalid', { key: other, name: 'test' }],
+      ['release-signature-invalid', { key: other, name: 'dev' }],
+      ['release-signature-invalid', { name: 'dev' }],                       // the image key, another key id
+      ['release-signature-invalid', {}, ch => { const e = JSON.parse(ch.raw); e.signature = Buffer.alloc(64, 1).toString('base64'); ch.raw = Buffer.from(JSON.stringify(e)); }],
+      ['release-signature-invalid', { key: other, name: 'test' }, ch => { const e = JSON.parse(ch.raw); e.key = KEY_ID; ch.raw = Buffer.from(JSON.stringify(e)); }],
+      ['release-manifest-invalid', { mutate: p => { p.channel = 'dev'; } }],
+      ['release-manifest-invalid', { mutate: p => { p.platform = 'linux/s390x'; } }],
+      ['release-manifest-invalid', { mutate: p => { p.kind = 'installer'; } }],
+      ['release-manifest-invalid', { mutate: p => { p.components[1].size = 0; } }],
+      ['base-too-old', { mutate: p => { p.requires.base = 2; } }],
+      ['release-tree-mismatch', { afterTrees: dir => writeFileSync(join(dir, 'web/index.html'), 'not the signed page\n') }],
+      ['archive-layout-invalid', { zips: badZip }],
+      ['download-digest-mismatch', {}, ch => { const [sha, bytes] = [...ch.blobs].at(-1); ch.blobs.set(sha, Buffer.alloc(bytes.length, 1)); }],
+    ];
+    await Promise.all(cases.map(async ([code, options, edit]) => {
+      const img = image(t);
+      const ch = await img.serve();
+      ch.publish(V(28), options);
+      edit?.(ch);
+      const h = img.boot();
+      await h.until('install-failed', { code, n: 1 });
+      assert.equal(img.exists('selection.json'), false, code);
+      assert.deepEqual(readdirSync(join(img.c, 'releases')), [], code);
+      assert.equal(img.runs().length, 0, code);
+      await h.stop();
+    }));
+  });
+  test('segfetch is launcher/segfetch.mjs byte for byte; a 12 MiB component comes over several Range connections', async t => {
+    assert.equal(readFileSync(SEGFETCH, 'utf8'), readFileSync(new URL('../launcher/segfetch.mjs', import.meta.url), 'utf8'));
+    const extractor = file => /const extractZip = String\.raw`[\s\S]*?\n`;/.exec(readFileSync(new URL(file, import.meta.url), 'utf8'))[0];
+    assert.equal(extractor('./bootloader.mjs'), extractor('../launcher/release.mjs'));
     const img = image(t);
-    writeFileSync(join(img.bootstrap, 'seed/web/index.html'), 'tampered\n');
-    img.unlock = holdLock(join(img.c, 'supervisor.lock'));
-    const r = img.run(['boot']);
-    assert.equal(r.status, 4);
-    assert.equal(r.last, 'seed-invalid');
-    assert.match(r.stderr, /bootloader seed-invalid code=release-tree-mismatch/);
+    const ch = await img.serve();
+    const b = ch.publish(V(28), { tree: { files: { 'web/big.bin': [randomBytes(12 << 20), 0o600] } } });
+    const h = img.boot();
+    await h.until('ready');
+    const web = JSON.parse(Buffer.from(b.envelope.payload, 'base64')).components.find(c => c.name === 'web').sha256;
+    const ranges = new Set(ch.requests.filter(r => r.path.endsWith(web)).map(r => r.range));
+    assert.ok(ranges.size >= 5 && ranges.has('bytes=0-0'), [...ranges].join());
+    await h.stop();
+  });
+  test('a final 4xx is not retried; the components already fetched are kept for the next attempt (resume)', async t => {
+    const img = image(t);
+    const ch = await img.serve();
+    const b = ch.publish(V(28));
+    const shas = JSON.parse(Buffer.from(b.envelope.payload, 'base64')).components.map(c => c.sha256);
+    let gone = true;
+    ch.status = path => gone && path.endsWith(shas[2]) ? 404 : null;
+    const h = img.boot();
+    await h.until('install-failed', { code: 'download-http-status', n: 1 });
+    const count = sha => ch.requests.filter(r => r.path.endsWith(sha)).length;
+    assert.deepEqual(shas.map(count), [1, 1, 1, 0]);
+    assert.deepEqual(readdirSync(join(img.c, 'boot-downloads')).filter(n => n.endsWith('.zip')).sort(), [`${shas[0]}.zip`, `${shas[1]}.zip`].sort());
+    gone = false;
+    h.warp(1000);
+    await h.until('ready');
+    assert.deepEqual(shas.map(count), [1, 1, 2, 1]);
+  });
+  test('SIGTERM while the channel does not answer: the download is aborted, exit 0, nothing selected', async t => {
+    const img = image(t);
+    const ch = await img.serve({ status: () => 'hang' });
+    ch.publish(V(28));
+    const h = img.boot();
+    await waitFor(() => ch.requests.length);
+    const start = Date.now();
+    assert.deepEqual(await h.stop(), { code: 0, signal: null });
+    assert.ok(Date.now() - start < 5000);
     assert.equal(img.exists('selection.json'), false);
   });
 });
 
-describe('§I1.17 taking over a dev.22–25 volume (Q6)', concurrent, () => {
-  test('first M boot trusts the unsigned releases present then, fosters them, clears a stale pending', async t => {
+describe('§I1.17 taking over a dev.22–25 volume (Q6), 附录 B3 the candidate fosters it', concurrent, () => {
+  const legacyVolume = async (t, { channel = V(28), plan } = {}) => {
     const img = image(t);
+    const ch = await img.serve();
+    if (channel) ch.publish(channel);
+    const cur = img.release(V(25), { signed: false });
+    img.write('selection.json', { current: cur, previous: null, pending: null });
+    if (plan) img.plan(cur.version, plan);
+    return { img, ch, cur };
+  };
+  test('first boot trusts the unsigned releases present then, downloads the candidate, fosters the legacy current with its launcher, offers it', async t => {
+    const img = image(t);
+    const ch = await img.serve();
+    ch.publish(V(28));
     const cur = img.release(V(25), { signed: false });
     const prev = img.release(V(24), { signed: false });
     const pend = img.release(V(26), { signed: false, name: 'pending' });
@@ -234,14 +344,80 @@ describe('§I1.17 taking over a dev.22–25 volume (Q6)', concurrent, () => {
     assert.deepEqual(img.read('selection.json'), { current: cur, previous: prev, pending: null });
     assert.deepEqual(h.state().legacy.sort(), [cur.id, prev.id].sort(), 'the pruned pending left the list');
     assert.equal(existsSync(join(img.c, 'releases', pend.id)), false);
+    const cand = h.state().seedCandidate;
+    assert.equal(cand.version, V(28));
+    assert.deepEqual(h.state().image.seed, V(28));
     const [run] = img.runs();
-    assert.equal(run.argv[1], join(img.bootstrap, 'seed/station/launcher/supervise.mjs'));
+    assert.equal(run.argv[1], join(img.c, 'releases', cand.id, 'station/launcher/supervise.mjs'));
     assert.equal(run.cwd, join(img.c, 'releases', cur.id));
-    assert.deepEqual([run.env.PF_BOOT_FOSTER, run.env.PF_BOOT_RELEASE, run.env.PF_BOOT_RELEASE_DIR],
-      ['1', cur.id, join(img.c, 'releases', cur.id)]);
+    assert.deepEqual([run.env.PF_BOOT_FOSTER, run.env.PF_BOOT_RELEASE, run.env.PF_BOOT_RELEASE_DIR, run.env.PF_BOOT_SEED_RELEASE, run.env.PF_BOOT_SEED_VERSION],
+      ['1', cur.id, join(img.c, 'releases', cur.id), cand.id, V(28)]);
     assert.equal(h.events('start')[0].foster, '1');
+    assert.ok(h.events('seed-offer', { id: cand.id, version: V(28) }).length);
   });
-  test('an unsigned release that appears after the first M boot is refused (release-unsigned) and the list never grows', async t => {
+  test('the seed transaction commits: the candidate becomes current, the legacy release previous, no candidate kept', async t => {
+    const { img, cur } = await legacyVolume(t, { plan: [['cleanup'], ['alive', 10], ['send', 'READY'], ['request', { kind: 'seed', to: '$seed' }], ['wait']] });
+    const h = img.boot();
+    const offer = await h.until('seed-offer');
+    await h.until('ready', { id: offer.id });
+    h.warp(15000);
+    await h.until('trial-commit');
+    assert.deepEqual(img.read('selection.json'), { current: { version: V(28), id: offer.id }, previous: cur, pending: null });
+    assert.deepEqual([h.state().seedCandidate, h.state().lastOutcome.kind, h.state().lastOutcome.outcome], [null, 'seed', 'upgraded']);
+  });
+  test('a failed seed trial rejects its version but keeps it as the foster: offline, the legacy release runs, nothing offered', async t => {
+    const { img, ch, cur } = await legacyVolume(t, { plan: [['cleanup'], ['alive', 10], ['send', 'READY'], ['request', { kind: 'seed', to: '$seed' }], ['wait']] });
+    img.plan(V(28), [['alive', 10], ['exit', 1]], { mode: 'trial' });
+    let h = img.boot();
+    const offer = await h.until('seed-offer');
+    await h.until('trial-rollback');
+    await h.until('seed-rejected', { version: V(28) });
+    await h.until('start', { id: cur.id, mode: 'rollback' });
+    assert.deepEqual([h.state().seedRejected, h.state().seedCandidate.id], [[V(28)], offer.id]);
+    await waitFor(() => !img.exists('transition.json'));
+    await h.stop();
+    await ch.close();
+    h = img.boot();
+    await h.until('ready');
+    assert.ok(h.events('install-failed', { code: 'download-network' }).length, h.stderr);
+    assert.equal(h.events('seed-offer').length, 0);
+    const run = img.runs().at(-1);
+    assert.deepEqual([run.env.PF_BOOT_SEED_RELEASE, run.env.PF_BOOT_FOSTER, run.argv[1]],
+      [undefined, '1', join(img.c, 'releases', offer.id, 'station/launcher/supervise.mjs')]);
+  });
+  test('no candidate and no channel: the legacy release does not start without a launcher; backoff until the channel answers', async t => {
+    const { img, ch } = await legacyVolume(t);
+    ch.status = () => 503;
+    const h = img.boot();
+    await h.until('install-failed', { code: 'download-http-status', n: 1 });
+    assert.deepEqual([img.runs().length, h.state().state, h.state().install.reason], [0, 'backoff', 'download-http-status']);
+    ch.status = () => null;
+    h.warp(1000);
+    await h.until('ready');
+    assert.equal(img.runs()[0].env.PF_BOOT_FOSTER, '1');
+  });
+  test('the candidate is replaced only by a newer channel version (monotonic): the same or an older one keeps it', async t => {
+    const { img, ch } = await legacyVolume(t, { channel: V(28) });
+    let h = img.boot();
+    await h.until('ready');
+    const first = h.state().seedCandidate;
+    await h.stop();
+    for (const version of [V(28), V(27)]) {
+      ch.publish(version);
+      h = img.boot();
+      await h.until('ready');
+      assert.deepEqual(h.state().seedCandidate, first, version);
+      assert.equal(h.events('release-install').length, 0, version);
+      await h.stop();
+    }
+    ch.publish(V(29));
+    h = img.boot();
+    await h.until('ready');
+    assert.equal(h.state().seedCandidate.version, V(29));
+    assert.equal(existsSync(join(img.c, 'releases', first.id)), false, 'the old candidate is gone');
+    assert.ok(h.events('seed-offer', { version: V(29) }).length);
+  });
+  test('an unsigned release that appears after the first boot is refused (release-unsigned) and the list never grows', async t => {
     const img = image(t);
     const cur = img.release(V(27));
     img.write('selection.json', { current: cur, previous: null, pending: null });
@@ -257,19 +433,82 @@ describe('§I1.17 taking over a dev.22–25 volume (Q6)', concurrent, () => {
     assert.equal(h.state().state, 'hold');
     assert.equal(img.runs().length, 1);
   });
-  test('an unsigned release byte-equal to the seed gets the seed .release.json (release-adopted)', async t => {
+  test('an unsigned release byte-equal to the candidate gets its .release.json (release-adopted); the candidate then goes', async t => {
     const img = image(t);
-    const id = randomUUID();
-    copyTree(join(img.bootstrap, 'seed'), join(img.c, 'releases', id));
-    unlinkSync(join(img.c, 'releases', id, '.release.json'));
-    const cur = { version: SEED, id };
+    const ch = await img.serve();
+    ch.publish(V(28));
+    const cur = img.release(V(28), { signed: false });
     img.write('selection.json', { current: cur, previous: null, pending: null });
-    const h = img.boot();
+    let h = img.boot();
     await h.until('ready');
-    assert.ok(h.events('release-adopted', { id, version: SEED }).length);
-    assert.deepEqual(h.state().legacy, []);
-    assert.equal(readFileSync(join(img.c, 'releases', id, '.release.json'), 'utf8'), readFileSync(join(img.bootstrap, 'seed/.release.json'), 'utf8'));
-    assert.equal(img.runs()[0].env.PF_BOOT_FOSTER, '0');
+    const cand = h.state().seedCandidate;
+    assert.equal(h.events('seed-offer').length, 0, 'not newer: fostered, not offered');
+    await h.stop();
+    h = img.boot();
+    await h.until('ready');
+    assert.ok(h.events('release-adopted', { id: cur.id, version: V(28) }).length);
+    assert.deepEqual([h.state().legacy, h.state().seedCandidate], [[], null]);
+    assert.equal(readFileSync(join(img.c, 'releases', cur.id, '.release.json'), 'utf8'), `${JSON.stringify({ schema: 1, envelope: ch.current.envelope })}\n`);
+    assert.equal(existsSync(join(img.c, 'releases', cand.id)), false);
+    assert.equal(img.runs().at(-1).env.PF_BOOT_FOSTER, '0');
+  });
+  test('revert to a legacy release keeps the signed release it leaves as the foster and never offers it again', async t => {
+    const img = image(t);
+    const cur = img.release(V(28));
+    const prev = img.release(V(25), { signed: false });
+    img.write('selection.json', { current: cur, previous: prev, pending: null });
+    img.write('boot-state.json', { schema: 1, abi: 1, legacy: [prev.id], seedCandidate: null, seedRejected: [], crash: null, lastOutcome: null });
+    const r = img.run(['revert', '--expect-current', cur.id, '--to', prev.id]);
+    assert.equal(r.status, 0, r.stderr);
+    const [settle] = jsonl(img.file('settle.jsonl'));
+    assert.deepEqual([settle.argv[1], settle.env.PF_BOOT_FOSTER], [join(img.c, 'releases', cur.id, 'station/launcher/settle.mjs'), '1']);
+    const state = img.read('boot-state.json');
+    assert.deepEqual([state.seedCandidate, state.seedRejected], [cur, [V(28)]]);
+    const h = img.boot();   // the channel is unreachable: the kept foster serves
+    await h.until('ready');
+    assert.deepEqual([img.runs()[0].argv[1], img.runs()[0].env.PF_BOOT_SEED_RELEASE],
+      [join(img.c, 'releases', cur.id, 'station/launcher/supervise.mjs'), undefined]);
+  });
+  test('offline revert to a legacy release refuses when the release it would keep as the foster does not verify', t => {
+    const img = image(t);
+    const cur = img.release(V(28), { key: generateKeyPairSync('ed25519').privateKey });
+    const prev = img.release(V(25), { signed: false });
+    img.write('selection.json', { current: cur, previous: prev, pending: null });
+    img.write('boot-state.json', { schema: 1, abi: 1, legacy: [prev.id], seedCandidate: null, seedRejected: [], crash: null, lastOutcome: null });
+    const r = img.run(['revert', '--expect-current', cur.id, '--to', prev.id]);
+    assert.deepEqual([r.status, r.last], [3, 'revert-target-invalid']);
+    assert.deepEqual(img.read('selection.json'), { current: cur, previous: prev, pending: null });
+    assert.equal(jsonl(img.file('settle.jsonl')).length, 0, 'no unverified launcher ran');
+  });
+  test('a crash-loop fallback to a legacy previous keeps the current as the foster', async t => {
+    const img = image(t);
+    const cur = img.release(V(28));
+    const prev = img.release(V(25), { signed: false });
+    img.write('selection.json', { current: cur, previous: prev, pending: null });
+    const now = Date.now();
+    img.write('boot-state.json', { schema: 1, abi: 1, legacy: [prev.id], seedCandidate: null, seedRejected: [], lastOutcome: null,
+      crash: { id: cur.id, failures: [4, 3, 2, 1].map(s => new Date(now - s * 1000).toISOString()), fallbackTried: false } });
+    img.plan(cur.version, [['alive', 10], ['exit', 1]]);
+    const h = img.boot();
+    await h.until('ready', { id: prev.id });
+    assert.deepEqual(h.state().seedCandidate, cur);
+    assert.equal(img.runs().at(-1).argv[1], join(img.c, 'releases', cur.id, 'station/launcher/supervise.mjs'));
+    h.warp(15000);
+    await h.until('trial-commit');
+    assert.deepEqual([img.read('selection.json').current, h.state().seedRejected], [prev, [V(28)]]);
+  });
+  test('an M (dev.26) volume of signed releases: no channel request, current runs, the M seed candidate is dropped', async t => {
+    const img = image(t);
+    const ch = await img.serve();
+    ch.publish(V(28));
+    const cur = img.release(V(26));
+    const mSeed = img.release(V(26), { name: 'm-seed' });
+    img.write('selection.json', { current: cur, previous: null, pending: null });
+    img.write('boot-state.json', { schema: 1, abi: 1, legacy: [], seedCandidate: mSeed, seedRejected: [], crash: null, lastOutcome: null,
+      image: { version: V(26), level: 1, seed: V(26) } });
+    const h = img.boot();
+    await h.until('ready', { id: cur.id });
+    assert.deepEqual([ch.requests, h.state().seedCandidate, existsSync(join(img.c, 'releases', mSeed.id))], [[], null, false]);
   });
 });
 
@@ -638,59 +877,35 @@ describe('§I1.12 B7 recovery of a transition found at boot', concurrent, () => 
   });
 });
 
-describe('§I1.16.2 seed offer (Q5)', concurrent, () => {
-  const offered = t => {
+describe('§I1.16.2 seed offer (Q5) of the downloaded candidate (附录 B3)', concurrent, () => {
+  const offered = async (t, plan) => {
     const img = image(t);
-    const cur = img.release(V(25));
+    const ch = await img.serve();
+    ch.publish(V(28));
+    const cur = img.release(V(25), { signed: false });
     img.write('selection.json', { current: cur, previous: null, pending: null });
-    img.plan(cur.version, [['cleanup'], ['alive', 10], ['send', 'READY'], ['request', { kind: 'seed', to: '$seed' }], ['wait']]);
-    return { img, cur };
+    img.plan(cur.version, plan ?? [['cleanup'], ['alive', 10], ['send', 'READY'], ['request', { kind: 'seed', to: '$seed' }], ['wait']]);
+    return { img, ch, cur };
   };
-  test('a newer seed is installed as seedCandidate, offered, tried and committed', async t => {
-    const { img, cur } = offered(t);
-    const h = img.boot();
-    const offer = await h.until('seed-offer');
-    const run = await waitFor(() => img.runs()[0]);
-    assert.deepEqual([run.env.PF_BOOT_SEED_RELEASE, run.env.PF_BOOT_SEED_VERSION], [offer.id, SEED]);
-    await h.until('ready', { id: offer.id });
-    h.warp(15000);
-    await h.until('trial-commit');
-    assert.deepEqual(img.read('selection.json'), { current: { version: SEED, id: offer.id }, previous: cur, pending: null });
-    assert.deepEqual([h.state().seedCandidate, h.state().lastOutcome.kind, h.state().lastOutcome.outcome], [null, 'seed', 'upgraded']);
-  });
-  test('a failed seed trial: seedRejected, never offered again by this image', async t => {
-    const { img, cur } = offered(t);
-    img.plan(SEED, [['alive', 10], ['exit', 1]], { mode: 'trial' });
-    let h = img.boot();
-    await h.until('trial-rollback');
-    await h.until('seed-rejected', { version: SEED });
-    await h.until('start', { id: cur.id, mode: 'rollback' });
-    assert.deepEqual([h.state().seedRejected, h.state().seedCandidate], [[SEED], null]);
-    await waitFor(() => !img.exists('transition.json'));
-    await h.stop();
-    h = img.boot();
-    await h.until('ready');
-    assert.equal(h.events('seed-offer').length, 0);
-    assert.equal(img.runs().at(-1).env.PF_BOOT_SEED_RELEASE, undefined);
-  });
-  test('a declined offer keeps the candidate for the next boot (no second install)', async t => {
-    const { img, cur } = offered(t);
-    img.plan(cur.version, [['alive', 10], ['send', 'READY'], ['wait']]);
+  test('a declined offer keeps the candidate for the next boot (no second download)', async t => {
+    const { img, ch } = await offered(t, [['alive', 10], ['send', 'READY'], ['wait']]);
     let h = img.boot();
     const first = await h.until('seed-offer');
     await h.until('ready');
     await h.stop();
+    const blobs = ch.requests.filter(r => r.path.includes('/blobs/')).length;
     h = img.boot();
     assert.equal((await h.until('seed-offer')).id, first.id);
-    assert.equal(h.events('seed-install').length, 0);
+    assert.equal(h.events('release-install').length, 0);
+    assert.equal(ch.requests.filter(r => r.path.includes('/blobs/')).length, blobs);
   });
   test('a seed transition to anything but the candidate is rejected seed-mismatch', async t => {
-    const { img, cur } = offered(t);
+    const { img } = await offered(t);
     img.release(V(27), { name: 'other' });
-    img.plan(cur.version, [['cleanup'], ['alive', 10], ['send', 'READY'], ['request', { kind: 'seed', to: 'other' }], ['wait']]);
+    img.plan(V(25), [['cleanup'], ['alive', 10], ['send', 'READY'], ['request', { kind: 'seed', to: 'other' }], ['wait']]);
     const h = img.boot();
     assert.equal((await h.until('transition-rejected')).reason, 'seed-mismatch');
-    assert.deepEqual(h.state().seedRejected, [SEED]);
+    assert.deepEqual(h.state().seedRejected, [V(27)]);
   });
 });
 
@@ -710,8 +925,9 @@ describe('§I1.18 subcommands', concurrent, () => {
     const before = snapshot(img.c);
     const r = img.run(['status']);
     assert.equal(r.status, 0);
-    assert.deepEqual(Object.keys(r.json), ['abi', 'image', 'live', 'state', 'running', 'selection', 'transition', 'lastOutcome',
-      'seedRejected', 'legacy', 'crash', 'error']);
+    assert.deepEqual(Object.keys(r.json), ['abi', 'stage0', 'image', 'live', 'state', 'running', 'selection', 'transition', 'lastOutcome',
+      'seedRejected', 'legacy', 'crash', 'install', 'error']);
+    assert.deepEqual([r.json.stage0, r.json.image], [2, { version: IMAGE, level: 1, seed: null }]);
     assert.deepEqual([r.json.live, r.json.state, r.json.running, r.json.selection.current, r.json.error], [false, 'stopped', null, cur, null]);
     assert.deepEqual(snapshot(img.c), before);
     img.write('selection.json', '{"current":');
@@ -722,15 +938,14 @@ describe('§I1.18 subcommands', concurrent, () => {
     rmSync(img.state, { recursive: true });
     assert.equal(img.run(['status']).json.live, false);
   });
-  test('self-check: ok JSON with the seed trees; a tampered seed exits 4 with the code last', t => {
+  test('self-check (附录 B5): the image alone, stage0 2, no seed; without segfetch.mjs exit 4 image-invalid', t => {
     const img = image(t);
     const r = img.run(['self-check']);
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(r.json, { status: 'ok', abi: 1, image: { version: SEED, level: 1 },
-      seed: { version: SEED, trees: releaseTrees(join(img.bootstrap, 'seed')) } });
-    chmodSync(join(img.bootstrap, 'seed/web/index.html'), 0o755);
+    assert.deepEqual(r.json, { status: 'ok', abi: 1, stage0: 2, image: { version: IMAGE, level: 1 }, seed: null });
+    unlinkSync(join(img.bootstrap, 'segfetch.mjs'));
     const bad = img.run(['self-check']);
-    assert.deepEqual([bad.status, bad.last], [4, 'release-tree-mismatch']);
+    assert.deepEqual([bad.status, bad.last], [4, 'image-invalid']);
   });
   test('unknown subcommands are execve’d to the target cli.mjs with argv untouched; exit code passes through', async t => {
     const { img, cur, prev } = volume(t);
@@ -753,16 +968,18 @@ describe('§I1.18 subcommands', concurrent, () => {
     call = jsonl(img.file('cli.jsonl')).at(-1);
     assert.deepEqual([call.argv.slice(2), call.env.PF_BOOT_RELEASE, call.env.PF_BOOT_TRANSITION], [['check'], cur.id, img.read('transition.json').id]);
     await h.stop();
-    // A target failing light verification falls back to the seed launcher; no selection → the seed itself.
+    // 附录 B5: a target failing light verification falls back to the candidate's launcher; without one exit 4
+    // foster-missing; no selection (an empty volume) exit 4 no-release.
     writeFileSync(join(img.c, 'releases', prev.id, '.release.json'), '{}');
+    assert.deepEqual([img.run(['check']).status, img.run(['check']).last], [4, 'foster-missing']);
+    const cand = img.release(V(29), { name: 'candidate' });
+    img.write('boot-state.json', { ...img.read('boot-state.json'), seedCandidate: cand });
     img.run(['check']);
     call = jsonl(img.file('cli.jsonl')).at(-1);
     assert.deepEqual([call.argv[1], call.env.PF_BOOT_FOSTER, call.env.PF_BOOT_RELEASE, call.cwd],
-      [join(img.bootstrap, 'seed/station/launcher/cli.mjs'), '1', prev.id, join(img.c, 'releases', prev.id)]);
+      [join(img.c, 'releases', cand.id, 'station/launcher/cli.mjs'), '1', prev.id, join(img.c, 'releases', prev.id)]);
     unlinkSync(join(img.c, 'selection.json'));
-    img.run(['check']);
-    call = jsonl(img.file('cli.jsonl')).at(-1);
-    assert.deepEqual([call.env.PF_BOOT_RELEASE, call.env.PF_BOOT_RELEASE_DIR, call.env.PF_BOOT_VERSION], ['', join(img.bootstrap, 'seed'), SEED]);
+    for (const args of [['check'], ['run-pf', 'version']]) assert.deepEqual([img.run(args).status, img.run(args).last], [4, 'no-release']);
   });
   test('run-pf execs the target bin/pf without PF_STATION_PASSWORD', t => {
     const { img } = volume(t);
@@ -793,16 +1010,7 @@ describe('§I1.18 subcommands', concurrent, () => {
     assert.equal(img.exists('transition.json'), false);
     const state = img.read('boot-state.json');
     assert.deepEqual([state.state, state.lastOutcome.outcome, state.lastOutcome.kind], ['stopped', 'reverted', 'revert']);
-    assert.deepEqual(state.seedRejected, [], 'the seed is older than the revert target');
-  });
-  test('offline revert below the seed version rejects the seed for this image', t => {
-    const img = image(t);
-    const cur = img.release(SEED);
-    const prev = img.release(V(25));
-    img.write('selection.json', { current: cur, previous: prev, pending: null });
-    const r = img.run(['revert', '--expect-current', cur.id, '--to', prev.id]);
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(img.read('boot-state.json').seedRejected, [SEED]);
+    assert.deepEqual([state.seedRejected, state.seedCandidate], [[], null], 'a signed target needs no foster (附录 B4)');
   });
   test('offline revert failure or timeout: exit 5 failed, rolled-back settle-failed, next boot rolls back', async t => {
     for (const plan of [{ exit: 1 }, { hang: true }]) {
@@ -862,6 +1070,7 @@ describe('§I1.18 subcommands', concurrent, () => {
 
 describe('§I1.19 logging, §I1.21 write order', concurrent, () => {
   const codes = new Set(['boot-start', 'image-invalid', 'seed-invalid', 'lock-not-held', 'seed-install', 'legacy-adopted', 'release-adopted',
+    'release-install', 'install-failed',
     'release-verified', 'release-rejected', 'boot-state-invalid', 'selection-invalid', 'transition-stale', 'pending-cleared', 'prune',
     'start', 'ready', 'line-invalid', 'exit', 'stop', 'switch', 'trial-commit', 'trial-rollback', 'transition-rejected', 'crash',
     'fallback', 'hold', 'seed-offer', 'seed-rejected', 'state-write-failed', 'revert-offline', 'settle-exit', 'shutdown',
@@ -894,18 +1103,44 @@ describe('§I1.19 logging, §I1.21 write order', concurrent, () => {
   });
   test('first-boot order: release rename + fsync(releases) → selection → boot-state', async t => {
     const img = image(t);
+    (await img.serve()).publish(V(28));
     const trace = img.file('trace');
     const h = img.boot({ env: { PF_BOOT_TEST_TRACE: trace } });
     await h.until('ready');
     const text = readFileSync(trace, 'utf8');
     const i = text.indexOf(`fsync ${join(img.c, 'releases')}\n`);
-    assert.ok(i > 0 && i < text.indexOf('step 3 after selection') && text.indexOf('step 3 after selection') < text.indexOf('after boot-state'), text);
+    const s = text.indexOf(' after selection', i);
+    assert.ok(i > 0 && /step \d+ after install\n/.test(text.slice(i, s)) && s < text.indexOf(' after boot-state', s), text);
   });
 });
 
 describe('附录 A5–A7 (MS1 P1–P3, clarifications of the current behaviour)', concurrent, () => {
+  test('附录 B8: PF_*TEST* variables never reach stage 1 (resident, settle, forwarded, run-pf); PF_LAUNCHER_TEST_BOOTSTRAP only as the image\'s own directory', async t => {
+    const img = image(t);
+    const cur = img.release(V(28));
+    const prev = img.release(V(27));
+    img.write('selection.json', { current: cur, previous: prev, pending: null });
+    const knobs = { PF_LAUNCHER_TEST_BOOTSTRAP: '/tmp/another-trust-anchor', PF_INSTALL_TEST_GATE: '1 1 1', PF_TEST_TAILSCALE_DIR: '/x' };
+    const h = img.boot({ env: knobs });
+    await h.until('ready');
+    const leaked = env => Object.keys(env).filter(k => /TEST/.test(k));
+    assert.deepEqual(leaked(img.runs().at(-1).env), []);
+    await h.stop();
+    img.run(['check'], { env: knobs });
+    assert.deepEqual(leaked(jsonl(img.file('cli.jsonl')).at(-1).env), []);
+    const pf = img.run(['run-pf', 'env'], { env: knobs });
+    assert.doesNotMatch(pf.stdout, /TEST/);
+    img.unlock();
+    img.unlock = null;
+    assert.equal(img.run(['revert', '--expect-current', cur.id, '--to', prev.id], { env: knobs }).status, 0);
+    assert.deepEqual(leaked(jsonl(img.file('settle.jsonl')).at(-1).env), []);
+    // The test harnesses' own image directory (launcher/test) is the one value that may pass: it names no other anchor.
+    img.run(['check'], { env: { PF_LAUNCHER_TEST_BOOTSTRAP: img.bootstrap } });
+    assert.deepEqual(jsonl(img.file('cli.jsonl')).at(-1).env.PF_LAUNCHER_TEST_BOOTSTRAP, img.bootstrap);
+  });
   test('A5: PF_BOOT_TEST_SCALE never reaches stage 1, resident or forwarded (inherited PF_BOOT_* are dropped)', async t => {
     const img = image(t);
+    (await img.serve()).publish(V(28));
     const h = img.boot({ scale: 0.5 });
     await h.until('ready');
     const run = img.runs().at(-1);

@@ -11,10 +11,14 @@ import { createServer as createSecureServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as playwrightElectron, expect } from '@playwright/test';
+import { smokeEvidence } from './smoke-evidence.mjs';
 import { credentialName, fakeAppleRuntime, kiriEndpoint, sessionCookie, writeRuntimeFixture } from './fixtures/kiri-runtime-fixture.mjs';
 
 const scratch = await mkdtemp(join(process.env.CLIENT_SESSION_SCRATCH ?? tmpdir(), 'kiri update '));
+// A failure leaves screenshots and logs in evidence/local-workstation-update-smoke/ (smoke-evidence.mjs, README「失败证据」).
+const evidence = smokeEvidence('local-workstation-update-smoke');
+const electron = evidence.electron(playwrightElectron);
 const resources = join(scratch, 'resources');
 const kiri = join(resources, 'kiri');
 const appPath = join(scratch, 'app');
@@ -274,7 +278,7 @@ try {
   }, menuId), { label: '检查主机更新…', visible: true, enabled: true, accelerator: 'CommandOrControl+Shift+U' });
   assert.equal(await launcher.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
   assert.deepEqual(await ownedPage.evaluate(() => Object.keys(window.polyforgeLocalWorkstation).sort()),
-    ['copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
+    ['checkAppUpdate', 'copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
       'revealExport', 'revealWorkspace', 'setResources', 'update']);
   assert.equal(await ownedPage.evaluate(() => {
     const frame = document.body.appendChild(document.createElement('iframe'));
@@ -334,6 +338,14 @@ try {
   await app.evaluate(() => { globalThis.fixtureConfirm = true; });
   await click(appMenu);
   await expect.poll(() => app.evaluate(() => globalThis.fixtureOpened)).toEqual(['https://polyforge.silgrid.ai']);
+  // Settings → 主机 →「镜像版本」→「检查更新」 on this page is the same check (the image ships inside the app): the same
+  // dialog, then its outcome for the page's line (lane IMGUPD).
+  await expect.poll(() => menu(appMenu)).toBe(true);
+  await app.evaluate(() => { globalThis.fixtureConfirm = false; });
+  assert.deepEqual(await ownedPage.evaluate(() => window.polyforgeLocalWorkstation.checkAppUpdate()),
+    { status: 'offered', current: '0.3.0-dev.24', version: '0.3.0-dev.25' });
+  assert.equal(await app.evaluate(() => globalThis.fixtureDialogs.at(-1)), 'Polyforge 0.3.0-dev.25 可以安装了');
+  assert.deepEqual(await app.evaluate(() => globalThis.fixtureChannel.length), 3);
   await app.evaluate(value => { globalThis.fixtureConfirm = value; }, confirming);
 
   await configureBundle({}, 'unix:///unexpected/kiri.sock');
@@ -355,7 +367,8 @@ try {
   await click();
   await notice('没有可用的本机更新');
   assert.equal((await results()).at(-1).status, 'unchanged');
-  assert.deepEqual(await dialogs(), ['Polyforge 0.3.0-dev.25 可以安装了', 'Polyforge 0.3.0-dev.25 可以安装了']);
+  // The menu twice, then the page's 「镜像版本」 check once: the same new-version dialog each time.
+  assert.deepEqual(await dialogs(), Array(3).fill('Polyforge 0.3.0-dev.25 可以安装了'));
 
   await configureBundle({});
   const checkGate = join(scenario, 'hold-check');
@@ -521,6 +534,9 @@ try {
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
   console.log('PASS: a package without the runtime, explicit local menu and remote isolation');
+} catch (error) {
+  await evidence.fail(error);
+  throw error;
 } finally {
   await app?.close().catch(() => {});
   for (const server of [local, secure, remoteHost].filter(Boolean)) {

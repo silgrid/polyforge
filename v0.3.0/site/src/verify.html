@@ -10,18 +10,23 @@
 <script src="/copy.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#main">跳到正文</a>
 <header class="bar">
   <div class="wrap bar-inner">
-    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="24" height="24">Polyforge</a>
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="26" height="26"><span>Polyforge</span></a>
     <nav aria-label="主导航">
-      <a href="/#download">下载</a>
-      <a href="/#linux">Linux 主机</a>
+      <a href="/#how">工作流</a>
+      <a href="/#progress">进度</a>
+      <a href="/#features">平台</a>
       <a href="/verify/" aria-current="page">校验</a>
+      <a class="nav-cta" href="/#download">下载</a>
+      {{githubLink}}
     </nav>
   </div>
 </header>
 
-<main class="wrap prose">
+<main id="main" class="wrap prose">
+<p class="kicker">校验</p>
 <h1>校验下载</h1>
 <p>下载站的每个发布都附带一份<strong>签名清单</strong>：<code>{"key", "payload", "signature"}</code>，其中 <code>payload</code> 是清单原文（Base64），<code>signature</code> 是对这段原文的 Ed25519 签名（Base64，64 字节）。清单里写着文件名、大小和 sha256。签名私钥不在下载服务器上。</p>
 
@@ -42,12 +47,12 @@
   <tr><th>签名清单</th><td><a href="{{envelopeUrl}}">{{envelopeFile}}</a></td></tr>
 </table>
 
-<h3>1. 核对 sha256</h3>
+<ol class="vsteps">
+<li><h3>核对 sha256</h3>
 <pre><code>shasum -a 256 {{macFile}}
-# 应当输出 {{macSha}}</code></pre>
-
-<h3>2. 校验签名清单（需要 OpenSSL 3）</h3>
-<p>macOS 自带的 <code>/usr/bin/openssl</code> 是 LibreSSL，目前不能校验 Ed25519；请用 OpenSSL 3（例如 Homebrew 的 <code>openssl@3</code>）或一台 Linux 机器。</p>
+# 应当输出 {{macSha}}</code></pre></li>
+<li><h3>校验签名清单（需要 OpenSSL 3）</h3>
+<p class="note">macOS 自带的 <code>/usr/bin/openssl</code> 是 LibreSSL，不能校验 Ed25519：用 OpenSSL 3（如 Homebrew <code>openssl@3</code>）或 Linux。</p>
 <pre><code>curl -fsSLO {{envelopeUrl}}
 curl -fsSLo {{keyFile}} {{keyUrl}}
 # 公钥指纹应当与上面一致：{{fingerprintRaw}}
@@ -57,8 +62,9 @@ sed -n 's/.*"signature" *: *"\([^"]*\)".*/\1/p' {{envelopeFile}} | openssl base6
 openssl pkeyutl -verify -pubin -inkey {{keyFile}} -rawin -in payload.json -sigfile payload.sig
 # 应当输出 Signature Verified Successfully
 cat payload.json
-# 其中的 file、size、sha256 应当与上表和你下载的文件一致</code></pre>
-<p class="small">只信任与本页指纹一致的公钥。本页和公钥由同一台服务器提供；最好通过另一条渠道（例如发布说明或团队内部消息）再核对一次指纹。</p>
+# 其中的 file、size、sha256 应当与上表和你下载的文件一致</code></pre></li>
+</ol>
+<p class="note">只信任与本页指纹一致的公钥。本页和公钥来自同一台服务器：请经另一渠道（发布说明、团队消息）再核对指纹。</p>
 
 {{androidVerifyBlock}}
 <h2 id="script">一行安装脚本</h2>
@@ -66,19 +72,23 @@ cat payload.json
   <tr><th>地址</th><td><a href="/install-mac.sh">{{installUrl}}</a></td></tr>
   <tr><th>sha256</th><td><code class="fp">{{installerSha}}</code></td></tr>
 </table>
-<p>先下载、审阅、核对，再运行：</p>
-<pre><code>curl -fsSLo install-mac.sh {{installUrl}}
-shasum -a 256 install-mac.sh
-less install-mac.sh
-sh install-mac.sh --dry-run
-sh install-mac.sh</code></pre>
+<h3>先审阅，再运行</h3>
+<ol class="steps cmds">
+  <li>下载 <code>curl -fsSLo install-mac.sh {{installUrl}}</code></li>
+  <li>核对 <code>shasum -a 256 install-mac.sh</code></li>
+  <li>审阅 <code>less install-mac.sh</code></li>
+  <li>预演 <code>sh install-mac.sh --dry-run</code></li>
+  <li>安装 <code>sh install-mac.sh</code></li>
+</ol>
 <h3>脚本做了哪些校验</h3>
-<ul>
-  <li>脚本里钉住了这一版的版本、文件名、大小和 sha256（发布时从已验签的清单生成）。</li>
-  <li>运行时取签名清单，核对其中的值与脚本一致。本机 openssl 能校验 Ed25519 时同时验签；macOS 自带的 LibreSSL 不能，脚本会明确说「未校验签名」。</li>
-  <li>下载完成后核对大小和 sha256，解压后要求只有 <code>Polyforge.app</code>，并通过 <code>codesign --verify --deep --strict</code>。</li>
-  <li>替换旧应用时先把旧应用移到一旁，失败就放回原处。</li>
-</ul>
+<ol class="steps">
+  <li>钉住的值取自发布时已验签的清单</li>
+  <li>运行时取清单，核对版本、文件名、大小、sha256</li>
+  <li>能校验 Ed25519 就验签，否则明说「未校验签名」</li>
+  <li>下载后核对大小和 sha256</li>
+  <li>解压后只许有 <code>Polyforge.app</code>，并通过 <code>codesign --verify --deep --strict</code></li>
+  <li>替换时先移开旧应用，失败就放回原处</li>
+</ol>
 <h3>还剩下的风险</h3>
 <ul>
   <li>脚本本身的完整性只靠 HTTPS 和服务器本身。能改动服务器的人可以同时改脚本和安装包；签名清单防不住这一点，因为 macOS 自带工具无法在脚本里验签。</li>
@@ -87,8 +97,12 @@ sh install-mac.sh</code></pre>
 </ul>
 </main>
 
-<footer class="wrap foot">
-  <p><a href="/">返回首页</a></p>
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="22" height="22"><span>Polyforge</span></a>
+    <p>{{channelLabel}} {{version}} · 下载站 <code>dl.polyforge.silgrid.ai</code></p>
+    <nav aria-label="页脚"><a href="/">返回首页</a><a href="/#download">下载</a><a href="/install-mac.sh">install-mac.sh</a></nav>
+  </div>
 </footer>
 </body>
 </html>

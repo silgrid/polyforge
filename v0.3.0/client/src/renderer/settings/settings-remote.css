@@ -31,7 +31,13 @@
 .pf-settings-remote-connected { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
 .pf-settings-remote-connected > .pf-settings-remote-info { flex: 1 1 300px; min-width: 0; }
 .pf-settings-remote-figure { display: grid; justify-items: center; gap: 4px; margin: 0; }
-.pf-settings-remote-figure figcaption { color: var(--muted); font-size: 12px; }
+.pf-settings-remote-figure figcaption { color: var(--muted); font-size: 12px; text-align: center; }
+/* The pointer from the address QR (opens in a browser) to 手机 → 添加手机 (the app's pairing code), across the card. */
+.pf-settings-remote-pointer { flex: 1 0 100%; margin: 0; font-size: 12px; }
+/* .pf-settings-remote: above settings-view.css's `.pf-settings :where(button)` color, which loads later. */
+.pf-settings-remote .pf-settings-remote-pointer-link { padding: 0; border: 0; background: none; color: var(--blue); }
+.pf-settings-remote .pf-settings-remote-pointer-link:hover { background: none; text-decoration: underline; }
+.pf-settings-remote-figure figcaption span { display: block; }
 
 .pf-settings-remote-hostname { display: grid; gap: 3px; max-width: 460px; min-width: 0; }
 .pf-settings-remote-hostname .pf-inline-input { border-color: var(--line); background: var(--surface); }

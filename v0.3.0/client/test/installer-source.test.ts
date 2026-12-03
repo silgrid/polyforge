@@ -1,7 +1,7 @@
 // carries: v0.3.0/client/src/main/installer-source.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { installerSource } from '../src/main/installer-source.ts';
+import { installerSource, latestInstallerSource } from '../src/main/installer-source.ts';
 import { testChannel } from './fixtures/channel-keys.ts';
 
 const sha = 'c'.repeat(64);
@@ -63,4 +63,22 @@ test('a manifest that does not verify, names another version, file or a bad sha2
     await assert.rejects(installerSource(serve({ [url]: body }).fetch, '0.3.0-dev.26', channel), Error, what);
   }
   await assert.rejects(installerSource(serve({ [url]: 503 }).fetch, '0.3.0-dev.26', channel));
+});
+
+test('the image upgrade takes the channel\'s newest installer (installer/manifest.json), verified the same way', async () => {
+  const { channel, envelope } = testChannel();
+  const other = testChannel();
+  const url = 'https://dl.example.test/channels/dev/installer/manifest.json';
+  const { fetch, asked } = serve({ [url]: envelope(installerPayload('0.3.0-dev.30')) });
+  assert.deepEqual(await latestInstallerSource(fetch, channel), {
+    url: 'https://dl.example.test/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.30.tar.gz',
+    version: 'v0.3.0-dev.30', sha256: sha, size: 15000,
+  });
+  assert.deepEqual(asked, [url]);
+  assert.equal(await latestInstallerSource(serve({}).fetch, channel), null);
+  for (const body of [other.envelope(installerPayload('0.3.0-dev.30')), envelope(installerPayload('0.3.0-dev.30', { sha256: 'x' })),
+    envelope(installerPayload('0.3.0-dev.30', { file: 'polyforge-host-installer-v0.3.0-dev.29.tar.gz' }))]) {
+    await assert.rejects(latestInstallerSource(serve({ [url]: body }).fetch, channel));
+  }
+  await assert.rejects(latestInstallerSource(serve({ [url]: 503 }).fetch, channel));
 });

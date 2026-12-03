@@ -366,7 +366,7 @@ test('Settings → 主机 lists every host, edits a host\'s name, address and ke
   await expect(current.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(current.getByLabel('主机地址')).toHaveValue(office.origin);
   await expect(current.getByLabel('密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
-  await expect(current.locator('.pf-settings-info').first().getByRole('term')).toHaveText(['连接状态', '主机版本']);
+  await expect(current.locator('.pf-settings-info').first().getByRole('term')).toHaveText(['连接状态', '镜像版本', 'Bundle 版本']);
   await expect(current.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('settings-host-current-light.png') });
   // A host from 「新建 Docker 主机」 keeps its install directories and its install command, which asks for the key.

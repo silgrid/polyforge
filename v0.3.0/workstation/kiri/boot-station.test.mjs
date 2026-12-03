@@ -87,6 +87,7 @@ test('with the real bootloader: boot finds the lock held (B1) and a bare bundle.
   const { root, home } = await fixture(t);
   const { image } = await import('../boot/test/harness.mjs');
   const img = image(t);
+  (await img.serve()).publish('0.3.0-dev.28');   // the seedless first boot downloads it (boot/CONTRACT.md 附录 B2)
   const node = join(root, 'real-node');
   await writeFile(node, `#!/bin/sh\nshift 2\nexec '${process.execPath}' --disable-warning=ExperimentalWarning '${img.bundle}' "$@"\n`, { mode: 0o755 });
   const text = (await readFile(source, 'utf8')).replace(`node=${NODE}\n`, `node=${node}\n`);

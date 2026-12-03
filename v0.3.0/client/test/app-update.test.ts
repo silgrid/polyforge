@@ -111,3 +111,18 @@ test('the install command names the app\'s folder when it is not /Applications, 
     "curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | PF_APP_DIR='/Users/o'\\''neil/My Apps' sh");
   assert.equal(installScript('X'), "#!/bin/sh\n# Polyforge 新版本安装\nX\nstatus=$?\nprintf '\\n按回车键关闭窗口。'\nread -r _\nexit $status\n");
 });
+
+test('the check answers its outcome (Settings → 主机 →「镜像版本」 shows it) after the same dialogs as the menu', async () => {
+  assert.deepEqual(await fixture().update.check(), { status: 'offered', current: '0.3.0-dev.26', version: '0.3.0-dev.27' });
+  assert.deepEqual(await fixture({ live: envelope => envelope(macPayload('0.3.0-dev.26')) }).update.check(),
+    { status: 'latest', current: '0.3.0-dev.26' });
+  assert.deepEqual(await fixture({ live: () => 500 }).update.check(), { status: 'failed' });
+  assert.deepEqual(await fixture({ release: undefined }).update.check(), { status: 'unavailable' });
+  const { update, hold, release } = fixture();
+  hold();
+  const first = update.check();
+  await settle();
+  assert.deepEqual(await update.check(), { status: 'busy' });
+  release();
+  await first;
+});

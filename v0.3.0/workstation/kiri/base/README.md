@@ -6,7 +6,7 @@
 |---|---|
 | `Containerfile` | 构建 B。上下文是 `v0.3.0/`，`Containerfile.dockerignore` 只放行 `selfcheck.sh` |
 | `selfcheck.sh` | B 的自检。构建的最后一步以 root、`--network=none`、`--build` 运行；`test-in-image.sh` 在容器里以 node 和 root 再跑一次 |
-| `test-in-image.sh` | 在镜像里跑便宜的运行时检查。`--base`（B）：自检、`enter-station.sh` 换用户、mise 目录。`--host`（主机镜像）：label、`base.json`、`channel.json` 的 `keyId`、只有一个 pf、`bundle.mjs self-check`、离线 `status`、新卷首启到 READY。总是：adapter 导入、python3 的用户（终端 pty helper、受限 worker）、Harness 的 npm 查找，以及以 `node` 身份跑的 stage 0（bootloader、断电矩阵、向量）、stage 1（`launcher/test/`）、boot/enter-station 测试；`--full` 跑整套 service 测试 |
+| `test-in-image.sh` | 在镜像里跑便宜的运行时检查。`--base`（B）：自检、`enter-station.sh` 换用户、mise 目录。`--host`（无种子主机镜像）：label（含 stage0）、`base.json`、`channel.json` 的 `keyId`、无种子、`bundle.mjs self-check`、离线 `status`、断网首启 backoff、本地测试频道（`test-channel.mjs`）首启到 READY。总是：adapter 导入、python3 的用户（终端 pty helper、受限 worker）、Harness 的 npm 查找，以及以 `node` 身份跑的 stage 0（bootloader、断电矩阵、向量）、stage 1（`launcher/test/`）、boot/enter-station 测试；`--full` 跑整套 service 测试 |
 
 ## 构建与检查
 
@@ -34,7 +34,7 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 | mise 2026.12.0 | `/usr/local/bin/mise` | 官方 `linux-<arch>-musl` 单文件，sha256 钉住，构建时 strip（182→138 MiB）。`/usr/local/lib/mise/.disable-self-update` 让 `mise self-update` 直接拒绝：mise 只随新 B 更新 |
 | 用户 | `node` 1000:1000，shell `/bin/bash`，passwd 家目录 = `HOME` | 与 `node:24.22.2-bookworm-slim` + dev.25 运行时镜像相同。Ubuntu 自带的 uid 1000 `ubuntu` 用户和 `/home/ubuntu` 已删除 |
 | 目录 | `/var/lib/polyforge/station`（0700）、`HOME`（0700）、`/workspace`（0750），均属 node | 同现在 |
-| label | `ai.silgrid.polyforge.base=1`、`…base.level=1`、`…base.node`、`…base.mise` | level 对应 Bundle 清单的 `requires.base`（O4，M = 1） |
+| label | `ai.silgrid.polyforge.base=1`、`…base.level=2`、`…base.node`、`…base.mise` | level 对应 Bundle 清单的 `requires.base`（O4，M = 1；dev.27 = 2：构建时 `apt-get upgrade` 带上 updates/security 源；Bundle 仍声明 `requires.base` 1） |
 
 ### 环境变量
 
@@ -56,7 +56,7 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 | 命令 | 用处 |
 |---|---|
 | `/usr/bin/python3`（3.12，完整包：ctypes、pty、zipfile） | 终端 pty helper `service/workspace-shell.ts:21,27`；受限文件 worker `service/adapters/workspace-worker.py:3,20`（调用点 `adapters/pi-restricted.ts:26`、`adapters/claude-restricted.ts:20`、`adapters/pi-restricted-extension.mjs:33`、`adapters/claude-workspace-mcp.mjs:48`）；stage 1 的 ZIP 解压 `launcher/release.mjs:146` |
-| `unzip` | `launcher/release.mjs:147`（`unzip -tq` 复核）；`../Containerfile` 的 bootstrap 阶段解种子 |
+| `unzip` | `launcher/release.mjs:147` 与 stage 0 首启安装（`unzip -tq` 复核） |
 | `/usr/local/bin/npm`（root 所有、整条路径不可被他人写） | `service/harnesses.ts:296`（查找）、`:266-275`（root 所有检查） |
 | `/bin/bash` | `service/workspace-shell.ts:22,93`；`kiri/boot-station.sh:1`、`kiri/enter-station.sh:1` |
 | `flock` | `kiri/boot-station.sh:21`；stage 0 的锁探测与离线 revert |
@@ -88,8 +88,8 @@ npm 和 mise 在自检里用临时 HOME、临时 TMPDIR 运行，镜像里不留
 
 主机镜像在 B 之上只加两层（构建命令与输入见 [../README.md「构建」](../README.md#构建)）：
 
-1. 一条 `COPY`：整个 `/opt/polyforge/bootstrap/`，在不进最终镜像的 `bootstrap` 阶段拼好——stage 0（`boot/bootloader.mjs` → `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、新格式 `channel.json`、`base.json`、`seed/`（签名的四个组件 ZIP 解出的 `bin/ station/ web/ workflows/` 加 `.release.json`）。种子只写这一次：dev.25 的 pf 在 runtime 层与种子层各有一份（`R/lib/steps/images.sh:83-95` 的 `rm` 只是 whiteout），M 里没有了；`workstation/Containerfile` 的 runtime 与 web-build 阶段整段删除。
-2. 一条 `RUN --network=none` 自检（只建 `/usr/local/bin/pf` 链接，40 字节）：pf 的 SHA-256 与 `--json version`、`channel.json` 的 `keyId`（默认 dev key）、只有一个 pf、`bundle.mjs self-check` 等，清单见 `../README.md`。B 已经保证的（flock/setpriv/ssh、npm 前缀 `/opt/polyforge/node/etc/npmrc`、HOME 与 PATH）不再重复。
+1. 一条 `COPY`：整个 `/opt/polyforge/bootstrap/`，在不进最终镜像的 `bootstrap` 阶段拼好——stage 0（`boot/bootloader.mjs` → `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、`segfetch.mjs`、新格式 `channel.json`、`base.json`（stage0 2）。stage 0 第 2 版（dev.27）起不带种子 Bundle：空卷首启时 stage 0 从频道下载并验签最新 Bundle（`../../boot/CONTRACT.md` 附录 B）；dev.26 的 `seed/` 与 dev.25 的 runtime/web-build 阶段都已删除。
+2. 一条 `RUN --network=none` 自检（只建 `/usr/local/bin/pf` 链接，40 字节）：`channel.json` 的 `keyId`（默认 dev key）、没有 pf 与种子、`bundle.mjs self-check`（stage0 2、seed null）等，清单见 `../README.md`。B 已经保证的（flock/setpriv/ssh、npm 前缀 `/opt/polyforge/node/etc/npmrc`、HOME 与 PATH）不再重复。
 
 `ENV` 只加 `NODE_ENV=production`、`XDG_CONFIG_HOME`、`POLYFORGE_DATA_DIR`；`USER node`、`ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]`、`CMD ["/opt/polyforge/bootstrap/boot-station.sh"]`。不设 `WORKDIR`。label 全部继承自 B（`ai.silgrid.polyforge.base=1`、`…base.level/node/mise`），另加 `org.opencontainers.image.revision`。
 

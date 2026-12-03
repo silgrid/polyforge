@@ -3,12 +3,16 @@
 // volume runs the flow with PF_BOOT_TEST_CRASH_AT=k (stage 0 SIGKILLs itself just before the rename of a W, or just
 // after its directory fsync), every fake stage 1 is SIGKILLed too (the container lost power), and `boot` restarts.
 // After the restart the six invariants of §I1.21 must hold. Durations are scaled (PF_BOOT_TEST_SCALE=0.01).
+// 附录 B6 adds two flows through the test channel on 127.0.0.1 (run inside `unshare -n` with lo up): the first boot of
+// an empty volume (download, install, selection) and a dev.22–25 volume taking the downloaded candidate (adoption,
+// candidate install, foster, offer, seed trial, commit); their extra invariants: no selection ever points at a
+// release that is not installed in full, and a legacy volume never runs its legacy release without the candidate.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { SEED, image, jsonl, lines, waitFor } from './test/harness.mjs';
+import { image, jsonl, lines, waitFor } from './test/harness.mjs';
 
 const V = n => `0.3.0-dev.${n}`;
 const SCALE = '0.01';
@@ -114,11 +118,29 @@ const flows = {
     kind: 'revert',
     expect: (post, { from }) => b7(post, () => from),
   },
-  'first boot of a new volume': {
-    setup(t) { return { img: image(t), legacy: [] }; },
+  'first boot of a new volume (附录 B2: the channel Bundle)': {
+    async setup(t) {
+      const img = image(t);
+      (await img.serve()).publish(V(28));
+      return { img, legacy: [] };
+    },
     kind: 'boot',
     done: (img, s) => s.state === 'running' && s.running?.ready,
-    expect: post => post.sel ? post.sel.current : 'seed',
+    expect: post => post.sel ? post.sel.current : 'channel',
+  },
+  'dev.22–25 volume takes the downloaded candidate (附录 B3)': {
+    async setup(t) {
+      const img = image(t);
+      (await img.serve()).publish(V(28));
+      const from = img.release(V(25), { signed: false });
+      img.write('selection.json', { current: from, previous: null, pending: null });
+      img.plan(from.version, [['cleanup'], ['alive', 10], ['send', 'READY'], ['request', { kind: 'seed', to: '$seed' }], ['wait']]);
+      return { img, from, legacy: [from.id] };
+    },
+    kind: 'boot',
+    done: (img, s) => s.lastOutcome?.outcome === 'upgraded',
+    // Before the request (or with it lost) the offer replays: the channel's version ends up current either way.
+    expect: post => post.tr && consistent(post.tr, post.sel) && post.tr.phase !== 'requested' ? b7(post) : 'channel',
   },
 };
 
@@ -130,7 +152,7 @@ function snapshot(img) {
 
 /** Runs FLOW once (CRASH = step to die at). Returns {crashed, steps}. */
 async function runFlow(name, flow, ctx, crash) {
-  const { img, from, to } = ctx;
+  const { img, from, to } = await ctx;
   const trace = img.file(`trace-${crash ?? 'ref'}`);
   const env = { PF_BOOT_TEST_SCALE: SCALE, PF_BOOT_TEST_TRACE: trace, ...(crash ? { PF_BOOT_TEST_CRASH_AT: String(crash) } : {}) };
   let crashed = false;
@@ -158,12 +180,12 @@ describe('§I1.21 power loss at every durable-write step', () => {
     describe(name, { concurrency: 6 }, async () => {
       // Reference run (while the suite is being defined): the number of write steps of the whole flow.
       const cleanups = [];
-      const { steps: total } = await runFlow(name, flow, flow.setup({ after: fn => cleanups.push(fn) }));
+      const { steps: total } = await runFlow(name, flow, await flow.setup({ after: fn => cleanups.push(fn) }));
       for (const fn of cleanups) await fn();
       test(`reference run: ${total} write steps`, () => assert.ok(total >= 6, `only ${total} steps`));
       for (let k = 1; k <= total; k++) {
         test(`killed at step ${k}`, async t => {
-          const ctx = flow.setup(t);
+          const ctx = await flow.setup(t);
           const { img } = ctx;
           const { crashed } = await runFlow(name, flow, ctx, k);
           assert.ok(crashed, `step ${k} of ${total} was not reached`);
@@ -182,18 +204,18 @@ describe('§I1.21 power loss at every durable-write step', () => {
           const expected = flow.expect(post, ctx);
           // Restart.
           const h = img.boot({ env: { PF_BOOT_TEST_SCALE: SCALE } });
-          const holdOnFrom = flow.hold && expected !== 'seed' && same(expected, post.sel?.current) && !same(expected, ctx.to);
+          const holdOnFrom = flow.hold && expected !== 'channel' && same(expected, post.sel?.current) && !same(expected, ctx.to);
           await waitFor(() => {
             const s = img.read('boot-state.json');
             const sel = img.read('selection.json');
             if (holdOnFrom) return s?.state === 'hold';
             return s?.state === 'running' && s.running?.ready && !img.exists('transition.json') && sel?.pending === null &&
-              s.running.id === sel.current.id && (expected === 'seed' ? sel.current.version === SEED : same(sel.current, expected));
+              s.running.id === sel.current.id && (expected === 'channel' ? sel.current.version === V(28) : same(sel.current, expected));
           }, () => `${label}: expected ${expected.version ?? expected} to run\n${h.stderr}`);
           const sel = img.read('selection.json');
           const state = img.read('boot-state.json');
           // Invariants 2 and 6: B7 decided as the table says; committed stays committed, uncommitted rolls back.
-          if (expected === 'seed') assert.equal(sel.current.version, SEED, label);
+          if (expected === 'channel') assert.equal(sel.current.version, V(28), label);
           else assert.deepEqual(sel.current, expected, `${label}: expected ${expected.version}, got ${sel.current.version}`);
           if (!holdOnFrom) assert.equal(state.running.id, sel.current.id, label);
           assert.deepEqual(jsonl(img.file('overlap.jsonl')), [], `${label}: two stage 1 at once`);
@@ -202,13 +224,38 @@ describe('§I1.21 power loss at every durable-write step', () => {
           if (tr) assert.ok(consistent(tr, sel), `${label}: inconsistent transition`);
           // Invariant 5: legacy never grows after the first M boot.
           for (const id of state.legacy) assert.ok(ctx.legacy.includes(id), `${label}: legacy grew by ${id}`);
-          // Release directories: only referenced ones (plus a still-unreferenced fresh seed install) remain.
-          if (flow === flows['first boot of a new volume']) {
-            assert.deepEqual(readdirSync(join(img.c, 'releases')), [sel.current.id], label);
-          }
+          // Release directories: only referenced ones (plus a still-unreferenced fresh install) remain.
+          if (name.startsWith('first boot')) assert.deepEqual(readdirSync(join(img.c, 'releases')), [sel.current.id], label);
+          // 附录 B6: a legacy release never ran without the candidate's launcher (no stage 1 from outside a release).
+          for (const run of img.runs()) assert.match(run.argv[1], new RegExp(`^${img.c}/releases/[0-9a-f-]{36}/station/launcher/`), label);
           await h.stop();
         });
       }
     });
   }
+});
+
+describe('附录 B6 power loss during the first-boot download (between write steps)', () => {
+  test('killed while a ZIP is in flight: nothing selected; the restart resumes (finished ZIPs are not fetched again) and installs', async t => {
+    const img = image(t);
+    const ch = await img.serve();
+    const b = ch.publish(V(28));
+    const shas = JSON.parse(Buffer.from(b.envelope.payload, 'base64')).components.map(c => c.sha256);
+    let hang = true;
+    ch.status = path => hang && path.endsWith(shas[2]) ? 'hang' : null;
+    const h = img.boot({ env: { PF_BOOT_TEST_SCALE: SCALE } });
+    await waitFor(() => ch.requests.some(r => r.path.endsWith(shas[2])), () => h.stderr);
+    img.killAll();
+    await h.exited;
+    assert.equal(existsSync(join(img.c, 'selection.json')), false);
+    assert.deepEqual(readdirSync(join(img.c, 'releases')), []);
+    hang = false;
+    const again = img.boot({ env: { PF_BOOT_TEST_SCALE: SCALE } });
+    await waitFor(() => img.read('boot-state.json')?.running?.ready, () => again.stderr);
+    const count = sha => ch.requests.filter(r => r.path.endsWith(sha)).length;
+    assert.deepEqual(shas.map(count), [1, 1, 2, 1]);
+    assert.equal(img.read('selection.json').current.version, V(28));
+    assert.deepEqual(readdirSync(join(img.c, 'releases')), [img.read('selection.json').current.id]);
+    await again.stop();
+  });
 });

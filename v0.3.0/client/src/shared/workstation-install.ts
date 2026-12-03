@@ -311,6 +311,23 @@ export function reinstallCommand(input: Omit<InstallCommandInput, 'key'>): { ok:
   };
 }
 
+/** A data directory install-workstation.sh --upgrade takes: an absolute path, no control character (the server's own path). */
+export function upgradeDataDirIssue(dataDir: unknown): boolean {
+  return typeof dataDir !== 'string' || !/^\/[^\0-\x1f\x7f]{0,4095}$/.test(dataDir) || dataDir === '/';
+}
+
+/**
+ * The image upgrade of an installed Linux host (owner 2026-12-03, Settings → 主机 →「镜像版本」) to run on the server by
+ * hand when the app has no SSH target for it: download the newest installer, check its sha256, unpack it and run
+ * `install-workstation.sh --upgrade` on the host's data directory, the key asked for at the prompt (as reinstallCommand).
+ * `dataDir` null (the host did not say): a placeholder the owner replaces.
+ */
+export function imageUpgradeCommand({ installer, dataDir }: { installer: InstallCommandInput['installer']; dataDir: string | null }): string {
+  const dir = dataDir === null || upgradeDataDirIssue(dataDir) ? "'<安装时的数据目录>'" : shellQuote(dataDir);
+  return `${installerDownload(installer)} && IFS= read -rsp 'Polyforge key: ' pf_key && printf '\\n' >&2 && ` +
+    `printf '%s\\n' "$pf_key" | ./install-workstation.sh --upgrade --data-dir ${dir} --key-stdin; unset pf_key`;
+}
+
 /** An issue for the SSH install bridge: 'invalid', pointing at the same form field. */
 export function remoteIssueFailure({ field, message }: FieldIssue<RemoteInstallField>): SshFailure {
   return { ok: false, code: 'invalid', message, field };
@@ -509,6 +526,34 @@ export function sshInstallScript(input: Omit<InstallCommandInput, 'key'>): { ok:
       'tar -xzf "$dir/installer.tar.gz" -C "$dir" </dev/null',
       marker('phase', 'install'),
       `bash "$dir/${INSTALLER_DIR}/install-workstation.sh" ${args}`,
+      '',
+    ].join('\n'),
+  };
+}
+
+/**
+ * The POSIX sh script that upgrades an installed host's image over SSH, run as root: the newest installer from the
+ * signed installer envelope downloaded and checked as sshInstallScript does, then `install-workstation.sh --upgrade` on
+ * the host's data directory (the installer takes the address, port, bind address and workspace from the earlier install
+ * there). The key goes on stdin after the 'install' marker, as for an install. Exit 10: the new image did not become
+ * healthy and the host runs its previous image again.
+ */
+export function sshImageUpgradeScript({ installer, dataDir }: { installer: InstallCommandInput['installer']; dataDir: string }):
+  { ok: true; script: string } | { ok: false } {
+  if (upgradeDataDirIssue(dataDir) || typeof installer?.url !== 'string' || !/^https:\/\//.test(installer.url) ||
+      typeof installer.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(installer.sha256)) return { ok: false };
+  return {
+    ok: true,
+    script: [
+      ...scriptHead, pgidLine,
+      'base="${XDG_CACHE_HOME:-$HOME/.cache}/polyforge"', 'mkdir -p "$base"', 'dir=$(mktemp -d "$base/installer.XXXXXXXX")',
+      `trap 'rm -rf "$dir"' EXIT`, `trap 'exit 130' INT TERM HUP`,
+      marker('phase', 'download'),
+      `curl -fsSL --proto '=https' --max-time 300 ${shellQuote(installer.url)} -o "$dir/installer.tar.gz" </dev/null`,
+      checkSum(installer.sha256, '"$dir/installer.tar.gz"'),
+      'tar -xzf "$dir/installer.tar.gz" -C "$dir" </dev/null',
+      marker('phase', 'install'),
+      `bash "$dir/${INSTALLER_DIR}/install-workstation.sh" --upgrade --data-dir ${shellQuote(dataDir)} --key-stdin`,
       '',
     ].join('\n'),
   };

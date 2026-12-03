@@ -241,7 +241,7 @@ test('an update asks before it closes the running terminals; closing the last ta
     await page.getByRole('button', { name: '连接' }).click();
     await expect(f.status).toHaveText('已连接');
     await page.locator('nav button[aria-haspopup="dialog"]').click();
-    const version = page.getByRole('dialog', { name: '当前版本' });
+    const version = page.getByRole('dialog', { name: 'Bundle 版本' });
     await expect(version.getByRole('status')).toHaveText('可更新到 0.3.0-dev.20');
     await version.getByRole('button', { name: '更新', exact: true }).click();
     await expect(version.getByRole('alert')).toHaveText('有 1 个终端在运行，更新会关闭它们。');

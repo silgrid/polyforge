@@ -12,8 +12,10 @@ ARG NODE_SHA256_ARM64=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b1
 ARG PF_MISE_VERSION=2026.12.0
 ARG MISE_SHA256_AMD64=9c6b07f7619e90d8447de6b329698fa692a62bec86319cb4709f86fab6822dc3
 ARG MISE_SHA256_ARM64=eca48bc6bf79aa2ab235c79649c2a1d8943021317706c13210c03cf4b5624ce3
-# requires.base of a Bundle manifest is compared with this integer (plan v2 O4; M = 1).
-ARG PF_BASE_LEVEL=1
+# requires.base of a Bundle manifest is compared with this integer (plan v2 O4; M = 1). Level 2 (dev.27): the same
+# packages with the Ubuntu updates and security pockets applied at build time (apt-get upgrade below); Bundles keep
+# requires.base 1, so level-1 images (dev.26) still run them.
+ARG PF_BASE_LEVEL=2
 
 # Downloads, checked against the pins by BuildKit itself (ADD --checksum) before anything uses them.
 FROM scratch AS dl-amd64
@@ -65,7 +67,10 @@ LABEL ai.silgrid.polyforge.base="1" \
 # kiri/Containerfile. openssh-client: git over ssh. libatomic1: Node 26 and later, as mise installs them for the
 # user (ENV lane, dev.26), link against libatomic.so.1, which ubuntu:24.04 does not ship.
 # bash, util-linux (flock, setpriv), bsdutils (script), tar, gzip, mawk, findutils come with ubuntu:24.04.
+# apt-get upgrade (level 2): the pinned ubuntu:24.04 snapshot ages; every B build takes the archive's security and
+# updates pockets of its build day (R archives B per level and reuses it, so a refresh is a new level).
 RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates git libatomic1 openssh-client python3 unzip \
  && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log /var/cache/debconf/*-old
 COPY --from=prep /out/ /

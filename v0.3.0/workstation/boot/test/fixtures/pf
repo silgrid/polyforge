@@ -1,3 +1,5 @@
 #!/bin/sh
-# Fake bin/pf (bootloader.test.mjs): prints its argv and whether PF_STATION_PASSWORD reached it.
+# Fake bin/pf (bootloader.test.mjs): prints its argv and whether PF_STATION_PASSWORD reached it; `pf env` first lists
+# the PF_*TEST* variables that reached it (附录 B8: none may).
+[ "$1" = env ] && env | grep -o '^PF_[A-Z0-9_]*TEST[A-Z0-9_]*'
 printf 'fake-pf %s password=%s\n' "$*" "${PF_STATION_PASSWORD-unset}"

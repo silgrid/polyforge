@@ -36,7 +36,7 @@ appendFileSync(live, `${process.pid}\n`);
 record('runs.jsonl', {
   pid: process.pid, pgid: Number(stat[2]), sid: Number(stat[3]), uid: process.getuid(), argv: process.argv,
   execArgv: process.execArgv, cwd: process.cwd(), fd0: readlinkSync('/proc/self/fd/0'), fd3socket: fstatSync(3).isSocket(),
-  env: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('PF_BOOT_') || k === 'PF_STATION_LAUNCHER' || k === 'PF_STATION_PASSWORD')),
+  env: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('PF_BOOT_') || /^PF_\w*TEST/.test(k) || k === 'PF_STATION_LAUNCHER' || k === 'PF_STATION_PASSWORD')),
 });
 
 const fd3 = new Socket({ fd: 3, readable: true, writable: true });

@@ -55,6 +55,8 @@ async function fixture(context: BrowserContext, assets: string, options: Partial
         const asset = path.startsWith('/app/assets/') ? path.slice(4) : '/';
         return route.fulfill({ response: await route.fetch({ url: new URL(asset, assets).href, maxRedirects: 0 }) });
       }
+      // The page registers the host's service worker (pwa.ts); this stand-in host has none, which the page tolerates.
+      if (path === '/app/sw.js') return route.fulfill({ status: 404, contentType: 'text/plain', body: '' });
       if (path.startsWith('/api/')) {
         api.push({ method: request.method(), path: `${path}${url.search}`, headers: request.headers() });
         if (path === '/api/client-state' && request.method() === 'PATCH' && state.authenticated) {
@@ -113,8 +115,6 @@ async function fixture(context: BrowserContext, assets: string, options: Partial
           return pair.profile && pair.project ? send({ pair, pairs: [pair], items: [] }) : send({ error: '记忆请求需要 profile 与 project。' }, 400);
         }
         if (path === '/api/team-messages') return send({ owner: 'me', contacts: [], conversations: [], projects: [] });
-        // The shell's one read of the host's update channel (LegacyChannelBanner.tsx): the new channel.
-        if (path === '/api/host/update' && url.search === '?for=channel') return send({ phase: 'idle' });
       }
     }
     blocked.push(request.url());

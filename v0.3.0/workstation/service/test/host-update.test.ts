@@ -365,39 +365,3 @@ test('the update outlives its station: a kill of the station\'s process group sp
   assert.deepEqual(finished.phase === 'done' && finished.result, { status: 'upgraded', version: '0.3.0-dev.24' });
   assert.equal(existsSync(join(f.state, 'host-update', 'update.log')), true);
 });
-
-test('GET names the old channel (channel.legacy) only for an old image under the old launcher, with the way to the new one', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pf-host-update-channel-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const legacy = join(root, 'legacy.json');
-  const current = join(root, 'current.json');
-  const otherOld = join(root, 'other-old.json');
-  const pem = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMeU+v9J1JDrrLaf8wxqYqyK61NycOcQ6MymhNv8KeHo=\n-----END PUBLIC KEY-----\n';
-  await writeFile(legacy, JSON.stringify({ origin: 'http://34.84.200.247:30081', path: '/bundle/dev2', publicKeyPem: pem }));
-  await writeFile(otherOld, JSON.stringify({ origin: 'http://127.0.0.1:30081', path: '/bundle/dev2', publicKeyPem: pem }));
-  await writeFile(current, JSON.stringify({ channel: 'dev', origins: ['https://dl.polyforge.silgrid.ai'], root: '/channels/dev',
-    keyId: 'dev-1a312310322d2bf5', publicKeyPem: pem }));
-  const terminals = { running: 0, async closeAll() { return 0; } };
-  const status = (options: { channelFile: string; launcher?: string; stateHost?: string | null; workspaceHost?: string | null }) =>
-    createHostUpdate({ state: root, terminals, maintaining: () => false, bootstrap: fakeBundle, channelFile: options.channelFile,
-      env: options.launcher === undefined ? {} : { PF_STATION_LAUNCHER: options.launcher },
-      host: { stateHost: options.stateHost ?? null, workspaceHost: options.workspaceHost ?? null } }).status();
-
-  // The Mac app's old image (no host directories) under its old launcher: the one-line install of the new app.
-  assert.deepEqual(status({ channelFile: legacy }), { phase: 'idle', channel: { legacy: {
-    origin: 'http://34.84.200.247:30081', home: 'https://polyforge.silgrid.ai', platform: 'mac',
-    command: 'curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh', dataDir: null } } });
-  // A Linux host: the upgrade run in the new installer, with the data directory its state directory sits in.
-  assert.deepEqual(status({ channelFile: legacy, stateHost: '/srv/polyforge/data/station', workspaceHost: '/srv/polyforge/work' }),
-    { phase: 'idle', channel: { legacy: { origin: 'http://34.84.200.247:30081', home: 'https://polyforge.silgrid.ai', platform: 'linux',
-      command: './install-workstation.sh --upgrade --data-dir /srv/polyforge/data --key-stdin', dataDir: '/srv/polyforge/data' } } });
-  assert.equal((status({ channelFile: legacy, stateHost: "/home/o'k/data/station" }) as { channel: { legacy: { command: string } } })
-    .channel.legacy.command, `./install-workstation.sh --upgrade --data-dir '/home/o'\\''k/data' --key-stdin`);
-  assert.equal((status({ channelFile: legacy, workspaceHost: '/w' }) as { channel: { legacy: { command: string } } })
-    .channel.legacy.command, './install-workstation.sh --upgrade --data-dir <安装时的数据目录> --key-stdin');
-  // The two-stage launcher (any value of PF_STATION_LAUNCHER), the new channel.json, another old origin, no file: no banner.
-  for (const options of [{ channelFile: legacy, launcher: 'm1' }, { channelFile: legacy, launcher: 'm2x' }, { channelFile: current },
-    { channelFile: otherOld }, { channelFile: join(root, 'absent.json') }]) {
-    assert.deepEqual(status(options), { phase: 'idle' }, JSON.stringify(options));
-  }
-});

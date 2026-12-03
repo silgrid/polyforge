@@ -67,6 +67,18 @@ export const RESTART_LOCAL = 'local-workstation:restart';
 export const LOCAL_HOST_KEY = 'local-workstation:host-key';
 /** Page → main: put the host key on the clipboard; the app clears it after LOCAL_HOST_KEY_CLEAR_SECONDS if still there. */
 export const COPY_LOCAL_HOST_KEY = 'local-workstation:copy-host-key';
+/**
+ * Page → main: the app's own update check, the menu's 「检查更新…」 (main/app-update.ts): on this Mac the host image ships
+ * inside the app, so Settings → 主机 →「镜像版本」→「检查更新」 is this check. Its dialogs are the menu's.
+ */
+export const CHECK_APP_UPDATE = 'local-workstation:check-app-update';
+/** The app update check's outcome, for the page's line under 「镜像版本」. */
+export type AppUpdateCheck =
+  | { status: 'latest'; current: string }
+  | { status: 'offered'; current: string; version: string }
+  | { status: 'failed' }
+  /** Another check runs (the menu's), or the package has no release (no bundled base.json). */
+  | { status: 'busy' } | { status: 'unavailable' };
 /** How long the copied key stays on the clipboard, and how long the page shows it. */
 export const LOCAL_HOST_KEY_CLEAR_SECONDS = 60;
 /** copyHostKey's answer: never the key itself. */
@@ -145,4 +157,9 @@ export type LocalWorkstationBridge = LocalUpdateEvents & {
   hostKey(): Promise<string>;
   /** Copies the host key in the main process, which clears the clipboard after 60 s if it still holds the key. */
   copyHostKey(): Promise<LocalHostKeyCopy>;
+  /**
+   * The menu's 「检查更新…」 from Settings → 主机 →「镜像版本」: the same check and dialogs; resolves with its outcome once
+   * the dialogs are answered. Absent in a Mac app before dev.27.
+   */
+  checkAppUpdate(): Promise<AppUpdateCheck>;
 };

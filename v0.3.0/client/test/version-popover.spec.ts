@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-const panel = (page: Page) => page.getByRole('dialog', { name: '当前版本', exact: true });
+const panel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 /** Whether focus is inside the version popover. */
 const focusInside = (page: Page) => page.evaluate(() => Boolean(document.activeElement?.closest('.pf-version')));
@@ -127,18 +127,17 @@ test('Settings → 主机\'s version popover closes on a click outside, its butt
   await expect(settings(page)).toBeVisible();
 });
 
-test('a newer release that needs a newer host image (blocked: base-required) offers no 更新 and says how to get it', async ({ page }) => {
-  const message = '0.3.0-dev.27 需要更新的主机镜像，不能在应用内更新。请安装新版 Polyforge 应用（https://polyforge.silgrid.ai），' +
-    '或在 Mac 的「终端」运行：curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh';
+test('a newer release that needs a newer host image (blocked: base-required) offers no 更新: 「需要先更新镜像」 and the way to the image row', async ({ page }) => {
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
     kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: message,
+    blockedMessage: '0.3.0-dev.27 需要 base level 2 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。',
   } }));
   await signIn(page);
   const trigger = rail(page).locator('.shell-brand-button');
   await trigger.click();
-  await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，需要更新主机镜像');
-  await expect(panel(page).getByRole('note')).toHaveText(message);
+  await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，需要先更新镜像');
+  await expect(panel(page).getByRole('note')).toHaveText('它需要 base level 2 的主机镜像，Bundle 更新带不来；请先在 设置 → 主机 更新镜像。');
+  await expect(panel(page).getByRole('button', { name: '前往镜像设置', exact: true })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
   // Another code: the host's own sentence, still no in-app update.
   await page.route('**/api/settings/components', route => route.fulfill({ json: {

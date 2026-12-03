@@ -2,6 +2,10 @@
    black on white in either theme, as cameras read it best. */
 .pf-settings-devices { display: grid; gap: 10px; min-width: 0; margin-top: 18px; }
 .pf-settings-devices > p, .pf-settings-devices-pair p { margin: 0; }
+/* The two ways in (安卓 App; a phone browser with the Tailscale app, PWA lane): one line of name, one of steps each. */
+.pf-settings-devices-ways { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pf-settings-devices-ways li { display: grid; gap: 2px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.pf-settings-devices-ways strong { font-size: 13px; }
 .pf-settings-devices-app { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .pf-settings-devices-app a.desktop-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .pf-settings-devices-app a.desktop-button svg { width: 14px; height: 14px; }

@@ -8,15 +8,23 @@ import type { Origins } from './origins.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
-// Paired phones (plan-android §3, the Android app's S1). A host-key session asks for a one-time ticket (256 bits, 5
-// minutes, in memory only, bound to one origin); the phone scans `<origin>/app/pair#v1.<ticket>` and claims it for a
-// device credential of its own (256 bits; the host keeps sha256 only, in <state>/devices.json), then trades the
+// Paired phones (plan-android §3, the Android app's S1; the iPhone app, plan-ios, pairs the same way with platform
+// 'ios'; a phone browser, the PWA lane of dev.27, with platform 'web'). A host-key session asks for a one-time ticket
+// (256 bits, 5 minutes, in memory only, bound to one origin); the phone scans `<origin>/app/pair#v1.<ticket>` and
+// claims it for a device credential of its own (256 bits; the host keeps sha256 only, in <state>/devices.json), then trades the
 // credential for a 12 h session cookie whenever it opens the host. Each device is removed alone: its sessions, streams
 // and terminals end at once. The file is bound to the host key: a new key revokes every device (A3), as it does every
 // login (auth.ts). Tickets and credentials never reach a log, an error message or the page.
 //
+// A browser ('web': Safari or Chrome on a phone, often a Home Screen web app) is claimed by the /app/pair page itself.
+// It keeps no credential: its session cookie (HttpOnly, Secure on https) is its only secret, lasts 30 days and slides
+// with use (refresh, from the page's GET /api/web-auth). Once it ends the browser pairs again or uses the host key. A
+// browser claim needs https, loopback or a tailnet address: a 30-day bearer cookie is not sent across a LAN in
+// cleartext (the apps may still claim there, with the settings page's 明文 warning).
+//
 // Routes (the contract lane AND codes against; D26-dist/AH/handoff.md has it in full):
-//   POST   /api/devices/claim     no session  {ticket, name, platform:'android'} → {deviceId, credential, name, expiresAt} + cookie
+//   POST   /api/devices/claim     no session  {ticket, name, platform:'android'|'ios'} → {deviceId, credential, name, expiresAt} + cookie
+//                                             {ticket, name, platform:'web'} → {deviceId, name, expiresAt} + 30-day cookie
 //   POST   /api/devices/login     no session  {deviceId, credential} → {ok, device:{id,name}, expiresAt} + cookie
 //   GET    /api/devices           session     → {devices:[…], max, canPair}
 //   POST   /api/devices/pairing   host key    {} → {url, origin, expiresAt, expiresIn, cleartext}
@@ -32,7 +40,17 @@ const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const devicePath = /^\/api\/devices\/([^/]+)$/;
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
-type Device = { id: string; name: string; platform: 'android'; createdAt: number; lastSeenAt: number; origin: string; credential: string };
+/**
+ * What the phone app says it is, or 'web' for a phone browser the pairing page signed in; the settings page labels the
+ * row by it. All share every rule and limit here; only 'web' gets no credential and a sliding 30-day session.
+ */
+const platforms = ['android', 'ios', 'web'] as const;
+type Platform = typeof platforms[number];
+const isPlatform = (value: unknown): value is Platform => platforms.includes(value as Platform);
+/** A browser device's session: 30 days, renewed to 30 days when the page opens a day or more later (Auth.extend). */
+export const webLifetime = 30 * 24 * 60 * 60 * 1000;
+
+type Device = { id: string; name: string; platform: Platform; createdAt: number; lastSeenAt: number; origin: string; credential: string };
 type Ticket = { expiresAt: number; origin: string; creator: string };
 
 /** A device name the owner reads in the list: one line of 1–64 characters. */
@@ -49,6 +67,13 @@ function tailnetHost(hostname: string): boolean {
   return Boolean(octets && Number(octets[1]) === 100 && Number(octets[2]) >= 64 && Number(octets[2]) <= 127);
 }
 
+/** Where a browser may be handed a 30-day cookie: https, or http that never crosses a network readable (loopback, tailnet). */
+function browserSafe(origin: URL): boolean {
+  if (origin.protocol === 'https:') return true;
+  const host = origin.hostname;
+  return tailnetHost(host) || host === 'localhost' || host === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
 function load(path: string, password: string): { salt: Buffer; devices: Map<string, Device> } | undefined {
   const file = readSmallFile(path, 64 * 1024);
   if (file.kind !== 'file') return;
@@ -62,7 +87,7 @@ function load(path: string, password: string): { salt: Buffer; devices: Map<stri
     const devices = new Map<string, Device>();
     for (const row of doc.devices as unknown[]) {
       const { id, name, platform, createdAt, lastSeenAt, origin, credential } = (row ?? {}) as Record<string, unknown>;
-      if (typeof id === 'string' && idPattern.test(id) && deviceName(name) === name && platform === 'android' &&
+      if (typeof id === 'string' && idPattern.test(id) && deviceName(name) === name && isPlatform(platform) &&
           Number.isSafeInteger(createdAt) && Number.isSafeInteger(lastSeenAt) && typeof origin === 'string' &&
           typeof credential === 'string' && /^[a-f0-9]{64}$/.test(credential) && devices.size < maxDevices) {
         devices.set(id, { id, name: name as string, platform, createdAt: createdAt as number, lastSeenAt: lastSeenAt as number, origin, credential });
@@ -125,8 +150,13 @@ export function createDevices({ state, password, auth, origins, revoked }: {
     const input = await body(req, ['ticket', 'name', 'platform']);
     checkLimit(res, origin);
     const name = deviceName(input.name);
-    if (typeof input.ticket !== 'string' || !secretPattern.test(input.ticket) || !name || input.platform !== 'android') {
-      throw refuse(400, '配对请求无效：需要票据、1–64 个字符的设备名和 platform "android"。', 'invalid-request');
+    const { platform } = input;
+    if (typeof input.ticket !== 'string' || !secretPattern.test(input.ticket) || !name || !isPlatform(platform)) {
+      throw refuse(400, '配对请求无效：需要票据、1–64 个字符的设备名和 platform "android"、"ios" 或 "web"。', 'invalid-request');
+    }
+    // Before the ticket is looked at: not a guess, the ticket stays usable (by the app, or on the https address).
+    if (platform === 'web' && !browserSafe(origin)) {
+      throw refuse(403, '浏览器只能经 https 地址配对：此地址是明文 http，30 天的登录 Cookie 会在网络上被看到。请在主机上打开「对外访问」，用新的二维码（ts.net 地址）配对，或用主机密钥登录。', 'pairing-needs-https');
     }
     const now = Date.now();
     sweep(now);
@@ -147,10 +177,16 @@ export function createDevices({ state, password, auth, origins, revoked }: {
     let id: string;
     do id = randomBytes(8).toString('hex'); while (devices.has(id));
     const credential = randomBytes(32).toString('base64url');
-    devices.set(id, { id, name, platform: 'android', createdAt: now, lastSeenAt: now, origin: origin.origin, credential: sha256(credential).toString('hex') });
+    devices.set(id, { id, name, platform, createdAt: now, lastSeenAt: now, origin: origin.origin, credential: sha256(credential).toString('hex') });
     try { save(); } catch {
       devices.delete(id);
       throw refuse(500, '无法保存设备，请重试。', 'devices-unsaved');
+    }
+    if (platform === 'web') {
+      // The browser keeps nothing but the HttpOnly cookie; the stored credential is never handed out.
+      const expiresAt = auth.issue(req, res, origin, id, webLifetime);
+      json(res, 200, { deviceId: id, name, expiresAt });
+      return;
     }
     const expiresAt = auth.issue(req, res, origin, id);
     json(res, 200, { deviceId: id, credential, name, expiresAt });
@@ -249,5 +285,17 @@ export function createDevices({ state, password, auth, origins, revoked }: {
     return device && { id: device.id, name: device.name };
   }
 
-  return { handleOpen, handle, sessionDevice };
+  /**
+   * GET /api/web-auth of a browser device's session renews it (webLifetime, sliding; Auth.extend rewrites at most
+   * daily), and that renewal is the device's 最近登录 (a browser never makes a device login).
+   */
+  function refresh(token: string | undefined, res: ServerResponse, origin: URL): void {
+    const id = token === undefined ? undefined : auth.device(token);
+    const device = id === undefined ? undefined : devices.get(id);
+    if (device?.platform !== 'web' || !auth.extend(token!, res, origin, webLifetime)) return;
+    device.lastSeenAt = Date.now();
+    try { save(); } catch { /* the time seen is a hint */ }
+  }
+
+  return { handleOpen, handle, sessionDevice, refresh };
 }

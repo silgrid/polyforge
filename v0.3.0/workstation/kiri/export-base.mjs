@@ -51,13 +51,20 @@ async function inspect(image) {
       String(level) !== labels['ai.silgrid.polyforge.base.level']) {
     throw new Error('The base image must carry the labels ai.silgrid.polyforge.base=1 and ai.silgrid.polyforge.base.level.');
   }
-  return { imageId, level };
+  // A seedless host image (kiri/Containerfile, boot/CONTRACT.md 附录 B1) names its stage 0 version; older ones do not.
+  const stage0Label = labels['ai.silgrid.polyforge.stage0'];
+  const stage0 = Number(stage0Label);
+  if (stage0Label !== undefined && (!Number.isSafeInteger(stage0) || stage0 < 1 || String(stage0) !== stage0Label)) {
+    throw new Error('The label ai.silgrid.polyforge.stage0 must be a positive integer.');
+  }
+  return { imageId, level, ...(stage0Label !== undefined && { stage0 }) };
 }
 
 export async function exportBase(image, version, destination) {
   if (!imageRef.test(image)) throw new Error('Expected a Docker image reference.');
+  // VERSION is the image's own version: the release that built it (a seedless image carries no Bundle).
   if (version.length > 128 || !versionPattern.test(version)) throw new Error('Expected a Polyforge version such as 0.3.0-dev.26.');
-  const { imageId, level } = await inspect(image);
+  const { imageId, level, stage0 } = await inspect(image);
 
   const output = resolve(destination);
   await mkdir(output, { mode: 0o700 });
@@ -77,7 +84,7 @@ export async function exportBase(image, version, destination) {
     const packed = await digest(createReadStream(archive));
     if (packed.size !== (await stat(archive)).size || packed.size > maxArchive) throw new Error('The base archive is larger than start.mjs accepts.');
     await writeFile(manifest, `${JSON.stringify({ schema: 1, platform, version, level, imageId,
-      sha256: packed.sha256, size: packed.size, rawSize: saved.size }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      sha256: packed.sha256, size: packed.size, rawSize: saved.size, ...(stage0 && { stage0 }) }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     return { manifest, archive };
   } catch (error) {
     await rm(output, { recursive: true, force: true });

@@ -9,8 +9,14 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main class="wrap hero">
-  <p class="eyebrow">404</p>
+<header class="bar">
+  <div class="wrap bar-inner">
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="26" height="26"><span>Polyforge</span></a>
+    <nav aria-label="主导航">{{githubLink}}</nav>
+  </div>
+</header>
+<main class="wrap notfound">
+  <p class="kicker">404</p>
   <h1>页面不存在</h1>
   <p class="lead">链接可能已经过期。当前版本是 {{version}}。</p>
   <div class="actions"><a class="button primary" href="/">返回首页</a><a class="button" href="/verify/">校验下载</a></div>

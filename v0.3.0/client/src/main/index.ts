@@ -12,7 +12,7 @@ import {
   WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { ConnectResult, LauncherWorkstation, LocalStartStep } from '../launcher/bridge.ts';
-import { CLIENT_HOST_UPDATE, CLIENT_WORKSTATIONS, githubDeviceUrl, homePageUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { CLIENT_HOST_UPDATE, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
@@ -24,7 +24,7 @@ import { createAppUpdate } from './app-update.ts';
 import { appRelease, webFetch } from './channel.ts';
 import { createStage } from './host-stage.ts';
 import type { Stage } from './host-stage.ts';
-import { installerSource } from './installer-source.ts';
+import { installerSource, latestInstallerSource } from './installer-source.ts';
 import type { InstallerSource } from './installer-source.ts';
 import { finishUpdate, LOCAL_UPDATE_PENDING, LOCAL_UPDATE_PHASE, LOCAL_UPDATE_RESULT } from './local-update.ts';
 import type { LocalUpdatePhase, LocalUpdateResult } from '../shared/local-workstation-bridge.ts';
@@ -167,6 +167,15 @@ function untrack(host: HostView) {
 function appUpdateDialog(options: Electron.MessageBoxOptions) {
   const parent = stage?.window;
   return alive(parent) && parent.isVisible() ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+}
+
+/** Quitting while an image upgrade runs (remote-install.ts): 「镜像升级进行中，退出会中断升级」. */
+async function confirmQuitDuringImageUpgrade(): Promise<boolean> {
+  const text = WORKSTATION_COPY.image.quitRunning;
+  const { response } = await appUpdateDialog({
+    type: 'warning', message: text.message, detail: text.detail, buttons: [text.cancel, text.confirm], defaultId: 0, cancelId: 0,
+  });
+  return response === 1;
 }
 
 // The app's 「检查更新…」 (app-update.ts): the channel's signed mac manifest against this package's release.
@@ -449,7 +458,7 @@ function createHostView(id: WorkstationId, origin: string): HostView {
   contents.setWindowOpenHandler(({ url }) => {
     // The version popover links to the public release notes, 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问
     // to Tailscale's login site and the old channel's notice to the home page; nothing else leaves the app.
-    if (url === releasesUrl || url === githubDeviceUrl || url === homePageUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
+    if (url === releasesUrl || url === githubDeviceUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('will-frame-navigate', event => {
@@ -999,7 +1008,7 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 }
 
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost.
-const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, saved: () => remotes.list(), addHost, updateHost });
+const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), saved: () => remotes.list(), addHost, updateHost });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
   probeStale();
   return workstationRows(host.id);
@@ -1075,7 +1084,7 @@ ipcMain.on(WINDOW_FULL_SCREEN, event => {
 registerLocalIpc(local, () => {
   const owned = ownedHost();
   return quitting || currentId !== LOCAL_ID || !owned || !stage ? undefined : { contents: owned.contents, window: stage.window };
-}, () => updateLocalWorkstation());
+}, () => updateLocalWorkstation(), () => appUpdate.check());
 // Synchronous, from the local page's preload on each load: the update outcome waiting for that page, once.
 ipcMain.on(LOCAL_UPDATE_PENDING, event => {
   const pending = pendingUpdate;
@@ -1174,6 +1183,8 @@ void app.whenReady().then(() => {
   app.on('activate', () => { if (!stage) void startUp(); });
 });
 app.on('before-quit', event => {
+  // remote-install.ts asks first while an image upgrade runs (its listener comes first and prevented this quit).
+  if (remoteInstall.quitHeld()) return;
   if (quitting) {
     if (local.close()) event.preventDefault();
     return;

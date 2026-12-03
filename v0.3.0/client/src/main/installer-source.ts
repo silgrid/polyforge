@@ -5,7 +5,7 @@
 import { HOST_VERSION, INSTALLER_DIR } from '../shared/workstation-install.ts';
 import type { InstallerSource } from '../shared/client-app-bridge.ts';
 import { CHANNEL, channelUrl, fetchEnvelope } from './channel.ts';
-import type { Channel, ChannelFetch } from './channel.ts';
+import type { Channel, ChannelFetch, Payload } from './channel.ts';
 
 export type { InstallerSource };
 
@@ -21,8 +21,23 @@ export async function installerSource(fetch: ChannelFetch, version: string | und
   channel: Channel = CHANNEL): Promise<InstallerSource | null> {
   if (!version || !HOST_VERSION.test(`v${version}`)) return null;
   const payload = await fetchEnvelope(fetch, `installer/manifest-${version}.json`, { kind: 'installer', version }, channel);
+  return payload && described(payload, channel);
+}
+
+/**
+ * The channel's newest installer (<root>/installer/manifest.json): what Settings → 主机 →「升级镜像」 runs with
+ * --upgrade on an installed host (owner 2026-12-03). Null when the channel has none; throws as installerSource does.
+ */
+export async function latestInstallerSource(fetch: ChannelFetch, channel: Channel = CHANNEL): Promise<InstallerSource | null> {
+  const payload = await fetchEnvelope(fetch, 'installer/manifest.json', { kind: 'installer' }, channel);
   if (!payload) return null;
-  const { file, size, sha256 } = payload;
+  if (!HOST_VERSION.test(`v${payload.version}`)) throw new Error('The installer manifest names a version the installer cannot take.');
+  return described(payload, channel);
+}
+
+/** The installer a verified payload describes: its own file name, sha256 and size. */
+function described(payload: Payload, channel: Channel): InstallerSource {
+  const { file, size, sha256, version } = payload;
   if (file !== `${INSTALLER_DIR}-v${version}.tar.gz` || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ||
       !Number.isSafeInteger(size) || (size as number) < 1 || (size as number) > maxInstaller) {
     throw new Error('The installer manifest does not describe this installer.');

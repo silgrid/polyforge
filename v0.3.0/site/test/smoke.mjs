@@ -17,32 +17,35 @@ import { androidPayload, envelope, macPayload, makeKey } from './fixture.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(join(here, '..', '..', 'client', 'package.json'))('playwright');
 
-// The site block of the VM Caddyfile (lane A moves it from K/files to R/vm/files).
+// The site block of the VM Caddyfile: SITE_CADDYFILE names it (the release kit's vm/files/Caddyfile.tmpl), else the
+// comparison is skipped.
 export const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
-const caddyfiles = [
-  '/root/code/aicoding/osp-ws/scratch/tasks/286-bundle-dev-channel/release/vm/files/Caddyfile.tmpl',
-  '/root/code/aicoding/osp-ws/scratch/tasks/286-dist-vm/vm/files/Caddyfile.tmpl',
-];
 
 const SITE = 'https://polyforge.silgrid.ai';
+const luminance = rgb => {
+  const [r, g, b] = rgb.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
 const DL = 'https://dl.polyforge.silgrid.ai';
 const failures = [];
 const check = (name, fn) => {
   try { fn(); console.log(`  ok   ${name}`); } catch (error) { failures.push(name); console.log(`  FAIL ${name}\n       ${String(error.message).split('\n').join('\n       ')}`); }
 };
 
-const caddy = caddyfiles.find(existsSync);
+const caddy = process.env.SITE_CADDYFILE;
 check('CSP equals the Caddyfile site block', () => {
-  if (!caddy) { console.log('       (no Caddyfile found, skipped)'); return; }
+  if (!caddy) { console.log('       (SITE_CADDYFILE not set, skipped)'); return; }
+  assert.ok(existsSync(caddy), `SITE_CADDYFILE ${caddy} does not exist`);
   const line = readFileSync(caddy, 'utf8').match(/Content-Security-Policy "([^"]+)"/)?.[1];
   assert.equal(line, CSP, caddy);
 });
 
 const work = mkdtempSync(join(tmpdir(), 'pf-site-smoke-'));
-const out = join(work, 'out');
 const key = makeKey();
 const mac = macPayload();
-const result = build({ envelopeText: envelope(key, mac), androidEnvelopeText: envelope(key, androidPayload()), publicKeyPem: key.publicPem, out, dl: DL, site: SITE });
+const out = join(work, 'out');
+const result = build({ envelopeText: envelope(key, mac), androidEnvelopeText: envelope(key, androidPayload({ minHost: '0.3.0-dev.26' })), publicKeyPem: key.publicPem,
+  out, dl: DL, site: SITE });
 
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.sh': 'text/plain; charset=utf-8' };
@@ -99,8 +102,36 @@ try {
         check(`${label}: requests stay on the origin`, () => assert.deepEqual(requests.filter(url => !url.startsWith(origin)), []));
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         check(`${label}: no horizontal overflow`, () => assert.ok(overflow <= 0, `overflow ${overflow}px`));
-        const css = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-        check(`${label}: ${scheme} background applied`, () => assert.equal(css, scheme === 'dark' ? 'rgb(20, 20, 22)' : 'rgb(255, 255, 255)'));
+        // Light or dark background and text with enough contrast (WCAG relative luminance).
+        const colours = await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color]);
+        check(`${label}: ${scheme} theme applied, body text contrast ≥ 7`, () => {
+          const [bg, fg] = colours.map(luminance);
+          assert.ok(scheme === 'dark' ? bg < 0.05 : bg > 0.8, `background ${colours[0]}`);
+          assert.ok((Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) >= 7, `contrast ${colours}`);
+        });
+        // Owner 12-03: GitHub icon link at the right end of the header on every page, phone included (icon only, theme colour).
+        const gh = await page.evaluate(() => {
+          const a = document.querySelector('header.bar a.gh');
+          if (!a) return null;
+          const r = a.getBoundingClientRect(), bar = document.querySelector('header.bar').getBoundingClientRect();
+          const svg = a.querySelector('svg'), s = svg.getBoundingClientRect();
+          const others = [...document.querySelectorAll('header.bar nav a')].filter(e => e !== a && e.checkVisibility()).map(e => e.getBoundingClientRect().right);
+          return { href: a.getAttribute('href'), target: a.target, rel: a.rel, label: a.getAttribute('aria-label'), text: a.textContent.trim(),
+            visible: a.checkVisibility() && r.width > 0, fill: getComputedStyle(svg.querySelector('path')).fill, color: getComputedStyle(a).color,
+            size: [Math.round(s.width), Math.round(s.height)], centred: Math.abs((r.top + r.bottom) / 2 - (bar.top + bar.bottom) / 2) <= 2,
+            rightmost: others.every(x => x <= r.left + 1), inside: r.right <= innerWidth };
+        });
+        check(`${label}: GitHub source link at the right of the header, new tab, noopener, labelled, currentColor`, () => {
+          assert.ok(gh, 'header a.gh missing');
+          assert.equal(gh.href, 'https://github.com/silgrid/polyforge');
+          assert.equal(gh.target, '_blank');
+          assert.equal(gh.rel, 'noopener noreferrer');
+          assert.equal(gh.label, 'GitHub 上的 Polyforge 源码');
+          assert.equal(gh.text, '', 'icon only');
+          assert.ok(gh.visible && gh.inside && gh.rightmost && gh.centred, JSON.stringify(gh));
+          assert.deepEqual(gh.size, [20, 20]);
+          assert.equal(gh.fill, gh.color, 'fill follows currentColor');
+        });
         if (path === '/') {
           const text = await page.textContent('body');
           const href = await page.getAttribute('a[download]', 'href');
@@ -114,6 +145,102 @@ try {
             assert.ok(text.includes('正式版尚未发布，可先使用开发版'));
             assert.equal(apkHref, `${DL}/channels/dev/android/latest`);
             assert.ok(text.includes(apk.file) && text.includes(apk.sha256) && text.includes(apk.versionName));
+          });
+          const hero = await page.evaluate(() => {
+            const r = document.querySelector('a[download]').getBoundingClientRect();
+            const h1 = document.querySelectorAll('h1').length;
+            return { inView: r.top >= 0 && r.bottom <= innerHeight, text: document.querySelector('a[download]').textContent.trim(), h1 };
+          });
+          check(`${label}: hero 「下载 Mac 版」 is the first download link, inside the first screen; one h1`, () => {
+            assert.equal(hero.text, '下载 Mac 版');
+            assert.ok(hero.inView, 'not in the first viewport');
+            assert.equal(hero.h1, 1);
+          });
+          const diagram = await page.evaluate(() => [...document.querySelectorAll('svg.wf')].map(e => getComputedStyle(e).display));
+          check(`${label}: workflow diagram shows the ${device === 'mobile' ? 'tall' : 'wide'} variant only`, () => {
+            assert.deepEqual(diagram, device === 'mobile' ? ['none', 'block'] : ['block', 'none']);
+          });
+          const visible = () => page.evaluate(() => ['stable', 'dev'].map(id => getComputedStyle(document.getElementById(id)).display !== 'none'));
+          const before = await visible();
+          await page.click('label.ch-tab:has(#ch-stable)');
+          const afterStable = await visible();
+          await page.keyboard.press('ArrowRight');
+          const afterKey = await visible();
+          check(`${label}: channel switch shows dev by default, stable on click, dev again with the arrow key`, () => {
+            assert.deepEqual(before, [false, true]);
+            assert.deepEqual(afterStable, [true, false]);
+            assert.deepEqual(afterKey, [false, true]);
+          });
+          // Owner 12-03 (SITE5): client downloads only — five cards; Windows and Linux desktop are muted 「即将推出」 cards
+          // without any link or button; remote hosts get one hint line under the grid.
+          const clients = await page.evaluate(() => {
+            const cards = [...document.querySelectorAll('#dev .platforms > article.platform')];
+            return { ids: cards.map(c => c.id), soon: cards.filter(c => c.classList.contains('platform-soon')).map(c => {
+              const h = c.querySelector('h4'), tag = h.querySelector('.soon'), r = c.getBoundingClientRect();
+              return { id: c.id, heading: h.textContent.replace(/\s+/g, ' ').trim(), tagVisible: !!tag && tag.checkVisibility(), interactive: c.querySelectorAll('a, button, details, input').length,
+                dashed: getComputedStyle(c).borderTopStyle, headColour: getComputedStyle(h).color, height: Math.round(r.height) };
+            }), fg: getComputedStyle(document.body).color,
+            hint: [...document.querySelectorAll('#dev .hosts-note')].map(e => e.checkVisibility() && e.textContent),
+            hostSteps: /新建 Docker 主机|添加远程主机|polyforge\/data/.test(document.getElementById('download').textContent) };
+          });
+          check(`${label}: five client cards; Windows/Linux muted 「即将推出」 with no link or button; one remote-host hint, no host install steps`, () => {
+            assert.deepEqual(clients.ids, ['mac', 'windows', 'linux', 'android', 'iphone']);
+            assert.deepEqual(clients.soon.map(s => [s.id, s.heading]), [['windows', 'Windows 即将推出'], ['linux', 'Linux 即将推出']]);
+            for (const s of clients.soon) {
+              assert.ok(s.tagVisible && s.interactive === 0 && s.dashed === 'dashed' && s.headColour !== clients.fg && s.height < 140, JSON.stringify(s));
+            }
+            assert.deepEqual(clients.hint, ['Linux 服务器可在客户端里用向导添加为远程主机。']);
+            assert.equal(clients.hostSteps, false);
+          });
+          // SITE6 (owner 12-03): six feature cards, 「工作流」 first; icon left of the title on one row, centred; 3×2 grid on desktop.
+          const feats = await page.evaluate(() => [...document.querySelectorAll('#features .feature')].map(c => {
+            const i = c.querySelector('.f-icon').getBoundingClientRect(), h = c.querySelector('h3').getBoundingClientRect(), r = c.getBoundingClientRect();
+            return { title: c.querySelector('h3').textContent, left: Math.round(r.left), top: Math.round(r.top), iconLeftOfTitle: i.right <= h.left,
+              centred: Math.abs((i.top + i.bottom) / 2 - (h.top + h.bottom) / 2) <= 2, descLines: Math.round(c.querySelector('p').getBoundingClientRect().height / parseFloat(getComputedStyle(c.querySelector('p')).lineHeight)) };
+          }));
+          check(`${label}: six feature cards, 工作流 first, icon and title side by side, ${device === 'mobile' ? '1 column' : '3×2 grid'}`, () => {
+            assert.equal(feats.length, 6);
+            assert.equal(feats[0].title, '工作流');
+            for (const f of feats) assert.ok(f.iconLeftOfTitle && f.centred, JSON.stringify(f));
+            const cols = new Set(feats.map(f => f.left)).size, rows = new Set(feats.map(f => f.top)).size;
+            assert.deepEqual([cols, rows], device === 'mobile' ? [1, 6] : [3, 2]);
+            if (device === 'desktop') for (const f of feats) assert.ok(f.descLines <= 2, `${f.title}: ${f.descLines} lines`);
+          });
+          const ip = await page.evaluate(() => ({ steps: [...document.querySelectorAll('#iphone .steps li')].map(e => e.textContent), note: document.querySelector('#iphone .note')?.textContent,
+            host: [...document.querySelectorAll('#android .facts dt')].find(e => e.textContent === '主机')?.nextElementSibling.textContent }));
+          check(`${label}: iPhone browser-pairing steps + one fallback line; Android host line from minHost`, () => {
+            assert.equal(ip.steps.length, 5);
+            assert.ok(ip.steps[3].includes('「登录此浏览器」') && ip.steps[4].includes('「添加到主屏幕」'));
+            assert.equal(ip.note, '主机低于 0.3.0-dev.27：扫网址码并输入主机密钥');
+            assert.equal(ip.host, '需 0.3.0-dev.26 或更新');
+          });
+          // Secondary download facts live in native <details>「详细信息」: closed by default, opened from the keyboard.
+          const shaShown = () => page.evaluate(sha => [...document.querySelectorAll('code')].some(e => e.textContent === sha && e.checkVisibility()), mac.sha256);
+          const summaries = await page.evaluate(() => [...document.querySelectorAll('#dev details.more > summary')].map(e => e.textContent));
+          const shaBefore = await shaShown();
+          await page.focus('#mac details.more > summary');
+          await page.keyboard.press('Enter');
+          const shaAfter = await shaShown();
+          const open = await page.evaluate(() => document.querySelector('#mac details.more').open);
+          await page.keyboard.press('Space');
+          const closed = await page.evaluate(() => !document.querySelector('#mac details.more').open);
+          check(`${label}: Mac, Android 「详细信息」 details, closed by default; Enter opens (sha256 visible), Space closes`, () => {
+            assert.deepEqual(summaries, ['详细信息', '详细信息']);
+            assert.equal(shaBefore, false);
+            assert.ok(open && shaAfter, 'Enter on the summary opens it and shows the sha256');
+            assert.ok(closed, 'Space closes it again');
+          });
+          // SITE4: with every 「详细信息」 open, the steps and key/value lists fit the width, and the sha256 copy button copies it.
+          await page.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; });
+          const openOverflow = await page.evaluate(() => ({ page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            cells: [...document.querySelectorAll('.facts dd, .steps li')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.slice(0, 40)) }));
+          await page.click('button[data-copy="sha-android"]');
+          const shaCopied = await page.evaluate(() => navigator.clipboard.readText());
+          await page.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = false; });
+          check(`${label}: details open: no overflow in steps or key/value lists; sha256 copy button copies the APK sha256`, () => {
+            assert.ok(openOverflow.page <= 0, `page overflow ${openOverflow.page}px`);
+            assert.deepEqual(openOverflow.cells, []);
+            assert.equal(shaCopied, apk.sha256);
           });
           await page.click('button[data-copy="install-cmd"]');
           const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -136,6 +263,14 @@ try {
       }
       await context.close();
     }
+  }
+  {
+    const context = await browser.newContext({ viewport: { width: 820, height: 1000 } });
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    const lefts = await page.evaluate(() => [...document.querySelectorAll('#features .feature')].map(c => Math.round(c.getBoundingClientRect().left)));
+    check('tablet 820: feature cards in 2 columns (3 rows)', () => assert.equal(new Set(lefts).size, 2));
+    await context.close();
   }
 } finally {
   await browser.close();

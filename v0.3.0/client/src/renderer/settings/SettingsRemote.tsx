@@ -71,6 +71,19 @@ function viaTailnet(address?: string) {
   }
 }
 
+/**
+ * The address QR's pointer to pairing: the 手机 block below (SettingsDevices.tsx) scrolled into view, the focus on its
+ * 添加手机 when it offers one, else on the block itself (an old host, or a page that cannot pair, says why there).
+ */
+function pointToPairing() {
+  const block = document.getElementById('settings-devices');
+  if (!block) return;
+  block.scrollIntoView({ block: 'start' });
+  const add = [...block.querySelectorAll<HTMLButtonElement>('.pf-settings-section-head button')]
+    .find(button => button.textContent === '添加手机' && !button.disabled);
+  (add ?? block).focus({ preventScroll: true });
+}
+
 type Failure = { message: string; detail?: string };
 type Confirming = 'disable' | 'logout';
 
@@ -264,8 +277,12 @@ function RemoteCard({ remote, read }: { remote: HostRemote; read: HostRemoteRead
         </dl>
         {remote.address && <figure className="pf-settings-remote-figure">
           <QrCode className="pf-settings-remote-qr" value={remote.address} label="此主机地址的二维码" />
-          <figcaption>用手机扫码打开</figcaption>
+          <figcaption>在手机浏览器中打开<span>（不是配对码）</span></figcaption>
         </figure>}
+        {/* The owner scanned this QR with the Android app, which refused it (2026-12-03): the app pairs from 手机 → 添加手机. */}
+        <p className="pf-settings-muted pf-settings-remote-pointer" role="note" aria-label="配对安卓 App">
+          要在 Polyforge 安卓 App 里添加此主机，请用下方「手机」里的「<button type="button" className="pf-settings-remote-pointer-link"
+            onClick={pointToPairing}>添加手机</button>」。</p>
       </div>;
       break;
     }

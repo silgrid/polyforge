@@ -18,7 +18,7 @@
     "start": "electron .",
     "package:linux": "npm run build && electron-builder --linux deb --x64 --publish never",
     "package:mac": "node scripts/package-mac.mjs",
-    "test:unit": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
+    "test:unit": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 --test-force-exit test/*.test.ts",
     "test:browser": "playwright test",
     "test:e2e:workstation": "node test/workstation-e2e.mjs",
     "test:desktop": "node test/desktop-smoke.mjs",

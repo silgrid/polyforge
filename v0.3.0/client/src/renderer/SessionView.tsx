@@ -816,9 +816,11 @@ export function SessionView({ transport, session, connection, onSettled, compose
     title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
   const turns = messages.flatMap((message, index) => message.role === 'user' ? [{ message, index }] : []);
   const queueTotal = queue.steeringCount + queue.followUpCount;
-  const queued = [...queue.steering.map(text => ({ label: '立即引导', text })), ...queue.followUp.map(text => ({ label: '排队后续', text }))];
+  const queued = [...queue.steering.map(text => ({ label: '引导', text })), ...queue.followUp.map(text => ({ label: '后续消息', text }))];
   const sendShortcut = sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
   const sendKeys = sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
+  // Pi queues a follow-up (adapters/pi.ts deliver); Claude has no native follow-up (adapters/claude.ts deliver).
+  const followUpKeys = session.harness === 'pi' ? 'Alt+Enter' : undefined;
   const place = location ? `${location.project || '普通对话'} · ${location.workstation}` : session.cwd || harness;
   // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
   const unstarted = !loading && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !sending &&
@@ -826,13 +828,14 @@ export function SessionView({ transport, session, connection, onSettled, compose
   // While the chip moves this tab to another Harness, a send would start the session being left (and deleted).
   const switching = unstarted && Boolean(harnessChoice?.busy);
   const actions = <div className="session-send-group">
-    {!session.archived && <ContextMeter usage={usage} harness={session.harness} />}
     <div className="session-actions">
-      {!session.archived && status.running && !needsConfirmation && <>
-        <button type="button" className="session-turn session-steer" title={`立即引导（${sendShortcut}）`} aria-keyshortcuts={sendKeys}
-          disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>立即引导</button>
-        {session.harness === 'pi' && <button type="button" className="session-turn session-followup" title="排队后续（Alt+Enter）" aria-keyshortcuts="Alt+Enter"
-          disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队后续</button>}
+      {/* Only while a turn runs (owner 2026-12-03, pi-web ChatInput): Pi takes both, Claude a steer only (adapters/claude.ts). */}
+      {!session.archived && status.running && !status.awaiting && <>
+        <button type="button" className="session-turn session-steer" title={`在当前回复及其工具调用完成后送达（${sendShortcut}）`}
+          aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
+        <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
+          title={followUpKeys ? '在 Agent 完成后排队此消息（Alt+Enter）' : `${harness} 不支持后续消息；可用「引导」在当前回复后送达`}
+          disabled={!followUpKeys || !canDeliver || !hasDraft} onClick={() => void submit('followUp')}>后续消息</button>
       </>}
       {needsConfirmation && !session.archived
         ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
@@ -849,6 +852,29 @@ export function SessionView({ transport, session, connection, onSettled, compose
   </div>;
 
   const actionsLocked = !canFork || forkPhase === 'submitting';
+  const composerOpen = !unavailable && (!session.archived || status.running);
+  // The box holds only the textarea and 发送/停止 (with 引导 / 后续消息 while a turn runs); 添加附件, the pickers and the
+  // context use sit in the row under it, the place and the state above it.
+  const textarea = <textarea ref={input} aria-label="消息" rows={1} value={draft} onChange={event => {
+    const text = event.target.value;
+    updateComposer(current => ({ ...current, draft: text }));
+  }} onPaste={event => {
+    const files = pastedFiles(event.clipboardData);
+    if (!files.length) return;
+    if (!event.clipboardData.getData('text/plain')) event.preventDefault();
+    void addAttachments(files);
+  }} onKeyDown={event => {
+    // Never send while an input method is still composing text.
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    const modifier = event.ctrlKey || event.metaKey;
+    const followUp = event.altKey && !modifier;
+    if (followUp ? !status.running || session.harness !== 'pi' : event.altKey || modifier !== (sendKey === 'modifier')) return;
+    event.preventDefault();
+    if (event.repeat || sendUnknown === 'review') return;
+    void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
+  }} placeholder={status.running && !status.awaiting
+    ? session.harness === 'pi' ? '输入消息以引导或排队…' : '输入消息以引导…'
+    : `给 ${harness} 发消息…`} maxLength={messageLimit} />;
 
   // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
@@ -982,7 +1008,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
           onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} />
         {status.running && queueTotal > 0 && <div className="session-queue" role="status">
           <strong>等待投递 {queueTotal} 条</strong>
-          <p>{[queue.steeringCount ? `立即引导 · ${queue.steeringCount}` : '', queue.followUpCount ? `排队后续 · ${queue.followUpCount}` : ''].filter(Boolean).join('　')}</p>
+          <p>{[queue.steeringCount ? `引导 · ${queue.steeringCount}` : '', queue.followUpCount ? `后续消息 · ${queue.followUpCount}` : ''].filter(Boolean).join('　')}</p>
           {queued.length > 0 && <ol aria-label="等待投递的消息">{queued.map((item, index) =>
             <li key={index} title={item.text}>{item.label} · {item.text.split('\n')[0]}</li>)}</ol>}
         </div>}
@@ -1021,7 +1047,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
       </div>
       <SessionSummary id={summaryId} open={summaryOpen} messages={messages} history={history} cwd={session.cwd} location={location} />
-      {(!unavailable && (!session.archived || status.running)) && <form className="session-composer" data-running={status.running && !needsConfirmation || undefined}
+      {composerOpen && <form className="session-composer" data-running={status.running && !needsConfirmation || undefined}
         data-harness={session.harness}
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
@@ -1033,37 +1059,18 @@ export function SessionView({ transport, session, connection, onSettled, compose
             void stop();
           }
         }}>
-        {session.archived ? actions : <>
-          <textarea ref={input} aria-label="消息" rows={2} value={draft} onChange={event => {
-            const text = event.target.value;
-            updateComposer(current => ({ ...current, draft: text }));
-          }} onPaste={event => {
-            const files = pastedFiles(event.clipboardData);
-            if (!files.length) return;
-            if (!event.clipboardData.getData('text/plain')) event.preventDefault();
-            void addAttachments(files);
-          }} onKeyDown={event => {
-            // Never send while an input method is still composing text.
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-            const modifier = event.ctrlKey || event.metaKey;
-            const followUp = event.altKey && !modifier;
-            if (followUp ? !status.running || session.harness !== 'pi' : event.altKey || modifier !== (sendKey === 'modifier')) return;
-            event.preventDefault();
-            if (event.repeat || sendUnknown === 'review') return;
-            void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
-          }} placeholder={status.running && !status.awaiting
-            ? session.harness === 'pi' ? '输入消息以引导或排队…' : '输入消息以引导…'
-            : `给 ${harness} 发消息…`} maxLength={messageLimit} />
+        {session.archived ? <div className="session-composer-box"><div className="session-input-row">{actions}</div></div> : <>
           <SessionAttachments value={attachments} disabled={sending || attaching} busy={attaching}
             onAdd={files => void addAttachments(files)}
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
-            settings={<>
+            field={textarea} actions={actions} tools={<>
               <SessionModelControls options={sessionOptions} harness={harness} onManageConnections={onManageConnections}
                 harnessChoice={unstarted ? harnessChoice : undefined}
                 disabled={!canFork || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
               <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
                 blocked={!canFork || forkPhase === 'submitting'} />
-            </>} actions={actions}>
+              <ContextMeter usage={usage} harness={session.harness} />
+            </>}>
             {references.length > 0 && <ul className="session-references" aria-label="已附上的记忆">
               {references.map(item => <li key={item.id} title={item.truncated ? '正文超过 100,000 字符，只附上开头部分。' : undefined}>
                 <button type="button" aria-label={`移除记忆引用 ${item.title}`} title="移除记忆引用" disabled={sending}
@@ -1072,10 +1079,10 @@ export function SessionView({ transport, session, connection, onSettled, compose
               </li>)}
             </ul>}
           </SessionAttachments>
-          {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
-            {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
         </>}
       </form>}
+      {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
+        {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
     </div></div>
     {detail && <SessionRunningDetail key={detail.taskId} transport={transport} connectionKey={key} sessionId={id} task={detail}
       args={detail.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.find(run => run.key === detail.toolKey)

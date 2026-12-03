@@ -9,10 +9,15 @@ import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promi
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as playwrightElectron, expect } from '@playwright/test';
+import { expectBooted } from './boot-marker.mjs';
+import { smokeEvidence } from './smoke-evidence.mjs';
 import { credentialName, fakeAppleRuntime, kiriEndpoint, sessionCookie, writeRuntimeFixture } from './fixtures/kiri-runtime-fixture.mjs';
 
 const scratch = await mkdtemp(join(process.env.CLIENT_SESSION_SCRATCH ?? tmpdir(), 'kiri desktop '));
+// A failure leaves screenshots and logs in evidence/local-workstation-smoke/ (smoke-evidence.mjs, README「失败证据」).
+const evidence = smokeEvidence('local-workstation-smoke');
+const electron = evidence.electron(playwrightElectron);
 const resources = join(scratch, 'resources');
 const kiri = join(resources, 'kiri');
 const appPath = join(scratch, 'app');
@@ -292,6 +297,8 @@ try {
   await expect.poll(windows).toContain(`${origin}/app/`);
   let page = await pageWhere(url => url === `${origin}/app/`);
   await expect(page).toHaveURL(`${origin}/app/`);
+  // The built page (out/web) started: ready, never fatal (boot-marker.mjs, README「页面启动标记」).
+  await expectBooted(page);
   await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   await expect(passwordPrompts(launcher)).toHaveCount(0);
   assert.ok(serverRequests.some(([method, path, value]) => method === 'POST' && path === '/api/web-auth' && value === undefined));
@@ -328,7 +335,7 @@ try {
     const { readdir } = await import('node:fs/promises');
     const local = window => window.evaluate(() => Object.keys(window.polyforgeLocalWorkstation ?? {}).sort());
     assert.deepEqual(await local(page),
-      ['copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
+      ['checkAppUpdate', 'copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
         'revealExport', 'revealWorkspace', 'setResources', 'update']);
     assert.deepEqual(await local(launcher), []);
     const macHome = join(scratch, 'mac home');
@@ -865,6 +872,9 @@ try {
     process.kill(theirs, 'SIGTERM');
   }
   console.log('PASS: bundled initialization and retry, explicit connection settings, signed runtime installation, headless Kiri start and resume, Docker context safety, automatic loopback login, Kiri limits and engine restart, and cleanup');
+} catch (error) {
+  await evidence.fail(error);
+  throw error;
 } finally {
   await app?.close();
   for (const pid of daemonPids) {

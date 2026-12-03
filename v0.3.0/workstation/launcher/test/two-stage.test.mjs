@@ -1,10 +1,10 @@
 // carries: v0.3.0/workstation/launcher/*.mjs with v0.3.0/workstation/boot/bootloader.mjs
 // Two-stage integration (M-design §7.2): the real stage 0 (boot/bootloader.mjs as bundle.mjs, the supervisor lock held
 // as boot-station.sh holds it, PF_BOOT_TEST_SCALE=0.2) with the real stage 1 (this launcher inside every signed
-// release), the fake pf / station, and a signed channel, in a private network and mount namespace. Covers first boot
-// from the seed, an upgrade committed through stage 0, a candidate that cannot load, a candidate that fails health
-// with the hub restored by the old release, a power loss mid-trial, online and offline revert, the seed adopted over a
-// dev.22–25 volume (foster), and (as root) run-pf becoming PF_STATION_USER — ported from the dev.25 runtime.test.mjs.
+// release), the fake pf / station, and a signed channel, in a private network and mount namespace. Covers the seedless
+// first boot (the channel's Bundle downloaded by stage 0, boot/CONTRACT.md 附录 B2), an upgrade committed through stage 0, a candidate that cannot load, a candidate that fails health
+// with the hub restored by the old release, a power loss mid-trial, online and offline revert, the channel's Bundle
+// taken over a dev.22–25 volume as the candidate that fosters it (附录 B3), and (as root) run-pf becoming PF_STATION_USER — ported from the dev.25 runtime.test.mjs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +19,7 @@ const owner = { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice',
 const real = { stage0File: bootloader };
 const noTransition = run => assert.rejects(stat(join(run.state, 'components/transition.json')), { code: 'ENOENT' });
 
-test('first boot installs the signed seed and an upgrade commits through the real stage 0', { skip: skipHub }, async t => {
+test('first boot downloads the signed channel Bundle and an upgrade commits through the real stage 0', { skip: skipHub }, async t => {
   const run = await hubRun(t, { ...real, env: owner, plan: [
     { do: 'start' }, { do: 'probe' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' },
     { do: 'cli', args: ['aihub', 'status'] }, { do: 'cli', args: ['check'] }, { do: 'stop' },
@@ -30,7 +30,7 @@ test('first boot installs the signed seed and an upgrade commits through the rea
   assert.deepEqual([run.selection.current.version, run.selection.previous.version, run.selection.pending], ['0.3.0-dev.3', '0.3.0-dev.2', null]);
   assert.deepEqual([checked.stdout.current, checked.stdout.upgradable, checked.stdout.blocked], ['0.3.0-dev.3', false, null]);
   assert.deepEqual(commands(run).slice(5), ['snapshot@v0.2.4', 'check@v0.2.5', 'migrate@v0.2.5', 'serve@v0.2.5']);
-  assert.match(run.diagnostics, /bootloader seed-install[\s\S]*bootloader switch [\s\S]*bootloader trial-commit[\s\S]*launcher switch-committed/);
+  assert.match(run.diagnostics, /bootloader release-install[\s\S]*bootloader switch [\s\S]*bootloader trial-commit[\s\S]*launcher switch-committed/);
   assert.deepEqual([run.bootState.lastOutcome.outcome, run.bootState.state], ['upgraded', 'stopped']);
   // The installed candidate carries the channel envelope as .release.json (stage 0 verified it before the trial).
   const installed = JSON.parse(await readFile(join(run.state, 'components/releases', run.selection.current.id, '.release.json'), 'utf8'));
@@ -104,7 +104,7 @@ test('online and offline revert through the real stage 0 bring back the previous
   await noTransition(run);
 });
 
-test('first M boot on a dev.22–25 volume: the seed\'s stage 1 fosters the legacy release, takes the seed and commits', { skip: skipHub }, async t => {
+test('first boot of the seedless stage 0 on a dev.22–25 volume: the downloaded candidate\'s stage 1 fosters the legacy release, takes it and commits', { skip: skipHub }, async t => {
   const seedPf = fixturePf('v0.3.0-dev.26');
   const run = await hubRun(t, { ...real, volume: { version: '0.3.0-dev.25', files: fixtureTree('old', fixturePf('v0.2.4')) },
     seed: { version: '0.3.0-dev.26', files: await releaseTree('new', seedPf) }, plan: [

@@ -4,10 +4,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, write
 import { join } from 'node:path';
 import { HttpError, record } from './http.ts';
 import { pfEnv } from './pf-run.ts';
-import {
-  bundleBootstrap, bundleSupervised, bundleVersionPattern as versionPattern, homePage, hostKind, hostRoute, imageChannelFile,
-  linuxUpgradeCommand, macInstallCommand, readImageChannel, stationLauncher,
-} from './supervisor.ts';
+import { bundleBootstrap, bundleSupervised, bundleVersionPattern as versionPattern, hostRoute } from './supervisor.ts';
 import { processStat } from './tool-install.ts';
 
 // The page's update of its own host, for a host the app reaches over HTTP(S) only (a remote Linux host, a browser):
@@ -21,11 +18,7 @@ import { processStat } from './tool-install.ts';
 // reads the outcome there. One update runs at a time; with terminals running the page asks first, as the Mac's local
 // update does, and closes them by sending `closeTerminals: true`.
 //
-// GET also says when the host still takes its updates from the old channel (`channel.legacy`): an image of dev.22–25,
-// whose channel.json names the old server, running this Bundle under its old launcher (no PF_STATION_LAUNCHER,
-// boot/CONTRACT.md §I6.1). That launcher keeps updating from the old server's dev2 copy, which freezes after M; only a
-// new Mac app or the new Linux installer's --upgrade moves the host to the new channel, so the page shows the banner
-// with the way there (plan-v2 §3.4, M-design §5).
+// This is the Bundle layer of the page's two-layer update (owner 2026-12-03); the image layer is host-image.ts.
 
 export const hostUpdateRoute = '/api/host/update';
 /** The bootstrap's reasons are fixed codes (launcher/common.mjs Failure); anything else is not passed on. */
@@ -48,21 +41,8 @@ export type HostUpdateStatus =
       /** `switching` once the update holds the maintenance lease or this station started after it (the restart). */
       step: 'downloading' | 'switching'; log: string[] }
   | { phase: 'done'; id: string; version: string; startedAt: number; result: HostUpdateResult; log: string[] };
-/** GET /api/host/update: the update's status, with `channel.legacy` on a host still on the old channel (transition code). */
-export type HostUpdateView = HostUpdateStatus & { channel?: { legacy: LegacyChannel } };
 
 type Run = { id: string; version: string; pid: number; start?: string; startedAt: number };
-
-/**
- * Transition code (plan-v2 §3.4 / plan v1 §8): the old channel's server, which dev.22–25 images name in their
- * channel.json. Delete legacyOrigin, LegacyChannel, legacyChannel, the `channel` field (with its test in
- * test/host-update.test.ts and its README sentence) when the old server retires, its three conditions all met: every
- * host on the owner's install list shows the new channel; 14 days without a /bundle/dev2/…/manifest.json request
- * there; three full releases after M.
- */
-const legacyOrigin = 'http://34.84.200.247:30081';
-/** What the banner needs: the old origin, the home page, and the command that moves this host to the new channel. */
-export type LegacyChannel = { origin: string; home: string; platform: 'mac' | 'linux'; command: string; dataDir: string | null };
 
 /** The terminals an update closes (workspace-shell.ts). */
 type Terminals = { readonly running: number; closeAll(): Promise<number> };
@@ -75,7 +55,7 @@ function readRecord(path: string, limit: number): Record<string, unknown> | unde
 }
 
 export function createHostUpdate({ state, terminals, maintaining, bootstrap = bundleBootstrap,
-  stationStartedAt = performance.timeOrigin, channelFile = imageChannelFile, env = process.env, host = {} }: {
+  stationStartedAt = performance.timeOrigin }: {
   /** The station's state directory (PF_STATION_STATE), the bootstrap's too: <state>/components holds its control socket. */
   state: string;
   terminals: Terminals;
@@ -85,12 +65,6 @@ export function createHostUpdate({ state, terminals, maintaining, bootstrap = bu
   bootstrap?: string;
   /** When this station started (epoch ms): one that started after the update began is the restarted one. */
   stationStartedAt?: number;
-  /** The image's channel.json; tests point it at a fixture. */
-  channelFile?: string;
-  /** Where PF_STATION_LAUNCHER comes from; tests pass their own. */
-  env?: NodeJS.ProcessEnv;
-  /** PF_STATION_STATE_HOST and PF_STATION_WORKSPACE_HOST (config.ts): whether this is a Linux host, and its data directory. */
-  host?: { stateHost?: string | null; workspaceHost?: string | null };
 }) {
   const directory = join(state, 'host-update');
   const runFile = join(directory, 'run.json');
@@ -134,21 +108,6 @@ export function createHostUpdate({ state, terminals, maintaining, bootstrap = bu
     // No outcome: the command was killed, or the bootstrap refused before it had one (its last line is the code).
     const code = lines.slice(1).at(-1);
     return { status: 'unknown', version: null, reason: code && reasonPattern.test(code) ? code : 'runner-lost' };
-  }
-
-  /** Transition code, see legacyOrigin: the old channel, when this host still takes its updates from it. */
-  function legacyChannel(): LegacyChannel | undefined {
-    if (stationLauncher(env)) return;
-    const channel = readImageChannel(channelFile);
-    if (channel?.format !== 'legacy' || channel.origin !== legacyOrigin) return;
-    const { platform, dataDir } = hostKind(host);
-    return { origin: channel.origin, home: homePage, platform,
-      command: platform === 'mac' ? macInstallCommand : linuxUpgradeCommand(dataDir), dataDir };
-  }
-
-  function view(): HostUpdateView {
-    const legacy = legacyChannel();
-    return { ...status(), ...(legacy && { channel: { legacy } }) };
   }
 
   function status(): HostUpdateStatus {
@@ -197,7 +156,7 @@ export function createHostUpdate({ state, terminals, maintaining, bootstrap = bu
   }
 
   /** GET and POST `{version, closeTerminals?}` of /api/host/update. POST is a write (station.ts admits it). */
-  const handle = hostRoute(hostUpdateRoute, 'host update', 256, { get: view, async post(input, verify) {
+  const handle = hostRoute(hostUpdateRoute, 'host update', 256, { get: status, async post(input, verify) {
     const { version, closeTerminals } = input;
     if (Object.keys(input).some(key => key !== 'version' && key !== 'closeTerminals') || typeof version !== 'string' ||
         !versionPattern.test(version) || (closeTerminals !== undefined && typeof closeTerminals !== 'boolean')) {
@@ -219,5 +178,5 @@ export function createHostUpdate({ state, terminals, maintaining, bootstrap = bu
     return [202, status()];
   } });
 
-  return { handle, status: view };
+  return { handle, status };
 }

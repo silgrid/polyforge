@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
@@ -9,15 +10,26 @@ const phone = (width: number) => ({
   name: `phone-${width}`, testMatch: phoneSpecs,
   use: { viewport: { width, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: phoneAgent },
 });
+// A failed test keeps its evidence in its output directory (README「失败证据」; --output picks the root, test-results/ by
+// default): trace.zip, test-failed-*.png, video.webm, error-context.md, and from the reporter console.log (the browser's
+// console and page errors) and fixture-server.log (this run's requests while it ran); failure-index.json lists them all.
+// Playwright keeps none of it for a passing test. The env variable also reaches the reporter when --reporter replaces the
+// list here (--reporter=line,./test/failure-evidence-reporter.mjs).
+const fixtureLog = resolve(`.cache/browser-fixture-${port}.log`);
+process.env.CLIENT_FIXTURE_LOG = fixtureLog;
 export default defineConfig({
   testDir: './test',
   testMatch: '**/*.spec.ts',
   workers: 1,
-  use: { baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', viewport: { width: 1100, height: 740 } },
+  reporter: [[process.env.CI ? 'dot' : 'list'], ['./test/failure-evidence-reporter.mjs']],
+  use: {
+    baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', viewport: { width: 1100, height: 740 },
+    trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'retain-on-failure',
+  },
   projects: [{ name: 'desktop', testIgnore: phoneSpecs }, phone(360), phone(390), phone(412)],
   webServer: {
     command: 'node test/serve-fixture.mjs',
-    env: { CLIENT_FIXTURE_PORT: String(port), CLIENT_FIXTURE_ASSETS: `.cache/browser-fixture-${port}` },
+    env: { CLIENT_FIXTURE_PORT: String(port), CLIENT_FIXTURE_ASSETS: `.cache/browser-fixture-${port}`, CLIENT_FIXTURE_LOG: fixtureLog },
     url: `http://127.0.0.1:${port}`,
   },
 });

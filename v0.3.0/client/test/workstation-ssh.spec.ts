@@ -596,7 +596,7 @@ test('hosts already on the server: their address, version and directories, 直�
   const item = (origin: string) => list.getByRole('listitem', { name: origin });
   // The address heads each row, once; the directories are the server's (宿主机) directories.
   await expect(item('https://old.example.com:8443').getByText('https://old.example.com:8443')).toHaveCount(1);
-  await expect(item('https://old.example.com:8443').getByRole('term')).toHaveText(['主机版本', '数据目录（宿主机目录）', '工作空间目录（宿主机目录）']);
+  await expect(item('https://old.example.com:8443').getByRole('term')).toHaveText(['镜像版本', '数据目录（宿主机目录）', '工作空间目录（宿主机目录）']);
   await expect(item('https://old.example.com:8443').getByRole('definition')).toHaveText([
     'v0.3.0-dev.17（较旧）', '/srv/c-old/data', '/srv/c-old/workspace']);
   await expect(item('https://office.example.com:8443').getByText('已添加')).toBeVisible();

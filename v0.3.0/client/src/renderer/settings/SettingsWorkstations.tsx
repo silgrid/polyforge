@@ -20,6 +20,7 @@ import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { installationLabels } from '../useHarnessSetup.ts';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, useInlineGroup } from './inline.tsx';
 import { harnesses, installationState } from './SettingsModels.tsx';
+import { HostImageStatus, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
 import type { SettingsViewProps } from './types.ts';
 import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
@@ -43,7 +44,17 @@ export function SettingsWorkstations({ props }: { props: SettingsViewProps }) {
   const currentCard = useRef<HTMLElement>(null);
   const currentEdit = useRef<HTMLDivElement>(null);
   const action = useSettingsAction();
-  const { workstation, focusHost } = props;
+  const { workstation, focusHost, focusSection } = props;
+  const local = Boolean(hosts?.current?.local ?? workstation?.local ?? workstation?.address === LOCAL_ORIGIN);
+  const image = useHostImage(Boolean(workstation?.connected), local);
+  const imageButton = useRef<HTMLButtonElement>(null);
+  // 「需要先更新镜像」 on the rail's version popover opens this page at the image row.
+  useEffect(() => {
+    if (focusSection !== 'image') return;
+    const button = imageButton.current;
+    button?.closest('dd')?.scrollIntoView({ block: 'center' });
+    button?.focus({ preventScroll: true });
+  }, [focusSection, Boolean(workstation?.connected)]); // eslint-disable-line react-hooks/exhaustive-deps
   // Entering the page checks every remote host once.
   const refresh = hosts?.refresh;
   useEffect(() => { refresh?.(); }, [Boolean(refresh)]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -56,6 +67,7 @@ export function SettingsWorkstations({ props }: { props: SettingsViewProps }) {
 
   const detail = hosts?.rows?.find(row => row.id === selected && !row.current);
   const shown = hosts?.current;
+  const imageJob = useImageJob(shown);
   const editable = shown && !shown.local ? shown : undefined;
   useEffect(() => {
     if (editable && askKey === editable.id) focusKey(currentEdit.current);
@@ -80,10 +92,19 @@ export function SettingsWorkstations({ props }: { props: SettingsViewProps }) {
           <dt>{copy.address}</dt><dd><code>{workstation.address}</code></dd>
         </>}
         <dt>{copy.connection}</dt><dd>{workstation.connected ? copy.connected : copy.disconnected}</dd>
-        <dt>{copy.version}</dt><dd className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code>
+        {/* Two layers (owner 2026-12-03): the image here, with its own 「检查更新」; the Bundle is the rail's version. */}
+        <dt>{copy.version}</dt><dd className="pf-settings-version" id="pf-settings-host-image">
+          {workstation.connected ? <HostImageValue state={image} buttonRef={imageButton} /> : <code>{WORKSTATION_COPY.image.unknown}</code>}</dd>
+        {/* The Bundle row keeps the rail's popover (the same Bundle check and update), so both layers sit side by side. */}
+        <dt>{copy.bundleVersion}</dt><dd className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code>
           {workstation.connected && <SettingsVersionPopover bundleVersion={props.bundleVersion} bundlePreviousVersion={props.bundlePreviousVersion}
-            loading={Boolean(props.settingsLoading)} onCheck={props.checkComponents} />}</dd>
+            loading={Boolean(props.settingsLoading)} onCheck={props.checkComponents} onOpenImage={() => {
+              imageButton.current?.closest('dd')?.scrollIntoView({ block: 'center' });
+              imageButton.current?.focus({ preventScroll: true });
+            }} />}</dd>
       </dl> : <Empty>{copy.notConnected}</Empty>}
+      {/* The image upgrade job stays visible while the host restarts (disconnected) and after it. */}
+      {(workstation?.connected || imageJob.job) && <HostImageStatus state={image} row={shown} job={imageJob} />}
       {shown?.install && hosts && <InstallParameters row={shown} hosts={hosts} />}
       {shown && !shown.local && <RemoteResourcesRow row={shown} />}
       {editable && hosts?.removeCurrent && <RemoveCurrent row={editable} remove={hosts.removeCurrent} />}

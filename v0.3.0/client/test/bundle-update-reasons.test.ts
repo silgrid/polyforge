@@ -58,7 +58,7 @@ const remoteRoute = ['not-supervised', 'launcher-outdated', 'key-expired', 'logg
   'supervisor-unavailable', 'supervisor-timeout', 'supervisor-response-invalid'];
 // Codes only the dev.22–25 runtime (bundle/runtime.mjs) answers: this Mac app still updates such a host (its local
 // host on an older image) and a page may meet them there, so their sentences stay; delete with the old server's
-// retirement (workstation/service/host-update.ts legacyOrigin).
+// retirement (workstation/service/host-image.ts migrationChannel).
 const legacyOnly = ['archive-size-mismatch', 'archive-digest-mismatch', 'upgrade-operation-failed', 'aihub-schema-newer',
   'aihub-schema-pending', 'selection-repair-required', 'selection-repair-failed', 'seed-selection-repair-required',
   'seed-version-invalid', 'seed-stage-failed'];

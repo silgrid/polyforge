@@ -161,6 +161,11 @@ test('four watched panes and two terminals in two windows hold one event stream 
 
   // A second window of the same browser (an idle, read-only session): its own stream, carrying only its own terminal.
   const second = await context.newPage();
+  // The host keeps one layout for every window (client-state): once the first window's panes are saved (300 ms after
+  // a change, or when it is hidden), a new window opens them too. This one starts from an empty layout, as a window
+  // opened before that save would: whether the save landed first is timing, not what this test is about.
+  await second.route(url => url.pathname === '/api/client-state', route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { state: {} } }) : route.continue());
   const secondQuiet = pending(second);
   // The browser login resumes in a new window.
   await second.goto('/');

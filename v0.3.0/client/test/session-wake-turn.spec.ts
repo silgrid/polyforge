@@ -294,13 +294,14 @@ test('Claude: a turn Claude starts by itself after background work continues the
     'say:后台任务已经启动', 'notice:Background task', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'working']);
   await expect(heads(page)).toHaveCount(2);
   // A steer into a turn Claude started by itself is refused in one line, not 「结果未知」, and the draft stays; Claude
-  // offers no 排队后续 (Pi's alone).
+  // takes no 后续消息 (Pi's alone): the button is there, disabled, and says why.
   const composer = page.getByLabel('消息', { exact: true });
   await composer.fill('顺便看下日志');
-  await page.getByRole('button', { name: '立即引导', exact: true }).click();
+  await page.getByRole('button', { name: '引导', exact: true }).click();
   await expect(page.locator('.session-notices [role="alert"]')).toHaveText('这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。');
   await expect(composer).toHaveValue('顺便看下日志');
-  await expect(page.getByRole('button', { name: '排队后续', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toHaveAttribute('title', /^Claude Code 不支持后续消息/);
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const done = opus(doneText, 36);
   rows = [...rows, ['c6', look], ['c7', call(12, 'Read', { file_path: '/tmp/b7x2k9.output' })], ['c8', done]];

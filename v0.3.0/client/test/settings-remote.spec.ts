@@ -370,3 +370,49 @@ test('the host\'s refusals: a name it will not take shows under the field; nothi
   await expect(refusal).toContainText('tailscale logout: 502 Bad Gateway');
   await expect(main(page).getByText('已连接', { exact: true })).toBeVisible();
 });
+
+test('the address QR says it opens in the phone\'s browser and is no pairing code; its pointer leads to 手机 → 添加手机', async ({ page }, testInfo) => {
+  // The owner scanned the address QR with the Android app, which refused it (2026-12-03): the caption now says what it is
+  // and the line under it leads to the pairing code, which 「手机」 shows only after 添加手机.
+  let devices: 'pairable' | 'old' = 'pairable';
+  await page.route(url => url.pathname === '/api/devices', route => devices === 'old'
+    ? route.fulfill({ status: 404, json: { error: 'Not found.' } })
+    : route.fulfill({ json: { devices: [], max: 32, canPair: true } }));
+  await open(page, { view: connected });
+  const figure = main(page).getByRole('figure');
+  await expectQr(figure.getByRole('img', { name: '此主机地址的二维码' }), address);
+  await expect(figure.locator('figcaption')).toHaveText('在手机浏览器中打开（不是配对码）');
+  await expect(card(page).getByText('用手机扫码打开', { exact: true })).toHaveCount(0);
+  const pointer = main(page).getByRole('note', { name: '配对安卓 App' });
+  await expect(pointer).toHaveText('要在 Polyforge 安卓 App 里添加此主机，请用下方「手机」里的「添加手机」。');
+  await expectFits(page, 'address-qr-pointer');
+  await shoot(page, testInfo, 'address-qr-pointer');
+
+  // A short window: the 手机 block starts below the fold, and the pointer brings its 添加手机 into view with the focus.
+  await page.setViewportSize({ width: 1280, height: 560 });
+  const phones = settings(page).getByRole('region', { name: '手机', exact: true });
+  const add = phones.getByRole('button', { name: '添加手机', exact: true });
+  await expect(add).toBeVisible();
+  await expect(add).not.toBeInViewport();
+  await pointer.getByRole('button', { name: '添加手机', exact: true }).click();
+  await expect(add).toBeInViewport();
+  await expect(add).toBeFocused();
+  // Only leads there: no pairing code is asked for until 添加手机 itself is pressed.
+  await expect(phones.getByRole('group', { name: '配对二维码' })).toHaveCount(0);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await settings(page).screenshot({ path: testInfo.outputPath(`remote-address-qr-pointed-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  // A host too old for phones has no 添加手机: the pointer leads to the block itself, which says why.
+  devices = 'old';
+  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
+  await expect(phones.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
+  await expect(phones).not.toBeInViewport({ ratio: 1 });
+  await main(page).getByRole('note', { name: '配对安卓 App' }).getByRole('button', { name: '添加手机', exact: true }).click();
+  await expect(phones).toBeFocused();
+  await expect(phones.getByRole('heading', { name: '手机', exact: true })).toBeInViewport();
+  await page.setViewportSize({ width: 1280, height: 900 });
+});

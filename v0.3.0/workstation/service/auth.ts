@@ -5,6 +5,8 @@ import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
 const cookieName = 'pi_web_session';
 const lifetime = 12 * 60 * 60 * 1000;
+/** The longest session a device may hold: a phone browser's (devices.ts webLifetime). */
+export const maxDeviceLifetime = 30 * 24 * 60 * 60 * 1000;
 const windowMs = 60_000;
 const maxSessions = 128;
 const fileName = 'auth-sessions.json';
@@ -47,7 +49,7 @@ function load(path: string, password: string, now: number): Stored | undefined {
     for (const row of doc.sessions as unknown[]) {
       const { token, expiresAt, device } = (row ?? {}) as Record<string, unknown>;
       if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) && typeof expiresAt === 'number' &&
-          expiresAt > now && expiresAt <= now + lifetime && sessions.size < maxSessions &&
+          expiresAt > now && expiresAt <= now + (device === undefined ? lifetime : maxDeviceLifetime) && sessions.size < maxSessions &&
           (device === undefined || (typeof device === 'string' && deviceId.test(device)))) {
         sessions.set(token, { expiresAt, ...(device !== undefined && { device: device as string }) });
       }
@@ -146,9 +148,11 @@ export class Auth {
 
   /**
    * A new 12 h session and its cookie: the host key's, or `device`'s (devices.ts), whose earlier sessions end, so one
-   * device holds one session. The request's own previous session ends too. Answers when it expires.
+   * device holds one session; a device's may last `age` (up to maxDeviceLifetime: a phone browser's). The request's own
+   * previous session ends too. Answers when it expires.
    */
-  issue(req: IncomingMessage, res: ServerResponse, origin: URL, device?: string): number {
+  issue(req: IncomingMessage, res: ServerResponse, origin: URL, device?: string, age = lifetime): number {
+    if (device === undefined ? age !== lifetime : age <= 0 || age > maxDeviceLifetime) throw new RangeError('Invalid session lifetime.');
     const now = Date.now();
     for (const [token, session] of this.sessions) {
       if (session.expiresAt <= now || (device !== undefined && session.device === device)) this.sessions.delete(token);
@@ -157,11 +161,26 @@ export class Auth {
     if (previous) this.sessions.delete(tokenKey(previous));
     while (this.sessions.size >= maxSessions) this.sessions.delete(this.sessions.keys().next().value!);
     const token = randomBytes(32).toString('base64url');
-    const expiresAt = now + lifetime;
+    const expiresAt = now + age;
     this.sessions.set(tokenKey(token), { expiresAt, ...(device !== undefined && { device }) });
     this.save();
-    res.setHeader('set-cookie', this.cookie(token, lifetime / 1000, origin));
+    res.setHeader('set-cookie', this.cookie(token, Math.floor(age / 1000), origin));
     return expiresAt;
+  }
+
+  /**
+   * A device session that slides (a phone browser's, devices.ts refresh): when less than `age` minus a day is left it
+   * runs `age` from now again, under the same cookie value. Answers whether it was renewed.
+   */
+  extend(token: string, res: ServerResponse, origin: URL, age: number): boolean {
+    const session = this.active(token) ? this.sessions.get(tokenKey(token)) : undefined;
+    if (!session?.device || age <= 0 || age > maxDeviceLifetime) return false;
+    const now = Date.now();
+    if (session.expiresAt - now > age - 24 * 60 * 60 * 1000) return false;
+    session.expiresAt = now + age;
+    this.save();
+    res.setHeader('set-cookie', this.cookie(token, Math.floor(age / 1000), origin));
+    return true;
   }
 
   /** Ends every session of the devices `keep` refuses (a removed device; one a lost devices.json no longer names). */

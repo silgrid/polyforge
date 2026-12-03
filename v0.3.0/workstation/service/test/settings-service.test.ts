@@ -495,7 +495,7 @@ test('names a managed connection\'s Pi models by the connection, never by its in
   assert.equal((await project(new Map())).option, 'Team Chat · 第三方网关');
 });
 
-test('the update check passes on stage 1\'s base-required refusal (blocked, requiredBase) with the way to a new image', async context => {
+test('the update check passes on stage 1\'s base-required refusal (blocked, requiredBase), pointing at the image layer', async context => {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-check-'));
   context.after(() => rm(root, { recursive: true, force: true }));
   const state = join(root, 'state');
@@ -512,8 +512,7 @@ appendFileSync(state + '/argv.jsonl', JSON.stringify(process.argv.slice(2)) + '\
 process.stdout.write(readFileSync(state + '/check.json'));
 `);
   const answer = (value: unknown) => writeFile(join(state, 'check.json'), `${JSON.stringify(value)}\n`);
-  const check = (host: { stateHost?: string | null; workspaceHost?: string | null } = {}) =>
-    createSettingsService({ bin, cwd: root, selectPi: () => undefined, state, bootstrap, host }).checkComponents(() => {});
+  const check = () => createSettingsService({ bin, cwd: root, selectPi: () => undefined, state, bootstrap }).checkComponents(() => {});
   const base = { current: '0.3.0-dev.26', previous: null, kind: 'bundle' };
 
   // An old launcher's answer, and stage 1's when the newest release fits this image: as before.
@@ -523,16 +522,12 @@ process.stdout.write(readFileSync(state + '/check.json'));
   // Stage 1's answer always names blocked (null here), the release's base level and this image's.
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, baseLevel: 1 });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.27', upgradable: true });
-  // The newest release needs a newer base image (I4): not upgradable here; the Mac gets the new app, Linux the installer.
+  // The newest release needs a newer base image (I4): not upgradable here; the sentence sends the page to the image
+  // layer (Settings → 常规 → 主机 →「镜像版本」, host-image.ts), on the Mac and on Linux alike.
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
     baseLevel: 1 });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: '0.3.0-dev.40 需要更新的主机镜像，不能在应用内更新。请安装新版 Polyforge 应用（https://polyforge.silgrid.ai），' +
-      '或在 Mac 的「终端」运行：curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh' });
-  assert.deepEqual(await check({ stateHost: '/srv/pf/data/station', workspaceHost: '/srv/pf/work' }), { ...base, latest: '0.3.0-dev.40',
-    upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: '0.3.0-dev.40 需要更新的主机镜像，不能在应用内更新。请从 https://polyforge.silgrid.ai 下载新的主机安装包，' +
-      '解压后在服务器上运行：./install-workstation.sh --upgrade --data-dir /srv/pf/data --key-stdin' });
+    blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。' });
   // A later stage 1's other refusal: its code, in a general sentence.
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full' });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full',

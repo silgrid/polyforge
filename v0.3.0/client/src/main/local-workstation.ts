@@ -22,7 +22,9 @@ import type { UpdateResult } from './local-update.ts';
 const execute = promisify(execFile);
 // start.mjs with the app's host image: its trusted manifest and its `docker image save` archive (kiri/export-base.mjs).
 const kiriFiles = ['start.mjs', 'base/base.json', 'base/base.tar.zst'];
-const startFailure = '无法启动本机，请检查本地运行环境后重试。';
+// The seedless host image downloads the channel's Bundle on its first start (boot/CONTRACT.md 附录 B2): an offline first
+// start fails here, so the message says so (start.mjs's own reason never reaches the UI).
+const startFailure = '无法启动本机，请检查本地运行环境后重试。首次启动需要联网：主机要从分发频道下载最新的 Bundle。';
 const stopFailure = '无法停止本机，请检查本地运行环境。';
 const restartBusy = '本机正在启动、更新、导出或停止，请稍后再重启。';
 const restartFailure = '无法重启本机，请检查本地运行环境后重试。';

@@ -21,6 +21,7 @@ export function LoginRenewal({ renewal }: { renewal: Renewal }) {
           {prompt.busy ? '登录中…' : '登录'}</Button>
       </>}>
       <p className="desktop-dialog-message">主机登录已过期（会话到期，或主机密钥已更换）。输入主机密钥后，刚才的操作会继续。</p>
+      <p className="desktop-dialog-message">{renewalText.pairAgain}</p>
       <Field label="主机密钥"><input name="password" type="password" autoComplete="current-password" required data-autofocus=""
         value={key} readOnly={prompt.busy} onChange={event => setKey(event.target.value)} /></Field>
       {prompt.error && <p className="desktop-form-error" role="alert">{prompt.error}</p>}

@@ -84,20 +84,6 @@ export function hostKind({ stateHost, workspaceHost }: { stateHost?: string | nu
   return { platform: 'linux', dataDir: state && basename(state) === 'station' && dirname(state) !== state ? dirname(state) : null };
 }
 
-/** The project's home page, where the Mac app and the Linux installer are published (plan-v2 §3.1). */
-export const homePage = 'https://polyforge.silgrid.ai';
-/** The Mac app's one-line install (the home page's command, V/site/build.mjs installCmd). */
-export const macInstallCommand = `curl -fsSL ${homePage}/install-mac.sh | sh`;
-/**
- * The Linux upgrade, run in the unpacked installer of the home page (install-workstation.sh --upgrade); without a known
- * data directory it names the placeholder for the owner to fill in.
- */
-export function linuxUpgradeCommand(dataDir: string | null): string {
-  const shown = dataDir === null ? '<安装时的数据目录>' : /^\/[A-Za-z0-9._/+-]*$/.test(dataDir) ? dataDir
-    : `'${dataDir.replaceAll("'", `'\\''`)}'`;
-  return `./install-workstation.sh --upgrade --data-dir ${shown} --key-stdin`;
-}
-
 /** One line of JSON to the supervisor's control socket and its one answer: `{value}` or `{error, …}`. */
 export function askSupervisor(socket: string, input: Data, timeoutMs: number): Promise<Data> {
   return new Promise((resolve, reject) => {

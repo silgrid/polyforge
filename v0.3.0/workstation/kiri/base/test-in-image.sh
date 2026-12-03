@@ -5,27 +5,30 @@
 #   workstation/kiri/base/test-in-image.sh IMAGE [--base] [--host [--key-id ID]] [--full]
 # --base: the image is B; run selfcheck.sh in it (as node and as root) with the versions from its labels, then the
 #   enter-station.sh identity switch and mise's directories.
-# --host: the image is an M host image (M-design §6 IMG gates, boot/CONTRACT.md §I1.1):
-#   - labels: B's ai.silgrid.polyforge.base=1, …base.level/node/mise (kiri/export-base.mjs and kiri/start.mjs's
-#     image collection select images by them);
-#   - base.json: CONTRACT §I1.1's five keys, agreeing with the labels and the image's platform;
+# --host: the image is a seedless host image (stage 0 version 2, boot/CONTRACT.md §I1.1 and 附录 B):
+#   - labels: B's ai.silgrid.polyforge.base=1, …base.level/node/mise and the upper image's ai.silgrid.polyforge.stage0=2
+#     (kiri/export-base.mjs, kiri/start.mjs's image collection and the Linux installer read them);
+#   - base.json: the six keys (CONTRACT §I1.1's five + stage0 2), agreeing with the labels and the image's platform;
 #   - channel.json: the new format, keyId = ID (default dev-1a312310322d2bf5, the dev channel; a test image signed with
 #     a throwaway key passes its own); no PF_BOOT_* in the image's environment;
-#   - exactly one pf: the seed's bin/pf (no other regular file named pf, none with the same bytes);
-#   - `bundle.mjs self-check` as node: exit 0, status ok, seed version = base.json's version;
+#   - no seed: no regular file named pf anywhere, no bootstrap/seed; the image's `pf` is the link to boot-station.sh;
+#   - `bundle.mjs self-check` as node: exit 0, status ok, abi 1, stage0 2, seed null, image version = base.json's;
 #   - `bundle.mjs status` offline (`docker run --rm --network none --init`, a fresh state volume), as the Mac starts
 #     it (node, kiri/start.mjs offlineArgs) and as the Linux installer does (root + PF_STATION_USER): exit 0,
-#     live false, state stopped, no selection;
-#   - first boot (detached, no network, a fresh volume, origin and password as kiri/start.mjs gives them): stage 0
-#     installs the seed (selection.current = the seed's version), stage 1 reaches READY within 120 s (state running,
-#     running.ready), and `docker stop --time 90` ends it with exit status 0;
-#   - the image's `pf` is the link to boot-station.sh.
+#     live false, state stopped, no selection, stage0 2, image.seed null;
+#   - offline first boot (no network, no channel): stage 0 stays in backoff with install.reason download-network and
+#     selects nothing (the first start needs the network, owner D2);
+#   - first boot against a local test channel (test-channel.mjs: a fake-stage-1 Bundle signed with the TEST-ONLY
+#     vector key, served from a sidecar container whose network namespace the host container joins; that channel.json
+#     is mounted over the image's for this one container): stage 0 downloads, verifies and installs it
+#     (selection.current = its version), stage 1 reaches READY within 120 s, and `docker stop --time 90` exits 0.
 # Always, as the image's user (node) on a copy of workstation/ and client/src/shared/ (the tests import the
 # shared wire types):
 #   - the adapters import (Pi, Claude); workspace-worker.py compiles;
 #   - the python3 users: workspace-shell.test.ts (pty helper), workspace-worker.test.ts (ctypes Landlock/seccomp);
 #     harnesses.test.ts (npm lookup);
-#   - stage 0: boot/bootloader.test.mjs, boot/bootloader.powerloss.test.mjs, boot/test/vectors/tree-digest.test.mjs,
+#   - stage 0: boot/bootloader.test.mjs, boot/bootloader.powerloss.test.mjs (their test channel listens on 127.0.0.1 of
+#     the --network none container), boot/test/vectors/tree-digest.test.mjs,
 #     kiri/boot-station.test.mjs, kiri/enter-station.test.mjs;
 #   - stage 1: launcher/test/*.test.mjs (python3 zipfile + unzip -tq extraction among them).
 # The tests that need unshare/ip or root skip themselves, as in any unprivileged container.
@@ -102,23 +105,28 @@ if ((host)); then
   }
   cat_file() { run --entrypoint cat "$image" "$1"; }
   # A fresh state volume per use, removed on exit with the containers of this run.
-  tag=pf286-d26-mimg-t$$
+  tag=pf286-tii-t$$
+  # The test channel's directory is bind-mounted: it must be visible to the Docker daemon (TMPDIR on a shared path
+  # when this shell runs in a container of its own; R passes its run directory).
+  chandir=$(mktemp -d "${TMPDIR:-/tmp}/pf286-tii-XXXXXX")
   cleanup() {
-    docker rm -f "$tag-boot" > /dev/null 2>&1 || true
-    docker volume rm "$tag-v1" "$tag-v2" "$tag-v3" > /dev/null 2>&1 || true
+    docker rm -f "$tag-boot" "$tag-chan" "$tag-off" > /dev/null 2>&1 || true
+    docker volume rm "$tag-v1" "$tag-v2" "$tag-v3" "$tag-v4" > /dev/null 2>&1 || true
+    rm -rf "$chandir"
   }
   trap cleanup EXIT
 
+  stage0_label() { docker image inspect --format '{{index .Config.Labels "ai.silgrid.polyforge.stage0"}}' "$image"; }
   g_labels() {
-    printf 'base=%s level=%s node=%s mise=%s\n' "$(label '')" "$(label .level)" "$(label .node)" "$(label .mise)"
-    [[ $(label '') == 1 && $(label .level) =~ ^[1-9][0-9]*$ && -n $(label .node) && -n $(label .mise) ]]
+    printf 'base=%s level=%s node=%s mise=%s stage0=%s\n' "$(label '')" "$(label .level)" "$(label .node)" "$(label .mise)" "$(stage0_label)"
+    [[ $(label '') == 1 && $(label .level) =~ ^[1-9][0-9]*$ && -n $(label .node) && -n $(label .mise) && $(stage0_label) == 2 ]]
   }
   g_base_json() {
     local got
     got=$(cat_file "$b/base.json")
     printf '%s\n' "$got"
-    json 'Object.keys(j).join() === "level,version,platform,node,mise" && j.level === Number(a[0]) && j.platform === a[1]
-      && j.node === a[2] && j.mise === a[3] && typeof j.version === "string"' \
+    json 'Object.keys(j).join() === "level,version,platform,node,mise,stage0" && j.level === Number(a[0]) && j.platform === a[1]
+      && j.node === a[2] && j.mise === a[3] && typeof j.version === "string" && j.stage0 === 2' \
       "$(label .level)" "$platform" "$(label .node)" "$(label .mise)" <<< "$got"
   }
   g_channel() {
@@ -129,19 +137,15 @@ if ((host)); then
     env=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image")
     ! grep '^PF_BOOT_' <<< "$env"
   }
-  g_one_pf() {
+  g_no_seed() {
     # shellcheck disable=SC2016 # expanded inside the container
     run --user 0 --entrypoint bash "$image" -c '
       set -euo pipefail
-      seed=/opt/polyforge/bootstrap/seed/bin/pf
       named=$(find / -xdev \( -path /proc -o -path /sys -o -path /dev \) -prune -o -name pf -type f -print)
-      echo "files named pf: $named"
-      [[ $named == "$seed" ]]
-      sum=$(sha256sum < "$seed")
-      same=$(find / -xdev \( -path /proc -o -path /sys -o -path /dev \) -prune -o -type f -size "$(stat -c %s "$seed")c" -print |
-        while read -r f; do [[ $(sha256sum < "$f") == "$sum" ]] && echo "$f"; done)
-      echo "files with its bytes: $same"
-      [[ $same == "$seed" ]]
+      echo "files named pf: ${named:-none}"
+      [[ -z $named && ! -e /opt/polyforge/bootstrap/seed ]]
+      ls -A /opt/polyforge/bootstrap
+      [[ $(ls -A /opt/polyforge/bootstrap | tr "\n" " ") == "base.json boot-station.sh bundle.mjs channel.json enter-station.sh segfetch.mjs " ]]
       [[ $(readlink /usr/local/bin/pf) == /opt/polyforge/bootstrap/boot-station.sh && $(command -v pf) == /usr/local/bin/pf ]]'
   }
   g_self_check() {
@@ -149,8 +153,7 @@ if ((host)); then
     got=$(run --entrypoint "$node" "$image" "$b/bundle.mjs" self-check) || return 1
     printf '%s\n' "$got"
     version=$(cat_file "$b/base.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0)).version')
-    json 'j.status === "ok" && j.abi === 1 && j.seed.version === a[0] && j.image.version === a[0]
-      && ["pf", "station", "web", "workflows"].every(r => /^[0-9a-f]{64}$/.test(j.seed.trees[r]))' "$version" <<< "$got"
+    json 'j.status === "ok" && j.abi === 1 && j.stage0 === 2 && j.seed === null && j.image.version === a[0]' "$version" <<< "$got"
   }
   offline_status() {
     local vol=$1; shift
@@ -165,32 +168,48 @@ if ((host)); then
       if [[ $who == node ]]; then got=$(offline_status "$tag-v1") || return 1
       else got=$(offline_status "$tag-v2" --user 0 -e PF_STATION_USER=1000:1000) || return 1; fi
       printf '%s: %s\n' "$who" "$got"
-      json 'j.abi === 1 && j.live === false && j.state === "stopped" && j.running === null && j.selection === null
-        && j.error === null && j.image.version === a[0] && j.image.seed === a[0]' "$version" <<< "$got" || return 1
+      json 'j.abi === 1 && j.stage0 === 2 && j.live === false && j.state === "stopped" && j.running === null && j.selection === null
+        && j.error === null && j.image.version === a[0] && j.image.seed === null' "$version" <<< "$got" || return 1
     done
   }
-  g_first_boot() {
-    local got version i
-    version=$(cat_file "$b/base.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0)).version')
-    # As kiri/start.mjs starts it (an origin and a password; this one is throwaway).
-    docker run -d --pull=never --network none --init --platform "$platform" --name "$tag-boot" \
+  g_offline_first_boot() {
+    local got i
+    docker run -d --pull=never --network none --init --platform "$platform" --name "$tag-off" \
       -e PF_STATION_ORIGIN=http://127.0.0.1:30143 -e PF_STATION_PASSWORD=pf286-test-in-image-throwaway \
-      --mount "type=volume,src=$tag-v3,dst=/var/lib/polyforge/station" "$image" > /dev/null
-    for ((i = 0; i < 90; i++)); do
-      got=$(docker exec "$tag-boot" "$node" "$b/bundle.mjs" status 2> /dev/null) &&
-        json 'j.selection && j.selection.current.version === a[0]' "$version" <<< "$got" 2> /dev/null && break
+      --mount "type=volume,src=$tag-v4,dst=/var/lib/polyforge/station" "$image" > /dev/null
+    for ((i = 0; i < 60; i++)); do
+      got=$(docker exec "$tag-off" "$node" "$b/bundle.mjs" status 2> /dev/null) &&
+        json 'j.state === "backoff" && j.install && j.install.reason === "download-network"' <<< "$got" 2> /dev/null && break
+      sleep 1
+    done
+    printf 'status: %s\n' "$got"
+    json 'j.live === true && j.selection === null && j.state === "backoff" && j.install.reason === "download-network"' <<< "$got" || return 1
+    docker stop --time 90 "$tag-off" > /dev/null || return 1
+    [[ $(docker inspect --format '{{.State.ExitCode}}' "$tag-off") == 0 ]]
+  }
+  g_first_boot() {
+    local got version=0.3.0-test.1 i port=38080
+    chmod 0777 "$chandir"
+    # The channel is built inside the image (its node and python3) for the image's architecture.
+    run -v "$v:/v:ro" -v "$chandir:/out" --entrypoint "$node" "$image" /v/workstation/kiri/base/test-channel.mjs make /out \
+      "http://127.0.0.1:$port" "$version" || return 1
+    docker run -d --pull=never --network none --platform "$platform" --name "$tag-chan" -v "$v:/v:ro" -v "$chandir:/out:ro" \
+      --entrypoint "$node" "$image" /v/workstation/kiri/base/test-channel.mjs serve /out "$port" > /dev/null || return 1
+    # As kiri/start.mjs starts it (an origin and a password; this one is throwaway), in the channel's namespace; the
+    # fake stage 1 records into FAKE_DIR.
+    docker run -d --pull=never --network "container:$tag-chan" --init --platform "$platform" --name "$tag-boot" \
+      -e PF_STATION_ORIGIN=http://127.0.0.1:30143 -e PF_STATION_PASSWORD=pf286-test-in-image-throwaway \
+      -e FAKE_DIR=/var/lib/polyforge/station -v "$chandir/channel.json:$b/channel.json:ro" \
+      --mount "type=volume,src=$tag-v3,dst=/var/lib/polyforge/station" "$image" > /dev/null || return 1
+    for ((i = 0; i < 60; i++)); do
+      got=$(docker exec "$tag-boot" "$node" "$b/bundle.mjs" status 2> /dev/null) || got='{}'
+      json 'j.selection && j.selection.current.version === a[0] && j.state === "running" && j.running && j.running.ready' "$version" <<< "$got" 2> /dev/null && break
       sleep 2
     done
     printf 'status after %s s: %s\n' "$((i * 2))" "$got"
-    json 'j.live === true && j.selection.current.version === a[0]' "$version" <<< "$got" || return 1
-    # Stage 1 (the seed's launcher) gets the daemon and the station to READY: state running, running.ready.
-    for ((i = 0; i < 60; i++)); do
-      got=$(docker exec "$tag-boot" "$node" "$b/bundle.mjs" status 2> /dev/null) || got='{}'
-      json 'j.state === "running" && j.running && j.running.ready' <<< "$got" 2> /dev/null && break
-      sleep 2
-    done
-    printf 'stage 1 after %s s more: %s\n' "$((i * 2))" "$got"
-    if ! json 'j.state === "running" && j.running.ready === true && j.crash === null' <<< "$got"; then
+    docker logs "$tag-chan" 2>&1 | sed 's/^/  channel: /'
+    if ! json 'j.live === true && j.selection.current.version === a[0] && j.state === "running" && j.running.ready === true
+        && j.crash === null && j.install === null' "$version" <<< "$got"; then
       docker logs --tail 20 "$tag-boot" 2>&1 | sed 's/^/  log: /'
       return 1
     fi
@@ -204,10 +223,11 @@ if ((host)); then
   gate labels g_labels
   gate base.json g_base_json
   gate "channel.json keyId=$key_id, no PF_BOOT_*" g_channel
-  gate 'exactly one pf' g_one_pf
+  gate 'no seed (no pf file, no bootstrap/seed)' g_no_seed
   gate 'bundle.mjs self-check' g_self_check
   gate 'status offline (node; root + PF_STATION_USER)' g_status_offline
-  gate 'first boot: seed installed, READY, stop exits 0' g_first_boot
+  gate 'offline first boot: backoff download-network, nothing selected' g_offline_first_boot
+  gate 'first boot from a local test channel: downloaded, READY, stop exits 0' g_first_boot
 fi
 
 service_tests='test/workspace-shell.test.ts test/workspace-worker.test.ts test/harnesses.test.ts'

@@ -1,0 +1,176 @@
+import XCTest
+@testable import PolyforgeCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+final class BridgeTests: XCTestCase {
+    func testMessages() {
+        XCTAssertEqual(Bridge.parse(["t": "hello"]), .hello)
+        XCTAssertEqual(Bridge.parse(["t": "onBack"]), .onBack)
+        XCTAssertEqual(Bridge.parse(["t": "reauth"]), .reauth)
+        XCTAssertEqual(Bridge.parse(["t": "theme", "value": "dark"]), .theme("dark"))
+        XCTAssertNil(Bridge.parse(["t": "theme", "value": "purple"]))
+        XCTAssertNil(Bridge.parse(["t": "workstations.list"]))
+        XCTAssertNil(Bridge.parse("reauth"))
+        XCTAssertNil(Bridge.parse(["t": "reauth", "a": 1, "b": 2]))
+    }
+
+    func testFrameOrigin() {
+        let o = "http://10.0.0.5:30190"
+        XCTAssertTrue(Bridge.accepts(isMainFrame: true, scheme: "http", host: "10.0.0.5", port: 30190, active: o))
+        XCTAssertFalse(Bridge.accepts(isMainFrame: false, scheme: "http", host: "10.0.0.5", port: 30190, active: o), "iframes never")
+        XCTAssertFalse(Bridge.accepts(isMainFrame: true, scheme: "http", host: "10.0.0.5", port: 30191, active: o), "same IP, other port")
+        XCTAssertFalse(Bridge.accepts(isMainFrame: true, scheme: "https", host: "10.0.0.5", port: 30190, active: o))
+        XCTAssertTrue(Bridge.accepts(isMainFrame: true, scheme: "https", host: "pf.tail1.ts.net", port: 0, active: "https://pf.tail1.ts.net"), "port 0 = default")
+        XCTAssertTrue(Bridge.accepts(isMainFrame: true, scheme: "https", host: "pf.tail1.ts.net", port: 443, active: "https://pf.tail1.ts.net"))
+        XCTAssertTrue(Bridge.accepts(isMainFrame: true, scheme: "http", host: "fd7a::1", port: 8080, active: "http://[fd7a::1]:8080"))
+        XCTAssertFalse(Bridge.accepts(isMainFrame: true, scheme: "http", host: "10.0.0.5", port: 30190, active: nil))
+    }
+
+    func testBackPolicy() {
+        XCTAssertEqual(BackPolicy.afterPage(handled: true), .handledByPage)
+        XCTAssertEqual(BackPolicy.afterPage(handled: false), .hostList, "no 'background' on iOS: the list is always reachable")
+    }
+
+    #if os(Linux) || os(macOS)
+    /// Runs the shim in Node with a fake `window.webkit.messageHandlers` (the page's view of the contract).
+    func testShimContractInNode() throws {
+        let node = ["/usr/bin/node", "/usr/local/bin/node", "/opt/homebrew/bin/node"].first { FileManager.default.isExecutableFile(atPath: $0) }
+        guard let node else { throw XCTSkip("node not installed") }
+        let origin = "http://10.0.0.5:30190"
+        let harness = """
+        const sent = [];
+        let reauthAnswer = true;
+        globalThis.window = globalThis;
+        globalThis.top = globalThis;
+        globalThis.location = { origin: process.argv[2] };
+        window.webkit = { messageHandlers: { \(Bridge.handlerName): { postMessage(m) { sent.push(m); return Promise.resolve(m.t === 'reauth' ? reauthAnswer : undefined); } } } };
+        \(Bridge.shim(version: "0.3.0 (27.1)", origin: origin))
+        (async () => {
+          const c = window.polyforgeClient;
+          const out = { exists: !!c };
+          if (c) {
+            out.platform = c.platform; out.version = c.version; out.frozen = Object.isFrozen(c);
+            out.backBefore = window.\(Bridge.backFunction)();
+            const off = c.onBack(() => true);
+            out.backHandled = window.\(Bridge.backFunction)();
+            off();
+            out.backAfterOff = window.\(Bridge.backFunction)();
+            c.onBack(() => { throw new Error('x'); });
+            out.backThrows = window.\(Bridge.backFunction)();
+            out.reauth = await c.reauth();
+            reauthAnswer = 'yes';
+            out.reauthNonBool = await c.reauth();
+            try { c.setThemeSource('purple'); out.badTheme = 'accepted'; } catch (e) { out.badTheme = e.name; }
+            c.setThemeSource('dark');
+            out.sent = sent.map((m) => m.t + (m.value ? ':' + m.value : ''));
+            out.enumerable = Object.keys(window).includes('\(Bridge.backFunction)');
+            out.hasWorkstations = 'workstations' in c;
+          }
+          console.log(JSON.stringify(out));
+        })();
+        """
+        func run(_ originArg: String) throws -> [String: Any] {
+            let f = tempDir().appendingPathComponent("shim.js")
+            try harness.write(to: f, atomically: true, encoding: .utf8)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: node)
+            p.arguments = [f.path, originArg]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            try p.run()
+            p.waitUntilExit()
+            XCTAssertEqual(p.terminationStatus, 0)
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        let o = try run(origin)
+        XCTAssertEqual(o["platform"] as? String, "ios")
+        XCTAssertEqual(o["version"] as? String, "0.3.0 (27.1)")
+        XCTAssertEqual(o["frozen"] as? Bool, true)
+        XCTAssertEqual(o["backBefore"] as? Bool, false)
+        XCTAssertEqual(o["backHandled"] as? Bool, true)
+        XCTAssertEqual(o["backAfterOff"] as? Bool, false)
+        XCTAssertEqual(o["backThrows"] as? Bool, false)
+        XCTAssertEqual(o["reauth"] as? Bool, true)
+        XCTAssertEqual(o["reauthNonBool"] as? Bool, false, "only a real true counts")
+        XCTAssertEqual(o["badTheme"] as? String, "TypeError")
+        XCTAssertEqual(o["sent"] as? [String], ["hello", "onBack", "onBack", "reauth", "reauth", "theme:dark"])
+        XCTAssertEqual(o["enumerable"] as? Bool, false)
+        XCTAssertEqual(o["hasWorkstations"] as? Bool, false)
+        let other = try run("http://10.0.0.5:30191")
+        XCTAssertEqual(other["exists"] as? Bool, false, "the shim does nothing on another origin")
+    }
+    #endif
+
+    func testNavGate() {
+        var g = NavGate()
+        g.finish()
+        XCTAssertNil(g.result, "nothing started")
+        g.start()
+        g.finish()
+        XCTAssertNil(g.result, "a stale finish of a superseded navigation (AND-DIAG §1) does not count")
+        g.response(status: 404)
+        g.commit(url: "https://pf.tail1.ts.net/")
+        g.finish()
+        XCTAssertEqual(g.result, .committed(url: "https://pf.tail1.ts.net/", httpStatus: 404))
+        g.start()
+        g.fail("NSURLErrorDomain -1200")
+        g.commit(url: "x"); g.finish()
+        XCTAssertEqual(g.result, .failed("NSURLErrorDomain -1200"))
+    }
+
+    func testSelfCheckJudge() {
+        let moved = SelfCheckJudge.ProxyDelta(connects: 0, plainHTTP: 0, bytesDown: 1650)
+        let still = SelfCheckJudge.ProxyDelta(connects: 0, plainHTTP: 0, bytesDown: 0)
+        XCTAssertTrue(SelfCheckJudge.page(.committed(url: "https://h/app/", httpStatus: 200), delta: moved, expectProxy: true).ok, "a reused tunnel counts by bytes")
+        XCTAssertFalse(SelfCheckJudge.page(.committed(url: "https://h/app/", httpStatus: 200), delta: still, expectProxy: true).ok)
+        XCTAssertTrue(SelfCheckJudge.page(.committed(url: "http://d/app/", httpStatus: 200), delta: still, expectProxy: false).ok)
+        XCTAssertFalse(SelfCheckJudge.page(.committed(url: "http://d/app/", httpStatus: 200), delta: moved, expectProxy: false).ok)
+        let r404 = SelfCheckJudge.page(.committed(url: "https://h/", httpStatus: 404), delta: moved, expectProxy: true)
+        XCTAssertTrue(r404.ok, "the host answered")
+        XCTAssertTrue(r404.notes.joined().contains("/app/"))
+        XCTAssertFalse(SelfCheckJudge.page(.failed("tunnel"), delta: moved, expectProxy: true).ok)
+        XCTAssertFalse(SelfCheckJudge.page(nil, delta: moved, expectProxy: true).ok)
+        let status = #"{"proxy":{"plainHttp":9,"targets":{"h:443":{"connects":2,"bytesDown":100,"plainHttp":1}}}}"#
+        XCTAssertEqual(SelfCheckJudge.counters(statusJSON: status, hostPort: "h:443"), .init(connects: 2, plainHTTP: 1, bytesDown: 100))
+        XCTAssertEqual(SelfCheckJudge.counters(statusJSON: "{}", hostPort: "h:443"), .init(connects: 0, plainHTTP: 0, bytesDown: 0))
+    }
+
+    func testCookieSpecAndHTTPCookie() throws {
+        let raw = "pi_web_session=\(String(repeating: "a", count: 43)); HttpOnly; SameSite=Strict; Path=/; Max-Age=43200"
+        let c = try XCTUnwrap(CookieSpec.parse(raw))
+        XCTAssertEqual(c.name, "pi_web_session")
+        XCTAssertTrue(c.httpOnly)
+        XCTAssertFalse(c.secure)
+        XCTAssertEqual(c.sameSite, "strict")
+        XCTAssertEqual(c.maxAge, 43200)
+        XCTAssertNil(c.domain, "host-only")
+        XCTAssertFalse(String(describing: c).contains("aaaa"), "the value never reaches a log")
+        let p = try XCTUnwrap(c.properties(origin: "http://10.0.0.5:30190", now: Date(timeIntervalSince1970: 0)))
+        XCTAssertEqual(p[.domain] as? String, "10.0.0.5")
+        XCTAssertEqual(p[.path] as? String, "/")
+        XCTAssertNil(p[.secure])
+        let cookie = try XCTUnwrap(HTTPCookie(properties: p))
+        XCTAssertEqual(cookie.domain, "10.0.0.5")
+        XCTAssertEqual(p[.expires] as? Date, Date(timeIntervalSince1970: 43200))
+        XCTAssertEqual(cookie.name, "pi_web_session")
+        XCTAssertEqual(cookie.path, "/")
+        XCTAssertTrue(CookieSpec.parse(raw + "; Secure")!.secure)
+        XCTAssertNil(CookieSpec.parse("novalue"))
+        XCTAssertNil(CookieSpec.parse("a="))
+    }
+
+    func testGoTransportDecode() throws {
+        let r = try GoTransport.decode(#"{"status":401,"headers":{"Set-Cookie":["a=b"],"retry-after":["5"]},"body":"{\"code\":\"device-invalid\"}"}"#)
+        XCTAssertEqual(r.status, 401)
+        XCTAssertEqual(r.headers["set-cookie"], ["a=b"])
+        XCTAssertEqual(r.headers["retry-after"], ["5"])
+        XCTAssertThrowsError(try GoTransport.decode(#"{"kind":"tls","error":"x509"}"#)) { XCTAssertEqual($0 as? TransportError, .tls) }
+        XCTAssertThrowsError(try GoTransport.decode(#"{"kind":"timeout"}"#)) { XCTAssertEqual($0 as? TransportError, .timeout) }
+        XCTAssertThrowsError(try GoTransport.decode(#"{"kind":"refused"}"#)) { XCTAssertEqual($0 as? TransportError, .refused) }
+        XCTAssertThrowsError(try GoTransport.decode(#"{"kind":"too-large"}"#)) { XCTAssertEqual($0 as? TransportError, .tooLarge) }
+        XCTAssertThrowsError(try GoTransport.decode("not json"))
+    }
+}

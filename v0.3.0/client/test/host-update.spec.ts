@@ -3,10 +3,10 @@
 // /api/host/update (workstation/service/host-update.ts), mocked here step by step: start, progress, the service's
 // restart, the outcome, the reload on the new version; the terminals question; a host from before the route.
 import { expect, test } from '@playwright/test';
-import type { Locator, Page, Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-const panel = (page: Page) => page.getByRole('dialog', { name: '当前版本', exact: true });
+const panel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const strip = (page: Page) => page.locator('.local-update-status');
 const toasts = (page: Page) => page.locator('.desktop-toast');
@@ -49,13 +49,12 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-async function openSettingsHost(page: Page): Promise<Locator> {
+async function openSettingsHost(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
-  return settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' });
 }
 
-test.beforeEach(async ({ request }) => {
+test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
 });
 
@@ -67,7 +66,7 @@ test('the brand\'s 「更新」 updates the host: progress through the restart, 
   });
   await signIn(page);
   const trigger = rail(page).locator('.shell-brand-button');
-  await expect(trigger).toHaveAccessibleName('主机版本 0.3.0-dev.20');
+  await expect(trigger).toHaveAccessibleName('Bundle 版本 0.3.0-dev.20');
   await trigger.click();
   const status = panel(page).getByRole('status');
   await expect(status).toHaveText('可更新到 0.3.0-dev.21');
@@ -87,7 +86,7 @@ test('the brand\'s 「更新」 updates the host: progress through the restart, 
   await page.screenshot({ path: info.outputPath('host-update-restarting.png') });
   // It answers with the outcome: the page reloads, shows the new version and says so once.
   await expect(toasts(page)).toHaveText('主机已更新到 0.3.0-dev.21。', { timeout: 15_000 });
-  await expect(rail(page).locator('.shell-brand-button')).toHaveAccessibleName('主机版本 0.3.0-dev.21');
+  await expect(rail(page).locator('.shell-brand-button')).toHaveAccessibleName('Bundle 版本 0.3.0-dev.21');
   await expect(strip(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('host-update-done.png') });
   await rail(page).locator('.shell-brand-button').click();
@@ -95,14 +94,15 @@ test('the brand\'s 「更新」 updates the host: progress through the restart, 
   expect(f.posts).toHaveLength(1);
 });
 
-test('Settings → 主机 asks before an update closes running terminals, and shows why the host kept its version', async ({ page }, info) => {
+test('the Bundle update asks before it closes running terminals, and shows why the host kept its version', async ({ page }, info) => {
   const f = await host(page, {
     post: body => body.closeTerminals === true ? { status: 202, json: running('downloading').json }
       : { status: 409, json: { error: '有 2 个终端在运行，更新会关闭它们。', terminals: 2 } },
     gets: [{ json: { phase: 'idle' } }, running('downloading'), done({ status: 'unchanged', version: '0.3.0-dev.20', reason: 'daemon-busy' })],
   });
   await signIn(page);
-  const trigger = await openSettingsHost(page);
+  // The Bundle's update lives on the rail's version only (owner 2026-12-03); Settings → 主机 shows the image.
+  const trigger = rail(page).locator('.shell-brand-button');
   await trigger.click();
   await expect(panel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.21');
   const update = panel(page).getByRole('button', { name: '更新', exact: true });
@@ -123,10 +123,9 @@ test('Settings → 主机 asks before an update closes running terminals, and sh
   await expect(update).toBeEnabled();
   await expect(strip(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('host-update-refused.png') });
-  // The rail's popover shares the update: it shows the same outcome.
+  // Opened again, the popover shows the same outcome.
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await expect(settings(page)).toHaveCount(0);
+  await expect(panel(page)).toBeHidden();
   await rail(page).locator('.shell-brand-button').click();
   await expect(panel(page).getByRole('alert')).toHaveText('主机未更新：pf 还有任务在运行，请等任务结束后重试。');
 });
@@ -139,7 +138,7 @@ test('an update another window started shows on opening; a rollback reloads the 
   await expect(panel(page).getByRole('status')).toHaveText('正在切换到 0.3.0-dev.21，主机服务会短暂中断…');
   await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toBeDisabled();
   await expect(toasts(page)).toHaveText('主机更新失败，已恢复更新前的版本。新版本的主机服务未通过健康检查。', { timeout: 15_000 });
-  await expect(rail(page).locator('.shell-brand-button')).toHaveAccessibleName('主机版本 0.3.0-dev.20');
+  await expect(rail(page).locator('.shell-brand-button')).toHaveAccessibleName('Bundle 版本 0.3.0-dev.20');
 });
 
 test('the Mac app menu\'s 「检查主机更新…」 opens the brand\'s version popover, which checks at once and offers 「更新」', async ({ page }) => {
@@ -160,7 +159,7 @@ test('the Mac app menu\'s 「检查主机更新…」 opens the brand\'s version
   });
   const f = await host(page, { post: () => ({ status: 202, json: running('downloading').json }), gets: [{ json: { phase: 'idle' } }, running('downloading')] });
   await signIn(page);
-  // One listener per page, the brand's popover's (Settings → 主机 has another popover, which does not listen).
+  // One listener per page, the brand's popover's (Settings → 主机's Bundle row has another popover, which does not listen).
   await expect.poll(() => page.evaluate(() => (window as unknown as { hostUpdateListeners(): number }).hostUpdateListeners())).toBe(1);
   await openSettingsHost(page);
   expect(await page.evaluate(() => (window as unknown as { hostUpdateListeners(): number }).hostUpdateListeners())).toBe(1);

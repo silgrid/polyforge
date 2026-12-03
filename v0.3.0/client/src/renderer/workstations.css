@@ -156,3 +156,14 @@
 .pf-settings-host-key .pf-settings-error { margin: 0; }
 .pf-settings-host-key-ask { display: grid; gap: 8px; }
 .pf-settings-host-key-ask p { margin: 0; }
+/* Settings → 主机 →「镜像版本」's check and upgrade (SettingsHostImage.tsx): its own block under the facts. */
+.pf-settings-host-image { display: grid; gap: 6px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+.pf-settings-host-image:empty { display: none; }
+.pf-settings-host-image p { margin: 0; overflow-wrap: anywhere; }
+.pf-settings-host-image-available { color: var(--blue); font-weight: 600; }
+.pf-settings-host-image-upgrade, .pf-settings-host-image-manual, .pf-settings-host-image-done { display: grid; gap: 6px; justify-items: start; }
+.pf-settings-host-image-manual > .workstation-dialog-fix { justify-self: stretch; }
+.pf-settings-host-image-failure .read-failure-reason { color: var(--red); }
+.pf-settings-host-image-ask { display: grid; gap: 8px; }
+.pf-settings-host-image-ask p { margin: 0; }
+.pf-settings-host-image-actions { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -43,9 +43,8 @@ import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
-import { LegacyChannelBanner } from './LegacyChannelBanner.tsx';
 import { localBridge } from './LocalUpdateStatus.tsx';
-import { androidShell, useBackLayer } from './mobile-shell.ts';
+import { phoneShell, useBackLayer } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
 import './pull-refresh.css';
 import './app-shell.css';
@@ -177,6 +176,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [settingsWorkspace, setSettingsWorkspace] = useState<string>();
   // A host that refused its saved key: Settings → 主机 opens on it with the caret in its key field.
   const [settingsHost, setSettingsHost] = useState<string>();
+  /** 常规 → 主机 opened at its 「镜像版本」 row (the rail's 「需要先更新镜像」). */
+  const [settingsSection, setSettingsSection] = useState<'image'>();
   const dialogPane = useRef(0);
   const [settings, setSettings] = useState<SettingsEntry>();
   const [onboarding, setOnboarding] = useState(false);
@@ -217,7 +218,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   });
   // A work-item link opens the jobs panel for this visit without changing the saved choice.
   const [linkedPanel, setLinkedPanel] = useState<Drawer | undefined>(() => runningJobFocus ? 'jobs' : undefined);
-  // The Android app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
+  // A phone app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
   const [phonePanel, setPhonePanel] = useState<Drawer>(() => runningJobFocus ? 'jobs' : 'closed');
   // The drawer a back press opened from a conversation: the next back press leaves the app instead of closing it.
   const navFromBack = useRef(false);
@@ -419,7 +420,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
       : drawers['work-items'] ?? 'closed';
-  const panel = androidShell() ? phonePanel : savedPanel;
+  const panel = phoneShell() ? phonePanel : savedPanel;
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
@@ -539,7 +540,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     ? { label: '设置 Polyforge', run: () => openSettings('cells') }
     : { label: signInLabel, run: signIn } : undefined;
   // Phones have no settings (plan-android §4): the data pages' 「设置 Polyforge」 is left out there.
-  const dataConnectionAction = androidShell() && connection ? undefined : polyforgeConnectionAction;
+  const dataConnectionAction = phoneShell() && connection ? undefined : polyforgeConnectionAction;
   // The data pages' 「尚未添加工作空间」 empty state opens the same dialog as the sidebar's 「+」.
   const addWorkspaceAction = connection ? () => openWorkspaceDialog('workspace-add') : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
@@ -565,7 +566,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     focusNewSession.current = undefined;
     if (!onConversationPage || dialog || settings) return;
     if (newSession && newSession === session?.id) {
-      conversations.current?.querySelector<HTMLElement>('[data-selected="true"] .session-composer > textarea')
+      conversations.current?.querySelector<HTMLElement>('[data-selected="true"] .session-composer textarea')
         ?.focus({ preventScroll: true });
     }
   }, [onConversationPage, session?.id, dialog, settings, layout.reveal]);
@@ -600,7 +601,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   });
 
-  // The Android app's back button (mobile-shell.ts handleBack), after the dialogs, popovers and menus: the drawer (its
+  // A phone app's back gesture (mobile-shell.ts handleBack), after the dialogs, popovers and menus: the drawer (its
   // 已归档 list first), an overlaid side panel, a detail's 「返回列表」, a data page, then a conversation opens the
   // session list, from which the next press leaves the app.
   useBackLayer('drawer', mobileNav, () => {
@@ -702,9 +703,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     await refresh(connection.key, true);
   }
 
-  /** `host`: a host that refused its saved key, shown on 常规 → 主机 with its key field focused. */
-  function openSettings(page: SettingsEntry, host?: string) {
-    if (androidShell()) {
+  /**
+   * `host`: a host that refused its saved key, shown on 常规 → 主机 with its key field focused; `section` 'image': 常规 →
+   * 主机 at its 「镜像版本」 row.
+   */
+  function openSettings(page: SettingsEntry, host?: string, section?: 'image') {
+    if (phoneShell()) {
       toast('手机上没有设置，请在电脑上打开 Polyforge 设置。');
       return;
     }
@@ -712,6 +716,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (stationMenu.current) stationMenu.current.open = false;
     setMobileNav(false);
     setSettingsHost(host);
+    setSettingsSection(section);
     setSettings(page);
   }
 
@@ -721,7 +726,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   function setPanel(value: Drawer, page = centerPage) {
-    if (androidShell()) {
+    if (phoneShell()) {
       setPhonePanel(value);
       return;
     }
@@ -1057,7 +1062,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (viewport <= 1000 && drawers.conversation && drawers.conversation !== 'closed') setPanel('closed', 'conversation');
     if (!startHarness) {
       // A phone has no settings (openSettings' own sentence would replace this one): one sentence says where to go.
-      if (androidShell()) toast('没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。');
+      if (phoneShell()) toast('没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。');
       else {
         toast('没有可用的 Harness，请先在设置中安装');
         openSettings('models');
@@ -1123,11 +1128,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   return <div className="app-shell" data-compact={compact || undefined}
     data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
-      {/* The brand names the host's version (Settings → 主机 shows it too); a click opens the same version popover. */}
+      {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03); a click
+          checks and applies the online Bundle update. A Bundle that needs a newer image sends the user to 常规 → 主机. */}
       <div className="shell-brand">{connection
         ? <SettingsVersionPopover bundleVersion={workstationSettings.bundleVersion} bundlePreviousVersion={workstationSettings.bundlePreviousVersion}
-          loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu trigger={{ className: 'shell-brand-button',
-            label: workstationSettings.bundleVersion ? `主机版本 ${workstationSettings.bundleVersion}` : '主机版本',
+          loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
+          onOpenImage={() => openSettings('workstation', undefined, 'image')} trigger={{ className: 'shell-brand-button',
+            label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
             children: <><span className="shell-brand-mark"><Icon name="brand" /></span>
               <div>Polyforge{workstationSettings.bundleVersion && <small>{workstationSettings.bundleVersion}</small>}</div></> }} />
         : <><span className="shell-brand-mark"><Icon name="brand" /></span><div>Polyforge</div></>}</div>
@@ -1273,8 +1280,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     <header className="shell-topbar">
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label="会话导航" aria-expanded={mobileNav}
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" /></button>
-      {/* The hosts only; signing out is on Settings → 主机. The Android app switches hosts in its own host list. */}
-      {!androidShell() && <WorkstationMenu ref={stationMenu} hosts={hosts} own={{ name: station, origin, local: localStation }}
+      {/* The hosts only; signing out is on Settings → 主机. A phone app switches hosts in its own host list (AND2). */}
+      {!phoneShell() && <WorkstationMenu ref={stationMenu} hosts={hosts} own={{ name: station, origin, local: localStation }}
         disabled={restoring} icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', row.id)} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
@@ -1299,7 +1306,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         </button>
       </div>
     </header>
-    {connection && <LegacyChannelBanner key={connection.key} />}
     <div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
@@ -1442,7 +1448,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         ...(patch.recentDays !== undefined && { sessionRecentDays: patch.recentDays }),
       })}
       workspaces={workspaceIndex} workspacesRead={workspaceState && { loading: workspaceState.loading, error: workspaceState.error }}
-      focusWorkspace={settingsWorkspace} focusHost={settingsHost}
+      focusWorkspace={settingsWorkspace} focusHost={settingsHost} focusSection={settingsSection}
       onRefreshWorkspaces={connection ? () => void loadWorkspaces(connection.key) : undefined}
       onLoadProjects={connection ? profile => call(transport, 'workspaceProjects', { key: connection.key, profile }) : undefined}
       onBindWorkspace={connection ? async input => {

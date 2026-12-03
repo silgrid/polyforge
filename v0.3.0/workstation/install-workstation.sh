@@ -9,7 +9,9 @@
 # container's /workspace). The host runs as the user who runs the installer (UID:GID; under sudo, the user behind
 # it), whoever owns the workspace directory. A host that does not report healthy on a new image (stage 0 `status`,
 # boot/CONTRACT.md I1.18.1) goes back to its previous image: an offline `bundle.mjs revert` in the new image when
-# its Bundle was switched, then the previous image again (exit 10).
+# its Bundle was switched, then the previous image again (exit 10). The package pins only the image (+ Caddy): the
+# image carries no Bundle (seedless stage 0, boot/CONTRACT.md 附录 B), so a new host's first start downloads the
+# channel's latest signed Bundle and needs the network; later starts and --upgrade keep the volume's releases.
 set +x +v
 set -euo pipefail
 umask 077
@@ -25,7 +27,8 @@ usage() {
     'HTTP sends the key in clear text: use it on a trusted network or VPN only.' \
     'The host image (and for HTTPS the Caddy image) is the one image.json next to the installer pins: taken from' \
     '  Docker or from next to the installer when there, else downloaded from the channel in channel.json.' \
-    '--offline uses images Docker has or files next to the installer, never the network. --image runs a local' \
+    '--offline uses images Docker has or files next to the installer, never the network (a new host still needs it' \
+    '  once: its first start downloads the latest Bundle from the channel). --image runs a local' \
     '  image instead of the pinned host image (smoke tests). Docker Engine 23 or later is required.' \
     '--upgrade takes the scheme, host, port, bind address and workspace directory from the earlier install in' \
     '  --data-dir. A host that does not become healthy on a new image goes back to its previous one (exit 10).' \
@@ -1013,18 +1016,20 @@ fi
 printf 'The host runs as %s, the user who runs this installer; the workspace directory belongs to %s.\n' "$user_label" "$(label "$ws_owner")"
 # The health gate (boot/CONTRACT.md I1.18.1): healthy = stage 0 `status` says live, state running and the running
 # release ready. It waits up to 300 s, and up to 2000 s from the start while state is trial (a new Bundle on trial,
-# AIHub migration included); hold (a crash loop) or a stopped or restarting container fails at once. Test-only:
+# AIHub migration included) or installing (a new volume's first download, 附录 B2); hold (a crash loop) or a stopped
+# or restarting container fails at once; a first download that keeps failing (backoff, no selection, install.reason)
+# fails as first-start-needs-network. Test-only:
 # PF_INSTALL_TEST_GATE="GATE TRIAL POLL" seconds.
 gate_seconds=300 trial_seconds=2000 poll_seconds=2
 if [[ ${PF_INSTALL_TEST_GATE:-} =~ ^([1-9][0-9]{0,3})\ ([1-9][0-9]{0,3})\ ([1-9])$ ]]; then
   gate_seconds=${BASH_REMATCH[1]} trial_seconds=${BASH_REMATCH[2]} poll_seconds=${BASH_REMATCH[3]}
 fi
 unset PF_INSTALL_TEST_GATE
-# gate: 0 when healthy (station, bundle_version, seed_version set), else 1 with gate_reason.
+# gate: 0 when healthy (station, bundle_version set), else 1 with gate_reason.
 station=''
 gate() {
-  local status state info deadline=$((SECONDS + gate_seconds)) cap=$((SECONDS + trial_seconds))
-  gate_reason='' bundle_version='' seed_version=''
+  local status state info install_reason='' deadline=$((SECONDS + gate_seconds)) cap=$((SECONDS + trial_seconds))
+  gate_reason='' bundle_version=''
   while :; do
     if [[ -z $station ]]; then
       station=$(PF_STATION_PASSWORD=config-check-only compose "$config" ps -q station 2>/dev/null) || station=''
@@ -1036,14 +1041,22 @@ gate() {
       if [[ $status =~ \"state\":\"([a-z-]{1,32})\" ]]; then state=${BASH_REMATCH[1]}; fi
       if [[ $status == *'"live":true'* && $state == running && $status =~ \"running\":\{[^{}]*\"ready\":true ]]; then
         if [[ $status =~ \"running\":\{[^{}]*\"version\":\"([0-9A-Za-z.+-]{1,128})\" ]]; then bundle_version=${BASH_REMATCH[1]}; fi
-        if [[ $status =~ \"image\":\{[^{}]*\"seed\":\"([0-9A-Za-z.+-]{1,128})\" ]]; then seed_version=${BASH_REMATCH[1]}; fi
         return 0
       fi
       if [[ $state == hold ]]; then gate_reason=bundle-hold; return 1; fi
-      if [[ $state == trial ]]; then deadline=$cap; fi
+      if [[ $state == trial || $state == installing ]]; then deadline=$cap; fi
+      install_reason=''
+      if [[ $state == backoff && $status == *'"selection":null'* && $status =~ \"install\":\{\"reason\":\"([a-z0-9-]{1,64})\" ]]; then
+        install_reason=${BASH_REMATCH[1]}
+      fi
     elif [[ -n $station ]] && info=$("${docker_cli[@]}" container inspect --format '{{.State.Status}} {{.RestartCount}}' \
            "$station" 2>/dev/null) && [[ $info =~ ^(exited|dead)\  || $info =~ \ ([3-9]|[1-9][0-9]+)$ ]]; then
       gate_reason=container-stopped
+      return 1
+    fi
+    if ((SECONDS >= deadline)) && [[ -n $install_reason ]]; then
+      printf "The host's first start downloads the latest Bundle from the distribution channel, and this server could not (stage 0: %s). Check its network and run the installer again.\n" "$install_reason"
+      gate_reason=first-start-needs-network
       return 1
     fi
     if ((SECONDS >= deadline)); then gate_reason=health-timeout; return 1; fi
@@ -1051,8 +1064,8 @@ gate() {
   done
 }
 # roll_back REASON: the new image did not become healthy. Without another image to go back to: fail as before.
-# Otherwise stop the new station; when its Bundle release is no longer the one before (stage 0 adopted the image's
-# seed), revert it offline with the new image's stage 0 (boot/CONTRACT.md I1.18.3; dev.22-25 launchers cannot,
+# Otherwise stop the new station; when its Bundle release is no longer the one before (a dev.22-25 volume took the
+# channel's Bundle through the new image's stage 0, 附录 B3), revert it offline with the new image's stage 0 (boot/CONTRACT.md I1.18.3; dev.22-25 launchers cannot,
 # and read the reverted selection.json as it is); then start the previous image (and front) by ID again, passing
 # Compose's health check, keep both images and exit 10.
 roll_back() {
@@ -1106,7 +1119,7 @@ fi
 unset key
 save_host_image "$image_id" "$base_previous" "$caddy_current" "$caddy_previous"
 collect_garbage "$image_id" "$base_previous" "$caddy_current" "$caddy_previous"
-if [[ -n $bundle_version ]]; then printf 'Bundle: %s (the image carries %s)\n' "$bundle_version" "${seed_version:-?}"; fi
+if [[ -n $bundle_version ]]; then printf 'Bundle: %s\n' "$bundle_version"; fi
 printf 'Workstation available at %s/app/ (Compose project %s)\n' "$origin" "$project"
 printf 'Data directory: %s\nWorkspace directory: %s\n' "$data_dir" "$workspace_dir"
 # The old volumes stay until their owner removes them.

@@ -19,6 +19,15 @@ const volumeMounts = (suffix = '') => [
   { Type: 'volume', Name: `polyforge-kiri-workspace${suffix}`, Destination: '/workspace', RW: true },
 ];
 
+/** Polls `ready` every 5 ms; fails naming `what` after `ms`, so a missed step is a failure, not a hang. */
+async function waitFor(ready: () => boolean, what: string, ms = 5_000) {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) assert.fail(`timed out after ${ms} ms waiting for ${what}`);
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
 type Fake = {
   pause?: 'refused' | 'applied-then-error'; copy?: 'fail' | 'hang'; unpause?: 'fail'; paused?: boolean;
   mounts?: unknown[]; check?: 'fail';
@@ -26,7 +35,11 @@ type Fake = {
 
 /** An in-process Kiri Docker CLI: one running container, pause state, and a helper that writes into its bind mount. */
 function fakeDocker(fake: Fake = {}) {
-  const state = { paused: fake.paused ?? false, calls: [] as string[][], pausedDuringCopy: undefined as boolean | undefined };
+  const state = {
+    paused: fake.paused ?? false, calls: [] as string[][], pausedDuringCopy: undefined as boolean | undefined,
+    /** A 'hang' copy is listening for its abort: cancelling now reaches it. */
+    copyHanging: false,
+  };
   const docker: Docker = async (args, options = {}) => {
     state.calls.push(args);
     const [command, verb] = args;
@@ -59,7 +72,13 @@ function fakeDocker(fake: Fake = {}) {
       await writeFile(join(folder, name), 'partial archive');
       if (fake.copy === 'fail') throw new Error('docker --context kiri run failed.');
       if (fake.copy === 'hang') {
-        await new Promise((_resolve, reject) => options.signal!.addEventListener('abort', () => reject(new Error('aborted'))));
+        // Like execFile: a signal that aborted before we listen still ends the copy (the abort event fires only once).
+        await new Promise((_resolve, reject) => {
+          const signal = options.signal!;
+          if (signal.aborted) return reject(new Error('aborted'));
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+          state.copyHanging = true;
+        });
       }
       await writeFile(join(folder, name), 'complete archive');
       return '';
@@ -173,7 +192,8 @@ test('an export pauses the host only while a read-only helper copies both volume
 test('cancelling the copy removes the helper and the partial file, then unpauses the host', async () => {
   const f = await fixture({ copy: 'hang' });
   const running = f.run();
-  while (f.state.pausedDuringCopy === undefined) await new Promise(resolve => setTimeout(resolve, 5));
+  await waitFor(() => f.state.copyHanging, 'the helper copy to start');
+  assert.equal(f.state.pausedDuringCopy, true);
   f.controller.abort();
   assert.deepEqual(await running, { ok: false, message: '导出已取消，未完成的文件已删除。' });
   assert.deepEqual(await f.listing(), []);

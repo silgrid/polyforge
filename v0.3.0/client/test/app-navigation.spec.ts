@@ -896,11 +896,11 @@ test('the brand names the connected host\'s version and opens its version popove
   // Connected: the host's Bundle version under the name, without a 「v」 or a prefix; the app's own version is gone.
   await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');
   await expect(brand).toHaveText('Polyforge0.3.0-dev.18');
-  const trigger = brand.getByRole('button', { name: '主机版本 0.3.0-dev.18', exact: true });
+  const trigger = brand.getByRole('button', { name: 'Bundle 版本 0.3.0-dev.18', exact: true });
   await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
   expect(checks).toEqual([]);
   await trigger.click();
-  const panel = page.getByRole('dialog', { name: '当前版本', exact: true });
+  const panel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
   await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.19');
   await expect(panel.locator('.pf-version-number strong')).toHaveText('0.3.0-dev.18');
   expect(checks).toEqual(['GET']);

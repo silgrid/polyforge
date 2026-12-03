@@ -15,7 +15,7 @@ import { HttpError, record } from './http.ts';
 import { failureReport, readFailure } from './pf-failure.ts';
 import { declined, pfEnv, pfMissing, runPf } from './pf-run.ts';
 import type { PfResult } from './pf-run.ts';
-import { bundleBootstrap, bundleVersionPattern, homePage, hostKind, linuxUpgradeCommand, macInstallCommand } from './supervisor.ts';
+import { bundleBootstrap, bundleVersionPattern } from './supervisor.ts';
 
 const maxBytes = 4 * 1024 * 1024;
 const tierPattern = /^step_tiers\.([a-z][a-z0-9-]{0,39})$/;
@@ -408,7 +408,7 @@ async function installedBundle(state: string | undefined, bin: string) {
 
 /** Only the authenticated workstation operator can read these management projections. */
 export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piConnectionNames, state, skillIssue,
-  stationIssue, onCellsChanged, bootstrap = bundleBootstrap, host = {} }: {
+  stationIssue, onCellsChanged, bootstrap = bundleBootstrap }: {
   /** `selectPi`: the Pi to probe (harnesses.ts); undefined when there is none. */
   bin: string; cwd: string; selectPi: () => string | undefined;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined; state?: string;
@@ -422,8 +422,6 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
   onCellsChanged?: () => void;
   /** The Bundle bootstrap whose `check` the update check runs; tests point it at a fake. */
   bootstrap?: string;
-  /** PF_STATION_STATE_HOST and PF_STATION_WORKSPACE_HOST (config.ts): a refused update names the Mac's or Linux's way on. */
-  host?: { stateHost?: string | null; workspaceHost?: string | null };
 }) {
   const configured = isAbsolute(cwd) && !cwd.includes('\0');
   const env = pfEnv();
@@ -541,8 +539,8 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
   /**
    * The Bundle channel's newest version (`bundle.mjs check`); undefined on a host the Bundle does not run. From M stage 1
    * answers it (launcher/README.md, M-design I4) and may refuse the newest release with `blocked`: `base-required` when
-   * it needs a newer base image than this one (`requiredBase`, its level), which no in-app update brings — the Mac gets
-   * it with a new app, a Linux host with the new installer's --upgrade (plan-v2 §3.2 step 2). `blockedMessage` says so.
+   * it needs a newer base image than this one (`requiredBase`, its level), which no Bundle update brings: the image
+   * layer does (host-image.ts; the Mac's new app, a Linux host's installer --upgrade). `blockedMessage` says where.
    */
   async function readComponents() {
     const bundle = await installedBundle(state, bin);
@@ -562,10 +560,9 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
       return { ...answer, blocked, blockedMessage: `${result.latest} 暂时不能在应用内更新（${blocked}）。` };
     }
     if (typeof requiredBase !== 'number' || !Number.isSafeInteger(requiredBase) || requiredBase < 1) return;
-    const { platform, dataDir } = hostKind(host);
-    const way = platform === 'mac' ? `请安装新版 Polyforge 应用（${homePage}），或在 Mac 的「终端」运行：${macInstallCommand}`
-      : `请从 ${homePage} 下载新的主机安装包，解压后在服务器上运行：${linuxUpgradeCommand(dataDir)}`;
-    return { ...answer, blocked, requiredBase, blockedMessage: `${result.latest} 需要更新的主机镜像，不能在应用内更新。${way}` };
+    // The image layer (host-image.ts, Settings → 常规 → 主机 →「镜像版本」) brings a newer base; the page links there.
+    return { ...answer, blocked, requiredBase,
+      blockedMessage: `${result.latest} 需要 base level ${requiredBase} 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。` };
   }
   /**
    * Writes one tier's whole candidate list against the list last read (`expected`, null for no row). pf stores no empty

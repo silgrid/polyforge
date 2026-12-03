@@ -1,6 +1,7 @@
-# kiri/Containerfile's context is v0.3.0/; the image takes only stage 0's files from it (the seed comes from the
-# bundle build context, channel.json from bundle-channel).
+# kiri/Containerfile's context is v0.3.0/; the image takes only stage 0's files from it (channel.json comes from the
+# bundle-channel build context). Seedless since stage 0 version 2 (boot/CONTRACT.md 附录 B): no Bundle context.
 **
 !workstation/boot/bootloader.mjs
+!workstation/boot/segfetch.mjs
 !workstation/kiri/boot-station.sh
 !workstation/kiri/enter-station.sh

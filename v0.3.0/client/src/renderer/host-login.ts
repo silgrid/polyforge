@@ -1,7 +1,7 @@
 // The page's one way back from a lost login (a 401 while it works: the session cookie expired, or the host key was
 // rotated and the host dropped every login). Every request that meets one waits for the same renewal (pi-web.ts
-// Relogin), then goes again once. The Mac app holds the host's key and signs in again by itself; the Android app's
-// shell logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
+// Relogin), then goes again once. The Mac app holds the host's key and signs in again by itself; a phone app's
+// shell (Android, iPhone) logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
 // the key once (LoginRenewal.tsx). The pages that fetch on their own go through fetchWithLogin, by the same rules.
 import { errorText } from '../shared/contract.ts';
 import { untouched } from '../shared/pi-web.ts';
@@ -13,13 +13,15 @@ export const renewalText = {
   /** Why the requests that waited for a cancelled prompt failed, and every one after it until a sign-in. */
   declined: '登录已过期，请重新输入主机密钥。',
   wrongKey: '主机密钥不正确，请重新输入。',
+  /** A phone browser or Home Screen app signed in with a pairing code (PWA) has no key to type: the other way back. */
+  pairAgain: '或在主机「对外访问 → 手机」里点「添加手机」重新生成配对码，用它重新登录。',
   macFailed: (reason: string) => `登录已过期，自动重新登录未成功：${reason}`,
-  /** The Android shell said why itself (device removed, host key rotated: scan again; offline); the page only fails. */
-  androidFailed: '登录已过期，App 未能重新登录主机。',
+  /** The phone app said why itself (device removed, host key rotated: scan again; offline); the page only fails. */
+  shellFailed: '登录已过期，App 未能重新登录主机。',
 };
 
 /**
- * After a refused sign-in through the Mac app or the Android shell, lost logins fail at once with its reason for this
+ * After a refused sign-in through the Mac app or a phone app's shell, lost logins fail at once with its reason for this
  * long: each refused device login counts towards the host's login limit (8 a minute per origin).
  */
 const appRetryMs = 60_000;
@@ -54,7 +56,7 @@ export type LoginRenewal = {
 };
 
 type Deps = {
-  /** The app's bridge on this page (window.polyforgeClient), any version of the Mac or Android app; a browser has none. */
+  /** The app's bridge on this page (window.polyforgeClient), any version of the Mac app or a phone app; a browser has none. */
   app(): { platform?: unknown; reauth?: unknown; workstations?: { signInAgain?: unknown } } | undefined;
   /** A browser's sign-in with the host key (POST /api/web-auth). */
   signIn(key: string): Promise<void>;
@@ -92,7 +94,7 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
     settle();
   };
 
-  /** The Mac app (signInAgain without reloading) or the Android shell (reauth); a failure is kept for appRetryMs. */
+  /** The Mac app (signInAgain without reloading) or a phone app's shell (reauth, Android and iPhone alike); a failure is kept for appRetryMs. */
   async function viaApp(signInAgain: () => Promise<unknown>, failed: (result: unknown) => string) {
     let result: unknown;
     try { result = await signInAgain(); } catch (error) { result = { ok: false, message: errorText(error) }; }
@@ -118,7 +120,7 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
           : undefined;
       if (shell) {
         if (appFailure && now() - appFailure.at < appRetryMs) return Promise.reject(new Error(appFailure.message));
-        pending ??= viaApp(shell, typeof bridge?.reauth === 'function' ? () => renewalText.androidFailed : macReason)
+        pending ??= viaApp(shell, typeof bridge?.reauth === 'function' ? () => renewalText.shellFailed : macReason)
           .finally(() => { pending = undefined; });
         return pending;
       }

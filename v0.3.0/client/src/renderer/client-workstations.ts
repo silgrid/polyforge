@@ -12,7 +12,10 @@ const members = ['list', 'refresh', 'onChange', 'generateKey', 'test', 'add', 'o
 const remoteMembers = ['identity', 'targets', 'connect', 'precheck', 'hosts', 'installDocker', 'connectExisting', 'startExisting',
   'install', 'cancel', 'updateResources', 'onEvent', 'close'] as const satisfies readonly (keyof RemoteInstall)[];
 
-/** The Mac app's bridge on this page, any version; a browser has none. */
+/**
+ * The app's bridge on this page, any version: the Mac app's, or a phone app's (Android, iPhone: platform, onBack, reauth,
+ * setThemeSource only, so workstationsBridge and remoteInstallBridge stay undefined there); a browser has none.
+ */
 export function clientApp(): Partial<ClientAppBridge> | undefined {
   return (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
 }

@@ -5,6 +5,7 @@
 // an ad-hoc signed app cannot update itself that way.
 import { CHANNEL, compareVersions, fetchEnvelope } from './channel.ts';
 import type { Channel, ChannelFetch } from './channel.ts';
+import type { AppUpdateCheck } from '../shared/local-workstation-bridge.ts';
 
 export type AppUpdateOffer = { version: string; current: string; home: string; command: string };
 export type AppUpdateChoice = 'install' | 'copy' | 'home' | 'later';
@@ -40,15 +41,17 @@ export function installScript(command: string): string {
 
 /**
  * The update check of an app of release `release` (undefined: a package without the local host, which has no release
- * and no check) installed in `appDir`. One check at a time.
+ * and no check) installed in `appDir`. One check at a time. The menu's 「检查更新…」 and Settings → 主机 →「镜像版本」
+ * (on this Mac the host image ships inside the app) run it alike; it resolves with its outcome once its dialogs end.
  */
 export function createAppUpdate(release: string | undefined, appDir: string, host: AppUpdateHost, channel: Channel = CHANNEL) {
   let busy = false;
   return {
     get available() { return release !== undefined; },
     get busy() { return busy; },
-    async check(): Promise<void> {
-      if (release === undefined || busy) return;
+    async check(): Promise<AppUpdateCheck> {
+      if (release === undefined) return { status: 'unavailable' };
+      if (busy) return { status: 'busy' };
       busy = true;
       host.changed();
       let offer: AppUpdateOffer | undefined;
@@ -57,12 +60,12 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
         if (!payload || payload.arch !== 'arm64') throw new Error('No mac app for this Mac on the channel.');
         if (compareVersions(payload.version, release) <= 0) {
           host.notice(`已是最新版本（${release}）`);
-          return;
+          return { status: 'latest', current: release };
         }
         offer = { version: payload.version, current: release, home: channel.home, command: installCommand(appDir, channel) };
       } catch {
         host.notice(failed);
-        return;
+        return { status: 'failed' };
       } finally {
         if (!offer) {
           busy = false;
@@ -80,6 +83,7 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
         busy = false;
         host.changed();
       }
+      return { status: 'offered', current: release, version: offer.version };
     },
   };
 }

@@ -879,14 +879,15 @@ main.session-view {
   white-space: nowrap;
 }
 
+/* Above the composer box: the place, the state and 总结 (owner 2026-12-03). */
 .session-meta {
   display: flex;
   flex: none;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  min-height: 28px;
-  padding: 0 2px 3px;
+  gap: 4px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 2px 2px;
   color: var(--muted);
   font-size: 12px;
 }
@@ -895,13 +896,30 @@ main.session-view {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
-  min-width: min(95px, 100%);
+  gap: 5px;
+  min-width: 0;
+}
+
+/* Under the box, one slim row (owner 2026-12-03, pi-web's bottom bar): 添加附件, model, Effort, 权限档, the context use. */
+.session-composer-bar {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.session-composer-bar > .session-context-meter {
+  margin-inline-start: auto;
 }
 
 .session-location > .session-icon {
-  width: 14px;
-  height: 14px;
+  flex: none;
+  width: 13px;
+  height: 13px;
 }
 
 .session-location > span:not(.session-sr-only) {
@@ -1005,39 +1023,58 @@ main.session-view {
   color: var(--muted);
 }
 
+/* The composer (owner 2026-12-03, pi-web ComposerBox): a box with only the textarea and 发送/停止, the slim row under it. */
 .session-composer {
-  container-type: inline-size;
   flex: none;
   min-width: 0;
-  padding: 4px 6px 7px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
 }
 
-.session-composer[data-running] {
+.session-composer-box {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 7px 7px 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 24px -12px rgb(15 23 42 / 10%);
+  transition: border-color .15s;
+}
+
+.session-composer[data-running] > .session-composer-box {
   border-color: var(--amber);
 }
 
-.session-composer:focus-within {
+.session-composer-box:focus-within {
   border-color: var(--blue);
 }
 
-.session-composer > textarea {
-  display: block;
-  width: 100%;
-  height: 57px;
-  min-height: 48px;
-  max-height: max(57px, min(20dvh, 140px));
-  margin: 0;
-  padding: 6px 4px;
-  border: 0;
-  background: transparent;
-  line-height: 1.6;
-  resize: vertical;
+/* One line that grows with the text up to 200px; the buttons keep to its bottom line. A running turn's 立即引导 / 排队后续
+   wrap under the text when the box is too narrow for them beside it. */
+.session-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
 }
 
-.session-composer > textarea:focus-visible {
+.session-input-row > textarea {
+  display: block;
+  flex: 1 1 160px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 30px;
+  max-height: min(30dvh, 200px);
+  field-sizing: content;
+  margin: 0;
+  padding: 5px 2px;
+  border: 0;
+  background: transparent;
+  line-height: 1.45;
+  resize: none;
+}
+
+.session-input-row > textarea:focus-visible {
   outline: none;
 }
 
@@ -1119,8 +1156,6 @@ main.session-view {
   height: 14px;
 }
 
-.session-toolbar,
-.session-composer-tools,
 .session-send-group,
 .session-actions {
   display: flex;
@@ -1129,11 +1164,6 @@ main.session-view {
   gap: 4px;
   min-width: 0;
   max-width: 100%;
-}
-
-.session-toolbar {
-  justify-content: space-between;
-  gap: 5px 8px;
 }
 
 .session-send-group {
@@ -1153,11 +1183,22 @@ main.session-view {
   min-width: 0;
   min-height: 28px;
   padding: 3px 7px;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--dim);
   font-size: 12px;
+  transition: background .12s, color .12s;
+}
+
+.session-view .session-chip {
+  background: transparent;
+}
+
+/* Text and a chevron with no border (pi-web ModelSelector): a hover or press shows a soft background. */
+.session-view .session-chip:not(:disabled, [aria-disabled='true']):is(:hover, :active) {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .session-chip .session-icon {
@@ -1166,8 +1207,18 @@ main.session-view {
 }
 
 .session-view button.session-paperclip {
-  border-color: transparent;
-  background: transparent;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.session-paperclip .session-icon {
+  width: 15px;
+  height: 15px;
 }
 
 .session-paperclip[aria-disabled='true'] {
@@ -1177,10 +1228,8 @@ main.session-view {
 
 .session-picker-group {
   display: flex;
+  gap: 2px;
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--sub);
 }
 
 .session-view .session-permission:disabled {
@@ -1192,20 +1241,14 @@ main.session-view {
   color: var(--blue);
 }
 
+/* The context use: a small ring and its percent; the tokens are in the title and the detail. */
 .session-context-meter {
-  gap: 6px;
-  min-width: 102px;
-  min-height: 32px;
-  justify-content: flex-start;
-  padding-block: 1px;
-  line-height: 1.2;
-  text-align: start;
+  flex: none;
+  gap: 5px;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-}
-
-.session-context-meter strong,
-.session-context-meter small {
-  display: block;
 }
 
 .session-context-meter strong {
@@ -1213,22 +1256,16 @@ main.session-view {
 }
 
 .session-context-meter small {
-  color: var(--muted);
-  font-size: 10px;
+  display: none;
 }
 
 .session-context-ring {
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
   flex: none;
   border-radius: 50%;
   background: conic-gradient(var(--blue) var(--context-used, 0%), var(--line) 0);
   mask-image: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
-}
-
-.session-view button.session-context-meter {
-  border-color: transparent;
-  background: transparent;
 }
 
 .session-view button.session-context-meter[aria-expanded='true'] {
@@ -1400,7 +1437,7 @@ main.session-view {
   width: 30px;
   height: 30px;
   padding: 0;
-  border-radius: 5px;
+  border-radius: 8px;
 }
 
 .session-view .session-stop,
@@ -1507,16 +1544,6 @@ main.session-view {
   color: var(--red);
 }
 
-@container (max-width: 430px) {
-  .session-send-group {
-    flex: 1 0 100%;
-  }
-
-  .session-context-meter {
-    margin-inline-end: auto;
-  }
-}
-
 @media (pointer: coarse) {
   .session-view .session-references button {
     width: 32px;
@@ -1569,14 +1596,22 @@ main.session-view {
   }
 
   .session-view .session-chip {
-    min-height: 40px;
+    min-height: 36px;
   }
 
   .session-view button.session-paperclip {
-    min-width: 44px;
+    width: 40px;
+    height: 36px;
+    margin-inline-start: -8px;
   }
 
-  .session-composer > textarea {
+  .session-composer-box {
+    padding: 5px 5px 5px 9px;
+  }
+
+  .session-input-row > textarea {
+    min-height: 44px;
+    padding-block: 10px;
     font-size: 16px;
   }
 }
@@ -1585,5 +1620,32 @@ main.session-view {
   .session-view :is(pre, .session-tool-diff) {
     max-width: 100%;
     overflow-x: auto;
+  }
+
+  /* A phone gives the reply the whole column (owner 2026-12-03): no avatar, the name line smaller above the text. */
+  .session-turn-head .session-avatar {
+    display: none;
+  }
+
+  .session-turn-head > h2 {
+    font-size: 13px;
+  }
+
+  .session-message[data-role='assistant'],
+  .session-working[data-continued] {
+    padding-inline-start: 0;
+  }
+
+  :is(.session-tools, .session-process-body) > :is(.session-tool, .session-tool-group, .session-notice-row) {
+    margin-inline-start: 0;
+  }
+
+  .session-view .session-process-toggle {
+    max-width: 100%;
+    margin-inline-start: -6px;
+  }
+
+  .session-dock {
+    padding-block-end: 6px;
   }
 }

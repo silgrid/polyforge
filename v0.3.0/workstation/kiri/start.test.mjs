@@ -249,6 +249,29 @@ test('the gate waits while stage 0 reports a Bundle trial, then commits', async 
   assert.deepEqual(await f.hostImage(), recorded(NEW, OLD));
 });
 
+test('the first start of an empty volume: the gate waits while stage 0 downloads the channel Bundle (installing), then installs', async t => {
+  const installing = status('installing', null);
+  const f = await fixture(t, { offline: { [NEW]: offlineStatus(null) },
+    // Six installing reports (seedless stage 0, boot/CONTRACT.md 附录 B2): longer than the 1.2 s gate.
+    live: { [NEW]: [...Array(6).fill(installing), status('running', C1)] } });
+  const started = performance.now();
+  assert.equal(JSON.parse((await f.start()).stdout).image, 'installed');
+  assert.ok(performance.now() - started > fast.healthTimeoutMs, 'the gate slid past its 300 s equivalent');
+});
+
+test('an offline first start (stage 0 in backoff without a selection) fails at the gate: the first start needs the network', async t => {
+  const f = await fixture(t, { healthy: [], offline: { [NEW]: offlineStatus(null) },
+    live: { [NEW]: [status('backoff', null, { install: { reason: 'download-network', attempts: 3 } })] } });
+  await expectFailure(f.start(), /^The first start needs the network: stage 0 could not download the channel's Bundle \(download-network\)\.$/m);
+});
+
+test('the app base.json may carry the image\'s stage 0 version (export-base.mjs, 附录 B1)', async t => {
+  const f = await fixture(t, { baseChanges: { stage0: 2 }, offline: { [NEW]: offlineStatus(null) }, live: { [NEW]: [status('running', C1)] } });
+  assert.equal(JSON.parse((await f.start()).stdout).image, 'installed');
+  const bad = await fixture(t, { baseChanges: { stage0: 0 } });
+  await expectFailure(bad.start(), /trusted base manifest/);
+});
+
 test('a trial that never settles fails at the 2000 s cap and the previous image runs', async t => {
   const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }],
     offline: { [NEW]: offlineStatus(C0) }, live: { [NEW]: [status('trial', C0)] } });

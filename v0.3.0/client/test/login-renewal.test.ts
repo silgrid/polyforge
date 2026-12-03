@@ -194,6 +194,29 @@ test('a cancelled prompt fails the waiting requests and asks no more until the u
   assert.deepEqual(renewal.snapshot(), { declined: false });
 });
 
+test('in the iPhone app the shell signs in again the same way (bridge reauth, platform ios): one call, no prompt, a refusal kept a minute', async () => {
+  const asked: number[] = [];
+  let answer = true;
+  let now = 0;
+  // As V/ios Bridge.swift's shim: reauth answers true or false only; no workstations.
+  const iphone = { platform: 'ios' as const, version: '0.3.0 (1)', reauth: async () => { asked.push(now); return answer; } };
+  const renewal = loginRenewal({ app: () => iphone, signIn: noSignIn, now: () => now });
+  await Promise.all([renewal.renew(), renewal.renew(), renewal.renew()]);
+  assert.deepEqual(asked, [0]);
+  assert.equal(renewal.snapshot().prompt, undefined);
+  answer = false;
+  now = 10_000;
+  await assert.rejects(renewal.renew(), { message: renewalText.shellFailed });
+  now = 69_999;
+  await assert.rejects(renewal.renew(), { message: renewalText.shellFailed });
+  assert.deepEqual(asked, [0, 10_000]);
+  answer = true;
+  now = 70_001;
+  await renewal.renew();
+  assert.deepEqual(asked, [0, 10_000, 70_001]);
+  assert.equal(renewal.snapshot().prompt, undefined);
+});
+
 test('in the Android app the shell signs in again with the device credential, once for every lost login at once, no prompt', async () => {
   const asked: number[] = [];
   let answer = true;
@@ -207,9 +230,9 @@ test('in the Android app the shell signs in again with the device credential, on
   // sentence and does not ask again for a minute (every device login it refuses counts towards the host's limit).
   answer = false;
   now = 10_000;
-  await assert.rejects(renewal.renew(), { message: renewalText.androidFailed });
+  await assert.rejects(renewal.renew(), { message: renewalText.shellFailed });
   now = 30_000;
-  await assert.rejects(renewal.renew(), { message: renewalText.androidFailed });
+  await assert.rejects(renewal.renew(), { message: renewalText.shellFailed });
   assert.deepEqual(asked, [0, 10_000]);
   assert.equal(renewal.snapshot().prompt, undefined);
   // A shell without reauth (an older Android app) falls back to the key prompt.

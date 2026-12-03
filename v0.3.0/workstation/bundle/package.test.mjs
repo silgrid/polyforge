@@ -208,7 +208,8 @@ for (const arch of ['arm64', 'amd64']) {
     assert.equal(built.status, 0, built.stderr);
     const out = join(root, 'release', arch);
     assert.equal(built.stdout.trim(), out);
-    assert.deepEqual((await readdir(out)).sort(), ['components', 'legacy', `manifest-${version}.json`, `payload-${version}.json`, 'release.json']);
+    // No release.json: the seedless image carries no seed (boot/CONTRACT.md 附录 B2); stage 0 writes .release.json itself.
+    assert.deepEqual((await readdir(out)).sort(), ['components', 'legacy', `manifest-${version}.json`, `payload-${version}.json`]);
     assert.deepEqual((await readdir(join(out, 'components'))).sort(), ['pf.zip', 'station.zip', 'web.zip', 'workflows.zip']);
     const legacyArchive = `bundle-${version}-${arch}.zip`;
     assert.deepEqual((await readdir(join(out, 'legacy'))).sort(), [legacyArchive, 'manifest.json', 'manifest.sig']);
@@ -218,7 +219,8 @@ for (const arch of ['arm64', 'amd64']) {
     const verified = verifyEnvelope(envelopeBytes, publicKey.export({ type: 'spki', format: 'pem' }), { keyId, kind: 'bundle', channel: 'dev', version });
     assert.deepEqual(verified.payloadBytes, await readFile(join(out, `payload-${version}.json`)));
     const { payload } = verified;
-    assert.deepEqual(Object.keys(payload), ['schema', 'kind', 'channel', 'version', 'platform', 'published', 'requires', 'components']);
+    assert.deepEqual(Object.keys(payload), ['schema', 'kind', 'channel', 'version', 'platform', 'published', 'requires', 'stage0', 'security', 'components']);
+    assert.deepEqual([payload.stage0, payload.security], [2, false], 'IMGUPD fields, defaults');
     assert.equal(payload.schema, 2);
     assert.equal(payload.platform, `linux/${arch}`);
     assert.equal(payload.published, published);
@@ -227,11 +229,8 @@ for (const arch of ['arm64', 'amd64']) {
     const tamperedPayload = JSON.parse(envelopeBytes);
     tamperedPayload.payload = Buffer.from(JSON.stringify({ ...payload, requires: { base: 0 } })).toString('base64');
     assert.throws(() => verifyEnvelope(Buffer.from(JSON.stringify(tamperedPayload)), publicKey), /does not verify/);
-    // .release.json (CONTRACT.md §I2.2) carries the envelope object unchanged.
-    const releaseJson = await readFile(join(out, 'release.json'), 'utf8');
-    assert.ok(releaseJson.endsWith('}\n'));
-    assert.deepEqual(JSON.parse(releaseJson), { schema: 1, envelope: JSON.parse(envelopeBytes) });
-    assert.deepEqual(Object.keys(JSON.parse(releaseJson)), ['schema', 'envelope']);
+    // .release.json (CONTRACT.md §I2.2) as stage 0 and stage 1 write it: the envelope object unchanged.
+    const releaseJson = `${JSON.stringify({ schema: 1, envelope: JSON.parse(envelopeBytes) })}\n`;
 
     // Components: sha256/size of each ZIP, members only under its own root, expanded = member bytes.
     const extracted = join(root, 'extracted');
@@ -341,14 +340,27 @@ test('the same inputs, published time and key give the same bytes; another time 
   const second = run({ out: join(root, 'two') });
   assert.equal(second.status, 0, second.stderr);
   const one = await listing(join(root, 'one', 'arm64'));
-  assert.ok(Object.keys(one).length === 10, Object.keys(one).join(' '));
+  assert.ok(Object.keys(one).length === 9, Object.keys(one).join(' '));
   assert.deepEqual(await listing(join(root, 'two', 'arm64')), one);
   for (const [path, [mode]] of Object.entries(one)) assert.equal(mode, 0o644, path);
   const later = run({ out: join(root, 'three'), published: '2026-12-21T03:00:00Z' });
   assert.equal(later.status, 0, later.stderr);
   const three = await listing(join(root, 'three', 'arm64'));
   const changed = Object.keys(one).filter(path => one[path][1] !== three[path][1]).sort();
-  assert.deepEqual(changed, [`manifest-${version}.json`, `payload-${version}.json`, 'release.json']);
+  assert.deepEqual(changed, [`manifest-${version}.json`, `payload-${version}.json`]);
+});
+
+test('--stage0 and --security go into the payload (IMGUPD envelope fields); bad values are refused', async t => {
+  const { root, run } = await fixture(t);
+  const built = run({ out: join(root, 'flags'), stage0: '3', security: 'true' });
+  assert.equal(built.status, 0, built.stderr);
+  const payload = JSON.parse(await readFile(join(root, 'flags', 'arm64', `payload-${version}.json`), 'utf8'));
+  assert.deepEqual([payload.stage0, payload.security], [3, true]);
+  for (const [options, expected] of [[{ stage0: '0' }, /--stage0/], [{ stage0: 'x' }, /--stage0/], [{ security: 'yes' }, /--security/]]) {
+    const r = run({ out: join(root, `bad-${Object.values(options)[0]}`), ...options });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, expected);
+  }
 });
 
 test('optional https origins go into the payload; http, paths and duplicates are refused', async t => {

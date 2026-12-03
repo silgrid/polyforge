@@ -10,10 +10,12 @@ node site/build.mjs --mac-envelope manifest-<版本>.json [--android-envelope an
 ```
 
 - 只用 Node 24 标准库，不联网。先用公钥验签信封 `{key, payload, signature}`，再读 payload；版本、下载链接、大小、sha256 都来自 payload，页面里没有写死的版本。
+- 页面文件：`src/index.html`（含首屏「主机页」窗口示意）、`src/workflow.html`（工作流 SVG，宽版给桌面、竖版给手机）、`src/verify.html`、`src/404.html`、`src/copy.js`、`src/style.css`（布局在前，配色和首屏示意样式在文件末尾；SITE2 的方向 A，owner 12-03 选定，方向 B 和 `--design` 开关已删除）。
+- 页面结构（owner 12-03 定位）：首屏 = 团队按标准工作流和智能体一起开发 → 「团队怎么用」工作流图（工单 → 分析 → 构建 → 评审 → 验证 → 发布，智能体执行、人确认/答复/裁定、团队记忆）→ 项目进度（个人和团队，工单状态列表示意）→ 为工作流服务的六张功能卡（工作流、团队记忆、多种 Harness、内置/团队 AIHub、主机、客户端；桌面 3×2、平板 2 栏、手机 1 栏，图标在左、标题在右同一行，SITE6）→ 下载（频道切换 + 五个客户端平台：Mac / Windows / Linux / Android / iPhone）→ 校验说明。下载区只放客户端（owner 12-03，SITE5）：Windows 和 Linux 桌面客户端还没构建，卡片是虚线、灰色的 `.platform-soon`，标题里带「即将推出」标签（`<h4>Windows <span class="soon">即将推出</span></h4>`），没有下载链接、按钮和「详细信息」；Linux 远程主机不是客户端下载，主页只在「主机」功能卡里提一句，并在下载网格下方加一行 `<p class="note hosts-note">`「Linux 服务器可在客户端里用向导添加为远程主机。」，不写安装步骤。文案从简（owner 12-03，SITE3）：首屏 = 标题 + 一句副标题（≤ 40 字）；每节 = 标题 + 至多一句导语（≤ 35 字）；要点每条 ≤ 18 字、每组 ≤ 3 条；功能卡 = 图标与标题一行 + 一句描述（28–40 字，3 栏卡片里两行内，SITE6）。下载卡只放版本、大小和主操作，sha256、固定地址、签名/Gatekeeper 说明、versionCode、默认数据目录等收进 Mac、Android 卡的原生 `<details>`「详细信息」（无 JS）。流程一律写成编号步骤（owner 12-03，SITE4）：`<ol class="steps">` 每组 ≤ 6 步、每步 ≤ 20 字（汉字计 1，ASCII 字母数字计 ½，标点、箭头和 `<code>` 不计），界面路径写成「设置 → 对外访问 → 手机」；需要时加一行短提示 `<p class="note">`；文件、版本、发布、固定地址、sha256 等事实放 `<dl class="facts">`（左标签、右等宽值，sha256 带复制按钮，用 `copy.js` 的 `data-copy`）；iPhone 卡没有可下载文件：5 步浏览器配对（PWA，主机 0.3.0-dev.27 起：对外访问 → 装 Tailscale → 「添加手机」→ 相机扫码点「登录此浏览器」→「添加到主屏幕」并粘贴新配对链接，标签与主机页面一致）和一行旧主机兜底提示（SITE6）。`/verify/` 的核对步骤、脚本审阅命令和脚本校验过程同样是编号列表。`build.test.mjs` 断言这些长度规则。每个页面（主页、`/verify/`、404）页头最右是 GitHub 图标链接 `https://github.com/silgrid/polyforge`（内联 SVG、`currentColor`、新标签页 `rel="noopener noreferrer"`，手机上也显示；`build.mjs` 的 `githubLink`）。频道切换用纯 CSS 单选框（`:has()`，无 JS）；不支持 `:has()` 的浏览器两个频道都显示。
 - 输出：`index.html`、`verify/index.html`、`404.html`、`style.css`、`copy.js`、`favicon.svg`、`install-mac.sh`、`SHA256SUMS`。输出目录必须不存在或为空。
 - 发布顺序：主页最后上线（plan v2 §4.4），所以脚本里钉的版本永远已经在 dl 上。
 
-- 下载按钮用固定地址 `<dl>/channels/<频道>/mac/latest`、`…/android/latest`（下载站 302 到频道上线签名清单当前指向的带版本文件，见 R/vm/PROVISION.md「Stable "latest" URLs」）；按钮文字、版本、大小、sha256 仍取自信封，按钮下方显示固定地址。`/verify/` 页仍链接带版本的文件（它校验的就是那一个文件）。
+- 下载按钮用固定地址 `<dl>/channels/<频道>/mac/latest`、`…/android/latest`（下载站 302 到频道上线签名清单当前指向的带版本文件，见 R/vm/PROVISION.md「Stable "latest" URLs」）；按钮文字、版本、大小、sha256 仍取自信封，固定地址和 sha256 在「详细信息」里。`/verify/` 页仍链接带版本的文件（它校验的就是那一个文件）。
 - 下载区分两个频道：**stable**（正式版，目前固定显示「正式版尚未发布，可先使用开发版」）和 **dev**（Mac 应用 + `install-mac.sh` 命令；给了 `--android-envelope` 时再列 Android APK，否则显示「Android 版尚未发布」）。正式版上线时再给 build.mjs 加 stable 的信封参数。
 
 ### 依赖的信封字段（`mac/manifest-<版本>.json`）
@@ -46,6 +48,7 @@ node site/build.mjs --mac-envelope manifest-<版本>.json [--android-envelope an
 | `versionName` | 可选，`[0-9A-Za-z.+-]{1,64}`（页面显示它，缺省显示 `version`） |
 | `minSdk` | 21–99 的整数（页面换算成 Android 版本号） |
 | `certSha256` | 可选，APK 签名证书 SHA-256（只在 `/verify/` 显示） |
+| `minHost` | 可选，`X.Y.Z` 或 `X.Y.Z-<词>.<数字>`：APK 配对所需的最低主机 Bundle 版本（来源 `android/app/build.gradle.kts` 的 `val minHost`，发布工具 `R/lib/android-pin.sh` 写入）。有它时「详细信息」显示「主机 需 <minHost> 或更新」，没有就不显示这一行（SITE6） |
 
 payload 用紧凑 JSON（`JSON.stringify`）；`install-mac.sh` 运行时在 payload 里按 `"kind":"mac-app"`、`"version":"…"`、`"file":"…"`、`"size":N`、`"sha256":"…"` 查找（会先去掉空白）。
 
@@ -69,12 +72,12 @@ payload 用紧凑 JSON（`JSON.stringify`）；`install-mac.sh` 运行时在 pay
 ```sh
 node --test site/test/build.test.mjs
 unshare -n sh -c 'ip link set lo up && exec "$@"' netns site/test/install-mac.test.sh
-PLAYWRIGHT_BROWSERS_PATH=<playwright 浏览器目录> unshare -n sh -c 'ip link set lo up && exec "$@"' netns node site/test/smoke.mjs
+PLAYWRIGHT_BROWSERS_PATH=<playwright 浏览器目录> unshare -n sh -c 'ip link set lo up && exec "$@"' netns env SITE_CADDYFILE=<发布工具>/vm/files/Caddyfile.tmpl node site/test/smoke.mjs
 ```
 
 - `build.test.mjs`：页面和脚本的钉值、`SHA256SUMS`、各种坏信封被拒绝，并按 `/verify/` 页上的命令原样用 OpenSSL 3 验一次签。
 - `install-mac.test.sh`：用桩替代 `uname`、`sw_vers`、`sysctl`、`ditto`、`codesign`、`pgrep`、`osascript`、`open`、`xattr`，下载站是 `workstation/channel/test/test-server.mjs`；在 dash、`bash --posix` 下运行（`INSTALL_TEST_SHELLS` 可加 bash 3.2 包装）。
-- `smoke.mjs`：用 `client/` 已安装的 Playwright，按生产 CSP 加载每个页面（浅色／深色 × 桌面／手机），断言没有控制台错误、失败或越域请求、CSP 违规和横向溢出，复制按钮复制的是安装命令。`SMOKE_SHOTS=<目录>` 保存截图。
+- `smoke.mjs`：用 `client/` 已安装的 Playwright，按生产 CSP 加载每个页面（浅色／深色 × 桌面／手机），断言没有控制台错误、失败或越域请求、CSP 违规和横向溢出，正文对比度 ≥ 7，首屏「下载 Mac 版」在第一屏内，工作流图按设备显示宽版或竖版，频道切换可点击也可用方向键，下载区五张客户端卡（Windows、Linux 为「即将推出」虚线卡，无链接和按钮，网格下一行远程主机提示，无主机安装步骤），两个「详细信息」（Mac、Android）默认收起、可用 Enter/空格展开收起（展开后 sha256 可见），全部展开时步骤和键值表不溢出、sha256 复制按钮复制的是 sha256，每页页头最右有 GitHub 链接（地址、新标签页、rel、aria-label、20×20 图标、颜色跟随 currentColor），复制按钮复制的是安装命令。`SMOKE_SHOTS=<目录>` 保存截图。`SITE_CADDYFILE=<Caddyfile>` 时另核对 CSP 与 VM Caddyfile 站点块逐字相同（不设则跳过这一项）。
 - `test/fixture.mjs` 只为测试生成一次性 Ed25519 密钥和信封；正式签名工具是 `workstation/channel/envelope.mjs`。
 
 ## 只能在真 Mac 上验证

@@ -1,7 +1,9 @@
 // Packs one architecture of a Bundle (bundle/README.md「打包」, interface I3; release layout and tree digest:
 // boot/CONTRACT.md §I2). One run writes, from the same bytes:
 //   - four component ZIPs (pf → bin/, station → station/, web → web/, workflows → workflows/) and the signed
-//     schema-2 Bundle envelope naming them by sha256/size/expanded/tree, plus the .release.json for the seed;
+//     schema-2 Bundle envelope naming them by sha256/size/expanded/tree (plus `stage0` and `security`, the fields the
+//     host's image check reads, service/host-image.ts; informational for a Bundle: requires.base stays the gate). No
+//     release.json any more: images carry no seed (boot/CONTRACT.md 附录 B), stage 0 and stage 1 write .release.json;
 //   - the old single-ZIP format for /bundle/dev2 (dev.22–25 images): the union of the four ZIPs' members, every
 //     member byte-identical to its component copy, with the 5-key manifest.json and its raw 64-byte signature.
 //     Transition: delete legacy/ (and its tests) once dev2 is frozen (plan-v2 S4, preflight DEV2_FROZEN=M).
@@ -326,8 +328,9 @@ async function fileDigest(path) {
 
 const usage = 'Usage: node package.mjs --version V --channel C --arch amd64|arm64 --pf-artifact DIR --pf-sha256 HEX --web DIR\n'
   + '  --out DIR --published YYYY-MM-DDTHH:MM:SSZ --requires-base N --key-name NAME [--expect-key-id ID]\n'
-  + '  [--origin https://… (repeatable, 1–8)] [--launcher DIR] < PRIVATE_KEY_PEM';
-const single = ['version', 'channel', 'arch', 'pf-artifact', 'pf-sha256', 'web', 'out', 'published', 'requires-base', 'key-name', 'expect-key-id', 'launcher'];
+  + '  [--origin https://… (repeatable, 1–8)] [--launcher DIR] [--stage0 N (default 2)] [--security true|false] < PRIVATE_KEY_PEM';
+const single = ['version', 'channel', 'arch', 'pf-artifact', 'pf-sha256', 'web', 'out', 'published', 'requires-base', 'key-name', 'expect-key-id', 'launcher',
+  'stage0', 'security'];
 const required = ['version', 'channel', 'arch', 'pf-artifact', 'pf-sha256', 'web', 'out', 'published', 'requires-base', 'key-name'];
 
 function parseArgs(args) {
@@ -369,6 +372,11 @@ async function main(args) {
   if (!/^[a-f0-9]{64}$/.test(o['pf-sha256'])) throw new Error('Expected a pinned lowercase SHA-256 for pf.');
   if (!/^[1-9][0-9]{0,8}$/.test(o['requires-base'])) throw new Error('Expected --requires-base as a positive integer.');
   const base = Number(o['requires-base']);
+  // The stage 0 version of the image this release goes out with (base.json stage0) and the security flag (IMGUPD).
+  if (!/^[1-9][0-9]{0,3}$/.test(o.stage0 ?? '2')) throw new Error('Expected --stage0 as a positive integer.');
+  if (!['true', 'false'].includes(o.security ?? 'false')) throw new Error('Expected --security true or false.');
+  const stage0 = Number(o.stage0 ?? '2');
+  const security = o.security === 'true';
   const origins = checkOrigins(o.origin);
 
   const artifact = await directory(resolve(o['pf-artifact']));
@@ -457,7 +465,7 @@ async function main(args) {
     // I3: the schema-2 Bundle payload, compact JSON (the signed bytes every reader parses), field order fixed.
     const payload = {
       schema: 2, kind: 'bundle', channel, version, platform: `linux/${arch}`, published: o.published,
-      requires: { base }, components, ...(origins ? { origins } : {}),
+      requires: { base }, stage0, security, components, ...(origins ? { origins } : {}),
     };
     const payloadBytes = Buffer.from(JSON.stringify(payload));
     let envelope;
@@ -465,7 +473,6 @@ async function main(args) {
       envelope = createEnvelope(payloadBytes, key, o['key-name']);
       verifyEnvelope(envelope, createPublicKey(key), { keyId, kind: 'bundle', channel, version });
     } catch (error) { throw new Error(`Bundle envelope: ${error.message}`); }
-    const releaseJson = Buffer.from(JSON.stringify({ schema: 1, envelope: JSON.parse(envelope) }) + '\n');
 
     const legacyManifest = Buffer.from(JSON.stringify({
       version, platform: `linux/${arch}`, archive: legacyArchive, sha256: legacy.sha256, size: legacy.size,
@@ -475,7 +482,6 @@ async function main(args) {
     const files = [
       [join(staging, `manifest-${version}.json`), envelope],
       [join(staging, `payload-${version}.json`), payloadBytes],
-      [join(staging, 'release.json'), releaseJson],
       [join(staging, 'legacy', 'manifest.json'), legacyManifest],
       [join(staging, 'legacy', 'manifest.sig'), sign(null, legacyManifest, key)],
     ];

@@ -4,21 +4,25 @@
 // in to; each request logs in again with the app key (the server's key must still be the remembered one), and a run
 // (installing Docker or the host) keeps its own connection until it ends. A host key read from a container stays in
 // this process: it goes to addHost / updateHost, never to the page or a log. ssh2 loads on first use.
+// The image upgrade of a saved host is not the page's: it is a job of this process (image-upgrade-jobs.ts, one per host)
+// with a session of its own (owner jobOwner), so closing Settings or reloading the window leaves it running.
 import { randomBytes } from 'node:crypto';
 import type { App, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import type {
-  DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostFacts, InstallPlan, PrecheckResult,
-  RemoteInstallEvent, RemoteRunKind, SshAuth, SshFailure, SshFailureCode, SshHostKey, SshIdentity, SshResult, SshTarget,
+  DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
+  PrecheckResult, RemoteInstallEvent, RemoteRunKind, SshAuth, SshFailure, SshFailureCode, SshHostKey, SshIdentity, SshResult, SshTarget,
   InstallerSource, WorkstationId, WorkstationInstall, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import {
   authorizedKeyCommand, compareHostVersions, dockerInstallOffer, dockerInstallScript, HOST_VERSION,
   installAddressIssue, installerError, installerOutcome, installPathIssue, installPlanIssue, keyIssue, nameIssue, normalizeInstallPath, osFamily, parseOrigin,
   parseOsRelease, parseRemoteMarker, parseSshTarget, REMOTE_MARKER, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS,
-  shellPath, shellQuote, sshAuthIssue, sshInstallScript, validAihubOwner,
+  shellPath, shellQuote, sshAuthIssue, sshImageUpgradeScript, sshInstallScript, validAihubOwner,
 } from '../shared/workstation-install.ts';
 import { memoryText, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { ImageUpgradeJobs, imageUpgradeQuitGate } from './image-upgrade-jobs.ts';
+import type { ImageJobSink } from './image-upgrade-jobs.ts';
 import { macOwner } from './mac-owner.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
 import type { ExecEnd, Execution, LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
@@ -561,6 +565,8 @@ function logLine(line: string, secret?: string): string {
 export type RemoteInstallDeps = {
   userData: string;
   installerSource(): Promise<InstallerSource | null>;
+  /** The channel's newest installer (installer-source.ts latestInstallerSource), for the image upgrade; throws when unreadable. */
+  latestInstallerSource?(): Promise<InstallerSource | null>;
   saved(): readonly SavedHost[];
   /**
    * main/index.ts addHost: checks, signs in, saves and opens (the calling page is detached and kept); `open: false`
@@ -572,6 +578,8 @@ export type RemoteInstallDeps = {
   updateHost(id: WorkstationId, change: { key: string }, options: { open: boolean }): Promise<WorkstationResult>;
   /** Sends a run's event to the page that started it. */
   emit(owner: number, event: RemoteInstallEvent): void;
+  /** A host's image upgrade job changed (null: dismissed); for every host page. */
+  notifyImageUpgrade?(host: WorkstationId, job: ImageUpgradeJob | null): void;
   login?: LoginOptions;
   /** Between the tries of the first sign-in after an install (Caddy may still be getting its certificate). */
   retryDelay?: number;
@@ -603,11 +611,27 @@ type Session = {
  * Compose project it creates when Docker had none of it before (a cancel removes that project, cleanupScript).
  */
 type HostRun = { secret: string; name: string; origin: string; plan: InstallPlan; url: string; created?: string };
+/** What an image upgrade needs after the installer: the key (masked in its log), the installer's URL and version. */
+type ImageRun = { secret: string; url: string; version: string };
+
+/** What a run does: the add dialog's (RemoteRunKind) or an image upgrade job's. */
+type RunKind = RemoteRunKind | 'image';
+/** An image upgrade run's events: they go to its job, never to a page. */
+type ImageRunEvent =
+  | { run: string; kind: 'image'; type: 'phase'; phase: ImageUpgradePhase }
+  | { run: string; kind: 'image'; type: 'log'; stream: 'out' | 'err'; lines: string[] }
+  | { run: string; kind: 'image'; type: 'done'; result: SshResult<{ version: string }> };
+type RunEvent = RemoteInstallEvent | ImageRunEvent;
+
+/** The owner of the image upgrade jobs' sessions and runs: no page (WebContents ids start at 1), so closeOwner never ends them. */
+const jobOwner = 0;
 
 type Run = {
   id: string;
   owner: number;
-  kind: RemoteRunKind;
+  kind: RunKind;
+  /** Where its events go instead of the owner's page (an image upgrade job). */
+  sink?: (event: RunEvent) => void;
   session: Session;
   connection: SshConnection;
   secret?: string;
@@ -664,9 +688,17 @@ export class RemoteInstaller {
   private readonly runs = new Map<string, Run>();
   private store?: Promise<SshStore>;
   private readonly deps: RemoteInstallDeps;
+  private readonly jobs: ImageUpgradeJobs;
 
   constructor(deps: RemoteInstallDeps) {
     this.deps = deps;
+    this.jobs = new ImageUpgradeJobs((host, job) => deps.notifyImageUpgrade?.(host, job));
+  }
+
+  /** A run's event: to its job, or to the page that started it. */
+  private send(run: Run, event: RunEvent) {
+    if (run.sink) run.sink(event);
+    else this.deps.emit(run.owner, event as RemoteInstallEvent);
   }
 
   private ssh() {
@@ -679,6 +711,11 @@ export class RemoteInstaller {
 
   get running(): boolean {
     return this.runs.size > 0;
+  }
+
+  /** An image upgrade job runs (quitting would interrupt it). */
+  get imageUpgradeRunning(): boolean {
+    return this.jobs.running;
   }
 
   async identity(): Promise<SshIdentity> {
@@ -942,6 +979,76 @@ export class RemoteInstaller {
     }));
   }
 
+  /**
+   * Starts the image upgrade job of the saved host `id` (owner 2026-12-03; a job since IMGUPD2), or attaches to the one
+   * running for it. Refused at once: an id that is no remote host's, or a host without a saved SSH target. Everything
+   * after that (the login, the channel, the container, the run) is the job's and ends in its outcome.
+   */
+  async startImageUpgrade(id: unknown): Promise<SshResult<{ job: ImageUpgradeJob; attached: boolean }>> {
+    if (typeof id !== 'string' || !/^r-[0-9a-f]{16}$/.test(id)) return failure('invalid');
+    const running = this.jobs.get(id);
+    if (running && !running.result) return { ok: true, job: running, attached: true };
+    const host = this.deps.saved().find(row => row.id === id);
+    const target = host && (await this.targets())[id];
+    if (!host || !target) return failure('not-found', { message: WORKSTATION_COPY.fail.notFound });
+    return { ok: true, ...this.jobs.start(id, sink => this.upgradeImage(host, target, sink)) };
+  }
+
+  imageUpgradeJob(id: unknown): ImageUpgradeJob | null {
+    return typeof id === 'string' ? this.jobs.get(id) : null;
+  }
+
+  dismissImageUpgrade(id: unknown): boolean {
+    return typeof id === 'string' && this.jobs.dismiss(id);
+  }
+
+  /**
+   * The image upgrade of `host`, found on the server by its address: the channel's newest installer from its signed
+   * envelope, checked by sha256 on the server, then install-workstation.sh --upgrade on the host's data directory with
+   * the key read from its container on stdin. The installer keeps the address, port and workspace of the earlier
+   * install. Resolves with the outcome, a refusal before the run included.
+   */
+  private async upgradeImage(host: SavedHost, target: SshTarget, sink: ImageJobSink): Promise<SshResult<{ version: string }>> {
+    const session: Session = { id: newId(), owner: jobOwner, target, hostKey: { algorithm: '', fingerprint: '' }, busy: true };
+    this.sessions.set(session.id, session);
+    try {
+      const source = await (this.deps.latestInstallerSource ?? this.deps.installerSource)().catch(() => undefined);
+      if (source === undefined) return failure('remote-failed', { message: installerCopy.noLatest });
+      if (source === null) return failure('remote-failed', { message: WORKSTATION_COPY.image.noInstaller });
+      const version = source.version.replace(/^v/, '');
+      sink.version(version);
+      const login = await this.keyLogin(session);
+      if (!login.ok) return login;
+      const { connection } = login;
+      let ended!: Promise<SshResult<{ version: string }>>;
+      let handed = false;
+      try {
+        const found = await this.found(session, connection);
+        if ('ok' in found) return found;
+        const container = found.found.hosts.find(item => item.origin === host.origin);
+        if (!container) return failure('remote-failed', { message: WORKSTATION_COPY.fail.notFound });
+        const script = sshImageUpgradeScript({ installer: { url: source.url, sha256: source.sha256 }, dataDir: container.dataDir });
+        if (!script.ok) return failure('remote-failed');
+        const secret = await this.readKey(connection, container.container);
+        if (typeof secret !== 'string') return secret;
+        if (!this.live(session)) return failure('cancelled');
+        ended = new Promise(resolve => {
+          const forward = (event: RunEvent) => {
+            if (event.type === 'phase') sink.phase(event.phase as ImageUpgradePhase);
+            else if (event.type === 'log') { if (event.stream === 'out') sink.lines(event.lines); }
+            else resolve(event.result as SshResult<{ version: string }>);
+          };
+          void this.startRun(session, 'image', script.script, connection, undefined, { secret, url: source.url, version }, forward)
+            .then(started => {
+              handed = started.ok;
+              if (!started.ok) { connection.end(); resolve(started); }
+            });
+        });
+        return await ended;
+      } finally { if (!handed) connection.end(); }
+    } finally { this.sessions.delete(session.id); }
+  }
+
   async installDocker(owner: number, id: unknown, options: unknown): Promise<SshResult<{ run: string }>> {
     const value = (isRecord(options) ? options : {}) as Record<string, unknown>;
     const wanted = { dataRoot: value.dataRoot, logMaxSize: value.logMaxSize, logMaxFile: value.logMaxFile } as DockerInstallOptions;
@@ -1011,8 +1118,8 @@ export class RemoteInstaller {
    * Starts a run on its own connection; its progress and outcome go to the session's page. A page gone before the run
    * is registered (closeOwner stops only registered runs) gets none: the connection ends, the request is cancelled.
    */
-  private async startRun(session: Session, kind: RemoteRunKind, script: string, given?: SshConnection,
-    host?: HostRun): Promise<SshResult<{ run: string }>> {
+  private async startRun(session: Session, kind: RunKind, script: string, given?: SshConnection,
+    host?: HostRun, image?: ImageRun, sink?: (event: RunEvent) => void): Promise<SshResult<{ run: string }>> {
     let connection = given;
     if (!connection) {
       const login = await this.keyLogin(session);
@@ -1025,7 +1132,7 @@ export class RemoteInstaller {
     }
     let finish!: () => void;
     const run: Run = {
-      id: newId(), owner: session.owner, kind, session, connection, secret: host?.secret, cancelled: false, tail: [],
+      id: newId(), owner: session.owner, kind, ...(sink && { sink }), session, connection, secret: host?.secret ?? image?.secret, cancelled: false, tail: [],
       pending: { out: [], err: [] }, ended: new Promise(resolve => { finish = resolve; }),
     };
     let execution: Execution | undefined;
@@ -1043,9 +1150,9 @@ export class RemoteInstaller {
         else if (marker?.type === 'phase') {
           run.phase = marker.phase;
           this.flush(run);
-          this.deps.emit(run.owner, { run: run.id, kind, type: 'phase', phase: marker.phase } as RemoteInstallEvent);
+          this.send(run, { run: run.id, kind, type: 'phase', phase: marker.phase } as RunEvent);
           // The key goes in once the installer is about to read it: never while the bundle downloads.
-          if (kind === 'host' && marker.phase === 'install') {
+          if ((kind === 'host' || kind === 'image') && marker.phase === 'install') {
             if (execution) sendKey();
             else keyDue = true;
           }
@@ -1072,7 +1179,8 @@ export class RemoteInstaller {
     void execution.done.then(async end => {
       let result: WorkstationResult<{ id: WorkstationId }> | SshFailure | SshResult;
       try {
-        result = kind === 'docker' ? this.dockerResult(run, end, error) : await this.hostResult(run, end, error, host!);
+        result = kind === 'docker' ? this.dockerResult(run, end, error)
+          : kind === 'image' ? this.imageResult(run, end, error, image!) : await this.hostResult(run, end, error, host!);
       } catch (thrown) {
         console.error('SSH run failed:', (thrown as Error).message);
         result = failure('remote-failed');
@@ -1084,7 +1192,7 @@ export class RemoteInstaller {
       session.busy = false;
       // An added host's page opened in place of this one: the session ends with the run.
       if (kind === 'host' && result.ok) this.sessions.delete(session.id);
-      this.deps.emit(run.owner, { run: run.id, kind, type: 'done', result } as RemoteInstallEvent);
+      this.send(run, { run: run.id, kind, type: 'done', result } as RunEvent);
       finish();
     });
     return { ok: true, run: run.id };
@@ -1105,7 +1213,7 @@ export class RemoteInstaller {
       const lines = run.pending[stream];
       if (!lines.length) continue;
       run.pending[stream] = [];
-      this.deps.emit(run.owner, { run: run.id, kind: run.kind, type: 'log', stream, lines });
+      this.send(run, { run: run.id, kind: run.kind, type: 'log', stream, lines } as RunEvent);
     }
   }
 
@@ -1126,6 +1234,28 @@ export class RemoteInstaller {
     }
     run.session.docker = 'present';
     return { ok: true };
+  }
+
+  /**
+   * An image upgrade's outcome: done, or why not with the installer's last lines as `detail` — exit 10 is 'rolled-back'
+   * (the host runs its previous image again, still usable), a failed download names the channel host, any other
+   * failure the installer's sentence.
+   */
+  private imageResult(run: Run, end: ExecEnd, error: 'not-root' | 'docker-present' | undefined, image: ImageRun):
+    SshResult<{ version: string }> {
+    const failed = this.ended(run, end, error);
+    if (!failed) return { ok: true, version: image.version };
+    const lines = run.tail.filter(line => line.trim()).slice(-maxDetailLines);
+    const detail = lines.length ? { detail: lines.join('\n') } : {};
+    if (failed.code !== 'remote-failed') return { ...failed, ...detail };
+    if (run.phase === 'download') {
+      // sha256sum -c prints FAILED for a package that is not the one the signed envelope names.
+      const mismatch = run.tail.some(line => /: FAILED$/.test(line.trim()));
+      return failure('install-failed', { message: mismatch ? WORKSTATION_COPY.image.shaMismatch : checkCopy.download.fail(new URL(image.url).host), ...detail });
+    }
+    if (end.code === 10) return failure('rolled-back', detail);
+    const known = installerError(run.tail);
+    return failure('install-failed', { ...(known ?? { message: WORKSTATION_COPY.image.failed }), ...detail });
   }
 
   private async hostResult(run: Run, end: ExecEnd, error: 'not-root' | 'docker-present' | undefined,
@@ -1241,6 +1371,8 @@ type RemoteInstallHost = Omit<RemoteInstallDeps, 'emit'> & {
   /** Resolves once the saved hosts are read. */
   ready: Promise<unknown>;
   quitting(): boolean;
+  /** Quitting while an image upgrade runs: true to quit anyway (index.ts shows the question). */
+  confirmQuit(): Promise<boolean>;
   /** The host page whose main frame sent `event`, and whether it is the one shown; undefined for any other sender. */
   sender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
 };
@@ -1250,15 +1382,21 @@ export const REFUSED = '此页面无权管理主机。';
 
 /**
  * The SSH install bridge's handlers: identity and targets answer any host page, the rest only the shown one, and a
- * session or run only the page that started it. A closed page's runs get Ctrl-C; quitting waits up to 5 s for that.
+ * session or run only the page that started it. A closed page's runs get Ctrl-C; quitting waits up to 5 s for that (an
+ * image upgrade job's run too: its outcome lives in memory only, so it is lost with the app anyway; that quit is asked
+ * about first, imageUpgradeQuitGate).
  */
-export function registerRemoteInstall(host: RemoteInstallHost): { forget(id: WorkstationId): Promise<void> } {
+export function registerRemoteInstall(host: RemoteInstallHost): { forget(id: WorkstationId): Promise<void>; quitHeld(): boolean } {
   const pages = new Map<number, WebContents>();
   const core = new RemoteInstaller({
     ...host,
     emit(owner, event) {
       const contents = pages.get(owner);
       if (contents && !contents.isDestroyed()) contents.send(CLIENT_REMOTE_INSTALL.event, event);
+    },
+    // Every host page that used the bridge (a reloaded one asks imageUpgradeJob again on its first call).
+    notifyImageUpgrade(id, job) {
+      for (const contents of pages.values()) if (!contents.isDestroyed()) contents.send(CLIENT_REMOTE_INSTALL.imageUpgradeEvent, id, job);
     },
   });
   const channel = CLIENT_REMOTE_INSTALL;
@@ -1292,13 +1430,28 @@ export function registerRemoteInstall(host: RemoteInstallHost): { forget(id: Wor
   handle(channel.startExisting, true, (owner, id, input) => core.startExisting(owner, id, input));
   handle(channel.install, true, (owner, id, input) => core.install(owner, id, input));
   handle(channel.updateResources, true, (owner, id, input) => core.updateResources(owner, id, input));
+  // The image upgrade jobs are the app's, not a page's: any host page may read and dismiss them, the shown one start one.
+  handle(channel.startImageUpgrade, true, (_owner, id) => core.startImageUpgrade(id));
+  handle(channel.imageUpgradeJob, false, (_owner, id) => core.imageUpgradeJob(id));
+  handle(channel.dismissImageUpgrade, false, (_owner, id) => { core.dismissImageUpgrade(id); });
   // The page that started a run may be detached by then (the new host opened): it may still cancel and close.
   handle(channel.cancel, false, (owner, id) => core.cancel(owner, id));
   handle(channel.close, false, (owner, id) => core.close(owner, id));
+  // Registered before index.ts's own before-quit (module order), so a quit during an image upgrade is asked about
+  // before anything stops; index.ts skips its quit work while quitHeld().
+  const quitGate = imageUpgradeQuitGate({
+    running: () => core.imageUpgradeRunning,
+    confirm: () => host.confirmQuit(),
+    quit: () => host.app.quit(),
+  });
   host.app.on('before-quit', event => {
+    if (quitGate.beforeQuit(event)) return;
     if (!core.running) return;
     event.preventDefault();
     void core.cancelAll(5000).finally(() => host.app.quit());
   });
-  return { forget: id => core.forget(id).catch(error => console.error('Cannot drop the SSH target:', (error as Error).message)) };
+  return {
+    forget: id => core.forget(id).catch(error => console.error('Cannot drop the SSH target:', (error as Error).message)),
+    quitHeld: () => quitGate.holding(),
+  };
 }

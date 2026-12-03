@@ -71,6 +71,8 @@ test('a browser asks once for the key when the work items read meets an expired 
   await refreshJobs(page).click();
   await expect(prompt(page)).toBeVisible();
   await expect(prompt(page)).toContainText('主机登录已过期');
+  // A phone browser or Home Screen app signed in with a pairing code has no key: the prompt names the other way back.
+  await expect(prompt(page)).toContainText('或在主机「对外访问 → 手机」里点「添加手机」重新生成配对码');
   await expect(prompt(page).getByLabel('主机密钥')).toBeFocused();
   await page.screenshot({ path: info.outputPath('login-renewal-prompt.png') });
   // A wrong key says so and asks again; the request still waits.

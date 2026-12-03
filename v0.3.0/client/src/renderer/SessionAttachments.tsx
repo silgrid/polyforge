@@ -119,41 +119,47 @@ type Props = {
   onRemove(index: number): void;
   disabled?: boolean;
   busy?: boolean;
-  /** Rendered between the pending list and the toolbar, such as memory references. */
+  /** Rendered above the pending list, such as memory references. */
   children?: ReactNode;
-  settings: ReactNode;
+  /** The message textarea and the send/stop actions: the box holds only these (owner 2026-12-03, pi-web ComposerBox). */
+  field: ReactNode;
   actions: ReactNode;
+  /** The row under the box, after 添加附件: model, Effort, 权限档 and the context use. */
+  tools: ReactNode;
 };
 
-export function SessionAttachments({ value, onAdd, onRemove, disabled = false, busy = false, children, settings, actions }: Props) {
+export function SessionAttachments({ value, onAdd, onRemove, disabled = false, busy = false, children, field, actions, tools }: Props) {
   const hintId = useId();
   const input = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLButtonElement>(null);
   const full = value.length >= maxAttachments;
   const unavailable = busy || full;
-  return <div className="session-attachments">
-    <input ref={input} type="file" multiple hidden disabled={disabled}
-      onChange={event => {
-        const files = Array.from(event.currentTarget.files ?? []);
-        event.currentTarget.value = '';
-        if (files.length) onAdd(files);
+  return <>
+    <div className="session-composer-box session-attachments">
+      <input ref={input} type="file" multiple hidden disabled={disabled}
+        onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = '';
+          if (files.length) onAdd(files);
+        }} />
+      <span id={hintId} className="session-sr-only">{attachmentLimitText}</span>
+      {busy && <p className="session-attachment-reading" role="status">正在添加附件…</p>}
+      {children}
+      <AttachmentList value={value} label="待发送附件" disabled={disabled} onRemove={index => {
+        // Index keys keep focus on the next row's button; the last row hands focus to the picker.
+        if (index === value.length - 1) picker.current?.focus();
+        onRemove(index);
       }} />
-    <span id={hintId} className="session-sr-only">{attachmentLimitText}</span>
-    {busy && <p className="session-attachment-reading" role="status">正在添加附件…</p>}
-    {children}
-    <AttachmentList value={value} label="待发送附件" disabled={disabled} onRemove={index => {
-      // Index keys keep focus on the next row's button; the last row hands focus to the picker.
-      if (index === value.length - 1) picker.current?.focus();
-      onRemove(index);
-    }} />
-    <div className="session-toolbar">
-      <div className="session-composer-tools">
-        <button ref={picker} className="session-chip session-paperclip" type="button" aria-label="添加附件"
-          title={`添加本地文件 · ${attachmentLimitText}`} disabled={disabled} aria-disabled={unavailable || undefined}
-          aria-describedby={hintId} onClick={() => { if (!unavailable) input.current?.click(); }}><SessionIcon name="paperclip" /></button>
-        {settings}
+      <div className="session-input-row">
+        {field}
+        {actions}
       </div>
-      {actions}
     </div>
-  </div>;
+    <div className="session-composer-bar">
+      <button ref={picker} className="session-chip session-paperclip" type="button" aria-label="添加附件"
+        title={`添加本地文件 · ${attachmentLimitText}`} disabled={disabled} aria-disabled={unavailable || undefined}
+        aria-describedby={hintId} onClick={() => { if (!unavailable) input.current?.click(); }}><SessionIcon name="paperclip" /></button>
+      {tools}
+    </div>
+  </>;
 }

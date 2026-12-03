@@ -7,7 +7,7 @@ const env = process.env;
 const stat = readFileSync('/proc/self/stat', 'utf8').split(') ')[1].split(' ');
 appendFileSync(join(env.FAKE_DIR, 'settle.jsonl'), `${JSON.stringify({ pid: process.pid, pgid: Number(stat[2]), argv: process.argv,
   cwd: process.cwd(), fd0: readlinkSync('/proc/self/fd/0'), fd3: (() => { try { return readlinkSync('/proc/self/fd/3'); } catch { return null; } })(),
-  env: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('PF_BOOT_') || k === 'PF_STATION_LAUNCHER')) })}\n`);
+  env: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('PF_BOOT_') || /^PF_\w*TEST/.test(k) || k === 'PF_STATION_LAUNCHER')) })}\n`);
 let plan = { exit: 0 };
 try { plan = JSON.parse(readFileSync(join(env.FAKE_DIR, `settle-${env.PF_BOOT_VERSION}.json`), 'utf8')); } catch { /* default */ }
 if (plan.hang) { process.on('SIGTERM', () => {}); setInterval(() => {}, 1 << 30); }

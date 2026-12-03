@@ -17,6 +17,9 @@ import { parseArgs } from 'node:util';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GiB = 1024 ** 3;
+export const GITHUB = 'https://github.com/silgrid/polyforge';
+// GitHub mark (Octicons mark-github, 16 px grid).
+const GITHUB_MARK = 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z';
 
 export class BuildError extends Error {}
 const fail = message => { throw new BuildError(message); };
@@ -80,6 +83,8 @@ export function readAndroidEnvelope(text, keys, channel) {
   want(p.versionName === undefined || (typeof p.versionName === 'string' && /^[0-9A-Za-z.+-]{1,64}$/.test(p.versionName)), 'versionName');
   want(Number.isSafeInteger(p.minSdk) && p.minSdk >= 21 && p.minSdk <= 99, 'minSdk');
   want(p.certSha256 === undefined || (typeof p.certSha256 === 'string' && /^[0-9a-f]{64}$/.test(p.certSha256)), 'certSha256');
+  // Optional: the oldest host Bundle the APK pairs with (V/android/app/build.gradle.kts `minHost`, R/lib/android-pin.sh).
+  want(p.minHost === undefined || (typeof p.minHost === 'string' && /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/.test(p.minHost)), 'minHost');
   return p;
 }
 
@@ -111,23 +116,48 @@ const ANDROID_RELEASE = { 21: '5.0', 22: '5.1', 23: '6.0', 24: '7.0', 25: '7.1',
 
 /** The Android card of the dev section and its /verify/ section (both empty-state when there is no APK yet). */
 function androidBlocks(apk, base) {
+  const head = sub => `<header class="p-head">
+              <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M10 18.5h4"/></svg>
+              <div><h4>Android</h4><p class="p-sub">${sub}</p></div>
+            </header>`;
   if (!apk) {
-    return { index: '<h3>Android 版</h3>\n  <p class="placeholder">Android 版尚未发布。</p>', verify: '' };
+    return { index: `<article id="android" class="platform">
+            ${head('App')}
+            <p class="placeholder">Android 版尚未发布。</p>
+          </article>`, verify: '' };
   }
   const url = esc(`${base}/${apk.file}`), file = esc(apk.file), name = esc(apk.versionName ?? apk.version);
   const envelopeUrl = esc(`${base}/manifest-${apk.version}.json`), envelopeFile = esc(`manifest-${apk.version}.json`);
   const min = ANDROID_RELEASE[apk.minSdk] ? `Android ${ANDROID_RELEASE[apk.minSdk]} 或更新` : `Android API ${apk.minSdk} 或更新`;
   // A debug-signed APK (the dev builds so far): a later release-signed build has another certificate and cannot install over it.
-  const debugNote = apk.signing === 'debug'
-    ? '\n  <p class="small">目前是 debug 签名：以后的正式签名版本签名不同，届时要先卸载这个版本再安装。</p>'
-    : '';
+  const debugNote = apk.signing === 'debug' ? '\n              <p class="note">debug 签名：正式签名版需先卸载此版再装</p>' : '';
+  // The host requirement only when the envelope states it (minHost); older envelopes have none, so no line.
+  const host = apk.minHost ? `\n                <dt>主机</dt><dd>需 ${esc(apk.minHost)} 或更新</dd>` : '';
   const cert = apk.certSha256 ? `\n  <tr><th>签名证书</th><td><code class="fp">SHA-256 ${apk.certSha256}</code></td></tr>` : '';
-  const index = `<h3 id="android">Android 版</h3>
-  <p class="meta">版本 <strong>${name}</strong>（versionCode ${apk.versionCode}，频道版本 ${esc(apk.version)}）· arm64 · ${min} · ${mb(apk.size)} MB · 发布于 ${esc(apk.published.slice(0, 10))}</p>
-  <p><a class="button primary" href="${esc(`${base}/latest`)}" download>下载 ${file}</a></p>
-  <p class="small">固定下载地址：<code>${esc(`${base}/latest`)}</code>，总是指向这个频道的当前版本。</p>
-  <p class="small">在手机浏览器里打开本页点下载，再打开下载的文件安装（需要允许浏览器「安装未知应用」），可以直接覆盖安装之前的版本。默认用内置 Tailscale 连接主机，不需要另装 Tailscale App；在主机「设置 → 对外访问 → 手机」扫码配对（主机需 0.3.0-dev.26 或更新）。</p>${debugNote}
-  <p class="small sha">sha256 <code>${apk.sha256}</code></p>`;
+  // Owner 12-03 (SITE4): procedures as numbered steps (≤ 6, each short), at most a note line, facts as a key/value list.
+  const index = `<article id="android" class="platform">
+            ${head(`版本 <strong>${name}</strong> · arm64 · ${min} · ${mb(apk.size)} MB`)}
+            <p><a class="button primary" href="${esc(`${base}/latest`)}" download>下载 Android 版（APK）</a></p>
+            <details class="more">
+              <summary>详细信息</summary>
+              <ol class="steps">
+                <li>用手机浏览器打开本页</li>
+                <li>允许浏览器「安装未知应用」</li>
+                <li>下载并安装（可覆盖旧版）</li>
+                <li>主机开启「对外访问」</li>
+                <li>在主机「设置 → 对外访问 → 手机」点「添加手机」</li>
+                <li>用 App 扫码配对</li>
+              </ol>
+              <p class="note">App 内置 Tailscale，不用另装 Tailscale App</p>${debugNote}
+              <dl class="facts">
+                <dt>文件</dt><dd><code>${file}</code></dd>
+                <dt>版本</dt><dd>versionCode ${apk.versionCode} · 频道版本 ${esc(apk.version)}</dd>
+                <dt>发布</dt><dd>${esc(apk.published.slice(0, 10))}</dd>${host}
+                <dt>固定地址</dt><dd><code>${esc(`${base}/latest`)}</code> <span class="note">总指向本频道当前版本</span></dd>
+                <dt>sha256</dt><dd><code id="sha-android">${apk.sha256}</code> <button type="button" class="copy" data-copy="sha-android" aria-live="polite">复制</button></dd>
+              </dl>
+            </details>
+          </article>`;
   const verify = `
 <h2 id="android">Android 版 ${name}</h2>
 <table class="kv">
@@ -136,7 +166,7 @@ function androidBlocks(apk, base) {
   <tr><th>sha256</th><td><code class="fp">${apk.sha256}</code></td></tr>${cert}
   <tr><th>签名清单</th><td><a href="${envelopeUrl}">${envelopeFile}</a></td></tr>
 </table>
-<p class="small">核对方法与上面的 Mac 版相同：<code>sha256sum ${file}</code>，签名清单换成 <code>${envelopeFile}</code>。</p>
+<p class="note">核对方法同 Mac 版：<code>sha256sum ${file}</code>；签名清单换成 <code>${envelopeFile}</code>。</p>
 `;
   return { index, verify };
 }
@@ -159,7 +189,9 @@ export function build({ envelopeText, androidEnvelopeText, publicKeyPem, out, ch
   const installerSha = createHash('sha256').update(installer).digest('hex');
   const macBase = `${dl}/channels/${channel}/mac`;
   const blocks = androidBlocks(android, `${dl}/channels/${channel}/android`);
+  const src = name => readFileSync(join(here, 'src', name), 'utf8');
   const values = {
+    workflowSvg: src('workflow.html').trimEnd(),
     version: esc(mac.version),
     channel: esc(channel),
     channelLabel: channel === 'dev' ? '开发版（dev 频道）' : esc(`${channel} 频道`),
@@ -182,20 +214,30 @@ export function build({ envelopeText, androidEnvelopeText, publicKeyPem, out, ch
     installCmd: esc(`curl -fsSL ${site}/install-mac.sh | sh`),
     installUrl: esc(`${site}/install-mac.sh`),
     installerSha,
+    // Owner 12-03: source link in every page header (inline mark, no request; currentColor follows the theme).
+    githubLink: `<a class="gh" href="${GITHUB}" target="_blank" rel="noopener noreferrer" aria-label="GitHub 上的 Polyforge 源码" title="GitHub 上的 Polyforge 源码"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="${GITHUB_MARK}"/></svg></a>`,
     androidBlock: blocks.index,
     androidVerifyBlock: blocks.verify,
-    signingNote: mac.signing === 'adhoc'
-      ? '这一版是 ad-hoc 签名，还没有 Apple 公证。浏览器下载的应用带隔离标记，第一次打开时请在「访达」里按住 Control 点按应用并选「打开」；macOS 15 起若被拦下，到「系统设置 → 隐私与安全性」点「仍要打开」。'
-      : '应用已用 Developer ID 签名并经 Apple 公证。',
+    // Browser downloads carry the quarantine flag: an ad-hoc app is blocked on first open, so say how right here.
+    browserHint: mac.signing === 'adhoc' ? '<p class="note">首次打开被拦：按住 Control 点按 → 「打开」</p>' : '',
+    gatekeeperSteps: mac.signing === 'adhoc' ? `                <div>
+                  <p class="d-head">首次打开（浏览器下载）</p>
+                  <ol class="steps">
+                    <li>在「访达」按住 Control 点按应用</li>
+                    <li>选「打开」</li>
+                    <li>macOS 15：系统设置 → 隐私与安全性 → 「仍要打开」</li>
+                  </ol>
+                </div>` : '',
+    macSigning: mac.signing === 'adhoc' ? 'ad-hoc，还没有 Apple 公证' : 'Developer ID，已经 Apple 公证',
   };
-  const page = name => fill(readFileSync(join(here, 'src', name), 'utf8'), values);
+  const page = name => fill(src(name), values);
   const files = {
     'index.html': page('index.html'),
     'verify/index.html': page('verify.html'),
     '404.html': page('404.html'),
-    'style.css': readFileSync(join(here, 'src', 'style.css'), 'utf8'),
-    'copy.js': readFileSync(join(here, 'src', 'copy.js'), 'utf8'),
-    'favicon.svg': readFileSync(join(here, 'src', 'favicon.svg'), 'utf8'),
+    'style.css': src('style.css'),
+    'copy.js': src('copy.js'),
+    'favicon.svg': src('favicon.svg'),
     'install-mac.sh': installer,
   };
   mkdirSync(out, { recursive: true });

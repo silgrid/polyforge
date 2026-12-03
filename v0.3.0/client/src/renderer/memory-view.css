@@ -99,18 +99,18 @@
   .memory-text { margin-top: 6px; }
 }
 
-/* The Android app in one column (a phone): a picked memory's detail takes the list's place until 返回列表 — the back
-   button presses it (mobile-shell.ts) —, as the work items' detail does; before a pick the list shows alone. A browser
+/* A phone app (Android, iPhone) in one column: a picked memory's detail takes the list's place until 返回列表 — the
+   back gesture presses it (mobile-shell.ts) —, as the work items' detail does; before a pick the list shows alone. A browser
    keeps the two stacked. */
 .memory-detail-back { display: none; }
 @media (max-width: 720px) {
-  :root[data-shell='android'] .memory-detail-back { display: inline-flex; }
-  :root[data-shell='android'] .memory-columns:has(> .memory-detail[data-picked]) > :is(.memory-filters, .memory-list),
-  :root[data-shell='android'] .memory-columns:not(:has(> .memory-detail[data-picked])) > .memory-detail { display: none; }
+  :root[data-shell] .memory-detail-back { display: inline-flex; }
+  :root[data-shell] .memory-columns:has(> .memory-detail[data-picked]) > :is(.memory-filters, .memory-list),
+  :root[data-shell] .memory-columns:not(:has(> .memory-detail[data-picked])) > .memory-detail { display: none; }
   /* The first memory, current before a pick, is not marked in a list shown alone. */
-  :root[data-shell='android'] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current]:not(:hover) {
+  :root[data-shell] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current]:not(:hover) {
     background: transparent; }
-  :root[data-shell='android'] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current] strong { color: inherit; }
+  :root[data-shell] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current] strong { color: inherit; }
 }
 .memory-detail .memory-detail-back { gap: 4px; min-height: 40px; margin: -8px 0 4px -6px; padding-inline: 6px; color: var(--blue); font-size: 13px; }
 .memory-detail-back .shell-icon { width: 14px; height: 14px; }

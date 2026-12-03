@@ -139,8 +139,8 @@ test('running split pane locks permission writes and preserves its native approv
   await pi.getByRole('button', { name: '发送', exact: true }).click();
   await expect(piChip).toBeDisabled();
   await expect(piChip).toHaveAccessibleName(/当前生效 项目内授权/);
-  await expect(pi.getByRole('button', { name: '立即引导', exact: true })).toBeVisible();
-  const followUp = pi.getByRole('button', { name: '排队后续', exact: true });
+  await expect(pi.getByRole('button', { name: '引导', exact: true })).toBeVisible();
+  const followUp = pi.getByRole('button', { name: '后续消息', exact: true });
   await expect(followUp).toBeVisible();
   await pi.getByRole('textbox', { name: '消息' }).fill('下一轮处理');
   await followUp.click();
@@ -272,7 +272,7 @@ for (const result of ['missing route', 'HTML fallback'] as const) {
     ]);
     expect(reply.status()).toBe(result === 'missing route' ? 404 : 200);
     await expect(permissions(page)).toBeDisabled();
-    await expect(page.locator('.session-composer-tools').getByRole('button', { name: '权限档未报告' })).toBeVisible();
+    await expect(page.locator('.session-composer-bar').getByRole('button', { name: '权限档未报告' })).toBeVisible();
     await expect(picker(page)).toHaveCount(0);
     await expect(notices(page)).not.toContainText('权限档');
     await expect(page.getByRole('button', { name: '选择 Effort', exact: true })).toBeEnabled();

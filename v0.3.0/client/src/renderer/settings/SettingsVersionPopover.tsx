@@ -11,7 +11,9 @@ import { Button, Icon, useSettingsAction } from './ui.tsx';
 import { closeTerminals, runningTerminals } from './workstation-settings-client.ts';
 import './settings-version.css';
 
-// The workstation's version only: the Mac app checks and installs its own updates from its menu (检查更新…).
+// The Bundle layer of the two-layer update (owner 2026-12-03): the rail's version is the Bundle, checked and updated in
+// the container (host-update.ts), no container swap. A newer Bundle that needs a newer base image says 「需要先更新镜像」
+// and opens Settings → 主机 →「镜像版本」, the image layer. The Mac app checks and installs itself from its menu.
 type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> & {
   loading: boolean;
   onCheck?: (signal: AbortSignal) => Promise<SettingsComponentsCheck>;
@@ -25,6 +27,11 @@ type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> &
    * asks for it): one popover per page takes it, the rail's brand.
    */
   fromMenu?: boolean;
+  /**
+   * 「需要先更新镜像」's button: opens Settings → 常规 → 主机 at 「镜像版本」 (the image layer, owner 2026-12-03). Without
+   * it the popover only says so.
+   */
+  onOpenImage?: () => void;
 };
 
 /**
@@ -169,7 +176,7 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
   </>;
 }
 
-function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, titleId, hostUpdate: update }: Props & {
+function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, onOpenImage, titleId, hostUpdate: update }: Props & {
   titleId: string; hostUpdate: HostUpdateControl;
 }) {
   const action = useSettingsAction();
@@ -192,12 +199,14 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   const previous = bundlePreviousVersion === undefined ? bundleReport?.previous : bundlePreviousVersion;
   const pending = action.pending || loading;
   // The channel's answer: `latest` when this version is the newest, else the version to update to.
-  let channel: { latest: true } | { update: string } | { note: string } | { blocked: string; message: string } | undefined;
+  let channel: { latest: true } | { update: string } | { note: string } | { blocked: string; message?: string; image?: { level?: number } } | undefined;
   if (bundleReport) {
-    const { current, latest, upgradable, blocked, blockedMessage } = bundleReport;
+    const { current, latest, upgradable, blocked, blockedMessage, requiredBase } = bundleReport;
     channel = upgradable ? { update: latest } : latest === current ? { latest: true }
-      // A newer release this host cannot take in the app (M's stage 1 `blocked`): the host's sentence says how.
-      : blocked ? { blocked: blocked === 'base-required' ? `有新版本 ${latest}，需要更新主机镜像` : `有新版本 ${latest}，暂时不能在应用内更新`,
+      // A newer release that needs a newer base image (M's stage 1 `blocked: 'base-required'`): the image layer first.
+      : blocked === 'base-required' ? { blocked: `有新版本 ${latest}，需要先更新镜像`, image: { level: requiredBase } }
+      // Any other refusal: the host's sentence says why.
+      : blocked ? { blocked: `有新版本 ${latest}，暂时不能在应用内更新`,
         message: blockedMessage ?? updateRefusal(blocked, '主机') ?? `${latest} 暂时不能在应用内更新（${blocked}）。` }
       : { note: `暂无可用更新（频道 ${latest}）` };
   } else if (report) {
@@ -230,14 +239,20 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   }
 
   return <>
-    <header className="pf-version-head"><h2 id={titleId}>当前版本</h2>
+    <header className="pf-version-head"><h2 id={titleId}>Bundle 版本</h2>
       <Button icon={<Icon name="refresh" />} kind="icon" size="small" aria-label="检查更新" title="检查更新"
         disabled={!onCheck || pending} onClick={check} /></header>
     <div className="pf-version-body">
       <p className="pf-version-number"><strong>{installedBundle ?? '未知'}</strong>
         {upToDate && !pending && <span className="pf-version-latest" aria-hidden="true"><Icon name="check" /></span>}</p>
       {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{line.text}</p>}
-      {channel && 'blocked' in channel && !update.pending && <p className="pf-version-blocked" role="note">{channel.message}</p>}
+      {channel && 'blocked' in channel && !update.pending && channel.message && <p className="pf-version-blocked" role="note">{channel.message}</p>}
+      {channel && 'blocked' in channel && channel.image && !update.pending && <>
+        <p className="pf-version-blocked" role="note">{channel.image.level
+          ? `它需要 base level ${channel.image.level} 的主机镜像，Bundle 更新带不来；请先在 设置 → 主机 更新镜像。`
+          : '它需要更新的主机镜像，Bundle 更新带不来；请先在 设置 → 主机 更新镜像。'}</p>
+        {onOpenImage && <Button kind="primary" size="small" onClick={onOpenImage}>前往镜像设置</Button>}
+      </>}
       {updateTo && (update.terminals ? <div className="pf-version-confirm">
         <p role="alert">有 {update.terminals} 个终端在运行，更新会关闭它们。</p>
         <Button size="small" onClick={update.cancel}>取消</Button>
