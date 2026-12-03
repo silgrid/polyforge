@@ -48,7 +48,9 @@ pf aihub migrate [--data-dir D] [--check]
 Applies the deploy/sql migrations embedded in this binary to a store pf
 aihub init created (one with a schema.json), each version in its own
 transaction with foreign_keys off, probe-guarded, its expected_deltas
-checked, and records each applied version in schema.json. --check lists
+checked, and records each version in schema.json ahead of its
+upgrade.sql, marked "applying" until it committed (a store left marked
+lists the version pending until a migrate's probe settles it). --check lists
 the pending versions and changes nothing: exit 0 up to date, 3 pending.
 A store recording a version this binary does not embed is refused
 (aihub-schema-newer). The server refuses to start on a store with a

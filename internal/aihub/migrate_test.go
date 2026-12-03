@@ -10,9 +10,16 @@ package aihub
 //     the gate refuses aihub-schema-pending, migrate applies and records
 //     it, a re-run applies nothing (idempotent);
 //   - a failing version commits nothing and records nothing;
-//   - a crash after the commit and before schema.json is written (kill
-//     -9 at aihub.migrate.committed) heals on the re-run: the probe finds
-//     the version applied and records it, the script never runs twice;
+//   - the write-ahead record (AHREV L1): a version is in schema.json,
+//     marked applying, before its upgrade.sql runs, and the mark goes
+//     with its commit — a migrated store carries no applying; killed at
+//     the record (aihub.migrate.intent), a binary that does not embed the
+//     version reads the store as newer, one that does lists it pending
+//     (--check, the gate) and applies it exactly once; killed after the
+//     commit (aihub.migrate.committed), the re-run's probe finds it
+//     applied and only drops the mark, the script never runs twice; a
+//     pre-applying pf's reader (schema.json's versions only) sees the
+//     version in flight;
 //   - a store recording a version the binary does not embed is refused
 //     aihub-schema-newer by migrate and by the gate, nothing changed;
 //   - no schema.json: the gate is off (a deploy.sh-served AIHub starts as
@@ -22,6 +29,7 @@ package aihub
 
 import (
 	"bytes"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -116,6 +124,16 @@ func hasTestColumn(t *testing.T, dir string) bool {
 	return n == 1
 }
 
+// readFile answers a file's bytes, nil when it does not exist.
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 func TestAihubMigrate(t *testing.T) {
 	if os.Getenv("PF_AIHUB_CRASH_DIR") != "" {
 		t.Skip("the child runs TestAihubCrashChild only")
@@ -171,6 +189,9 @@ func TestAihubMigrate(t *testing.T) {
 		if got := recordedSchema(t, dir); !reflect.DeepEqual(got, want) {
 			t.Fatalf("schema.json = %v, want %v", got, want)
 		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); strings.Contains(raw, "applying") {
+			t.Fatalf("a migrated store's schema.json must carry no applying mark:\n%s", raw)
+		}
 		if err := schemaGate(dir); err != nil {
 			t.Fatalf("the gate must pass once migrated: %v", err)
 		}
@@ -189,6 +210,9 @@ func TestAihubMigrate(t *testing.T) {
 		}
 		if hasTestColumn(t, dir) || len(recordedSchema(t, dir)) != len(embedded) {
 			t.Fatal("a failing version must leave the store and schema.json as they were")
+		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); strings.Contains(raw, "applying") || strings.Contains(raw, "v0.9.1") {
+			t.Fatalf("a failing version must be taken out of schema.json again:\n%s", raw)
 		}
 	})
 
@@ -210,8 +234,8 @@ func TestAihubMigrate(t *testing.T) {
 		if !hasTestColumn(t, dir) {
 			t.Fatal("the child died after the commit: the change must be there")
 		}
-		if got := recordedSchema(t, dir); len(got) != len(embedded) {
-			t.Fatalf("the child died before recording: schema.json = %v", got)
+		if got := recordedSchema(t, dir); got[len(got)-1] != "v0.9.1" || !strings.Contains(string(readFile(t, filepath.Join(dir, schemaFile))), `"applying": "v0.9.1"`) {
+			t.Fatalf("the child died after the commit and before the mark went: schema.json must record v0.9.1 marked applying:\n%s", readFile(t, filepath.Join(dir, schemaFile)))
 		}
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
 		code, out, errb := migrateRun(t, "--data-dir", dir)
@@ -220,6 +244,89 @@ func TestAihubMigrate(t *testing.T) {
 		}
 		if got := recordedSchema(t, dir); got[len(got)-1] != "v0.9.1" {
 			t.Fatalf("schema.json = %v, want v0.9.1 recorded", got)
+		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); strings.Contains(raw, "applying") {
+			t.Fatalf("the re-run must drop the applying mark:\n%s", raw)
+		}
+	})
+
+	t.Run("killed at the write-ahead record: an older binary reads a newer store, this one applies it once", func(t *testing.T) {
+		dir := initStore(t)
+		sqlDir := t.TempDir()
+		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
+		if err := os.MkdirAll(filepath.Join(sqlDir, "v0.9.1"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(sqlDir, "v0.9.1", name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		crashChild(t, crashMigrateIntent, "migrate", dir, sqlDir)
+		if hasTestColumn(t, dir) {
+			t.Fatal("the child died before upgrade.sql ran: the change must be absent")
+		}
+		intent := readFile(t, filepath.Join(dir, schemaFile))
+		if got := recordedSchema(t, dir); got[len(got)-1] != "v0.9.1" || !strings.Contains(string(intent), `"applying": "v0.9.1"`) {
+			t.Fatalf("the write-ahead record must hold v0.9.1 marked applying before upgrade.sql runs:\n%s", intent)
+		}
+		// a binary that does not embed v0.9.1 (the real tree alone)
+		if code, _, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 1 || !strings.Contains(errb, "aihub-schema-newer") || !strings.Contains(errb, "v0.9.1") {
+			t.Fatalf("--check of a binary without v0.9.1: %d %q, want exit 1 aihub-schema-newer naming v0.9.1", code, errb)
+		}
+		if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), "aihub-schema-newer") {
+			t.Fatalf("the gate of a binary without v0.9.1 must refuse a newer store: %v", err)
+		}
+		// the binary that embeds it: pending until migrate applies it once
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
+		if code, out, _ := migrateRun(t, "--data-dir", dir, "--check"); code != migrateExitPending || strings.TrimSpace(out) != "pending v0.9.1" {
+			t.Fatalf("--check with v0.9.1 marked applying: exit %d %q, want exit 3 `pending v0.9.1`", code, out)
+		}
+		if !bytes.Equal(intent, readFile(t, filepath.Join(dir, schemaFile))) {
+			t.Fatal("--check must change nothing")
+		}
+		if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), "aihub-schema-pending") || !strings.Contains(err.Error(), "v0.9.1") {
+			t.Fatalf("the gate must refuse a version marked applying as pending: %v", err)
+		}
+		code, out, errb := migrateRun(t, "--data-dir", dir)
+		if code != 0 || !strings.Contains(out, "applied v0.9.1") {
+			t.Fatalf("the re-run must apply v0.9.1: %d\n%s%s", code, out, errb)
+		}
+		if !hasTestColumn(t, dir) {
+			t.Fatal("v0.9.1's change is missing after the re-run")
+		}
+		want := append(append([]string(nil), embedded...), "v0.9.1")
+		if got := recordedSchema(t, dir); !reflect.DeepEqual(got, want) {
+			t.Fatalf("schema.json = %v, want %v", got, want)
+		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); strings.Contains(raw, "applying") {
+			t.Fatalf("the applied version's mark must be gone:\n%s", raw)
+		}
+		if code, out, _ := migrateRun(t, "--data-dir", dir); code != 0 || strings.Contains(out, "applied") {
+			t.Fatalf("a second re-run must apply nothing: %d %q", code, out)
+		}
+	})
+
+	t.Run("a pre-applying pf's reader sees the version in flight", func(t *testing.T) {
+		// dev.26/27 (af017292, 47681d10) parse schema.json into a struct
+		// with versions only (json.Unmarshal ignores applying): the
+		// version in flight must be among them, so such a pf answers
+		// aihub-schema-newer for a version it does not embed
+		dir := initStore(t)
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
+			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}})
+		raw := []byte(`{"versions":["v0.3.0","v0.9.1"],"applying":"v0.9.1"}` + "\n")
+		if err := os.WriteFile(filepath.Join(dir, schemaFile), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var old struct {
+			Versions []string `json:"versions"`
+		}
+		if err := json.Unmarshal(raw, &old); err != nil || !reflect.DeepEqual(old.Versions, []string{"v0.3.0", "v0.9.1"}) {
+			t.Fatalf("the versions-only reader: %v %v", old.Versions, err)
+		}
+		if code, out, _ := migrateRun(t, "--data-dir", dir, "--check"); code != migrateExitPending || strings.TrimSpace(out) != "pending v0.9.1" {
+			t.Fatalf("--check of the hand-written record: exit %d %q, want 3 `pending v0.9.1`", code, out)
 		}
 	})
 

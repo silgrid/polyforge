@@ -2448,9 +2448,16 @@ single-active lock on a connection with `foreign_keys` off: its
 `probe.sql` first (0 = already present, recorded without running), then
 `upgrade.sql` as ONE transaction, after which the probe must answer 0
 and a declared `expected_deltas` must match each table's row-count change
-exactly — else nothing of the version commits — and `schema.json` is
-rewritten atomically. A crash between a commit and that write heals on the
-next run: the probe finds the version present and records it.
+exactly — else nothing of the version commits. The record is written
+ahead, each write atomic: before its `upgrade.sql` runs the version joins
+`schema.json` marked `"applying": "<version>"`, the mark is dropped once
+it committed, and a version that failed is taken out again — so an
+applied version is never missing from the record. A store a kill left
+with the mark lists that version pending (`--check`, the start gate's
+`aihub-schema-pending`) until the next run's probe settles it: 0 drops
+the mark without running the script (`recorded <version>`), else it is
+applied; a pf that does not embed the version reads it recorded and
+refuses the store `aihub-schema-newer`.
 `--check` lists the pending versions (`pending <version>`, one per line)
 and changes nothing. Exit status: 0 up to date (or no store at `D` —
 nothing to migrate, nothing created), 3 versions pending (`--check`

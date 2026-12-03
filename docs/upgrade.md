@@ -2024,9 +2024,13 @@ before:
   versions the binary embeds (from `v0.3.0` on) to a store with a
   `schema.json`, with `deploy.sh`'s semantics (probe first, one
   transaction with `foreign_keys` off, the probe 0 afterwards, a declared
-  `expected_deltas` checked) and records each in `schema.json`; `--check`
-  exits 3 when versions are pending. A store without `schema.json` is
-  refused: a deployed AIHub keeps migrating in `deploy.sh`'s window.
+  `expected_deltas` checked) and records each in `schema.json` ahead of
+  its `upgrade.sql`, marked `"applying"` until it committed (a store a
+  kill left marked lists that version pending until the next run's probe
+  settles it, and a pf that does not embed the version refuses the store
+  as newer); `--check` exits 3 when versions are pending. A store without
+  `schema.json` is refused: a deployed AIHub keeps migrating in
+  `deploy.sh`'s window.
 - **`pf aihub snapshot --data-dir D --out S`** and **`pf aihub restore
   --data-dir D --from S --aside Q`**: a `VACUUM INTO` copy checked by
   `integrity_check` with its row counts in `S/manifest.json`, git objects
