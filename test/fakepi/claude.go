@@ -251,6 +251,8 @@ func runClaude() {
 		"settings_base_url_set":       settingsBaseURLSet,
 		"settings_cfg_dir_set":        settingsCfgDirSet,
 		"prompt_bytes":                len(prompt),
+		"prompt_sha256":               promptDigest(prompt),
+		"prompt_headings":             promptHeadings(prompt),
 		"prompt_has_handoff":          strings.Contains(prompt, "# Handoff from step"),
 		"prompt_has_reference":        strings.Contains(prompt, "Previous attempt (read-only reference)"),
 		// v2 PR 6a: the prompt arrived as a stream-json user message (its

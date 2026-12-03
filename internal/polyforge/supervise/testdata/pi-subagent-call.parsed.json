@@ -1,0 +1,123 @@
+{
+ "stream": "pi-subagent-call.jsonl",
+ "translator": "pi",
+ "granularity": "token",
+ "lines": [
+  {
+   "line": 1,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 2,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 3,
+   "signals": [
+    "alive",
+    "waiting"
+   ]
+  },
+  {
+   "line": 4,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 5,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 6,
+   "signals": [
+    "tool_start:subagent:{\"agent\":\"polyforge-worker\",\"task\":\"Implement unit u3 of artifacts/plan.md test first: write its test, commit it red, record the red run with pf bar-run, implement, record the green run.\"}"
+   ]
+  },
+  {
+   "line": 7,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  },
+  {
+   "line": 8,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  },
+  {
+   "line": 9,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  },
+  {
+   "line": 10,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  },
+  {
+   "line": 11,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  },
+  {
+   "line": 12,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  },
+  {
+   "line": 13,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  },
+  {
+   "line": 14,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  },
+  {
+   "line": 15,
+   "signals": [
+    "tool_active:call_impl"
+   ]
+  }
+ ],
+ "exit_signals": [
+  "exit:0"
+ ],
+ "tracker": {
+  "work_signals": 15,
+  "noise_count": 1,
+  "waiting": false,
+  "model_calls_completed": 1,
+  "running_tools": [
+   "subagent:call_impl"
+  ],
+  "tool_calls": 1,
+  "recent_files": null,
+  "wait_calls": 0,
+  "wait_seconds": 0,
+  "wait_call_list": null,
+  "turn_ended": false,
+  "turn_error": false,
+  "turn_error_text": "",
+  "last_error": "",
+  "exit": {
+   "code": 0
+  },
+  "context_windows": null
+ }
+}
