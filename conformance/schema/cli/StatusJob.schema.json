@@ -37,6 +37,9 @@
         }
       ]
     },
+    "pause_settled": {
+      "type": "boolean"
+    },
     "profile": {
       "type": "string"
     },

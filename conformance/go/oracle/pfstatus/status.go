@@ -214,6 +214,13 @@ type StatusJob struct {
 	VerifyQueue *protocol.WatchVerifyQueue `json:"verify_queue,omitempty"`
 	// Origin is how the job was submitted (may be absent).
 	Origin *protocol.Origin `json:"origin,omitempty"`
+	// PauseSettled is set on a paused job whose operator pause FINISHED:
+	// its SessionEnd(paused) reached the hub (or the hub's verify
+	// confirmed the pause after a restart), with no close of its own
+	// pending or parked and no resume under way. Absent otherwise — a
+	// paused job without it is still ending its pause. The upgrade drain
+	// counts only such a job as idle.
+	PauseSettled bool `json:"pause_settled,omitempty"`
 }
 
 // QueueStats is the local job queue counters.
