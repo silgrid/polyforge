@@ -250,6 +250,58 @@ detaching the child, `pf file edit <child> --parent ""` (a running child is
 refused `CHILD_RUNNING`); a refused `pf submit` of such a parent names the
 same command beside `pf file dep rm` for an edge.
 
+### `pf submit --adopt-capsule` — continue an exported capsule chain
+
+`pf submit <id> --adopt-capsule <chain.bundle> [--priority …] [--models …]`
+continues an exported capsule chain — a `git bundle create --all` of a work
+item's hub repo (`refs/heads/main`, `refs/pf-task/*`, `refs/pf-wip/*`), which
+the v0.2 workstation export writes for an unfinished, paused work item — as the
+queued registration ticket `<id>` (filed with `pf file create` and no
+`--bundle`, never claimed). The acceptance and analysis checks above do not
+apply: the chain carries the run they guard. In order:
+
+1. Inside a workflow step (or a task) the flag is refused `DAEMON-403` before
+   anything happens.
+2. The caller-key precheck of a plain submit (`CORE-404`; a terminal ticket
+   is refused).
+3. The local daemon stages the bundle (`POST /jobs/{wi}/adopt`, the path made
+   absolute): it verifies and imports it into the daemon's data dir and
+   judges this daemon's lane against it. Refusals stage nothing:
+   `DAEMON-400` (not an importable capsule chain), `DAEMON-409` with
+   `extra.reason` `ADOPT_NOT_QUEUED` (the ticket is not queued, or this daemon
+   holds it), `ADOPT_LANE_MISMATCH` (the ticket is bound to another lane than
+   the chain's), `ADOPT_LANE_UNFIT` (the lane cannot continue the chain: not
+   installed or not loading, a recorded step it lacks — `extra.missing_steps`
+   —, or a lane snapshot of another workflow contract — `extra.contract`; keep
+   the ticket a registration ticket).
+4. A ticket with no lane is bound to the chain's lane with the caller's own
+   key (the write `pf file edit --bundle` makes).
+5. The plain claim, answered like any submit.
+
+The claim grafts the staged chain into the ticket's empty hub repo: the chain
+head is checked out, the execution record is rewritten to the new work item's
+identity, the capsule is published, the carrier and WIP refs are pushed
+(non-forced) and the staged copy removed; from there it is an ordinary
+re-claim — the task repos restore from the carriers with the uncommitted work
+on top, and the driver continues from the recorded step (finished steps are
+not run again). A claim cut anywhere in the graft redoes or finishes it the
+next time. A hub chain that already holds other history is refused
+`DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` and the ticket ends blocked (never
+overwritten; cancel it and adopt into a new registration ticket); a failed
+publish or carrier push leaves it blocked too, and `pf resume <id>` retries.
+The adoption is recorded as the `capsule_adopted` event.
+
+The human output adds one line before the submit answer —
+`adopted capsule <head> of <source work item> into <slug>: lane <lane>, resumes
+at step <step>` with the finished steps, the task repos and those carrying
+uncommitted work — and `--json` adds an `adopt` object to the submit answer:
+`work_item_id`, `source_work_item`, `lane`, `head`, `current_step`,
+`workflow_status`, `steps_done`, `task_refs`, `wip_refs` and `lane_bound`
+(whether this command bound the lane). Exit 0 once submitted, 1 on a refusal,
+2 on a 5xx-class error. The ticket's project must list every repo the chain's
+`capsule.json` records, or the claim refuses `DAEMON-507` and the ticket ends
+blocked.
+
 ### The landing-lock projection (`pf queue` / `pf watch`)
 
 A ticket that waits for the server landing lock (polyforge#245 epic 3/3)
