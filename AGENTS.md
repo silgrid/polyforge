@@ -38,7 +38,14 @@ below as a blocking finding.
   commit, or restore), which keeps server-before-client by migrating and
   starting the hub before the same release's daemon. A
   `deploy/sql/<version>` directory is written once and must pass both
-  executors, deploy.sh's and `pf aihub migrate`.
+  executors, deploy.sh's and `pf aihub migrate`. A data change an older
+  pf cannot read ships as a `deploy/sql/<version>` directory even when no
+  column or table changes — a new value in an existing column, a new
+  memory type, a stored shape an older reader rejects: a rollback to an
+  older Bundle keeps the built-in hub's data only when the older pf
+  refuses a store it cannot read, and its one signal is
+  `aihub-schema-newer`, a version in `schema.json` it does not embed; a
+  change outside a version reaches that pf unannounced.
 - **Coupled obligations.** A plan names, for every file it writes, the
   documents, tables and projection rules that must change with it (or an
   explicit none with a reason). A new file has no incoming references, so a
