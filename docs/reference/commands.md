@@ -132,7 +132,10 @@ Host-level: it stops every Cell and refuses `--profile`; so is `pf ops
 drain --upgrade [--force]` (polyforge#160): it sets the Host-wide upgrade
 drain — new work is refused on every Cell until the daemon restarts —
 and takes no `--profile`; a settled `pf pause` (`pause_settled` on its
-`pf ops status --json` row) does not keep the Host busy (polyforge#286). `pf ops
+`pf ops status --json` row) does not keep the Host busy (polyforge#286); a
+pause whose `session-end(paused)` failed settles only after a daemon
+restart (`pf ops shutdown`, then `pf daemon ensure`), else drain with
+`--force`. `pf ops
 unclassified` is always Host-level too: it lists the last 7 days'
 fallback-classified error texts of every Cell, deduplicated with counts,
 and refuses `--profile`.

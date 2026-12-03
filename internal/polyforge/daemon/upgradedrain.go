@@ -132,7 +132,7 @@ func (h *Host) opsDrainRoute(w http.ResponseWriter, r *http.Request) {
 	h.drain.setUpgrade()
 	busy := h.busyCells()
 	if len(busy) > 0 && !req.Force {
-		writeErr(w, api.ErrDaemonConflict, fmt.Sprintf("the upgrade drain is set, but Cell(s) %s still hold work (a job other than a settled pause, queued submits or in-flight admissions) — new work is refused from now on; wait for them to end and re-run `pf ops drain --upgrade`, or re-run with --force to upgrade anyway (their sessions are interrupted and resume after the restart)", strings.Join(busy, ", ")))
+		writeErr(w, api.ErrDaemonConflict, fmt.Sprintf("the upgrade drain is set, but Cell(s) %s still hold work (a job other than a settled pause, queued submits or in-flight admissions) — new work is refused from now on; wait for them to end and re-run `pf ops drain --upgrade`, or re-run with --force to upgrade anyway (their sessions are interrupted and resume after the restart). A pause that reported its session-end(paused) failed never settles in this daemon: restart it (`pf ops shutdown`, then `pf daemon ensure`) and drain again, or use --force", strings.Join(busy, ", ")))
 		return
 	}
 	detail := "the upgrade drain is set and the Host is idle: no Cell holds work (a settled pause stays paused and is reconciled at the next start), new work is refused from now on — the refusal ends with the daemon restart; upgrade now"

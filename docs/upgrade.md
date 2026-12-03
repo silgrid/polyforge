@@ -2244,3 +2244,9 @@ memory only — no `state.json` field, no SQL, no configuration or AIHub
 change; a restarted daemon re-derives it from the hub when it reconciles
 each paused record. An older pf ignores the additive `pause_settled`
 field; a rollback needs nothing.
+
+A pause that reports its `session-end(paused)` failed is not settled
+until the daemon restarts (its reconcile replays the pause; a repeated
+`pf pause` changes nothing), so the drain keeps answering `DAEMON-409`
+for it: restart the daemon (`pf ops shutdown`, then `pf daemon ensure`)
+and drain again, or drain with `--force`.

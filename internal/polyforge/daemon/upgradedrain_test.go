@@ -99,6 +99,14 @@ func TestUpgradeDrainRouteIdleBusyForce(t *testing.T) {
 	if code != http.StatusConflict || !strings.Contains(raw, "default") {
 		t.Fatalf("a busy Host must refuse the upgrade with 409 naming the busy Cell, got %d %s", code, raw)
 	}
+	// waiting cannot settle a pause whose SessionEnd(paused) failed (it
+	// settles at the restart's reconcile): the refusal names the restart
+	// and --force (REVIEW-G)
+	for _, want := range []string{"session-end(paused) failed", "`pf ops shutdown`, then `pf daemon ensure`", "--force"} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("the busy refusal must name the way out of a pause that cannot settle (%q), got %s", want, raw)
+		}
+	}
 	// the busy refusal did NOT lift the drain: new work is still refused
 	if def.drainRefusal() == nil {
 		t.Fatal("the drain must stay set after a busy refusal")
