@@ -28,7 +28,7 @@ var cmdSubmit = &Command{
 	Summary: "Submit a WI for execution on this machine (claim)",
 	Usage:   "pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--adopt-capsule <chain.bundle>]",
 	Setup: func(fs *flag.FlagSet) {
-		fs.String("adopt-capsule", "", "continue an exported capsule chain (a `git bundle create --all` of a work item's hub repo) as this queued registration ticket: the local daemon stages it, the ticket is bound to the chain's lane when it has none, and the claim grafts the chain in and resumes where it stopped (the acceptance and analysis checks do not apply)")
+		fs.String("adopt-capsule", "", "continue the exported capsule chain <chain.bundle> (a git bundle create --all of a work item's hub repo) as this queued registration ticket: the local daemon stages it, the ticket is bound to the chain's lane when it has none, and the claim grafts the chain in and resumes where it stopped (the acceptance and analysis checks do not apply)")
 		fs.Bool("allow-no-acceptance", false, "submit an execution ticket whose content lists no acceptance criterion (under `## Acceptance` or `## 验收`) on a lane that requires acceptance; without it such a ticket is refused")
 		fs.Bool("allow-no-analysis", false, "submit an execution ticket whose content carries no analysis section (under `## 分析` or `## Analysis`) on a lane that requires acceptance; without it such a ticket is refused")
 		fs.String("priority", "normal", "queue priority (low|normal|high|urgent)")
