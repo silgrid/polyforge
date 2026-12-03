@@ -56,7 +56,7 @@ every candidate Cell there instead: `queue` without `--project`,
 of the projects plus `project_cells`) and `workflows validate` (the
 directory's one lane set, `cells` in its `--json` report). The
 management verbs (`users`, `api-keys`, `machines`, `projects`, `backup`,
-`ops role`, `memory show`, `task show|cancel`) need `--profile` there —
+`ops role`, `memory show|redact`, `task show|cancel`) need `--profile` there —
 except the session-start request `ops role interactive --if-unset`,
 which asks every candidate Cell (one line, and one `cells` entry of
 `--json`, per Cell; a Cell's refusal fails the command naming it);
@@ -2795,6 +2795,35 @@ check and the failure codes are in
 [skills/polyforge/verbs/recall.md](../../skills/polyforge/verbs/recall.md),
 the fragment that owns the verb's shapes. What memory is and how
 recalls reach a step: the [concepts page](../concepts.md).
+
+## `pf memory` and `pf remember` — memory reads, writes and redaction
+
+`pf help memory` and `pf help remember` print the usage; the shapes and
+failure codes are in
+[skills/polyforge/verbs/memory.md](../../skills/polyforge/verbs/memory.md)
+and [skills/polyforge/verbs/remember.md](../../skills/polyforge/verbs/remember.md).
+
+- `pf memory show <id>` reads one memory, metadata and body. `pf memory
+  redact <id>` soft-deletes one through aihub's
+  `POST /api/v1/memories/{id}/redact`: the author or an admin only
+  (`MEM-403` otherwise), irreversible — afterwards no read or search
+  serves it, and an unknown, invisible or already-redacted id answers
+  `MEM-404` alike. It prints `redacted <id>` (`--json`: the server's
+  `{"id":…,"status":"redacted"}`).
+- `pf remember --related id,...` stores the ids of related memories
+  (each must be a `mem_…` id, checked locally; aihub stores them
+  unchecked). `--idempotency-key K` makes a write safe to retry: the same
+  key by the same author in the same project answers the original memory
+  and writes nothing, a key another author or project holds is `MEM-409`
+  (`IDEMPOTENCY_KEY_REUSED`), and a key whose memory was redacted is
+  `MEM-404` — writing again needs a new key.
+- Reach: a human session only. Inside a workflow step all of `pf memory`
+  and `pf remember` is refused `DAEMON-403` (a step uses `pf step memory
+  show` and `pf step remember`); inside a task agent `pf memory show`
+  reads through `/task/memories`, while `pf memory redact` and `pf
+  remember` are refused `DAEMON-403` before any request; and the daemon's
+  `/aihub` proxy refuses an agent process on its own.
+
 ## `pf components` — 工作站容器内组件更新
 
 `pf components check` 查询当前与渠道最新版；`pf components status` 读取卷上的
