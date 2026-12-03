@@ -19,12 +19,18 @@ package aihub
 //
 // The record is written ahead (AHREV L1): before a version's upgrade.sql
 // runs it joins the recorded set marked "applying", and the mark goes
-// once it committed (taken out with the version when it failed). A kill
-// in between leaves the version recorded and marked: this binary reads
-// it pending (--check, the gate) until a migrate's probe settles it, and
-// an older pf — one that predates the mark and reads the versions alone,
-// or one that does not embed the version — refuses the store as newer,
-// so an applied version is never missing from the record.
+// once it committed. A failed version is taken out again only when it
+// cannot be in the store — its probe found it absent and nothing
+// committed, or the record did not carry it before the run and the run
+// reached no commit; a version an earlier run left marked, or one whose
+// commit erred, stays marked. A kill in between leaves the version
+// recorded and marked: this binary reads it pending (--check, the gate)
+// until a migrate's probe settles it, and a pf that does not embed the
+// version refuses the store as newer, so an applied version is never
+// missing from the record. A pf that predates the mark (an earlier
+// v0.3.0 dev build reads the versions alone) and embeds the marked version
+// reads it applied — reachable for v0.3.0 only, the one version those
+// builds embed; accepted 2026-12-03.
 //
 // The gate is active only when schema.json exists: a deploy.sh-served
 // AIHub (no schema.json) and a store a first boot initialized before
@@ -411,7 +417,16 @@ func migrateMain(argv []string, stdout, stderr io.Writer) int {
 		crashpoint.At(crashMigrateIntent)
 		applied, err := core.MigrateVersion(*dataDir, v)
 		if err != nil {
-			// nothing of the version committed: it leaves the record again
+			// the record changes only by what this run proved: the version
+			// leaves it when its probe found it absent, or when the record
+			// did not carry it before this run and this run reached no
+			// commit; a version an earlier run marked (it may have
+			// committed before a kill) and one whose commit erred stay
+			// marked for a re-run's probe
+			if !errors.Is(err, core.ErrVersionAbsent) && (name == record.Applying || errors.Is(err, core.ErrCommitUnknown)) {
+				fmt.Fprintf(stderr, "pf aihub migrate: %v (%s stays marked applying in %s: it may be applied — a re-run's probe settles it)\n", err, name, schemaFile)
+				return 1
+			}
 			if werr := writeSchema(*dataDir, recorded); werr != nil {
 				fmt.Fprintf(stderr, "pf aihub migrate: %v; taking %s out of %s again failed (it stays marked applying, a re-run's probe settles it): %v\n", err, name, schemaFile, werr)
 				return 1

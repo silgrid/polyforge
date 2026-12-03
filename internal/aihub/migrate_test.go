@@ -20,6 +20,12 @@ package aihub
 //     applied and only drops the mark, the script never runs twice; a
 //     pre-applying pf's reader (schema.json's versions only) sees the
 //     version in flight;
+//   - a failure changes the record only by what the run proved (REVIEW-G):
+//     a version its probe found absent, or one the record did not carry
+//     and no commit reached, is taken out; a committed version a kill left
+//     marked stays marked when the re-run fails before its probe (another
+//     process's EXCLUSIVE lock) and the next run records it; a commit that
+//     errs keeps the mark;
 //   - a store recording a version the binary does not embed is refused
 //     aihub-schema-newer by migrate and by the gate, nothing changed;
 //   - no schema.json: the gate is off (a deploy.sh-served AIHub starts as
@@ -28,14 +34,19 @@ package aihub
 //   - a step or task environment is refused.
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"testing/fstest"
@@ -247,6 +258,96 @@ func TestAihubMigrate(t *testing.T) {
 		}
 		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); strings.Contains(raw, "applying") {
 			t.Fatalf("the re-run must drop the applying mark:\n%s", raw)
+		}
+	})
+
+	t.Run("killed after the commit, a re-run that fails before its probe keeps the mark", func(t *testing.T) {
+		// REVIEW-G: the failure branch took the version out of schema.json
+		// whatever failed — here an EXCLUSIVE lock another process holds
+		// fails the re-run's BEGIN before its probe, and the committed
+		// v0.9.1 went missing from the record ({"versions": [...]} without it)
+		dir := initStore(t)
+		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
+		crashChild(t, crashMigrateCommitted, "migrate", dir, extraSQLDir(t, "v0.9.1", files))
+		marked := readFile(t, filepath.Join(dir, schemaFile))
+		if !hasTestColumn(t, dir) || !strings.Contains(string(marked), `"applying": "v0.9.1"`) {
+			t.Fatalf("the child died after the commit: v0.9.1 must be applied and marked applying:\n%s", marked)
+		}
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
+		release := lockStore(t, dir)
+		code, _, errb := migrateRun(t, "--data-dir", dir)
+		release()
+		if code != 1 || !strings.Contains(errb, "database is locked") {
+			t.Fatalf("a migrate behind another process's EXCLUSIVE lock must fail at its BEGIN: %d %q", code, errb)
+		}
+		if got := readFile(t, filepath.Join(dir, schemaFile)); !bytes.Equal(got, marked) {
+			t.Fatalf("a migrate that failed before its probe must leave schema.json as it found it (v0.9.1 committed, marked applying):\n%s", got)
+		}
+		code, out, errb := migrateRun(t, "--data-dir", dir)
+		if code != 0 || !strings.Contains(out, "recorded v0.9.1") {
+			t.Fatalf("the re-run must record the committed version from its probe: %d\n%s%s", code, out, errb)
+		}
+		want := append(append([]string(nil), embedded...), "v0.9.1")
+		if got := recordedSchema(t, dir); !reflect.DeepEqual(got, want) {
+			t.Fatalf("schema.json = %v, want %v", got, want)
+		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); strings.Contains(raw, "applying") {
+			t.Fatalf("the re-run must drop the applying mark:\n%s", raw)
+		}
+	})
+
+	t.Run("a commit that errs keeps the mark: the version may have committed", func(t *testing.T) {
+		// a script that commits itself makes the executor's own commit
+		// err although the change is durable — what an fsync failure on
+		// the commit frame can do too
+		dir := initStore(t)
+		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\nCOMMIT;\n", "rollback.sql": "SELECT 1;\n"}
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
+		code, _, errb := migrateRun(t, "--data-dir", dir)
+		if code != 1 || !strings.Contains(errb, "commit") {
+			t.Fatalf("an erring commit must fail the migrate: %d %q", code, errb)
+		}
+		if !hasTestColumn(t, dir) {
+			t.Fatal("the script committed itself: its change must be there")
+		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); !strings.Contains(raw, `"applying": "v0.9.1"`) {
+			t.Fatalf("a version whose commit erred may be applied: schema.json must keep it marked applying:\n%s", raw)
+		}
+		files["upgrade.sql"] = "ALTER TABLE users ADD COLUMN t_note TEXT;\n"
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
+		if code, out, errb := migrateRun(t, "--data-dir", dir); code != 0 || !strings.Contains(out, "recorded v0.9.1") {
+			t.Fatalf("the re-run's probe must find it applied: %d\n%s%s", code, out, errb)
+		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); strings.Contains(raw, "applying") {
+			t.Fatalf("the re-run must drop the applying mark:\n%s", raw)
+		}
+	})
+
+	t.Run("a version the record did not carry, failed before its probe, is taken out again", func(t *testing.T) {
+		// a malformed expected_deltas fails it before its probe
+		dir := initStore(t)
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
+			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "expected_deltas": "users -1\n", "rollback.sql": "SELECT 1;\n"}})
+		if code, _, errb := migrateRun(t, "--data-dir", dir); code != 1 || !strings.Contains(errb, "malformed") {
+			t.Fatalf("a malformed expected_deltas must fail the migrate: %d %q", code, errb)
+		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); strings.Contains(raw, "applying") || strings.Contains(raw, "v0.9.1") {
+			t.Fatalf("a version the record did not carry must be taken out again:\n%s", raw)
+		}
+	})
+
+	t.Run("a marked version its probe finds absent and whose script fails is taken out", func(t *testing.T) {
+		// marked by a kill before its script ran
+		dir := initStore(t)
+		good := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
+		crashChild(t, crashMigrateIntent, "migrate", dir, extraSQLDir(t, "v0.9.1", good))
+		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
+			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\nINSERT INTO no_such_table VALUES (1);\n", "rollback.sql": "SELECT 1;\n"}})
+		if code, _, errb := migrateRun(t, "--data-dir", dir); code != 1 || !strings.Contains(errb, "nothing of it applied") {
+			t.Fatalf("a failing script must fail the migrate: %d %q", code, errb)
+		}
+		if raw := string(readFile(t, filepath.Join(dir, schemaFile))); hasTestColumn(t, dir) || strings.Contains(raw, "applying") || strings.Contains(raw, "v0.9.1") {
+			t.Fatalf("a version its probe found absent and whose script rolled back must be taken out:\n%s", raw)
 		}
 	})
 
@@ -465,6 +566,60 @@ func TestAihubLocalEntriesRefuseStepEnv(t *testing.T) {
 	}
 }
 
+// extraSQLDir writes one extra version directory (name → its files) into
+// a fresh directory a crash child reads its tree from, and answers it.
+func extraSQLDir(t *testing.T, name string, files map[string]string) string {
+	t.Helper()
+	sqlDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(sqlDir, name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for file, body := range files {
+		if err := os.WriteFile(filepath.Join(sqlDir, name, file), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return sqlDir
+}
+
+// lockStore holds an EXCLUSIVE lock on the store's database from another
+// process (the test binary's TestAihubCrashChild, op "lock") until release
+// runs: a migrate meanwhile fails at its BEGIN IMMEDIATE (SQLITE_BUSY once
+// the executor's busy_timeout ran out), before any probe.
+func lockStore(t *testing.T, dir string) (release func()) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestAihubCrashChild$", "-test.count=1")
+	cmd.Env = append(os.Environ(), "PF_AIHUB_CRASH_OP=lock", "PF_AIHUB_CRASH_DIR="+dir)
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			stdin.Close()
+			if err := cmd.Wait(); err != nil {
+				t.Errorf("the lock holder: %v\n%s", err, errb.String())
+			}
+		})
+	}
+	t.Cleanup(release)
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "locked\n" {
+		release()
+		t.Fatalf("the lock holder did not take the lock: %q %v", line, err)
+	}
+	return release
+}
+
 // crashChild runs one store entry in a child process that SIGKILLs
 // itself at point (PF_CRASH_AT) and asserts it died there. op is
 // "migrate" (dir, the extra SQL tree), "snapshot" (dir, out) or
@@ -491,7 +646,9 @@ func crashChild(t *testing.T, point, op string, args ...string) {
 }
 
 // TestAihubCrashChild is the child half of the crash tests: it runs the
-// entry the crash point kills and never returns normally.
+// entry the crash point kills and never returns normally — except op
+// "lock" (lockStore), which holds an EXCLUSIVE lock on the store's
+// database until its stdin closes.
 func TestAihubCrashChild(t *testing.T) {
 	dir := os.Getenv("PF_AIHUB_CRASH_DIR")
 	if dir == "" {
@@ -520,6 +677,27 @@ func TestAihubCrashChild(t *testing.T) {
 		snapshotMain([]string{"--data-dir", dir, "--out", arg1}, &out, &errb)
 	case "restore":
 		restoreMain([]string{"--data-dir", dir, "--from", arg1, "--aside", arg2}, &out, &errb)
+	case "lock":
+		db, err := core.OpenMigration(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		ctx := context.Background()
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.ExecContext(ctx, "BEGIN EXCLUSIVE"); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintln(os.Stdout, "locked")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
 	t.Fatalf("the crash child completed (no crash at %s):\n%s%s", os.Getenv(crashpoint.EnvVar), out.String(), errb.String())
 }

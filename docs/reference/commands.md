@@ -2451,14 +2451,22 @@ single-active lock on a connection with `foreign_keys` off: its
 and a declared `expected_deltas` must match each table's row-count change
 exactly — else nothing of the version commits. The record is written
 ahead, each write atomic: before its `upgrade.sql` runs the version joins
-`schema.json` marked `"applying": "<version>"`, the mark is dropped once
-it committed, and a version that failed is taken out again — so an
-applied version is never missing from the record. A store a kill left
-with the mark lists that version pending (`--check`, the start gate's
-`aihub-schema-pending`) until the next run's probe settles it: 0 drops
-the mark without running the script (`recorded <version>`), else it is
-applied; a pf that does not embed the version reads it recorded and
-refuses the store `aihub-schema-newer`.
+`schema.json` marked `"applying": "<version>"`, and the mark is dropped
+once it committed. A version that failed is taken out again only when it
+cannot be in the store — its probe answered nonzero and nothing
+committed, or `schema.json` did not carry it before the run and the run
+reached no commit; a version an earlier run left marked (a kill after
+its commit leaves it applied) and one whose commit itself erred stay
+marked, the failure line saying so — so an applied version is never
+missing from the record. A store left with the mark lists that version
+pending (`--check`, the start gate's `aihub-schema-pending`) until the
+next run's probe settles it: 0 drops the mark without running the script
+(`recorded <version>`), else it is applied; a pf that does not embed the
+version reads it recorded and refuses the store `aihub-schema-newer`. An
+earlier v0.3.0 dev build, which predates the mark and reads the versions
+alone, reads a marked `v0.3.0` as applied and starts on the store; only a
+store `pf aihub init` recorded without `v0.3.0` (a v0.2 store) can be
+left that way, and this pf's next `pf aihub migrate` settles it.
 `--check` lists the pending versions (`pending <version>`, one per line)
 and changes nothing. Exit status: 0 up to date (or no store at `D` —
 nothing to migrate, nothing created), 3 versions pending (`--check`

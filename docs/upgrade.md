@@ -2028,9 +2028,13 @@ before:
   its `upgrade.sql`, marked `"applying"` until it committed (a store a
   kill left marked lists that version pending until the next run's probe
   settles it, and a pf that does not embed the version refuses the store
-  as newer); `--check` exits 3 when versions are pending. A store without
-  `schema.json` is refused: a deployed AIHub keeps migrating in
-  `deploy.sh`'s window.
+  as newer; a failed run takes the version out again only when it cannot
+  be in the store, else it stays marked); `--check` exits 3 when versions
+  are pending. A store without `schema.json` is refused: a deployed AIHub
+  keeps migrating in `deploy.sh`'s window. An earlier v0.3.0 dev build
+  predates the mark: it reads a `v0.3.0` left marked as applied and starts
+  on the store — only a v0.2 store that `pf aihub init` recorded can be
+  left so — and this pf's next `pf aihub migrate` settles it.
 - **`pf aihub snapshot --data-dir D --out S`** and **`pf aihub restore
   --data-dir D --from S --aside Q`**: a `VACUUM INTO` copy checked by
   `integrity_check` with its row counts in `S/manifest.json`, git objects

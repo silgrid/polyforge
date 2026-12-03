@@ -18,6 +18,7 @@ package core
 //     commit nothing; a matching declaration commits.
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -197,6 +198,9 @@ func TestMigrateVersionOneTransaction(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "nothing of it applied") {
 			t.Fatalf("a failing upgrade.sql must refuse naming the rollback: %v", err)
 		}
+		if !errors.Is(err, ErrVersionAbsent) || errors.Is(err, ErrCommitUnknown) {
+			t.Fatalf("a script that rolled back after a nonzero probe proves the version absent: %v", err)
+		}
 		if hasColumn(t, dir) {
 			t.Fatal("the failing script's first statement survived — the version must be one transaction")
 		}
@@ -208,6 +212,9 @@ func TestMigrateVersionOneTransaction(t *testing.T) {
 			Upgrade: "ALTER TABLE users ADD COLUMN t_other TEXT;\n"})
 		if err == nil || !strings.Contains(err.Error(), "after upgrade.sql") {
 			t.Fatalf("a probe still nonzero after the script must refuse: %v", err)
+		}
+		if !errors.Is(err, ErrVersionAbsent) {
+			t.Fatalf("a refused post-probe rolls back a version found absent: %v", err)
 		}
 		db, err := OpenMigration(dir)
 		if err != nil {
@@ -226,8 +233,8 @@ func TestMigrateVersionOneTransaction(t *testing.T) {
 		v := SQLVersion{Name: "v0.9.1", Probe: probe,
 			Upgrade:        "ALTER TABLE users ADD COLUMN t_note TEXT;\nDELETE FROM users WHERE id='u2';\n",
 			ExpectedDeltas: "# the migration drops one user\nusers: -2\n"}
-		if _, err := MigrateVersion(dir, v); err == nil || !strings.Contains(err.Error(), "expected_deltas declares -2") {
-			t.Fatalf("a declared delta the script does not produce must refuse: %v", err)
+		if _, err := MigrateVersion(dir, v); err == nil || !strings.Contains(err.Error(), "expected_deltas declares -2") || !errors.Is(err, ErrVersionAbsent) {
+			t.Fatalf("a declared delta the script does not produce must refuse, the version found absent: %v", err)
 		}
 		if hasColumn(t, dir) || users(t, dir) != 2 {
 			t.Fatal("a delta mismatch must commit nothing")
@@ -240,27 +247,41 @@ func TestMigrateVersionOneTransaction(t *testing.T) {
 			t.Fatal("the committed version must carry its change")
 		}
 		v.ExpectedDeltas = "users -1\n"
-		if _, err := MigrateVersion(dir, v); err == nil || !strings.Contains(err.Error(), "malformed") {
-			t.Fatalf("a malformed declaration must refuse: %v", err)
+		if _, err := MigrateVersion(dir, v); err == nil || !strings.Contains(err.Error(), "malformed") || errors.Is(err, ErrVersionAbsent) || errors.Is(err, ErrCommitUnknown) {
+			t.Fatalf("a malformed declaration must refuse before the probe, proving nothing: %v", err)
 		}
 	})
 
 	t.Run("a probe answering no integer is refused", func(t *testing.T) {
 		dir := fresh(t)
 		for _, p := range []string{`SELECT 'applied';`, `SELECT -1;`, `SELECT NULL;`} {
-			if _, err := MigrateVersion(dir, SQLVersion{Name: "v0.9.1", Probe: p, Upgrade: "SELECT 1;"}); err == nil {
-				t.Fatalf("probe %q must be refused (0 = applied, a positive count = apply)", p)
+			if _, err := MigrateVersion(dir, SQLVersion{Name: "v0.9.1", Probe: p, Upgrade: "SELECT 1;"}); err == nil || errors.Is(err, ErrVersionAbsent) || errors.Is(err, ErrCommitUnknown) {
+				t.Fatalf("probe %q must be refused (0 = applied, a positive count = apply), proving nothing: %v", p, err)
 			}
 		}
 	})
 
 	t.Run("the executor never creates a store", func(t *testing.T) {
 		dir := t.TempDir()
-		if _, err := MigrateVersion(dir, SQLVersion{Name: "v0.9.1", Probe: probe, Upgrade: "SELECT 1;"}); err == nil {
-			t.Fatal("a migration of a missing database must refuse")
+		if _, err := MigrateVersion(dir, SQLVersion{Name: "v0.9.1", Probe: probe, Upgrade: "SELECT 1;"}); err == nil || errors.Is(err, ErrVersionAbsent) || errors.Is(err, ErrCommitUnknown) {
+			t.Fatalf("a migration of a missing database must refuse, proving nothing: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "aihub.db")); !os.IsNotExist(err) {
 			t.Fatalf("a refused migration must create no database: %v", err)
+		}
+	})
+
+	t.Run("a commit that errs leaves the version's presence unknown", func(t *testing.T) {
+		// a script that commits itself: the executor's own commit errs
+		// while the change is durable
+		dir := fresh(t)
+		_, err := MigrateVersion(dir, SQLVersion{Name: "v0.9.1", Probe: probe,
+			Upgrade: "ALTER TABLE users ADD COLUMN t_note TEXT;\nCOMMIT;\n"})
+		if err == nil || !errors.Is(err, ErrCommitUnknown) || errors.Is(err, ErrVersionAbsent) {
+			t.Fatalf("an erring commit must be reported ErrCommitUnknown: %v", err)
+		}
+		if !hasColumn(t, dir) {
+			t.Fatal("the script committed itself: its change must be there")
 		}
 	})
 }
