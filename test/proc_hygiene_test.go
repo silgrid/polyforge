@@ -246,3 +246,59 @@ func binDirAtExit() error {
 	}
 	return nil
 }
+
+// TestSweepMatchesInterpretedBinaryByArgvAndMarker pins the sweep's second
+// rule: a process whose exe lies outside the bin dir (an interpreter, or a
+// symlinked binary under test) is the bin dir's when its argv[0] is there
+// AND it carries this run's marker; the same argv without the marker is
+// another run's and is left alone.
+func TestSweepMatchesInterpretedBinaryByArgvAndMarker(t *testing.T) {
+	sleepBin, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep binary")
+	}
+	if sweepMarker() == "" {
+		t.Fatal("TestMain set no run marker")
+	}
+	dir := shortTmp(t, "pfsweep")
+	link := filepath.Join(dir, "under-test")
+	if err := os.Symlink(sleepBin, link); err != nil {
+		t.Fatal(err)
+	}
+	start := func(env []string) *exec.Cmd {
+		c := exec.Command(link, "30")
+		c.Env = env
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Process.Kill(); _ = c.Wait() })
+		return c
+	}
+	var foreign []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, sweepMarkerEnv+"=") {
+			foreign = append(foreign, kv)
+		}
+	}
+	ours := start(os.Environ())
+	other := start(append(foreign, sweepMarkerEnv+"=another-run"))
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := binProcs(dir)
+		_, mine := got[ours.Process.Pid]
+		_, theirs := got[other.Process.Pid]
+		if mine && !theirs {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the sweep's match over %s: ours (pid %d) matched=%v, another run's (pid %d) matched=%v", dir, ours.Process.Pid, mine, other.Process.Pid, theirs)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if leaks := sweepBinProcs(dir); len(leaks) != 1 {
+		t.Fatalf("the sweep killed %v, want exactly this run's process", leaks)
+	}
+	if err := other.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatalf("another run's process must survive the sweep: %v", err)
+	}
+}
