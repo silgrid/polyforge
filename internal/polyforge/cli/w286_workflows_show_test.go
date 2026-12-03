@@ -181,3 +181,38 @@ func TestW286WorkflowsShowBuiltinMirrorAndRefusals(t *testing.T) {
 		}
 	}
 }
+
+// Every shipped lane shows as the loader reads it: ok, its steps in the
+// loader's order, each definition resolved (the lane's own file or the
+// shared tree's), every file listed with a sha256.
+func TestW286WorkflowsShowShippedLanes(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", "workflows"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs, err := workflow.LaneDirs(root)
+	if err != nil || len(dirs) == 0 {
+		t.Fatalf("the shipped lanes: %v %v", dirs, err)
+	}
+	for _, dir := range dirs {
+		code, stdout, stderr := runPf(t, nil, "--json", "workflows", "show", dir)
+		if code != 0 {
+			t.Fatalf("show %s: exit %d %s", dir, code, stderr)
+		}
+		doc := decodeShow(t, stdout)
+		lane, _ := workflow.Load(dir)
+		if !doc.OK || doc.Dir != dir || doc.Shared != filepath.Join(root, workflow.SharedDir) || len(doc.Steps) != len(lane.Steps) || len(doc.Files) == 0 {
+			t.Fatalf("show %s: %+v", dir, doc)
+		}
+		for i, s := range doc.Steps {
+			if s.ID != lane.Steps[i].ID || s.Definition.From == "missing" || (s.Skill != nil && s.Skill.From == "missing") {
+				t.Fatalf("show %s step %d: %+v", dir, i, s)
+			}
+		}
+		for _, f := range doc.Files {
+			if !f.Symlink && len(f.SHA256) != 64 {
+				t.Fatalf("show %s: file %+v", dir, f)
+			}
+		}
+	}
+}
