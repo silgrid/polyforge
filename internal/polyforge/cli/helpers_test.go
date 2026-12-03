@@ -77,7 +77,15 @@ func newFakeAihub(t *testing.T, rec *reqRecorder, answer func(w http.ResponseWri
 
 // newFakeDaemon starts a REAL unix-socket daemon serving handler; the
 // returned string is the socket path for NewDaemonClient / --socket.
+// Under PF_RECORD_DIR every request it serves is recorded (record_test.go).
 func newFakeDaemon(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	return serveFakeDaemon(t, handler, asDaemon)
+}
+
+// serveFakeDaemon is newFakeDaemon recording (under PF_RECORD_DIR) each
+// request as the kind kindOf names ("" = not recorded).
+func serveFakeDaemon(t *testing.T, handler http.Handler, kindOf func(*http.Request) string) string {
 	t.Helper()
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "polyforge.sock")
@@ -88,13 +96,13 @@ func newFakeDaemon(t *testing.T, handler http.Handler) string {
 	// Like a real Host, the fake answers the CLI resolver's GET /profiles
 	// (an empty effective index: every cwd resolves to default) — a
 	// business command never routes without reading it (profile.go).
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: recordingHandler(t, kindOf, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/profiles" {
 			_, _ = w.Write([]byte(`{"profiles":[],"index":[]}`))
 			return
 		}
 		handler.ServeHTTP(w, r)
-	})}
+	}))}
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return sock
@@ -127,7 +135,9 @@ func runPf(t *testing.T, env map[string]string, args ...string) (int, string, st
 		t.Setenv(k, v)
 	}
 	var stdout, stderr bytes.Buffer
+	n := recRunBegin(t)
 	code := Run(args, bytes.NewReader(nil), &stdout, &stderr)
+	recRunEnd(t, n, args, env, code, stdout.String(), stderr.String())
 	return code, stdout.String(), stderr.String()
 }
 
@@ -243,11 +253,24 @@ func cellFront(t *testing.T, hub, key, inner string) string {
 			}},
 		}
 	}
-	return newFakeDaemon(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Under PF_RECORD_DIR the front records the CLI's /aihub/<path> calls
+	// (kind hub), the resolver's GET /profiles it answers itself and, with
+	// no daemon behind it, everything else; a relayed daemon call is
+	// recorded by the inner fake daemon.
+	kindOf := func(r *http.Request) string {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/aihub/"):
+			return "hub"
+		case r.URL.Path == "/profiles" || inner == "":
+			return "daemon"
+		}
+		return ""
+	}
+	return serveFakeDaemon(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/aihub/") {
 			toHub.ServeHTTP(w, r)
 			return
 		}
 		toDaemon.ServeHTTP(w, r)
-	}))
+	}), kindOf)
 }
