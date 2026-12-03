@@ -23,7 +23,8 @@ package cli
 // sent them (before the front strips the prefix and swaps the credential).
 // "files" are the config files the run could read (XDG_CONFIG_HOME's and
 // HOME's trees, and every argv operand naming a file), by normalized path.
-// Normalization: the run's private TMPDIR is <tmp> (a t.TempDir's random
+// Normalization: the host PATH is <PATH>, the module root <repo>, the
+// run's private TMPDIR is <tmp> (a t.TempDir's random
 // suffix dropped: <tmp>/<NNN>), a random /tmp/<prefix><digits> dir is
 // /tmp/<prefix>-<n>, a loopback port is <port>, a stamp within two days
 // of the recording is <now>, a sha256 field's value is <sha256>, disk
@@ -79,8 +80,20 @@ var (
 	recStamp     = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})`)
 )
 
+// recRepo is the module root (the package runs in <repo>/internal/polyforge/cli).
+var recRepo, _ = filepath.Abs(filepath.Join("..", "..", ".."))
+
+// recPath is the host PATH the test process inherited.
+var recPath = os.Getenv("PATH")
+
 // recNorm normalizes one recorded string (see the file comment).
 func recNorm(s string) string {
+	if recPath != "" {
+		s = strings.ReplaceAll(s, recPath, "<PATH>")
+	}
+	if recRepo != "" && recRepo != "/" {
+		s = strings.ReplaceAll(s, recRepo, "<repo>")
+	}
 	if tmp := os.TempDir(); tmp != "" && tmp != "/" {
 		s = strings.ReplaceAll(s, filepath.Clean(tmp), "<tmp>")
 	}
