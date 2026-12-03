@@ -104,6 +104,26 @@ With no lane directory it judges the lane set of the workspace
 every defect prints with its `WFC-*` code, file:line and YAML path
 (docs/reference/workflow-contract.md); any defect exits 1. It is read-only.
 
+A custom lane being written takes three more read-only verbs (the
+bundle-authoring chapter, docs/bundles.md, "Checking and simulating a
+custom lane"):
+
+```
+pf workflows show <lane> [--cwd <dir>]
+pf [--json] workflows check <lane-dir> [--scenarios <dir>] [--cwd <dir>]
+pf workflows simulate <lane-dir> [--scenario <file|dir>] [--auto]
+```
+
+`show` prints the lane as the loader read it (JSON); `check` is the
+authoring lint (`WFL-*` codes, outside the contract; an error-level
+finding exits 1) with the review list — every script of the lane with its
+sha256, every high-risk key — that a person reads before the lane is
+published; `simulate` runs the lane's test scenarios (`tests/<name>.yaml`,
+`--auto` for generated ones) through the real driver over stub steps in a
+temporary capsule — it runs no lane script and touches no repository, and
+a scenario whose `expect` does not hold exits 1. Show the output; never
+publish or edit a lane on the agent's own initiative.
+
 ## The checks
 
 | Check | What it proves | On fail |

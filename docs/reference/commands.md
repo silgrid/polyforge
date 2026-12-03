@@ -2159,7 +2159,120 @@ refusal here: the directory's one lane set is judged and the report adds
 reads files and the daemon's `GET /status` only; it adds no daemon route. `pf
 doctor`'s `workflow lanes` row runs the same judgement over every mapped
 workspace and lists the queued work items bound to a lane their
-workspace's lane set does not carry (`WFC-123`).
+workspace's lane set does not carry (`WFC-123`). A lane directory's
+judgement reads its path's shape alone: Pi Web keeps a custom lane's draft
+in a mirror of a workspace (`<drafts>/<id>/ws/.polyforge/workflows/<lane>/`,
+a workspace no Cell maps), and validate judges it as the user lane it will
+become (polyforge#286).
+
+### `pf workflows show` — one lane as the loader read it
+
+`pf workflows show <lane> [--cwd <dir>]` prints one JSON document (with or
+without `--json`): the lane as the one lane loader read it, so a reader
+never parses a `workflow.yaml` itself. `<lane>` is a lane name — resolved
+in the lane set of the `--cwd` workspace (the built-in lanes first, then
+that workspace's user lanes; the built-in lanes alone without `--cwd`) —
+or a lane directory (an argument holding a `/` or opening with a `.`),
+judged like `pf workflows validate` judges one (a draft mirror included).
+The document carries the lane's identity (`name`, `dir`, `source`,
+`shared` — the shared tree its definitions fall back on —, `workflows_dir`),
+`ok` and the loader's `errors` (a lane with contract errors still prints),
+every lane key (`description`, `acceptance` — `required` when undeclared —,
+`exclusive`, `max_rewinds`, `uncounted_rewinds`, `landing_lock`, `epic`,
+`children_branch`, `resume_reset`, `defaults`), its steps in declared order
+with every step key (`gate`, `on_fail`, `waivable`, `skippable`,
+`rewind_only`, `protected_stop`, `human_mergeable`, `model_tier`,
+`model_candidates`, the tier's `tier_candidates`, `budget`, `resources`,
+`hub` with the daemon's `allowed` whitelist, `wrap_attrs`,
+`fast_check_proof`, `facts_proof`, `params`, `vars`), where each step's
+definition and skill resolved (`from`: `lane`, `shared` or `missing`; the
+skill's `description` and `commands`), and every file of the lane directory
+(`files`: `path`, `kind`, `size`, `sha256`; a symlink is listed, never
+followed). `host_effective` is each step's chain on this machine without a
+workspace (the Host `[step_tiers]` catalog, then the lane's own
+non-placeholder list); with `--cwd` inside a mapped workspace it adds
+`workspace`, `projects` and per step `effective`, `skip`, `by` and
+`param_values` — the listing's own resolution. Every field is present (an
+empty list, map or string when undeclared; `null` for an undeclared
+object). A lane name the set does not carry, a lane that cannot be read and
+a `--cwd` that is no directory exit 1 with no document. It reads files and
+the daemon's `GET /status` only; it adds no daemon route.
+
+### `pf workflows check` — the authoring lint of a custom lane
+
+`pf [--json] workflows check <lane-dir> [--scenarios <dir>] [--cwd <dir>]`
+lints one lane directory with the authoring rules (`profile: authoring`):
+rules stricter than the workflow contract for a lane written for a
+workspace, which only lint — no lane's load or claim changes. Its codes
+(`WFL-*`) are outside the contract. A lane the loader refuses is one
+`WFL-100` and no other rule runs. The rules: the rewind bound
+`max_rewinds` puts on the longest rewind range (`WFL-140`), overlapping
+rewind ranges (`WFL-141`), a gate without `on_fail` (`WFL-142`), `on_fail`
+under `max_rewinds: 0` (`WFL-143`); a lane whose every step may be skipped
+(`WFL-150`); the test scenarios (`--scenarios`, else the lane's `tests/`)
+— each a valid scenario of the lane (`WFL-163`) and, on a lane that
+requires acceptance, each criterion of its work item naming a first-round
+step of the lane as its carrier (`WFL-160`, `WFL-161`, `WFL-162`; no
+scenario at all is `WFL-164`); a step naming a tier or a list that
+resolves to no model on this machine — the Host `[step_tiers]` catalog, or
+the `--cwd` workspace's yaml for each of its projects (`WFL-170`; a
+configuration that does not load, `WFL-171`); `exclusive` (`WFL-180`) and
+a merge-class step with no `protected_stop` at or before it (`WFL-181`);
+the epic keys a custom lane may not declare (`WFL-190`), a step without
+`budget.wall_minutes` (`WFL-191`), a file outside the authoring layout —
+`workflow.yaml`, `README.md`, `steps/*.md`, `skills/*.md`,
+`fragments/*.md`, `tests/*.yaml`, `scripts/*.py` (`WFL-192`) —, a symlink
+(`WFL-193`), a script no step references (`WFL-194`) and a lane's own
+definition overriding the shared one (`WFL-195`). `--json` emits
+validate's document plus `profile` and, per lane, `scenarios` and
+`review`, each finding carrying `severity` (`error`, `warning`, `info`)
+and `rule`: `{ok, contract, profile, workspace?, lanes: [{name, dir,
+source?, ok, errors: [{code, file, line?, path?, message, severity,
+rule}], review, scenarios}]}`. `review` is the list a person reads before
+the lane is published: every script under `scripts/` (`kind: script`,
+`path`, `sha256`, `size`, `referenced_by`: each step naming it in its
+skill's `commands`, a `*_proof.command`, its definition or its skill text)
+and every high-risk key (`kind: key`: `hub.verbs`, `hub.attrs`,
+`resources.locks`, `exclusive`, `landing_lock`, `human_mergeable`,
+`waivable`, `fast_check_proof.command`, `facts_proof.command`, with its
+file:line, YAML path and value). An error-level finding exits 1; a
+directory that is no lane exits 1 with no document. It reads files only
+and runs no lane script.
+
+### `pf workflows simulate` — run a lane's test scenarios
+
+`pf workflows simulate <lane-dir> [--scenario <file|dir>] [--auto]` runs
+test scenarios on one lane directory (judged like validate judges it; a
+lane that does not load exits 1 with no document) and prints one JSON
+document (with or without `--json`). `--scenario` names a scenario file
+or a directory of them (`*.yaml`, by name); `--auto` adds the generated
+scenarios — all green, each gate failing once, each gate with `on_fail`
+failing until the rewind budget is spent (the owner is asked and does not
+answer), each skippable step skipped, each human-mergeable step done by a
+person (`by: human`); at least one of the two is required. Each scenario
+runs through the real execution driver over in-process stub steps in a
+temporary capsule removed afterwards: no daemon starts, no aihub is
+reached, no repository is touched, and no lane script, proof or command
+runs — a step's result is the scenario's word, done when it says nothing.
+The `pf step handoff` rules the daemon applies are kept: a fail is a
+gate's, a fail on a spent rewind budget asks the owner first, a waive is a
+waivable gate's. The document is `{ok, contract, lane, dir, source,
+scenarios: [{name, file, auto, ok, error, final, steps, asks, rewinds,
+timeline, expect, mismatches}]}`: `final` is `completed`, `failed_gate`,
+`cancelled`, `blocked`, `awaiting_owner` or `limit` (200 dispatches or 30 s
+without a stop); `timeline` is the run's record — `step_start`, `handoff`,
+`rewind`, `ask`, `protected_stop`, `landing_lock`, `skipped`, `wrap`,
+`stop`. A person answers after the step went idle, so an ask inside the
+landing-lock interval releases the lock: a gate resumes in place, any
+other step re-enters the interval at its enter step. A scenario is
+invalid when it names a step the lane lacks, a fail on a non-gate, an
+owner's waive on a non-waivable gate, a skip, `by` or param the step does
+not declare, or an unknown key. A scenario that is invalid, hits a bound
+or whose `expect` does not hold fails, and the verb exits 1 with the
+document printed. The scenario format is the [bundle-authoring
+chapter](../bundles.md#checking-and-simulating-a-custom-lane)'s. It adds
+no daemon or aihub route; a step agent is refused it like every management
+verb.
 
 ## `pf supervise` — the container process supervisor (polyforge#160)
 

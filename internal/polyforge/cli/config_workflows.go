@@ -27,9 +27,12 @@ import (
 var cmdWorkflows = &Command{
 	Name:    "workflows",
 	Group:   GroupMgmt,
-	Summary: "List the installed workflow lanes (read-only JSON), or validate lanes against the workflow contract",
+	Summary: "List the installed workflow lanes (read-only JSON), show one, validate, lint or simulate lanes",
 	Usage: "pf workflows [--cwd <dir>]\n" +
-		"pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]\n\n" +
+		"pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]\n" +
+		"pf workflows show <lane|lane-dir> [--cwd <dir>]\n" +
+		"pf [--json] workflows check <lane-dir> [--scenarios <dir>] [--cwd <dir>]\n" +
+		"pf workflows simulate <lane-dir> [--scenario <file|dir>] [--auto]\n\n" +
 		"The listing: every installed lane's steps, candidates and each mapped project's\n" +
 		"effective chain (with --cwd, the workspace's user lanes too).\n" +
 		"validate: the daemon's own lane loader judges each lane (its workflow.yaml; a lane\n" +
@@ -38,18 +41,44 @@ var cmdWorkflows = &Command{
 		"working directory): the built-in lanes the daemon runs (its workflows dir; the\n" +
 		"installed release's when the daemon does not answer) and the workspace's user\n" +
 		"lanes (.polyforge/workflows/<lane>/). Every defect prints with its WFC code,\n" +
-		"file:line and YAML path; any defect exits 1.",
+		"file:line and YAML path; any defect exits 1.\n" +
+		"show: one lane as the loader read it (every key, where each definition and skill\n" +
+		"resolved, every file with its sha256, the effective chains), as JSON.\n" +
+		"check: the authoring lint of a custom lane (WFL-* codes, outside the contract):\n" +
+		"rewind bounds, reachability, acceptance carriers of its test scenarios, tiers\n" +
+		"resolvable on this machine, merge-class stops, the forbidden epic keys, the file\n" +
+		"layout, and the review list (every script with its sha256, every high-risk key);\n" +
+		"an error-level finding exits 1.\n" +
+		"simulate: runs test scenarios (tests/<name>.yaml; --auto adds generated ones)\n" +
+		"through the real execution driver over in-process stub steps in a temporary\n" +
+		"capsule — no daemon, no aihub, no repository, no lane script run — and prints\n" +
+		"each run's timeline; a scenario whose expect: does not hold exits 1.",
 	NoConfigLoad: true,
 	Setup: func(fs *flag.FlagSet) {
 		fs.String("cwd", "", "a directory inside a mapped workspace: adds its projects' effective chains")
 		fs.String("workspace", "", "validate: the workspace whose lane set (built-in + its user lanes) is judged (a directory)")
+		fs.String("scenarios", "", "check: the directory of test scenarios the acceptance carriers are judged over (default <lane-dir>/tests)")
+		fs.String("scenario", "", "simulate: a test scenario file, or a directory of them (*.yaml)")
+		fs.Bool("auto", false, "simulate: add the generated scenarios (all green, each gate failing once, rewinds exhausted, each skippable step skipped, each human-mergeable step by a person)")
 	},
 	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
-		if len(args) > 0 && args[0] == "validate" {
-			return runWorkflowsValidate(ctx, fs, args[1:])
+		if len(args) > 0 {
+			switch args[0] {
+			case "validate":
+				return runWorkflowsValidate(ctx, fs, args[1:])
+			case "show":
+				return runWorkflowsShow(ctx, fs, args[1:])
+			case "check":
+				return runWorkflowsCheck(ctx, fs, args[1:])
+			case "simulate":
+				return runWorkflowsSimulate(ctx, fs, args[1:])
+			}
 		}
 		if stringFlag(fs, "workspace") != "" {
 			return fmt.Errorf("workflows: --workspace belongs to `pf workflows validate`")
+		}
+		if err := onlyFlags(fs, "workflows", "cwd"); err != nil {
+			return err
 		}
 		return runWorkflows(ctx, fs, args)
 	},
@@ -184,45 +213,12 @@ func runWorkflows(ctx *Context, fs *flag.FlagSet, args []string) error {
 	doc := workflowsDoc{Projects: []string{}, Bundles: []workflowBundle{}, BundleErrors: []workflowBundleError{}}
 	factsCtx := ctx
 	if cwd := stringFlag(fs, "cwd"); cwd != "" {
-		abs, err := filepath.Abs(cwd)
+		cw, err := cwdWorkspace(ctx, cwd)
 		if err != nil {
-			return fmt.Errorf("workflows: %w", err)
+			return err
 		}
-		cands := ctx.dirCandidates(abs)
-		if len(cands) > 1 {
-			// a directory several Cells map (polyforge#291): its lane set
-			// is the directory's, and the projects are every Cell's there,
-			// each named with its Cell (project_cells)
-			ws := cands[0].Workspace
-			doc.Workspace = &ws
-			doc.ProjectCells = map[string]string{}
-			for _, c := range cands {
-				for _, p := range c.Projects {
-					doc.Projects = append(doc.Projects, p)
-					doc.ProjectCells[p] = c.Profile
-				}
-			}
-			factsCtx = ctx.forCell(cands[0].Profile)
-		} else {
-			// The --cwd workspace resolves against the routed Cell's
-			// mapping (profile.go's routedCellPlanLocal), never the Host
-			// file's alone: a workspace mapped only in a named Cell's file
-			// answers through that Cell (polyforge#18).
-			plan, _, err := ctx.routedCellPlanLocal()
-			if err != nil && ctx.ambiguity != nil && len(cands) == 1 {
-				// the process cwd is a shared directory and --cwd is not:
-				// the --cwd directory's own Cell answers
-				factsCtx = ctx.forCell(cands[0].Profile)
-				plan, _, err = factsCtx.routedCellPlanLocal()
-			}
-			if err != nil {
-				return err
-			}
-			if ws := plan.MatchWorkspace(abs); ws != "" {
-				doc.Workspace = &ws
-				doc.Projects = append(doc.Projects, plan.ProjectsOf(ws)...)
-			}
-		}
+		doc.Workspace, doc.ProjectCells, factsCtx = cw.workspace, cw.projectCells, cw.factsCtx
+		doc.Projects = append(doc.Projects, cw.projects...)
 	}
 	ws := ""
 	if doc.Workspace != nil {
@@ -242,6 +238,67 @@ func runWorkflows(ctx *Context, fs *flag.FlagSet, args []string) error {
 		}
 	}
 	return emitJSON(ctx, doc)
+}
+
+// cwdResolution is what a --cwd directory resolves to: the mapped
+// workspace holding it (nil when none), that workspace's projects (with
+// each project's Cell when several Cells map the directory) and the
+// Context the daemon facts are read through.
+type cwdResolution struct {
+	workspace    *string
+	projects     []string
+	projectCells map[string]string
+	factsCtx     *Context
+}
+
+// cwdWorkspace resolves --cwd for the read-only workflow faces (`pf
+// workflows`, `show`, `check`): the workspace the [workspace] mapping of
+// the Cell the invocation routes to maps the directory to, through that
+// Cell's file (profile.go's routedCellPlanLocal) — or, in a directory
+// several Cells map (polyforge#291), the directory's one workspace with
+// every Cell's projects there.
+func cwdWorkspace(ctx *Context, cwd string) (cwdResolution, error) {
+	out := cwdResolution{factsCtx: ctx}
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		return out, fmt.Errorf("workflows: %w", err)
+	}
+	cands := ctx.dirCandidates(abs)
+	if len(cands) > 1 {
+		// a directory several Cells map (polyforge#291): its lane set
+		// is the directory's, and the projects are every Cell's there,
+		// each named with its Cell (project_cells)
+		ws := cands[0].Workspace
+		out.workspace = &ws
+		out.projectCells = map[string]string{}
+		for _, c := range cands {
+			for _, p := range c.Projects {
+				out.projects = append(out.projects, p)
+				out.projectCells[p] = c.Profile
+			}
+		}
+		out.factsCtx = ctx.forCell(cands[0].Profile)
+		return out, nil
+	}
+	// The --cwd workspace resolves against the routed Cell's
+	// mapping (profile.go's routedCellPlanLocal), never the Host
+	// file's alone: a workspace mapped only in a named Cell's file
+	// answers through that Cell (polyforge#18).
+	plan, _, err := ctx.routedCellPlanLocal()
+	if err != nil && ctx.ambiguity != nil && len(cands) == 1 {
+		// the process cwd is a shared directory and --cwd is not:
+		// the --cwd directory's own Cell answers
+		out.factsCtx = ctx.forCell(cands[0].Profile)
+		plan, _, err = out.factsCtx.routedCellPlanLocal()
+	}
+	if err != nil {
+		return out, err
+	}
+	if ws := plan.MatchWorkspace(abs); ws != "" {
+		out.workspace = &ws
+		out.projects = append(out.projects, plan.ProjectsOf(ws)...)
+	}
+	return out, nil
 }
 
 // fillWorkflows sets the daemon facts and the parsed bundles of doc — the

@@ -66,6 +66,9 @@ func runWorkflowsValidate(ctx *Context, fs *flag.FlagSet, args []string) error {
 	if stringFlag(fs, "cwd") != "" {
 		return fmt.Errorf("workflows validate: --cwd belongs to the listing; name the workspace with --workspace")
 	}
+	if err := onlyFlags(fs, "workflows validate", "workspace"); err != nil {
+		return err
+	}
 	ws := stringFlag(fs, "workspace")
 	if ws != "" {
 		if st, err := os.Stat(ws); err != nil || !st.IsDir() {
@@ -149,36 +152,47 @@ func runWorkflowsValidate(ctx *Context, fs *flag.FlagSet, args []string) error {
 func validateLaneDirs(ctx *Context, dirs []string) ([]laneReport, error) {
 	out := make([]laneReport, 0, len(dirs))
 	for _, d := range dirs {
-		abs, err := filepath.Abs(d)
+		sl, err := loadLaneDir(ctx, d)
 		if err != nil {
 			return nil, fmt.Errorf("workflows validate: %w", err)
 		}
-		ws, ok := userLaneWorkspace(abs)
-		if !ok {
-			lane, errs := workflow.Load(d)
-			out = append(out, reportLane(workflow.SetLane{Name: filepath.Base(filepath.Clean(d)), Dir: d, Lane: lane, Errors: errs}))
-			continue
-		}
-		root, _, _, err := laneSetRoot(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("workflows validate: %s is a user lane of %s, judged over the built-in lanes: %w", d, ws, err)
-		}
-		lanes, err := workflow.ForWorkspace(root, ws).UserLanes()
-		if err != nil {
-			return nil, fmt.Errorf("workflows validate: the user lanes of %s are unreadable: %w", ws, err)
-		}
-		found := false
-		for _, sl := range lanes {
-			if sl.Dir == abs {
-				out = append(out, reportLane(sl))
-				found = true
-			}
-		}
-		if !found {
-			out = append(out, reportLane(notAUserLane(root, abs)))
-		}
+		out = append(out, reportLane(sl))
 	}
 	return out, nil
+}
+
+// loadLaneDir judges one lane directory named on the command line the way
+// validate does (validateLaneDirs): one inside a workspace's user lane
+// root as that workspace's user lane over the built-in lanes
+// (laneSetRoot), WFC-122 included — a name the set does not list judged by
+// notAUserLane — every other as a built-in lane with the shared tree
+// beside it. The answer's Source is "" for a directory outside any user
+// lane root. `pf workflows show`, `check` and `simulate` read a lane
+// directory through it too.
+func loadLaneDir(ctx *Context, d string) (workflow.SetLane, error) {
+	abs, err := filepath.Abs(d)
+	if err != nil {
+		return workflow.SetLane{}, err
+	}
+	ws, ok := userLaneWorkspace(abs)
+	if !ok {
+		lane, errs := workflow.Load(d)
+		return workflow.SetLane{Name: filepath.Base(filepath.Clean(d)), Dir: d, Lane: lane, Errors: errs}, nil
+	}
+	root, _, _, err := laneSetRoot(ctx)
+	if err != nil {
+		return workflow.SetLane{}, fmt.Errorf("%s is a user lane of %s, judged over the built-in lanes: %w", d, ws, err)
+	}
+	lanes, err := workflow.ForWorkspace(root, ws).UserLanes()
+	if err != nil {
+		return workflow.SetLane{}, fmt.Errorf("the user lanes of %s are unreadable: %w", ws, err)
+	}
+	for _, sl := range lanes {
+		if sl.Dir == abs {
+			return sl, nil
+		}
+	}
+	return notAUserLane(root, abs), nil
 }
 
 // notAUserLane judges a directory under a workspace's user lane root that
@@ -253,15 +267,25 @@ func laneSetRoot(ctx *Context) (string, *mapping.Plan, []string, error) {
 			return "", nil, nil, err
 		}
 	}
+	root, err := builtinLanesRoot(fctx)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return root, m, cells, nil
+}
+
+// builtinLanesRoot answers the built-in lanes root the daemon fctx routes
+// to runs — its workflows dir — else the installed release's.
+func builtinLanesRoot(fctx *Context) (string, error) {
 	if f := readDaemonFacts(fctx); f.reachable && f.workflowsDir != "" {
-		return f.workflowsDir, m, cells, nil
+		return f.workflowsDir, nil
 	}
 	home, _ := os.UserHomeDir()
 	release := filepath.Join(DataDir(home), "release", "current", "workflows")
 	if st, err := os.Stat(release); err == nil && st.IsDir() {
-		return release, m, cells, nil
+		return release, nil
 	}
-	return "", nil, nil, fmt.Errorf("no lane set — the daemon does not answer and no release is installed at %s", release)
+	return "", fmt.Errorf("no lane set — the daemon does not answer and no release is installed at %s", release)
 }
 
 // laneMissing is one work item a claim refuses because its lane is not in
