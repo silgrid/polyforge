@@ -264,6 +264,25 @@ type SubmitResponse struct {
 	MissingRepos []string `json:"missing_repos,omitempty"`
 }
 
+// AdoptResponse is the POST /jobs/{id}/adopt answer (`pf submit
+// --adopt-capsule`): the exported capsule chain staged for the work
+// item's next claim — the source work item and lane its capsule.json
+// names, its head, the execution record's position and finished steps
+// (in lane order), the task repos it carries a carrier and a WIP snapshot
+// of, and the lane the work item was bound to when staged ("" = none).
+type AdoptResponse struct {
+	WorkItemID     string   `json:"work_item_id"`
+	SourceWorkItem string   `json:"source_work_item"`
+	Lane           string   `json:"lane"`
+	BoundLane      string   `json:"bound_lane"`
+	Head           string   `json:"head"`
+	CurrentStep    string   `json:"current_step"`
+	WorkflowStatus string   `json:"workflow_status"`
+	StepsDone      []string `json:"steps_done"`
+	TaskRefs       []string `json:"task_refs"`
+	WipRefs        []string `json:"wip_refs"`
+}
+
 // The SubmitResponse states.
 const (
 	SubmitStateClaimed = "claimed"
@@ -508,6 +527,13 @@ func (d *DaemonClient) ClaimWithModels(wiID, priority string, models []string) (
 		body["models"] = models
 	}
 	return d.do("POST", "/jobs/"+url.PathEscape(wiID)+"/claim", "", d.withOrigin(body), nil)
+}
+
+// AdoptCapsule stages the exported capsule chain bundle (an absolute
+// path the daemon reads) for wiID's next claim (`pf submit
+// --adopt-capsule`); the answer is an AdoptResponse.
+func (d *DaemonClient) AdoptCapsule(wiID, bundle string) (json.RawMessage, error) {
+	return d.do("POST", "/jobs/"+url.PathEscape(wiID)+"/adopt", "", map[string]any{"bundle": bundle}, nil)
 }
 
 // ResumeBlocked is the daemon half of the §6.4 owner move for a workflow
