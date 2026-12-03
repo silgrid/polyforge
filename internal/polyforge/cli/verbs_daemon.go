@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -25,8 +26,9 @@ var cmdSubmit = &Command{
 	Name:    "submit",
 	Group:   GroupExec,
 	Summary: "Submit a WI for execution on this machine (claim)",
-	Usage:   "pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis]",
+	Usage:   "pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--adopt-capsule <chain.bundle>]",
 	Setup: func(fs *flag.FlagSet) {
+		fs.String("adopt-capsule", "", "continue an exported capsule chain (a `git bundle create --all` of a work item's hub repo) as this queued registration ticket: the local daemon stages it, the ticket is bound to the chain's lane when it has none, and the claim grafts the chain in and resumes where it stopped (the acceptance and analysis checks do not apply)")
 		fs.Bool("allow-no-acceptance", false, "submit an execution ticket whose content lists no acceptance criterion (under `## Acceptance` or `## 验收`) on a lane that requires acceptance; without it such a ticket is refused")
 		fs.Bool("allow-no-analysis", false, "submit an execution ticket whose content carries no analysis section (under `## 分析` or `## Analysis`) on a lane that requires acceptance; without it such a ticket is refused")
 		fs.String("priority", "normal", "queue priority (low|normal|high|urgent)")
@@ -50,6 +52,9 @@ var cmdSubmit = &Command{
 				return fmt.Errorf("submit: --models: %w", merr)
 			}
 		}
+		if bundle := stringFlag(fs, "adopt-capsule"); bundle != "" {
+			return submitAdopt(ctx, args[0], bundle, stringFlag(fs, "priority"), models)
+		}
 		name, wi, err := submitPrecheck(ctx, args[0])
 		if err != nil {
 			return err
@@ -68,32 +73,136 @@ var cmdSubmit = &Command{
 		if err != nil {
 			return submitRefusal(ctx, name, err)
 		}
-		finishOrRaw(ctx, raw, func(sr *SubmitResponse) bool {
-			if !sr.Accepted {
-				return false
-			}
-			fmt.Fprintf(ctx.Stdout, "submitted %s (accepted by the local daemon)\n", name)
-			// The placement (the claim's target machine
-			// + capsule landing path) when the daemon resolved it, then one
-			// warning line naming every repo whose clone is missing from
-			// the mapped workspace — the claim clones fresh, so the submit
-			// stays accepted; no override flag exists. An unknown placement
-			// prints nothing beyond the acceptance line (nothing invented).
-			// The daemon states the placement on a claimed answer only;
-			// a queued one says why it waits instead.
-			if sr.MachineID != "" && sr.CapsulePath != "" {
-				fmt.Fprintf(ctx.Stdout, "placement: claimed by machine %s, capsule %s\n", sr.MachineID, sr.CapsulePath)
-			}
-			if sr.State == SubmitStateQueued {
-				fmt.Fprintf(ctx.Stdout, "queued: %s — nothing is claimed yet; follow it, and any later refusal, with `pf watch %s`\n", sr.QueuedReason, name)
-			}
-			if len(sr.MissingRepos) > 0 {
-				fmt.Fprintf(ctx.Stdout, "warning: no local clone under .repo/ for repo(s) %s — the claim clones fresh\n", strings.Join(sr.MissingRepos, ", "))
-			}
-			return true
-		})
+		finishOrRaw(ctx, raw, func(sr *SubmitResponse) bool { return printSubmitted(ctx, name, sr) })
 		return nil
 	},
+}
+
+// printSubmitted is the submit answer's human face: the acceptance line,
+// then the placement (the claim's target machine + capsule landing path)
+// when the daemon resolved it, then one warning line naming every repo
+// whose clone is missing from the mapped workspace — the claim clones
+// fresh, so the submit stays accepted; no override flag exists. An
+// unknown placement prints nothing beyond the acceptance line (nothing
+// invented). The daemon states the placement on a claimed answer only; a
+// queued one says why it waits instead. false: not an accepted answer
+// (the caller prints it raw).
+func printSubmitted(ctx *Context, name string, sr *SubmitResponse) bool {
+	if !sr.Accepted {
+		return false
+	}
+	fmt.Fprintf(ctx.Stdout, "submitted %s (accepted by the local daemon)\n", name)
+	if sr.MachineID != "" && sr.CapsulePath != "" {
+		fmt.Fprintf(ctx.Stdout, "placement: claimed by machine %s, capsule %s\n", sr.MachineID, sr.CapsulePath)
+	}
+	if sr.State == SubmitStateQueued {
+		fmt.Fprintf(ctx.Stdout, "queued: %s — nothing is claimed yet; follow it, and any later refusal, with `pf watch %s`\n", sr.QueuedReason, name)
+	}
+	if len(sr.MissingRepos) > 0 {
+		fmt.Fprintf(ctx.Stdout, "warning: no local clone under .repo/ for repo(s) %s — the claim clones fresh\n", strings.Join(sr.MissingRepos, ", "))
+	}
+	return true
+}
+
+// adoptOutput is the `adopt` object of `pf submit --adopt-capsule --json`:
+// what the staged chain carries (AdoptResponse) and whether this command
+// bound the work item's lane.
+type adoptOutput struct {
+	WorkItemID     string   `json:"work_item_id"`
+	SourceWorkItem string   `json:"source_work_item"`
+	Lane           string   `json:"lane"`
+	Head           string   `json:"head"`
+	CurrentStep    string   `json:"current_step"`
+	WorkflowStatus string   `json:"workflow_status"`
+	StepsDone      []string `json:"steps_done"`
+	TaskRefs       []string `json:"task_refs"`
+	WipRefs        []string `json:"wip_refs"`
+	LaneBound      bool     `json:"lane_bound"`
+}
+
+// submitAdopt is `pf submit <id> --adopt-capsule <bundle>`: an exported
+// capsule chain continues as the queued registration ticket id. Refused
+// inside a workflow step (a task agent never gets here: taskRefusal). In
+// order: the caller-key precheck (unknown, terminal); the local daemon
+// stages the bundle (POST /jobs/{id}/adopt — it verifies the bundle and
+// judges the installed lane against the chain; a refusal changes
+// nothing); the ticket is bound to the chain's lane with the caller's own
+// key when it has none; the plain claim. The acceptance and analysis
+// prechecks do not apply: the chain carries the run they guard.
+func submitAdopt(ctx *Context, id, bundle, priority string, models []string) error {
+	if ctx.Step != "" {
+		return &api.Error{Code: api.ErrDaemonForbidden, Detail: fmt.Sprintf(
+			"pf submit --adopt-capsule refused inside a workflow step: adopting a capsule chain is the owner's move (%s)", stepModeNote())}
+	}
+	abs, err := filepath.Abs(bundle)
+	if err != nil {
+		return fmt.Errorf("submit: --adopt-capsule: %w", err)
+	}
+	name, _, err := submitPrecheck(ctx, id)
+	if err != nil {
+		return err
+	}
+	raw, err := ctx.daemon().AdoptCapsule(id, abs)
+	if err != nil {
+		return err
+	}
+	var ad AdoptResponse
+	if err := json.Unmarshal(raw, &ad); err != nil || ad.Lane == "" {
+		return fmt.Errorf("submit: the daemon's adopt answer is not one (%v): %s", err, raw)
+	}
+	out := adoptOutput{
+		WorkItemID: ad.WorkItemID, SourceWorkItem: ad.SourceWorkItem, Lane: ad.Lane, Head: ad.Head,
+		CurrentStep: ad.CurrentStep, WorkflowStatus: ad.WorkflowStatus,
+		StepsDone: ad.StepsDone, TaskRefs: ad.TaskRefs, WipRefs: ad.WipRefs,
+	}
+	if ad.BoundLane == "" {
+		if _, err := ctx.aihub().PatchWorkItem(id, map[string]any{"bundle_name": ad.Lane}); err != nil {
+			return err
+		}
+		out.LaneBound = true
+	}
+	sraw, err := ctx.daemon().ClaimWithModels(id, priority, models)
+	if err != nil {
+		return submitRefusal(ctx, name, err)
+	}
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(sraw, &doc) != nil || doc == nil {
+		doc = map[string]json.RawMessage{}
+	}
+	doc["adopt"], _ = json.Marshal(out)
+	combined, _ := json.Marshal(doc)
+	finishOrRaw(ctx, combined, func(sr *SubmitResponse) bool {
+		if !sr.Accepted {
+			return false
+		}
+		fmt.Fprintln(ctx.Stdout, adoptLine(name, ad))
+		return printSubmitted(ctx, name, sr)
+	})
+	return nil
+}
+
+// adoptLine is the adoption's human line: the chain head, its source
+// work item, the lane and where it resumes, the finished steps and the
+// task repos whose committed and uncommitted work comes along.
+func adoptLine(name string, ad AdoptResponse) string {
+	head := ad.Head
+	if len(head) > 12 {
+		head = head[:12]
+	}
+	at := "resumes at the first step"
+	if ad.CurrentStep != "" {
+		at = "resumes at step " + ad.CurrentStep
+	}
+	line := fmt.Sprintf("adopted capsule %s of %s into %s: lane %s, %s", head, ad.SourceWorkItem, name, ad.Lane, at)
+	for _, part := range []struct {
+		label string
+		names []string
+	}{{"done", ad.StepsDone}, {"task repos", ad.TaskRefs}, {"uncommitted work", ad.WipRefs}} {
+		if len(part.names) > 0 {
+			line += ", " + part.label + ": " + strings.Join(part.names, ", ")
+		}
+	}
+	return line
 }
 
 // submitPrecheck asks aihub — with the CALLER's own api key, not the

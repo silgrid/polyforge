@@ -97,8 +97,9 @@ func (r *Runtime) adoptStorePath(wi string) string {
 	return filepath.Join(r.cfg.DataDir, adoptDir, wi+".git")
 }
 
-// adoptRefusal builds the typed DAEMON-409 refusal with its reason.
-func adoptRefusal(reason, detail string, extra map[string]any) *api.Error {
+// AdoptRefusal builds the typed DAEMON-409 refusal of an adoption with
+// its reason (extra.reason) and extra facts.
+func AdoptRefusal(reason, detail string, extra map[string]any) *api.Error {
 	if extra == nil {
 		extra = map[string]any{}
 	}
@@ -150,7 +151,7 @@ func (r *Runtime) StageAdopt(ctx context.Context, item *api.WorkItem, bundle str
 		info.BoundLane = *item.BundleName
 	}
 	if info.BoundLane != "" && info.BoundLane != meta.lane {
-		return nil, adoptRefusal(AdoptLaneMismatch,
+		return nil, AdoptRefusal(AdoptLaneMismatch,
 			fmt.Sprintf("adopt into %s refused: it is bound to lane %s, the capsule chain runs lane %s — adopt into a registration ticket (no lane)", item.ID, info.BoundLane, meta.lane),
 			map[string]any{"lane": meta.lane, "bound_lane": info.BoundLane})
 	}
@@ -160,7 +161,7 @@ func (r *Runtime) StageAdopt(ctx context.Context, item *api.WorkItem, bundle str
 	err = r.call(ctx, item.ID, func() error {
 		if j := r.jobOf(item.ID); j != nil {
 			st, _ := j.snapshot()
-			return adoptRefusal(AdoptNotQueued, fmt.Sprintf("adopt into %s refused: this daemon holds it (state %s)", item.ID, st), nil)
+			return AdoptRefusal(AdoptNotQueued, fmt.Sprintf("adopt into %s refused: this daemon holds it (state %s)", item.ID, st), nil)
 		}
 		dst := r.adoptStorePath(item.ID)
 		if err := os.RemoveAll(dst); err != nil {
@@ -188,7 +189,7 @@ func (r *Runtime) StageAdopt(ctx context.Context, item *api.WorkItem, bundle str
 func (r *Runtime) judgeAdoptLane(ctx context.Context, item *api.WorkItem, store string, meta *adoptMeta, info *AdoptInfo) error {
 	unfit := func(why string, extra map[string]any) error {
 		extra["lane"] = meta.lane
-		return adoptRefusal(AdoptLaneUnfit,
+		return AdoptRefusal(AdoptLaneUnfit,
 			fmt.Sprintf("adopt into %s refused: lane %s cannot continue the capsule chain here: %s — keep the work item a registration ticket", item.ID, meta.lane, why),
 			extra)
 	}
@@ -438,14 +439,14 @@ func (r *Runtime) adoptStaged(ctx context.Context, j *job) error {
 	}
 	if head, herr := gitops.Head(j.git); herr == nil && head != "" {
 		if !gitops.HasCommit(j.git, j.git.GitDir, meta.head) {
-			return adoptRefusal(AdoptChainNotEmpty,
+			return AdoptRefusal(AdoptChainNotEmpty,
 				fmt.Sprintf("adopt refused: the aihub capsule of %s already holds history (head %s) that does not continue the staged chain (head %s) — it is never overwritten; cancel the work item (pf cancel %s) and import into a new registration ticket", j.wi, head, meta.head, j.wi),
 				map[string]any{"head": head, "staged_head": meta.head})
 		}
 		return r.finishAdoption(ctx, j, store, meta)
 	}
 	if meta.lane != j.bundleName {
-		return adoptRefusal(AdoptLaneMismatch,
+		return AdoptRefusal(AdoptLaneMismatch,
 			fmt.Sprintf("adopt refused: %s claims lane %s, the staged capsule chain runs lane %s", j.wi, j.bundleName, meta.lane),
 			map[string]any{"lane": meta.lane, "bound_lane": j.bundleName})
 	}

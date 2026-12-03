@@ -36,6 +36,7 @@ import (
 // definition per shape.
 type (
 	submitResponse       = cli.SubmitResponse
+	adoptResponse        = cli.AdoptResponse
 	statusJob            = cli.StatusJob
 	statusResponse       = cli.StatusResponse
 	queueStats           = cli.QueueStats
@@ -112,6 +113,10 @@ func (d *Daemon) routes() *http.ServeMux {
 	// park (answer.go). A step process never gets here (refuseStepOrigin).
 	mux.HandleFunc("POST /jobs/{wi}/answer", d.answerRoute)
 	mux.HandleFunc("POST /jobs/{wi}/claim", d.submitRoute())
+	// adopt: stage an exported capsule chain for a queued registration
+	// ticket's next claim (`pf submit --adopt-capsule`). A step or task
+	// process never gets here (refuseStepOrigin).
+	mux.HandleFunc("POST /jobs/{wi}/adopt", d.adoptRoute)
 	// wi_seWTgHeKtaa8 (v2-converge §7): the live-holder half of the
 	// operator's `pf resume` on a PAUSED work item — the CLI has already
 	// cleared clean_pause at the hub; this route makes that observable
@@ -448,6 +453,76 @@ func (d *Daemon) submitRoute() http.HandlerFunc {
 			writeErrOf(w, outcome)
 		}
 	}
+}
+
+// adoptRoute serves POST /jobs/{wi}/adopt {"bundle": "<abs path>"} — the
+// daemon half of `pf submit <id> --adopt-capsule <chain.bundle>`. The
+// work item must be queued at the hub (a registration ticket, never
+// claimed) and hold no job or queued claim here (ADOPT_NOT_QUEUED); the
+// runtime verifies the bundle, judges the installed lane against it and
+// stages it for the next claim (runtime.StageAdopt). The answer is what
+// the chain carries; nothing is claimed — the CLI binds the lane with
+// the caller's own key and submits next. The submit admission gates
+// apply (a draining, disabled or shutting-down daemon refuses).
+func (d *Daemon) adoptRoute(w http.ResponseWriter, r *http.Request) {
+	wi := r.PathValue("wi")
+	var body struct {
+		Bundle string `json:"bundle"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.Bundle == "" {
+		writeErr(w, api.ErrDaemonBadInput, "adopt: the request names no bundle")
+		return
+	}
+	if err := d.modes.AdmitSubmit(); err != nil {
+		writeAdmissionErr(w, err)
+		return
+	}
+	if err := d.drainRefusal(); err != nil {
+		writeErrOf(w, err)
+		return
+	}
+	if err := d.execDisabledRefusal(); err != nil {
+		writeErrOf(w, err)
+		return
+	}
+	item, err := d.hub.GetWorkItem(wi)
+	if err != nil {
+		var ae *api.Error
+		if errors.As(err, &ae) && ae.HTTPStatus() < 500 {
+			writeErrOf(w, err)
+			return
+		}
+		writeErr(w, api.ErrDaemonHubUnavailable, fmt.Sprintf("adopt: the work item %s could not be read at aihub (nothing staged; retry later): %v", wi, err))
+		return
+	}
+	if item == nil || item.ID == "" || item.ProjectName == "" {
+		writeErr(w, api.ErrDaemonHubUnavailable, fmt.Sprintf("adopt: aihub answered no id or project for %s (nothing staged)", wi))
+		return
+	}
+	d.rt.NoteAlias(wi, item.ID)
+	_, live := d.rt.Info(item.ID)
+	if item.Status != api.StatusQueued || live || d.q.IsPending(item.ID) {
+		why := "it is " + item.Status + " at aihub"
+		if live || d.q.IsPending(item.ID) {
+			why = "this daemon holds it or has its claim queued"
+		}
+		writeErrOf(w, runtime.AdoptRefusal(runtime.AdoptNotQueued,
+			fmt.Sprintf("adopt into %s refused: %s — a capsule chain is adopted only by a queued registration ticket that was never claimed", item.ID, why), nil))
+		return
+	}
+	if _, err := d.rt.LoadWorkspace(item.ProjectName); err != nil {
+		writeErrOf(w, err)
+		return
+	}
+	info, err := d.rt.StageAdopt(r.Context(), item, body.Bundle)
+	if err != nil {
+		writeErrOf(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, adoptResponse(*info))
 }
 
 // queuedSubmit is the answer of a submit whose entry waits on the queue:
