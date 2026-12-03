@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -272,9 +273,23 @@ func TestClaimAdoptsTheStagedChain(t *testing.T) {
 	if _, err := r.StageAdopt(context.Background(), newItem(""), ex.bundle); err != nil {
 		t.Fatalf("StageAdopt: %v", err)
 	}
+	var mu sync.Mutex
+	var adopted []map[string]any
+	r.cfg.EventTap = func(wi, kind string, body map[string]any) {
+		if wi == adoptNew && kind == "capsule_adopted" {
+			mu.Lock()
+			adopted = append(adopted, body)
+			mu.Unlock()
+		}
+	}
 
 	startRunning(t, r, adoptNew)
 	assertAdopted(t, hub, r, ex)
+	mu.Lock()
+	if len(adopted) != 1 || adopted[0]["source_work_item"] != adoptOld || adopted[0]["head"] != ex.head {
+		t.Fatalf("capsule_adopted events %v, want one naming %s at %s", adopted, adoptOld, ex.head)
+	}
+	mu.Unlock()
 
 	_, err := r.StageAdopt(context.Background(), newItem(""), ex.bundle)
 	if got, _ := adoptReason(t, err); got != "DAEMON-409 "+AdoptNotQueued {
