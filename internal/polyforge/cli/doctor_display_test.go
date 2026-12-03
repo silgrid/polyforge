@@ -227,3 +227,145 @@ func TestPiPackageCheckNamesBothModes(t *testing.T) {
 		t.Fatalf("the pi-package warn must not point an image user at docs/getting-started.md (the Mac app mainline since polyforge#293): %s", c.Detail)
 	}
 }
+
+// bundleReleaseFixture builds a workstation Bundle release under
+// releases (<id>/bin/pf and <id>/station/skills/polyforge/SKILL.md) and
+// answers its pf and station skill.
+func bundleReleaseFixture(t *testing.T, releases, id string) (pf, skill string) {
+	t.Helper()
+	root := filepath.Join(releases, id)
+	skill = filepath.Join(root, "station", "skills", "polyforge")
+	for _, d := range []string{filepath.Join(root, "bin"), skill} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pf = filepath.Join(root, "bin", "pf")
+	for _, f := range []string{pf, filepath.Join(skill, "SKILL.md")} {
+		if err := os.WriteFile(f, []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return pf, skill
+}
+
+// TestPiChecksBundleStationSkillLink: a v0.3 host's workstation links
+// ~/.pi/agent/skills/polyforge to the station skill of its Bundle release
+// (workstation/service/session-skills.ts) instead of registering a pi
+// package in settings.json. Both pi rows (`pi package`, `pi install
+// layout`) pass that link when it resolves to the station skill of the
+// release this pf runs from — with or without a settings.json — and keep
+// the warn when neither form is present, when the link dangles (a pruned
+// release), when it names another release's skill, or when this pf runs
+// outside a Bundle release.
+func TestPiChecksBundleStationSkillLink(t *testing.T) {
+	t.Setenv("POLYFORGE_DATA_DIR", "")
+	oldSeed := workstationSeedRoot
+	workstationSeedRoot = t.TempDir()
+	t.Cleanup(func() { workstationSeedRoot = oldSeed })
+	releases := filepath.Join(t.TempDir(), "components", "releases")
+	curPf, curSkill := bundleReleaseFixture(t, releases, "11111111-1111-4111-8111-111111111111")
+	_, oldSkill := bundleReleaseFixture(t, releases, "22222222-2222-4222-8222-222222222222")
+	gone := filepath.Join(releases, "33333333-3333-4333-8333-333333333333", "station", "skills", "polyforge")
+	running := func(t *testing.T, exe string) {
+		old := pfExecutable
+		pfExecutable = func() (string, error) { return exe, nil }
+		t.Cleanup(func() { pfExecutable = old })
+	}
+	// home answers a scratch HOME whose pi agent dir holds settings
+	// ("-": none) and, when target is set, the skill link to it.
+	home := func(t *testing.T, settings, target string) (string, string) {
+		t.Helper()
+		h := displayHome(t, "", settings)
+		agent := filepath.Join(h, ".pi", "agent")
+		if target != "" {
+			if err := os.MkdirAll(filepath.Join(agent, "skills"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(agent, "skills", "polyforge")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return h, agent
+	}
+	both := func(h, agent string) []doctorCheck {
+		return []doctorCheck{piPackageCheck(agent, h), piLayoutCheck(agent, h)}
+	}
+	for _, settings := range []string{"-", `{}`, `{"packages":["npm:x"]}`} {
+		t.Run("the running release's station skill link passes (settings "+settings+")", func(t *testing.T) {
+			// pf reached through a symlink on PATH, as on the host
+			onPath := filepath.Join(t.TempDir(), "pf")
+			if err := os.Symlink(curPf, onPath); err != nil {
+				t.Fatal(err)
+			}
+			running(t, onPath)
+			for _, c := range both(home(t, settings, curSkill)) {
+				if c.Status != "pass" || !strings.Contains(c.Detail, "station skill") || !strings.Contains(c.Detail, curSkill) {
+					t.Fatalf("%s: got %s %q, want the Bundle station-skill pass", c.Name, c.Status, c.Detail)
+				}
+			}
+		})
+	}
+	t.Run("a relative link to the running release's skill passes", func(t *testing.T) {
+		running(t, curPf)
+		h, agent := home(t, "-", "")
+		dir := filepath.Join(agent, "skills")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		rel, err := filepath.Rel(dir, curSkill)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(rel, filepath.Join(dir, "polyforge")); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range both(h, agent) {
+			if c.Status != "pass" {
+				t.Fatalf("%s: got %s %q, want pass", c.Name, c.Status, c.Detail)
+			}
+		}
+	})
+	t.Run("neither form warns", func(t *testing.T) {
+		running(t, curPf)
+		for _, c := range both(home(t, "-", "")) {
+			if c.Status != "warn" || !strings.Contains(c.Detail, "re-run tools/install.sh") || !strings.Contains(c.Detail, "skills/polyforge") {
+				t.Fatalf("%s: got %s %q, want the neither-form warn naming both forms", c.Name, c.Status, c.Detail)
+			}
+		}
+	})
+	t.Run("a dangling link warns", func(t *testing.T) {
+		running(t, curPf)
+		for _, c := range both(home(t, "-", gone)) {
+			if c.Status != "warn" || !strings.Contains(c.Detail, "dangling") || !strings.Contains(c.Detail, gone) {
+				t.Fatalf("%s: got %s %q, want the dangling-link warn", c.Name, c.Status, c.Detail)
+			}
+		}
+	})
+	t.Run("a link to another release's skill warns", func(t *testing.T) {
+		running(t, curPf)
+		for _, c := range both(home(t, "-", oldSkill)) {
+			if c.Status != "warn" || !strings.Contains(c.Detail, "links to "+oldSkill) {
+				t.Fatalf("%s: got %s %q, want the link-elsewhere warn", c.Name, c.Status, c.Detail)
+			}
+		}
+	})
+	t.Run("a pf outside a Bundle release keeps the warn", func(t *testing.T) {
+		running(t, filepath.Join(t.TempDir(), "pf"))
+		for _, c := range both(home(t, "-", curSkill)) {
+			if c.Status != "warn" {
+				t.Fatalf("%s: got %s %q, want warn: this pf is not that release's", c.Name, c.Status, c.Detail)
+			}
+		}
+	})
+	t.Run("a settings package still passes beside a dangling link", func(t *testing.T) {
+		running(t, curPf)
+		h, agent := home(t, `{"packages":["~/.local/share/polyforge/release/current"]}`, gone)
+		layoutRelease(t, h)
+		for _, c := range both(h, agent) {
+			if c.Status != "pass" || !strings.Contains(c.Detail, "release/current") {
+				t.Fatalf("%s: got %s %q, want the settings-package pass", c.Name, c.Status, c.Detail)
+			}
+		}
+	})
+}

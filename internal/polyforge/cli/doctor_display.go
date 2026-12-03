@@ -128,14 +128,24 @@ func claudeStatuslineCheck(home string) doctorCheck {
 // daemon when a pi session finds it down): the local release checkout
 // tools/install.sh references, any local checkout carrying pf-chat, a git
 // entry of the repo, or the extension file itself listed in pi's
-// settings.
+// settings — or, on a v0.3 host, the workstation's link of the routing
+// skill to its Bundle release's station skill (piBundleSkillLink), the
+// form that registers no package.
 func piPackageCheck(agentDir, home string) doctorCheck {
 	c := doctorCheck{Name: docChPiPackage}
 	if skip, ok := notSetUp(agentDir, "pi"); ok {
 		c.Status, c.Detail = "skip", skip
 		return c
 	}
-	hint := "the polyforge pi package (routing skill + pf-chat session extension) is not installed — image: docs/workstation.md (a published v0.2.x workstation image carries it); host: re-run tools/install.sh, or add the local release \"" + releaseCurrent(home) + "\" to packages in " + filepath.Join(agentDir, "settings.json")
+	link, linkNote := piBundleSkillLink(agentDir)
+	if link != "" {
+		c.Status, c.Detail = "pass", link
+		return c
+	}
+	hint := "the polyforge pi package (routing skill + pf-chat session extension) is not installed — image: docs/workstation.md (a published v0.2.x workstation image carries it); host: re-run tools/install.sh, or add the local release \"" + releaseCurrent(home) + "\" to packages in " + filepath.Join(agentDir, "settings.json") + "; " + piBundleSkillHint(agentDir)
+	if linkNote != "" {
+		hint = linkNote + "; " + hint
+	}
 	cfg, exists, err := readPiSettings(agentDir)
 	if err != nil {
 		c.Status, c.Detail = "warn", "cannot tell: "+err.Error()
