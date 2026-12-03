@@ -2214,3 +2214,29 @@ What changes on an existing machine: nothing. A machine running a published
 v0.2.x image keeps booting with that image's own pf; a host never ran the
 verb. No SQL, no configuration change, no AIHub change. Upgrade `pf` as
 usual; a rollback needs nothing.
+
+## v0.3.0, the upgrade drain lets a settled pause through (polyforge#286)
+
+`pf ops drain --upgrade` (`POST /ops/drain`) no longer counts a work item
+whose `pf pause` finished as work. An online upgrade can now go: pause the
+running work items, upgrade, `pf resume` them — instead of waiting for
+every one of them to end.
+
+- A paused job is **settled** once its pause close finished: its
+  `SessionEnd(paused)` reached aihub (or, after a daemon restart, the hub's
+  verify confirmed the pause with `clean_pause` set), no close of the
+  record (a wrap or fail after the pause) is pending or parked, and no
+  resume has begun its attach. `GET /status` (`pf ops status --json`) marks
+  such a job `pause_settled: true`; a paused job without it is still
+  ending its pause, and the drain counts it as work.
+- A Host whose only jobs are settled pauses answers idle; any other job,
+  a queued or in-flight submit or a held task still answers `DAEMON-409`
+  naming the busy Cells, exactly as before.
+- The connection rotation's idle wait (`pending-drain`) is unchanged: it
+  still waits for no job record of any state.
+
+What changes on an existing machine: nothing to do. The marker is held in
+memory only — no `state.json` field, no SQL, no configuration or AIHub
+change; a restarted daemon re-derives it from the hub when it reconciles
+each paused record. An older pf ignores the additive `pause_settled`
+field; a rollback needs nothing.

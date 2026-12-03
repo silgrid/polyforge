@@ -470,7 +470,7 @@ func TestComponentsVerbCancelAndStatus(t *testing.T) {
 // a 409's own words name the Cells that hold work, and the waiting
 // record shows exactly them.
 func TestComponentsVerbFaceParsesBusyCells(t *testing.T) {
-	detail := "the upgrade drain is set, but Cell(s) default, alpha still hold work (jobs of any state, queued submits or in-flight admissions) — new work is refused from now on"
+	detail := "the upgrade drain is set, but Cell(s) default, alpha still hold work (a job other than a settled pause, queued submits or in-flight admissions) — new work is refused from now on"
 	got := busyCellsOf(detail)
 	if len(got) != 2 || got[0] != "default" || got[1] != "alpha" {
 		t.Fatalf("the busy cells of a 409 must be read from its own words, got %v", got)

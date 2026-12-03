@@ -746,6 +746,7 @@ func (d *Daemon) statusJobs() ([]statusJob, int) {
 			SessionFingerprint: ji.SessionFingerprint,
 			AgentPID:           ji.AgentPID,
 			Origin:             ji.Origin,
+			PauseSettled:       ji.PauseSettled,
 		}
 		face := faces[ji.WorkItem]
 		if face.RetryIn > 0 {

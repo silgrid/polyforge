@@ -405,6 +405,15 @@ type job struct {
 	// the pause close (Finding 2) so the retained Paused record carries
 	// the same marker the hub does; false everywhere else.
 	cleanPause bool
+	// pauseSettled: the current operator pause's close FINISHED — its
+	// SessionEnd(paused) landed in this process, or the hub's verify found
+	// the work item paused with clean_pause set (a restart's reconcile, a
+	// resume that found the flag still set). pauseOp clears it with the
+	// PAUSED persist it makes first. In-memory only: a restored record
+	// starts unsettled until its reconcile asks the hub. Read through
+	// JobInfo.PauseSettled, which also requires the record to still be
+	// that pause (PAUSED, clean_pause, no terminal close, no park).
+	pauseSettled bool
 	// endNote/endHead: the note and capsule head the pending close
 	// carries (an end_pending job's SessionEnd(blocked), an interrupted
 	// seal's cause-unknown note).
@@ -1812,7 +1821,7 @@ func (r *Runtime) pauseOp(j *job) error {
 		return err
 	}
 	j.mu.Lock()
-	j.stopReason, j.sealedPush, j.cleanPause = protocol.FinishPaused, false, true
+	j.stopReason, j.sealedPush, j.cleanPause, j.pauseSettled = protocol.FinishPaused, false, true, false
 	j.mu.Unlock()
 	r.persistLog(j.wi)
 	crashpoint.At("pause.persisted")
@@ -1842,6 +1851,9 @@ func (r *Runtime) finishPause(j *job) error {
 	if err := r.pauseNetwork(j); err != nil {
 		return fmt.Errorf("runtime: %s: session-end(paused) failed (record left paused; the next restart reconciles): %w", j.wi, err)
 	}
+	j.mu.Lock()
+	j.pauseSettled = true
+	j.mu.Unlock()
 	r.send(protocol.RTMsg{Kind: protocol.RTFinished, WorkItem: j.wi, Reason: protocol.FinishPaused})
 	return nil
 }

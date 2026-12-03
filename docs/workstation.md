@@ -412,7 +412,9 @@ reinstalls nothing.
 
 Before any upgrade, drain: `pf ops drain --upgrade` refuses new work
 (new submits, automatic claims, task spawns) while work already
-running goes on, and answers that it is safe when the Host is idle; a
+running goes on, and answers that it is safe when the Host is idle — a
+work item whose `pf pause` finished does not count as work, so the
+online path is pause, upgrade, `pf resume` (polyforge#286); a
 busy one refuses with 409 until `--force` accepts the in-flight
 sessions, and the refusal ends with the daemon restart — for an image
 switch, the container re-create is that restart. A daemon that exits

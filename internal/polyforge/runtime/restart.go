@@ -771,6 +771,9 @@ func (r *Runtime) reconcileRecord(j *job, attachCause string) (string, error) {
 			}
 			return "", &api.Error{Code: api.ErrDaemonHubUnavailable, Detail: fmt.Sprintf("%s: pending pause replay failed (retrying): %v", rec.WorkItemID, err)}
 		}
+		j.mu.Lock()
+		j.pauseSettled = true
+		j.mu.Unlock()
 		return "", conflict("%s: its pending operator pause was replayed; the record stays paused", rec.WorkItemID)
 	case v.Status == api.StatusRunning:
 		if err := r.requireMidflightCapsule(rec.WorkItemID, rec.Project, rec.CapsuleDir); err != nil {
@@ -787,7 +790,7 @@ func (r *Runtime) reconcileRecord(j *job, attachCause string) (string, error) {
 		// the operator pause stands (a torn record reads Paused again —
 		// the hub is the authority)
 		j.mu.Lock()
-		j.state, j.cleanPause = StatePaused, true
+		j.state, j.cleanPause, j.pauseSettled = StatePaused, true, true
 		j.mu.Unlock()
 		return "", conflict("clean_pause is still set at the hub — the operator's resume (the clean_pause=false PATCH) has not landed; nothing was resumed")
 	case v.Status == api.StatusPaused:

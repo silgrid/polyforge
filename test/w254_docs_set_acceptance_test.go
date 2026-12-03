@@ -523,13 +523,14 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.3.0 section appended with the single-container workstation image retired (polyforge#286, owner ruling: dist/workstation removed from the repository; release.sh no longer builds, pushes or verifies the workstation image — five payload assets plus SHA256SUMS and release-manifest.json, workstation-image.digest gone, no buildx/arm64 preflight, no Workstation image notes section, RELEASE_WORKSTATION_IMAGE no longer read; machines on published v0.2.x images keep running and docs/workstation.md keeps describing them, the package's tags from v0.3.0 on are another product; pf first-boot, supervise and components stay; no SQL, no config or AIHub change)
 // - the v0.3.0 section appended with pf aihub restore never leaving the data dir open to a new empty store (polyforge#286 review G-3: restore's two renames D -> Q, D.restore -> D run under a swap lock, an exclusive flock on D's parent held for those syscalls only, which every opener of the store takes while it finds or creates D; an opener finding D gone with D.restore present, a restore killed between the renames, is refused aihub-restore-interrupted and creates nothing, the same restore command finishes; no SQL, no config change, rollback needs nothing)
 // - the v0.3.0 section appended with pf first-boot removed (polyforge#286, owner ruling 2026-12-02: the verb, its command-reference section and its skill verb page deleted — nothing in v0.3.0 called it, a published v0.2.x image boots with its own base pf; pf supervise, pf components and pf aihub init unchanged)
+// - the v0.3.0 section appended with the upgrade drain letting a settled pause through (polyforge#286, GATE28: POST /ops/drain counts a paused job whose pause close finished — SessionEnd(paused) landed or the hub's verify confirmed it after a restart, no close pending or parked, no resume attaching — as idle, marked pause_settled on GET /status; any other job still 409; the connection rotation's safe-idle wait unchanged; in-memory marker, no state.json field, no SQL, rollback needs nothing)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
 // landing page.
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "473cc0118090b187097fbce766b2dd12302eb345a799599f1bd64d7607004828" {
+	if got := hex.EncodeToString(sum[:]); got != "9d35423b86fb781f1634bbb3400e2e833d4e7161f97e96c6a53652d917043df2" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section
