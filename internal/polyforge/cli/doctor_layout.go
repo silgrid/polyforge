@@ -27,8 +27,10 @@ import (
 //     is a symlink into it — or, in the workstation's Bundle layout, a
 //     symlink to the station skill of the Bundle release this pf runs
 //     from (<release>/station/skills/polyforge beside <release>/bin/pf,
-//     linked by the workstation at its start); anything else warns with
-//     the fix. Inside
+//     linked by the workstation at its start); pi passes the same
+//     station skill linked at <pi agent dir>/skills/polyforge (the v0.3
+//     workstation registers no pi package, piBundleSkillLink); anything
+//     else warns with the fix. Inside
 //     the image the pre-#162 data-dir release layout is refused with a
 //     migration note (never bridged), and no fix names tools/install.sh
 //     — no image runs it.
@@ -292,6 +294,17 @@ func piLayoutCheck(agentDir, home string) doctorCheck {
 		managed = "the components volume's current"
 		fix = "the first boot installs the components volume's current from the image's seed — check " + rel
 	}
+	link, linkNote := piBundleSkillLink(agentDir)
+	if link != "" {
+		c.Status, c.Detail = "pass", link
+		return c
+	}
+	if !image {
+		fix += "; " + piBundleSkillHint(agentDir)
+	}
+	if linkNote != "" {
+		fix = linkNote + "; " + fix
+	}
 	cfg, exists, err := readPiSettings(agentDir)
 	if err != nil {
 		c.Status, c.Detail = "warn", "cannot tell: "+err.Error()
@@ -436,6 +449,54 @@ func bundleStationSkill() string {
 		return ""
 	}
 	return skill
+}
+
+// piBundleSkillLink judges pi's user-level polyforge skill entry,
+// <agentDir>/skills/polyforge — the form a v0.3 host's workstation
+// installs: at every start it links that entry to the station skill of
+// its Bundle release (workstation/service/session-skills.ts) and
+// registers no pi package in settings.json. pass is the row's pass
+// detail when the entry is a symlink resolving to the station skill of
+// the Bundle release this pf runs from (bundleStationSkill); otherwise
+// pass is "" and note says why an existing entry is not that form — a
+// dangling link (a pruned release), a link elsewhere, an entry that is
+// not a link — or is "" when there is no entry.
+func piBundleSkillLink(agentDir string) (pass, note string) {
+	skill := filepath.Join(agentDir, "skills", "polyforge")
+	st, err := os.Lstat(skill)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", ""
+	case err != nil:
+		return "", "cannot read " + skill + ": " + err.Error()
+	case st.Mode()&os.ModeSymlink == 0:
+		return "", skill + " is not a link to the station skill of a workstation Bundle release"
+	}
+	target, err := os.Readlink(skill)
+	if err != nil {
+		return "", "cannot read " + skill + ": " + err.Error()
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(skill), target)
+	}
+	target = filepath.Clean(target)
+	if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err != nil {
+		return "", skill + " is a dangling link (" + target + " carries no SKILL.md — a pruned Bundle release?)"
+	}
+	bundle := bundleStationSkill()
+	if bundle == "" {
+		return "", skill + " links to " + target + ", but this pf does not run from a workstation Bundle release (<release>/bin/pf)"
+	}
+	if !sameDir(target, bundle) {
+		return "", skill + " links to " + target + ", not " + bundle + " (the station skill of the Bundle release this pf runs from)"
+	}
+	return skill + " -> " + target + " (the station skill of the workstation Bundle release this pf runs from, linked by the workstation at every start; pi loads it as a user skill, no pi package needed)", ""
+}
+
+// piBundleSkillHint is the v0.3 host half of the pi rows' fix: the
+// workstation's own link, restored by its next start.
+func piBundleSkillHint(agentDir string) string {
+	return "v0.3 host: the workstation links " + filepath.Join(agentDir, "skills", "polyforge") + " to its Bundle release's station skill at every start — restart the host's workstation"
 }
 
 // sameDir answers whether two paths name one directory, symlinks
