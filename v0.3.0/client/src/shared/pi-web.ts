@@ -1,9 +1,9 @@
 import { CommandOutcomeUnknown, WriteRefused } from './contract.ts';
-import type { Answer, Availability, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
+import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { harnessChange, parseHarnessOptions } from './harness-options.ts';
-import { backgroundOutput, backgroundTranscript, contextUsage, historyNotice, historyTool, message, record } from './wire.ts';
-import type { BackgroundOutput, BackgroundTranscript } from './contract.ts';
+import { backgroundOutput, backgroundTranscript, contextUsage, epochMs, historyNotice, historyTool, message, record, subagentWorktreeState } from './wire.ts';
+import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from './contract.ts';
 import {
   bindingResult, initResult, projectCandidates, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceFolders, workspaceIndex,
@@ -31,7 +31,7 @@ function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & 
     seen.add(id);
     return { id, state, version: string(version).slice(0, 128) || undefined, error: string(error).slice(0, 2000) || undefined,
       detail: string(detail).slice(0, 8000) || undefined, updateStatus,
-      ...(typeof startedAt === 'number' && Number.isSafeInteger(startedAt) && startedAt > 0 ? { startedAt } : {}) };
+      ...(epochMs(startedAt) ? { startedAt } : {}) };
   });
   const { choice, url } = record(data.registry);
   const registry = (choice === 'npmmirror' || choice === 'npmjs' || choice === 'custom') && /^https:\/\/\S{1,500}$/.test(string(url))
@@ -45,8 +45,22 @@ function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & 
 }
 const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [];
 
+/** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
+const deliveryRefusals: Record<string, string> = {
+  // Claude takes no message into a turn it started by itself; follow-up delivery is Pi's alone.
+  'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。',
+  // Claude's process cannot take a steer yet (it is still starting the turn).
+  'claude-steer-not-ready': 'Claude 还没准备好接收插话，请稍后再发。',
+};
+
 class HttpError extends Error {
-  constructor(message: string, readonly status: number, readonly payload: Record<string, unknown>) { super(message); }
+  readonly status: number;
+  readonly payload: Record<string, unknown>;
+  constructor(message: string, status: number, payload: Record<string, unknown>) {
+    super(message);
+    this.status = status;
+    this.payload = payload;
+  }
 }
 
 const workspaceStatus: Record<number, string> = {
@@ -58,6 +72,20 @@ const workspaceStatus: Record<number, string> = {
   503: '无法读取工作空间登记表。',
 };
 
+/** A lost login: thrown as is, so the page shows its reconnect hint, never a read's or an answer's own failure. */
+const expired = (error: unknown): error is HttpError => error instanceof HttpError && error.status === 401;
+
+/**
+ * Whether a 401 says the host did nothing with the request, so the same request may go again after a new login: the
+ * station answers 401 from its login check before any route runs (station.ts: the token check and authorizeRequest), a
+ * write's with `accepted: false`. A write's 401 without it is never sent again. The pages' own requests use the same
+ * rule (renderer/host-login.ts fetchWithLogin).
+ */
+export const untouched = (method: Method, payload: Record<string, unknown>) => method === 'GET' || payload.accepted === false;
+
+/** A lost login the host answered from its login check (`accepted: false`): it ran nothing of the request. */
+export const refusedAtLogin = (error: unknown): error is Error => expired(error) && error.payload.accepted === false;
+
 /** A workspace refusal reads as the workstation's own text; a lost login keeps its reconnect hint. */
 function workspaceRefusal(error: unknown) {
   if (!(error instanceof HttpError) || error.status === 401) return error;
@@ -65,24 +93,42 @@ function workspaceRefusal(error: unknown) {
   return new HttpError(detail || workspaceStatus[error.status] || error.message, error.status, error.payload);
 }
 
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+/**
+ * Signs the page's host in again after a lost login (renderer/host-login.ts); a rejection's message is why it could
+ * not, and becomes the request's lost-login error.
+ */
+type Relogin = () => Promise<void>;
 type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
 export class PiWeb {
   private readonly lifetime = new AbortController();
   private cookie = '';
-  private authorization = '';
+  readonly origin: string;
+  private readonly mode: boolean | 'browser';
+  private readonly fetchImpl: typeof fetch;
+  private readonly relogin?: Relogin;
 
-  constructor(readonly origin: string, private readonly mode: boolean | 'browser' = false, private readonly fetchImpl = globalThis.fetch.bind(globalThis)) {}
+  constructor(origin: string, mode: boolean | 'browser' = false, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis), relogin?: Relogin) {
+    this.origin = origin;
+    this.mode = mode;
+    this.fetchImpl = fetchImpl;
+    this.relogin = relogin;
+  }
 
   close() {
     this.lifetime.abort();
-    this.cookie = this.authorization = '';
+    this.cookie = '';
   }
 
-  private async request(path: string, method: Method, body: unknown, signal: AbortSignal, stream = false) {
+  /**
+   * `deadline` gives each attempt its signal (a timeout starts with the attempt): a lost login renews once (`relogin`)
+   * and the request goes again when the 401 says the host did nothing (`untouched`); the time spent signing in again
+   * (a browser asks for the key) does not count. Never for /api/web-auth itself, whose 401 is a wrong key.
+   */
+  private async request(path: string, method: Method, body: unknown, deadline: () => AbortSignal, stream = false, renewed = false): Promise<Response> {
+    const signal = deadline();
     const headers = new Headers({ accept: stream ? 'text/event-stream' : 'application/json' });
-    if (this.authorization) headers.set('authorization', this.authorization);
     if (this.cookie) headers.set('cookie', this.cookie);
     if (body !== undefined) headers.set('content-type', 'application/json');
     let response: Response;
@@ -102,19 +148,37 @@ export class PiWeb {
     if (response.ok && contentType.startsWith(stream ? 'text/event-stream' : 'application/json')) return response;
     const result = contentType.startsWith('application/json') ? record(await response.json().catch(() => null)) : {};
     await response.body?.cancel().catch(() => undefined);
-    if (response.status === 401) throw new HttpError('主机认证失败或已过期，请重新连接。', 401, result);
+    if (response.status === 401) {
+      const lost = new HttpError('主机认证失败或已过期，请重新连接。', 401, result);
+      if (renewed || !this.relogin || path === '/api/web-auth' || !untouched(method, result)) throw lost;
+      await this.renew(lost);
+      return this.request(path, method, body, deadline, stream, true);
+    }
     // Only a login attempt is rate-limited; another 429 (a stream's watch or terminal limit) reads as the host's text.
     if (response.status === 429 && path === '/api/web-auth') {
       const retry = response.headers.get('retry-after') ?? '';
       throw new Error(`主机限制了认证尝试。${/^\d+$/.test(retry) ? `请在 ${retry} 秒后重试。` : '请稍后重试。'}`);
     }
-    if (response.ok) throw new Error('主机返回了与 Pi Web API 不符的内容。');
+    if (response.ok) throw new Error('主机返回了无法识别的内容。');
     const detail = string(result.error).slice(0, 2000) || (response.status === 403 ? '请检查主机允许的 Host 与访问设置。' : '');
     throw new HttpError(`主机请求失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`, response.status, result);
   }
 
+  /** Waits for the new login; a failed one is the request's lost login, with the reason. */
+  private async renew(lost: HttpError) {
+    const closed = Promise.withResolvers<never>();
+    const onClose = () => closed.reject(new Error('主机已断开。'));
+    this.lifetime.signal.addEventListener('abort', onClose, { once: true });
+    try {
+      await Promise.race([this.relogin!(), closed.promise]);
+    } catch (error) {
+      if (this.lifetime.signal.aborted) throw new Error('主机已断开。');
+      throw new HttpError(error instanceof Error && error.message ? error.message : lost.message, 401, lost.payload);
+    } finally { this.lifetime.signal.removeEventListener('abort', onClose); }
+  }
+
   private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000) {
-    const response = await this.request(path, method, body, AbortSignal.timeout(timeoutMs));
+    const response = await this.request(path, method, body, () => AbortSignal.timeout(timeoutMs));
     return record(await response.json());
   }
 
@@ -122,7 +186,7 @@ export class PiWeb {
     if (this.mode !== 'browser') throw new Error('此认证操作仅适用于浏览器。');
     const status = await this.json('/api/web-auth', 'GET', undefined, 15_000);
     if (typeof status.enabled !== 'boolean' || typeof status.authenticated !== 'boolean') {
-      throw new Error('主机未返回有效的 Pi Web 认证状态。');
+      throw new Error('主机未返回有效的认证状态。');
     }
     return { enabled: status.enabled, authenticated: status.authenticated };
   }
@@ -134,22 +198,17 @@ export class PiWeb {
   async signOutBrowser() {
     if (this.mode !== 'browser') throw new Error('此认证操作仅适用于浏览器。');
     const result = await this.json('/api/web-auth', 'DELETE', undefined, 15_000);
-    if (result.ok !== true) throw new Error('退出 Pi Web 登录失败。');
+    if (result.ok !== true) throw new Error('退出主机登录失败。');
   }
 
   async authenticate(config: Config) {
-    if (this.mode === 'browser' && config.auth === 'basic') throw new Error('此页面使用 Pi Web Cookie 认证。');
-    if (config.auth === 'basic') {
-      const bytes = new TextEncoder().encode(`pi:${config.password}`);
-      this.authorization = `Basic ${btoa(String.fromCharCode(...bytes))}`;
-    }
     if (config.auth === 'cookie') {
-      const response = await this.request('/api/web-auth', 'POST', { password: config.password }, AbortSignal.timeout(15_000));
+      const response = await this.request('/api/web-auth', 'POST', { password: config.password }, () => AbortSignal.timeout(15_000));
       if (record(await response.json()).ok !== true) throw new Error('主机 Cookie 登录未成功。');
       if (!this.mode) {
         const cookie = response.headers.getSetCookie().map(value => value.split(';', 1)[0])
           .find(value => /^pi_web_session=[A-Za-z0-9_.%-]+$/.test(value));
-        if (!cookie) throw new Error('主机未返回 Pi Web 会话 Cookie。');
+        if (!cookie) throw new Error('主机未返回会话 Cookie。');
         this.cookie = cookie;
       }
     }
@@ -165,29 +224,18 @@ export class PiWeb {
     if (typeof status.enabled !== 'boolean' || status.authenticated !== true || (config.auth !== 'none' && !status.enabled)) {
       throw new Error('认证方式不匹配或主机未通过认证。');
     }
-    if (config.auth === 'none' && status.enabled) throw new Error('该主机要求认证，请选择 Cookie 或 Basic。');
-  }
-
-  async claudeAvailability(): Promise<Availability> {
-    try {
-      const result = await this.json('/api/claude');
-      return result.available === true ? 'available' : result.available === false ? 'unavailable' : 'unknown';
-    } catch { return 'unknown'; }
+    if (config.auth === 'none' && status.enabled) throw new Error('该主机要求认证，请用 Cookie 登录。');
   }
 
   async harnessInstallations(signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations> {
     try {
       const response = await this.request('/api/harnesses', harness ? 'POST' : 'GET',
-        harness ? { harness, ...(action && { action }) } : undefined, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+        harness ? { harness, ...(action && { action }) } : undefined, () => AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
       const snapshot = harnessSnapshot(record(await response.json()));
       if (harness && !snapshot.harnesses.some(row => row.id === harness)) throw new Error('主机未返回有效的 Harness 安装状态。');
       return snapshot;
     } catch (error) {
-      if (error instanceof HttpError) {
-        if (error.status === 401) return { kind: 'expired' };
-        // During the server rollout, an absent endpoint retains legacy session capabilities.
-        if (!harness && [404, 405, 501].includes(error.status)) return { kind: 'unsupported' };
-      }
+      if (error instanceof HttpError && error.status === 401) return { kind: 'expired' };
       throw error;
     }
   }
@@ -195,7 +243,7 @@ export class PiWeb {
   /** Chooses the npm registry the host installs and updates the harnesses from; a refusal reads as the host's reason. */
   async setHarnessRegistry(signal: AbortSignal, registry: string): Promise<HarnessInstallations> {
     try {
-      const response = await this.request('/api/harnesses', 'POST', { registry }, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+      const response = await this.request('/api/harnesses', 'POST', { registry }, () => AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
       return harnessSnapshot(record(await response.json()));
     } catch (error) {
       if (error instanceof HttpError) {
@@ -208,18 +256,20 @@ export class PiWeb {
   }
 
   async list(): Promise<SessionList> {
-    const data = await this.json('/api/sessions?summary=1');
+    const data = await this.json('/api/sessions');
     if (!Array.isArray(data.sessions)) throw new Error('主机未返回会话列表。');
     const sessions = data.sessions.map(record).filter(row => validId(row.id)).map((row): Session => ({
       id: row.id as string,
-      title: string(row.name) || string(row.firstMessageDisplay) || string(row.firstMessage) || '未命名会话',
+      title: string(row.name) || '未命名会话',
       cwd: string(row.cwd),
-      harness: row.harness === undefined || row.harness === 'pi' ? 'pi' : row.harness === 'claude' ? 'claude' : 'unknown',
+      harness: row.harness === 'pi' || row.harness === 'claude' ? row.harness : 'unknown',
       archived: row.archived === true,
       workspace: typeof row.workspace === 'string' && row.workspace ? row.workspace : null,
       general: row.general === true,
       ...(typeof row.deletedWorkspace === 'string' && row.deletedWorkspace ? { deletedWorkspace: row.deletedWorkspace.slice(0, 64) } : {}),
       ...(typeof row.modified === 'number' && Number.isFinite(row.modified) ? { modified: row.modified } : {}),
+      ...(epochMs(row.lastMessageAt) ? { lastMessageAt: row.lastMessageAt } : {}),
+      ...(epochMs(row.seenAt) ? { seenAt: row.seenAt } : {}),
     }));
     const defaultCwd = string(data.defaultCwd);
     const stationIssue = string(data.stationIssue).slice(0, 2000);
@@ -320,10 +370,8 @@ export class PiWeb {
     try {
       return jobList(await this.json('/api/polyforge/cards', 'GET', undefined, listReadTimeout));
     } catch (error) {
-      const reason = error instanceof HttpError && error.status === 404
-        ? '主机不支持读取工单列表（HTTP 404）。'
-        : '无法读取工单列表，请检查连接。';
-      return { jobs: null, reason };
+      if (expired(error)) throw error;
+      return { jobs: null, reason: '无法读取工单列表，请检查连接。' };
     }
   }
 
@@ -332,10 +380,8 @@ export class PiWeb {
     try {
       return taskList(await this.json('/api/polyforge/tasks', 'GET', undefined, listReadTimeout));
     } catch (error) {
-      const reason = error instanceof HttpError && error.status === 404
-        ? '主机不支持读取任务列表（HTTP 404）。'
-        : '无法读取任务列表，请检查连接。';
-      return { tasks: null, reason };
+      if (expired(error)) throw error;
+      return { tasks: null, reason: '无法读取任务列表，请检查连接。' };
     }
   }
 
@@ -343,7 +389,8 @@ export class PiWeb {
   async runningJobs(): Promise<number | null> {
     try {
       return runningCount(await this.json('/api/polyforge/running'));
-    } catch {
+    } catch (error) {
+      if (expired(error)) throw error;
       return null;
     }
   }
@@ -355,10 +402,11 @@ export class PiWeb {
 
   async jobAnswer(wi: string, profile: string, text: string): Promise<JobAnswerResult> {
     try {
-      // Pi Web gives pf answer 120 s. Time out the client slightly later.
+      // The host gives pf answer 120 s. Time out the client slightly later.
       const ack = jobAck(await this.json('/api/polyforge/answer', 'POST', { wi, profile, text }, 125_000));
       if (ack) return ack;
     } catch (error) {
+      if (expired(error)) throw error;
       if (error instanceof HttpError) {
         const message = jobRefusal(error.payload);
         if (message) return { kind: 'refused', message };
@@ -376,7 +424,7 @@ export class PiWeb {
   async jobOverride(wi: string, profile: string, step: string, change: JobDispatchChange): Promise<JobDispatchResult> {
     let data: Record<string, unknown>;
     try {
-      // Pi Web gives pf override 60 s. Time out the client slightly later.
+      // The host gives pf override 60 s. Time out the client slightly later.
       data = await this.json('/api/polyforge/override', 'POST', { wi, profile, step, ...change }, 65_000);
     } catch (error) {
       // Only the workstation's `outcome: 'refused'` says nothing was written.
@@ -390,10 +438,9 @@ export class PiWeb {
 
 
   async history(id: string, before?: string): Promise<History> {
-    const params = 'tail=50&deferThinking=1&deferMedia=1';
     const response = before
-      ? await this.json(`/api/sessions/${id}/context?${params}&before=${encodeURIComponent(before)}`)
-      : await this.json(`/api/sessions/${id}?${params}&tree=summary`);
+      ? await this.json(`/api/sessions/${id}/context?tail=50&before=${encodeURIComponent(before)}`)
+      : await this.json(`/api/sessions/${id}?tail=50`);
     const context = record(response.context);
     if ((before ? response.before !== before : response.sessionId !== id) || !Array.isArray(context.messages)) {
       throw new Error('主机未返回此会话的历史。');
@@ -442,6 +489,39 @@ export class PiWeb {
     if (response.ok !== true || response.sessionId !== id) throw new Error('主机未确认删除会话，请刷新列表核对。');
   }
 
+  /**
+   * PATCH /api/sessions/<id> with one change — `{name}`, `{archived}` or `{seenAt}` — answering the row's new name. A
+   * refusal (`outcome: 'refused'`) changed nothing and reads as the host's reason.
+   */
+  async updateSession(id: string, change: { name: string } | { archived: boolean } | { seenAt: number }): Promise<string> {
+    let response: Record<string, unknown>;
+    try {
+      response = await this.json(`/api/sessions/${id}`, 'PATCH', change, 15_000);
+    } catch (error) {
+      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+      throw refusal ? new WriteRefused(refusal) : error;
+    }
+    if (response.ok !== true || response.sessionId !== id || typeof response.name !== 'string') throw new Error('主机未确认会话的修改，请刷新列表核对。');
+    return response.name;
+  }
+
+  /**
+   * Deletes a session for good with its history and the harness's own session file. The host stops a running one first
+   * and waits up to 10 s for it, so the request may take that long.
+   */
+  async deleteSessionWithHistory(id: string, removeWorktrees = false): Promise<void> {
+    let response: Record<string, unknown>;
+    try {
+      // Removing worktrees runs git for each (pi-worktree.ts): a large checkout takes a while.
+      response = removeWorktrees ? await this.json(`/api/sessions/${id}/delete?worktrees=remove`, 'POST', undefined, 180_000)
+        : await this.json(`/api/sessions/${id}/delete`, 'POST', undefined, 30_000);
+    } catch (error) {
+      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+      throw refusal ? new WriteRefused(refusal) : error;
+    }
+    if (response.ok !== true || response.sessionId !== id) throw new Error('主机未确认删除会话，请刷新列表核对。');
+  }
+
   /** A new session holding the history before the user message of history row `entryId`. */
   async fork(id: string, entryId: string, harness: Harness): Promise<Session> {
     try {
@@ -466,7 +546,7 @@ export class PiWeb {
   }
 
   /** Pi background work by the host's task id (`BackgroundTask.detail`): `/api/sessions/<id>/background/<taskId>/…`. */
-  private backgroundPath(id: string, taskId: string, part: 'output' | 'stop' | 'transcript') {
+  private backgroundPath(id: string, taskId: string, part: 'output' | 'stop' | 'steer' | 'transcript' | 'worktree') {
     return `/api/sessions/${id}/background/${encodeURIComponent(taskId)}/${part}`;
   }
 
@@ -492,10 +572,60 @@ export class PiWeb {
     if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认停止请求，请稍后查看任务状态。');
   }
 
+  /** The host hands the steer to the sub-agent's Pi and answers once it is queued (at most ~5 s). */
+  async steerBackground(id: string, taskId: string, message: string): Promise<void> {
+    let response: Record<string, unknown>;
+    try {
+      response = await this.json(this.backgroundPath(id, taskId, 'steer'), 'POST', { message }, 15_000);
+    } catch (error) {
+      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+      if (refusal) throw new WriteRefused(refusal);
+      if (error instanceof HttpError && error.status === 401) throw error;
+      throw new CommandOutcomeUnknown('插话结果未知，请查看子会话记录核对。', { cause: error });
+    }
+    if (response.ok !== true || response.disposition !== 'queued') throw new CommandOutcomeUnknown('主机未确认插话，请查看子会话记录核对。');
+  }
+
   async backgroundTranscript(id: string, taskId: string): Promise<BackgroundTranscript> {
     const transcript = backgroundTranscript(await this.json(`${this.backgroundPath(id, taskId, 'transcript')}?tail=100`, 'GET', undefined, 15_000), taskId);
     if (!transcript) throw new Error('主机未返回这个子 Agent 的会话记录。');
     return transcript;
+  }
+
+  /** The worktrees a session's sub-agents kept (`GET /api/sessions/<id>/worktrees`); a host before dev.26 has none. */
+  async sessionWorktrees(id: string): Promise<SubagentWorktreeState[]> {
+    let response: Record<string, unknown>;
+    try { response = await this.json(`/api/sessions/${id}/worktrees`, 'GET', undefined, 30_000); }
+    catch (error) {
+      if (error instanceof HttpError && error.status === 404) return [];
+      throw error;
+    }
+    const rows = Array.isArray(response.worktrees) ? response.worktrees.map(row => subagentWorktreeState(row, String(record(row).agentId))) : undefined;
+    if (!rows || rows.some(row => !row)) throw new Error('主机未返回有效的子代理工作树列表。');
+    return rows as SubagentWorktreeState[];
+  }
+
+  /** An isolated sub-agent's worktree as the host reads it now. */
+  async subagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
+    const state = subagentWorktreeState(await this.json(this.backgroundPath(id, taskId, 'worktree'), 'GET', undefined, 30_000), taskId);
+    if (!state) throw new Error('主机未返回这个子 Agent 的 worktree。');
+    return state;
+  }
+
+  /** The host removes the kept worktree of an ended sub-agent (git may take a while on a large checkout). */
+  async removeSubagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
+    let response: Record<string, unknown>;
+    try {
+      response = await this.json(this.backgroundPath(id, taskId, 'worktree'), 'POST', { action: 'remove' }, 120_000);
+    } catch (error) {
+      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+      if (refusal) throw new WriteRefused(refusal);
+      if (error instanceof HttpError && error.status === 401) throw error;
+      throw new CommandOutcomeUnknown('移除结果未知，请稍后重新查看 worktree 状态。', { cause: error });
+    }
+    const state = response.ok === true ? subagentWorktreeState(response, taskId) : undefined;
+    if (!state) throw new CommandOutcomeUnknown('主机未确认移除，请稍后重新查看 worktree 状态。');
+    return state;
   }
 
   async harnessOptions(id: string, catalog: boolean) {
@@ -520,14 +650,20 @@ export class PiWeb {
       const response = await this.json(`/api/agent/${id}`, 'POST', command);
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
-      if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) throw error;
+      if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
+        // The runtime refused the message before writing it, for a reason the page can name (host.ts deliver).
+        const reason = deliveryRefusals[string(error.payload.reason)];
+        throw reason ? new WriteRefused(reason) : error;
+      }
+      // A lost login that could not be renewed, refused at the host's login check: nothing ran, the command may go again.
+      if (refusedAtLogin(error)) throw new WriteRefused(error.message);
       throw new CommandOutcomeUnknown('命令结果未知，请查看会话状态。', { cause: error });
     }
   }
 
   /** The page's one event stream (`GET /api/stream`); its first frame names it. */
   async openStream(signal: AbortSignal) {
-    const response = await this.request('/api/stream', 'GET', undefined, signal, true);
+    const response = await this.request('/api/stream', 'GET', undefined, () => signal, true);
     if (!response.body) throw new Error('主机未返回事件流。');
     return response.body;
   }

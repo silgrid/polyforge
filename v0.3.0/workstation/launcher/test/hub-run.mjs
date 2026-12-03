@@ -1,0 +1,51 @@
+// hubRun: one plan of driver steps against a temporary image and state volume inside a private network and mount
+// namespace (shared by supervise.test.mjs with the stage 0 stand-in and two-stage.test.mjs with the real bootloader).
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { channelKey, committedVolume, directory, fixturePf, here, inNamespace, installTailscale, jsonl, makeImage, publish,
+  readSelection, releaseTree, writeChannel } from './fixtures.mjs';
+
+/**
+ * A volume seeded with 0.3.0-dev.2 (pf v0.2.4, schema v0.3.0) and a channel offering 0.3.0-dev.3 (pf v0.2.5, which
+ * embeds v0.3.1 too unless nextSchema says otherwise), with tailscaled installed when `tailscale` says how. `seed`
+ * replaces the image's seed ({version, files}) and `volume` pre-commits a release ({version, files}) so the seed is
+ * offered; `nextLauncher` breaks the candidate's stage 1. Returns the steps' outcomes, the hub commands each pf ran, the
+ * fake tailscaled's events, the requests the fake station and daemon saw, and the state directory.
+ */
+export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema = ['v0.3.0', 'v0.3.1'], tailscale, seed, volume,
+  nextLauncher, stage0File, nextMutate } = {}) {
+  const root = await directory(t);
+  const seedFiles = seed?.files ?? await releaseTree('old', fixturePf('v0.2.4'));
+  const seedVersion = seed?.version ?? '0.3.0-dev.2';
+  const image = await makeImage(root, { seedFiles, seedVersion, ...(stage0File && { stage0File }) });
+  const { bootstrap, state } = image;
+  const signer = channelKey();
+  // The real bootloader verifies the seed: it carries its signed .release.json (CONTRACT §I2.2).
+  if (stage0File) {
+    const signed = await publish(root, signer, seedVersion, seedFiles);
+    await writeFile(join(bootstrap, 'seed/.release.json'), `${JSON.stringify({ schema: 1, envelope: JSON.parse(signed.envelope) })}\n`);
+  }
+  if (tailscale) await installTailscale(state, tailscale);
+  const before = volume ? await committedVolume(state, volume.version, volume.files) : undefined;
+  const files = join(root, 'channel');
+  const next = await publish(root, signer, '0.3.0-dev.3',
+    await releaseTree('new', fixturePf('v0.2.5', 'v0.2.5', nextSchema), nextHealthy, nextLauncher ? { broken: nextLauncher } : {}),
+    { mutate: nextMutate });
+  await writeChannel(files, next);
+  await writeFile(join(files, 'channel-base.json'), JSON.stringify({ channel: signer.channel, root: signer.root, keyId: signer.keyId,
+    publicKeyPem: signer.publicKeyPem }));
+  const log = join(root, 'requests.jsonl');
+  const output = await inNamespace(join(here, 'driver.mjs'), [bootstrap, files, state, JSON.stringify(plan)],
+    { FIXTURE_LOG: log, ...(stage0File && { DRIVER_LOCK: '1', PF_BOOT_TEST_SCALE: '0.2' }), ...env }, { mount: true });
+  const entries = await jsonl(log);
+  const ts = join(state, 'tailscale');
+  return { ...output, root, state, before, hub: join(state, 'aihub'), entries, ts, tsEvents: await jsonl(join(ts, 'events.jsonl')),
+    pf: entries.filter(entry => entry.from === 'pf').map(({ from, ...entry }) => entry),
+    selection: await readSelection(state).catch(() => null),
+    bootState: JSON.parse(await readFile(join(state, 'components/boot-state.json'), 'utf8').catch(() => 'null')) };
+}
+
+// The hub commands in order, one word each: init, serve, check, migrate, snapshot, restore, config, rotate (by version).
+export const commands = run => run.pf.map(entry => `${Object.keys(entry).find(key => key !== 'version' && key !== 'aside')
+  .replace('migrate', entry.migrate === 'check' ? 'check' : 'migrate')}@${entry.version}`);
+

@@ -3,8 +3,12 @@
  * and a finished turn folds its process — the replies and tool calls before its final answer — under one line.
  *
  * The workstation's history keeps a reply's text and each tool call as rows of their own, so the final answer is the
- * turn's last reply with no tool row after it (pi-web's splitFinalAssistantBlocks over our rows). A notice — background
- * work that ended and woke the agent — anchors a turn as a prompt does (pi-web isMessageGroupAnchor).
+ * turn's last reply with no tool row after it (pi-web's splitFinalAssistantBlocks over our rows).
+ *
+ * Only a user message anchors a turn. A round the agent runs without one — woken by background work that ended (its
+ * notice row), or any other round the runtime starts by itself — continues the turn before it: its notice stays in
+ * place, its reply becomes the turn's answer, and the answer before it becomes part of the process (owner ruling D24;
+ * pi-web isMessageGroupAnchor starts a turn there instead).
  *
  * Each model call of a turn is a reply row of its own, so a turn reads as one reply under one head: the harness and
  * the model, right after the anchor. The replies after it continue it; one whose model differs from the reply shown
@@ -24,7 +28,7 @@ export type TurnRow = {
 };
 
 /** The head of a turn with any reply or tool call; `model`: its first recorded model, else the runtime's while it runs. */
-export type TurnHead = { model?: ModelRef };
+type TurnHead = { model?: ModelRef };
 
 /** `head` goes before the first row after the anchor; `switched` holds the replies that show their model, read in order. */
 type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
@@ -33,7 +37,7 @@ type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
  * `final`: the turn's answer — its last reply with no tool call after it, once the turn is no longer in progress. Only
  * the answer keeps its actions row (复制 and the time) under it; the replies before it float 复制 instead.
  */
-export type TurnLayout<T> = Heading<T> & { final?: T } & (
+type TurnLayout<T> = Heading<T> & { final?: T } & (
   | { kind: 'flat'; rows: T[] }
   | {
     kind: 'turn';
@@ -50,10 +54,13 @@ export type TurnLayout<T> = Heading<T> & { final?: T } & (
     answered: boolean;
   });
 
-export const isAnchor = (row: TurnRow) => row.role === 'user' || row.role === 'notice';
+export const isAnchor = (row: TurnRow) => row.role === 'user';
 
-/** One model, when the provider is known on both sides only if it is the same one. */
-export const sameModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
+/**
+ * The same model as a history row records it: the same id, and the same provider where both name one (a row may not).
+ * Not harness-options' sameModel, which needs the providers equal.
+ */
+const sameRecordedModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
 
 const isReply = (row: TurnRow) => !row.tool && row.role === 'assistant';
 
@@ -64,7 +71,7 @@ function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef)
   let shown = recorded;
   for (const row of body) {
     if (!isReply(row) || !row.model) continue;
-    if (shown && !sameModel(shown, row.model)) switched.add(row);
+    if (shown && !sameRecordedModel(shown, row.model)) switched.add(row);
     shown = row.model;
   }
   return { head: { model: recorded ?? runtimeModel }, switched };
@@ -104,7 +111,7 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     const headModel = head.head?.model;
     return {
       kind: 'turn', anchor, process, outside, final, durationMs, ...head,
-      finalSwitchedFolded: Boolean(final?.model && headModel && !sameModel(headModel, final.model)),
+      finalSwitchedFolded: Boolean(final?.model && headModel && !sameRecordedModel(headModel, final.model)),
       messages: process.filter(isReply).length,
       tools: process.filter(row => row.tool).length,
       answered: Boolean(final) && !(last && interrupted),

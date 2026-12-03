@@ -1,10 +1,11 @@
-// carries: v0.3.0/client/electron.vite.config.ts, v0.3.0/client/src/{main,preload,launcher}/**, v0.3.0/client/src/shared/local-workstation-bridge.ts, v0.3.0/workstation/kiri/{start,switch,update}.mjs
+// carries: v0.3.0/client/electron.vite.config.ts, v0.3.0/client/src/{main,preload,launcher}/**, v0.3.0/client/src/shared/local-workstation-bridge.ts, v0.3.0/workstation/kiri/start.mjs, v0.3.0/client/test/fixtures/kiri-update-docker.mjs
 // Run from client/ after npm run build. Linux CI can use xvfb-run and OpenSSL.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { zstdCompressSync } from 'node:zlib';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -21,22 +22,19 @@ const origin = 'http://127.0.0.1:30143';
 const password = Buffer.alloc(32, 17).toString('base64url');
 const token = 'k'.repeat(43);
 const cookie = `pi_web_session=${token}`;
-const old = 'a'.repeat(64), candidate = 'b'.repeat(64), rollback = 'c'.repeat(64), restarted = 'd'.repeat(64);
-const previousId = `sha256:${'e'.repeat(64)}`, candidateId = `sha256:${'f'.repeat(64)}`;
+const old = 'a'.repeat(64);
+const previousId = `sha256:${'e'.repeat(64)}`;
 const volumes = { state: 'polyforge-kiri-state', workspace: 'polyforge-kiri-workspace' };
-const seed = Buffer.from('synthetic bundled save');
-const update = Buffer.from('synthetic release save');
-const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const seedHash = digest(seed), sha256 = digest(update);
-const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+// The app's base image as export-base.mjs writes it; base.json's version is this package's release (「检查更新…」).
+const release = '0.3.0-dev.24';
+const seedRaw = Buffer.from('synthetic bundled save');
+const seed = zstdCompressSync(seedRaw);
+const seedHash = createHash('sha256').update(seed).digest('hex');
 const overrides = ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_API_VERSION', 'DOCKER_DEFAULT_PLATFORM'];
 const requests = [];
 const errors = [];
-let channel, scenario, app, profile, root, dockerConfig, eventsFile, db;
-let release = {};
+let channel, scenario, app, profile, dockerConfig, eventsFile, db;
 let confirm = true;
-let archiveWait;
-let holdCandidate = false;
 let pageLoads = 0;
 let logins = 0;
 // The local host's terminals (station.ts GET/DELETE /api/workstation/terminals); `status` other than 200 fails the count.
@@ -44,9 +42,6 @@ const terminals = { running: 0, status: 200, requests: [] };
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 const events = async () => (await readFile(eventsFile, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const stops = async () => (await events()).filter(x => x.args?.slice(0, 2).join(' ') === 'container stop').map(x => x.args.at(-1));
-const record = () => readJson(join(root, 'deployment.json'));
-const pending = () => readJson(join(root, 'pending.json'));
-const rejectFile = path => assert.rejects(stat(path), { code: 'ENOENT' });
 const json = (res, status, body, headers) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
 // The fixture page logs each update step and outcome it hears in its tab's sessionStorage, which a reload keeps.
 const page = `<!DOCTYPE html><title>Fixture</title><p>Fixture workstation</p><script>
@@ -66,8 +61,7 @@ const local = createServer(route(async (req, res) => {
       .end(state.bundleVersion ? `${page}<p>Bundle ${state.bundleVersion}</p>` : page);
   }
   if (req.method === 'GET' && req.url === '/api/web-auth') {
-    return json(res, !active || (active.role === 'candidate' && holdCandidate) ? 503 : 200,
-      { enabled: true, authenticated: false });
+    return json(res, active ? 200 : 503, { enabled: true, authenticated: false });
   }
   if (req.url === '/api/workstation/terminals') {
     // The main process asks with the local window's own login, as a same-origin request (a DELETE is a write).
@@ -88,19 +82,11 @@ const local = createServer(route(async (req, res) => {
     req.setEncoding('utf8').on('data', chunk => { raw += chunk; }).on('end', () => resolve(raw));
   }));
   assert.equal(req.headers.origin, origin);
-  if (req.url === '/api/web-auth') {
-    assert.ok(active);
-    assert.deepEqual(body, { password });
-    logins++;
-    return json(res, 200, { ok: true }, { 'set-cookie': sessionCookie(token) });
-  }
-  assert.equal(active.role, 'old');
-  assert.equal(req.url, '/api/workstation/maintenance');
-  assert.equal(req.headers.cookie, cookie);
-  assert.ok(['enter', 'leave'].includes(body.action));
-  state.lease = body.action === 'enter';
-  await writeFile(db, JSON.stringify(state));
-  json(res, 200, { maintenance: state.lease });
+  assert.equal(req.url, '/api/web-auth');
+  assert.ok(active);
+  assert.deepEqual(body, { password });
+  logins++;
+  json(res, 200, { ok: true }, { 'set-cookie': sessionCookie(token) });
 }));
 let secure;
 // A remote host over plain HTTP with its own login (workstation/service auth.ts), added from the launcher's list.
@@ -120,7 +106,7 @@ const remoteHost = createServer(route(async (req, res) => {
 
 const localButton = launcher => launcher.getByRole('button', { name: '本机', exact: true });
 const retryButton = launcher => launcher.getByRole('button', { name: '重试', exact: true });
-const menuId = 'update-local-workstation';
+const menuId = 'update-workstation';
 const menu = (id = menuId) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).enabled, id);
 const click = (id = menuId) => app.evaluate(({ Menu }, id) => {
   const item = Menu.getApplicationMenu().getMenuItemById(id);
@@ -137,28 +123,32 @@ const updates = async () => {
 };
 const results = async () => (await updates()).filter(entry => 'status' in entry);
 const notice = text => expect.poll(async () => (await results()).at(-1)?.message ?? '').toContain(text);
-const ownedWindowId = () => app.evaluate(({ BrowserWindow }, origin) => BrowserWindow.getAllWindows()
-  .find(window => window.webContents.getURL().split(/[?#]/, 1)[0] === `${origin}/app/`)?.id, origin);
+// The local page's webContents: the same one after a reload.
+const ownedWindowId = () => app.evaluate(({ webContents }, origin) => webContents.getAllWebContents()
+  .find(contents => !contents.isDestroyed() && contents.getURL().split(/[?#]/, 1)[0] === `${origin}/app/`)?.id, origin);
 const updateFromPage = page => page.evaluate(() => window.polyforgeLocalWorkstation.update());
-const windowUrls = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => w.webContents.getURL()));
-// A host window shows only once its page has loaded (index.ts present), well after its URL commits.
-const shownUrls = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.isVisible()).map(w => w.webContents.getURL()));
+// Every page of the app, shown or not: a host page detached from the window is still one (webContents).
+const windowUrls = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(contents => !contents.isDestroyed())
+  .map(contents => contents.getURL()));
+// A host page shows only once it has loaded (index.ts present), well after its URL commits. The page on screen in each
+// visible window: its top visible view.
+const shownUrls = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().filter(window => window.isVisible())
+  .flatMap(window => window.contentView.children.filter(view => view.webContents && view.getVisible()).slice(-1)
+    .map(view => view.webContents.getURL())));
 
 async function prepare(name, docker = {}) {
   scenario = join(scratch, name);
   profile = join(scenario, 'profile');
-  root = join(profile, 'kiri-deployment');
   db = join(scenario, 'db.json');
   eventsFile = join(scenario, 'events.jsonl');
   dockerConfig = join(scenario, 'docker.json');
   await mkdir(scenario);
   await mkdir(profile);
   await writeFile(join(profile, credentialName), Buffer.concat([Buffer.from([0]), Buffer.from(password)]), { mode: 0o600 });
-  await writeFile(db, JSON.stringify({ containers: {}, volumes: {} }));
+  await writeFile(db, JSON.stringify({ containers: {} }));
   await writeFile(eventsFile, '');
-  await writeFile(dockerConfig, JSON.stringify({ dir: scenario, db, events: eventsFile, previousId, candidateId,
-    seedHash, sha256, volumes, old, candidate, rollback, restarted, password, overrides, endpoint: kiriEndpoint, ...docker }));
-  release = {};
+  await writeFile(dockerConfig, JSON.stringify({ dir: scenario, db, events: eventsFile, previousId, seedHash, volumes, old, password,
+    overrides, endpoint: kiriEndpoint, ...docker }));
   confirm = true;
   requests.length = 0;
   Object.assign(terminals, { running: 0, status: 200, requests: [] });
@@ -202,14 +192,6 @@ try {
     assert.equal(req.headers.cookie, undefined);
     assert.equal(req.headers.authorization, undefined);
     if (req.url === '/app/') return res.writeHead(200, { 'content-type': 'text/html' }).end(page);
-    const bytes = Buffer.from(JSON.stringify({ platform: 'linux/arm64', imageId: candidateId, sha256,
-      version: '0.4.0', archiveSize: update.length, archiveUrl: `${channel}/seed.tar`, ...release }));
-    if (req.url === '/seed.json') return res.end(bytes);
-    if (req.url === '/seed.json.sig') return res.end(release.corrupt ? Buffer.alloc(64) : sign(null, bytes, privateKey));
-    if (req.url === '/seed.tar') {
-      if (release.delayArchive) await new Promise(resolve => { archiveWait = resolve; });
-      return res.end(update);
-    }
     return res.writeHead(404).end();
   }));
   await once(secure.listen(0, '127.0.0.1'), 'listening');
@@ -217,16 +199,30 @@ try {
   await once(remoteHost.listen(0, '127.0.0.1'), 'listening');
   channel = `https://127.0.0.1:${secure.address().port}`;
   for (const name of ['main', 'preload', 'renderer']) await cp(resolve(`out/${name}`), join(appPath, `out/${name}`), { recursive: true });
-  for (const name of ['start.mjs', 'switch.mjs', 'update.mjs']) await cp(resolve(`../workstation/kiri/${name}`), join(kiri, name));
-  await writeFile(join(kiri, 'seed.tar'), seed);
-  await writeFile(join(kiri, 'seed-manifest.json'), JSON.stringify({ imageId: previousId, platform: 'linux/arm64', sha256: seedHash }));
-  const configFile = join(kiri, 'update-config.json');
+  await cp(resolve('../workstation/kiri/start.mjs'), join(kiri, 'start.mjs'));
+  await mkdir(join(kiri, 'base'), { recursive: true });
+  await writeFile(join(kiri, 'base', 'base.tar.zst'), seed);
+  await writeFile(join(kiri, 'base', 'base.json'), JSON.stringify({ schema: 1, platform: 'linux/arm64', version: release, level: 1,
+    imageId: previousId, sha256: seedHash, size: seed.length, rawSize: seedRaw.length }));
   await writeFile(join(appPath, 'package.json'), JSON.stringify({ name: 'kiri-update-fixture', main: 'fixture.cjs' }));
   await writeFile(join(appPath, 'fixture.cjs'), `
     ${fakeAppleRuntime}
-    const { autoUpdater, dialog } = require('electron');
-    autoUpdater.setFeedURL = () => {};
-    autoUpdater.checkForUpdates = () => { globalThis.fixtureAppChecks = (globalThis.fixtureAppChecks ?? 0) + 1; };
+    const { clipboard, dialog, net, protocol, shell } = require('electron');
+    // 「检查更新…」 reads the channel's signed mac manifest through the main process's net: the live dev.25 envelope
+    // (signed with the dev key the app embeds) answers it here; anything else on the channel host is missing.
+    globalThis.fixtureChannel = [];
+    app.whenReady().then(() => protocol.handle('https', request => {
+      const url = new URL(request.url);
+      if (url.host !== 'dl.polyforge.silgrid.ai') return net.fetch(request, { bypassCustomProtocolHandlers: true });
+      globalThis.fixtureChannel.push(url.pathname);
+      return url.pathname === '/channels/dev/mac/manifest.json'
+        ? new Response(require('node:fs').readFileSync(${JSON.stringify(resolve('test/fixtures/channel-dev-mac-0.3.0-dev.25.json'))}))
+        : new Response('not found', { status: 404 });
+    }));
+    globalThis.fixtureOpened = [];
+    shell.openExternal = async url => { globalThis.fixtureOpened.push(url); };
+    shell.openPath = async path => { globalThis.fixtureOpened.push(path); return ''; };
+    clipboard.writeText = text => { globalThis.fixtureOpened.push(text); };
     Object.defineProperty(app, 'isPackaged', { value: true });
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     Object.defineProperty(process, 'arch', { value: 'arm64' });
@@ -249,17 +245,6 @@ try {
   await writeRuntimeFixture(scratch, kiri);
   const runtimeManifest = join(kiri, 'runtime.json');
 
-  await prepare('seed only');
-  await start(await launch());
-  await click();
-  await notice('此安装包不支持更新本机');
-  assert.deepEqual(requests, []);
-  await exit();
-
-  await writeFile(configFile, JSON.stringify({ origin: channel, manifestPath: '/seed.json', signaturePath: '/seed.json.sig',
-    publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }), seedVersion: '0.3.0' }));
-  const clientUpdateFile = join(resources, 'client-update.json');
-  await writeFile(clientUpdateFile, JSON.stringify({ feedUrl: `${channel}/releases.json` }));
   await prepare('bundle', { bundle: {} });
   let launcher = await launch();
   await start(launcher);
@@ -286,11 +271,11 @@ try {
     const workstationMenu = Menu.getApplicationMenu().items.find(item => item.label === '主机');
     const item = workstationMenu.submenu.getMenuItemById(id);
     return { label: item.label, visible: workstationMenu.visible && item.visible, enabled: item.enabled, accelerator: item.accelerator };
-  }, menuId), { label: '检查本机更新…', visible: true, enabled: true, accelerator: 'CommandOrControl+Shift+U' });
+  }, menuId), { label: '检查主机更新…', visible: true, enabled: true, accelerator: 'CommandOrControl+Shift+U' });
   assert.equal(await launcher.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
   assert.deepEqual(await ownedPage.evaluate(() => Object.keys(window.polyforgeLocalWorkstation).sort()),
-    ['exportData', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal', 'revealExport',
-      'revealWorkspace', 'setResources', 'update']);
+    ['copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
+      'revealExport', 'revealWorkspace', 'setResources', 'update']);
   assert.equal(await ownedPage.evaluate(() => {
     const frame = document.body.appendChild(document.createElement('iframe'));
     try { return typeof frame.contentWindow.polyforgeLocalWorkstation; }
@@ -307,10 +292,10 @@ try {
   await writeFile(db, JSON.stringify(state));
   const baseline = (await events()).length;
 
-  const probeWindow = (preload) => app.evaluate(async ({ BrowserWindow }, { url, preload }) => {
-    const owner = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url);
+  const probeWindow = (preload) => app.evaluate(async ({ BrowserWindow, webContents }, { url, preload }) => {
+    const owner = webContents.getAllWebContents().find(contents => contents.getURL() === url);
     const other = new BrowserWindow({ show: false, webPreferences: {
-      session: owner.webContents.session, preload, sandbox: true, contextIsolation: true,
+      session: owner.session, preload, sandbox: true, contextIsolation: true,
     } });
     try {
       await other.loadURL(url);
@@ -328,20 +313,28 @@ try {
   assert.equal((await events()).length, baseline);
   assert.deepEqual(await dialogs(), []);
 
-  // macOS names the app Polyforge in Chinese, with the client update check after 「关于」; userData stays the profile.
+  // macOS names the app Polyforge in Chinese, with the new-version check after 「关于」; userData stays the profile.
   assert.deepEqual(await app.evaluate(({ app: main, Menu }) => ({ name: main.name, userData: main.getPath('userData'),
     appMenu: [Menu.getApplicationMenu().items[0].label,
       ...Menu.getApplicationMenu().items[0].submenu.items.map(item => item.type === 'separator' ? '—' : item.label)] })),
   { name: 'Polyforge', userData: profile,
     appMenu: ['Polyforge', '关于 Polyforge', '检查更新…', '—', '隐藏 Polyforge', '隐藏其他', '全部显示', '—', '退出 Polyforge'] });
   assert.equal(await menu(appMenu), true);
+  // This package is 0.3.0-dev.24 (its base.json); the channel's verified manifest names 0.3.0-dev.25: offered with
+  // the home page's install command, 「稍后」 (the stand-in dialog's answer) changes nothing.
+  const confirming = await app.evaluate(() => globalThis.fixtureConfirm);
+  await app.evaluate(() => { globalThis.fixtureConfirm = false; });
   await click(appMenu);
-  assert.equal(await menu(), false);
-  await updateFromPage(ownedPage);
-  assert.equal((await execs('check')).length, 0);
-  await app.evaluate(({ autoUpdater }) => autoUpdater.emit('update-not-available'));
-  await expect.poll(menu).toBe(true);
-  await asked('已是最新版本');
+  await asked('Polyforge 0.3.0-dev.25 可以安装了');
+  assert.deepEqual(await app.evaluate(() => globalThis.fixtureButtons.at(-1)), ['稍后', '打开主页', '复制安装命令', '在终端中安装']);
+  assert.match(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), /^当前是 0\.3\.0-dev\.24。[^]*curl -fsSL https:\/\/polyforge\.silgrid\.ai\/install-mac\.sh \| /);
+  assert.deepEqual(await app.evaluate(() => [globalThis.fixtureChannel, globalThis.fixtureOpened]), [['/channels/dev/mac/manifest.json'], []]);
+  await expect.poll(() => menu(appMenu)).toBe(true);
+  // Opening the home page instead.
+  await app.evaluate(() => { globalThis.fixtureConfirm = true; });
+  await click(appMenu);
+  await expect.poll(() => app.evaluate(() => globalThis.fixtureOpened)).toEqual(['https://polyforge.silgrid.ai']);
+  await app.evaluate(value => { globalThis.fixtureConfirm = value; }, confirming);
 
   await configureBundle({}, 'unix:///unexpected/kiri.sock');
   await click();
@@ -362,7 +355,7 @@ try {
   await click();
   await notice('没有可用的本机更新');
   assert.equal((await results()).at(-1).status, 'unchanged');
-  assert.deepEqual(await dialogs(), ['已是最新版本']);
+  assert.deepEqual(await dialogs(), ['Polyforge 0.3.0-dev.25 可以安装了', 'Polyforge 0.3.0-dev.25 可以安装了']);
 
   await configureBundle({});
   const checkGate = join(scenario, 'hold-check');
@@ -395,11 +388,8 @@ try {
   await click();
   await expect.poll(async () => (await execs('upgrade')).length).toBe(1);
   assert.equal(await menu(cancelMenu), false);
-  assert.equal(await menu(appMenu), false);
   await click(cancelMenu);
-  await click(appMenu);
   await click();
-  assert.equal(await app.evaluate(() => globalThis.fixtureAppChecks), 1);
   assert.equal((await execs('upgrade')).length, 1);
   await rm(upgradeGate);
   await notice('已更新到 v0.4.0');
@@ -422,7 +412,7 @@ try {
   assert.equal((await results()).at(-1).status, 'failed');
   assert.equal(pageLoads, loadsBeforeUnchanged);
 
-  // Terminals run: the menu's 「检查本机更新…」 asks as the page does; 「取消」 leaves them running and updates nothing.
+  // Terminals run: the menu's 「检查主机更新…」 asks as the page does; 「取消」 leaves them running and updates nothing.
   const lastButtons = () => app.evaluate(() => globalThis.fixtureButtons.at(-1));
   terminals.running = 2;
   const upgradesBeforeTerminals = (await execs('upgrade')).length;
@@ -469,8 +459,6 @@ try {
   assert.equal(await ownedWindowId(), bundleWindow);
   assert.deepEqual(await stops(), []);
   assert.deepEqual(requests, []);
-  await rejectFile(join(root, 'deployment.json'));
-  await rejectFile(join(root, 'pending.json'));
   assert.ok(!(await dialogs()).some(text => text.includes(password)));
   assert.ok(!JSON.stringify(await updates()).includes(password));
   assert.ok((await events()).slice(baseline).every(({ args, passwordPresent }) =>
@@ -482,23 +470,21 @@ try {
   await click();
   await expect.poll(async () => (await execs('upgrade')).length).toBe(upgradesBeforeShutdown + 1);
   const bundleShutdown = exit({ shutdown: true });
-  await expect(launcher.getByRole('status')).toContainText('等待本机清理后退出');
+  await expect(launcher.getByRole('status')).toContainText('正在停止主机…');
   assert.deepEqual(await stops(), []);
   await rm(upgradeGate);
   await bundleShutdown;
   assert.deepEqual(await stops(), [old]);
   assert.deepEqual(Object.keys((await readJson(db)).containers), [foreignId]);
   assert.equal((await readJson(db)).bundleVersion, 'v0.5.0');
-  console.log('PASS: native menu and accelerator, owned IPC and sender isolation, Bundle preview and cancellation, UI refresh, client updater exclusion, and shutdown');
+  console.log('PASS: native menu and accelerator, owned IPC and sender isolation, Bundle preview and cancellation, UI refresh, the new-version check, and shutdown');
 
-  await rm(clientUpdateFile);
   for (const bundle of [{ status: 'recovery-required', supervisorUnavailable: true }, { lostReceipt: true }]) {
     await prepare(bundle.status ?? 'bundle receipt lost', { bundle });
     launcher = await launch();
     await start(launcher);
+    // A package with a release (its base.json) always has 「检查更新…」.
     assert.equal(await menu(appMenu), true);
-    await click(appMenu);
-    await asked('此版本未配置自动更新');
     await click();
     await expect(launcher.getByRole('status')).toContainText('本机更新结果无法确认');
     await exit();
@@ -507,7 +493,7 @@ try {
     assert.deepEqual(requests, []);
   }
 
-  await prepare('success');
+  await prepare('remote');
   await rename(runtimeManifest, `${runtimeManifest}.disabled`);
   launcher = await launch();
   await expect(launcher.getByText('此安装包不含本地运行环境。')).toBeVisible();
@@ -525,167 +511,17 @@ try {
   assert.equal(await remotePage.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
   assert.equal(await menu(), false);
   await click();
-  assert.deepEqual(requests.filter(path => path.startsWith('/seed')), []);
+  assert.deepEqual(await dialogs(), []);
+  assert.deepEqual(await events(), []);
   await rename(`${runtimeManifest}.disabled`, runtimeManifest);
   await click('connection-settings');
   await start(launcher, true);
-  assert.deepEqual(requests.filter(path => path.startsWith('/seed')), []);
-
-  release = { corrupt: true };
-  await click();
-  await notice('无法检查或下载');
-  release = { archiveUrl: 'https://example.invalid/seed.tar' };
-  await click();
-  await expect.poll(async () => (await results()).length).toBe(2);
-  await notice('无法检查或下载');
-  release = { version: '0.3.0+ignored' };
-  await click();
-  await notice('版本不高于');
-  assert.ok(!requests.includes('/seed.tar'));
-  assert.ok(!(await dialogs()).some(text => text.includes('0.4.0')));
-
-  release = {};
-  await app.evaluate(() => { globalThis.fixtureConfirm = false; });
-  await click();
-  await asked('更新本机到 0.4.0');
-  assert.equal(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), '会先下载更新并复制当前数据；切换时本机短暂中断，完成后重新打开窗口。');
-  await expect.poll(menu).toBe(true);
-  assert.ok(!requests.includes('/seed.tar'));
-  await rejectFile(join(root, 'pending.json'));
-
-  release = { delayArchive: true };
-  await app.evaluate(() => { globalThis.fixtureConfirm = true; });
-  await click();
-  await expect.poll(() => !!archiveWait).toBe(true);
-  await click('cancel-local-update');
-  await expect.poll(menu).toBe(true);
-  archiveWait();
-  await rejectFile(join(root, 'pending.json'));
-  assert.deepEqual(await stops(), []);
-
-  release = {};
-  const imageWindow = await ownedWindowId();
-  await click();
-  await notice('已更新到 0.4.0');
-  // An image switch replaces the container: the client opens a new window, and that page shows the outcome.
-  assert.notEqual(await ownedWindowId(), imageWindow);
-  assert.deepEqual((await updates()).map(entry => entry.status), ['switched']);
-  const { deployment } = await record();
-  assert.equal(deployment.imageId, candidateId);
-  assert.equal(deployment.version, '0.4.0');
-  assert.notDeepEqual(deployment.volumes, volumes);
-  assert.equal(await readFile(join(root, deployment.source, 'seed.tar'), 'utf8'), update.toString());
-  for (const [key, name] of Object.entries(deployment.volumes)) {
-    assert.equal(await readFile(join(scenario, name, 'schema'), 'utf8'), `migrated ${key}`);
-    assert.equal(await readFile(join(scenario, volumes[key], 'schema'), 'utf8'), `old ${key}`);
-  }
-  await rejectFile(join(root, 'pending.json'));
   await exit();
-  assert.deepEqual(await stops(), [old, candidate]);
-  launcher = await launch();
-  const count = requests.length;
-  await start(launcher);
-  assert.equal(requests.length, count);
-  const fresh = (await events()).find(x => x.id === restarted);
-  assert.equal(fresh.args.at(-1), candidateId);
-  for (const name of Object.values(deployment.volumes)) assert.ok(fresh.args.some(arg => arg.includes(`src=${name},`) && arg.endsWith(',volume-nocopy')));
-  assert.equal((await events()).filter(x => x.hash).at(-1).hash, sha256);
-  release = { version: '0.3.9' };
-  await click();
-  await notice('版本不高于');
-  await exit();
-  assert.deepEqual(await stops(), [old, candidate, restarted]);
-  assert.ok(!(await readFile(eventsFile, 'utf8')).includes(password));
-  assert.ok(!(await readFile(join(root, 'deployment.json'), 'utf8')).includes(password));
-  const savedSignature = join(root, deployment.source, 'signature');
-  await writeFile(savedSignature, Buffer.alloc(64));
-  launcher = await launch();
-  await expect(launcher.getByText(/数据和恢复记录已保留/)).toBeVisible();
-  await expect(retryButton(launcher)).toBeEnabled();
-  await exit();
-  assert.deepEqual(await stops(), [old, candidate, restarted]);
-  console.log('PASS: explicit local menu, remote isolation, verified discovery, downgrade and cross-origin rejection, confirmation/cancel, switch and persisted mapping');
-
-  await prepare('rollback', { badMapping: true });
-  await start(await launch());
-  await click();
-  await notice('已恢复原镜像与卷');
-  assert.deepEqual((await record()).deployment.volumes, volumes);
-  await rejectFile(join(root, 'pending.json'));
-  assert.deepEqual(await readdir(root), ['deployment.json']);
-  await exit();
-  assert.deepEqual(await stops(), [old, candidate, rollback]);
-  await start(await launch());
-  assert.equal((await events()).find(x => x.id === restarted).args.at(-1), previousId);
-  await exit();
-
-  await prepare('recovery', { badMapping: true, candidateStopFailure: 'running' });
-  launcher = await launch();
-  await start(launcher);
-  await click();
-  // The candidate never stops: the switch waits its full 3 s for the removal (switch.mjs waitRemoved) on top of some
-  // 60 fixture docker processes, 4.3 s on an idle machine and 6 s under load, past the default 5 s.
-  await expect(launcher.getByRole('status')).toContainText('更新结果无法确认', { timeout: 20_000 });
-  await retryButton(launcher).click();
-  await expect(launcher.getByRole('status')).toContainText('更新结果无法确认');
-  const evidence = await pending();
-  assert.equal(evidence.previousContainer, old);
-  assert.equal(evidence.outcome.status, 'recovery-required');
-  assert.equal(evidence.outcome.candidateContainer, candidate);
-  for (const name of [...Object.values(evidence.previous.volumes), ...Object.values(evidence.outcome.candidate.volumes)]) {
-    assert.ok((await stat(join(scenario, name))).isDirectory());
-  }
-  assert.ok((await stat(join(root, evidence.target.source, 'seed.tar'))).isFile());
-  await exit();
-  assert.deepEqual(await stops(), [old, candidate]);
-  launcher = await launch();
-  await expect(launcher.getByText(/数据和恢复记录已保留/)).toBeVisible();
-  assert.match((await launcher.evaluate(() => window.polyforgeLauncher.startLocal())).error, /结果无法确认/);
-  await exit();
-  assert.deepEqual(await stops(), [old, candidate]);
-  console.log('PASS: owned rollback ID, saved old mapping, and unconfirmed recovery blocks restart and preserves both volume sets');
-
-  await prepare('shutdown');
-  launcher = await launch();
-  await start(launcher);
-  holdCandidate = true;
-  await click();
-  await expect.poll(async () => Object.keys((await readJson(db)).containers)).toEqual([candidate]);
-  assert.equal(await menu('cancel-local-update'), false);
-  assert.equal((await pending()).previousContainer, old);
-  const shutdown = exit({ shutdown: true });
-  await expect(launcher.getByRole('status')).toContainText('等待本机清理后退出');
   assert.deepEqual(await stops(), [old]);
-  holdCandidate = false;
-  await shutdown;
-  assert.equal((await record()).deployment.imageId, candidateId);
-  assert.deepEqual(await stops(), [old, candidate]);
-
-  await prepare('process interrupted');
-  await start(await launch());
-  holdCandidate = true;
-  await click();
-  await expect.poll(async () => Object.keys((await readJson(db)).containers)).toEqual([candidate]);
-  const interrupted = await pending();
-  assert.equal(interrupted.outcome, undefined);
-  await exit({ kill: true });
-  holdCandidate = false;
-  // The Kiri child can finish after its parent loses the result. Wait for its
-  // verification call before attempting to open the same Electron profile.
-  await expect.poll(async () => (await events()).filter(x => x.args?.at(-1) === candidate && x.args?.[1] === 'inspect').length).toBe(2);
-  launcher = await launch();
-  await expect(launcher.getByText(/数据和恢复记录已保留/)).toBeVisible();
-  await expect(retryButton(launcher)).toBeEnabled();
-  await exit();
-  assert.deepEqual(await pending(), interrupted);
-  assert.deepEqual(await stops(), [old]);
-  assert.equal(Object.keys((await readJson(db)).volumes).length, 4);
-  assert.ok((await stat(join(root, interrupted.target.source, 'seed.tar'))).isFile());
+  assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
-  console.log('PASS: shutdown waits for the confirmed ID and forced interruption leaves a pending guard');
+  console.log('PASS: a package without the runtime, explicit local menu and remote isolation');
 } finally {
-  holdCandidate = false;
-  archiveWait?.();
   await app?.close().catch(() => {});
   for (const server of [local, secure, remoteHost].filter(Boolean)) {
     server.closeAllConnections();

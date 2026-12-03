@@ -1,7 +1,7 @@
 // Private files in userData: one owner (this process's uid), mode 0600 in a 0700 directory, never a link. Written
 // through a temporary file and a rename, then the directory is synced; read without following a link and refused
-// unless it is a single-link regular file of this owner and mode. The remote host keys, the host list and the SSH
-// key and known_hosts all go through here.
+// unless it is a single-link regular file of this owner and mode. The remote host keys, the host list, the last host,
+// the SSH key and known_hosts, the Kiri limits and the local password all go through here.
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import type * as fsPromises from 'node:fs/promises';
@@ -16,7 +16,17 @@ const uid = () => process.getuid?.();
 /** A file or directory that is not what a private one must be. */
 export class PrivateFileError extends Error {}
 
-export async function syncDirectory(fs: PrivateFs, path: string): Promise<void> {
+/** A promise queue for a store's file work: each task starts once the one before it has settled. */
+export function serialQueue(): <T>(task: () => Promise<T>) => Promise<T> {
+  let queue: Promise<unknown> = Promise.resolve();
+  return task => {
+    const run = queue.then(task, task);
+    queue = run.catch(() => {});
+    return run;
+  };
+}
+
+async function syncDirectory(fs: PrivateFs, path: string): Promise<void> {
   const dir = await fs.open(path, constants.O_RDONLY);
   try { await dir.sync(); } finally { await dir.close(); }
 }

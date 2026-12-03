@@ -64,6 +64,47 @@ test('without a permission profile Pi runs natively: skills load, the shell tool
   configDirs: [] }]);
 });
 
+test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see mise\'s shims first and mise\'s own directories', { timeout: 5_000 }, async t => {
+  const { dir, exit, input } = await fixture(t);
+  // A node first on PATH that is not the station's (a mise shim of the owner's Node, say) and the image's mise variables.
+  const shimmed = join(dir, 'other-node');
+  await mkdir(shimmed);
+  await writeFile(join(shimmed, 'node'), '#!/bin/sh\necho not the station node >&2\nexit 3\n', { mode: 0o700 });
+  const data = join(dir, 'mise data');
+  const env = { PATH: `${shimmed}:${process.env.PATH}`, MISE_DATA_DIR: data, MISE_CONFIG_DIR: join(dir, 'mise config'),
+    XDG_CONFIG_HOME: join(dir, 'pf config'), PF_STATION_WORKSPACE: join(dir, 'work space') };
+  // An image sets all four MISE_*_DIR (kiri/base/Containerfile); this test names two and leaves the others to HOME.
+  const unset = ['MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'];
+  const old = [...Object.keys(env), ...unset].map(key => [key, process.env[key]] as const);
+  Object.assign(process.env, env);
+  for (const key of unset) delete process.env[key];
+  t.after(() => {
+    for (const [key, value] of old) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const launches = await wrappedFixture(dir, `appendFileSync(${JSON.stringify(join(dir, 'runtime.jsonl'))}, JSON.stringify({
+  execPath: process.execPath, PATH: process.env.PATH, MISE_DATA_DIR: process.env.MISE_DATA_DIR,
+  MISE_CONFIG_DIR: process.env.MISE_CONFIG_DIR, MISE_CACHE_DIR: process.env.MISE_CACHE_DIR, MISE_STATE_DIR: process.env.MISE_STATE_DIR,
+  MISE_TRUSTED_CONFIG_PATHS: process.env.MISE_TRUSTED_CONFIG_PATHS }) + '\\n');`);
+  // No extension self-check: the session's own launch is the only one.
+  const runtime = await createPiAdapter(undefined, { launch: async () => undefined, startFailed: () => false,
+    status: () => ({ state: 'enabled' }) }).start(input);
+  runtime.close();
+  assert.equal(await exit, undefined);
+  assert.equal((await launches()).length, 1);
+  const [seen] = (await readFile(join(dir, 'runtime.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(seen.execPath, process.execPath);
+  assert.equal(seen.PATH, `${join(data, 'shims')}:${process.env.PATH}`);
+  // mise's directories stay where the image put them, not under pf's XDG_CONFIG_HOME.
+  const home = process.env.HOME!;
+  assert.deepEqual([seen.MISE_DATA_DIR, seen.MISE_CONFIG_DIR, seen.MISE_CACHE_DIR, seen.MISE_STATE_DIR],
+    [data, join(dir, 'mise config'), join(home, '.cache', 'mise'), join(home, '.local', 'state', 'mise')]);
+  // mise trusts the workspaces' own .mise.toml (no `mise trust` prompt in a tool call).
+  assert.equal(seen.MISE_TRUSTED_CONFIG_PATHS, join(dir, 'work space'));
+});
+
 const extensionArgs = ['-e', '/bundle/station/pi-extensions/bg-tasks/index.ts', '-e', '/bundle/station/pi-extensions/subagents/index.ts'];
 const nativeArgs = (input: { id: string; stateDir: string }, tools: string, extensions: string[] = []) => ['--mode', 'rpc',
   '--session-dir', input.stateDir, '--session-id', input.id, '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
@@ -152,7 +193,7 @@ test('the extensions\' entries become background tasks, and a foreground Agent\'
   const shape = (event: Record<string, unknown>) => event.type === 'subagent_update'
     ? `subagent_update:${(event.agent as { status: string }).status}` : String(event.type);
   // The final sub-agent state precedes the call's end, whose bounded result has lost the details.
-  assert.deepEqual(events.map(shape), ['background_task', 'background_task', 'entry_appended', 'tool_execution_start',
+  assert.deepEqual(events.map(shape), ['background_task', 'background_task', 'tool_execution_start',
     'tool_execution_update', 'subagent_update:running', 'tool_execution_update', 'subagent_update:completed', 'tool_execution_end']);
   assert.deepEqual(events.slice(0, 2), [
     { type: 'background_task', status: 'running', toolCallId: 'call-bg', startedAt: 1796122475000, taskId: 'task-1', kind: 'bash',
@@ -160,7 +201,7 @@ test('the extensions\' entries become background tasks, and a foreground Agent\'
     { type: 'background_task', status: 'failed', startedAt: 1796122475000, taskId: 'agent-2', kind: 'agent', label: 'Find callers',
       detail: 'transcript' },
   ]);
-  assert.deepEqual(events[5], { type: 'subagent_update', ...call, agent: details('running') });
+  assert.deepEqual(events[4], { type: 'subagent_update', ...call, agent: details('running') });
   assert.equal(runtime.permissionsBusy?.(), true);
 });
 
@@ -178,7 +219,7 @@ test('a Pi session\'s background work: the running list replays to a new watch; 
   await wrappedFixture(dir, `const sessionId = args[args.indexOf('--session-id') + 1];
 process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'custom', customType: 'polyforge.bg-task', id: 'e', parentId: null,
   data: { id: ${JSON.stringify(taskId)}, sessionId, command: 'sleep 30', status: 'running', startedAt: 1796122475000 } } }) + '\\n');`);
-  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: () => false, issue: () => undefined };
+  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: () => false, status: () => ({ state: 'pending' }) };
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
   const station = createStation({
@@ -581,10 +622,10 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     await watched.body?.cancel();
     assert.deepEqual((await stream.next()).value, { channel: 'pi', event: { type: 'connected', sessionId, isStreaming: false } });
     assert.equal(starts, 0);
-    // Before any native start has checked this Pi, Settings says the check is still to come.
+    // Before any native start has checked this Pi, the Harness page's read (repeated on entering the page and on focus)
+    // says the check is still to come; Settings itself carries no such state.
     const before = await fetch(new URL('/api/settings', origin), { signal, headers: { cookie } });
-    assert.deepEqual(((await before.json()) as { piExtensions?: unknown }).piExtensions, { state: 'pending' });
-    // So does the Harness page's own read, which it repeats on entering the page and on focus.
+    assert.equal(Object.hasOwn(await before.json() as object, 'piExtensions'), false);
     const harnessesBefore = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
     assert.deepEqual(((await harnessesBefore.json()) as { piExtensions?: unknown }).piExtensions, { state: 'pending' });
     const text = '你好\u2028Pi';
@@ -602,16 +643,13 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     assert.equal(starts, 1);
     assert.deepEqual(events.find(event => event.type === 'message_end')?.message, { role: 'user', content: text });
     assert.equal(events.at(-1)?.type, 'prompt_done');
-    // The fixture cannot pass the Bundle extensions' self-check; once a start has run it, Settings says so.
-    const settings = await fetch(new URL('/api/settings', origin), { signal, headers: { cookie } });
-    assert.equal(settings.status, 200);
-    const { piExtensions } = (await settings.json()) as { piExtensions?: { state: string; reason?: string } };
-    assert.equal(piExtensions?.state, 'degraded');
-    assert.ok(piExtensions?.reason, JSON.stringify(piExtensions));
-    // The Harness page's read follows at once: its line changes without a page reload.
+    // The fixture cannot pass the Bundle extensions' self-check; once a start has run it, the Harness page's read says so
+    // at once: its line changes without a page reload.
     const harnesses = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
     assert.equal(harnesses.status, 200);
-    assert.deepEqual(((await harnesses.json()) as { piExtensions?: unknown }).piExtensions, piExtensions);
+    const { piExtensions } = (await harnesses.json()) as { piExtensions?: { state: string; reason?: string } };
+    assert.equal(piExtensions?.state, 'degraded');
+    assert.ok(piExtensions?.reason, JSON.stringify(piExtensions));
   } finally {
     await stream.return(undefined);
   }

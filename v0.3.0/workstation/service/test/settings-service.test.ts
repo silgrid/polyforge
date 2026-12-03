@@ -27,7 +27,7 @@ async function setup(context: TestContext) {
   });
   await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), bin);
   await chmod(bin, 0o700);
-  const service = createSettingsService({ bin, cwd, piBin: bin });
+  const service = createSettingsService({ bin, cwd, selectPi: () => bin });
   const trace = async () => (await readFile(join(cwd, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[]);
   return { cwd, configDir, service, trace };
 }
@@ -43,7 +43,7 @@ test('projects the native catalog and pf settings without secrets and checks aut
   assert.equal(data.canAddCells, true);
   assert.equal(data.issues.cellAdd, undefined);
   assert.equal(data.cells?.[0]?.limit, 2);
-  assert.equal(data.tiers?.[0]?.candidates[0], 'pi:fixture/swift:high');
+  assert.equal(data.tiers?.find(tier => tier.id === 'strong')?.candidates[0], 'pi:fixture/swift:high');
   assert.equal(data.workflows?.[2]?.steps[1]?.effective[0]?.project, 'docs');
   assert.equal(data.workflows?.[2]?.configPath, '/fixture/work/.polyforge/workflows/docs-check/workflow.yaml');
   assert.equal(data.cells?.[0]?.stepTimeout, null);
@@ -52,8 +52,8 @@ test('projects the native catalog and pf settings without secrets and checks aut
     reasoning: true, efforts: ['off', 'low', 'medium', 'high', 'xhigh'] };
   const disabled = { id: 'swift', name: 'Gateway Model', reasoning: false, efforts: ['off'], imageInput: false };
   const unreported = { id: 'looks-like-reasoning', name: 'Unreported Model' };
-  assert.deepEqual(data.connections?.[0]?.models, [known]);
-  assert.deepEqual(data.connections?.[1]?.models, [disabled, unreported]);
+  // Pi's own providers are the catalog's; Settings has no connection row for them.
+  assert.equal('connections' in data, false);
   assert.equal(data.harnessDefaults?.[0]?.model, 'fixture / swift');
   assert.equal(data.harnessDefaults?.[0]?.effort, 'medium');
   assert.deepEqual(data.harnessCatalogs, { pi: [
@@ -63,15 +63,15 @@ test('projects the native catalog and pf settings without secrets and checks aut
   assert.doesNotMatch(JSON.stringify(data), /fixture-secret|apiKey|api_key/);
   const calls = await trace();
   assert.equal(calls.length, 6);
-  assert.ok(calls.some(argv => argv.join(' ') === '--json --profile default config list'));
+  assert.ok(calls.some(argv => argv.join(' ') === '--profile default --json config list'));
   assert.ok(calls.some(argv => argv.includes('--no-session') && argv.includes('--no-extensions')));
   await assert.rejects(service.read(() => { throw new Error('revoked'); }), /revoked/);
 });
 
 test('keeps unavailable and empty catalogs distinct and does not create or repair Pi auth storage', async context => {
   const { cwd } = await setup(context);
-  const unavailable = createSettingsService({ bin: '', cwd, probePi: false, catalogClaude: async () => { throw new Error('fixture-secret'); } });
-  const empty = createSettingsService({ bin: '', cwd, probePi: false, catalogClaude: async () => ({ models: [] }) });
+  const unavailable = createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => { throw new Error('fixture-secret'); } });
+  const empty = createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [] }) });
   const dir = join(cwd, '.pi', 'agent');
   const path = join(dir, 'auth.json');
   const missing = await unavailable.read(verify);
@@ -90,7 +90,7 @@ test('keeps unavailable and empty catalogs distinct and does not create or repai
 
 test('projects Claude effort metadata while keeping internal catalog fields private', async context => {
   const { cwd } = await setup(context);
-  const service = createSettingsService({ bin: '', cwd, probePi: false, catalogClaude: async () => ({ models: [
+  const service = createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [
     { id: 'reported', name: 'Reported', efforts: ['low'], resolvedModel: 'fixture-secret' },
     { id: 'disabled', name: 'Disabled', efforts: [] },
     { id: 'unknown', name: 'Unknown' },
@@ -133,39 +133,42 @@ test('edits Cell step and stall timeouts with pf CAS and confirms the normalized
   assert.deepEqual(await service.write(step, verify), { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m0s' });
   await assert.rejects(service.write(step, verify), /已变化/);
   const stall = { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: '-1m', expected: null };
-  assert.equal((await service.write(stall, verify)).value, '-1m0s');
+  assert.deepEqual(await service.write(stall, verify), { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: '-1m0s' });
   const read = await service.read(verify);
   assert.equal(read.cells?.[0]?.stepTimeout, '45m0s');
   assert.equal(read.cells?.[0]?.stallWindow, '-1m0s');
-  assert.equal((await service.write({ ...step, value: null, expected: '45m' }, verify)).value, null);
+  assert.deepEqual(await service.write({ ...step, value: null, expected: '45m' }, verify),
+    { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: null });
   assert.deepEqual((await trace()).filter(argv => argv.includes('--expect-hash')).map(argv => argv.slice(4, 7).join(' ')),
     ['set step_timeout 45m', 'set stall_window -1m', 'unset step_timeout --expect-hash']);
   await assert.rejects(service.write({ ...stall, value: '5m', expected: '-1m' }, () => { throw new Error('revoked'); }), /revoked/);
 });
 
-test('finds the capability tiers and lane steps that name a Pi model, by provider or bare id, with or without an effort', async context => {
+test('finds the capability tiers and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
   const { cwd, service, trace } = await setup(context);
   // The fixture's tier strong and docs-check's review chain for project docs both run pi:fixture/swift:high.
-  assert.deepEqual(await service.modelReferences('fixture', 'swift'), ['能力档 strong', 'Workflow docs-check · 步骤 review']);
-  assert.deepEqual(await service.modelReferences('gateway-fixture', 'swift'), []);
-  assert.deepEqual(await service.modelReferences('fixture', 'swift:high'), []);
+  assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
+    ['swift', ['能力档 strong', 'Workflow docs-check · 步骤 review']], ['swift:high', []], ['other', []]]));
+  // One read answers for every model asked.
+  assert.deepEqual((await trace()).map(argv => argv.slice(1, 3).join(' ')).sort(), ['config list', 'workflows --cwd']);
+  assert.deepEqual(await service.modelReferences('gateway-fixture', ['swift']), new Map([['swift', []]]));
   await writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: { quick: ['claude:swift', 'pi: swift : low'], spare: ['pi:fixture/other'] } }));
-  assert.deepEqual(await service.modelReferences('polyforge-gateway', 'swift'), ['能力档 quick']);
-  assert.deepEqual((await trace()).map(argv => argv.slice(1, 3).join(' ')).slice(0, 2).sort(), ['config list', 'workflows --cwd']);
-  const unconfigured = createSettingsService({ bin: '', cwd, probePi: false });
-  assert.equal(await unconfigured.modelReferences('fixture', 'swift'), undefined);
+  assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['能力档 quick']]]));
+  const unconfigured = createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined });
+  assert.equal(await unconfigured.modelReferences('fixture', ['swift']), undefined);
 });
 
 test('refuses a Cell timeout that keeps the same duration with its own message', async context => {
   const { service } = await setup(context);
   const step = { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m', expected: null };
-  assert.equal((await service.write(step, verify)).value, '45m0s');
+  assert.deepEqual(await service.write(step, verify), { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m0s' });
   for (const same of ['2700s', '0h45m', '45m0s']) {
     await assert.rejects(service.write({ ...step, value: same, expected: '45m0s' }, verify),
       (error: { status?: number; message?: string }) => error.status === 400 && error.message === '时长未变化，无需保存。');
   }
   await assert.rejects(service.write({ ...step, value: null, expected: null }, verify), /无需保存/);
-  assert.equal((await service.write({ ...step, value: '1h30m', expected: '45m' }, verify)).value, '1h30m');
+  assert.deepEqual(await service.write({ ...step, value: '1h30m', expected: '45m' }, verify),
+    { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '1h30m' });
 });
 
 test('accepts real CLI validation failures and strips raw diagnostic text', async context => {
@@ -175,23 +178,56 @@ test('accepts real CLI validation failures and strips raw diagnostic text', asyn
   });
 });
 
-test('reads component versions without invoking upgrade or rollback', async context => {
+test('a host the Bundle does not run has no update check, and pf is not asked for one', async context => {
   const { service, trace } = await setup(context);
-  assert.deepEqual(await service.checkComponents(verify), { current: 'v0.2.27', latest: 'v0.2.27', previous: 'v0.2.26' });
-  const calls = await trace();
-  assert.deepEqual(calls.map(argv => argv.join(' ')).sort(), ['--json components check', '--json components status']);
+  await assert.rejects(service.checkComponents(verify), { status: 502, message: '无法读取主机版本或频道。' });
+  await assert.rejects(trace(), { code: 'ENOENT' });
+});
+
+test('a read pf could not answer names pf\'s cause and what 「复制详情」 copies, beside the page\'s own sentence', async context => {
+  const { cwd, service } = await setup(context);
+  const healthy = await service.read(verify);
+  assert.equal('failures' in healthy, false);
+  await writeFile(join(cwd, 'no-daemon'), '1');
+  const data = await service.read(verify);
+  assert.equal(data.issues.cells, '无法读取 AIHub 列表。');
+  assert.deepEqual(Object.keys(data.failures ?? {}), ['cells']);
+  assert.equal(data.failures?.cells?.reason, 'AIHub 列表：pf 以状态 1 退出：fixture-daemon-diagnostic。');
+  assert.match(data.failures?.cells?.detail ?? '', /^AIHub 列表\n步骤：读取 AIHub 列表\n命令：pf --json cell list\n目录：.+\n时限：10 秒\n原因：pf 以状态 1 退出：fixture-daemon-diagnostic\n信息：fixture-daemon-diagnostic\n退出码：1$/);
+  // Without a usable pf every pf read says so.
+  const unconfigured = await createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined }).read(verify);
+  assert.deepEqual(Object.fromEntries(Object.entries(unconfigured.failures ?? {}).map(([key, value]) => [key, value.reason])), {
+    cells: 'AIHub 列表：主机未找到 pf。', tiers: '能力档：主机未找到 pf。', workflows: '工作流：主机未找到 pf。', version: 'Polyforge 版本：主机未找到 pf。',
+  });
 });
 
 test('saves with pf CAS and projects the applied receipt, then rejects stale edits', async context => {
   const { service, trace } = await setup(context);
   const change = { kind: 'cell-limit', id: 'default', limit: 3, expected: 2 };
-  assert.equal((await service.write(change, verify)).cell?.limit, 3);
+  const limited = await service.write(change, verify);
+  assert.ok(limited.kind === 'cell-limit');
+  assert.equal(limited.cell.limit, 3);
   await assert.rejects(service.write({ ...change, limit: 4 }, verify), /已变化/);
-  assert.equal((await service.write({ ...change, limit: 0, expected: 3 }, verify)).cell?.limit, 0);
+  const unlimited = await service.write({ ...change, limit: 0, expected: 3 }, verify);
+  assert.ok(unlimited.kind === 'cell-limit');
+  assert.equal(unlimited.cell.limit, 0);
   const tier = { kind: 'tier', id: 'strong', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:medium'] };
-  assert.deepEqual((await service.write(tier, verify)).tier?.candidates, ['claude:sonnet:medium']);
+  const tiered = await service.write(tier, verify);
+  assert.ok(tiered.kind === 'tier');
+  assert.deepEqual(tiered.tier.candidates, ['claude:sonnet:medium']);
   await assert.rejects(service.write(tier, verify), /已变化/);
   assert.equal((await trace()).filter(argv => argv.includes('--expect-hash')).length, 3);
+});
+
+test('a write waits for a daemon reload slower than a read\'s time limit and confirms it', async context => {
+  const { cwd, service } = await setup(context);
+  await writeFile(join(cwd, 'slow-reload'), '1');
+  const tier = await service.write({ kind: 'tier', id: 'strong', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:low'] }, verify);
+  assert.ok(tier.kind === 'tier');
+  const limit = await service.write({ kind: 'cell-limit', id: 'default', limit: 3, expected: 2 }, verify);
+  assert.ok(limit.kind === 'cell-limit' && limit.cell.limit === 3);
+  assert.deepEqual(await service.write({ kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m', expected: null }, verify),
+    { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m0s' });
 });
 
 test('distinguishes pending reload, unknown outcome, and expired auth', async context => {
@@ -204,7 +240,65 @@ test('distinguishes pending reload, unknown outcome, and expired auth', async co
   await rm(join(cwd, 'write-failed'));
   await writeFile(join(cwd, 'pending'), '1');
   await assert.rejects(service.write(tier, verify), /能力档已写入，但无法确认已生效/);
-  assert.deepEqual((await service.read(verify)).tiers?.[0]?.candidates, tier.candidates);
+  assert.deepEqual((await service.read(verify)).tiers?.find(row => row.id === 'strong')?.candidates, tier.candidates);
+});
+
+test('lists default and the Bundle lanes\' tier names, each a placeholder until the catalog holds a row, then the other tiers', async context => {
+  const { cwd, service } = await setup(context);
+  // The fixture's builtin lanes name cheap (develop) and mid (integrate); the workspace lane's lint is its own, not listed.
+  assert.deepEqual((await service.read(verify)).tiers, [
+    { id: 'default', name: 'default', candidates: [], builtin: true },
+    { id: 'cheap', name: 'cheap', candidates: [], builtin: true },
+    { id: 'mid', name: 'mid', candidates: [], builtin: true },
+    { id: 'strong', name: 'strong', candidates: ['pi:fixture/swift:high'] },
+  ]);
+  // A stored row of a built-in name takes the placeholder's place, in the built-in order.
+  await writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: { strong: ['claude:sonnet'], mid: ['pi:fixture/swift'] } }));
+  const read = await service.read(verify);
+  assert.deepEqual(read.tiers?.map(tier => [tier.id, tier.candidates, 'builtin' in tier]), [
+    ['default', [], true], ['cheap', [], true], ['mid', ['pi:fixture/swift'], true], ['strong', ['claude:sonnet'], false]]);
+  assert.equal(read.canWriteTiers, true);
+});
+
+test('creates a placeholder tier\'s row, unsets a tier\'s last model with pf CAS, and refuses an empty tier before pf runs', async context => {
+  const { cwd, service, trace } = await setup(context);
+  const state = () => readFile(join(cwd, 'fake-state.json'), 'utf8').then(text => JSON.parse(text).tiers);
+  const created = await service.write({ kind: 'tier', id: 'cheap', expected: null, candidates: ['pi:fixture/swift', 'claude:haiku'] }, verify);
+  assert.deepEqual(created, { kind: 'tier', tier: { id: 'cheap', name: 'cheap', candidates: ['pi:fixture/swift', 'claude:haiku'] } });
+  // The last model of a built-in name: pf unsets the row and the page shows the placeholder again.
+  const cleared = await service.write({ kind: 'tier', id: 'cheap', expected: ['pi:fixture/swift', 'claude:haiku'], candidates: [] }, verify);
+  assert.deepEqual(cleared, { kind: 'tier', tier: { id: 'cheap', name: 'cheap', candidates: [] } });
+  assert.deepEqual(await state(), { strong: ['pi:fixture/swift:high'] });
+  assert.deepEqual((await service.read(verify)).tiers?.find(tier => tier.id === 'cheap'), { id: 'cheap', name: 'cheap', candidates: [], builtin: true });
+  // A custom tier's last model: the tier is gone.
+  await service.write({ kind: 'tier', id: 'strong', expected: ['pi:fixture/swift:high'], candidates: [] }, verify);
+  assert.deepEqual(await state(), {});
+  assert.deepEqual((await service.read(verify)).tiers?.map(tier => tier.id), ['default', 'cheap', 'mid']);
+  assert.deepEqual((await trace()).filter(argv => argv.includes('--expect-hash')).map(argv => argv.slice(1, 4).join(' ')),
+    ['config set step_tiers.cheap', 'config unset step_tiers.cheap', 'config unset step_tiers.strong']);
+  // An empty list with no row to remove is refused, and so is an expected empty row (pf stores none); pf is not asked.
+  const before = (await trace()).length;
+  await assert.rejects(service.write({ kind: 'tier', id: 'fresh', expected: null, candidates: [] }, verify),
+    (error: { status?: number; message?: string }) => error.status === 400 && error.message === '能力档至少需要一个模型。');
+  await assert.rejects(service.write({ kind: 'tier', id: 'fresh', expected: [], candidates: ['claude:haiku'] }, verify),
+    (error: { status?: number }) => error.status === 400);
+  assert.equal((await trace()).length, before);
+  // A stale unset is refused before pf writes.
+  await service.write({ kind: 'tier', id: 'mid', expected: null, candidates: ['claude:haiku'] }, verify);
+  await assert.rejects(service.write({ kind: 'tier', id: 'mid', expected: ['claude:sonnet'], candidates: [] }, verify), /已变化/);
+  assert.deepEqual(await state(), { mid: ['claude:haiku'] });
+});
+
+// pf's ParseCandidate (internal/common/harness) takes the last `:` segment as the effort only when it is an effort word, so a
+// model ID may hold colons itself (Q8 #8): the tier write takes every candidate pf takes.
+test('writes a tier whose model IDs hold colons, as pf reads them, and still refuses one with whitespace', async context => {
+  const { cwd, service } = await setup(context);
+  const candidates = ['pi:ollama/qwen3:32b', 'pi:ollama/qwen3:32b:q4_K_M', 'pi:ollama/qwen3:32b:high'];
+  assert.deepEqual(await service.write({ kind: 'tier', id: 'cheap', expected: null, candidates }, verify),
+    { kind: 'tier', tier: { id: 'cheap', name: 'cheap', candidates } });
+  assert.deepEqual(JSON.parse(await readFile(join(cwd, 'fake-state.json'), 'utf8')).tiers.cheap, candidates);
+  await assert.rejects(service.write({ kind: 'tier', id: 'mid', expected: null, candidates: ['pi:qwen3 32b'] }, verify),
+    (error: { status?: number }) => error.status === 400);
 });
 
 test('adds a Cell via stdin and only returns the registered Cell projection', async context => {
@@ -357,7 +451,7 @@ test('a Cell add, token rotation or removal, refused or not, tells the workspace
   const { cwd } = await setup(context);
   const bin = join(cwd, 'fake-pf');
   let changed = 0;
-  const service = createSettingsService({ bin, cwd, piBin: bin, onCellsChanged: () => { changed++; } });
+  const service = createSettingsService({ bin, cwd, selectPi: () => bin, onCellsChanged: () => { changed++; } });
   await service.write(rotate, verify);
   assert.equal(changed, 1);
   await assert.rejects(service.write({ ...rotate, apiKey: 'fixture-other-user' }, verify), { status: 409 });
@@ -373,7 +467,7 @@ test('reports the station start precondition as issues.station', async context =
   const { cwd } = await setup(context);
   const bin = join(cwd, 'fake-pf');
   const stationIssue = '需要更新 Mac 应用/主机镜像：fixture';
-  const service = createSettingsService({ bin, cwd, piBin: bin, stationIssue });
+  const service = createSettingsService({ bin, cwd, selectPi: () => bin, stationIssue });
   assert.equal((await service.read(verify)).issues.station, stationIssue);
 });
 
@@ -383,21 +477,74 @@ test('names a managed connection\'s Pi models by the connection, never by its in
   const managed = 'polyforge-303e0d39-c89f-47b2-82b9-303985308626';
   await writeFile(join(cwd, 'managed-model'), managed);
   const project = async (names?: Map<string, string>) => {
-    const data = await createSettingsService({ bin, cwd, piBin: bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
+    const data = await createSettingsService({ bin, cwd, selectPi: () => bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
     return {
       catalog: data.harnessCatalogs?.pi?.map(({ provider, providerName, id }) => ({ provider, providerName, id })),
       option: data.harnessDefaults?.[0]?.modelOptions.find(option => option.value === `${managed} / team-chat`)?.label,
-      connection: data.connections?.find(row => row.id === `pi:${managed}`)?.name,
     };
   };
   assert.deepEqual(await project(new Map([[managed, '团队网关']])), {
     catalog: [{ provider: 'fixture', providerName: undefined, id: 'swift' }, { provider: 'gateway-fixture', providerName: undefined, id: 'swift' },
       { provider: 'gateway-fixture', providerName: undefined, id: 'looks-like-reasoning' }, { provider: managed, providerName: '团队网关', id: 'team-chat' }],
-    option: 'Team Chat · 团队网关', connection: '团队网关',
+    option: 'Team Chat · 团队网关',
   });
   // Without the connection's name the key still stays out of sight; Pi's own providers keep their IDs.
   const unnamed = await project();
   assert.equal(unnamed.catalog?.at(-1)?.providerName, '第三方网关');
   assert.equal(unnamed.option, 'Team Chat · 第三方网关');
-  assert.equal((await project(new Map())).connection, '第三方网关');
+  assert.equal((await project(new Map())).option, 'Team Chat · 第三方网关');
+});
+
+test('the update check passes on stage 1\'s base-required refusal (blocked, requiredBase) with the way to a new image', async context => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-station-check-'));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  const id = '0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d';
+  const bin = join(state, 'components', 'releases', id, 'bin', 'pf');
+  await mkdir(join(bin, '..'), { recursive: true });
+  await writeFile(join(state, 'components', 'selection.json'), JSON.stringify({
+    current: { version: '0.3.0-dev.26', id }, previous: null, pending: null }));
+  // The bootstrap (stage 0, which hands `check` to stage 1's cli.mjs) prints <state>/check.json and logs its argv.
+  const bootstrap = join(root, 'bundle.mjs');
+  await writeFile(bootstrap, `import { appendFileSync, readFileSync } from 'node:fs';
+const state = process.env.PF_STATION_STATE;
+appendFileSync(state + '/argv.jsonl', JSON.stringify(process.argv.slice(2)) + '\\n');
+process.stdout.write(readFileSync(state + '/check.json'));
+`);
+  const answer = (value: unknown) => writeFile(join(state, 'check.json'), `${JSON.stringify(value)}\n`);
+  const check = (host: { stateHost?: string | null; workspaceHost?: string | null } = {}) =>
+    createSettingsService({ bin, cwd: root, selectPi: () => undefined, state, bootstrap, host }).checkComponents(() => {});
+  const base = { current: '0.3.0-dev.26', previous: null, kind: 'bundle' };
+
+  // An old launcher's answer, and stage 1's when the newest release fits this image: as before.
+  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true });
+  assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.27', upgradable: true });
+  assert.deepEqual(JSON.parse((await readFile(join(state, 'argv.jsonl'), 'utf8')).trim()), ['check']);
+  // Stage 1's answer always names blocked (null here), the release's base level and this image's.
+  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, baseLevel: 1 });
+  assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.27', upgradable: true });
+  // The newest release needs a newer base image (I4): not upgradable here; the Mac gets the new app, Linux the installer.
+  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
+    baseLevel: 1 });
+  assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
+    blockedMessage: '0.3.0-dev.40 需要更新的主机镜像，不能在应用内更新。请安装新版 Polyforge 应用（https://polyforge.silgrid.ai），' +
+      '或在 Mac 的「终端」运行：curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh' });
+  assert.deepEqual(await check({ stateHost: '/srv/pf/data/station', workspaceHost: '/srv/pf/work' }), { ...base, latest: '0.3.0-dev.40',
+    upgradable: false, blocked: 'base-required', requiredBase: 2,
+    blockedMessage: '0.3.0-dev.40 需要更新的主机镜像，不能在应用内更新。请从 https://polyforge.silgrid.ai 下载新的主机安装包，' +
+      '解压后在服务器上运行：./install-workstation.sh --upgrade --data-dir /srv/pf/data --key-stdin' });
+  // A later stage 1's other refusal: its code, in a general sentence.
+  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full' });
+  assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full',
+    blockedMessage: '0.3.0-dev.40 暂时不能在应用内更新（disk-full）。' });
+  // A refusal that says it may upgrade, a code that is none, or a base-required without a level is no answer.
+  for (const odd of [
+    { current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: true, blocked: 'base-required', requiredBase: 2 },
+    { current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'Disk Full' },
+    { current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 0 },
+    { current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required' },
+  ]) {
+    await answer(odd);
+    await assert.rejects(check(), { status: 502, message: '无法读取主机版本或频道。' }, JSON.stringify(odd));
+  }
 });

@@ -3,6 +3,13 @@
 export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
 /** GitHub's device-code page, which 设置 → 常规 → GitHub opens for a gh login (workstation/service/github.ts). */
 export const githubDeviceUrl = 'https://github.com/login/device';
+/** The distribution home page (install-mac.sh, the Linux installer, /verify/): the old channel's notice links it. */
+export const homePageUrl = 'https://polyforge.silgrid.ai/';
+/**
+ * Tailscale's login site, whose login, admin-console and HTTPS-enable pages 设置 → 常规 → 对外访问 opens: only `https:` on
+ * exactly this host (main/workstation-url.ts isTailscaleLoginPage).
+ */
+export const tailscaleLoginHost = 'login.tailscale.com';
 
 /**
  * How the Mac app draws its window: an inset title bar keeps the traffic lights over the page's top left, `width` px
@@ -40,7 +47,7 @@ export type ClientWorkstation = {
   local: boolean;
   name: string;
   origin: string;
-  /** The calling window shows this host. */
+  /** The calling page shows this host. */
   current: boolean;
   status: WorkstationStatus;
   install?: WorkstationInstall;
@@ -81,21 +88,36 @@ export type ClientWorkstations = {
   test(input: { origin: string; key?: string; id?: WorkstationId }): Promise<WorkstationResult>;
   /** Checks, signs in, saves, then opens; any failure saves nothing. */
   add(draft: WorkstationDraft): Promise<WorkstationResult<{ id: WorkstationId }>>;
-  /** Shows `id`, signing in with its saved key first; the calling window hides and stays open. */
+  /** Shows `id` in the app's window, signing in with its saved key first; the calling page is detached and kept. */
   open(id: WorkstationId): Promise<WorkstationResult>;
   /** Changes the name, address or key; a new address of the shown host reopens it; `options.open` opens it after saving. */
   update(id: WorkstationId, change: WorkstationChange, options?: { open?: boolean }): Promise<WorkstationResult>;
   /** Removes a remote host from this Mac: never 'local', never the one shown. */
   remove(id: WorkstationId): Promise<WorkstationResult>;
-  /** After a 401 on the page: signs the window's host in again with the saved key and reloads the page. */
-  signInAgain(): Promise<WorkstationResult>;
   /**
-   * Where 「新建 Docker 主机」 downloads the Linux installer: `url` on the Bundle channel of this Mac's own host image
-   * and `version`, that image's version (vX.Y.Z-dev.N), for the installer's --version. Null when this app has no own
-   * host or its image names neither; the page then hides 「新建 Docker 主机」.
+   * Removes the remote host the calling page shows (`id`, its own), from that page only: first the window shows this
+   * Mac's host (a stopped one starts, the launcher showing its progress), then the record, key and SSH target go and,
+   * after this answer, the calling page closes. Nothing on the server is touched. Any failure to show this Mac's host
+   * (no own host, busy, a failed start or load, another host or the launcher taking the window meanwhile) deletes
+   * nothing. Absent in a Mac app before dev.26: the page then offers no removal of the shown host.
    */
-  installerSource(): Promise<{ url: string; version: string } | null>;
+  removeCurrent?(id: WorkstationId): Promise<WorkstationResult>;
+  /**
+   * After a 401 on the page: signs the page's host in again with the saved key and reloads the page; `reload: false`
+   * keeps the page, which sends the request that met the 401 again (renderer/host-login.ts). An app before it reloads.
+   */
+  signInAgain(options?: { reload: false }): Promise<WorkstationResult>;
+  /**
+   * Where 「新建 Docker 主机」 downloads the Linux installer: the installer of this app's own release on its channel, from
+   * the channel's signed installer manifest (main/installer-source.ts). Null when this app has no own host or the
+   * channel has no installer for its release; the page then hides 「新建 Docker 主机」. A Mac app before dev.26 answers
+   * without `sha256` (its installer took --version and pulled from ghcr.io): the page treats that as null too.
+   */
+  installerSource(): Promise<InstallerSource | null>;
 };
+
+/** The installer bundle of an app's release: `version` is vX.Y.Z[-dev.N]; `sha256` and `size` are the bundle's. */
+export type InstallerSource = { url: string; version: string; sha256: string; size: number };
 
 // ---- Installing a remote host over SSH (Mac app) ----
 // The page sends structured values only; the main process builds every remote script from the pure functions in
@@ -133,6 +155,8 @@ export type SshFailure = {
   knownHostKey?: SshHostKey;
   /** Commands to run on the server as root, one per line. */
   fix?: string;
+  /** updateResources: what the failed command printed (its last lines), for 「详情」 to show and copy. */
+  detail?: string;
 };
 export type SshResult<T extends object = object> = ({ ok: true } & T) | SshFailure;
 
@@ -150,7 +174,7 @@ export type SshIdentity = {
 /** Precheck items in display order; 'root' comes first and a non-root login blocks everything after it. */
 export type HostCheckId =
   | 'root' | 'os' | 'bash' | 'tools' | 'docker' | 'docker-service' | 'engine' | 'compose'
-  | 'port' | 'disk' | 'dirs' | 'download' | 'registry' | 'selinux' | 'cgroup';
+  | 'port' | 'disk' | 'dirs' | 'user' | 'download' | 'selinux' | 'cgroup';
 export type HostCheck = {
   id: HostCheckId;
   /** 'fail' blocks the install; 'warn' does not. */
@@ -200,6 +224,11 @@ export type ExistingHost = {
   dataDir: string;
   /** Unknown for a pre-dev.19 install kept in Docker volumes. */
   workspaceDir?: string;
+  /**
+   * 'volumes' (and an absent workspaceDir): transition code of the volume to directory migration (install-workstation.sh's
+   * migration block); delete with that block, after the first formal v0.3.0 tag is released and every owner machine
+   * has migrated.
+   */
   storage: 'directories' | 'volumes';
   state: 'running' | 'stopped' | 'restarting';
   health?: 'healthy' | 'unhealthy' | 'starting';
@@ -222,8 +251,12 @@ export type PrecheckResult = {
   dockerInstall?: DockerInstallOffer;
 };
 
-/** WorkstationInstall plus optional resource limits; absent = the installer's default (70 % of the server). */
-export type InstallPlan = WorkstationInstall & { cpus?: number; memoryMiB?: number };
+/**
+ * WorkstationInstall plus optional resource limits (absent = the installer's default, 70 % of the server) and
+ * `aihub: true`, the installer's --aihub: start the built-in AIHub once the host is up (absent = leave it as it is). A
+ * Mac app before it ignores `aihub` and installs without it; the main process adds the Mac account as --aihub-owner.
+ */
+export type InstallPlan = WorkstationInstall & { cpus?: number; memoryMiB?: number; aihub?: true };
 /** 'keep' reads the key from that container on the server (upgrade, keeps browser logins). */
 export type InstallKey = { kind: 'new'; key: string } | { kind: 'keep'; container: string };
 
@@ -272,26 +305,61 @@ export type RemoteInstall = {
   install(session: string, input: { name: string; plan: InstallPlan; key: InstallKey }): Promise<SshResult<{ run: string }>>;
   /** Ctrl-C to the run's process group; resolves when the run has ended. */
   cancel(run: string): Promise<void>;
-  /** docker update on the station container; takes effect at once. */
+  /**
+   * docker update on the station container (`container` from hosts()): CPUs and memory together, at once, without
+   * recreating it. A memory limit below what the host uses now makes the kernel kill its processes, and Docker then
+   * restarts the container. 'disconnected': the connection dropped, so whether it ran is unknown.
+   */
   updateResources(session: string, input: { container: string; cpus: number; memoryMiB: number }): Promise<SshResult>;
   /** Calls `listener` with every run's events; returns the unsubscribe function. */
   onEvent(listener: (event: RemoteInstallEvent) => void): () => void;
-  /** Ends the session (also when the window goes away). */
+  /** Ends the session (also when the page goes away). */
   close(session: string): Promise<void>;
 };
 
+/**
+ * window.polyforgeClient on each host page's main frame, as this app's preload provides it. A page reads it as
+ * Partial<ClientAppBridge> and checks each member it uses: an older Mac app lacks some, a browser has none.
+ */
 export type ClientAppBridge = {
   /** Present in a Mac app with an inset title bar. */
   windowChrome?: WindowChrome;
   /**
    * Sets the app's theme (Electron nativeTheme.themeSource) and the window background to match the page's theme.
-   * Throws a TypeError for any other value. Present in every client app of this version; older apps have none.
+   * Throws a TypeError for any other value.
    */
-  setThemeSource?(theme: 'system' | 'light' | 'dark'): void;
-  /** Switching between and adding hosts; present on each host page's main frame in a new Mac app, absent elsewhere. */
-  workstations?: ClientWorkstations;
-  /** Installing a remote host over SSH; the page checks `typeof remoteInstall?.connect === 'function'`. */
-  remoteInstall?: RemoteInstall;
+  setThemeSource(theme: 'system' | 'light' | 'dark'): void;
+  /** Switching between and adding hosts. */
+  workstations: ClientWorkstations;
+  /** Installing a remote host over SSH. */
+  remoteInstall: RemoteInstall;
+  /**
+   * The app menu's 「检查主机更新…」 for a remote host: calls `listener` each time it is chosen while this page is the
+   * one shown, and the page then runs its own update of its host (its version popover). Subscribing tells the app the
+   * page can, which enables the item for this host; the returned function unsubscribes. The local host's page updates
+   * through polyforgeLocalWorkstation instead.
+   */
+  onHostUpdateRequest(listener: () => void): () => void;
+  // ---- Android app (plan-android §2.3); a Mac app and a browser have none of these ----
+  /** 'android' in the Android app: the page marks <html data-shell="android"> and hides what phones do not offer. */
+  platform?: 'android';
+  /** The Android app's version (versionName). */
+  version?: string;
+  /**
+   * The system back gesture or button: the app calls `listener` first (and waits at most 300 ms). `true`: the page
+   * closed something (a dialog, a menu, a panel, the drawer, a detail) or went back in its own history; `false`: the page
+   * has nothing to close, so the app goes on (back to its host list, else to the background). Returns the unsubscribe
+   * function; one listener at a time, a later one replaces it.
+   */
+  onBack?(listener: () => boolean): () => void;
+  /**
+   * A request of the page met a lost login (401): the app logs the device in again with its credential
+   * (POST /api/devices/login, one at a time per device), puts the new cookie in the WebView's cookie store and resolves
+   * true once it is there, without reloading; the page then sends the request again (renderer/host-login.ts). False
+   * when it could not (device removed or host key rotated, offline, rate-limited): the app tells the user itself. An app
+   * without it gets the page's host key prompt.
+   */
+  reauth?(): Promise<boolean>;
 };
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */
@@ -305,13 +373,23 @@ export const CLIENT_WORKSTATIONS = {
   open: 'client-workstations:open',
   update: 'client-workstations:update',
   remove: 'client-workstations:remove',
+  removeCurrent: 'client-workstations:remove-current',
   signInAgain: 'client-workstations:sign-in-again',
   installerSource: 'client-workstations:installer-source',
 } as const;
 
 /**
+ * 「检查主机更新…」 for a remote host, for the host preload and the main process only. `ready` (page → main, a boolean):
+ * the page has a listener now, or none any more; `request` (main → page): the menu item was chosen.
+ */
+export const CLIENT_HOST_UPDATE = {
+  ready: 'client-host-update:ready',
+  request: 'client-host-update:request',
+} as const;
+
+/**
  * The SSH install channels, for the host preload and the main process only. `identity` and `targets` answer any
- * host window; the rest only the shown one, and a session or run only the window that started it.
+ * host page; the rest only the shown one, and a session or run only the page that started it.
  */
 export const CLIENT_REMOTE_INSTALL = {
   identity: 'client-remote-install:identity',
@@ -325,7 +403,7 @@ export const CLIENT_REMOTE_INSTALL = {
   install: 'client-remote-install:install',
   cancel: 'client-remote-install:cancel',
   updateResources: 'client-remote-install:update-resources',
-  /** Main → page: RemoteInstallEvent, to the window that started the run only. */
+  /** Main → page: RemoteInstallEvent, to the page that started the run only. */
   event: 'client-remote-install:event',
   close: 'client-remote-install:close',
 } as const satisfies Record<Exclude<keyof RemoteInstall, 'onEvent'> | 'event', string>;

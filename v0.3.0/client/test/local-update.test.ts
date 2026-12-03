@@ -7,15 +7,11 @@ import {
 } from '../src/main/local-update.ts';
 import type { LocalUpdateResult } from '../src/shared/local-workstation-bridge.ts';
 
-test('a Bundle update keeps the window and reloads it; only an image switch opens a new window', () => {
-  assert.deepEqual(finishUpdate({ status: 'switched', kind: 'bundle', message: '本机已更新到 v0.4.0。' }),
+test('a Bundle update keeps the window and reloads it', () => {
+  assert.deepEqual(finishUpdate({ status: 'switched', message: '本机已更新到 v0.4.0。' }),
     { action: 'reload', result: { status: 'switched', message: '本机已更新到 v0.4.0。' } });
-  assert.deepEqual(finishUpdate({ status: 'rolled-back', kind: 'bundle', message: '已恢复更新前的版本。' }),
+  assert.deepEqual(finishUpdate({ status: 'rolled-back', message: '已恢复更新前的版本。' }),
     { action: 'reload', result: { status: 'rolled-back', message: '已恢复更新前的版本。' } });
-  assert.deepEqual(finishUpdate({ status: 'switched', kind: 'image', message: '本机已更新到 0.4.0。' }),
-    { action: 'reopen', result: { status: 'switched', message: '本机已更新到 0.4.0。' } });
-  assert.deepEqual(finishUpdate({ status: 'rolled-back', kind: 'image', message: '已恢复原镜像与卷。' }),
-    { action: 'reopen', result: { status: 'rolled-back', message: '已恢复原镜像与卷。' } });
 });
 
 test('an update that changed nothing is shown on the current page; an unconfirmed one goes to the launcher', () => {

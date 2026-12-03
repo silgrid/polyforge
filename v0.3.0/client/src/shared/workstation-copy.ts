@@ -6,6 +6,10 @@ import type {
 import type { LocalExportPhase } from './local-workstation-bridge.ts';
 
 export const TERM = { host: '主机', local: '本机', remote: '远程主机' } as const;
+/** A label after Chinese text: a space before one that starts with a Latin letter. */
+const spaced = (label: string) => /^[A-Za-z]/.test(label) ? ` ${label}` : label;
+/** Where installers and host images download from (main/channel.ts CHANNEL.origin). */
+const DOWNLOAD_HOST = 'dl.polyforge.silgrid.ai';
 
 /** Memory for people: '22.4 GiB' from 1 GiB up (one decimal, '.0' dropped), else '512 MiB'. */
 export function memoryText(mib: number): string {
@@ -32,19 +36,27 @@ export const WORKSTATION_COPY = {
     namePlaceholder: '办公室 Linux',
     address: `${TERM.host}地址`,
     scheme: '连接协议',
+    protocol: '协议',
     port: '对外端口',
-    addressHintInstall: `${TERM.host}地址的端口与安装命令一致。`,
+    addressHintInstall: '填域名或 IP，不带端口；端口在右边「对外端口」里填。',
     addressHintConnect: `填写${TERM.host}实际对外提供的地址和端口。`,
+    /** A protocol or port typed into a new Docker host's address, moved to its own field. */
+    moved: (scheme?: string, port?: string) =>
+      `${[scheme && `已把协议设为 ${scheme.toUpperCase()}`, port && `${scheme ? '' : '已把'}端口 ${port} 移到「对外端口」`].filter(Boolean).join('，')}。`,
+    access: '访问地址',
     httpHint: 'HTTP 会明文传输密钥，只适合内网或 VPN。',
     key: '密钥',
-    keyHintInstall: `密钥只在本次添加时显示，已填进安装命令。忘记后请在${TERM.host}上更新密钥，再重新连接。`,
-    keyHintConnect: `请输入该${TERM.host}当前的密钥。忘记后需要在${TERM.host}上更新。`,
+    keyHintInstall: '密钥只在本次添加时显示，已填进安装命令。',
+    keyHintConnect: `忘记后需要在${TERM.host}上更新。`,
+    showKey: '显示密钥',
+    hideKey: '隐藏密钥',
     install: '在远程机器上安装',
     installIntro: '在 Linux amd64 机器上运行，需要 Docker 与 Compose v2。',
-    dataDir: '数据目录',
-    dataDirHint: '保存 Harness、会话和运行数据。重装时沿用同一目录即可保留数据。',
-    workspaceDir: '工作空间目录',
-    workspaceDirHint: `挂到${TERM.host}的 /workspace，每个工作空间是其中的一级子目录。不存在时由安装器创建；已有的非空目录须属 UID 1000。`,
+    // The owner's words: these two labels name the server's directories (宿主机), the one exception to TERM.
+    dataDir: '数据目录（宿主机目录）',
+    dataDirHint: '重装时沿用同一目录即可保留数据。',
+    workspaceDir: '工作空间目录（宿主机目录）',
+    workspaceDirHint: '整个挂到主机的 /workspace，主机以运行安装器的登录用户运行；目录不存在时由安装器新建。',
     command: '安装命令',
     commandPending: '填好以上各项后显示安装命令。',
     copy: '复制安装命令',
@@ -60,6 +72,7 @@ export const WORKSTATION_COPY = {
     address: '请输入完整的 HTTP 或 HTTPS 地址。',
     root: `${TERM.host}地址须为根地址，不含路径、参数或凭据。`,
     installHost: `新建${TERM.host}的地址须为域名或 IPv4 地址。`,
+    installHostMissing: `请输入${TERM.host}的域名或 IP 地址。`,
     duplicate: '已添加这个连接地址。',
     isLocal: `这是${TERM.local}的地址。`,
     name: `请输入一个${TERM.remote}名称（不超过 60 字，不含控制字符）。`,
@@ -88,6 +101,10 @@ export const WORKSTATION_COPY = {
     switching: `正在切换${TERM.host}，请稍候。`,
     busy: `${TERM.local}正在启动或更新，请稍候。`,
     removeCurrent: `请先切换到其他${TERM.host}，再移除它。`,
+    /** Removing the shown host (removeCurrent): the switch to this Mac's host failed, so nothing was deleted. */
+    removeNoSwitch: (name: string, reason: string) => `没能切换到${TERM.local}，「${name}」没有移除：${reason}`,
+    switchFailed: `无法打开${TERM.local}。`,
+    switchInterrupted: `已改为打开其他${TERM.host}。`,
   },
   expired: `${TERM.host}登录已过期。`,
   expiredAction: '重新登录',
@@ -103,10 +120,17 @@ export const WORKSTATION_COPY = {
     removeTitle: (name: string) => `移除「${name}」？`,
     removeBody: `只从这台 Mac 移除它的地址和密钥，不会停止或删除${TERM.remote}上的数据。`,
     removed: (name: string) => `已移除 ${name}。`,
+    /** The shown remote host's own card (removeCurrent). */
+    removeCurrentBody: [
+      `只删除这台 Mac 上保存的连接记录（地址和密钥），不会停止或删除服务器上的${TERM.host}容器和数据。`,
+      `窗口会先切换到${TERM.local}，再删除这条记录。以后可以用地址和密钥重新添加。`,
+    ],
+    removingCurrent: `正在切换到${TERM.local}…`,
     installParams: '安装参数',
     reinstall: '复制重装命令',
     reinstallHint: '运行重装命令时会提示输入密钥。',
     reinstallCopied: '已复制重装命令。',
+    /** A Mac app before the bridge (dev.22–24). Compatibility code: delete when v0.3.0 is formally released. */
     oldApp: `更新 Polyforge Mac 应用后可添加和切换${TERM.remote}。`,
     address: `${TERM.host}地址`,
     /** The address and key, saved together in place. */
@@ -128,6 +152,31 @@ export const WORKSTATION_COPY = {
     reveal: '在访达中显示',
     revealFailed: '无法在访达中显示备份文件，它可能已被移动或删除。',
   },
+  /** 本机's host key on its own page (Settings → 主机, SettingsWorkstations.tsx LocalHostKey). */
+  hostKey: {
+    title: `${TERM.host}密钥`,
+    note: `在浏览器或 Android 应用里登录这台 Mac 的${TERM.host}时使用。这里不能更换${TERM.host}密钥。`,
+    show: `显示${TERM.host}密钥`,
+    copy: `复制${TERM.host}密钥`,
+    askShow: `显示${TERM.local}的${TERM.host}密钥？`,
+    askCopy: `复制${TERM.local}的${TERM.host}密钥？`,
+    body: [
+      `${TERM.host}密钥就是这台 Mac 上${TERM.host}的登录密码。任何拿到它的人都能登录这台 Mac 的${TERM.host}页面，包括通过 Tailscale 或「对外访问」从别的设备登录，查看和操作其中的会话、终端与文件。`,
+      '只在你自己的浏览器或 Android 应用里使用，不要发给别人，也不要贴到聊天或文档里。',
+    ],
+    showHint: (seconds: number) => `密钥会在 ${seconds} 秒后或离开此页面时自动隐藏。`,
+    copyHint: (seconds: number) => `复制 ${seconds} 秒后，如果剪贴板里还是这个密钥，会自动清除。`,
+    confirmShow: '显示',
+    confirmCopy: '复制',
+    field: `${TERM.host}密钥`,
+    unmask: '显示',
+    mask: '隐藏',
+    copyShort: '复制',
+    close: '收起',
+    copied: (seconds: number) => `已复制，${seconds} 秒后清除剪贴板`,
+    autoHide: (seconds: number) => `${seconds} 秒后自动隐藏。`,
+    missing: '密钥文件缺失，重启本机后再试',
+  },
   launcher: {
     heading: `连接${TERM.host}`,
     saved: `已保存的${TERM.host}`,
@@ -136,6 +185,20 @@ export const WORKSTATION_COPY = {
     submit: '保存并连接',
     invalidList: (file: string) => `已保存的${TERM.host}列表无法读取，已另存为 ${file}。`,
   },
+  /**
+   * This Mac's host runs its previous host image (workstation/kiri/start.mjs `image`): the app's new image did not
+   * become healthy and was rolled back ('reverted'), or it failed on an earlier start and is held back ('held').
+   */
+  localImage: {
+    reverted: {
+      message: '新版本无法启动，已回到上一版本',
+      detail: `这个应用自带的${TERM.host}镜像没有正常启动，${TERM.local}已经换回之前的镜像运行，数据未受影响。请把这个情况反馈给我们。`,
+    },
+    held: {
+      message: '新版本无法启动，已回到上一版本',
+      detail: `这个应用自带的${TERM.host}镜像上次没能启动，${TERM.local}继续用之前的镜像运行。安装更新的 Polyforge 后会再试。请把这个情况反馈给我们。`,
+    },
+  },
   /** The add dialog's SSH login (新建 Docker 主机). A `fix` is commands to run on the server as root, one per line. */
   ssh: {
     section: 'SSH 登录',
@@ -143,7 +206,7 @@ export const WORKSTATION_COPY = {
     hostHint: `默认取${TERM.host}地址里的域名或 IP，可改。`,
     port: 'SSH 端口',
     user: '用户',
-    userHint: `${rootOnly}安装 Docker、写入系统配置都需要 root。`,
+    userHint: rootOnly,
     auth: '登录方式',
     authKey: '应用公钥',
     authPassword: '密码（只用这一次，不保存）',
@@ -152,7 +215,7 @@ export const WORKSTATION_COPY = {
     fingerprint: '指纹',
     copyKey: '复制公钥',
     copyAppend: '复制追加命令',
-    appendHint: '在服务器上以 root 运行这条命令（普通账号可先 sudo -i），把应用公钥加进 /root/.ssh/authorized_keys。',
+    appendHint: '在服务器上以 root 运行这条命令（普通账号可先 sudo -i）。',
     keyCopied: '已复制公钥。',
     appendCopied: '已复制追加命令。',
     regenerated: '应用公钥已重新生成，需要重新加到服务器。',
@@ -170,6 +233,8 @@ export const WORKSTATION_COPY = {
     verified: '我已在服务器上核对',
     trustNew: '我已核对，信任新指纹',
     manualInstall: '手动安装（复制命令）',
+    /** A report script past reportWait (remote-install.ts): the login worked, the server's Docker did not answer. */
+    commandTimeout: '服务器上的命令超过 60 秒没有返回，可能是 Docker 服务卡住了。请在服务器上检查 Docker 后重试。',
     fail: {
       invalid: '请检查填写的内容。',
       busy: '上一个操作还在进行，请稍候。',
@@ -262,18 +327,18 @@ export const WORKSTATION_COPY = {
       pass: '数据目录和工作空间目录可用',
       data: (dir: string) => `数据目录 ${dir} 须属 root 且权限为 0700。`,
       dataFix: (quoted: string) => `chmod 700 ${quoted}`,
-      station: (dir: string) => `${dir} 须属 UID 1000 且权限为 0700，或是属于 root 的空目录。`,
-      stationFix: (quoted: string) => `chown 1000:1000 ${quoted} && chmod 700 ${quoted}`,
-      workspace: (dir: string) => `工作空间目录 ${dir} 非空时须属 UID 1000（容器用户 node）。`,
-      workspaceFix: (quoted: string) => `chown 1000:1000 ${quoted}`,
+      station: (dir: string) => `${dir} 须是目录，不能是文件或符号链接。`,
+      workspace: (dir: string) => `工作空间目录 ${dir} 已存在，但不是目录。`,
       parent: (dir: string) => `无法创建 ${dir}：上级目录不可写。`,
     },
-    download: {
-      fail: (host: string) => `服务器下载不到安装包（${host}）。请检查服务器的代理和防火墙；需要代理时设置 https_proxy、http_proxy 后重新检查。`,
+    /** The host runs as the user who runs the installer (install-workstation.sh): the SSH login; `uid` is its. */
+    user: {
+      login: (uid: string) => `容器用户：${uid === '0' ? 'root' : `UID ${uid}`}（与 SSH 登录用户一致）`,
+      handOver: '；现有主机数据将改属这个用户',
     },
-    registry: {
-      fail: `服务器访问不到 ghcr.io，拉不了${TERM.host}镜像。可给 Docker 配代理（/etc/systemd/system/docker.service.d/http-proxy.conf），或先在服务器上 docker pull。`,
-      httpsFail: '服务器访问不到 Docker Hub，拉不了 HTTPS 前置镜像（Caddy）。',
+    download: {
+      /** The installer and both images come from the same channel host: one check for all three. */
+      fail: (host: string) => `服务器访问不到下载站 ${host}，下载不了安装包和${TERM.host}镜像。请检查服务器的代理和防火墙；需要代理时设置 https_proxy 后重新检查。`,
     },
     selinux: {
       warn: 'Docker 启用了 SELinux，数据目录挂载可能被拒绝。',
@@ -288,13 +353,15 @@ export const WORKSTATION_COPY = {
     state: { running: '运行中', stopped: '已停止', restarting: '正在重启' } satisfies Record<ExistingHost['state'], string>,
     health: { healthy: '健康', unhealthy: '不健康', starting: '正在启动' } satisfies Record<NonNullable<ExistingHost['health']>, string>,
     saved: '已添加',
+    /**
+     * volumes and migrate: transition code of the volume to directory migration (install-workstation.sh's migration
+     * block); delete with that block, after the first formal v0.3.0 tag is released and every owner machine has migrated.
+     */
     volumes: '旧布局（Docker 卷）',
     connect: '直接连接',
     start: '启动并连接',
     upgrade: (version: string) => `升级到 ${version}（保留数据和密钥）`,
-    reinstall: '保留数据重装（换新密钥）',
     migrate: '升级并迁移（保留数据和密钥）',
-    reinstallConfirm: '重装会重建容器：正在运行的会话会中断，所有浏览器需要重新登录。',
     newer: (host: string, app: string) => `这台${TERM.host}比本应用自带的安装包新（${host} > ${app}），请先更新 Mac 应用再重装。`,
     unknownVersion: `无法识别这台${TERM.host}的版本。`,
   },
@@ -302,15 +369,15 @@ export const WORKSTATION_COPY = {
   docker: {
     title: '自动安装 Docker',
     action: '自动安装 Docker',
-    intro: '用 Docker 官方安装脚本（get.docker.com）安装 Docker Engine 和 Compose 插件，并启用服务。只在服务器上没有 Docker 时执行。',
+    intro: '用 Docker 官方安装脚本（get.docker.com）安装 Docker Engine 和 Compose 插件，并启用服务。',
     dataRoot: 'Docker 数据目录（data-root）',
-    dataRootHint: '镜像和容器存放的位置，默认 /var/lib/docker。',
-    log: (maxSize: string, maxFile: number) => `容器日志用 json-file，单个文件最大 ${maxSize}，最多保留 ${maxFile} 个。不配置镜像加速。`,
+    dataRootHint: '镜像和容器存放的位置。',
+    /** daemon.json (shown below it) has the log limits; what it leaves out. */
+    noMirror: '不配置镜像加速。',
     commands: '将在服务器上以 root 运行的命令',
     config: (path: string) => `将写入 ${path}`,
     confirm: '确认并安装',
     cancel: '取消',
-    running: '正在安装 Docker…',
     done: 'Docker 已安装，正在重新检查…',
     cancelConfirm: '中断 Docker 安装可能让软件包停在半安装状态，之后可以再次自动安装或手动处理。确定取消？',
     unsupported: (system: string) => `${system} 不在 Docker 官方安装脚本的支持范围内，请手动安装。`,
@@ -342,21 +409,57 @@ export const WORKSTATION_COPY = {
     macUnreachableFix: (port: number) => `ufw allow ${port}/tcp\nfirewall-cmd --add-port=${port}/tcp --permanent && firewall-cmd --reload`,
     noResponse: `${TERM.host}没有响应。可在服务器上查看容器日志后重试。`,
     noResponseFix: (container: string) => `docker logs --tail 100 ${container}`,
+    /** The app's own installer source (its seed's channel and version) could not be read for this install. */
+    noSource: '读不到本应用自带的安装包信息，请重试；仍失败时重新安装 Mac 应用。',
+    /** Exit 10 (install-workstation.sh --upgrade): the new image did not become healthy and the host runs the previous one. */
+    rolledBack: `新的${TERM.host}镜像没能启动，${TERM.host}已回到上一镜像继续运行，数据未受影响。可以直接连接这台${TERM.host}；请把这个情况反馈给我们。`,
+    /** install-workstation.sh's progress lines (installerProgress); `label` is imageLabel's. */
+    progress: {
+      check: (label: string) => `正在核对安装器旁的${spaced(label)}…`,
+      download: (label: string, mb: string) => `正在下载${spaced(label)}（${mb} MB）…`,
+      load: (label: string) => `正在把${spaced(label)}载入 Docker…`,
+      migrate: '正在迁移旧数据卷…',
+      start: `正在启动${TERM.host}，等待健康检查…`,
+      rollback: '新镜像没有通过健康检查，正在回到上一镜像…',
+      aihub: '正在启动内置 AIHub…',
+    },
+    imageLabel: { 'host image': `${TERM.host}镜像`, 'HTTPS front image (Caddy)': 'HTTPS 前置镜像（Caddy）' } as Record<string, string>,
     /** install-workstation.sh's 'install-workstation: …' sentences, first match wins; each `match` must stay in the script. */
     errors: [
-      { match: 'workstation image pull failed', message: `拉取${TERM.host}镜像失败，请检查服务器能否访问 ghcr.io。` },
-      { match: 'HTTPS front image pull failed', message: '拉取 HTTPS 前置镜像（Caddy）失败，请检查服务器能否访问 Docker Hub。' },
-      { match: 'workstation startup failed (or timed out)', message: `${TERM.host}启动失败或超时（180 秒），两个目录已保留。可在服务器上查看容器日志后重试。` },
+      // 'downloading the host image failed (…)' and the HTTPS front's (Caddy): the script writes `downloading the $label failed`.
+      { match: 'downloading the ', message: `下载镜像失败，请检查服务器能否访问 ${DOWNLOAD_HOST}（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。` },
+      { match: 'not the pinned', message: `服务器上的${TERM.host}镜像文件与安装包记录的不一致，请删除安装器旁的镜像文件后重试。` },
+      { match: 'nor did the previous image', message: `新的${TERM.host}镜像没能启动，回到上一镜像也失败了，两个目录已保留。可在服务器上查看容器日志后重试。` },
+      { match: 'the host runs the previous image', message: `新的${TERM.host}镜像没能启动，${TERM.host}已回到上一镜像继续运行，数据未受影响。可以直接连接这台${TERM.host}；请把这个情况反馈给我们。` },
+      { match: 'workstation startup failed', message: `${TERM.host}启动失败，两个目录已保留。可在服务器上查看容器日志后重试。` },
       { match: 'another install holds the data directory lock', message: '上一次安装还在服务器上运行，请稍后重试。' },
       { match: 'the data directory must be owned by the installer user with mode 0700', message: '数据目录须属 root 且权限为 0700。' },
-      { match: 'must belong to uid 1000', message: '目录须属 UID 1000（容器用户 node），修复命令见日志最后一行。' },
+      { match: 'the workstation image predates running as the installing user', message: `${TERM.host}镜像过旧，不支持以安装用户运行，请使用与安装器同版本的镜像。` },
       { match: 'cannot reach the local Docker engine', message: '连不上服务器上的 Docker 服务。', fix: 'systemctl enable --now docker' },
       { match: 'Docker Compose v2 is required', message: '需要 Docker Compose v2 以上（docker compose 插件）。' },
       { match: 'Compose configuration rejected', message: 'Docker Compose 拒绝了安装配置（需要 Compose v2）。' },
+      // These two: transition code of the volume to directory migration (install-workstation.sh's migration block);
+      // delete with that block, after the first formal v0.3.0 tag is released and every owner machine has migrated.
       { match: 'not enough free space', message: '磁盘空间不够迁移旧数据。' },
       { match: 'the migration stopped', message: `迁移中断：旧${TERM.host}已停止，旧数据卷未改动。重试即可继续。` },
       { match: 'the installer supports Linux amd64', message: `${TERM.remote}只支持 Linux amd64。` },
     ],
+  },
+  /** 「新建 Docker 主机」's built-in AIHub: install-workstation.sh --aihub and its `AIHub:` line. */
+  aihub: {
+    start: '同时启动内置 AIHub',
+    hint: `只在${TERM.host}内部可用。管理员是这台 Mac 的账户（手动安装时是服务器上的${TERM.host}用户）。不勾选也可以以后在${TERM.host}的设置里启动。`,
+    summary: (start: boolean) => start ? '内置 AIHub：安装后启动' : `内置 AIHub：不启动（以后可在${TERM.host}的设置里启动）`,
+    /** A warning: the host is installed and added all the same. `reason` is bundle-update-reasons.ts aihubReason's sentence. */
+    failed: (reason: string) => `${TERM.host}已安装，但内置 AIHub 未能启动：${reason}可以稍后在 设置 → AIHub 中启动。`,
+    /** ⑤ after that failure: the app added the host but did not switch to it. */
+    added: `${TERM.host}已添加，没有自动打开。`,
+    open: `打开${TERM.host}`,
+    /**
+     * Asked for, but the installer never reported it: a Mac app before --aihub (dev.22–24) left it out. Compatibility
+     * code: delete when v0.3.0 is formally released.
+     */
+    skipped: `这个版本的 Mac 应用不会随安装启动内置 AIHub，${TERM.host}已照常安装，可以在${TERM.host}的设置里启动。`,
   },
   /** Host resource limits: a remote host's container (docker update) and this Mac's Kiri engine. */
   resources: {
@@ -364,7 +467,6 @@ export const WORKSTATION_COPY = {
     cpus: 'CPU 上限（核）',
     memory: '内存上限（MiB）',
     placeholder: '默认 70%',
-    hint: '不填则用服务器的 70%（向下取整，CPU 至少 1 核，内存至少 2048 MiB）。',
     defaults: (cpus: number, memory: string) => `资源上限：CPU ${cpus} 核、内存 ${memory}（服务器的 70%）`,
     remote: (cpus: number, memory: string, totalCpus: number, totalMemory: string) =>
       `CPU ${cpus} 核 · 内存 ${memory}（服务器 ${totalCpus} 核 / ${totalMemory}）`,
@@ -377,12 +479,29 @@ export const WORKSTATION_COPY = {
     /** This Mac's two limits, saved together in place. */
     limits: 'CPU 与内存',
     reset: '恢复默认',
-    applied: '已生效，无需重启。',
+    /**
+     * A remote host's limits, edited in place and applied at once by docker update (main/remote-install.ts). The
+     * question before it says what really happens: nothing restarts, unless memory goes below what the host uses now.
+     */
+    applyTitle: '修改资源上限？',
+    applyBody: (cpus: number, memory: string) => `改为 CPU ${cpus} 核、内存 ${memory}，立即生效。`,
+    applyLive: `不会重启${TERM.host}容器，进行中的会话和终端不受影响。`,
+    applyLower: (memory: string) => `调低了内存上限：如果${TERM.host}当前用的内存超过 ${memory}，系统会结束${TERM.host}里的进程，` +
+      `${TERM.host}容器随之重启，进行中的会话和终端会中断；没有超过时不会重启。`,
+    /** Beside × while a limit is changed: Enter asks first. */
+    applyHint: 'Enter 修改 · Esc 撤销',
+    apply: '修改',
+    applying: '正在修改资源上限…',
+    applied: '新上限已生效。',
+    lost: '连接在修改途中断开，不确定新上限是否已生效。请稍后回到这里查看。',
+    copyDetail: '复制详情',
+    detailCopied: '已复制',
     restartTitle: `需要重启${TERM.local}才生效`,
     restartBody: `重启会停止${TERM.local}正在运行的会话和终端，同一个 Kiri 里你自己的其他容器也会被停止。现在重启？`,
     later: '稍后',
     restart: `重启${TERM.local}`,
     userKiri: `Kiri 引擎由你自己安装的 Kiri 启动，资源上限请在 Kiri 的设置里调整；或退出 Kiri 后再重启${TERM.local}。`,
+    /** HostMemoryNotice's toast after an OOM kill in the host's cgroup. */
     oom: `${TERM.host}内存不足，系统结束了一个进程（可能是正在运行的会话）。可在 设置 → ${TERM.host} → 资源上限 调高内存。`,
     err: {
       cpus: (max?: number) => max === undefined ? 'CPU 上限须为正整数。' : `CPU 上限须为 1 到 ${max} 之间的整数。`,

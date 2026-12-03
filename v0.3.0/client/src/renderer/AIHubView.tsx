@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ListFailure } from '../shared/contract.ts';
-import { jobDetail, listFailure, validProfile, validWorkItem } from '../shared/jobs-wire.ts';
+import { jobDetail, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import { useClientState } from './client-state.ts';
 import type { Theme } from './client-state.ts';
 import { MemoryView } from './MemoryView.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { FailureReason } from './ReadFailure.tsx';
+import { dateTime, endedStatus, statusLabel, stepLabel } from './WorkStepPreview.tsx';
+import { fetchWithLogin } from './host-login.ts';
 import './aihub-view.css';
 
 export const aiHubPath = '/app/aihub';
@@ -15,11 +17,9 @@ const clientPath = '/app/';
 const workItemsPath = '/api/polyforge/work-items';
 const permissionMessage = '当前登录无权访问此资源。';
 const watchUnavailable = '无法读取执行状态。';
-const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 
 const nav = [
-  ['overview', '管理总览', 'grid'], ['queue', '全部工单', 'flow'], ['stations', '主机', 'computer'],
-  ['memory', '团队记忆', 'folder'], ['settings', '设置', 'settings'],
+  ['overview', '管理总览', 'grid'], ['queue', '全部工单', 'flow'], ['memory', '团队记忆', 'folder'], ['settings', '设置', 'settings'],
 ] as const;
 type Screen = typeof nav[number][0];
 /** `awaiting`: its job on this host waits for the owner's answer (no AIHub status says so). */
@@ -32,32 +32,28 @@ type Filter = typeof filters[number];
  * the jobs waiting for the owner's answer, the others one AIHub status.
  */
 const filterViews: Readonly<Record<Filter, string>> = { '': 'all', 运行中: 'running', 等待答复: 'awaiting', 排队中: 'queued', 已完成: 'wrapped' };
-const statusLabels: Record<string, string> = {
-  running: '运行中', in_progress: '运行中', needs_input: '等待答复', awaiting_owner: '等待答复', parked_ask: '等待答复',
-  queued: '排队中', done: '已完成', completed: '已完成', wrapped: '已完成', pending: '未开始',
-  blocked: '已阻塞', paused: '已暂停', failed: '失败', skipped: '已跳过', canceled: '已取消',
-};
-const stepLabels: Record<string, string> = {
-  build: '构建', review: '审查', sync: '同步', verify: '验证', verification: '验证', 'publish-pr': '发布 PR', merge: '合并',
-};
-const label = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key] : key;
-const statusLabel = (status: string) => label(statusLabels, status);
 /** The status a row shows: 等待答复 for a job waiting for the owner's answer, else the AIHub's. */
-const rowStatus = (row: Row) => row.awaiting && !['wrapped', 'failed', 'canceled'].includes(row.status) ? 'awaiting_owner' : row.status;
+const rowStatus = (row: Row) => row.awaiting && !endedStatus(row.status) ? 'awaiting_owner' : row.status;
 const rowLabel = (row: Row) => statusLabel(rowStatus(row));
-const stepLabel = (step: string) => label(stepLabels, step);
 const titleOf = (row: Row) => row.goal || row.slug;
 const numberOf = (row: Row) => row.slug.slice(row.project.length);
 
 /** `failure`: the host's own reason, when it reported one (a work-item list it could not read). */
 class ReadFailure extends Error {
-  constructor(message: string, readonly status?: number, readonly failure?: ListFailure) { super(message); }
+  readonly status?: number;
+  readonly failure?: ListFailure;
+
+  constructor(message: string, status?: number, failure?: ListFailure) {
+    super(message);
+    this.status = status;
+    this.failure = failure;
+  }
 }
 
 async function get(path: string, signal: AbortSignal) {
   let response: Response;
   try {
-    response = await fetch(path, { method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
+    response = await fetchWithLogin(path, { method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
   } catch { throw new ReadFailure('无法连接当前主机。'); }
   if (response.status === 401 || response.status === 403) throw new ReadFailure(permissionMessage, response.status);
   if (!response.ok) throw new ReadFailure(`主机读取失败（HTTP ${response.status}）。`, response.status);
@@ -148,34 +144,20 @@ async function item(key: string, signal: AbortSignal) {
   return row;
 }
 
-const isoTime = (value: unknown): value is string => typeof value === 'string' &&
-  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
-
 async function watch(key: string, signal: AbortSignal) {
   const [wi, profile, , slug] = JSON.parse(key) as [string, string, string, string];
   const query = new URLSearchParams({ wi, profile });
   const data = await get(`/api/polyforge/watch?${query}`, signal);
-  if (data.error !== undefined || data.unavailable !== undefined) throw new ReadFailure(watchUnavailable);
-  if (data.status === null) return null;
+  // `{ status: null, note }`: why there are no steps here; `error` with the host's reason: why it could not be read.
+  if (data.status === null) {
+    if (typeof data.error === 'string' && data.error.trim()) throw new ReadFailure(data.error.slice(0, 2000), undefined, listFailure(data));
+    return { note: typeof data.note === 'string' && data.note.trim() ? data.note.slice(0, 2000) : '暂无执行步骤' };
+  }
+  if (data.error !== undefined) throw new ReadFailure(watchUnavailable);
   const status = record(data.status);
   const detail = status.profile === profile && status.slug === slug && jobDetail(data, wi, profile);
   if (!detail) throw new ReadFailure('主机返回的执行状态与所选工单不符。');
-  const events = Array.isArray(status.events) ? status.events.slice(-40).flatMap(value => {
-    const { at, kind, step } = record(value);
-    return isoTime(at) && typeof kind === 'string' ? [{ at, kind, step: typeof step === 'string' ? step : undefined }] : [];
-  }) : [];
-  const replies = Array.isArray(status.replyReceipts) ? status.replyReceipts.slice(-40).flatMap(value => {
-    const { step, askedAt, recordedAt, deliveredAt } = record(value);
-    return typeof step === 'string' && step && isoTime(askedAt) && isoTime(recordedAt) &&
-      (deliveredAt === undefined || isoTime(deliveredAt)) ? [{ step, askedAt, recordedAt, deliveredAt }] : [];
-  }) : [];
-  const declared = Array.isArray(status.declared_steps) ? status.declared_steps.slice(0, 200).flatMap(value => {
-    const { id } = record(value);
-    return typeof id === 'string' && id ? [id] : [];
-  }) : [];
-  const steps = new Map(declared.map(name => [name, { name, status: 'pending' }]));
-  for (const step of detail.steps) steps.set(step.name, step);
-  return { ...detail, steps: [...steps.values()], events, replies, updatedAt: isoTime(status.updatedAt) ? status.updatedAt : undefined };
+  return { ...detail, steps: workflowSteps(detail), events: detail.events ?? [], replies: detail.replyReceipts ?? [] };
 }
 
 type Result<T> = { value: T; error?: never } | { value?: never; error: ReadFailure };
@@ -229,7 +211,7 @@ const icons = {
   brand: 'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10M8 5l9 5',
   grid: 'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z',
   flow: 'M6 7v10m0-4h9a4 4 0 0 0 4-4M3 4a3 3 0 1 0 6 0 3 3 0 1 0-6 0m0 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
-  computer: 'M3 4h18v13H3zm4 17h10m-5-4v4', folder: 'M3 6h7l2 2h9v12H3Z',
+  folder: 'M3 6h7l2 2h9v12H3Z',
   settings: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-5 2v4', menu: 'M4 6h16M4 12h16M4 18h16',
   moon: 'M20.8 14a8.8 8.8 0 0 1-10.8-10.8A9 9 0 1 0 20.8 14Z',
   sun: 'M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10',
@@ -270,7 +252,8 @@ function Detail({ row, onBack, onExpired }: { row: Row; onBack: () => void; onEx
   const key = JSON.stringify([row.id, row.profile, row.project, row.slug]);
   const detail = useRead(key, item);
   const progress = useRead(detail.result?.value ? key : undefined, watch, true);
-  const current = progress.result?.value;
+  const watched = progress.result?.value;
+  const current = watched && !('note' in watched) ? watched : undefined;
   const readError = detail.result?.error ?? progress.result?.error;
   useEffect(() => { if (readError?.status === 401) onExpired(); }, [readError, onExpired]);
   const source = detail.result?.value;
@@ -286,9 +269,9 @@ function Detail({ row, onBack, onExpired }: { row: Row; onBack: () => void; onEx
       : !source ? <div className="hub-card"><Note loading>正在读取工单详情…</Note></div>
         : <div className="hub-grid"><div className="hub-stack">
           <Card title="执行步骤" action={<Status value={question ? 'awaiting_owner' : current?.status ?? source.status} />}>
-            {progress.result?.error ? <Note retry={progress.refresh}>{progress.result.error.message}</Note>
+            {progress.result?.error ? <Note retry={progress.refresh} failure={progress.result.error.failure}>{progress.result.error.message}</Note>
               : !progress.result ? <Note loading>正在读取执行状态…</Note>
-                : !current?.steps.length ? <Note>暂无执行步骤</Note>
+                : !current?.steps.length ? <Note>{watched && 'note' in watched ? watched.note : '暂无执行步骤'}</Note>
                   : <ol className="hub-steps">{current.steps.map((step, index) => <li key={step.name}
                     aria-current={step.name === current.currentStep ? 'step' : undefined}>
                     <span>{index + 1}</span><strong>{stepLabel(step.name)}</strong><Status value={step.status} />
@@ -321,16 +304,6 @@ function Detail({ row, onBack, onExpired }: { row: Row; onBack: () => void; onEx
           </dl></Card>
         </div></div>}
   </>;
-}
-
-function StationCard({ overview, onOpen }: { overview?: boolean; onOpen?: () => void }) {
-  return <Card title={overview ? '主机' : '当前主机'} action={onOpen && <button className="hub-link" type="button" onClick={onOpen}>查看主机</button>}>
-    <div className="hub-row"><span className="hub-tile"><Icon name="computer" /></span>
-      <span className="hub-grow"><strong>{location.host}</strong><small>当前浏览器连接</small></span>
-      <span className="hub-pill" data-tone="green">会话有效</span>
-    </div>
-    {!overview && <p className="hub-body">主机清单暂未接入，这里只显示当前浏览器会话。</p>}
-  </Card>;
 }
 
 function ProjectSelect({ value, onChange, projects, title }: {
@@ -451,12 +424,12 @@ export function AIHubView() {
   }
 
   const heading = selected && canRead ? undefined : <div className="hub-page-head"><div><h1 tabIndex={-1}>{screenLabel}</h1>
-    {screen === 'overview' && <p>授权范围内的工单、待答问题和主机会话。</p>}
+    {screen === 'overview' && <p>授权范围内的工单和待答问题。</p>}
     {screen === 'queue' && <p>按项目、状态或编号查看执行进度。</p>}
     {screen === 'settings' && <p>权限范围与显示偏好。</p>}
   </div>{screen === 'overview' && canRead && <button className="hub-primary" type="button" onClick={() => open('queue')}>
     <Icon name="flow" />查看全部工单</button>}
-    {screen === 'queue' && canRead && <button type="button" onClick={() => { queue.retry(); overview.refresh(); }}>刷新列表</button>}
+    {screen === 'queue' && canRead && <button type="button" onClick={queue.retry}>刷新列表</button>}
   </div>;
 
   return <div className="aihub" data-theme={theme} data-state-pending={!stateSettled || undefined} onKeyDown={event => { if (event.key === 'Escape' && menu) closeMenu(); }}>
@@ -484,7 +457,7 @@ export function AIHubView() {
         <button type="button" className="hub-theme" aria-label={theme === 'light' ? '切换深色主题' : '切换浅色主题'}
           onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}><Icon name={theme === 'light' ? 'moon' : 'sun'} /></button>
       </header>
-      {screen === 'memory' && canRead ? <div className="hub-content hub-memory"><MemoryView icon={Icon} onBack={() => open('overview')} /></div>
+      {screen === 'memory' && canRead ? <div className="hub-content hub-memory"><MemoryView icon={Icon} /></div>
         : <main className="hub-content" ref={main}>
           {heading}
           {!canRead && screen !== 'settings' ? <div className="hub-card">
@@ -503,14 +476,13 @@ export function AIHubView() {
             </button>)}</div>
             <div className="hub-grid"><div className="hub-stack">
               <Card title="近期工单" action={queueAction}>{queueNote ?? (scoped.length ? scoped.slice(0, 5).map(row => jobRow(row)) : <Note>暂无工单</Note>)}</Card>
-              <StationCard overview onOpen={() => open('stations')} />
             </div><div className="hub-stack">
               <Card title="等待处理的工单">{queueNote ? <Note>工单列表暂未就绪。</Note> : waiting.length
                 ? waiting.slice(0, 5).map(row => jobRow(row, true)) : <Note>暂无待答工单</Note>}</Card>
               <Card title="项目分布">{projects.length ? projects.map(name => <button className="hub-row" key={name} type="button"
                 onClick={() => { changeProject(name); open('queue'); }}>
                 <span className="hub-tile"><Icon name="folder" /></span><span className="hub-grow"><strong>{name}</strong>
-                  <small>{rows.filter(row => row.project === name).length} 张工单</small></span><Icon name="arrow" />
+                  <small>{rows.filter(row => row.project === name).length} 张进行中</small></span><Icon name="arrow" />
               </button>) : <Note>暂无项目</Note>}</Card>
             </div></div>
           </>}
@@ -533,10 +505,9 @@ export function AIHubView() {
                 <td data-label="AIHub">{row.profile}</td><td data-label="执行方案">{row.bundle || '—'}</td>
               </tr>) : <tr><td colSpan={5}><Note>没有匹配的工单</Note></td></tr>}</tbody></table>
               {(queue.rows.length > 0 || queue.end !== 'done') &&
-                <ListEnd state={queue.end} error={queue.error} onLoad={queue.more} noun="工单" count={queue.rows.length} />}
+                <ListEnd state={queue.end} error={queue.error} onLoad={queue.more} noun="工单" count={queue.rows.length} read={queue.first} />}
             </>}</section>
           </>)}
-          {canRead && screen === 'stations' && <StationCard />}
           {screen === 'settings' && <Card title="管理台偏好"><dl className="hub-body hub-fields">
             <dt>主机</dt><dd>{location.host}</dd><dt>授权</dt><dd>同源主机会话 · 已添加工作空间的全部 AIHub · 项目</dd>
             <dt>显示范围</dt><dd>{scope || '全部已授权项目'}</dd><dt>主题</dt><dd><select aria-label="主题" value={theme}

@@ -1,14 +1,14 @@
 // How the files panel shows a file, decided by its name only (the host sends text or image bytes, nothing else).
 import { codeLanguageForPath } from './code-highlight.ts';
-import type { CodeLanguage } from './code-highlight.ts';
 
-export type FileKind = 'markdown' | 'json' | 'image' | 'svg' | 'code' | 'text';
+type FileKind = 'markdown' | 'json' | 'image' | 'svg' | 'code' | 'text';
 /** The tree's and tabs' monochrome icon for a file. */
 export type FileIconName = 'file' | 'markdown' | 'code' | 'json' | 'image' | 'config';
 
 const imageExtensions = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
 const configExtensions = new Set(['toml', 'yaml', 'yml', 'ini', 'conf', 'cfg', 'env', 'properties', 'lock', 'editorconfig']);
-const configNames = new Set(['dockerfile', 'makefile', '.gitignore', '.gitattributes', '.npmrc', '.env', '.editorconfig']);
+// A dot file's name counts as its extension (extensionOf): .env and .editorconfig are configExtensions.
+const configNames = new Set(['dockerfile', 'makefile', '.gitignore', '.gitattributes', '.npmrc']);
 
 const extensionOf = (path: string) => {
   const name = path.split('/').pop()?.toLowerCase() ?? '';
@@ -23,11 +23,6 @@ export function fileKind(path: string): FileKind {
   if (extension === 'svg') return 'svg';
   if (imageExtensions.has(extension)) return 'image';
   return codeLanguageForPath(path) ? 'code' : 'text';
-}
-
-/** The grammar the source of a file is highlighted with, if any. */
-export function sourceLanguage(path: string): CodeLanguage | undefined {
-  return fileKind(path) === 'svg' ? 'markup' : codeLanguageForPath(path);
 }
 
 export function fileIcon(path: string): FileIconName {

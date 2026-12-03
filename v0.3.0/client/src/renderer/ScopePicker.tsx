@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { validProfile } from '../shared/jobs-wire.ts';
-import { record } from '../shared/wire.ts';
-import type { Binding, Workspace } from '../shared/workspaces.ts';
+import { workspaceIndex } from '../shared/workspace-wire.ts';
+import type { Binding, CellRef, Workspace } from '../shared/workspaces.ts';
+import { cellLabel, projectLabel } from './aihub-label.ts';
 import { useClientState } from './client-state.ts';
+import { ChoiceSelect } from './CheckboxSelect.tsx';
+import type { ChoiceGroup } from './CheckboxSelect.tsx';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
 import { WorkspaceIcon } from './ui/icons.tsx';
+import { fetchWithLogin } from './host-login.ts';
 import './scope-picker.css';
 
 /**
@@ -15,7 +18,7 @@ import './scope-picker.css';
 export type DataScope = { workspace?: string };
 /** `pair` needs one Cell·项目 (memory), `filter` offers all or one (work items), `cell` needs one Cell (team messages). */
 export type ScopeMode = 'pair' | 'filter' | 'cell';
-/** `label`: the Cell, or `<Cell>.<项目>` for a pair (owner, 2026-12-01: the short dotted form). */
+/** `label`: the Cell, or `<Cell>.<项目>` for a pair (owner, 2026-12-01: the short dotted form); the built-in AIHub as aihub-label.ts names it. */
 export type ScopeOption = { key: string; profile: string; project?: string; label: string };
 export type ScopeStatus =
   | { kind: 'loading' }
@@ -27,6 +30,8 @@ export type ScopeStatus =
    */
   | { kind: 'empty'; need: 'workspace' | 'cell'; message: string }
   | { kind: 'ready' };
+/** A workspace's options (the picker's group under the workspace's name); the global view has one group without one. */
+export type ScopeGroup = { workspace?: Workspace; options: readonly ScopeOption[] };
 export type Scope = {
   mode: ScopeMode;
   global: boolean;
@@ -35,6 +40,8 @@ export type Scope = {
   /** The selected workspace; unset in the global view. */
   workspace?: Workspace;
   options: readonly ScopeOption[];
+  /** Every workspace's options, in workspace order (the global view: `options` in one group). */
+  groups: readonly ScopeGroup[];
   /** The selected Cell·项目 or Cell; unset means all of them (`filter` only). */
   option?: ScopeOption;
   /**
@@ -44,26 +51,21 @@ export type Scope = {
   params: Readonly<Record<string, string>>;
   /** Identity of the selection, for state that belongs to one selection. */
   key: string;
-  selectWorkspace: (path: string) => void;
+  /** Picks an option of the selected workspace (`''`: all of them, `filter` only). */
   selectOption: (key: string) => void;
+  /** Picks a workspace and one of its options at once (`''`: all of them, or the first one for `pair`/`cell`). */
+  select: (path: string, key: string) => void;
   retry: () => void;
 };
 
-type Index = { workspaces: Workspace[]; unavailable?: string };
+/** `cells`: the Cells that are the host's built-in AIHub, for the options' names. */
+type Index = { workspaces: Workspace[]; cells: Pick<CellRef, 'profile' | 'builtin'>[]; unavailable?: string };
 
-function binding(value: unknown): Binding {
-  const { profile, projects } = record(value);
-  if (!validProfile(profile) || !Array.isArray(projects) || !projects.every(name => typeof name === 'string' && name.trim() !== '')) {
-    throw new Error('主机返回了无效的工作空间配置。');
-  }
-  return { profile, projects };
-}
-
-/** `GET /api/workspaces`: the registered workspaces with each Cell's projects (A's WorkspaceIndex). */
+/** `GET /api/workspaces`: the registered workspaces with each Cell's projects (shared/workspace-wire.ts). */
 async function readIndex(signal: AbortSignal): Promise<Index> {
   let response: Response;
   try {
-    response = await fetch('/api/workspaces', {
+    response = await fetchWithLogin('/api/workspaces', {
       method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
     });
   } catch (error) {
@@ -72,34 +74,24 @@ async function readIndex(signal: AbortSignal): Promise<Index> {
   }
   if (response.status === 401) throw new Error('主机登录已失效，请重新登录主机。');
   if (!response.ok) throw new Error(`工作空间读取失败（HTTP ${response.status}）。`);
-  const { workspaces, unavailable } = record(await response.json().catch(() => null));
-  if (!Array.isArray(workspaces) || (unavailable !== undefined && typeof unavailable !== 'string')) {
-    throw new Error('主机返回了无效的工作空间列表。');
-  }
+  const { workspaces, cells, unavailable } = workspaceIndex(await response.json().catch(() => null));
   // A disabled workspace (停用) is hidden from every picker until it is enabled again.
-  const list = workspaces.flatMap(value => {
-    const { path, name, bindings, disabled } = record(value);
-    if (typeof path !== 'string' || !path.startsWith('/') || typeof name !== 'string' || !name.trim() || !Array.isArray(bindings)) {
-      throw new Error('主机返回了无效的工作空间列表。');
-    }
-    return disabled === true ? [] : [{ path, name, bindings: bindings.map(binding) }];
-  });
-  return { workspaces: list, ...(unavailable !== undefined ? { unavailable } : {}) };
+  return { workspaces: workspaces.filter(row => !row.disabled), cells, ...(unavailable !== undefined ? { unavailable } : {}) };
 }
 
 /** The Cell·项目 pairs (or the Cells) of some bindings, each once, in binding order. */
-function optionsOf(bindings: readonly Binding[], mode: ScopeMode): ScopeOption[] {
+function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: Index['cells'] = []): ScopeOption[] {
   const options = new Map<string, ScopeOption>();
   for (const { profile, projects } of bindings) {
     if (!projects.length) continue;
     if (mode === 'cell') {
       const key = JSON.stringify([profile]);
-      if (!options.has(key)) options.set(key, { key, profile, label: profile });
+      if (!options.has(key)) options.set(key, { key, profile, label: cellLabel(cells, profile) });
       continue;
     }
     for (const project of projects) {
       const key = JSON.stringify([profile, project]);
-      if (!options.has(key)) options.set(key, { key, profile, project, label: `${profile}.${project}` });
+      if (!options.has(key)) options.set(key, { key, profile, project, label: projectLabel(cells, profile, project) });
     }
   }
   return [...options.values()];
@@ -146,7 +138,10 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
   const path = global ? undefined
     : (picked?.basis === basis ? registered(picked?.path) : undefined) ?? registered(basis) ?? remembered;
   const workspace = workspaces.find(row => row.path === path);
-  const options = optionsOf(global ? workspaces.flatMap(row => row.bindings) : workspace?.bindings ?? [], mode);
+  const cells = current?.index?.cells;
+  const groups: ScopeGroup[] = global ? [{ options: optionsOf(workspaces.flatMap(row => row.bindings), mode, cells) }]
+    : workspaces.map(row => ({ workspace: row, options: optionsOf(row.bindings, mode, cells) }));
+  const options = global ? groups[0].options : groups.find(group => group.workspace === workspace)?.options ?? [];
   const choice = chosen?.workspace === path ? options.find(option => option.key === chosen?.key) : undefined;
   const option = choice ?? (mode === 'filter' ? undefined : options[0]);
 
@@ -171,12 +166,13 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
   // One object per selection and index read: views use it as an effect dependency.
   const params = useMemo(() => selection, [key, current?.generation]); // eslint-disable-line react-hooks/exhaustive-deps
   return {
-    mode, global, status, workspaces, workspace, options, option, params, key,
-    selectWorkspace(next) {
+    mode, global, status, workspaces, workspace, options, groups, option, params, key,
+    selectOption(key) { setChosen({ workspace: path, key }); },
+    select(next, key) {
       setPicked({ basis, path: next });
       clientStore.update({ dataWorkspace: next });
+      setChosen({ workspace: next, key });
     },
-    selectOption(key) { setChosen({ workspace: path, key }); },
     retry() {
       setRead(undefined);
       setRetries(value => value + 1);
@@ -184,26 +180,63 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
   };
 }
 
+/** The name an option goes by in the closed picker: its project (its Cell for `cell`). */
+const shortName = (option: ScopeOption) => option.project ?? option.label;
+
 /**
- * The workspace and Cell·项目 selects of a data view. The workspace select shows only when there is another workspace
- * to pick, so the usual single-workspace view has the design's one scope dropdown (split-prototype work.js 全部项目).
+ * The closed picker's face for an option: its project's name (owner 2026-12-02), the full 「AIHub·项目」 where another
+ * Cell of the same workspace maps a project of that name, and the workspace after it where another workspace lists the
+ * same name.
+ */
+function faceOf(option: ScopeOption, group: ScopeGroup, groups: readonly ScopeGroup[]) {
+  const name = shortName(option);
+  const face = group.options.some(other => other.key !== option.key && shortName(other) === name) ? option.label : name;
+  const elsewhere = group.workspace && groups.some(other => other !== group && other.options.some(row => shortName(row) === name));
+  return elsewhere ? `${face} · ${group.workspace!.name}` : face;
+}
+
+/**
+ * A data view's scope as one dropdown (owner 2026-12-02): the workspaces' 「AIHub·项目」 (or Cells) grouped under each
+ * workspace's name, with each workspace's 全部项目 first for `filter`; the global view lists its options without groups.
+ * Closed it shows the project (faceOf), or 项目 with nothing filtered; the workspace joins it only where there are several.
+ * The tooltip and the accessible name carry the workspace and the full 「AIHub·项目」.
+ *
+ * A popover of radio buttons (ChoiceSelect), not a native select with optgroups: a native select's closed face is its
+ * selected option's text, and the face here is shorter than the choice (the project, not 「AIHub·项目」 under its workspace).
  */
 export function ScopePicker({ scope, className }: { scope: Scope; className?: string }) {
-  const { mode, global, workspaces, workspace, options, option } = scope;
+  const { mode, global, workspaces, workspace, groups, options, option } = scope;
   if (!workspaces.length) return null;
-  const optionLabel = mode === 'cell' ? 'AIHub' : 'AIHub · 项目';
+  const label = mode === 'cell' ? 'AIHub' : '项目';
+  const none = mode === 'cell' ? '未配置 AIHub' : '未配置 AIHub · 项目';
+  const several = !global && workspaces.length > 1;
+  const value = (group: ScopeGroup, key: string) => JSON.stringify([group.workspace?.path ?? '', key]);
+  const choiceGroups: ChoiceGroup[] = groups.map(group => ({
+    key: group.workspace?.path ?? '',
+    ...(group.workspace ? { label: group.workspace.name } : {}),
+    choices: [
+      ...(mode === 'filter' && group.options.length ? [{ value: value(group, ''), label: '全部项目' }] : []),
+      ...group.options.map(row => ({ value: value(group, row.key), label: row.label })),
+      // A workspace without one is still there to pick (its page says what to set up).
+      ...(!group.options.length && group.workspace ? [{ value: value(group, ''), label: none }] : []),
+    ],
+  }));
+  const group = global ? groups[0] : groups.find(row => row.workspace === workspace);
+  const full = option?.label ?? (options.length ? '全部项目' : none);
+  const title = workspace ? `${workspace.name} · ${full}` : full;
+  const face = option && group ? faceOf(option, group, groups)
+    : !options.length ? (several ? `${workspace?.name} · 未配置` : none)
+      : several ? `${workspace?.name} · 全部项目` : '项目';
   return <div className={`scope-picker${className ? ` ${className}` : ''}`} role="group" aria-label="数据范围">
-    {!global && workspaces.length > 1 && <select aria-label="工作空间" title={workspace?.path} value={workspace?.path ?? ''}
-      onChange={event => scope.selectWorkspace(event.target.value)}>
-      {workspaces.map(row => <option key={row.path} value={row.path} title={row.path}>{row.name}</option>)}
-    </select>}
-    <select aria-label={optionLabel} value={option?.key ?? ''} disabled={!options.length}
-      onChange={event => scope.selectOption(event.target.value)}>
-      {/* The unfiltered choice reads as the dotted form of the options it covers. */}
-      {mode === 'filter' && options.length > 0 && <option value="">AIHub.项目</option>}
-      {!options.length && <option value="">未配置 {optionLabel}</option>}
-      {options.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}
-    </select>
+    <ChoiceSelect className="scope-picker-select" label={label} groups={choiceGroups} summary={face} spoken={title} title={title}
+      value={group ? value(group, option?.key ?? '') : ''}
+      // Nothing to pick: no option here and no other workspace.
+      disabled={!options.length && (global || workspaces.length < 2)}
+      onChange={next => {
+        const [path, key] = JSON.parse(next) as [string, string];
+        if (global || path === workspace?.path) scope.selectOption(key);
+        else scope.select(path, key);
+      }} />
   </div>;
 }
 

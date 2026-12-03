@@ -1,23 +1,23 @@
-import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, runtimeCapability, WriteRefused } from './contract.ts';
-import type { Answer, Availability, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
+import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability, WriteRefused } from './contract.ts';
+import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
 import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
 import { PageStream, terminalEvent } from './page-stream.ts';
 import type { ChannelListener } from './page-stream.ts';
-import { PiWeb, validId } from './pi-web.ts';
-import { agentEvent, randomUuid, record, validRequestId } from './wire.ts';
+import { PiWeb, refusedAtLogin, validId } from './pi-web.ts';
+import { agentEvent, epochMs, randomUuid, record, validRequestId } from './wire.ts';
 import { validFolderName, validProjectName, validWorkspacePath } from './workspace-wire.ts';
 
 const jobConnectionChanged = (): JobAnswerResult => ({ kind: 'refused', message: '主机连接已切换，请刷新工单。' });
-const workspaceActions = new Set(['workspaces', 'workspaceFolders', 'addWorkspace', 'renameWorkspace', 'setWorkspaceDisabled',
-  'workspaceDeletePlan', 'deleteWorkspace', 'initWorkspace', 'workspaceProjects', 'bindWorkspace']);
 
 const maxWatches = 4;
+/** The longest steer for a Pi sub-agent, in UTF-8 bytes (the host's limit, pi-steer.ts). */
+const steerMaxBytes = 8 * 1024;
 
 type Watch = { token: string; id: string; stream: PageStream; ready: boolean; dialogs: Map<string, Dialog> };
 type Active = {
   key: string;
   api: PiWeb;
-  claude: Availability;
+  /** The host's last harness snapshot (on connecting, then each harness request's); Claude Code runs only by it. */
   harnesses?: readonly HarnessInstallation[];
   sessions: Map<string, Session>;
   watches: Map<string, Watch>;
@@ -90,7 +90,13 @@ export class Workstation {
     return watch;
   }
 
-  constructor(private readonly makeApi: (address: string) => PiWeb, private readonly emit: (packet: EventPacket) => void) {}
+  private readonly makeApi: (address: string) => PiWeb;
+  private readonly emit: (packet: EventPacket) => void;
+
+  constructor(makeApi: (address: string) => PiWeb, emit: (packet: EventPacket) => void) {
+    this.makeApi = makeApi;
+    this.emit = emit;
+  }
 
   close() {
     const { active, pending } = this;
@@ -121,7 +127,7 @@ export class Workstation {
     signal.throwIfAborted();
     if (this.active !== state) throw new Error('主机连接已切换。');
     if (result.kind === 'expired') this.close();
-    else state.harnesses = result.kind === 'snapshot' ? result.harnesses : undefined;
+    else state.harnesses = result.harnesses;
     return result;
   }
 
@@ -166,8 +172,9 @@ export class Workstation {
       for (const session of list.sessions) state.sessions.set(session.id, session);
       return list;
     }
-    if (typeof action === 'string' && workspaceActions.has(action)) {
-      const result = await this.workspaceAction(state.api, action, input);
+    const workspace = this.workspaceAction(state.api, action, input);
+    if (workspace) {
+      const result = await workspace;
       if (this.active !== state) throw new Error('主机连接已切换。');
       return result;
     }
@@ -184,9 +191,14 @@ export class Workstation {
       const { terminal } = input;
       const stream = validId(terminal) ? state.terminals.get(terminal) : undefined;
       if (action === 'closeTerminal') {
+        if (input.host !== undefined && !validId(input.host)) throw new Error('终端标识无效。');
+        const host = input.host as string | undefined;
         if (stream) {
           state.terminals.delete(terminal as string);
-          stream.close(terminal as string);
+          stream.close(terminal as string, host);
+        } else if (host && validId(terminal)) {
+          // Its stream dropped: a stream of this page names it, so the host stops it at once instead of after the grace.
+          this.stream(state).close(terminal, host);
         }
         return;
       }
@@ -199,11 +211,11 @@ export class Workstation {
       if (input.id !== undefined && !session) throw new Error('会话不在当前主机的列表中。');
       return this.openTerminal(state, session, input);
     }
-    const claude = effectiveClaude(state.claude, state.harnesses);
+    const claude = effectiveClaude('unknown', state.harnesses);
     if (action === 'create') {
       if (input.harness !== 'pi' && input.harness !== 'claude') throw new Error('未知 Harness。');
       const installation = state.harnesses?.find(row => row.id === input.harness);
-      if (installation && installation.state !== 'ready') {
+      if (installation && !harnessUsable(installation)) {
         throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
       }
       const unsupported = runtimeCapability(input.harness, claude);
@@ -221,9 +233,29 @@ export class Workstation {
       if (input.before !== undefined && !validId(input.before)) throw new Error('历史分页标识无效。');
       return state.api.history(session.id, input.before);
     }
-    if (action === 'deleteSession') {
-      await state.api.deleteSession(session.id);
+    if (action === 'sessionWorktrees') return session.harness === 'pi' ? state.api.sessionWorktrees(session.id) : [];
+    if (action === 'deleteSession' || action === 'deleteSessionWithHistory') {
+      await (action === 'deleteSession' ? state.api.deleteSession(session.id)
+        : state.api.deleteSessionWithHistory(session.id, session.harness === 'pi' && input.removeWorktrees === true));
       state.sessions.delete(session.id);
+      return;
+    }
+    if (action === 'renameSession') {
+      if (typeof input.name !== 'string' || input.name.length > 1_000) throw new Error('会话名称无效。');
+      const name = await state.api.updateSession(session.id, { name: input.name });
+      if (this.active === state) state.sessions.set(session.id, { ...session, title: name });
+      return name;
+    }
+    if (action === 'archiveSession') {
+      if (typeof input.archived !== 'boolean') throw new Error('归档状态无效。');
+      await state.api.updateSession(session.id, { archived: input.archived });
+      if (this.active === state) state.sessions.set(session.id, { ...session, archived: input.archived });
+      return;
+    }
+    if (action === 'markSessionSeen') {
+      const { at } = input;
+      if (!epochMs(at)) throw new Error('已读位置无效。');
+      await state.api.updateSession(session.id, { seenAt: at });
       return;
     }
     const unsupported = runtimeCapability(session.harness, claude);
@@ -302,12 +334,22 @@ export class Workstation {
       }
       case 'backgroundOutput':
       case 'stopBackground':
-      case 'backgroundTranscript': {
+      case 'steerBackground':
+      case 'backgroundTranscript':
+      case 'subagentWorktree':
+      case 'removeSubagentWorktree': {
         // The Pi extensions' ids: one plain path segment (pi-extensions/PROTOCOL.md §3).
         const { taskId, before } = input;
         if (typeof taskId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(taskId)) throw new Error('任务标识无效。');
         if (action === 'stopBackground') return state.api.stopBackground(session.id, taskId);
+        if (action === 'steerBackground') {
+          const message = typeof input.message === 'string' ? input.message.trim() : '';
+          if (!message || new TextEncoder().encode(message).length > steerMaxBytes) throw new Error(`插话内容需为 1–${steerMaxBytes} 字节的文字。`);
+          return state.api.steerBackground(session.id, taskId, message);
+        }
         if (action === 'backgroundTranscript') return state.api.backgroundTranscript(session.id, taskId);
+        if (action === 'subagentWorktree') return state.api.subagentWorktree(session.id, taskId);
+        if (action === 'removeSubagentWorktree') return state.api.removeSubagentWorktree(session.id, taskId);
         if (before !== undefined && !(Number.isSafeInteger(before) && (before as number) > 0)) throw new Error('日志位置无效。');
         return state.api.backgroundOutput(session.id, taskId, before as number | undefined);
       }
@@ -340,14 +382,21 @@ export class Workstation {
         const lease = await state.api.status(session.id);
         if (!lease.awaiting || pending() !== dialog) throw new Error('主机已不再等待此请求。');
         this.attemptedAnswers.add(attempt);
-        await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...answer });
+        try {
+          await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...answer });
+        } catch (error) {
+          // Refused at the host's login check (pi-web.ts command): it recorded nothing, so the answer may go again.
+          if (error instanceof WriteRefused) this.attemptedAnswers.delete(attempt);
+          throw error;
+        }
         return;
       }
       default: throw new Error('未知主机操作。');
     }
   }
 
-  private workspaceAction(api: PiWeb, action: string, input: Record<string, unknown>) {
+  /** A workspace action's request; undefined for any other action. */
+  private workspaceAction(api: PiWeb, action: unknown, input: Record<string, unknown>) {
     const path = () => {
       if (!validWorkspacePath(input.path)) throw new Error('工作空间路径无效。');
       return input.path;
@@ -406,7 +455,7 @@ export class Workstation {
         }
         return api.bindWorkspace({ path: path(), profile: profile(), projects, expectHash, ...(release ? { release } : {}) });
       }
-      default: throw new Error('未知主机操作。');
+      default: return undefined;
     }
   }
 
@@ -446,13 +495,18 @@ export class Workstation {
       // The read is a preflight only. The endpoint sends an owner message to
       // the current step and provides no compare-and-answer operation.
       return await state.api.jobAnswer(wi, profile, text);
+    } catch (error) {
+      // A login that could not be renewed (pi-web.ts request) where the host refused at its login check: it recorded
+      // nothing, so the answer is refused with the reason, its text kept to send again.
+      if (refusedAtLogin(error)) return { kind: 'refused', message: error.message };
+      throw error;
     } finally {
       this.answeringJobs.delete(key);
     }
   }
 
   private async connect(input: Record<string, unknown>) {
-    if (input.auth !== 'none' && input.auth !== 'basic' && input.auth !== 'cookie') throw new Error('未知认证方式。');
+    if (input.auth !== 'none' && input.auth !== 'cookie') throw new Error('未知认证方式。');
     const address = required(input.address, 2048, '主机地址');
     const password = input.auth === 'none' ? '' : required(input.password, 4096, '密码');
     const config: Config = { address, auth: input.auth, password };
@@ -462,14 +516,16 @@ export class Workstation {
     try {
       await api.authenticate(config);
       const list = await api.list();
-      const claude = await api.claudeAvailability();
+      // Whether Claude Code can run comes from the harness snapshot; without one it stays unknown (read-only Claude sessions).
+      const snapshot = await api.harnessInstallations(AbortSignal.timeout(15_000)).catch(() => undefined);
+      const harnesses = snapshot?.kind === 'snapshot' ? snapshot.harnesses : undefined;
       if (this.pending !== api) throw new Error('主机连接已切换。');
       const key = randomUuid();
       this.active = {
-        key, api, claude, sessions: new Map(list.sessions.map(session => [session.id, session])),
+        key, api, harnesses, sessions: new Map(list.sessions.map(session => [session.id, session])),
         watches: new Map(), terminals: new Map(), sending: new Set(),
       };
-      return { key, address: api.origin, list, claude };
+      return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses) };
     } finally {
       if (this.pending === api) this.pending = undefined;
       if (this.active?.api !== api) api.close();
@@ -521,19 +577,28 @@ export class Workstation {
     };
   }
 
-  /** A terminal is a channel too: the call ends once the host started it; `ready`, output and exit follow as packets. */
-  private async openTerminal(state: Active, session: Session | undefined, input: Record<string, unknown>) {
+  /**
+   * A terminal is a channel too: the call ends once the host started it, or attached it (`attach`: its host id and the
+   * bytes the page has); `ready`, output and exit follow as packets. `'gone'`: the host no longer runs the terminal.
+   */
+  private async openTerminal(state: Active, session: Session | undefined, input: Record<string, unknown>): Promise<void | 'gone'> {
     const { terminal, cols, rows } = input;
     if (!validId(terminal) || state.terminals.has(terminal) || [...state.watches.values()].some(watch => watch.token === terminal)) {
       throw new Error('终端标识无效或已被使用。');
     }
     if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new Error('终端尺寸无效。');
+    const attach = input.attach === undefined ? undefined : record(input.attach);
+    if (attach && (!validId(attach.terminal) || !Number.isSafeInteger(attach.since) || (attach.since as number) < 0)) {
+      throw new Error('终端标识无效。');
+    }
     const stream = this.stream(state);
     const current = () => this.active === state && state.terminals.get(terminal) === stream;
     const publish = (event: Event) => { if (current()) this.emit({ watch: terminal, event }); };
     state.terminals.set(terminal, stream);
+    const request = attach ? { type: 'attach', terminal: attach.terminal, since: attach.since }
+      : { type: 'open', ...(session && { session: session.id }), cols, rows };
     try {
-      await stream.open('shell', terminal, { type: 'open', ...(session && { session: session.id }), cols, rows }, {
+      await stream.open('shell', terminal, request, {
         event: value => publish(terminalEvent(value)),
         lost: text => {
           publish({ type: 'lost', text });
@@ -542,6 +607,7 @@ export class Workstation {
       });
     } catch (error) {
       if (current()) state.terminals.delete(terminal);
+      if (attach && record(record(error).payload).code === 'terminal-gone') return 'gone';
       throw error;
     }
     if (this.active !== state) throw new Error('主机连接已切换。');

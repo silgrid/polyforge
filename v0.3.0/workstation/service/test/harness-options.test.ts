@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { pi } from '../adapters/pi.ts';
-import { claude } from '../adapters/claude.ts';
+import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
 
@@ -96,7 +96,7 @@ test('Pi saves provider-qualified picks before the runtime starts, then reports 
   const station = await serve();
   const id = await station.create('pi');
   const first = await station.options(id, true);
-  assert.equal(first.catalog.models.filter(row => row.id === 'pi-standard').length, 2);
+  assert.equal(first.catalog.models.filter((row: { id: string }) => row.id === 'pi-standard').length, 2);
   assert.deepEqual(first.runtime, {});
   assert.equal((await station.configure(id, { model: { id: 'pi-standard', provider: 'unlisted' } })).status, 409);
   const model = { id: 'pi-standard', provider: 'fixture' };
@@ -124,7 +124,7 @@ test('Claude uses launch flags, reports the resolved model, and waits for a live
   const station = await serve();
   const id = await station.create('claude');
   const first = await station.options(id, true);
-  assert.deepEqual(first.catalog.models.map(row => row.id), ['opus', 'sonnet', 'haiku']);
+  assert.deepEqual(first.catalog.models.map((row: { id: string }) => row.id), ['opus', 'sonnet', 'haiku']);
   assert.deepEqual(first.runtime, {});
   assert.equal((await station.configure(id, { model: { id: 'opus' } })).status, 200);
   assert.equal((await station.configure(id, { effort: 'max' })).status, 200);

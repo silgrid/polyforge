@@ -1,13 +1,14 @@
 // carries: v0.3.0/workstation/service/session-defaults.ts, v0.3.0/workstation/service/{station,settings-service,model-connections,store,host,fork}.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { claude } from '../adapters/claude.ts';
+import type { TestContext } from 'node:test';
+import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { pi } from '../adapters/pi.ts';
 import { readConfig } from '../config.ts';
 import type { Adapter } from '../adapters/types.ts';
@@ -73,7 +74,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
 
   let managedModel: CatalogModel | undefined;
   async function serve() {
-    const station = createStation(config(), { pi: { ...pi, permissionProfiles: [], async catalog(cwd) {
+    const station = createStation(config(), { pi: { ...pi, async catalog(cwd) {
       const catalog = await pi.catalog?.(cwd);
       return catalog && managedModel ? { models: [...catalog.models, managedModel], defaultModel: managedModel } : catalog ?? null;
     } }, claude });
@@ -241,7 +242,9 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal(runtime.runtime.effort, undefined);
   assert.equal((await permissions()).active, 'confirm');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(log.find(row => row.kind === 'launch').args.slice(7, 13), ['--model', 'opus', '--effort', 'max', '--permission-mode', 'default']);
+  // The sub-agent nesting limit every non-restricted Claude start carries (adapters/claude-subagents.ts, owner 12-02) sits in between.
+  assert.deepEqual(log.find(row => row.kind === 'launch').args.slice(7, 15), ['--model', 'opus', '--effort', 'max',
+    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--permission-mode', 'default']);
 
   await stations[0].close();
   const restarted = await serve();
@@ -265,7 +268,7 @@ test('concurrent field saves compose, authorization is checked before commit and
     pi: { ...unstarted, catalog: async () => ({ models: [model, unsupported] }),
       permissionCapability: async (_cwd, requested) => requested?.model?.id === model.id
         ? { profiles: ['read-only', 'workspace'] } : { profiles: [], reason: 'Select a supported model' } },
-    claude: { ...unstarted, permissionProfiles: ['confirm'] },
+    claude: { ...unstarted, permissionCapability: async () => ({ profiles: ['confirm'] }) },
   } });
   const selectPi = { harness: 'pi', field: 'model', value: JSON.stringify(['fixture', 'native-model']) };
   let checks = 0;
@@ -284,8 +287,76 @@ test('concurrent field saves compose, authorization is checked before commit and
   const path = join(state, 'session-defaults.json');
   assert.deepEqual(await readdir(state), ['session-defaults.json']);
   await writeFile(path, '{"pi":');
-  await assert.rejects(service.write(selectPi, noop), { status: 503 });
+  await service.write(selectPi, noop);
+  const [aside] = (await readdir(state)).filter(name => name.startsWith('session-defaults.json.damaged-'));
+  assert.equal(await readFile(join(state, aside), 'utf8'), '{"pi":');
+});
+
+function damagedDefaults(t: TestContext, state: string) {
+  const model = { id: 'native-model', provider: 'fixture', name: 'Native Pi Fixture', efforts: ['high'] };
+  const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
+  const service = createSessionDefaults({ state, cwd: state, adapters: {
+    pi: { ...unstarted, catalog: async () => ({ models: [model] }) },
+    claude: { ...unstarted, permissionCapability: async () => ({ profiles: ['confirm'] }) },
+  } });
+  const stderr = t.mock.method(process.stderr, 'write', () => true);
+  return {
+    service, path: join(state, 'session-defaults.json'),
+    aside: async () => (await readdir(state)).filter(name => name.startsWith('session-defaults.json.damaged-')),
+    reports: () => stderr.mock.calls.map(call => String(call.arguments[0])).filter(line => line.includes('session-defaults.json')),
+  };
+}
+
+test('a defaults file that is not JSON is reported once, leaves new sessions without defaults and is moved aside by the next save', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-defaults-damaged-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const { service, path, aside, reports } = damagedDefaults(t, state);
+  await writeFile(path, '{"pi":');
+  assert.equal(service.initialOptions('pi'), undefined);
+  assert.equal(service.initialOptions('claude'), undefined);
+  const { harnessDefaults: [piRow, claudeRow] } = await service.read(noop);
+  assert.deepEqual([piRow.model, claudeRow.permission], ['', '']);
   assert.equal(await readFile(path, 'utf8'), '{"pi":');
+  assert.deepEqual(await aside(), []);
+  assert.equal(reports().length, 1);
+
+  await service.write({ harness: 'claude', field: 'permission', value: 'confirm' }, noop);
+  const [moved] = await aside();
+  assert.equal(await readFile(join(state, moved), 'utf8'), '{"pi":');
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { permissionProfile: 'confirm' } });
+  assert.equal(service.initialOptions('claude')?.permissionProfile, 'confirm');
+
+  // Something that is not a regular file is left alone and stays unreadable.
+  await rm(path);
+  await mkdir(path);
+  assert.throws(() => service.initialOptions('pi'), { status: 503 });
+  await assert.rejects(service.read(noop), { status: 503 });
+  await assert.rejects(service.write({ harness: 'claude', field: 'permission', value: '' }, noop), { status: 503 });
+  assert.ok((await stat(path)).isDirectory());
+});
+
+test('a defaults row a newer version wrote counts as absent; the other row still applies and the next save keeps the file aside whole', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-defaults-newer-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const { service, path, aside, reports } = damagedDefaults(t, state);
+  const model = { id: 'native-model', provider: 'fixture' };
+  const newer = JSON.stringify({ pi: { requested: { model } }, claude: { requested: { effort: 'ultra' }, permissionProfile: 'future' } }, null, 2);
+  await writeFile(path, newer);
+  assert.deepEqual(service.initialOptions('pi')?.requested, { model });
+  assert.equal(service.initialOptions('claude'), undefined);
+  const { harnessDefaults: [piRow, claudeRow] } = await service.read(noop);
+  assert.deepEqual([piRow.model, claudeRow.permission], [JSON.stringify(['fixture', 'native-model']), '']);
+  assert.equal(await readFile(path, 'utf8'), newer);
+  assert.equal(reports().length, 1);
+
+  await service.write({ harness: 'pi', field: 'effort', value: 'high' }, noop);
+  const [moved] = await aside();
+  assert.equal(await readFile(join(state, moved), 'utf8'), newer);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { pi: { requested: { model, effort: 'high' } } });
+  // A whole file is replaced in place again.
+  await service.write({ harness: 'claude', field: 'permission', value: 'confirm' }, noop);
+  assert.deepEqual(await aside(), [moved]);
+  assert.equal(service.initialOptions('claude')?.permissionProfile, 'confirm');
 });
 
 test('standalone Effort follows the catalog default in settings and is checked against the active Pi model on resume', async t => {

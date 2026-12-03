@@ -1,7 +1,8 @@
-// carries: v0.3.0/client/src/renderer/file-types.ts
+// carries: v0.3.0/client/src/renderer/file-types.ts, v0.3.0/client/src/renderer/code-highlight.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileIcon, fileKind, formatBytes, formatJson, sourceLanguage } from '../src/renderer/file-types.ts';
+import { codeLanguageForPath } from '../src/renderer/code-highlight.ts';
+import { fileIcon, fileKind, formatBytes, formatJson } from '../src/renderer/file-types.ts';
 
 test('a file is shown by its name', () => {
   assert.equal(fileKind('docs/README.md'), 'markdown');
@@ -14,8 +15,9 @@ test('a file is shown by its name', () => {
   assert.equal(fileKind('events.jsonl'), 'code');
   assert.equal(fileKind('notes.txt'), 'text');
   assert.equal(fileKind('LICENSE'), 'text');
-  assert.equal(sourceLanguage('icon.svg'), 'markup');
-  assert.equal(sourceLanguage('notes.txt'), undefined);
+  // An SVG's source is highlighted as markup (the file view's 源码).
+  assert.equal(codeLanguageForPath('icon.svg'), 'markup');
+  assert.equal(codeLanguageForPath('notes.txt'), undefined);
   assert.deepEqual(['a.ts', 'b.md', 'c.json', 'd.webp', 'e.svg', 'f.toml', '.env', 'Makefile', 'g.txt'].map(fileIcon),
     ['code', 'markdown', 'json', 'image', 'image', 'config', 'config', 'config', 'file']);
 });

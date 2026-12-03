@@ -257,7 +257,8 @@ test('a watch that joins later gets the running sub-agents and background work, 
     agent: { status: 'running', toolCount: 0, tools: [], startedAt: replay[0].startedAt, background: true } });
 
   emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolCallId: 'bash' });
-  assert.deepEqual(events.at(-1), { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolKey: keys.bash });
+  assert.deepEqual(events.at(-1), { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolKey: keys.bash,
+    startedAt: 5 });
   assert.deepEqual(watch().map(event => event.type), ['tool_execution_start', 'subagent_update']);
 
   // Background work does not outlive its runtime.
@@ -265,6 +266,50 @@ test('a watch that joins later gets the running sub-agents and background work, 
   exit();
   assert.deepEqual(events.filter(event => event.taskId === 'watch').map(event => event.status), ['running', 'stopped']);
   assert.deepEqual(watch(), []);
+});
+
+test('a background task that ends after its turn keeps the card it belongs to and its start time', async t => {
+  const { events, emit } = await session(t);
+  emit({ type: 'tool_execution_start', toolCallId: 'bash', toolName: 'Bash', args: { command: 'npm run build', run_in_background: true } });
+  emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', toolCallId: 'bash', startedAt: 5 });
+  const toolKey = events.find(event => event.type === 'tool_execution_start')!.toolKey;
+  // The turn ends; the task's call is no longer in it.
+  emit({ type: 'agent_settled' });
+  emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolCallId: 'bash' });
+  assert.deepEqual(events.at(-1), { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed',
+    startedAt: 5, toolKey });
+});
+
+test('a start that fails while its own record cannot be written either ends the turn without an unhandled rejection', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-session-projection-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'work');
+  await mkdir(workspace);
+  const store = new SessionStore(join(root, 'state'));
+  const { id } = store.create('pi', workspace);
+  const rejections: unknown[] = [];
+  const unhandled = (reason: unknown) => { rejections.push(reason); };
+  process.on('unhandledRejection', unhandled);
+  t.after(() => { process.off('unhandledRejection', unhandled); });
+  const adapter: Adapter = {
+    available: async () => true,
+    async start() {
+      // The session's directory is gone (a full disk would do the same): recording the failed start fails too.
+      await rm(join(root, 'state', 'sessions', id), { recursive: true });
+      throw new Error('fixture refuses startup');
+    },
+  };
+  const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace);
+  t.after(() => host.close());
+  const events: Event[] = [];
+  host.subscribe(event => events.push(event));
+  host.prompt('not sent');
+  for (let i = 0; i < 50 && !events.some(event => event.type === 'prompt_done'); i++) await setImmediate();
+  // Let a rejection reach the process before checking.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(rejections, []);
+  assert.deepEqual(events.map(event => event.type), ['prompt_error', 'prompt_done']);
+  assert.equal(host.status().running, false);
 });
 
 test('a runtime the system kills says the turn may have run out of memory and has the memory events read at once', async t => {
@@ -280,7 +325,9 @@ test('a runtime the system kills says the turn may have run out of memory and ha
   const wrapped = await session(t, onKilled);
   wrapped.exit(new Error('Claude exited (137)'));
   assert.equal(reads, 2);
-  assert.match(String(notice(wrapped.events)[0]?.text), /可能因为内存不足。$/);
+  const [wrappedNotice] = notice(wrapped.events);
+  assert.ok(wrappedNotice?.type === 'notice');
+  assert.match(wrappedNotice.text, /可能因为内存不足。$/);
   // Any other exit keeps its words and reads nothing.
   for (const error of [new Error('Pi RPC exited (1): Error: boom'), new Error('Claude exited (SIGTERM)'), undefined]) {
     const other = await session(t, onKilled);

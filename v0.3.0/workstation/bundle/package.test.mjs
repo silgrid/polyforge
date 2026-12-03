@@ -2,18 +2,74 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { keyIdFor, verifyEnvelope } from '../channel/envelope.mjs';
+import { materialize } from '../boot/test/vectors/make-vectors.mjs';
+import { releaseTrees as referenceTrees } from '../boot/test/vectors/tree-digest.mjs';
+import { checkEntries, COMPONENTS, LAUNCHER_REQUIRED, scanRelease, scanTree, treeManifest, treeOf } from './package.mjs';
 
 const script = fileURLToPath(new URL('./package.mjs', import.meta.url));
 const source = fileURLToPath(new URL('../service/', import.meta.url));
-const version = '0.3.0-dev.2';
+const realLauncher = fileURLToPath(new URL('../launcher/', import.meta.url));
+const vectors = JSON.parse(readFileSync(fileURLToPath(new URL('../boot/test/vectors/vectors.json', import.meta.url)), 'utf8'));
+const version = '0.3.0-dev.26';
+const published = '2026-12-20T03:00:00Z';
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const key = privateKey.export({ type: 'pkcs8', format: 'pem' });
+const keyId = keyIdFor(publicKey, 'test');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const roots = Object.fromEntries(COMPONENTS);
+
+// The dev.22–25 runtime's ZIP validator, verbatim from runtime.mjs:149-184 (dev.25), frozen in those images. Old
+// launchers keep running it on /bundle/dev2 until dev2 is frozen; delete it together with package.mjs's legacy/ output.
+const oldExtractZip = String.raw`
+import os, shutil, stat, sys, zipfile
+archive, root, limit = sys.argv[1:]
+with zipfile.ZipFile(archive) as bundle:
+    entries = bundle.infolist()
+    if len(entries) > 20000 or sum(item.file_size for item in entries) > int(limit):
+        raise ValueError('archive limits')
+    seen = set()
+    for item in entries:
+        name = item.orig_filename
+        directory = item.is_dir()
+        parts = name.removesuffix('/').split('/')
+        mode = item.external_attr >> 16
+        if (len(name.encode()) > 512 or len(parts) > 32 or any(p in ('', '.', '..') for p in parts)
+                or any(ord(c) < 32 or ord(c) == 127 or c in '\\:' for c in name)
+                or parts[0] not in ('bin', 'station', 'web', 'workflows')
+                or len(parts) == 1 and not directory
+                or parts[0] == 'bin' and len(parts) > 1 and (parts != ['bin', 'pf'] or directory)
+                or stat.S_IFMT(mode) not in (0, stat.S_IFDIR if directory else stat.S_IFREG)
+                or item.flag_bits & 1 or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                or directory and item.file_size != 0 or tuple(parts) in seen):
+            raise ValueError('invalid member')
+        seen.add(tuple(parts))
+        dest = os.path.join(root, *parts)
+        if directory:
+            os.makedirs(dest, mode=0o700, exist_ok=True)
+        else:
+            os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+        with bundle.open(item) as src:
+            if not directory:
+                with open(dest, 'xb') as out:
+                    shutil.copyfileobj(src, out)
+                    if out.tell() != item.file_size:
+                        raise ValueError('invalid member size')
+                os.chmod(dest, 0o700 if name == 'bin/pf' or mode & 0o111 else 0o600)
+`;
+
+/** The old runtime's manifest() checks (runtime.mjs:111-127, dev.25) on the parsed manifest. */
+function oldManifestValid(info, arch) {
+  return /^\d+\.\d+\.\d+/.test(info.version) && info.platform === `linux/${arch}` && info.archive === `bundle-${info.version}-${arch}.zip`
+    && /^[0-9a-f]{64}$/.test(info.sha256) && Number.isSafeInteger(info.size) && info.size >= 1 && info.size <= 256 * 1024 * 1024
+    && Object.keys(info).length === 5;
+}
 
 /** Every file of the service's pi-extensions tree outside its test/ directories, named as the ZIP should. */
 async function piExtensionSources(dir = join(source, 'pi-extensions'), parent = 'station/pi-extensions') {
@@ -26,6 +82,22 @@ async function piExtensionSources(dir = join(source, 'pi-extensions'), parent = 
   return found;
 }
 
+/** {relative path: [mode & 0o777, sha256]} of every file below DIR. */
+async function listing(dir) {
+  const out = {};
+  async function walk(path) {
+    for (const item of await readdir(path, { withFileTypes: true })) {
+      const child = join(path, item.name);
+      if (item.isDirectory()) await walk(child);
+      else out[relative(dir, child)] = [(await stat(child)).mode & 0o777, digest(await readFile(child))];
+    }
+  }
+  await walk(dir);
+  return out;
+}
+
+const zipNames = path => execFileSync('unzip', ['-Z1', path], { encoding: 'utf8' }).trim().split('\n');
+
 async function fixture(t, arch = 'arm64') {
   const root = await mkdtemp(join(tmpdir(), 'polyforge-bundle-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -33,10 +105,13 @@ async function fixture(t, arch = 'arm64') {
   const workflows = join(artifact, 'workflows');
   const skill = join(artifact, 'skills', 'polyforge');
   const web = join(root, 'web');
+  const launcher = join(root, 'launcher');
   const output = join(root, 'release');
   await mkdir(join(workflows, 'micro'), { recursive: true });
   await mkdir(join(skill, 'hooks'), { recursive: true });
   await mkdir(join(web, 'assets'), { recursive: true });
+  await mkdir(join(launcher, 'test'), { recursive: true });
+  await mkdir(join(launcher, 'lib'), { recursive: true });
 
   // The packager inspects the ELF header and hashes the full fixture without executing it.
   const pf = Buffer.alloc(72);
@@ -54,101 +129,328 @@ async function fixture(t, arch = 'arm64') {
   await writeFile(join(web, 'assets', 'index-test.js'), 'console.log("fixture");\n');
   await writeFile(join(artifact, 'unrelated.txt'), 'not a bundle input\n');
   await writeFile(join(web, 'unrelated.txt'), 'not a bundle input\n');
+  // A stage 1 shaped like lane MS1's: three entry points, a shared module, a nested one, docs and tests.
+  await writeFile(join(launcher, 'supervise.mjs'), "import { release } from './release.mjs';\nimport { readFile } from 'node:fs/promises';\nexport { release, readFile };\n");
+  await writeFile(join(launcher, 'cli.mjs'), "export * from './release.mjs';\nconst lazy = () => import('./lib/hub.mjs');\nexport { lazy };\n");
+  await writeFile(join(launcher, 'settle.mjs'), "import './release.mjs';\n");
+  await writeFile(join(launcher, 'release.mjs'), "import { join } from 'path';\nexport const release = join('a', 'b');\n");
+  await writeFile(join(launcher, 'lib', 'hub.mjs'), "import { release } from '../release.mjs';\nexport default release;\n");
+  await writeFile(join(launcher, 'README.md'), '# stage 1\n');
+  await writeFile(join(launcher, 'release.test.mjs'), "import './test/helper.mjs';\n");
+  await writeFile(join(launcher, 'test', 'helper.mjs'), 'export {};\n');
 
-  function run(overrides = {}, signingKey = key) {
-    const options = { version, channel: 'dev', arch, artifact, sha256: digest(pf), web, output, ...overrides };
-    return spawnSync(process.execPath, [script, ...Object.values(options)], { input: signingKey, encoding: 'utf8' });
+  function run(overrides = {}, signingKey = key, extra = []) {
+    const options = {
+      version, channel: 'dev', arch, 'pf-artifact': artifact, 'pf-sha256': digest(pf), web, out: output, published,
+      'requires-base': '1', 'key-name': 'test', launcher, ...overrides,
+    };
+    const args = Object.entries(options).filter(([, value]) => value !== null).flatMap(([name, value]) => [`--${name}`, value]);
+    return spawnSync(process.execPath, [script, ...args, ...extra], { input: signingKey, encoding: 'utf8' });
   }
-  return { root, workflows, skill, web, output, pf, run };
+  return { root, artifact, workflows, skill, web, launcher, output, pf, run };
 }
 
+// ------------------------------------------------------------------------------------------------ pf-tree-v1 vectors
+for (const vector of vectors.tree) {
+  test(`tree vector ${vector.name}: entry list and directory scan match the reference`, () => {
+    const files = vector.entries.filter(entry => entry.type === 'file').map(entry => {
+      const content = entry.b64 !== undefined ? Buffer.from(entry.b64, 'base64') : Buffer.from(entry.text, 'utf8');
+      return { path: entry.path, sha256: digest(content), size: content.length, exec: (Number.parseInt(entry.mode, 8) & 0o111) !== 0 };
+    });
+    assert.equal(treeManifest(files).toString('utf8'), vector.manifest);
+    assert.equal(treeOf(files), vector.tree);
+    const base = mkdtempSync(join(tmpdir(), 'pf-package-vector-'));
+    try {
+      materialize(base, vector.entries);
+      const scanned = scanTree(base, vector.root);
+      assert.equal(treeManifest(scanned).toString('utf8'), vector.manifest);
+      assert.equal(treeOf(scanned), vector.tree);
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+}
+
+for (const vector of vectors.treeErrors) {
+  test(`tree error vector ${vector.name}: ${vector.error}`, () => {
+    const base = mkdtempSync(join(tmpdir(), 'pf-package-vector-'));
+    try {
+      materialize(base, vector.entries);
+      assert.throws(() => scanTree(base, vector.root), error => error.code === vector.error);
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+}
+
+test('release vector: scanRelease gives the reference trees and the envelope verifies', () => {
+  const base = mkdtempSync(join(tmpdir(), 'pf-package-vector-'));
+  try {
+    materialize(base, vectors.release.entries);
+    assert.deepEqual(scanRelease(base), vectors.release.trees);
+    const { envelope } = JSON.parse(vectors.release.releaseJson);
+    const { payload } = verifyEnvelope(Buffer.from(JSON.stringify(envelope)), vectors.release.publicKeyPem, { keyId: vectors.release.keyId, kind: 'bundle' });
+    assert.deepEqual(Object.fromEntries(payload.components.map(c => [c.name, c.tree])), vectors.release.trees);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+for (const vector of vectors.releaseErrors) {
+  test(`release error vector ${vector.name}: ${vector.error}`, () => {
+    const base = mkdtempSync(join(tmpdir(), 'pf-package-vector-'));
+    try {
+      materialize(base, vector.entries);
+      assert.throws(() => scanRelease(base), error => error.code === vector.error);
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ packaging
 for (const arch of ['arm64', 'amd64']) {
-  test(`packages and signs the ${arch} ZIP`, async t => {
-    const { root, pf, run } = await fixture(t, arch);
+  test(`packages the ${arch} components, signed schema-2 envelope and old-format ZIP`, async t => {
+    const { root, pf, launcher, run } = await fixture(t, arch);
     const built = run();
     assert.equal(built.status, 0, built.stderr);
-    const release = join(root, 'release', 'dev', arch);
-    const archive = `bundle-${version}-${arch}.zip`;
-    assert.equal(built.stdout.trim(), release);
-    assert.deepEqual((await readdir(release)).sort(), [archive, 'manifest.json', 'manifest.sig']);
-    const zipPath = join(release, archive);
-    const zip = await readFile(zipPath);
-    const manifest = await readFile(join(release, 'manifest.json'));
-    const signature = await readFile(join(release, 'manifest.sig'));
-    assert.deepEqual(JSON.parse(manifest), { version, platform: `linux/${arch}`, archive, sha256: digest(zip), size: zip.length });
-    assert.equal(signature.length, 64);
-    assert.ok(verify(null, manifest, publicKey, signature));
-    assert.equal(verify(null, manifest.subarray(0, -1), publicKey, signature), false);
+    const out = join(root, 'release', arch);
+    assert.equal(built.stdout.trim(), out);
+    assert.deepEqual((await readdir(out)).sort(), ['components', 'legacy', `manifest-${version}.json`, `payload-${version}.json`, 'release.json']);
+    assert.deepEqual((await readdir(join(out, 'components'))).sort(), ['pf.zip', 'station.zip', 'web.zip', 'workflows.zip']);
+    const legacyArchive = `bundle-${version}-${arch}.zip`;
+    assert.deepEqual((await readdir(join(out, 'legacy'))).sort(), [legacyArchive, 'manifest.json', 'manifest.sig']);
 
-    const entries = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' }).trim().split('\n');
-    assert.deepEqual(entries, [...entries].sort());
+    // Envelope: verifies with envelope.mjs; payload = the signed bytes on disk; I3 fields in their fixed order.
+    const envelopeBytes = await readFile(join(out, `manifest-${version}.json`));
+    const verified = verifyEnvelope(envelopeBytes, publicKey.export({ type: 'spki', format: 'pem' }), { keyId, kind: 'bundle', channel: 'dev', version });
+    assert.deepEqual(verified.payloadBytes, await readFile(join(out, `payload-${version}.json`)));
+    const { payload } = verified;
+    assert.deepEqual(Object.keys(payload), ['schema', 'kind', 'channel', 'version', 'platform', 'published', 'requires', 'components']);
+    assert.equal(payload.schema, 2);
+    assert.equal(payload.platform, `linux/${arch}`);
+    assert.equal(payload.published, published);
+    assert.deepEqual(payload.requires, { base: 1 });
+    assert.deepEqual(payload.components.map(c => c.name), ['pf', 'station', 'web', 'workflows']);
+    const tamperedPayload = JSON.parse(envelopeBytes);
+    tamperedPayload.payload = Buffer.from(JSON.stringify({ ...payload, requires: { base: 0 } })).toString('base64');
+    assert.throws(() => verifyEnvelope(Buffer.from(JSON.stringify(tamperedPayload)), publicKey), /does not verify/);
+    // .release.json (CONTRACT.md §I2.2) carries the envelope object unchanged.
+    const releaseJson = await readFile(join(out, 'release.json'), 'utf8');
+    assert.ok(releaseJson.endsWith('}\n'));
+    assert.deepEqual(JSON.parse(releaseJson), { schema: 1, envelope: JSON.parse(envelopeBytes) });
+    assert.deepEqual(Object.keys(JSON.parse(releaseJson)), ['schema', 'envelope']);
+
+    // Components: sha256/size of each ZIP, members only under its own root, expanded = member bytes.
+    const extracted = join(root, 'extracted');
+    for (const component of payload.components) {
+      assert.deepEqual(Object.keys(component), ['name', 'sha256', 'size', 'expanded', 'tree']);
+      const zipPath = join(out, 'components', `${component.name}.zip`);
+      const zip = await readFile(zipPath);
+      assert.equal(component.sha256, digest(zip));
+      assert.equal(component.size, zip.length);
+      const names = zipNames(zipPath);
+      assert.deepEqual(names, [...names].sort());
+      assert.ok(names.every(name => name.startsWith(`${roots[component.name]}/`)), component.name);
+      const sizes = execFileSync('python3', ['-I', '-c', 'import sys, zipfile; print(sum(i.file_size for i in zipfile.ZipFile(sys.argv[1]).infolist()))', zipPath], { encoding: 'utf8' });
+      assert.equal(component.expanded, Number(sizes));
+      execFileSync('unzip', ['-tq', zipPath]);
+      execFileSync('python3', ['-I', '-c', oldExtractZip, zipPath, extracted, String(512 * 1024 * 1024)]);
+    }
+    assert.deepEqual(zipNames(join(out, 'components', 'pf.zip')), ['bin/pf']);
+
+    // Tree digest = recomputation after extraction: our scan, the CONTRACT reference, and with .release.json beside.
+    const trees = Object.fromEntries(payload.components.map(c => [c.name, c.tree]));
+    assert.deepEqual(scanRelease(extracted), trees);
+    assert.deepEqual(referenceTrees(extracted), trees);
+    await writeFile(join(extracted, '.release.json'), releaseJson);
+    assert.deepEqual(referenceTrees(extracted), trees);
+    const roundTrip = verifyEnvelope(Buffer.from(JSON.stringify(JSON.parse(await readFile(join(extracted, '.release.json'), 'utf8')).envelope)), publicKey, { keyId });
+    assert.deepEqual(roundTrip.payloadBytes, verified.payloadBytes);
+
+    // Contents: stage 1, the skill and the Pi extensions are in the station component (and only in the Bundle).
+    const stationNames = zipNames(join(out, 'components', 'station.zip'));
     for (const expected of [
-      'bin/pf', 'station/src.ts', 'station/package.json', 'station/adapters/claude.ts', 'station/adapters/claude-workspace-mcp.mjs',
+      'station/src.ts', 'station/package.json', 'station/adapters/claude.ts', 'station/adapters/claude-workspace-mcp.mjs',
       'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py',
-      'web/index.html', 'web/assets/index-test.js', 'workflows/micro/workflow.yaml', 'workflows/micro/run.sh',
       'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh',
       'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
       'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
       'station/pi-extensions/subagents/index.ts', 'station/pi-extensions/subagents/guard.ts',
-    ]) assert.ok(entries.includes(expected), expected);
-    // The extensions ship without their tests and fixtures, and exactly as the service tree holds them.
-    assert.deepEqual(entries.filter(entry => entry.startsWith('station/pi-extensions/')), (await piExtensionSources()).sort());
-    assert.ok(entries.every(entry => !/^station\/pi-extensions\/.*(?:\/test\/|\.test\.ts$|\.mjs$)/.test(entry)));
-    // Images already in use extract only these roots (runtime.mjs); a new root would refuse the whole Bundle.
-    assert.deepEqual([...new Set(entries.map(entry => entry.split('/')[0]))].sort(), ['bin', 'station', 'web', 'workflows']);
-    assert.ok(entries.every(entry => !/\.test\.ts$|\.d\.mts$|(?:^|\/)(?:fixtures|test)\/|unrelated\.txt$/.test(entry)));
-    const extracted = join(root, 'extracted');
-    execFileSync('unzip', ['-q', zipPath, '-d', extracted]);
-    assert.equal((await stat(join(extracted, 'bin', 'pf'))).mode & 0o777, 0o755);
-    assert.equal((await stat(join(extracted, 'workflows', 'micro', 'run.sh'))).mode & 0o777, 0o755);
-    assert.equal((await stat(join(extracted, 'station', 'skills', 'polyforge', 'hooks', 'claude-session-start.sh'))).mode & 0o777, 0o755);
-    assert.equal(await readFile(join(extracted, 'station', 'skills', 'polyforge', 'SKILL.md'), 'utf8'), '---\nname: polyforge\ndescription: fixture\n---\n');
+    ]) assert.ok(stationNames.includes(expected), expected);
+    assert.deepEqual(stationNames.filter(name => name.startsWith('station/launcher/')), [
+      'station/launcher/README.md', 'station/launcher/cli.mjs', 'station/launcher/lib/hub.mjs', 'station/launcher/release.mjs',
+      'station/launcher/settle.mjs', 'station/launcher/supervise.mjs',
+    ]);
+    assert.deepEqual(stationNames.filter(name => name.startsWith('station/pi-extensions/')), (await piExtensionSources()).sort());
+    assert.ok(stationNames.every(name => !/^station\/pi-extensions\/.*(?:\/test\/|\.test\.ts$|\.mjs$)/.test(name)));
+    assert.ok(stationNames.every(name => !/\.test\.(?:ts|mjs)$|\.d\.mts$|(?:^|\/)(?:fixtures|test)\/|unrelated\.txt$/.test(name)));
+    assert.deepEqual(zipNames(join(out, 'components', 'workflows.zip')), ['workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);
+    assert.deepEqual(zipNames(join(out, 'components', 'web.zip')), ['web/assets/index-test.js', 'web/index.html']);
+    assert.equal((await stat(join(extracted, 'bin', 'pf'))).mode & 0o111, 0o100);
+    assert.equal((await stat(join(extracted, 'workflows', 'micro', 'run.sh'))).mode & 0o100, 0o100);
+    assert.equal((await stat(join(extracted, 'station', 'skills', 'polyforge', 'hooks', 'claude-session-start.sh'))).mode & 0o100, 0o100);
+    assert.equal((await stat(join(extracted, 'station', 'launcher', 'cli.mjs'))).mode & 0o111, 0);
     assert.deepEqual(await readFile(join(extracted, 'bin', 'pf')), pf);
     assert.deepEqual(await readFile(join(extracted, 'station', 'src.ts')), await readFile(join(source, 'src.ts')));
+    assert.deepEqual(await readFile(join(extracted, 'station', 'launcher', 'supervise.mjs')), await readFile(join(launcher, 'supervise.mjs')));
     const servicePackage = await readFile(join(extracted, 'station', 'package.json'));
     assert.deepEqual(servicePackage, await readFile(join(source, 'package.json')));
     assert.equal(JSON.parse(servicePackage).type, 'module');
     execFileSync(process.execPath, ['--input-type=module', '-e',
-      'await import("./station/adapters/pi.ts"); await import("./station/adapters/claude.ts");'], { cwd: extracted });
-    // The extensions import only each other and Node: the extracted copies load on their own.
-    assert.deepEqual(await readFile(join(extracted, 'station', 'pi-extensions', 'common.ts')), await readFile(join(source, 'pi-extensions', 'common.ts')));
+      'await import("./station/adapters/pi.ts"); await import("./station/adapters/claude.ts");'
+      + ' await import("./station/launcher/cli.mjs").then(m => m.lazy()); await import("./station/launcher/settle.mjs");'], { cwd: extracted });
     assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', `
       const tools = [];
       const pi = { registerTool: tool => tools.push(tool.name), on() {}, sendMessage() {}, appendEntry() {} };
       (await import("./station/pi-extensions/bg-tasks/index.ts")).default(pi);
       (await import("./station/pi-extensions/subagents/index.ts")).default(pi);
-      process.stdout.write(tools.join(","));`], { cwd: extracted, encoding: 'utf8' }), 'bg_run,bg_status,bg_output,bg_stop,Agent');
+      process.stdout.write(tools.join(","));`], { cwd: extracted, encoding: 'utf8' }), 'bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result');
 
+    // Old format for /bundle/dev2: today's manifest rules and raw signature, today's extractor, and ≡ components.
+    const legacyZip = join(out, 'legacy', legacyArchive);
+    const manifestBytes = await readFile(join(out, 'legacy', 'manifest.json'));
+    const manifest = JSON.parse(manifestBytes);
+    const legacyBytes = await readFile(legacyZip);
+    assert.deepEqual(manifest, { version, platform: `linux/${arch}`, archive: legacyArchive, sha256: digest(legacyBytes), size: legacyBytes.length });
+    assert.ok(oldManifestValid(manifest, arch));
+    assert.ok(manifestBytes.length <= 8192);
+    const signature = await readFile(join(out, 'legacy', 'manifest.sig'));
+    assert.equal(signature.length, 64);
+    assert.ok(verify(null, manifestBytes, publicKey, signature));
+    assert.equal(verify(null, manifestBytes.subarray(0, -1), publicKey, signature), false);
+    execFileSync('unzip', ['-tq', legacyZip]);
+    const legacyNames = zipNames(legacyZip);
+    assert.deepEqual([...new Set(legacyNames.map(name => name.split('/')[0]))].sort(), ['bin', 'station', 'web', 'workflows']);
+    assert.deepEqual(legacyNames, payload.components.flatMap(c => zipNames(join(out, 'components', `${c.name}.zip`))));
+    const legacyExtracted = join(root, 'legacy-extracted');
+    execFileSync('python3', ['-I', '-c', oldExtractZip, legacyZip, legacyExtracted, String(512 * 1024 * 1024)]);
+    for (const member of ['bin/pf', 'station/src.ts', 'web/index.html']) assert.ok((await stat(join(legacyExtracted, member))).size > 0, member);
+    assert.ok((await stat(join(legacyExtracted, 'workflows'))).isDirectory());
+    await rm(join(extracted, '.release.json'));
+    assert.deepEqual(await listing(legacyExtracted), await listing(extracted));
+    assert.deepEqual(scanRelease(legacyExtracted), trees);
+    // Member records too: same CRC, size and mode per member in both formats.
+    const records = path => execFileSync('python3', ['-I', '-c',
+      'import json, sys, zipfile; print(json.dumps([[i.filename, i.CRC, i.file_size, i.compress_size, i.external_attr, i.date_time] for i in zipfile.ZipFile(sys.argv[1]).infolist()]))', path], { encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(records(legacyZip)), payload.components.flatMap(c => JSON.parse(records(join(out, 'components', `${c.name}.zip`)))));
+
+    // Existing output is never overwritten.
     const existing = run();
     assert.equal(existing.status, 1);
     assert.match(existing.stderr, /already exists/);
-    const another = join(root, 'second');
-    const repeated = run({ output: another });
-    assert.equal(repeated.status, 0, repeated.stderr);
-    for (const file of [archive, 'manifest.json', 'manifest.sig']) {
-      assert.deepEqual(await readFile(join(another, 'dev', arch, file)), await readFile(join(release, file)));
-    }
   });
 }
 
-test('rejects invalid release coordinates, signer and pf artifacts without publishing', async t => {
+test('the same inputs, published time and key give the same bytes; another time changes only the signed files', async t => {
+  const { root, run } = await fixture(t);
+  const first = run({ out: join(root, 'one') });
+  assert.equal(first.status, 0, first.stderr);
+  const second = run({ out: join(root, 'two') });
+  assert.equal(second.status, 0, second.stderr);
+  const one = await listing(join(root, 'one', 'arm64'));
+  assert.ok(Object.keys(one).length === 10, Object.keys(one).join(' '));
+  assert.deepEqual(await listing(join(root, 'two', 'arm64')), one);
+  for (const [path, [mode]] of Object.entries(one)) assert.equal(mode, 0o644, path);
+  const later = run({ out: join(root, 'three'), published: '2026-12-21T03:00:00Z' });
+  assert.equal(later.status, 0, later.stderr);
+  const three = await listing(join(root, 'three', 'arm64'));
+  const changed = Object.keys(one).filter(path => one[path][1] !== three[path][1]).sort();
+  assert.deepEqual(changed, [`manifest-${version}.json`, `payload-${version}.json`, 'release.json']);
+});
+
+test('optional https origins go into the payload; http, paths and duplicates are refused', async t => {
+  const { root, output, run } = await fixture(t);
+  const withOrigins = run({}, key, ['--origin', 'https://dl.polyforge.silgrid.ai', '--origin', 'https://mirror.example:8443']);
+  assert.equal(withOrigins.status, 0, withOrigins.stderr);
+  const payload = JSON.parse(await readFile(join(output, 'arm64', `payload-${version}.json`)));
+  assert.deepEqual(payload.origins, ['https://dl.polyforge.silgrid.ai', 'https://mirror.example:8443']);
+  assert.equal(Object.keys(payload).at(-1), 'origins');
+  for (const bad of [['http://dl.polyforge.silgrid.ai'], ['https://dl.polyforge.silgrid.ai/'], ['https://dl.polyforge.silgrid.ai/channels'],
+    ['https://a.example', 'https://a.example'], Array.from({ length: 9 }, (_, i) => `https://m${i}.example`)]) {
+    const result = run({ out: join(root, 'bad') }, key, bad.flatMap(origin => ['--origin', origin]));
+    assert.equal(result.status, 1, bad.join(' '));
+    assert.match(result.stderr, /origin/);
+  }
+  assert.equal(existsSync(join(root, 'bad', 'arm64')), false);
+});
+
+test('rejects a missing or incomplete stage 1 launcher and launcher modules the Bundle would not contain', async t => {
+  const { root, launcher, run } = await fixture(t);
+  let result = run({ launcher: join(root, 'no-launcher') });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing the stage 1 launcher directory/);
+  for (const name of LAUNCHER_REQUIRED) {
+    const moved = join(root, `${name}.away`);
+    await writeFile(moved, await readFile(join(launcher, name)));
+    await rm(join(launcher, name));
+    result = run();
+    assert.equal(result.status, 1, name);
+    assert.match(result.stderr, new RegExp(`Missing stage 1 launcher file: launcher/${name.replace('.', '\\.')}`));
+    await writeFile(join(launcher, name), await readFile(moved));
+  }
+  for (const [file, content, expected] of [
+    ['data.json', '{}\n', /Unexpected launcher input: .*data\.json/],
+    ['outside.mjs', "import { verifyEnvelope } from '../../channel/envelope.mjs';\n", /imports \.\.\/\.\.\/channel\/envelope\.mjs/],
+    ['missing.mjs', "export * from './gone.mjs';\n", /imports \.\/gone\.mjs/],
+    ['tested.mjs', "import './test/helper.mjs';\n", /imports \.\/test\/helper\.mjs/],
+    ['npm.mjs', "import zip from 'adm-zip';\n", /imports adm-zip: only node: modules/],
+  ]) {
+    await writeFile(join(launcher, file), content);
+    result = run();
+    assert.equal(result.status, 1, file);
+    assert.match(result.stderr, expected);
+    await rm(join(launcher, file));
+  }
+  await symlink(join(launcher, 'cli.mjs'), join(launcher, 'linked.mjs'));
+  result = run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Expected a regular file: .*linked\.mjs/);
+  await rm(join(launcher, 'linked.mjs'));
+  assert.equal(existsSync(join(root, 'release', 'arm64')), false);
+  assert.equal(run().status, 0);
+});
+
+test('checkEntries refuses extra roots, extra bin files, duplicates and a missing component or stage 1', () => {
+  const good = [
+    ['/x', 'bin/pf'], ['/x', 'station/src.ts'], ...LAUNCHER_REQUIRED.map(name => ['/x', `station/launcher/${name}`]),
+    ['/x', 'web/index.html'], ['/x', 'workflows/micro/workflow.yaml'],
+  ];
+  assert.doesNotThrow(() => checkEntries(good));
+  for (const [entries, expected] of [
+    [[...good, ['/x', 'extra/file']], /outside bin\/, station\/, web\/, workflows\/: extra\/file/],
+    [[...good, ['/x', 'skills/polyforge/SKILL.md']], /outside .*skills\/polyforge/],
+    [[...good, ['/x', 'README.md']], /outside .*README\.md/],
+    [[...good, ['/x', 'bin/tailscaled']], /bin\/ may hold only pf/],
+    [[...good, ['/x', 'web/index.html']], /Duplicate bundle entry: web\/index\.html/],
+    [good.filter(([, name]) => !name.startsWith('workflows/')), /Empty component root: workflows\//],
+    [good.filter(([, name]) => name !== 'station/launcher/settle.mjs'), /Missing bundle entry: station\/launcher\/settle\.mjs/],
+    [[...good, ['/x', `station/${'a/'.repeat(31)}b`]], /too long/],
+  ]) assert.throws(() => checkEntries(entries), expected);
+});
+
+test('rejects invalid coordinates, options, signer and pf artifacts without writing output', async t => {
   const { output, run } = await fixture(t);
   const wrongKey = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' });
-  for (const [options, expected, signingKey] of [
+  for (const [options, expected, signingKey, status = 1] of [
     [{ version: '../escape' }, /SemVer/],
-    [{ version: 'v0.3.0-dev.01' }, /SemVer/],
+    [{ version: 'v0.3.0-dev.26' }, /SemVer/],
+    [{ version: '0.3.0-dev.26+build' }, /SemVer/],
+    [{ version: '0.3.0-dev.01' }, /SemVer/],
     [{ channel: '../escape' }, /channel/],
     [{ arch: 'x86_64' }, /architecture/],
-    [{ sha256: 'bad-pin' }, /pinned lowercase SHA-256/],
+    [{ 'pf-sha256': 'bad-pin' }, /pinned lowercase SHA-256/],
+    [{ 'requires-base': '0' }, /requires-base/],
+    [{ 'requires-base': '1.5' }, /requires-base/],
+    [{ published: '2026-12-20 03:00:00' }, /published must be a UTC time/],
+    [{ 'key-name': 'Dev' }, /Invalid key name/],
+    [{ 'expect-key-id': 'test-0000000000000000' }, /signing key is test-[0-9a-f]{16}, expected test-0000000000000000/],
     [{}, /Ed25519 private key/, wrongKey],
     [{ arch: 'amd64' }, /Linux ELF executable for the requested architecture/],
-    [{ sha256: '0'.repeat(64) }, /does not match the pinned digest/],
+    [{ 'pf-sha256': '0'.repeat(64) }, /does not match the pinned digest/],
+    [{ published: null }, /Usage: node package\.mjs/, key, 2],
+    [{ 'key-name': null }, /Usage: node package\.mjs/, key, 2],
   ]) {
     const result = run(options, signingKey);
-    assert.equal(result.status, 1);
+    assert.equal(result.status, status, JSON.stringify(options));
     assert.match(result.stderr, expected);
   }
-  assert.deepEqual(await readdir(join(output, 'dev')), []);
+  const expected = run({ 'expect-key-id': keyId });
+  assert.equal(expected.status, 0, expected.stderr);
+  await rm(join(output, 'arm64'), { recursive: true });
+  assert.deepEqual(await readdir(output), []);
 });
 
 test('rejects incomplete web builds and workflow symlinks', async t => {
@@ -175,5 +477,13 @@ test('rejects a pf artifact without the polyforge skill of its commit', async t 
   result = run();
   assert.equal(result.status, 1);
   assert.match(result.stderr, /skills\/polyforge\/SKILL\.md in the pf artifact/);
-  assert.deepEqual(await readdir(join(output, 'dev')).catch(() => []), []);
+  assert.deepEqual(await readdir(output).catch(() => []), []);
+});
+
+test('the repository launcher (lane MS1) packages under the include rule once it exists', { skip: !existsSync(realLauncher) && 'workstation/launcher/ does not exist yet' }, async t => {
+  const { output, run } = await fixture(t);
+  const result = run({ launcher: realLauncher });
+  assert.equal(result.status, 0, result.stderr);
+  const names = zipNames(join(output, 'arm64', 'components', 'station.zip'));
+  for (const name of LAUNCHER_REQUIRED) assert.ok(names.includes(`station/launcher/${name}`), name);
 });

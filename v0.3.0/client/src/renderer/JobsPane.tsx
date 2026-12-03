@@ -7,7 +7,7 @@ import { createJobAnswers, JobAnswerForm, JobAnswerHistory, mountJobAnswers } fr
 import { FailureReason } from './ReadFailure.tsx';
 import { call } from './transport.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
-import { candidateLabel, dateTime, durationLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
+import { candidateLabel, dateTime, durationLabel, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient } from './WorkStepPreview.tsx';
 
 type Read<T> = { revision: number } & ({ value: T; error?: never } | { value?: never; error: string });
@@ -22,7 +22,9 @@ type Props = {
   transport: Transport;
   open: boolean;
   onClose: () => void;
+  /** Select this work item once the list is read; `onFocusDone` then, also when the list does not hold it once. */
   focusRequest?: { wi: string };
+  onFocusDone?: () => void;
   /** Opens the work item on the work page; the 「完整工单」 action is hidden without it. */
   onOpenWorkItem?: (wi: string) => void;
   /** Opens the task on the work page's 任务 section; the 「在任务页查看」 action is hidden without it. */
@@ -39,13 +41,6 @@ type Props = {
 
 const jobKey = ({ wi, profile }: JobRow) => JSON.stringify([wi, profile]);
 
-const statusLabels = new Map([
-  ['awaiting_owner', '等待答复'], ['needs_input', '等待答复'], ['running', '运行中'], ['in_progress', '运行中'],
-  ['blocked', '已阻塞'], ['paused', '已暂停'], ['pending', '待处理'], ['queued', '排队中'],
-  ['done', '已完成'], ['completed', '已完成'], ['failed', '失败'], ['failed_gate', '门禁失败'], ['skipped', '已跳过'],
-]);
-
-const statusLabel = (status: string) => statusLabels.get(status) ?? (status || '未知');
 type PaneTab = 'jobs' | 'tasks';
 const tabLabels: Record<PaneTab, string> = { jobs: '进行中的工单', tasks: '进行中的任务' };
 const taskTitle = (task: TaskRow) => task.goal.split('\n').map(line => line.trim()).find(Boolean) ?? task.id;
@@ -90,7 +85,10 @@ function Unconfigured({ what, onOpenSettings }: { what: string; onOpenSettings?:
   </PaneNote>;
 }
 
-/** The 进行中的任务 tab: running tasks of every registered workspace, a row opening its report tail in place. */
+/**
+ * The 进行中的任务 tab: running tasks of every registered workspace, a row opening its report tail in place. `read` is the
+ * last read: a refresh keeps it (and an open detail) until the next one lands.
+ */
 function TaskList({ read, onOpenTask, onOpenSettings }: {
   read?: ListRead<TaskRow>; onOpenTask?: (task: TaskRow) => void; onOpenSettings?: () => void;
 }) {
@@ -100,13 +98,14 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
   const returnFocus = useRef<string>(undefined);
   const rows = read?.value?.rows.filter(runningTask) ?? [];
   const task = rows.find(row => `${row.profile}/${row.id}` === selected);
+  const shown = task && selected;
   useLayoutEffect(() => {
-    if (task) back.current?.focus();
+    if (shown) back.current?.focus();
     else if (returnFocus.current) {
       Array.from(list.current?.querySelectorAll('button') ?? []).find(button => button.dataset.taskKey === returnFocus.current)?.focus();
       returnFocus.current = undefined;
     }
-  }, [task]);
+  }, [shown]);
   if (task) {
     const elapsed = taskElapsed(task);
     return <div className="jobs-body"><div className="jobs-detail">
@@ -162,8 +161,8 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
   </div>;
 }
 
-export function JobsPane({ connectionKey, transport, open, onClose, focusRequest, onOpenWorkItem, onOpenTask, modelScope, icon, closeIcon,
-  workspaceRevision, onOpenAIHubSettings }: Props) {
+export function JobsPane({ connectionKey, transport, open, onClose, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope, icon,
+  closeIcon, workspaceRevision, onOpenAIHubSettings }: Props) {
   const [tab, setTab] = useState<PaneTab>('jobs');
   const panelId = useId();
   const [taskRevision, setTaskRevision] = useState(0);
@@ -256,8 +255,9 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   const showQuestion = Boolean(question && !hiddenQuestionStep);
   const job = selected && jobKey(selected);
   const row = list?.value?.rows.find(item => jobKey(item) === job) ?? selected;
-  const waiting = row?.status === 'needs_input' || row?.status === 'awaiting_owner';
-  const detailStatus = question && waiting && value?.status === 'running' ? row.status : value?.status ?? row?.status;
+  /** The detail's status: the row's 等待答复 while its question waits on a running workflow, else the workflow's. */
+  const detailStatus = (shown: JobRow) => question && (shown.status === 'needs_input' || shown.status === 'awaiting_owner') &&
+    value?.status === 'running' ? shown.status : value?.status ?? shown.status;
   const refreshing = Boolean(connectionKey && (!list || (selected && !detail)));
   const dispatch = useMemo<DispatchClient | undefined>(() => {
     if (!connectionKey || !selected) return;
@@ -269,17 +269,19 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
     };
   }, [connectionKey, selected, transport]);
 
+  // A request is used once: a reconnect (a new pane) or a later read does not select it again.
   useEffect(() => {
     if (!open || !focusRequest || focusRequest === consumedFocus.current || !list?.value) return;
-    setTab('jobs');
+    consumedFocus.current = focusRequest;
+    onFocusDone?.();
     const rows = list.value.rows.filter(row => row.wi === focusRequest.wi);
     if (rows.length !== 1) return;
-    consumedFocus.current = focusRequest;
+    setTab('jobs');
     returnFocus.current = jobKey(rows[0]);
     setDetailRead(undefined);
     setStepName(undefined);
     setSelected(rows[0]);
-  }, [open, focusRequest, list]);
+  }, [open, focusRequest, list]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (selected) {
@@ -293,8 +295,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   }, [selected]);
 
   function refresh() { setRevision(++revisionRef.current); }
-  const tasks = taskRead?.revision === taskRevision ? taskRead : undefined;
-  const taskCount = tasks?.value?.rows.filter(runningTask).length;
+  const tasksRefreshing = taskRead?.revision !== taskRevision;
+  const taskCount = taskRead?.value?.rows.filter(runningTask).length;
   const tabs = (['jobs', 'tasks'] as const).map(id => {
     const count = id === 'jobs' ? list?.value?.rows.length : taskCount;
     return { id, label: tabLabels[id], badge: count !== undefined ? <span className="side-tab-count">{count}</span> : undefined };
@@ -310,14 +312,16 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   return <aside ref={pane} className="shell-sidepanel jobs-pane" aria-label="工单" hidden={!open}>
     <SidePanelTabs label="工单" tabs={tabs} active={tab} panelId={panelId} onSelect={id => setTab(id as PaneTab)}
       closeIcon={closeIcon} collapseLabel="关闭工单栏" onCollapse={onClose}
+      // A refresh in flight only marks its button: a disabled one would drop the focus to the page.
       actions={tab === 'jobs'
-        ? <button type="button" ref={refreshButton} className="shell-button shell-icon-button jobs-refresh"
-          aria-label="刷新工单" title="刷新工单" onClick={refresh} disabled={!connectionKey || refreshing}><PaneIcon name="refresh" /></button>
+        ? <button type="button" ref={refreshButton} className="shell-button shell-icon-button jobs-refresh" aria-label="刷新工单" title="刷新工单"
+          aria-disabled={refreshing || undefined} onClick={() => { if (!refreshing) refresh(); }} disabled={!connectionKey}><PaneIcon name="refresh" /></button>
         : <button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新任务" title="刷新任务"
-          onClick={() => setTaskRevision(value => value + 1)} disabled={!connectionKey || !tasks}><PaneIcon name="refresh" /></button>} />
+          aria-disabled={tasksRefreshing || undefined} onClick={() => { if (!tasksRefreshing) setTaskRevision(value => value + 1); }}
+          disabled={!connectionKey}><PaneIcon name="refresh" /></button>} />
     <div id={panelId} className="jobs-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, tab === 'jobs' ? 0 : 1)}>
     {!connectionKey ? <PaneNote>未连接主机</PaneNote> : tab === 'tasks'
-      ? <TaskList read={tasks} onOpenTask={onOpenTask} onOpenSettings={onOpenAIHubSettings} /> : selected ? <>
+      ? <TaskList read={taskRead} onOpenTask={onOpenTask} onOpenSettings={onOpenAIHubSettings} /> : selected ? <>
       <div className="jobs-body">
         <div className="jobs-detail">
           <button type="button" ref={backButton} className="shell-button jobs-link jobs-back" onClick={() => select(undefined)}>
@@ -325,7 +329,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           </button>
           <h3>{titleOf({ slug: value?.slug ?? selected.slug, goal: row?.goal })}</h3>
           <div className="jobs-detail-meta">
-            <Status status={detailStatus ?? selected.status} />
+            <Status status={detailStatus(row ?? selected)} />
             {onOpenWorkItem && <button type="button" className="shell-button jobs-link" onClick={() => onOpenWorkItem(selected.wi)}>
               <PaneIcon name="next" />完整工单
             </button>}
@@ -343,7 +347,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
               <dt>AIHub</dt><dd>{selected.profile}</dd>
               {value?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(value.currentStep)}</dd></>}
               {row?.model && <><dt>当前派发</dt><dd>{candidateLabel(row.model)}</dd></>}
-              {value && value.status !== detailStatus && <><dt>工作流状态</dt><dd>{statusLabel(value.status)}</dd></>}
+              {value && value.status !== detailStatus(row ?? selected) && <><dt>工作流状态</dt><dd>{statusLabel(value.status)}</dd></>}
               {row?.goal && <><dt>目标</dt><dd>{row.goal}</dd></>}
             </dl>
           </details>
@@ -352,7 +356,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       </div>
       {showQuestion && question && detail && answers && <JobAnswerForm answers={answers} target={selected} question={question}
         readStartedAt={detail.startedAt} enabled={open} canSubmit={() => revision === revisionRef.current}
-        onResult={result => { if (result.kind === 'changed') refresh(); }} />}
+        onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') refresh(); }} />}
     </> : <div className="jobs-body">
       {!list ? <PaneNote kind="loading">正在读取工单列表…</PaneNote>
         : list.error !== undefined ? <PaneNote kind="error">

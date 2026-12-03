@@ -1,0 +1,713 @@
+# 两级启动器契约（stage 0 ABI 1，迁移版 M 冻结）
+
+本文是镜像内 stage 0（`/opt/polyforge/bootstrap/bundle.mjs`）与 Bundle 内 stage 1（`station/launcher/`）之间、以及它们与 Mac 应用、Linux 安装器、station、发布工具之间的**冻结契约**。M = `0.3.0-dev.26`，ABI = `1`。实现：stage 0 = `V/workstation/boot/bootloader.mjs`（下一路），stage 1 = `V/workstation/launcher/`（S1 路），打包 = `bundle/package.mjs`（PK 路）。树摘要的参考实现与测试向量在本目录 `test/vectors/`（§I2.5）。
+
+用语：**必须** = MUST，**不得** = MUST NOT，**应当** = SHOULD，**可以** = MAY。「S0」= stage 0，「S1」= stage 1。`<state>` = `$PF_STATION_STATE`（缺省 `/var/lib/polyforge/station`），`<c>` = `<state>/components`。「R」= release 引用 `{"version":"<版本>","id":"<uuid>"}`。原因码一律是 `[a-z][a-z0-9-]{0,63}` 的固定字符串，不含用户数据。
+
+目录：
+
+- [I1 stage 0 契约](#i1-stage-0-契约)：镜像文件、状态卷、三个状态文件、release 校验、启动 stage 1、fd 3 协议、时限、退出码、boot 主循环、切换、崩溃循环、种子、接管老卷、子命令、日志、断电保证、stage 1 义务
+- [I2 release 格式](#i2-release-格式)：布局、`.release.json`、树摘要 `pf-tree-v1`、安装规则、测试向量
+- [I6 station 环境与 channel.json](#i6-station-环境与-channeljson)
+- [变更策略](#变更策略)
+
+---
+
+## I1 stage 0 契约
+
+### I1.1 镜像内文件（`/opt/polyforge/bootstrap/`，只读层）
+
+| 文件 | 内容 | S0 用法 |
+|---|---|---|
+| `bundle.mjs` | stage 0 本体（0444） | — |
+| `boot-station.sh` | 容器 CMD：取锁后 `exec /opt/polyforge/node/bin/node --disable-warning=ExperimentalWarning /opt/polyforge/bootstrap/bundle.mjs boot`；以 `pf` 名调用时 `exec … bundle.mjs run-pf "$@"` | — |
+| `enter-station.sh` | ENTRYPOINT，root → `PF_STATION_USER`（与 dev.25 相同，不改） | — |
+| `channel.json` | 新格式（§I6.2） | 只读 `channel`、`keyId`、`publicKeyPem` |
+| `base.json` | `{"level":1,"version":"0.3.0-dev.26","platform":"linux/arm64","node":"24.22.2","mise":"2026.12.0"}` | 读 `level`（正整数）、`version`、`platform` |
+| `seed/` | 一个完整 release 树（§I2.1），含 `.release.json` | 首启安装、种子候选、foster、兜底 CLI |
+
+Node 固定在 `/opt/polyforge/node/bin/node`。S0 启动任何子进程时必须用 `process.execPath`（镜像里即上面的路径），不得依赖 `PATH`。
+
+S0 启动时（任何子命令）必须先检查：`base.json` 可解析且 `level` 为正整数、`platform` = `linux/<arch>`（`x64`→`amd64`，`arm64`→`arm64`）；`channel.json` 为新格式且合法（§I6.2）。不通过 → 退出码 4，最后一行 stderr `image-invalid`。
+
+### I1.2 状态卷布局（`<c>/`）
+
+| 路径 | 唯一写者 | 格式 | 老镜像（dev.22–25）怎么看 |
+|---|---|---|---|
+| `supervisor.lock` | `boot-station.sh` 打开（fd 9）并 `flock` 一辈子；离线 `revert` 时由 S0 取 | 空文件；**文件名不变** | 同一把锁，互斥 |
+| `selection.json` | **只有 S0** | §I1.4（与 dev.22–25 逐字段相同） | 原样可读可写 |
+| `releases/<uuid>/` | 创建者：S0（种子）或 S1（下载）；创建后内容只读 | §I2.1 | 可运行（四个根目录布局不变） |
+| `releases/<uuid>/.release.json` | 创建该 release 的一方；S0 在「种子等同补签」（§I1.17）时补写 | §I2.2 | 忽略 |
+| `transition.json` | 按 phase 分权，见 §I1.5 | §I1.5 | 忽略 |
+| `transition.stale.json` | 只有 S0 | 被判失效的 transition 原文（覆盖旧的） | 忽略 |
+| `boot-state.json` | **只有 S0** | §I1.6 | 忽略 |
+| `boot.log`、`boot.log.1` | 只有 S0 | §I1.19 | — |
+| `.selection-*`、`.transition-*`、`.boot-state-*`、`.release-*` | 写入方的临时文件 | — | 老启动器删 `.selection-*` |
+| `.stage-*`、`downloads/`、`control.sock` | S1 | S1 自定 | 老启动器删 `.stage-*` |
+
+`<c>` 以外（`<state>/aihub/`、`tailscale/`、`polyforge-config/`、`polyforge-data/`、`home/`）全部归 S1，S0 不得读写。`<state>/aihub/upgrade.json` 的格式由 S1 保持与 dev.25 相同，老镜像接手时能修复。
+
+S0 创建的目录权限 0700，文件 0600，进程 umask 077。
+
+### I1.3 公共约定
+
+- **R**：`{"version":V,"id":U}`，只有这两个键。`V` 匹配 `runtime.mjs:24` 的 `versionPattern`（预发布段数字不得有前导零，长度 ≤ 128）；`U` 匹配 `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`。两个 R 「相同」= `id` 相同且 `version` 相同。
+- **版本比较**：semver 2.0 优先级，即 `runtime.mjs:48` 的 `newer(a, b)`（S0、S1 各自实现，共用 `runtime.test.mjs` 现有的版本向量）。
+- **时间**：`Date.prototype.toISOString()` 的形式，如 `"2026-12-03T01:02:03.456Z"`。
+- **持久写 W(file, value)**：在 `<c>` 下以 `O_CREAT|O_EXCL`、0600 创建临时文件 `.<名>-<uuid>`（`selection.json` → `.selection-<uuid>`，`transition.json` → `.transition-<uuid>`，`boot-state.json` → `.boot-state-<uuid>`），写入 `JSON.stringify(value) + "\n"`，`fsync` 该文件，`rename` 到目标，再 `fsync` `<c>` 目录。任一步失败即整个 W 失败。
+- **持久删 D(file)**：`unlink`，再 `fsync` 所在目录。
+- **读**：三个状态文件都必须按 UTF-8 严格解码、`JSON.parse`；超过上限（selection 4 KiB、transition 64 KiB、boot-state 64 KiB）即无效。读者必须忽略未知字段（selection 除外，见 §I1.4）。
+- **arch**：`process.arch` `x64`→`amd64`，`arm64`→`arm64`，其他 → `image-invalid`。
+
+### I1.4 selection.json（格式与 dev.22–25 相同，冻结）
+
+```json
+{"current":{"version":"0.3.0-dev.26","id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71"},"previous":{"version":"0.3.0-dev.25","id":"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"},"pending":null}
+```
+
+- 键正好是 `current`（R）、`previous`（R 或 `null`）、`pending`（R 或 `null`）。S0 写入时不得加任何字段（老启动器 `runtime.mjs:247-252` 读它）。
+- 只有 S0 写；S1、station、Mac/Linux 启动方只读。
+- `pending ≠ null` 只在 transition 处于 `requested`（重试中）或 `trial` 时出现；没有 transition 却有 pending（老启动器被打断的升级）时，S0 在启动时置 `pending:null`（§I1.12 B8），与 `runtime.mjs:305-312` 相同。
+
+### I1.5 transition.json（一次切换的记录）
+
+```json
+{"schema":1,"id":"9d4c1f7a-2b3e-4c5d-8e6f-7a8b9c0d1e2f","kind":"upgrade",
+ "from":{"version":"0.3.0-dev.26","id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71"},
+ "to":{"version":"0.3.0-dev.27","id":"7e6d5c4b-3a29-4810-9f8e-7d6c5b4a3928"},
+ "phase":"trial","reason":null,"createdAt":"2026-12-03T01:00:00.000Z","updatedAt":"2026-12-03T01:00:05.120Z",
+ "trialStartedAt":"2026-12-03T01:00:05.120Z","payload":{"hubRan":true,"snapshot":"aihub-0.3.0-dev.26-to-0.3.0-dev.27"}}
+```
+
+| 字段 | 规定 |
+|---|---|
+| `schema` | 整数 `1` |
+| `id` | uuid，创建者生成，之后不变 |
+| `kind` | `upgrade`（在线升级）、`seed`（种子事务）、`revert`（在线或离线 revert）、`fallback`（崩溃循环自动回退） |
+| `from`、`to` | R；`from.id ≠ to.id` |
+| `phase` | `requested`、`trial`、`committed`、`rolled-back`、`rejected` |
+| `reason` | `null` 或原因码；S0 在 `rolled-back`/`rejected` 时必须填 |
+| `createdAt`、`updatedAt` | 时间；每次写入更新 `updatedAt` |
+| `trialStartedAt` | 进入 `trial` 时由 S0 填，否则 `null` |
+| `payload` | JSON 对象，对 S0 不透明；S0 改写其他字段时必须原样保留它（可重新序列化）以及所有未知顶层字段 |
+
+**谁写哪个 phase**（任何一方都必须用 W/D，不得原地改文件）：
+
+| 动作 | 写者 | 前提 |
+|---|---|---|
+| 创建，phase=`requested`，kind ∈ {`upgrade`,`seed`,`revert`} | S1（from 版本的 S1，即正在运行的 current） | `transition.json` 不存在；所有组件已停、快照已拍；写完后才能 `exit 75` |
+| 创建，phase=`trial`，kind=`fallback` | S0 | §I1.14 |
+| 创建，phase=`trial`，kind=`revert`（离线） | S0（`revert` 子命令） | §I1.18.3 |
+| `requested` → `trial` | S0 | 先 W selection `pending=to` |
+| `trial` → `committed` | S0 | 先 W selection `current=to` |
+| `requested`/`trial` → `rolled-back` | S0 | 先 W selection `pending=null` |
+| `requested` → `rejected` | S0 | selection `pending=null`（必要时先 W） |
+| 删除（D），phase=`committed` | to 的 S1（业务清理完毕后，如 `commitHub`） | — |
+| 删除（D），phase=`rolled-back`/`rejected` | from 的 S1（`rollbackHub` 等完成后） | — |
+| 删除（D），离线 revert 成功 | S0 | settle 已退出 0 |
+
+S1 不得删除 phase 为 `requested`/`trial` 的 transition，不得改写已有的 transition。
+
+**与 selection 的一致性**（S0 每次读到 transition 都必须核对；不满足即「失效」）：
+
+| phase | selection 必须满足 |
+|---|---|
+| `requested` | `current = from`，`pending ∈ {null, to}` |
+| `trial` | (`current = from` 且 `pending = to`) 或 (`current = to` 且 `pending = null`)（后者 = 提交写到一半断电） |
+| `committed` | `current = to`，`pending = null` |
+| `rolled-back`、`rejected` | `current = from`，`pending = null` |
+
+失效（解析失败、schema/kind/phase 未知、字段非法、与 selection 不一致）的 transition：S0 把它 `rename` 成 `transition.stale.json`（覆盖）并 fsync `<c>`，记日志 `transition-stale`，然后按「没有 transition」继续。典型来源：卷曾被老镜像接手。
+
+### I1.6 boot-state.json（只有 S0 写）
+
+```json
+{"schema":1,"abi":1,"image":{"version":"0.3.0-dev.26","level":1,"seed":"0.3.0-dev.26"},
+ "pid":7,"startedAt":"2026-12-03T01:00:00.000Z","state":"running",
+ "running":{"id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71","version":"0.3.0-dev.26","mode":"normal","foster":false,
+            "pid":31,"since":"2026-12-03T01:00:01.000Z","ready":true,"readyAt":"2026-12-03T01:00:09.400Z","transition":null},
+ "legacy":["0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"],
+ "seedCandidate":null,
+ "seedRejected":[],
+ "crash":null,
+ "lastOutcome":{"transition":"9d4c1f7a-2b3e-4c5d-8e6f-7a8b9c0d1e2f","kind":"seed","outcome":"upgraded",
+                "from":{"version":"0.3.0-dev.25","id":"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"},
+                "to":{"version":"0.3.0-dev.26","id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71"},
+                "reason":null,"notes":[],"at":"2026-12-03T01:00:24.500Z"}}
+```
+
+| 字段 | 规定 |
+|---|---|
+| `schema`、`abi` | `1`、`1` |
+| `image` | 本镜像 `base.json` 的 `version`、`level`，种子版本 `seed` |
+| `pid`、`startedAt` | S0 `boot` 进程 |
+| `state` | `starting`（已 spawn，未 READY）、`running`（已 READY）、`trial`（候选在跑、尚未提交）、`backoff`（崩溃后等待重启）、`hold`（§I1.15）、`stopping`（收到 SIGTERM）、`reverting`（离线 revert 持锁中）、`stopped`（S0 正常退出前写入） |
+| `running` | 当前 stage 1 进程或 `null`。`mode` ∈ `normal`/`trial`/`revert`/`fallback`/`rollback`；`transition` = 本次启动的 `PF_BOOT_TRANSITION` 或 `null` |
+| `legacy` | 可信的无签名 release 的 uuid（§I1.17），≤ 64 项；**只在首次 M 启动时写入一次，此后只删不加** |
+| `seedCandidate` | 已装好、等 S1 接受的种子 release（R）或 `null`（§I1.16） |
+| `seedRejected` | 本镜像不再提供的种子版本，≤ 32 项（超出丢最旧的） |
+| `crash` | `null` 或 `{"id":U,"failures":[时间…],"fallbackTried":bool}`，`failures` 最多 5 个、按时间升序（§I1.15） |
+| `lastOutcome` | 最近一次切换结果或 `null`。`outcome` ∈ `upgraded`（kind upgrade/seed 提交）、`reverted`、`fallback`（kind fallback 提交）、`rolled-back`、`rejected`；`reason` = transition 的 reason；`notes` = 该 transition 相关的 stage 1 经 `REASON` 报上来的码（去重，≤ 8） |
+
+持久性：`legacy`、`seedCandidate`、`seedRejected`、`crash`、`lastOutcome` 是决策数据，改变时必须 W。`state`、`running` 每次变化也用 W 写（不为 ALIVE 写盘）。boot-state 不存在 = 首次 M 启动（§I1.17）；存在但无效 → S0 记 `boot-state-invalid`，用全新的 boot-state（`legacy:[]`）继续，**不得**重做接管。
+
+### I1.7 release 校验 V(R)
+
+S0 在以下时刻必须对 R 做**完整校验**（步骤 1–7）：每次 spawn stage 1 之前（current、候选、rollback 目标、fallback 目标）、运行 settle 之前、首启安装种子前（对 `seed/`）与安装后（对新目录）、`self-check`（对 `seed/`）。CLI 转发与 `run-pf` 只做**轻校验**（步骤 1–5 与 7，不算树摘要）。
+
+| 步 | 检查 | 失败码 |
+|---|---|---|
+| 1 | `<c>/releases/<R.id>` 存在且 `lstat` 为目录（不是符号链接） | `release-missing` |
+| 2 | 没有 `.release.json`：若 `R.id ∈ boot-state.legacy` 且 `bin/pf` 是非空普通文件 → **legacy release，校验通过，跳过 3–7**，由 foster 代管（§I1.8）；否则失败 | `release-unsigned` |
+| 3 | `.release.json` 是普通文件、≤ 80 KiB、严格 UTF-8 JSON，键正好 `schema`、`envelope`，`schema === 1` | `release-manifest-invalid` |
+| 4 | 把 `envelope` 对象重新序列化后按 `channel/envelope.mjs` 的 `verifyEnvelope` 语义验证：键正好 `key`/`payload`/`signature`，`key` 等于 `channel.json.keyId` 且确实是该公钥的 key id，Ed25519 对 payload **原始字节**验签 | `release-signature-invalid` |
+| 5 | payload（`checkPayload` 通过之后）：`kind === "bundle"`；`schema` 为 ≥ 2 的整数；`channel === channel.json.channel`；`platform === "linux/<arch>"`；`version === R.version`（逐字符）；`requires.base` 为正整数；`components` 是正好 4 项的数组，`name` 集合正好 `{pf, station, web, workflows}`，每项 `tree` 为 64 位小写十六进制 | `release-manifest-invalid` |
+| 5b | `requires.base > base.json.level` | `base-too-old` |
+| 6 | 布局与树摘要（§I2.1、§I2.3）：顶层正好 `bin/ station/ web/ workflows/ .release.json`；`bin/` 只有普通文件 `pf`；无符号链接和特殊文件；每个组件的 `tree` 等于重算值 | `release-layout-invalid` / `release-tree-mismatch` |
+| 7 | `station/launcher/supervise.mjs`、`cli.mjs`、`settle.mjs` 是普通文件 | `release-layout-invalid` |
+
+payload 里的其他字段（`published`、组件 `sha256`/`size`/`expanded`、`origins` 等）S0 不解释。校验失败必须记日志 `release-rejected id=<uuid> code=<码>`。
+
+### I1.8 启动 stage 1
+
+设 `D = <c>/releases/<R.id>`。launcher 目录 `L = D/station/launcher`；R 是 legacy 时 `L = /opt/polyforge/bootstrap/seed/station/launcher`（**foster**，种子的 stage 1 代管老 release）。
+
+| 项 | 规定 |
+|---|---|
+| 常驻进程 argv | `[process.execPath, "--disable-warning=ExperimentalWarning", "<L>/supervise.mjs"]` |
+| settle argv | `[process.execPath, "--disable-warning=ExperimentalWarning", "<L>/settle.mjs"]`（离线 revert，§I1.18.3） |
+| CLI 转发 argv | `[process.execPath, "--disable-warning=ExperimentalWarning", "<L>/cli.mjs", <原始子命令及参数…>]`（`execve`，§I1.18.4） |
+| cwd | `D`（foster 时也是老 release 的 `D`） |
+| fd | 常驻：0 = `/dev/null`，1/2 = 继承 S0 的（容器日志），3 = 双向 UNIX socketpair（Node `stdio[3] = 'pipe'`）。settle：0 = `/dev/null`，1/2 继承，无 fd 3。CLI 转发：0/1/2 原样（execve） |
+| 进程组 | 常驻与 settle：`detached: true`（新会话、新进程组，pgid = 子进程 pid）。S0 的信号只发给 `-pgid`。用 `setsid` 主动脱离的后代不受影响（有意为之，例如主机更新 CLI） |
+| 用户 | 与 S0 相同（S0 已是 station 用户，§I1.18） |
+| umask | 077 |
+
+**环境变量**：继承 S0 的环境，先删除所有以 `PF_BOOT_` 开头的继承变量，再设：
+
+| 变量 | 值 | 常驻 | settle | CLI 转发 |
+|---|---|---|---|---|
+| `PF_BOOT_ABI` | `1` | ✓ | ✓ | ✓ |
+| `PF_STATION_LAUNCHER` | `m1`（= `m` + ABI，§I6.1） | ✓ | ✓ | ✓ |
+| `PF_BOOT_MODE` | `normal`/`trial`/`revert`/`fallback`/`rollback`；settle 为 `settle`；转发为 `cli` | ✓ | ✓ | ✓ |
+| `PF_BOOT_FD` | `3` | ✓ | — | — |
+| `PF_BOOT_RELEASE` | R.id（兜底到种子且无 selection 时为空串） | ✓ | ✓ | ✓ |
+| `PF_BOOT_RELEASE_DIR` | `D` 的绝对路径（兜底到种子时 `/opt/polyforge/bootstrap/seed`） | ✓ | ✓ | ✓ |
+| `PF_BOOT_VERSION` | R.version | ✓ | ✓ | ✓ |
+| `PF_BOOT_FOSTER` | `1`（legacy）或 `0` | ✓ | ✓ | ✓ |
+| `PF_BOOT_TRANSITION` | 存在且引用此 R（`from` 或 `to`）的 transition 的 id，否则空串 | ✓ | ✓ | ✓ |
+| `PF_BOOT_SEED_RELEASE`、`PF_BOOT_SEED_VERSION` | 种子候选的 uuid、版本（只在 §I1.16 提供种子时，且 mode=`normal`） | 条件 | — | — |
+| `PF_BOOT_BASE_LEVEL` | `base.json.level` | ✓ | ✓ | ✓ |
+| `PF_BOOT_IMAGE_VERSION` | `base.json.version` | ✓ | ✓ | ✓ |
+| `PF_BOOT_STATE_DIR` | `<c>` 的绝对路径 | ✓ | ✓ | ✓ |
+
+除 `run-pf`（删 `PF_STATION_PASSWORD`）外，S0 不得删改其他继承变量。
+
+**mode 的取值**：
+
+| mode | 何时 |
+|---|---|
+| `normal` | 没有引用此 R 的 transition；或 transition `committed` 且 `to = R` |
+| `trial` | kind `upgrade`/`seed` 的候选（`to = R`，phase `trial`） |
+| `revert` | kind `revert` 的目标（`to = R`，phase `trial`） |
+| `fallback` | kind `fallback` 的目标（`to = R`，phase `trial`） |
+| `rollback` | phase `rolled-back`/`rejected` 且 `from = R` |
+
+### I1.9 fd 3 行协议
+
+- 编码 UTF-8；行以单个 LF（0x0A）结束；一行（不含 LF）≤ 256 字节。
+- **合法行**：`^[A-Z][A-Z0-9-]{0,31}( [\x21-\x7E]{1,200})?$`。动词未知的合法行必须忽略。不合法的行（超长、含 CR、控制字符、不匹配）丢弃到下一个 LF 为止，记日志 `line-invalid`（同一进程最多记 10 次）。
+- **任何合法行**都重置看门狗（§I1.10）。
+
+| 方向 | 行 | 语义 |
+|---|---|---|
+| 1→0 | `READY` | 已对外服务（daemon、station、ingress 都健康，即 dev.25 的 `publish()` 之后）。每个进程只算第一次，之后的忽略 |
+| 1→0 | `ALIVE` | 心跳 |
+| 1→0 | `FAIL <code>` | 本进程已失败，原因 `<code>`（原因码语法）；S1 随后必须自行退出（非 0）。S0 收到后立即按失败处理：试运行中 = 试运行失败，reason = `<code>`；否则按崩溃处理（§I1.15） |
+| 1→0 | `REASON <code>` | 附加说明码。若本进程的 `PF_BOOT_TRANSITION` 等于 `lastOutcome.transition`，S0 把 `<code>` 加入 `lastOutcome.notes`；否则只记日志。例：回滚后 AIHub 恢复失败 → `REASON aihub-restore-required` |
+| 0→1 | `COMMITTED <transition-id>` | S0 已把该 transition 写成 `committed`。S1 收到后做提交清理（`commitHub`）并删 transition。S0 只在提交那一刻发一次；S1 启动时看到 phase `committed` 也必须做同样的事 |
+
+`<code>` 不合语法的 `FAIL`/`REASON` 行按 `FAIL stage1-protocol`/忽略处理。进程退出后才到达的行一律忽略。S0 判断 S1 结束只看进程退出，不看 fd 3 的 EOF。
+
+示例（1→0）：
+
+```text
+ALIVE
+ALIVE
+READY
+ALIVE
+```
+
+### I1.10 时限（常量，ABI 1 冻结）
+
+| 名称 | 值 | 规则 |
+|---|---|---|
+| ALIVE 节奏 | 5 s | S1 必须在启动后 10 s 内发出第一行，之后相邻两行间隔不超过 5 s（定时器在事件循环里，任何阻塞工作之前启动） |
+| 看门狗 | 60 s | 从 spawn 起，任何模式下连续 60 s 没有合法行 → 失败，原因 `watchdog` |
+| READY 上限 | 1800 s | 任何模式下从 spawn 到 READY 超过 1800 s → 失败，原因 `ready-timeout`（试运行中为 `trial-timeout`）。含 AIHub 迁移（pf 单步上限 900 s） |
+| 提交稳定期 | 15 s | 候选 READY 后必须再存活 15 s（期间无 FAIL、未退出、看门狗未触发）才提交 |
+| 停止宽限 | 85 s | 停止过程 P：向 `-pgid` 发 SIGTERM；轮询 `kill(-pgid, 0)` 直到 ESRCH，最多 85 s；仍有存活则向 `-pgid` 发 SIGKILL，再等最多 5 s。compose `stop_grace_period: 90s` |
+| 「启动失败」窗口 | 60 s | READY 之后 60 s 内的异常退出算启动失败（§I1.15） |
+| 稳定运行 | 600 s | READY 后连续运行 600 s 清零退避与 `crash` |
+| 重启间隔 | 1 s | 退出码 76 后重启前等待 |
+| hold 重试 | 300 s | §I1.15 |
+
+S1 主进程（leader）退出后，S0 必须先对其进程组执行 P，再做下一步。实现可以用 `PF_BOOT_TEST_SCALE`（正数，缺省 1）把以上所有时长统一乘以该系数，**仅供测试**，镜像与启动方不得设置。
+
+### I1.11 stage 1 退出码
+
+| 码 | 含义 | S0 动作（非试运行） | 试运行中（未提交） |
+|---|---|---|---|
+| 0 | 收到 S0 的 SIGTERM 后正常停止 | 若 S0 确实发过 SIGTERM：继续自己的停止流程；否则按崩溃（原因 `exit-0-unrequested`） | 若是 S0 停止流程所致：中断 → 回滚（`trial-interrupted`）；否则失败（`trial-exit`） |
+| 75 | 请求切换：transition 已以 `requested` 落盘、所有组件已停 | §I1.13 切换；若没有 phase `requested` 且 `from = 当前运行 R` 的 transition → 按崩溃（`switch-without-transition`） | 失败（`trial-exit`） |
+| 76 | 请求重启同一 release | 等 1 s 后以同样的 R 重启，mode 按 §I1.8 重新判定；不计崩溃 | 失败（`trial-exit`） |
+| 其他 / 被信号终止 | 崩溃 | §I1.15 | 失败（`trial-exit`；看门狗/上限触发的为 `trial-watchdog`/`trial-timeout`） |
+
+S0 收到的 `FAIL <code>` 总是优先作为 reason。
+
+### I1.12 boot 主循环
+
+`bundle.mjs boot`（无其他参数）。步骤：
+
+| 步 | 动作 |
+|---|---|
+| B0 | 镜像检查（§I1.1）。失败 → exit 4 `image-invalid` |
+| B1 | 锁探测：另开 `supervisor.lock` 尝试非阻塞排他 `flock`；**能**拿到说明调用方没持锁 → 立即释放，exit 3 `lock-not-held` |
+| B2 | 建 `<c>/releases`（0700）；日志 `boot-start abi=1 image=<v> level=<n>` |
+| B3 | 读 boot-state（缺失 → 记为「首次 M 启动」；无效 → §I1.6） |
+| B4 | 读 selection。缺失 → **首启**（§I1.16.1）后跳到 B9。无效 → 进入 `hold`（原因 `selection-invalid`），每 300 s 重读 |
+| B5 | 首次 M 启动 → 接管（§I1.17），W boot-state |
+| B6 | 种子等同补签（§I1.17） |
+| B7 | transition 恢复，见下表 |
+| B8 | 没有 transition 且 `pending ≠ null` → W selection `pending:null`，日志 `pending-cleared` |
+| B9 | 启动时修剪：删除 `<c>/releases/` 下名字是 uuid、且不在 {current, previous, pending, transition.from, transition.to, seedCandidate} 中的目录；删除 `<c>` 下 `.stage-*`、`.selection-*`、`.transition-*`、`.boot-state-*`、`.release-*`。不碰 `downloads/`。**只在这里**（S1 尚未运行时）做全面修剪 |
+| B10 | 种子提供判定（§I1.16.2） |
+| B11 | 对要启动的 R 做 V(R)，按 mode spawn；失败 → §I1.15「current 校验失败」 |
+
+B7 transition 恢复（transition 已通过一致性核对）：
+
+| phase | 动作 |
+|---|---|
+| `requested` | 走切换（§I1.13 X1 起） |
+| `trial`，`current = to` | 补完提交：W transition `committed`，写 lastOutcome，以 `normal` 启动 `to` |
+| `trial`，`current = from` | 中断的试运行：回滚（X8），reason `trial-interrupted`；kind 为 fallback 时随后按 §I1.15 进入 hold 规则 |
+| `committed` | 以 `normal` 启动 `to`（`PF_BOOT_TRANSITION` = 该 id） |
+| `rolled-back`、`rejected` | 以 `rollback` 启动 `from` |
+
+### I1.13 切换（S0 视角）
+
+进入条件：S1 以 75 退出且 transition `requested` 一致，或 B7 遇到 `requested`。
+
+| 步 | 动作 | 失败 |
+|---|---|---|
+| X1 | 对旧进程组执行 P（如果还没做）；`state = trial` | — |
+| X2 | 核对 transition：kind ∈ {`upgrade`,`seed`,`revert`}；`upgrade`/`seed` 要求 `newer(to.version, from.version)`；`seed` 要求 `to = boot-state.seedCandidate`；`revert` 要求 `to = selection.previous` | 拒绝：`version-not-newer` / `seed-mismatch` / `revert-target-invalid` |
+| X3 | V(to) 完整校验 | 拒绝：校验失败码 |
+| X4 | W selection `pending = to`；W transition phase `trial`、`trialStartedAt` | W 失败 → 拒绝 `state-write-failed` |
+| X5 | 以 mode `trial`/`revert`/`fallback` spawn `to` | spawn 失败 → X8 `trial-spawn-failed` |
+| X6 | 等 READY + 15 s 稳定期 | 任一失败条件 → X8 |
+| X7 | **提交**：W selection（`upgrade`/`seed`：`{current:to, previous:from, pending:null}`；`revert`/`fallback`：`{current:to, previous:null, pending:null}`）；W transition `committed`；W boot-state：lastOutcome（`upgraded`/`reverted`/`fallback`）、`crash:null`、kind=`seed` 时 `seedCandidate:null`；kind 为 `revert`/`fallback` 且 `newer(seed, to.version)` 时把种子版本加入 `seedRejected`（同一镜像不再把刚撤下的版本重新提供）；向 fd 3 写 `COMMITTED <id>`；最后删除提交前的 `previous` 目录（若它不再被 selection、transition 或 seedCandidate 引用） | W 失败 → 日志 `state-write-failed`，保持现状，候选继续运行（下次启动按 B7 补完） |
+| X8 | **回滚**：对候选进程组执行 P；W selection `pending:null`（`current` 若已是 `to`，则不回滚，按 X7 补完）；W transition `rolled-back` + reason；W lastOutcome `rolled-back`；kind=`seed` 时种子版本加入 `seedRejected`、`seedCandidate:null`；然后以 `rollback` spawn `from` | — |
+| 拒绝 | 确保 `pending:null`（必要时 W）；W transition `rejected` + reason；W lastOutcome `rejected`；kind=`seed` 时同 X8 处理种子；以 `rollback` spawn `from` | — |
+
+试运行失败条件（X6）：READY 前退出；READY 后 15 s 内退出；收到 `FAIL`；看门狗；READY 上限；S0 收到 SIGTERM（中断）。reason：`FAIL` 的码 > `trial-watchdog` / `trial-timeout` / `trial-interrupted` / `trial-exit`。
+
+rollback 模式的 `from` 若也起不来，按 §I1.15 处理；transition 一直保留，直到 `from` 的 S1 清理并删除它。
+
+### I1.14 fallback（崩溃循环自动回退，Q1）
+
+触发：§I1.15 判定 current 崩溃循环（或 current 校验失败），且**不存在 transition**（有未清理的 transition 时只能 hold），且 `crash.fallbackTried = false`，且 `selection.previous ≠ null`，且 V(previous) 完整校验通过。
+
+1. W boot-state `crash.fallbackTried = true`。
+2. W selection `pending = previous`。
+3. W transition `{"kind":"fallback","from":current,"to":previous,"phase":"trial","reason":"<触发原因>","payload":{}}`（新 id，S0 创建）。
+4. 走 X5–X8（mode `fallback`）。提交 = `{current:previous, previous:null, pending:null}`，lastOutcome `fallback`。to 的 S1 负责恢复 AIHub 快照，期间新数据移入 quarantine，不删（S1 义务）。
+5. 失败 → X8 回到原 current（rollback 模式），之后崩溃按 hold 处理（不再 fallback）。
+
+每个 current 最多自动 fallback 一次；`crash` 被清零（稳定运行 600 s 或任何提交）后才可能再次触发。
+
+### I1.15 崩溃循环与 hold
+
+- **崩溃**（非试运行时）= 以下任一：未经 S0 请求的退出码 0；退出码 75 但没有合法的 `requested` transition；0/75/76 以外的退出码；被信号终止；看门狗或 READY 上限触发；发出 `FAIL`。
+- **启动失败**：崩溃发生在 READY 之前，或 READY 后 60 s 内。只有启动失败记入 `crash.failures`（`crash.id ≠` 当前 R.id 时先重置为 `{"id":R.id,"failures":[],"fallbackTried":false}`），保留最近 5 个。
+- **退避**：第 k 次连续崩溃（k 从 1 起，稳定运行 600 s 清零）后等待 `min(2^(k-1), 60)` 秒再以同一 R 重启，即 1, 2, 4, 8, 16, 32, 60, 60, … ；等待期间 `state = backoff`。
+- **崩溃循环**：`failures` 有 5 项且最新减最旧 ≤ 900 s。判定后：满足 §I1.14 条件 → fallback；否则进入 **hold**。
+- **current 校验失败**（B11 V(current) 不通过）：视同崩溃循环（日志 `release-rejected`），满足条件则 fallback，否则 hold。
+- **hold**：`state = hold`，每 300 s 重新校验并以 `normal`（或按 transition 判定的 mode）启动 current 一次；不 fallback、不退出（Linux 的 Docker 不会被反复拉起；Mac 的健康门判定失败后由镜像级回退接手）。某次启动 READY 后稳定 600 s → 清零 `crash`，回到正常状态。
+- 计数在 boot-state 中持久，跨容器重启累计。
+
+### I1.16 种子
+
+#### I1.16.1 首启（selection 不存在）
+
+1. 完整校验 `seed/`（等同 `self-check`）。失败 → exit 4，最后一行 stderr `seed-invalid`（日志带具体码）。
+2. 安装（§I2.4）为 `releases/<新 uuid>`，安装后对新目录完整校验。
+3. W selection `{current:seed, previous:null, pending:null}`。
+4. boot-state 不存在则 W boot-state（`legacy:[]`）。
+5. 以 `normal` 启动。
+
+断电：3 之前重来（未引用目录被 B9 删）；3 与 4 之间 → 下次按首次 M 启动接管，无无签名目录，`legacy:[]`。
+
+#### I1.16.2 种子提供（Q5）
+
+B10 条件全部满足时提供种子：没有 transition；`newer(seed.version, current.version)`；`seed.version ∉ seedRejected`；种子校验通过。
+
+1. 若 `seedCandidate` 版本等于种子版本且 V(seedCandidate) 通过 → 复用；否则安装新目录（§I2.4），W boot-state `seedCandidate`。
+2. 以 `normal` 启动 current（legacy 时 foster），带 `PF_BOOT_SEED_RELEASE`/`PF_BOOT_SEED_VERSION`。
+3. S1 自己决定接受（写 kind=`seed` 的 `requested` transition、`to = seedCandidate`、exit 75 → §I1.13）或拒绝（照常启动，不写 transition；下次启动再提供）。
+4. 种子试运行失败或被拒绝（X8/拒绝）→ 种子版本加入 `seedRejected`，本镜像不再提供（Q5）。
+
+条件不满足而 `seedCandidate ≠ null` → W boot-state `seedCandidate:null`，并删除该目录（若未被引用）。
+
+### I1.17 首次 M 启动：接管 dev.22–25 的卷（Q6）
+
+判定：boot-state.json 不存在且 selection.json 存在。
+
+| 步 | 动作 | 断电后 |
+|---|---|---|
+| A1 | 列出 `<c>/releases/` 下名字是 uuid、`lstat` 为目录、且没有 `.release.json` 的条目，作为 `legacy`（≤ 64，超出时只保留 selection 引用的） | 重做 |
+| A2 | W boot-state（`legacy` 定稿；此后只删不加） | — |
+| A3 | 继续 B6 | — |
+
+**信任规则**：无签名 release 只有在 `legacy` 中才能运行；之后才出现的无签名目录一律 `release-unsigned`。legacy release 离开卷（被修剪）时从 `legacy` 删除。
+
+**种子等同补签**（B6，每次启动都做，不限首次）：对 selection（current/previous/pending）与 transition（from/to）引用的、没有 `.release.json` 的 release，若 `R.version === 种子版本` 且其四个组件的树摘要等于种子 payload 的 `tree` → 把 `seed/.release.json` 的字节复制为该目录的 `.release.json`（临时文件 `<c>/.release-<uuid>`，fsync，rename 进目录，fsync 该目录），从 `legacy` 删除该 id，日志 `release-adopted`。覆盖的情形：老启动器从 dev2 装上的 M 包（字节与种子相同）、卷在 M 之后又被老镜像接手过。
+
+**兼容约束**：M 及以后的 stage 1 必须能以 foster 身份运行 dev.22 及以后的 release 布局；同一个卷交还给老镜像时，因 selection 格式不变可以直接运行（transition/boot-state 被老镜像忽略，回到 M 后按 §I1.5 判失效或继续）。
+
+### I1.18 stage 0 子命令
+
+所有子命令（包括转发）开始时：若进程是 root 且 `PF_STATION_USER` 为非 0 的 `UID:GID`，先 `execve /usr/bin/setpriv --reuid UID --regid GID --clear-groups -- <node> <bundle.mjs> <原 argv>`（同 `runtime.mjs:1801-1806`）；然后 umask 077、镜像检查（§I1.1）。
+
+| 子命令 | 锁 | 输出 / 行为 |
+|---|---|---|
+| `boot` | 必须由调用方持有（B1） | 常驻主循环（§I1.12） |
+| `run-pf [args…]` | 无 | `execve <D>/bin/pf`，argv `["pf", args…]`，环境删 `PF_STATION_PASSWORD`。目标 = 「转发目标」（§I1.18.4） |
+| `status` | 只探测 | §I1.18.1 |
+| `revert --expect-current <uuid> --to <uuid>` | 空闲时自取 | §I1.18.3 |
+| `self-check` | 无 | §I1.18.2 |
+| `supervise` | — | 保留字：exit 2 `usage`（老入口名，防止被转发） |
+| 其他任何子命令 | 无 | 转发给 stage 1 `cli.mjs`（§I1.18.4） |
+| （无子命令） | — | exit 2 `usage` |
+
+**stage 0 退出码**（转发后的退出码归 stage 1）：
+
+| 码 | 含义 |
+|---|---|
+| 0 | 成功 / boot 正常停止 |
+| 2 | 用法错误（`usage`） |
+| 3 | 拒绝，未改任何东西：`lock-not-held`、`revert-busy`、`revert-expect-mismatch`、`revert-no-previous`、`revert-target-invalid` 等 |
+| 4 | 镜像坏：`image-invalid`、`seed-invalid` |
+| 5 | `revert-settle-failed`（已回到原 current，见 §I1.18.3） |
+| 70 | 内部错误 `stage0-internal` |
+
+失败时最后一行 stderr 总是原因码本身（单独一行，无前缀），与 `runtime.mjs:1860-1865` 相同。
+
+#### I1.18.1 `status`
+
+只读，不写任何文件，可在 `--network none`、容器已停（离线 `docker run`）时运行。`live` = 以只读方式另开 `supervisor.lock`、非阻塞排他 `flock` 探测失败（有人持锁）；探测成功则立即释放。`supervisor.lock` 不存在时 `live = false`。输出一行 JSON，exit 0（即使 selection 缺失或无效）：
+
+```json
+{"abi":1,"image":{"version":"0.3.0-dev.26","level":1,"seed":"0.3.0-dev.26"},"live":true,"state":"trial",
+ "running":{"id":"7e6d5c4b-3a29-4810-9f8e-7d6c5b4a3928","version":"0.3.0-dev.27","mode":"trial","foster":false,"pid":88,
+            "since":"2026-12-03T01:00:05.200Z","ready":false,"readyAt":null,"transition":"9d4c1f7a-2b3e-4c5d-8e6f-7a8b9c0d1e2f"},
+ "selection":{"current":{"version":"0.3.0-dev.26","id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71"},"previous":null,
+              "pending":{"version":"0.3.0-dev.27","id":"7e6d5c4b-3a29-4810-9f8e-7d6c5b4a3928"}},
+ "transition":{"id":"9d4c1f7a-2b3e-4c5d-8e6f-7a8b9c0d1e2f","kind":"upgrade","phase":"trial","from":{"version":"0.3.0-dev.26","id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71"},"to":{"version":"0.3.0-dev.27","id":"7e6d5c4b-3a29-4810-9f8e-7d6c5b4a3928"},"reason":null,"trialStartedAt":"2026-12-03T01:00:05.120Z"},
+ "lastOutcome":null,"seedRejected":[],"legacy":[],"crash":null,"error":null}
+```
+
+| 字段 | 规定 |
+|---|---|
+| `live` | 见上 |
+| `state` | `live = false` 时恒为 `stopped`、`running` 恒为 `null`；否则取 boot-state |
+| `selection` | 原样，缺失为 `null` |
+| `transition` | 摘要（`id kind phase from to reason trialStartedAt`），缺失为 `null` |
+| `error` | `null`，或 `selection-invalid` / `boot-state-invalid` / `transition-invalid`（读不出来的那一个，其余字段尽力填） |
+
+启动方（Mac `start.mjs`、Linux 安装器）只依赖 `live`、`state`、`running.ready`、`selection`、`lastOutcome`：健康 = `state = "running"` 且 `running.ready = true`；`state = "trial"` 时健康门必须顺延（上限 2000 s）。
+
+#### I1.18.2 `self-check`
+
+完整校验 `seed/`（V 的步骤 3–7，key 与 channel 取自 channel.json，版本要求 `payload.version === base.json.version`）。成功 exit 0，输出：
+
+```json
+{"status":"ok","abi":1,"image":{"version":"0.3.0-dev.26","level":1},"seed":{"version":"0.3.0-dev.26","trees":{"pf":"<64hex>","station":"<64hex>","web":"<64hex>","workflows":"<64hex>"}}}
+```
+
+失败 exit 4，stderr 倒数第二行起是日志行，最后一行是具体失败码（如 `release-tree-mismatch`）。
+
+#### I1.18.3 `revert --expect-current <uuid> --to <uuid>`
+
+两个参数都必须给、都是 uuid，否则 exit 2。**锁被占用**（`live`）→ 在线：按 §I1.18.4 转发给运行中 release 的 `cli.mjs revert --expect-current … --to …`（由 S1 完成 §I1.13 的 kind=`revert` 流程）。**锁空闲** → 离线（S0 自己做；取锁方式由实现决定，例如 `execve /usr/bin/flock --nonblock --conflict-exit-code 3 <c>/supervisor.lock <node> <bundle.mjs> revert --locked …`，`--locked` 为内部参数、不属于契约）：
+
+| 步 | 动作 | 失败 |
+|---|---|---|
+| O1 | 取锁失败 → exit 3 `revert-busy` | — |
+| O2 | W boot-state `state = reverting`（缺失则按首次 M 启动先接管） | — |
+| O3 | 存在 transition → exit 3 `revert-busy`；`selection.current.id ≠ --expect-current` → exit 3 `revert-expect-mismatch`；`previous = null` → exit 3 `revert-no-previous`；`previous.id ≠ --to` 或 V(previous) 不通过 → exit 3 `revert-target-invalid` | 未改任何东西 |
+| O4 | W selection `pending = previous`；W transition `{kind:"revert", from:current, to:previous, phase:"trial", trialStartedAt:…}`（S0 创建） | — |
+| O5 | 运行 to 的 settle（§I1.8；legacy 时用种子的 settle，`PF_BOOT_FOSTER=1`），上限 1800 s | 超时 → 对进程组执行 P，按失败 |
+| O6 | settle 退出 0：W selection `{current:to, previous:null, pending:null}`；D transition；W lastOutcome `reverted`；若 `newer(seed, to.version)` 则种子版本入 `seedRejected`；exit 0 | — |
+| O7 | settle 非 0 / 超时：W selection `pending:null`；W transition `rolled-back`，reason `settle-failed`；W lastOutcome `rolled-back`；exit 5 | 下次 boot 由 from（C1）按 rollback 模式清理 |
+
+O2 之后无论成功失败，退出前 W boot-state `state = stopped`。
+
+输出（在线与离线**相同**，在线时由 S1 的 `cli.mjs` 输出并遵守相同退出码 0/3/5）：一行 JSON
+
+```json
+{"status":"reverted","mode":"offline","reason":null,"current":{"version":"0.3.0-dev.25","id":"0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"}}
+```
+
+`status` ∈ `reverted`（exit 0）、`refused`（exit 3，`current` = 未变的 current，可为 `null`）、`failed`（exit 5，`current` = 回到的 current）；`mode` ∈ `offline`/`online`；`reason` 为原因码或 `null`。refused/failed 时最后一行 stderr 也是 reason。
+
+成功后卷可以直接交给老镜像（老启动器读得懂 selection）。
+
+#### I1.18.4 子命令转发
+
+- **转发目标** T：若 `live` 且 boot-state `running ≠ null` → `running` 的 R；否则 selection 有效 → `selection.current`；否则 → 种子（`D = /opt/polyforge/bootstrap/seed`，`PF_BOOT_RELEASE=""`）。
+- T 轻校验失败（§I1.7）→ 改用种子的 launcher（`PF_BOOT_FOSTER=1`，`PF_BOOT_RELEASE` 仍为 T.id、`PF_BOOT_RELEASE_DIR` 仍为 T 的目录）；种子也失败 → exit 4 `seed-invalid`。
+- `execve`（不是 spawn）：argv 见 §I1.8，**原始 argv 从子命令起原样传递**（例：`bundle.mjs aihub start` → `cli.mjs aihub start`；`bundle.mjs check` → `cli.mjs check`）；env 见 §I1.8（mode `cli`），cwd = T 的目录。之后的输出与退出码完全由 stage 1 决定（I4）。
+- 现有调用方（`local-workstation.ts`、`install-workstation.sh:736`、`service/supervisor.ts:13`、`settings-service.ts:542`、`host-update.ts`）因此不用改路径。
+
+### I1.19 日志
+
+- 每个事件一行，同时写 stderr 与 `<c>/boot.log`：`<时间> bootloader <code>[ <k>=<v>…]`。`<v>` 只含 `[A-Za-z0-9._:/+-]`，不含空格和用户数据（原因码、版本、uuid、退出码、信号名、毫秒数、计数）。
+- `boot.log` 以追加方式写，不 fsync；写入前大小 ≥ 1 MiB 时先 `rename` 为 `boot.log.1`（覆盖）。
+- stage 1 的 stdout/stderr 直接进容器日志，S0 不转写。
+- 码表（只增不改，见变更策略）：
+
+| 码 | 键 |
+|---|---|
+| `boot-start` | `abi image level` |
+| `image-invalid`、`seed-invalid` | `code` |
+| `lock-not-held` | — |
+| `seed-install` | `id version` |
+| `legacy-adopted` | `n` |
+| `release-adopted` | `id version` |
+| `release-verified` | `id ms` |
+| `release-rejected` | `id code` |
+| `boot-state-invalid`、`selection-invalid` | — |
+| `transition-stale` | `id` |
+| `pending-cleared` | `id` |
+| `prune` | `id` |
+| `start` | `id version mode foster pid` |
+| `ready` | `id ms` |
+| `line-invalid` | `id` |
+| `exit` | `id code signal uptime` |
+| `stop` | `id ms killed` |
+| `switch` | `transition kind to` |
+| `trial-commit` | `transition` |
+| `trial-rollback` | `transition reason` |
+| `transition-rejected` | `transition reason` |
+| `crash` | `id n delay` |
+| `fallback` | `transition from to` |
+| `hold` | `reason` |
+| `seed-offer`、`seed-rejected` | `id version` |
+| `state-write-failed` | `file` |
+| `revert-offline` | `from to` |
+| `settle-exit` | `code ms` |
+| `shutdown` | `signal` |
+| `stage0-internal` | — |
+
+### I1.20 停止
+
+S0 收到 SIGTERM 或 SIGINT：`state = stopping`；对运行中的进程组执行 P；若试运行未提交 → X8 的磁盘写入（`pending:null`、`rolled-back`、reason `trial-interrupted`），但不再 spawn；W boot-state `state = stopped`、`running = null`；exit 0。再次收到信号忽略。SIGHUP 忽略。整个过程必须在 90 s 内结束。
+
+### I1.21 断电保证
+
+**写入顺序**（每一步都是 W 或 D；任一时刻断电，卷上都是下表左列之一）：
+
+| 流程 | 顺序 |
+|---|---|
+| 在线切换（S1 → S0） | ① S1 W transition `requested` → ② S1 exit 75 → ③ S0 W selection `pending=to` → ④ S0 W transition `trial` → ⑤ S0 W selection `current=to,previous,pending=null` → ⑥ S0 W transition `committed` → ⑦ S1(to) D transition |
+| 回滚 | ④ 之后 → S0 W selection `pending=null` → S0 W transition `rolled-back` → S1(from) D transition |
+| fallback / 离线 revert | S0 W selection `pending=to` → S0 W transition（`trial`）→ … 同上 ⑤⑥；离线成功为 ⑤ 后直接 S0 D transition |
+| 首启 | 安装目录 rename + fsync releases → W selection → W boot-state |
+| release 安装 | `.stage-*` 中写完并逐个 fsync → rename 到 `releases/<uuid>` → fsync `releases/`；这之后才能被任何状态文件引用 |
+
+**不变量**（S0 测试必须在每个写入点前后各断电一次后断言）：
+
+1. selection 总是可解析且合法（rename 原子）。
+2. 重启后运行的只会是 `from` 或 `to`，且与 B7 表一致；不会出现两个 S1 同时运行。
+3. transition 的 phase 与 selection 满足 §I1.5 一致性表；否则被判失效且不影响启动。
+4. selection 或 transition 引用的 release 目录完整存在（引用写在安装 rename 之后）。
+5. `legacy` 不会在首次 M 启动之后增加。
+6. 不会有已 `committed` 的切换被回滚，也不会有未 `committed` 的切换在重启后保持（中断 = 回滚）。
+
+### I1.22 stage 1 义务（S1 路的验收清单）
+
+1. 启动后 10 s 内经 `PF_BOOT_FD` 发出第一行，之后每 ≤ 5 s 一行 `ALIVE`；对外服务后发一次 `READY`。
+2. 按 §I1.8 的 mode 与 `PF_BOOT_TRANSITION` 读 transition 并处理：`trial`/`revert`/`fallback` 且 `to = 自己` → 候选（revert/fallback 先恢复快照）；`rollback` → 清理后 D transition；`committed` 且 `to = 自己` → 提交清理后 D transition。
+3. 只在所有组件已停、快照已拍、transition `requested` 已 W 之后 `exit 75`；kind=`seed` 时 `to` 必须是 `PF_BOOT_SEED_RELEASE`。
+4. 不得写 selection.json、boot-state.json、boot.log、已存在 release 的任何文件；不得 flock `supervisor.lock`。
+5. 收到 SIGTERM：停止所有组件，80 s 内 exit 0。
+6. 失败时可先写 `FAIL <code>` 再非 0 退出；回滚后的遗留问题用 `REASON <code>` 报告。
+7. 组件进程留在自己的进程组（不 setsid），除非有意让它在切换后存活。
+8. 把 `PF_STATION_LAUNCHER` 原样传给 station 与 pf daemon；不应把 fd 3 传给子进程。
+9. `cli.mjs revert` 遵守 §I1.18.3 的输出与退出码；`cli.mjs upgrade` 在连接因切换断开后轮询 boot-state 的 `lastOutcome.transition`，按 dev.25 的格式输出结果。
+10. 安装新 release 时遵守 §I2.4，写 `.release.json` 前在 `.stage-*` 中自行重算树摘要并与签名 payload 比对。
+
+---
+
+## I2 release 格式
+
+### I2.1 目录布局
+
+```text
+<c>/releases/<uuid>/
+├── .release.json            §I2.2（legacy release 没有）
+├── bin/pf                   唯一条目，普通文件，可执行
+├── station/                 station 生产文件；station/launcher/{supervise,cli,settle}.mjs 为 stage 1
+├── web/                     Web 入口与资源
+└── workflows/               内置 Workflow
+```
+
+- 顶层**正好**这 5 项（legacy 为前 4 项之外加无 `.release.json`），多一项或少一项 → `release-layout-invalid`。
+- 组件名与根目录的对应（冻结）：`pf → bin`，`station → station`，`web → web`，`workflows → workflows`。
+- 整棵树只允许目录和普通文件；符号链接、FIFO、socket、设备一律 `release-layout-invalid`。硬链接视为普通文件。
+- 条目名必须是合法 UTF-8，不是 `.`/`..`，不含 0x00–0x1F 与 0x7F 字节。
+- 空目录允许，不影响树摘要。
+
+### I2.2 `.release.json`
+
+```json
+{"schema":1,"envelope":{"key":"dev-1a312310322d2bf5","payload":"<base64(payload 原始字节)>","signature":"<base64(64 字节 Ed25519)>"}}
+```
+
+- 键正好 `schema`（整数 `1`）与 `envelope`。`envelope` = 该版本、该架构 Bundle 清单信封（`bundle/<arch>/manifest-<v>.json`）的**原文对象**，不得改动 `payload` 与 `signature` 字符串。文件以 `\n` 结尾，≤ 80 KiB。
+- payload = Bundle 清单 payload（I3，PK 路所有）。本契约要求它至少含：`schema`（≥ 2）、`kind:"bundle"`、`channel`、`version`、`published`、`platform`、`requires.base`、正好 4 项的 `components`，每项含 `name` 与 `tree`。其余字段（`sha256`、`size`、`expanded`、`origins`）由 I3/I6 定义。
+- 示例（测试密钥，见 `test/vectors/vectors.json` 的 `release`）：
+
+```json
+{"schema":2,"kind":"bundle","channel":"test","version":"0.3.0-test.1","platform":"linux/amd64","published":"2026-12-03T00:00:00Z","requires":{"base":1},"components":[{"name":"pf","sha256":"aaaa…","size":1002,"expanded":2002,"tree":"bb4991450f5ddf59e8268b71694fc3bfae776aedb51a3d355fbab345a2142481"},{"name":"station","sha256":"bbbb…","size":1007,"expanded":2007,"tree":"bc4cffcb3898ce934d6d7b8ec0ebb687588b1bc528cfd1e4262a63bcfb7a5a49"},{"name":"web","sha256":"cccc…","size":1003,"expanded":2003,"tree":"2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc"},{"name":"workflows","sha256":"dddd…","size":1009,"expanded":2009,"tree":"ad10c021872f5fd12813303adf2bf17baa42a21aa4c0f6fdbfaa3189ee7ba9f1"}]}
+```
+
+- **签名覆盖什么**：签名只覆盖 payload 字节；payload 通过 `tree` 覆盖四个根目录下每个普通文件的路径、内容、大小与可执行位。`.release.json` 本身、空目录、目录权限、文件时间戳、属主不受保护（也不影响运行）。
+
+### I2.3 树摘要 `pf-tree-v1`
+
+对 release 目录 `D` 与根目录名 `r`（`bin`/`station`/`web`/`workflows`）：
+
+1. `D/r` 必须 `lstat` 为目录，否则 `release-layout-invalid`。
+2. 递归遍历 `D/r`（用 `lstat`，不跟随符号链接）。目录：继续遍历，不产生行。普通文件：产生一行。其他类型：`release-layout-invalid`。名字不合 §I2.1：`release-layout-invalid`。
+3. 每个普通文件的 **path** = `r` + `/` + 自 `D/r` 起的相对路径，分隔符 `/`，按 UTF-8 字节（如 `bin/pf`、`station/launcher/cli.mjs`）。
+4. 每行（字节）= `<sha256(内容)，64 位小写十六进制>` + `" "` + (`x` 若 `st_mode & 0o111 ≠ 0`，否则 `-`) + `" "` + `<内容字节数，十进制，无前导零；空文件为 0>` + `" "` + `<path>` + `"\n"`。
+5. 所有行按 path 的**字节序**（`memcmp`，前缀短者在前）升序排列，拼接成 **manifest**。注意是整条路径比较：`station/a-b` < `station/a.txt` < `station/a/b`；不是按 UTF-16 比较。
+6. `tree = sha256(manifest)` 的 64 位小写十六进制。没有普通文件时 manifest 为空，`tree = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`。
+
+示例（向量 `bin-pf`）：`bin/pf` 内容为 `"\x7fELF not really\n"`（16 字节），模式 0700：
+
+```text
+manifest = "6e847842bc45d582b611a1454d213058dafc211174bcff3ba92c50c2bca4ea0a x 16 bin/pf\n"
+tree     = 58dfed8af51c19fa92ce6a17657dc32cea0ad8974c77965dd0483a8ee3712b6e
+```
+
+### I2.4 安装规则（S0 装种子、S1 装下载）
+
+1. 在 `<c>/.stage-<随机>/tree` 中构造完整目录（解压或复制，复制种子时 `dereference`）。
+2. 统一权限：目录 0700；普通文件按源的可执行位 → 有任一 exec 位为 0700，否则 0600（树摘要只看 `& 0o111`，因此不变）。
+3. 写 `.release.json`（S1：签名信封原文；S0：复制 `seed/.release.json` 的字节）。
+4. 对 tree 完整校验（§I1.7 步骤 3–7，版本取 payload 自身）。
+5. 每个文件与目录 fsync（同 `runtime.mjs:186-202` 的 `syncTree`），`rename` 到 `<c>/releases/<新 uuid v4>`，fsync `<c>/releases`。
+6. 之后才可以把它写进 selection、transition 或 boot-state。
+
+### I2.5 测试向量
+
+| 文件 | 作用 |
+|---|---|
+| `test/vectors/tree-digest.mjs` | 参考实现（无依赖）。`node tree-digest.mjs <release-dir>` 输出四个 tree 的 JSON；`--manifest <dir> <root>` 输出 manifest 字节；树无效 exit 1，用法错误 exit 2 |
+| `test/vectors/vectors.json` | 自包含向量：`tree[]`（条目清单、期望 manifest 原文、期望 tree）、`treeErrors[]`、`release`（完整 release 条目、四个 tree、测试公钥、payload 原文、`.release.json` 原文）、`releaseErrors[]` |
+| `test/vectors/make-vectors.mjs` | 生成 `vectors.json`；`--check` 检查漂移。其中的 Ed25519 私钥**仅用于测试向量**，不得出现在任何镜像的 channel.json 中 |
+| `test/vectors/tree-digest.test.mjs` | `node --test workstation/boot/test/vectors/tree-digest.test.mjs`：参考实现 vs 向量；不走文件系统的第二实现 vs 向量；coreutils `sha256sum` 交叉核对；信封用 `channel/envelope.mjs` 验签 |
+
+期望值（`vectors.json` 为准）：
+
+| 向量 | tree |
+|---|---|
+| `station-ordering-and-names` | `4283a136d1a050f08eb239c7484c4885837b76834dc20ce5f70f590c6b72caaf` |
+| `bin-pf` | `58dfed8af51c19fa92ce6a17657dc32cea0ad8974c77965dd0483a8ee3712b6e` |
+| `empty-root` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `exec-bit-off` | `2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc` |
+| `exec-bit-on` | `1a726d7fc1608d3b1bc19398c3b382dfeba428e30be75eb610b05a19c66fd2b4` |
+| `release`（pf / station / web / workflows） | `bb499145…2142481` / `bc4cffcb…b7a5a49` / `2ee98dd2…3939ddc` / `ad10c021…e7ba9f1` |
+
+**一致性要求**：`bootloader.mjs`、`package.mjs`、stage 1 各自的实现都必须在自己的测试里加载 `vectors.json`，对每个 `tree`/`release` 向量得到相同的 manifest 与 tree，对每个 `treeErrors`/`releaseErrors` 向量报 `release-layout-invalid`。
+
+---
+
+## I6 station 环境与 channel.json
+
+### I6.1 station 环境
+
+| 变量 | 来源 | 规定 |
+|---|---|---|
+| `PF_STATION_LAUNCHER` | S0 设置（§I1.8），S1 原样传给 station 与 pf daemon | 值 `m<ABI>`，M 为 `m1`。**存在且匹配 `^m[1-9][0-9]*$`** = 运行在两级启动器下；**不存在** = 老启动器（dev.22–25 镜像经 dev2 跑 M 的 station）→ station 显示迁移横幅（install-mac.sh 一行命令 / Linux `--upgrade` 命令）。其他值按「存在」处理 |
+| `PF_STATION_PASSWORD`、`PF_STATION_HOST`、`PF_STATION_PORT`、`PF_STATION_WEB`、`PF_STATION_PF` | S1（同 `runtime.mjs:1049-1050`） | 含义不变 |
+| `PF_STATION_STATE`、`PF_STATION_USER`、`PF_STATION_ORIGIN`、`PF_STATION_AIHUB_DEFAULT`、`PF_STATION_OWNER_*`、`HOME`、`POLYFORGE_DATA_DIR`、`XDG_CONFIG_HOME` | 容器环境，经 S0、S1 继承 | 含义不变 |
+| `PF_BOOT_*` | S0 → S1 私有 | station 不得依赖它们；S1 可以不传给 station |
+
+station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4），不得读 `<c>` 下 S0 的文件来推断启动器版本（`status` 输出除外）。
+
+### I6.2 channel.json 两种格式（`/opt/polyforge/bootstrap/channel.json`）
+
+**老格式**（dev.22–25 镜像，冻结，只读）：正好 3 个键。
+
+```json
+{"origin":"http://34.84.200.247:30081","path":"/bundle/dev2","publicKeyPem":"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMeU+v9J1JDrrLaf8wxqYqyK61NycOcQ6MymhNv8KeHo=\n-----END PUBLIC KEY-----\n"}
+```
+
+**新格式**（M 起，S0 与 S1 读）：正好 5 个键。
+
+```json
+{"channel":"dev","origins":["https://dl.polyforge.silgrid.ai"],"root":"/channels/dev","keyId":"dev-1a312310322d2bf5","publicKeyPem":"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMeU+v9J1JDrrLaf8wxqYqyK61NycOcQ6MymhNv8KeHo=\n-----END PUBLIC KEY-----\n"}
+```
+
+| 键 | 规定 |
+|---|---|
+| `channel` | `^[a-z][a-z0-9-]{0,31}$`；签名 payload 的 `channel` 必须等于它 |
+| `origins` | 1–8 项，互不相同；每项是纯 origin（`new URL(x).origin === x`：只有 scheme、host、可选端口，无路径、无结尾 `/`），scheme 为 `https:`，或 `http:`（只用于本地冒烟与测试频道，Q3） |
+| `root` | `^/(?:[a-z0-9_-]+/)*[a-z0-9_-]+$`，如 `/channels/dev`；文件 URL = `<origin><root>/<相对路径>` |
+| `keyId` | `^[a-z][a-z0-9]{0,15}-[0-9a-f]{16}$`，且必须等于 `envelope.mjs` 的 `keyIdFor(publicKeyPem, <keyId 的名字部分>)` |
+| `publicKeyPem` | Ed25519 SPKI PEM |
+
+区分：有 `origin` 键 = 老格式；有 `origins` 键 = 新格式；两者都有或都没有 = 无效。S0 只接受新格式（老格式 → `image-invalid`）。station 两种都必须能读：老格式只用于判断「需要迁移」和显示老地址；横幅以 `PF_STATION_LAUNCHER` 缺失为准（§I6.1）。
+
+### I6.3 origins 覆盖（Q2）
+
+- Bundle 清单 payload（I3）可以带可选字段 `"origins":["https://…", …]`（1–8 项，规则同 §I6.2，但**只允许 `https:`**；含任何 `http:` 项或不合规则 → 整个字段忽略，不影响 release 本身的有效性）。
+- **有效源列表** = current release 的 `.release.json` 中已验签 payload 的 `origins`（若合法）在前、镜像 `channel.json.origins` 在后，去重。current 是 legacy 或 payload 没有该字段时只用镜像列表。不另存覆盖文件：每次使用时都随 `.release.json` 重新验签。
+- 公钥、`keyId`、`channel`、`root` 永远以镜像为准，Bundle 不能覆盖。
+- 所有源上的同一路径字节必须相同；下载器（segfetch.mjs）按列表顺序尝试，每个文件都核对已签名的 sha256。
+- `http:` 只在它出现在镜像 `channel.json.origins` 中时才被 segfetch 使用（Q3）。
+- 运维须知：带新 `origins` 的 Bundle 必须在旧源仍可用时发布（客户端要先从旧源取到它）。
+
+---
+
+## 变更策略
+
+**ABI 1 冻结范围（M 起不得改语义）**：§I1 全部（镜像路径、状态卷文件名与格式、W/D 写入顺序、selection 格式、transition 的字段/kind/phase/写权与一致性表、boot-state 已定义字段、校验步骤与失败码、argv/cwd/fd/进程组、`PF_BOOT_*` 与 `PF_STATION_LAUNCHER`、fd 3 语法与 5 个动词、时限常量、stage 1 退出码 0/75/76、崩溃与 hold 规则、子命令名与 `status`/`self-check`/`revert` 的输出字段和退出码、日志行格式）；§I2 全部（组件名↔根目录、`.release.json` schema 1、`pf-tree-v1`）；§I6（`PF_STATION_LAUNCHER`、两种 channel.json、origins 覆盖规则）。
+
+**以后的镜像（stage 0 ABI n > 1）可以兼容地扩展**：
+
+1. 必须完整保留 ABI 1 的行为：任何 `requires.base ≤ 自身 level` 的 Bundle 都必须能按本文原样运行（level 只增不减，所以 M 之后的镜像必须能跑所有 level-1 Bundle）。
+2. 只能**增加**：新的 `PF_BOOT_*` 变量（`PF_BOOT_ABI` 改为 n）、新的 fd 3 动词（S1 必须忽略未知的 0→1 行；S0 必须忽略未知的 1→0 行）、JSON 文件的新可选字段（读者忽略未知字段；selection.json 除外，永不加字段）、新的子命令、新的日志码、新的原因码。已有名字不得改义、不得删除。
+3. 不能用 ABI 1 表达的 Bundle（新根目录或新组件、新树摘要算法、`.release.json` schema 2、需要新动词才能工作的 stage 1）必须在 payload 中声明 `requires.base` ≥ 首个支持它的镜像 level；M 的 stage 0 会以 `base-too-old` 拒绝它，S1 的 `check` 返回 `base-required`。新算法以新字段并存（如组件 `tree2`），不得改变 `tree` 的含义。
+4. 新镜像写出的状态文件必须仍能被 M 的 stage 0 读取：selection 格式永不变；transition 只写 schema 1 已有的 kind/phase（新 kind 需要新文件名）；boot-state 保留全部 ABI 1 字段（`legacy` 只删不加的规则继续有效）。
+5. 时限常量只能通过新的 ABI 由 S1 显式协商放宽，不能改 ABI 1 的默认值。
+
+**不冻结**：stage 0 的内部实现与模块划分；stage 1 的一切（控制套接字、`cli.mjs` 除 §I1.18.3 外的命令与输出（另见 I4）、AIHub/tailscaled 逻辑、`downloads/` 与 `.stage-*` 的内部布局、transition 的 `payload` 内容）；测试旋钮 `PF_BOOT_TEST_*`。
+
+**修改本文**：M 发布后只能追加（新 ABI 一节或对未定义情形的澄清），已有条款不得改义；澄清必须附带测试。
+
+## 附录 A：M 冻结前的澄清（2026-12-02，主会话据 MS0 实现确认）
+
+以下各条是对正文的澄清，不改变任何已定行为；与正文冲突时以本附录为准。A5–A7 据 MS1 的提议 P1–P3 追加（集成清理，2026-12-02），测试见 `bootloader.test.mjs` 末尾「附录 A5–A7」。
+
+- **A1（日志码）**：stage 1 发出的 `REASON` 行若未计入本次 outcome，stage 0 记日志码 `reason`，字段为 `id`、`code`。
+- **A2（transition 校验）**：`requested` 的 transition 若 `kind` 为 `fallback`，stage 0 拒绝，按 X2 记为 `transition-invalid`（fallback 只由 stage 0 自己发起）。
+- **A3（stdout 归属）**：`settle.mjs` 继承 stage 0 的 stdout，而离线 revert 的结果是 stdout 上唯一一行 JSON；因此 stage 1 义务追加一条：**`settle.mjs` 不得向 stdout 写任何内容**（日志写 stderr 或日志文件）。
+- **A4（离线 revert 前置检查）**：离线 revert 在 selection 缺失或无效时，以退出码 3 拒绝，且不写任何文件（不先把 boot-state 写成 `reverting`）。
+- **A5（测试旋钮不进 stage 1）**：`PF_BOOT_TEST_SCALE`（§I1.10）只缩放 stage 0 自己的时长。按 §I1.8 先删继承的 `PF_BOOT_*`，它不会传给 stage 1（常驻、settle、CLI 转发都没有）；stage 1 的心跳节奏不随之缩放。测试 stage 1 时它应使用不大于「缩放后看门狗时长 / 3」的固定节奏（MS1 的实现为 2 s）。
+- **A6（`release-verified` 何时记）**：stage 0 只在启动一个**非试运行**的 release 之前（normal、rollback 等每次启动前的完整校验，§I1.7）通过校验时记 `release-verified`。switch 时对候选的校验（§I1.13 X4）与 fallback 前对 previous 的校验（§I1.14）通过时不记，失败时记 `release-rejected`。候选在被 stage 1 下载、解包时已由 stage 1 校验。
+- **A7（试运行期间的 `check`）**：转发目标（§I1.18.4）取 boot-state 里正在运行的 release，试运行期间即候选：转发的 `check` 得到候选的 `PF_BOOT_RELEASE`/`PF_BOOT_VERSION` 和本次 transition 的 `PF_BOOT_TRANSITION`，cwd 为候选目录。因此 stage 1 的 `check`（I4）在试运行期间把候选报为当前版本；station 在这段时间读到的就是候选版本（`launcher/README.md` 已写明）。

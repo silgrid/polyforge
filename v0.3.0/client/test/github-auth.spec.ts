@@ -95,7 +95,7 @@ test.beforeAll(async ({}, info) => {
     };
     try {
       verify();
-      await github.handle(request, response, url, { token: 'fixture', verify });
+      await github.handle(request, response, url, { token: 'fixture', verify, origin: new URL(origin) });
     } catch (error) {
       json(response, { error: error instanceof Error ? error.message : 'Fixture failed.', ...(error instanceof HttpError ? error.extra : {}) },
         error instanceof HttpError ? error.status : 500);
@@ -236,4 +236,26 @@ test('says why an install, a login or a logout failed', async ({ page }) => {
   await region(page).getByRole('button', { name: '仅在本机退出（不吊销令牌）' }).click();
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
   await expect(logoutFailure).toHaveCount(0);
+});
+
+test('a host that cannot be reached reads in Chinese, never in the browser\'s own words', async ({ page }) => {
+  await page.route('**/api/settings/github', route => route.abort('connectionrefused'));
+  await openGitHub(page);
+  await expect(region(page).getByText('无法连接主机，请重试。', { exact: true })).toBeVisible();
+  await expect(region(page)).not.toContainText('Failed to fetch');
+});
+
+test('「无法读取进度，正在重试。」 shows only while the page retries: cancelling the login clears it', async ({ page }) => {
+  preinstall();
+  await openGitHub(page);
+  await accountRow(page).getByRole('button', { name: '登录 GitHub' }).click();
+  const device = region(page).getByRole('group', { name: 'GitHub 设备码登录' });
+  await expect(device.getByRole('status', { name: '一次性验证码' })).toHaveText('ABCD-1234');
+  // The progress reads stop reaching the host; the page's actions still do.
+  await page.route('**/api/settings/github', route => route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback());
+  const retrying = region(page).getByText('无法读取进度，正在重试。', { exact: true });
+  await expect(retrying).toBeVisible();
+  await device.getByRole('button', { name: '取消登录' }).click();
+  await expect(region(page).getByText('已取消登录。')).toBeVisible();
+  await expect(retrying).toHaveCount(0);
 });

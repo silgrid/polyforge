@@ -7,25 +7,56 @@ import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts'
 import { errorText } from '../../shared/contract.ts';
 import { validProjectName } from '../../shared/workspace-wire.ts';
 import { takenProjects } from '../../shared/workspaces.ts';
-import type { BindingConflict, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
+import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
+import { aihubName, mappedProjects } from '../aihub-label.ts';
 import { hostLocation, InitResults, RevealInFinder, takenText, topFolder } from '../WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, Field } from '../ui/index.ts';
-import { InlineField, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
+import { GroupField, InlineAdd, InlineChecks, InlineField, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
+import type { HostAihub } from './aihub-client.ts';
+import { writeProject } from './projects-client.ts';
+import { newProjectName, suggestedProject } from './aihub-first-use.ts';
+import { builtinBadge } from './SettingsAihub.tsx';
 import type { SettingsViewProps } from './types.ts';
-import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
+import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
+import './aihub-intro.css';
 
 const writable = (cell: CellRef) => cell.state === 'serving' || cell.state === 'degraded';
+/** The Cells a workspace binds projects of: pf's unset placeholder never; the host's built-in AIHub first. */
+const bindable = (cells: readonly CellRef[]) => cells.filter(cell => writable(cell) && !cell.placeholder)
+  .sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
+/** Why the built-in AIHub's projects cannot be chosen now, by its state. */
+const builtinDownText: Partial<Record<BuiltinState, string>> = {
+  stopped: '内置 AIHub 已停止，启动后可选择它的项目。', disabled: '内置 AIHub 未启用，启动后可选择它的项目。',
+  starting: '内置 AIHub 正在启动，就绪后可选择它的项目。', failed: '内置 AIHub 出现故障，请在「AIHub」标签查看原因。',
+};
+/** The built-in AIHub's state now: the page's live read (aihub-client.ts) over the index's, which is cached. */
+function builtinState(cell: CellRef, aihub: HostAihub | undefined): BuiltinState | undefined {
+  if (!cell.builtin) return;
+  if (!aihub?.supported) return cell.builtin;
+  return aihub.pending === 'start' ? 'starting' : aihub.pending === 'stop' ? 'stopped' : aihub.state;
+}
+const newProjectProblem = (value: string) => newProjectName.test(value) ? undefined : '只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。';
+/** A refusal of the one-click step, in its own sentence, the host's words kept for 「详情」. */
+class CreateBindError extends Error {
+  readonly detail?: string;
+
+  constructor(message: string, detail?: string) {
+    super(message);
+    this.detail = detail || undefined;
+  }
+}
 /** A workspace's display name: 1–64 characters, no control character (workspaces.ts validName). */
 const nameProblem = (value: string) => !value ? '请填写名称。' : value.length > 64 ? '名称最多 64 个字符。'
   : /\p{Cc}/u.test(value) ? '名称不能包含控制字符。' : undefined;
-const mappedText = (workspace: Workspace) => workspace.bindings.flatMap(binding => binding.projects.map(project => `AIHub ${binding.profile}·${project}`));
 
 /**
  * The 工作空间 tab: the list (240 px) and the selected workspace. `selected` is a workspace path or 'unregistered'; the
  * first enabled workspace shows until one is picked.
  */
-export function WorkspacesTab({ props, selected, onSelect }: {
+export function WorkspacesTab({ props, selected, onSelect, aihub }: {
   props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void;
+  /** The host's built-in AIHub, live (aihub-client.ts): its binding greys while it is not running. */
+  aihub?: HostAihub;
 }) {
   const index = props.workspaces;
   const listed = index?.workspaces ?? [];
@@ -38,7 +69,7 @@ export function WorkspacesTab({ props, selected, onSelect }: {
       <WorkspaceNav props={props} selected={shown} onSelect={onSelect} />
       <section className="pf-settings-detail" aria-label="工作空间详情">
         {shown === 'unregistered' ? <UnregisteredMappings props={props} />
-          : shown && <WorkspaceDetail key={shown} props={props} path={shown} onDeleted={() => onSelect(undefined)} />}
+          : shown && <WorkspaceDetail key={shown} props={props} path={shown} aihub={aihub} onDeleted={() => onSelect(undefined)} />}
       </section>
     </div>
   </>;
@@ -92,15 +123,17 @@ function EnableButton({ props, workspace }: { props: SettingsViewProps; workspac
 }
 
 /** One workspace, edited in place; `onDeleted` after a delete. */
-export function WorkspaceDetail({ props, path, onDeleted }: { props: SettingsViewProps; path: string; onDeleted?: () => void }) {
+export function WorkspaceDetail({ props, path, aihub, onDeleted }: {
+  props: SettingsViewProps; path: string; aihub?: HostAihub; onDeleted?: () => void;
+}) {
   const index = props.workspaces;
   const workspace = index?.workspaces.find(item => item.path === path);
   const [deleting, setDeleting] = useState(false);
   if (!index || !workspace) return <Empty>此工作空间已不在登记中</Empty>;
-  const cells = index.cells.filter(writable);
+  const cells = bindable(index.cells);
   const folder = topFolder(index.root, workspace.path);
   const { onRenameWorkspace, onSetWorkspaceDisabled } = props;
-  const mapped = mappedText(workspace);
+  const mapped = mappedProjects(index.cells, workspace.bindings);
   return <>
     <PageHead title={workspace.name} description={`主机位置：${hostLocation(index, workspace.path)}`} actions={<>
       {folder && <RevealInFinder name={folder} />}
@@ -120,7 +153,7 @@ export function WorkspaceDetail({ props, path, onDeleted }: { props: SettingsVie
     {cells.length ? <>
       <p className="pf-settings-muted">勾选即保存；保存后会重新初始化此工作空间。一个项目在同一个 AIHub 里只能绑定到一个工作空间。</p>
       {cells.map(cell => <CellBinding key={cell.profile} props={props} index={index} workspace={workspace} cell={cell}
-        readOnly={Boolean(index.unavailable || cell.unreadable)} />)}
+        builtin={builtinState(cell, aihub)} aihub={aihub} readOnly={Boolean(index.unavailable || cell.unreadable)} />)}
     </> : <Empty>暂无可用 AIHub，请先在「AIHub」中添加</Empty>}
     <section className="pf-settings-group pf-settings-danger" aria-label="删除工作空间">
       <SectionHead title="删除工作空间" actions={<Button kind="danger" disabled={!props.onDeleteWorkspace || !props.onWorkspaceDeletePlan}
@@ -133,10 +166,8 @@ export function WorkspaceDetail({ props, path, onDeleted }: { props: SettingsVie
 }
 
 const reasonText = {
-  // Transition: an AIHub without polyforge#290 has no member project list (AUTH-403).
-  // 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
-  unsupported: '此 AIHub 不提供项目列表，请手动填写。',
   unavailable: '无法读取项目列表，请手动填写。',
+  stopped: '内置 AIHub 未运行，启动后可选择它的项目。',
 };
 
 /** The refusal of a binding as one line; a project mapped elsewhere keeps its conflicts for the one-step offer. */
@@ -153,9 +184,16 @@ function refusal(result: Exclude<BindingResult, { kind: 'saved' }>): string {
  * A project this Cell maps to another workspace says so; ticking it is refused with that workspace's name, and
  * 「从 A 解绑后绑到这里」 then gives it up there first and binds it here (two pf writes, so nothing is ever held twice).
  */
-function CellBinding({ props, index, workspace, cell, readOnly }: {
-  props: SettingsViewProps; index: WorkspaceIndex; workspace: Workspace; cell: CellRef; readOnly: boolean;
+function CellBinding({ props, index, workspace, cell, builtin, aihub, readOnly }: {
+  props: SettingsViewProps; index: WorkspaceIndex; workspace: Workspace; cell: CellRef;
+  /** The built-in AIHub's state when this Cell is it. */
+  builtin?: BuiltinState;
+  /** The built-in AIHub, live: its badge says a start or stop under way, as the AIHub tab's. */
+  aihub?: HostAihub;
+  readOnly: boolean;
 }) {
+  // The built-in AIHub not running: its projects cannot be read or chosen; the bound ones show greyed with the reason.
+  const down = builtin ? builtinDownText[builtin] : undefined;
   const bound = workspace.bindings.find(binding => binding.profile === cell.profile)?.projects ?? [];
   const { onLoadProjects, onBindWorkspace } = props;
   const [candidates, setCandidates] = useState<ProjectCandidates | { error: string }>();
@@ -163,25 +201,62 @@ function CellBinding({ props, index, workspace, cell, readOnly }: {
   const [conflict, setConflict] = useState<{ projects: readonly string[]; conflicts: BindingConflict[] }>();
   const [typedKey, setTypedKey] = useState(0);
   const releasing = useSettingsAction();
+  const creating = useSettingsAction();
+  const [created, setCreated] = useState<string>();
   // The Cell file's hash for the next write: the index's, or the one the last save left (the index reloads after it).
   const hash = useRef(cell.configHash);
   const seen = useRef(cell.configHash);
   if (seen.current !== cell.configHash) { seen.current = cell.configHash; hash.current = cell.configHash; }
 
   useEffect(() => {
-    if (!onLoadProjects) return;
+    if (!onLoadProjects || down) return;
     let current = true;
+    setCandidates(undefined);
     onLoadProjects(cell.profile).then(value => { if (current) setCandidates(value); },
       failure => { if (current) setCandidates({ error: errorText(failure) }); });
     return () => { current = false; };
-  }, [cell.profile]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per shown workspace
+  }, [cell.profile, Boolean(down)]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per shown workspace, again once it runs
+
+  // A refused one-click bind is retried by ticking the new project: once the bound projects change, its line goes.
+  const boundKey = bound.join(',');
+  useEffect(() => { creating.clearError(); }, [boundKey]); // eslint-disable-line react-hooks/exhaustive-deps -- on a change of the bound projects only
+
+  /** The project list read again in place (after a project was made here). */
+  async function reloadCandidates() {
+    if (!onLoadProjects) return;
+    try { setCandidates(await onLoadProjects(cell.profile)); }
+    catch (failure) { setCandidates({ error: errorText(failure) }); }
+  }
+
+  /**
+   * 「新建项目并绑定」 (§7.4, D4): the host makes the project in this Cell's AIHub (I become its maintainer), then binds
+   * it here beside the bound ones; the list and the workspace are read again. Each half that fails says which.
+   */
+  async function createAndBind(name: string) {
+    setCreated(undefined);
+    creating.clearError();
+    try { await writeProject({ action: 'create', profile: cell.profile, name }); }
+    catch (failure) { throw new CreateBindError(`未能新建项目 ${name}：${errorText(failure)}`, failureDetail(failure)); }
+    try { await save([...bound.filter(item => item !== name), name]); }
+    catch (failure) {
+      await reloadCandidates();
+      setTypedKey(key => key + 1);
+      throw new CreateBindError(`已新建项目 ${name}，但未能绑定到 ${workspace.name}：${errorText(failure).replace(/[。.]\s*$/, '')}。项目已列在上方，勾选它可重试绑定。`,
+        failureDetail(failure));
+    }
+    await reloadCandidates();
+    setTypedKey(key => key + 1);
+    setCreated(`已新建项目 ${name} 并绑定到 ${workspace.name}。`);
+  }
 
   async function save(projects: readonly string[], release?: string[]) {
     if (!onBindWorkspace) return;
-    setConflict(undefined);
+    // A move (`release`) keeps its offer until it is saved: one that fails says why there and can be retried.
+    if (!release) setConflict(undefined);
     const result = await onBindWorkspace({ path: workspace.path, profile: cell.profile, projects: [...projects], expectHash: hash.current,
       ...(release ? { release } : {}) });
     if (result.kind === 'saved') {
+      setConflict(undefined);
       hash.current = result.configHash;
       setInit(result.init?.ok === false ? result.init : undefined);
       return;
@@ -200,12 +275,17 @@ function CellBinding({ props, index, workspace, cell, readOnly }: {
       setTypedKey(key => key + 1);
     });
   });
-  return <section className="pf-settings-group pf-settings-binding" aria-label={`AIHub ${cell.profile}`}>
+  return <section className="pf-settings-group pf-settings-binding" aria-label={builtin ? '内置 AIHub' : `AIHub ${cell.profile}`}
+    data-builtin-down={down ? true : undefined}>
     <div className="pf-settings-section-head">
-      <h3>AIHub · {cell.profile}{cell.state === 'degraded' && <small className="pf-settings-badge">降级</small>}</h3>
+      {builtin ? <h3>内置 AIHub<BuiltinBadge hub={aihub?.supported ? aihub : { state: builtin }} /></h3>
+        : <h3>AIHub · {cell.profile}{cell.state === 'degraded' && <small className="pf-settings-badge">降级</small>}</h3>}
     </div>
     {cell.unreadable && <p className="pf-settings-error" role="note">无法读取此 AIHub 的配置，暂不能保存项目。</p>}
-    {!candidates ? <p className="pf-settings-muted" role="status">正在读取项目列表…</p>
+    {down ? <>
+      <p className="pf-settings-note" role="note">{down}</p>
+      {bound.length > 0 && <ProjectChecks names={bound} descriptions={new Map()} listed={new Set(bound)} taken={taken} bound={bound} />}
+    </> : !candidates ? <p className="pf-settings-muted" role="status">正在读取项目列表…</p>
       : listed ? <ProjectChecks key={typedKey} names={[...listed.map(item => item.name), ...bound.filter(name => !listed.some(item => item.name === name))]}
         descriptions={new Map(listed.flatMap(item => item.description ? [[item.name, item.description]] : []))} listed={new Set(listed.map(item => item.name))}
         taken={taken} bound={bound} onSave={readOnly || !onBindWorkspace ? undefined : projects => save(projects)} />
@@ -216,6 +296,9 @@ function CellBinding({ props, index, workspace, cell, readOnly }: {
           description="清空并按 Enter 会解除此 AIHub 的映射。" validate={typedProblem}
           onSave={readOnly || !onBindWorkspace ? undefined : text => save([...new Set(typedNames(text))])} />
       </>}
+    {builtin && !down && candidates && !readOnly && onBindWorkspace && <CreateAndBind workspace={workspace}
+      taken={new Set([...listed?.map(item => item.name) ?? [], ...bound, ...taken.keys()])} action={creating} done={created}
+      onCreate={name => creating.run(() => createAndBind(name))} />}
     {conflict && <div className="pf-settings-conflict" role="group" aria-label="绑定冲突">
       <Button size="small" disabled={releasing.pending} onClick={releaseAll}>{releasing.pending ? '正在解绑并绑定…' : `从 ${places} 解绑后绑到这里`}</Button>
       <small className="pf-settings-muted">先在 {places} 解除这些项目，再绑到 {workspace.name}；中途失败时项目处于未绑定，可直接重试。</small>
@@ -225,33 +308,58 @@ function CellBinding({ props, index, workspace, cell, readOnly }: {
   </section>;
 }
 
+/**
+ * 「新建项目〈目录名〉并绑定」 under the built-in AIHub's projects: one click with the folder's name when it makes a free
+ * project name, else (or for another name) the name asked in place. `taken`: the names it must not offer.
+ */
+function CreateAndBind({ workspace, taken, action, done, onCreate }: {
+  workspace: Workspace; taken: ReadonlySet<string>; action: ReturnType<typeof useSettingsAction>; done?: string;
+  onCreate: (name: string) => Promise<void>;
+}) {
+  const folder = workspace.path.split('/').filter(Boolean).pop() ?? workspace.name;
+  const suggested = suggestedProject(folder);
+  const offer = suggested && !taken.has(suggested) ? suggested : undefined;
+  return <div className="pf-settings-create-bind">
+    {offer && <Button size="small" icon={<Icon name="plus" />} disabled={action.pending} onClick={() => void onCreate(offer)}>
+      {action.pending ? '正在新建并绑定…' : `新建项目 ${offer} 并绑定`}</Button>}
+    <InlineAdd label={offer ? '换个名称新建' : '新建项目并绑定'} groupLabel={`在内置 AIHub 新建项目并绑定到 ${workspace.name}`}
+      disabled={action.pending} values={{ name: offer ? '' : suggested ?? '' }} hint="Enter 新建并绑定 · Esc 取消"
+      validate={draft => taken.has(draft.name) ? `项目 ${draft.name} 已存在，请换一个名称。` : undefined}
+      onSave={async ({ name }) => {
+        await onCreate(name);
+        // The refusal shows below the form's button; the form closes either way (the name is kept in the sentence).
+      }}>
+      <GroupField name="name" label="项目名" mono maxLength={40} placeholder="例如 my-project" validate={newProjectProblem} />
+      <p className="pf-settings-muted">在内置 AIHub 新建这个项目（你是维护者），并绑定到此工作空间。</p>
+    </InlineAdd>
+    {action.error ? <ErrorDetail className="pf-settings-error" role="alert" detail={action.detail}>{action.error}</ErrorDetail>
+      : done && <p className="pf-settings-muted" role="status">{done}</p>}
+  </div>;
+}
+
+function BuiltinBadge({ hub }: { hub: Parameters<typeof builtinBadge>[0] }) {
+  const { text, tone } = builtinBadge(hub);
+  return <small className="pf-settings-badge" data-tone={tone}>{text}</small>;
+}
+
 const typedNames = (text: string) => text.split(/[\s,，]+/).filter(Boolean);
 const typedProblem = (text: string) => {
   const malformed = typedNames(text).filter(name => !validProjectName(name));
   return malformed.length ? `项目名格式无效：${malformed.join('、')}` : undefined;
 };
 
-/** The Cell's projects as checkboxes, each tick saved at once (the next one waits for it); a refusal ticks back. */
+/** The Cell's projects as checkboxes, each tick saved at once (InlineChecks). */
 function ProjectChecks({ names, descriptions, listed, taken, bound, onSave }: {
   names: readonly string[]; descriptions: ReadonlyMap<string, string>; listed: ReadonlySet<string>;
   taken: ReadonlyMap<string, { path: string; name: string | null }>; bound: readonly string[]; onSave?: (projects: readonly string[]) => Promise<void>;
 }) {
-  const instant = useInstant<readonly string[]>(bound, onSave);
-  return <fieldset className="pf-inline-checks pf-settings-projects" disabled={!instant.enabled}>
-    <legend>项目<InlineStatus phase={instant.phase} /></legend>
-    {names.map(name => {
+  return <InlineChecks label="项目" className="pf-settings-projects" values={bound} onChange={onSave} empty={<Empty>暂无可见项目</Empty>}
+    options={names.map(name => {
       const place = taken.get(name);
-      return <label key={name} data-taken={place ? true : undefined}>
-        <input type="checkbox" checked={instant.value.includes(name)} onChange={event => instant.change(event.target.checked
-          ? names.filter(item => item === name || instant.value.includes(item)) : instant.value.filter(item => item !== name))} />
-        <span>{name}{descriptions.get(name) && <small>{descriptions.get(name)}</small>}
-          {place && <small className="pf-settings-taken" title={place.path}>{takenText(place)}</small>}
-          {!listed.has(name) && <small>不在可见项目列表中</small>}</span>
-      </label>;
-    })}
-    {!names.length && <Empty>暂无可见项目</Empty>}
-    {instant.error && <p className="pf-settings-error pf-inline-error" role="alert">{instant.error}</p>}
-  </fieldset>;
+      return { value: name, label: <span data-taken={place ? true : undefined}>{name}{descriptions.get(name) && <small>{descriptions.get(name)}</small>}
+        {place && <small className="pf-settings-taken" title={place.path}>{takenText(place)}</small>}
+        {!listed.has(name) && <small>不在可见项目列表中</small>}</span> };
+    })} />;
 }
 
 /**
@@ -276,7 +384,7 @@ function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
   useEffect(check, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per opened dialog
   const ready = plan && 'blockers' in plan && !plan.blockers.length;
   const canDelete = Boolean(ready && typed === workspace.name && !action.pending && onDeleteWorkspace);
-  const unbinding = plan && 'bindings' in plan ? plan.bindings.flatMap(binding => binding.projects.map(project => `AIHub ${binding.profile}·${project}`)) : [];
+  const unbinding = plan && 'bindings' in plan ? mappedProjects(index.cells, plan.bindings) : [];
   return <Dialog title="删除工作空间" size="small" onClose={() => { if (!action.pending) onClose(); }} onSubmit={() => {
     if (!canDelete || !plan || !('expect' in plan)) return;
     void action.run(async () => {
@@ -314,9 +422,9 @@ function InitBlock({ props, path, result, onRetried }: {
   props: SettingsViewProps; path: string; result: InitResult; onRetried: (result: InitResult) => void;
 }) {
   const { onInitWorkspace } = props;
-  return <InitResults results={[result]} onRetry={onInitWorkspace ? async () => {
+  return <InitResults results={[result]} cells={props.workspaces?.cells} onRetry={onInitWorkspace ? async () => {
     try { onRetried(await onInitWorkspace(path, result.profile)); }
-    catch (failure) { onRetried({ ok: false, profile: result.profile, error: failure instanceof Error ? failure.message : '初始化失败。' }); }
+    catch (failure) { onRetried({ ok: false, profile: result.profile, error: errorText(failure) }); }
   } : undefined} />;
 }
 
@@ -350,7 +458,7 @@ function RegisterRow({ props, path, name, bindings, onRegistered }: {
   const { onRegisterWorkspace, onInitWorkspace } = props;
   return <section className="pf-settings-group" aria-label={path}>
     <h3><code>{path}</code></h3>
-    <p className="pf-settings-muted">{bindings.map(binding => `${binding.profile}·${binding.projects.join(', ') || '无项目'}`).join('；')}</p>
+    <p className="pf-settings-muted">{bindings.map(binding => `${aihubName(props.workspaces?.cells, binding.profile)}·${binding.projects.join(', ') || '无项目'}`).join('；')}</p>
     {!init && !name && <p className="pf-settings-muted" role="note">只有主机根目录下的一级文件夹能登记为工作空间，此目录不能登记。</p>}
     {!init && name && <Button disabled={!onRegisterWorkspace || action.pending} onClick={() => onRegisterWorkspace &&
       void action.run(async () => {
@@ -360,10 +468,10 @@ function RegisterRow({ props, path, name, bindings, onRegistered }: {
       })}>{action.pending ? '正在登记…' : '登记'}</Button>}
     {action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
     {init && <div role="status"><p className="pf-settings-muted">已登记为工作空间。</p>
-      <InitResults results={init} onRetry={onInitWorkspace ? async index => {
+      <InitResults results={init} cells={props.workspaces?.cells} onRetry={onInitWorkspace ? async index => {
         let result: InitResult;
         try { result = await onInitWorkspace(path, init[index].profile); }
-        catch (failure) { result = { ok: false, profile: init[index].profile, error: failure instanceof Error ? failure.message : '初始化失败。' }; }
+        catch (failure) { result = { ok: false, profile: init[index].profile, error: errorText(failure) }; }
         setInit(current => current?.map((item, at) => at === index ? result : item));
       } : undefined} /></div>}
   </section>;

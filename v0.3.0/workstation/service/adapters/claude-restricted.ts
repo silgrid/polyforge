@@ -3,10 +3,12 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { contains } from '../config.ts';
 import { claudeEfforts, modelRef } from '../harness-options.ts';
+import { HttpError, record } from '../http.ts';
 import type { Picks } from '../harness-options.ts';
 import { locateClaudeResumeTranscript } from './claude-fork.ts';
 import type { PermissionCapability, RuntimeInput } from './types.ts';
@@ -42,6 +44,8 @@ const refusalReasons = {
   unknown: '无法核验 Claude 运行环境。',
 } as const;
 
+const startRefusalHint = '可在会话的权限设置里改用「按需确认」后继续。';
+
 class ClaudeReadinessError extends Error {
   readonly reason: keyof typeof refusalReasons;
 
@@ -51,14 +55,8 @@ class ClaudeReadinessError extends Error {
   }
 }
 
-const object = (value: unknown): Record<string, unknown> | undefined => value !== null && typeof value === 'object' && !Array.isArray(value)
-  ? value as Record<string, unknown> : undefined;
 const absent = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
-const within = (base: string, name: string) => {
-  const child = relative(base, name);
-  return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`));
-};
-const overlaps = (left: string, right: string) => within(left, right) || within(right, left);
+const overlaps = (left: string, right: string) => contains(left, right) || contains(right, left);
 
 function checkPolicy(): void {
   if (process.platform !== 'linux' || process.arch !== 'x64') throw new ClaudeReadinessError('platform');
@@ -85,9 +83,9 @@ function gateway(cwd: string) {
       const size = readSync(fd, bytes, 0, bytes.length, 0);
       const after = fstatSync(fd, { bigint: true });
       if (size !== Number(before.size) || before.ctimeNs !== after.ctimeNs || before.mtimeNs !== after.mtimeNs || before.size !== after.size) throw new Error();
-      const settings = object(JSON.parse(bytes.subarray(0, size).toString('utf8')));
-      const env = object(settings?.env);
-      const marker = object(settings?.polyforgeConnection);
+      const settings = record(JSON.parse(bytes.subarray(0, size).toString('utf8')));
+      const env = record(settings?.env);
+      const marker = record(settings?.polyforgeConnection);
       const base = env?.ANTHROPIC_BASE_URL;
       const token = env?.ANTHROPIC_AUTH_TOKEN;
       if (!settings || Object.keys(settings).length !== 2 || !env || Object.keys(env).length !== 2 ||
@@ -114,7 +112,7 @@ function installedBinary(selected: string): string {
   const bin = realpathSync(executablePath);
   if (!selected || realpathSync(selected) !== bin) throw new Error();
   const info = lstatSync(bin);
-  if (!info.isFile() || info.uid !== 0 || (info.mode & 0o022) || !within('/usr/local', bin)) throw new Error();
+  if (!info.isFile() || info.uid !== 0 || (info.mode & 0o022) || !contains('/usr/local', bin)) throw new Error();
   for (let parent = dirname(bin); parent !== '/'; parent = dirname(parent)) {
     const dir = lstatSync(parent);
     if (!dir.isDirectory() || dir.uid !== 0 || (dir.mode & 0o022)) throw new Error();
@@ -124,12 +122,23 @@ function installedBinary(selected: string): string {
 
 function workerReady(stdout: string): boolean {
   try {
-    const reply = object(JSON.parse(stdout));
+    const reply = record(JSON.parse(stdout));
     return reply?.ok === true && reply.text === 'available';
   } catch { return false; }
 }
 
 let attestedVersion: { revision: string; verified: boolean } | undefined;
+// The worker's Landlock/seccomp probe, kept once it passed (a failed one is asked again): a session's permissions are
+// read on every pane mount and run-state change.
+let workerProbe: Promise<boolean> | undefined;
+
+function workerAvailable(root: string): Promise<boolean> {
+  if (workerProbe) return workerProbe;
+  const pending = run(python, ['-I', '-S', worker, '--probe'], { ...probe, cwd: root }).then(({ stdout }) => workerReady(stdout), () => false);
+  workerProbe = pending;
+  void pending.then(ready => { if (!ready && workerProbe === pending) workerProbe = undefined; });
+  return pending;
+}
 
 function versionVerified(bin: string): string {
   const fd = openSync(bin, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -166,14 +175,13 @@ async function restrictedPrerequisites(input: Pick<RuntimeInput, 'id' | 'cwd' | 
     Promise.all([bin, broker, worker, python].map(path => realpath(path))),
   ]).catch(() => { throw new ClaudeReadinessError('paths'); });
   if (root !== input.cwd || state !== input.stateDir || overlaps(root, state) || overlaps(config, state) ||
-      [node, ...outside].some(path => within(root, path)) || !stateInfo.isDirectory() ||
+      [node, ...outside].some(path => contains(root, path)) || !stateInfo.isDirectory() ||
       stateInfo.uid !== process.getuid!() || (stateInfo.mode & 0o077)) {
     throw new ClaudeReadinessError('paths');
   }
   try { versionVerified(bin); }
   catch { throw new ClaudeReadinessError('version'); }
-  const isolated = await run(python, ['-I', '-S', worker, '--probe'], { ...probe, cwd: root }).catch(() => undefined);
-  if (!isolated || !workerReady(isolated.stdout)) throw new ClaudeReadinessError('worker');
+  if (!await workerAvailable(root)) throw new ClaudeReadinessError('worker');
   const transcript = await locateClaudeResumeTranscript(input, config).catch(() => { throw new ClaudeReadinessError('transcript'); });
   if (!transcript) throw new ClaudeReadinessError('missingTranscript');
   checkPolicy();
@@ -193,7 +201,11 @@ export async function claudePermissionCapability(cwd: string, requested: Picks |
 }
 
 export async function prepareRestrictedClaude(input: RuntimeInput, profile: RestrictedClaudeProfile, selected: string) {
-  const { root, state, bin, node, credentials, transcript } = await restrictedPrerequisites(input, selected);
+  // A session that cannot start with its saved profile here (one restored from the archive after a Claude Code update,
+  // say) is told why and that 按需确认 always starts.
+  const { root, state, bin, node, credentials, transcript } = await restrictedPrerequisites(input, selected).catch((error: unknown) => {
+    throw error instanceof ClaudeReadinessError ? new HttpError(409, `${error.message}${startRefusalHint}`) : error;
+  });
   const home = await mkdtemp(join(state, 'claude-restricted-'));
   const dispose = () => rm(home, { recursive: true, force: true }).catch(() => undefined);
   try {
@@ -215,6 +227,6 @@ export function confirmsRestrictedClaude(frame: Record<string, unknown>, profile
   const expected = workspaceToolNames(profile);
   if (frame.permissionMode !== 'default' || !Array.isArray(frame.tools) || frame.tools.length !== expected.length ||
       !expected.every((name: string) => (frame.tools as unknown[]).includes(name)) || !Array.isArray(frame.mcp_servers) || frame.mcp_servers.length !== 1) return false;
-  const server = object(frame.mcp_servers[0]);
+  const server = record(frame.mcp_servers[0]);
   return server !== undefined && server.name === workspaceServer && server.status === 'connected' && server.source === 'dynamic';
 }

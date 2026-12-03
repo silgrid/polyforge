@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { contains } from './config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
+import { compareVersions, messageOf, readCapped, redactedTail as redact, StepFailure, urlCredentials } from './tool-install.ts';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes
@@ -33,11 +34,11 @@ const fixedPath = '/usr/local/bin:/usr/bin:/bin';
 export const npmRegistries = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' } as const;
 const officialRegistry = npmRegistries.npmjs;
 const registryFile = 'harness-registry.json';
-export type RegistryChoice = { choice: 'npmmirror' | 'npmjs' | 'custom'; url: string };
+type RegistryChoice = { choice: 'npmmirror' | 'npmjs' | 'custom'; url: string };
 const run = promisify(execFile);
 const unavailable = (id: Harness) => `${labels[id]} 的命令没有报告受支持的版本。`;
 const checkFailed = (id: Harness, from: string) => `无法从 npm 源 ${new URL(from).host} 查询 ${labels[id]} 的最新受支持版本` +
-  `（不低于 ${minimumHarnessVersions[id]}），请检查主机网络或在下方换一个 npm 源后重试。`;
+  `（不低于 ${minimumHarnessVersions[id]}），请检查主机网络或换一个 npm 源后重试。`;
 const tooOld = (id: Harness, version: string) => `已安装的 ${labels[id]} ${version} 低于最低支持版本 ${minimumHarnessVersions[id]}。`;
 // A slow registry (a large native package over a slow link) gets ten minutes for the download and as much for npm.
 const npmTimeoutMs = 600_000;
@@ -62,7 +63,7 @@ export function registryUrl(input: unknown): string | undefined {
   return url.href;
 }
 
-export function registryChoice(url: string): RegistryChoice {
+function registryChoice(url: string): RegistryChoice {
   return { choice: url === npmRegistries.npmmirror ? 'npmmirror' : url === npmRegistries.npmjs ? 'npmjs' : 'custom', url };
 }
 
@@ -71,37 +72,27 @@ export function registryChoice(url: string): RegistryChoice {
  * 「复制详情」 copies — the step, its error and the redacted end of the tool's output. Both also go to the host's log.
  */
 type Failure = { error: string; detail?: string };
-class StepFailure extends Error {
-  // A plain field: the station runs with Node's type stripping, which has no parameter properties.
-  readonly failure: Failure;
-  constructor(failure: Failure) {
-    super(failure.error);
-    this.failure = failure;
-  }
-}
+const raise = ({ error, detail }: Failure) => new StepFailure('harness', error, detail);
+const failureOf = (error: StepFailure): Failure => ({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
 function fail(error: string, detail?: string): never {
-  throw new StepFailure({ error, ...(detail ? { detail } : {}) });
+  throw raise({ error, detail });
 }
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 300);
-const detailLines = 40;
 
 /**
  * The last lines of a tool's output, for a failure's detail: the scratch and HOME paths shortened, and anything that
  * looks like a credential (npm auth settings, tokens, a password in a URL, an Authorization value) masked.
  */
 export function redactedTail(text: string, paths: readonly [string | undefined, string][] = []): string {
-  let out = text;
-  for (const [path, label] of paths) if (path && path.length > 1) out = out.replaceAll(path, label);
-  out = out.replace(/((?:_authToken|_auth|_password|authToken|token|password|secret)\s*[=:]\s*)\S+/gi, '$1***')
-    .replace(/(\/\/)[^/\s:@]+:[^/\s@]+@/g, '$1***@')
-    .replace(/\bnpm_[A-Za-z0-9]{16,}\b/g, 'npm_***')
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 ***');
-  return out.split('\n').map(line => line.trimEnd()).filter(Boolean).slice(-detailLines).join('\n').slice(-8000);
+  return redact(text, npmMasks, paths, { ansi: false });
 }
+const npmMasks = [
+  [/((?:_authToken|_auth|_password|authToken|token|password|secret)\s*[=:]\s*)\S+/gi, '$1***'], urlCredentials,
+  [/\bnpm_[A-Za-z0-9]{16,}\b/g, 'npm_***'], [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 ***'],
+] as const;
 
 /** A failed `npm install` (execFile's error): its exit, its own first error lines, and the end of what it printed. */
 function npmFailure(error: unknown, spec: string, paths: readonly [string | undefined, string][]): Failure {
-  if (error instanceof StepFailure) return error.failure;
+  if (error instanceof StepFailure) return failureOf(error);
   const failed = error as NodeJS.ErrnoException & { code?: number | string | null; signal?: string | null; killed?: boolean;
     stdout?: string; stderr?: string };
   const stderr = typeof failed.stderr === 'string' ? failed.stderr : '';
@@ -141,7 +132,7 @@ function foreignInstall(id: Harness): string {
   return `~/.local/bin/${id} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
 }
 
-export type HarnessExecutable = (id: Harness) => string | undefined;
+type HarnessExecutable = (id: Harness) => string | undefined;
 type UpdateResult = { updateStatus: 'up-to-date' | 'updated' | 'failed'; error?: string; detail?: string };
 /** `startedAt`: when an install or update in progress began (epoch ms), for the page's elapsed time. */
 type Row = { id: Harness; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; error?: string; detail?: string;
@@ -166,12 +157,6 @@ function supportedVersion(id: Harness, version: unknown): version is string {
   return releaseVersion(id, version) && compareVersions(version, minimumHarnessVersions[id]) >= 0;
 }
 
-function compareVersions(a: string, b: string): number {
-  const [, aMinor, aPatch] = a.split('.').map(Number);
-  const [, bMinor, bPatch] = b.split('.').map(Number);
-  return aMinor - bMinor || aPatch - bPatch;
-}
-
 /** A registry's (abbreviated) metadata of `pkg`; undefined for an answer that is not it. Throws when unreachable. */
 async function packument(pkg: Package, registry: string, signal: AbortSignal, request: typeof fetch) {
   // Node's fetch keeps no HTTP cache, so every lookup reaches the registry (Node's RequestInit has no `cache` field).
@@ -183,20 +168,9 @@ async function packument(pkg: Package, registry: string, signal: AbortSignal, re
     await response.body?.cancel();
     throw new Error(`HTTP ${response.status}`);
   }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > 8 * 1024 * 1024) {
-      await reader.cancel();
-      return;
-    }
-    chunks.push(value);
-  }
-  const metadata = record(JSON.parse(Buffer.concat(chunks, size).toString('utf8')));
+  const body = await readCapped(response.body, 8 * 1024 * 1024);
+  if (!body) return;
+  const metadata = record(JSON.parse(body.toString('utf8')));
   const versions = record(metadata?.versions);
   return metadata?.name === pkg.name && versions ? { versions, latest: record(metadata['dist-tags'])?.latest } : undefined;
 }
@@ -293,7 +267,6 @@ function toolPath(): string {
 
 async function installWithNpm({ tarball, registry }: { tarball: string; registry: string }, prefix: string, scratch: string,
   signal: AbortSignal) {
-  if (!process.getuid?.()) fail('主机以 root 运行，不能安装 Harness。');
   const candidates = ['/usr/local/bin/npm', '/usr/bin/npm'];
   const npm = candidates.map(systemExecutable).find(Boolean);
   if (!npm) {
@@ -440,6 +413,15 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       : { id, state: 'installing', startedAt: job.startedAt };
   }
 
+  /**
+   * Whether the harness's command answers a supported release (at least minimumHarnessVersions[id]): the snapshot's
+   * `ready`, by the same probe, which one executable revision shares while it runs. Never rejects.
+   */
+  async function ready(id: Harness): Promise<boolean> {
+    const bin = executable(id);
+    return !!bin && supportedVersion(id, await inspect(id, bin));
+  }
+
   async function status(id: Harness): Promise<Row> {
     const active = installing(id);
     if (active) return active;
@@ -477,16 +459,16 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       const tarball = join(scratch, 'package.tgz');
       note = await verifiedTarball(id, pkg, release, from, tarball, paths());
       await install({ spec, tarball, registry: from }, prefix, scratch, abort.signal)
-        .catch(error => { throw new StepFailure(npmFailure(error, spec, paths())); });
+        .catch(error => { throw raise(npmFailure(error, spec, paths())); });
       abort.signal.throwIfAborted();
       try { link(id, pkg); } catch (error) { fail(`无法创建 ~/.local/bin/${id} 链接：${redactedTail(messageOf(error), paths())}`); }
       const bin = executable(id);
       if (!bin) fail(`装好后 ~/.local/bin/${id} 不是可执行文件。`, `步骤：查找命令\n链接：~/.local/bin/${id} -> ${linkTarget(pkg)}`);
       const reply = await versionReply(id, bin, scratch, abort.signal, probeTimeout);
-      if (replyVersion(id, reply) !== version) throw new StepFailure(probeFailure(id, version, reply, paths(), probeTimeout));
+      if (replyVersion(id, reply) !== version) throw raise(probeFailure(id, version, reply, paths(), probeTimeout));
     } catch (error) {
       // A later step's failure also says the tarball was only checked against the chosen registry.
-      if (note && error instanceof StepFailure) throw new StepFailure({ ...error.failure, detail: `${error.failure.detail ?? ''}\n${note}`.trim() });
+      if (note && error instanceof StepFailure) throw raise({ error: error.message, detail: `${error.detail ?? ''}\n${note}`.trim() });
       throw error;
     } finally {
       if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => {});
@@ -527,7 +509,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
 
   /** The failure of an install or update for Settings, also written to the host's log. */
   function failed(id: Harness, action: '安装' | '更新', error: unknown): Failure {
-    const failure = error instanceof StepFailure ? error.failure
+    const failure = error instanceof StepFailure ? failureOf(error)
       : { error: `${action}时出错：${redactedTail(messageOf(error), [[home, '~']])}` };
     console.error(`[harnesses] ${labels[id]} ${action}失败：${failure.error}${failure.detail ? `\n${failure.detail}` : ''}`);
     return failure;
@@ -647,5 +629,5 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
   /** `listener` runs when an install or update has ended, whatever its outcome. */
   const onSettled = (listener: () => void) => { settled.add(listener); };
-  return { executable, revision, initialize, update, snapshot, setRegistry, close, onSettled, get busy() { return jobs.size > 0; } };
+  return { executable, revision, ready, initialize, update, snapshot, setRegistry, close, onSettled, get busy() { return jobs.size > 0; } };
 }

@@ -4,7 +4,6 @@
 // safeStorage. Every write goes through one promise queue, since page and launcher requests interleave. The file checks
 // and the atomic write are private-file.ts's.
 import { randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WorkstationId, WorkstationInstall } from '../shared/client-app-bridge.ts';
@@ -12,7 +11,7 @@ import { installPathIssue, keyIssue, MAX_KEY_BYTES, nameIssue, parseOrigin } fro
 import type { WorkstationIssue } from '../shared/workstation-install.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
-import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
+import { privateDirectory, readPrivateFile, serialQueue, writePrivateAtomic } from './private-file.ts';
 
 export const REMOTE_LIST_FILE = 'remote-workstations.json';
 export const REMOTE_KEYS_DIR = 'remote-workstation-keys';
@@ -25,7 +24,7 @@ const maxListBytes = 1024 * 1024;
 export type RemoteRecord = { id: WorkstationId; name: string; origin: string; install?: WorkstationInstall };
 /** The file-system calls the store makes; a test replaces one to make it fail. */
 export type StoreFs = Pick<typeof fsPromises, 'open' | 'writeFile' | 'rename' | 'rm' | 'mkdir' | 'readdir' | 'lstat'>;
-export type StoreResult<T> = ({ ok: true } & T) | WorkstationIssue;
+type StoreResult<T> = ({ ok: true } & T) | WorkstationIssue;
 
 export function isRemoteId(id: unknown): id is WorkstationId {
   return typeof id === 'string' && remoteId.test(id);
@@ -62,9 +61,14 @@ export class RemoteWorkstations {
   readonly keysDir: string;
   readonly lastPath: string;
   private rows: RemoteRecord[] = [];
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = serialQueue();
 
-  constructor(userData: string, private readonly fs: StoreFs = fsPromises, private readonly now: () => Date = () => new Date()) {
+  private readonly fs: StoreFs;
+  private readonly now: () => Date;
+
+  constructor(userData: string, fs: StoreFs = fsPromises, now: () => Date = () => new Date()) {
+    this.fs = fs;
+    this.now = now;
     this.listPath = join(userData, REMOTE_LIST_FILE);
     this.keysDir = join(userData, REMOTE_KEYS_DIR);
     this.lastPath = join(userData, LAST_WORKSTATION_FILE);
@@ -77,12 +81,6 @@ export class RemoteWorkstations {
 
   get(id: WorkstationId): RemoteRecord | undefined {
     return this.list().find(row => row.id === id);
-  }
-
-  private serial<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task, task);
-    this.queue = run.catch(() => {});
-    return run;
   }
 
   /**
@@ -231,15 +229,8 @@ export class RemoteWorkstations {
 
   /** The host shown last ('local' or a remote id), if it was saved and still looks like an id. */
   async readLast(): Promise<WorkstationId | undefined> {
-    try {
-      const file = await this.fs.open(this.lastPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      try {
-        const st = await file.stat();
-        if (!st.isFile() || st.size > 64) return undefined;
-        const id = (await file.readFile()).toString('utf8').trim();
-        return id === LOCAL_ID || isRemoteId(id) ? id : undefined;
-      } finally { await file.close(); }
-    } catch { return undefined; }
+    const id = (await readPrivateFile(this.fs, this.lastPath, 64).catch(() => undefined))?.toString('utf8').trim();
+    return id === LOCAL_ID || isRemoteId(id) ? id : undefined;
   }
 
   /** Records the host now shown, for the next start. */

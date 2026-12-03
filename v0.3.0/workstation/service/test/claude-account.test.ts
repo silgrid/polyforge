@@ -115,10 +115,11 @@ test('account status requires the owner cookie and projects only recognized stat
     process.env[fixtureMode] = mode;
     const { body, raw } = await api(statusPath, cookie);
     assert.equal(body.loggedIn, null);
+    assert.equal(body.reason, '无法读取 Claude 账号状态。');
     assert.doesNotMatch(raw, /fixture-secret/);
   }
   process.env.PF_STATION_CLAUDE = join(root, 'missing');
-  assert.equal((await api(statusPath, cookie)).body.available, false);
+  assert.deepEqual((await api(statusPath, cookie)).body, { available: false, loggedIn: null, reason: '主机未找到可用的 Claude Code。' });
 });
 
 test('fixed login PTY displays only the official link and accepts one private code from its owner', async t => {
@@ -132,10 +133,10 @@ test('fixed login PTY displays only the official link and accepts one private co
   const id = await start(first);
   assert.equal(await start(first), id);
   assert.equal((await api(loginPath, other, { action: 'start' })).code, 409);
-  assert.equal((await poll(other, id)).code, 404);
+  assert.deepEqual(await poll(other, id).then(reply => [reply.code, reply.body.error]), [404, '未找到此次 Claude 登录。']);
   assert.equal((await api(loginPath, other, { action: 'input', id, input: 'fixture-code' })).code, 404);
   assert.equal((await api(loginPath, other, { action: 'cancel', id })).code, 404);
-  assert.equal((await prompt(first, id)).body.output, `Open the official Claude Code link and paste the authorization code here.\n${link}\n`);
+  assert.equal((await prompt(first, id)).body.output, `请打开 Claude Code 官方链接，把授权码粘贴到这里。\n${link}\n`);
   for (const invalid of ['line\nnext', '\x03', 'a'.repeat(2049)]) {
     assert.equal((await api(loginPath, first, { action: 'input', id, input: invalid })).code, 400);
   }
@@ -147,7 +148,7 @@ test('fixed login PTY displays only the official link and accepts one private co
   assert.doesNotMatch(submitted.raw, /fixture-code|fixture-secret/);
   assert.equal((await send('another')).code, 409);
   const done = await waitFor(() => poll(first, id), reply => reply.body.state !== 'running');
-  assert.deepEqual(done.body, { id, state: 'done', output: 'Claude Code login complete.' });
+  assert.deepEqual(done.body, { id, state: 'done', output: 'Claude Code 登录完成。' });
 });
 
 test('maintenance waits for native login to exit and keeps login status readable', { timeout: 10_000 }, async t => {
@@ -177,7 +178,7 @@ test('cancel, workstation logout, and shutdown reap the native login child', asy
   await prompt(first, id);
   const cancelledPid = await pid();
   const cancelled = await api(loginPath, first, { action: 'cancel', id });
-  assert.deepEqual(cancelled.body, { id, state: 'cancelled', output: 'Claude Code login cancelled.' });
+  assert.deepEqual(cancelled.body, { id, state: 'cancelled', output: '已取消 Claude Code 登录。' });
   assertGone(cancelledPid);
 
   const second = await start(first);
@@ -196,20 +197,20 @@ test('cancel, workstation logout, and shutdown reap the native login child', asy
 
 test('login deadline and PTY output limit fail closed with bounded output', async t => {
   const { pid } = await fixture(t);
-  const account = new ClaudeAccount(() => true, 500);
+  const account = new ClaudeAccount(() => true, 500, () => process.env.PF_STATION_CLAUDE);
   t.after(() => account.close());
   const login = await account.action('owner', { action: 'start' });
   await waitFor(async () => account.get('owner', login.id), current => current.output.includes(link));
   const result = await waitFor(async () => account.get('owner', login.id), current => current.state === 'failed');
-  assert.equal(result.output, 'Claude Code login timed out.');
+  assert.equal(result.output, 'Claude Code 登录超时。');
   const timeoutPid = await pid();
   await account.close();
   assertGone(timeoutPid);
 
   process.env[fixtureMode] = 'flood';
-  const floodAccount = new ClaudeAccount(() => true);
+  const floodAccount = new ClaudeAccount(() => true, undefined, () => process.env.PF_STATION_CLAUDE);
   t.after(() => floodAccount.close());
   const flood = await floodAccount.action('owner', { action: 'start' });
   const limited = await waitFor(async () => floodAccount.get('owner', flood.id), current => current.state === 'failed');
-  assert.equal(limited.output, 'Claude Code exceeded the login output limit.');
+  assert.equal(limited.output, 'Claude Code 登录输出超出上限。');
 });

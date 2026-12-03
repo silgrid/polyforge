@@ -7,7 +7,7 @@ const password = 'fixture-secret';
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }] });
 const seeds = [
-  { id: 'seed-pi', harness: undefined, name: 'Pi 历史', context: [user('历史提问'), assistant('Pi 历史回答')] },
+  { id: 'seed-pi', harness: 'pi', name: 'Pi 历史', context: [user('历史提问'), assistant('Pi 历史回答')] },
   { id: 'seed-claude', harness: 'claude', name: 'Claude 历史', context: [user('Claude 历史问题'), assistant('Claude 历史回答')] },
   { id: 'seed-unknown', harness: 'other', name: '未知会话', context: [assistant('未知引擎历史')] },
 ];
@@ -40,6 +40,8 @@ function fixtureWorkspaces(options = {}) {
     deleted: structuredClone(options.deleted ?? []),
     // Why a workspace cannot be deleted now, by path (the plan's blockers: a work item, a live capsule, a running session).
     deleteBlockers: options.deleteBlockers ?? {},
+    // The next binding writes pf refuses, each `{ error, code? }` answered 409 once (PUT /api/workspaces/binding).
+    bindRefusals: structuredClone(options.bindRefusals ?? []),
   };
 }
 const insideOf = (path, parent) => path === parent || path.startsWith(`${parent}/`);
@@ -65,7 +67,137 @@ const projectText = {
   manage: '只有项目维护者或管理员能管理成员。', inactive: '此 AIHub 当前未运行，无法读取项目。',
 };
 
-function createProjectsHub(options = {}) {
+// The host's built-in AIHub (workstation/service/host-aihub.ts, GET/POST /api/host/aihub). `reset({ aihub })` takes
+// `{ view, refuse?, slow?, settings? }`: `view` the route's answer as it starts (supported, identity, enabled, state, …);
+// `refuse` `{ start?, stop? }` each `{ code, running?, pending? }` answered 409 once; `slow` a start answers 202 and runs
+// until /__fixture/aihub `{ settle: true }`. Without `aihub` the route answers 404, as a host before it. `settings` (any
+// reset) answers GET /api/settings as the station's settings read (cells, canAddCells, issues); without it, a host with
+// no AIHub yet (`{ cells: [] }`).
+const aihubAdmin = { userId: 'usr_owner', displayName: '张三', login: 'zhang' };
+const aihubText = {
+  'aihub-busy': (body) => `内置 AIHub 还有 ${body.running ?? 0} 个运行中、${body.pending ?? 0} 个待办的工单，停止会打断它们。请等它们结束后再停止。`,
+  'aihub-default-cell-taken': () => '默认连接已指向另一个 AIHub，请先把它改成命名 AIHub，再启动内置 AIHub。',
+};
+function createAihub(options, settings) {
+  const view = options && { snapshots: [], dataPath: null, enabled: false, state: 'disabled', supported: true, ...structuredClone(options.view ?? {}) };
+  const refuse = structuredClone(options?.refuse ?? {});
+  const send = (response, value, status = 200) => {
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(value));
+    return true;
+  };
+  // The default Cell follows the hub: it becomes the built-in AIHub at its first start, serving while it runs.
+  const follow = () => {
+    const cell = settings?.cells?.find(row => row.id === 'default');
+    if (!cell || !view) return;
+    if (view.state === 'running' || view.state === 'starting' || view.state === 'stopped') cell.identity = 'builtin';
+    cell.state = view.state === 'running' ? 'serving' : 'degraded';
+  };
+  function settle() {
+    if (!view) return;
+    delete view.pending;
+    Object.assign(view, { enabled: true, state: 'running', identity: 'builtin', admin: view.admin ?? aihubAdmin });
+    follow();
+  }
+  function route(request, response, method, input) {
+    if (!view) return send(response, { error: 'Not found.' }, 404);
+    if (method === 'GET') return send(response, view);
+    if (method !== 'POST') return send(response, { error: 'Method not allowed.' }, 405);
+    const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
+    if (request.headers.origin !== own) return send(response, { error: 'Workstation Origin required.', ok: false, outcome: 'refused' }, 403);
+    const action = input?.action;
+    if (action !== 'start' && action !== 'stop') return send(response, { error: 'Expected action start or stop.', ok: false, outcome: 'refused' }, 400);
+    if (view.pending) return send(response, { error: '内置 AIHub 正在启动，请等它结束。', code: 'operation-in-progress' }, 409);
+    if (action === 'start' && view.identity === 'foreign') refuse.start ??= { code: 'aihub-default-cell-taken' };
+    const refusal = refuse[action];
+    if (refusal) {
+      delete refuse[action];
+      return send(response, { error: aihubText[refusal.code]?.(refusal) ?? `内置 AIHub 未能${action === 'start' ? '启动' : '停止'}（${refusal.code}）。`,
+        ...refusal }, 409);
+    }
+    delete view.refused;
+    if (action === 'stop') {
+      Object.assign(view, { enabled: false, state: 'stopped' });
+      follow();
+      return send(response, view);
+    }
+    if (options.slow) {
+      Object.assign(view, { pending: 'start', enabled: true, state: 'starting' });
+      return send(response, view, 202);
+    }
+    settle();
+    return send(response, view);
+  }
+  return { route, settle, running: () => view?.state === 'running' && !view.pending, view: () => view };
+}
+
+// 设置 → 常规 → 对外访问 (the station's GET/POST /api/host/remote). `reset({ remote })` takes `{ view, refuse? }`: `view` the
+// route's answer as it starts (state, enabled, hostname, allowTailnet, …); `refuse` `{ <action>: { code, error?, detail? } }`
+// each answered 409 once. A POST moves the view one step, as the route does: enable installs (no `installed`), starts
+// (a kept login) or waits for the login; cancel and disable turn it off keeping the login, logout also forgets it;
+// relogin waits for a login; update installs the latest; access sets allowTailnet. POST /__fixture/remote `{ view }`
+// merges into the view (null drops a field), as the host's own progress would; GET answers `{ view, posts }`. Without
+// `remote` the route answers 404, as a host before it.
+const remoteLoginUrl = 'https://login.tailscale.com/a/1f2e3d4c5b6a';
+const remoteActions = new Set(['enable', 'disable', 'logout', 'relogin', 'cancel', 'update', 'access']);
+const remoteHostname = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+function createRemote(options) {
+  const view = options && { state: 'off', enabled: false, hostname: 'polyforge', allowTailnet: false, ...structuredClone(options.view ?? {}) };
+  const refuse = structuredClone(options?.refuse ?? {});
+  const posts = [];
+  const send = (response, value, status = 200) => {
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(value));
+    return true;
+  };
+  const drop = (...fields) => { for (const field of fields) delete view[field]; };
+  const downloading = kind => ({ kind, step: 'download', version: view.latest ?? '1.104.7', download: { received: 12_582_912, total: 41_386_551 }, elapsedMs: 2000 });
+  function route(request, response, method, input) {
+    if (!view) return send(response, { error: 'Not found.' }, 404);
+    if (method === 'GET') return send(response, view);
+    if (method !== 'POST') return send(response, { error: 'Method not allowed.' }, 405);
+    const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
+    if (request.headers.origin !== own) return send(response, { error: 'Workstation Origin required.', ok: false, outcome: 'refused' }, 403);
+    const action = input?.action;
+    if (!remoteActions.has(action)) return send(response, { error: 'Expected a 对外访问 action.' }, 400);
+    posts.push(structuredClone(input));
+    const refusal = refuse[action];
+    if (refusal) {
+      delete refuse[action];
+      return send(response, { error: `对外访问未能完成（${refusal.code}）。`, ...refusal }, 409);
+    }
+    if (view.state === 'unsupported') return send(response, { error: 'Not supervised.', code: view.reason ?? 'not-supervised' }, 409);
+    if (action === 'enable') {
+      if (!remoteHostname.test(input.hostname ?? '')) return send(response, { error: 'Invalid hostname.', code: 'tailscale-hostname-invalid' }, 400);
+      drop('job', 'authUrl', 'reason', 'detail');
+      Object.assign(view, { enabled: true, hostname: input.hostname });
+      if (!view.installed) Object.assign(view, { state: 'installing', job: downloading('install') });
+      else if (view.login) view.state = 'starting';
+      else Object.assign(view, { state: 'waiting-login', authUrl: remoteLoginUrl });
+    } else if (action === 'disable' || action === 'cancel' || action === 'logout') {
+      drop('job', 'authUrl', 'adminUrl', 'reason', 'detail');
+      if (action === 'logout') drop('login', 'address', 'keyExpiry');
+      Object.assign(view, { enabled: false, state: 'off' });
+    } else if (action === 'relogin') {
+      drop('reason', 'detail');
+      Object.assign(view, { state: 'waiting-login', authUrl: remoteLoginUrl });
+    } else if (action === 'update') {
+      Object.assign(view, { state: 'installing', job: downloading('update') });
+    } else view.allowTailnet = input.allowTailnet === true;
+    return send(response, view);
+  }
+  function patch(input) {
+    for (const [field, value] of Object.entries(input?.view ?? {})) {
+      if (value === null) delete view[field];
+      else view[field] = structuredClone(value);
+    }
+  }
+  return { route, patch, read: () => ({ view, posts }) };
+}
+
+// `created(profile, name)`: a project created in the built-in AIHub's Cell, so the workspace routes (another fake of
+// the same pf) can read and bind it as pf would.
+function createProjectsHub(options = {}, aihub, created) {
   const users = structuredClone(options.users ?? projectUsers);
   const cells = structuredClone(options.cells ?? projectCells).map(cell => ({ ...cell, projects: (cell.projects ?? []).map(project => ({
     id: `prj_${project.name}`, description: '', status: 'active', ...project,
@@ -94,8 +226,14 @@ function createProjectsHub(options = {}) {
   const refuse = (response, status, error, extra = {}) => send(response, { error, ...extra, ok: false, outcome: 'refused' }, status);
 
   function list() {
-    return { cells: cells.map(cell => {
-      const base = { profile: cell.profile, state: cell.state, ...(cell.server ? { server: cell.server } : {}) };
+    // The built-in AIHub (`builtin: true`) comes first; while it is not running pf is not asked (projects.ts).
+    const ordered = [...cells].sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
+    return { cells: ordered.map(cell => {
+      const base = { profile: cell.profile, state: cell.state, ...(cell.server ? { server: cell.server } : {}), ...(cell.builtin ? { builtin: true } : {}) };
+      if (cell.builtin && !aihub?.running()) {
+        const down = aihub?.view()?.state === 'starting' || aihub?.view()?.pending ? '内置 AIHub 正在启动，就绪后可管理项目。' : '内置 AIHub 已停止，启动后可管理项目。';
+        return { ...base, canCreate: false, createBlock: down, issue: { reason: 'stopped', error: down } };
+      }
       if (cell.state !== 'serving' && cell.state !== 'degraded') {
         return { ...base, canCreate: false, createBlock: projectText.inactive, issue: { reason: 'inactive', error: projectText.inactive } };
       }
@@ -152,6 +290,7 @@ function createProjectsHub(options = {}) {
       const project = { id: `prj_${input.name}`, name: input.name, description: input.description ?? '', status: 'active',
         members: [{ id: cell.me, role: 'maintainer' }] };
       cell.projects.push(project);
+      if (cell.builtin) created?.(cell.profile, project.name);
       return send(response, { ok: true, detail: detail(cell, project) });
     }
     const project = visible(cell).find(item => item.name === input.project);
@@ -187,7 +326,9 @@ function createProjectsHub(options = {}) {
 export function createFixture({ tls, assets } = {}) {
   const makeServer = tls ? listener => httpsServer(tls, listener) : httpServer;
   let projectsHub; // 设置 → 项目 (createProjectsHub)
-  let rows, streams, calls, next, claude, reject, eventFailures, offline, losePrompt, loseAnswer;
+  let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
+  let remote; // 设置 → 常规 → 对外访问 (createRemote)
+  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   function reset(options = {}) {
@@ -198,11 +339,27 @@ export function createFixture({ tls, assets } = {}) {
     calls = [];
     const fixtureRows = options.empty ? [] : structuredClone(baseRows);
     rows = new Map(fixtureRows.map(row => [row.id, { ...row, cwd: '/fixture/work', running: false }]));
-    // Extra listed sessions `{ id, name, cwd, harness?, modified? }`, and last-activity times of the seeds.
-    for (const row of options.sessions ?? []) rows.set(row.id, { ...row, context: [user(row.name)], running: false });
+    // Extra listed sessions `{ id, name, cwd, harness? (pi), modified? }`, and last-activity times of the seeds.
+    for (const row of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(row.name)], running: false });
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
+    // The sidebar's marks (workstation/service/station.ts): each row's latest message time (`lastMessageAt`, two hours
+    // ago unless given; a row whose messages grew since the last list read gets the read's time), how far it was seen
+    // (`seenAt`, up to its latest message unless given) and `archived` ids.
+    const earlier = Date.now() - 2 * 3_600_000;
+    for (const row of rows.values()) {
+      row.lastMessageAt = options.lastMessageAt?.[row.id] ?? earlier;
+      row.counted = row.context.length;
+      row.seenAt = options.seenAt?.[row.id] ?? row.lastMessageAt;
+      row.archived = (options.archived ?? []).includes(row.id);
+    }
     spaces = fixtureWorkspaces(options.workspaces);
-    projectsHub = createProjectsHub(options.projects);
+    settingsRead = structuredClone(options.settings ?? { cells: [] });
+    aihub = createAihub(options.aihub, settingsRead);
+    remote = createRemote(options.remote);
+    projectsHub = createProjectsHub(options.projects, aihub, (profile, name) => {
+      spaces.known.add(name);
+      if (Array.isArray(spaces.candidates[profile])) spaces.candidates[profile].push({ name });
+    });
     // The workstation's failed start precondition, as GET /api/sessions reports it.
     stationIssue = options.stationIssue;
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
@@ -212,11 +369,13 @@ export function createFixture({ tls, assets } = {}) {
     if (options.usageStats && rows.has('seed-pi')) rows.get('seed-pi').usageStats = options.usageStats;
     if (options.timestamp && rows.has('seed-pi')) rows.get('seed-pi').context[0].timestamp = options.timestamp;
     next = 0;
-    claude = options.claude ?? true;
-    harnesses = options.harnesses && new Map(['pi', 'claude'].map(id => {
-      const initial = options.harnesses[id];
+    // Each harness's install (GET/POST /api/harnesses), the only source of whether Claude Code can run. Without
+    // `harnesses`, Pi is installed and Claude Code is as `claude` says (default true; `unknown`: the read fails).
+    const claude = options.claude ?? true;
+    harnesses = options.harnesses || claude !== 'unknown' ? new Map(['pi', 'claude'].map(id => {
+      const initial = options.harnesses ? options.harnesses[id] : id === 'pi' || claude === true ? 'ready' : 'missing';
       return [id, typeof initial === 'object' ? { id, ...initial } : { id, state: initial ?? 'missing' }];
-    }));
+    })) : undefined;
     // The host's npm registry for the harnesses (GET/POST /api/harnesses `registry`): npmmirror unless a test says.
     harnessRegistry = options.harnessRegistry ?? { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
     reject = options.reject ?? false;
@@ -307,7 +466,7 @@ export function createFixture({ tls, assets } = {}) {
       const row = input.session === undefined ? undefined : rows.get(input.session);
       if (input.session !== undefined && !row) return refuse(404, 'Session not found.');
       if (page.channels.has(name)) return refuse(409, 'The channel is already open.');
-      if ([...page.channels.values()].filter(channel => channel.terminal).length >= 4) return refuse(429, '每个窗口最多运行 4 个终端。');
+      if ([...page.channels.values()].filter(channel => channel.terminal).length >= 4) return refuse(429, '每个页面最多运行 4 个终端。');
       page.channels.set(name, { terminal: row?.id ?? 'home' });
       send({ type: 'ready' });
       send({ type: 'output', data: base64(`${row?.cwd ?? '~'} $ `) });
@@ -321,6 +480,7 @@ export function createFixture({ tls, assets } = {}) {
     if (row.dialog) emit(row.id, { type: 'extension_ui_closed', id: row.dialog.id });
     row.dialog = undefined;
     row.running = row.awaiting = false;
+    row.selfStarted = false;
     emit(row.id, { type: 'agent_end' });
     emit(row.id, { type: 'agent_settled', aborted });
     emit(row.id, { type: 'prompt_done', aborted });
@@ -332,7 +492,10 @@ export function createFixture({ tls, assets } = {}) {
     : spaces.deleted.filter(item => insideOf(cwd, item.path)).sort((a, b) => b.path.length - a.path.length)[0]?.name;
   const disabledAt = cwd => Boolean(spaces.list.find(item => item.path === matchSpace(cwd))?.disabled);
   function index() {
-    return { root: workspaceRoot, hostRoot: spaces.hostRoot, workspaces: spaces.list, unregistered: spaces.unregistered, cells: spaces.cells,
+    // The built-in AIHub's Cell carries the hub's state (workspaces.ts asks host-aihub.ts).
+    const hub = aihub.view();
+    const cells = spaces.cells.map(cell => cell.builtin && hub ? { ...cell, builtin: hub.pending ? 'starting' : hub.state } : cell);
+    return { root: workspaceRoot, hostRoot: spaces.hostRoot, workspaces: spaces.list, unregistered: spaces.unregistered, cells,
       ...(spaces.unavailable ? { unavailable: spaces.unavailable } : {}) };
   }
   function init(profile) {
@@ -470,6 +633,8 @@ export function createFixture({ tls, assets } = {}) {
       if (expectHash !== cell.configHash) {
         return json(response, { error: 'config: the config file changed since it was read (CORE-409)', code: 'CORE-409', source: 'pf' }, 409);
       }
+      const refused = spaces.bindRefusals.shift();
+      if (refused) return json(response, { ...refused, source: 'pf' }, 409);
       // Each released directory gives the projects up first (a Cell may end up with no mapping: unbound).
       for (const at of new Set(conflicts.map(item => item.path))) {
         for (const owner of [registered(at), ...spaces.unregistered.filter(row => row.path === at)]) {
@@ -490,7 +655,7 @@ export function createFixture({ tls, assets } = {}) {
 
   return makeServer(async (request, response) => {
     try {
-      const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+      const { pathname, searchParams, search } = new URL(request.url, 'http://localhost');
       const method = request.method;
       const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
@@ -526,9 +691,11 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
-        const reply = assistant('流式回答完成');
+        // `reply`: the turn's last message (role, content, model), else the fixture's own answer.
+        const reply = input.reply ?? assistant('流式回答完成');
         row.context.push(reply);
-        emit(row.id, { type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: '流式回答完成' } });
+        const text = reply.content.map(block => block.text ?? '').join('');
+        emit(row.id, { type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: text } });
         emit(row.id, { type: 'message_end', message: reply });
         end(row);
         return json(response, { ok: true });
@@ -553,7 +720,12 @@ export function createFixture({ tls, assets } = {}) {
         // `history`: a row the host recorded with no live event of its own (a Pi wake-up's notice row), stored first.
         if (input.history) rows.get(input.id).context.push(input.history);
         // A turn the host starts by itself (a wake-up) runs until /__fixture/release, as a prompt's does.
-        if (input.event?.type === 'agent_start') rows.get(input.id).running = true;
+        if (input.event?.type === 'agent_start') {
+          const row = rows.get(input.id);
+          row.running = true;
+          // A Claude turn with no prompt is one Claude started by itself: it takes no steer (claude.ts wake()).
+          row.selfStarted = row.harness === 'claude';
+        }
         emit(input.id, input.event);
         return json(response, { ok: true });
       }
@@ -576,8 +748,22 @@ export function createFixture({ tls, assets } = {}) {
         const slot = `${input.id}:${input.task.taskId}`;
         const item = background.get(slot) ?? { log: Buffer.alloc(0) };
         background.set(slot, { ...item, task: input.task, log: Buffer.concat([item.log, Buffer.from(input.log ?? '')]),
-          ...(input.transcript ? { transcript: input.transcript } : {}) });
+          ...(input.transcript ? { transcript: input.transcript } : {}),
+          // SA4: an isolated sub-agent's worktree as the host reads it (`worktree`), and a removal it refuses (`worktreeRefusal`;
+          // null withdraws it).
+          ...(input.worktree ? { worktree: input.worktree } : {}), ...('worktreeRefusal' in input ? { worktreeRefusal: input.worktreeRefusal } : {}) });
         emit(input.id, { type: 'background_task', ...input.task });
+        return json(response, { ok: true });
+      }
+      // A slow start of the built-in AIHub ends (`{ settle: true }`).
+      // The host's own progress on 对外访问 (`{ view }` merged), and what the page asked of it.
+      if (pathname === '/__fixture/remote' && method === 'POST') {
+        remote?.patch(input);
+        return json(response, { ok: true });
+      }
+      if (pathname === '/__fixture/remote' && method === 'GET') return json(response, remote?.read() ?? null);
+      if (pathname === '/__fixture/aihub' && method === 'POST') {
+        if (input?.settle) aihub.settle();
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/projects' && method === 'POST') {
@@ -607,7 +793,10 @@ export function createFixture({ tls, assets } = {}) {
           if (input?.password !== password) return json(response, { error: 'Incorrect workstation password.' }, 401);
           return json(response, { ok: true }, 200, { 'set-cookie': cookie('fixture.token', 43200) });
         }
-        if (!auth) return json(response, { error: 'Authentication required' }, 401);
+        // As station.ts answers a lost login: from its login check, before any route ran (`accepted: false`), and on a
+        // write in the write error contract.
+        if (!auth) return json(response, { error: '主机登录已失效，请重新登录。', accepted: false,
+          ...(method !== 'GET' && method !== 'HEAD' ? { ok: false, outcome: 'refused' } : {}) }, 401);
         if (pathname === '/api/client-state') {
           if (method === 'GET') return json(response, { state: clientState });
           if (method !== 'PATCH' || !input || typeof input !== 'object' || Array.isArray(input)) return json(response, { error: 'Invalid client state' }, 400);
@@ -617,7 +806,8 @@ export function createFixture({ tls, assets } = {}) {
           }
           return json(response, { state: clientState });
         }
-        if (pathname === '/api/harnesses' && harnesses) {
+        if (pathname === '/api/harnesses') {
+          if (!harnesses) return json(response, { error: 'No harness snapshot' }, 503);
           const snapshot = () => ({ harnesses: [...harnesses.values()], registry: harnessRegistry });
           if (method === 'GET') return json(response, snapshot());
           // `{registry}`: the host's npm registry, as harnesses.ts registryUrl takes it (https, no credentials, root with `/`).
@@ -681,6 +871,9 @@ export function createFixture({ tls, assets } = {}) {
             kind: 'reply', askAt, at: '2026-11-29T12:01:00Z', delivered: true, step: 'build',
           } });
         }
+        if (pathname === '/api/host/aihub') return aihub.route(request, response, method, input);
+        if (pathname === '/api/host/remote') return remote.route(request, response, method, input);
+        if (pathname === '/api/settings' && method === 'GET') return json(response, settingsRead);
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);
         }
@@ -704,10 +897,10 @@ export function createFixture({ tls, assets } = {}) {
           if (pathname === '/api/polyforge/tasks') return json(response, { tasks: [], pairs });
           if (pathname === '/api/memory') return json(response, { items: pairs.map(memory) });
           // The host's paged summary list (work-items.ts, polyforge#286): one queued work item per pair, newest first, in
-          // the views that hold a queued one (进行中 by default, 排队中, 全部); `cursor` continues after a page's
-          // `nextCursor`, `workItemPage` rows a page.
+          // the views that hold a queued one (all, the page's default; active; a comma-separated status list with queued);
+          // `cursor` continues after a page's `nextCursor`, `workItemPage` rows a page.
           const view = searchParams.get('status') ?? 'active';
-          const listed = ['active', 'queued', 'all'].includes(view) ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
+          const listed = ['active', 'all'].includes(view) || view.split(',').includes('queued') ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
             slug: `${project}#${at + 10}`, project, profile, goal: `检查 ${project} 的发布说明`, status: 'queued',
             createdAt: new Date(Date.parse('2026-11-29T12:00:00Z') - at * 60_000).toISOString() })) : [];
           const size = workItemPage;
@@ -715,12 +908,17 @@ export function createFixture({ tls, assets } = {}) {
           return json(response, { pairs, items: listed.slice(from, from + size),
             ...(from + size < listed.length ? { nextCursor: `p${from + size}` } : {}) });
         }
-        if (pathname === '/api/claude') return claude === 'unknown'
-          ? json(response, { error: 'No capability probe' }, 404) : json(response, { available: claude });
         if (pathname === '/api/sessions') {
+          for (const row of rows.values()) {
+            if (row.context.length === row.counted) continue;
+            row.counted = row.context.length;
+            row.lastMessageAt = Date.now();
+          }
           return json(response, {
             sessions: [...rows.values()].filter(row => row.context.length || row.harness === 'claude')
-              .map(({ id, cwd, name, context, harness, modified }) => ({ id, cwd, name, harness, firstMessage: context[0]?.content[0].text,
+              // The host's name: the session's title, else its first message, else 新会话 (station.ts).
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, seenAt, archived }) => ({ id, cwd, harness,
+                name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt,
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
@@ -731,15 +929,20 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && ['claude', 'pi'].includes(input.harness)) {
           if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);
-          if (harnesses && harnesses.get(input.harness).state !== 'ready') return json(response, { error: 'Fixture harness is not ready' }, 409);
+          // An update runs beside the installed harness, which still starts sessions (station.ts asks the adapter only).
+          const installed = harnesses?.get(input.harness);
+          if (installed && installed.state !== 'ready' && installed.updateStatus !== 'updating') {
+            return json(response, { error: 'Fixture harness is not ready' }, 409);
+          }
           const id = `fixture-${++next}`;
-          rows.set(id, { id, harness: input.harness, cwd: input.cwd, context: [], running: false });
+          const now = Date.now();
+          rows.set(id, { id, harness: input.harness, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
           return json(response, { success: true, sessionId: id, ...(input.harness === 'claude' ? { harness: 'claude' } : {}) });
         }
         if (streamRoute(response, method, pathname, input)) return;
         // The host's routes for Pi background work (pi-extensions/PROTOCOL.md §7): a log excerpt like `bg_output` (at most
         // `maxBytes`, the tail or the bytes before `before`, from a character boundary), a stop, a sub-agent's session.
-        const [, owner, taskId, part] = /^\/api\/sessions\/([^/]+)\/background\/([^/]+)\/(output|stop|transcript)$/.exec(pathname) ?? [];
+        const [, owner, taskId, part] = /^\/api\/sessions\/([^/]+)\/background\/([^/]+)\/(output|stop|steer|transcript|worktree)$/.exec(pathname) ?? [];
         if (part) {
           const item = background.get(`${owner}:${taskId}`);
           if (!item) return json(response, { ok: false, outcome: 'refused', error: '主机上没有这项后台工作。' }, 404);
@@ -748,14 +951,32 @@ export function createFixture({ tls, assets } = {}) {
             const end = searchParams.has('before') ? Math.min(Number(searchParams.get('before')), total) : total;
             let start = Math.max(0, end - Math.min(Number(searchParams.get('maxBytes') ?? 8192), 8192));
             while (start < end && (item.log[start] & 0xc0) === 0x80) start++;
-            return json(response, { text: item.log.subarray(start, end).toString('utf8'), startByte: start, endByte: end, totalBytes: total,
-              logPath: `/fixture/.pi/agent/polyforge/bg-tasks/${owner}/${taskId}/log`, truncated: start > 0, tail: true });
+            // The host's excerpt (pi-background.ts piBackgroundOutput): whole characters and their byte range only.
+            return json(response, { text: item.log.subarray(start, end).toString('utf8'), startByte: start, endByte: end, totalBytes: total });
           }
           if (part === 'stop' && method === 'POST') {
             if (item.task.status !== 'running') return json(response, { ok: false, outcome: 'refused', error: '任务已结束。' }, 409);
             item.task = { ...item.task, status: 'stopped' };
             emit(owner, { type: 'background_task', ...item.task });
             return json(response, { ok: true });
+          }
+          // A steer for a running sub-agent (pi-steer.ts): queued at once; it shows in the session once the test reseeds it.
+          if (part === 'steer' && method === 'POST') {
+            if (item.task.status !== 'running' || item.task.steerable !== true) {
+              return json(response, { ok: false, outcome: 'refused', error: '子 Agent 已经结束或不接受插话。' }, 409);
+            }
+            item.steers = [...item.steers ?? [], input?.message];
+            return json(response, { ok: true, disposition: 'queued' });
+          }
+          // An isolated sub-agent's worktree (pi-worktree.ts): its state, and the owner's removal once the agent ended.
+          if (part === 'worktree' && item.worktree && method === 'GET') return json(response, item.worktree);
+          if (part === 'worktree' && item.worktree && method === 'POST') {
+            if (input?.action !== 'remove') return json(response, { ok: false, outcome: 'refused', error: 'Expected {"action": "remove"}.' }, 400);
+            if (item.task.status === 'running') return json(response, { ok: false, outcome: 'refused', error: '子 Agent 还在运行，结束后才能移除它的 worktree。' }, 409);
+            if (item.worktreeRefusal) return json(response, { ok: false, outcome: 'refused', error: item.worktreeRefusal }, 409);
+            const { changes: _changes, ...rest } = item.worktree;
+            item.worktree = { ...rest, state: 'removed' };
+            return json(response, { ok: true, ...item.worktree, branchDeleted: true, branchCommits: 0 });
           }
           if (part === 'transcript' && method === 'GET' && item.transcript) {
             return json(response, { agentId: taskId, subagentType: item.transcript.subagentType,
@@ -765,6 +986,52 @@ export function createFixture({ tls, assets } = {}) {
         }
         const [, family, id, resource] = /^\/api\/(agent|sessions)\/([^/]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
         const row = rows.get(id);
+        // A session's sub-agent worktrees still on disk (pi-worktree.ts piSessionWorktrees), for the delete confirmation.
+        const keptWorktrees = () => [...background].filter(([slot, item]) => slot.startsWith(`${id}:`) && item.worktree &&
+          item.worktree.state !== 'removed');
+        if (family === 'sessions' && resource === 'worktrees' && method === 'GET') {
+          if (!row) return json(response, { error: 'Session not found.' }, 404);
+          return json(response, { worktrees: row.harness === 'pi' ? keptWorktrees().map(([, item]) => item.worktree) : [] });
+        }
+        // The sidebar's rename, archive and seen mark (PATCH) and its delete for good (POST …/delete), as the workstation
+        // answers them: one change at a time, nothing archived while the session runs, a running one stopped before its delete.
+        if (family === 'sessions' && ((!resource && method === 'PATCH') || (resource === 'delete' && method === 'POST'))) {
+          const refuse = (status, error) => json(response, { error, ok: false, outcome: 'refused' }, status);
+          if (!row) return refuse(404, 'Session not found.');
+          const busy = row.running || row.awaiting;
+          if (resource === 'delete') {
+            if (search && search !== '?worktrees=remove') return refuse(400, '删除会话不接受查询参数。');
+            if (busy) end(row, true);
+            // `?worktrees=remove`: the kept worktrees go first; a refused one keeps the session (station.ts deleteWithHistory).
+            if (search) {
+              const refused = keptWorktrees().find(([, item]) => item.worktreeRefusal);
+              if (refused) return refuse(409, `会话未删除：没有移除 worktree：${refused[1].worktreeRefusal}`);
+              for (const [, item] of keptWorktrees()) {
+                const { changes: _changes, ...rest } = item.worktree;
+                item.worktree = { ...rest, state: 'removed' };
+              }
+            }
+            rows.delete(id);
+            for (const { page, name } of watchers(id)) {
+              page.channels.delete(name);
+              event(page.response, { channel: name, end: true });
+            }
+            return json(response, { ok: true, sessionId: id });
+          }
+          const keys = Object.keys(input ?? {});
+          if (keys.length !== 1) return refuse(400, '请只修改会话名称、归档状态或已读位置中的一项。');
+          if (keys[0] === 'name') {
+            const name = String(input.name).trim();
+            if (name.length > 200) return refuse(400, '会话名称须为一行文字，最多 200 个字符。');
+            row.name = name || undefined;
+          } else if (keys[0] === 'archived') {
+            if (input.archived && busy) return refuse(409, '会话正在运行，不能归档。');
+            row.archived = input.archived === true;
+          } else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));
+          else return refuse(400, '请只修改会话名称、归档状态或已读位置中的一项。');
+          return json(response, { ok: true, sessionId: id, name: row.name ?? row.context[0]?.content[0].text ?? '新会话', archived: row.archived,
+            seenAt: row.seenAt });
+        }
         if (family === 'sessions' && !resource && method === 'DELETE') {
           // The workstation deletes only a session nobody used; it refuses any other and deletes nothing.
           const refuse = (status, error) => json(response, { error, ok: false, outcome: 'refused' }, status);
@@ -774,8 +1041,7 @@ export function createFixture({ tls, assets } = {}) {
             return refuse(409, '会话正在运行，不能删除。');
           }
           if (row.running || row.awaiting) return refuse(409, '会话正在运行，不能删除。');
-          // A deleted workspace's session is read-only history: it may go with its messages.
-          if (row.context.length && !deletedAt(row.cwd)) return refuse(409, '会话已有消息，不能删除。');
+          if (row.context.length) return refuse(409, '会话已有消息，不能删除。');
           rows.delete(id);
           for (const { page, name } of watchers(id)) {
             page.channels.delete(name);
@@ -824,6 +1090,10 @@ export function createFixture({ tls, assets } = {}) {
               return json(response, { accepted: false, error: 'Fork point was not found on the active branch.' }, 404);
             }
             row.context.splice(Number(at[1]));
+          }
+          if (input.streamingBehavior && row.selfStarted) {
+            return json(response, { error: 'Claude started this turn by itself; it takes no message until it ends.', accepted: false,
+              reason: 'claude-self-started' }, 409);
           }
           const turn = user(input.message);
           row.running = true;

@@ -1,0 +1,53 @@
+/* 设置 → 常规 → 对外访问 (SettingsRemote.tsx), in the GitHub card's shape. Colors are the client's tokens, so light and dark
+   follow the root's data-theme; a QR code alone stays black on white, as cameras read it best. */
+.pf-settings-remote { display: grid; gap: 10px; min-width: 0; }
+.pf-settings-remote > .pf-settings-note { margin: 0; }
+/* The connection: its title and switch on one line, the state's own words and actions under them at full width. */
+.pf-settings-remote-main { display: grid; gap: 8px; min-width: 0; padding-block: 8px; border-bottom: 1px solid var(--line); }
+.pf-settings-remote-main p { margin: 0; }
+.pf-settings-remote-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+/* The installed build: its words on the left, 更新 on the right, as the GitHub card's rows. */
+.pf-settings-remote-version { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px;
+  padding-block: 8px; border-bottom: 1px solid var(--line); }
+.pf-settings-remote-version > .pf-settings-grow { flex: 1 1 260px; display: grid; gap: 4px; }
+.pf-settings-remote-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.pf-settings-remote-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
+.pf-settings-remote-switch:has(input:disabled) { cursor: default; }
+.pf-settings-remote-info { padding-bottom: 0; }
+.pf-settings-remote-info dd { min-width: 0; overflow-wrap: anywhere; }
+.pf-settings-remote-info dd > small { display: block; margin-top: 2px; }
+.pf-settings-remote-address { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pf-settings-remote-address code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; user-select: all; }
+
+.pf-settings-remote-panel { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
+.pf-settings-remote-scan { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.pf-settings-remote-scan-text { flex: 1 1 220px; display: grid; gap: 8px; min-width: 0; }
+.pf-settings-remote-link-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-settings-remote-url { min-width: 0; color: var(--muted); font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px;
+  overflow-wrap: anywhere; user-select: all; }
+.pf-settings-remote-qr { flex: none; display: block; width: 128px; height: 128px; border: 1px solid var(--line); border-radius: 6px; }
+.pf-settings-remote-figure .pf-settings-remote-qr { width: 116px; height: 116px; }
+
+.pf-settings-remote-connected { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
+.pf-settings-remote-connected > .pf-settings-remote-info { flex: 1 1 300px; min-width: 0; }
+.pf-settings-remote-figure { display: grid; justify-items: center; gap: 4px; margin: 0; }
+.pf-settings-remote-figure figcaption { color: var(--muted); font-size: 12px; }
+
+.pf-settings-remote-hostname { display: grid; gap: 3px; max-width: 460px; min-width: 0; }
+.pf-settings-remote-hostname .pf-inline-input { border-color: var(--line); background: var(--surface); }
+.pf-settings-remote-suffix { flex: none; white-space: nowrap; }
+.pf-settings-remote-failure { margin-top: 0; }
+.pf-settings-remote-confirm { display: grid; gap: 8px; }
+.pf-settings-remote-confirm p { margin: 0; }
+
+.pf-settings-remote-bar { position: relative; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.pf-settings-remote-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--progress, 0) * 100%);
+  background: var(--blue); transition: width .3s ease; }
+.pf-settings-remote-bar[data-indeterminate]::after { width: 30%; animation: pf-settings-remote-slide 1.4s ease-in-out infinite; }
+@keyframes pf-settings-remote-slide { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .pf-settings-remote-bar::after { transition: none; }
+  .pf-settings-remote-bar[data-indeterminate]::after { animation: none; }
+}
+.pf-settings-remote a.desktop-button { display: inline-flex; align-items: center; text-decoration: none; }
+.pf-settings-remote a.desktop-button[data-kind='primary'] { color: var(--surface); }

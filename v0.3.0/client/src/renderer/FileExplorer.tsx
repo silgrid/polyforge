@@ -6,6 +6,7 @@ import type { FileTabs } from './client-state.ts';
 import { fileIcon } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
 import { FileView } from './FileView.tsx';
+import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import type { SidePanelTab } from './SidePanelTabs.tsx';
 import './file-explorer.css';
@@ -13,7 +14,7 @@ import './file-explorer.css';
 type Entry = { name: string; path: string; kind: 'directory' | 'file' };
 type Listing = { path: string; entries: Entry[]; truncated: boolean };
 type Resource<T> = { value: T } | { error: string };
-type Icon = ComponentType<{ name: 'folder' | 'chevron' | 'close' }>;
+type Icon = ComponentType<{ name: 'chevron' | 'close' | 'refresh' }>;
 type Session = { id: string; cwd: string; label: string };
 
 /** The tree's tab id in FileTabs.active. */
@@ -31,7 +32,7 @@ const fileIconPaths: Record<FileIconName | 'folder', string> = {
   config: 'M2.5 4h11M2.5 8h11M2.5 12h11M5.5 2.5v3M10.5 6.5v3M7 10.5v3',
 };
 
-export function FileTypeIcon({ name }: { name: FileIconName | 'folder' }) {
+function FileTypeIcon({ name }: { name: FileIconName | 'folder' }) {
   return <svg className="shell-icon file-type-icon" data-icon={name} viewBox="0 0 16 16" fill="none" stroke="currentColor"
     strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={fileIconPaths[name]} /></svg>;
 }
@@ -49,19 +50,14 @@ function decodeListing(body: unknown): Listing | undefined {
   }
 }
 
-function useListing(sessionId: string, path: string) {
+/** A directory's listing, read again on each new `revision` (the panel's 「刷新文件」); the last one stays meanwhile. */
+function useListing(sessionId: string, path: string, revision: number) {
   const [resource, setResource] = useState<Resource<Listing>>();
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/files?${new URLSearchParams({ path })}`, {
-        credentials: 'same-origin', redirect: 'error', signal: controller.signal,
-      });
-      const body: unknown = await response.json().catch(() => undefined);
-      if (!response.ok) {
-        const detail = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : undefined;
-        throw new Error(detail || `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`);
-      }
+      const { ok, status, body } = await readSessionRoute(sessionId, 'files', path, controller.signal);
+      if (!ok) throw new Error(sessionRouteFailure(status, '目录'));
       const value = decodeListing(body);
       if (!value) throw new Error('主机返回了无效的文件数据。');
       if (!controller.signal.aborted) setResource({ value });
@@ -70,12 +66,13 @@ function useListing(sessionId: string, path: string) {
       if (!controller.signal.aborted) setResource({ error: errorText(error) });
     });
     return () => controller.abort();
-  }, [sessionId, path]);
+  }, [sessionId, path, revision]);
   return resource;
 }
 
 type TreeProps = {
   sessionId: string;
+  revision: number;
   icon: Icon;
   activePath?: string;
   onOpen: (path: string) => void;
@@ -87,7 +84,7 @@ type TreeProps = {
 const indent = (depth: number) => ({ marginInlineStart: depth * 14 });
 
 function Directory({ path, depth = 0, ...props }: TreeProps & { path: string; depth?: number }) {
-  const listing = useListing(props.sessionId, path);
+  const listing = useListing(props.sessionId, path, props.revision);
   const note = { style: indent(depth) };
   if (!listing) return <p className="file-explorer-note" role="status" {...note}>正在读取目录…</p>;
   if ('error' in listing) return <p className="file-explorer-note" role="alert" {...note}>{listing.error}</p>;
@@ -130,9 +127,9 @@ function tabLabel(path: string, paths: readonly string[]) {
 
 // The App keys this panel by connection, selected pane, session and directory, and keeps it mounted while the panel
 // is collapsed, so the open tab survives a reopen.
-export function FileExplorer({ session, hidden = false, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
+export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange }: {
-  session?: Session; hidden?: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
+  session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
   /** The session's open file tabs (client state); undefined is none. */
   tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
@@ -144,6 +141,8 @@ export function FileExplorer({ session, hidden = false, icon: Icon, onClose, onI
   const viewed = useRef(new Map<string, number>());
   const viewSerial = useRef(0);
   const focusTab = useRef(false);
+  // 「刷新文件」: the tree's open folders and the shown file are read again (a file the agent wrote meanwhile).
+  const [revision, setRevision] = useState(0);
   const open = session ? tabs : noTabs;
   const active = open.paths.includes(open.active) ? open.active : tree;
 
@@ -195,14 +194,16 @@ export function FileExplorer({ session, hidden = false, icon: Icon, onClose, onI
   return <aside ref={aside} className="shell-sidepanel shell-files-panel" aria-label="文件" hidden={hidden}>
     <SidePanelTabs label="文件标签" tabs={sideTabs} active={active} panelId={panelId} closeIcon={<Icon name="close" />}
       onSelect={id => onTabsChange({ paths: open.paths, active: id })} onClose={closeFile}
+      actions={session && <button type="button" className="shell-button shell-icon-button" aria-label="刷新文件" title="刷新文件"
+        onClick={() => setRevision(value => value + 1)}><Icon name="refresh" /></button>}
       collapseLabel="关闭文件栏" onCollapse={onClose} />
     <div id={panelId} className="file-explorer-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, activeIndex)}>
       <div className="file-explorer-body" hidden={active !== tree}>
-        {session ? <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} icon={Icon}
+        {session ? <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} revision={revision} icon={Icon}
           activePath={lastFile && open.paths.includes(lastFile) ? lastFile : undefined} onOpen={openFile} expanded={expanded} onToggle={toggle} /></nav>
           : <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
       </div>
-      {session && active !== tree && <FileView key={active} sessionId={session.id} path={active} onInsert={onInsert} />}
+      {session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision} onInsert={onInsert} />}
     </div>
     <span className="shell-visually-hidden" role="status">
       {evicted && <span key={evicted.serial}>已关闭最久未看的 {evicted.name}（最多同时打开 {maxFileTabs} 个文件）。</span>}

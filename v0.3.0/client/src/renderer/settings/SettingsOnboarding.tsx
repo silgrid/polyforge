@@ -35,7 +35,7 @@ function OnboardingDialog({ onClose, progress, onOpenWorkstation, onManageConnec
         {steps.map(({ id, icon, title, hint, action }, index) => {
           const run = actions[id];
           const done = progress?.[id];
-          return <li key={id} data-done={done || undefined}>
+          return <li key={id}>
             <span className="pf-settings-tile"><Icon name={icon} /></span>
             <div className="pf-settings-grow">
               <h3>{index + 1}. {title}{done === true && <span className="pf-settings-badge" data-tone="green">已完成</span>}</h3>

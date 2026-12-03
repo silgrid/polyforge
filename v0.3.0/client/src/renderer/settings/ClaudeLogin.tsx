@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { errorText } from '../../shared/contract.ts';
-import * as nativeClaude from '../claude-account-client.ts';
+import { readClaudeAccount, readClaudeLogin, updateClaudeLogin } from '../claude-account-client.ts';
 import type { ClaudeAccountStatus, ClaudeLoginStatus } from '../claude-account-client.ts';
-import type { SettingsClaudeLoginTransport } from './types.ts';
 import { Button, Empty, Icon } from './ui.tsx';
 
 const officialEndpoints = new Set([
@@ -35,10 +34,14 @@ function terminalLinks(text: string) {
   });
 }
 
-export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthenticated }: {
+/**
+ * `hidden`: the Harness page shows Pi; the login stays mounted, so one in progress goes on (unmounting cancels it).
+ * `active`: the account is read while it is shown.
+ */
+export function ClaudeLogin({ enabled, active, hidden, onAuthenticated }: {
   enabled: boolean;
   active: boolean;
-  transport?: SettingsClaudeLoginTransport;
+  hidden?: boolean;
   onAuthenticated?: () => void;
 }) {
   const [account, setAccount] = useState<ClaudeAccountStatus>();
@@ -72,16 +75,16 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
       alive.current = false;
       const running = sessionRef.current;
       if (running?.state === 'running') {
-        void transport.updateClaudeLogin({ action: 'cancel', id: running.id }).catch(() => {});
+        void updateClaudeLogin({ action: 'cancel', id: running.id }).catch(() => {});
       }
     };
-  }, [transport]);
+  }, []);
 
   useEffect(() => {
     if (!enabled || !active) return;
     const controller = new AbortController();
     setAccountError('');
-    void transport.readClaudeAccount(controller.signal).then(status => {
+    void readClaudeAccount(controller.signal).then(status => {
       if (!controller.signal.aborted) setAccount(status);
     }).catch(error => {
       if (!controller.signal.aborted) {
@@ -90,7 +93,7 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
       }
     });
     return () => controller.abort();
-  }, [enabled, active, revision, transport]);
+  }, [enabled, active, revision]);
 
   useEffect(() => {
     if (session?.state !== 'done' || reportedLogin.current === session.id || !onAuthenticated) return;
@@ -105,7 +108,7 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
     let timeout: number;
     async function poll(id: string) {
       try {
-        const status = await transport.readClaudeLogin(id, controller.signal);
+        const status = await readClaudeLogin(id, controller.signal);
         if (controller.signal.aborted || busy.current) return;
         setPollError(false);
         accept(status);
@@ -118,9 +121,9 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
     }
     timeout = window.setTimeout(() => void poll(runningId), 400);
     return () => { controller.abort(); window.clearTimeout(timeout); };
-  }, [enabled, runningId, pending, transport]);
+  }, [enabled, runningId, pending]);
 
-  async function command(action: Parameters<SettingsClaudeLoginTransport['updateClaudeLogin']>[0]) {
+  async function command(action: Parameters<typeof updateClaudeLogin>[0]) {
     if (!enabled || busy.current) return;
     busy.current = true;
     setPending(true);
@@ -139,9 +142,9 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
       setOutput('');
     }
     try {
-      const status = await transport.updateClaudeLogin(action);
+      const status = await updateClaudeLogin(action);
       if (alive.current) accept(status);
-      else if (status.state === 'running') void transport.updateClaudeLogin({ action: 'cancel', id: status.id }).catch(() => {});
+      else if (status.state === 'running') void updateClaudeLogin({ action: 'cancel', id: status.id }).catch(() => {});
     } catch (error) {
       if (alive.current) setCommandError(action.action === 'input' ? '无法确认输入是否送达，请刷新状态。' : errorText(error));
     } finally {
@@ -166,7 +169,7 @@ export function ClaudeLogin({ enabled, active, transport = nativeClaude, onAuthe
   const progress = pending && !session ? '正在启动原生登录…' : runningId && submitted ? '已提交输入，正在等待 CLI 确认。' :
     runningId && !canInput ? '正在等待官方授权链接…' : session ? stateLabels[session.state] : '';
 
-  return <section className="pf-settings-claude" aria-label="Claude Code 本机登录">
+  return <section className="pf-settings-claude" aria-label="Claude Code 本机登录" hidden={hidden}>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-grow">
         <div className="pf-settings-harness-connection-name">Claude Code 本机登录

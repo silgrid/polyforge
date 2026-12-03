@@ -1,11 +1,12 @@
-// carries: v0.3.0/client/src/renderer/HostMemoryNotice.tsx, v0.3.0/client/src/shared/page-stream.ts
+// carries: v0.3.0/client/src/renderer/HostMemoryNotice.tsx, v0.3.0/client/src/shared/page-stream.ts, v0.3.0/client/src/shared/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 // The host broadcasts `{type:'host-memory', oomKills, limitMiB}` on every open page stream after an OOM kill in its
 // cgroup (workstation/service/host-memory.ts); the page shows one toast per count.
 
-const text = '主机内存不足，系统结束了一个进程（可能是正在运行的会话）。可在 设置 → 主机 调高内存上限。';
+const text = WORKSTATION_COPY.resources.oom;
 
 async function signIn(page: Page) {
   await page.goto('/');

@@ -1,25 +1,6 @@
-.scope-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.scope-picker select {
-  /* As wide as the selected option (field-sizing), up to 220px; a crowded row shrinks it with an ellipsis. */
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: min(220px, 100%);
-  min-height: 30px;
-  padding: 3px 24px 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background-color: var(--sub);
-  color: var(--text);
-  font-size: 12px;
-  field-sizing: content;
-  appearance: none;
-  text-overflow: ellipsis;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 51%), linear-gradient(135deg, currentColor 50%, transparent 51%);
-  background-position: right 11px center, right 7px center;
-  background-size: 4px 4px;
-  background-repeat: no-repeat;
-}
-.scope-picker select:disabled { color: var(--muted); }
-@media (max-width: 700px) {
-  .scope-picker select { min-height: 44px; }
-}
+.scope-picker { display: flex; align-items: center; min-width: 0; }
+/* The one scope dropdown (ChoiceSelect, list-filters.css): as wide as its face up to 220px. A crowded row shrinks it with
+   an ellipsis, but not below 8.5em, so a project stays recognisable (at least six characters, owner 2026-12-02); the
+   full name is its tooltip. */
+.scope-picker > .scope-picker-select { flex: 0 1 auto; min-width: min(8.5em, 100%); max-width: 220px; }
+.scope-picker-select .checkbox-select-button:disabled { color: var(--muted); }

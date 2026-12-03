@@ -2,7 +2,7 @@ import type {
   JobAnswerResult, JobCandidate, JobContext, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
   JobQuestion, JobReplyReceipt, JobRow, ListFailure, Output, TaskRow,
 } from './contract.ts';
-import { record } from './wire.ts';
+import { isCount, record } from './wire.ts';
 
 export const validWorkItem = (value: unknown): value is string => typeof value === 'string' && /^wi_[A-Za-z0-9]{1,64}$/.test(value);
 export const validProfile = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(value);
@@ -44,11 +44,10 @@ export function validCandidate(value: unknown): value is JobCandidate {
     (effort === undefined || (typeof effort === 'string' && harnessEfforts[harness].includes(effort)));
 }
 
-export function jobContext(value: unknown): JobContext | undefined {
+function jobContext(value: unknown): JobContext | undefined {
   const { tokens, window, percent, model } = record(value);
-  const counted = (number: unknown): number is number => typeof number === 'number' && Number.isSafeInteger(number) && number >= 0;
   const context: JobContext = {
-    ...(counted(tokens) ? { tokens } : {}), ...(counted(window) && window > 0 ? { window } : {}),
+    ...(isCount(tokens) ? { tokens } : {}), ...(isCount(window) && window > 0 ? { window } : {}),
     ...(typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 ? { percent } : {}),
     ...(line(model) ? { model } : {}),
   };
@@ -159,7 +158,7 @@ export function taskList(data: Record<string, unknown>): Output<'tasks'> {
 /** `GET /api/polyforge/running`: a count, or null when the workstation reports it cannot read its jobs. */
 export function runningCount(data: Record<string, unknown>): number | null {
   const { running } = data;
-  return typeof running === 'number' && Number.isSafeInteger(running) && running >= 0 ? running : null;
+  return isCount(running) ? running : null;
 }
 
 export function jobQuestion(value: unknown): JobQuestion | null {
@@ -244,9 +243,8 @@ export function jobDispatchChange(value: unknown): JobDispatchChange {
 
 export function jobAck(data: Record<string, unknown>): Extract<JobAnswerResult, { kind: 'ack' }> | null {
   const { kind, at, askAt, step, disposition, delivered } = record(data.ack);
-  // Pi Web substitutes { kind: 'message', delivered: false } for unreadable pf output.
-  if (data.ok !== true || (kind !== 'reply' && kind !== 'message') || typeof at !== 'string' ||
-      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(at) || !Number.isFinite(Date.parse(at))) return null;
+  // The host substitutes { kind: 'message', delivered: false } for unreadable pf output.
+  if (data.ok !== true || (kind !== 'reply' && kind !== 'message') || !isoTime(at)) return null;
   if ((askAt !== undefined && !line(askAt, 80)) || (step !== undefined && !line(step)) ||
       (disposition !== undefined && !line(disposition, 64)) || (delivered !== undefined && typeof delivered !== 'boolean')) return null;
   return { kind: 'ack', ack: { kind, at,
@@ -280,7 +278,7 @@ export function refusalReason(message: string): string | undefined {
 }
 
 /** One dispatch of a work item's step agent, as `pf watch --transcript` indexes them (polyforge#287). */
-export type TranscriptDispatch = {
+type TranscriptDispatch = {
   spawn: number; step: string; harness: string;
   /** Absent on journal lines written before pf recorded rounds. */
   round?: number;
@@ -290,8 +288,8 @@ export type TranscriptDispatch = {
   /** This machine cannot read the dispatch's record. */
   missing?: boolean;
 };
-export type TranscriptRole = 'user' | 'assistant' | 'tool' | 'system';
-export type TranscriptKind = 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'error' | 'compaction';
+type TranscriptRole = 'user' | 'assistant' | 'tool' | 'system';
+type TranscriptKind = 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'error' | 'compaction';
 /** One timeline entry. `tool_call` carries its arguments in `input`; the other kinds carry `text`. */
 export type TranscriptEntry = {
   seq: number; spawn: number; role: TranscriptRole; kind: TranscriptKind; at?: string;
@@ -314,25 +312,24 @@ export type TranscriptRead = { page: TranscriptPage; unavailable?: never } | { p
 
 const transcriptRoles = new Set<unknown>(['user', 'assistant', 'tool', 'system']);
 const transcriptKinds = new Set<unknown>(['text', 'thinking', 'tool_call', 'tool_result', 'error', 'compaction']);
-const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const longText = (value: unknown): value is string => typeof value === 'string' && value.length <= 300_000;
 
 function transcriptDispatch(value: unknown): TranscriptDispatch | undefined {
   const { spawn, step, harness, round, started_at, resume, running, missing } = record(value);
-  if (!count(spawn) || !line(step) || !line(harness, 64) || (round !== undefined && !count(round))) return;
+  if (!isCount(spawn) || !line(step) || !line(harness, 64) || (round !== undefined && !isCount(round))) return;
   return { spawn, step, harness, ...(round !== undefined ? { round } : {}), ...(isoTime(started_at) ? { startedAt: started_at } : {}),
     ...(resume === true ? { resume } : {}), ...(running === true ? { running } : {}), ...(missing === true ? { missing } : {}) };
 }
 
 function transcriptEntry(value: unknown): TranscriptEntry | undefined {
   const { seq, spawn, role, kind, at, text, tool, tool_call_id, input, is_error, truncated, full_chars } = record(value);
-  if (!count(seq) || !seq || !count(spawn) || !transcriptRoles.has(role) || !transcriptKinds.has(kind) ||
+  if (!isCount(seq) || !seq || !isCount(spawn) || !transcriptRoles.has(role) || !transcriptKinds.has(kind) ||
       (text !== undefined && !longText(text)) || (input !== undefined && !longText(input))) return;
   return { seq, spawn, role: role as TranscriptRole, kind: kind as TranscriptKind,
     ...(typeof at === 'string' && Number.isFinite(Date.parse(at)) ? { at } : {}),
     ...(text !== undefined ? { text } : {}), ...(line(tool) ? { tool } : {}), ...(line(tool_call_id, 512) ? { toolCallId: tool_call_id } : {}),
     ...(input !== undefined ? { input } : {}), ...(is_error === true ? { isError: true } : {}),
-    ...(truncated === true ? { truncated: true, ...(count(full_chars) ? { fullChars: full_chars } : {}) } : {}) };
+    ...(truncated === true ? { truncated: true, ...(isCount(full_chars) ? { fullChars: full_chars } : {}) } : {}) };
 }
 
 /**
@@ -345,8 +342,8 @@ export function jobTranscript(data: Record<string, unknown>, wi: string): Transc
   const { work_item, dispatches, selection, entries, total, next_after, more } = record(data.transcript);
   const { step, round, spawn, spawns } = record(selection);
   if ((work_item !== undefined && work_item !== wi) || !Array.isArray(dispatches) || !Array.isArray(entries) ||
-      !Array.isArray(spawns) || !spawns.every(count) || !count(total) || !count(next_after) || typeof more !== 'boolean' ||
-      (step !== undefined && !line(step)) || (round !== undefined && !count(round)) || (spawn !== undefined && !count(spawn))) return null;
+      !Array.isArray(spawns) || !spawns.every(isCount) || !isCount(total) || !isCount(next_after) || typeof more !== 'boolean' ||
+      (step !== undefined && !line(step)) || (round !== undefined && !isCount(round)) || (spawn !== undefined && !isCount(spawn))) return null;
   const rows = dispatches.slice(0, 1000).map(transcriptDispatch);
   if (rows.some(row => !row)) return null;
   // An entry this client cannot read is left out; the cursor still moves past it.

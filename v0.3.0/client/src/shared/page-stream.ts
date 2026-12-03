@@ -40,14 +40,14 @@ export class PageStream {
   private readonly closing = new Set<Promise<void>>();
   private readonly id = Promise.withResolvers<string>();
   private ended = false;
+  private readonly api: PiWeb;
+  private readonly onEnd: () => void;
 
-  constructor(private readonly api: PiWeb, private readonly onEnd: () => void) {
+  constructor(api: PiWeb, onEnd: () => void) {
+    this.api = api;
+    this.onEnd = onEnd;
     this.id.promise.catch(() => undefined);
     void this.read();
-  }
-
-  has(channel: string) {
-    return this.channels.has(channel);
   }
 
   /**
@@ -79,15 +79,18 @@ export class PageStream {
     await this.api.streamCommand(await this.id.promise, 'shell', { channel, ...body });
   }
 
-  /** The page closes a channel: an unwatch or a stopped terminal. */
-  close(channel: string) {
-    if (this.channels.delete(channel)) this.tell(channel);
+  /**
+   * The page closes a channel: an unwatch or a stopped terminal. `terminal`, a terminal's host id, stops that terminal
+   * also when this stream does not hold it (its own stream dropped).
+   */
+  close(channel: string, terminal?: string) {
+    if (this.channels.delete(channel) || terminal) this.tell(channel, terminal);
   }
 
-  private tell(channel: string) {
+  private tell(channel: string, terminal?: string) {
     if (this.ended) return;
     const request: Promise<void> = this.id.promise
-      .then(id => this.api.streamCommand(id, 'close', { channel }))
+      .then(id => this.api.streamCommand(id, 'close', { channel, ...(terminal && { terminal }) }))
       .catch(() => undefined)
       .finally(() => { this.closing.delete(request); });
     this.closing.add(request);
@@ -155,10 +158,16 @@ export class PageStream {
   }
 }
 
-/** A terminal channel's event (workspace-shell.ts): `ready`, base64 `output`, then `exit` when the host ended it. */
+/**
+ * A terminal channel's event (workspace-shell.ts): `ready` (the terminal's host id and the offset of the output that
+ * follows), base64 `output`, then `exit` when the host ended it.
+ */
 export function terminalEvent(value: unknown): Event {
   const event = record(value);
-  if (event.type === 'ready') return { type: 'terminal-ready' };
+  if (event.type === 'ready') {
+    return { type: 'terminal-ready', ...(validId(event.terminal) && Number.isSafeInteger(event.offset) && (event.offset as number) >= 0
+      ? { terminal: event.terminal, offset: event.offset as number } : {}) };
+  }
   if (event.type === 'output' && typeof event.data === 'string' && event.data.length <= 10_924) return { type: 'terminal-output', data: event.data };
   if (event.type === 'exit') {
     const code = typeof event.code === 'number' && Number.isInteger(event.code) ? event.code : null;

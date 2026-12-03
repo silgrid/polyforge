@@ -1,11 +1,15 @@
 // 设置 → Polyforge → 项目: the host's /api/settings/projects routes (workstation/service/projects.ts). The shapes are
 // that file's; the Bundle ships the service alone, so the two are kept in step by hand and by the tests on each side.
+import { fetchWithLogin } from '../host-login.ts';
 
 export type ProjectRole = 'viewer' | 'writer' | 'maintainer';
 /** The AIHub user a Cell's key belongs to; `projectScope`: the one project id a scoped key is limited to. */
 export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'machine'; admin: boolean; projectScope?: string };
-/** `unsupported`: an AIHub without project management; `unavailable`: pf or AIHub failed; `inactive`: the Cell is not running. */
-export type ProjectsIssue = { reason: 'unsupported' | 'unavailable' | 'inactive'; error: string; code?: string; detail?: string };
+/**
+ * `unsupported`: an AIHub without project management; `unavailable`: pf or AIHub failed; `inactive`: the Cell is not
+ * running; `stopped`: the host's built-in AIHub is not running.
+ */
+export type ProjectsIssue = { reason: 'unsupported' | 'unavailable' | 'inactive' | 'stopped'; error: string; code?: string; detail?: string };
 export type ProjectRow = {
   id: string; name: string; status: 'active' | 'deactivated'; description?: string;
   /** null: not a member (an admin sees every project). */
@@ -14,6 +18,8 @@ export type ProjectRow = {
 export type ProjectMemberRow = { id: string; displayName: string; kind: 'human' | 'machine' | 'unknown'; role: ProjectRole; me: boolean };
 export type ProjectsCell = {
   profile: string; state: string; server?: string; me?: ProjectsMe;
+  /** The default Cell is the host's built-in AIHub (listed first, named 「内置 AIHub」). */
+  builtin?: true;
   canCreate: boolean; createBlock?: string; projects?: ProjectRow[]; issue?: ProjectsIssue;
 };
 export type ProjectsList = { cells: ProjectsCell[]; unavailable?: string };
@@ -25,9 +31,12 @@ export type ProjectWrite =
   | { action: 'member-remove'; profile: string; project: string; user: string };
 
 /** A refusal in the host's words; pf's own text rides along as `detail` for the 「详情」 fold (ui.tsx useSettingsAction). */
-export class ProjectsError extends Error {
-  constructor(message: string, readonly status: number, readonly detail?: string, readonly code?: string, readonly reason?: string) {
+class ProjectsError extends Error {
+  readonly detail?: string;
+
+  constructor(message: string, detail?: string) {
     super(message);
+    this.detail = detail;
   }
 }
 
@@ -40,15 +49,15 @@ function object(value: unknown): Record<string, unknown> | undefined {
 async function request(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
   let response: Response;
   try {
-    response = await fetch(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init });
+    response = await fetchWithLogin(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init });
   } catch (failure) {
     if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new ProjectsError('无法连接主机，请重试。', 0);
+    throw new ProjectsError('无法连接主机，请重试。');
   }
   const body = object(await response.json().catch(() => undefined));
   if (!response.ok || !body) {
     const text = (key: string) => typeof body?.[key] === 'string' ? body[key] as string : undefined;
-    throw new ProjectsError(text('error') ?? `主机请求失败（HTTP ${response.status}）。`, response.status, text('detail'), text('code'), text('reason'));
+    throw new ProjectsError(text('error') ?? `主机请求失败（HTTP ${response.status}）。`, text('detail'));
   }
   return body;
 }
@@ -69,7 +78,7 @@ function projectRow(value: unknown): ProjectRow | undefined {
 function issue(value: unknown): ProjectsIssue | undefined {
   const row = object(value);
   if (!row || typeof row.error !== 'string') return;
-  const reason = row.reason === 'unsupported' || row.reason === 'inactive' ? row.reason : 'unavailable';
+  const reason = row.reason === 'unsupported' || row.reason === 'inactive' || row.reason === 'stopped' ? row.reason : 'unavailable';
   return { reason, error: row.error, ...(typeof row.code === 'string' ? { code: row.code } : {}),
     ...(typeof row.detail === 'string' ? { detail: row.detail } : {}) };
 }
@@ -99,7 +108,7 @@ export async function readProjects(signal?: AbortSignal): Promise<ProjectsList> 
     const found = issue(cell.issue);
     return [{
       profile: cell.profile, state: typeof cell.state === 'string' ? cell.state : 'unknown',
-      ...(typeof cell.server === 'string' ? { server: cell.server } : {}),
+      ...(typeof cell.server === 'string' ? { server: cell.server } : {}), ...(cell.builtin === true ? { builtin: true as const } : {}),
       ...(me && typeof me.id === 'string' ? { me: {
         id: me.id, displayName: typeof me.displayName === 'string' ? me.displayName : me.id, kind: me.kind === 'machine' ? 'machine' : 'human',
         admin: me.admin === true, ...(typeof me.projectScope === 'string' ? { projectScope: me.projectScope } : {}),

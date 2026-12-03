@@ -1,0 +1,845 @@
+// Stage 1, the resident supervisor (boot/CONTRACT.md §I1.8: stage 0 runs `node <release>/station/launcher/supervise.mjs`
+// with PF_BOOT_* and fd 3). It runs the release's components — the built-in AIHub, tailscaled, the daemon
+// (`pf supervise`) and the station behind the ingress — answers the control socket, and asks stage 0 for a switch by
+// exiting 75 once the transition is recorded (§I1.22). Ported from the dev.25 runtime.mjs `supervise`; what moved to
+// stage 0 (selection writes, seed install, candidate boot and its health gate, pruning) is gone from here.
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, open, readdir, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { readChannel, effectiveOrigins, manifest } from './channel.mjs';
+import { bootRelease, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
+  writeAtomic } from './common.mjs';
+import { daemonIdentity, daemonRequest, idleStatus, ingress, listen, startPair, stationRequest, statusReady, stopPair,
+  terminate, untilReady } from './components.mjs';
+import { controlServer } from './control.mjs';
+import { openHealth } from './health.mjs';
+import { commitHub, hubAddress, hubPaths, hubRetryable, hubSnapshotFits, hubStartAnswerMs, hubStopMs, listSnapshots,
+  logTail, readHubState, readJournal, refuseUnsettledHub, releasePf, repairHub, restoreSnapshot, revertHub, rollbackHub,
+  snapshotForUpgrade, snapshotPattern, startHub, bindHubKey, upgradeSnapshot, writeHubFile, pfEnv } from './hub.mjs';
+import { adoptLegacyHome } from './legacy-home.mjs';
+import { stage } from './release.mjs';
+import { seedRefusal } from './switch.mjs';
+import { backendState, readRemote, spawnTailscaled, tailscaleDirs, tailscalePaths, tailscaleRelease, tsHostnamePattern,
+  tsReadyMs, tsRetryable, tsSettled, tsStopMs } from './tailscale.mjs';
+import { readSelection, readTransition, requestTransition, settleTransition } from './transition.mjs';
+
+const run = promisify(execFile);
+const location = paths();
+const self = bootRelease();
+const health = openHealth();
+
+// The transition this start concerns (PF_BOOT_TRANSITION, §I1.8) and what stage 0 started this release as.
+function startRole() {
+  const t = self.transition ? readTransition(location) : null;
+  const mine = t && t.id === self.transition ? t : null;
+  const candidate = !!mine && mine.phase === 'trial' && mine.to.id === self.id && ['trial', 'revert', 'fallback'].includes(self.mode);
+  const rollback = !!mine && ['rolled-back', 'rejected'].includes(mine.phase) && mine.from.id === self.id;
+  const committed = !!mine && mine.phase === 'committed' && mine.to.id === self.id;
+  return { mine, candidate, rollback, committed };
+}
+
+async function prepareDirs() {
+  await mkdir(dirname(location.config), { mode: 0o700, recursive: true });
+  await mkdir(location.data, { mode: 0o700, recursive: true });
+  await mkdir(location.aihub, { mode: 0o700, recursive: true });
+  try { await (await open(location.config, 'wx', 0o600)).close(); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+}
+
+async function supervise() {
+  const origin = process.env.PF_STATION_ORIGIN;
+  const frontend = ingress();
+  const hubFiles = hubPaths(location);
+  const role = startRole();
+  let mine = role.mine;
+  let pair;
+  let stopping = false;
+  // A switch was recorded: everything is stopped and the process exits 75 once the request is answered.
+  let switching;
+  let recovering = false;
+  let operation;
+  let retry;
+  let control;
+  const connections = new Set();
+  // The hub process and what the status reports: phase starting|running|failed|stopped, the failure's code.
+  const hub = { task: undefined, phase: 'stopped', reason: undefined, timer: undefined, backoff: 5000, startedAt: 0 };
+  let usage;
+  let measuring;
+  // tailscaled: the process, the version it runs (or last tried), phase starting|running|stopped, a failure's code.
+  const tsFiles = tailscalePaths(location);
+  const ts = { task: undefined, version: undefined, phase: 'stopped', reason: undefined, timer: undefined,
+    backoff: 5000, startedAt: 0 };
+  // The one tailscale start|stop|restart (or backoff retry) under way. Apart from `operation`: a Bundle upgrade and
+  // a tailscale command never wait on each other.
+  let tsOperation;
+  const halted = () => stopping || !!switching;
+
+  function shutdown() {
+    if (stopping) return;
+    stopping = true;
+    frontend.hide();
+    frontend.proxy.close();
+    control?.close();
+    for (const socket of connections) socket.destroy();
+    clearTimeout(retry);
+    clearTimeout(hub.timer);
+    clearTimeout(ts.timer);
+    terminate(pair?.station);
+    terminate(pair?.daemon);
+    // One SIGTERM for tailscaled, from stopTailscaled: an operation under way sees `stopping` and gives up first.
+    void Promise.allSettled([
+      Promise.resolve(operation).catch(() => {}).then(() => stopPair(pair, location)).catch(() => {}).then(stopHub),
+      Promise.resolve(tsOperation).catch(() => {}).then(stopTailscaled),
+    ]).finally(() => process.exit(0));
+  }
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+
+  const pairReady = () => !!pair?.daemon && !pair.daemon.exited && !!pair.station && !pair.station.exited;
+
+  // SIGTERM, then SIGKILL after 15 s. The store's lock is free once it returns.
+  async function stopHub() {
+    clearTimeout(hub.timer);
+    hub.timer = undefined;
+    const task = hub.task;
+    hub.task = undefined;
+    if (hub.phase !== 'failed') hub.phase = 'stopped';
+    if (!task || task.exited) return;
+    task.proc.kill('SIGTERM');
+    const kill = setTimeout(() => task.proc.kill('SIGKILL'), hubStopMs);
+    await task.done;
+    clearTimeout(kill);
+  }
+
+  // The daemon, the station, then the hub.
+  async function stop() {
+    frontend.hide();
+    await stopPair(pair, location);
+    pair = undefined;
+    await stopHub();
+  }
+
+  function watchHub(task) {
+    void task.done.then(() => {
+      if (hub.task !== task || halted()) return;
+      hub.task = undefined;
+      hub.phase = 'failed';
+      hub.reason = 'aihub-start-failed';
+      diagnostic('aihub-exited');
+      // Backoff as pf supervise: 5 s, doubling to 60 s, reset after 60 s of running.
+      if (performance.now() - hub.startedAt >= 60_000) hub.backoff = 5000;
+      scheduleHubRestart();
+    });
+  }
+
+  function scheduleHubRestart() {
+    if (halted() || hub.timer) return;
+    const wait = hub.backoff;
+    hub.backoff = Math.min(hub.backoff * 2, 60_000);
+    hub.timer = setTimeout(() => {
+      hub.timer = undefined;
+      if (halted() || hub.task || !readHubState(location).enabled) return;
+      if (operation) return scheduleHubRestart();
+      operation = (async () => {
+        await ensureHub('restart');
+        if (pairReady()) await bindKey('restart');
+      })().catch(() => {}).finally(finishOperation);
+    }, wait);
+  }
+
+  // mode: strict (a candidate whose hub ran before the switch: a failure fails its start), start (the start command:
+  // a failure answers it), lenient or restart (a failure leaves the hub failed and the daemon and station running).
+  async function ensureHub(mode) {
+    if (!readHubState(location).enabled) return;
+    if (hub.task && !hub.task.exited) return;
+    clearTimeout(hub.timer);
+    hub.timer = undefined;
+    hub.phase = 'starting';
+    hub.reason = undefined;
+    try {
+      await startHub(location, self, task => { hub.task = task; });
+      if (halted()) throw new Failure('supervisor-stopping');
+      hub.phase = 'running';
+      hub.startedAt = performance.now();
+      watchHub(hub.task);
+    } catch (error) {
+      const code = reasonOf(error, 'aihub-start-failed');
+      await stopHub();
+      if (code === 'supervisor-stopping') throw error;
+      hub.phase = 'failed';
+      hub.reason = code;
+      diagnostic(code);
+      if (mode === 'strict') throw new Failure(code);
+      if (hubRetryable.has(code)) scheduleHubRestart();
+      if (mode === 'start') throw new Failure(code);
+    }
+  }
+
+  async function bindKey(mode) {
+    const { identity } = readHubState(location);
+    if (!identity || hub.phase !== 'running' || !hub.task || hub.task.exited) return;
+    try {
+      if (await bindHubKey(location, self, identity)) diagnostic('aihub-key-bound');
+      if (hub.reason === 'aihub-identity-failed') hub.reason = undefined;
+    } catch {
+      hub.reason = 'aihub-identity-failed';
+      diagnostic('aihub-identity-failed');
+      if (mode === 'start') throw new Failure('aihub-identity-failed');
+    }
+  }
+
+  // mode: strict | lenient (see ensureHub), or pair: restart the daemon and station only.
+  async function boot(mode = 'lenient') {
+    if (halted()) throw new Failure('supervisor-stopping');
+    if (mode !== 'pair') await ensureHub(mode);
+    if (halted()) throw new Failure('supervisor-stopping');
+    pair = {};
+    try { await startPair(pair, location, self, origin); }
+    catch {
+      if (halted()) throw new Failure('supervisor-stopping');
+      diagnostic(`${pair.phase}-failed`);
+      throw new Failure('component-health-failed');
+    }
+    if (halted()) throw new Failure('supervisor-stopping');
+    await bindKey('boot');
+  }
+
+  function publish() {
+    frontend.expose();
+    diagnostic('ready');
+    void health.ready();
+    const running = pair;
+    // The hub is not in this race: its failure never restarts the daemon or the station.
+    void Promise.race([running.daemon.done, running.station.done]).then(() => {
+      if (pair !== running || halted() || operation) return;
+      frontend.hide();
+      scheduleRestart();
+    });
+  }
+
+  function scheduleRestart() {
+    if (halted() || recovering || retry) return;
+    retry = setTimeout(() => {
+      retry = undefined;
+      if (halted() || recovering || operation) return;
+      operation = (async () => {
+        try {
+          frontend.hide();
+          await stopPair(pair, location);
+          pair = undefined;
+          await boot('pair');
+          publish();
+        } catch {
+          process.stderr.write('Workstation components are unavailable. See the local daemon log.\n');
+          scheduleRestart();
+        }
+      })().finally(finishOperation);
+    }, 1000);
+  }
+
+  function finishOperation() {
+    operation = undefined;
+    if (!halted() && (pair?.daemon?.exited || pair?.station?.exited)) {
+      frontend.hide();
+      scheduleRestart();
+    }
+  }
+
+  // Stops what still runs and leaves: exit 75 after a recorded switch (§I1.11), 1 after a failed start.
+  let leaving;
+  async function leave(code, fail) {
+    if (leaving) return leaving;
+    leaving = new Promise(() => {});
+    frontend.hide();
+    frontend.proxy.close();
+    control?.close();
+    await stop().catch(() => {});
+    await stopTailscaled().catch(() => {});
+    if (fail) {
+      diagnostic(fail);
+      await health.fail(fail);
+    }
+    process.exit(code);
+  }
+
+  // After the answer to the request that recorded `t` went out (or at once without one): everything is stopped.
+  function requestSwitch(t) {
+    switching = t;
+    diagnostic(`switch-requested-${t.kind}`);
+    // The CLI that asked may be gone: leave within 2 s even if its answer never flushes.
+    setTimeout(() => void leave(75), 2000).unref();
+  }
+
+  const result = (status, reason) => ({ status, version: self.version, ...(reason && { reason }) });
+
+  // The steps before a switch interrupts the release (unchanged from dev.25): the daemon idle, an earlier switch's
+  // restore done, room for the hub snapshot, the station's maintenance lease taken, the daemon drained, the lease
+  // renewed. `q` records what to undo on a failure (q.cookie, q.leasePossible, q.drainAttempted).
+  async function quiesce(q) {
+    const daemon = await daemonIdentity(location);
+    const status = await daemonRequest(daemon.socket, '/status');
+    if (!statusReady(status, pair.pfVersion)) throw new Failure('daemon-idle-unconfirmed');
+    if (!idleStatus(status.data)) throw new Failure('daemon-busy');
+    // The hub's snapshot must fit, and an earlier switch's restore be done, before anything is drained or stopped.
+    refuseUnsettledHub(location);
+    if (!await hubSnapshotFits(location)) throw new Failure('aihub-snapshot-space');
+    const login = await stationRequest(origin, '/api/web-auth', { password: process.env.PF_STATION_PASSWORD });
+    q.cookie = login.headers['set-cookie']?.[0]?.split(';', 1)[0];
+    if (login.status !== 200 || login.data?.ok !== true || !/^pi_web_session=[a-zA-Z0-9_-]{43}$/.test(q.cookie ?? '')) {
+      throw new Failure('maintenance-auth-failed');
+    }
+    // A lost response may still have acquired the lease. Release it on every pre-restart failure using the same
+    // authenticated session.
+    q.leasePossible = true;
+    const lease = await stationRequest(origin, '/api/workstation/maintenance', { action: 'enter' }, q.cookie);
+    if (lease.status === 409) {
+      q.leasePossible = false;
+      throw new Failure('maintenance-busy');
+    }
+    if (lease.status !== 200 || lease.data?.maintenance !== true) throw new Failure('maintenance-unconfirmed');
+    if (halted() || pair.station.exited || pair.daemon.exited || (await daemonIdentity(location)).identity !== daemon.identity) {
+      throw new Failure('daemon-changed');
+    }
+    q.drainAttempted = true;
+    const drained = await daemonRequest(daemon.socket, '/ops/drain', { upgrade: true, force: false });
+    if (drained.status !== 200 || drained.data?.upgrading !== true || drained.data.forced !== false) {
+      throw new Failure(drained.status === 409 ? 'daemon-drained-busy' : 'daemon-drain-unconfirmed');
+    }
+    const renewed = await stationRequest(origin, '/api/workstation/maintenance', { action: 'enter' }, q.cookie);
+    if (renewed.status !== 200 || renewed.data?.maintenance !== true || halted() || pair.station.exited ||
+        pair.daemon.exited || (await daemonIdentity(location)).identity !== daemon.identity) throw new Failure('maintenance-unconfirmed');
+  }
+
+  async function releaseLease(q) {
+    if (!q.leasePossible) return true;
+    try {
+      const leave = await stationRequest(origin, '/api/workstation/maintenance', { action: 'leave' }, q.cookie);
+      return leave.status === 200 && leave.data?.maintenance === false;
+    } catch { return false; /* The station's bounded maintenance lease expires on its own. */ }
+  }
+
+  // Everything stopped for a switch that then could not be recorded: this release starts its own components again.
+  async function resume() {
+    await boot();
+    publish();
+    if (readRemote(location).enabled) tsLocked(() => ensureTailscaled('boot')).catch(() => {});
+  }
+
+  // Stops all four components for a switch (§I1.22 obligation 3); returns whether the hub was running before.
+  async function stopForSwitch() {
+    // The hub gates the candidate only when it ran before the switch: one that already failed here (a port or the
+    // default Cell taken) would roll back every update, and keeps its failure instead.
+    const hubRan = !hub.reason && hub.phase === 'running' && !!hub.task && !hub.task.exited;
+    await stop();
+    await stopTailscaled();
+    ts.phase = 'stopped';
+    return hubRan;
+  }
+
+  async function upgrade(requested) {
+    if (recovering) return result('recovery-required', 'restart-required');
+    if (!pair?.station || pair.station.exited || pair.daemon.exited) return result('unchanged', 'components-not-ready');
+    if (!newer(requested, self.version)) return result('unchanged', 'version-not-newer');
+    if (mine) return result('unchanged', 'transition-pending');
+    const q = {};
+    let restartStarted = false;
+    let journal;
+    try {
+      const channel = readChannel();
+      const origins = effectiveOrigins(channel, self.dir);
+      const info = await manifest(channel, origins);
+      if (info.version !== requested) return result('unchanged', 'channel-version-changed');
+      if (self.baseLevel !== undefined && info.requiredBase > self.baseLevel) return result('unchanged', 'base-required');
+      const candidate = await stage(location, channel, info, origins, { exclude: new Set([self.id]) });
+      if (halted()) throw new Failure('supervisor-stopping');
+      await quiesce(q);
+      restartStarted = true;
+      const hubRan = await stopForSwitch();
+      // The current pf snapshots the stopped hub's store; the candidate's pf migrates it when it starts.
+      journal = await snapshotForUpgrade(location, self, candidate);
+      const t = await requestTransition(location, { kind: 'upgrade', from: self, to: candidate,
+        payload: { hubRan, snapshot: journal?.snapshot ?? null } });
+      requestSwitch(t);
+      return { status: 'switching', version: self.version, transition: t.id, to: ref(candidate) };
+    } catch (error) {
+      const reason = reasonOf(error, 'upgrade-operation-failed');
+      if (stopping) {
+        recovering = true;
+        return result('recovery-required', reason);
+      }
+      if (restartStarted) {
+        // Nothing switched: drop a snapshot taken for it and start this release again.
+        try {
+          if (journal) await rollbackHub(location, self).catch(() => diagnostic('aihub-restore-required'));
+          await resume();
+          return result('rolled-back', reason);
+        } catch {
+          recovering = true;
+          return result('recovery-required', 'rollback-unavailable');
+        }
+      }
+      const released = await releaseLease(q);
+      // A daemon drain is intentionally sticky. An ambiguous/busy drain can't justify interrupting active work just
+      // to clear the latch. Retrying after jobs settle can complete the upgrade; restart also clears it.
+      return result(q.drainAttempted || !released ? 'recovery-required' : 'unchanged', reason);
+    }
+  }
+
+  // §I1.18.3 online: the switch back to selection.previous, by the same quiescing as an upgrade. The target restores
+  // the hub snapshot of the upgrade that brought this release (revertHub) before it serves.
+  async function revert(expectCurrent, to) {
+    const refused = reason => ({ status: 'refused', mode: 'online', reason, current: ref(self) });
+    if (recovering) return refused('restart-required');
+    if (mine) return refused('revert-busy');
+    if (expectCurrent !== self.id) return refused('revert-expect-mismatch');
+    let selection;
+    try { selection = readSelection(location); } catch { return refused('selection-invalid'); }
+    if (!selection.previous) return refused('revert-no-previous');
+    if (selection.current.id !== self.id || selection.previous.id !== to) return refused('revert-target-invalid');
+    if (!pair?.station || pair.station.exited || pair.daemon.exited) return refused('components-not-ready');
+    const hubStore = readHubState(location).enabled && existsSync(hubFiles.db);
+    const snapshot = hubStore ? await upgradeSnapshot(location, selection.previous, self) : null;
+    if (hubStore && !snapshot) return refused('revert-no-snapshot');
+    const q = {};
+    let restartStarted = false;
+    try {
+      await quiesce(q);
+      restartStarted = true;
+      const hubRan = await stopForSwitch();
+      const t = await requestTransition(location, { kind: 'revert', from: self, to: selection.previous,
+        payload: { hubRan, snapshot: snapshot ?? null } });
+      requestSwitch(t);
+      return { status: 'switching', mode: 'online', transition: t.id, current: ref(self) };
+    } catch (error) {
+      const reason = reasonOf(error, 'revert-operation-failed');
+      if (restartStarted && !stopping) {
+        try { await resume(); } catch { recovering = true; }
+      } else await releaseLease(q);
+      return refused(reason);
+    }
+  }
+
+  function measureUsage() {
+    if (measuring || usage && Date.now() - Date.parse(usage.measuredAt) < 600_000) return;
+    const dirs = [hubFiles.data, hubFiles.snapshots].filter(dir => existsSync(dir));
+    if (!dirs.length) return;
+    // One du counts a file hard-linked into a snapshot once, under the data.
+    measuring = run('du', ['-s', '-B1', '--', ...dirs], { timeout: 120_000, maxBuffer: 65_536 }).then(({ stdout }) => {
+      const sizes = new Map(stdout.trim().split('\n').map(line => {
+        const tab = line.indexOf('\t');
+        return [line.slice(tab + 1), Number(line.slice(0, tab))];
+      }));
+      usage = { dataBytes: sizes.get(hubFiles.data) ?? 0, snapshotBytes: sizes.get(hubFiles.snapshots) ?? 0,
+        measuredAt: new Date().toISOString() };
+    }).catch(() => {}).finally(() => { measuring = undefined; });
+  }
+
+  async function hubStatus() {
+    const state = readHubState(location);
+    let phase;
+    if (!state.enabled) phase = state.identity ? 'stopped' : 'disabled';
+    else if (hub.reason) phase = 'failed';
+    else if (hub.phase === 'running' && hub.task && !hub.task.exited) phase = 'running';
+    else phase = 'starting';
+    measureUsage();
+    const { identity } = state;
+    return { enabled: state.enabled, state: phase, ...(phase === 'failed' && { reason: hub.reason }),
+      ...(identity && { admin: { userId: identity.userId, displayName: identity.displayName,
+        ...(identity.login && { login: identity.login }) } }),
+      address: hubAddress, ...(usage && { usage }), snapshots: await listSnapshots(location),
+      ...(phase === 'failed' && { log: await logTail(hubFiles.log) }) };
+  }
+
+  async function saveEnabled(enabled) {
+    const { identity } = readHubState(location);
+    await writeHubFile(hubFiles.state, { enabled, ...(identity && { identity }) });
+  }
+
+  // The default Cell's work: a stop under its pending or running jobs is refused. No daemon, no work.
+  async function defaultCellWork() {
+    if (!pair?.daemon || pair.daemon.exited) return { running: 0, pending: 0 };
+    let cell;
+    try {
+      const answer = await daemonRequest((await daemonIdentity(location)).socket, '/status');
+      cell = answer.status === 200 && Array.isArray(answer.data?.cells) ? answer.data.cells.find(item => item?.profile === 'default') : undefined;
+    } catch { /* Unconfirmed below. */ }
+    if (!Number.isSafeInteger(cell?.running) || !Number.isSafeInteger(cell?.pending)) throw new Failure('daemon-idle-unconfirmed');
+    return { running: cell.running, pending: cell.pending };
+  }
+
+  async function hubStart() {
+    if (recovering) throw new Failure('restart-required');
+    if (!readHubState(location).enabled) await saveEnabled(true);
+    await ensureHub('start');
+    if (pairReady()) await bindKey('start');
+    if (hub.reason) throw new Failure(hub.reason);
+    return hubStatus();
+  }
+
+  async function hubStop() {
+    if (recovering) throw new Failure('restart-required');
+    const work = await defaultCellWork();
+    if (work.running || work.pending) throw new Failure('aihub-busy', work);
+    await stopHub();
+    hub.phase = 'stopped';
+    hub.reason = undefined;
+    await saveEnabled(false);
+    return hubStatus();
+  }
+
+  // The documented manual recovery: the store goes to quarantine/<UTC>-before-<name>, the snapshot comes back, and
+  // an enabled hub starts on it (migrating it first when it is older than this release).
+  async function hubRestore(name) {
+    if (recovering) throw new Failure('restart-required');
+    if (!snapshotPattern.test(name) || !existsSync(join(hubFiles.snapshots, name, 'manifest.json'))) {
+      throw new Failure('aihub-snapshot-invalid');
+    }
+    const work = await defaultCellWork();
+    if (work.running || work.pending) throw new Failure('aihub-busy', work);
+    await stopHub();
+    const pf = releasePf(location, self);
+    try { await restoreSnapshot(location, pf, pfEnv(location, pf), name, `${utcStamp()}-before-${name}`); }
+    catch (error) {
+      hub.phase = 'failed';
+      hub.reason = 'aihub-restore-required';
+      throw error;
+    }
+    // A chosen snapshot supersedes an interrupted switch's.
+    await rm(hubFiles.journal, { force: true });
+    hub.phase = 'stopped';
+    hub.reason = undefined;
+    if (!readHubState(location).enabled) return hubStatus();
+    return hubStart();
+  }
+
+  // SIGTERM, then SIGKILL after 10 s.
+  async function stopTailscaled() {
+    clearTimeout(ts.timer);
+    ts.timer = undefined;
+    const task = ts.task;
+    ts.task = undefined;
+    if (!task || task.exited) return;
+    task.proc.kill('SIGTERM');
+    const kill = setTimeout(() => task.proc.kill('SIGKILL'), tsStopMs);
+    await task.done;
+    clearTimeout(kill);
+  }
+
+  function failTailscaled(code) {
+    ts.reason = code;
+    diagnostic(code);
+    if (tsRetryable.has(code)) scheduleTailscaleRestart();
+  }
+
+  function watchTailscaled(task) {
+    void task.done.then(() => {
+      if (ts.task !== task || halted()) return;
+      ts.task = undefined;
+      ts.phase = 'stopped';
+      diagnostic('tailscale-exited');
+      // Backoff as the hub's: 5 s, doubling to 60 s, reset after 60 s of running.
+      if (performance.now() - ts.startedAt >= 60_000) ts.backoff = 5000;
+      failTailscaled('tailscale-start-failed');
+    });
+  }
+
+  function scheduleTailscaleRestart() {
+    if (halted() || ts.timer) return;
+    const wait = ts.backoff;
+    ts.backoff = Math.min(ts.backoff * 2, 60_000);
+    ts.timer = setTimeout(() => {
+      ts.timer = undefined;
+      if (halted() || ts.task) return;
+      if (tsOperation) return scheduleTailscaleRestart();
+      tsLocked(() => ensureTailscaled('restart')).catch(() => {});
+    }, wait);
+  }
+
+  function tsLocked(action) {
+    const running = tsOperation = action().finally(() => { if (tsOperation === running) tsOperation = undefined; });
+    return running;
+  }
+
+  // Starts release and waits until its socket answers with a BackendState other than NoState (settled: one of
+  // tsSettled). Throws the failure's code with the process stopped.
+  async function runTailscaled(release, settled) {
+    clearTimeout(ts.timer);
+    ts.timer = undefined;
+    ts.version = release.version;
+    ts.phase = 'starting';
+    ts.reason = undefined;
+    try {
+      if (halted()) throw new Failure('supervisor-stopping');
+      const task = ts.task = await spawnTailscaled(location, release);
+      if (halted()) throw new Failure('supervisor-stopping');
+      try {
+        await untilReady(async () => {
+          const state = await backendState(location, release);
+          return settled ? tsSettled.has(state) : !!state && state !== 'NoState';
+        }, () => !task.exited && !halted(), performance.now() + tsReadyMs);
+      } catch { throw new Failure(halted() ? 'supervisor-stopping' : task.exited ? 'tailscale-start-failed' : 'tailscale-not-ready'); }
+      ts.phase = 'running';
+      ts.startedAt = performance.now();
+      watchTailscaled(task);
+    } catch (error) {
+      await stopTailscaled();
+      ts.phase = 'stopped';
+      throw error instanceof Failure ? error : new Failure('tailscale-start-failed');
+    }
+  }
+
+  // mode: boot (the launcher's own start), start (the command: a failure answers it) or restart (a backoff retry).
+  async function ensureTailscaled(mode) {
+    if (!readRemote(location).enabled || ts.task && !ts.task.exited) return;
+    const release = tailscaleRelease(location);
+    if (!release) {
+      diagnostic('tailscale-not-installed');
+      if (mode === 'start') throw new Failure('tailscale-not-installed');
+      return;
+    }
+    try { await runTailscaled(release, false); }
+    catch (error) {
+      if (error.message !== 'supervisor-stopping') failTailscaled(error.message);
+      if (mode === 'start' || error.message === 'supervisor-stopping') throw error;
+    }
+  }
+
+  // Answers at once from what this launcher knows: never Tailscale's own state, which the station reads itself.
+  async function tailscaleStatus() {
+    const remote = readRemote(location);
+    const installed = tailscaleRelease(location);
+    const alive = !!ts.task && !ts.task.exited;
+    let state;
+    if (!installed && !alive) state = 'not-installed';
+    else if (!remote.enabled) state = existsSync(join(tsFiles.state, 'tailscaled.state')) ? 'stopped' : 'disabled';
+    else if (ts.reason) state = 'failed';
+    else if (ts.phase === 'running' && alive) state = 'running';
+    else state = 'starting';
+    const version = alive || state === 'failed' ? ts.version : installed?.version;
+    return { enabled: remote.enabled, state, ...(remote.hostname && { hostname: remote.hostname }), ...(version && { version }),
+      ...(state === 'failed' && { reason: ts.reason, log: await logTail(tsFiles.log) }) };
+  }
+
+  async function saveRemote(remote) {
+    await tailscaleDirs(tsFiles);
+    await writeHubFile(tsFiles.remote, remote);
+  }
+
+  async function tailscaleStart(hostname) {
+    if (hostname !== undefined && !tsHostnamePattern.test(hostname)) throw new Failure('tailscale-hostname-invalid');
+    if (!tailscaleRelease(location)) throw new Failure('tailscale-not-installed');
+    const remote = readRemote(location);
+    const next = { enabled: true, ...((hostname ?? remote.hostname) && { hostname: hostname ?? remote.hostname }) };
+    if (!remote.enabled || next.hostname !== remote.hostname) await saveRemote(next);
+    await ensureTailscaled('start');
+    return tailscaleStatus();
+  }
+
+  // Off (D4): the process stops, its state (the login among it) stays.
+  async function tailscaleStop() {
+    await saveRemote({ ...readRemote(location), enabled: false });
+    await stopTailscaled();
+    ts.phase = 'stopped';
+    ts.reason = undefined;
+    return tailscaleStatus();
+  }
+
+  // After the installer made another version current: restart on it. A new version that does not settle within
+  // tsReadyMs is stopped, current names the previous version again, and the previous version runs on
+  // (tailscale-update-failed). Off, nothing runs and nothing changes.
+  async function tailscaleRestart() {
+    if (!readRemote(location).enabled) return tailscaleStatus();
+    const release = tailscaleRelease(location);
+    if (!release) throw new Failure('tailscale-not-installed');
+    const previous = ts.version && ts.version !== release.version ? tailscaleRelease(location, ts.version) : undefined;
+    await stopTailscaled();
+    try {
+      await runTailscaled(release, !!previous);
+      return tailscaleStatus();
+    } catch (error) {
+      if (error.message === 'supervisor-stopping') throw error;
+      if (!previous) {
+        failTailscaled(error.message);
+        throw error;
+      }
+      diagnostic(error.message);
+    }
+    await writeAtomic(tsFiles.current, `${previous.version}\n`);
+    diagnostic('tailscale-update-rolled-back');
+    try { await runTailscaled(previous, false); }
+    catch (error) {
+      if (error.message === 'supervisor-stopping') throw error;
+      failTailscaled(error.message);
+    }
+    throw new Failure('tailscale-update-failed');
+  }
+
+  function launcherStatus() {
+    return { abi: 1, release: ref(self), mode: self.mode, foster: self.foster,
+      transition: mine ? { id: mine.id, kind: mine.kind, phase: mine.phase } : null,
+      ...(switching && { switching: switching.id }) };
+  }
+
+  async function dispatch(input) {
+    if (switching) throw new Failure('switching');
+    if (input.command === 'upgrade' && versionParts(input.version)) {
+      if (operation) return result('unchanged', 'operation-in-progress');
+      operation = upgrade(input.version).finally(finishOperation);
+      return operation;
+    }
+    if (input.command === 'revert' && typeof input.expectCurrent === 'string' && typeof input.to === 'string') {
+      if (operation) return { status: 'refused', mode: 'online', reason: 'operation-in-progress', current: ref(self) };
+      operation = revert(input.expectCurrent, input.to).finally(finishOperation);
+      return operation;
+    }
+    if (input.command === 'launcher' && input.action === 'status') return launcherStatus();
+    if (input.command === 'aihub' && input.action === 'status') return hubStatus();
+    if (input.command === 'aihub' && ['start', 'stop', 'restore'].includes(input.action)) {
+      if (input.action === 'restore' && typeof input.snapshot !== 'string') throw new Failure('invalid-command');
+      if (operation) throw new Failure('operation-in-progress');
+      const action = { start: hubStart, stop: hubStop, restore: () => hubRestore(input.snapshot) }[input.action];
+      const running = operation = action().finally(finishOperation);
+      if (input.action !== 'start') return running;
+      // A start answers once the hub runs or failed; a long migration goes on behind aihub-not-ready.
+      let timer;
+      return Promise.race([running, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Failure('aihub-not-ready')), hubStartAnswerMs);
+      })]).finally(() => clearTimeout(timer));
+    }
+    if (input.command === 'tailscale' && input.action === 'status') return tailscaleStatus();
+    if (input.command === 'tailscale' && ['start', 'stop', 'restart'].includes(input.action)) {
+      if (input.hostname !== undefined && (input.action !== 'start' || typeof input.hostname !== 'string')) {
+        throw new Failure('invalid-command');
+      }
+      if (tsOperation) throw new Failure('operation-in-progress');
+      const action = { start: () => tailscaleStart(input.hostname), stop: tailscaleStop, restart: tailscaleRestart }[input.action];
+      return tsLocked(action);
+    }
+    throw new Failure('invalid-command');
+  }
+
+  // COMMITTED <id> (§I1.9), or a start that finds its switch committed: the hub keeps the switch's snapshot, the
+  // journal and the transition go.
+  async function committed(id) {
+    if (!mine || mine.id !== id) return;
+    try {
+      const journal = readJournal(location);
+      if (journal?.pending.id === self.id) await commitHub(location, journal);
+      await settleTransition(location, id, self);
+      diagnostic('switch-committed');
+      mine = null;
+    } catch { diagnostic('switch-commit-cleanup-failed'); }
+  }
+  health.onCommitted(id => void committed(id));
+
+  // ---- Start sequence (M-design §4.5) ----
+  await adoptLegacyHome().catch(() => diagnostic('legacy-home-failed'));
+  await prepareDirs();
+  await mkdir(hubFiles.root, { mode: 0o700, recursive: true });
+  for (const name of await readdir(hubFiles.root)) {
+    if (name.startsWith('.tmp-')) await rm(join(hubFiles.root, name), { force: true }).catch(() => {});
+  }
+  let hubMode = 'lenient';
+  if (role.candidate) {
+    // A candidate (upgrade or seed: trial; revert; fallback). Its hub is part of its health only when it ran before.
+    hubMode = mine.payload?.hubRan && self.mode !== 'fallback' ? 'strict' : 'lenient';
+    if (self.mode === 'revert' || self.mode === 'fallback') {
+      try { await revertHub(location, self, mine.from, mine.payload?.snapshot); }
+      catch (error) {
+        const code = reasonOf(error, 'aihub-restore-required');
+        if (self.mode === 'revert') return leave(1, code);
+        // A fallback runs anyway (the release it left crash-looped): the hub stays held.
+        diagnostic(code);
+        void health.reason('aihub-restore-required');
+      }
+    }
+  } else if (role.rollback) {
+    // The old release restores what the failed candidate touched (M-design §0.4), with its own pf.
+    try { await rollbackHub(location, self); }
+    catch {
+      diagnostic('aihub-restore-required');
+      void health.reason('aihub-restore-required');
+    }
+    try { await settleTransition(location, mine.id, self); mine = null; }
+    catch { diagnostic('switch-rollback-cleanup-failed'); }
+  } else if (role.committed) {
+    await committed(mine.id);
+  } else {
+    try { await repairHub(location, self); }
+    catch { diagnostic('aihub-repair-failed'); }
+  }
+  if (stopping) return;
+  // Stage 0 offers its seed (§I1.16.2): taken here, before anything starts, or declined until the next start.
+  if (self.seed && self.mode === 'normal' && !mine) {
+    let refused = await seedRefusal(location, self, self.seed);
+    let journal;
+    if (!refused) {
+      try { journal = await snapshotForUpgrade(location, self, self.seed); }
+      catch (error) { refused = reasonOf(error, 'aihub-snapshot-failed'); }
+    }
+    if (!refused) {
+      try {
+        const t = await requestTransition(location, { kind: 'seed', from: self, to: self.seed,
+          payload: { hubRan: readHubState(location).enabled, snapshot: journal?.snapshot ?? null } });
+        diagnostic('seed-accepted');
+        switching = t;
+        return leave(75);
+      } catch (error) {
+        refused = reasonOf(error, 'state-write-failed');
+        await rollbackHub(location, self).catch(() => diagnostic('aihub-restore-required'));
+      }
+    }
+    diagnostic(`seed-declined-${refused}`);
+  }
+  for (const name of await readdir(tsFiles.root).catch(() => [])) {
+    if (name.startsWith('.tmp-')) await rm(join(tsFiles.root, name), { force: true }).catch(() => {});
+  }
+  // tailscaled starts beside the daemon and the station, never in their way.
+  if (readRemote(location).enabled) tsLocked(() => ensureTailscaled('boot')).catch(() => {});
+  // 30141 is the container ingress: Kiri publishes it on host loopback, the Linux install on loopback or to its
+  // HTTPS front. Only the stable relay needs this container interface.
+  await listen(frontend.proxy, ingressPort, '0.0.0.0');
+  control = controlServer(dispatch, connections, () => { if (switching) void leave(75); });
+  await rm(location.control, { force: true });
+  if (stopping) return;
+  // The first boot holds the operation lock as any other start: a hub restart waits for it, and a stop meanwhile
+  // stops what it started.
+  let failed;
+  operation = (async () => {
+    try {
+      if (!pair) await boot(hubMode);
+      publish();
+    } catch (error) {
+      if (stopping) return;
+      // A candidate that cannot serve fails its trial; a committed release keeps trying.
+      if (role.candidate) failed = reasonOf(error, 'component-health-failed');
+      else {
+        process.stderr.write('Workstation components are unavailable. See the local daemon log.\n');
+        scheduleRestart();
+      }
+    }
+  })().finally(finishOperation);
+  await operation;
+  if (failed) return leave(1, failed);
+  if (!stopping) await listen(control, location.control);
+}
+
+async function main() {
+  process.umask(0o077);
+  if (!underStage0(self)) {
+    process.stderr.write('stage0-required\n');
+    process.exitCode = 2;
+    return;
+  }
+  try { await supervise(); }
+  catch (error) {
+    const code = reasonOf(error, 'stage1-internal');
+    diagnostic(code);
+    await health.fail(code);
+    process.exit(1);
+  }
+}
+
+await main();

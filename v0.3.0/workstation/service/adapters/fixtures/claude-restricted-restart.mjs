@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { claude } from '../claude.ts';
+import { claude } from './claude-adapter.ts';
 
 const [id, cwd, stateDir, model] = process.argv.slice(2);
 const { promise: done, resolve: settled, reject: promptFailed } = Promise.withResolvers();

@@ -1,0 +1,319 @@
+// carries: v0.3.0/client/src/renderer/session-turns.ts, v0.3.0/client/src/renderer/SessionTools.tsx, v0.3.0/client/src/renderer/SessionView.tsx, v0.3.0/client/src/renderer/session-view.css, v0.3.0/client/src/shared/wire.ts, v0.3.0/client/src/shared/pi-web.ts
+import { expect, test } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+
+// D24: a round the agent runs with no user message — woken by background work that ended — continues the turn before
+// it. Its notice stays in place, no second 「harness · 模型」 head appears (a changed model shows 「改用 X」), its reply
+// becomes the turn's answer with 复制 and the time, and the answer before it becomes part of the process. While the wake
+// runs the turn is open; once it ends the whole turn folds as one. Live and read back, Pi and Claude. The wake used to
+// read as a turn of its own, with a head of its own.
+type Row = [string, Record<string, unknown>];
+const key = (n: number) => `00000000-0000-4000-8000-${String(800 + n).padStart(12, '0')}`;
+const at = (second: number) => Date.UTC(2026, 11, 2, 3, 0, 0) + second * 1000;
+const user = (text: string, second?: number) => ({ role: 'user', content: text, ...(second === undefined ? {} : { timestamp: at(second) }) });
+const reply = (text: string, model: string, provider: string, second?: number) =>
+  ({ role: 'assistant', content: [{ type: 'text', text }], model, provider, ...(second === undefined ? {} : { timestamp: at(second) }) });
+const notice = (text: string, source = 'background_task') => ({ role: 'notice', source, content: [{ type: 'text', text }] });
+const call = (n: number, toolName: string, args: Record<string, unknown>) =>
+  ({ type: 'tool', toolKey: key(n), toolName, ended: true, isError: false, output: 'ok', args });
+const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
+const fold = (page: Page) => thread(page).locator('.session-process-toggle');
+const heads = (page: Page) => thread(page).locator('.session-turn-head');
+const article = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
+const actions = (page: Page, text: string) => article(page, text).getByRole('group', { name: '消息操作' });
+const marker = (page: Page, text: string) => article(page, text).locator('.session-model-switch');
+
+const prompt = '用后台任务跑 sleep 30 && echo done';
+const bgRun = { command: 'sleep 30 && echo done' };
+const startedText = '后台任务已经启动，结束时这边会收到通知，到时我再把输出给你看。';
+const noticeText = 'Background task `c8ac0b73` succeeded\ncommand: sleep 30 && echo done · exit code 0 · duration 30.0s · log: /tmp/c8ac0b73.log';
+const doneText = '后台任务跑完了，输出是：done';
+const texts = ['用后台任务跑', '后台任务已经启动', 'Background task', '后台任务跑完了', '先读日志', '下一个问题', '下一个回答', '输出是', '再读一下输出'];
+
+/** Answers the session's history from `rows()`, read on every request. */
+async function routeHistory(page: Page, id: string, rows: () => Row[]) {
+  await page.route(new RegExp(`/api/sessions/${id}(?:/context)?\\?`), route => route.fulfill({ json: { sessionId: id, context: {
+    messages: rows().map(([, row]) => row), entryIds: rows().map(([entry]) => entry), oldestEntryId: rows()[0]?.[0], hasMore: false,
+  } } }));
+}
+
+async function open(page: Page, name: RegExp) {
+  await page.goto('/');
+  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '主机设置' });
+  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name }).click();
+}
+
+async function reopen(page: Page, name: RegExp) {
+  await page.reload();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name }).click();
+}
+
+const emit = async (request: APIRequestContext, id: string, event: object) =>
+  expect((await request.post('/__fixture/emit', { data: { id, event } })).ok()).toBe(true);
+const release = async (request: APIRequestContext, id: string, last: object) =>
+  expect((await request.post('/__fixture/release', { data: { id, reply: last } })).ok()).toBe(true);
+
+async function runCall(request: APIRequestContext, id: string, n: number, toolName: string, args: Record<string, unknown>) {
+  const identity = { toolCallId: `call-${n}`, toolName, toolKey: key(n) };
+  await emit(request, id, { type: 'tool_execution_start', ...identity, args });
+  await emit(request, id, { type: 'tool_execution_end', ...identity, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+}
+
+/**
+ * The transcript from the prompt `from` on, in document order: `head:` a turn's head, `user:`/`say:` a message and
+ * `notice:` a notice row (by the first of `texts` it holds), `tool:` a card's title, `fold` the fold line, `working`.
+ */
+async function order(page: Page, from: string) {
+  const items = await thread(page).locator('.session-tools').evaluate((root, needles) =>
+    [...root.querySelectorAll('.session-turn-head, article.session-message, details.session-tool, .session-notice-row, .session-process-toggle, .session-working')]
+      .map(node => {
+        if (node.matches('.session-turn-head')) return `head:${node.textContent!.trim()}`;
+        if (node.matches('.session-process-toggle')) return 'fold';
+        if (node.matches('.session-working')) return 'working';
+        if (node.matches('details')) return `tool:${node.querySelector('.session-tool-label')!.textContent!.trim().replace(/^工具调用 · /, '')}`;
+        const text = node.textContent!;
+        const kind = node.matches('.session-notice-row') ? 'notice' : node.getAttribute('data-role') === 'user' ? 'user' : 'say';
+        return `${kind}:${needles.find(needle => text.includes(needle)) ?? text.trim()}`;
+      }), texts);
+  return items.slice(items.indexOf(`user:${from}`));
+}
+
+/** The final answer keeps 复制 and its time under it; an intermediate reply floats 复制 and shows no time. */
+async function expectAnswer(page: Page, text: string, intermediate: string[]) {
+  await expect(article(page, text)).not.toHaveAttribute('data-intermediate');
+  await expect(actions(page, text).getByRole('button', { name: '复制' })).toBeVisible();
+  await expect(actions(page, text).locator('time')).toHaveCount(1);
+  for (const earlier of intermediate) {
+    await expect(article(page, earlier)).toHaveAttribute('data-intermediate', 'true');
+    await expect(actions(page, earlier).locator('time')).toHaveCount(0);
+  }
+}
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+});
+
+const folded = ['user:用后台任务跑', 'head:pi · glm-5.3', 'fold', 'say:后台任务跑完了'];
+const opened = ['user:用后台任务跑', 'head:pi · glm-5.3', 'fold', 'tool:bg_run', 'say:后台任务已经启动', 'notice:Background task',
+  'tool:bg_output', 'say:后台任务跑完了'];
+
+test('Pi live: a background-task wake continues the turn — the notice in place, one head, its reply the answer; it folds as one', async ({ page, request }) => {
+  let rows: Row[] = [['u0', user('历史提问')], ['a0', reply('Pi 历史回答', 'glm-5.3', 'zai')]];
+  await routeHistory(page, 'seed-pi', () => rows);
+  await open(page, /^Pi 历史/);
+  await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
+  await page.getByLabel('消息', { exact: true }).fill(prompt);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await runCall(request, 'seed-pi', 1, 'bg_run', bgRun);
+  const started = reply(startedText, 'glm-5.3', 'zai', 4);
+  rows = [...rows, ['u1', user(prompt, 0)], ['t1', call(1, 'bg_run', bgRun)], ['a1', started]];
+  await release(request, 'seed-pi', started);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  // The first round ends as a turn of its own, folded under its answer.
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'head:pi · glm-5.3', 'fold', 'say:后台任务已经启动']);
+  await expectAnswer(page, '后台任务已经启动', []);
+
+  // 30 s later the extension wakes the session: the host records its notice row and runs a round with no prompt.
+  rows = [...rows, ['n1', notice(noticeText)]];
+  await emit(request, 'seed-pi', { type: 'agent_start' });
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await runCall(request, 'seed-pi', 2, 'bg_output', { id: 'c8ac0b73' });
+  // Running, the whole turn is open in the order it happened, under its one head; the at-work line continues it.
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'head:pi · glm-5.3', 'tool:bg_run', 'say:后台任务已经启动',
+    'notice:Background task', 'tool:bg_output', 'working']);
+  await expect(fold(page)).toHaveCount(0);
+  await expect(heads(page)).toHaveText(['pi · glm-5.3', 'pi · glm-5.3']);
+  await expect(thread(page).locator('.session-notice-row')).toHaveText(`后台任务：${noticeText}`);
+  // The earlier answer is no longer the turn's answer while the wake runs.
+  await expect(article(page, '后台任务已经启动')).toHaveAttribute('data-intermediate', 'true');
+
+  const done = reply(doneText, 'glm-5.3', 'zai', 36);
+  rows = [...rows, ['t2', call(2, 'bg_output', { id: 'c8ac0b73' })], ['a2', done]];
+  await release(request, 'seed-pi', done);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  // Ended: the turn folds as one — from the prompt to the wake's answer — and the answer stays visible.
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(folded);
+  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 2 次工具调用 · 耗时 36 秒$/);
+  await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
+  await expectAnswer(page, '后台任务跑完了', []);
+  await fold(page).click();
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(opened);
+  await expectAnswer(page, '后台任务跑完了', ['后台任务已经启动']);
+  await expect(heads(page)).toHaveCount(2);
+  await expect(marker(page, '后台任务跑完了')).toHaveCount(0);
+});
+
+test('read back after a reload, a wake round reads the same: one head, the notice in place, folded as one', async ({ page }) => {
+  const rows: Row[] = [['u1', user(prompt, 0)], ['t1', call(1, 'bg_run', bgRun)], ['a1', reply(startedText, 'glm-5.3', 'zai', 4)],
+    ['n1', notice(noticeText)], ['t2', call(2, 'bg_output', { id: 'c8ac0b73' })], ['a2', reply(doneText, 'glm-5.3', 'zai', 36)],
+    ['u2', user('下一个问题', 50)], ['a3', reply('下一个回答', 'glm-5.3', 'zai', 52)]];
+  await routeHistory(page, 'seed-pi', () => rows);
+  await open(page, /^Pi 历史/);
+  for (const pass of ['first read', 'reload']) {
+    if (pass === 'reload') await reopen(page, /^Pi 历史/);
+    await expect.poll(() => order(page, '用后台任务跑')).toEqual([...folded, 'user:下一个问题', 'head:pi · glm-5.3', 'say:下一个回答']);
+    await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 2 次工具调用 · 耗时 36 秒$/);
+    await expectAnswer(page, '后台任务跑完了', []);
+    await fold(page).click();
+    await expect.poll(() => order(page, '用后台任务跑')).toEqual([...opened, 'user:下一个问题', 'head:pi · glm-5.3', 'say:下一个回答']);
+    await expectAnswer(page, '后台任务跑完了', ['后台任务已经启动']);
+    // The notice continues the turn: it sits in line with the turn's tool rows, with no turn gap before it.
+    const gap = await thread(page).locator('.session-notice-row').evaluate(node => {
+      const style = getComputedStyle(node);
+      return { top: style.marginBlockStart, start: style.marginInlineStart };
+    });
+    expect(gap).toEqual({ top: '0px', start: '34px' });
+  }
+});
+
+test('a wake by another model shows 「改用」 where it changed — folded on the answer, open on the reply — live and read back', async ({ page, request }) => {
+  let rows: Row[] = [];
+  await routeHistory(page, 'seed-pi', () => rows);
+  await open(page, /^Pi 历史/);
+  await page.getByLabel('消息', { exact: true }).fill(prompt);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await runCall(request, 'seed-pi', 1, 'bg_run', bgRun);
+  const started = reply(startedText, 'glm-5.3', 'zai', 4);
+  rows = [['u1', user(prompt, 0)], ['t1', call(1, 'bg_run', bgRun)], ['a1', started]];
+  await release(request, 'seed-pi', started);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'head:pi · glm-5.3', 'fold', 'say:后台任务已经启动']);
+
+  rows = [...rows, ['n1', notice(noticeText)]];
+  await emit(request, 'seed-pi', { type: 'agent_start' });
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  const woke = reply('后台任务跑完了，再读一下输出。', 'kimi-k2', 'moonshot', 34);
+  await emit(request, 'seed-pi', { type: 'message_end', message: woke });
+  // Live: no head of its own; the wake's first reply names the model that took over.
+  await expect(marker(page, '后台任务跑完了')).toHaveText('改用 kimi-k2');
+  await expect(heads(page)).toHaveText(['pi · glm-5.3']);
+  await runCall(request, 'seed-pi', 2, 'bg_output', { id: 'c8ac0b73' });
+  const done = reply('输出是：done', 'kimi-k2', 'moonshot', 36);
+  rows = [...rows, ['a2', woke], ['t2', call(2, 'bg_output', { id: 'c8ac0b73' })], ['a3', done]];
+  await release(request, 'seed-pi', done);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') await reopen(page, /^Pi 历史/);
+    // Folded, the answer follows the head: it names the model that took over.
+    await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'head:pi · glm-5.3', 'fold', 'say:输出是']);
+    await expect(marker(page, '输出是')).toHaveText('改用 kimi-k2');
+    await expect(marker(page, '输出是')).toHaveAttribute('title', 'moonshot / kimi-k2');
+    await fold(page).click();
+    // Open, the switch shows where it happened, and only there.
+    await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'head:pi · glm-5.3', 'fold', 'tool:bg_run',
+      'say:后台任务已经启动', 'notice:Background task', 'say:后台任务跑完了', 'tool:bg_output', 'say:输出是']);
+    await expect(marker(page, '后台任务跑完了')).toHaveText('改用 kimi-k2');
+    await expect(marker(page, '后台任务已经启动')).toHaveCount(0);
+    await expect(marker(page, '输出是')).toHaveCount(0);
+    await expect(heads(page)).toHaveText(['pi · glm-5.3']);
+    await expectAnswer(page, '输出是', ['后台任务已经启动', '后台任务跑完了']);
+  }
+});
+
+test('a wake after a turn that had already folded opens it while it runs, then folds it again as one — even opened by hand', async ({ page, request }) => {
+  const first = ['user:用后台任务跑', 'head:pi · glm-5.3', 'fold', 'say:后台任务已经启动'];
+  let rows: Row[] = [];
+  await routeHistory(page, 'seed-pi', () => rows);
+  await open(page, /^Pi 历史/);
+  await page.getByLabel('消息', { exact: true }).fill(prompt);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  const look = reply('先读日志。', 'glm-5.3', 'zai', 1);
+  await emit(request, 'seed-pi', { type: 'message_end', message: look });
+  await runCall(request, 'seed-pi', 9, 'read', { path: 'run.log' });
+  await runCall(request, 'seed-pi', 1, 'bg_run', bgRun);
+  const started = reply(startedText, 'glm-5.3', 'zai', 4);
+  rows = [['u1', user(prompt, 0)], ['a0', look], ['t0', call(9, 'read', { path: 'run.log' })], ['t1', call(1, 'bg_run', bgRun)], ['a1', started]];
+  await release(request, 'seed-pi', started);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  // The turn ended and folded under its answer.
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(first);
+  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 2 次工具调用 · 耗时 4 秒$/);
+  // Opened by hand before the wake.
+  await fold(page).click();
+  await expect(fold(page)).toHaveAttribute('aria-expanded', 'true');
+
+  rows = [...rows, ['n1', notice(noticeText)]];
+  await emit(request, 'seed-pi', { type: 'agent_start' });
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  // Running, the folded turn opens whole: its rows, the notice, then the wake's; no fold line, no second head.
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'head:pi · glm-5.3', 'say:先读日志', 'tool:读取 run.log',
+    'tool:bg_run', 'say:后台任务已经启动', 'notice:Background task', 'working']);
+  await expect(fold(page)).toHaveCount(0);
+  const done = reply(doneText, 'glm-5.3', 'zai', 36);
+  rows = [...rows, ['a2', done]];
+  await release(request, 'seed-pi', done);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  // Ended: one fold again, under the new answer, folded although the turn was open by hand before.
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(folded);
+  await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*2 条消息 · 2 次工具调用 · 耗时 36 秒$/);
+  await expectAnswer(page, '后台任务跑完了', []);
+  await fold(page).click();
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'head:pi · glm-5.3', 'fold', 'say:先读日志',
+    'tool:读取 run.log', 'tool:bg_run', 'say:后台任务已经启动', 'notice:Background task', 'say:后台任务跑完了']);
+  await expectAnswer(page, '后台任务跑完了', ['先读日志', '后台任务已经启动']);
+  // Read back after a reload it starts folded under the wake's answer.
+  await reopen(page, /^Pi 历史/);
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(folded);
+});
+
+test('Claude: a turn Claude starts by itself after background work continues the turn, live and read back', async ({ page, request }) => {
+  const opus = (text: string, second: number) => reply(text, 'claude-opus-5-5', 'claude', second);
+  const claudeNotice = 'Background task `b7x2k9` completed\ncommand: sleep 30 && echo done · duration 30.0s';
+  let rows: Row[] = [['c0', user('Claude 历史问题')], ['c1', opus('Claude 历史回答', 1)]];
+  await routeHistory(page, 'seed-claude', () => rows);
+  await open(page, /^Claude 历史/);
+  await expect(thread(page).getByText('Claude 历史回答')).toBeVisible();
+  await page.getByLabel('消息', { exact: true }).fill(prompt);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await runCall(request, 'seed-claude', 11, 'Bash', { command: 'sleep 30 && echo done', run_in_background: true });
+  const started = opus(startedText, 4);
+  rows = [...rows, ['c2', user(prompt, 0)], ['c3', call(11, 'Bash', { command: 'sleep 30 && echo done', run_in_background: true })], ['c4', started]];
+  await release(request, 'seed-claude', started);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  const head = 'head:Claude Code · Opus 5.5';
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', head, 'fold', 'say:后台任务已经启动']);
+
+  // The adapter opens Claude's own turn with a notice row, which the host records (claude.ts wake()).
+  rows = [...rows, ['c5', notice(claudeNotice)]];
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  const look = opus('再读一下输出。', 34);
+  await emit(request, 'seed-claude', { type: 'message_end', message: look });
+  await runCall(request, 'seed-claude', 12, 'Read', { file_path: '/tmp/b7x2k9.output' });
+  // Running: the earlier answer, the notice and the new round continue the turn under its one head.
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', head, 'tool:运行 sleep 30 && echo done',
+    'say:后台任务已经启动', 'notice:Background task', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'working']);
+  await expect(heads(page)).toHaveCount(2);
+  // A steer into a turn Claude started by itself is refused in one line, not 「结果未知」, and the draft stays; Claude
+  // offers no 排队后续 (Pi's alone).
+  const composer = page.getByLabel('消息', { exact: true });
+  await composer.fill('顺便看下日志');
+  await page.getByRole('button', { name: '立即引导', exact: true }).click();
+  await expect(page.locator('.session-notices [role="alert"]')).toHaveText('这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。');
+  await expect(composer).toHaveValue('顺便看下日志');
+  await expect(page.getByRole('button', { name: '排队后续', exact: true })).toHaveCount(0);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  const done = opus(doneText, 36);
+  rows = [...rows, ['c6', look], ['c7', call(12, 'Read', { file_path: '/tmp/b7x2k9.output' })], ['c8', done]];
+  await release(request, 'seed-claude', done);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') await reopen(page, /^Claude 历史/);
+    await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', head, 'fold', 'say:后台任务跑完了']);
+    await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*2 条消息 · 2 次工具调用 · 耗时 36 秒$/);
+    await fold(page).click();
+    await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', head, 'fold', 'tool:运行 sleep 30 && echo done',
+      'say:后台任务已经启动', 'notice:Background task', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'say:后台任务跑完了']);
+    await expectAnswer(page, '后台任务跑完了', ['后台任务已经启动', '再读一下输出']);
+    await expect(heads(page)).toHaveCount(2);
+  }
+});

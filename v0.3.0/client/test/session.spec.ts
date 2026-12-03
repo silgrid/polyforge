@@ -338,7 +338,7 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
   await expect(page.getByText('需要权限', { exact: true })).toHaveCount(1);
   await expect(page.getByLabel('消息', { exact: true })).toHaveValue('保留下一条草稿');
-  await expect(page.getByRole('button', { name: '未命名会话 Claude Code' })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('button', { name: '新会话 Claude Code' })).toHaveAttribute('aria-current', 'true');
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已暂停', { exact: true })).toBeVisible();
   const trace = await (await request.get('/__fixture/trace')).json();
@@ -369,7 +369,7 @@ test('foreground retry stops after three failed attempts and allows manual recov
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
-  await expect(page.getByRole('alert')).toContainText('下拉刷新重试');
+  await expect(page.getByRole('alert')).toContainText('连接已断开');
   const trace = await (await request.get('/__fixture/trace')).json();
   expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/watch'))).toHaveLength(4);
   expect(trace.filter((entry: { type?: string }) => entry.type === 'prompt')).toHaveLength(1);
@@ -722,4 +722,39 @@ test('conversation width and font size follow the shell preferences on the docum
   await expect.poll(() => maxWidth(transcript)).toBe('960px');
   await page.evaluate(() => { document.documentElement.dataset.chatWidth = 'tiled'; });
   await expect.poll(() => maxWidth(transcript)).toBe('100%');
+});
+
+test('a dropped stream offers 「重试」 in its notice, so a keyboard user recovers without pulling the history', async ({ page, request }) => {
+  await connect(page);
+  await page.getByRole('button', { name: 'Pi 历史' }).click();
+  await page.getByLabel('消息', { exact: true }).fill('断线重试');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('[data-streaming]')).toContainText('流式');
+  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
+  const notice = page.getByRole('alert').filter({ hasText: '连接已断开' });
+  await notice.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(page.locator('[data-streaming]')).toContainText('流式');
+  await expect(notice).toHaveCount(0);
+});
+
+test('a history the desktop shows only in part says so, without sending the owner to Pi Web', async ({ page }) => {
+  await page.route(/\/api\/sessions\/seed-claude\?/, route => route.fulfill({ json: { sessionId: 'seed-claude', context: {
+    messages: [piText('user', 'Claude 历史问题'), piText('assistant', 'Claude 历史回答')], hasMore: true } } }));
+  await connect(page);
+  await page.getByRole('button', { name: 'Claude 历史' }).click();
+  await expect(page.getByText('Claude 历史回答')).toBeVisible();
+  await expect(page.getByText('仅显示最近历史，更早记录暂不可见。', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Pi Web/)).toHaveCount(0);
+});
+
+// R2-A-1: the host reports an update in progress as installing; the installed version still runs new sessions.
+test('a Harness being updated still starts new sessions: an update is no install', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {
+    harnesses: { pi: { state: 'installing', updateStatus: 'updating', version: '0.1.0-fixture' }, claude: 'missing' },
+  } })).ok()).toBe(true);
+  await connect(page);
+  const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
+  await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
+  expect((await created).postDataJSON()).toEqual({ type: 'ensure_session', cwd: '/fixture', harness: 'pi' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

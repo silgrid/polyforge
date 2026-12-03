@@ -3,31 +3,37 @@ import { constants } from 'node:fs';
 import { access, lstat, open, realpath, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { piCatalog } from './adapters/pi-options.ts';
+import { cellRows, count, fileHash, readCellConfig, readRegistry, registryTimeoutMs, serverUrl } from './cells.ts';
+import { profileName as profilePattern } from './data-scope.ts';
 import { nameProviders, piEfforts } from './harness-options.ts';
+import { defaultCellFacts, defaultCellIdentity, readBuiltinRecord } from './host-aihub.ts';
 import type { Catalog } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
-import { pfEnv, runPf } from './pf-run.ts';
-import type { PiExtensionStatus } from './pi-extensions.ts';
+import { failureReport, readFailure } from './pf-failure.ts';
+import { declined, pfEnv, pfMissing, runPf } from './pf-run.ts';
+import type { PfResult } from './pf-run.ts';
+import { bundleBootstrap, bundleVersionPattern, homePage, hostKind, linuxUpgradeCommand, macInstallCommand } from './supervisor.ts';
 
 const maxBytes = 4 * 1024 * 1024;
-const profilePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const tierPattern = /^step_tiers\.([a-z][a-z0-9-]{0,39})$/;
 const lanePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-const cellStates = new Set(['serving', 'degraded', 'invalid', 'removed', 'pending']);
 const cellLimitKey = 'cell_max_concurrent_jobs';
+/** A read's time limit; a write's is editTimeoutMs. */
+const readTimeoutMs = 5000;
+/** A config write waits for the running daemon's reload (pf's own client gives that 120 s), so allow more. */
+const editTimeoutMs = 150_000;
 // Cell-scoped [daemon] durations (docs/reference/config.md): step_timeout > 0; stall_window non-zero, negative disables.
 const cellTimeoutKeys = { step_timeout: 'stepTimeout', stall_window: 'stallWindow' } as const;
 type CellTimeoutKey = keyof typeof cellTimeoutKeys;
 const durationPattern = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;
 const durationUnits: Record<string, number> = { ns: 1, us: 1e3, 'µs': 1e3, ms: 1e6, s: 1e9, m: 6e10, h: 3.6e12 };
-const candidatePattern = /^(pi|claude|codex):[^:\s]+(?::[^:\s]+)?$/;
+// `<harness>:<model>[:<effort>]`: the model ID may hold colons, pf reads an effort only from an effort word (ParseCandidate).
+const candidatePattern = /^(pi|claude|codex):\S+$/;
 const registryUnavailable = '无法连接 Polyforge 服务，AIHub 列表不可用。';
 const cellConfigUnavailable = 'Polyforge 服务与主机须共享可写的 AIHub 配置目录。';
-const bundleBootstrap = '/opt/polyforge/bootstrap/bundle.mjs';
-const bundleVersionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const bundleIDPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function text(value: unknown, max = 256): value is string {
@@ -43,17 +49,10 @@ function valueOrUndefined(value: unknown, max?: number): string | undefined {
   return text(value, max) ? value : undefined;
 }
 
-function count(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-}
-
 function publicAddress(value: unknown): string | undefined {
   if (!text(value, 4096)) return;
-  // pf's registry formats IPv6 hosts without brackets and always includes a port.
-  const ipv6 = /^(https?:\/\/)([0-9a-f:.]+):(\d+)$/.exec(value);
-  const address = ipv6 && isIP(ipv6[2]) === 6 ? `${ipv6[1]}[${ipv6[2]}]:${ipv6[3]}` : value;
   try {
-    const url = new URL(address);
+    const url = new URL(serverUrl(value));
     if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password && !url.search && !url.hash) return url.href;
   } catch { /* Invalid address. */ }
 }
@@ -114,18 +113,15 @@ function sameDuration(a: string | null, b: string | null) {
   return a === null || b === null ? a === b : durationNs(a) === durationNs(b);
 }
 
+/** Every Cell the registry lists; undefined when one of them is not readable. */
 function cellsFrom(doc: ReturnType<typeof record>) {
-  if (!Array.isArray(doc?.profiles)) return;
-  const seen = new Set<string>();
+  const rows = cellRows(doc);
+  if (!rows || rows.length !== (doc!.profiles as unknown[]).length) return;
   const cells = [];
-  for (const entry of doc.profiles) {
-    const row = record(entry);
-    const id = row?.profile;
-    if (!row || !text(id) || !profilePattern.test(id) || seen.has(id) || !text(row.state) || !cellStates.has(row.state)) return;
+  for (const { profile: id, state, row } of rows) {
     const workspaces = strings(row.workspaces, 4096);
     if (!workspaces) return;
-    seen.add(id);
-    cells.push({ id, name: id, state: row.state, server: publicAddress(row.server), configPath: valueOrUndefined(row.file, 4096),
+    cells.push({ id, name: id, state, server: publicAddress(row.server), configPath: valueOrUndefined(row.file, 4096),
       workspaces, machineId: valueOrUndefined(row.machine_id), running: count(row.running), pending: count(row.pending),
       limit: count(row.cell_max_concurrent_jobs) ?? 0, effectiveLimit: count(row.max_concurrent) ?? 0,
       draining: row.draining === true, executionDisabled: Boolean(row.execution_disabled),
@@ -150,10 +146,24 @@ function tiersFrom(doc: ReturnType<typeof record>) {
   return tiers;
 }
 
-function fileHash(doc: ReturnType<typeof record>) {
-  const file = record(doc?.file);
-  if (file?.exists === false) return 'absent';
-  if (file?.exists === true && typeof file.sha256 === 'string' && /^[a-f0-9]{64}$/.test(file.sha256)) return file.sha256;
+/**
+ * The tier names the page always lists: the conventional mainline `default`, then every tier the Bundle's own lanes
+ * name. pf checks a step's model_tier against its lane's defaults.tiers, and `pf workflows` reports the step's tier,
+ * not that table: a declared tier no step names is not listed.
+ */
+function builtinTierNames(workflows: ReturnType<typeof workflowsFrom>) {
+  const named = new Set(workflows?.filter(workflow => !workflow.workspace).flatMap(workflow =>
+    workflow.steps.flatMap(step => step.tier && step.tier !== 'default' ? [step.tier] : [])));
+  return ['default', ...[...named].sort()];
+}
+
+/**
+ * The catalog as the page lists it: the built-in names first, each with its stored row or, without one, an empty
+ * placeholder (未配置) that is never written — pf stores no empty tier — then the other stored tiers in pf's order.
+ */
+function tierRows(stored: NonNullable<ReturnType<typeof tiersFrom>>, builtin: readonly string[]) {
+  return [...builtin.map(id => ({ ...(stored.find(tier => tier.id === id) ?? { id, name: id, candidates: [] }), builtin: true })),
+    ...stored.filter(tier => !builtin.includes(tier.id))];
 }
 
 function candidateList(value: unknown): string[] | undefined {
@@ -222,24 +232,28 @@ function candidateModel(candidate: string) {
 
 /**
  * Where the Host's capability tiers and the workspace's lane steps (their own candidates and every project's
- * effective chain) name one Pi model, as `pi:<provider>/<id>` or the bare `pi:<id>`. Undefined when either is unreadable.
+ * effective chain) name each of one provider's Pi models, as `pi:<provider>/<id>` or the bare `pi:<id>`, by model ID.
+ * Undefined when either is unreadable.
  */
-function modelReferencesFrom(tierDoc: ReturnType<typeof record>, workflowDoc: ReturnType<typeof record>, provider: string, id: string) {
+function modelReferencesFrom(tierDoc: ReturnType<typeof record>, workflowDoc: ReturnType<typeof record>, provider: string,
+  ids: readonly string[]) {
   const tiers = tiersFrom(tierDoc);
   const workflows = workflowsFrom(workflowDoc);
   if (!tiers || !workflows) return;
-  const names = (list: readonly string[] | undefined) => list?.some(candidate => {
-    const { harness, model } = candidateModel(candidate);
-    return harness === 'pi' && (model === `${provider}/${id}` || model === id);
-  });
-  const references = new Set<string>();
-  for (const tier of tiers) if (names(tier.candidates)) references.add(`能力档 ${tier.id}`);
-  for (const workflow of workflows) {
-    for (const step of workflow.steps) {
-      if (names(step.candidates) || step.effective.some(chain => names(chain.models))) references.add(`Workflow ${workflow.id} · 步骤 ${step.id}`);
+  return new Map(ids.map(id => {
+    const names = (list: readonly string[] | undefined) => list?.some(candidate => {
+      const { harness, model } = candidateModel(candidate);
+      return harness === 'pi' && (model === `${provider}/${id}` || model === id);
+    });
+    const references = new Set<string>();
+    for (const tier of tiers) if (names(tier.candidates)) references.add(`能力档 ${tier.id}`);
+    for (const workflow of workflows) {
+      for (const step of workflow.steps) {
+        if (names(step.candidates) || step.effective.some(chain => names(chain.models))) references.add(`Workflow ${workflow.id} · 步骤 ${step.id}`);
+      }
     }
-  }
-  return [...references];
+    return [id, [...references]] as const;
+  }));
 }
 
 function validationFrom(doc: ReturnType<typeof record>) {
@@ -264,8 +278,8 @@ function validationFrom(doc: ReturnType<typeof record>) {
 
 // Queries only the native Pi catalog and startup state. This probe does not
 // load project extensions, create a session, send a prompt or test providers.
-export function readPi(cwd: string, piBin: string | undefined, enabled = true) {
-  if (!enabled || !piBin) return Promise.resolve(undefined);
+export function readPi(cwd: string, piBin: string | undefined) {
+  if (!piBin) return Promise.resolve(undefined);
   return new Promise<{ models: unknown; state: unknown } | undefined>(resolveResult => {
     const env = { ...process.env };
     delete env.PF_STATION_PASSWORD;
@@ -328,8 +342,6 @@ function piSettings(catalog: ReturnType<typeof piCatalog>, state: unknown) {
     label: `${row.name} · ${name}` })));
   const effort = valueOrUndefined(record(state)?.thinkingLevel);
   return {
-    connections: [...groups].map(([provider, { name, models }]) => ({ id: `pi:${provider}`, name, harness: 'pi' as const,
-      authentication: 'pi-native' as const, status: { label: 'Pi 目录可见' }, models })),
     harnessDefaults: [{ harness: 'pi' as const, model, modelOptions, effort,
       effortDescription: '可用档位由模型决定。' }],
   };
@@ -395,9 +407,10 @@ async function installedBundle(state: string | undefined, bin: string) {
 }
 
 /** Only the authenticated workstation operator can read these management projections. */
-export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = true, catalogClaude, piConnectionNames, state, skillIssue,
-  stationIssue, onCellsChanged, piExtensionStatus }: {
-  bin: string; cwd: string; piBin?: string; selectPi?: () => string | undefined; probePi?: boolean;
+export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piConnectionNames, state, skillIssue,
+  stationIssue, onCellsChanged, bootstrap = bundleBootstrap, host = {} }: {
+  /** `selectPi`: the Pi to probe (harnesses.ts); undefined when there is none. */
+  bin: string; cwd: string; selectPi: () => string | undefined;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined; state?: string;
   /** Each managed Pi connection's name by its provider key (polyforge-<uuid>), so the Pi catalog names it. */
   piConnectionNames?: () => ReadonlyMap<string, string>;
@@ -407,32 +420,37 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
   stationIssue?: string;
   /** Called after pf added a Cell, replaced its token or removed it, so the workspace index reads pf's Cells again. */
   onCellsChanged?: () => void;
-  /** Whether native Pi sessions load the Bundle's Pi extensions, and why not (the Pi adapter's); undefined without a Pi. */
-  piExtensionStatus?: () => PiExtensionStatus | undefined;
+  /** The Bundle bootstrap whose `check` the update check runs; tests point it at a fake. */
+  bootstrap?: string;
+  /** PF_STATION_STATE_HOST and PF_STATION_WORKSPACE_HOST (config.ts): a refused update names the Mac's or Linux's way on. */
+  host?: { stateHost?: string | null; workspaceHost?: string | null };
 }) {
-  const configured = isAbsolute(bin) && !bin.includes('\0') && isAbsolute(cwd) && !cwd.includes('\0');
+  const configured = isAbsolute(cwd) && !cwd.includes('\0');
   const env = pfEnv();
-  const piExecutable = piBin ?? (process.env.PF_STATION_PI?.trim() || 'pi');
-  const nativePi = /[\\/]/.test(piExecutable) ? resolve(piExecutable) : piExecutable;
 
   const configBase = env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME :
     env.HOME && isAbsolute(env.HOME) ? join(env.HOME, '.config') : undefined;
   const cliConfigDir = configBase && join(configBase, 'polyforge');
 
   /** A pf JSON document, or undefined on any failure; pf's diagnostics stay private. `reportsFailure`: exit 1 with `ok:false` is a document too. */
-  async function pf(args: string[], reportsFailure = false, secretStdin?: string, timeoutMs = 5000) {
+  async function pf(args: string[], reportsFailure = false, secretStdin?: string, timeoutMs = readTimeoutMs) {
     if (!configured) return undefined;
     const result = await runPf(bin, ['--json', ...args], { cwd, stdin: secretStdin, secret: secretStdin, timeoutMs });
     if (result.kind === 'json') {
       const doc = record(result.value);
       return reportsFailure && doc?.ok !== true ? undefined : doc;
     }
-    if (reportsFailure && result.kind === 'refused' && result.exit === 1) {
+    if (reportsFailure && declined(result)) {
       const doc = record(result.value);
       return doc?.ok === false ? doc : undefined;
     }
     return undefined;
   }
+
+  /** pf's answer to one of the page's reads (`missing` without a usable pf), its registry and Cell configs shared (cells.ts). */
+  const missing = Promise.resolve<PfResult>({ kind: 'missing' });
+  const pfRead = (args: string[]) => configured ? runPf(bin, ['--json', ...args], { cwd, timeoutMs: readTimeoutMs }) : missing;
+  const docOf = (result: PfResult) => result.kind === 'json' ? record(result.value) : undefined;
 
   const listCells = () => pf(['cell', 'list']);
   const writableCell = (cell: { state: string }) => cell.state === 'serving' || cell.state === 'degraded';
@@ -457,18 +475,26 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
   }
 
   async function read() {
-    const [cellDoc, tierDoc, workflowDoc, versionDoc, piResult, claudeResult, piAuthorizations, bundle, skill] = await Promise.all([
-      listCells(), pf(['config', 'list', '--host']), pf(['workflows', '--cwd', cwd]), pf(['version']),
-      readPi(cwd, selectPi ? selectPi() : nativePi, probePi),
+    const [cellRead, tierRead, workflowRead, versionRead, piResult, claudeResult, piAuthorizations, bundle, skill] = await Promise.all([
+      configured ? readRegistry(bin, cwd) : missing, pfRead(['config', 'list', '--host']), pfRead(['workflows', '--cwd', cwd]),
+      pfRead(['version']), readPi(cwd, selectPi()),
       Promise.resolve().then(() => catalogClaude?.(cwd) ?? null).catch(() => null),
       readPiAuthorizations(), installedBundle(state, bin), skillIssue?.(),
     ]);
+    const [cellDoc, tierDoc, workflowDoc, versionDoc] = [cellRead, tierRead, workflowRead, versionRead].map(docOf);
     const listed = cellsFrom(cellDoc);
     const [cellAdd, cellConfigs] = await Promise.all([cellAddCapability(cellDoc, listed),
-      Promise.all((listed ?? []).map(cell => writableCell(cell) ? pf(['--profile', cell.id, 'config', 'list']) : undefined))]);
-    const cells = listed?.map((cell, index) => ({ ...cell, ...timeoutsOf(cellConfigs[index]) }));
-    const tiers = tiersFrom(tierDoc);
+      Promise.all((listed ?? []).map(async cell => writableCell(cell) ? docOf(await readCellConfig(bin, cwd, cell.id)) : undefined))]);
+    // The default Cell names its identity when it is the built-in AIHub or pf's unset placeholder (host-aihub.ts): the
+    // page shows the built-in AIHub in its place, and no row for the placeholder. Any other Cell reads as before.
+    const builtinRecord = readBuiltinRecord(state);
+    const cells = listed?.map((cell, index) => {
+      const identity = cell.id === 'default' ? defaultCellIdentity(builtinRecord, defaultCellFacts(cellConfigs[index], cell.server)) : undefined;
+      return { ...cell, ...timeoutsOf(cellConfigs[index]), ...(identity && identity !== 'foreign' ? { identity } : {}) };
+    });
     const workflows = workflowsFrom(workflowDoc);
+    const stored = tiersFrom(tierDoc);
+    const tiers = stored && tierRows(stored, builtinTierNames(workflows));
     const version = valueOrUndefined(versionDoc?.version);
     const catalog = nameProviders(piCatalog(piResult), piConnectionNames?.() ?? new Map());
     const native = piSettings(catalog, piResult?.state);
@@ -488,9 +514,20 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
       models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       skill,
     };
-    const piExtensions = piExtensionStatus?.();
+    // Each pf read the page got nothing from: pf's cause on one line, and what 「复制详情」 copies (pf-failure.ts).
+    const failure = (what: string, read: PfResult, args: string[], timeout: number, shape: string) => {
+      const { reason, detail } = failureReport([readFailure(what, `读取 ${what}`, { cwd }, args, read, timeout, shape)], `无法读取${what}。`,
+        'settings');
+      return { reason: reason!, detail: detail! };
+    };
+    const failures = {
+      ...(!cells && { cells: failure('AIHub 列表', cellRead, ['cell', 'list'], registryTimeoutMs, '可读的 AIHub 列表（profiles）') }),
+      ...(!tiers && { tiers: failure('能力档', tierRead, ['config', 'list', '--host'], readTimeoutMs, '可读的能力档（items）') }),
+      ...(!workflows && { workflows: failure('工作流', workflowRead, ['workflows', '--cwd', cwd], readTimeoutMs, '可读的工作流（bundles）') }),
+      ...(!version && { version: failure('Polyforge 版本', versionRead, ['version'], readTimeoutMs, '版本号（version）') }),
+    };
     return { cells, tiers, workflows, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
-      ...(piExtensions && { piExtensions }),
+      ...(Object.keys(failures).length && { failures }),
       canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(cellAdd.dir),
       ...native, harnessCatalogs, piAuthorizations };
   }
@@ -501,32 +538,49 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
   let validating: Promise<ReturnType<typeof validationFrom>> | undefined;
   let checking: ReturnType<typeof readComponents> | undefined;
 
+  /**
+   * The Bundle channel's newest version (`bundle.mjs check`); undefined on a host the Bundle does not run. From M stage 1
+   * answers it (launcher/README.md, M-design I4) and may refuse the newest release with `blocked`: `base-required` when
+   * it needs a newer base image than this one (`requiredBase`, its level), which no in-app update brings — the Mac gets
+   * it with a new app, a Linux host with the new installer's --upgrade (plan-v2 §3.2 step 2). `blockedMessage` says so.
+   */
   async function readComponents() {
     const bundle = await installedBundle(state, bin);
-    if (bundle && state) {
-      const result = await new Promise<ReturnType<typeof record>>(resolveResult => {
-        execFile(process.execPath, [bundleBootstrap, 'check'], {
-          cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 12_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
-        }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
-      });
-      if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;
-      return { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const };
+    if (!bundle || !state) return;
+    const result = await new Promise<ReturnType<typeof record>>(resolveResult => {
+      execFile(process.execPath, [bootstrap, 'check'], {
+        cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 12_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
+      }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
+    });
+    if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;
+    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const };
+    // Stage 1 always names `blocked` (null when the release fits) and `requiredBase`; the dev.22–25 launcher neither.
+    const { blocked, requiredBase } = result;
+    if (blocked === undefined || blocked === null) return answer;
+    if (result.upgradable || typeof blocked !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(blocked)) return;
+    if (blocked !== 'base-required') {
+      return { ...answer, blocked, blockedMessage: `${result.latest} 暂时不能在应用内更新（${blocked}）。` };
     }
-    const [check, status] = await Promise.all([pf(['components', 'check']), pf(['components', 'status'])]);
-    const current = valueOrUndefined(check?.current);
-    const latest = valueOrUndefined(check?.latest);
-    if (!current || !latest || check?.upgradable !== (current !== latest)) return;
-    const previous = status?.current === current ? (status.previous === null ? null : valueOrUndefined(status.previous)) : undefined;
-    return { current, latest, previous };
+    if (typeof requiredBase !== 'number' || !Number.isSafeInteger(requiredBase) || requiredBase < 1) return;
+    const { platform, dataDir } = hostKind(host);
+    const way = platform === 'mac' ? `请安装新版 Polyforge 应用（${homePage}），或在 Mac 的「终端」运行：${macInstallCommand}`
+      : `请从 ${homePage} 下载新的主机安装包，解压后在服务器上运行：${linuxUpgradeCommand(dataDir)}`;
+    return { ...answer, blocked, requiredBase, blockedMessage: `${result.latest} 需要更新的主机镜像，不能在应用内更新。${way}` };
   }
+  /**
+   * Writes one tier's whole candidate list against the list last read (`expected`, null for no row). pf stores no empty
+   * tier: an empty list unsets the tier's row (`pf config unset`), so it needs a row to remove.
+   */
   async function writeTier(input: Record<string, unknown>, verify: () => void) {
     const { id, expected, candidates } = input;
     const before = expected === null ? null : candidateList(expected);
     const next = candidateList(candidates);
     const key = typeof id === 'string' ? `step_tiers.${id}` : '';
-    if (Object.keys(input).length !== 4 || !tierPattern.test(key) || before === undefined || !next || sameList(before, next)) {
+    if (Object.keys(input).length !== 4 || !tierPattern.test(key) || before === undefined || before?.length === 0 || !next ||
+        sameList(before, next)) {
       throw new HttpError(400, '能力档名称或候选列表无效。');
     }
+    if (!next.length && !before) throw new HttpError(400, '能力档至少需要一个模型。');
     const list = () => pf(['config', 'list', '--host']);
     const current = await list();
     const hash = fileHash(current);
@@ -536,14 +590,16 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     if (!sameList(tiers.find(tier => tier.id === id)?.candidates ?? null, before)) {
       throw new HttpError(409, '能力档配置已变化，请刷新后重试。');
     }
-    const receipt = await pf(['config', 'set', key, JSON.stringify(next), '--host', '--expect-hash', hash]);
-    const confirmed = tiersFrom(await list())?.find(tier => tier.id === id);
+    const edit = next.length ? ['set', key, JSON.stringify(next)] : ['unset', key];
+    const receipt = await pf(['config', ...edit, '--host', '--expect-hash', hash], false, undefined, editTimeoutMs);
+    const after = tiersFrom(await list());
     verify();
-    if (!receipt || !confirmed || !sameList(confirmed.candidates, next)) {
+    // A set reads back the same list; an unset reads back no row.
+    if (!receipt || !after || !sameList(after.find(tier => tier.id === id)?.candidates ?? [], next)) {
       throw new HttpError(409, '无法确认能力档写入结果，请刷新配置后核对。');
     }
     if (!tierOutcome(receipt)) throw new HttpError(409, '能力档已写入，但无法确认已生效。');
-    return { kind: 'tier', tier: confirmed };
+    return { kind: 'tier' as const, tier: { id, name: id, candidates: next } };
   }
 
   async function writeCell(input: Record<string, unknown>, verify: () => void) {
@@ -552,11 +608,11 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
         typeof limit !== 'number' || count(limit) === undefined || count(expected) === undefined || limit === expected) {
       throw new HttpError(400, 'AIHub 或并发上限无效。');
     }
-    const [registry, config] = await Promise.all([pf(['cell', 'list']), pf(['--profile', id, 'config', 'list'])]);
+    const [registry, config] = await Promise.all([listCells(), pf(['--profile', id, 'config', 'list'])]);
     verify();
     const hash = fileHash(config);
     const cell = cellsFrom(registry)?.find(row => row.id === id);
-    if (!cell || (cell.state !== 'serving' && cell.state !== 'degraded') || !hash || hash === 'absent') {
+    if (!cell || !writableCell(cell) || !hash || hash === 'absent') {
       throw new HttpError(409, '当前无法修改此 AIHub 配置。');
     }
     // Refuse if the file differs from the effective value shown to the operator.
@@ -565,13 +621,13 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
       throw new HttpError(409, 'AIHub 并发上限已变化，请刷新后重试。');
     }
     const edit = limit === 0 ? ['unset', cellLimitKey] : ['set', cellLimitKey, String(limit)];
-    const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash]);
-    const confirmed = cellsFrom(await pf(['cell', 'list']))?.find(row => row.id === id);
+    const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash], false, undefined, editTimeoutMs);
+    const confirmed = cellsFrom(await listCells())?.find(row => row.id === id);
     verify();
     if (!receipt || !confirmed || confirmed.limit !== limit) {
       throw new HttpError(409, '无法确认 AIHub 并发上限已应用，请刷新配置后核对。');
     }
-    return { kind: 'cell-limit', cell: confirmed };
+    return { kind: 'cell-limit' as const, cell: confirmed };
   }
 
   async function writeCellTimeout(input: Record<string, unknown>, verify: () => void) {
@@ -593,7 +649,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
       throw new HttpError(409, 'AIHub 超时设置已变化，请刷新后重试。');
     }
     const edit = value === null ? ['unset', timeoutKey] : ['set', timeoutKey, value as string];
-    const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash]);
+    const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash], false, undefined, editTimeoutMs);
     const confirmed = cellTimeout(await pf(['--profile', id, 'config', 'list']), timeoutKey);
     verify();
     if (!receipt || confirmed === undefined || !sameDuration(confirmed, value as string | null)) {
@@ -605,8 +661,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
   async function addCell(input: Record<string, unknown>, verify: () => void) {
     const { id, server, apiKey } = input;
     const origin = hubOrigin(server);
-    if (Object.keys(input).length !== 4 || !text(id, 32) || /[^a-z0-9-]/.test(id) ||
-        !profilePattern.test(id) || id === 'default' || !origin ||
+    if (Object.keys(input).length !== 4 || typeof id !== 'string' || !profilePattern.test(id) || id === 'default' || !origin ||
         typeof apiKey !== 'string' || apiKey.length < 1 || apiKey.length > 512 || /[^A-Za-z0-9_.~+\/=-]/.test(apiKey)) {
       throw new HttpError(400, 'AIHub 名称、地址或 API 密钥无效。');
     }
@@ -660,9 +715,19 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
         typeof apiKey !== 'string' || apiKey.length < 1 || apiKey.length > 512 || /[^A-Za-z0-9_.~+\/=-]/.test(apiKey)) {
       throw new HttpError(400, 'AIHub 名称或 API 密钥无效。');
     }
+    // The built-in AIHub's key is the host's own (issued at its first start, never shown): it is not replaced here.
+    const builtinRecord = id === 'default' ? readBuiltinRecord(state) : undefined;
+    if (builtinRecord?.identity) {
+      const [registry, config] = await Promise.all([listCells(), pf(['--profile', 'default', 'config', 'list'])]);
+      const server = cellsFrom(registry)?.find(cell => cell.id === 'default')?.server;
+      verify();
+      if (defaultCellIdentity(builtinRecord, defaultCellFacts(config, server)) === 'builtin') {
+        throw new HttpError(400, '内置 AIHub 的密钥由主机管理，不能更换。');
+      }
+    }
     const result = await runPf(bin, ['--json', 'cell', 'rotate-key', id], { cwd, stdin: `${apiKey}\n`, secret: apiKey, timeoutMs: 20_000 });
     verify();
-    if (result.kind === 'missing') throw new HttpError(503, '主机未找到 pf。');
+    if (result.kind === 'missing') throw new HttpError(503, pfMissing);
     if (result.kind === 'refused') {
       const extra = result.code ? { code: result.code } : {};
       // DAEMON-410: no daemon answers, so the token could not be verified and nothing was written.
@@ -684,7 +749,7 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
     if (id === 'default') throw new HttpError(400, '默认 AIHub 不能移除。');
     const result = await runPf(bin, ['--json', 'cell', 'remove', id], { cwd, timeoutMs: 20_000 });
     verify();
-    if (result.kind === 'missing') throw new HttpError(503, '主机未找到 pf。');
+    if (result.kind === 'missing') throw new HttpError(503, pfMissing);
     if (result.kind === 'refused') throw new HttpError(409, result.detail, { source: 'pf', ...(result.code ? { code: result.code } : {}) });
     const doc = record(result.value);
     if (doc?.profile !== id || doc.state !== 'removed') throw new HttpError(502, '无法确认 AIHub 是否已移除，请刷新列表核对。');
@@ -725,10 +790,13 @@ export function createSettingsService({ bin, cwd, piBin, selectPi, probePi = tru
       if (!result) throw new HttpError(502, '无法读取主机版本或频道。');
       return result;
     },
-    /** Tiers and lane steps that name a Pi model; undefined when pf cannot report them. Callers check auth again. */
-    async modelReferences(provider: string, modelId: string) {
+    /**
+     * Tiers and lane steps that name each of a provider's Pi models, from one pf read whatever the number of models;
+     * undefined when pf cannot report them. Callers check auth again.
+     */
+    async modelReferences(provider: string, modelIds: readonly string[]) {
       const [tierDoc, workflowDoc] = await Promise.all([pf(['config', 'list', '--host']), pf(['workflows', '--cwd', cwd])]);
-      return modelReferencesFrom(tierDoc, workflowDoc, provider, modelId);
+      return modelReferencesFrom(tierDoc, workflowDoc, provider, modelIds);
     },
     async validate(verify: () => void) {
       validating ??= pf(['workflows', 'validate'], true).then(validationFrom).finally(() => { validating = undefined; });

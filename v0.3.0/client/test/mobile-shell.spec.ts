@@ -1,0 +1,315 @@
+// carries: v0.3.0/client/src/renderer/mobile-shell.ts, v0.3.0/client/src/renderer/App.tsx, v0.3.0/client/src/renderer/app-shell.css, v0.3.0/client/src/renderer/session-view.css, v0.3.0/client/src/renderer/memory-view.css, v0.3.0/client/src/renderer/MemoryView.tsx, v0.3.0/client/src/renderer/WorkItemsView.tsx, v0.3.0/client/src/renderer/desktop-surfaces.css, v0.3.0/client/src/renderer/jobs-pane.css, v0.3.0/client/src/renderer/index.html, v0.3.0/client/src/renderer/main.tsx, v0.3.0/client/src/shared/client-app-bridge.ts
+// The host page in the Android app (plan-android §2.4, §8 S3), once per phone width (playwright.config.ts phone-*):
+// a fake window.polyforgeClient stands in for the app's bridge, and `back` presses its back button.
+import { expect, test } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
+
+declare global {
+  interface Window { __pfBack?: () => boolean; __pfBackSubscriptions?: number }
+}
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTaUAAAAASUVORK5CYII=', 'base64');
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const navButton = (page: Page) => page.getByRole('button', { name: '会话导航', exact: true });
+const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
+const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
+const memories = [
+  { id: 'mem_review', title: '首期平台评审', project: 'polyforge', type: 'doc.design', updatedAt: '2026-11-29T12:00:00Z', text: '本轮评审记录：手机端先做会话、批准与回答。' },
+  { id: 'mem_names', title: '连接名称和标识分开', project: 'polyforge', type: 'rule.ui', updatedAt: '2026-11-28T12:00:00Z', text: '连接的显示名称可以修改，原有模型引用仍用稳定标识。' },
+  { id: 'mem_check', title: '干净环境验收清单', project: 'polyforge', type: 'experience.wrap', updatedAt: '2026-11-27T12:00:00Z', text: '检查首次启动的状态。' },
+];
+const workItem = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'needs_input',
+  goal: '验证手机上的工单答复', createdAt: '2026-11-29T11:00:00Z' };
+
+/** The Android app's bridge as the page sees it: platform, version and the back button (plan-android §2.3). */
+async function fakeBridge(page: Page) {
+  await page.addInitScript(() => {
+    window.__pfBackSubscriptions = 0;
+    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+      platform: 'android', version: '0.1.0-test',
+      onBack(listener: () => boolean) {
+        window.__pfBackSubscriptions!++;
+        window.__pfBack = listener;
+        return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
+      },
+    }) });
+  });
+}
+
+/** One press of the app's back button; true when the page handled it. */
+const back = (page: Page) => page.evaluate(() => window.__pfBack!());
+
+/** The host's data for the walkthrough: one Cell·project, its waiting work item and three memories. */
+async function routeData(page: Page) {
+  await page.route(/\/api\/polyforge\/work-items(\/[^?]+)?\?/, route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/work-items')) return route.fulfill({ json: { pairs: [], items: [workItem] } });
+    return route.fulfill({ json: { item: { ...workItem, content: '在 360–412 px 宽度下回答这张工单的待答问题。' } } });
+  });
+  await page.route(/\/api\/memory(\/[^?]+)?\?/, route => {
+    const url = new URL(route.request().url());
+    const id = decodeURIComponent(url.pathname.split('/').at(-1)!);
+    if (url.pathname === '/api/memory') return route.fulfill({ json: { items: memories.map(({ text, ...row }) => row) } });
+    const memory = memories.find(row => row.id === id);
+    return memory ? route.fulfill({ json: { memory } }) : route.fulfill({ status: 404, json: {} });
+  });
+}
+
+async function signIn(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+}
+
+async function shot(page: Page, info: TestInfo, name: string) {
+  const width = page.viewportSize()!.width;
+  await page.screenshot({ path: info.outputPath(`${name}-${width}.png`), animations: 'disabled' });
+}
+
+/** At least 44 px tall: a finger's target (plan-android §2.4). */
+async function fingerSized(locator: Locator) {
+  const box = await locator.boundingBox();
+  expect(box, String(locator)).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+}
+
+/** Nothing reaches past the window's right edge. */
+async function fitsWidth(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+}
+
+test.beforeEach(async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
+    list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['polyforge'] }] }],
+    cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
+  } } })).ok()).toBe(true);
+  await fakeBridge(page);
+  await routeData(page);
+});
+
+test('the Android shell walks through sessions: list, conversation, approve, answer, attach, and back', async ({ page, request }, info) => {
+  await signIn(page);
+  await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
+  expect(await page.evaluate(() => window.__pfBackSubscriptions)).toBe(1);
+  // Phones offer no files, terminal, settings or AIHub (plan-android §4); 工单 and 团队消息 stay.
+  await expect(tool(page, '文件')).toBeHidden();
+  await expect(tool(page, 'Shell')).toBeHidden();
+  await expect(tool(page, '工单')).toBeVisible();
+  // Nor the page's own host menu: the app's host list switches hosts (AND2).
+  await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
+  await fingerSized(navButton(page));
+  await shot(page, info, '01-home');
+  // Nothing to close and no history: the app goes on (its host list or the background).
+  expect(await back(page)).toBe(false);
+
+  await navButton(page).click();
+  await expect(rail(page)).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeHidden();
+  await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeHidden();
+  await shot(page, info, '02-session-list');
+  expect(await back(page)).toBe(true);
+  await expect(rail(page)).toBeHidden();
+
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(rail(page)).toBeHidden();
+  await expect(page.getByText('Pi 历史回答')).toBeVisible();
+  await fitsWidth(page);
+  await shot(page, info, '03-session');
+
+  // Reply, then the host asks for a permission: the approval buttons are finger-sized.
+  await composer(page).fill('请执行需要权限的命令');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('[data-streaming]')).toBeVisible();
+  const confirm = { id: 'seed-pi', dialog: { id: 'pi-confirm', method: 'confirm', title: '允许运行 git push？', message: '测试主机的确认' } };
+  expect((await request.post('/__fixture/dialog', { data: confirm })).ok()).toBe(true);
+  const allow = page.getByRole('button', { name: '确认', exact: true });
+  await expect(allow).toBeVisible();
+  await fingerSized(allow);
+  await fingerSized(page.getByRole('button', { name: '拒绝', exact: true }));
+  await expect(allow).toBeInViewport();
+  await shot(page, info, '04-approve');
+  await allow.click();
+  await expect(page.getByText('允许运行 git push？')).toHaveCount(0);
+
+  // A question with choices: each choice is a finger-sized button.
+  const select = { id: 'seed-pi', dialog: { id: 'pi-select', method: 'select', title: '选择发布渠道', options: ['dev', 'dev2', 'stable'] } };
+  expect((await request.post('/__fixture/dialog', { data: select })).ok()).toBe(true);
+  const choice = page.getByRole('button', { name: 'dev2', exact: true });
+  await fingerSized(choice);
+  await shot(page, info, '05-answer');
+  await choice.click();
+  await expect(page.getByText('选择发布渠道')).toHaveCount(0);
+  await fingerSized(page.getByRole('button', { name: '停止', exact: true }));
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+
+  // An image from the phone (the app's file chooser fills the same <input type=file>).
+  await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'screenshot.png', mimeType: 'image/png', buffer: png });
+  const pending = page.getByRole('list', { name: '待发送附件' });
+  await expect(pending).toContainText('screenshot.png');
+  await composer(page).fill('请看截图');
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
+  await fitsWidth(page);
+  await shot(page, info, '06-attach');
+  const prompt = page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith('/api/agent/seed-pi') && item.postDataJSON()?.type === 'prompt');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  expect((await prompt).postDataJSON().images).toHaveLength(1);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+
+  // Back from the conversation shows the session list; the next press leaves the app.
+  expect(await back(page)).toBe(true);
+  await expect(rail(page)).toBeVisible();
+  expect(await back(page)).toBe(false);
+  await expect(rail(page)).toBeVisible();
+});
+
+test('the Android shell walks through work items: list, detail, answer, and back', async ({ page, request }, info) => {
+  await signIn(page);
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: '工单入口' }).click();
+  const list = page.getByRole('region', { name: '工单列表', exact: true });
+  const detail = page.getByRole('region', { name: '工单详情', exact: true });
+  await expect(list.getByRole('button', { name: /验证手机上的工单答复/ })).toBeVisible();
+  await expect(detail).toBeHidden();
+  await fitsWidth(page);
+  await shot(page, info, '07-work-items');
+  await list.getByRole('button', { name: /验证手机上的工单答复/ }).click();
+  await expect(list).toBeHidden();
+  await expect(detail.getByRole('heading', { name: /验证手机上的工单答复/ })).toBeVisible();
+  const reply = detail.getByRole('textbox');
+  await expect(detail.getByText('请确认下一步。', { exact: true })).toBeVisible();
+  await reply.fill('按计划继续，先发 dev 渠道。');
+  const send = detail.getByRole('button', { name: '提交答复' });
+  await fingerSized(send);
+  await fitsWidth(page);
+  await shot(page, info, '08-work-item-answer');
+  await send.click();
+  await expect(detail.getByText(/已记录/)).toBeVisible();
+  const answers = (await (await request.get('/__fixture/trace')).json() as { pathname: string; answer?: unknown }[])
+    .filter(entry => entry.pathname === '/api/polyforge/answer').map(entry => entry.answer);
+  expect(answers).toEqual([{ wi: 'wi_fixture1', profile: 'public', text: '按计划继续，先发 dev 渠道。' }]);
+  // Back: the detail's 返回列表, then the conversations.
+  expect(await back(page)).toBe(true);
+  await expect(list).toBeVisible();
+  await expect(detail).toBeHidden();
+  expect(await back(page)).toBe(true);
+  await expect(page.getByRole('main', { name: '工作' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+});
+
+test('the Android shell walks through memory: list, detail, and back', async ({ page }, info) => {
+  await signIn(page);
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
+  const list = page.getByRole('region', { name: '记忆列表', exact: true });
+  const detail = page.getByRole('region', { name: '记忆详情', exact: true });
+  await expect(list.getByRole('button')).toHaveCount(3);
+  // Before a pick the list shows alone, the filters above it.
+  await expect(detail).toBeHidden();
+  await expect(page.locator('.memory-filters')).toBeVisible();
+  await fitsWidth(page);
+  await shot(page, info, '09-memory');
+  await list.getByRole('button', { name: /连接名称和标识分开/ }).click();
+  await expect(list).toBeHidden();
+  await expect(detail.getByRole('heading', { name: '连接名称和标识分开' })).toBeVisible();
+  await expect(detail.getByText('连接的显示名称可以修改，原有模型引用仍用稳定标识。')).toBeVisible();
+  await fitsWidth(page);
+  await shot(page, info, '10-memory-detail');
+  expect(await back(page)).toBe(true);
+  await expect(list).toBeVisible();
+  await expect(detail).toBeHidden();
+  // The first row, shown before any pick, opens too.
+  await list.getByRole('button', { name: /首期平台评审/ }).click();
+  await expect(detail.getByRole('heading', { name: '首期平台评审' })).toBeVisible();
+  expect(await back(page)).toBe(true);
+  expect(await back(page)).toBe(true);
+  await expect(page.getByRole('main', { name: '记忆' })).toHaveCount(0);
+});
+
+// A phone has no settings: 「+」 with no Harness that can run says once why and where to install one, instead of the
+// desktop's sentence followed at once by the settings entry's own (which replaced it).
+test('a new session with no Harness in the Android shell says so in one toast', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { empty: true, claude: false, harnesses: {} } })).ok()).toBe(true);
+  await signIn(page);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __pfToasts: string[] }).__pfToasts = seen;
+    new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(node => {
+      if (node instanceof HTMLElement && node.textContent) seen.push(node.textContent);
+    }))).observe(document.querySelector('.desktop-toast-host')!, { childList: true });
+  });
+  await page.getByRole('button', { name: '新建会话', exact: true }).click();
+  const toasts = () => page.evaluate(() => (window as unknown as { __pfToasts: string[] }).__pfToasts);
+  await expect.poll(toasts).not.toEqual([]);
+  await page.waitForTimeout(300);
+  expect(await toasts()).toEqual(['没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。']);
+  await expect(page.getByRole('dialog', { name: '设置', exact: true })).toHaveCount(0);
+});
+
+test('back closes the overlays top first: dialog, menu, drawer, panel, then history', async ({ page }) => {
+  await signIn(page);
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  // A row's 「⋯」 menu inside the drawer, then the confirmation it opens.
+  await navButton(page).click();
+  const more = rail(page).locator('summary[aria-label="Pi 历史 会话菜单"]');
+  const menu = rail(page).getByRole('menu', { name: 'Pi 历史 会话菜单' });
+  await more.click();
+  await expect(menu).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect(menu).toBeHidden();
+  await expect(rail(page)).toBeVisible();
+  await more.click();
+  await menu.getByRole('menuitem', { name: '删除', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除会话' });
+  await expect(confirm).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect(confirm).toHaveCount(0);
+  await expect(rail(page)).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect(rail(page)).toBeHidden();
+
+  // The side panel lies over the conversation: back closes it, then the conversation shows the session list.
+  await tool(page, '工单').click();
+  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  await expect(jobs).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect(jobs).toBeHidden();
+  expect(await back(page)).toBe(true);
+  await expect(rail(page)).toBeVisible();
+  // A drawer the back button opened: the next press leaves it to the page's history, then to the app.
+  await page.mouse.click(page.viewportSize()!.width - 10, 400);
+  await expect(rail(page)).toBeHidden();
+  await page.evaluate(() => history.pushState({ step: 1 }, '', location.href));
+  expect(await back(page)).toBe(true);
+  await expect(rail(page)).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect.poll(() => page.evaluate(() => history.state?.step)).toBeUndefined();
+  await expect(rail(page)).toBeVisible();
+  expect(await back(page)).toBe(false);
+});
+
+test('the soft keyboard keeps the composer in view, whether the page shrinks or is covered', async ({ page }, info) => {
+  await signIn(page);
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  const viewport = page.viewportSize()!;
+  // The app pads the WebView by the IME inset (adjustResize): the page gets shorter.
+  await composer(page).focus();
+  await page.setViewportSize({ width: viewport.width, height: 420 });
+  await expect(composer(page)).toBeInViewport();
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
+  await shot(page, info, '11-keyboard');
+  await page.setViewportSize(viewport);
+  // A WebView that lets the keyboard cover the page: the visual viewport shrinks, the page lifts its content above it.
+  await page.evaluate(() => {
+    const visual = window.visualViewport!;
+    Object.defineProperty(visual, 'height', { configurable: true, get: () => window.innerHeight - 340 });
+    visual.dispatchEvent(new Event('resize'));
+  });
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--pf-keyboard-inset'))).toBe('340px');
+  const box = await page.locator('.session-composer').boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height - 340 + 1);
+});

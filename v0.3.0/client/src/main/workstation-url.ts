@@ -1,4 +1,5 @@
-import { LOCAL_ORIGIN } from '../launcher/bridge.ts';
+import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
+import { tailscaleLoginHost } from '../shared/client-app-bridge.ts';
 import { parseOrigin } from '../shared/workstation-install.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 
@@ -14,11 +15,37 @@ export function workstationOrigin(address: unknown): string {
   return parsed.origin;
 }
 
-/** Whether a host window may show `address`: its own origin's /app/ pages only, over HTTP or HTTPS. */
+/** Whether a host's page may show `address`: its own origin's /app/ pages only, over HTTP or HTTPS. */
 export function allowsAppNavigation(origin: string, address: string): boolean {
   const url = URL.parse(address);
   if (!url || url.origin !== origin || url.username || url.password) return false;
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
   // Keep encoded separators from changing the path boundary when a server decodes the URL.
   return url.pathname.startsWith('/app/') && !/%(?:2f|5c)/i.test(url.pathname);
+}
+
+/**
+ * Whether `address` is a page of Tailscale's login site a host page may open in the browser: `https:` on exactly
+ * tailscaleLoginHost at its default port, no credentials. A subdomain, a look-alike host or another scheme is not one.
+ */
+export function isTailscaleLoginPage(address: string): boolean {
+  const url = URL.parse(address);
+  return Boolean(url && url.protocol === 'https:' && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password);
+}
+
+/**
+ * The permissions a host page may have: writing and reading the clipboard (copyText's navigator.clipboard.writeText,
+ * Shell's 粘贴 through navigator.clipboard.readText). Everything else stays refused.
+ */
+export const HOST_PAGE_PERMISSIONS: readonly string[] = ['clipboard-sanitized-write', 'clipboard-read'];
+
+/**
+ * Whether a host page's session grants `permission` to the frame at `requesting` (its URL or origin): a permission
+ * of HOST_PAGE_PERMISSIONS, to the host's own origin only. A frame of another origin, or one embedded by another
+ * origin (`embedding`, as a check reports it), gets nothing.
+ */
+export function allowsPermission(origin: string, permission: string, requesting: string | undefined, embedding?: string): boolean {
+  if (!HOST_PAGE_PERMISSIONS.includes(permission)) return false;
+  if (embedding && URL.parse(embedding)?.origin !== origin) return false;
+  return URL.parse(requesting ?? '')?.origin === origin;
 }

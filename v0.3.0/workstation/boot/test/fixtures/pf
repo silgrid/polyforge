@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake bin/pf (bootloader.test.mjs): prints its argv and whether PF_STATION_PASSWORD reached it.
+printf 'fake-pf %s password=%s\n' "$*" "${PF_STATION_PASSWORD-unset}"

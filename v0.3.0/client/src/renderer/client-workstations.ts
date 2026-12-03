@@ -1,6 +1,6 @@
 // The Mac app's hosts as this page sees them (window.polyforgeClient.workstations): detection and one React hook.
 // An older app, a browser and a test page without the bridge get undefined and keep the page's own host only.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type {
   ClientAppBridge, ClientWorkstation, ClientWorkstations, RemoteInstall, SshFailure, WorkstationFailure, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
@@ -25,7 +25,8 @@ export function workstationsBridge(): ClientWorkstations | undefined {
 
 /**
  * Installing a remote host over SSH, when the Mac app offers all of it; undefined in an older app and a browser, where
- * 「新建 Docker 主机」 keeps the copied install command only.
+ * 「新建 Docker 主机」 keeps the copied install command only. The older app (0.3.0 dev builds before the SSH wizard) is a
+ * transition: 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）.
  */
 export function remoteInstallBridge(): RemoteInstall | undefined {
   const bridge = clientApp()?.remoteInstall;
@@ -68,16 +69,50 @@ export type ClientHosts = {
   open(row: ClientWorkstation): Promise<WorkstationResult | undefined>;
   /** Signs this window's host in again with its saved key; on success the main process reloads the page. */
   signInAgain(): Promise<WorkstationResult | undefined>;
+  /**
+   * Removes the shown remote host after the window has switched to 本机 (ClientWorkstations.removeCurrent), as the
+   * page's one switch: the menu says 本机 is opening meanwhile. Undefined in an app without it (dev.25 and older) or
+   * without 本机; the function answers undefined while another switch or sign-in runs.
+   */
+  removeCurrent?: () => Promise<WorkstationResult | undefined>;
 };
+
+/**
+ * The page's one switch or sign-in at a time, shared by every useClientWorkstations on the page (the top bar's menu,
+ * 设置 → 主机): while one runs, the others do not start.
+ */
+type Pending = { opening?: ClientWorkstation; signingIn: boolean };
+let pending: Pending = { signingIn: false };
+const pendingListeners = new Set<() => void>();
+const busy = () => Boolean(pending.opening || pending.signingIn);
+
+function setPending(next: Pending) {
+  pending = next;
+  for (const listener of [...pendingListeners]) listener();
+}
+
+function subscribePending(listener: () => void) {
+  pendingListeners.add(listener);
+  return () => { pendingListeners.delete(listener); };
+}
+
+/**
+ * An installer this page can install with: from dev.26 on the app names its sha256 (the install command checks it and
+ * the installer takes no --version). A Mac app before dev.26 names none: its installer pulled from ghcr.io, which this
+ * page's commands no longer support, so 「新建 Docker 主机」 is hidden there (the 「更新 Mac 应用」 path).
+ */
+export function usableInstaller(source: unknown): InstallerSource {
+  const value = source as Partial<NonNullable<InstallerSource>> | null;
+  return value && typeof value.url === 'string' && typeof value.version === 'string' && typeof value.sha256 === 'string' &&
+    /^[0-9a-f]{64}$/.test(value.sha256) ? value as NonNullable<InstallerSource> : null;
+}
 
 /** The host list, kept current through onChange; undefined without the bridge. */
 export function useClientWorkstations(): ClientHosts | undefined {
   const [bridge] = useState(workstationsBridge);
   const [rows, setRows] = useState<readonly ClientWorkstation[]>();
   const [installer, setInstaller] = useState<InstallerSource>();
-  const [opening, setOpening] = useState<ClientWorkstation>();
-  const [signingIn, setSigningIn] = useState(false);
-  const busy = useRef(false);
+  const { opening, signingIn } = useSyncExternalStore(subscribePending, () => pending);
 
   useEffect(() => {
     if (!bridge) return;
@@ -89,7 +124,7 @@ export function useClientWorkstations(): ClientHosts | undefined {
     });
     // A change pushed while the first list was on its way is newer than that list.
     bridge.list().then(next => { if (active && !changed) setRows(next); }, error => console.error('Cannot list the hosts:', error));
-    bridge.installerSource().then(source => { if (active) setInstaller(source); }, () => { if (active) setInstaller(null); });
+    bridge.installerSource().then(source => { if (active) setInstaller(usableInstaller(source)); }, () => { if (active) setInstaller(null); });
     return () => { active = false; stop(); };
   }, [bridge]);
 
@@ -98,29 +133,31 @@ export function useClientWorkstations(): ClientHosts | undefined {
   }, [bridge]);
 
   const open = useCallback(async (row: ClientWorkstation) => {
-    if (!bridge || busy.current) return undefined;
-    busy.current = true;
-    setOpening(row);
+    if (!bridge || busy()) return undefined;
+    setPending({ opening: row, signingIn: false });
     try { return await settle(() => bridge.open(row.id)); }
-    finally {
-      busy.current = false;
-      setOpening(undefined);
-    }
+    finally { setPending({ signingIn: false }); }
   }, [bridge]);
 
   const signInAgain = useCallback(async () => {
-    if (!bridge || busy.current) return undefined;
-    busy.current = true;
-    setSigningIn(true);
+    if (!bridge || busy()) return undefined;
+    setPending({ signingIn: true });
     const result = await settle(() => bridge.signInAgain());
     // A success reloads the page: the controls stay disabled until then.
-    if (!result.ok) {
-      busy.current = false;
-      setSigningIn(false);
-    }
+    if (!result.ok) setPending({ signingIn: false });
     return result;
   }, [bridge]);
 
+  const current = rows?.find(row => row.current);
+  const local = rows?.find(row => row.local);
+  const removeCurrent = useCallback(async () => {
+    if (!bridge?.removeCurrent || !current || current.local || !local || busy()) return undefined;
+    setPending({ opening: local, signingIn: false });
+    try { return await settle(() => bridge.removeCurrent!(current.id)); }
+    finally { setPending({ signingIn: false }); }
+  }, [bridge, current, local]);
+
   if (!bridge) return undefined;
-  return { bridge, rows, current: rows?.find(row => row.current), installer, opening, signingIn, refresh, open, signInAgain };
+  const removable = typeof bridge.removeCurrent === 'function' && current && !current.local && local;
+  return { bridge, rows, current, installer, opening, signingIn, refresh, open, signInAgain, ...(removable && { removeCurrent }) };
 }

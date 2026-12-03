@@ -11,6 +11,7 @@ import type { Page } from '@playwright/test';
 import { build } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
+import { expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
 const today = new Date().toISOString();
@@ -26,7 +27,7 @@ const rows = [
 ];
 // The App's sessions run in /fixture/work; the harness scopes to /workspace/polyforge. Both map the same Pairs.
 const workspaceIndex = (session = '/fixture/work') => ({
-  root: '/workspace',
+  root: '/workspace', hostRoot: null,
   workspaces: [
     { path: session, name: 'polyforge', bindings: [{ profile: 'public', projects: ['Polyforge', 'Sandbox'] }] },
     { path: '/workspace/web', name: 'web', bindings: [{ profile: 'lab', projects: ['web'] }] },
@@ -73,9 +74,8 @@ const selected = (page: Page) => page.locator('.conversation-pane[data-selected=
 const composer = (page: Page, sessionId: string) => page.locator(`.conversation-pane[data-session="${sessionId}"]`)
   .getByRole('textbox', { name: '消息', exact: true });
 const insert = (page: Page) => memoryDetail(page).getByRole('button', { name: /^(引用到当前会话|取消引用)$/ });
-const back = (page: Page) => page.getByRole('button', { name: '返回会话', exact: true }).click();
-const pairPicker = (page: Page) => page.getByRole('group', { name: '数据范围' }).getByRole('combobox', { name: 'AIHub · 项目' });
-const workspacePicker = (page: Page) => page.getByRole('group', { name: '数据范围' }).getByRole('combobox', { name: '工作空间' });
+/** Leaves the page through the sidebar's row of session `name` (no 「返回会话」, owner 2026-12-02). */
+const back = (page: Page, name: string) => openSession(page, name);
 const query = (values: Record<string, string>) => `?${new URLSearchParams(values)}`;
 
 async function signIn(page: Page) {
@@ -161,8 +161,9 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeFocused();
   await expect(page.getByRole('region', { name: '会话分屏区域' })).toHaveCount(0);
   // The session's workspace and its first Cell·项目 are the default scope.
-  await expect(workspacePicker(page)).toHaveValue('/fixture/work');
-  await expect(pairPicker(page).locator('option')).toHaveText(['public.Polyforge', 'public.Sandbox']);
+  await expectScopeWorkspace(page, 'polyforge');
+  await expect(scopeButton(page)).toHaveText('Polyforge');
+  expect(await scopeChoices(page)).toEqual({ polyforge: ['public.Polyforge', 'public.Sandbox'], web: ['lab.web'] });
   // Two rows leave the list's end in view: the next page is read by itself, and the end says the list is complete.
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toBeVisible();
   await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
@@ -186,7 +187,8 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(memoryDetail(page).getByText(rows[1].text)).toBeVisible();
   await search.fill('不匹配的内容');
   await expect(memoryList(page).getByText('没有匹配的记忆', { exact: true })).toBeVisible();
-  await back(page);
+  await expect(page.getByRole('button', { name: '返回会话' })).toHaveCount(0);
+  await back(page, 'Claude 历史');
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
   await expect(page.locator('.conversation-pane')).toHaveCount(2);
   await expect(composer(page, 'seed-pi')).toHaveValue('左侧草稿');
@@ -211,7 +213,7 @@ test('a cut reference says so, and referencing another memory replaces it within
   const draft = '原有草稿'.repeat(24_980);
   await composer(page, 'seed-pi').fill(draft);
   await memoryNav(page).click();
-  await pairPicker(page).selectOption({ label: 'public.Sandbox' });
+  await pickScope(page, 'public.Sandbox');
   await expect(memoryDetail(page).getByRole('heading', { name: '干净环境验收清单' })).toBeVisible();
   await insert(page).click();
   await expect(insert(page)).toHaveText('取消引用');
@@ -221,7 +223,7 @@ test('a cut reference says so, and referencing another memory replaces it within
   await insert(page).click();
   await expect(insert(page)).toHaveText('取消引用');
   await expect(memoryDetail(page).getByRole('status')).toHaveText('已引用到「Pi 历史」。');
-  await back(page);
+  await back(page, 'Pi 历史');
   await expect(composer(page, 'seed-pi')).toHaveValue(draft);
   await expect(selected(page).getByRole('list', { name: '已附上的记忆' }).getByRole('listitem')).toHaveText(['已附上记忆 · 自定义类型']);
   const prompt = page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith('/api/agent/seed-pi') && item.postDataJSON()?.type === 'prompt');
@@ -235,11 +237,13 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await expect(page.getByRole('main', { name: '记忆', exact: true }).getByText('请先登录主机。')).toBeVisible();
   await expect(page.getByRole('button', { name: '登录主机', exact: true })).toBeVisible();
   expect(memoryRequests).toEqual([]);
-  await back(page);
-  await signIn(page);
+  // Signed out, the page's own 「登录主机」 signs in and the page stays.
+  await page.getByRole('button', { name: '登录主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
   await memoryNav(page).click();
   await expect(memoryDetail(page).getByRole('heading', { name: rows[0].title })).toBeVisible();
-  await back(page);
+  await back(page, 'Pi 历史');
   await page.getByTitle('团队消息', { exact: true }).click();
   const team = page.getByRole('complementary', { name: '团队消息', exact: true });
   await expect(team).toBeVisible();
@@ -248,7 +252,7 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await expect(team).toBeVisible();
   await expect(memoryList(page).getByText('暂无记忆', { exact: true })).toBeVisible();
   await expect(insert(page)).toHaveCount(0);
-  await back(page);
+  await back(page, 'Pi 历史');
   await expect(team).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileNav = page.getByRole('button', { name: '会话导航', exact: true });
@@ -256,7 +260,9 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await memoryNav(page).click();
   await expect(team).toBeHidden();
   await expect(memoryList(page).getByText('暂无记忆', { exact: true })).toBeVisible();
-  await back(page);
+  // On a phone the sidebar is the drawer the menu button opens.
+  await mobileNav.click();
+  await back(page, 'Pi 历史');
   await expect(team).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 980 });
   await page.getByRole('button', { name: '关闭团队消息栏' }).click();
@@ -266,7 +272,7 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await expect(unavailable.locator('p')).toHaveText('无法读取此项目的记忆。');
   await expect(unavailable.locator('pre')).toHaveText('pf 读取超时');
   await page.screenshot({ path: testInfo.outputPath('client-memory-unavailable-1440x980.png') });
-  await back(page);
+  await back(page, 'Pi 历史');
   noWorkspaces = true;
   const reads = memoryRequests.length;
   await memoryNav(page).click();
@@ -282,6 +288,17 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await expect(workPage.getByText('暂无工作空间', { exact: true })).toBeVisible();
   await expect(workPage.getByRole('button', { name: '添加工作空间', exact: true })).toBeVisible();
   expect(memoryRequests).toHaveLength(reads);
+});
+
+test('a memory read the network or the host breaks says so in Chinese, never the browser\'s English', async ({ page }) => {
+  await signIn(page);
+  await page.route(url => url.pathname === '/api/memory', route => route.abort('internetdisconnected'));
+  await memoryNav(page).click();
+  await expect(memoryList(page).getByRole('alert')).toContainText('无法连接主机，请稍后重试。');
+  await page.unroute(url => url.pathname === '/api/memory');
+  await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"items":' }));
+  await memoryList(page).getByRole('button', { name: '重试', exact: true }).click();
+  await expect(memoryList(page).getByRole('alert')).toContainText('主机返回了无效的记忆列表。');
 });
 
 // The harness owns the reference state App.tsx keeps per session, so the toggle contract is tested without the shell.
@@ -344,7 +361,7 @@ test.describe('memory references and scope', () => {
 
   test('a reference cut to the message limit says so; a full draft keeps the earlier reference', async ({ page }) => {
     await page.goto(`${harness}&draft=99920`);
-    await pairPicker(page).selectOption({ label: 'public.Sandbox' });
+    await pickScope(page, 'public.Sandbox');
     await expect(memoryDetail(page).getByRole('heading', { name: '干净环境验收清单' })).toBeVisible();
     await insert(page).click();
     await expect(memoryDetail(page).getByRole('status')).toHaveText('已引用到「评审会话」，正文已截断。');
@@ -368,8 +385,8 @@ test.describe('memory references and scope', () => {
     await expect(memoryDetail(page).getByRole('status'))
       .toHaveText('此记忆属于工作空间「polyforge」，只能引用到该工作空间的会话。');
     // The memories of the session's own workspace can be referenced.
-    await workspacePicker(page).selectOption({ label: 'web' });
-    await expect(pairPicker(page).locator('option')).toHaveText(['lab.web']);
+    await pickScope(page, 'lab.web', { workspace: 'web' });
+    await expect(scopeButton(page)).toHaveText('web');
     await expect(memoryDetail(page).getByRole('heading', { name: '网页端约定' })).toBeVisible();
     await insert(page).click();
     expect(await references(page)).toEqual([{ id: 'web-note', title: '网页端约定', text: '网页端只读。' }]);
@@ -385,17 +402,17 @@ test.describe('memory references and scope', () => {
   test('the scope defaults to the session workspace, then the saved data workspace, then the first', async ({ page }) => {
     saved = { dataWorkspace: '/workspace/web' };
     await page.goto(harness);
-    await expect(workspacePicker(page)).toHaveValue('/workspace/polyforge');
+    await expectScopeWorkspace(page, 'polyforge');
     await expect(memoryList(page).getByRole('button', { name: /首期平台评审/ })).toBeVisible();
     await page.goto(`${harness}&scope=none`);
-    await expect(workspacePicker(page)).toHaveValue('/workspace/web');
+    await expectScopeWorkspace(page, 'web');
     await expect(memoryList(page).getByRole('button', { name: /网页端约定/ })).toBeVisible();
     saved = { dataWorkspace: '/workspace/removed' };
     await page.goto(`${harness}&scope=none`);
-    await expect(workspacePicker(page)).toHaveValue('/workspace/polyforge');
+    await expectScopeWorkspace(page, 'polyforge');
     saved = {};
     await page.goto(`${harness}&scope=/workspace/web`);
-    await expect(workspacePicker(page)).toHaveValue('/workspace/web');
+    await expectScopeWorkspace(page, 'web');
     // No memory request ever left without a single Pair.
     expect(requests.every(path => /[?&]profile=[^&]+/.test(path) && /[?&]project=[^&]+/.test(path))).toBe(true);
     expect(requests.filter(path => path.includes('profile=public') && path.includes('workspace=%2Fworkspace%2Fweb'))).toEqual([]);
@@ -412,9 +429,9 @@ test.describe('memory references and scope', () => {
     await page.goto(`${harness}&hub=1`);
     await expect(memoryDetail(page).getByText(rows[0].text)).toBeVisible();
     await expect(insert(page)).toHaveCount(0);
-    await expect(workspacePicker(page)).toHaveCount(0);
-    await expect(pairPicker(page).locator('option')).toHaveText(['public.Polyforge', 'public.Sandbox', 'lab.web']);
-    await pairPicker(page).selectOption({ label: 'public.Sandbox' });
+    // No workspace to pick: one list without groups.
+    expect(await scopeChoices(page)).toEqual({ '': ['public.Polyforge', 'public.Sandbox', 'lab.web'] });
+    await pickScope(page, 'public.Sandbox');
     await memoryList(page).getByRole('button', { name: /自定义类型/ }).click();
     await expect(memoryDetail(page).getByTitle('notes.custom', { exact: true })).toHaveText('notes.custom');
     expect(requests).toContain(`/api/memory${query({ profile: 'public', project: 'Sandbox' })}`);
@@ -423,13 +440,76 @@ test.describe('memory references and scope', () => {
 
   test('a workspace without Cell·项目 offers the Polyforge settings and reads no memory', async ({ page }) => {
     await page.unroute('**/api/workspaces');
-    await page.route('**/api/workspaces', route => route.fulfill({ json: { root: '/workspace', unregistered: [], cells: [],
+    await page.route('**/api/workspaces', route => route.fulfill({ json: { root: '/workspace', hostRoot: null, unregistered: [], cells: [],
       workspaces: [{ path: '/workspace/polyforge', name: 'polyforge', bindings: [] }] } }));
     await page.goto(harness);
     await expect(page.getByText('工作空间「polyforge」未配置 AIHub · 项目')).toBeVisible();
-    await expect(pairPicker(page)).toBeDisabled();
+    await expect(scopeButton(page)).toBeDisabled();
     await page.getByRole('button', { name: '设置 Polyforge', exact: true }).click();
     await expect(page.getByRole('status', { name: '打开的设置' })).toHaveText('settings');
     expect(requests).toEqual([]);
+  });
+
+  test('typing a search reads its first page once, 180 ms after the last key', async ({ page }) => {
+    await page.goto(harness);
+    await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
+    await page.getByRole('searchbox', { name: '搜索记忆标题或正文' }).pressSequentially('稳定标识', { delay: 40 });
+    await expect(memoryList(page).getByRole('button')).toHaveCount(1);
+    await expect(memoryDetail(page).getByText(rows[1].text)).toBeVisible();
+    expect(requests.filter(path => path.startsWith('/api/memory?') && path.includes('q='))).toEqual([
+      `/api/memory${query({ ...harnessPair, q: '稳定标识' })}`,
+    ]);
+  });
+
+  test('a page that names its own cursor as the next ends the list; a row read again keeps its place', async ({ page }) => {
+    const item = ({ text, ...row }: typeof rows[number]) => row;
+    await page.route(url => url.pathname === '/api/memory', route => {
+      const url = new URL(route.request().url());
+      requests.push(`${url.pathname}${url.search}`);
+      const cursor = url.searchParams.get('cursor');
+      return route.fulfill({ json: cursor
+        ? { items: [item(rows[0]), item(rows[2])], nextCursor: cursor }
+        : { items: [item(rows[0]), item(rows[1])], nextCursor: 'again' } });
+    });
+    await page.goto(harness);
+    await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
+    await expect(memoryList(page).locator('.memory-row strong')).toHaveText([rows[0].title, rows[1].title, rows[2].title]);
+    await page.waitForTimeout(300);
+    expect(requests.filter(path => path.startsWith('/api/memory?'))).toEqual([
+      `/api/memory${query(harnessPair)}`, `/api/memory${query({ ...harnessPair, cursor: 'again' })}`,
+    ]);
+  });
+
+  test('the workspace signal reads the first page again in place: the rows stay, the end waits, then reads on', async ({ page }) => {
+    let gate: Promise<void> | undefined;
+    let held = 0;
+    await page.route(url => url.pathname === '/api/memory', async route => {
+      if (gate && !new URL(route.request().url()).searchParams.has('cursor')) {
+        held++;
+        await gate;
+      }
+      return route.fallback();
+    });
+    await page.goto(harness);
+    const memoryRows = memoryList(page).locator('.memory-row');
+    await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
+    await expect(memoryRows).toHaveCount(3);
+    const firstReads = () => requests.filter(path => path === `/api/memory${query(harnessPair)}`).length;
+    const pageTwo = () => requests.filter(path => path.includes('cursor=')).length;
+    expect([firstReads(), pageTwo()]).toEqual([1, 1]);
+    let open!: () => void;
+    gate = new Promise(resolve => { open = resolve; });
+    await page.getByRole('button', { name: '重读工作空间' }).dispatchEvent('click');
+    await expect(memoryList(page).getByRole('status')).toHaveText('正在读取记忆…');
+    await expect.poll(() => held).toBe(1);
+    await page.waitForTimeout(300);
+    await expect(memoryRows).toHaveCount(3);
+    await expect(memoryList(page).locator('.list-end')).toHaveCount(0);
+    await expect(memoryDetail(page).getByRole('heading', { name: rows[0].title })).toBeVisible();
+    open();
+    gate = undefined;
+    await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
+    await expect(memoryRows).toHaveCount(3);
+    expect([firstReads(), pageTwo()]).toEqual([2, 2]);
   });
 });

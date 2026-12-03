@@ -96,9 +96,7 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
   try {
     let history;
     if (session.harness === 'pi') {
-      const { history: prefix } = forkPiSession(source, child, entryId);
-      const anchor = listPiForkAnchors(source).find(anchor => anchor.entryId === entryId);
-      if (!anchor) throw anchorMissing();
+      const { history: prefix, anchor } = forkPiSession(source, child, entryId);
       history = store.forkHistory(session.id, prefix, message => {
         const { text, imageCount } = preview(message.content);
         return text === anchor.text && imageCount === anchor.imageCount;

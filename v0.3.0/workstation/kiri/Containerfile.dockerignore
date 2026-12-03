@@ -1,10 +1,6 @@
+# kiri/Containerfile's context is v0.3.0/; the image takes only stage 0's files from it (the seed comes from the
+# bundle build context, channel.json from bundle-channel).
 **
-!workstation/bundle/runtime.mjs
+!workstation/boot/bootloader.mjs
 !workstation/kiri/boot-station.sh
-# The station's Pi extensions as workstation/bundle/package.mjs packs them: TypeScript sources and notes, no tests.
-!workstation/service/pi-extensions/**/*.ts
-!workstation/service/pi-extensions/**/*.md
-**/test/**
-**/*.test.ts
-**/*.spec.ts
-**/*.d.ts
+!workstation/kiri/enter-station.sh

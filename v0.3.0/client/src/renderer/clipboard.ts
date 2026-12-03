@@ -1,10 +1,19 @@
 /**
  * Copies text. navigator.clipboard exists only in a secure context, and a host page served over plain HTTP on another
- * address than loopback is none: there a hidden textarea and document.execCommand('copy') copy it. The textarea goes
- * into the open modal dialog when the focus is in one (the rest of the page is inert then), else into the body.
+ * address than loopback is none; where it exists it can still refuse: the Mac app's host sessions up to 0.3.0-dev.22
+ * refuse every permission request and check, clipboard writing included (later ones grant the host page's own origin
+ * the clipboard: main/index.ts workstationSession). In both cases a hidden textarea and document.execCommand('copy'),
+ * which needs no permission, copy it. The textarea goes into the open modal dialog when the focus is in one (the rest
+ * of the page is inert then), else into the body.
  */
 export async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  if (navigator.clipboard) {
+    try {
+      return await navigator.clipboard.writeText(text);
+    } catch {
+      // Refused (no permission): copy through the textarea below.
+    }
+  }
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const area = document.createElement('textarea');
   area.value = text;

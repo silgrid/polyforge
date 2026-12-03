@@ -9,7 +9,8 @@ type Naming = { getPath(name: 'userData'): string; setName(name: string): void; 
 
 /**
  * Names the app APP_NAME and keeps userData where Electron put it from package.json's name ("polyforge-client"): it
- * holds the local workstation password, the theme cache and the Kiri deployment records. Returns that directory.
+ * holds the local workstation password, the theme cache and the installed Kiri runtime with its limits. Returns that
+ * directory.
  */
 export function nameApp(app: Naming): string {
   const userData = app.getPath('userData');
@@ -19,13 +20,20 @@ export function nameApp(app: Naming): string {
 }
 
 export type MenuActions = {
-  /** 「检查更新…」: the client updater's check, or its install once an update has downloaded. */
-  checkClientUpdate(): void;
-  /** 「连接设置」: the launcher's host list; the host windows hide and the local host keeps running. */
+  /**
+   * 「检查更新…」: the new-version check against the channel's signed mac manifest (app-update.ts). Absent in a package
+   * without a release (no bundled host image, so no base.json version): the menu has no such item then.
+   */
+  checkClientUpdate?(): void;
+  /** 「连接设置」: the launcher's host list, in the same window; the host pages stay and the local host keeps running. */
   connectionSettings(): void;
   reloadWorkstation(): void;
-  /** 「检查本机更新…」: enabled only while the local host's window is the one shown (index.ts refreshUpdateMenu). */
-  updateLocalWorkstation(): void;
+  /**
+   * 「检查主机更新…」, for the host shown: the local host's update (the app runs it), or a remote host's page's own
+   * (its version popover). Enabled by index.ts refreshUpdateMenu: the local host's page shown, or a remote host's page
+   * that said it can (onHostUpdateRequest).
+   */
+  updateWorkstation(): void;
   cancelLocalUpdate(): void;
 };
 
@@ -33,8 +41,8 @@ export function applicationMenu(platform: string, actions: MenuActions): MenuIte
   return [
     ...(platform === 'darwin' ? [{ label: APP_NAME, submenu: [
       { role: 'about', label: `关于 ${APP_NAME}` },
-      // refreshUpdateMenu in index.ts relabels it while a check runs and once an update is ready.
-      { id: 'update-mac-client', label: '检查更新…', click: actions.checkClientUpdate },
+      // refreshUpdateMenu in index.ts relabels it while a check runs.
+      ...(actions.checkClientUpdate ? [{ id: 'update-mac-client', label: '检查更新…', click: actions.checkClientUpdate }] : []),
       { type: 'separator' },
       { role: 'hide', label: `隐藏 ${APP_NAME}` },
       { role: 'hideOthers', label: '隐藏其他' },
@@ -54,8 +62,8 @@ export function applicationMenu(platform: string, actions: MenuActions): MenuIte
     { label: '主机', submenu: [
       { id: 'connection-settings', label: '连接设置', accelerator: 'CmdOrCtrl+,', click: actions.connectionSettings },
       { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
-      { id: 'update-local-workstation', label: '检查本机更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U',
-        click: actions.updateLocalWorkstation },
+      { id: 'update-workstation', label: '检查主机更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U',
+        click: actions.updateWorkstation },
       { id: 'cancel-local-update', label: '取消本机更新', enabled: false, click: actions.cancelLocalUpdate },
       { type: 'separator' },
       { role: 'close', label: '关闭窗口' },

@@ -1,7 +1,7 @@
 // carries: v0.3.0/client/src/renderer/FileExplorer.tsx, v0.3.0/client/src/renderer/file-explorer.css, v0.3.0/client/src/renderer/SidePanelTabs.tsx, v0.3.0/client/src/renderer/side-panel-tabs.css, v0.3.0/client/src/renderer/App.tsx, v0.3.0/client/src/renderer/client-state.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { file, listing, preview, routeFiles } from './file-explorer-fixture.ts';
+import { directory, file, listing, preview, routeFiles } from './file-explorer-fixture.ts';
 
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const pane = (page: Page, id: string) => page.locator(`.conversation-pane[data-session="${id}"]`);
@@ -53,7 +53,7 @@ test('the selected split owns the tree, its file tabs and draft insertion', asyn
   await composer(page, 'seed-claude').fill('右侧草稿');
   // The tree starts with the directory's contents: its name is the pinned tab, its path the tab's tooltip.
   await expect(tab(page, 'work')).toHaveAttribute('title', '/fixture/work');
-  await expect(explorer(page).locator('.file-explorer-root, .file-explorer-directory')).toHaveCount(0);
+  await expect(explorer(page).locator('.file-explorer-row').first()).toHaveText('docs');
   await openFile(page, 'design brief #1.md');
   await expect(tab(page, 'design brief #1.md')).toHaveAttribute('aria-selected', 'true');
   await expect(tab(page, 'design brief #1.md')).toBeFocused();
@@ -145,7 +145,8 @@ test('renders endpoint errors, a binary file, literal source and truncation', as
   await openSession(page, 'Pi 历史');
   await filesTool(page).click();
   await entry(page, 'pi-web').click();
-  await expect(explorer(page).getByRole('alert')).toHaveText('主机拒绝读取 pi-web。');
+  // The host's own words are English: the tree says it in the page's language, as the file view does.
+  await expect(explorer(page).getByRole('alert')).toHaveText('无权读取此目录。');
   await entry(page, 'pi-web').click();
   await openFile(page, 'workstation.md');
   await expect(fileView(page).getByRole('status').first()).toHaveText('二进制文件（3.4 KB），不预览。');
@@ -285,4 +286,39 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
   await explorer(page).locator('.file-explorer-row[title="many/upgrade.md"]').click();
   await expect(tab(page, 'upgrade.md · docs')).toHaveAttribute('title', 'docs/upgrade.md');
   await expect(tab(page, 'upgrade.md · many')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a folder the host cannot read says why in the page\'s language: missing, refused or a host failure', async ({ page }) => {
+  await routeFiles(page, async ({ endpoint, path }) => endpoint !== 'files' ? undefined
+    : path === 'docs' ? { status: 404, json: { error: 'Session file or directory not found.' } }
+      : path === 'pi-web' ? { status: 500, json: { error: 'Could not read session files.' } } : undefined);
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await entry(page, 'docs').click();
+  await expect(explorer(page).getByRole('alert')).toHaveText('目录不存在。');
+  await entry(page, 'docs').click();
+  await entry(page, 'pi-web').click();
+  await expect(explorer(page).getByRole('alert')).toHaveText('主机暂时无法读取目录（HTTP 500），请稍后重试。');
+});
+
+test('「刷新文件」 reads the tree and the open file again, so a file the agent wrote shows without another session', async ({ page }) => {
+  let written = false;
+  const requests = await routeFiles(page, async ({ id, endpoint, path }) => {
+    if (!written || id !== 'seed-pi') return;
+    if (endpoint === 'files' && path === '') return listing('', [directory('docs'), directory('pi-web'), file('README.md'), file('NOTES.md')]);
+    if (endpoint === 'file-preview' && path === 'docs/upgrade.md') return preview(path, '# 升级说明\n\n已补充回退步骤。');
+  });
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await openFile(page, 'upgrade.md');
+  await expect(fileView(page)).toContainText('首启记录');
+  const refresh = explorer(page).getByRole('button', { name: '刷新文件', exact: true });
+  written = true;
+  await refresh.click();
+  await expect(fileView(page)).toContainText('已补充回退步骤。');
+  await expect(refresh).toBeFocused();
+  await tab(page, 'work').click();
+  await expect(entry(page, 'NOTES.md')).toBeVisible();
+  await expect(entry(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
+  expect(requests.filter(request => request.endpoint === 'files' && request.path === '')).toHaveLength(2);
 });

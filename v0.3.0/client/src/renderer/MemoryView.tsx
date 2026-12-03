@@ -1,22 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { ListEnd } from './PagedList.tsx';
-import type { ListEndState } from './PagedList.tsx';
+import { record } from '../shared/wire.ts';
+import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
+import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
+import { fetchWithLogin } from './host-login.ts';
+import './list-filters.css';
 import './memory-view.css';
 
 type MemoryItem = { id: string; title: string; project: string; type: string; updatedAt: string };
 type Memory = MemoryItem & { text: string };
-type Listing = { items: MemoryItem[]; nextCursor?: string; unavailable?: string };
+type Listing = { rows: MemoryItem[]; next?: string; unavailable?: string };
 /** The selected Pair as request parameters: profile and project, and the workspace outside the global view. */
 type Pair = Readonly<Record<string, string>>;
 type Filters = { pair: Pair; q: string };
 type Icon = ComponentType<{ name: 'arrow' | 'back' | 'folder' | 'link' | 'search' }>;
-export type MemoryReference = Pick<Memory, 'id' | 'title' | 'text'>;
+/** What a reference carries into the session's draft (SessionView's toggleReference). */
+type ReferencedMemory = Pick<Memory, 'id' | 'title' | 'text'>;
 type Actions = {
   icon: Icon;
   /** Title of the editable session a reference attaches to; undefined while none is open. */
@@ -34,7 +38,7 @@ type Actions = {
    * Attaches or detaches one memory reference. Omit where no session can hold references (AIHub).
    * A reference that does not fit the message at all is not attached: it stays out of referencedIds.
    */
-  onToggleReference?: (memory: MemoryReference) => void;
+  onToggleReference?: (memory: ReferencedMemory) => void;
 };
 type ConnectionAction = { label: string; run: () => void };
 
@@ -50,10 +54,13 @@ function memoryTypeLabel(type: string) {
   const kind = type.split('.')[0];
   return Object.hasOwn(memoryKindLabels, kind) ? memoryKindLabels[kind] : type;
 }
-
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
+/**
+ * The 记忆类型 filter's choices (owner 2026-12-02): the named types, then the kinds but 文档 (a doc type without a name of
+ * its own still lists under 全部类型). A memory lists under the label it shows (memoryTypeLabel): 经验 is
+ * experience.* but experience.wrap, which shows as 工单总结.
+ */
+const memoryTypeChoices = [...Object.values(memoryTypeLabels), ...Object.entries(memoryKindLabels).flatMap(([kind, label]) =>
+  kind === 'doc' ? [] : [label])];
 
 function isMemoryItem(value: unknown): value is MemoryItem {
   const row = record(value);
@@ -62,18 +69,41 @@ function isMemoryItem(value: unknown): value is MemoryItem {
 }
 
 async function getMemory(path: string, signal: AbortSignal) {
-  const response = await fetch(path, {
-    method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-  });
+  let response: Response;
+  try {
+    response = await fetchWithLogin(path, { method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new Error('无法连接主机，请稍后重试。', { cause: error });
+  }
   if (response.status === 401) throw new Error('无法读取记忆，请检查主机登录。');
   if (response.status === 403) throw new Error('所选 AIHub · 项目不属于此工作空间，无法读取记忆。');
   if (!response.ok) throw new Error(`记忆请求失败（HTTP ${response.status}）。`);
   return record(await response.json().catch(() => undefined));
 }
 
-async function readListing({ pair, q }: Filters, cursor: string | undefined, signal: AbortSignal): Promise<Listing> {
+function listPath({ pair, q }: Filters) {
   const query = new URLSearchParams(pair);
   if (q) query.set('q', q);
+  return `/api/memory?${query}`;
+}
+
+/** Resolves after `ms`, or rejects once `signal` aborts. */
+function delay(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      window.clearTimeout(timer);
+      reject(signal.reason);
+    }, { once: true });
+  });
+}
+
+/** One page of the list at `path` (listPath). */
+async function readListing(path: string, cursor: string | undefined, signal: AbortSignal): Promise<Listing> {
+  const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+  // A search's first page waits for the typing to pause: each key is a new path, which aborts the wait.
+  if (query.has('q') && !cursor) await delay(180, signal);
   if (cursor) query.set('cursor', cursor);
   // The answer also names the Pair it read and the Pairs in scope; the picker already holds both.
   const { items, nextCursor, unavailable } = await getMemory(`/api/memory?${query}`, signal);
@@ -82,8 +112,11 @@ async function readListing({ pair, q }: Filters, cursor: string | undefined, sig
       || (unavailable !== undefined && typeof unavailable !== 'string')) {
     throw new Error('主机返回了无效的记忆列表。');
   }
-  if (items.some(item => item.project !== pair.project)) throw new Error('主机返回了其他项目的记忆。');
-  return { items, nextCursor, unavailable };
+  if (items.some(item => item.project !== query.get('project'))) throw new Error('主机返回了其他项目的记忆。');
+  // A later page the host could not read is no page: the rows read so far stay, its reason shows at the list's end.
+  if (cursor && unavailable !== undefined) throw new Error(`无法读取更多记忆${unavailable ? `：${unavailable}` : '。'}`);
+  // A page naming its own cursor as the next would read itself forever: the list ends there.
+  return { rows: items, next: nextCursor === cursor ? undefined : nextCursor, unavailable };
 }
 
 const memoryKey = ({ id, project }: MemoryItem) => JSON.stringify([project, id]);
@@ -96,10 +129,6 @@ async function readDetail(item: MemoryItem, pair: Pair, signal: AbortSignal): Pr
     throw new Error('主机返回了无效的记忆详情。');
   }
   return { ...memory, text };
-}
-
-function mergeItems(existing: MemoryItem[], incoming: MemoryItem[]) {
-  return [...new Map([...existing, ...incoming].map(row => [memoryKey(row), row])).values()];
 }
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
@@ -183,50 +212,22 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
   </>;
 }
 
-function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions & Filters & { workspace?: { path: string; name: string } }) {
-  const [listing, setListing] = useState<Listing>();
+function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Actions & Filters & {
+  /** The 记忆类型 shown ('' every type; memoryTypeChoices' labels). */
+  type: string;
+  workspace?: { path: string; name: string };
+}) {
   const [selected, setSelected] = useState<string>();
   const detail = useRef<HTMLElement>(null);
   const focusSelection = useRef(false);
-  const [pending, setPending] = useState<{ cursor?: string } | undefined>({});
-  const [failure, setFailure] = useState<{ message: string; cursor?: string }>();
-  // The scope was read again (a workspace or Cell changed): read the first page again, the current one staying on screen.
-  const [readFor, setReadFor] = useState(pair);
-  if (readFor !== pair) {
-    setReadFor(pair);
-    setPending({});
-    setFailure(undefined);
-  }
-  useEffect(() => {
-    if (!pending) return;
-    const controller = new AbortController();
-    const { cursor } = pending;
-    const timer = window.setTimeout(() => {
-      void readListing({ pair, q }, cursor, controller.signal).then(page => {
-        if (controller.signal.aborted) return;
-        // A later page the host could not read is no page: the rows read so far stay, its reason shows at the list's end.
-        if (cursor && page.unavailable !== undefined) {
-          setFailure({ message: `无法读取更多记忆${page.unavailable ? `：${page.unavailable}` : '。'}`, cursor });
-          setPending(undefined);
-          return;
-        }
-        setListing(previous => ({
-          ...page,
-          items: mergeItems(cursor && previous && page.unavailable === undefined ? previous.items : [], page.items),
-          nextCursor: page.nextCursor === cursor ? undefined : page.nextCursor,
-        }));
-        setPending(undefined);
-      }).catch(error => {
-        if (controller.signal.aborted) return;
-        setFailure({ message: errorText(error), cursor });
-        setPending(undefined);
-      });
-    }, q && !cursor ? 180 : 0);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [pair, q, pending]);
-
-  const available = listing && listing.unavailable === undefined;
-  const rows = available ? listing.items : [];
+  // A new `pair` (the scope read again: a workspace or Cell changed) reads the first page again, the rows staying on screen.
+  const paged = usePagedRead(listPath({ pair, q }), readListing, memoryKey, pair);
+  const first = paged.first;
+  const listing = first?.value;
+  const available = listing !== undefined && listing.unavailable === undefined;
+  // The type, like the work items' type, filters the pages read so far: the list's end stays in view and reads on
+  // (ListEnd) until the list fills or 「已全部加载」. The host's list (pf recall) is read unfiltered.
+  const rows = available ? paged.rows.filter(row => !type || memoryTypeLabel(row.type) === type) : [];
   const active = rows.find(row => memoryKey(row) === selected) ?? rows[0];
   const activeKey = active && memoryKey(active);
   useLayoutEffect(() => {
@@ -239,25 +240,21 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
       focusSelection.current = false;
     }
   }, [active]);
-  // The first page's read (no cursor) is the list's own state; a later page's is the list end's.
-  const firstPending = pending && !pending.cursor;
-  const firstFailure = failure && !failure.cursor ? failure : undefined;
-  const end: ListEndState = failure?.cursor ? 'error' : pending?.cursor ? 'loading' : listing?.nextCursor ? 'more' : 'done';
-  function loadMore() {
-    if (failure?.cursor) {
-      setFailure(undefined);
-      setPending({ cursor: failure.cursor });
-    } else if (!pending && listing?.nextCursor) setPending({ cursor: listing.nextCursor });
-  }
+  // The first page's read is the list's own state; a later page's is the list end's.
+  const firstPending = !first || paged.stale;
 
   function select(row: MemoryItem) {
     const key = memoryKey(row);
-    if (active && memoryKey(active) === key) detail.current?.querySelector('h2')?.focus();
-    else {
+    // A pick (also of the first row, shown before any) opens the detail in place of the list on a phone (memory-view.css).
+    if (active && memoryKey(active) === key) {
+      setSelected(key);
+      detail.current?.querySelector('h2')?.focus();
+    } else {
       focusSelection.current = true;
       setSelected(key);
     }
   }
+  const picked = Boolean(active && selected === memoryKey(active));
 
   return <>
     <section className="memory-list" aria-label="记忆列表">
@@ -272,18 +269,18 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
           </button>
         </li>)}
       </ul>}
-      {firstFailure ? <MemoryNote message={firstFailure.message} error retry={() => {
-        setFailure(undefined);
-        setPending({});
-      }} /> : firstPending ? <MemoryNote message="正在读取记忆…" />
-        : listing?.unavailable !== undefined ? <MemoryNote error
-          message="无法读取此项目的记忆。" detail={listing.unavailable} />
-          : available && !rows.length && !listing.nextCursor ? <MemoryNote message={q ? '没有匹配的记忆' : '暂无记忆'} />
-            : available ? <ListEnd state={end} error={failure?.message} onLoad={loadMore} noun="记忆" count={rows.length} /> : null}
+      {firstPending ? <MemoryNote message="正在读取记忆…" />
+        : first.error !== undefined ? <MemoryNote message={first.error} error retry={paged.retry} />
+          : !available ? <MemoryNote error message="无法读取此项目的记忆。" detail={listing?.unavailable} />
+            : !rows.length && paged.end === 'done' ? <MemoryNote message={q || type ? '没有匹配的记忆' : '暂无记忆'} />
+              : <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun="记忆" count={paged.rows.length} read={first} />}
     </section>
-    <section className="memory-detail" ref={detail} aria-label="记忆详情">
+    <section className="memory-detail" ref={detail} aria-label="记忆详情" data-picked={picked || undefined}>
+      {/* One column (a phone): the detail replaces the list until 返回列表; the Android back button presses it. */}
+      {picked && <button type="button" className="shell-button memory-detail-back" data-back-action
+        onClick={() => setSelected(undefined)}><Icon name="back" />返回列表</button>}
       {active ? <MemoryDetail key={memoryKey(active)} item={active} pair={pair} workspace={workspace} icon={Icon} {...actions} />
-        : <p className="memory-detail-empty">{pending ? '正在加载列表…' : '暂无详情'}</p>}
+        : <p className="memory-detail-empty">{firstPending || paged.end === 'loading' ? '正在加载列表…' : '暂无详情'}</p>}
     </section>
   </>;
 }
@@ -292,8 +289,8 @@ function MemoryResults({ pair, q, workspace, icon: Icon, ...actions }: Actions &
  * The memories of one Pair (Cell·项目). With `scope` the Pair is picked within a workspace — the session's by default —
  * and a memory can be referenced only by a session of that same workspace; without it the view is global (AIHub).
  */
-export function MemoryView({ blocked, onBack, icon: Icon, connectionAction, onAddWorkspace, scope, workspaceRevision, ...actions }: Actions & {
-  blocked?: string; onBack: () => void; connectionAction?: ConnectionAction; scope?: DataScope;
+export function MemoryView({ blocked, icon: Icon, connectionAction, onAddWorkspace, scope, workspaceRevision, ...actions }: Actions & {
+  blocked?: string; connectionAction?: ConnectionAction; scope?: DataScope;
   /** Opens the add-workspace dialog, offered when no workspace is registered yet. */
   onAddWorkspace?: () => void;
   /** The shell's workspace signal; see useScope. */
@@ -301,13 +298,13 @@ export function MemoryView({ blocked, onBack, icon: Icon, connectionAction, onAd
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState('');
+  const [type, setType] = useState('');
   const range = useScope(scope, 'pair', !blocked, workspaceRevision);
   const { status } = range;
   const q = search.trim();
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   return <main className="memory-workspace" aria-labelledby="memory-heading">
     <div className="memory-content">
-      <button type="button" className="shell-button memory-back" onClick={onBack}><Icon name="back" />返回会话</button>
       <h1 id="memory-heading" ref={heading} tabIndex={-1}>记忆</h1>
       {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
         {blocked}
@@ -316,15 +313,15 @@ export function MemoryView({ blocked, onBack, icon: Icon, connectionAction, onAd
         {status.kind !== 'ready' && <ScopePicker scope={range} className="memory-scope" />}
         {status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
           : <div className="memory-columns">
-          <div className="memory-filters">
-            <label className="memory-search"><Icon name="search" />
-              <input type="search" aria-label="搜索记忆标题或正文" placeholder="搜索记忆标题或正文" value={search}
-                onChange={event => setSearch(event.target.value)} />
-            </label>
-            {/* The scope dropdown ends the search row (split-prototype work.js 按项目筛选记忆). */}
+          {/* One row as the work items' (owner 2026-12-02): 项目, 类型 (类型 until filtered), search in the rest. */}
+          <div className="memory-filters list-toolbar" data-filters={2}>
             <ScopePicker scope={range} />
+            <ChoiceSelect className="memory-type-filter" label="记忆类型" value={type} summary={type || '类型'} onChange={setType}
+              groups={[{ key: 'types', choices: [{ value: '', label: '全部类型' }, ...memoryTypeChoices.map(label => ({ value: label, label }))] }]} />
+            <ListSearch className="memory-search" label="搜索记忆标题或正文" value={search} onChange={setSearch} icon={<Icon name="search" />} />
           </div>
-          <MemoryResults key={JSON.stringify([range.key, q])} pair={range.params} q={q} workspace={range.workspace} icon={Icon} {...actions} />
+          <MemoryResults key={JSON.stringify([range.key, q])} pair={range.params} q={q} type={type} workspace={range.workspace} icon={Icon}
+            {...actions} />
         </div>}
       </>}
     </div>

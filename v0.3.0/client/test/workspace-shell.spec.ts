@@ -55,7 +55,7 @@ async function station(page: Page) {
   expect(login).toBe(200);
   const shell = page.getByRole('complementary', { name: 'Shell' });
   return {
-    root, first, second, home, ids, requests, shell,
+    root, first, second, home, ids, requests, shell, dropStreams: server.dropStreams,
     streams: () => streams,
     opened: () => requests.filter(([action, body]) => action === 'shell' && body.type === 'open').map(([, body]) => body),
     /** What the terminals sent as input, and their sizes, in order. */
@@ -138,7 +138,7 @@ test('Shell starts a terminal in HOME when shown; tabs run side by side and keep
     await expect(f.tab(4)).toHaveAttribute('aria-selected', 'true');
     const add = f.shell.getByRole('button', { name: '新建终端', exact: true });
     await expect(add).toBeDisabled();
-    await expect(add).toHaveAttribute('title', '每个窗口最多 4 个终端');
+    await expect(add).toHaveAttribute('title', '每个页面最多 4 个终端');
     await f.shell.locator('summary[aria-label="新建终端的位置"]').click();
     await expect(f.shell.getByRole('menuitem', { name: '在会话目录新建终端' })).toBeDisabled();
     await page.screenshot({ path: info.outputPath('shell-four-tabs.png') });
@@ -160,6 +160,66 @@ test('Shell starts a terminal in HOME when shown; tabs run side by side and keep
     expect(new Set(f.opened().map(body => body.channel)).size).toBe(f.opened().length);
     // Every terminal ran on the page's one event stream.
     expect(f.streams()).toBe(1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a dropped stream: the terminal shows it is reconnecting, comes back with its output, and a reloaded page attaches it again', async ({ page, context }, info) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  const attaches = () => f.requests.filter(([action, body]) => action === 'shell' && body.type === 'attach').map(([, body]) => body);
+  try {
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    await f.command("printf 'BEFORE_%s\\n' DROP");
+    await expect(f.screen).toContainText('BEFORE_DROP');
+    // Output the terminal writes while the page is offline waits on the host.
+    await f.command("printf 'SLEEP_%s\\n' STARTED; sleep 2; printf 'DURING_%s\\n' DROP");
+    await expect(f.screen).toContainText('SLEEP_STARTED');
+    // The network goes: the page's stream is cut and nothing reaches the host until it is back.
+    await context.setOffline(true);
+    expect(f.dropStreams()).toBe(1);
+    await expect(f.status).toHaveText(/^与主机的连接已断开，正在重新连接…/);
+    await expect(f.tab(1).locator('.workspace-shell-dot')).toHaveAttribute('aria-label', '正在重新连接');
+    await page.screenshot({ path: info.outputPath('shell-reconnecting.png') });
+    await page.waitForTimeout(3_000);
+    await context.setOffline(false);
+    await expect(f.status).toHaveText('已连接', { timeout: 20_000 });
+    await expect(f.screen).toContainText('DURING_DROP');
+    expect(attaches().at(-1)).toMatchObject({ type: 'attach', since: expect.any(Number) });
+    expect(attaches().at(-1)!.since).toBeGreaterThan(0);
+    // Nothing came twice, and the terminal takes input again.
+    expect((await f.screen.textContent())!.match(/BEFORE_DROP/g)).toHaveLength(1);
+    await f.command("printf 'AFTER_%s\\n' DROP");
+    await expect(f.screen).toContainText('AFTER_DROP');
+    expect(f.opened()).toHaveLength(1);
+
+    // A reload keeps the terminal: the page attaches it again from the host's buffer instead of starting one.
+    await page.reload();
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    await expect(f.screen).toContainText('AFTER_DROP');
+    expect(attaches().at(-1)).toMatchObject({ since: 0 });
+    expect(f.opened()).toHaveLength(1);
+    await f.command("printf 'RELOADED_%s\\n' PAGE");
+    await expect(f.screen).toContainText('RELOADED_PAGE');
+    // Closing the tab stops it at once, naming it on the host.
+    const host = attaches().at(-1)!.terminal;
+    await f.shell.getByRole('button', { name: '关闭终端 1（结束其中的进程）' }).click();
+    await expect.poll(() => f.requests.filter(([action]) => action === 'close').at(-1)?.[1]).toMatchObject({ terminal: host });
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/workstation/terminals')).json()).running)).toBe(0);
+
+    // A terminal the host no longer runs (a restarted host, or one detached more than 5 minutes) says so after a reload.
+    await page.evaluate(() => sessionStorage.setItem('polyforge.workspace-shell.Fixture',
+      JSON.stringify([{ n: 3, host: '00000000-0000-4000-8000-000000000000' }])));
+    await page.reload();
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('终端已结束：主机已重启，或断开超过 5 分钟。');
+    await expect(f.tab(3).locator('.workspace-shell-dot')).toHaveAttribute('data-status', 'exited');
+    await f.shell.getByRole('button', { name: '重新启动' }).click();
+    await expect(f.status).toHaveText('已连接');
+    expect(f.opened()).toHaveLength(2);
   } finally {
     await f.close();
   }
@@ -383,7 +443,110 @@ test('outside a secure context ⌘C / Ctrl+C copy through the fallback, Ctrl+V s
   }
 });
 
-test('设置 → 常规 → Shell: history, cursor and font apply to the running terminal at once, refit it, and are kept for the next page', async ({ page }, info) => {
+test('the menu\'s 粘贴 reads the clipboard first and names the keys only when the read is refused', async ({ page }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  // As in a Mac app whose host sessions refuse every permission (0.3.0-dev.22 and before): navigator.clipboard is
+  // there, readText rejects.
+  await page.addInitScript(() => {
+    const reads: string[] = [];
+    (window as unknown as { __reads: string[] }).__reads = reads;
+    Clipboard.prototype.readText = function () {
+      reads.push('read');
+      return Promise.reject(new DOMException('Read permission denied.', 'NotAllowedError'));
+    };
+  });
+  const f = await station(page);
+  const reads = () => page.evaluate(() => (window as unknown as { __reads: string[] }).__reads.length);
+  try {
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    await f.area.click({ position: { x: 40, y: 200 } });
+    await page.keyboard.type('echo REFUSED_');
+    await expect(f.screen).toContainText('echo REFUSED_');
+    const sent = f.inputs().length;
+    await f.area.click({ button: 'right', position: { x: 60, y: 120 } });
+    const paste = f.shell.getByRole('menu', { name: '终端菜单' }).getByRole('menuitem', { name: '粘贴' });
+    await expect(paste).toBeEnabled();
+    await expect(paste).not.toHaveAttribute('title');
+    expect(await reads()).toBe(0);
+    await paste.click();
+    // The read was tried, then the keys are named; nothing went to the terminal.
+    await expect(f.shell.getByRole('alert')).toHaveText(/^浏览器不允许读取剪贴板，请按 (⌘V|Ctrl\+V) 粘贴。$/);
+    expect(await reads()).toBe(1);
+    expect(f.inputs().slice(sent)).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+/** Pastes `text` into the shown terminal the way the browser's paste event delivers it. */
+async function pasteText(f: Awaited<ReturnType<typeof station>>, text: string) {
+  await f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea').evaluate((element, value) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', value);
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+test('a paste over the terminal\'s input cap is refused whole: nothing of it is sent, and the note says so', async ({ page }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  try {
+    // The resize sent on ready is still queued when the paste comes (as on a loaded machine): its finishing later does
+    // not take the note away.
+    let open!: () => void;
+    const gate = new Promise<void>(resolve => { open = resolve; });
+    let resized!: () => void;
+    const resizeDone = new Promise<void>(resolve => { resized = resolve; });
+    await page.route(/\/api\/stream\/[\w-]+\/shell$/, async route => {
+      if (route.request().postDataJSON().type !== 'resize') return route.continue();
+      await gate;
+      await route.continue();
+      resized();
+    });
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    const sent = f.inputs().length;
+    await pasteText(f, `echo ${'x'.repeat(70_000)}\necho SHOULD_NOT_RUN\n`);
+    const note = f.shell.locator('.workspace-shell-run:not([hidden])').getByRole('alert');
+    await expect(note).toHaveText('一次输入超过终端的输入上限（64 KB），未发送；请分段粘贴。');
+    open();
+    await resizeDone;
+    await page.waitForTimeout(500);
+    await expect(note).toHaveText('一次输入超过终端的输入上限（64 KB），未发送；请分段粘贴。');
+    expect(f.inputs().slice(sent)).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('「终端输入队列已满」 goes away once the queue has drained', async ({ page }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  try {
+    let gate: Promise<void> | undefined;
+    await page.route(/\/api\/stream\/[\w-]+\/shell$/, async route => {
+      if (route.request().postDataJSON().type === 'input') await gate;
+      return route.continue();
+    });
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    let open!: () => void;
+    gate = new Promise(resolve => { open = resolve; });
+    // Two pastes under the cap each, held by the host: the second one no longer fits the queue.
+    await pasteText(f, `: ${'a'.repeat(40_000)}`);
+    await pasteText(f, `: ${'b'.repeat(30_000)}`);
+    const note = f.shell.locator('.workspace-shell-run:not([hidden])').getByRole('alert');
+    await expect(note).toHaveText(/终端输入队列已满/);
+    open();
+    gate = undefined;
+    await expect(note).toHaveCount(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test('设置 → 常规 → 使用偏好 → 终端: history, cursor and font apply to the running terminal at once, refit it, and are kept for the next page', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   // The first line of the terminal's history: Shift+PageUp, a page at a time, until the screen stops moving.
@@ -409,13 +572,14 @@ test('设置 → 常规 → Shell: history, cursor and font apply to the running
 
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: 'Shell', exact: true }).click();
+    await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true }).click();
     const history = settings.getByRole('textbox', { name: '历史行数' });
     await expect(history).toHaveValue('10000');
     await expect(settings.getByRole('radio', { name: '方块' })).toBeChecked();
     await expect(settings.getByRole('switch', { name: '光标闪烁' })).toBeChecked();
     await expect(settings.getByRole('combobox', { name: '字体', exact: true })).toHaveValue('system');
     await expect(settings.getByRole('combobox', { name: '字号' })).toHaveValue('13');
+    await history.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('shell-settings.png') });
 
     // A value out of range is refused in place; 1 000 drops the oldest lines of the running terminal.
@@ -470,7 +634,7 @@ test('设置 → 常规 → Shell: history, cursor and font apply to the running
       .toEqual(['18px', '"DejaVu Sans Mono", Menlo, monospace']);
     await expect(f.cursor).toHaveClass(/xterm-cursor-bar/);
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: 'Shell', exact: true }).click();
+    await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true }).click();
     await expect(settings.getByRole('textbox', { name: '历史行数' })).toHaveValue('1000');
     await expect(settings.getByRole('textbox', { name: '自定义字体' })).toHaveValue('"DejaVu Sans Mono", Menlo');
   } finally {

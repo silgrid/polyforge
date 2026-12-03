@@ -1,3 +1,5 @@
+import { fetchWithLogin } from './host-login.ts';
+
 export type ClaudeAccountStatus = {
   available: boolean;
   loggedIn: boolean | null;
@@ -14,7 +16,7 @@ export type ClaudeLoginStatus = {
 type LoginAction = { action: 'start' } | { action: 'input'; id: string; input: string } | { action: 'cancel'; id: string };
 
 async function request(path: string, signal?: AbortSignal, body?: LoginAction): Promise<Record<string, unknown>> {
-  const response = await fetch(path, {
+  const response = await fetchWithLogin(path, {
     method: body ? 'POST' : 'GET',
     ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
     credentials: 'same-origin',

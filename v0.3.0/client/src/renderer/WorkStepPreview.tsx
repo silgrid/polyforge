@@ -18,16 +18,20 @@ const stepLabels = new Map([
 ]);
 export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 
-const stepStatuses = new Map([
+// The one label of every status the pages show: a work item's, a step's (pf and the AIHub) and a task's (pf's
+// running, completed, capped, failed, interrupted).
+const statuses = new Map([
   ['pending', '待执行'], ['queued', '排队中'], ['running', '运行中'], ['in_progress', '运行中'], ['needs_input', '等待答复'],
   ['awaiting_owner', '等待答复'], ['done', '已完成'], ['completed', '已完成'], ['wrapped', '已完成'], ['blocked', '已阻塞'],
   ['paused', '已暂停'], ['failed', '失败'], ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['canceled', '已取消'], ['cancelled', '已取消'],
+  ['capped', '已达上限'], ['interrupted', '已中断'],
 ]);
-export const stepStatusLabel = (status: string) => stepStatuses.get(status) ?? (status || '未知');
+export const statusLabel = (status: string) => statuses.get(status) ?? (status || '未知');
 const isDone = (status: string) => status === 'done' || status === 'completed';
 /** A step whose process may still start, in a work item that has not ended. */
 const startable = (status: string) => ['pending', 'queued', 'running', 'in_progress'].includes(status);
-const ended = (status: string) => ['wrapped', 'completed', 'done', 'canceled', 'cancelled', 'failed'].includes(status);
+/** A work item that has ended: it runs no more. */
+export const endedStatus = (status: string) => ['wrapped', 'completed', 'done', 'canceled', 'cancelled', 'failed'].includes(status);
 
 const eventLabels = new Map([
   ['step_started', '开始执行'], ['step_completed', '步骤完成'], ['step_ended', '步骤结束'],
@@ -79,7 +83,7 @@ export function durationLabel(ms: number): string {
   return `${seconds} 秒`;
 }
 
-function StepStatus({ value, label = stepStatusLabel(value) }: { value: string; label?: string }) {
+function StepStatus({ value, label = statusLabel(value) }: { value: string; label?: string }) {
   return <span className="step-status" data-status={value}>{label}</span>;
 }
 
@@ -291,7 +295,7 @@ export function StepNavigation({ steps, selected, current, onSelect }: {
   const columns = { '--step-columns': Math.min(Math.max(steps.length, 1), 6) } as CSSProperties;
   return <div className="step-nav" role="group" aria-label="工单步骤" style={columns}>
     {steps.map(({ name, status }) => <button type="button" key={name} aria-pressed={name === selected}
-      aria-current={name === current ? 'step' : undefined} title={stepStatusLabel(status)} onClick={() => onSelect(name)}>{stepLabel(name)}</button>)}
+      aria-current={name === current ? 'step' : undefined} title={statusLabel(status)} onClick={() => onSelect(name)}>{stepLabel(name)}</button>)}
   </div>;
 }
 
@@ -340,7 +344,7 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
           </li>)}</ul>}
       </div>
       {transcript && <StepTranscript key={`${transcript.key}:${step.name}`} source={transcript} step={step.name}
-        startable={startable(step.status) && !ended(detail.status)} />}
+        startable={startable(step.status) && !endedStatus(detail.status)} />}
       {hiddenQuestionStep && <p className="step-question-note">待答问题位于 <button type="button"
         onClick={() => onSelect(hiddenQuestionStep)}>{stepLabel(hiddenQuestionStep)}</button> 步骤。</p>}
     </section> : <p className="step-empty">暂无执行步骤</p>}

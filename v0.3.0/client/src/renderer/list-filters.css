@@ -1,0 +1,136 @@
+/* What the list pages (工单, 任务, 记忆) share: the list column's width beside the detail and the toolbar's dropdowns. */
+:root {
+  /* The list column is 15% narrower than the design's .8fr/1.3fr (owner 2026-12-02): .68fr of the same 2.1fr. One value
+     for every list page, so 工单 and 记忆 lists are equally wide (owner 2026-12-02). */
+  --list-columns: minmax(0, .68fr) minmax(0, 1.42fr);
+}
+
+/* A toolbar dropdown (as the scope dropdown, scope-picker.css): only as wide as its selection; a crowded row shrinks it
+   with an ellipsis. */
+.list-filter-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 20px 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background-color: var(--sub);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  field-sizing: content;
+  appearance: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: start;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 51%), linear-gradient(135deg, currentColor 50%, transparent 51%);
+  background-position: right 10px center, right 6px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+/* The buttons' hover tint (style.css, a `background` shorthand) keeps the chevron. */
+button.list-filter-select:hover:not(:disabled) {
+  background: linear-gradient(45deg, transparent 50%, currentColor 51%) right 10px center / 4px 4px no-repeat,
+    linear-gradient(135deg, currentColor 50%, transparent 51%) right 6px center / 4px 4px no-repeat, var(--hover);
+}
+
+.checkbox-select { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
+.checkbox-select-button { width: 100%; }
+.checkbox-select-button[aria-expanded='true'] { border-color: var(--blue); }
+.checkbox-select-popup {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  min-width: max(100%, 132px);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 14%);
+  font-size: 12px;
+}
+.checkbox-select-popup:focus { outline: 0; }
+.checkbox-select-option { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 2px 8px; border-radius: 4px;
+  color: var(--text); white-space: nowrap; cursor: default; }
+.checkbox-select-option:hover { background: var(--hover); }
+.checkbox-select-option:has(input:disabled) { color: var(--text); }
+.checkbox-select-option input { margin: 0; accent-color: var(--blue); }
+.checkbox-select-rule { margin: 3px 4px; border: 0; border-top: 1px solid var(--line); }
+/* The single-choice popover (ChoiceSelect): long choices (a project's 「AIHub·项目」) end in an ellipsis, the list scrolls. */
+.choice-select-popup { max-width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow: auto; }
+.choice-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.choice-select-group + .choice-select-group { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); }
+.choice-select-heading { padding: 4px 8px 2px; overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 600;
+  white-space: nowrap; text-overflow: ellipsis; }
+.choice-select-group .checkbox-select-option { padding-inline-start: 14px; }
+
+/* A list toolbar (工单, 任务, 记忆): one row, the dropdowns at their content width, the search in the rest. */
+.list-toolbar { container: list-toolbar / inline-size; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.list-toolbar > .scope-picker { flex: 0 1 auto; min-width: 0; }
+.list-toolbar > .checkbox-select:not(.scope-picker) { flex: none; }
+.list-search {
+  position: relative;
+  display: flex;
+  /* Open, the search keeps room for its placeholder; the project dropdown gives way first. */
+  flex: 1 0 150px;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 30px;
+  padding-inline: 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--sub);
+  color: var(--muted);
+  font-size: 12px;
+}
+.list-search:focus-within { border-color: var(--blue); }
+.list-search .shell-icon { flex: none; width: 14px; height: 14px; }
+.list-search input { width: 100%; min-width: 0; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text); }
+.list-search input::placeholder { color: var(--muted); }
+
+/* A narrow list column (owner 2026-12-02): the search collapses to a magnifier, still the search box (ListSearch); open
+   (focus, a press, 「/」) or holding text it takes its placeholder's room again and the project dropdown gives way down to
+   3.5em (类型 and 状态 keep their short faces). The breakpoint is the toolbar's own
+   width (container query), where the search would get less than its placeholder's width (~150px) beside a project
+   dropdown of ~160px and the toolbar's other dropdowns (类型, 状态: ~52px each) with their 6px gaps:
+   工单 3 dropdowns 160+52+52+150+18 ≈ 432 → 430px; 记忆 2 dropdowns 160+52+150+12 ≈ 374 → 370px;
+   任务 1 dropdown 160+150+6 ≈ 316 → 310px. The list column is .68fr of the page: about 323px at a 1280px window,
+   376px at 1440 and 449px at 1920 (and above: the page stops at 1440px), the whole width on a phone. */
+@container list-toolbar (max-width: 430px) {
+  .list-toolbar[data-filters='3'] > .list-search:not([data-open], [data-filled]) { flex: none; width: 30px; margin-inline-start: auto;
+    padding: 0; justify-content: center; cursor: pointer; }
+  .list-toolbar[data-filters='3'] > .list-search:not([data-open], [data-filled]) input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .list-toolbar[data-filters='3']:has(> .list-search:is([data-open], [data-filled])) > .scope-picker > .scope-picker-select { min-width: 3.5em; }
+}
+@container list-toolbar (max-width: 370px) {
+  .list-toolbar[data-filters='2'] > .list-search:not([data-open], [data-filled]) { flex: none; width: 30px; margin-inline-start: auto;
+    padding: 0; justify-content: center; cursor: pointer; }
+  .list-toolbar[data-filters='2'] > .list-search:not([data-open], [data-filled]) input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .list-toolbar[data-filters='2']:has(> .list-search:is([data-open], [data-filled])) > .scope-picker > .scope-picker-select { min-width: 3.5em; }
+}
+@container list-toolbar (max-width: 310px) {
+  .list-toolbar[data-filters='1'] > .list-search:not([data-open], [data-filled]) { flex: none; width: 30px; margin-inline-start: auto;
+    padding: 0; justify-content: center; cursor: pointer; }
+  .list-toolbar[data-filters='1'] > .list-search:not([data-open], [data-filled]) input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .list-toolbar[data-filters='1']:has(> .list-search:is([data-open], [data-filled])) > .scope-picker > .scope-picker-select { min-width: 3.5em; }
+}
+@media (max-width: 700px) {
+  .list-filter-select, .list-search { min-height: 44px; }
+  .checkbox-select-option { min-height: 40px; }
+}
+@media (max-width: 700px) {
+  @container list-toolbar (max-width: 430px) {
+    .list-toolbar[data-filters='3'] > .list-search:not([data-open], [data-filled]) { width: 44px; }
+  }
+  @container list-toolbar (max-width: 370px) {
+    .list-toolbar[data-filters='2'] > .list-search:not([data-open], [data-filled]) { width: 44px; }
+  }
+  @container list-toolbar (max-width: 310px) {
+    .list-toolbar[data-filters='1'] > .list-search:not([data-open], [data-filled]) { width: 44px; }
+  }
+}

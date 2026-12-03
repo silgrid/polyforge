@@ -11,7 +11,7 @@ export default defineConfig({
   renderer: {
     root: 'src/launcher',
     base: './',
-    // Keep out/renderer/index.html so existing file-origin settings remain readable.
+    // The launcher's page, at out/renderer/index.html (main/index.ts loads it from there).
     build: { minify: true, rollupOptions: { input: resolve('src/launcher/index.html') } },
   },
 });

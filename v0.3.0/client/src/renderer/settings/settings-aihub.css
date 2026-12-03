@@ -1,0 +1,15 @@
+/* 设置 → Polyforge → AIHub: the built-in AIHub's row, details, log and empty state (SettingsAihub.tsx). */
+.pf-aihub-row .pf-settings-badge { flex: none; }
+.pf-aihub-failure { margin: 4px 0 8px; padding: 8px 10px; border-radius: 6px; background: var(--red-bg); color: var(--red); font-size: 12px; }
+.pf-aihub-failure p { margin: 0; }
+.pf-aihub-log pre {
+  max-height: 260px; overflow: auto; margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--sub);
+  color: var(--text); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.pf-aihub-switch { margin-top: 14px; }
+.pf-aihub-confirm { margin: 0; padding-inline-start: 18px; }
+.pf-aihub-confirm li { overflow-wrap: anywhere; }
+.pf-aihub-empty { display: grid; gap: 10px; padding: 24px 0; }
+.pf-aihub-empty .desktop-empty { min-height: 220px; }
+.pf-settings-binding[data-builtin-down] .pf-inline-checks { opacity: .55; }
+.pf-projects-builtin-start { margin-top: 6px; }

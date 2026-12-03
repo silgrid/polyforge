@@ -1,0 +1,101 @@
+// Exports the Mac's host image for Polyforge.app (plan-v2 §3.1, F14): base.tar.zst (`docker image save` by image ID,
+// zstd) and base.json, the trusted manifest start.mjs checks the archive against (kiri/README.md 「基础镜像与信任来源」).
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { createZstdDecompress } from 'node:zlib';
+
+const exec = promisify(execFile);
+const imageRef = /^[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,511}$/;
+const imageID = /^sha256:[a-f0-9]{64}$/;
+const platform = 'linux/arm64';
+// The Bundle's version rule (workstation/boot/CONTRACT.md §I1.3); start.mjs checks the same.
+const versionPattern = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+// start.mjs's limits for the archive and its expanded tar.
+const maxArchive = 2 * 1024 ** 3;
+const maxRaw = 8 * 1024 ** 3;
+const zstdLevel = '-19';
+
+/** SHA-256 and byte count of `stream`'s bytes. */
+async function digest(stream) {
+  const hash = createHash('sha256');
+  let size = 0;
+  await pipeline(stream, async chunks => {
+    for await (const chunk of chunks) {
+      hash.update(chunk);
+      size += chunk.length;
+    }
+  });
+  return { sha256: hash.digest('hex'), size };
+}
+
+async function inspect(image) {
+  const run = async (format, ref) => (await exec('docker', ['image', 'inspect', '--format', format, ref], {
+    timeout: 15_000, maxBuffer: 65_536,
+  })).stdout.trim();
+  const [imageId, actualPlatform, extra] = (await run('{{.Id}} {{.Os}}/{{.Architecture}}', image)).split(/\s+/);
+  if (!imageID.test(imageId ?? '') || actualPlatform !== platform || extra) {
+    throw new Error('The base image must have a valid Docker image ID and be linux/arm64.');
+  }
+  // Read the labels of the inspected ID, so a tag moving meanwhile cannot mix two images.
+  let labels;
+  try { labels = JSON.parse(await run('{{json .Config.Labels}}', imageId)); }
+  catch { labels = null; }
+  const level = Number(labels?.['ai.silgrid.polyforge.base.level']);
+  // The base label is how start.mjs finds its old images to collect; the level is the image's `requires.base` level.
+  if (labels?.['ai.silgrid.polyforge.base'] !== '1' || !Number.isSafeInteger(level) || level < 1 ||
+      String(level) !== labels['ai.silgrid.polyforge.base.level']) {
+    throw new Error('The base image must carry the labels ai.silgrid.polyforge.base=1 and ai.silgrid.polyforge.base.level.');
+  }
+  return { imageId, level };
+}
+
+export async function exportBase(image, version, destination) {
+  if (!imageRef.test(image)) throw new Error('Expected a Docker image reference.');
+  if (version.length > 128 || !versionPattern.test(version)) throw new Error('Expected a Polyforge version such as 0.3.0-dev.26.');
+  const { imageId, level } = await inspect(image);
+
+  const output = resolve(destination);
+  await mkdir(output, { mode: 0o700 });
+  const tar = join(output, 'base.tar');
+  const archive = join(output, 'base.tar.zst');
+  const manifest = join(output, 'base.json');
+  try {
+    // Export the inspected ID so a tag changing during export cannot select another image.
+    await exec('docker', ['image', 'save', '--output', tar, imageId], { timeout: 20 * 60_000, maxBuffer: 65_536 });
+    const saved = await digest(createReadStream(tar));
+    if (saved.size > maxRaw) throw new Error('The saved image is larger than start.mjs accepts.');
+    await exec('zstd', ['-q', zstdLevel, '-T0', '--no-progress', '-o', archive, tar], { timeout: 30 * 60_000, maxBuffer: 65_536 });
+    await rm(tar);
+    // start.mjs expands the archive with Node's zstd: the same decoder must give back the saved bytes.
+    const expanded = await digest(createReadStream(archive).pipe(createZstdDecompress()));
+    if (expanded.sha256 !== saved.sha256 || expanded.size !== saved.size) throw new Error('The zstd archive does not expand to the saved image.');
+    const packed = await digest(createReadStream(archive));
+    if (packed.size !== (await stat(archive)).size || packed.size > maxArchive) throw new Error('The base archive is larger than start.mjs accepts.');
+    await writeFile(manifest, `${JSON.stringify({ schema: 1, platform, version, level, imageId,
+      sha256: packed.sha256, size: packed.size, rawSize: saved.size }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    return { manifest, archive };
+  } catch (error) {
+    await rm(output, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+if (import.meta.main) {
+  const [image, version, destination, ...extra] = process.argv.slice(2);
+  if (!image || !version || !destination || extra.length) {
+    console.error('Usage: node export-base.mjs IMAGE VERSION NEW_OUTPUT_DIRECTORY');
+    process.exitCode = 2;
+  } else {
+    try {
+      console.log(JSON.stringify(await exportBase(image, version, destination)));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : 'Could not export the base image.');
+      process.exitCode = 1;
+    }
+  }
+}

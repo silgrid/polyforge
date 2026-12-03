@@ -4,8 +4,10 @@ import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineSelect, useInlineGroup } from './inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { ProjectDetail, ProjectMemberRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite } from './projects-client.ts';
+import type { HostAihubRead } from './aihub-client.ts';
+import { newProjectName } from './aihub-first-use.ts';
 import type { SettingsViewProps } from './types.ts';
-import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
+import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import './settings-projects.css';
 
 // 设置 → Polyforge → 项目 (polyforge#286): each AIHub's projects I can see on the left, one project's members on the
@@ -15,22 +17,21 @@ import './settings-projects.css';
 const roleText: Record<ProjectRole, string> = { maintainer: '维护者', writer: '可写', viewer: '只读' };
 const roleOptions = (['maintainer', 'writer', 'viewer'] as const).map(value => ({ value, label: roleText[value] }));
 const kindText = { human: '人', machine: '机器', unknown: '类型未知' } as const;
-const newProjectName = /^[a-z0-9][a-z0-9-_]{0,39}$/;
 const lastMaintainerText = '项目至少要保留一名维护者，不能移除或降级。';
 
 type Selection = { profile: string; name: string };
 type Read<T> = { loading: boolean; data?: T; error?: { message: string; detail?: string } };
 
-const failureOf = (failure: unknown) => ({ message: errorText(failure),
-  detail: failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : undefined });
+const failureOf = (failure: unknown) => ({ message: errorText(failure), detail: failureDetail(failure) || undefined });
 const aborted = (failure: unknown) => failure instanceof DOMException && failure.name === 'AbortError';
-const cellName = (cell: ProjectsCell) => cell.profile === 'default' ? 'default（默认 AIHub）' : cell.profile;
+const cellName = (cell: ProjectsCell) => cell.builtin ? '内置 AIHub' : cell.profile === 'default' ? 'default（默认 AIHub）' : cell.profile;
 
 function myRoleText(row: ProjectRow, cell: ProjectsCell | undefined) {
   return row.myRole ? roleText[row.myRole] : cell?.me?.admin ? '管理员' : cell?.me ? '非成员' : '角色未知';
 }
 
-export function SettingsProjects({ props }: { props: SettingsViewProps }) {
+/** `aihub`: the host's built-in AIHub (aihub-client.ts): its group offers 「启动」 while it is stopped. */
+export function SettingsProjects({ props, aihub }: { props: SettingsViewProps; aihub?: HostAihubRead }) {
   const connected = Boolean(props.workstation?.connected);
   const [list, setList] = useState<Read<ProjectsList>>({ loading: connected });
   const [selection, setSelection] = useState<Selection>();
@@ -68,6 +69,16 @@ export function SettingsProjects({ props }: { props: SettingsViewProps }) {
     if (connected) void loadList();
     return () => { listAbort.current?.abort(); detailAbort.current?.abort(); };
   }, [connected, loadList]);
+
+  // The built-in AIHub started or stopped: its group is read again.
+  const hubState = aihub?.data?.pending ? 'pending' : aihub?.data?.state;
+  const seenHub = useRef(hubState);
+  useEffect(() => {
+    if (seenHub.current !== undefined && hubState !== undefined && seenHub.current !== hubState && hubState !== 'pending' && connected) {
+      void loadList(true);
+    }
+    seenHub.current = hubState;
+  }, [hubState, connected, loadList]);
 
   // The first listed project shows until one is picked; a project that left the list (I left it) is dropped.
   const cells = list.data?.cells ?? [];
@@ -113,7 +124,7 @@ export function SettingsProjects({ props }: { props: SettingsViewProps }) {
     </div>}
     {list.data && <div className="pf-settings-split pf-projects-split">
       <nav className="pf-projects-nav" aria-label="项目列表">
-        {cells.map(cell => <ProjectGroup key={cell.profile} cell={cell} selected={shown}
+        {cells.map(cell => <ProjectGroup key={cell.profile} cell={cell} selected={shown} aihub={cell.builtin ? aihub : undefined}
           onSelect={name => setSelection({ profile: cell.profile, name })} onCreate={draft => create(cell, draft)} />)}
         {cells.length === 0 && !list.data.unavailable && <Empty>主机尚未连接 AIHub，请先在「AIHub」标签添加。</Empty>}
       </nav>
@@ -128,16 +139,23 @@ export function SettingsProjects({ props }: { props: SettingsViewProps }) {
   </>;
 }
 
-function ProjectGroup({ cell, selected, onSelect, onCreate }: {
+function ProjectGroup({ cell, selected, onSelect, onCreate, aihub }: {
   cell: ProjectsCell; selected?: Selection; onSelect: (name: string) => void;
   onCreate: (draft: { name: string; description: string }) => Promise<void>;
+  /** The built-in AIHub's group: while it is stopped, 「启动」 starts it here. */
+  aihub?: HostAihubRead;
 }) {
   const projects = cell.projects ?? [];
   const block = cell.createBlock && cell.createBlock !== cell.issue?.error ? cell.createBlock : undefined;
-  return <section className="pf-projects-group" aria-label={`AIHub ${cell.profile}`}>
+  const stopped = cell.builtin && cell.issue?.reason === 'stopped';
+  const hub = aihub?.data;
+  const startable = Boolean(stopped && hub?.supported && !hub.pending && (hub.state === 'stopped' || hub.state === 'disabled') &&
+    hub.identity !== 'foreign');
+  const start = useSettingsAction();
+  return <section className="pf-projects-group" aria-label={cell.builtin ? '内置 AIHub' : `AIHub ${cell.profile}`}>
     <h3 className="pf-projects-group-head">
       <span className="pf-settings-grow">{cellName(cell)}
-        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.server ?? ''}</small></span>
+        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部 · localhost:8420' : cell.server ?? ''}</small></span>
       {cell.me?.admin && <span className="pf-settings-badge" data-tone="blue">管理员</span>}
     </h3>
     {cell.issue && <ErrorDetail className="pf-projects-issue" role="status" detail={cell.issue.detail}>{cell.issue.error}</ErrorDetail>}
@@ -146,15 +164,20 @@ function ProjectGroup({ cell, selected, onSelect, onCreate }: {
       <span className="pf-settings-grow">{row.name}{row.status === 'deactivated' && '（已停用）'}
         <small>{myRoleText(row, cell)} · {row.memberCount} 名成员</small></span>
     </button>)}
-    {cell.projects && projects.length === 0 && <Empty>暂无项目</Empty>}
-    <InlineAdd label="新建项目" groupLabel={`在 ${cell.profile} 新建项目`} disabled={!cell.canCreate}
+    {cell.projects && projects.length === 0 && <Empty>{cell.builtin ? '还没有项目' : '暂无项目'}</Empty>}
+    {cell.builtin && cell.projects && projects.length === 0 && cell.canCreate && <p className="pf-settings-muted pf-projects-builtin-hint">
+      也可以在「工作空间」里为一个目录一键「新建项目并绑定」。</p>}
+    {startable && aihub && <Button className="pf-projects-builtin-start" size="small" disabled={start.pending}
+      onClick={() => void start.run(() => aihub.change('start'))}>{start.pending ? '正在启动…' : '启动'}</Button>}
+    {start.error && <ErrorDetail className="pf-settings-error" detail={start.detail}>{start.error}</ErrorDetail>}
+    {!stopped && <InlineAdd label="新建项目" groupLabel={`在 ${cell.builtin ? '内置 AIHub' : cell.profile} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} hint="Enter 新建 · Esc 取消" onSave={onCreate}>
       <GroupField name="name" label="项目名" mono maxLength={40} placeholder="例如 my-project"
         validate={value => newProjectName.test(value) ? undefined : '只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。'} />
       <GroupField name="description" label="描述（可选）" maxLength={500}
         validate={value => value.length > 500 ? '描述最多 500 个字符。' : undefined} />
       <p className="pf-settings-muted">你将成为该项目的维护者；项目名建好后不能修改。</p>
-    </InlineAdd>
+    </InlineAdd>}
     {!cell.canCreate && block && <p className="pf-settings-muted pf-projects-create-block">{block}</p>}
   </section>;
 }

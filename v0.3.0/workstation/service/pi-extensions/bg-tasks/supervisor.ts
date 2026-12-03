@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { groupAlive, nodeExecutable, procStartTime, sameProcess } from '../common.ts';
+import { groupAlive, sameProcess, spawnGroupLeader } from '../common.ts';
+import { BG_LOG_MAX_BYTES } from './protocol.ts';
 
 /**
  * Process layer of the background tasks. Ported from pi-web
@@ -17,9 +17,6 @@ import { groupAlive, nodeExecutable, procStartTime, sameProcess } from '../commo
  * wrapper finishes booting), and kills the whole group when that host is gone.
  */
 
-/** The per-task log cap (64 MiB). */
-export const BG_LOG_MAX_BYTES_DEFAULT = 64 * 1024 * 1024;
-
 export interface BgSupervisorSpawnOptions {
   /** The command line, run as `/bin/sh -c <command>`. */
   command: string;
@@ -29,10 +26,8 @@ export interface BgSupervisorSpawnOptions {
   env: NodeJS.ProcessEnv;
   /** Absolute path of the task log; its parent directory must exist. */
   logPath: string;
-  /** Byte cap of the task log; defaults to {@link BG_LOG_MAX_BYTES_DEFAULT}. */
+  /** Byte cap of the task log; defaults to {@link BG_LOG_MAX_BYTES}. */
   logMaxBytes?: number;
-  /** The pid of the host whose death must take the group with it; defaults to the current process (Pi). */
-  hostPid?: number;
 }
 
 export interface BgSupervisorResult {
@@ -160,41 +155,17 @@ hostWatch.unref();
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
 
-const READY_TIMEOUT_MS = 10_000;
 const STOP_TERM_GRACE_MS = 2_000;
 const STOP_POLL_MS = 50;
 
 /** Spawns the task behind its wrapper process; throws synchronously when the spawn itself fails. */
 export function spawnBgSupervisedTask(options: BgSupervisorSpawnOptions): BgSupervisorTask {
-  const logMaxBytes = options.logMaxBytes ?? BG_LOG_MAX_BYTES_DEFAULT;
-  const hostPid = options.hostPid ?? process.pid;
-  const child = spawn(
-    nodeExecutable(),
-    ['-e', WRAPPER_SOURCE, '--', options.command, options.cwd, options.logPath, String(logMaxBytes), String(hostPid)],
-    { detached: true, cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  const pgid = child.pid;
-  if (!pgid) {
-    child.on('error', () => {}); // the spawn error is reported by the throw below
-    throw new Error(`could not spawn the background task wrapper (cwd: ${options.cwd})`);
-  }
-  // The start time is fixed at fork, so reading it now names the wrapper even after it execs.
-  const start = procStartTime(pgid);
+  const logMaxBytes = options.logMaxBytes ?? BG_LOG_MAX_BYTES;
+  const { child, pid: pgid, start, ready, markReady: resolveReady } = spawnGroupLeader(WRAPPER_SOURCE,
+    [options.command, options.cwd, options.logPath, String(logMaxBytes), String(process.pid)], options,
+    `could not spawn the background task wrapper (cwd: ${options.cwd})`);
   let resultSettled = false;
-  let readySettled = false;
   let stdoutBuffer = '';
-  let resolveReadyRef: () => void = () => {};
-  const resolveReady = (): void => {
-    if (readySettled) return;
-    readySettled = true;
-    resolveReadyRef();
-  };
-  const ready = new Promise<void>(resolve => {
-    resolveReadyRef = resolve;
-    // A wrapper that never reports in (crashed, host gone) must not block a stop.
-    const timer = setTimeout(resolve, READY_TIMEOUT_MS);
-    timer.unref?.();
-  });
   const done = new Promise<BgSupervisorResult>(resolve => {
     const settle = (result: BgSupervisorResult): void => {
       if (resultSettled) return;

@@ -3,6 +3,7 @@ import { isEditableConnection } from './connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, EditableConnection, GatewayModel, ModelProbe, ModelProbeResult,
   SetModelsInput } from './connection-types.ts';
 import type { SettingsModel, SettingsModelConnection, SettingsModelMetadata, SettingsViewProps } from './types.ts';
+import { fetchWithLogin } from '../host-login.ts';
 
 function sameMetadata(model: SettingsModel | undefined, input: SettingsModelMetadata) {
   const same = (actual: unknown, wanted: unknown) => (wanted ?? undefined) === actual;
@@ -22,7 +23,7 @@ function sameMetadata(model: SettingsModel | undefined, input: SettingsModelMeta
 }
 
 async function readConnections(signal: AbortSignal, body?: Record<string, unknown>): Promise<EditableConnection[]> {
-  const response = await fetch('/api/settings/connections', {
+  const response = await fetchWithLogin('/api/settings/connections', {
     method: body ? 'POST' : 'GET', signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
     ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
@@ -33,7 +34,7 @@ async function readConnections(signal: AbortSignal, body?: Record<string, unknow
   if (!rows.every(row => row && typeof row.id === 'string' && typeof row.name === 'string' && isEditableConnection(row))) {
     throw new Error('主机返回了无效的连接列表。');
   }
-  return rows.filter(isEditableConnection);
+  return rows as EditableConnection[];
 }
 
 function gatewayModel(value: unknown): value is GatewayModel {
@@ -45,7 +46,7 @@ function gatewayModel(value: unknown): value is GatewayModel {
 
 // The host reads the gateway's list; nothing is saved, so the page's connection rows stay as they are.
 async function probeModels(signal: AbortSignal, input: ModelProbe): Promise<ModelProbeResult> {
-  const response = await fetch('/api/settings/connections/models', {
+  const response = await fetchWithLogin('/api/settings/connections/models', {
     method: 'POST', signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
     headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
   });
@@ -97,6 +98,8 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
   const onAddConnection: SettingsViewProps['onAddConnection'] = canEdit ? (draft: ConnectionDraft) => update({ ...draft, action: 'add' }) : undefined;
   const onEditConnection: SettingsViewProps['onEditConnection'] = canEdit ? (edit: ConnectionEdit) => update({ ...edit, action: 'edit' }) : undefined;
   const onTestConnection: SettingsViewProps['onTestConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'test' }) : undefined;
+  const onRemoveConnection: SettingsViewProps['onRemoveConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'remove' },
+    rows => !rows.some(row => row.id === ref.id)) : undefined;
   const model = (rows: readonly EditableConnection[], id: string, modelId: string) =>
     rows.find(row => row.id === id && row.harness === 'pi')?.models?.find(model => model.id === modelId);
   const onSetModels: SettingsViewProps['onSetModels'] = canEdit ? (input: SetModelsInput) => update({ ...input, action: 'set-models' }, rows =>
@@ -114,7 +117,7 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     update({ ...input, action: 'set-model-enabled' }, rows => model(rows, input.id, input.modelId)?.enabled === input.enabled) : undefined;
   // The key travels once in the request body. Errors never include it.
   const onSetProviderKey: SettingsViewProps['onSetProviderKey'] = canEdit ? input => update({ ...input, action: 'set-provider-key' }) : undefined;
-  return { rows: current?.rows, error: current?.error, onAddConnection, onEditConnection, onTestConnection, onSetModels, onProbeModels,
+  return { rows: current?.rows, error: current?.error, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetModels, onProbeModels,
     onSetModelMetadata, onSetModelEnabled, onSetProviderKey,
     refresh: () => setRevision(value => value + 1) };
 }

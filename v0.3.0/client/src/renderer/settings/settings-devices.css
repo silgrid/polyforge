@@ -1,0 +1,31 @@
+/* 设置 → 对外访问 → 手机 (SettingsDevices.tsx), in the 对外访问 card's shape (settings-remote.css). The QR code alone stays
+   black on white in either theme, as cameras read it best. */
+.pf-settings-devices { display: grid; gap: 10px; min-width: 0; margin-top: 18px; }
+.pf-settings-devices > p, .pf-settings-devices-pair p { margin: 0; }
+.pf-settings-devices-app { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.pf-settings-devices-app a.desktop-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.pf-settings-devices-app a.desktop-button svg { width: 14px; height: 14px; }
+.pf-settings-devices-cert { flex: 1 1 320px; min-width: 0; padding: 0; }
+.pf-settings-devices-cert dd { min-width: 0; overflow-wrap: anywhere; }
+.pf-settings-devices-cert code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; user-select: all; }
+
+.pf-settings-devices-pair { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
+.pf-settings-devices-scan { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.pf-settings-devices-scan-text { flex: 1 1 240px; display: grid; gap: 6px; min-width: 0; }
+.pf-settings-devices-code { position: relative; flex: none; }
+.pf-settings-devices-qr { display: block; width: 168px; height: 168px; border: 1px solid var(--line); border-radius: 6px; }
+.pf-settings-devices-code[data-expired] .pf-settings-devices-qr { opacity: .15; }
+.pf-settings-devices-expired { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font-weight: 600; }
+.pf-settings-devices-target { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.pf-settings-devices-target code, .pf-settings-devices-origin { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.pf-settings-devices-pair [role='timer'] { font-variant-numeric: tabular-nums; font-weight: 600; }
+.pf-settings-devices-warning { padding: 6px 8px; border-radius: 6px; color: var(--amber); background: var(--amber-bg); font-size: 12px; }
+
+.pf-settings-devices-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.pf-settings-devices-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding-block: 8px; border-bottom: 1px solid var(--line); }
+.pf-settings-devices-row > .pf-settings-grow { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.pf-settings-devices-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: var(--sub); color: var(--muted); }
+.pf-settings-devices-icon svg { width: 16px; height: 16px; }
+.pf-settings-devices-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.pf-settings-devices-confirm { display: grid; gap: 8px; }
+.pf-settings-devices-confirm p { margin: 0; }

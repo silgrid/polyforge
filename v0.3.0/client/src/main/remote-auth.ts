@@ -2,14 +2,14 @@
 // /api/web-auth (workstation/service/auth.ts, station.ts): GET is open and reports { enabled, authenticated }; POST
 // { password } sets the pi_web_session cookie (12 h) or answers 401, and 429 with retry-after after 8 failures a
 // minute; a Host that is not the installed origin's gets 403 before any route. The request function is injected:
-// index.ts passes netRequest, bound to the host's own partition, so the cookie lands where its window reads it.
+// index.ts passes netRequest, bound to the host's own partition, so the cookie lands where its page reads it.
 import type { ClientRequest, IncomingMessage, Net, Session } from 'electron';
 import type { WorkstationFailure, WorkstationFailureCode, WorkstationResult, WorkstationStatus } from '../shared/client-app-bridge.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 
 const { fail } = WORKSTATION_COPY;
-export const PROBE_TIMEOUT = 5_000;
-export const LOGIN_TIMEOUT = 10_000;
+const PROBE_TIMEOUT = 5_000;
+const LOGIN_TIMEOUT = 10_000;
 const maxBody = 64 * 1024;
 
 export type AuthRequest = (request: {
@@ -23,8 +23,11 @@ export type AuthRequest = (request: {
 
 /** Why a request got no answer. A redirect is refused: the host answers /api/web-auth itself. */
 export class AuthNetworkError extends Error {
-  constructor(readonly kind: 'timeout' | 'tls' | 'unreachable' | 'redirect', detail: string = kind) {
+  readonly kind: 'timeout' | 'tls' | 'unreachable' | 'redirect';
+
+  constructor(kind: AuthNetworkError['kind'], detail: string = kind) {
     super(detail);
+    this.kind = kind;
   }
 }
 
@@ -90,8 +93,12 @@ function json(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }
 }
 
+/** What a sign-in or a probe can answer. */
+type AuthFailureCode = Extract<WorkstationFailureCode,
+  'key-rejected' | 'rate-limited' | 'host-mismatch' | 'tls' | 'unreachable' | 'timeout' | 'not-workstation'>;
+
 /** The failure for `code` in the page's words; `name` is the host's name, or its address while it has none. */
-export function authFailure(code: WorkstationFailureCode, name: string, retryAfter?: number): WorkstationFailure {
+export function authFailure(code: AuthFailureCode, name: string, retryAfter?: number): WorkstationFailure {
   const message = {
     'key-rejected': fail.keyRejected(name),
     'rate-limited': fail.rateLimited(retryAfter ?? 60),
@@ -100,11 +107,6 @@ export function authFailure(code: WorkstationFailureCode, name: string, retryAft
     unreachable: fail.offline(name),
     timeout: fail.timeout,
     'not-workstation': fail.notWorkstation,
-    'load-failed': fail.loadFailed,
-    busy: fail.busy,
-    'not-found': fail.notFound,
-    invalid: fail.notWorkstation,
-    duplicate: fail.notWorkstation,
   }[code];
   return {
     ok: false, code, message,
@@ -151,7 +153,7 @@ export async function probe(request: AuthRequest): Promise<WorkstationStatus> {
   return answer.code === 'host-mismatch' ? 'host-mismatch' : 'offline';
 }
 
-export type SignIn = {
+type SignIn = {
   request: AuthRequest;
   /** The host's name for the failure sentences. */
   name: string;

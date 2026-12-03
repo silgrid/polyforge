@@ -8,6 +8,8 @@ import { contains } from './config.ts';
 // configuration under HOME must survive a container replacement, and the service reads only the default
 // ~/.pi/agent and ~/.claude. An older Mac app or workstation image fails this check; the station still starts,
 // reports the issue and refuses what would write outside the state volume.
+// Transition code for those older apps and images, with every use of `stationIssue` and src.ts's deletion of their
+// variables: delete it all at the v0.3.0 release (v0.3.0 正式版发布时删除).
 
 const configVariables = ['PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR'] as const;
 

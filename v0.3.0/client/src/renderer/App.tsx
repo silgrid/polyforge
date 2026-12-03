@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, runtimeCapability } from '../shared/contract.ts';
-import type { Connection, Harness, Session, TaskRow } from '../shared/contract.ts';
+import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability } from '../shared/contract.ts';
+import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow } from '../shared/contract.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { matchWorkspace } from '../shared/workspaces.ts';
@@ -36,18 +36,24 @@ import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd, WorkspaceDisable, WorkspaceInit, WorkspaceRename } from './WorkspaceAdd.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
+import { RailMenu, SessionRow } from './SessionRows.tsx';
+import type { SessionActivity } from './SessionRows.tsx';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
+import { LegacyChannelBanner } from './LegacyChannelBanner.tsx';
 import { localBridge } from './LocalUpdateStatus.tsx';
+import { androidShell, useBackLayer } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
 import './pull-refresh.css';
 import './app-shell.css';
 
 // When the page last asked the Mac app to sign it in again by itself; a login that fails at once stops the loop.
 const autoSignInKey = 'polyforge.signInAgain';
+/** How often the sidebar reads the session list while the page is visible. */
+const listPollMs = 5_000;
 
 type CenterPage = 'conversation' | 'memory' | 'work-items';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'workspace-rename' | 'workspace-disable' | 'workspace-init';
@@ -66,7 +72,6 @@ type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
 const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件', shell: 'Shell' } as const;
 const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal' } as const;
-const forkSource = (address: string, id: string) => JSON.stringify([address, id]);
 
 const icons = {
   brand: 'M8 1.6 14 5v6l-6 3.4L2 11V5L8 1.6ZM2 5l6 3.5L14 5M8 8.5v5.9M5 3.3l6 3.5',
@@ -92,6 +97,7 @@ const icons = {
   link: 'm6.5 9.5 3-3M6 5.5l1.5-1.5a2.8 2.8 0 1 1 4 4L10 9.5m0 1L8.5 12a2.8 2.8 0 1 1-4-4L6 6.5',
   more: 'M3.6 8h.01M8 8h.01M12.4 8h.01',
   workspace: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8zM5 9h6',
+  archive: 'M2 3h12v3H2zM3 6v7h10V6M6.5 8.5h3',
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -127,27 +133,6 @@ function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex |
   return tags.length ? tags.join(' ') : '未配置项目';
 }
 
-function GroupMenu({ label, items }: { label: string; items: { label: string; run: () => void }[] }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  return <details ref={ref} className="shell-group-menu" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-  }} onKeyDown={event => {
-    if (event.key === 'Escape' && event.currentTarget.open) {
-      event.preventDefault();
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector('summary')?.focus();
-    }
-  }}>
-    <summary className="shell-button shell-icon-button" aria-label={label} title={label}><Icon name="more" /></summary>
-    <div className="shell-group-popover" role="menu" aria-label={label}>
-      {items.map(item => <button key={item.label} type="button" role="menuitem" className="shell-button" onClick={() => {
-        if (ref.current) ref.current.open = false;
-        item.run();
-      }}>{item.label}</button>)}
-    </div>
-  </details>;
-}
-
 export function App({ transport }: { transport: BrowserTransport }) {
   return window.location.pathname === aiHubPath ? <AIHubView /> : <ClientApp transport={transport} />;
 }
@@ -179,8 +164,15 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const workspaceChanged = useRef(false);
   // The workspace a sidebar dialog acts on, and the directory the add dialog starts from.
   const [workspaceTarget, setWorkspaceTarget] = useState<Pick<Workspace, 'path' | 'name' | 'bindings'>>();
-  // A read-only session of a deleted workspace the owner chose to delete (its confirmation).
-  const [deletingSession, setDeletingSession] = useState<Session>();
+  // A session the owner chose to delete for good — from its 「⋯」 menu, or a deleted workspace's read-only one from its
+  // 「×」 — (its confirmation), and the 已归档 list in the sidebar.
+  const [erasingSession, setErasingSession] = useState<Session>();
+  const [erasing, setErasing] = useState(false);
+  // The worktrees its Pi sub-agents kept, listed in the confirmation, and whether they go with it (owner 12-02: unchecked).
+  const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
+  const [removeWorktrees, setRemoveWorktrees] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const listPolling = useRef(false);
   const [addPath, setAddPath] = useState<string>();
   const [settingsWorkspace, setSettingsWorkspace] = useState<string>();
   // A host that refused its saved key: Settings → 主机 opens on it with the caret in its key field.
@@ -225,13 +217,16 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   });
   // A work-item link opens the jobs panel for this visit without changing the saved choice.
   const [linkedPanel, setLinkedPanel] = useState<Drawer | undefined>(() => runningJobFocus ? 'jobs' : undefined);
+  // The Android app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
+  const [phonePanel, setPhonePanel] = useState<Drawer>(() => runningJobFocus ? 'jobs' : 'closed');
+  // The drawer a back press opened from a conversation: the next back press leaves the app instead of closing it.
+  const navFromBack = useRef(false);
   // Each center page remembers its own side panel; an unset page uses its default (see `panel`).
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: linkedPanel ?? clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
   const conversations = useRef<HTMLDivElement>(null);
-  const focusConversation = useRef(false);
   const focusNewSession = useRef<string>(undefined);
   const request = useRef(0);
   const stationMenu = useRef<HTMLDetailsElement>(null);
@@ -261,6 +256,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setRunningJobs(undefined);
     setListError('');
     setRefreshing(false);
+    setShowArchived(false);
+    setErasingSession(undefined);
   }, [clientStore]);
 
   const expireConnection = useCallback((key: string) => {
@@ -291,7 +288,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (harnessSetup.pending?.includes(id)) return installationLabels.installing;
     if (harnessSetup.installErrors?.[id]) return installationLabels.failed;
     const row = harnessSetup.rows?.find(row => row.id === id);
-    return row && row.state !== 'ready' ? installationLabels[row.state] : undefined;
+    // An update runs beside the installed Harness (the host reports it as installing): sessions still start.
+    return row && !harnessUsable(row) ? installationLabels[row.state] : undefined;
   };
   const piBlock = installationBlock('pi');
   const claudeBlock = installationBlock('claude');
@@ -418,9 +416,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const workItemsOpen = centerPage === 'work-items';
   const conversationPanel = drawers.conversation ?? (viewport > 1000 ? 'jobs' : 'closed');
   // Until the memory page gets its own choice it keeps a wide non-jobs panel from the conversation page.
-  const panel: Drawer = onConversationPage ? conversationPanel
+  const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
       : drawers['work-items'] ?? 'closed';
+  const panel = androidShell() ? phonePanel : savedPanel;
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
@@ -458,17 +457,49 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   // Sessions in use stay listed whatever the filter says.
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
-  const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(all, sessionFilter, inUse);
+  // An archived session leaves every group for the 已归档 list, before any filter (pi-web's archive).
+  const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(all.filter(row => !row.archived), sessionFilter, inUse);
   const term = filter.trim().toLowerCase();
+  const matches = (row: Session) => !term || `${row.title} ${row.cwd} ${groupLabel(row)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
+  // A session open in a pane on the conversation page is in view: its messages are seen as they arrive (pi-web's
+  // selected session is never marked unread).
+  const inView = new Set(onConversationPage ? panes.flatMap(pane => pane.active ? [pane.active] : []) : []);
+  const unread = (row: Session) => row.lastMessageAt !== undefined && row.seenAt !== undefined && row.lastMessageAt > row.seenAt;
+  const activity = (row: Session): SessionActivity | undefined => awaiting.has(row.id) ? 'awaiting' : running.has(row.id) ? 'running'
+    : unread(row) && !inView.has(row.id) ? 'unread' : undefined;
+  // Every group lists the latest message first (pi-web's order): `lastMessageAt`, which is the creation time for a session
+  // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
+  const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
+  const byLatest = (rows: Session[]) => rows.sort((a, b) => latest(b) - latest(a));
+  // 已归档: one group per place (workspace, 普通对话, directory) — two places may share a name —, sorted the same way,
+  // groups by their latest.
+  const archivedGroups = [...Map.groupBy(all.filter(row => row.archived && !hidden(placed(row)) && matches(row)), row => groupKey(row))]
+    .map(([key, rows]) => ({ key, label: groupLabel(rows[0]), rows: byLatest(rows) }))
+    .sort((a, b) => latest(b.rows[0]) - latest(a.rows[0]));
+  const archivedCount = all.filter(row => row.archived && !hidden(placed(row))).length;
+  const archiveOpen = showArchived && archivedCount > 0;
+  // Deleting a running session stops it first (pi-web): its confirmation says so.
+  const erasingRunning = Boolean(erasingSession && (running.has(erasingSession.id) || awaiting.has(erasingSession.id)));
+  // A host that cannot list them (before dev.26, or the read failed) leaves the confirmation as it was: nothing removed.
+  const erasingKey = erasingSession && erasingSession.harness === 'pi' && connection ? connection.key : undefined;
+  useEffect(() => {
+    setRemoveWorktrees(false);
+    if (!erasingSession || !erasingKey) return;
+    let live = true;
+    const { id } = erasingSession;
+    call(transport, 'sessionWorktrees', { key: erasingKey, id }).then(rows => { if (live) setErasingWorktrees({ id, rows }); }, () => undefined);
+    return () => { live = false; };
+  }, [erasingSession, erasingKey, transport]);
+  const keptWorktrees = erasingSession && erasingWorktrees?.id === erasingSession.id ? erasingWorktrees.rows : [];
+  // With the last archived session restored or gone the list comes back, and the next archive does not reopen it.
+  useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const workspaceRows = new Map<string, Session[]>(registered.filter(item => !item.disabled).map(item => [item.path, []]));
   const directoryRows = new Map<string, Session[]>();
   // 已删除的工作空间: read-only history, one group per deleted workspace name.
   const deletedRows = new Map<string, Session[]>();
   const generalRows: Session[] = [];
-  for (const row of visible) {
-    if (hidden(row)) continue;
-    const text = `${row.title} ${row.cwd} ${groupLabel(row)} ${harnessLabel(row.harness)}`.toLowerCase();
-    if (term && !text.includes(term)) continue;
+  for (const row of byLatest([...visible])) {
+    if (hidden(row) || !matches(row)) continue;
     if (row.general) { generalRows.push(row); continue; }
     const rows = row.workspace ? workspaceRows : row.deletedWorkspace ? deletedRows : directoryRows;
     const key = row.workspace ?? row.deletedWorkspace ?? row.cwd;
@@ -501,22 +532,20 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
   const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings));
   const managedConnections = useWorkstationConnections(settingsScope, Boolean(settings));
-  const managedProviders = new Set(managedConnections.rows?.filter(row => row.harness === 'pi').map(row => `pi:${row.id}`));
-  const connections = managedConnections.rows
-    ? [...managedConnections.rows, ...(workstationSettings.connections ?? []).filter(row => !managedProviders.has(row.id))]
-    : workstationSettings.connections;
+  const connections = managedConnections.rows;
   // Signing in: the Mac app signs in again with the saved key; a browser asks for the host password.
   const signInLabel = hosts ? WORKSTATION_COPY.expiredAction : '登录主机';
   const polyforgeConnectionAction = !restoring ? connection
     ? { label: '设置 Polyforge', run: () => openSettings('cells') }
     : { label: signInLabel, run: signIn } : undefined;
+  // Phones have no settings (plan-android §4): the data pages' 「设置 Polyforge」 is left out there.
+  const dataConnectionAction = androidShell() && connection ? undefined : polyforgeConnectionAction;
   // The data pages' 「尚未添加工作空间」 empty state opens the same dialog as the sidebar's 「+」.
   const addWorkspaceAction = connection ? () => openWorkspaceDialog('workspace-add') : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
-  const workItemsBlocked = !connection ? connectPolyforgeHint : undefined;
-  const memoryBlocked = workItemsBlocked;
-  const teamBlocked = workItemsBlocked;
-  const teamUnreadLabel = !teamBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
+  // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
+  const dataBlocked = !connection ? connectPolyforgeHint : undefined;
+  const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
   const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd]);
@@ -525,9 +554,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const quoteTarget = connection && session && !readOnlySession && onConversationPage
     && !runtimeCapability(session.harness, connection.claude) ? session : undefined;
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
-  const openWorkItem = workItemsBlocked ? undefined : (wi: string) => { setWorkItemFocus({ wi }); showWorkItems(); };
-  const openTask = workItemsBlocked ? undefined : (task: TaskRow) => { setWorkItemFocus({ task: task.id, profile: task.profile }); showWorkItems(); };
+  const openWorkItem = dataBlocked ? undefined : (wi: string) => { setWorkItemFocus({ wi }); showWorkItems(); };
+  const openTask = dataBlocked ? undefined : (task: TaskRow) => { setWorkItemFocus({ task: task.id, profile: task.profile }); showWorkItems(); };
   const canCreate = Boolean(connection) && !creating && !harnessSetup.loading;
+  /** The sessions 「在当前窗格打开会话」 offers. */
+  const pickable = all.filter(row => !row.archived && !hidden(placed(row)));
 
   useLayoutEffect(() => {
     const newSession = focusNewSession.current;
@@ -536,12 +567,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (newSession && newSession === session?.id) {
       conversations.current?.querySelector<HTMLElement>('[data-selected="true"] .session-composer > textarea')
         ?.focus({ preventScroll: true });
-    } else if (focusConversation.current) {
-      conversations.current?.querySelector<HTMLElement>(
-        '[data-selected="true"] [aria-selected="true"], [data-selected="true"] .pane-empty-choose',
-      )?.focus({ preventScroll: true });
     }
-    focusConversation.current = false;
   }, [onConversationPage, session?.id, dialog, settings, layout.reveal]);
 
   useLayoutEffect(() => {
@@ -574,8 +600,23 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   });
 
+  // The Android app's back button (mobile-shell.ts handleBack), after the dialogs, popovers and menus: the drawer (its
+  // 已归档 list first), an overlaid side panel, a detail's 「返回列表」, a data page, then a conversation opens the
+  // session list, from which the next press leaves the app.
+  useBackLayer('drawer', mobileNav, () => {
+    if (archiveOpen) setShowArchived(false);
+    else if (navFromBack.current) return false;
+    else closeMobileNav();
+  });
+  useBackLayer('panel', panelOpen && viewport <= 1000, closePanel);
+  useBackLayer('page', !onConversationPage, () => setCenterPage('conversation'));
+  useBackLayer('session', onConversationPage && viewport <= 760 && Boolean(session) && !mobileNav, () => {
+    navFromBack.current = true;
+    setMobileNav(true);
+  });
+
   function quoteTeamMessage(text: string) {
-    if (teamBlocked || !connection || !quoteTarget || currentConnectionKey.current !== connection.key) return;
+    if (dataBlocked || !connection || !quoteTarget || currentConnectionKey.current !== connection.key) return;
     const receipt = Symbol();
     setComposers(current => {
       if (current?.key !== connection.key) return current;
@@ -663,6 +704,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
 
   /** `host`: a host that refused its saved key, shown on 常规 → 主机 with its key field focused. */
   function openSettings(page: SettingsEntry, host?: string) {
+    if (androidShell()) {
+      toast('手机上没有设置，请在电脑上打开 Polyforge 设置。');
+      return;
+    }
     setDialog(undefined);
     if (stationMenu.current) stationMenu.current.open = false;
     setMobileNav(false);
@@ -676,6 +721,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   function setPanel(value: Drawer, page = centerPage) {
+    if (androidShell()) {
+      setPhonePanel(value);
+      return;
+    }
     if (page === 'conversation') setLinkedPanel(undefined);
     clientStore.update({ [panelKeys[page]]: value });
   }
@@ -709,11 +758,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   function showWorkItems() {
     setMobileNav(false);
     setCenterPage('work-items');
-  }
-
-  function returnToConversation() {
-    focusConversation.current = true;
-    setCenterPage('conversation');
   }
 
   function resizeSidebar(side: SidebarSide, width: number) {
@@ -784,12 +828,120 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     try {
       const result = await call(transport, 'list', { key });
       if (request.current !== revision) return;
-      const byId = new Map(result.sessions.map(row => [row.id, row]));
-      setConnection(current => current?.key === key ? { ...current, list: result } : current);
-      setCreated(current => current.filter(item => !byId.has(item.id)));
-      dispatchPanes({ type: 'refresh', rows: byId });
+      takeList(key, result);
     } catch (error) { if (request.current === revision) setListError(errorText(error)); }
     finally { if (request.current === revision) setRefreshing(false); }
+  }
+
+  /** A session list read of connection `key`: the sidebar, the rows not listed yet and the open tabs follow it. */
+  function takeList(key: string, result: SessionList) {
+    const byId = new Map(result.sessions.map(row => [row.id, row]));
+    setConnection(current => current?.key === key ? { ...current, list: result } : current);
+    setCreated(current => current.filter(item => !byId.has(item.id)));
+    dispatchPanes({ type: 'refresh', rows: byId });
+  }
+
+  // Like pi-web's running poll (2.5 s), the sidebar reads the session list every 5 s while the page is visible, and at
+  // once when it shows again: a run another window started, its end and new messages show without a refresh. A read
+  // that changed nothing changes nothing; a refresh started meanwhile wins.
+  const latestList = useRef<SessionList>(undefined);
+  latestList.current = connection?.list;
+  const takeListRef = useRef(takeList);
+  takeListRef.current = takeList;
+  useEffect(() => {
+    const key = connection?.key;
+    if (!key) return;
+    let active = true;
+    const poll = async () => {
+      if (document.visibilityState !== 'visible' || listPolling.current) return;
+      const revision = request.current;
+      listPolling.current = true;
+      try {
+        const result = await call(transport, 'list', { key });
+        if (active && request.current === revision && JSON.stringify(result) !== JSON.stringify(latestList.current)) {
+          takeListRef.current(key, result);
+        }
+      } catch { /* the next read or a refresh tries again */ }
+      finally { listPolling.current = false; }
+    };
+    const timer = window.setInterval(() => void poll(), listPollMs);
+    const shown = () => { if (document.visibilityState === 'visible') void poll(); };
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [connection?.key, transport]);
+
+  /** Changes one listed session in place (its name, its archive mark, how far it was seen); its open tabs follow. */
+  function patchSession(key: string, id: string, change: Partial<Session>) {
+    const update = (row: Session) => row.id === id ? { ...row, ...change } : row;
+    setConnection(current => current?.key === key
+      ? { ...current, list: { ...current.list, sessions: current.list.sessions.map(update) } } : current);
+    setCreated(current => current.map(update));
+    const tab = panes.flatMap(pane => pane.tabs).find(row => row.id === id);
+    if (tab && !('seenAt' in change)) dispatchPanes({ type: 'refresh', rows: new Map([[id, update(tab)]]) });
+  }
+
+  // The messages of a session in view are seen: the host records how far (`seenAt`), so the green dot stays off on
+  // every page of this login, and a later message in a session out of view turns it on.
+  const seenSent = useRef(new Map<string, number>());
+  const inViewKey = [...inView].join(' ');
+  useEffect(() => {
+    if (!connection) return;
+    const { key } = connection;
+    for (const row of connection.list.sessions) {
+      if (!inView.has(row.id) || !unread(row)) continue;
+      const at = row.lastMessageAt!;
+      if ((seenSent.current.get(row.id) ?? 0) >= at) continue;
+      seenSent.current.set(row.id, at);
+      patchSession(key, row.id, { seenAt: at });
+      // A refused or lost write is tried again when a later list read still shows the row unread.
+      void call(transport, 'markSessionSeen', { key, id: row.id, at }).catch(() => {
+        if (seenSent.current.get(row.id) === at) seenSent.current.delete(row.id);
+      });
+    }
+  }, [connection?.key, connection?.list, inViewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 重命名 in place: the name the host lists shows at once; a refusal stays under the field (inline.tsx). */
+  async function renameSession(row: Session, name: string) {
+    if (!connection) return;
+    const key = connection.key;
+    const title = await call(transport, 'renameSession', { key, id: row.id, name });
+    if (currentConnectionKey.current === key) patchSession(key, row.id, { title });
+  }
+
+  /** 归档 (`archived`) or 恢复 a session; an open tab stays open, read only while archived. */
+  async function archiveSession(row: Session, archived: boolean) {
+    if (!connection) return;
+    const key = connection.key;
+    try {
+      await call(transport, 'archiveSession', { key, id: row.id, archived });
+      if (currentConnectionKey.current === key) patchSession(key, row.id, { archived });
+    } catch (error) {
+      if (currentConnectionKey.current === key) toast(`${archived ? '归档' : '恢复'}会话失败：${errorText(error)}`, { tone: 'error' });
+    }
+  }
+
+  /** Deletes a session for good after its confirmation: its tabs close and it leaves the lists. */
+  async function eraseSession(row: Session) {
+    if (!connection || erasing) return;
+    const key = connection.key;
+    setErasing(true);
+    try {
+      await call(transport, 'deleteSessionWithHistory', { key, id: row.id, ...(removeWorktrees && keptWorktrees.length ? { removeWorktrees: true } : {}) });
+      if (currentConnectionKey.current !== key) return;
+      for (const pane of panes) if (pane.tabs.some(tab => tab.id === row.id)) dispatchPanes({ type: 'close-tab', pane: pane.id, id: row.id });
+      setCreated(current => current.filter(item => item.id !== row.id));
+      setConnection(current => current?.key === key
+        ? { ...current, list: { ...current.list, sessions: current.list.sessions.filter(item => item.id !== row.id) } } : current);
+    } catch (error) {
+      if (currentConnectionKey.current === key) toast(`会话删除失败：${errorText(error)}`, { tone: 'error' });
+    } finally {
+      setErasing(false);
+      setErasingSession(undefined);
+    }
   }
 
   // The session list refreshes by pulling past its top (wheel, trackpad or touch).
@@ -814,7 +966,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   async function forkFrom(session: Session, pane: number, entryId: string) {
     if (!connection) return;
     const key = connection.key;
-    const source = forkSource(connection.address, session.id);
+    const source = session.id;
     if (forkAttempts.has(source)) return;
     recordFork(source, { phase: 'submitting', entryId });
     let row: Session;
@@ -865,16 +1017,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     });
   }
 
-  /** Deletes a deleted workspace's read-only session, messages and all; its open tabs close. */
-  async function deleteReadOnly(session: Session) {
-    if (!connection) return;
-    const key = connection.key;
-    await call(transport, 'deleteSession', { key, id: session.id });
-    for (const pane of panes) if (pane.tabs.some(tab => tab.id === session.id)) dispatchPanes({ type: 'close-tab', pane: pane.id, id: session.id });
-    setDeletingSession(undefined);
-    if (currentConnectionKey.current === key) void refresh(key);
-  }
-
   /**
    * Starts a session of `harness` in `cwd`. The workstation creates a session when asked (POST /api/agent/new), so its
    * first message can only go to that session's Harness. The next session can start once this one is placed; the list
@@ -914,8 +1056,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
     if (viewport <= 1000 && drawers.conversation && drawers.conversation !== 'closed') setPanel('closed', 'conversation');
     if (!startHarness) {
-      toast('没有可用的 Harness，请先在设置中安装');
-      openSettings('models');
+      // A phone has no settings (openSettings' own sentence would replace this one): one sentence says where to go.
+      if (androidShell()) toast('没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。');
+      else {
+        toast('没有可用的 Harness，请先在设置中安装');
+        openSettings('models');
+      }
       return;
     }
     void startSession(cwd, startHarness, row => {
@@ -959,15 +1105,19 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     }
   }
 
-  function renderSessionRows(rows: Session[]) {
-    return rows.map(row => <button key={row.id} className="shell-button shell-session-row"
-      aria-current={onConversationPage && row.id === session?.id ? 'true' : undefined} title={row.title}
-      aria-label={`${row.title} ${harnessLabel(row.harness)}${row.archived ? ' · 已归档' : ''}`} onClick={() => openSession(row)}>
-      <Icon name="session" /><span className="shell-session-title">{row.title}</span>
-      <small>{row.harness === 'pi' ? 'pi' : harnessLabel(row.harness)}{row.archived ? ' · 已归档' : ''}</small>
-      {awaiting.has(row.id) ? <span className="shell-activity" data-awaiting title="等待答复" />
-        : running.has(row.id) ? <span className="shell-activity" title="运行中" /> : null}
-    </button>);
+  /**
+   * The sidebar's rows (SessionRows.tsx): `readOnly` rows (a deleted workspace's history) have no 「⋯」 menu, archived
+   * ones (the 已归档 list) offer 恢复. Archiving and deleting wait until the session stops (pi-web hides archive then).
+   */
+  function renderSessionRows(rows: Session[], readOnly = false) {
+    return rows.map(row => {
+      const busy = running.has(row.id) || awaiting.has(row.id) ? '会话运行中，停止后才能归档。' : undefined;
+      return <SessionRow key={row.id} row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row)}
+        onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
+          ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
+          : { kind: 'listed', busy, onRename: name => renameSession(row, name), onArchive: () => void archiveSession(row, true),
+            onDelete: () => setErasingSession(row) }} />;
+    });
   }
 
   return <div className="app-shell" data-compact={compact || undefined}
@@ -976,7 +1126,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       {/* The brand names the host's version (Settings → 主机 shows it too); a click opens the same version popover. */}
       <div className="shell-brand">{connection
         ? <SettingsVersionPopover bundleVersion={workstationSettings.bundleVersion} bundlePreviousVersion={workstationSettings.bundlePreviousVersion}
-          loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} trigger={{ className: 'shell-brand-button',
+          loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `主机版本 ${workstationSettings.bundleVersion}` : '主机版本',
             children: <><span className="shell-brand-mark"><Icon name="brand" /></span>
               <div>Polyforge{workstationSettings.bundleVersion && <small>{workstationSettings.bundleVersion}</small>}</div></> }} />
@@ -1004,10 +1154,23 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         </div>
         <span className="shell-visually-hidden" role="status">{pulledRefresh ? '正在刷新会话列表' : ''}</span>
         {listError && <p className="shell-list-note" role="alert">{listError}</p>}
+        {/* Compat for an older Mac app or image (stationIssue): delete at the v0.3.0 release (owner 2026-12-02, Q1). */}
         {connection?.list.stationIssue && <p className="shell-list-note shell-station-issue" role="note">{connection.list.stationIssue}</p>}
         {workspaceState?.error && <div className="shell-list-note" role="alert">无法读取工作空间：{workspaceState.error}
           <button type="button" className="shell-button shell-inline-action" disabled={workspaceState.loading}
             onClick={() => connection && void loadWorkspaces(connection.key)}>重试</button></div>}
+        {/* 已归档 (pi-web's archive view): it takes the list's place, one group per place, each row with 恢复. */}
+        {archiveOpen ? <section className="shell-archive" aria-label="已归档的会话">
+          <div className="shell-archive-head">
+            <button type="button" className="shell-button" onClick={() => setShowArchived(false)}><Icon name="back" />返回</button>
+            <h2 className="shell-section-heading">已归档 {archivedCount}</h2>
+          </div>
+          {archivedGroups.map(({ key, label, rows }) => <section key={key} className="shell-archive-group" aria-label={label}>
+            <h3 className="shell-section-heading">{label}</h3>
+            <div className="shell-directory-rows">{renderSessionRows(rows)}</div>
+          </section>)}
+          {!archivedGroups.length && <p className="shell-list-note">没有匹配的已归档会话</p>}
+        </section> : <>
         {workspacesOpen && <section className="shell-workspace-groups" aria-label="工作空间">
           {workspaceGroups.map(({ path, rows, workspace }) => {
             const key = workspaceKey(path);
@@ -1021,7 +1184,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                     <small className="shell-workspace-tags">{workspaceTags(workspace, workspaceIndex)}</small></span>
                   <small className="shell-group-count">{rows.length}</small>
                 </button>
-                {workspace && <GroupMenu label={`${name} 工作空间菜单`} items={[
+                {workspace && <RailMenu icon={Icon} label={`${name} 工作空间菜单`} items={[
                   { label: '重命名', run: () => openWorkspaceDialog('workspace-rename', workspace) },
                   { label: '配置项目', run: () => configureWorkspace(path) },
                   { label: '重新初始化', run: () => openWorkspaceDialog('workspace-init', workspace) },
@@ -1082,9 +1245,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                 </button>
               </div>
               {expanded && <div className="shell-directory-rows">{rows.map(row => <div className="shell-deleted-row" key={row.id}>
-                {renderSessionRows([row])}
+                {renderSessionRows([row], true)}
                 <button type="button" className="shell-button shell-icon-button" aria-label={`删除会话 ${row.title}`} title="删除会话"
-                  disabled={!connection} onClick={() => setDeletingSession(row)}><Icon name="close" /></button>
+                  disabled={!connection} onClick={() => setErasingSession(row)}><Icon name="close" /></button>
               </div>)}</div>}
             </section>;
           })}
@@ -1097,7 +1260,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         {/* An empty workstation needs no line of its own: each group already says it is empty. */}
         {!shownCount && !workspaceGroups.length && (term || !connection) && <p className="shell-list-note">{connection ? '没有匹配的会话'
           : restoring ? '正在连接主机…' : '未连接主机'}</p>}
+        </>}
       </div>
+      {connection && archivedCount > 0 && !archiveOpen && <button type="button" className="shell-button shell-archive-toggle"
+        onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
       <div className="shell-rail-footer">
         <button className="shell-button" onClick={() => openSettings('general')}><Icon name="settings" />设置</button>
         <a className="shell-button shell-footer-destination" href={aiHubPath}><Icon name="grid" />aihub</a>
@@ -1106,17 +1272,17 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />
     <header className="shell-topbar">
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label="会话导航" aria-expanded={mobileNav}
-        aria-controls="session-navigation" onClick={() => setMobileNav(!mobileNav)}><Icon name="menu" /></button>
-      {/* The hosts only; signing out is on Settings → 主机. */}
-      <WorkstationMenu ref={stationMenu} hosts={hosts} own={{ name: station, origin, local: localStation }} disabled={restoring}
-        icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', row.id)} />
+        aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" /></button>
+      {/* The hosts only; signing out is on Settings → 主机. The Android app switches hosts in its own host list. */}
+      {!androidShell() && <WorkstationMenu ref={stationMenu} hosts={hosts} own={{ name: station, origin, local: localStation }}
+        disabled={restoring} icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', row.id)} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
         <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : '会话'}</span>
       </nav>
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>
-          <button key={which} ref={node => { toolButtons.current[which] = node ?? undefined; }}
+          <button key={which} ref={node => { toolButtons.current[which] = node ?? undefined; }} data-tool={which}
             className="shell-button shell-icon-button shell-side-tool" title={panelLabels[which]} aria-label={panelLabels[which]}
             aria-description={which === 'messages' ? teamUnreadLabel : which === 'jobs' ? runningJobsLabel : undefined}
             aria-expanded={panelOpen && panel === which}
@@ -1133,6 +1299,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         </button>
       </div>
     </header>
+    {connection && <LegacyChannelBanner key={connection.key} />}
     <div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
@@ -1145,8 +1312,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
               connection={connection} sendKey={preferences.chatSendKey} onSettled={() => void refresh(connection.key)}
-              onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(forkSource(connection.address, row.id))}
-              onForgetFork={() => recordFork(forkSource(connection.address, row.id))}
+              onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
+              onForgetFork={() => recordFork(row.id)}
               composer={composers?.sessions.get(row.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, row.id, update)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
@@ -1166,20 +1333,20 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                 </Button>
               </main>} />
         </div>
-        {memoryOpen && <MemoryView key={connection?.key} icon={Icon} blocked={memoryBlocked} onBack={returnToConversation}
-          connectionAction={polyforgeConnectionAction} onAddWorkspace={addWorkspaceAction} target={referenceTarget?.title} scope={dataScope}
+        {memoryOpen && <MemoryView key={connection?.key} icon={Icon} blocked={dataBlocked}
+          connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} target={referenceTarget?.title} scope={dataScope}
           workspaceRevision={workspaceRevision}
           sessionWorkspace={referenceTarget ? placed(referenceTarget).workspace ?? undefined : undefined}
           referencedIds={referenceTarget ? (composers?.sessions.get(referenceTarget.id) ?? emptyComposer).references.map(item => item.id) : undefined}
           truncatedIds={referenceTarget ? (composers?.sessions.get(referenceTarget.id) ?? emptyComposer).references.flatMap(item => item.truncated ? [item.id] : []) : undefined}
           onToggleReference={memory => {
-            if (memoryBlocked || !connection || !referenceTarget) return;
+            if (dataBlocked || !connection || !referenceTarget) return;
             updateSessionComposer(connection.key, referenceTarget.id, current => toggleReference(current, memory));
           }} />}
         {workItemsOpen && <div className="shell-center-page">
-          <WorkItemsView key={connection?.key} blocked={workItemsBlocked} onBack={returnToConversation} scope={dataScope}
+          <WorkItemsView key={connection?.key} blocked={dataBlocked} scope={dataScope}
             workspaceRevision={workspaceRevision}
-            connectionAction={polyforgeConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
+            connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
             onFocusDone={() => setWorkItemFocus(undefined)} onOpenRunning={wi => {
             setRunningJobFocus({ wi });
             setCenterPage('conversation');
@@ -1190,7 +1357,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={280} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
         <JobsPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
-          connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus} onClose={closePanel}
+          connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
+          onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel}
           workspaceRevision={workspaceRevision}
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} icon={<Icon name="jobs" />} closeIcon={<Icon name="close" />} />
@@ -1208,8 +1376,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               ...current, draft: `${current.draft}${current.draft && !/\s$/.test(current.draft) ? ' ' : ''}${reference} `,
             }));
           }} />}
-        <TeamMessages key={JSON.stringify(['messages', connection?.key, connection?.address])}
-          open={panelOpen && panel === 'messages'} blocked={teamBlocked} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
+        <TeamMessages key={JSON.stringify(['messages', connection?.key])}
+          open={panelOpen && panel === 'messages'} blocked={dataBlocked} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem} />
@@ -1241,6 +1409,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       modelConnectionsError={managedConnections.error}
       onAddConnection={managedConnections.onAddConnection}
       onEditConnection={managedConnections.onEditConnection}
+      onRemoveConnection={managedConnections.onRemoveConnection}
       onTestConnection={managedConnections.onTestConnection}
       onSetModels={managedConnections.onSetModels}
       onProbeModels={managedConnections.onProbeModels}
@@ -1256,15 +1425,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         managedConnections.refresh();
       } : undefined}
       onClose={() => { if (!connectInFlight.current) setSettings(undefined); }} initialPage={settings}
-      workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation,
-        claude: connection?.claude }}
+      workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !localBridge() && !clientApp() ? signOut : undefined}
       workflowTiers={clientState.workflowTiers}
       onSuggestWorkflowTier={(key, tier) => clientStore.update({ workflowTiers: { ...clientStore.snapshot().workflowTiers, [key]: tier } })}
       preferences={{ theme, ...preferences }} onChangePreferences={patch => {
-        if (patch.notifications !== undefined) throw new Error('通知提醒暂未接入。');
         if (patch.theme) setTheme(patch.theme);
         clientStore.update(mergePreferences(preferences, patch));
       }}
@@ -1316,7 +1483,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         return result;
       } : undefined} />
     <SettingsOnboarding open={onboarding} onClose={() => setOnboarding(false)}
-      progress={{ workstation: Boolean(connection), session: all.length > 0 }}
+      progress={{ workstation: Boolean(connection), session: all.length > 0,
+        // A model connection with a model to use (Pi's catalog lists every Pi provider's), or Claude Code signed in.
+        connection: Boolean(connections?.some(row => row.models?.length) || workstationSettings.harnessCatalogs?.pi?.length)
+          || connection?.claude === 'available' }}
       onOpenWorkstation={() => openSettings('workstation')} onManageConnections={() => openSettings('models')}
       onNewSession={canCreate ? () => newSession() : undefined} />
     {dialog === 'connect' && <Dialog title="主机设置" onClose={() => { if (!busy) { setPassword(''); setDialog(undefined); } }}
@@ -1331,7 +1501,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <div className="pane-session-picker">
-        {all.some(row => !hidden(placed(row))) ? all.filter(row => !hidden(placed(row))).map(row => {
+        {pickable.length ? pickable.map(row => {
           const owner = panes.findIndex(pane => pane.tabs.some(tab => tab.id === row.id));
           return <button type="button" className="shell-button" key={row.id} onClick={() => {
             openSession(row, dialogPane.current);
@@ -1344,7 +1514,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
       root={root} initialPath={addPath} onAdded={workspace => void addedWorkspace(workspace.path)} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-rename' && connection && workspaceTarget && <WorkspaceRename key="workspace-rename" transport={transport}
-      connectionKey={connection.key} workspace={workspaceTarget} onClose={() => setDialog(undefined)}
+      connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
       onRenamed={index => {
         ++workspaceRequest.current;
         setWorkspaceRead({ key: connection.key, index, loading: false });
@@ -1352,18 +1522,34 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         setDialog(undefined);
       }} />}
     {dialog === 'workspace-disable' && connection && workspaceTarget && <WorkspaceDisable key="workspace-disable" transport={transport}
-      connectionKey={connection.key} workspace={workspaceTarget} onClose={() => setDialog(undefined)}
+      connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
       onDisabled={index => {
         ++workspaceRequest.current;
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
         setDialog(undefined);
       }} />}
-    {deletingSession && connection && <ConfirmDialog title="删除会话" danger confirmLabel="删除" onCancel={() => setDeletingSession(undefined)}
-      onConfirm={() => void deleteReadOnly(deletingSession).catch(error => toast(`会话删除失败：${errorText(error)}`, { tone: 'error' }))}
-      message={<p>删除只读会话「{deletingSession.title}」？会话记录删除后无法恢复。</p>} />}
+    {erasingSession && connection && <ConfirmDialog title="删除会话" danger confirmLabel="删除" busy={erasing}
+      onCancel={() => setErasingSession(undefined)} onConfirm={() => void eraseSession(erasingSession)}
+      message={<>
+        <p>删除会话「{erasingSession.title}」？</p>
+        <p>将从主机删除它的全部消息记录，以及 {erasingSession.harness === 'claude'
+          ? 'Claude Code 自己的会话文件（~/.claude/projects 下的会话 JSONL，之后不能再用 claude --resume 打开）'
+          : erasingSession.harness === 'pi' ? 'Pi 自己的会话文件（会话 JSONL）' : 'Harness 自己的会话文件'}，删除后无法恢复。工作目录里的文件不受影响。</p>
+        {erasingRunning && <p>会话正在运行：确认后会先停止它（本轮未完成的回复、待答的提问和后台任务都会中止），再删除。</p>}
+        {!erasingRunning && !placed(erasingSession).deletedWorkspace && <p>只想从列表里收起，可以改用「归档」。</p>}
+        {keptWorktrees.length > 0 && <>
+          <p>它的子代理保留了 {keptWorktrees.length} 个工作树（分支 · 路径）：</p>
+          <ul className="session-delete-worktrees" aria-label="保留的子代理工作树">
+            {keptWorktrees.map(row => <li key={row.agentId}><code>{row.branch}</code><small>{row.path}</small></li>)}
+          </ul>
+          <label className="session-delete-worktrees-choice"><input type="checkbox" checked={removeWorktrees} disabled={erasing}
+            onChange={event => setRemoveWorktrees(event.target.checked)} />同时移除这 {keptWorktrees.length} 个子代理工作树</label>
+          <p>勾选后其中未提交的改动会一并删除，分支上有提交时保留分支。不勾选时它们留在主机上，之后只能在终端里用 git worktree remove 移除。</p>
+        </>}
+      </>} />}
     {dialog === 'workspace-init' && connection && workspaceTarget && <WorkspaceInit key="workspace-init" transport={transport}
-      connectionKey={connection.key} path={workspaceTarget.path}
+      connectionKey={connection.key} path={workspaceTarget.path} place={workspaceIndex}
       profiles={registered.find(item => item.path === workspaceTarget.path)?.bindings.map(binding => binding.profile) ?? []}
       onInitialized={() => void loadWorkspaces(connection.key, true)} onClose={() => setDialog(undefined)} />}
     <HostMemoryNotice />

@@ -46,7 +46,7 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   await chmod(bin, 0o700);
   const stateFile = join(tools, 'hub.json');
   await writeFile(stateFile, JSON.stringify(world));
-  const served = await serveRoute(t, createProjectsRoute({ pf: bin, cwd: root, origin }));
+  const served = await serveRoute(t, createProjectsRoute({ pf: bin, cwd: root }));
   const calls = async (): Promise<Call[]> => {
     const text = await readFile(join(tools, 'calls.jsonl'), 'utf8').catch(() => '');
     return text.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
@@ -98,6 +98,7 @@ test('lists each Cell\'s projects with my role, member count and rights; pf runs
     createBlock: '此 AIHub 当前未运行，无法读取项目。', issue: { reason: 'inactive', error: '此 AIHub 当前未运行，无法读取项目。' } });
 
   // An AIHub without project management: no /api/v1/me, and a member's list is refused (before polyforge#290).
+  // Transition: deleted with projects.ts's old-AIHub reading at the v0.3.0 release.
   assert.equal(legacy.issue.reason, 'unsupported');
   assert.equal(legacy.issue.error, 'AIHub 版本过旧，不支持项目管理。');
   assert.equal(legacy.issue.code, 'HTTP-404');

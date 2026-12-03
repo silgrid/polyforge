@@ -79,6 +79,8 @@ test('meta row and summary name the project and workstation', async ({ page }) =
   const summary = page.getByRole('region', { name: '会话总结' });
   await expect(summary.locator('dt')).toHaveText(['起始请求', '最近回复', '最近回复中的工具', '项目范围', '工作目录']);
   await expect(summary.locator('dd')).toHaveText(['历史提问', 'Pi 历史回答', 'read', 'Polyforge', '/fixture/work']);
+  // No placeholder section: the host reports no work items of a session.
+  await expect(summary.getByRole('heading')).toHaveCount(0);
 
   await open(page);
   await expect(location).toContainText('普通对话 · 开发工作机');

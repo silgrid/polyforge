@@ -11,6 +11,7 @@ import type { Page } from '@playwright/test';
 import { build } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
+import { pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
 const endpoint = '/api/team-messages';
@@ -63,7 +64,7 @@ let origin: string;
 let index: typeof conversations;
 let threads: typeof histories;
 let calls: { method?: string; path: string; search: string; cookie: boolean; auth?: string; input?: unknown }[];
-let groupMode: 'ok' | 'unsupported' | 'delete-fails-once';
+let groupMode: 'ok' | 'delete-fails-once';
 let mode: 'success' | 'unknown' | 'lost' | 'rejected';
 let unavailable: string | undefined;
 let failDetail: string | undefined;
@@ -143,10 +144,6 @@ test.beforeAll(async ({}, testInfo) => {
       return json(response, { error: '会话不存在' }, 404);
     }
     if (groups) {
-      // Transition: an AIHub without polyforge#288 answers group create so. 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
-      if (groupMode === 'unsupported' && method === 'POST') {
-        return json(response, { error: 'AIHub 版本过旧，暂不支持群聊。', unsupported: true }, 501);
-      }
       if (method === 'POST') {
         const conversation: Conversation = { id: `group-${index.length}`, kind: 'group', name: input!.name!, unread: 0, createdBy: owner,
           members: [owner, ...input!.members!], memberNames: Object.fromEntries([[owner, '我'],
@@ -383,7 +380,8 @@ test('quote follows the active split draft, preserving text and project memory',
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();
   await expect(quote(page, original)).toBeDisabled();
-  await page.getByRole('button', { name: '返回会话', exact: true }).click();
+  // The sidebar's session row leaves the memory page (no 「返回会话」, owner 2026-12-02).
+  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(quote(page, original)).toBeEnabled();
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -499,7 +497,6 @@ test('unavailable and empty responses show distinct states', async ({ page }) =>
   expect(posts()).toEqual([]);
 });
 
-const scopeGroup = (page: Page) => panel(page).getByRole('group', { name: '数据范围' });
 const groupList = (page: Page) => panel(page).getByRole('region', { name: '群聊', exact: true });
 
 test('groups: create with a name and members, write into it, and only the creator deletes it', async ({ page }, testInfo) => {
@@ -587,21 +584,6 @@ test('a deleted or left group leaves the list with a notice; sender names fall b
   await expect(groupList(page).getByText('暂无群聊')).toBeVisible();
 });
 
-test('an AIHub without group chat answers 501: group creation hides and shows the workstation\'s reason', async ({ page }) => {
-  groupMode = 'unsupported';
-  await signIn(page);
-  await toggle(page).click();
-  await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '建群' });
-  await dialog.getByRole('textbox', { name: '群名' }).fill('发布小组');
-  await dialog.getByRole('checkbox', { name: '陈嘉' }).check();
-  await dialog.getByRole('button', { name: '建群', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect(groupList(page).getByRole('button', { name: '建群', exact: true })).toHaveCount(0);
-  await expect(groupList(page).getByRole('status')).toHaveText('AIHub 版本过旧，暂不支持群聊。');
-  await expect(row(page, '首期评审组')).toBeVisible();
-});
-
 test('another workspace appearing, or switching to one of the same Cell, keeps the draft and the open conversation', async ({ page }) => {
   await signIn(page);
   await toggle(page).click();
@@ -615,11 +597,10 @@ test('another workspace appearing, or switching to one of the same Cell, keeps t
   await list.hover();
   await page.waitForTimeout(350);
   await page.mouse.wheel(0, -120);
-  const picker = scopeGroup(page).getByRole('combobox', { name: '工作空间' });
-  await expect(picker.locator('option')).toHaveText(['fixture', 'other']);
+  await expect.poll(async () => Object.keys(await scopeChoices(panel(page), 'AIHub'))).toEqual(['fixture', 'other']);
   await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
   await expect(reply(page, '周遥')).toHaveValue('切换工作空间前的草稿');
-  await picker.selectOption({ label: 'other' });
+  await pickScope(panel(page), 'public', { workspace: 'other', label: 'AIHub' });
   await expect.poll(() => calls.some(call => call.search === `?${new URLSearchParams({ workspace: other, profile: 'public' })}`)).toBe(true);
   await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
   await expect(reply(page, '周遥')).toHaveValue('切换工作空间前的草稿');
@@ -630,11 +611,10 @@ test('the panel reads one Cell of the session workspace; another Cell is read on
   await signIn(page);
   await toggle(page).click();
   await expect(row(page, '周遥')).toBeVisible();
-  // One registered workspace: nothing to pick, so only the Cell dropdown shows.
-  await expect(scopeGroup(page).getByRole('combobox', { name: '工作空间' })).toHaveCount(0);
-  const cellPicker = scopeGroup(page).getByRole('combobox', { name: 'AIHub', exact: true });
-  await expect(cellPicker.locator('option')).toHaveText(['public', 'lab']);
-  await cellPicker.selectOption('["lab"]');
+  // One registered workspace: its Cells under its name, the first one read.
+  expect(await scopeChoices(panel(page), 'AIHub')).toEqual({ fixture: ['public', 'lab'] });
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveText('public');
+  await pickScope(panel(page), 'lab', { label: 'AIHub' });
   await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
   await expect(row(page, '周遥')).toHaveCount(0);
   expect(calls.map(call => call.search)).toEqual([scope(), scope('lab')]);
@@ -690,4 +670,32 @@ test.describe('work item references', () => {
     await bubble.locator('.team-messages-actions').getByRole('button', { name: 'polyforge#286', exact: true }).click();
     await expect(page.getByRole('status', { name: '打开的工单' })).toHaveText('wi_abc123 polyforge#286 polyforge#286');
   });
+});
+
+test('a read the network or the host breaks says so in Chinese, never the browser\'s English', async ({ page }) => {
+  await page.route(url => url.pathname === endpoint, route => route.abort('internetdisconnected'));
+  await signIn(page);
+  await toggle(page).click();
+  await expect(panel(page).getByRole('alert')).toHaveText('无法连接主机，请稍后重试。');
+  await page.unroute(url => url.pathname === endpoint);
+  await page.route(url => url.pathname === endpoint, route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"owner":' }));
+  await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
+  await expect(panel(page).getByRole('alert')).toHaveText('主机返回了无效的响应。');
+});
+
+test('the inbox reads again every 15 seconds while the page is visible: a new message shows without 刷新', async ({ page }) => {
+  await page.clock.install();
+  await page.reload();
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '陈嘉');
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+  const listReads = () => calls.filter(call => call.method === 'GET' && call.path === endpoint).length;
+  const before = listReads();
+  index.find(item => item.id === zhouId)!.unread = 3;
+  threads.get('team-chen')!.push(message('chen-2', '回归报告已上传。', '09:45'));
+  await page.clock.fastForward(15_000);
+  await expect.poll(listReads).toBeGreaterThan(before);
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
+  await expect(thread(page).getByText('回归报告已上传。', { exact: true })).toBeVisible();
 });

@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { bundledPiExtensions, createPiExtensions, piExtensionHandshake } from '../pi-extensions.ts';
 import type { PiExtensionStatus } from '../pi-extensions.ts';
-import { createSettingsService } from '../settings-service.ts';
 
 const degradedReason = (status: PiExtensionStatus | undefined) => status?.state === 'degraded' ? status.reason : '';
 
@@ -49,7 +48,7 @@ async function setup(t: TestContext, contents: Record<string, string> = {}) {
   const root = join(dir, 'bundle', 'pi-extensions');
   for (const { id, tools } of bundledPiExtensions) {
     await mkdir(join(root, id), { recursive: true });
-    await writeFile(join(root, id, 'index.ts'), contents[id] ?? `// HELLO ${id} 1 ${tools.join(',')}\nexport default () => {};\n`);
+    await writeFile(join(root, id, 'index.ts'), contents[id] ?? `// HELLO ${id} 2 ${tools.join(',')}\nexport default () => {};\n`);
   }
   const runs = async () => {
     const text = await readFile(join(dir, 'runs.jsonl'), 'utf8').catch(() => '');
@@ -63,7 +62,7 @@ test('checks once per Pi installation in a private HOME, then launches both exte
   const extensions = createPiExtensions({ root });
   const real = await realpath(root);
   const expected = { args: ['-e', join(real, 'bg-tasks', 'index.ts'), '-e', join(real, 'subagents', 'index.ts')],
-    tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent'] };
+    tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result'] };
   // Settings says 尚未检测 until a native start checked this installation, also while that check runs.
   assert.deepEqual(extensions.status(binary), { state: 'pending' });
   // Concurrent starts share the one check.
@@ -93,11 +92,14 @@ test('a failed check names the reason in Settings and keeps the installation\'s 
   for (const [contents, reason] of [
     [{ subagents: 'export default BROKEN' },
       /^Failed to load extension "pi-extensions\/subagents\/index\.ts": ParseError: Missing semicolon\.$/],
-    [{ subagents: '// HELLO subagents 2 Agent' }, /^subagents 未发出协议 1 的握手，或声明的工具与主机清单不一致。$/],
-    [{ 'bg-tasks': '// no handshake' }, /^bg-tasks 未发出协议 1 的握手，或声明的工具与主机清单不一致。$/],
+    // A protocol 1 extension (version 1: Agent only) fails against this host: no compatibility, it degrades.
+    [{ subagents: '// HELLO subagents 1 Agent' }, /^subagents 未发出协议 2 的握手，或声明的工具与主机清单不一致。$/],
+    [{ subagents: '// HELLO subagents 3 Agent,steer_subagent,get_subagent_result' }, /^subagents 未发出协议 2 的握手/],
+    [{ 'bg-tasks': '// no handshake' }, /^bg-tasks 未发出协议 2 的握手，或声明的工具与主机清单不一致。$/],
     // A tool the allowlist would not name (or one it names that is missing) fails the check too.
-    [{ 'bg-tasks': '// HELLO bg-tasks 1 bg_run,bg_status,bg_output,bg_stop,bg_kill' }, /^bg-tasks 未发出协议 1/],
-    [{ subagents: '// HELLO subagents 1 Task' }, /^subagents 未发出协议 1/],
+    [{ 'bg-tasks': '// HELLO bg-tasks 2 bg_run,bg_status,bg_output,bg_stop,bg_kill' }, /^bg-tasks 未发出协议 2/],
+    [{ subagents: '// HELLO subagents 2 Agent,get_subagent_result' }, /^subagents 未发出协议 2/],
+    [{ subagents: '// HELLO subagents 2 Task' }, /^subagents 未发出协议 2/],
   ] as const) {
     const { binary, root, runs } = await setup(t, contents);
     const extensions = createPiExtensions({ root });
@@ -105,10 +107,6 @@ test('a failed check names the reason in Settings and keeps the installation\'s 
     assert.match(degradedReason(extensions.status(binary)), reason);
     assert.equal(await extensions.launch(binary), undefined);
     assert.equal((await runs()).length, 1);
-    const settings = createSettingsService({ bin: '', cwd: root, probePi: false, piExtensionStatus: () => extensions.status(binary) });
-    const read = await settings.read(() => {});
-    assert.match(degradedReason(read.piExtensions), reason);
-    assert.equal(Object.hasOwn(read.issues, 'piExtensions'), false);
   }
   // A Bundle without the files never starts Pi.
   const { dir, binary, root, runs } = await setup(t);
@@ -120,18 +118,14 @@ test('a failed check names the reason in Settings and keeps the installation\'s 
   assert.equal(await missingDir.launch(binary), undefined);
   assert.deepEqual(missingDir.status(binary), { state: 'degraded', reason: '缺少 Bundle 的 pi-extensions 目录。' });
   assert.deepEqual(await runs(), []);
-  // Nothing is known before a check, and Settings never starts one; without a Pi Settings has no state at all.
+  // Nothing is known before a check, and reading the state never starts one.
   const unchecked = createPiExtensions({ root });
   assert.deepEqual(unchecked.status(binary), { state: 'pending' });
-  const settings = createSettingsService({ bin: '', cwd: root, probePi: false, piExtensionStatus: () => unchecked.status(binary) });
-  assert.deepEqual((await settings.read(() => {})).piExtensions, { state: 'pending' });
   assert.deepEqual(await runs(), []);
-  const noPi = createSettingsService({ bin: '', cwd: root, probePi: false, piExtensionStatus: () => undefined });
-  assert.equal(Object.hasOwn(await noPi.read(() => {}), 'piExtensions'), false);
 });
 
 test('a timed-out check degrades that start only; the next start checks again', async t => {
-  const { binary, root, runs } = await setup(t, { subagents: '// HELLO subagents 1 Agent HANG' });
+  const { binary, root, runs } = await setup(t, { subagents: '// HELLO subagents 2 Agent,steer_subagent,get_subagent_result HANG' });
   const extensions = createPiExtensions({ root, timeoutMs: 500 });
   assert.equal(await extensions.launch(binary), undefined);
   assert.deepEqual(extensions.status(binary), { state: 'degraded', reason: 'Pi 未在 1 秒内完成自检。' });

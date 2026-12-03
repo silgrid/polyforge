@@ -1,14 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type {
   DockerInstallOptions, ExistingHost, InstallKey, InstallPlan, PrecheckResult, RemoteInstallField, RemoteRunKind,
-  SshFailure, SshHostKey, SshIdentity, SshTarget, WorkstationDraft, WorkstationFailure, WorkstationResult,
+  SshFailure, SshHostKey, SshIdentity, SshTarget, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult,
 } from '../../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import {
   DEFAULT_DATA_DIR, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER, DEFAULT_WORKSPACE_DIR, installAddressIssue,
-  installCommand, installPathIssue, keyIssue, linkedWorkspaceDir, nameIssue, normalizeInstallPath, parseAddress, parseLimit,
-  parseOrigin, parsePort, parseSshTarget, resourceIssue, splitPastedAddress, sshAuthIssue, sshTargetIssue,
+  installCommand, installerOutcome, installPathIssue, keyIssue, linkedWorkspaceDir, nameIssue, normalizeInstallPath, parseAddress, parseLimit,
+  installAddress, parseOrigin, parsePort, parseSshTarget, resourceIssue, splitHostAddress, splitPastedAddress, sshAuthIssue,
+  sshTargetIssue,
 } from '../../shared/workstation-install.ts';
 import type { FieldIssue, WorkstationIssue, WorkstationScheme } from '../../shared/workstation-install.ts';
 import { copyText } from '../clipboard.ts';
@@ -16,14 +17,14 @@ import { bridgeFailure, remoteInstallBridge, settle, settleRemote } from '../cli
 import type { ClientHosts } from '../client-workstations.ts';
 import { Button, ConfirmDialog, Dialog, Field } from '../ui/index.ts';
 import {
-  CheckList, DockerPanel, ExistingHosts, HostKeyCard, LoginPending, LoginProblem, Outcome, ResourceFields, ResourceSummary, RunView,
-  SshLoginFields, StepBar, useRemoteRun,
+  AihubField, AihubNote, CheckList, DockerPanel, ExistingHosts, HostKeyCard, LoginPending, LoginProblem, Outcome, ResourceFields,
+  ResourceSummary, RunView, SshLoginFields, StepBar, useRemoteRun,
 } from './RemoteInstallSteps.tsx';
 import type { ExistingAction, RunResult, SshFormValues, WizardStep } from './RemoteInstallSteps.tsx';
 import '../workstations.css';
 
 const { dialog: copy, err, ssh: sshCopy, check: checkCopy, installer: installerCopy, docker: dockerCopy, settings: settingsCopy,
-  wizard } = WORKSTATION_COPY;
+  wizard, aihub: aihubCopy } = WORKSTATION_COPY;
 type Mode = 'install' | 'connect';
 type FormField = RemoteInstallField;
 type Touched = ReadonlySet<FormField>;
@@ -59,7 +60,8 @@ export type WorkstationDialogProps = {
  * 「新建 Docker 主机」 in a Mac app with SSH install (polyforgeClient.remoteInstall) is a wizard (plan-ssh §6.2): ① the
  * form with the SSH login, ② the login and the server's fingerprint, ③ the precheck with the hosts already there and the
  * Docker offer, ④ the live install log, ⑤ done (the app opens the new host). The copied install command stays under
- * 「手动安装」. Without that bridge the command is all there is, as before.
+ * 「手动安装」. Without that bridge the command is all there is, as before: transition for Mac apps before the SSH wizard
+ * (0.3.0 dev builds); 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）: legacyForm, legacyFooter and the bridge check go, the wizard is the only form.
  */
 export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const ids = useId();
@@ -76,9 +78,14 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const [typedKey, setTypedKey] = useState('');
   const [cpus, setCpus] = useState('');
   const [memory, setMemory] = useState('');
+  // 「同时启动内置 AIHub」: the installer's --aihub, off by default.
+  const [aihub, setAihub] = useState(false);
   const [sshForm, setSshForm] = useState<SshFormValues>({ host: '', port: String(DEFAULT_SSH_PORT), user: DEFAULT_SSH_USER, method: 'key', password: '' });
   // The server follows the address until it is edited.
   const [sshHostEdited, setSshHostEdited] = useState(false);
+  const [keyShown, setKeyShown] = useState(false);
+  // What blurring a new Docker host's address moved to the protocol and port fields.
+  const [moved, setMoved] = useState('');
   const [identity, setIdentity] = useState<SshIdentity>();
   const [identityError, setIdentityError] = useState('');
   // A field's problem shows once the field lost focus, or after 「测试」 or the submit was tried.
@@ -100,6 +107,8 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const [startError, setStartError] = useState<Failure>();
   const [lastRun, setLastRun] = useState<RunRequest>();
   const [confirm, setConfirm] = useState<'cancel' | 'close'>();
+  // The host install whose 'done' led to ⑤, if one did.
+  const [doneRun, setDoneRun] = useState<string>();
   const [focusPassword, setFocusPassword] = useState(false);
   const session = useRef<{ id: string; target: SshTarget }>(undefined);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -149,16 +158,21 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   }, [focusPassword]);
 
   const others = hosts.rows ?? [];
-  const parsed = parseAddress(scheme, address);
+  // A new Docker host's address field holds the host only: a protocol or port typed there counts as those fields'
+  // (blurring moves it there), so the address always carries the published port. Connecting takes a whole address.
+  const typed = install ? splitHostAddress(address) : undefined;
+  const portNumber = parsePort(typed?.port ?? port);
+  const parsed = typed ? installAddress(typed.scheme ?? scheme, typed.host, portNumber) : parseAddress(scheme, address);
   const addressIssue = !parsed.ok ? parsed
     : parsed.origin === LOCAL_ORIGIN ? issue('address', err.isLocal)
       : others.some(row => row.origin === parsed.origin) ? issue('address', err.duplicate) : undefined;
-  const portNumber = parsePort(port);
   const endpointIssue = install && parsed.ok && !addressIssue ? installAddressIssue(parsed, portNumber) : undefined;
   const pathIssue = install ? installPathIssue(dataDir, workspaceDir) : undefined;
   const key = install ? generatedKey : typedKey;
   const limits = wizardOn ? { cpus: parseLimit(cpus), memoryMiB: parseLimit(memory) } : {};
-  const sshHost = sshHostEdited ? sshForm.host : parsed.ok ? parsed.host : '';
+  // Only the wizard has the checkbox; the plan and the manual command carry `aihub: true` when it is ticked.
+  const startAihub = wizardOn && aihub ? { aihub: true as const } : {};
+  const sshHost = sshHostEdited ? sshForm.host : typed?.host ?? '';
   const sshTarget = { host: sshHost, port: parsePort(sshForm.port), user: sshForm.user };
   const auth = sshForm.method === 'password' ? { method: 'password' as const, password: sshForm.password } : { method: 'key' as const };
   // The host's own fields (the manual add needs these) and the SSH login's.
@@ -168,7 +182,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const command = install && installer && parsed.ok && !addressIssue && !endpointIssue && !pathIssue && !keyIssue(generatedKey)
     ? installCommand({
       scheme: parsed.scheme, host: parsed.host, port: portNumber, dataDir, workspaceDir, key: generatedKey,
-      version: installer.version, installerUrl: installer.url, ...definedLimits(limits),
+      installer, ...definedLimits(limits), ...startAihub,
     }) : undefined;
 
   const shows = (field: FormField) => attempted || touched.has(field) || (field === 'address' && touched.has('port'));
@@ -187,6 +201,17 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setFailure(undefined);
     setTested(false);
     setCopied('');
+    setMoved('');
+  }
+
+  /** Blurring a new Docker host's address moves a protocol or port typed there to its own field, and says so. */
+  function settleAddress() {
+    touch('address');
+    if (!typed || (typed.host === address && !typed.scheme && typed.port === undefined)) return;
+    setAddress(typed.host);
+    if (typed.scheme) setScheme(typed.scheme);
+    if (typed.port !== undefined) setPort(typed.port);
+    setMoved(typed.scheme || typed.port !== undefined ? copy.moved(typed.scheme, typed.port) : '');
   }
 
   /** 「测试」 needs the address and key (and a new Docker host's port); the submit needs every host field. */
@@ -239,7 +264,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     if (!parsed.ok) return undefined;
     return {
       scheme: parsed.scheme, host: parsed.host, port: portNumber,
-      dataDir: normalizeInstallPath(dataDir), workspaceDir: normalizeInstallPath(workspaceDir), ...definedLimits(limits),
+      dataDir: normalizeInstallPath(dataDir), workspaceDir: normalizeInstallPath(workspaceDir), ...definedLimits(limits), ...startAihub,
     };
   }
 
@@ -255,11 +280,24 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     onClose();
   }
 
-  /** ⑤: the app has added and opened the host (this window is hidden now); the dialog goes shortly after. */
-  function finished() {
+  /**
+   * ⑤: the app has added and opened the host (this window is hidden now); the dialog goes shortly after (the effect
+   * below). `run`: the host install that got here, whose log may keep the dialog open instead.
+   */
+  function finished(run?: string) {
+    setDoneRun(run);
     setStep('done');
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(closeDialog, DONE_CLOSE_MS);
+  }
+
+  /** ⑤ 「打开主机」: the host the app added without opening it; the dialog goes once it is in front. */
+  async function openAdded(id: WorkstationId) {
+    if (pending) return;
+    setPending('host');
+    setStartError(undefined);
+    const result = await settle(() => hosts.bridge.open(id));
+    setPending(undefined);
+    if (result.ok) closeDialog();
+    else setStartError(result);
   }
 
   /** A call on the session; a session the app ended ('not-found') is logged in again with the app key, once. */
@@ -362,10 +400,10 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setStep('run');
   }
 
-  function runDone(kind: RemoteRunKind, result: RunResult) {
+  function runDone(kind: RemoteRunKind, result: RunResult, id: string) {
     if (!result.ok) return;
     if (kind === 'docker') void check(true);
-    else finished();
+    else finished(id);
   }
 
   async function cancelRun() {
@@ -402,7 +440,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
       if (!origin.ok) return;
       return startRun({ kind: 'host', key: { kind: 'keep', container: host.container }, plan: {
         scheme: origin.scheme, host: origin.host, port: origin.port, dataDir: host.dataDir,
-        workspaceDir: host.workspaceDir ?? normalizeInstallPath(workspaceDir), ...definedLimits(limits),
+        workspaceDir: host.workspaceDir ?? normalizeInstallPath(workspaceDir), ...definedLimits(limits), ...startAihub,
       } });
     }
     setPending('host');
@@ -424,8 +462,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
 
   // ---- What shows ----
 
-  const addressHint = [!install ? copy.addressHintConnect : copy.addressHintInstall, scheme === 'http' ? copy.httpHint : '']
-    .filter(Boolean).join(' ');
+  const addressHint = [copy.addressHintConnect, scheme === 'http' ? copy.httpHint : ''].filter(Boolean).join(' ');
   const addressError = problem('address');
   const portError = problem('port');
   const busy = Boolean(pending) || Boolean(login?.pending) || Boolean(precheck.pending);
@@ -435,7 +472,22 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const runFailed = run?.result && !run.result.ok;
   // The installer finished: only adding the host is left to redo.
   const installed = run?.kind === 'host' && (run.phase === 'verify' || run.phase === 'open');
+  // The run's own plan asked for the built-in AIHub (the form may have changed since).
+  const aihubAsked = lastRun?.kind === 'host' && lastRun.plan.aihub === true;
+  // ⑤ after an install whose built-in AIHub failed to start (`AIHub: failed CODE`): the app added the host without
+  // opening it (main/remote-install.ts), so the dialog stays with the reason and 「打开主机」. Any other ⑤ closes shortly
+  // after, the new host in front.
+  const doneResult = step === 'done' && run?.kind === 'host' && run.id === doneRun ? run.result : undefined;
+  const doneAihub = doneResult?.ok && run ? installerOutcome(run.lines).aihub : undefined;
+  const doneId = doneResult?.ok && 'id' in doneResult && typeof doneResult.id === 'string' ? doneResult.id : undefined;
+  const keptHost = doneId && doneAihub && !doneAihub.running ? doneId : undefined;
+  useEffect(() => {
+    if (step !== 'done' || keptHost) return;
+    closeTimer.current = setTimeout(closeDialog, DONE_CLOSE_MS);
+    return () => clearTimeout(closeTimer.current);
+  }, [step, keptHost]);
 
+  // A Mac app without the SSH bridge (dev builds before the wizard). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）
   const legacyFooter = <>
     <Button disabled={busy} onClick={onClose}>{copy.cancel}</Button>
     <Button disabled={busy || installer === undefined} onClick={test}>{pending === 'test' ? copy.pending : copy.test}</Button>
@@ -471,7 +523,84 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
       {installed && <Button disabled={busy} onClick={() => void reconnect()}>{pending === 'host' ? copy.pending : installerCopy.reconnect}</Button>}
       <Button kind="primary" disabled={busy || !lastRun} onClick={() => { if (lastRun) void startRun(lastRun); }}>
         {pending === 'start' ? copy.pending : installerCopy.retry}</Button>
-    </> : null;
+    </> : step === 'done' && keptHost ? <Button kind="primary" disabled={busy} onClick={() => void openAdded(keptHost)}>
+      {pending === 'host' ? copy.pending : aihubCopy.open}</Button> : null;
+
+  // A new Docker host: protocol | host | published port on one row with the address they make, then the app's key,
+  // read only, with its show / hide toggle.
+  const keyError = problem('key');
+  const installEndpoint = <>
+    <div className="workstation-dialog-row">
+      <Field label={copy.protocol} className="workstation-dialog-scheme">
+        <select name="scheme" value={scheme} disabled={busy}
+          onChange={event => { setScheme(event.target.value as WorkstationScheme); changed(); }}>
+          <option value="https">HTTPS</option><option value="http">HTTP</option>
+        </select>
+      </Field>
+      <div className="desktop-field">
+        <label className="desktop-field-label" htmlFor={`${ids}-address`}>{copy.address}</label>
+        <input id={`${ids}-address`} name="address" value={address} autoComplete="off" spellCheck={false} disabled={busy}
+          placeholder="office.example.com" aria-invalid={addressError ? true : undefined}
+          aria-describedby={[`${ids}-address-hint`, addressError && `${ids}-address-error`, `${ids}-access`].filter(Boolean).join(' ')}
+          onBlur={settleAddress} onChange={event => { setAddress(event.target.value); changed(); }} />
+      </div>
+      <div className="desktop-field workstation-dialog-port">
+        <label className="desktop-field-label" htmlFor={`${ids}-port`}>{copy.port}</label>
+        <input id={`${ids}-port`} name="port" value={port} inputMode="numeric" autoComplete="off" disabled={busy}
+          aria-describedby={portError ? `${ids}-port-error` : undefined} aria-invalid={portError ? true : undefined}
+          onChange={event => { setPort(event.target.value); changed(); }} onBlur={() => touch('port')} />
+      </div>
+      {/* What blurring moved takes the hint's line, so nothing below shifts under a click. */}
+      <small id={`${ids}-address-hint`} className="desktop-field-hint" role="status">{moved || copy.addressHintInstall}</small>
+      {scheme === 'http' && <small className="desktop-field-hint">{copy.httpHint}</small>}
+      {addressError && <p id={`${ids}-address-error`} className="desktop-field-error" role="alert">{addressError}</p>}
+      {portError && <p id={`${ids}-port-error`} className="desktop-field-error" role="alert">{portError}</p>}
+      <p id={`${ids}-access`} className="workstation-dialog-access">
+        {`${copy.access}：`}{parsed.ok ? <code>{parsed.origin}</code> : '—'}</p>
+    </div>
+    <div className="desktop-field workstation-dialog-key">
+      <label className="desktop-field-label" htmlFor={`${ids}-key`}>{copy.key}</label>
+      <div className="workstation-dialog-secret">
+        <input id={`${ids}-key`} name="key" type={keyShown ? 'text' : 'password'} value={key} readOnly autoComplete="new-password"
+          spellCheck={false} disabled={busy} aria-invalid={keyError ? true : undefined}
+          aria-describedby={[`${ids}-key-hint`, keyError && `${ids}-key-error`].filter(Boolean).join(' ')} onBlur={() => touch('key')} />
+        <button type="button" className="workstation-dialog-reveal" aria-label={keyShown ? copy.hideKey : copy.showKey}
+          aria-controls={`${ids}-key`} disabled={busy} onClick={() => setKeyShown(shown => !shown)}><EyeIcon crossed={keyShown} /></button>
+      </div>
+      <small id={`${ids}-key-hint`} className="desktop-field-hint">{copy.keyHintInstall}</small>
+      {keyError && <p id={`${ids}-key-error`} className="desktop-field-error" role="alert">{keyError}</p>}
+    </div>
+  </>;
+
+  const connectEndpoint = <>
+    <div className="workstation-dialog-endpoint">
+      <div className="desktop-field">
+        <label className="desktop-field-label" htmlFor={`${ids}-address`}>{copy.address}</label>
+        <div className="workstation-dialog-address">
+          <select aria-label={copy.scheme} value={scheme} disabled={busy}
+            onChange={event => { setScheme(event.target.value as WorkstationScheme); changed(); }}>
+            <option value="https">https://</option><option value="http">http://</option>
+          </select>
+          <input id={`${ids}-address`} name="address" value={address} autoComplete="off" spellCheck={false} disabled={busy}
+            placeholder="office.example.com"
+            aria-describedby={[`${ids}-address-hint`, addressError && `${ids}-address-error`].filter(Boolean).join(' ')}
+            aria-invalid={addressError ? true : undefined} onBlur={() => touch('address')} onChange={event => {
+              // A pasted full address sets the protocol select.
+              const pasted = splitPastedAddress(event.target.value);
+              if (pasted) setScheme(pasted.scheme);
+              setAddress(pasted ? pasted.address : event.target.value);
+              changed();
+            }} />
+        </div>
+      </div>
+      <small id={`${ids}-address-hint`} className="desktop-field-hint">{addressHint}</small>
+      {addressError && <p id={`${ids}-address-error`} className="desktop-field-error" role="alert">{addressError}</p>}
+    </div>
+    <Field label={copy.key} error={problem('key')} hint={copy.keyHintConnect}>
+      <input name="key" type="password" value={key} autoComplete="new-password" spellCheck={false} disabled={busy}
+        onBlur={() => touch('key')} onChange={event => { setTypedKey(event.target.value); changed(); }} />
+    </Field>
+  </>;
 
   const hostFields = <>
     {installer && <div className="workstation-dialog-modes" role="group" aria-label={copy.mode}>
@@ -483,38 +612,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
       <input name="name" value={name} placeholder={copy.namePlaceholder} maxLength={120} autoComplete="off" disabled={busy}
         onChange={event => { setName(event.target.value); changed(); }} onBlur={() => touch('name')} />
     </Field>
-    <div className="workstation-dialog-endpoint" data-port={install || undefined}>
-      <div className="desktop-field">
-        <label className="desktop-field-label" htmlFor={`${ids}-address`}>{copy.address}</label>
-        <div className="workstation-dialog-address">
-          <select aria-label={copy.scheme} value={scheme} disabled={busy}
-            onChange={event => { setScheme(event.target.value as WorkstationScheme); changed(); }}>
-            <option value="https">https://</option><option value="http">http://</option>
-          </select>
-          <input id={`${ids}-address`} name="address" value={address} autoComplete="off" spellCheck={false} disabled={busy}
-            placeholder={install ? 'office.example.com:8443' : 'office.example.com'}
-            aria-describedby={[`${ids}-address-hint`, addressError && `${ids}-address-error`].filter(Boolean).join(' ')}
-            aria-invalid={addressError ? true : undefined} onBlur={() => touch('address')} onChange={event => {
-              // A pasted full address sets the protocol select.
-              const pasted = splitPastedAddress(event.target.value);
-              if (pasted) setScheme(pasted.scheme);
-              setAddress(pasted ? pasted.address : event.target.value);
-              changed();
-            }} />
-        </div>
-      </div>
-      {install && <Field label={copy.port} error={portError} className="workstation-dialog-port">
-        <input name="port" value={port} inputMode="numeric" autoComplete="off" disabled={busy}
-          onChange={event => { setPort(event.target.value); changed(); }} onBlur={() => touch('port')} />
-      </Field>}
-      <small id={`${ids}-address-hint`} className="desktop-field-hint">{addressHint}</small>
-      {addressError && <p id={`${ids}-address-error`} className="desktop-field-error" role="alert">{addressError}</p>}
-    </div>
-    <Field label={copy.key} error={problem('key')} hint={install ? copy.keyHintInstall : copy.keyHintConnect}>
-      <input name="key" type="password" value={key} readOnly={install} autoComplete="new-password" spellCheck={false} disabled={busy}
-        onBlur={() => touch('key')}
-        onChange={event => { if (!install) { setTypedKey(event.target.value); changed(); } }} />
-    </Field>
+    {install ? installEndpoint : connectEndpoint}
   </>;
 
   const directories = <>
@@ -558,6 +656,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
         if (next.memory !== undefined) setMemory(next.memory);
         changed();
       }} />
+      <AihubField checked={aihub} busy={busy} onChange={checked => { setAihub(checked); changed(); }} />
     </section>
     <details className="workstation-dialog-manual">
       <summary>{sshCopy.manualInstall}</summary>
@@ -574,6 +673,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     {formError && <p className="desktop-form-error" role="alert">{formError}</p>}
   </div>;
 
+  // A Mac app without the SSH bridge (dev builds before the wizard). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）
   const legacyForm = <>
     {hostFields}
     {install && installer && <section className="workstation-dialog-install" aria-labelledby={`${ids}-install`}>
@@ -601,12 +701,13 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
               docker={{ open: dockerOpen, onOpen: () => setDockerOpen(true), panel: <DockerPanel dataRoot={dataRoot} busy={busy}
                 onDataRoot={setDataRoot} onCancel={() => setDockerOpen(false)}
                 onConfirm={() => void startRun({ kind: 'docker', options: { ...DEFAULT_DOCKER_OPTIONS, dataRoot } })} /> }} />
-            <ResourceSummary facts={precheck.result.facts} limits={definedLimits(limits)} />
+            <ResourceSummary facts={precheck.result.facts} limits={definedLimits(limits)} aihub={aihub} />
             {precheck.result.checks.some(item => item.status === 'fail') && <p className="workstation-dialog-note">{checkCopy.blocked}</p>}
           </>)}
-      {step === 'run' && run && <RunView run={run} />}
-      {step === 'done' && <p className="workstation-dialog-tested" role="status">{installerCopy.opening}</p>}
-      {startError && (step === 'precheck' || step === 'run') && <Outcome failure={startError} />}
+      {step === 'run' && run && <RunView run={run} aihub={aihubAsked} />}
+      {step === 'done' && <p className="workstation-dialog-tested" role="status">{keptHost ? aihubCopy.added : installerCopy.opening}</p>}
+      {step === 'done' && run?.kind === 'host' && <AihubNote lines={run.lines} requested={aihubAsked} />}
+      {startError && (step === 'precheck' || step === 'run' || step === 'done') && <Outcome failure={startError} />}
     </div>
   </>;
 
@@ -625,6 +726,15 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
         });
       }} />}
   </Dialog>;
+}
+
+/** The key's show / hide toggle: an eye, struck through while the key shows (the press hides it). */
+function EyeIcon({ crossed }: { crossed: boolean }) {
+  return <svg className="desktop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"
+    strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" />
+    {crossed && <path d="m4 4 16 16" />}
+  </svg>;
 }
 
 function issue(field: WorkstationIssue['field'], message: string): WorkstationIssue {

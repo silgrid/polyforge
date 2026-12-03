@@ -46,14 +46,12 @@ export interface BgTasks {
   status(ctx: PiContext, taskId?: string): BgTaskInfo[];
   /** The tail of a task's log with its byte range. */
   readOutput(ctx: PiContext, taskId: string, maxBytes?: number): BgTaskOutput;
-  /** Stops a task's process group; a task already ended keeps its state. */
+  /** bg_stop: stops a task's process group, without a wake; a task already ended keeps its state. */
   stop(ctx: PiContext, taskId: string): BgTaskInfo;
   /** session_start: remembers the context and turns this session's orphaned `running` records into `interrupted`. */
   sessionStart(ctx: PiContext): void;
   /** session_shutdown: no more wakes; every running task is stopped. */
   sessionShutdown(): Promise<void>;
-  /** Remembers the newest context, whose isIdle() the wake reads. */
-  touch(ctx: PiContext): void;
   /** Resolves once every wake started so far has been sent or dropped (tests). */
   settled(): Promise<void>;
   readonly tasksDir: string;
@@ -251,7 +249,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
       }
       return {
         text, startByte, endByte: startByte + Buffer.byteLength(text), totalBytes, logPath: task.info.logPath,
-        truncated: startByte > 0, tail: true,
+        truncated: startByte > 0,
       };
     },
 
@@ -259,7 +257,8 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
       const task = find(sessionIdOf(ctx), taskId);
       target.ctx = ctx;
       if (TERMINAL.has(task.info.status) || !task.supervisor) return { ...task.info };
-      finish(task, { status: 'stopped', reason: 'stopped' }, true);
+      // The model asked for the stop and learns of it from the result: no wake (a stop from the host wakes, via settle).
+      finish(task, { status: 'stopped', reason: 'stopped' }, false);
       void task.supervisor.stop().catch(() => undefined);
       return { ...task.info };
     },
@@ -300,10 +299,6 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
         stops.push(task.supervisor.stop().catch(() => undefined));
       }
       await Promise.all(stops);
-    },
-
-    touch(ctx) {
-      target.ctx = ctx;
     },
 
     async settled() {

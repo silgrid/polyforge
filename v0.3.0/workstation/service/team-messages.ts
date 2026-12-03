@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
+import { count } from './cells.ts';
 import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
-import { runPf } from './pf-run.ts';
+import { declined, pfReason, runPf } from './pf-run.ts';
+import type { PfResult } from './pf-run.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const textMaxBytes = 4096; // internal/common/api/messaging.go
@@ -42,11 +44,6 @@ const readUnavailable = '无法标记会话已读。';
 const sendUnknown = '无法确认消息是否已发送，请刷新核对。';
 const conversationMissing = '未找到当前账号的团队会话。';
 const groupGone = '此群聊已删除或你已不在群内。';
-// Transition: an AIHub without polyforge#288 has no POST /api/v1/conversations; pf reports its router's untyped 405
-// (or a proxy's untyped 404) as HTTP-405 (HTTP-404), exit 1. Delete condition: once the PUBLIC AIHub deploys a
-// version that includes polyforge#288/#290.
-const groupsUnsupported = 'AIHub 版本过旧，暂不支持群聊。';
-const hubWithoutGroups = /^HTTP-40[45]$/;
 const createUnknown = '无法确认群聊是否已创建，请刷新核对。';
 const deleteUnknown = '无法确认群聊是否已删除，请刷新核对。';
 
@@ -66,12 +63,6 @@ type Project = { name: string; members: string[] };
 type Verify = () => void;
 /** One (Cell, workspace) request: pf runs with --profile in cwd; projects are the Cell's projects in scope. */
 type Target = Readonly<{ cwd: string; projects: readonly string[] }>;
-// refused: pf exited 1 and declined (typed code, or a local usage error).
-// failed: anything else (missing pf, timeout, unreadable output, other exit), where a write's outcome is unknown.
-type Run =
-  | { kind: 'json'; value: Data | undefined }
-  | { kind: 'refused'; code?: string; detail?: string }
-  | { kind: 'failed' };
 type SendInput = { to: string; text: string } | { conversation: string; text: string };
 
 function bounded(value: unknown, maxBytes: number): value is string {
@@ -96,20 +87,19 @@ function createdAt(value: unknown): value is string {
   return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
-function count(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-}
-
 /** A group answer of AIHub that the request may not see (deleted, or the owner left it elsewhere). */
-function gone(result: Run): boolean {
-  return result.kind === 'refused' && (result.code === 'CORE-404' || result.code === 'AUTH-403');
+function gone(result: PfResult): boolean {
+  return declined(result) && (result.code === 'CORE-404' || result.code === 'AUTH-403');
 }
 
-/** pf's own refusal text, one line, for a group write pf refused. */
-function pfText(result: Run): string | undefined {
-  if (result.kind !== 'refused' || !result.detail) return;
-  const detail = result.detail.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, 2000);
-  return result.code ? `${result.code}: ${detail}` : detail;
+/** pf's own refusal text, one line, for a group write pf declined (it wrote nothing); any other failure has none. */
+function pfText(result: PfResult): string | undefined {
+  return declined(result) ? pfReason(result) || undefined : undefined;
+}
+
+/** pf's answer as a JSON object; undefined for anything else (a refusal, a failure, unreadable output). */
+function answer(result: PfResult): Data | undefined {
+  return result.kind === 'json' ? record(result.value) : undefined;
 }
 
 function projectMessage(raw: unknown, conv: string, owner: string, sender: (id: string) => boolean): Sequenced | undefined {
@@ -209,19 +199,13 @@ function validGroup(input: Data): { name: string; members: string[] } {
 function createTeamCell(pf: string, profile: string) {
   const sends = new Set<string>();
 
-  async function exec(target: Target, args: string[], timeout = readTimeoutMs): Promise<Run> {
-    if (!isAbsolute(pf) || pf.includes('\0') || !isAbsolute(target.cwd)) return { kind: 'failed' };
-    const result = await runPf(pf, ['--profile', profile, '--json', ...args], { cwd: target.cwd, timeoutMs: timeout });
-    if (result.kind === 'json') return { kind: 'json', value: record(result.value) };
-    // An exit 0 whose stdout does not parse is an unusable answer, not a refusal.
-    if (result.kind === 'refused' && result.exit === 0) return { kind: 'json', value: undefined };
-    if (result.kind !== 'refused' || result.exit !== 1) return { kind: 'failed' };
-    return { kind: 'refused', ...(result.code ? { code: result.code } : {}), detail: result.detail };
+  function exec(target: Target, args: string[], timeout = readTimeoutMs): Promise<PfResult> {
+    if (!isAbsolute(target.cwd)) return Promise.resolve({ kind: 'missing' });
+    return runPf(pf, ['--profile', profile, '--json', ...args], { cwd: target.cwd, timeoutMs: timeout });
   }
 
   async function run(target: Target, args: string[], timeout = readTimeoutMs): Promise<Data | undefined> {
-    const result = await exec(target, args, timeout);
-    return result.kind === 'json' ? result.value : undefined;
+    return answer(await exec(target, args, timeout));
   }
 
   async function readOwner(target: Target): Promise<string | undefined> {
@@ -281,7 +265,7 @@ function createTeamCell(pf: string, profile: string) {
       const result = await exec(target, ['msg', 'list', '--conversation', conversation.id, '--before', newestBefore, '--limit', '1'],
         previewTimeoutMs);
       if (conversation.kind === 'group' && gone(result)) dropped.add(conversation.id);
-      const raw = result.kind === 'json' ? result.value : undefined;
+      const raw = answer(result);
       if (!Array.isArray(raw?.messages) || raw.messages.length !== 1) return;
       const message = projectMessage(raw.messages[0], conversation.id, owner, senders(conversation, owner));
       if (message) previews.set(conversation.id, preview(message));
@@ -355,7 +339,7 @@ function createTeamCell(pf: string, profile: string) {
       const result = await exec(target, ['msg', 'list', '--conversation', id, '--before', newestBefore, '--limit', String(historyLimit)]);
       verify();
       if (conversation.kind === 'group' && gone(result)) dropGroup(id);
-      const raw = result.kind === 'json' ? result.value : undefined;
+      const raw = answer(result);
       if (!Array.isArray(raw?.messages) || raw.messages.length > historyLimit) throw new HttpError(502, historyUnavailable);
       const messages: Sequenced[] = [];
       const ids = new Set<string>();
@@ -392,7 +376,7 @@ function createTeamCell(pf: string, profile: string) {
       const ack = await exec(target, ['msg', 'ack', id, '--seq', String(seq)]);
       verify();
       if (conversation.kind === 'group' && gone(ack)) dropGroup(id);
-      if (ack.kind !== 'json' || ack.value?.ok !== true) throw new HttpError(502, readUnavailable);
+      if (answer(ack)?.ok !== true) throw new HttpError(502, readUnavailable);
       // Messages after the shown sequence stay unread; the next listing counts them.
       return { unread: seq >= conversation.lastSeq ? 0 : conversation.unread };
     },
@@ -440,7 +424,7 @@ function createTeamCell(pf: string, profile: string) {
         }
         // A refusal that wrote nothing: a group deleted or left elsewhere.
         if ('conversation' in input && gone(result)) dropGroup(input.conversation);
-        const raw = result.kind === 'json' ? result.value : undefined;
+        const raw = answer(result);
         const id = raw?.conversation_id;
         // The send receipt has no recipient field, so pin it to the known conversation:
         // the group, or the direct one with the recipient (a new one when none is listed).
@@ -475,11 +459,8 @@ function createTeamCell(pf: string, profile: string) {
       const result = await exec(target, ['msg', 'group', 'create', '--name', input.name,
         ...input.members.flatMap(member => ['--member', member])], sendTimeoutMs);
       verify();
-      // Transition: delete once the PUBLIC AIHub deploys a version that includes polyforge#288/#290 (see groupsUnsupported).
-      if (result.kind === 'refused' && hubWithoutGroups.test(result.code ?? '')) {
-        throw new HttpError(501, groupsUnsupported, { unsupported: true });
-      }
-      const created = result.kind === 'json' && result.value ? groupRow(result.value, owner) : undefined;
+      const value = answer(result);
+      const created = value ? groupRow(value, owner) : undefined;
       if (created && created.createdBy === owner) return { conversation: created };
       const refusal = pfText(result);
       if (refusal) throw new HttpError(502, refusal);
@@ -494,9 +475,9 @@ function createTeamCell(pf: string, profile: string) {
       if (conversation.createdBy !== owner) throw new HttpError(403, '只有群的创建者可以删除群聊。');
       const result = await exec(target, ['msg', 'group', 'delete', id], sendTimeoutMs);
       verify();
-      if (result.kind === 'refused' && result.code === 'CORE-404') dropGroup(id);
-      if (result.kind === 'refused' && result.code === 'AUTH-403') throw new HttpError(403, pfText(result) ?? '只有群的创建者可以删除群聊。');
-      if (result.kind === 'json' && result.value?.ok === true) {
+      if (declined(result) && result.code === 'CORE-404') dropGroup(id);
+      if (declined(result) && result.code === 'AUTH-403') throw new HttpError(403, pfText(result) ?? '只有群的创建者可以删除群聊。');
+      if (answer(result)?.ok === true) {
         previews.delete(id);
         return { deleted: true };
       }

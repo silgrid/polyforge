@@ -9,7 +9,7 @@ import type { TestContext } from 'node:test';
 import { StringDecoder } from 'node:string_decoder';
 import { fixturePassword, serveWorkspaceShellFixture } from './fixtures/workspace-shell.ts';
 import { maxStreamTerminals } from '../event-stream.ts';
-import { maxWorkspaceShells } from '../workspace-shell.ts';
+import { maxWorkspaceShells, terminalLifetimeMs, WorkspaceShell } from '../workspace-shell.ts';
 
 const skip = process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash');
 const options = { skip, timeout: 14_000 };
@@ -85,6 +85,17 @@ async function fixture(t: TestContext) {
       response = await stream.shell(opening(session));
     }
     assert.equal(response.status, 200, response.ok ? '' : await response.text());
+    return terminalOn(stream, cookie);
+  }
+  /** Attaches terminal `terminal` (its host id) on a new stream of `cookie`, asking for its output from byte `since`. */
+  async function attach(cookie: string, terminal: string, since: number) {
+    const stream = await page(cookie);
+    const response = await stream.shell({ type: 'attach', terminal, since });
+    assert.equal(response.status, 200, response.ok ? '' : await response.text());
+    return terminalOn(stream, cookie);
+  }
+  /** The terminal channel of `stream`, once its `ready` arrived: `terminal` its host id, `received` the bytes so far. */
+  async function terminalOn(stream: Awaited<ReturnType<typeof page>>, cookie: string) {
     const outputDecoder = new StringDecoder('utf8');
     let output = '';
     /** The terminal channel's next event; undefined when the stream ended. */
@@ -94,8 +105,17 @@ async function fixture(t: TestContext) {
       assert.equal(frame.channel, 'terminal');
       return frame.end === true ? { end: true } : frame.event as Record<string, unknown>;
     }
-    assert.deepEqual(await next(), { type: 'ready' });
-    const input = async (data: string) => { assert.equal((await stream.shell({ type: 'input', data })).status, 200); };
+    const ready = (await next())!;
+    assert.equal(ready.type, 'ready');
+    assert.match(String(ready.terminal), /^[a-f0-9-]{36}$/);
+    assert.ok(Number.isSafeInteger(ready.offset) && (ready.offset as number) >= 0, JSON.stringify(ready));
+    const handle = {
+      terminal: ready.terminal as string, offset: ready.offset as number, received: ready.offset as number,
+      input, until, next, exit, stream, cookie, abort: stream.abort,
+      /** Everything received so far, decoded. */
+      get output() { return output; },
+    };
+    async function input(data: string) { assert.equal((await stream.shell({ type: 'input', data })).status, 200); }
     async function until(pattern: RegExp) {
       while (true) {
         const match = output.replace(/\x1b\[\?2004[hl]/g, '').replaceAll('\r\n\r', '\r\n').match(pattern);
@@ -103,15 +123,19 @@ async function fixture(t: TestContext) {
         const event = await next().catch(error => { throw new Error(`Waiting for ${pattern}: ${JSON.stringify(output.slice(-500))}`, { cause: error }); });
         assert.ok(event, `Terminal ended before ${pattern}. Last output: ${output.slice(-500)}`);
         assert.notEqual(event.type, 'exit', JSON.stringify(event));
-        if (event.type === 'output') output += outputDecoder.write(Buffer.from(event.data as string, 'base64'));
+        if (event.type === 'output') {
+          const bytes = Buffer.from(event.data as string, 'base64');
+          handle.received += bytes.length;
+          output += outputDecoder.write(bytes);
+        }
       }
     }
     async function exit() {
       for (let event; (event = await next());) if (event.type === 'exit') return event;
     }
-    return { input, until, next, exit, stream, cookie, abort: stream.abort };
+    return handle;
   }
-  return { ...station, cwd, second, home, post, login, page, open, opening, sessionId };
+  return { ...station, workspace, cwd, second, home, post, login, page, open, attach, opening, sessionId };
 }
 
 test('owner and Origin checks, stored cwd, and login and stream isolation', options, async t => {
@@ -177,7 +201,7 @@ test(`one stream runs at most ${maxStreamTerminals} terminals, several for one s
   const extra = { channel: 'extra', ...f.opening(null) };
   const refused = await stream.shell(extra);
   assert.equal(refused.status, 429);
-  assert.deepEqual(await refused.json(), { error: `每个窗口最多运行 ${maxStreamTerminals} 个终端。` });
+  assert.deepEqual(await refused.json(), { error: `每个页面最多运行 ${maxStreamTerminals} 个终端。` });
   // Another page of the same login has its own places.
   assert.equal((await (await f.page(owner)).shell(extra)).status, 200);
   assert.equal((await f.post(`/api/stream/${stream.id}/close`, { channel: 't0' }, owner)).status, 200);
@@ -221,16 +245,19 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   const owner = await f.login();
   const names = ['PF_STATION_PASSWORD', 'ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'OPENAI_API_KEY', 'SSH_AUTH_SOCK'];
   // pf's configuration reaches the terminal as it reaches the service's own pf calls (pf-run.ts), so `pf --profile` finds
-  // the host's Cells there.
+  // the host's Cells there; so does a root host's IS_SANDBOX, for Claude Code's root check.
   const pf = { XDG_CONFIG_HOME: `${f.home}/.config-fixture`, POLYFORGE_DATA_DIR: `${f.home}/.pf-data-fixture`,
-    PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock' };
-  const original = [...names, ...Object.keys(pf)].map(name => process.env[name]);
+    PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock', IS_SANDBOX: '1', MISE_DATA_DIR: `${f.home}/.mise-data-fixture` };
+  // An image sets all four MISE_*_DIR (kiri/base/Containerfile); this test names one and leaves the others to HOME.
+  const unset = ['MISE_CONFIG_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'];
+  const original = [...names, ...Object.keys(pf), ...unset].map(name => process.env[name]);
   names.forEach(name => { process.env[name] = 'synthetic-fixture-secret'; });
   Object.assign(process.env, pf);
+  unset.forEach(name => { delete process.env[name]; });
   let terminal: Awaited<ReturnType<typeof f.open>>;
   try { terminal = await f.open(owner); }
   finally {
-    [...names, ...Object.keys(pf)].forEach((name, i) => {
+    [...names, ...Object.keys(pf), ...unset].forEach((name, i) => {
       if (original[i] === undefined) delete process.env[name];
       else process.env[name] = original[i];
     });
@@ -247,8 +274,15 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   for (const name of names) assert.doesNotMatch(environment, new RegExp(`^${name}=`, 'm'));
   assert.doesNotMatch(environment, /synthetic-fixture-secret/);
   assert.equal(environment.match(/^HOME=([^\r\n]+?)\r?$/m)?.[1], f.home);
-  assert.equal(environment.match(/^PATH=([^\r\n]+?)\r?$/m)?.[1], `${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
+  // mise's shims come first (plan-v2 F11); mise finds its own directories, not under pf's XDG_CONFIG_HOME.
+  assert.equal(environment.match(/^PATH=([^\r\n]+?)\r?$/m)?.[1],
+    `${f.home}/.mise-data-fixture/shims:${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
+  for (const [name, value] of [['MISE_CONFIG_DIR', '.config/mise'], ['MISE_CACHE_DIR', '.cache/mise'], ['MISE_STATE_DIR', '.local/state/mise']]) {
+    assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], `${f.home}/${value}`, name);
+  }
   assert.match(environment, /^HISTFILE=\/dev\/null\r?$/m);
+  // mise trusts the workspaces' own .mise.toml: the workspace root, the directory the station serves.
+  assert.equal(environment.match(/^MISE_TRUSTED_CONFIG_PATHS=([^\r\n]+?)\r?$/m)?.[1], f.workspace);
   for (const [name, value] of Object.entries(pf)) assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], value, name);
   // Bash prints a builtin's output before it hands the terminal to the next job, so a Ctrl-C sent on that output
   // can reach Bash instead of sleep. The job prints the marker itself once it owns the terminal.
@@ -292,6 +326,19 @@ async function gone(pid: string) {
 // It prints in the background, so the line may follow the next prompt on the same row.
 const job = 'setsid sh -c \'printf "JOB=%s\\n" "$$"; exec sleep 60\' &\r';
 
+test('the terminal runs the owner\'s mise toolchains through its shims, before the harness commands and system ones', options, async t => {
+  const f = await fixture(t);
+  for (const dir of [join(f.home, '.local', 'share', 'mise', 'shims'), join(f.home, '.local', 'bin')]) await mkdir(dir, { recursive: true });
+  await writeFile(join(f.home, '.local', 'share', 'mise', 'shims', 'node'), '#!/bin/sh\nprintf "SHIM-%s\\n" NODE\n', { mode: 0o700 });
+  await writeFile(join(f.home, '.local', 'bin', 'node'), '#!/bin/sh\nprintf "LOCAL-%s\\n" NODE\n', { mode: 0o700 });
+  const previous = process.env.MISE_DATA_DIR;
+  delete process.env.MISE_DATA_DIR;
+  t.after(() => { if (previous !== undefined) process.env.MISE_DATA_DIR = previous; });
+  const terminal = await f.open(await f.login());
+  await terminal.input('node\r');
+  await terminal.until(/\r\nSHIM-NODE\r\n/);
+});
+
 test('closing the channel stops the terminal and its jobs; the channel is gone', options, async t => {
   const f = await fixture(t);
   const terminal = await f.open(await f.login());
@@ -308,7 +355,7 @@ test('closing the channel stops the terminal and its jobs; the channel is gone',
   assert.equal((await terminal.stream.shell(f.opening())).status, 200);
 });
 
-test('a closed stream, logout, station shutdown and the global cap clean up terminal jobs', options, async t => {
+test('a dropped stream only detaches; logout, station shutdown and the global cap clean up terminal jobs', options, async t => {
   const f = await fixture(t);
   const owner = await f.login();
   const other = await f.login();
@@ -321,10 +368,17 @@ test('a closed stream, logout, station shutdown and the global cap clean up term
   await terminal.input(job);
   const [, pid] = await terminal.until(/JOB=(\d+)\r\n/);
   assert.ok(existsSync(`/proc/${pid}`));
-  // The page went away: its stream closed.
+  // The page went away: its stream closed, the terminal waits for a page to attach it again, and still takes a place.
   terminal.abort();
-  assert.equal(await gone(pid), true);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.ok(existsSync(`/proc/${pid}`));
+  const detached = await extra.shell(f.opening(`limit${maxWorkspaceShells}`));
+  assert.equal(detached.status, 429);
+  assert.deepEqual(await detached.json(), { error: `主机最多同时运行 ${maxWorkspaceShells} 个终端，请先关闭其他终端。` +
+    '其中 1 个已断开连接，5 分钟内没有页面接回会自动结束。' });
   assert.equal((await fetch(f.origin + '/api/web-auth', { method: 'DELETE', headers: { cookie: owner } })).status, 200);
+  // Logout ends the login's terminals, the detached one too.
+  assert.equal(await gone(pid), true);
   assert.equal((await terminals[1].stream.shell({ type: 'input', data: 'x' })).status, 401);
   // Logout ends the login's streams; their terminals stop without an exit event.
   for (const revoked of terminals.slice(1)) {
@@ -335,9 +389,168 @@ test('a closed stream, logout, station shutdown and the global cap clean up term
   assert.deepEqual(await replacement.exit(), { type: 'exit', code: null, reason: 'shutdown' });
 });
 
-test('terminal output is capped', options, async t => {
+test('a dropped stream leaves the terminal running: a new stream attaches it, gets the output it missed, then live output', options, async t => {
   const f = await fixture(t);
-  const terminal = await f.open(await f.login());
-  await terminal.input('head -c 10000000 /dev/zero\r');
-  assert.deepEqual(await terminal.exit(), { type: 'exit', code: null, reason: 'output-limit' });
+  const owner = await f.login();
+  const first = await f.open(owner, null);
+  assert.equal(first.offset, 0);
+  await first.input(job);
+  const [, pid] = await first.until(/JOB=(\d+)\r\n/);
+  await first.input("sleep 0.5; printf 'WHILE_%s\\n' AWAY\r");
+  await first.until(/sleep 0\.5/);
+  first.abort();
+  await new Promise(resolve => setTimeout(resolve, 1_000));
+  // The page asks for what follows the bytes it has: nothing is lost and nothing comes twice.
+  const second = await f.attach(owner, first.terminal, first.received);
+  assert.equal(second.terminal, first.terminal);
+  assert.equal(second.offset, first.received);
+  await second.until(/\r\nWHILE_AWAY\r\n/);
+  assert.doesNotMatch(second.output, /JOB=\d/);
+  await second.input("printf 'BACK_%s\\n' AGAIN\r");
+  await second.until(/\r\nBACK_AGAIN\r\n/);
+  assert.ok(existsSync(`/proc/${pid}`));
+  assert.equal((await first.stream.shell({ type: 'input', data: 'x' })).status, 404);
+
+  // A reloaded page knows the terminal but none of its output: from byte 0 it gets the whole buffer. One page holds a
+  // terminal at a time; the one it moved away from is told and its channel ends.
+  const third = await f.attach(owner, first.terminal, 0);
+  assert.equal(third.offset, 0);
+  await third.until(/JOB=\d+\r\n[\s\S]*BACK_AGAIN\r\n/);
+  let moved;
+  do moved = await second.next(); while (moved?.type === 'output');
+  assert.deepEqual(moved, { type: 'exit', code: null, reason: 'moved' });
+  assert.deepEqual(await second.next(), { end: true });
+  assert.equal((await second.stream.shell({ type: 'input', data: 'x' })).status, 404);
+  await third.input("printf 'THIRD_%s\\n' PAGE\r");
+  await third.until(/\r\nTHIRD_PAGE\r\n/);
+
+  // Unknown terminals, another login's, and offsets the terminal never reached are refused.
+  const probe = await f.page(owner);
+  const other = await f.login();
+  const unknown = await probe.shell({ type: 'attach', terminal: '00000000-0000-4000-8000-000000000000', since: 0 });
+  assert.equal(unknown.status, 404);
+  assert.equal(((await unknown.json()) as { code?: string }).code, 'terminal-gone');
+  assert.equal((await (await f.page(other)).shell({ type: 'attach', terminal: third.terminal, since: 0 })).status, 404);
+  for (const since of [-1, 1.5, '0', 1 << 30]) {
+    assert.equal((await probe.shell({ type: 'attach', terminal: third.terminal, since })).status, 400, String(since));
+  }
+  assert.equal((await probe.shell({ type: 'attach', terminal: third.terminal, since: 0, cwd: '/' })).status, 400);
+
+  // A page attaching again over a stream that only stalled moves the terminal to a new channel of the same stream: the
+  // channel it leaves takes no second place among the stream's four.
+  for (const channel of ['t1', 't2', 't3']) assert.equal((await third.stream.shell({ channel, ...f.opening(null) })).status, 200);
+  assert.equal((await third.stream.shell({ channel: 'again', type: 'attach', terminal: third.terminal, since: third.received })).status, 200);
+  assert.equal((await third.stream.shell({ channel: 'more', type: 'attach', terminal: third.terminal, since: 0 })).status, 200);
+
+  // Closing a terminal the page no longer holds (its tab was closed while reconnecting) stops it at once, for its own
+  // login only.
+  third.abort();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal((await f.post(`/api/stream/${probe.id}/close`, { channel: 'gone', terminal: third.terminal }, other)).status, 404);
+  const foreign = await f.page(other);
+  assert.equal((await f.post(`/api/stream/${foreign.id}/close`, { channel: 'gone', terminal: third.terminal }, other)).status, 200);
+  assert.ok(existsSync(`/proc/${pid}`));
+  assert.equal((await f.post(`/api/stream/${probe.id}/close`, { channel: 'gone', terminal: third.terminal }, owner)).status, 200);
+  assert.equal(await gone(pid), true);
+  assert.equal((await probe.shell({ type: 'attach', terminal: third.terminal, since: 0 })).status, 404);
+});
+
+test('a detached terminal is reaped when no page attached it in time; its replay keeps only the newest bytes', options, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'workspace-shell-detach-'));
+  const previousHome = process.env.HOME;
+  process.env.HOME = root;
+  const shells = new WorkspaceShell(root, token => token === 'owner', { detachedMs: 600, replayBytes: 64 * 1024 });
+  t.after(async () => {
+    await shells.close();
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    await rm(root, { recursive: true, force: true });
+  });
+  const sink = () => {
+    const events: Record<string, unknown>[] = [];
+    let ended = 0;
+    const text = () => Buffer.concat(events.filter(event => event.type === 'output')
+      .map(event => Buffer.from(event.data as string, 'base64'))).toString('latin1');
+    return { events, text, ended: () => ended,
+      sink: { send(event: Record<string, unknown>) { events.push(event); return true; }, throttle() {}, end() { ended++; } } };
+  };
+  async function until(probe: () => boolean, label: string) {
+    for (let i = 0; i < 200 && !probe(); i++) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.ok(probe(), label);
+  }
+  const first = sink();
+  const id = shells.open(first.sink, 'owner', undefined, start);
+  assert.deepEqual(first.events[0], { type: 'ready', terminal: id, offset: 0 });
+  shells.write(id, 'owner', { type: 'input', data: job });
+  await until(() => /JOB=\d+\r\n/.test(first.text()), 'job started');
+  const pid = /JOB=(\d+)\r\n/.exec(first.text())![1];
+  // 300 kB while no page holds it: the buffer keeps the newest 64 KiB.
+  shells.write(id, 'owner', { type: 'input', data: "head -c 300000 /dev/zero | tr '\\0' x; printf '\\nTAIL_%s\\n' END\r" });
+  shells.detach(id, first.sink);
+  assert.equal(shells.running, 1);
+  await new Promise(resolve => setTimeout(resolve, 350));
+  const second = sink();
+  shells.attach(second.sink, 'owner', id, 0);
+  const ready = second.events[0];
+  assert.equal(ready.type, 'ready');
+  assert.ok((ready.offset as number) > 300_000 - 64 * 1024, JSON.stringify(ready));
+  await until(() => second.text().includes('TAIL_END'), 'replay holds the tail');
+  assert.ok(second.text().length <= 64 * 1024 + 4096, String(second.text().length));
+  // Detached again, it is reaped after the grace period, with its jobs; nothing can attach it any more.
+  shells.detach(id, second.sink);
+  shells.detach(id, first.sink);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(shells.running, 1);
+  assert.ok(existsSync(`/proc/${pid}`));
+  await until(() => shells.running === 0, 'reaped');
+  assert.equal(await gone(pid), true);
+  assert.throws(() => shells.attach(sink().sink, 'owner', id, 0), (error: Error & { status?: number }) => error.status === 404);
+});
+
+/** A WorkspaceShell of its own, `limits` as given, and a page channel that takes every event at once. */
+async function directShells(t: TestContext, limits: ConstructorParameters<typeof WorkspaceShell>[2]) {
+  const root = await mkdtemp(join(tmpdir(), 'workspace-shell-direct-'));
+  const previousHome = process.env.HOME;
+  process.env.HOME = root;
+  const shells = new WorkspaceShell(root, token => token === 'owner', limits);
+  t.after(async () => {
+    await shells.close();
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    await rm(root, { recursive: true, force: true });
+  });
+  let bytes = 0;
+  let tail = '';
+  const events: Record<string, unknown>[] = [];
+  const sink = { send(event: Record<string, unknown>) {
+    if (event.type === 'output') {
+      const data = Buffer.from(event.data as string, 'base64');
+      bytes += data.length;
+      tail = (tail + data.toString('latin1')).slice(-200);
+    } else events.push(event);
+    return true;
+  }, throttle() {}, end() {} };
+  const until = async (probe: () => boolean, label: string, tries = 400) => {
+    for (let i = 0; i < tries && !probe(); i++) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.ok(probe(), label);
+  };
+  return { shells, sink, events, until, bytes: () => bytes, tail: () => tail };
+}
+
+test('a terminal\'s output has no total cap (owner ruling): a long build that prints more than 8 MiB keeps running', options, async t => {
+  const d = await directShells(t, {});
+  const id = d.shells.open(d.sink, 'owner', undefined, start);
+  d.shells.write(id, 'owner', { type: 'input', data: "head -c 9000000 /dev/zero | tr '\\0' x; printf '\\nDONE_%s\\n' OK\r" });
+  await d.until(() => d.tail().includes('DONE_OK'), `9 MB printed (${d.bytes()} bytes so far)`, 800);
+  assert.ok(d.bytes() > 9_000_000, String(d.bytes()));
+  assert.equal(d.shells.running, 1);
+  assert.deepEqual(d.events.filter(event => event.type === 'exit'), []);
+});
+
+test('a terminal runs for at most 12 hours (owner ruling), then ends with reason timeout', options, async t => {
+  assert.equal(terminalLifetimeMs, 12 * 60 * 60 * 1000);
+  const d = await directShells(t, { lifetimeMs: 300 });
+  d.shells.open(d.sink, 'owner', undefined, start);
+  await d.until(() => d.events.some(event => event.type === 'exit'), 'ended at its lifetime');
+  assert.deepEqual(d.events.find(event => event.type === 'exit'), { type: 'exit', code: null, reason: 'timeout' });
 });

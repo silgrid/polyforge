@@ -5,7 +5,7 @@ import { useWorkstationConnections } from '../src/renderer/settings/workstation-
 // The client's color tokens, so the page looks as in the app (light, or dark under <html data-theme=dark>).
 import '../src/renderer/style.css';
 
-// The E-lane wiring App.tsx takes at integration: every connection callback plus the onboarding guide.
+// The settings dialog wired as App.tsx wires it: every connection callback plus the onboarding guide.
 function Fixture() {
   const connections = useWorkstationConnections(location.origin, true);
   const settings = useWorkstationSettings(location.origin, true);
@@ -18,6 +18,7 @@ function Fixture() {
       onRefreshSettings={() => { settings.onRefreshSettings?.(); connections.refresh(); }}
       onAddConnection={connections.onAddConnection}
       onEditConnection={connections.onEditConnection}
+      onRemoveConnection={connections.onRemoveConnection}
       onTestConnection={connections.onTestConnection}
       onSetModels={connections.onSetModels}
       onProbeModels={connections.onProbeModels}

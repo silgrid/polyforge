@@ -39,7 +39,14 @@ const [mode, id] = args.slice(-2);
 const modelArg = args.indexOf('--model');
 const effortArg = args.indexOf('--effort');
 const permissionArg = args.indexOf('--permission-mode');
-const optionIndices = new Set([modelArg, effortArg, permissionArg].filter(index => index !== -1).flatMap(index => [index, index + 1]));
+// 设置 → Harness → 子代理 (claude-subagents.ts): `--settings <json>` with the subagent environment, or the tools turned off.
+const settingsArg = args.indexOf('--settings');
+const disallowArg = args.findIndex(arg => arg.startsWith('--disallowedTools'));
+// SA3: `--agents <file>` with the compiled custom types.
+const agentsArg = args.indexOf('--agents');
+if (disallowArg !== -1) assert.equal(args[disallowArg], '--disallowedTools=Agent,Workflow');
+const optionIndices = new Set([...[modelArg, effortArg, permissionArg, settingsArg, agentsArg].filter(index => index !== -1).flatMap(index => [index, index + 1]),
+  ...(disallowArg !== -1 ? [disallowArg] : [])]);
 // The workstation always names the mode: bypassPermissions without a profile, default with one.
 assert.ok(['default', 'bypassPermissions'].includes(args[permissionArg + 1]));
 let selectedModel = catalog.find(model => model.value === args[modelArg + 1]);
@@ -62,7 +69,8 @@ const existed = existsSync(transcript);
 assert.equal(mode === '--resume', existed);
 const history = existed ? readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
 const log = entry => appendFileSync(process.env.PF_STATION_CLAUDE_FIXTURE_LOG, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
-log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history });
+log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, execPath: process.execPath, path: process.env.PATH,
+  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS });
 
 const emit = event => process.stdout.write(`${JSON.stringify({ session_id: id, ...event })}\r\n`);
 const stream = event => emit({ type: 'stream_event', event, parent_tool_use_id: null });
@@ -201,6 +209,41 @@ function backgroundShell() {
   emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-ls', tool_use_id: foreground.id, status: 'completed' });
   emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-build', tool_use_id: bash.id, status: 'completed' });
   finish('build started');
+}
+
+// Background work ends after the turn: claude follows it up with a turn of its own — task_notification frames, then an
+// `init` with no user line before it, the reply and its result (pi-web claude-2.1.312/subagent, claude-sessions.md
+// 「Follow-up turn」). A stopped task gets no follow-up of its own; a task ended before the next prompt is taken in by it.
+// `holdMs`: the follow-up turn runs that long before its reply, so a test can address it while it runs.
+function backgroundWake(holdMs = 0) {
+  const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
+  const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+  const bash = { type: 'tool_use', id: 'toolu_wake_bash', name: 'Bash', input: { command: 'sleep 30 && echo done', run_in_background: true } };
+  const agent = { type: 'tool_use', id: 'toolu_wake_agent', name: 'Agent', input: { description: '复核日志', prompt: 'Read the log.', run_in_background: true } };
+  const stopped = { type: 'tool_use', id: 'toolu_wake_stopped', name: 'Bash', input: { command: 'tail -f x.log', run_in_background: true } };
+  assistant([bash, agent, stopped]);
+  emit({ type: 'system', subtype: 'task_started', task_id: 'wake-bash', tool_use_id: bash.id, task_type: 'local_bash', description: 'sleep then echo' });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'wake-agent', tool_use_id: agent.id, task_type: 'local_agent', description: '复核日志', is_backgrounded: true });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'wake-stopped', tool_use_id: stopped.id, task_type: 'local_bash' });
+  user([{ type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: wake-bash' },
+    { type: 'tool_result', tool_use_id: agent.id, content: 'Async agent launched successfully.' },
+    { type: 'tool_result', tool_use_id: stopped.id, content: 'Command running in background with ID: wake-stopped' }]);
+  finish('后台任务已经启动');
+  setTimeout(() => {
+    emit({ type: 'system', subtype: 'task_updated', task_id: 'wake-stopped', patch: { status: 'killed' } });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-stopped', tool_use_id: stopped.id, status: 'stopped' });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-bash', tool_use_id: bash.id, status: 'completed', summary: 'sleep then echo' });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "复核日志" finished' });
+    emit({ type: 'system', subtype: 'init', model: activeModel });
+    stream({ type: 'message_start', message: { model: activeModel } });
+    stream({ type: 'content_block_start', index: 0, content_block: textFrame('') });
+    stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '后台任务跑完了' } });
+    setTimeout(() => {
+      assistant([textFrame('后台任务跑完了，输出是：done')]);
+      stream({ type: 'content_block_stop', index: 0 });
+      emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+    }, holdMs);
+  }, 50);
 }
 
 // Shapes follow pi-web/lib/__fixtures__/claude-2.1.312/subagent and claude-2.1.319 (usage, modelUsage).
@@ -356,6 +399,10 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       backgroundShell();
       continue;
     }
+    if (prompt === 'background wake' || prompt === 'background wake held') {
+      backgroundWake(prompt === 'background wake held' ? 400 : 0);
+      continue;
+    }
     if (prompt === 'background shell done') {
       emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-monitor', tool_use_id: 'toolu_monitor', status: 'killed' });
       finish('monitor stopped');
@@ -395,6 +442,21 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
         pending = undefined;
         finish('withdrawn');
       }
+      continue;
+    }
+    if (prompt === 'synthetic') {
+      // What Claude writes when the API fails (a 529, say): a reply it made up itself, model <synthetic>, counting nothing.
+      emit({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_synthetic', model: '<synthetic>', role: 'assistant',
+        content: [textFrame('API Error: 529 overloaded')],
+        usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } });
+      emit({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 overloaded' });
+      continue;
+    }
+    if (prompt === 'linger') {
+      // A process that outlives its stdin and ignores SIGTERM: closing it ends with SIGKILL.
+      process.on('SIGTERM', () => {});
+      setInterval(() => {}, 1000);
+      finish('lingering');
       continue;
     }
     if (prompt === 'permission-drift') emit({ type: 'system', subtype: 'status', permissionMode: 'plan' });

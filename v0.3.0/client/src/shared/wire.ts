@@ -1,9 +1,13 @@
 import type { BackgroundTask, ContextUsage, Dialog, HistoryNotice, HistoryTool, Message, Event, SubagentRun, ToolArgs, ToolDetail, ToolDiff } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
-import type { UsageCategory, UsageStats } from './contract.ts';
+import type { SubagentWorktree, SubagentWorktreeState, UsageCategory, UsageStats, WorktreeChanges } from './contract.ts';
 
 export const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+/** A non-negative safe integer: a count or a size. */
+export const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+/** A positive safe integer: a time in epoch milliseconds. */
+export const epochMs = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 /**
  * A random RFC 4122 version 4 UUID. Not crypto.randomUUID: browsers offer it only in a secure context, and a host page
@@ -36,7 +40,7 @@ export function message(value: unknown): Message | null {
   if (!text) return null;
   const { timestamp, model, provider } = source;
   return {
-    role: source.role, text, ...(typeof timestamp === 'number' && Number.isSafeInteger(timestamp) && timestamp > 0 ? { timestamp } : {}),
+    role: source.role, text, ...(epochMs(timestamp) ? { timestamp } : {}),
     // The model that wrote a reply, as the workstation keeps it per message.
     ...(source.role === 'assistant' && modelName(model) ? { model } : {}),
     ...(source.role === 'assistant' && modelName(provider) ? { provider } : {}),
@@ -90,7 +94,6 @@ const validToolKey = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 // The workstation bounds these fields; the client only refuses what exceeds its own display limits.
 function toolArgs(value: unknown, limit = 8_192): ToolArgs | undefined {
@@ -122,7 +125,35 @@ function subagent(value: unknown): SubagentRun | undefined {
   };
 }
 
-const epochMs = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const worktreeStates = new Set(['active', 'kept', 'removed']);
+const pathSegment = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/** An isolated Pi sub-agent's worktree as the workstation sends it (on a tool row or a background task). */
+export function subagentWorktree(value: unknown): SubagentWorktree | undefined {
+  if (!isObject(value) || typeof value.path !== 'string' || !value.path.startsWith('/') || value.path.length > 4096 ||
+      typeof value.branch !== 'string' || !/^polyforge\/agent-[A-Za-z0-9-]{1,64}$/.test(value.branch) || !worktreeStates.has(value.state as string)) return;
+  return {
+    ...(typeof value.agentId === 'string' && pathSegment.test(value.agentId) ? { agentId: value.agentId } : {}),
+    path: value.path, branch: value.branch, state: value.state as SubagentWorktree['state'],
+  };
+}
+
+/** `GET|POST …/background/<agentId>/worktree`: the worktree now, undefined unless it answers for `agentId`. */
+export function subagentWorktreeState(value: unknown, agentId: string): SubagentWorktreeState | undefined {
+  const response = record(value);
+  const worktree = subagentWorktree(response);
+  if (!worktree || response.agentId !== agentId || typeof response.base !== 'string' || !/^[0-9a-f]{40,64}$/.test(response.base)) return;
+  const changes = record(response.changes);
+  const counts = ['commits', 'dirty', 'untracked', 'files', 'insertions', 'deletions'] as const;
+  return {
+    agentId, path: worktree.path, branch: worktree.branch, base: response.base, state: worktree.state,
+    ...(counts.every(key => isCount(changes[key])) && typeof changes.stat === 'string'
+      ? { changes: { ...Object.fromEntries(counts.map(key => [key, changes[key]])) as Omit<WorktreeChanges, 'stat'>, stat: changes.stat.slice(0, 8_000) } } : {}),
+    ...(typeof response.branchDeleted === 'boolean' ? { branchDeleted: response.branchDeleted } : {}),
+    ...(isCount(response.branchCommits) ? { branchCommits: response.branchCommits } : {}),
+  };
+}
+
 const taskKinds = new Set(['bash', 'monitor', 'agent']);
 const taskStates = new Set(['running', 'completed', 'failed', 'stopped']);
 
@@ -137,6 +168,8 @@ export function backgroundTask(value: unknown): BackgroundTask | undefined {
     ...(epochMs(event.startedAt) ? { startedAt: event.startedAt } : {}),
     ...(validToolKey(event.toolKey) ? { toolKey: event.toolKey } : {}),
     ...(event.detail === 'output' || event.detail === 'transcript' ? { detail: event.detail } : {}),
+    ...(event.steerable === true && event.kind === 'agent' && event.status === 'running' ? { steerable: true as const } : {}),
+    ...withWorktree(event.kind === 'agent' ? subagentWorktree(event.worktree) : undefined),
   };
 }
 
@@ -190,8 +223,14 @@ function toolDetail(row: Record<string, unknown>): ToolDetail {
   const args = toolArgs(row.args);
   const diff = toolDiff(row.diff);
   const agent = subagent(row.agent);
-  return { ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(agent ? { agent } : {}) };
+  // A tool row's worktree names its agent: the card asks the host about it.
+  const worktree = subagentWorktree(row.worktree);
+  return { ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(agent ? { agent } : {}), ...(worktree?.agentId ? { worktree } : {}) };
 }
+
+/** A background task's worktree, without the agent id (the task id is the agent's). */
+const withWorktree = (worktree: SubagentWorktree | undefined) =>
+  worktree ? { worktree: { path: worktree.path, branch: worktree.branch, state: worktree.state } } : {};
 
 const categoryKinds = new Set(['used', 'free', 'buffer', 'deferred']);
 const usageLabel = (value: unknown, limit: number): value is string =>
@@ -263,19 +302,10 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
     case 'extension_ui_closed':
       if (validRequestId(event.id)) return { type: 'dialog-closed', id: event.id };
       return;
-    case 'claude_force_stop_needed': {
-      if (!Array.isArray(event.work) || !event.work.length) return;
-      const work = event.work.map(record);
-      if (work.every(item => typeof item.id === 'string' && typeof item.label === 'string')) {
-        return { type: 'force-stop-needed', work: work.map(item => ({ id: item.id as string, label: item.label as string })) };
-      }
-      return;
-    }
     case 'compaction_end': return { type: 'compaction-end', aborted: event.aborted === true };
     case 'queue_update': {
       const { steeringCount, followUpCount } = event;
-      if (typeof steeringCount === 'number' && Number.isSafeInteger(steeringCount) && steeringCount >= 0 &&
-          typeof followUpCount === 'number' && Number.isSafeInteger(followUpCount) && followUpCount >= 0) {
+      if (isCount(steeringCount) && isCount(followUpCount)) {
         const steering = queuePreview(event.steering);
         const followUp = queuePreview(event.followUp);
         return { type: 'queue', steeringCount, followUpCount, ...(steering ? { steering } : {}), ...(followUp ? { followUp } : {}) };
@@ -295,7 +325,7 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       const { toolCallId, toolName, toolKey } = event;
       if (!validRequestId(toolCallId) || !validRequestId(toolName) || (toolKey !== undefined && !validToolKey(toolKey))) return;
       const tool = { type: 'tool' as const, toolCallId, toolName, ...(toolKey === undefined ? {} : { toolKey }) };
-      const { args, diff, agent } = toolDetail(event);
+      const { args, diff, agent, worktree } = toolDetail(event);
       if (event.type === 'subagent_update') return agent ? { ...tool, phase: 'agent', agent } : undefined;
       if (event.type === 'tool_execution_start') {
         return { ...tool, phase: 'start', ...(args ? { args } : {}), ...(epochMs(event.startedAt) ? { startedAt: event.startedAt } : {}) };
@@ -303,7 +333,7 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       if (event.type === 'tool_execution_update') return { ...tool, phase: 'update', output: toolOutput(event.partialResult) };
       return {
         ...tool, phase: 'end', output: toolOutput(event.result), isError: typeof event.isError === 'boolean' ? event.isError : undefined,
-        ...(args ? { args } : {}), ...(diff ? { diff } : {}),
+        ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}),
       };
     }
     case 'background_task': {
@@ -334,8 +364,6 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
     case 'prompt_error':
     case 'extension_error':
       return { type: 'notice', text: String(event.errorMessage ?? event.error ?? '主机报告了运行错误。').slice(0, 2000) };
-    case 'startup_error':
-      throw new Error(typeof event.errorMessage === 'string' ? event.errorMessage.slice(0, 2000) : '主机无法启动会话。');
   }
 }
 

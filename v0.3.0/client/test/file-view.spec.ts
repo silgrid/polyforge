@@ -35,12 +35,14 @@ test.beforeEach(async ({ page, request }) => {
   await routeFiles(page, async ({ id, endpoint, path }) => {
     if (id !== 'seed-pi' || path === null) return;
     if (endpoint === 'files' && path === '') {
-      return listing('', [...Object.keys(samples), 'logo.png', 'huge.png', 'blob.bin', 'gone.txt', 'cut.json'].sort().map(file));
+      return listing('', [...Object.keys(samples), 'logo.png', 'huge.png', 'blob.bin', 'gone.txt', 'cut.json', 'denied.txt', 'down.txt'].sort().map(file));
     }
     if (endpoint === 'file-image' && path === 'logo.png') return image(path, 'image/png', png);
     if (endpoint === 'file-image' && path === 'huge.png') return { status: 413, json: { error: 'Image preview is limited to 5 MiB.', size: 6 * 1024 * 1024 } };
     if (endpoint === 'file-preview' && path === 'blob.bin') return { status: 415, json: { error: 'Preview requires UTF-8 text.', size: 2_048 } };
     if (endpoint === 'file-preview' && path === 'cut.json') return preview(path, '{"a": [1, 2', true, 300 * 1024);
+    if (endpoint === 'file-preview' && path === 'denied.txt') return { status: 403, json: { error: 'Cannot access session file path.' } };
+    if (endpoint === 'file-preview' && path === 'down.txt') return { status: 503, json: { error: 'Session file reads require Linux procfs.' } };
     if (endpoint === 'file-preview' && path in samples) return preview(path, samples[path]);
   });
   await page.goto('/');
@@ -144,6 +146,12 @@ test('binary, oversized, empty and missing files explain themselves and keep 插
   await expect(view(page).getByText('此文件为空。')).toBeVisible();
   await open(page, 'gone.txt');
   await expect(view(page).getByRole('alert')).toHaveText('文件不存在。');
+  // The host's English refusals read in the page's language too.
+  await open(page, 'denied.txt');
+  await expect(view(page).getByRole('alert')).toHaveText('无权读取此文件。');
+  await open(page, 'down.txt');
+  await expect(view(page).getByRole('alert')).toHaveText('主机暂时无法读取文件（HTTP 503），请稍后重试。');
+  await open(page, 'gone.txt');
   await expect(explorer(page).getByRole('tab', { name: 'gone.txt', exact: true })).toBeVisible();
   await view(page).getByRole('button', { name: '插入草稿', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('textbox', { name: '消息', exact: true }))

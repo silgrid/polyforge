@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Polyforge：面向编程智能体的团队级多智能体协作与记忆系统。下载 Mac 应用和 Android 应用，或在 Linux 服务器上安装主机。">
+<title>Polyforge — 编程智能体的协作与记忆系统</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/copy.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap bar-inner">
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="24" height="24">Polyforge</a>
+    <nav aria-label="主导航">
+      <a href="#download">下载</a>
+      <a href="#linux">Linux 主机</a>
+      <a href="/verify/">校验</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero wrap">
+  <p class="eyebrow">{{channelLabel}} · {{version}}</p>
+  <h1>让 AI 智能体的工作<br>不再随会话消失</h1>
+  <p class="lead">Polyforge 是面向编程智能体的团队级多智能体协作与记忆系统。每项任务是一张有目标、正文和验收标准的工单；领取后按工作流一步步执行，步骤之间用书面产物交接，最后经过评审和验证。整个过程记在 git 修订链上，中断后能从停下的地方继续。</p>
+  <div class="actions">
+    <a class="button primary" href="#download">下载</a>
+    <a class="button" href="#linux">安装到 Linux 服务器</a>
+  </div>
+</section>
+
+<section class="wrap pillars" aria-label="三个支柱">
+  <article>
+    <h2>协调</h2>
+    <p>工单有完整的生命周期：领取、按工作流执行、评审、验证。运行状态可以恢复，崩溃和正常关机效果一样。</p>
+  </article>
+  <article>
+    <h2>记忆</h2>
+    <p>项目记忆沉淀经验和裁定，下一次任务直接用上，不必在每个会话里重新交代。</p>
+  </article>
+  <article>
+    <h2>沟通</h2>
+    <p>跨机器消息、需要人拍板的决定集中在一处，智能体和人在同一条线上协作。</p>
+  </article>
+</section>
+
+<section class="wrap where">
+  <h2>在哪里运行</h2>
+  <ul class="plain">
+    <li><strong>Mac 应用</strong>：自带本机主机（内置容器运行时），装好即用；也可以同时连接多台远程主机。</li>
+    <li><strong>Linux 主机</strong>：在你的服务器上以 Docker 运行，适合常开的工作机或团队共享。</li>
+    <li><strong>浏览器</strong>：主机提供网页界面，可以直接用浏览器登录使用。</li>
+  </ul>
+</section>
+
+<section id="download" class="wrap">
+  <h2 class="section-title">下载</h2>
+</section>
+
+<section id="stable" class="wrap card">
+  <h2>正式版（stable 频道）</h2>
+  <p class="placeholder">正式版尚未发布，可先使用开发版。</p>
+</section>
+
+<section id="dev" class="wrap card">
+  <h2>开发版（dev 频道）</h2>
+  <p class="small">开发版更新快，可能不稳定。</p>
+
+  <h3 id="mac">Mac 版</h3>
+  <p class="meta">版本 <strong>{{version}}</strong> · Apple 芯片（arm64）· macOS {{minMacOS}} 或更新 · {{macSizeMb}} MB · 发布于 {{published}}</p>
+
+  <h4>方式一：终端一行命令（推荐）</h4>
+  <p>分段并行下载（断网后重跑会接着下），核对 sha256 和应用签名，装进「应用程序」文件夹，不需要管理员密码。</p>
+  <div class="cmd">
+    <code id="install-cmd">{{installCmd}}</code>
+    <button type="button" class="copy" data-copy="install-cmd">复制</button>
+  </div>
+  <p class="small">想先看看脚本：<a href="/install-mac.sh">install-mac.sh</a>（可以先下载审阅再运行，见<a href="/verify/#script">校验</a>）。加 <code>sh -s -- --dry-run</code> 只检查、不改动。</p>
+
+  <h4>方式二：浏览器下载</h4>
+  <p><a class="button primary" href="{{macLatestUrl}}" download>下载 {{macFile}}</a></p>
+  <p class="small">固定下载地址：<code>{{macLatestUrl}}</code>，总是指向这个频道的当前版本。</p>
+  <p class="small">{{signingNote}}</p>
+  <p class="small sha">sha256 <code>{{macSha}}</code></p>
+
+  {{androidBlock}}
+</section>
+
+<section id="linux" class="wrap card">
+  <h2>Linux 主机</h2>
+  <p>目前通过 Mac 应用安装：打开 Polyforge，在顶栏主机菜单选「添加远程主机」→「新建 Docker 主机」，填写服务器地址后按向导经 SSH 登录、预检并安装。向导会检查系统、架构、Docker 和端口，没有 Docker 时可以代为安装。</p>
+  <ul class="plain small">
+    <li>服务器：Linux amd64，可用 root 经 SSH 登录。</li>
+    <li>数据目录默认 <code>~/polyforge/data</code>，工作空间默认 <code>~/polyforge/workspace</code>。</li>
+    <li>主机以 HTTPS 或普通 HTTP 提供服务；普通 HTTP 只适合内网或 VPN。</li>
+  </ul>
+  <h3>命令行安装</h3>
+  <p class="placeholder">Linux 安装包上线下载站后，这里会给出一行可复制的安装命令（带 sha256 校验）。</p>
+</section>
+</main>
+
+<footer class="wrap foot">
+  <p><a href="/verify/">如何校验下载</a> · 下载站 <code>dl.polyforge.silgrid.ai</code> · 本页由已签名的发布清单生成</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,13 @@
+// Fake stage 1 CLI (bootloader.test.mjs): records argv, env, cwd and uid, prints one line, exits $FAKE_CLI_EXIT.
+// `revert` answers in the §I1.18.3 format with mode "online", as the real cli.mjs must.
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const env = process.env;
+appendFileSync(join(env.FAKE_DIR, 'cli.jsonl'), `${JSON.stringify({ argv: process.argv, cwd: process.cwd(), uid: process.getuid(),
+  env: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('PF_BOOT_') || k === 'PF_STATION_LAUNCHER')) })}\n`);
+if (process.argv[2] === 'revert') {
+  process.stdout.write(`${JSON.stringify({ status: 'reverted', mode: 'online', reason: null,
+    current: { version: env.FAKE_REVERT_VERSION ?? '0.0.0', id: process.argv[process.argv.indexOf('--to') + 1] } })}\n`);
+} else process.stdout.write('fake-cli\n');
+process.exitCode = Number(env.FAKE_CLI_EXIT ?? 0);

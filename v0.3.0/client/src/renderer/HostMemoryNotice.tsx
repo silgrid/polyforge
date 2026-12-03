@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { onHostNotice } from '../shared/page-stream.ts';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { toast } from './ui/index.ts';
-
-export const hostMemoryText = '主机内存不足，系统结束了一个进程（可能是正在运行的会话）。可在 设置 → 主机 调高内存上限。';
 
 /**
  * Mount once per window. The host's `{type:'host-memory', oomKills}` frame (an OOM kill in its cgroup,
@@ -15,7 +14,7 @@ export function HostMemoryNotice() {
     return onHostNotice(frame => {
       if (frame.type !== 'host-memory' || !Number.isSafeInteger(frame.oomKills) || frame.oomKills === shown) return;
       shown = frame.oomKills;
-      toast(hostMemoryText, { tone: 'error', durationMs: 10_000 });
+      toast(WORKSTATION_COPY.resources.oom, { tone: 'error', durationMs: 10_000 });
     });
   }, []);
   return null;

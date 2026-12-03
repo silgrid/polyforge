@@ -67,7 +67,8 @@ test('folders, added workspaces, candidates, removals and bindings read their su
   assert.throws(() => workspaceAdded({ ...added, bindingErrors: [{ profile: 'Bad Cell', error: 'x' }] }));
   assert.deepEqual(projectCandidates({ candidates: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] }),
     { candidates: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] });
-  assert.deepEqual(projectCandidates({ candidates: null, reason: 'unsupported' }), { candidates: null, reason: 'unsupported' });
+  assert.deepEqual(projectCandidates({ candidates: null, reason: 'unavailable' }), { candidates: null, reason: 'unavailable' });
+  assert.throws(() => projectCandidates({ candidates: null, reason: 'unsupported' }), /无效的工作空间数据/);
   assert.throws(() => workspaceIndex({ ...index, workspaces: [{ ...index.workspaces[0], disabled: 'yes' }] }), /无效的工作空间数据/);
   const plan = { path: '/workspace/polyforge', name: 'polyforge', bindings: [{ profile: 'default', projects: ['polyforge'] }],
     expect: { default: 'a'.repeat(64) }, sessions: 2, capsules: 1, blockers: ['AIHub default 有在途工单 polyforge#9，请先处理或取消。'] };

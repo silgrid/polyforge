@@ -1,4 +1,7 @@
-"""Handle one project file operation supplied by a trusted runtime adapter."""
+"""Handle one project file operation supplied by a trusted runtime adapter.
+
+This worker is the only path policy of the restricted file tools (Pi's extension and Claude's broker): `--check`
+applies it to a request without opening anything."""
 
 import ctypes
 import errno
@@ -15,7 +18,7 @@ LIMIT = 8192
 MAX_WRITE_BYTES = 65536
 PATH_LIMIT = 512
 CONTROL = re.compile(r"[\x00-\x1f\x7f\\]")
-RESERVED = {'.git', '.claude', '.pi', '.polyforge', '.mcp.json'}
+RESERVED = {'.git', '.claude', '.claude.json', '.pi', '.polyforge', '.mcp.json'}
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 LIBC = ctypes.CDLL(None, use_errno=True)
 READ = (1 << 2) | (1 << 3)
@@ -123,12 +126,7 @@ def read_file(parentfd, name):
     return text + ('\n[truncated]' if len(data) > LIMIT else '')
 
 
-def write_file(parentfd, name, value):
-    if not isinstance(value, str):
-        raise ValueError('Expected text.')
-    text = value.encode()
-    if len(text) > MAX_WRITE_BYTES:
-        raise ValueError('The text exceeds the file-write limit.')
+def write_file(parentfd, name, text):
     try:
         info = os.stat(name, dir_fd=parentfd, follow_symlinks=False)
         if not allowed_file(info, parentfd):
@@ -182,15 +180,7 @@ def open_root(path):
         raise
 
 
-def main():
-    if sys.argv[1:] == ['--probe']:
-        root = open_root(os.getcwd())
-        try:
-            restrict(root, False)
-        finally:
-            os.close(root)
-        return 'available'
-    root, profile = sys.argv[1:]
+def parse_request(profile):
     if profile not in ('read-only', 'workspace'):
         raise ValueError('Invalid file worker profile.')
     raw = sys.stdin.buffer.read(512 * 1024 + 1)
@@ -201,8 +191,31 @@ def main():
         raise ValueError('Unsupported file operation.')
     operation = request['operation']
     parts = components(request.get('path'), allow_root=operation == 'list')
-    if operation == 'write' and profile != 'workspace':
+    if operation != 'write':
+        return operation, parts, None
+    if profile != 'workspace':
         raise ValueError('File writes are disabled in this profile.')
+    if not isinstance(request.get('text'), str):
+        raise ValueError('Expected text.')
+    text = request['text'].encode()
+    if len(text) > MAX_WRITE_BYTES:
+        raise ValueError('The text exceeds the file-write limit.')
+    return operation, parts, text
+
+
+def main():
+    if sys.argv[1:] == ['--probe']:
+        root = open_root(os.getcwd())
+        try:
+            restrict(root, False)
+        finally:
+            os.close(root)
+        return 'available'
+    if sys.argv[1:2] == ['--check'] and len(sys.argv) == 3:
+        parse_request(sys.argv[2])
+        return 'allowed'
+    root, profile = sys.argv[1:]
+    operation, parts, text = parse_request(profile)
     rootfd = open_root(root)
     try:
         restrict(rootfd, operation == 'write')
@@ -211,7 +224,7 @@ def main():
                 return list_directory(parent)
             if operation == 'read':
                 return read_file(parent, parts[-1])
-            return write_file(parent, parts[-1], request.get('text'))
+            return write_file(parent, parts[-1], text)
     finally:
         os.close(rootfd)
 

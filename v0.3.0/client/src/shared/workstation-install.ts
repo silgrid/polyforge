@@ -32,13 +32,20 @@ export type WorkstationField = 'name' | 'address' | 'port' | 'dataDir' | 'worksp
 export type WorkstationIssue = FieldIssue<WorkstationField>;
 /** A root origin and the parts install-workstation.sh takes. `port` is explicit or the scheme's default. */
 export type WorkstationAddress = { origin: string; scheme: WorkstationScheme; host: string; port: number };
-/** InstallPlan (WorkstationInstall and optional --cpus / --memory) and what the command needs besides. */
+/** InstallPlan (WorkstationInstall, optional --cpus / --memory and --aihub) and what the command needs besides. */
 export type InstallCommandInput = InstallPlan & {
   key: string;
-  /** The installer's --version, e.g. the current host's v0.3.0-dev.19. */
-  version: string;
-  /** Where the installer bundle (a .tar.gz with INSTALLER_DIR at its top) downloads from. */
-  installerUrl: string;
+  /**
+   * The installer bundle (a .tar.gz with INSTALLER_DIR at its top): where it downloads from (https) and its sha256,
+   * which the command checks before unpacking it (installerSource(), the channel's signed installer manifest). The
+   * bundle pins the host image itself (image.json): the installer has no --version.
+   */
+  installer: { url: string; sha256: string };
+  /**
+   * The installer's --aihub-owner: the built-in AIHub administrator's name, this Mac's account for the SSH install
+   * (main/remote-install.ts). Absent (the copied command) = the host user's login name.
+   */
+  aihubOwner?: string;
 };
 
 function issue<F extends RemoteInstallField>(field: F, message: string, code: FieldIssue<F>['code'] = 'invalid'): FieldIssue<F> {
@@ -87,6 +94,32 @@ export function parseAddress(scheme: WorkstationScheme, address: string): ({ ok:
 
 function defaultPort(scheme: WorkstationScheme) {
   return scheme === 'https' ? 443 : 80;
+}
+
+/**
+ * A new Docker host's address field holds the host only; the protocol and the published port have their own fields.
+ * What is typed or pasted there anyway ('https://h.example:9443/') splits into those parts, `scheme` and `port` only
+ * when the text has them; anything else stays the host, for installAddress to judge.
+ */
+export function splitHostAddress(value: string): { scheme?: WorkstationScheme; host: string; port?: string } {
+  const pasted = splitPastedAddress(value);
+  const text = (pasted ? pasted.address : value).trim().replace(/\/$/, '');
+  const match = /^(\[[^\]]*\]|[^:[\]]*):(\d{1,5})$/.exec(text);
+  return { ...(pasted && { scheme: pasted.scheme }), host: match ? match[1] : text, ...(match && { port: match[2] }) };
+}
+
+/**
+ * A new Docker host's address from its fields: the host (a DNS name or IP, an IPv6 literal with or without its
+ * brackets), the protocol and the published port, which the address so always carries (parseOrigin leaves out HTTPS
+ * 443 and HTTP 80). The installer's rules still apply to it (installAddressIssue).
+ */
+export function installAddress(scheme: WorkstationScheme, host: string, port: unknown): ({ ok: true } & WorkstationAddress) | WorkstationIssue {
+  const text = host.trim();
+  if (!text) return issue('address', err.installHostMissing);
+  if (/[/?#@\\]/.test(text)) return issue('address', err.root);
+  if (!validPort(port)) return issue('port', err.port);
+  const address = parseOrigin(`${scheme}://${text.includes(':') && !text.startsWith('[') ? `[${text}]` : text}:${port}`);
+  return address.ok ? address : issue('address', err.installHost);
 }
 
 /** A form's port text as a number; NaN unless it is 1–5 digits. */
@@ -214,24 +247,44 @@ export function installPlanIssue(input: InstallPlan): WorkstationIssue | undefin
   return installPathIssue(input.dataDir, input.workspaceDir) ?? resourceIssue(input);
 }
 
+/**
+ * What install-workstation.sh takes as --aihub-owner: not blank, no control character, at most 256 UTF-8 bytes, and not
+ * starting with '--' (the installer would read a missing value). The main process falls back to the login name, then
+ * to none (the installer's default), rather than send a name this refuses.
+ */
+export function validAihubOwner(name: unknown): name is string {
+  return typeof name === 'string' && /\S/.test(name) && !/\p{Cc}/u.test(name) && !name.startsWith('--') &&
+    new TextEncoder().encode(name).length <= 256;
+}
+
 function installArguments(input: Omit<InstallCommandInput, 'key'>) {
-  for (const [name, value] of [['version', input.version], ['installerUrl', input.installerUrl]] as const) {
-    if (typeof value !== 'string' || !value) throw new TypeError(`installCommand: ${name} must be a nonempty string`);
-  }
+  const { url, sha256 } = input.installer ?? {};
+  if (typeof url !== 'string' || !url) throw new TypeError('installCommand: installer.url must be a nonempty string');
+  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) throw new TypeError('installCommand: installer.sha256 must be 64 hex');
+  if (input.aihubOwner !== undefined && !validAihubOwner(input.aihubOwner)) throw new TypeError('installCommand: invalid aihubOwner');
   return [
     `--scheme ${input.scheme}`, `--host ${shellQuote(input.host)}`, `--port ${input.port}`,
     `--data-dir ${shellPath(normalizeInstallPath(input.dataDir))}`,
     `--workspace-dir ${shellPath(normalizeInstallPath(input.workspaceDir))}`,
-    `--version ${shellQuote(input.version)}`,
     // Absent: the installer keeps the station container's current limits, else takes 70 % of the server.
     ...input.cpus === undefined ? [] : [`--cpus ${input.cpus}`],
     ...input.memoryMiB === undefined ? [] : [`--memory ${input.memoryMiB}`],
+    // Absent: the built-in AIHub stays started or stopped as it is.
+    ...input.aihub === true ? ['--aihub'] : [],
+    ...input.aihubOwner === undefined ? [] : [`--aihub-owner ${shellQuote(input.aihubOwner)}`],
     '--key-stdin',
   ].join(' ');
 }
 
-function download(installerUrl: string) {
-  return `curl -fsSL ${shellQuote(installerUrl)} | tar -xz && cd ${INSTALLER_DIR}`;
+const bundleFile = `${INSTALLER_DIR}.tar.gz`;
+
+/** sha256sum's check of `file` (a shell word) against `sha256`: only a mismatch prints, as 'FAILED'. */
+const checkSum = (sha256: string, file: string) => `printf '%s  %s\\n' ${sha256} ${file} | sha256sum -c --quiet`;
+
+/** Downloads the bundle into the current directory, checks its sha256, unpacks it and enters it. */
+export function installerDownload({ url, sha256 }: InstallCommandInput['installer']) {
+  return `curl -fsSL --proto '=https' -o ${bundleFile} ${shellQuote(url)} && ${checkSum(sha256, bundleFile)} && ` +
+    `tar -xzf ${bundleFile} && cd ${INSTALLER_DIR}`;
 }
 
 /**
@@ -243,7 +296,7 @@ export function installCommand(input: InstallCommandInput): { ok: true; command:
   const found = installPlanIssue(input) ?? keyIssue(input.key);
   if (found) return found;
   const args = installArguments(input);
-  return { ok: true, command: `${download(input.installerUrl)} && printf '%s\\n' ${shellQuote(input.key)} | ./install-workstation.sh ${args}` };
+  return { ok: true, command: `${installerDownload(input.installer)} && printf '%s\\n' ${shellQuote(input.key)} | ./install-workstation.sh ${args}` };
 }
 
 /** The same install without the key: the command asks for it, so a saved host's key is never shown again. */
@@ -253,7 +306,7 @@ export function reinstallCommand(input: Omit<InstallCommandInput, 'key'>): { ok:
   const args = installArguments(input);
   return {
     ok: true,
-    command: `${download(input.installerUrl)} && IFS= read -rsp 'Polyforge key: ' pf_key && printf '\\n' >&2 && ` +
+    command: `${installerDownload(input.installer)} && IFS= read -rsp 'Polyforge key: ' pf_key && printf '\\n' >&2 && ` +
       `printf '%s\\n' "$pf_key" | ./install-workstation.sh ${args}; unset pf_key`,
   };
 }
@@ -450,7 +503,9 @@ export function sshInstallScript(input: Omit<InstallCommandInput, 'key'>): { ok:
       'base="${XDG_CACHE_HOME:-$HOME/.cache}/polyforge"', 'mkdir -p "$base"', 'dir=$(mktemp -d "$base/installer.XXXXXXXX")',
       `trap 'rm -rf "$dir"' EXIT`, `trap 'exit 130' INT TERM HUP`,
       marker('phase', 'download'),
-      `curl -fsSL --proto '=http,https' --max-time 300 ${shellQuote(input.installerUrl)} -o "$dir/installer.tar.gz" </dev/null`,
+      `curl -fsSL --proto '=https' --max-time 300 ${shellQuote(input.installer.url)} -o "$dir/installer.tar.gz" </dev/null`,
+      // sha256sum reads the pipe, never the key.
+      checkSum(input.installer.sha256, '"$dir/installer.tar.gz"'),
       'tar -xzf "$dir/installer.tar.gz" -C "$dir" </dev/null',
       marker('phase', 'install'),
       `bash "$dir/${INSTALLER_DIR}/install-workstation.sh" ${args}`,
@@ -598,4 +653,43 @@ export function installerError(lines: readonly string[]): { message: string; fix
   const known = WORKSTATION_COPY.installer.errors.find(entry => text.includes(entry.match));
   if (!known) return { message: text };
   return 'fix' in known ? { message: known.message, fix: known.fix } : { message: known.message };
+}
+
+export type InstallerProgress = { step: 'check' | 'download' | 'load' | 'migrate' | 'start' | 'rollback' | 'aihub'; text: string };
+
+/**
+ * The step the installer's log is at, from its progress lines (install-workstation.sh from dev.26, workstation/README.md
+ * SSH 输出约定): the last one that names a step; undefined before any.
+ */
+export function installerProgress(lines: readonly string[]): InstallerProgress | undefined {
+  const { progress, imageLabel } = WORKSTATION_COPY.installer;
+  const label = (name: string) => imageLabel[name] ?? name;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trimEnd();
+    let match;
+    if ((match = /^Checking the (.+?) \S+ next to the installer\.\.\.$/.exec(line))) return { step: 'check', text: progress.check(label(match[1])) };
+    if ((match = /^Downloading the (.+?) \S+ \((\d+) MB, \d+ connections\)\.\.\.$/.exec(line))) {
+      return { step: 'download', text: progress.download(label(match[1]), match[2]) };
+    }
+    if ((match = /^Loading the (.+?) into Docker\.\.\.$/.exec(line))) return { step: 'load', text: progress.load(label(match[1])) };
+    if (line.startsWith('Copying the old volumes ')) return { step: 'migrate', text: progress.migrate };
+    if (line.startsWith('Starting the host (')) return { step: 'start', text: progress.start };
+    if (line.startsWith('The host did not become healthy on the new image ')) return { step: 'rollback', text: progress.rollback };
+    if (line === 'Starting the built-in AIHub...') return { step: 'aihub', text: progress.aihub };
+  }
+  return undefined;
+}
+
+/** The installer's last lines once it has finished: `AIHub: …` (with --aihub only), then `Resources: …`. */
+export type InstallerOutcome = { finished: boolean; aihub?: { running: true } | { running: false; code: string } };
+
+/**
+ * What a host install's log says about the built-in AIHub: whether the installer finished (its `Resources:` line) and
+ * its `AIHub: running` or `AIHub: failed CODE` line. A failure there is a warning: the host is installed all the same.
+ */
+export function installerOutcome(lines: readonly string[]): InstallerOutcome {
+  const finished = lines.some(line => /^Resources: /.test(line));
+  const match = lines.map(line => /^AIHub: (?:(running)|failed ([a-z0-9-]{1,64}))$/.exec(line.trimEnd())).findLast(Boolean);
+  if (!match) return { finished };
+  return { finished, aihub: match[1] ? { running: true } : { running: false, code: match[2] } };
 }

@@ -7,7 +7,7 @@ import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SshTarget, WorkstationId } from '../shared/client-app-bridge.ts';
 import { parseSshTarget } from '../shared/workstation-install.ts';
-import { PrivateFileError, privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
+import { PrivateFileError, privateDirectory, readPrivateFile, serialQueue, writePrivateAtomic } from './private-file.ts';
 import type { PrivateFs } from './private-file.ts';
 import { isRemoteId } from './remote-workstations.ts';
 import { fingerprint, keyType, ssh2 } from './ssh-session.ts';
@@ -81,16 +81,15 @@ function parsedPrivate(text: string) {
 export class SshStore {
   readonly dir: string;
   private key?: Promise<AppKey>;
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = serialQueue();
 
-  constructor(userData: string, private readonly fs: PrivateFs = fsPromises, private readonly now: () => Date = () => new Date()) {
+  private readonly fs: PrivateFs;
+  private readonly now: () => Date;
+
+  constructor(userData: string, fs: PrivateFs = fsPromises, now: () => Date = () => new Date()) {
+    this.fs = fs;
+    this.now = now;
     this.dir = join(userData, SSH_DIR);
-  }
-
-  private serial<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task, task);
-    this.queue = run.catch(() => {});
-    return run;
   }
 
   private directory() {

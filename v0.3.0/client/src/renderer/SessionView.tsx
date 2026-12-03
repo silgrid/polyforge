@@ -1,18 +1,20 @@
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
-import { CommandOutcomeUnknown, errorText, harnessLabel, runtimeCapability } from '../shared/contract.ts';
+import { CommandOutcomeUnknown, errorText, harnessLabel, runtimeCapability, WriteRefused } from '../shared/contract.ts';
 import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, Dialog, EventPacket, History, ImageAttachment, Lease, Message, Session, Transport } from '../shared/contract.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { copyText } from './clipboard.ts';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { ContextUsageDetail } from './ContextUsageDetail.tsx';
 import { usePullRefresh } from './pull-refresh.ts';
-import { checkAttachmentLimits, FileGlyph, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
+import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
 import type { MessageLook } from './SessionTools.tsx';
 import { SessionRunningList } from './SessionRunningList.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
+import { WorktreeActionsContext } from './SubagentWorktree.tsx';
+import type { WorktreeActions } from './SubagentWorktree.tsx';
 import { runningWork } from './session-running.ts';
 import { modelDisplay } from './model-label.ts';
 import { SessionIcon } from './SessionIcon.tsx';
@@ -24,6 +26,7 @@ import { fileKind, previewSessionFile, sentAttachments, uploadSessionFile } from
 import type { FilePreview, SentAttachment } from './session-upload.ts';
 import { call } from './transport.ts';
 import { ErrorDetail, toast } from './ui/index.ts';
+import { fetchWithLogin } from './host-login.ts';
 import './pull-refresh.css';
 import './session-view.css';
 import './session-permissions.css';
@@ -45,7 +48,7 @@ export const forkUnknownText = '新会话结果未知，请刷新会话列表核
 /** 「新会话」 from a user message: the history row it starts before, while the workstation creates it or its outcome is unknown. */
 export type ForkAttempt = { phase: 'submitting' | 'unknown'; entryId: string };
 
-export function remainingMessages(history: Message[], live: Message[]) {
+function remainingMessages(history: Message[], live: Message[]) {
   for (let count = Math.min(history.length, live.length); count > 0; count--) {
     if (history.slice(-count).every((message, index) => message.role === live[index].role && message.text === live[index].text)) {
       return live.slice(count);
@@ -86,6 +89,31 @@ function historyBefore(history: History, entryId: string): History {
 
 type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
 
+type Blocks = Record<number, string>;
+
+/**
+ * The reply still streaming, kept out of SessionView's state: a chunk renders only the streaming row (StreamingMessage),
+ * not the view and its history (review R1-15). The view keeps only whether there is streamed text.
+ */
+class StreamedReply {
+  private blocks: Blocks = {};
+  text = '';
+  private readonly listeners = new Set<(text: string) => void>();
+
+  /** Returns whether any text is streamed now. */
+  update(next: Blocks | ((blocks: Blocks) => Blocks)): boolean {
+    this.blocks = typeof next === 'function' ? next(this.blocks) : next;
+    this.text = Object.values(this.blocks).join('\n');
+    for (const listener of this.listeners) listener(this.text);
+    return this.text !== '';
+  }
+
+  subscribe(listener: (text: string) => void) {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+}
+
 /**
  * A memory quoted into the next message; its text is appended only when the message is sent.
  * `truncated` marks a text cut to fit the prompt limit.
@@ -114,7 +142,7 @@ const referenceBlock = ({ title, text }: Pick<MemoryReference, 'title' | 'text'>
  * The prompt text for a draft: the draft, then one `@path` line per uploaded file, then one
  * `［引用记忆］<title>\n<text>` block per memory reference, separated by blank lines.
  */
-export function composeMessage(draft: string, attachments: readonly ComposerAttachment[], references: readonly MemoryReference[]) {
+function composeMessage(draft: string, attachments: readonly ComposerAttachment[], references: readonly MemoryReference[]) {
   const files = attachments.flatMap(item => item.kind === 'file' ? [`@${item.path}`] : []);
   const extra = [files.join('\n'), ...references.map(referenceBlock)].filter(Boolean);
   if (!extra.length) return draft;
@@ -141,7 +169,7 @@ export function toggleReference(composer: ComposerState, memory: Pick<MemoryRefe
 }
 
 /** Where the session runs, shown as 「项目 · 工作机」 in the meta row. */
-export type SessionLocation = { project?: string; workstation: string };
+type SessionLocation = { project?: string; workstation: string };
 
 // Reading positions survive the remount that a tab switch causes.
 type ReadingPosition = { follow: boolean; top: number; anchor?: { key: string; offset: number } };
@@ -175,7 +203,8 @@ export function SessionView({ transport, session, connection, onSettled, compose
   // The order live messages and calls reached this page: the turn in progress shows them interleaved as they happened.
   const arrival = useRef(0);
   const arrivals = useRef(new WeakMap<Message, number>());
-  const [blocks, setBlocks] = useState<Record<number, string>>({});
+  const [reply] = useState(() => new StreamedReply());
+  const [streaming, setStreaming] = useState(false);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
   const [leaseKnown, setLeaseKnown] = useState(false);
@@ -187,7 +216,6 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const paused = Boolean(composer.paused);
   const composerUpdate = useRef(updateComposer);
   const setPaused = (value: boolean) => composerUpdate.current(current => Boolean(current.paused) === value ? current : { ...current, paused: value });
-  const canUpload = connection.address === window.location.origin;
   const adding = useRef(false);
   const [resuming, setResuming] = useState(false);
   const [resumeFailed, setResumeFailed] = useState(false);
@@ -195,13 +223,17 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const [stopPending, setStopPending] = useState(false);
   const [stopOverdue, setStopOverdue] = useState(false);
   const [dialogs, setDialogs] = useState<OpenDialog[]>([]);
-  const [background, setBackground] = useState<{ id: string; label: string }[]>([]);
   // Background work still running (Claude's background Bash and Monitor, the Pi extensions' tasks), for the running list.
   const [tasks, setTasks] = useState<BackgroundTask[]>([]);
   // The Pi background work whose detail drawer is open; it follows the task's reports, its end included.
   const [detail, setDetail] = useState<BackgroundTask>();
   // A tool card the running list asked to show: the fold that holds it opens, then the card is opened and brought into view.
   const [reveal, setReveal] = useState<{ key: string }>();
+  // An isolated sub-agent's worktree on its card (SubagentWorktree.tsx): stable, so the memoised cards keep theirs.
+  const worktreeActions = useMemo<WorktreeActions>(() => ({
+    read: taskId => call(transport, 'subagentWorktree', { key, id, taskId }),
+    remove: taskId => call(transport, 'removeSubagentWorktree', { key, id, taskId }),
+  }), [transport, key, id]);
   const [error, setError] = useState('');
   const [streamError, setStreamError] = useState('');
   // The turn in progress reported a run error: when it ends, its process stays open (as a stopped turn's does).
@@ -251,7 +283,12 @@ export function SessionView({ transport, session, connection, onSettled, compose
       else el.scrollTop = target ? el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.anchor!.offset : saved.top;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
     // `status`: the line that a running turn is at work comes and goes with it.
-  }, [history, live, blocks, tools, loading, status]);
+  }, [history, live, streaming, tools, loading, status]);
+  // The streaming row follows its own chunks (the view does not render for them): the thread keeps its tail in view.
+  const followReply = useCallback(() => {
+    const el = thread.current;
+    if (el && follow.current && !beforePrepend.current && !restoring.current) el.scrollTop = el.scrollHeight;
+  }, []);
   useEffect(() => () => cancelAnimationFrame(savePosition.current), []);
   useLayoutEffect(() => {
     const el = thread.current;
@@ -290,6 +327,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
     let watcher: { token: string; promise: Promise<void>; resolve: () => void; reject: (error: Error) => void } | undefined;
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
+    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks)) => setStreaming(reply.update(next));
 
     async function readHistory(recovering = false) {
       const revision = ++historyRead;
@@ -318,7 +356,6 @@ export function SessionView({ transport, session, connection, onSettled, compose
         dispatchTools({ type: 'turn-end' });
         setStopPending(false);
         setStopOverdue(false);
-        setBackground([]);
       }
     }
 
@@ -334,7 +371,6 @@ export function SessionView({ transport, session, connection, onSettled, compose
       dispatchTools({ type: 'stream-gap' });
       setReady(false);
       setDialogs([]);
-      setBackground([]);
       setTasks([]);
       setStreamError(text);
       scheduleRecovery();
@@ -443,6 +479,9 @@ export function SessionView({ transport, session, connection, onSettled, compose
             dispatchTools({ type: 'stream-running' });
             ++serial;
             report({ ...current, running: true });
+            // Joining a turn already running: its start and the rows recorded since the last read (a wake-up's notice
+            // row, finished replies) reached no live event of this watch, as on `started`.
+            void readHistory();
           } else if (retryInFlight) void sync(false, true);
           setReady(true);
           setDialogs([]);
@@ -464,14 +503,9 @@ export function SessionView({ transport, session, connection, onSettled, compose
           setDialogs(items => items.filter(item => item.dialog.id !== event.id));
           void sync(false);
           break;
-        case 'force-stop-needed':
-          setStopPending(false);
-          setBackground(event.work);
-          break;
         case 'compaction-end':
           setStopPending(false);
           setStopOverdue(false);
-          setBackground([]);
           if (event.aborted) stopped();
           void sync(false);
           break;
@@ -508,7 +542,6 @@ export function SessionView({ transport, session, connection, onSettled, compose
           dispatchTools({ type: 'turn-end' });
           setStopPending(false);
           setStopOverdue(false);
-          setBackground([]);
           setDialogs([]);
           if (event.aborted) stopped();
           setBlocks({});
@@ -619,7 +652,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
         void call(transport, 'unwatch', { key, watch: watcher.token }).catch(() => undefined);
       }
     };
-  }, [transport, key, id, unavailable, session.harness]);
+  }, [transport, key, id, unavailable, session.harness, reply]);
 
   const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}`,
     !unavailable && !session.archived, leaseKnown, status.running);
@@ -629,7 +662,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const catalogModels = sessionOptions.value?.catalog?.models ?? [];
   // A reply still streaming has no model of its own yet: the runtime's is the one writing it.
   const runtimeModel = sessionOptions.value?.runtime.model;
-  const permissions = useSessionPermissions(id, canUpload && !unavailable && !session.archived, status.running);
+  const permissions = useSessionPermissions(id, !unavailable && !session.archived, status.running);
   const canSubmit = !unavailable && !session.archived && !loading && !status.awaiting && !sending && !attaching && !stopping &&
     !stopPending && !resuming && !retrying && !streamError && !sessionOptions.saving && sendUnknown !== 'check';
   const canSend = canSubmit && !status.running;
@@ -686,7 +719,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
       setError(sending ? '正在发送，文件未加入，请稍后再添加。' : '正在添加附件，文件未加入，请稍后再添加。');
       return;
     }
-    try { checkAttachmentLimits(attachments, files, canUpload); }
+    try { checkAttachmentLimits(attachments, files); }
     catch (failure) {
       setError(errorText(failure));
       return;
@@ -695,7 +728,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
     updateComposer(current => ({ ...current, attaching: true }));
     setError('');
     try {
-      const added = await prepareAttachments(files, canUpload ? file => uploadSessionFile(id, file) : undefined);
+      const added = await prepareAttachments(files, file => uploadSessionFile(id, file));
       updateComposer(current => ({ ...current, attachments: [...current.attachments, ...added] }));
     } catch (failure) { setError(errorText(failure)); }
     finally {
@@ -741,12 +774,14 @@ export function SessionView({ transport, session, connection, onSettled, compose
     }
   }
 
-  // The history refreshes by pulling past its top (wheel, trackpad or touch), as the session list does.
-  // Not while a message is being sent: an edit's view continues from before the message until the turn settles.
-  const historyPull = usePullRefresh(!loading && !retrying && !refreshing && !paging && !sending, () => {
+  // The history refreshes by pulling past its top (wheel, trackpad or touch), as the session list does, or by a lost
+  // stream's 「重试」. Not while a message is being sent: an edit's view continues from before the message until the turn settles.
+  const canRefresh = !loading && !retrying && !refreshing && !paging && !sending;
+  function refreshHistory() {
     setRefreshing(true);
     void refresh().finally(() => setRefreshing(false));
-  });
+  }
+  const historyPull = usePullRefresh(canRefresh, refreshHistory);
 
   // Earlier history loads as the top comes near (pi-web: the sentinel's prefetch, 1.5 viewports ahead).
   useEffect(() => {
@@ -765,7 +800,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
     await api.current.answer(request, value);
   }
 
-  const streamed = Object.values(blocks).join('\n');
+  const streamed = streaming;
   const messages = [...history.messages, ...live];
   const harness = session.harness === 'pi' ? 'pi' : harnessLabel(session.harness);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : sending ? '正在发送…' : paused ? '已暂停' : '空闲';
@@ -776,7 +811,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const tone = unavailable ? undefined : status.awaiting ? 'awaiting' : status.running ? 'running' : undefined;
   const forkPhase = fork?.phase;
   const showStop = status.running || stopping;
-  const stopDisabled = stopping || stopPending || background.length > 0;
+  const stopDisabled = stopping || stopPending;
   const stopButton = <button type="button" className="session-command session-stop" aria-label={stopping ? '停止中…' : '停止'}
     title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
   const turns = messages.flatMap((message, index) => message.role === 'user' ? [{ message, index }] : []);
@@ -815,20 +850,32 @@ export function SessionView({ transport, session, connection, onSettled, compose
 
   const actionsLocked = !canFork || forkPhase === 'submitting';
 
+  // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
+  const latestActions = useRef({ editFrom, cancelEdit, onFork });
+  useLayoutEffect(() => { latestActions.current = { editFrom, cancelEdit, onFork }; });
+  const [messageActions] = useState<MessageActions>(() => ({
+    edit: message => latestActions.current.editFrom(message),
+    cancelEdit: () => latestActions.current.cancelEdit(),
+    fork: entryId => {
+      const start = latestActions.current.onFork;
+      if (!start) return;
+      setError('');
+      start(entryId).catch(failure => setError(errorText(failure)));
+    },
+  }));
+
   function renderMessage(message: Message, index: number, { switched, final }: MessageLook) {
     const key = messageKey(message, index);
     const entryId = message.entryId;
     const user = message.role === 'user' && entryId !== undefined && !unavailable && !session.archived;
-    return <MessageRow key={key} value={message} messageKey={key} sessionId={canUpload ? id : undefined}
-      switchedTo={switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined}
+    const switchedTo = switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined;
+    return <MessageRow key={key} value={message} messageKey={key} sessionId={id}
+      switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
-      final={final}
-      edit={user ? { editing: editing === entryId, disabled: actionsLocked || sending, start: () => editFrom(message), cancel: cancelEdit } : undefined}
-      fork={user && onFork ? { busy: fork?.phase === 'submitting' && fork.entryId === entryId, disabled: actionsLocked || Boolean(fork),
-        start: () => {
-          setError('');
-          onFork(entryId).catch(failure => setError(errorText(failure)));
-        } } : undefined} />;
+      final={final} actions={messageActions}
+      edit={user ? editing === entryId ? 'editing' : actionsLocked || sending ? 'locked' : 'ready' : undefined}
+      fork={user && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : actionsLocked || fork ? 'locked' : 'ready'
+        : undefined} />;
   }
 
   /** A turn's head (design panes.js <strong>${harness}</strong>), with its model: 「pi · glm-5.3」. */
@@ -895,15 +942,18 @@ export function SessionView({ transport, session, connection, onSettled, compose
           {history.hasMore && (history.before
             ? <button ref={setOlderSentinel} className="session-plain session-older" type="button" disabled={paging}
               onClick={() => void api.current?.older()}>{paging ? '正在读取更早记录…' : '加载更早记录'}</button>
-            : <p className="history-note">仅显示最近历史，更早记录请在 Pi Web 查看。</p>)}
+            : <p className="history-note">仅显示最近历史，更早记录暂不可见。</p>)}
           {loading ? <p className="history-note" role="status">正在读取历史…</p>
             : !messages.length && !streamed && (history.tools.length || history.hasMore
               ? <p className="history-note">暂无文本消息</p>
               : <p className="session-empty-note">开启一段新对话。</p>)}
+          <WorktreeActionsContext.Provider value={worktreeActions}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
-            streamed={streamed ? <MessageRow key="streamed" value={{ role: 'assistant', text: streamed }} streaming onError={setError} /> : undefined}
+            streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
+              : undefined}
             runtimeModel={runtimeModel} working={working}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key} />
+          </WorktreeActionsContext.Provider>
         </div>
       </section>
       {turns.length > 0 && <nav ref={rail} className="session-turn-rail" aria-label="会话轮次" onKeyDown={event => {
@@ -939,7 +989,8 @@ export function SessionView({ transport, session, connection, onSettled, compose
         {error && <p className="session-notice" role="alert">{error}</p>}
         {sessionOptions.error && <p className="session-notice" role="alert">{sessionOptions.error}</p>}
         {retrying && <p className="session-notice" role="status">连接已断开，正在重连…</p>}
-        {streamError && !retrying && <ErrorDetail className="session-notice" detail={streamError}>连接已断开，在消息顶部下拉刷新重试。</ErrorDetail>}
+        {streamError && !retrying && <ErrorDetail className="session-notice" detail={streamError}>连接已断开。
+          <button type="button" className="session-link" disabled={!canRefresh} onClick={refreshHistory}>重试</button></ErrorDetail>}
         {forkPhase === 'submitting' && <p className="session-notice" role="status">正在创建新会话…</p>}
         {forkPhase === 'unknown' && <div className="session-notice session-notice-action" role="alert">{forkUnknownText}
           {onForgetFork && <button type="button" className="session-link" onClick={onForgetFork}>已核对</button>}</div>}
@@ -948,12 +999,9 @@ export function SessionView({ transport, session, connection, onSettled, compose
         {sendUnknown === 'check' && <p className="session-notice" role="alert">发送结果未知，草稿已保留，下拉刷新历史核对。</p>}
         {sendUnknown === 'review' && <p className="session-notice" role="status">请先核对历史，确认上一条未送达再重发。</p>}
         {stopPending && status.running && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
-        {stopOverdue && status.running && !background.length && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
-        {background.length > 0 && <div className="session-notice" role="status">本轮仍有后台工作在运行，强制停止请到 Pi Web 处理：<ul>
-          {background.map(item => <li key={item.id}>{item.label || item.id}</li>)}
-        </ul></div>}
+        {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
-        {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在 Pi Web 查看或在此停止。</p>}
+        {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
         {unavailable && <p className="muted">{unavailable}</p>}
         {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
           工作空间「{readOnly.workspace}」已删除，此会话只读：可以查看、复制消息，或另起新会话继续。
@@ -1006,7 +1054,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
           }} placeholder={status.running && !status.awaiting
             ? session.harness === 'pi' ? '输入消息以引导或排队…' : '输入消息以引导…'
             : `给 ${harness} 发消息…`} maxLength={messageLimit} />
-          <SessionAttachments value={attachments} uploads={canUpload} disabled={sending || attaching} busy={attaching}
+          <SessionAttachments value={attachments} disabled={sending || attaching} busy={attaching}
             onAdd={files => void addAttachments(files)}
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
             settings={<>
@@ -1080,9 +1128,8 @@ function isPermissionProfile(value: unknown): value is PermissionProfile {
 }
 
 async function readPermissions(path: string, signal: AbortSignal, profile?: PermissionProfile | null): Promise<PermissionFacts> {
-  const response = await fetch(path, {
-    credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+  const response = await fetchWithLogin(path, {
+    credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal, timeoutMs: 8_000,
     ...(profile !== undefined ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile }) } : {}),
   });
   const body: unknown = await response.json().catch(() => null);
@@ -1099,8 +1146,9 @@ async function readPermissions(path: string, signal: AbortSignal, profile?: Perm
   };
 }
 
-function useSessionPermissions(id: string, sameOrigin: boolean, running: boolean) {
-  const path = sameOrigin ? `/api/sessions/${encodeURIComponent(id)}/permissions` : undefined;
+/** The session's permission profile; read while `enabled` (a session that can still run). */
+function useSessionPermissions(id: string, enabled: boolean, running: boolean) {
+  const path = enabled ? `/api/sessions/${encodeURIComponent(id)}/permissions` : undefined;
   const [value, setValue] = useState<PermissionFacts>();
   const [readable, setReadable] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1298,7 +1346,11 @@ function DialogCard({ request: { dialog, attempted }, onAnswer }: { request: Ope
       setSubmission('submitted');
     } catch (failure) {
       setSubmission(failure instanceof CommandOutcomeUnknown ? 'unknown' : null);
-      setError(errorText(failure));
+      // Refused (a lost login the page could not renew; the host recorded nothing): the answer can go again, as a
+      // work item answer says it (JobAnswer.tsx).
+      const reason = errorText(failure).trim();
+      setError(failure instanceof WriteRefused ? `已拒绝：${reason}${/[。！？.!?]$/.test(reason) ? '' : '。'}${
+        dialog.method === 'input' || dialog.method === 'editor' ? '原文已保留。' : '请重新选择。'}` : errorText(failure));
     }
   }
 
@@ -1399,17 +1451,15 @@ function SessionSummary({ id, open, messages, history, cwd, location }: {
       {location && <><dt>项目范围</dt><dd>{location.project || '普通对话'}</dd></>}
       <dt>工作目录</dt><dd>{cwd || '未报告'}</dd>
     </dl>
-    <h2>已提交工单</h2>
-    <p>主机未报告关联工单。</p>
   </section>;
 }
 
 /** A file the message referenced by upload path, with a lazily read text preview. */
-function AttachmentRecord({ attachment, sessionId }: { attachment: SentAttachment; sessionId?: string }) {
+function AttachmentRecord({ attachment, sessionId }: { attachment: SentAttachment; sessionId: string }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<{ value: FilePreview } | { error: string }>();
   useEffect(() => {
-    if (!open || preview || !sessionId) return;
+    if (!open || preview) return;
     const controller = new AbortController();
     previewSessionFile(sessionId, attachment.path, controller.signal).then(value => setPreview({ value }), failure => {
       if (!controller.signal.aborted) setPreview({ error: errorText(failure) });
@@ -1418,41 +1468,61 @@ function AttachmentRecord({ attachment, sessionId }: { attachment: SentAttachmen
   }, [open, preview, sessionId, attachment.path]);
   return <details className="session-attachment-record" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>
-      <FileGlyph />
+      <SessionIcon name="file" />
       <span className="session-attachment-record-title" title={attachment.path}>附件 · {attachment.name}</span>
       <span className="session-attachment-kind">{fileKind(attachment.name)}</span>
       <SessionIcon name="down" />
     </summary>
     <div className="session-attachment-record-body">
       <p><code>{attachment.path}</code></p>
-      {!sessionId ? <p>请在主机网页预览附件。</p>
-        : !preview ? <p role="status">正在读取预览…</p>
-          : 'error' in preview ? <p role="alert">{preview.error}</p>
-            : <>
-              <pre tabIndex={0} aria-label={`附件预览 ${attachment.name}`}>{preview.value.text}</pre>
-              {preview.value.truncated && <p>仅预览开头 64 KB。</p>}
-            </>}
+      {!preview ? <p role="status">正在读取预览…</p>
+        : 'error' in preview ? <p role="alert">{preview.error}</p>
+          : <>
+            <pre tabIndex={0} aria-label={`附件预览 ${attachment.name}`}>{preview.value.text}</pre>
+            {preview.value.truncated && <p>仅预览开头 64 KB。</p>}
+          </>}
     </div>
   </details>;
 }
 
-function MessageRow({ value, switchedTo, targetId, selected, onError, streaming = false, messageKey, sessionId, final = false, edit, fork }: {
+/** The streaming reply's row: it renders for each chunk on its own, and keeps the thread's tail in view (`onGrow`). */
+function StreamingMessage({ reply, sessionId, onError, onGrow }: {
+  reply: StreamedReply; sessionId: string; onError: (message: string) => void; onGrow: () => void;
+}) {
+  const [text, setText] = useState(reply.text);
+  useLayoutEffect(() => {
+    setText(reply.text);
+    return reply.subscribe(setText);
+  }, [reply]);
+  useLayoutEffect(() => { onGrow(); }, [text, onGrow]);
+  const value = useMemo<Message>(() => ({ role: 'assistant', text }), [text]);
+  return <MessageRow value={value} sessionId={sessionId} streaming onError={onError} />;
+}
+
+/** A user message's 「从此处编辑」 and 「新会话」, the same functions for every row and render. */
+type MessageActions = { edit: (message: Message) => void; cancelEdit: () => void; fork: (entryId: string) => void };
+
+/** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
+const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
+  messageKey, sessionId, final = false, actions, edit, fork }: {
   value: Message; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
   /** A reply continues its turn under the turn's head; one written by another model than the reply before it names it. */
-  switchedTo?: { name: string; title: string };
+  switchedName?: string;
+  switchedTitle?: string;
   /** Identifies the row when a tab restores its reading position. */
   messageKey?: string;
-  /** Set when attachment previews can be read from this connection. */
-  sessionId?: string;
+  /** The session whose working directory holds the message's attachments (their previews). */
+  sessionId: string;
   /**
    * A reply that answers its ended turn keeps its actions row under it, with its time (pi-web: the time on the last reply
    * of a turn); the replies before it, and those of a turn still running, float 复制 at their top right instead.
    */
   final?: boolean;
-  /** 「从此处编辑」 for a user message in the history. */
-  edit?: { editing: boolean; disabled: boolean; start: () => void; cancel: () => void };
-  /** 「新会话」 for a user message in the history. */
-  fork?: { busy: boolean; disabled: boolean; start: () => void };
+  actions?: MessageActions;
+  /** 「从此处编辑」 for a user message in the history: `editing` while the composer holds its edit, `locked` when it cannot start. */
+  edit?: 'ready' | 'locked' | 'editing';
+  /** 「新会话」 for a user message in the history: `busy` while it creates the session, `locked` when it cannot start. */
+  fork?: 'ready' | 'locked' | 'busy';
 }) {
   const assistant = value.role === 'assistant';
   const [copied, setCopied] = useState(false);
@@ -1473,11 +1543,11 @@ function MessageRow({ value, switchedTo, targetId, selected, onError, streaming 
     ? <time dateTime={new Date(value.timestamp).toISOString()}>{messageTime.format(value.timestamp)}</time> : null;
   const canCopy = !streaming && Boolean(value.text.trim());
   return <article className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
-    data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit?.editing || undefined}
+    data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit === 'editing' || undefined}
     data-intermediate={assistant && !final || undefined} tabIndex={targetId ? -1 : undefined}>
     {(assistant || sent?.text) && <div className="session-message-body">
       {!assistant && <h2 className="session-sr-only">你</h2>}
-      {switchedTo && <p className="session-model-switch" title={switchedTo.title}>改用 <span className="session-model-name">{switchedTo.name}</span></p>}
+      {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
       {assistant ? <SafeSessionMarkdown text={value.text} streaming={streaming} /> : <p className="session-message-text">{sent?.text}</p>}
     </div>}
     {sent && sent.attachments.length > 0 && <ul className="session-attachment-records" aria-label="消息附件">
@@ -1486,14 +1556,15 @@ function MessageRow({ value, switchedTo, targetId, selected, onError, streaming 
     {(canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
       {canCopy && <button className="session-plain" type="button" title="复制消息" data-copied={copied || undefined} onClick={() => void copy()}>
         <SessionIcon name={copied ? 'check' : 'copy'} />{copied ? '已复制' : '复制'}</button>}
-      {edit && (edit.editing
-        ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={edit.cancel}><SessionIcon name="close" />取消</button>
-        : <button className="session-plain" type="button" title="从此处编辑，此会话内创建分支" disabled={edit.disabled} onClick={edit.start}>
-          <SessionIcon name="back" />从此处编辑</button>)}
-      {fork && <button className="session-plain" type="button" title={fork.busy ? '正在创建新会话…' : '新会话，从此处创建独立副本'}
-        disabled={fork.disabled} data-active={fork.busy || undefined} onClick={fork.start}>
-        <SessionIcon name="flow" />{fork.busy ? '创建中…' : '新会话'}</button>}
+      {edit && actions && (edit === 'editing'
+        ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
+        : <button className="session-plain" type="button" title="从此处编辑，此会话内创建分支" disabled={edit === 'locked'}
+          onClick={() => actions.edit(value)}><SessionIcon name="back" />从此处编辑</button>)}
+      {fork && actions && value.entryId !== undefined && <button className="session-plain" type="button"
+        title={fork === 'busy' ? '正在创建新会话…' : '新会话，从此处创建独立副本'} disabled={fork !== 'ready'} data-active={fork === 'busy' || undefined}
+        onClick={() => actions.fork(value.entryId!)}>
+        <SessionIcon name="flow" />{fork === 'busy' ? '创建中…' : '新会话'}</button>}
       {time}
     </div>}
   </article>;
-}
+});

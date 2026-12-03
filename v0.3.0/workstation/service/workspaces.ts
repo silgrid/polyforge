@@ -1,15 +1,18 @@
-import { randomUUID } from 'node:crypto';
-import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { constants } from 'node:fs';
 import { access, chmod, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { cellRows, fileHash, readCellConfig, readRegistry } from './cells.ts';
 import { contains } from './config.ts';
+import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
+import type { DefaultCell } from './host-aihub.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
-import { runPf } from './pf-run.ts';
+import { pfMissing, pfReason, runPf } from './pf-run.ts';
 import type { PfResult } from './pf-run.ts';
+import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 import { matchWorkspace } from './workspace-index.ts';
 import type {
-  Binding, BindingConflict, BindingError, CellRef, CellState, InitResult, Pair, RouteHandler, Workspace, WorkspaceActivity,
+  Binding, BindingConflict, BindingError, BuiltinState, CellRef, CellState, InitResult, Pair, RouteHandler, Workspace, WorkspaceActivity,
   WorkspaceDeletePlan, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex, WorkspaceScope,
 } from './workspace-index.ts';
 
@@ -29,16 +32,14 @@ const maxDeleted = 256;
 const maxFileBytes = 512 * 1024;
 const maxEntries = 500;
 const cacheMs = 10_000;
+/** The project checks of a binding that run at once: a share of runPf's service-wide limit (pfConcurrency 8). */
+const projectChecks = 4;
 /** A config write or init waits for the running daemon's reload (pf's own client gives that 120 s), so allow more. */
 const editTimeoutMs = 150_000;
-const profilePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const projectPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const hashPattern = /^(?:[a-f0-9]{64}|absent)$/;
-const cellStates = new Set<CellState>(['serving', 'degraded', 'invalid', 'removed', 'pending']);
 const route = /^\/api\/workspaces(?:\/(folders|init|projects|binding|delete))?$/;
 const damagedRegistry = '工作空间登记表已损坏，下次修改时会重建。';
 const saveFailed = '无法保存工作空间登记表。';
-const pfMissing = '主机未找到 pf。';
 const configUnreadable = '当前无法读取该 AIHub 的配置。';
 /** pf's refusal of a mapping that takes a project the Cell maps elsewhere (verbs_config.go projectTakenError). */
 const pfTaken = /project "([^"]+)" is already mapped to workspace (.+?) in this Cell/;
@@ -82,19 +83,24 @@ function requestedBindings(value: unknown): Binding[] {
   });
 }
 
-const writableCell = (cell: CellRef | undefined) => cell?.state === 'serving' || cell?.state === 'degraded';
+const writableState = (state: CellState | undefined) => state === 'serving' || state === 'degraded';
+const writableCell = (cell: CellRef | undefined) => writableState(cell?.state);
+/** The built-in AIHub's states in which pf cannot read its projects (`unknown` is tried). */
+const builtinDown = new Set<BuiltinState>(['starting', 'stopped', 'failed', 'disabled']);
+const builtinNotRunning = '内置 AIHub 未运行，启动后才能绑定它的项目。';
+const placeholderCell = '此主机没有默认 AIHub（pf 的 default 未配置），不能绑定它的项目。';
+
+/** Why projects of this Cell cannot be bound now: pf's unset default, or the built-in AIHub not running. */
+function builtinBlock(cell: CellRef | undefined): string | undefined {
+  if (cell?.placeholder) return placeholderCell;
+  if (cell?.builtin && builtinDown.has(cell.builtin)) return builtinNotRunning;
+}
 const nested = (a: string, b: string) => a !== b && (contains(a, b) || contains(b, a));
 
 function failure(result: PfResult): string {
   if (result.kind === 'missing') return pfMissing;
-  if (result.kind === 'refused') return result.code ? `${result.code}: ${result.detail}` : result.detail;
+  if (result.kind === 'refused') return pfReason(result);
   return '返回结果无法识别。';
-}
-
-function fileHash(doc: Data | undefined): string | null {
-  const file = record(doc?.file);
-  if (file?.exists === false) return 'absent';
-  return file?.exists === true && typeof file.sha256 === 'string' && /^[a-f0-9]{64}$/.test(file.sha256) ? file.sha256 : null;
 }
 
 /** pf `config list` rows `[workspace."<path>"]` = "a,b" of one Cell; undefined when the document is not a config list. */
@@ -126,16 +132,11 @@ type Registry = { entries: Entry[]; deleted: Tombstone[]; damaged: boolean };
 
 function load(path: string): Registry {
   const damaged: Registry = { entries: [], deleted: [], damaged: true };
-  let fd: number;
-  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { entries: [], deleted: [], damaged: false };
-    return damaged;
-  }
+  const file = readSmallFile(path, maxFileBytes);
+  if (file.kind === 'missing') return { entries: [], deleted: [], damaged: false };
+  if (file.kind !== 'file') return damaged;
   try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > maxFileBytes) return damaged;
-    const doc = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(fd))));
+    const doc = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file.bytes)));
     const rows = doc?.version === 1 && Array.isArray(doc.workspaces) && doc.workspaces.length <= maxWorkspaces ? doc.workspaces : undefined;
     // `deleted` is written only once a workspace was deleted.
     const gone = doc?.deleted === undefined ? [] : Array.isArray(doc.deleted) && doc.deleted.length <= maxDeleted ? doc.deleted : undefined;
@@ -161,7 +162,6 @@ function load(path: string): Registry {
     }
     return { entries, deleted, damaged: false };
   } catch { return damaged; }
-  finally { closeSync(fd); }
 }
 
 /** The entry with `disabled` set or cleared. */
@@ -175,10 +175,12 @@ const conflictText = ({ profile, project, path, name }: BindingConflict) => `项
 
 /**
  * `host`: where the root lives on the machine that runs the workstation (Config.workspaceHost), shown as the index's
- * hostRoot. `activity`: the station's sessions and terminals in a directory, for the delete's checks.
+ * hostRoot. `activity`: the station's sessions and terminals in a directory, for the delete's checks. `builtin`: the
+ * default Cell's identity and the built-in AIHub's state (host-aihub.ts), marked on the index's default Cell.
  */
-export function createWorkspaces({ pf, root, state, host, activity, now = Date.now }: {
-  pf: string; root: string; state: string; host?: string | null; activity?: WorkspaceActivity; now?: () => number;
+export function createWorkspaces({ pf, root, state, host, activity, builtin, now = Date.now }: {
+  pf: string; root: string; state: string; host?: string | null; activity?: WorkspaceActivity;
+  builtin?: () => Promise<DefaultCell>; now?: () => number;
 }) {
   const hostRoot = host ?? null;
   const file = join(state, fileName);
@@ -195,26 +197,12 @@ export function createWorkspaces({ pf, root, state, host, activity, now = Date.n
     const text = `${JSON.stringify({ version: 1, workspaces: next, ...(gone.length ? { deleted: gone } : {}) }, null, 2)}\n`;
     if (damaged) {
       // Keep the damaged bytes for inspection; the registry restarts empty.
-      try { renameSync(file, join(state, `${fileName}.damaged-${now()}-${randomUUID().slice(0, 8)}`)); }
+      try { moveAside(file, now()); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new HttpError(503, saveFailed); }
       damaged = false;
     }
-    const temp = join(state, `.${fileName}.${randomUUID()}`);
-    let created = false;
-    try {
-      const fd = openSync(temp, 'wx', 0o600);
-      created = true;
-      try {
-        writeFileSync(fd, text, 'utf8');
-        fsyncSync(fd);
-      } finally { closeSync(fd); }
-      renameSync(temp, file);
-    } catch {
-      if (created) {
-        try { rmSync(temp, { force: true }); } catch { /* preserve the write failure */ }
-      }
-      throw new HttpError(503, saveFailed);
-    }
+    try { writeFileAtomic(file, text); }
+    catch { throw new HttpError(503, saveFailed); }
     entries = next;
     deleted = gone;
   }
@@ -224,39 +212,40 @@ export function createWorkspaces({ pf, root, state, host, activity, now = Date.n
     return damaged ? [] : entries;
   }
 
-  async function readPf(): Promise<PfView> {
-    const listed = await run(['--json', 'cell', 'list']);
+  /** pf's Cells and their mappings; `fresh` (before a write) never shares a read that started earlier (cells.ts). */
+  async function readPf(fresh: boolean): Promise<PfView> {
+    const [listed, defaultCell] = await Promise.all([readRegistry(pf, root, fresh), builtin?.()]);
+    // The default Cell as the built-in AIHub (with its state) or pf's unset placeholder; any other Cell has no mark.
+    const mark = (profile: string) => profile !== 'default' ? {}
+      : defaultCell?.identity === 'builtin' ? { builtin: defaultCell.state === 'unsupported' ? 'unknown' as const : defaultCell.state }
+      : defaultCell?.identity === 'placeholder' ? { placeholder: true as const } : {};
     if (listed.kind !== 'json') return { unavailable: `无法读取 AIHub 列表（${failure(listed)}）` };
-    const profiles = record(listed.value)?.profiles;
-    if (!Array.isArray(profiles)) return { unavailable: '无法读取 AIHub 列表（返回结果无法识别）' };
-    const rows = profiles.flatMap(raw => {
-      const row = record(raw);
-      const profile = row?.profile;
-      const cellState = row?.state as CellState;
-      return typeof profile === 'string' && profilePattern.test(profile) && cellStates.has(cellState) ? [{ profile, state: cellState }] : [];
-    });
-    const configs = await Promise.all(rows.map(row => writableCell({ ...row, configHash: null }) ? readCell(row.profile) : undefined));
+    const registry = cellRows(record(listed.value));
+    if (!registry) return { unavailable: '无法读取 AIHub 列表（返回结果无法识别）' };
+    const rows = registry.map(({ profile, state }) => ({ profile, state }));
+    const configs = await Promise.all(rows.map(row => writableState(row.state) ? readCell(row.profile, fresh) : undefined));
     const cells: CellRef[] = [];
     const mappings: Mapping[] = [];
     rows.forEach((row, index) => {
       const config = configs[index];
       // A Cell whose config cannot be read has unknown mappings: it is marked, never taken as mapping nothing.
-      const unreadable = writableCell({ ...row, configHash: null }) && !config;
-      cells.push({ ...row, configHash: config?.hash ?? null, ...(unreadable ? { unreadable: true as const } : {}) });
+      const unreadable = writableState(row.state) && !config;
+      cells.push({ ...row, configHash: config?.hash ?? null, ...(unreadable ? { unreadable: true as const } : {}), ...mark(row.profile) });
       mappings.push(...config?.mappings ?? []);
     });
     return { cells, mappings };
   }
 
-  async function readCell(profile: string): Promise<CellConfig | undefined> {
-    const result = await run(['--profile', profile, '--json', 'config', 'list']);
+  /** One Cell's config; `fresh` unless the page only reads (every check before a write reads anew). */
+  async function readCell(profile: string, fresh = true): Promise<CellConfig | undefined> {
+    const result = await readCellConfig(pf, root, profile, fresh);
     return result.kind === 'json' ? cellConfig(record(result.value), profile) : undefined;
   }
 
   /** pf's cells and mappings, shared for 10 s; `fresh` (every check before a write) bypasses and refreshes the cache. */
   function view(fresh = false): Promise<PfView> {
     if (!fresh && cached && now() - cached.at < cacheMs) return cached.view;
-    const pending = readPf();
+    const pending = readPf(fresh);
     cached = { at: now(), view: pending };
     return pending;
   }
@@ -359,6 +348,19 @@ export function createWorkspaces({ pf, root, state, host, activity, now = Date.n
   }
 
   /**
+   * Whether each project can be read through the Cell (`pf projects get`), a few at a time; 503 when pf cannot start or
+   * no daemon answers, whichever the first such project met.
+   */
+  async function readableProjects(profile: string, names: readonly string[]): Promise<{ name: string; ok: boolean }[]> {
+    const results = await mapLimited(names, projectChecks, name => run(['--profile', profile, '--json', 'projects', 'get', name]));
+    for (const result of results) {
+      if (result.kind === 'missing') throw new HttpError(503, pfMissing);
+      if (result.kind === 'refused' && (result.code === 'DAEMON-410' || result.code === 'DAEMON-503')) throw new HttpError(503, result.detail);
+    }
+    return names.map((name, index) => ({ name, ok: results[index].kind === 'json' }));
+  }
+
+  /**
    * Every binding's Cell must be writable and readable, no project may be one the Cell maps to another directory, and
    * each project must be readable through the Cell; else 422 naming each, nothing written.
    */
@@ -370,14 +372,10 @@ export function createWorkspaces({ pf, root, state, host, activity, now = Date.n
       const cell = pfView.cells.find(row => row.profile === profile);
       if (!writableCell(cell)) { problems.push(`AIHub ${profile} 当前不可写。`); continue; }
       if (cell?.unreadable) { problems.push(`当前无法读取 AIHub ${profile} 的配置。`); continue; }
+      const block = builtinBlock(cell);
+      if (block) { problems.push(block); continue; }
       problems.push(...conflictsOf(pfView, path, profile, projects).map(conflictText));
-      const missing: string[] = [];
-      for (const name of projects) {
-        const result = await run(['--profile', profile, '--json', 'projects', 'get', name]);
-        if (result.kind === 'missing') throw new HttpError(503, pfMissing);
-        if (result.kind === 'refused' && (result.code === 'DAEMON-410' || result.code === 'DAEMON-503')) throw new HttpError(503, result.detail);
-        if (result.kind !== 'json') missing.push(name);
-      }
+      const missing = (await readableProjects(profile, projects)).filter(check => !check.ok).map(check => check.name);
       if (missing.length) problems.push(`无法通过 AIHub ${profile} 读取项目 ${missing.join('、')}。`);
     }
     if (problems.length) throw new HttpError(422, `${problems.join('\n')}\n未做任何更改。`);
@@ -669,6 +667,9 @@ export function createWorkspaces({ pf, root, state, host, activity, now = Date.n
         !profile || !profilePattern.test(profile)) {
       throw new HttpError(400, '需要一个有效的 AIHub 名。');
     }
+    // The built-in AIHub not running has no list to give: the page greys it with its reason.
+    const cell = profile === 'default' ? await builtin?.() : undefined;
+    if (cell?.identity === 'builtin' && cell.state !== 'unsupported' && builtinDown.has(cell.state)) return { candidates: null, reason: 'stopped' };
     const result = await run(['--profile', profile, '--json', 'projects', 'list']);
     if (result.kind === 'json' && Array.isArray(record(result.value)?.items)) {
       const items = record(result.value)!.items as unknown[];
@@ -679,10 +680,6 @@ export function createWorkspaces({ pf, root, state, host, activity, now = Date.n
         return [{ name: item.name, ...(description ? { description } : {}) }];
       }) };
     }
-    // Transition: an AIHub without polyforge#290 answers a non-admin `projects list` with AUTH-403; the client then
-    // falls back to typed names checked one by one with `projects get`. Delete this branch once the PUBLIC AIHub
-    // runs a release carrying polyforge#288/#290: AUTH-403 then only means a revoked key (reason 'unavailable').
-    if (result.kind === 'refused' && result.code === 'AUTH-403') return { candidates: null, reason: 'unsupported' };
     return { candidates: null, reason: 'unavailable' };
   }
 
@@ -741,17 +738,14 @@ export function createWorkspaces({ pf, root, state, host, activity, now = Date.n
       const cell = 'unavailable' in pfView ? undefined : pfView.cells.find(row => row.profile === profile);
       if (!writableCell(cell)) throw new HttpError(409, '该 AIHub 当前不可写。');
       if (cell?.unreadable) throw new HttpError(409, configUnreadable);
+      // Unbinding needs no AIHub; binding reads each project through it.
+      const block = names.length ? builtinBlock(cell) : undefined;
+      if (block) throw new HttpError(409, block);
       const conflicts = 'unavailable' in pfView ? [] : conflictsOf(pfView, entry.path, profile, names);
       const held = conflicts.filter(conflict => !releasing.includes(conflict.path));
       if (held.length) throw new HttpError(409, held.map(conflictText).join('\n'), { conflicts: held });
       // Every project must be readable through this Cell before anything is written.
-      const checks: { name: string; ok: boolean }[] = [];
-      for (const name of names) {
-        const result = await run(['--profile', profile, '--json', 'projects', 'get', name]);
-        if (result.kind === 'missing') throw new HttpError(503, pfMissing);
-        if (result.kind === 'refused' && (result.code === 'DAEMON-410' || result.code === 'DAEMON-503')) throw new HttpError(503, result.detail);
-        checks.push({ name, ok: result.kind === 'json' });
-      }
+      const checks = await readableProjects(profile, names);
       verify();
       if (checks.some(check => !check.ok)) throw new HttpError(422, '有项目无法通过该 AIHub 读取，未写入配置。', { projects: checks });
       // pf refuses a whole file that keeps a memory_policy table for a path or project it no longer maps, so the

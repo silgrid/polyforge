@@ -9,14 +9,15 @@ import type { ProjectCandidates, Transport, WorkspaceAdded } from '../shared/con
 import { validFolderName } from '../shared/workspace-wire.ts';
 import { takenProjects } from '../shared/workspaces.ts';
 import type { Binding, CellRef, InitResult, Workspace, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from '../shared/workspaces.ts';
+import { aihubName, mappedProjects, projectLabel } from './aihub-label.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { call } from './transport.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast } from './ui/index.ts';
 import './workspace-add.css';
 
 type Connected = { transport: Transport; connectionKey: string };
-
-const cellLabel = (profile: string | null) => profile ? `AIHub ${profile}` : '无 AIHub';
+/** Where the workspaces live and the Cells they map (the workspace index); undefined until it is read. */
+type Place = Pick<WorkspaceIndex, 'root' | 'hostRoot' | 'cells'>;
 const policyText: Record<Extract<InitResult, { ok: true }>['memoryPolicy'], string> = {
   inserted: '已初始化，并写入默认记忆策略。',
   unchanged: '已初始化，记忆策略未变。',
@@ -67,11 +68,13 @@ function RetryButton({ retry }: { retry: () => Promise<void> }) {
   }}>{pending ? '正在重试…' : '重试初始化'}</Button>;
 }
 
-/** One line per pf init (per Cell); a failure folds pf's text under 「详情」 and, with onRetry, offers a retry. */
-export function InitResults({ results, onRetry }: { results: readonly InitResult[]; onRetry?: (index: number) => Promise<void> }) {
+/** One line per pf init (per Cell of `cells`); a failure folds pf's text under 「详情」 and, with onRetry, offers a retry. */
+export function InitResults({ results, cells, onRetry }: {
+  results: readonly InitResult[]; cells: readonly CellRef[] | undefined; onRetry?: (index: number) => Promise<void>;
+}) {
   return <ul className="workspace-init-results" aria-label="初始化结果">
     {results.map((result, index) => <li key={`${result.profile}-${index}`} data-ok={result.ok}>
-      <strong>{cellLabel(result.profile)}</strong>
+      <strong>{result.profile ? aihubName(cells, result.profile) : '无 AIHub'}</strong>
       {result.ok ? <span>{policyText[result.memoryPolicy]}</span> : <>
         <ErrorDetail className="workspace-init-error" detail={result.error}>初始化失败。</ErrorDetail>
         {onRetry && <RetryButton retry={() => onRetry(index)} />}
@@ -103,17 +106,20 @@ function nameProblem(name: string, taken: readonly string[]): string {
   return validFolderName(name) ? '' : '名称无效。';
 }
 
-const linkable = (cell: CellRef) => (cell.state === 'serving' || cell.state === 'degraded') && !cell.unreadable;
+/** pf's unset placeholder never links; the host's built-in AIHub only while it runs (as the index last saw it). */
+const linkable = (cell: CellRef) => (cell.state === 'serving' || cell.state === 'degraded') && !cell.unreadable && !cell.placeholder &&
+  (!cell.builtin || cell.builtin === 'running' || cell.builtin === 'unknown');
 const pick = (profile: string, project: string) => `${profile}\u0000${project}`;
 
 /**
- * 「关联 AIHub 项目」: one checkbox per project of each writable AIHub, labelled `AIHub.项目`; the lists load when it opens.
+ * 「关联 AIHub 项目」: one checkbox per project of each writable AIHub, labelled as projectLabel; the lists load when it opens.
  * A project the AIHub maps to another workspace says which: the add would be refused (one directory per project and AIHub).
  */
 function ProjectPicker({ connected, index, path, picked, busy, onPick }: {
   connected: Connected; index: WorkspaceIndex; path: string; picked: ReadonlySet<string>; busy: boolean; onPick: (key: string, on: boolean) => void;
 }) {
-  const cells = index.cells.filter(linkable);
+  // The built-in AIHub first.
+  const cells = index.cells.filter(linkable).sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
   const [lists, setLists] = useState<Record<string, ProjectCandidates | { error: string }>>({});
   useEffect(() => {
     let current = true;
@@ -131,18 +137,20 @@ function ProjectPicker({ connected, index, path, picked, busy, onPick }: {
   return <div className="workspace-add-projects" role="group" aria-label="AIHub 项目">
     {cells.map(({ profile }) => {
       const list = lists[profile];
-      if (!list) return <p key={profile} className="workspace-add-note" role="status">正在读取 AIHub {profile} 的项目…</p>;
+      const hub = aihubName(index.cells, profile);
+      if (!list) return <p key={profile} className="workspace-add-note" role="status">正在读取 {hub} 的项目…</p>;
       if (!('candidates' in list) || !list.candidates) {
-        return <p key={profile} className="workspace-add-note">AIHub {profile} 未提供项目列表，{later}</p>;
+        return <p key={profile} className="workspace-add-note">{hub} 未提供项目列表，{later}</p>;
       }
-      if (!list.candidates.length) return <p key={profile} className="workspace-add-note">AIHub {profile} 暂无可见项目。</p>;
+      if (!list.candidates.length) return <p key={profile} className="workspace-add-note">{hub} 暂无可见项目。</p>;
       const taken = takenProjects(index, profile, path);
       return list.candidates.map(({ name, description }) => {
         const place = taken.get(name);
+        const label = projectLabel(index.cells, profile, name);
         return <label key={pick(profile, name)} className="workspace-add-option" data-taken={place ? true : undefined}>
           <input type="checkbox" checked={picked.has(pick(profile, name))} disabled={busy}
             onChange={event => onPick(pick(profile, name), event.target.checked)} />
-          <span title={`${profile}.${name}`}>{profile}.{name}</span>
+          <span title={label}>{label}</span>
           {place ? <small className="workspace-add-taken" title={place.path}>{takenText(place)}</small>
             : description && <small title={description}>{description}</small>}
         </label>;
@@ -200,7 +208,7 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per dialog; it remounts for another connection
 
   const title = '添加工作空间';
-  const place = index ?? { root, hostRoot: null };
+  const place: Place = index ?? { root, hostRoot: null, cells: [] };
   if (added) {
     const failed = added.init.some(result => !result.ok);
     const errors = added.bindingErrors ?? [];
@@ -211,9 +219,9 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
       {errors.length > 0 && <section className="workspace-add-binding-errors" aria-label="未关联的项目">
         <p>以下 AIHub 的项目未能关联，原因见各行；处理后可在「设置 → 工作空间」里重新绑定：</p>
         {errors.map(item => <ErrorDetail key={item.profile} detail={item.code ? `${item.code}: ${item.error}` : item.error}>
-          AIHub {item.profile} 未关联。</ErrorDetail>)}
+          {aihubName(place.cells, item.profile)} 未关联。</ErrorDetail>)}
       </section>}
-      <InitResults results={added.init} onRetry={async at => {
+      <InitResults results={added.init} cells={place.cells} onRetry={async at => {
         const result = await initAgain(connected, added.workspace.path, added.init[at].profile);
         setAdded(current => current && { ...current, init: current.init.map((item, i) => i === at ? result : item) });
       }} />
@@ -292,7 +300,8 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
   </Dialog>;
 }
 
-export function WorkspaceRename({ transport, connectionKey, workspace, onRenamed, onClose }: Connected & {
+export function WorkspaceRename({ transport, connectionKey, place, workspace, onRenamed, onClose }: Connected & {
+  place?: Place;
   workspace: { path: string; name: string };
   onRenamed: (index: WorkspaceIndex) => void;
   onClose: () => void;
@@ -310,7 +319,7 @@ export function WorkspaceRename({ transport, connectionKey, workspace, onRenamed
     <Button disabled={pending} onClick={onClose}>取消</Button>
     <Button kind="primary" type="submit" disabled={pending || !name.trim() || name.trim() === workspace.name}>{pending ? '正在保存…' : '保存'}</Button>
   </>}>
-    <Field label="名称" hint={<>只改侧栏显示的名称；目录 <code>{workspace.path}</code> 不变。</>}>
+    <Field label="名称" hint={<>只改侧栏显示的名称；目录 <code>{place ? hostLocation(place, workspace.path) : workspace.path}</code> 不变。</>}>
       <input value={name} required maxLength={64} autoFocus onChange={event => setName(event.target.value)} /></Field>
     {error && <p className="desktop-form-error" role="alert">{error}</p>}
   </Dialog>;
@@ -320,14 +329,15 @@ export function WorkspaceRename({ transport, connectionKey, workspace, onRenamed
  * 「停用」 from the sidebar: only the workstation's registry changes. pf keeps mapping the folder and the folder stays;
  * the workspace leaves the sidebar and the pickers until 设置 → 工作空间 enables it again.
  */
-export function WorkspaceDisable({ transport, connectionKey, workspace, onDisabled, onClose }: Connected & {
+export function WorkspaceDisable({ transport, connectionKey, place, workspace, onDisabled, onClose }: Connected & {
+  place?: Place;
   workspace: Pick<Workspace, 'path' | 'name' | 'bindings'>;
   onDisabled: (index: WorkspaceIndex) => void;
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const mapped = workspace.bindings.flatMap(binding => binding.projects.map(project => `AIHub ${binding.profile}·${project}`));
+  const mapped = mappedProjects(place?.cells, workspace.bindings);
   return <ConfirmDialog title="停用工作空间" confirmLabel={pending ? '正在停用…' : '停用'} busy={pending} onCancel={onClose} onConfirm={() => {
     setPending(true);
     setError('');
@@ -336,7 +346,7 @@ export function WorkspaceDisable({ transport, connectionKey, workspace, onDisabl
   }} message={<>
     {/* The kept-files phrase wraps as one piece, so a long name never leaves a character or two alone on the last line. */}
     <p>停用 <strong>{workspace.name}</strong>？<span className="workspace-remove-keep">目录、文件和 AIHub 映射都保留。</span></p>
-    <p className="workspace-remove-path"><code>{workspace.path}</code></p>
+    <p className="workspace-remove-path"><code>{place ? hostLocation(place, workspace.path) : workspace.path}</code></p>
     <p>停用后它从侧栏和各个选择器里隐藏，可在「设置 → 工作空间」的「已停用」里重新启用。</p>
     <p className="workspace-disable-warning" role="note">停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单
       {mapped.length ? `（${mapped.join('、')}）` : ''}。要停止认领，请在「设置 → 工作空间」解除绑定，或删除这个工作空间。</p>
@@ -345,7 +355,8 @@ export function WorkspaceDisable({ transport, connectionKey, workspace, onDisabl
 }
 
 /** Runs pf init once per Cell that maps the workspace (no Cell: one init without --profile). */
-export function WorkspaceInit({ transport, connectionKey, path, profiles, onInitialized, onClose }: Connected & {
+export function WorkspaceInit({ transport, connectionKey, place, path, profiles, onInitialized, onClose }: Connected & {
+  place?: Place;
   path: string;
   profiles: readonly string[];
   /** A pf init succeeded: the workspace's notes and memory policy may have changed. */
@@ -374,9 +385,9 @@ export function WorkspaceInit({ transport, connectionKey, path, profiles, onInit
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per dialog; it remounts for another workspace
 
   return <Dialog title="重新初始化工作空间" onClose={onClose} footer={<Button kind="primary" disabled={!done} onClick={onClose}>完成</Button>}>
-    <p className="muted">初始化 <code>{path}</code>，并为已配置的项目补写记忆策略。</p>
+    <p className="muted">初始化 <code>{place ? hostLocation(place, path) : path}</code>，并为已配置的项目补写记忆策略。</p>
     {!done && <p role="status">正在初始化（{results.length}/{targets.length}）…</p>}
-    <InitResults results={results} onRetry={done ? async index => {
+    <InitResults results={results} cells={place?.cells} onRetry={done ? async index => {
       const result = await initAgain(connected, path, results[index].profile);
       setResults(current => current.map((item, at) => at === index ? result : item));
       if (result.ok) onInitialized();

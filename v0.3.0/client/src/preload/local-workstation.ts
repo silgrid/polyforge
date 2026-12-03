@@ -1,18 +1,18 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { CLIENT_REMOTE_INSTALL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import { CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import type { ClientAppBridge, ClientWorkstation, ClientWorkstations, RemoteInstall, RemoteInstallEvent } from '../shared/client-app-bridge.ts';
 import { isLocalWorkstationEntry, UPDATE_LOCAL_WORKSTATION } from '../shared/local-workstation-bridge.ts';
 import { EXPORT_LOCAL_DATA, LOCAL_EXPORT_PHASES, LOCAL_EXPORT_PROGRESS, REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE } from '../shared/local-workstation-bridge.ts';
-import { LOCAL_RESOURCES, RESTART_LOCAL, SET_LOCAL_RESOURCES } from '../shared/local-workstation-bridge.ts';
+import { COPY_LOCAL_HOST_KEY, LOCAL_HOST_KEY, LOCAL_RESOURCES, RESTART_LOCAL, SET_LOCAL_RESOURCES } from '../shared/local-workstation-bridge.ts';
 import type { LocalExportPhase, LocalWorkstationBridge } from '../shared/local-workstation-bridge.ts';
 import { exposedLocalUpdates } from '../main/local-update.ts';
 import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
 
-// Loaded by every workstation window. The main process checks the sender of each request.
+// Loaded by every host page (a view in the app's window). The main process checks the sender of each request.
 if (process.isMainFrame) {
-  // The same rule the main process used for this window's title bar; absent (no key) off macOS.
+  // The same rule the main process used for the window's title bar; absent (no key) off macOS.
   const chrome = exposedWindowChrome(process.platform, ipcRenderer);
-  // Switching between and adding hosts. The main process checks each call's window and arguments again; a failure
+  // Switching between and adding hosts. The main process checks each call's page and arguments again; a failure
   // comes back as a value. Client updates live in the app menu (「检查更新…」), not here.
   const channel = CLIENT_WORKSTATIONS;
   const workstations: ClientWorkstations = {
@@ -29,11 +29,12 @@ if (process.isMainFrame) {
     open: id => ipcRenderer.invoke(channel.open, id),
     update: (id, change, options) => ipcRenderer.invoke(channel.update, id, change, options),
     remove: id => ipcRenderer.invoke(channel.remove, id),
-    signInAgain: () => ipcRenderer.invoke(channel.signInAgain),
+    removeCurrent: id => ipcRenderer.invoke(channel.removeCurrent, id),
+    signInAgain: options => ipcRenderer.invoke(channel.signInAgain, options),
     installerSource: () => ipcRenderer.invoke(channel.installerSource),
   };
   // Installing a remote host over SSH: structured values only; the main process builds every remote command and
-  // answers a session or run only to the window that started it.
+  // answers a session or run only to the page that started it.
   const ssh = CLIENT_REMOTE_INSTALL;
   const remoteInstall: RemoteInstall = {
     identity: () => ipcRenderer.invoke(ssh.identity),
@@ -54,11 +55,24 @@ if (process.isMainFrame) {
     },
     close: session => ipcRenderer.invoke(ssh.close, session),
   };
-  const client: Pick<ClientAppBridge, 'windowChrome' | 'setThemeSource' | 'workstations' | 'remoteInstall'> = {
+  // 「检查主机更新…」: the main process enables the item for this page's host while the page has a listener.
+  const updateListeners = new Set<() => void>();
+  ipcRenderer.on(CLIENT_HOST_UPDATE.request, () => { for (const listener of [...updateListeners]) listener(); });
+  const onHostUpdateRequest: ClientAppBridge['onHostUpdateRequest'] = listener => {
+    const entry = () => listener();
+    updateListeners.add(entry);
+    if (updateListeners.size === 1) ipcRenderer.send(CLIENT_HOST_UPDATE.ready, true);
+    return () => {
+      if (!updateListeners.delete(entry)) return;
+      if (!updateListeners.size) ipcRenderer.send(CLIENT_HOST_UPDATE.ready, false);
+    };
+  };
+  const client: ClientAppBridge = {
     ...(chrome && { windowChrome: chrome }),
     setThemeSource: themeSourceSetter(ipcRenderer),
     workstations,
     remoteInstall,
+    onHostUpdateRequest,
   };
   contextBridge.exposeInMainWorld('polyforgeClient', client);
 }
@@ -82,6 +96,8 @@ if (process.isMainFrame && isLocalWorkstationEntry(location.href)) {
     resources: () => ipcRenderer.invoke(LOCAL_RESOURCES),
     setResources: limits => ipcRenderer.invoke(SET_LOCAL_RESOURCES, limits),
     restartLocal: () => ipcRenderer.invoke(RESTART_LOCAL),
+    hostKey: () => ipcRenderer.invoke(LOCAL_HOST_KEY),
+    copyHostKey: () => ipcRenderer.invoke(COPY_LOCAL_HOST_KEY),
   };
   contextBridge.exposeInMainWorld('polyforgeLocalWorkstation', local);
 }

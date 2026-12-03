@@ -24,7 +24,7 @@ const bgExtension = fileURLToPath(new URL('../bg-tasks/index.ts', import.meta.ur
 const agentExtension = fileURLToPath(new URL('../subagents/index.ts', import.meta.url));
 const real = process.env.PF_STATION_PI_TEST_REAL === '1';
 const bins = (process.env.PF_PI_EXTENSIONS_TEST_BINS || process.env.PF_STATION_PI || 'pi').split(',').map(bin => bin.trim()).filter(Boolean);
-const extensionTools = ['Agent', 'bg_run', 'bg_status', 'bg_output', 'bg_stop'];
+const extensionTools = ['Agent', 'steer_subagent', 'get_subagent_result', 'bg_run', 'bg_status', 'bg_output', 'bg_stop'];
 
 async function body(req: IncomingMessage): Promise<Wire> {
   let text = '';
@@ -198,7 +198,7 @@ for (const bin of bins) {
 
     const sessionId = randomUUID();
     const env = { PATH: process.env.PATH, HOME: home, XDG_CACHE_HOME: join(root, 'cache'), PI_TELEMETRY: '0' };
-    // The host's native launch (adapters/pi.ts) plus the two -e paths and the five tool names.
+    // The host's native launch (adapters/pi.ts) plus the two -e paths and the seven tool names.
     rpc = new Rpc(bin, [
       '--mode', 'rpc', '--session-dir', stateDir, '--session-id', sessionId,
       '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
@@ -214,7 +214,7 @@ for (const bin of bins) {
       return found.length === 2 ? found : undefined;
     }, 'handshakes');
     assert.deepEqual(handshakes.map(value => value.polyforgeExtension).sort(), ['bg-tasks', 'subagents']);
-    for (const value of handshakes) assert.equal(value.protocol, 1);
+    for (const value of handshakes) assert.equal(value.protocol, 2);
     const stateId = randomUUID();
     rpc.send({ id: stateId, type: 'get_state' });
     const state = await rpc.until(events => events.find(event => event.id === stateId), 'get_state');
@@ -248,7 +248,7 @@ for (const bin of bins) {
 
     // 3. A background task: running and succeeded entries, then a run of its own started by the notification.
     from = await rpc.prompt('run bg: echo from-background');
-    const done = await rpc.until(events => rpc!.entries('polyforge.bg-task', from).find(entry => entry.status !== 'running'), 'task end');
+    const done = await rpc.until(() => rpc!.entries('polyforge.bg-task', from).find(entry => entry.status !== 'running'), 'task end');
     assert.equal(done.status, 'succeeded');
     assert.equal(readFileSync(done.logPath, 'utf8'), 'from-background\n');
     assert.ok(done.logPath.startsWith(join(data, 'bg-tasks', sessionId) + '/'));
@@ -264,16 +264,16 @@ for (const bin of bins) {
       return index < 0 ? undefined : promptEnd + index;
     }, 'task notification');
     assert.ok(rpc.events.slice(promptEnd, wake).some(event => event.type === 'agent_start'));
-    assert.match(textOf(rpc.events[wake].message), /Background task `[0-9a-f]{8}` succeeded/);
+    assert.ok(textOf(rpc.events[wake].message).startsWith(`Background task \`${done.id}\` succeeded`));
     await rpc.until(events => events.slice(wake).find(event => event.type === 'agent_settled'), 'wake run');
     assert.ok(rpc.events.slice(wake).some(event => event.type === 'message_end' && textOf(event.message) === 'noted'));
 
     // 4. The host's stop: SIGTERM to the wrapper after checking its start time; stopped entry and a wake.
     from = await rpc.prompt('run bg: sleep 30');
-    const sleeping = await rpc.until(events => rpc!.entries('polyforge.bg-task', from).find(entry => entry.status === 'running'), 'sleep task');
+    const sleeping = await rpc.until(() => rpc!.entries('polyforge.bg-task', from).find(entry => entry.status === 'running'), 'sleep task');
     assert.equal(procStartTime(sleeping.wrapperPid), sleeping.wrapperStart);
     process.kill(sleeping.wrapperPid, 'SIGTERM');
-    const stopped = await rpc.until(events => rpc!.entries('polyforge.bg-task', from).find(entry => entry.status !== 'running'), 'stopped task');
+    const stopped = await rpc.until(() => rpc!.entries('polyforge.bg-task', from).find(entry => entry.status !== 'running'), 'stopped task');
     assert.equal(stopped.status, 'stopped');
     assert.equal(stopped.reason, 'stopped');
     await rpc.until(events => events.slice(from).find(event => event.type === 'message_end' &&
@@ -286,7 +286,7 @@ for (const bin of bins) {
     const started = rpc.events.slice(from).find(event => event.type === 'tool_execution_end' && event.toolName === 'Agent')!;
     assert.equal(started.isError, false, JSON.stringify(started.result));
     assert.match(textOf(started.result), /Started background agent/);
-    const agentDone = await rpc.until(events => rpc!.entries('polyforge.subagent', from).find(entry => entry.status !== 'running'), 'agent end');
+    const agentDone = await rpc.until(() => rpc!.entries('polyforge.subagent', from).find(entry => entry.status !== 'running'), 'agent end');
     assert.equal(agentDone.status, 'completed');
     const agentRunning = rpc.entries('polyforge.subagent', from).find(entry => entry.status === 'running')!;
     assert.equal(agentRunning.agentId, agentDone.agentId);

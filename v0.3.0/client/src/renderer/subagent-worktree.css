@@ -1,0 +1,95 @@
+/* An isolated Pi sub-agent's git worktree (SubagentWorktree.tsx): in the detail drawer and on the sub-agent's card. */
+.subagent-worktree {
+  margin: 0 14px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.session-tool-body .subagent-worktree {
+  margin: 8px 0 0;
+}
+
+.subagent-worktree h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.subagent-worktree dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0;
+}
+
+.subagent-worktree dl > div {
+  display: contents;
+}
+
+.subagent-worktree dt {
+  color: var(--muted);
+}
+
+.subagent-worktree dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.subagent-worktree code {
+  font-size: 12px;
+  user-select: text;
+}
+
+.subagent-worktree [data-worktree-state='active'] { color: var(--session-kind, var(--text)); font-weight: 620; }
+.subagent-worktree [data-worktree-state='kept'] { color: var(--amber); font-weight: 620; }
+.subagent-worktree [data-worktree-state='removed'] { color: var(--muted); }
+
+.subagent-worktree-stat {
+  max-height: 160px;
+  margin: 6px 0 0;
+  overflow: auto;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre;
+  user-select: text;
+}
+
+.subagent-worktree > button,
+.subagent-worktree-confirm button {
+  min-height: 26px;
+  margin-top: 8px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.subagent-worktree-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.subagent-worktree-confirm button {
+  margin-top: 0;
+}
+
+.subagent-worktree .subagent-worktree-danger {
+  border-color: transparent;
+  background: var(--red);
+  color: var(--surface);
+}
+
+.subagent-worktree-note,
+.subagent-worktree-error {
+  margin: 6px 0 0;
+}
+
+.subagent-worktree-error {
+  color: var(--red);
+}

@@ -1,0 +1,22 @@
+/* After a cancelled key prompt (LoginRenewal.tsx): a small surface centred under the toolbar, as the update strip
+   (local-update-status.css), with the sentence and 「重新登录」 on one line. */
+.login-renewal-notice {
+  position: fixed;
+  z-index: 20;
+  inset: calc(var(--shell-toolbar-height, 44px) + 8px) auto auto 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(460px, calc(100vw - 24px));
+  padding: 6px 6px 6px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+  background: var(--surface);
+  color: var(--red);
+  box-shadow: var(--desktop-menu-shadow);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

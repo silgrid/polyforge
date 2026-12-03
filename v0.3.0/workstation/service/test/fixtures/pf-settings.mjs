@@ -3,10 +3,15 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
-const args = process.argv.slice(2);
+const argv = process.argv.slice(2);
+// The station reads a Cell's config as `--profile <cell> --json config list`, its other calls as `--json …`.
+const args = argv[0] === '--profile' && argv[2] === '--json' ? ['--json', '--profile', argv[1], ...argv.slice(3)] : argv;
 const emit = value => console.log(JSON.stringify(value));
 const hash = 'a'.repeat(64);
-appendFileSync('calls.jsonl', `${JSON.stringify(args)}\n`);
+appendFileSync('calls.jsonl', `${JSON.stringify(argv)}\n`);
+// pf writes the file, then waits for the running daemon's reload (pf's own client allows it 120 s): `slow-reload` makes
+// that wait 6 s, longer than a read's time limit.
+const slowReload = () => existsSync('slow-reload') ? new Promise(resolve => setTimeout(resolve, 6000)) : undefined;
 if (args[0] === '--mode') {
   if (!args.includes('--no-session') || !args.includes('--no-extensions') || !args.includes('--offline')) process.exit(7);
   const model = { id: 'swift', name: 'Fast Model', provider: 'fixture', contextWindow: 16000, input: ['text', 'image'],
@@ -16,6 +21,8 @@ if (args[0] === '--mode') {
     { id: 'looks-like-reasoning', name: 'Unreported Model', provider: 'gateway-fixture', reasoning: 'true', cost: { input: 'unknown', output: -1 } }];
   // A connection added in 设置 → Harness: Pi lists it under its internal provider key.
   if (existsSync('managed-model')) models.push({ id: 'team-chat', name: 'Team Chat', provider: readFileSync('managed-model', 'utf8').trim() });
+  // No model connection yet: Pi lists no model.
+  if (existsSync('no-models')) models.length = 0;
   for await (const line of createInterface({ input: process.stdin })) {
     const { id, type } = JSON.parse(line);
     if (!['get_state', 'get_available_models'].includes(type)) process.exit(7);
@@ -70,10 +77,10 @@ if (args[0] === '--mode') {
       { name: 'develop', source: 'builtin', description: 'Fixture develop lane.', max_rewinds: 3, steps: [{ id: 'build' },
         { id: 'review', gate: true, on_fail: 'build' }, { id: 'sync', model_tier: 'cheap' },
         { id: 'merge', gate: true, on_fail: 'sync', model_tier: 'cheap' }] },
-      { name: 'integrate', source: 'builtin', description: 'Fixture integrate lane.', steps: [{ id: 'collect' },
+      { name: 'integrate', source: 'builtin', description: 'Fixture integrate lane.', steps: [{ id: 'collect', model_tier: 'mid' },
         { id: 'repair', rewind_only: true }, { id: 'review', gate: true, on_fail: 'repair', rewind_only: true },
         { id: 'full-gate', gate: true, on_fail: 'repair' }, { id: 'close' }] },
-      { name: 'docs-check', source: 'workspace', steps: [{ id: 'scan', skippable: true }, { id: 'review', effective: {
+      { name: 'docs-check', source: 'workspace', steps: [{ id: 'scan', skippable: true, model_tier: 'lint' }, { id: 'review', effective: {
         docs: { from: 'bundle docs-check step review', models: ['pi:fixture/swift:high'] },
       } }] },
     ] });
@@ -115,24 +122,33 @@ if (args[0] === '--mode') {
       workspaces: [], data_dir: dataDir };
     writeFileSync(stateFile, JSON.stringify(current));
     emit(current.added);
-  } else if (command.join(' ') === 'components check') {
-    emit({ current: 'v0.2.27', latest: 'v0.2.27', upgradable: false, channelRepo: 'silgrid/polyforge' });
-  } else if (command.join(' ') === 'components status') {
-    emit({ current: 'v0.2.27', previous: 'v0.2.26', status: { error: 'fixture-secret' } });
-  } else if (command[0] === 'config' && command[1] === 'set' && command[2].startsWith('step_tiers.') &&
-      command.slice(-3).join(' ') === `--host --expect-hash ${hash}`) {
+  } else if (command[0] === 'config' && ['set', 'unset'].includes(command[1]) && command[2].startsWith('step_tiers.') &&
+      command.length === (command[1] === 'set' ? 7 : 6) && command.slice(-3).join(' ') === `--host --expect-hash ${hash}`) {
     if (existsSync('write-failed')) process.exit(8);
-    current.tiers[command[2].slice('step_tiers.'.length)] = JSON.parse(command[3]);
+    await slowReload();
+    const tier = command[2].slice('step_tiers.'.length);
+    if (command[1] === 'unset') delete current.tiers[tier];
+    else {
+      const value = JSON.parse(command[3]);
+      // Like pf: an empty tier is refused and nothing is written.
+      if (!value.length) {
+        console.error(JSON.stringify({ code: 'CORE-400', detail: `config set ${command[2]}: name at least one candidate, or unset the tier` }));
+        process.exit(1);
+      }
+      current.tiers[tier] = value;
+    }
     writeFileSync(stateFile, JSON.stringify(current));
     emit({ outcomes: [{ key: '[step_tiers]', status: existsSync('pending') ? 'not-running' : 'applied' }] });
   } else if (command.slice(0, 3).join(' ') === '--profile default config' && ['set', 'unset'].includes(command[3]) &&
       command[4] === 'cell_max_concurrent_jobs' && command.slice(-2).join(' ') === `--expect-hash ${hash}`) {
+    await slowReload();
     current.limit = command[3] === 'unset' ? 0 : Number(command[5]);
     writeFileSync(stateFile, JSON.stringify(current));
     emit({ outcomes: [{ key: 'cell_max_concurrent_jobs', status: 'applied' }] });
   } else if (command.slice(0, 3).join(' ') === '--profile default config' && ['set', 'unset'].includes(command[3]) &&
       ['step_timeout', 'stall_window'].includes(command[4]) && command.slice(-2).join(' ') === `--expect-hash ${hash}`) {
     if (existsSync('write-failed')) process.exit(8);
+    await slowReload();
     if (command[3] === 'unset') delete current[command[4]];
     else current[command[4]] = command[5];
     writeFileSync(stateFile, JSON.stringify(current));

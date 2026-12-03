@@ -3,9 +3,9 @@
 // installer, and the server's paths (/root/.ssh, /etc/docker, /etc/os-release, …) moved into a temporary directory.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,12 +29,33 @@ const tools = ['base64', 'cat', 'chmod', 'cmp', 'cp', 'cut', 'date', 'dirname', 
 const toolPath = Object.fromEntries(tools.map(tool => [tool, execFileSync('sh', ['-c', `command -v ${tool} || true`], { encoding: 'utf8' }).trim()]));
 const dockerStub = String.raw`#!/bin/bash
 [ "$1" = --host ] && shift 2
+# FAKE_DOCKER_HANG: dockerd hangs, docker info never returns (keepalive still answers).
+[ "$1" = info ] && [ -n "$FAKE_DOCKER_HANG" ] && exec sleep 60
+# $FAKE/objects: one 'KIND PROJECT ID' line for each container, network and volume of a Compose project.
+objects() {
+  local p=${'$'}{2##*compose.project=}
+  [ ! -f "$FAKE/objects" ] || grep "^$1 ${'$'}{p%% *} " "$FAKE/objects" | cut -d' ' -f3
+}
+remove() {
+  local kind=$1 id
+  shift
+  for id in "$@"; do
+    echo "rm $kind $id" >> "$FAKE/docker.log"
+    grep -v "^$kind [^ ]* $id$" "$FAKE/objects" > "$FAKE/objects.next"
+    mv "$FAKE/objects.next" "$FAKE/objects"
+  done
+}
 case $1 in
   --version) echo 'Docker version 29.1.0, build 1234567' ;;
   version) echo 'Server: Docker Engine 29.1.0' ;;
   info) [ "$2" = --format ] && echo 'linux|x86_64|29.1.0|/var/lib/docker|[]|2' ;;
   compose) echo 2.40.3 ;;
-  ps) case "$*" in *service=station*) [ ! -f "$FAKE/ids" ] || cat "$FAKE/ids" ;; esac ;;
+  ps) case "$*" in
+      *service=station*) [ ! -f "$FAKE/ids" ] || cat "$FAKE/ids" ;;
+      *compose.project=*) objects container "$*" ;;
+    esac ;;
+  network|volume) case $2 in ls) objects "$1" "$*" ;; rm) kind=$1; shift 2; remove "$kind" "$@" ;; esac ;;
+  rm) shift; [ "$1" = --force ] && shift; remove container "$@" ;;
   inspect)
     case $5 in
       *PF_STATION_PASSWORD*) echo "PF_STATION_PASSWORD=$(cat "$FAKE/station-key")" ;;
@@ -43,7 +64,13 @@ case $1 in
       *State.Status*) echo running/healthy ;;
     esac ;;
   image) [ "$3" = --format ] && cat "$FAKE/tags" ;;
-  start|update) echo "$*" >> "$FAKE/docker.log" ;;
+  # $FAKE/update-fail: docker update's stderr, and it exits 1; $FAKE/update-hang: it marks $FAKE/update-reached and
+  # never returns.
+  update)
+    [ ! -f "$FAKE/update-hang" ] || { : > "$FAKE/update-reached"; exec sleep 60; }
+    [ ! -f "$FAKE/update-fail" ] || { cat "$FAKE/update-fail" >&2; exit 1; }
+    echo "$*" >> "$FAKE/docker.log" ;;
+  start) echo "$*" >> "$FAKE/docker.log" ;;
 esac
 exit 0
 `;
@@ -84,13 +111,33 @@ writeFileSync(join(stage, 'install-workstation.sh'), String.raw`#!/bin/bash
 printf '%s\n' "$@" > "$FAKE/installer-args"
 IFS= read -r key || { echo 'install-workstation: no key on stdin' >&2; exit 1; }
 printf '%s' "$key" > "$FAKE/installer-key"
-printf '\033[1mPulling image\033[0m ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.21 …\n'
+printf '\033[1mDownloading the host image\033[0m polyforge-base-0.3.0-dev.21-amd64.tar.zst …\n'
 echo "a careless line with $key in it" >&2
 case "${'$'}{FAKE_INSTALL:-ok}" in
   ok) echo "Workstation available at ${'$'}{FAKE_ORIGIN:-https://office.example.com:8443}/app/ (Compose project pf-station-0123)"
+      case " $* " in *' --aihub '*) echo "AIHub: ${'$'}{FAKE_AIHUB:-running}" ;; esac
       echo 'Resources: cpus=2 memory=4096m' ;;
-  pull) echo 'install-workstation: workstation image pull failed' >&2; exit 1 ;;
+  pull) echo 'install-workstation: downloading the host image failed (http-403); rerun the same command to resume' >&2; exit 1 ;;
+  rollback) echo 'The host did not become healthy on the new image (health-timeout); going back to the previous image 0123456789ab...'
+      echo 'install-workstation: the new host image abcdef012345 did not start (health-timeout); the host runs the previous image 0123456789ab again. The new image stays for a retry.'
+      exit 10 ;;
+  rollback-quiet) exit 10 ;;
   hang) echo 'Starting the host (waiting up to 180 s for its health check)…'; sleep 30 ;;
+  # Ctrl-C ignored, as a migration stopping the old station with its 90 s grace takes its time.
+  stubborn) trap '' INT; echo 'Starting the host (waiting up to 180 s for its health check)…'; sleep 30 ;;
+  compose)
+    # Compose creates the project named after the data directory, its directories made, then waits for health.
+    data=; prev=
+    for arg in "$@"; do [ "$prev" = --data-dir ] && data=$arg; prev=$arg; done
+    data=$(realpath -m -- "$data")
+    project=pf-station-$(printf '%s' "$data" | sha256sum | cut -c1-24)
+    mkdir -p "$data/station"
+    printf 'container %s new-station
+container %s new-caddy
+network %s new-net
+volume %s new-vol
+'       "$project" "$project" "$project" "$project" >> "$FAKE/objects"
+    echo 'Starting the host (waiting up to 180 s for its health check)…'; sleep 30 ;;
 esac
 `, { mode: 0o755 });
 const tarball = join(root, 'installer.tar.gz');
@@ -203,23 +250,32 @@ test.after(() => {
   for (const child of children) try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ }
 });
 
-const source = { url: 'http://channel.example.com/b/installer.tar.gz', version: 'v0.3.0-dev.21' };
+const source = {
+  url: 'https://dl.example.com/channels/dev/installer/installer.tar.gz', version: 'v0.3.0-dev.21',
+  sha256: createHash('sha256').update(readFileSync(tarball)).digest('hex'), size: statSync(tarball).size,
+};
 const plan = { scheme: 'https', host: 'office.example.com', port: 8443, dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' } as const;
 
 function installer(overrides: Partial<RemoteInstallDeps> = {}) {
   const userData = mkdtempSync(join(root, 'userdata-'));
   const events: RemoteInstallEvent[] = [];
-  const calls: { add: Parameters<RemoteInstallDeps['addHost']>[0][]; update: unknown[][] } = { add: [], update: [] };
+  const calls: { add: Parameters<RemoteInstallDeps['addHost']>[0][]; opens: boolean[]; update: unknown[][] } = { add: [], opens: [], update: [] };
   const waiters: (() => void)[] = [];
   const core = new RemoteInstaller({
     userData,
     installerSource: async () => source,
     saved: () => [],
-    addHost: async input => { calls.add.push(input); return { ok: true, id: 'r-00000000000000aa' }; },
+    addHost: async (input, options) => {
+      calls.add.push(input);
+      calls.opens.push(options?.open !== false);
+      return { ok: true, id: 'r-00000000000000aa' };
+    },
     updateHost: async (...args) => { calls.update.push(args); return { ok: true }; },
     emit: (_owner, event) => { events.push(event); for (const wake of waiters.splice(0)) wake(); },
     login: { readyTimeout: 5000, keepaliveInterval: 0 },
     retryDelay: 10,
+    // This Mac's account (main/mac-owner.ts, tested on its own).
+    aihubOwner: async () => 'Zoë Owner',
     ...overrides,
   });
   /** The run's 'done' event. */
@@ -441,11 +497,11 @@ test('install: the key goes in only after the install marker, logs stream masked
     assert.equal(readFileSync(join(server.dir, 'installer-key'), 'utf8'), key);
     assert.deepEqual(readFileSync(join(server.dir, 'installer-args'), 'utf8').trim().split('\n'), ['--scheme', 'https', '--host', 'office.example.com',
       '--port', '8443', '--data-dir', `${server.dir}/home/polyforge/data`, '--workspace-dir', `${server.dir}/home/polyforge/workspace`,
-      '--version', 'v0.3.0-dev.21', '--cpus', '2', '--memory', '4096', '--key-stdin']);
+      '--cpus', '2', '--memory', '4096', '--aihub-owner', 'Zoë Owner', '--key-stdin']);
     const mine = events.filter(event => event.run === started.run);
     assert.deepEqual(mine.filter(event => event.type === 'phase').map(event => event.type === 'phase' && event.phase), ['download', 'install', 'verify', 'open']);
     const logs = mine.flatMap(event => event.type === 'log' ? event.lines.map(line => `${event.stream}:${line}`) : []);
-    assert.ok(logs.includes('out:Pulling image ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.21 …'), logs.join('\n'));
+    assert.ok(logs.includes('out:Downloading the host image polyforge-base-0.3.0-dev.21-amd64.tar.zst …'), logs.join('\n'));
     assert.ok(logs.includes('err:a careless line with •••• in it'));
     assert.ok(!JSON.stringify(events).includes(key));
     // remote-workstations.json keeps exactly the five install fields: the limits live in Compose.
@@ -464,9 +520,12 @@ test('install: the key goes in only after the install marker, logs stream masked
 
 test('install failures: the installer\'s sentence, the download, an origin that differs, a Mac that cannot reach the host', async () => {
   const cases: [Record<string, string>, Partial<RemoteInstallDeps>, object][] = [
-    [{ FAKE_INSTALL: 'pull' }, {}, { ok: false, code: 'install-failed', message: '拉取主机镜像失败，请检查服务器能否访问 ghcr.io。' }],
+    // Exit 10: the upgrade went back to the previous image; the host still runs it. Said so even without the last line.
+    [{ FAKE_INSTALL: 'rollback' }, {}, { ok: false, code: 'install-failed', message: '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。' }],
+    [{ FAKE_INSTALL: 'rollback-quiet' }, {}, { ok: false, code: 'install-failed', message: '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。' }],
+    [{ FAKE_INSTALL: 'pull' }, {}, { ok: false, code: 'install-failed', message: '下载镜像失败，请检查服务器能否访问 dl.polyforge.silgrid.ai（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。' }],
     [{ FAKE_DOWNLOAD_FAIL: '1' }, {}, { ok: false, code: 'install-failed',
-      message: '服务器下载不到安装包（channel.example.com）。请检查服务器的代理和防火墙；需要代理时设置 https_proxy、http_proxy 后重新检查。' }],
+      message: '服务器访问不到下载站 dl.example.com，下载不了安装包和主机镜像。请检查服务器的代理和防火墙；需要代理时设置 https_proxy 后重新检查。' }],
     [{ FAKE_ORIGIN: 'https://elsewhere.example.com:8443' }, {}, { ok: false, code: 'install-failed',
       message: '安装器报告的地址 https://elsewhere.example.com:8443 与填写的 https://office.example.com:8443 不一致，未添加。' }],
     [{ FAKE_PROBE: '401' }, { addHost: async () => ({ ok: false, code: 'unreachable', message: 'x' }) }, { ok: false, code: 'unreachable',
@@ -487,6 +546,47 @@ test('install failures: the installer\'s sentence, the download, an origin that 
       if (started.ok) assert.deepEqual(await done(started.run), expected, JSON.stringify(env));
     } finally { await server.close(); }
   }
+});
+
+test('the built-in AIHub: --aihub for aihub: true only, the Mac account as --aihub-owner, a failed start adds without opening', async () => {
+  const server = await sshServer({ env: { FAKE_AIHUB: 'failed aihub-busy' } });
+  const owners: (() => Promise<string | undefined>)[] = [async () => `Zoë O'Brien $HOME`, async () => 'a\nb', async () => undefined,
+    async () => { throw new Error('no id'); }];
+  let next = 0;
+  const { core, events, calls, done } = installer({ aihubOwner: () => owners[next++]() });
+  const args = () => readFileSync(join(server.dir, 'installer-args'), 'utf8').trim().split('\n');
+  try {
+    // A failed start is a line in the log; the host is added all the same, with the five install fields only, but
+    // not opened: the dialog says why and opens it on request.
+    let id = await session(core, server);
+    let started = await core.install(1, id, { name: '办公室', plan: { ...plan, aihub: true }, key: { kind: 'new', key: 'k-0123456789' } });
+    assert.ok(started.ok, JSON.stringify(started));
+    const run = started.run;
+    assert.deepEqual(await done(run), { ok: true, id: 'r-00000000000000aa' });
+    assert.deepEqual(args().slice(-5), [`${server.dir}/home/polyforge/workspace`, '--aihub', '--aihub-owner', `Zoë O'Brien $HOME`, '--key-stdin']);
+    const logs = events.filter(event => event.run === run && event.type === 'log').flatMap(event => event.type === 'log' ? event.lines : []);
+    assert.ok(logs.includes('AIHub: failed aihub-busy'), logs.join('\n'));
+    assert.deepEqual(calls.add.at(-1)!.install, plan);
+    assert.deepEqual(calls.opens, [false]);
+    // Only exactly true starts it (an old page sends nothing); a name the installer refuses, none or a failure to
+    // read one leaves --aihub-owner out.
+    for (const aihub of ['yes', false, undefined]) {
+      id = await session(core, server);
+      started = await core.install(1, id, { name: '办公室', plan: { ...plan, aihub }, key: { kind: 'new', key: 'k-0123456789' } });
+      assert.ok(started.ok, JSON.stringify(started));
+      await done(started.run);
+      assert.deepEqual(args().slice(-3), ['--workspace-dir', `${server.dir}/home/polyforge/workspace`, '--key-stdin'], String(aihub));
+    }
+    // Without --aihub there is no AIHub line: the new host opens as before.
+    assert.deepEqual(calls.opens, [false, true, true, true]);
+    // A host this Mac already lists gets the key without being opened either.
+    const known = installer({ saved: () => [{ id: 'r-0123456789abcdef', name: '办公室', origin: 'https://office.example.com:8443' }] });
+    const again = await known.core.install(1, await session(known.core, server), { name: '办公室', plan: { ...plan, aihub: true },
+      key: { kind: 'new', key: 'k-0123456789' } });
+    assert.ok(again.ok, JSON.stringify(again));
+    assert.deepEqual(await known.done(again.run), { ok: true, id: 'r-0123456789abcdef' });
+    assert.deepEqual(known.calls.update, [['r-0123456789abcdef', { key: 'k-0123456789' }, { open: false }]]);
+  } finally { await server.close(); }
 });
 
 test('cancel sends Ctrl-C to the run\'s process group; a dropped connection ends the run as disconnected', async () => {
@@ -517,6 +617,55 @@ test('cancel sends Ctrl-C to the run\'s process group; a dropped connection ends
     }
     server.drop();
     assert.equal(code(await done(again.run) as { code: string }), 'disconnected');
+  } finally { await server.close(); }
+});
+
+test('a cancelled install removes the Compose project it created, never one there before or a directory', async () => {
+  const server = await sshServer({ env: { FAKE_INSTALL: 'compose' } });
+  const { core, events, done } = installer();
+  const objects = join(server.dir, 'objects');
+  const data = join(server.dir, 'home', 'polyforge', 'data');
+  const created = `pf-station-${createHash('sha256').update(data).digest('hex').slice(0, 24)}`;
+  // Another host on the same server: its project, network and volume stay whatever happens.
+  const other = `pf-station-${'a'.repeat(24)}`;
+  const others = `container ${other} old-station\nnetwork ${other} old-net\nvolume ${other} old-vol\n`;
+  writeFileSync(objects, others);
+  const cancelled = { ok: false, code: 'cancelled', message: '已取消。已开始的步骤可能留在服务器上，之后可以重新运行。' };
+  const cancelWhileStarting = async () => {
+    const started = await core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
+    assert.equal(started.ok, true, JSON.stringify(started));
+    if (!started.ok) throw new Error('not started');
+    while (!events.some(event => event.run === started.run && event.type === 'log' && event.lines.some(line => line.startsWith('Starting the host')))) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    await core.cancel(1, started.run);
+    assert.deepEqual(await done(started.run), cancelled);
+    return events.filter(event => event.run === started.run).flatMap(event => event.type === 'log' ? event.lines.map(line => `${event.stream}:${line}`) : []);
+  };
+  const removals = () => existsSync(join(server.dir, 'docker.log'))
+    ? readFileSync(join(server.dir, 'docker.log'), 'utf8').split('\n').filter(line => line.startsWith('rm ')) : [];
+  const id = await session(core, server);
+  try {
+    // The project was not there: Compose's containers, network and volume go; the data directory and the other host stay.
+    const logs = await cancelWhileStarting();
+    assert.equal(readFileSync(objects, 'utf8'), others);
+    assert.deepEqual(removals(), ['rm container new-station', 'rm container new-caddy', 'rm network new-net', 'rm volume new-vol']);
+    assert.ok(logs.includes(`out:Removed what the cancelled install had created in Docker (Compose project ${created}); the directories were kept.`),
+      logs.join('\n'));
+    assert.ok(existsSync(join(data, 'station')));
+    // It was looked up before the installer ran, over the run's own connection.
+    const order = server.execs.map(exec => exec.script.includes('install-workstation.sh') ? 'install'
+      : exec.script.includes('@pf\\tabsent') ? 'project' : exec.script.includes('rm --force') ? 'cleanup' : undefined).filter(Boolean);
+    assert.deepEqual(order, ['project', 'install', 'cleanup']);
+
+    // A reinstall over the same data directory: the project is there before (here a stopped station), so the cancel
+    // leaves everything, what this run added included.
+    writeFileSync(objects, `${others}container ${created} kept-station\n`);
+    const again = await cancelWhileStarting();
+    assert.deepEqual(removals().length, 4);
+    assert.equal(readFileSync(objects, 'utf8').split('\n').filter(line => line.includes(created)).length, 5);
+    assert.ok(!again.some(line => line.includes('Removed what')) && !again.some(line => line.startsWith('err:Could not remove')));
+    assert.equal(server.execs.filter(exec => exec.script.includes('rm --force')).length, 1);
   } finally { await server.close(); }
 });
 
@@ -561,6 +710,24 @@ test('existing hosts: connect reads the key on the server and hands it to addHos
     assert.equal(code(await core.updateResources(1, id, { container: ids[1], cpus: 2 })), 'invalid');
     assert.deepEqual(await core.updateResources(1, id, { container: ids[1], cpus: 2, memoryMiB: 4096 }), { ok: true });
     assert.match(readFileSync(join(server.dir, 'docker.log'), 'utf8'), new RegExp(`update --cpus 2 --memory 4096m --memory-swap 4096m ${ids[1]}\n$`));
+    // Refused by Docker: its last line in the sentence, all of its lines (ANSI stripped) as the detail to copy.
+    writeFileSync(join(server.dir, 'update-fail'), 'Error response from daemon: Cannot update container\n\u001b[31mfailed to write memory.max: device or resource busy\u001b[0m\n');
+    assert.deepEqual(await core.updateResources(1, id, { container: ids[1], cpus: 2, memoryMiB: 2048 }), {
+      ok: false, code: 'remote-failed', message: '服务器上的命令执行失败。failed to write memory.max: device or resource busy',
+      detail: 'Error response from daemon: Cannot update container\nfailed to write memory.max: device or resource busy',
+    });
+    rmSync(join(server.dir, 'update-fail'));
+    // The connection drops mid-way: whether the limits changed is unknown, and the page says so.
+    writeFileSync(join(server.dir, 'update-hang'), '');
+    const lost = core.updateResources(1, id, { container: ids[1], cpus: 2, memoryMiB: 2048 });
+    // Dropped once docker update runs (before it, updateResources signs in again and reads the host: a drop there is
+    // remote-failed, not this case).
+    for (const began = Date.now(); !existsSync(join(server.dir, 'update-reached')); await new Promise(resolve => setTimeout(resolve, 20))) {
+      assert.ok(Date.now() - began < 20_000, 'docker update never ran');
+    }
+    server.drop();
+    assert.deepEqual(await lost, { ok: false, code: 'disconnected', message: '连接在修改途中断开，不确定新上限是否已生效。请稍后回到这里查看。' });
+    rmSync(join(server.dir, 'update-hang'));
     // Upgrading with the kept key: the installer gets the key read from the container.
     const kept = await core.install(1, id, { name: '办公室', plan, key: { kind: 'keep', container: ids[1] } });
     assert.equal(kept.ok, true);
@@ -568,5 +735,75 @@ test('existing hosts: connect reads the key on the server and hands it to addHos
     assert.equal(readFileSync(join(server.dir, 'installer-key'), 'utf8'), 'station key ✓');
     assert.equal(calls.add.at(-1)!.key, 'station key ✓');
     assert.ok(!JSON.stringify(events).includes('station key'));
+  } finally { await server.close(); }
+});
+
+/** `promise`'s value, or 'stuck' when it takes longer than `ms`. */
+function within<T>(ms: number, promise: Promise<T>): Promise<T | 'stuck'> {
+  return Promise.race([promise, new Promise<'stuck'>(resolve => setTimeout(resolve, ms, 'stuck').unref())]);
+}
+
+const started = (events: RemoteInstallEvent[], run: string) =>
+  events.some(event => event.run === run && event.type === 'log' && event.lines.some(line => line.startsWith('Starting the host')));
+
+test('a cancel, then the quit: each waits its own time, so the quit ends within its own wait, not the cancel\'s', async () => {
+  const server = await sshServer({ env: { FAKE_INSTALL: 'stubborn' } });
+  const { core, events, done } = installer();
+  try {
+    const id = await session(core, server);
+    const run = await core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
+    assert.equal(run.ok, true);
+    if (!run.ok) return;
+    while (!started(events, run.run)) await new Promise(resolve => setTimeout(resolve, 20));
+    // ⌘W (or 取消) first: the page's close waits up to 100 s for the Ctrl-C.
+    void core.cancel(1, run.run);
+    const began = Date.now();
+    assert.equal(await within(8000, core.cancelAll(1000).then(() => 'ended')), 'ended');
+    assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`);
+    assert.equal(code(await done(run.run)), 'cancelled');
+    assert.equal(core.running, false);
+    assert.equal(server.execs.filter(exec => exec.script.startsWith('kill -INT')).length, 1);
+  } finally { await server.close(); }
+});
+
+test('a page that goes away while a request still reads the server starts nothing: cancelled, no run', async () => {
+  const server = await sshServer();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  // The second read is inside the request (found), after the key login.
+  const { core, calls } = installer({ installerSource: async () => { if (++reads === 2) await gate; return source; } });
+  try {
+    const id = await session(core, server);
+    const pending = core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
+    while (reads < 2) await new Promise(resolve => setTimeout(resolve, 20));
+    core.closeOwner(1);
+    release();
+    assert.equal(code(await pending), 'cancelled');
+    assert.equal(core.running, false);
+    assert.ok(!server.execs.some(exec => exec.script.includes('install-workstation.sh')));
+    assert.deepEqual(calls.add, []);
+  } finally { await server.close(); }
+});
+
+test('a report the server never finishes (a hung dockerd) ends as a timeout and frees the session', async () => {
+  const server = await sshServer({ env: { FAKE_DOCKER_HANG: '1' } });
+  const { core } = installer({ reportWait: 500 });
+  try {
+    const id = await session(core, server);
+    const hosts = await within(8000, core.hosts(1, id));
+    assert.equal(code(hosts as object), 'timeout');
+    // Not busy any more: the next request runs (and meets the same hung Docker).
+    assert.equal(code(await within(8000, core.precheck(1, id, plan)) as object), 'timeout');
+  } finally { await server.close(); }
+});
+
+test('an install without the app\'s own installer source says so, not that the form is wrong', async () => {
+  const server = await sshServer();
+  const { core } = installer({ installerSource: async () => null });
+  try {
+    const id = await session(core, server);
+    assert.deepEqual(await core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } }),
+      { ok: false, code: 'remote-failed', message: '读不到本应用自带的安装包信息，请重试；仍失败时重新安装 Mac 应用。' });
   } finally { await server.close(); }
 });

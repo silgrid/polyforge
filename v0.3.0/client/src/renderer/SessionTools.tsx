@@ -1,8 +1,9 @@
 import { Fragment, memo, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { History, HistoryNotice, Message, SubagentRun, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
+import type { History, HistoryNotice, Message, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
 import type { ModelRef } from '../shared/harness-options.ts';
 import { SessionIcon } from './SessionIcon.tsx';
+import { CardWorktree } from './SubagentWorktree.tsx';
 import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
 import './session-tools.css';
 
@@ -16,6 +17,8 @@ type ToolRun = {
   args?: ToolArgs;
   diff?: ToolDiff;
   agent?: SubagentRun;
+  /** An isolated Pi sub-agent's worktree, named by the call's end (SubagentWorktree.tsx). */
+  worktree?: SubagentWorktree;
   /** When this page saw the call start (epoch ms); unknown for one picked up after a reconnect. */
   startedAt?: number;
   /** Where the call's first report came among this page's live messages and calls (SessionView's arrival count). */
@@ -88,16 +91,16 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
     if (run.ended && status === run.status && result === run.result) return state;
     run = {
       ...run, ended: true, status, result, partial: result === undefined ? run.partial : undefined,
-      args: run.args ?? action.args, diff: run.diff ?? action.diff,
+      args: run.args ?? action.args, diff: run.diff ?? action.diff, worktree: run.worktree ?? action.worktree,
     };
   }
   return { ...state, current: new Map(state.current).set(id, run) };
 }
 
-const statusLabel = { running: '运行中', success: '已完成', error: '失败', unknown: '结果未知' };
-const agentLabel = { running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止' };
+/** A tool call's state (a step of a sub-agent's too), and a sub-agent's or background task's. */
+export const toolStateLabel = { running: '运行中', success: '已完成', error: '失败', unknown: '结果未知' } as const;
+export const agentLabel = { running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止' } as const;
 const agentState = { running: 'running', completed: 'success', failed: 'error', stopped: 'unknown' } as const;
-const stepLabel = { running: '运行中', success: '已完成', error: '失败', unknown: '结果未知' };
 const planLabel = { completed: '已完成', in_progress: '进行中', pending: '排队中' };
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -145,13 +148,6 @@ function planItems(run: ToolRun): PlanItem[] | undefined {
     ? [{ text: item.content, status: item.status === 'completed' || item.status === 'in_progress' ? item.status : 'pending' }]
     : []);
   return items.length ? items : undefined;
-}
-
-const localIcons = { check: 'M4 12.5 9 17.5 20 6.5', file: 'M6 3h8l4 4v14H6zm8 0v4h4M9 13h6m-6 4h4' };
-
-function LocalIcon({ name }: { name: keyof typeof localIcons }) {
-  return <svg className="session-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={localIcons[name]} /></svg>;
 }
 
 function ToolOutput({ output, label }: { output: string; label: string }) {
@@ -219,9 +215,9 @@ function PlanCard({ run, items, open }: { run: ToolRun; items: PlanItem[]; open:
   const done = items.filter(item => item.status === 'completed').length;
   return <details className="session-tool" data-kind="plan" data-tool-key={run.key} data-state={run.status} open={open}>
     <summary>
-      <span className="session-tool-label"><LocalIcon name="check" /><span>计划任务</span></span>
+      <span className="session-tool-label"><SessionIcon name="tick" /><span>计划任务</span></span>
       <span className="session-tool-count">{done} / {items.length} 已完成</span>
-      {run.status !== 'success' && <span className="session-tool-status">{statusLabel[run.status]}</span>}
+      {run.status !== 'success' && <span className="session-tool-status">{toolStateLabel[run.status]}</span>}
       <SessionIcon name="down" />
     </summary>
     <div className="session-tool-body">
@@ -254,7 +250,7 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
           // A call still running when its agent ended or went silent has no reported outcome.
           const state = tool.status === 'running' && (agent.status !== 'running' || unconfirmed) ? 'unknown' : tool.status;
           return <li key={index} data-state={state}>
-            <span title={tool.name}>{toolTitle(tool.name, tool.args)}</span><span className="session-tool-pill">{stepLabel[state]}</span>
+            <span title={tool.name}>{toolTitle(tool.name, tool.args)}</span><span className="session-tool-pill">{toolStateLabel[state]}</span>
           </li>;
         })}</ol>
       </>}
@@ -262,6 +258,7 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
         <pre tabIndex={0} aria-label="子 Agent 结果">{agent.result}</pre></>}
       {/* The call's own result repeats the agent's, or is a background launch's receipt; a failure still shows. */}
       {(run.result ?? run.partial) && (run.status === 'error' || (!agent.result && run.args?.run_in_background !== true)) && <ResultBlock run={run} />}
+      {run.worktree && <CardWorktree worktree={run.worktree} running={agent.status === 'running' && !unconfirmed} />}
     </div>
   </details>;
 }
@@ -275,12 +272,12 @@ function EditCard({ run }: { run: ToolRun }) {
   const written = diff.removed === undefined;
   return <details className="session-tool" data-kind="edit" data-tool-key={run.key} data-state={run.status}>
     <summary>
-      <span className="session-tool-label"><LocalIcon name="file" /><span>{written ? '写入文件' : '文件编辑'}{path && <> · <span className="session-tool-path">{path}</span></>}</span></span>
+      <span className="session-tool-label"><SessionIcon name="document" /><span>{written ? '写入文件' : '文件编辑'}{path && <> · <span className="session-tool-path">{path}</span></>}</span></span>
       {written ? <span className="session-tool-delta">写入 {diff.added} 行</span>
         : <span className="session-tool-delta" aria-label={`新增 ${diff.added} 行，删除 ${diff.removed} 行`}>
           <span data-change="add">+{diff.added}</span> <span data-change="remove">−{diff.removed}</span>
         </span>}
-      <span className="session-tool-status">{statusLabel[run.status]}</span>
+      <span className="session-tool-status">{toolStateLabel[run.status]}</span>
       <SessionIcon name="down" />
     </summary>
     <div className="session-tool-body">
@@ -307,13 +304,15 @@ const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: T
         <span title={run.name}>{title !== run.name ? title : inline ? run.name : `工具调用 · ${run.name}`}</span>
       </span>
       {preview && <span className="session-tool-preview" aria-hidden="true">{preview}</span>}
-      <span className="session-tool-status">{statusLabel[run.status]}</span>
+      <span className="session-tool-status">{toolStateLabel[run.status]}</span>
       {!inline && <SessionIcon name="down" />}
     </summary>
     <div className="session-tool-body">
       {title !== run.name && <p className="session-tool-name">工具 <code>{run.name}</code></p>}
       {run.args && <ToolArguments args={run.args} />}
       <ResultBlock run={run} />
+      {/* A background Agent call's card: its isolated agent's worktree. */}
+      {run.worktree && <CardWorktree worktree={run.worktree} running={false} />}
     </div>
   </details>;
 });
@@ -321,7 +320,8 @@ const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: T
 const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(run));
 
 // Opened or closed by hand, a fold keeps that across the remount a tab switch causes (as SessionView's reading
-// positions do): keyed by connection, session, the turn's anchor and whether the turn was answered.
+// positions do): keyed by connection, session, the turn's anchor and whether the turn was answered — with how many
+// replies its process holds, which a wake-up's new answer raises and the history's copy of a live reply keeps.
 const foldStates = new Map<string, boolean>();
 
 /** A finished turn's process under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
@@ -368,7 +368,7 @@ export type MessageLook = { switched: boolean; final: boolean };
 
 const noticeSource = { background_task: '后台任务', subagent: '子 Agent' };
 
-/** Background work that ended and woke the agent: a turn of its own, under a line that says so. */
+/** Background work that ended and woke the agent: a line in the turn it continues, where the wake-up came. */
 function NoticeRow({ notice }: { notice: HistoryNotice }) {
   return <p className="session-notice-row" data-source={notice.source}>
     <SessionIcon name={notice.source === 'subagent' ? 'spark' : 'terminal'} />
@@ -491,12 +491,13 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     if (turn.kind === 'flat') {
       return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
     }
-    const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? 'answered' : 'open'}`;
+    const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}` : 'open'}`;
     const { final } = turn;
     return [
       ...(turn.anchor ? renderRows([turn.anchor]) : []),
       head,
-      // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered.
+      // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered, and
+      // a turn a wake-up continued folds again under its new answer.
       <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={!turn.answered}
         reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}
         after={open => [...renderRows(turn.outside),

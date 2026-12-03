@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>校验下载 — Polyforge</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/copy.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap bar-inner">
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="24" height="24">Polyforge</a>
+    <nav aria-label="主导航">
+      <a href="/#download">下载</a>
+      <a href="/#linux">Linux 主机</a>
+      <a href="/verify/" aria-current="page">校验</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap prose">
+<h1>校验下载</h1>
+<p>下载站的每个发布都附带一份<strong>签名清单</strong>：<code>{"key", "payload", "signature"}</code>，其中 <code>payload</code> 是清单原文（Base64），<code>signature</code> 是对这段原文的 Ed25519 签名（Base64，64 字节）。清单里写着文件名、大小和 sha256。签名私钥不在下载服务器上。</p>
+
+<h2 id="key">公钥</h2>
+<table class="kv">
+  <tr><th>频道</th><td><code>{{channel}}</code></td></tr>
+  <tr><th>密钥 ID</th><td><code>{{keyId}}</code></td></tr>
+  <tr><th>指纹</th><td><code class="fp">SHA256 {{fingerprint}}</code><br><span class="small">公钥 DER（SubjectPublicKeyInfo）的 SHA-256</span></td></tr>
+  <tr><th>下载</th><td><a href="{{keyUrl}}">{{keyUrl}}</a></td></tr>
+</table>
+<pre class="pem">{{publicKeyPem}}</pre>
+
+<h2 id="mac">Mac 版 {{version}}（dev 频道）</h2>
+<table class="kv">
+  <tr><th>文件</th><td><a href="{{macUrl}}">{{macFile}}</a></td></tr>
+  <tr><th>大小</th><td>{{macSize}} 字节</td></tr>
+  <tr><th>sha256</th><td><code class="fp">{{macSha}}</code></td></tr>
+  <tr><th>签名清单</th><td><a href="{{envelopeUrl}}">{{envelopeFile}}</a></td></tr>
+</table>
+
+<h3>1. 核对 sha256</h3>
+<pre><code>shasum -a 256 {{macFile}}
+# 应当输出 {{macSha}}</code></pre>
+
+<h3>2. 校验签名清单（需要 OpenSSL 3）</h3>
+<p>macOS 自带的 <code>/usr/bin/openssl</code> 是 LibreSSL，目前不能校验 Ed25519；请用 OpenSSL 3（例如 Homebrew 的 <code>openssl@3</code>）或一台 Linux 机器。</p>
+<pre><code>curl -fsSLO {{envelopeUrl}}
+curl -fsSLo {{keyFile}} {{keyUrl}}
+# 公钥指纹应当与上面一致：{{fingerprintRaw}}
+openssl pkey -pubin -in {{keyFile}} -outform DER | shasum -a 256
+sed -n 's/.*"payload" *: *"\([^"]*\)".*/\1/p' {{envelopeFile}} | openssl base64 -d -A &gt; payload.json
+sed -n 's/.*"signature" *: *"\([^"]*\)".*/\1/p' {{envelopeFile}} | openssl base64 -d -A &gt; payload.sig
+openssl pkeyutl -verify -pubin -inkey {{keyFile}} -rawin -in payload.json -sigfile payload.sig
+# 应当输出 Signature Verified Successfully
+cat payload.json
+# 其中的 file、size、sha256 应当与上表和你下载的文件一致</code></pre>
+<p class="small">只信任与本页指纹一致的公钥。本页和公钥由同一台服务器提供；最好通过另一条渠道（例如发布说明或团队内部消息）再核对一次指纹。</p>
+
+{{androidVerifyBlock}}
+<h2 id="script">一行安装脚本</h2>
+<table class="kv">
+  <tr><th>地址</th><td><a href="/install-mac.sh">{{installUrl}}</a></td></tr>
+  <tr><th>sha256</th><td><code class="fp">{{installerSha}}</code></td></tr>
+</table>
+<p>先下载、审阅、核对，再运行：</p>
+<pre><code>curl -fsSLo install-mac.sh {{installUrl}}
+shasum -a 256 install-mac.sh
+less install-mac.sh
+sh install-mac.sh --dry-run
+sh install-mac.sh</code></pre>
+<h3>脚本做了哪些校验</h3>
+<ul>
+  <li>脚本里钉住了这一版的版本、文件名、大小和 sha256（发布时从已验签的清单生成）。</li>
+  <li>运行时取签名清单，核对其中的值与脚本一致。本机 openssl 能校验 Ed25519 时同时验签；macOS 自带的 LibreSSL 不能，脚本会明确说「未校验签名」。</li>
+  <li>下载完成后核对大小和 sha256，解压后要求只有 <code>Polyforge.app</code>，并通过 <code>codesign --verify --deep --strict</code>。</li>
+  <li>替换旧应用时先把旧应用移到一旁，失败就放回原处。</li>
+</ul>
+<h3>还剩下的风险</h3>
+<ul>
+  <li>脚本本身的完整性只靠 HTTPS 和服务器本身。能改动服务器的人可以同时改脚本和安装包；签名清单防不住这一点，因为 macOS 自带工具无法在脚本里验签。</li>
+  <li>这一版应用是 ad-hoc 签名，<code>codesign</code> 只能证明包内文件没有被改动，不能证明发布者身份。用脚本安装的应用不带隔离标记，macOS 不会再弹出 Gatekeeper 确认。</li>
+  <li>取得 Apple Developer ID 并完成公证后，脚本会增加 <code>spctl --assess</code> 和 Team ID 校验，届时才有独立于服务器的信任根。</li>
+</ul>
+</main>
+
+<footer class="wrap foot">
+  <p><a href="/">返回首页</a></p>
+</footer>
+</body>
+</html>

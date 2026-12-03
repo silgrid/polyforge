@@ -126,3 +126,27 @@ test('Settings → 主机\'s version popover closes on a click outside, its butt
   await closed(page, trigger);
   await expect(settings(page)).toBeVisible();
 });
+
+test('a newer release that needs a newer host image (blocked: base-required) offers no 更新 and says how to get it', async ({ page }) => {
+  const message = '0.3.0-dev.27 需要更新的主机镜像，不能在应用内更新。请安装新版 Polyforge 应用（https://polyforge.silgrid.ai），' +
+    '或在 Mac 的「终端」运行：curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh';
+  await page.route('**/api/settings/components', route => route.fulfill({ json: {
+    kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'base-required', requiredBase: 2,
+    blockedMessage: message,
+  } }));
+  await signIn(page);
+  const trigger = rail(page).locator('.shell-brand-button');
+  await trigger.click();
+  await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，需要更新主机镜像');
+  await expect(panel(page).getByRole('note')).toHaveText(message);
+  await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+  // Another code: the host's own sentence, still no in-app update.
+  await page.route('**/api/settings/components', route => route.fulfill({ json: {
+    kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'held-by-owner',
+    blockedMessage: '0.3.0-dev.27 暂时不能在应用内更新（held-by-owner）。',
+  } }));
+  await panel(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，暂时不能在应用内更新');
+  await expect(panel(page).getByRole('note')).toHaveText('0.3.0-dev.27 暂时不能在应用内更新（held-by-owner）。');
+  await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+});

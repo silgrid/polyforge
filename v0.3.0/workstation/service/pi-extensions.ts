@@ -3,6 +3,9 @@ import { realpathSync, statSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { record } from './http.ts';
+import { polyforgeDataRoot } from './pi-extensions/common.ts';
+import { readSubagentSettings } from './pi-extensions/subagents/settings.ts';
 
 // The Bundle ships two Pi extensions, `station/pi-extensions/<id>/index.ts`, and only a native workstation Pi
 // session loads them, with `-e`; nothing is installed into an agent directory, so terminal Pi and pf's step agents
@@ -10,15 +13,15 @@ import { dirname, join } from 'node:path';
 // times) is self-checked once against this Bundle's copy before a native session uses them: a Pi started with only
 // these extensions must report every handshake before it answers its first RPC command (Pi runs session_start
 // before it reads stdin). A failed check, or a native start that dies on one of these files, makes the sessions of
-// that installation start without them; Settings shows the state, and why, as piExtensions (through Adapter.extensionStatus).
+// that installation start without them; the Harness snapshot shows the state, and why, as piExtensions (through Adapter.extensionStatus).
 // adapters/pi.ts owns the one instance and gives it the Bundle's directory.
 
-export type PiExtension = { id: string; tools: readonly string[] };
+type PiExtension = { id: string; tools: readonly string[] };
 export const bundledPiExtensions: readonly PiExtension[] = [
   { id: 'bg-tasks', tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop'] },
-  { id: 'subagents', tools: ['Agent'] },
+  { id: 'subagents', tools: ['Agent', 'steer_subagent', 'get_subagent_result'] },
 ];
-const protocol = 1;
+const protocol = 2;
 const checkId = 'polyforge-extension-check';
 const lineLimit = 1024 * 1024;
 
@@ -26,8 +29,6 @@ const lineLimit = 1024 * 1024;
 export type PiExtensionLaunch = { args: string[]; tools: string[] };
 type Check = { launch: PiExtensionLaunch } | { reason: string; again?: true };
 type Value = Record<string, unknown>;
-const record = (value: unknown): Value | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as Value : undefined;
 
 // An extension's status words, as the host's (PROTOCOL.md §4.3): an interrupted record is a failure.
 const backgroundStatus = new Map([['running', 'running'], ['succeeded', 'completed'], ['completed', 'completed'],
@@ -35,8 +36,8 @@ const backgroundStatus = new Map([['running', 'running'], ['succeeded', 'complet
 
 /**
  * The host's `background_task` event for the custom entry an extension appends on every status change of its
- * background work (PROTOCOL.md §4): a command (`polyforge.bg-task`, its log as detail) or a background sub-agent
- * (`polyforge.subagent`, its session as detail). `toolCallId` names the call that started it. The work lives only as
+ * background work (PROTOCOL.md §4): a command (`polyforge.bg-task`, its log as detail) or a sub-agent, foreground or
+ * background (`polyforge.subagent`, its session as detail, steerable while it runs). `toolCallId` names the call that started it. The work lives only as
  * long as its Pi process.
  */
 export function piBackgroundTask(value: unknown): Value | undefined {
@@ -50,7 +51,11 @@ export function piBackgroundTask(value: unknown): Value | undefined {
     return { ...common, taskId: data.id, kind: 'bash', label: data.command, detail: 'output' };
   }
   if (entry.customType === 'polyforge.subagent' && typeof data.agentId === 'string' && typeof data.description === 'string') {
-    return { ...common, taskId: data.agentId, kind: 'agent', label: data.description, detail: 'transcript' };
+    // A running sub-agent (foreground or background) takes steers from the page through its inbox (pi-steer.ts).
+    return { ...common, taskId: data.agentId, kind: 'agent', label: data.description, detail: 'transcript',
+      ...(status === 'running' ? { steerable: true } : {}),
+      // An isolated sub-agent names its git worktree (PROTOCOL.md §11); tool-projection.ts bounds it.
+      ...(record(data.worktree) ? { worktree: data.worktree } : {}) };
   }
 }
 
@@ -61,6 +66,17 @@ export function piBackgroundTask(value: unknown): Value | undefined {
 export function piForegroundAgent(toolName: unknown, result: unknown): Value | undefined {
   const details = record(record(result)?.details);
   return toolName === 'Agent' && details?.kind === 'polyforge-subagent' && details.background !== true ? details : undefined;
+}
+
+/**
+ * The worktree an isolated `Agent` call names in its result `details` (PROTOCOL.md §11), foreground or background, for
+ * the call's card: `{agentId, path, branch, state}`, bounded by tool-projection.ts.
+ */
+export function piAgentWorktree(toolName: unknown, result: unknown): Value | undefined {
+  const details = record(record(result)?.details);
+  const worktree = record(details?.worktree);
+  return toolName === 'Agent' && details?.kind === 'polyforge-subagent' && typeof details.agentId === 'string' && worktree
+    ? { agentId: details.agentId, path: worktree.path, branch: worktree.branch, state: worktree.state } : undefined;
 }
 
 /** The handshake an extension sends from session_start: a notify whose text is `{polyforgeExtension, protocol, version, tools}`. */
@@ -163,8 +179,29 @@ async function selfCheck(binary: string, rootDir: string, extensions: readonly P
 }
 
 /** `root` is the Bundle's pi-extensions directory, which holds `<id>/index.ts` for each extension. */
-export function createPiExtensions({ root, extensions = bundledPiExtensions, timeoutMs = 15_000 }:
-  { root: string; extensions?: readonly PiExtension[]; timeoutMs?: number }) {
+/**
+ * The extensions the owner turned off, read at each native start: subagents when 设置 → Harness → 子代理 → Pi →
+ * 「启用子代理」 is off (published to the data root by subagent-settings.ts). They stay in the self-check, so turning
+ * one on again needs no new check; a session started while it was off has neither its `-e` nor its tool names.
+ */
+function ownerDisabled(): readonly string[] {
+  return readSubagentSettings(polyforgeDataRoot()).enabled ? [] : ['subagents'];
+}
+
+/** `launch` without the extensions named in `ids`: their `-e` pairs and their tools. */
+function without(launch: PiExtensionLaunch, ids: readonly string[], extensions: readonly PiExtension[]): PiExtensionLaunch {
+  if (!ids.length) return launch;
+  const args: string[] = [];
+  for (let index = 0; index + 1 < launch.args.length; index += 2) {
+    const entry = launch.args[index + 1];
+    if (!ids.some(id => entry.endsWith(`/${id}/index.ts`))) args.push(launch.args[index], entry);
+  }
+  const dropped = new Set(extensions.filter(extension => ids.includes(extension.id)).flatMap(extension => extension.tools));
+  return { args, tools: launch.tools.filter(tool => !dropped.has(tool)) };
+}
+
+export function createPiExtensions({ root, extensions = bundledPiExtensions, timeoutMs = 15_000, disabled = ownerDisabled }:
+  { root: string; extensions?: readonly PiExtension[]; timeoutMs?: number; disabled?: () => readonly string[] }) {
   const checks = new Map<string, Promise<Check>>();
   const results = new Map<string, Check>();
 
@@ -191,7 +228,7 @@ export function createPiExtensions({ root, extensions = bundledPiExtensions, tim
       checks.set(key, pending);
     }
     const result = await pending;
-    return 'launch' in result ? result.launch : undefined;
+    return 'launch' in result ? without(result.launch, disabled(), extensions) : undefined;
   }
 
   /** Whether a native start with the extensions died loading one of them; if so this installation goes without them. */
@@ -220,7 +257,7 @@ export function createPiExtensions({ root, extensions = bundledPiExtensions, tim
   return { launch, startFailed, status };
 }
 
-/** The extensions' state for Settings (`GET /api/settings` → `piExtensions`). */
+/** The extensions' state for Settings (`GET /api/harnesses` → `piExtensions`). */
 export type PiExtensionStatus = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
 
 export type PiExtensions = ReturnType<typeof createPiExtensions>;

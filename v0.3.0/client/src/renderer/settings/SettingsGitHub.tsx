@@ -109,7 +109,8 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
     }
     timer = setTimeout(() => void poll(), 1000);
     const clockTimer = setInterval(() => tick(count => count + 1), 1000);
-    return () => { controller.abort(); clearTimeout(timer); clearInterval(clockTimer); };
+    // No poll retries once this ends: its failure stops showing.
+    return () => { controller.abort(); clearTimeout(timer); clearInterval(clockTimer); setPollError(false); };
   }, [enabled, runningId]);
 
   async function run(action: GitHubAction, after?: () => void) {

@@ -1,8 +1,7 @@
 // How a local workstation update reaches the page it updates. The main process sends the update's steps and its outcome
 // to the owned local workstation page; the preload exposes them on window.polyforgeLocalWorkstation. A Bundle update
-// keeps the window and reloads the page, an image switch opens a new window: either way the outcome reaches the page
-// that loads next, so it can show it. The sandboxed preload bundles this module: keep it free of Electron runtime
-// imports.
+// keeps the page and reloads it; the outcome reaches the page once it has loaded again, so it can show it. The
+// sandboxed preload bundles this module: keep it free of Electron runtime imports.
 import type { IpcRenderer } from 'electron';
 import type { LocalUpdateEvents, LocalUpdatePhase, LocalUpdateResult } from '../shared/local-workstation-bridge.ts';
 
@@ -10,22 +9,20 @@ import type { LocalUpdateEvents, LocalUpdatePhase, LocalUpdateResult } from '../
 export const LOCAL_UPDATE_PHASE = 'local-workstation:update-phase';
 /** Main → page: the update's outcome. It ends every update, a cancelled one included. */
 export const LOCAL_UPDATE_RESULT = 'local-workstation:update-result';
-/** Page → main, synchronous, once per page load: the outcome of the update that reloaded or reopened this page. */
+/** Page → main, synchronous, once per page load: the outcome of the update that reloaded this page. */
 export const LOCAL_UPDATE_PENDING = 'local-workstation:update-pending';
 
 export type UpdateResult =
-  | { status: 'switched' | 'rolled-back'; kind: 'bundle' | 'image'; message: string }
+  | { status: 'switched' | 'rolled-back'; message: string }
   | { status: 'unchanged' | 'failed' | 'recovery-required' | 'cancelled'; message: string };
 
 /** The page's view of how the main process finishes an update. */
 export type UpdateFinish =
-  /** Keep the window: show the outcome on the current page. */
+  /** Keep the page: show the outcome on it. */
   | { action: 'notify'; result: LocalUpdateResult }
   /** A Bundle switched or rolled back inside the same container (same origin, port and password): sign in again once
    * the service answers, reload the page in place and hand it the outcome. */
   | { action: 'reload'; result: LocalUpdateResult }
-  /** An image switch may change the container, its volumes and the session: open a new window, hand it the outcome. */
-  | { action: 'reopen'; result: LocalUpdateResult }
   /** The outcome is unconfirmed: the launcher shows the recovery message. */
   | { action: 'recover'; message: string };
 
@@ -33,7 +30,7 @@ export function finishUpdate(result: UpdateResult): UpdateFinish {
   if (result.status === 'recovery-required') return { action: 'recover', message: result.message };
   const shown: LocalUpdateResult = { status: result.status, message: result.message };
   if (result.status !== 'switched' && result.status !== 'rolled-back') return { action: 'notify', result: shown };
-  return { action: result.kind === 'bundle' ? 'reload' : 'reopen', result: shown };
+  return { action: 'reload', result: shown };
 }
 
 /**

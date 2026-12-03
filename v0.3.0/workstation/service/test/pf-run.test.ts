@@ -1,11 +1,14 @@
 // carries: v0.3.0/workstation/service/pf-run.ts
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { pfConcurrency, runPf } from '../pf-run.ts';
+import { pfConcurrency, requestAborted, runPf } from '../pf-run.ts';
 
 // A stand-in pf: argv[0] picks the behaviour; every run records argv, the env keys and stdin beside itself.
 const script = `#!/usr/bin/env node
@@ -29,6 +32,7 @@ switch (mode) {
   case 'garbage': process.stdout.write('not json'); break;
   case 'silent': process.exit(2);
   case 'hang': setTimeout(() => {}, 60_000); break;
+  case 'killed': process.kill(process.pid, 'SIGKILL'); break;
   case 'slow':
     // Marks its start and end in one shared log (O_APPEND writes of one short line do not interleave).
     appendFileSync(join(dirname(process.argv[1]), 'overlap.log'), '+\\n');
@@ -80,7 +84,9 @@ test('a secret travels on stdin only, the child sees only the pf environment, an
 
 test('timeouts have no exit status, a missing executable is missing and a missing cwd is not mistaken for it', async t => {
   const { dir, bin } = await fixture(t);
-  assert.deepEqual(await runPf(bin, ['hang'], { cwd: dir, timeoutMs: 300 }), { kind: 'refused', detail: 'pf 未在时限内返回。', exit: null });
+  assert.deepEqual(await runPf(bin, ['hang'], { cwd: dir, timeoutMs: 300 }), { kind: 'refused', detail: 'pf 未在时限内返回。', exit: null, timedOut: true });
+  // Killed from outside (the OOM killer): no exit status either, and the signal is the cause, not unreadable output.
+  assert.deepEqual(await runPf(bin, ['killed'], { cwd: dir }), { kind: 'refused', detail: 'pf 被信号 SIGKILL 结束。', exit: null });
   assert.deepEqual(await runPf(join(dir, 'absent'), ['ok'], { cwd: dir }), { kind: 'missing' });
   assert.deepEqual(await runPf(bin, ['ok'], { cwd: join(dir, 'gone') }), { kind: 'refused', detail: 'pf 的工作目录不存在。', exit: null });
   await mkdir(join(dir, 'gone'));
@@ -109,4 +115,55 @@ test('at most pfConcurrency pf processes run at once service-wide; the calls bey
   }
   assert.equal(current, 0);
   assert.equal(peak, pfConcurrency);
+});
+
+test('a queued call leaves the queue when its signal aborts: it never runs, and the calls behind it keep their order', async t => {
+  const { dir, bin, runs } = await fixture(t);
+  // Every slot busy for about a second (the hanging calls are killed at their time limit).
+  const busy = Array.from({ length: pfConcurrency }, () => runPf(bin, ['hang'], { cwd: dir, timeoutMs: 1000 }));
+  const gone = new AbortController();
+  const started = performance.now();
+  const dropped = runPf(bin, ['ok', 'dropped'], { cwd: dir, signal: gone.signal });
+  const kept = runPf(bin, ['ok', 'kept'], { cwd: dir, signal: new AbortController().signal });
+  setTimeout(() => gone.abort(), 100);
+  await assert.rejects(dropped, { name: 'AbortError' });
+  assert.ok(performance.now() - started < 800, 'the aborted call left the queue at once, not when a slot freed');
+  // Aborted before it asked: it is not queued at all.
+  await assert.rejects(runPf(bin, ['ok', 'late'], { cwd: dir, signal: AbortSignal.abort() }), { name: 'AbortError' });
+  assert.deepEqual(await kept, { kind: 'json', value: { status: 'applied' } });
+  await Promise.all(busy);
+  assert.deepEqual((await runs()).filter(run => run.argv[0] === 'ok').map(run => run.argv[1]), ['kept']);
+});
+
+test('an abort after pf started does not stop it: its outcome is reported as usual', async t => {
+  const { dir, bin } = await fixture(t);
+  const abort = new AbortController();
+  const pending = runPf(bin, ['slow'], { cwd: dir, timeoutMs: 5000, signal: abort.signal });
+  setTimeout(() => abort.abort(), 100);
+  assert.deepEqual(await pending, { kind: 'json', value: { ok: true } });
+});
+
+test('requestAborted: aborted when the client goes before the answer, never after a finished one', async t => {
+  const signals: AbortSignal[] = [];
+  const server = createServer((req, res) => {
+    signals.push(requestAborted(res));
+    if (req.url === '/answer') res.end('ok');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve, reject) => request({ host: '127.0.0.1', port, path: '/answer' }, res => {
+    res.resume();
+    res.on('end', resolve);
+  }).on('error', reject).end());
+  const left = request({ host: '127.0.0.1', port, path: '/hang' });
+  left.on('error', () => {});
+  left.end();
+  while (signals.length < 2) await new Promise(resolve => setTimeout(resolve, 10));
+  left.destroy();
+  await once(signals[1], 'abort');
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(signals[0].aborted, false);
+  assert.equal(signals[1].aborted, true);
 });

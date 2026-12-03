@@ -1,29 +1,28 @@
-import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync,
-  realpathSync, renameSync, rmSync, writeFileSync, constants } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { BlockList, isIP } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { piEfforts } from './harness-options.ts';
+import { minimumHarnessVersions } from './harnesses.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { savedDefaultModel } from './session-defaults.ts';
-
-import type { HarnessExecutable } from './harnesses.ts';
+import { readSmallFile, writeFileAtomic } from './state-file.ts';
+import { readCapped } from './tool-install.ts';
 
 // A connection write may carry a batch of models picked from a gateway's list; a probe carries one key.
 export const maxModelConnectionsRequestBytes = 64 * 1024;
 export const maxModelProbeRequestBytes = 8 * 1024;
-export type ModelConnectionHarness = 'pi' | 'claude';
+type ModelConnectionHarness = 'pi' | 'claude';
 /** Pi models.json `api` of a managed provider; Claude Code's gateway only speaks anthropic-messages. */
-export type ModelConnectionProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
-export type ModelConnectionRef = { id: string; version: string };
+type ModelConnectionProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
+type ModelConnectionRef = { id: string; version: string };
 /** One entry of a gateway's model list; absent fields were not reported. */
 export type GatewayModel = { id: string; name?: string; contextTokens?: number; imageInput?: boolean };
 /** Values configured in Pi's models.json entry (absent = Pi's default). */
-export type ConnectionModel = {
+type ConnectionModel = {
   id: string; name: string; enabled: boolean; reasoning?: boolean; efforts?: string[];
   contextTokens?: number; imageInput?: boolean; inputPrice?: number; outputPrice?: number;
 };
@@ -45,9 +44,13 @@ type NativeFile = { path: string; target: string; version: string; value: Data }
 type SavedConnection = { harness: ModelConnectionHarness; protocol: ModelConnectionProtocol; id: string; marker: Marker; ready: boolean;
   hasApiKey: boolean; key?: string; models: ModelConnection['models']; disabled: Data[]; file: NativeFile };
 type Config = {
-  state: string; cwd: string; localFixtureOrigin?: string; executable?: HarnessExecutable;
-  /** Capability tiers and lane steps naming a Pi model (settings-service modelReferences); undefined when unreadable. */
-  modelReferences: (provider: string, modelId: string) => Promise<readonly string[] | undefined>;
+  /** `ready`: whether the Pi or Claude Code a write is for answers a supported release (harnesses.ts). */
+  state: string; cwd: string; localFixtureOrigin?: string; ready: (harness: ModelConnectionHarness) => Promise<boolean>;
+  /**
+   * The capability tiers and lane steps naming each of one provider's Pi models, by model ID, from one pf read
+   * (settings-service modelReferences); undefined when unreadable.
+   */
+  modelReferences: (provider: string, modelIds: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]> | undefined>;
 };
 
 const completions = 'openai-completions';
@@ -69,6 +72,7 @@ const actionFields = new Map<string, readonly string[]>([
   ['add', ['harness', 'name', 'protocol', 'address', 'apiKey', 'keyRef', 'models']],
   ['edit', ['id', 'version', 'name', 'protocol', 'address', 'apiKey']],
   ['test', ['id', 'version']],
+  ['remove', ['id', 'version']],
   ['set-models', ['id', 'version', 'add', 'remove']],
   ['set-model-metadata', ['id', 'version', 'modelId', ...metadataFields]],
   ['set-model-enabled', ['id', 'version', 'modelId', 'enabled']],
@@ -125,8 +129,8 @@ function parseNative(text: string, jsonc: boolean): Data {
 }
 
 function readNative(path: string, jsonc = false): NativeFile {
+  const unreadable = () => conflict('无法读取原生配置，请检查文件格式和权限。');
   let target = path;
-  let fd: number | undefined;
   try {
     try { lstatSync(path); }
     catch (error) {
@@ -135,34 +139,24 @@ function readNative(path: string, jsonc = false): NativeFile {
     }
     // Match pi-web's write-through behavior for operator-managed dotfile symlinks.
     target = realpathSync(path);
-    fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const info = fstatSync(fd, { bigint: true });
-    if (!info.isFile() || info.size > maxNativeBytes) throw conflict('原生配置文件类型或大小不受支持。');
-    const value = parseNative(readFileSync(fd, 'utf8'), jsonc);
-    const after = fstatSync(fd, { bigint: true });
-    if (after.ctimeNs !== info.ctimeNs || after.mtimeNs !== info.mtimeNs || after.size !== info.size) throw conflict();
+    const file = readSmallFile(target, maxNativeBytes);
+    if (file.kind === 'not-file' || file.kind === 'too-large') throw conflict('原生配置文件类型或大小不受支持。');
+    if (file.kind !== 'file') throw unreadable();
+    const value = parseNative(file.bytes.toString('utf8'), jsonc);
+    if (file.changed) throw conflict();
     // An opaque file revision contains no digest of credential material.
-    const version = createHash('sha256').update(`${info.dev}:${info.ino}:${info.ctimeNs}:${info.mtimeNs}:${info.size}`).digest('hex');
+    const { dev, ino, ctimeNs, mtimeNs, size } = file.stat;
+    const version = createHash('sha256').update(`${dev}:${ino}:${ctimeNs}:${mtimeNs}:${size}`).digest('hex');
     return { path, target, version, value };
   } catch (error) {
     if (error instanceof HttpError) throw error;
-    throw conflict('无法读取原生配置，请检查文件格式和权限。');
-  } finally {
-    if (fd !== undefined) closeSync(fd);
+    throw unreadable();
   }
 }
 
+/** Replaces `path` with `value` as JSON (0600, renamed into place); `verify` runs just before the rename. */
 function writePrivate(path: string, value: Data, verify: () => void): void {
-  const tmp = join(dirname(path), `.polyforge-${randomUUID()}.tmp`);
-  const fd = openSync(tmp, 'wx', 0o600);
-  try {
-    try {
-      writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
-      fsyncSync(fd);
-    } finally { closeSync(fd); }
-    verify();
-    renameSync(tmp, path);
-  } finally { rmSync(tmp, { force: true }); }
+  writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`, { beforeRename: verify });
 }
 
 function configObject(value: Data, key: string): Data {
@@ -390,20 +384,9 @@ function unreachable(error: unknown, key: string): HttpError {
 }
 
 async function readBounded(response: Response): Promise<string> {
-  const reader = response.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const chunk = await reader?.read();
-    if (!chunk || chunk.done) break;
-    size += chunk.value.byteLength;
-    if (size > maxListBytes) {
-      await reader!.cancel();
-      throw gatewayError('网关返回的模型列表超过 8 MB。');
-    }
-    chunks.push(chunk.value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
+  const body = await readCapped(response.body, maxListBytes);
+  if (!body) throw gatewayError('网关返回的模型列表超过 8 MB。');
+  return body.toString('utf8');
 }
 
 function firstPositive(...values: unknown[]): number | undefined {
@@ -481,27 +464,7 @@ async function listGatewayModels(harness: ModelConnectionHarness, protocol: Mode
   return [...found.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
-function probeVersion(harness: ModelConnectionHarness, cwd: string, executable?: HarnessExecutable): Promise<void> {
-  const pi = harness === 'pi';
-  const failure = () => conflict(pi ? '保存连接需要可识别的 Pi 1.x。' : '保存网关需要可识别的 Claude Code 2.x。');
-  const bin = executable ? executable(pi ? 'pi' : 'claude')
-    : (pi ? process.env.PF_STATION_PI : process.env.PF_STATION_CLAUDE)?.trim() || (pi ? 'pi' : 'claude');
-  if (!bin) return Promise.reject(failure());
-  const env = { ...process.env };
-  for (const key of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'CLAUDECODE']) delete env[key];
-  return new Promise((yes, no) => {
-    execFile(/[/\\]/.test(bin) ? resolve(bin) : bin, ['--version'], {
-      cwd, env, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 4096, windowsHide: true,
-    }, (err, stdout) => {
-      // Same recognized majors as pi-web's harness write gate.
-      const version = /^\s*(\d+)\.\d+\.\d+\b/.exec(stdout);
-      if (!err && version?.[1] === (pi ? '1' : '2')) yes();
-      else no(failure());
-    });
-  });
-}
-
-export function createModelConnections({ state, cwd, localFixtureOrigin, executable, modelReferences }: Config) {
+export function createModelConnections({ state, cwd, localFixtureOrigin, ready, modelReferences }: Config) {
   if (localFixtureOrigin && !/^http:\/\/127\.0\.0\.1:\d+$/.test(localFixtureOrigin)) throw new Error('Invalid model fixture origin');
   const checkDir = join(state, 'model-connections');
   const checkPath = join(checkDir, 'checks.json');
@@ -510,6 +473,12 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
   const safeAddress = (raw: string) => {
     try { return normalizeAddress(raw, localFixtureOrigin) === raw; } catch { return false; }
   };
+  // Every write but a removal needs the harness to answer a supported release (harnesses.ts minimumHarnessVersions).
+  async function requireSupported(harness: ModelConnectionHarness) {
+    if (await ready(harness)) return;
+    throw conflict(harness === 'pi' ? `保存连接需要 Pi 1.x（不低于 ${minimumHarnessVersions.pi}）。`
+      : `保存网关需要 Claude Code 2.x（不低于 ${minimumHarnessVersions.claude}）。`);
+  }
   // Probed keys by handle; Map order is age order.
   const keyRefs = new Map<string, { key: string; address: string; expires: number }>();
 
@@ -628,9 +597,17 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
   }
 
   // pf dispatches the tiers' and lanes' pi candidates, and the daemon refuses a pi model Pi no longer lists.
-  async function refuseReferencedModel(provider: string, modelId: string, subject = '此模型') {
-    const references = await modelReferences(provider, modelId);
-    if (!references) throw conflict('无法读取能力档与工作流的模型引用，请稍后重试。');
+  // One pf read answers for every model a write takes out.
+  const unreadableReferences = () => conflict('无法读取能力档与工作流的模型引用，请稍后重试。');
+  async function referencesOf(provider: string, modelIds: readonly string[]) {
+    const references = await modelReferences(provider, modelIds);
+    if (!references) throw unreadableReferences();
+    return references;
+  }
+
+  function refuseReferencedModel(found: ReadonlyMap<string, readonly string[]>, modelId: string, subject = '此模型') {
+    const references = found.get(modelId);
+    if (!references) throw unreadableReferences();
     if (references.length) {
       const shown = references.slice(0, 5).join('、') + (references.length > 5 ? ` 等 ${references.length} 处` : '');
       throw conflict(`${subject}仍被引用：${shown}。请先改用其他模型。`);
@@ -648,7 +625,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
     const changed = () => conflict('Pi 授权文件已变更或正在更新，请稍后重试。');
     read(verify);
     const before = readNative(path);
-    await probeVersion('pi', cwd, executable);
+    await requireSupported('pi');
     verify();
     const file = readNative(path);
     // Pi holds a proper-lockfile directory beside auth.json while it writes credentials.
@@ -662,6 +639,40 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
       verify();
       const latest = readNative(path);
       if (latest.target !== file.target || latest.version !== file.version || locked()) throw changed();
+    });
+    return read(verify);
+  }
+
+  /**
+   * Takes a saved connection out of its native file: a Pi provider entry with its marker, or the Claude gateway's env
+   * pair and marker (an env left empty goes too). A Pi connection stays while one of the models Pi lists under it is the
+   * new-session default or named by a capability tier or lane step, as a removed model does; the Claude gateway's
+   * models are Claude's own catalog and stay usable through its login.
+   */
+  async function removeConnection(selected: SavedConnection, file: NativeFile, verify: () => void): Promise<ReturnType<typeof read>> {
+    if (selected.harness === 'pi') {
+      const providers = configObject(file.value, 'providers');
+      const native = record(providers[selected.id])?.models;
+      // Pi lists the entry's own models, which an amber row's marker may not name.
+      const listed = Array.isArray(native) ? native.flatMap(model => validModelId(record(model)?.id) ? [record(model)!.id as string] : []) : [];
+      const modelIds = [...new Set([...selected.models.filter(model => model.enabled).map(model => model.id), ...listed])];
+      for (const modelId of modelIds) refuseDefaultModel(selected.id, modelId, `模型「${modelId}」`);
+      if (modelIds.length) {
+        const references = await referencesOf(selected.id, modelIds);
+        for (const modelId of modelIds) refuseReferencedModel(references, modelId, `模型「${modelId}」`);
+      }
+      delete providers[selected.id];
+      file.value.providers = providers;
+    } else {
+      const { [tokenName]: _token, [baseUrlName]: _address, ...env } = configObject(file.value, 'env');
+      if (Object.keys(env).length) file.value.env = env;
+      else delete file.value.env;
+      delete file.value[markerKey];
+    }
+    writePrivate(file.target, file.value, () => {
+      verify();
+      const latest = snapshot(selected.harness);
+      if (latest.target !== file.target || latest.version !== file.version) throw conflict();
     });
     return read(verify);
   }
@@ -704,13 +715,15 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
     // Read both projections before changing either native file so a pre-existing bad file cannot mask a successful save.
     read(verify);
     const before = snapshot(harness);
-    await probeVersion(harness, cwd, executable);
+    // Removing writes no field of a harness's own; it needs no recognized version, nor a harness at all.
+    if (action !== 'remove') await requireSupported(harness);
     verify();
     const file = snapshot(harness);
     if (before.target !== file.target || before.version !== file.version) throw conflict();
     const rows = pi ? piRows(file) : claudeRows(file);
     const selected = rows.find(row => row.id === id);
     if (!adding && (!selected || selected.file.version !== version)) throw conflict();
+    if (action === 'remove') return removeConnection(selected!, file, verify);
     if (!pi) {
       if (adding && rows.length) throw conflict('主机只支持一个 Claude 网关，请编辑现有连接。');
       claudeWriteGate(file, !!selected);
@@ -725,6 +738,8 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
       writePrivate(checkPath, { ...previous, [selected.id]: { version, time: new Date().toISOString() } }, verify);
       return read(verify);
     }
+    // A Pi connection changed in Pi's own config is repaired there: a key typed here cannot undo that.
+    if (pi && selected && !selected.ready) throw conflict('此连接已在 Pi 配置中被改动，请先修复。');
     if (action === 'edit' && selected && !apiKey && (address !== selected.marker.address || !selected.ready)) {
       throw invalid('更换接口地址或修复原生配置时，请重新输入 API Key。');
     }
@@ -735,7 +750,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
         do { key = `polyforge-${randomUUID()}`; } while (Object.hasOwn(providers, key));
       }
       const current = record(providers[key]);
-      if (selected && !selected.ready) throw conflict('此连接已在 Pi 配置中被改动，请先修复。');
       const priorModels = Array.isArray(current?.models) ? current.models as Data[] : [];
       const priorDisabled = selected?.disabled ?? [];
       let models = adding ? picks : priorModels;
@@ -752,7 +766,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
         if (Boolean(active) === input.enabled) return read(verify);
         if (active) {
           refuseDefaultModel(key, modelId!);
-          await refuseReferencedModel(key, modelId!);
+          refuseReferencedModel(await referencesOf(key, [modelId!]), modelId!);
           models = priorModels.filter(row => row !== active);
           disabled = [...disabled, active];
         } else {
@@ -760,6 +774,10 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
           disabled = disabled.filter(row => row !== parked);
         }
       } else if (action === 'set-models') {
+        // Removals are checked in order and the first refusal stops the write. The enabled ones share one pf read,
+        // taken where the first of them reaches the reference check.
+        const enabledRemovals = removals.filter(removed => models.some(model => model.id === removed));
+        let references: ReadonlyMap<string, readonly string[]> | undefined;
         for (const removed of removals) {
           const enabled = models.find(model => model.id === removed);
           if (!enabled) {
@@ -767,7 +785,8 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, executa
             continue;
           }
           refuseDefaultModel(key, removed, `模型「${removed}」`);
-          await refuseReferencedModel(key, removed, `模型「${removed}」`);
+          references ??= await referencesOf(key, enabledRemovals);
+          refuseReferencedModel(references, removed, `模型「${removed}」`);
           models = models.filter(model => model !== enabled);
         }
         for (const pick of picks) {

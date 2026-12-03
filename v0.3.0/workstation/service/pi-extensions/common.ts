@@ -10,17 +10,20 @@
  * PROTOCOL.md): `registerTool`, `on('session_start' | 'session_shutdown')`,
  * `sendMessage(…, { deliverAs: 'followUp', triggerTurn })`, `appendEntry`,
  * `getThinkingLevel`, and on the context `cwd`, `mode`, `model`, `isIdle()`,
- * `ui.notify`, `sessionManager.getSessionId()` / `getSessionFile()`.
+ * `ui.notify`, `sessionManager.getSessionId()`.
  */
 
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { Readable } from 'node:stream';
 
 /** The host protocol version both extensions speak (PROTOCOL.md). */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 /** The extensions' own version, reported in the handshake. */
-export const EXTENSION_VERSION = '1.0.0';
+export const EXTENSION_VERSION = '2.0.0';
 
 // ---- The slice of Pi's extension API the extensions use ----------------------------------------------------------
 
@@ -30,7 +33,7 @@ export interface PiContext {
   cwd: string;
   mode?: string;
   model?: { provider?: string; id?: string } | undefined;
-  sessionManager: { getSessionId(): string; getSessionFile(): string | undefined };
+  sessionManager: { getSessionId(): string };
   isIdle(): boolean;
   ui: { notify(message: string, type?: NotifyLevel): void };
 }
@@ -153,6 +156,34 @@ export function nodeExecutable(execPath: string = process.execPath): string {
   return /^node(?:\.exe)?$/.test(name) ? execPath : 'node';
 }
 
+const READY_TIMEOUT_MS = 10_000;
+
+/**
+ * Starts `node -e <source> -- …args` (the bg-tasks wrapper, the subagent guard) detached, so it leads its own process
+ * group, with stdout and stderr piped (stdin too with `stdin: 'pipe'`, else ignored). Its start time is read at once: it is fixed at fork, so it names the process
+ * even after it execs. `ready` resolves on `markReady` or after 10 s, so a process that never reports in (crashed,
+ * host gone) cannot block a stop. Throws `failure` when the spawn itself fails.
+ */
+export function spawnGroupLeader(source: string, args: readonly string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; stdin?: 'ignore' | 'pipe' }, failure: string) {
+  // stdout and stderr are always pipes; stdin only with `stdin: 'pipe'`.
+  const child = spawn(nodeExecutable(), ['-e', source, '--', ...args],
+    { detached: true, cwd: options.cwd, env: options.env, stdio: [options.stdin ?? 'ignore', 'pipe', 'pipe'] }) as
+    ChildProcess & { stdout: Readable; stderr: Readable };
+  const pid = child.pid;
+  if (!pid) {
+    child.on('error', () => {}); // the spawn error is reported by the throw below
+    throw new Error(failure);
+  }
+  const start = procStartTime(pid);
+  let markReady: () => void = () => {};
+  const ready = new Promise<void>(resolve => {
+    markReady = resolve;
+    setTimeout(resolve, READY_TIMEOUT_MS).unref();
+  });
+  return { child, pid, start, ready, markReady };
+}
+
 // ---- Session ---------------------------------------------------------------------------------------------------------
 
 /** The Pi session id of a context, checked to be one plain path segment. */
@@ -245,4 +276,45 @@ export function utf8Truncate(text: string, maxBytes: number): string {
   let cut = bytes.subarray(0, maxBytes).toString('utf8');
   if (cut.endsWith('\uFFFD')) cut = cut.slice(0, -1);
   return cut;
+}
+
+/**
+ * Splits a child's stdout into lines. Each chunk is searched for newlines on its own and an unfinished line is
+ * kept as a list of pieces, joined once its end arrives, so a long line costs O(length) instead of re-copying the
+ * whole buffer for every chunk. A line, finished or not, longer than `limit` characters sets `tooLong`: `next`
+ * returns the lines before it and the caller stops reading. Used by the host's Claude and Pi readers too.
+ */
+export class LineSplitter {
+  private pieces: string[] = [];
+  private size = 0;
+  private readonly limit: number;
+  tooLong = false;
+  constructor(limit: number) { this.limit = limit; }
+  /** The lines `chunk` completes, in order. */
+  next(chunk: string): string[] {
+    const lines: string[] = [];
+    if (this.tooLong) return lines;
+    let start = 0;
+    for (let end = chunk.indexOf('\n'); end >= 0; end = chunk.indexOf('\n', start)) {
+      if (this.size + end - start > this.limit) { this.tooLong = true; return lines; }
+      this.pieces.push(chunk.slice(start, end));
+      lines.push(this.pieces.join(''));
+      this.pieces = [];
+      this.size = 0;
+      start = end + 1;
+    }
+    if (start < chunk.length) {
+      this.pieces.push(chunk.slice(start));
+      this.size += chunk.length - start;
+      if (this.size > this.limit) this.tooLong = true;
+    }
+    return lines;
+  }
+  /** Takes the unfinished line, if any. */
+  rest(): string {
+    const rest = this.pieces.join('');
+    this.pieces = [];
+    this.size = 0;
+    return rest;
+  }
 }

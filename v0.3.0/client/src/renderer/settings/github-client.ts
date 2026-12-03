@@ -2,6 +2,7 @@
 // one install or login in progress. The Bundle ships only the service directory, so these shapes are kept in step with
 // github.ts by hand and by client/test/github-auth.spec.ts, which runs the page against the real route.
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
+import { fetchWithLogin } from '../host-login.ts';
 
 export type GitHubGh =
   | { state: 'missing' }
@@ -10,11 +11,11 @@ export type GitHubGh =
   | { state: 'broken'; error: string };
 /** `git`: git's HTTPS credentials for github.com come from gh. */
 export type GitHubAccount =
-  | { state: 'signed-in'; login: string; scopes: string[]; gitProtocol?: string; git: boolean }
+  | { state: 'signed-in'; login: string; scopes: string[]; git: boolean }
   | { state: 'signed-out' }
   | { state: 'error'; login?: string; error: string; git?: boolean };
 export type GitHubStep = 'resolve' | 'download' | 'verify' | 'extract' | 'check' | 'start' | 'authorize' | 'configure';
-/** An install or login: `elapsedMs` since it started (until it ended); `code`/`url` while GitHub waits for the owner. */
+/** An install or login: `elapsedMs` since it started (until it ended); `code` while GitHub waits for the owner (on githubDeviceUrl). */
 export type GitHubJob = {
   id: string;
   kind: 'install' | 'login';
@@ -24,7 +25,6 @@ export type GitHubJob = {
   version?: string;
   download?: { received: number; total?: number };
   code?: string;
-  url?: string;
   expiresInMs?: number;
   error?: string;
   detail?: string;
@@ -67,8 +67,7 @@ function readAccount(value: unknown): GitHubAccount | undefined {
   if (account?.state === 'signed-out') return { state: 'signed-out' };
   if (account?.state === 'signed-in' && text(account.login) && Array.isArray(account.scopes) && account.scopes.every(text) &&
       typeof account.git === 'boolean') {
-    return { state: 'signed-in', login: account.login, scopes: account.scopes, git: account.git,
-      ...(text(account.gitProtocol) && { gitProtocol: account.gitProtocol }) };
+    return { state: 'signed-in', login: account.login, scopes: account.scopes, git: account.git };
   }
   if (account?.state === 'error' && text(account.error)) {
     return { state: 'error', error: account.error, ...(text(account.login) && { login: account.login }),
@@ -90,7 +89,7 @@ function readJob(value: unknown): GitHubJob | undefined {
     id: job.id, kind: job.kind as GitHubJob['kind'], state: job.state as GitHubJob['state'], step: job.step as GitHubStep, elapsedMs: job.elapsedMs,
     ...(text(job.version) && { version: job.version }),
     ...(download && { download: { received: download.received as number, ...(count(download.total) && { total: download.total }) } }),
-    ...(code && { code, url: githubDeviceUrl, ...(count(job.expiresInMs) && { expiresInMs: job.expiresInMs }) }),
+    ...(code && { code, ...(count(job.expiresInMs) && { expiresInMs: job.expiresInMs }) }),
     ...(text(job.error) && { error: job.error }),
     ...(text(job.detail) && { detail: job.detail }),
   };
@@ -106,10 +105,16 @@ export function readGitHubStatus(value: unknown): GitHubStatus {
 }
 
 async function request(path: string, body?: GitHubAction, signal?: AbortSignal): Promise<GitHubStatus> {
-  const response = await fetch(path, {
-    method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-    ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-  });
+  let response: Response;
+  try {
+    response = await fetchWithLogin(path, {
+      method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
+      ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    });
+  } catch (failure) {
+    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
+    throw new GitHubActionError('无法连接主机，请重试。');
+  }
   const data = object(await response.json().catch(() => undefined));
   if (!response.ok) {
     throw new GitHubActionError(text(data?.error) ? data.error : `主机请求失败（HTTP ${response.status}）。`,

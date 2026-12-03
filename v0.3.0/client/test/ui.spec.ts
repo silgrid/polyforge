@@ -199,22 +199,6 @@ test('surfaces measure as the design: dialog, fields, footer buttons, toast and 
   expect(await style(page, '.desktop-toast', 'box-shadow')).toBe('rgba(0, 0, 0, 0.1) 0px 2px 5px 0px, rgba(0, 0, 0, 0.14) 0px 6px 18px 0px');
 });
 
-test('a desktop menu has 28px items and marks the checked one', async ({ page }) => {
-  await load(page);
-  const menu = page.getByRole('menu', { name: 'Effort' });
-  expect(await menu.evaluate(element => [getComputedStyle(element).padding, getComputedStyle(element).borderRadius])).toEqual(['4px', '7px']);
-  const checked = menu.getByRole('menuitemradio', { name: '中' });
-  expect((await checked.boundingBox())!.height).toBe(28);
-  expect(await checked.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]))
-    .toEqual(['rgb(237, 242, 252)', 'rgb(36, 91, 206)']);
-  const plain = menu.getByRole('menuitemradio', { name: '高' });
-  expect(await plain.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-  await plain.hover();
-  expect(await plain.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(236, 236, 239)');
-  await plain.focus();
-  expect(await plain.evaluate(element => getComputedStyle(element).outlineOffset)).toBe('-2px');
-});
-
 test('a focused button inside a dialog draws its ring inside', async ({ page }) => {
   await load(page, '?open=confirm');
   await page.keyboard.press('Shift+Tab');

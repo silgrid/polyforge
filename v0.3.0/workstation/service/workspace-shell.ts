@@ -3,11 +3,12 @@ import type { ChildProcessByStdio } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, existsSync, openSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { authorizedCwd } from './config.ts';
 import { HttpError } from './http.ts';
 import type { Data } from './http.ts';
+import { miseEnv, shimmedPath } from './mise-shims.ts';
 import { pfConfigEnvironment } from './pf-run.ts';
 
 /** Terminals the whole workstation runs at once, for every login and page (two windows of four). */
@@ -15,9 +16,21 @@ export const maxWorkspaceShells = 8;
 const maxInputBytes = 16 * 1024;
 /** A terminal request body: one input chunk, JSON-escaped, and its channel. */
 export const maxShellRequestBytes = 6 * maxInputBytes + 512;
-const maxOutputBytes = 8 * 1024 * 1024;
 const maxQueuedBytes = 256 * 1024;
-const lifetimeMs = 60 * 60 * 1000;
+/**
+ * How long a terminal runs at most (owner ruling 12-02: 12 hours, for long builds). Its output has no total cap: the
+ * page gets it throttled and the replay buffer keeps only the newest replayBytes.
+ */
+export const terminalLifetimeMs = 12 * 60 * 60 * 1000;
+/** How long a terminal no page holds keeps running for a page to attach it again (its stream dropped, the page reloaded). */
+export const detachedGraceMs = 5 * 60 * 1000;
+/**
+ * The newest output each terminal keeps for a page that attaches it: 1 MiB, the client's default scrollback (10 000
+ * rows) at about 100 bytes a row. Kept for every terminal, held or not, so the workstation holds at most
+ * maxWorkspaceShells × 1 MiB (8 MiB) of it; a page attaching from byte 0 gets at most 1 MiB (1.4 MiB as base64).
+ */
+export const replayBytes = 1024 * 1024;
+const frameBytes = 8192;
 const python = '/usr/bin/python3';
 const bash = '/bin/bash';
 
@@ -71,7 +84,7 @@ def shell_exit(pid):
             return 0
         time.sleep(0.01)
 
-def run(home):
+def run(home, path):
     cols, rows = map(int, sys.argv[1:3])
     pid, master = pty.fork()
     if pid == 0:
@@ -79,14 +92,17 @@ def run(home):
             os.fchdir(3)
             os.close(3)
             resize(0, cols, rows)
-            # The harness commands (pi, claude) are user installs in $HOME/.local/bin, as on the image's PATH;
-            # pf's configuration variables pass through from this helper's environment.
+            # PATH (built by the service): mise's shims, then the harness commands (pi, claude), user installs in
+            # $HOME/.local/bin as on the image's PATH, then the system's. pf's configuration variables, mise's
+            # directories and trusted workspace root, and IS_SANDBOX (set on a host that runs as root, for Claude Code's bypass-permissions root
+            # check) pass through from this helper's environment.
             env = {
-                'PATH': home + '/.local/bin:/usr/local/bin:/usr/bin:/bin', 'LANG': 'C.UTF-8',
+                'PATH': path, 'LANG': 'C.UTF-8',
                 'TERM': 'xterm-256color', 'HOME': home, 'SHELL': '/bin/bash',
                 'HISTFILE': '/dev/null', 'PS1': r'\w \$ ',
             }
-            for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET'):
+            for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET', 'IS_SANDBOX', 'MISE_CONFIG_DIR',
+                        'MISE_DATA_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'):
                 if key in os.environ:
                     env[key] = os.environ[key]
             os.execve('/bin/bash', ['bash', '--noprofile', '--norc', '-i'], env)
@@ -151,7 +167,7 @@ def run(home):
         os.close(master)
         reap_children()
 
-sys.exit(run(sys.argv[3]))
+sys.exit(run(sys.argv[3], sys.argv[4]))
 `;
 
 export function shellSize(body: Data) {
@@ -181,11 +197,58 @@ function pinCwd(workspace: string, path: string): number {
   return pin(cwd, new HttpError(409, 'Session directory changed while opening the terminal.'));
 }
 
+/**
+ * A terminal's newest output, at most `limit` bytes, and `total`, every byte it ever wrote: byte offsets count from the
+ * terminal's start, so a page that knows how many bytes it has gets exactly what follows them.
+ */
+class OutputBuffer {
+  private chunks: Buffer[] = [];
+  private size = 0;
+  total = 0;
+  private readonly limit: number;
+  constructor(limit: number) { this.limit = limit; }
+
+  /** The offset of the oldest byte kept. */
+  get start(): number { return this.total - this.size; }
+
+  push(chunk: Buffer): void {
+    this.chunks.push(chunk);
+    this.size += chunk.length;
+    this.total += chunk.length;
+    while (this.size > this.limit) {
+      const head = this.chunks[0];
+      const excess = this.size - this.limit;
+      if (head.length <= excess) {
+        this.chunks.shift();
+        this.size -= head.length;
+        continue;
+      }
+      // A copy, so the cut chunk's memory goes; a replay starting at a line boundary within 4 KiB reads cleaner.
+      const line = head.indexOf(0x0a, excess);
+      const cut = line >= 0 && line - excess < 4096 ? line + 1 : excess;
+      this.chunks[0] = Buffer.from(head.subarray(cut));
+      this.size -= cut;
+      if (!this.chunks[0].length) this.chunks.shift();
+    }
+  }
+
+  /** The bytes kept from offset `from` (at least `start`) on. */
+  from(from: number): Buffer {
+    const all = Buffer.concat(this.chunks, this.size);
+    return all.subarray(Math.max(0, from - this.start));
+  }
+}
+
 type Shell = {
   token: string;
   /** The session directory it started in; undefined for HOME. */
   cwd?: string;
   child: ChildProcessByStdio<Writable, Readable, null>;
+  /** The channel that holds it; undefined while detached. */
+  sink?: ShellSink;
+  /** Set while detached: stops it when no page attached it in time. */
+  grace?: ReturnType<typeof setTimeout>;
+  output: OutputBuffer;
   stop(reason?: string, code?: number | null): void;
   done: Promise<void>;
   stopping: boolean;
@@ -197,30 +260,52 @@ export type ShellSink = {
   send(event: Data): boolean;
   /** Pauses `output` while the stream has too much unsent, until it drains. */
   throttle(output: Readable): void;
-  /** The terminal stopped: told once, whatever stopped it. */
+  /** The terminal left this channel: it stopped (told once, whatever stopped it) or another channel attached it. */
   end(): void;
 };
+
+/** Sends `data` as output events of at most `frameBytes` each, bounded independently of Node's pipe read size. */
+function deliver(sink: ShellSink, data: Buffer): boolean {
+  for (let start = 0; start < data.length; start += frameBytes) {
+    if (!sink.send({ type: 'output', data: data.subarray(start, start + frameBytes).toString('base64') })) return false;
+  }
+  return true;
+}
 
 /** Call only after the station's Host, Origin and owner-cookie checks. A
  * terminal starts in HOME, or in a stored session's directory when the page
  * names one. A login may run several, even for one session; the station caps
  * them per page stream (event-stream.ts) and here for the whole workstation.
+ * One channel holds a terminal at a time. When its stream drops the terminal
+ * is detached: it keeps running and buffering its newest output for
+ * `detachedGraceMs`, and a page of the same login may attach it again (the
+ * last attach wins; the channel it leaves gets exit reason `moved`). A
+ * terminal nobody attached in time is stopped; closing its channel, or naming
+ * it in a close, stops it at once.
  * Bash has the workstation account's
  * OS permissions, including access outside the initial cwd, and the service's
  * own HOME (on the state volume in the image), so dotfiles, git and ssh
  * configuration persist across terminals; history is never written. PATH
- * starts with ~/.local/bin, where the workstation installs pi and claude. */
+ * starts with mise's shims (the owner's toolchains, mise-shims.ts), then
+ * ~/.local/bin, where the workstation installs pi and claude. */
 export class WorkspaceShell {
   private readonly shells = new Map<string, Shell>();
   private closing = false;
 
-  constructor(workspace: string, isActive: (token: string) => boolean) {
+  constructor(workspace: string, isActive: (token: string) => boolean,
+    limits: { detachedMs?: number; replayBytes?: number; lifetimeMs?: number } = {}) {
     this.workspace = workspace;
     this.active = isActive;
+    this.detachedMs = limits.detachedMs ?? detachedGraceMs;
+    this.replayBytes = limits.replayBytes ?? replayBytes;
+    this.lifetimeMs = limits.lifetimeMs ?? terminalLifetimeMs;
   }
 
   private readonly workspace: string;
   private readonly active: (token: string) => boolean;
+  private readonly detachedMs: number;
+  private readonly replayBytes: number;
+  private readonly lifetimeMs: number;
 
   get busy(): boolean { return this.shells.size > 0; }
 
@@ -261,9 +346,53 @@ export class WorkspaceShell {
     shell.child.stdin.write(frame);
   }
 
-  /** Stops a terminal its page closed: no exit event. */
-  stop(id: string): void {
-    this.shells.get(id)?.stop();
+  /** Stops a terminal its page closed: no exit event. With `token`, only that login's terminal. */
+  stop(id: string, token?: string): void {
+    const shell = this.shells.get(id);
+    if (shell && (token === undefined || shell.token === token)) shell.stop();
+  }
+
+  /** The stream of `sink` dropped: the terminal keeps running without a channel until one attaches it or the grace ends. */
+  detach(id: string, sink: ShellSink): void {
+    const shell = this.shells.get(id);
+    if (shell && shell.sink === sink) this.release(shell);
+  }
+
+  private release(shell: Shell): void {
+    if (shell.stopping) return;
+    shell.sink = undefined;
+    // Output a dropped stream paused would wait for a drain that never comes; the buffer takes it now.
+    if (shell.child.stdout.isPaused()) shell.child.stdout.resume();
+    clearTimeout(shell.grace);
+    shell.grace = setTimeout(() => shell.stop('detached'), this.detachedMs);
+    shell.grace.unref();
+  }
+
+  /**
+   * Attaches terminal `id` of this login to `sink`, taking it from the channel that held it, if any (exit reason
+   * `moved` there). `ready` names the offset of the first byte that follows: `since`, or the oldest byte still kept when
+   * `since` is older, then the kept output from there and the live output.
+   */
+  attach(sink: ShellSink, token: string, id: string, since: unknown): void {
+    this.authorize(token);
+    const shell = this.shells.get(id);
+    // The code tells a page that the terminal is gone (reaped, stopped, a restarted host) from a stream it lost.
+    if (!shell || shell.stopping || shell.token !== token) throw new HttpError(404, 'Terminal not found.', { code: 'terminal-gone' });
+    if (typeof since !== 'number' || !Number.isSafeInteger(since) || since < 0 || since > shell.output.total) {
+      throw new HttpError(400, 'Invalid terminal output offset.');
+    }
+    const previous = shell.sink;
+    shell.sink = undefined;
+    if (previous) {
+      previous.send({ type: 'exit', code: null, reason: 'moved' });
+      previous.end();
+    }
+    clearTimeout(shell.grace);
+    shell.grace = undefined;
+    shell.sink = sink;
+    const from = Math.max(since, shell.output.start);
+    if (!sink.send({ type: 'ready', terminal: id, offset: from }) || !deliver(sink, shell.output.from(from))) return this.release(shell);
+    sink.throttle(shell.child.stdout);
   }
 
   /**
@@ -277,7 +406,9 @@ export class WorkspaceShell {
       throw new HttpError(503, 'Linux terminal support is unavailable.');
     }
     if (this.shells.size >= maxWorkspaceShells) {
-      throw new HttpError(429, `主机最多同时运行 ${maxWorkspaceShells} 个终端，请先关闭其他终端。`);
+      const detached = [...this.shells.values()].filter(shell => !shell.stopping && !shell.sink).length;
+      throw new HttpError(429, `主机最多同时运行 ${maxWorkspaceShells} 个终端，请先关闭其他终端。` +
+        (detached ? `其中 ${detached} 个已断开连接，${this.detachedMs / 60_000} 分钟内没有页面接回会自动结束。` : ''));
     }
     const home = homedir();
     const homeUnavailable = new HttpError(503, 'The workstation HOME is unavailable.');
@@ -288,34 +419,41 @@ export class WorkspaceShell {
     try {
       // A fresh allowlist for the supervisor as well as for Bash: service variables (PF_STATION_PASSWORD and the like),
       // auth tokens and agent sockets stay out. pf's own configuration comes in with the values the service's pf calls
-      // use (pf-run.ts), so `pf --profile <cell>` in the terminal finds the host's Cells as the host does.
-      const pfConfig = Object.fromEntries(pfConfigEnvironment.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
-      child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home], {
-        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...pfConfig }, stdio: ['pipe', 'pipe', 'ignore', cwd],
+      // use (pf-run.ts), so `pf --profile <cell>` in the terminal finds the host's Cells as the host does. A host that runs
+      // as root has IS_SANDBOX=1 in its container environment; the terminal keeps it, as Claude Code's root check needs it.
+      // mise's shims lead the PATH, its directories named so that pf's XDG_CONFIG_HOME does not move them, and the
+      // workspace root is trusted so a workspace's .mise.toml applies (mise-shims.ts).
+      const passed = Object.fromEntries([...pfConfigEnvironment, 'IS_SANDBOX'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
+      const mise = miseEnv(process.env, home, this.workspace);
+      const path = shimmedPath(`${home}/.local/bin:/usr/local/bin:/usr/bin:/bin`, join(mise.MISE_DATA_DIR, 'shims'));
+      child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home, path], {
+        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...mise }, stdio: ['pipe', 'pipe', 'ignore', cwd],
       }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
     } finally {
       closeSync(cwd);
     }
 
-    let outputBytes = 0;
     let force: ReturnType<typeof setTimeout> | undefined;
     let resolveDone!: () => void;
     const shell: Shell = {
-      token, child, stopping: false, cwd: sessionCwd,
+      token, child, sink, stopping: false, cwd: sessionCwd, output: new OutputBuffer(this.replayBytes),
       done: new Promise<void>(resolve => { resolveDone = resolve; }),
       stop: (reason, code = null) => {
         if (shell.stopping) return;
         shell.stopping = true;
         clearTimeout(expiry);
+        clearTimeout(shell.grace);
         // Destroying the pipe drops queued input and delivers EOF to the helper.
         child.stdin.destroy();
         force = setTimeout(() => child.kill('SIGKILL'), 3_000);
         force.unref();
-        if (reason && this.active(token)) sink.send({ type: 'exit', code, reason });
-        sink.end();
+        const holder = shell.sink;
+        shell.sink = undefined;
+        if (reason && holder && this.active(token)) holder.send({ type: 'exit', code, reason });
+        holder?.end();
       },
     };
-    const expiry = setTimeout(() => shell.stop('timeout'), lifetimeMs);
+    const expiry = setTimeout(() => shell.stop('timeout'), this.lifetimeMs);
     expiry.unref();
     this.shells.set(id, shell);
     child.stdin.on('error', () => shell.stop('failed'));
@@ -329,15 +467,14 @@ export class WorkspaceShell {
     });
     child.stdout.on('data', (chunk: Buffer) => {
       if (shell.stopping) return;
-      outputBytes += chunk.length;
-      if (outputBytes > maxOutputBytes) return shell.stop('output-limit');
-      // Bound each frame independently of Node's pipe read size.
-      for (let start = 0; start < chunk.length; start += 8192) {
-        if (!sink.send({ type: 'output', data: chunk.subarray(start, start + 8192).toString('base64') })) return shell.stop();
-      }
-      sink.throttle(child.stdout);
+      shell.output.push(chunk);
+      const holder = shell.sink;
+      if (!holder) return;
+      // A stream that cannot take it is gone or about to be cut: the terminal waits for a page to attach it again.
+      if (!deliver(holder, chunk)) return this.release(shell);
+      holder.throttle(child.stdout);
     });
-    if (!sink.send({ type: 'ready' })) shell.stop();
+    if (!sink.send({ type: 'ready', terminal: id, offset: 0 })) this.release(shell);
     return id;
   }
 

@@ -496,12 +496,6 @@ test('groups: the owner creates one with fixed argv, and an AIHub without groups
   await f.replies({ 'group-create': refuse('CORE-404', 'user "ghost" is not a human user') });
   assert.deepEqual(await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: ['ghost'] } }),
     { status: 502, body: { error: 'CORE-404: user "ghost" is not a human user' } });
-  // pf's answer from an AIHub without polyforge#288: its router's untyped 405 (or a proxy's 404) on POST /api/v1/conversations.
-  for (const [code, detail] of [['HTTP-405', 'HTTP 405: Method Not Allowed\n'], ['HTTP-404', 'HTTP 404: 404 page not found\n']]) {
-    await f.replies({ 'group-create': refuse(code, detail) });
-    assert.deepEqual(await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } }),
-      { status: 501, body: { error: 'AIHub 版本过旧，暂不支持群聊。', unsupported: true } });
-  }
   for (const reply of [json({ ...created, created_by: peer }), json({ ok: true }), { kind: 'timeout' }]) {
     await f.replies({ 'group-create': reply });
     const unknown = await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } });

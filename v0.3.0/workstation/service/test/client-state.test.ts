@@ -1,4 +1,4 @@
-// carries: v0.3.0/workstation/service/client-state.ts, v0.3.0/workstation/service/station.ts
+// carries: v0.3.0/workstation/service/client-state.ts, v0.3.0/workstation/service/state-file.ts, v0.3.0/workstation/service/station.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs';

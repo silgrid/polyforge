@@ -72,14 +72,16 @@ export function codeLanguageForPath(path: string): CodeLanguage | undefined {
   return extensions[extension] ?? aliases[extension];
 }
 
+/** The lines of code as a file view numbers them: a last newline ends the last line and starts none. */
+export function lineCount(code: string): number {
+  let lines = 1;
+  for (let index = code.indexOf('\n'); index >= 0 && index < code.length - 1; index = code.indexOf('\n', index + 1)) lines++;
+  return lines;
+}
+
 /** Whether code is small enough to highlight (callers fall back to plain text otherwise). */
 export function withinHighlightLimits(code: string): boolean {
-  if (code.length > highlightLimits.maxChars) return false;
-  let lines = 1;
-  for (let index = code.indexOf('\n'); index >= 0; index = code.indexOf('\n', index + 1)) {
-    if (++lines > highlightLimits.maxLines) return false;
-  }
-  return true;
+  return code.length <= highlightLimits.maxChars && lineCount(code) <= highlightLimits.maxLines;
 }
 
 let core: Promise<Refractor> | undefined;
@@ -111,7 +113,7 @@ export async function highlightCode(code: string, language: string | null | unde
 }
 
 /** Converts a highlighted tree into React nodes (no innerHTML). */
-export function highlightedNodes(tree: Root): ReactNode {
+function highlightedNodes(tree: Root): ReactNode {
   return toJsxRuntime(tree, { Fragment, jsx, jsxs });
 }
 

@@ -58,7 +58,7 @@ export function remoteCommand(script: string): string {
 }
 
 export type LoginAuth = { privateKey: string } | { password: string };
-export type HostKeyPolicy = {
+type HostKeyPolicy = {
   /** The key remembered for this server. */
   known?: Buffer;
   /** A fingerprint the user confirmed: an unknown key with it is accepted. */
@@ -66,9 +66,9 @@ export type HostKeyPolicy = {
   /** With `trust`: a key other than the remembered one is accepted too. */
   replace?: boolean;
 };
-export type LoginFailureCode =
+type LoginFailureCode =
   | 'unreachable' | 'timeout' | 'host-unknown' | 'host-changed' | 'auth-rejected' | 'password-not-allowed';
-export type LoginFailure = { ok: false; code: LoginFailureCode; hostKey?: SshHostKey; knownHostKey?: SshHostKey; learn?: Buffer };
+type LoginFailure = { ok: false; code: LoginFailureCode; hostKey?: SshHostKey; knownHostKey?: SshHostKey; learn?: Buffer };
 /** `learn`: a key the user confirmed that passed the key exchange; remember it, whether or not the login went on to succeed. */
 export type LoginResult = { ok: true; connection: SshConnection; hostKey: SshHostKey; learn?: Buffer } | LoginFailure;
 
@@ -168,9 +168,12 @@ export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy,
   });
 }
 
-/** How a command ended: its exit code, or the signal, or the connection went away first (`lost`). */
-export type ExecEnd = { code: number | null; signal?: string; lost?: boolean };
-export type ExecHandlers = { stdout?(line: string): void; stderr?(line: string): void };
+/**
+ * How a command ended: its exit code, or the signal, or the connection went away first (`lost`), or a run() deadline
+ * passed first (`timedOut`; the command may still run until the connection ends).
+ */
+export type ExecEnd = { code: number | null; signal?: string; lost?: boolean; timedOut?: boolean };
+type ExecHandlers = { stdout?(line: string): void; stderr?(line: string): void };
 /** A command started over the connection; stdin stays open until end(). */
 export type Execution = { write(text: string): void; end(): void; done: Promise<ExecEnd> };
 
@@ -196,8 +199,10 @@ export class SshConnection {
   private open = true;
   private readonly lost = new Set<() => void>();
   readonly closed: Promise<void>;
+  private readonly client: Ssh2Client;
 
-  constructor(private readonly client: Ssh2Client) {
+  constructor(client: Ssh2Client) {
+    this.client = client;
     this.closed = new Promise(resolve => {
       const done = () => {
         if (!this.open) return;
@@ -245,13 +250,18 @@ export class SshConnection {
     });
   }
 
-  /** Runs `script` with stdin closed and collects its output. */
-  async run(script: string): Promise<ExecEnd & { stdout: string[]; stderr: string[] }> {
+  /** Runs `script` with stdin closed and collects its output; with `deadline` (ms) it stops waiting after that long. */
+  async run(script: string, deadline?: number): Promise<ExecEnd & { stdout: string[]; stderr: string[] }> {
     const stdout: string[] = [];
     const stderr: string[] = [];
     const execution = await this.exec(script, { stdout: line => stdout.push(line), stderr: line => stderr.push(line) });
     execution.end();
-    return { ...await execution.done, stdout, stderr };
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<ExecEnd>(resolve => {
+      if (deadline !== undefined) timer = setTimeout(() => resolve({ code: null, timedOut: true }), deadline);
+    });
+    try { return { ...await Promise.race([execution.done, late]), stdout, stderr }; }
+    finally { clearTimeout(timer); }
   }
 
   end() {

@@ -35,7 +35,7 @@ function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeo
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main">
-      <div className="shell-center"><WorkItemsView onBack={() => undefined} scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)} /></div>
+      <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)} /></div>
       <div className="shell-panel-slot">
         <JobsPane transport={transport} connectionKey={connectionKey} open onClose={() => undefined} modelScope="fixture"
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
@@ -49,7 +49,6 @@ function Fixture() {
   const query = new URLSearchParams(location.search);
   const [view, setView] = useState(query.get('view') === 'memory' ? 'memory' : 'work');
   const [opened, setOpened] = useState('');
-  const onBack = () => setView('session');
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px' } as React.CSSProperties}>
     <div className="shell-rail">
       <div className="shell-brand">Polyforge</div>
@@ -58,13 +57,16 @@ function Fixture() {
           onClick={() => setView('work')}><Icon name="jobs" />工单</button>
         <button className="shell-button shell-memory-nav" type="button" aria-current={view === 'memory' ? 'page' : undefined}
           onClick={() => setView('memory')}><Icon name="folder" />记忆</button>
+        {/* The shell's session list: a session row is how the sidebar leaves these pages (no 「返回会话」, owner 2026-12-02). */}
+        <button className="shell-button" type="button" aria-current={view === 'session' ? 'page' : undefined}
+          onClick={() => setView('session')}>当前会话</button>
       </nav>
     </div>
     <header className="shell-topbar"><span>本机</span><span className="shell-crumbs">Polyforge / {view === 'work' ? '工单' : view === 'memory' ? '记忆' : '会话'}</span></header>
     <div className="shell-main"><div className="shell-center">
-      {view === 'work' && <WorkItemsView onBack={onBack} onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
+      {view === 'work' && <WorkItemsView onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
         connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} />}
-      {view === 'memory' && <MemoryView onBack={onBack} icon={Icon} target="当前会话" scope={scope} sessionWorkspace={scope.workspace}
+      {view === 'memory' && <MemoryView icon={Icon} target="当前会话" scope={scope} sessionWorkspace={scope.workspace}
         onToggleReference={() => undefined} />}
       {view === 'session' && <h1>会话</h1>}
     </div></div>

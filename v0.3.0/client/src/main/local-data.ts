@@ -13,13 +13,15 @@ export type Docker = (args: string[], options?: { signal?: AbortSignal; timeout?
 export const LOCAL_EXPORT_BUSY = '本机正在启动、更新、导出或停止，请稍后再试。';
 const platform = 'linux/arm64';
 const targets = { state: '/var/lib/polyforge/station', workspace: '/workspace' } as const;
-const volumeNames = /^polyforge-kiri-(state|workspace)(-[a-f0-9]{32})?$/;
+// workstation/kiri/start.mjs mounts these two named volumes, in its container of this fixed name.
+const volumeNames = { state: 'polyforge-kiri-state', workspace: 'polyforge-kiri-workspace' } as const;
+const containerName = 'polyforge-kiri-workstation';
 const containerNames = /^\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/;
 const inspectFormat = '[{{json .Name}},{{json .Image}},{{json .State.Running}},{{json .State.Paused}},{{json .Mounts}}]';
 const exportLabel = 'io.polyforge.kiri.export';
 const copyTimeoutMs = 60 * 60_000;
 
-export type LocalContainer = { name: string; image: string; paused: boolean; volumes: Record<keyof typeof targets, string> };
+type LocalContainer = { name: string; image: string; paused: boolean; volumes: Record<keyof typeof targets, string> };
 
 /** The running local container's name (without the leading slash), image, pause state and its two data volumes. */
 export async function inspectLocal(docker: Docker, id: string, signal?: AbortSignal): Promise<LocalContainer> {
@@ -29,14 +31,12 @@ export async function inspectLocal(docker: Docker, id: string, signal?: AbortSig
       typeof paused !== 'boolean' || !Array.isArray(mounts)) throw new Error('Unexpected local container.');
   const volume = (key: keyof typeof targets) => {
     const found = mounts.filter(mount => mount?.Destination === targets[key]);
-    const kind = found.length === 1 && found[0].Type === 'volume' && typeof found[0].Name === 'string' && volumeNames.exec(found[0].Name);
-    if (!kind || kind[1] !== key) throw new Error('Unexpected local container volume.');
-    return { name: found[0].Name as string, suffix: kind[2] ?? '' };
+    if (found.length !== 1 || found[0].Type !== 'volume' || found[0].Name !== volumeNames[key]) {
+      throw new Error('Unexpected local container volume.');
+    }
+    return volumeNames[key];
   };
-  const state = volume('state');
-  const workspace = volume('workspace');
-  if (state.suffix !== workspace.suffix) throw new Error('Unexpected local container volume pair.');
-  return { name: match[1], image, paused, volumes: { state: state.name, workspace: workspace.name } };
+  return { name: match[1], image, paused, volumes: { state: volume('state'), workspace: volume('workspace') } };
 }
 
 /** A workspace name the page may ask to reveal: one path segment of at most 64 characters, or null for the root. */
@@ -50,9 +50,9 @@ export function workspaceName(name: unknown): name is string | null {
  * is a directory (not a link). Undefined when Kiri's Finder mount is off, the container is not running or the
  * workspace is missing.
  */
-export async function workspaceFolder(home: string, container: string, name: string | null) {
-  if (!workspaceName(name) || !containerNames.test(`/${container}`)) return undefined;
-  const root = join(home, 'Kiri', container, 'workspace');
+export async function workspaceFolder(home: string, name: string | null) {
+  if (!workspaceName(name)) return undefined;
+  const root = join(home, 'Kiri', containerName, 'workspace');
   const folder = name === null ? root : join(root, name);
   return (await lstat(folder).catch(() => undefined))?.isDirectory() ? folder : undefined;
 }
@@ -86,7 +86,11 @@ export function backupName(now: Date) {
 
 // The helper writes the archive under a temporary name next to the target. `check` only proves Kiri can create a file
 // there (macOS may ask whether Kiri may use the folder) before the host pauses; `copy` writes the archive and reads it
-// back. Sockets are skipped (tar only warns about them); any other tar or gzip error fails the export.
+// back. Sockets are skipped (tar only warns about them); any other tar or gzip error fails the export. The built-in
+// AIHub's snapshots (state/aihub/snapshots: copies the host keeps for its own Bundle switches) stay out of the
+// archive, anchored so a workspace path of the same name stays in; the hub's data and quarantine go in. So does
+// tailscaled's state directory (state/tailscale/state: the node and machine keys of 对外访问): an import on another
+// machine would clone this host's tailnet identity; there 对外访问 asks for a new login instead (needs-reauth).
 const helperScript = String.raw`
 export LC_ALL=C TZ=UTC
 unset TAR_OPTIONS POSIXLY_CORRECT GZIP
@@ -97,7 +101,8 @@ if [ "$1" = check ]; then
   rm -f -- "$target"
   exit 0
 fi
-tar --create --gzip --file="$target" --directory=/from --numeric-owner --one-file-system --sort=name state workspace 2>/dev/null
+tar --create --gzip --file="$target" --directory=/from --numeric-owner --one-file-system --sort=name \
+  --anchored --exclude=state/aihub/snapshots --exclude=state/tailscale/state state workspace 2>/dev/null
 gzip --test "$target"
 `;
 
@@ -127,7 +132,7 @@ async function resume(docker: Docker, id: string) {
   catch { return false; }
 }
 
-export type ExportOptions = {
+type ExportOptions = {
   docker: Docker;
   /** The running local container's full ID. */
   id: string;

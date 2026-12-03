@@ -3,6 +3,11 @@
 .pf-inline { min-width: 0; }
 .pf-inline:focus { outline: none; }
 .pf-inline-group { display: grid; gap: 8px; padding: 8px 0; }
+/* A group whose fields are rows (layout="row") is a run of settings rows: no gap or padding of its own, and the line
+   between two rows also falls between its rows and a row or row group beside it. */
+.pf-inline-group:has(> .pf-inline-row) { gap: 0; padding: 0; }
+:is(.pf-settings-row, .pf-inline-group:has(> .pf-inline-row)) + .pf-inline-group > .pf-inline-row:first-child,
+.pf-inline-group:has(> .pf-inline-row) + .pf-settings-row { border-top: 1px solid var(--line); }
 .pf-inline-group[data-adding] { padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--sub); }
 .pf-inline-row > .pf-inline-label { min-width: 0; }
 .pf-inline-row > .pf-inline-label small { display: block; }
@@ -85,6 +90,11 @@
 .pf-inline-segments label[data-checked] { background: var(--blue-bg); color: var(--blue); }
 .pf-inline-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .pf-inline-segments label:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
+/* An InlineRadio given the class pf-settings-row reads as the rows around it: its label on the left, the segments on the
+   right, a refusal on a line of its own. A floated legend is a flex item rather than the fieldset's caption. */
+.pf-inline-choice.pf-settings-row { flex-wrap: wrap; }
+.pf-inline-choice.pf-settings-row > legend { float: left; margin: 0; color: inherit; font-size: inherit; }
+.pf-inline-choice.pf-settings-row > .pf-inline-error { flex: 1 1 100%; text-align: end; }
 .pf-inline-check-options { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .pf-inline-check-options label { display: inline-flex; align-items: center; gap: 5px; }
 

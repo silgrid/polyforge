@@ -132,35 +132,8 @@
 .desktop-empty-text[role='alert'] { color: var(--red); }
 .desktop-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
-/* Anchored menus: positioning and dismissal stay with each menu (desktop-surfaces.css:88-129). */
-/* A dialog's bands and a menu are chrome, out of a selection; the dialog body stays copyable. */
-.desktop-dialog-head, .desktop-dialog-footer, .desktop-menu { user-select: none; }
-.desktop-menu {
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--desktop-menu-radius);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--desktop-menu-shadow);
-  overscroll-behavior: contain;
-}
-.desktop-menu :is(button, [role^='menuitem'], [role='option']) {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 7px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font-size: 12px;
-  line-height: 1.35;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.desktop-menu :is(button, [role^='menuitem'], [role='option']):not(:disabled):is(:hover, :focus-visible) { background: var(--hover); }
-.desktop-menu :is([aria-checked='true'], [aria-current='true'], [aria-selected='true']) { background: var(--blue-bg); color: var(--blue); }
+/* A dialog's bands are chrome, out of a selection; the dialog body stays copyable. */
+.desktop-dialog-head, .desktop-dialog-footer { user-select: none; }
 
 /* Toast: bottom right, menu radius and shadow, 12px (desktop-surfaces.css:88-93,188; index.html:20). Its host
    .desktop-toast-host stays rendered (empty, no box), so the live region exists before a message arrives. */
@@ -185,4 +158,11 @@
 select { min-height: 28px; border-radius: 5px; }
 
 /* Focus rings sit inside controls on overlays and menus (desktop-surfaces.css:186-187); elsewhere style.css offsets them 3px. */
-:is(.desktop-dialog, .desktop-menu, [role='menu'], [role='listbox'], [popover]) :is(button, summary):focus-visible { outline-offset: -2px; }
+:is(.desktop-dialog, [role='menu'], [role='listbox'], [popover]) :is(button, summary):focus-visible { outline-offset: -2px; }
+
+/* A soft keyboard that covers the page (--pf-keyboard-inset, mobile-shell.ts; 0 elsewhere): a dialog centres in the
+   part above it and keeps its fields in view. */
+.desktop-dialog[open] {
+  inset-block-end: var(--pf-keyboard-inset, 0px);
+  max-height: calc(100dvh - 24px - var(--pf-keyboard-inset, 0px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}

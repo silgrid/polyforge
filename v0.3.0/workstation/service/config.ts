@@ -8,19 +8,36 @@ export type Config = {
   workspace: string;
   host: string;
   port: number;
+  /** PF_STATION_ORIGIN, the primary origin; the remote one (对外访问) is set at run time (origins.ts). */
   origin: URL;
+  /**
+   * Test only (the Headscale e2e), from the environment alone: PF_STATION_TAILSCALE_SERVE=http makes the remote origin
+   * `http://<name>` instead of `https://<name>`. Nothing in the UI sets it.
+   */
+  remoteHttp?: boolean;
   web?: string;
   /** The trusted pf binary every pf call runs (always with an explicit --profile where a Cell is meant). */
   pf: string;
   /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
   skill?: string;
-  /** The failed start precondition (station-preflight.ts) that src.ts found, if any: an outdated Mac app or image. */
+  /**
+   * The failed start precondition (station-preflight.ts) that src.ts found, if any: an outdated Mac app or image.
+   * Transition code: delete at the v0.3.0 release.
+   */
   stationIssue?: string;
   /**
    * Where the workspace root lives on the machine that runs the container (PF_STATION_WORKSPACE_HOST, set by the
    * installer); shown to the owner, never opened. null when unset or malformed (an older image or the Mac app).
    */
   workspaceHost?: string | null;
+  /**
+   * Where the state directory lives on the machine that runs the container (PF_STATION_STATE_HOST, set by the Linux
+   * installer): the built-in AIHub's data location is shown under it (host-aihub.ts), never opened. null when unset or
+   * malformed (the Mac app, an older installer).
+   */
+  stateHost?: string | null;
+  /** The Bundle bootstrap whose `upgrade` the host update runs (host-update.ts); unset in production, tests set a fake. */
+  bootstrap?: string;
 };
 
 export function contains(root: string, path: string): boolean {
@@ -69,7 +86,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
   if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
   return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, web, pf,
-    workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST) };
+    remoteHttp: env.PF_STATION_TAILSCALE_SERVE === 'http', workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST), stateHost: hostPath(env.PF_STATION_STATE_HOST) };
 }
 
 /** An absolute path of at most 4096 characters without control characters; anything else is no path at all. */

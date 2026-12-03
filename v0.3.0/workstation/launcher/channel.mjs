@@ -1,0 +1,144 @@
+// The image's channel (boot/CONTRACT.md §I6.2, new format only), the effective download origins (§I6.3) and the
+// signed Bundle manifest (plan-v2 §4.2; payload schema 2 as bundle/package.mjs writes it).
+import { createPublicKey } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { join } from 'node:path';
+import { bootstrapDir, Failure, maxArchive, maxExpanded, newer, versionParts } from './common.mjs';
+import { keyIdFor, MAX_ENVELOPE_BYTES, verifyEnvelope } from './envelope.mjs';
+import { COMPONENT_ROOTS } from './tree.mjs';
+
+const hex64 = /^[0-9a-f]{64}$/;
+const channelPattern = /^[a-z][a-z0-9-]{0,31}$/;
+const rootPattern = /^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+$/;
+const keyIdPattern = /^([a-z][a-z0-9]{0,15})-[0-9a-f]{16}$/;
+const releaseFileLimit = 80 * 1024;
+
+export const archOf = () => ({ x64: 'amd64', arm64: 'arm64' }[process.arch]);
+
+function validOrigins(list, schemes) {
+  if (!Array.isArray(list) || list.length < 1 || list.length > 8 || new Set(list).size !== list.length) return false;
+  return list.every(item => {
+    try {
+      const url = new URL(item);
+      return typeof item === 'string' && url.origin === item && schemes.includes(url.protocol);
+    } catch { return false; }
+  });
+}
+
+/** The image's channel.json (new format, exactly 5 keys): {channel, origins, root, keyId, key, arch}. */
+export function readChannel(dir = bootstrapDir) {
+  try {
+    const value = JSON.parse(readFileSync(join(dir, 'channel.json'), 'utf8'));
+    const arch = archOf();
+    if (Object.keys(value).sort().join() !== 'channel,keyId,origins,publicKeyPem,root' || !arch || process.platform !== 'linux' ||
+        !channelPattern.test(value.channel) || !validOrigins(value.origins, ['https:', 'http:']) ||
+        typeof value.root !== 'string' || !rootPattern.test(value.root) || typeof value.keyId !== 'string') throw new Error();
+    const key = createPublicKey(value.publicKeyPem);
+    const match = keyIdPattern.exec(value.keyId);
+    if (!match || key.asymmetricKeyType !== 'ed25519' || keyIdFor(key, match[1]) !== value.keyId) throw new Error();
+    return { channel: value.channel, origins: value.origins, root: value.root, keyId: value.keyId, key, arch };
+  } catch { throw new Failure('channel-invalid'); }
+}
+
+/**
+ * Checks a verified Bundle payload (schema ≥ 2) for this channel and architecture. Returns
+ * {version, requiredBase, components: [{name, root, sha256, size, expanded, tree}], origins?}. Throws manifest-invalid.
+ */
+export function bundlePayload(payload, channel) {
+  const components = payload.components;
+  const names = Array.isArray(components) ? components.map(item => item?.name).sort().join() : '';
+  if (!Number.isSafeInteger(payload.schema) || payload.schema < 2 || payload.kind !== 'bundle' ||
+      payload.channel !== channel.channel || payload.platform !== `linux/${channel.arch}` || !versionParts(payload.version) ||
+      !Number.isSafeInteger(payload.requires?.base) || payload.requires.base < 1 ||
+      names !== Object.keys(COMPONENT_ROOTS).sort().join() ||
+      !components.every(item => hex64.test(item.sha256 ?? '') && hex64.test(item.tree ?? '') &&
+        Number.isSafeInteger(item.size) && item.size >= 1 && Number.isSafeInteger(item.expanded) && item.expanded >= 0) ||
+      components.reduce((sum, item) => sum + item.size, 0) > maxArchive ||
+      components.reduce((sum, item) => sum + item.expanded, 0) > maxExpanded) throw new Failure('manifest-invalid');
+  return { version: payload.version, requiredBase: payload.requires.base,
+    components: components.map(({ name, sha256, size, expanded, tree }) => ({ name, root: COMPONENT_ROOTS[name], sha256, size, expanded, tree })),
+    ...(validOrigins(payload.origins, ['https:']) && { origins: payload.origins }) };
+}
+
+/**
+ * The origins to download from (§I6.3): the verified payload origins of the running release's .release.json (https
+ * only) first, then the image's; the release is legacy or carries none → only the image's.
+ */
+export function effectiveOrigins(channel, releaseDir) {
+  let override = [];
+  try {
+    const raw = readFileSync(join(releaseDir, '.release.json'));
+    if (raw.length <= releaseFileLimit) {
+      const file = JSON.parse(raw.toString('utf8'));
+      if (Object.keys(file).sort().join() === 'envelope,schema' && file.schema === 1) {
+        const { payload } = verifyEnvelope(Buffer.from(JSON.stringify(file.envelope)), channel.key,
+          { keyId: channel.keyId, kind: 'bundle', channel: channel.channel });
+        override = bundlePayload(payload, channel).origins ?? [];
+      }
+    }
+  } catch { /* Legacy, unreadable or unverifiable: the image's origins alone. */ }
+  return [...new Set([...override, ...channel.origins])];
+}
+
+// One small GET (no redirects), at most `limit` bytes within `ms`.
+function getSmall(url, limit, ms) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const request = parsed.protocol === 'https:' ? httpsRequest : httpRequest;
+    const req = request(parsed, { method: 'GET', agent: false, signal: AbortSignal.timeout(ms),
+      headers: { 'accept-encoding': 'identity', 'user-agent': 'polyforge-launcher/1' } }, async response => {
+      try {
+        if (response.statusCode !== 200) {
+          response.resume();
+          throw new Failure('channel-unavailable');
+        }
+        const chunks = [];
+        let length = 0;
+        for await (const chunk of response) {
+          length += chunk.length;
+          if (length > limit) throw new Failure('manifest-invalid');
+          chunks.push(chunk);
+        }
+        resolve(Buffer.concat(chunks));
+      } catch (error) { reject(error); }
+    });
+    req.once('error', reject);
+    req.end();
+  });
+}
+
+/**
+ * The channel's current Bundle manifest for this architecture: `<origin><root>/bundle/<arch>/manifest.json`, tried
+ * on each origin in turn. Returns {envelope (the parsed object, kept verbatim for .release.json), ...bundlePayload}.
+ */
+export async function manifest(channel, origins = channel.origins) {
+  let raw;
+  for (const origin of origins) {
+    try {
+      raw = await getSmall(`${origin}${channel.root}/bundle/${channel.arch}/manifest.json`, MAX_ENVELOPE_BYTES, 10_000);
+      break;
+    } catch (error) {
+      if (error instanceof Failure && error.message === 'manifest-invalid') throw error;
+    }
+  }
+  if (!raw) throw new Failure('channel-unavailable');
+  let verified;
+  try {
+    verified = verifyEnvelope(raw, channel.key, { keyId: channel.keyId });
+  } catch (error) {
+    throw new Failure(/signature|key/i.test(error.message) ? 'signature-invalid' : 'manifest-invalid');
+  }
+  return { envelope: JSON.parse(raw.toString('utf8')), ...bundlePayload(verified.payload, channel) };
+}
+
+/** `check` (I4): the channel's version against the running one, and the base level gate (plan-v2 §3.2 step 2). */
+export async function check(self, { dir = bootstrapDir } = {}) {
+  const channel = readChannel(dir);
+  const info = await manifest(channel, effectiveOrigins(channel, self.dir));
+  const blocked = self.baseLevel !== undefined && info.requiredBase > self.baseLevel ? 'base-required' : null;
+  const current = self.version;
+  return { current, latest: info.version, upgradable: !blocked && !!versionParts(current) && newer(info.version, current), blocked,
+    requiredBase: info.requiredBase, ...(self.baseLevel !== undefined && { baseLevel: self.baseLevel }) };
+}

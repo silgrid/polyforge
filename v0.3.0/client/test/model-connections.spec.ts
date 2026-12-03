@@ -1,4 +1,4 @@
-// carries: v0.3.0/client/src/renderer/SettingsView.tsx v0.3.0/client/src/renderer/settings/ConnectionForm.tsx v0.3.0/client/src/renderer/settings/ProviderKeyForm.tsx v0.3.0/client/src/renderer/settings/SettingsModels.tsx v0.3.0/client/src/renderer/settings/ModelPicker.tsx v0.3.0/client/src/renderer/settings/connection-types.ts v0.3.0/client/src/renderer/settings/connections.css v0.3.0/client/src/renderer/settings/inline.tsx v0.3.0/client/src/renderer/settings/SettingsOnboarding.tsx v0.3.0/client/src/renderer/settings/feedback.tsx v0.3.0/client/src/renderer/settings/workstation-connections-client.ts v0.3.0/client/src/renderer/settings-view.css v0.3.0/workstation/service/model-connections.ts
+// carries: v0.3.0/client/src/renderer/SettingsView.tsx v0.3.0/client/src/renderer/settings/ConnectionForm.tsx v0.3.0/client/src/renderer/settings/SettingsModels.tsx v0.3.0/client/src/renderer/settings/ModelPicker.tsx v0.3.0/client/src/renderer/settings/connection-types.ts v0.3.0/client/src/renderer/settings/connections.css v0.3.0/client/src/renderer/settings/inline.tsx v0.3.0/client/src/renderer/settings/SettingsOnboarding.tsx v0.3.0/client/src/renderer/settings/feedback.tsx v0.3.0/client/src/renderer/settings/workstation-connections-client.ts v0.3.0/client/src/renderer/settings-view.css v0.3.0/workstation/service/model-connections.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createServer as createVite } from 'vite';
 import { HttpError, json, readJson } from '../../workstation/service/http.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from '../../workstation/service/model-connections.ts';
+import { createHarnesses } from '../../workstation/service/harnesses.ts';
 import { createSettingsService } from '../../workstation/service/settings-service.ts';
 
 const route = '/api/settings/connections';
@@ -57,12 +58,13 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
   let gateway: FixtureGateway = {};
   const gatewayRequests: GatewayRequest[] = [];
   try {
-    await writeFile(piBin, '#!/usr/bin/env node\nif (process.argv[2] === "--version") console.log("1.4.0"); else process.exit(7);\n', { mode: 0o700 });
-    await writeFile(claudeBin, '#!/usr/bin/env node\nif (process.argv[2] === "--version") console.log("2.1.326"); else process.exit(7);\n', { mode: 0o700 });
+    // The harnesses' version check (harnesses.ts ready, as station.ts passes it) runs these: `pi --offline --version`.
+    await writeFile(piBin, '#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("1.4.0"); else process.exit(7);\n', { mode: 0o700 });
+    await writeFile(claudeBin, '#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("2.1.326"); else process.exit(7);\n', { mode: 0o700 });
     // Created once the server listens: the gateway is on the fixture's own loopback origin.
     let connections: ReturnType<typeof createModelConnections> | undefined;
     // No pf or Pi probe: the settings read only projects auth.json, like a workstation without a daemon.
-    const settings = createSettingsService({ bin: '', cwd: root, probePi: false });
+    const settings = createSettingsService({ bin: join(root, 'absent-pf'), cwd: root, selectPi: () => undefined });
     const frontend = vite = await createVite({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true, ws: false, watch: null } });
     server = createServer(async (req, res) => {
       const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
@@ -103,7 +105,8 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
     // The workspace is not HOME, as on a host: its .claude/settings.json is a project layer, not Claude Code's own file.
     const workspace = join(root, 'workspace');
     await mkdir(workspace);
-    connections = createModelConnections({ state: root, cwd: workspace, localFixtureOrigin: origin, modelReferences: async () => [] });
+    connections = createModelConnections({ state: root, cwd: workspace, localFixtureOrigin: origin,
+      ready: createHarnesses({ workspace, state: root }).ready, modelReferences: async (_provider, modelIds) => new Map(modelIds.map(id => [id, []] as const)) });
     await run({ origin, root, piDir, claudeDir, gateway: `${origin}/gateway`, gatewayRequests,
       setGateway: next => { gateway = next; } });
   } finally {
@@ -451,6 +454,34 @@ test('a managed model restores Pi\'s default thinking levels', async ({ page }) 
     await expect(revert).toBeVisible();
     await piDefault.check();
     await expect(revert).toHaveCount(0);
+  });
+});
+
+// A saved connection can be deleted (owner 2026-12-02, Q8 #13), after a confirmation: the host takes it out of Pi's models.json.
+test('a saved connection is deleted after a confirmation, and leaves Pi\'s models.json', async ({ page }) => {
+  await withFixture(async ({ origin, piDir }) => {
+    const provider = 'polyforge-22222222-2222-4222-8222-222222222222';
+    const address = 'https://gateway.example.invalid/v1';
+    const modelsPath = join(piDir, 'models.json');
+    await mkdir(piDir, { recursive: true, mode: 0o700 });
+    await writeFile(modelsPath, JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions',
+      apiKey: 'fixture-pi-browser-secret', models: [{ id: 'team-chat' }],
+      polyforgeConnection: { name: '旧网关', address, modelIds: ['team-chat'] } } } }), { mode: 0o600 });
+    const dialog = settingsDialog(page);
+    const card = page.getByRole('region', { name: '连接 旧网关', exact: true });
+    await page.goto(origin);
+    await card.getByRole('button', { name: '删除连接 旧网关', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: '删除连接 旧网关？' });
+    await confirm.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: '删除连接 旧网关', exact: true }).click();
+    const removed = posted(page);
+    await confirm.getByRole('button', { name: '删除', exact: true }).click();
+    expect((await removed).request().postDataJSON()).toEqual({ action: 'remove', id: provider, version: expect.any(String) });
+    await expect(card).toHaveCount(0);
+    await expect(dialog.locator('.pf-settings-footer').getByRole('status')).toHaveText('连接已删除');
+    expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers?.[provider]).toBeUndefined();
   });
 });
 

@@ -51,7 +51,7 @@ function fixture() {
     const url = new URL(String(input));
     assert.ok([address, 'https://other.example'].includes(url.origin));
     if (url.pathname === '/api/web-auth') return Response.json({ enabled: false, authenticated: true });
-    if (url.pathname === '/api/claude') return Response.json({ available: true });
+    if (url.pathname === '/api/harnesses') return Response.json({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }] });
     if (url.pathname === '/api/sessions') return Response.json({ sessions: sessionIds.map(id => ({
       id, harness: id.startsWith('pi') ? 'pi' : 'claude', cwd: '/fixture', name: id,
     })) });
@@ -214,7 +214,7 @@ test('four watches fit; a replacement closes the old channel before it opens; th
   assert.deepEqual(await ws.call('watch', fifth), watched);
 });
 
-test('a refused watch, a refused stream and a startup error end only what they concern', async t => {
+test('a refused watch, a refused stream and an event the watch cannot read end only what they concern', async t => {
   const { ws, connect, streams, closes, packets, mock } = fixture();
   t.after(() => ws.close());
   const key = await connect();
@@ -231,9 +231,9 @@ test('a refused watch, a refused stream and a startup error end only what they c
   assert.ok(busy?.type === 'lost' && /HTTP 429/.test(busy.text), JSON.stringify(busy));
   assert.equal(streams.length, 1);
   streams[0].emit('kept', connected('claude-b', false));
-  streams[0].emit('kept', { type: 'startup_error', errorMessage: '无法启动。' });
+  streams[0].emit('kept', connected('pi-a', false));
   await settle();
-  assert.deepEqual(packets.at(-1), { watch: 'kept', event: { type: 'lost', text: '无法启动。' } });
+  assert.deepEqual(packets.at(-1), { watch: 'kept', event: { type: 'lost', text: '事件流的会话标识或状态不匹配。' } });
   assert.deepEqual(closes(), ['kept']);
   assert.equal(streams[0].signal.aborted, false);
 });
@@ -290,12 +290,56 @@ test('a terminal is a channel of the same stream: open, output, input, exit and 
   rejected(await ws.call('terminalInput', { key, terminal: 'term-2', type: 'input', data: 'x' }), /终端已关闭/);
 });
 
+test('a terminal whose stream dropped is attached on a new stream; a close names it; the host saying it is gone answers gone', async t => {
+  const { ws, connect, streams, posts, packets, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const host = '5a802bde-aec9-4389-a1e3-96992cd7db0e';
+  assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-1', cols: 80, rows: 24 }), watched);
+  streams[0].emit('term-1', { type: 'ready', terminal: host, offset: 0 });
+  await settle();
+  assert.deepEqual(packets.at(-1), { watch: 'term-1', event: { type: 'terminal-ready', terminal: host, offset: 0 } });
+  streams[0].fail();
+  await settle();
+  assert.equal(packets.at(-1)?.event.type, 'lost');
+  // The page asks for what follows the bytes it has, on the page's next stream and the same channel.
+  assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-1', cols: 80, rows: 24, attach: { terminal: host, since: 42 } }), watched);
+  assert.equal(streams.length, 2);
+  assert.deepEqual(posts.at(-1), { stream: 'stream-2', action: 'shell', body: { channel: 'term-1', type: 'attach', terminal: host, since: 42 } });
+  streams[1].emit('term-1', { type: 'ready', terminal: host, offset: 50 }, { type: 'output', data: btoa('x') });
+  await settle();
+  assert.deepEqual(packets.slice(-2), [{ watch: 'term-1', event: { type: 'terminal-ready', terminal: host, offset: 50 } },
+    { watch: 'term-1', event: { type: 'terminal-output', data: btoa('x') } }]);
+  assert.deepEqual(await ws.call('closeTerminal', { key, terminal: 'term-1', host }), watched);
+  await settle();
+  assert.deepEqual(posts.at(-1), { stream: 'stream-2', action: 'close', body: { channel: 'term-1', terminal: host } });
+  // A terminal no stream holds any more (its tab closed while reconnecting) is stopped on the host all the same.
+  assert.deepEqual(await ws.call('closeTerminal', { key, terminal: 'term-9', host }), watched);
+  await settle();
+  assert.deepEqual(posts.at(-1), { stream: 'stream-2', action: 'close', body: { channel: 'term-9', terminal: host } });
+  rejected(await ws.call('closeTerminal', { key, terminal: 'term-9', host: 'not an id' }), /终端标识无效/);
+  rejected(await ws.call('openTerminal', { key, terminal: 'term-4', cols: 80, rows: 24, attach: { terminal: host, since: -1 } }), /终端标识无效/);
+
+  // Gone (reaped, stopped, a restarted host) is an answer; any other refusal, a lost stream's 404 too, is an error to retry.
+  mock.reply = post => post.action === 'shell' ? Response.json({ error: 'Terminal not found.', code: 'terminal-gone' }, { status: 404 }) : undefined;
+  assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-3', cols: 80, rows: 24, attach: { terminal: host, since: 0 } }),
+    { ok: true, value: 'gone' });
+  mock.reply = post => post.action === 'shell' ? Response.json({ error: 'Event stream not found.' }, { status: 404 }) : undefined;
+  rejected(await ws.call('openTerminal', { key, terminal: 'term-3', cols: 80, rows: 24, attach: { terminal: host, since: 0 } }), /HTTP 404/);
+  // A host before 0.3.0-dev.26 names no terminal: its ready carries nothing to attach.
+  mock.reply = () => undefined;
+  assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-5', cols: 80, rows: 24 }), watched);
+  streams[1].emit('term-5', { type: 'ready' });
+  await settle();
+  assert.deepEqual(packets.at(-1), { watch: 'term-5', event: { type: 'terminal-ready' } });
+});
+
 test('a refused terminal fails its call with the host text', async t => {
   const { ws, connect, mock } = fixture();
   t.after(() => ws.close());
   const key = await connect();
-  mock.reply = () => Response.json({ error: '每个窗口最多运行 4 个终端。' }, { status: 429 });
-  rejected(await ws.call('openTerminal', { key, terminal: 'term', cols: 80, rows: 24 }), /HTTP 429）：每个窗口最多运行 4 个终端。/);
+  mock.reply = () => Response.json({ error: '每个页面最多运行 4 个终端。' }, { status: 429 });
+  rejected(await ws.call('openTerminal', { key, terminal: 'term', cols: 80, rows: 24 }), /HTTP 429）：每个页面最多运行 4 个终端。/);
   rejected(await ws.call('terminalInput', { key, terminal: 'term', type: 'input', data: 'x' }), /终端已关闭/);
 });
 

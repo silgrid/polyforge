@@ -1,17 +1,21 @@
-// How the client draws its windows. The main process uses it for BrowserWindow options and the workstation preload
+// How the client draws its window. The main process uses it for the BaseWindow's options and the workstation preload
 // for window.polyforgeClient.windowChrome / setThemeSource, so both agree by construction. The sandboxed preload
 // bundles this module: keep it free of Electron runtime imports.
-import type { BrowserWindowConstructorOptions, IpcRenderer } from 'electron';
+import type { BaseWindowConstructorOptions, IpcRenderer } from 'electron';
 import type { ClientAppBridge, WindowChrome } from '../shared/client-app-bridge.ts';
 
-/** Every client window shows this title; neither the page's document.title nor the workstation URL replaces it. */
+/** The client's window shows this title; neither a page's document.title nor the workstation URL replaces it. */
 export const WINDOW_TITLE = 'Polyforge';
-/** Height of the workstation page's toolbar row and the launcher page's top strip, which the traffic lights share on macOS. */
-export const TOOLBAR_HEIGHT = 44;
+/**
+ * Height of the row the traffic lights sit in on macOS: the workstation page's brand row (renderer app-shell.css
+ * --shell-brand-height) and the launcher page's top strip (launcher style.css). The workstation's toolbar row beside
+ * the brand row is 42 (--shell-toolbar-height): with the sidebar folded away the lights sit there, 3px below its centre.
+ */
+export const TRAFFIC_LIGHT_ROW_HEIGHT = 48;
 // AppKit's standard window buttons: 14 x 16 frames, 6 apart (a 54 x 16 group).
 const BUTTON = { width: 14, height: 16, gap: 6 };
-// x keeps Electron's own hiddenInset inset (12); y centres the buttons in the toolbar row.
-export const TRAFFIC_LIGHT_POSITION = { x: 12, y: (TOOLBAR_HEIGHT - BUTTON.height) / 2 };
+// x keeps Electron's own hiddenInset inset (12); y centres the buttons in the brand row.
+export const TRAFFIC_LIGHT_POSITION = { x: 12, y: (TRAFFIC_LIGHT_ROW_HEIGHT - BUTTON.height) / 2 };
 // The page's --canvas token in each theme, so a dark start, a reload or a resize never shows a white window.
 export const WINDOW_BACKGROUND = { light: '#f7f7f8', dark: '#1e1e20' };
 
@@ -19,10 +23,10 @@ export const WINDOW_BACKGROUND = { light: '#f7f7f8', dark: '#1e1e20' };
 export const WINDOW_THEME_SOURCE = 'window-chrome:theme-source';
 /** Renderer → main, synchronous: whether the sender's window is full screen now. */
 export const WINDOW_FULL_SCREEN = 'window-chrome:full-screen';
-/** Main → renderer: the workstation window entered (true) or left (false) full screen. */
+/** Main → renderer, to every host page: the window entered (true) or left (false) full screen. */
 export const WINDOW_FULL_SCREEN_CHANGED = 'window-chrome:full-screen-changed';
 
-export type ThemeSource = Parameters<NonNullable<ClientAppBridge['setThemeSource']>>[0];
+export type ThemeSource = Parameters<ClientAppBridge['setThemeSource']>[0];
 
 export function isThemeSource(value: unknown): value is ThemeSource {
   return value === 'system' || value === 'light' || value === 'dark';
@@ -32,7 +36,7 @@ export function windowBackground(dark: boolean): string {
   return dark ? WINDOW_BACKGROUND.dark : WINDOW_BACKGROUND.light;
 }
 
-/** The client windows' inset title bar: macOS only; other platforms keep the system title bar and get none. */
+/** The client window's inset title bar: macOS only; other platforms keep the system title bar and get none. */
 export function windowChrome(platform: string): Pick<WindowChrome, 'titleBar' | 'trafficLights'> | undefined {
   if (platform !== 'darwin') return undefined;
   // Electron reserves the button group plus the x inset on each side (WindowButtonsProxy getButtonsContainerBounds).
@@ -40,12 +44,13 @@ export function windowChrome(platform: string): Pick<WindowChrome, 'titleBar' | 
   return { titleBar: 'inset', trafficLights: { width } };
 }
 
-type ChromeOptions = Pick<BrowserWindowConstructorOptions, 'title' | 'backgroundColor' | 'titleBarStyle' | 'trafficLightPosition'>;
+type ChromeOptions = Pick<BaseWindowConstructorOptions, 'title' | 'backgroundColor' | 'titleBarStyle' | 'trafficLightPosition'>;
 
 /**
- * Both client windows, the launcher and the workstation, draw the same title bar. On macOS it is inset: the workstation
- * page's toolbar row (the preload's windowChrome) and the launcher page's top strip (style.css), both TOOLBAR_HEIGHT,
- * move the window and keep clear of the traffic lights. Other platforms keep the system title bar.
+ * The client's one window, which shows the launcher page or a workstation page. On macOS its title bar is inset: the
+ * workstation page's brand and toolbar rows (the preload's windowChrome) and the launcher page's top strip (style.css)
+ * move the window and keep clear of the traffic lights, centred in the TRAFFIC_LIGHT_ROW_HEIGHT brand row and launcher
+ * strip. Other platforms keep the system title bar.
  */
 export function windowOptions(platform: string, dark: boolean): ChromeOptions {
   const options: ChromeOptions = { title: WINDOW_TITLE, backgroundColor: windowBackground(dark) };

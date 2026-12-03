@@ -1,21 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
-  SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsPiExtensions, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier, SettingsValidation,
+  SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier, SettingsValidation,
   SettingsViewProps } from './types.ts';
+import { fetchWithLogin } from '../host-login.ts';
 
 /** `source` is the reply's own `source` field: 'pf' when the workstation passes a pf refusal on as is. */
 class SettingsHttpError extends Error {
-  constructor(readonly status: number, message: string, readonly source?: string) { super(message); }
+  readonly status: number;
+  readonly source?: string;
+
+  constructor(status: number, message: string, source?: string) {
+    super(message);
+    this.status = status;
+    this.source = source;
+  }
 }
 
 /** A refusal worded for the page; pf's own words ride along as `detail` for the 「详情」 fold (useSettingsAction). */
 class DetailedError extends Error {
-  constructor(message: string, readonly detail: string) { super(message); }
+  readonly detail: string;
+
+  constructor(message: string, detail: string) {
+    super(message);
+    this.detail = detail;
+  }
 }
 
 async function request(path: string, signal?: AbortSignal, method = 'GET', body?: unknown,
   failureMessage?: (status: number) => string): Promise<Record<string, unknown>> {
-  const response = await fetch(path, { method, signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+  const response = await fetchWithLogin(path, { method, signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
     ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
   if (!response.ok && failureMessage) throw new SettingsHttpError(response.status, failureMessage(response.status));
@@ -84,7 +97,7 @@ function readPiAuthorizations(value: unknown): SettingsPiAuthorization[] | undef
 
 async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
   const row = await request('/api/settings', signal);
-  const lists = ['connections', 'harnessDefaults', 'cells', 'tiers', 'workflows'] as const;
+  const lists = ['harnessDefaults', 'cells', 'tiers', 'workflows'] as const;
   for (const field of lists) {
     if (row[field] !== undefined && !Array.isArray(row[field])) throw new Error('主机返回了无效的设置列表。');
   }
@@ -103,20 +116,23 @@ async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
     throw new Error('主机未返回设置数据。');
   }
   if (row.canAddCells !== undefined && typeof row.canAddCells !== 'boolean') throw new Error('主机返回了无效的添加 AIHub 权限。');
-  return { ...row as SettingsSnapshot, harnessCatalogs, piAuthorizations, piExtensions: readPiExtensions(row.piExtensions) };
+  return { ...row as SettingsSnapshot, harnessCatalogs, piAuthorizations, failures: readFailures(row.failures) };
 }
 
-/** The Pi extensions' state; an unknown shape shows no state rather than a wrong one. */
-function readPiExtensions(value: unknown): SettingsPiExtensions | undefined {
-  const { state, reason } = object(value) ?? {};
-  if (state === 'enabled' || state === 'pending') return { state };
-  if (state === 'degraded' && nonempty(reason)) return { state, reason: reason.slice(0, 2000) };
+const failureAreas = new Set(['cells', 'tiers', 'workflows', 'version']);
+
+/** Each area's failure with pf's cause; anything else is left out. */
+function readFailures(value: unknown): SettingsFailures | undefined {
+  const entries = Object.entries(object(value) ?? {}).flatMap(([area, item]) => {
+    const { reason, detail } = object(item) ?? {};
+    return failureAreas.has(area) && nonempty(reason) ? [[area, { reason, ...(nonempty(detail) ? { detail } : {}) }] as const] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 function cellAddFailure(status: number) {
   if (status === 401) return '主机登录已失效，请重新登录后重试。';
   if (status === 403) return '当前账号无权添加 AIHub。';
-  if (status === 404 || status === 405 || status === 501) return '当前主机不支持添加 AIHub。';
   if (status === 400 || status === 422) return '主机拒绝了此配置，请检查 AIHub ID、地址和密钥。';
   if (status === 409) return 'AIHub 配置冲突或无法确认写入，请刷新列表核对。';
   return '无法确认是否已添加 AIHub，请刷新列表核对。';
@@ -194,15 +210,19 @@ async function validateWorkflow(): Promise<SettingsValidation> {
 }
 
 async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
-  const { current, latest, previous, kind, upgradable } = await request('/api/settings/components', signal);
+  const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage } = await request('/api/settings/components', signal);
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
       (previous !== undefined && previous !== null && typeof previous !== 'string')) {
     throw new Error('主机未返回有效的组件版本。');
   }
-  const versions = { current, latest, previous };
-  if (kind === undefined) return versions;
-  if (kind === 'bundle' && typeof upgradable === 'boolean') return { ...versions, kind, upgradable };
-  throw new Error('主机未返回有效的组件更新状态。');
+  if (kind !== 'bundle' || typeof upgradable !== 'boolean') throw new Error('主机未返回有效的组件更新状态。');
+  // A host before M names none of these; a blocked release is never upgradable.
+  const refused = !upgradable && typeof blocked === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(blocked) ? {
+    blocked,
+    ...(Number.isSafeInteger(requiredBase) && (requiredBase as number) > 0 && { requiredBase: requiredBase as number }),
+    ...(typeof blockedMessage === 'string' && blockedMessage && blockedMessage.length <= 2000 && { blockedMessage }),
+  } : {};
+  return { current, latest, previous, kind, upgradable, ...refused };
 }
 
 const terminalsPath = '/api/workstation/terminals';
@@ -355,9 +375,14 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
         tier.candidates.length !== input.candidates.length || tier.candidates.some((item, index) => item !== input.candidates[index])) {
       throw new Error('无法确认能力档写入结果。');
     }
+    // An emptied tier has no row: a built-in name reads 未配置 again, any other tier is gone.
+    const candidates = [...input.candidates];
     update(snapshot => {
       const tiers = snapshot.tiers ?? [];
-      return { ...snapshot, tiers: tiers.some(row => row.id === tier.id) ? tiers.map(row => row.id === tier.id ? tier : row) : [...tiers, tier] };
+      const row = tiers.find(item => item.id === input.id);
+      return { ...snapshot, tiers: !row ? [...tiers, { id: input.id, name: input.id, candidates }] :
+        !candidates.length && !row.builtin ? tiers.filter(item => item !== row) :
+        tiers.map(item => item === row ? { ...row, candidates } : item) };
     });
   } : undefined;
   const onSetCellLimit: SettingsViewProps['onSetCellLimit'] = current?.snapshot?.canWriteCells ? async input => {
@@ -393,9 +418,16 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   const snapshot = current?.snapshot;
   return {
     ...snapshot,
+    // The whole settings are read again after a check only when it found other installed versions than the snapshot's
+    // (or failed, so it found none): that read spawns 5+N pf processes, and the popover waits for it.
     checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal) => {
-      try { return await checkComponents(signal); }
-      finally { if (!signal.aborted) refresh(); }
+      let report: SettingsComponentsCheck | undefined;
+      try { return report = await checkComponents(signal); }
+      finally {
+        const same = report && report.current === snapshot.bundleVersion &&
+          (report.previous === undefined || report.previous === snapshot.bundlePreviousVersion);
+        if (!signal.aborted && !same) refresh();
+      }
     } : undefined,
     polyforgeSettingsRead: { loading, error, status: loading ? undefined : current?.status },
     settingsLoading: loading,

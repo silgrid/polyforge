@@ -1,7 +1,10 @@
-// Electron update fixture adapter for workstation/kiri/fixtures/switch-docker.mjs.
+// The Kiri Docker CLI of the Electron update smoke (local-workstation-update-smoke.mjs): start.mjs's commands on one
+// base image and the Bundle launcher's `exec`s; anything else fails with a private diagnostic the app must not show.
+// The image has no stage 0 (an older seed): its `status` fails and start.mjs judges it by web-auth alone; Kiri lists
+// no other Polyforge image, so nothing is collected.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -9,6 +12,7 @@ const f = JSON.parse(readFileSync(process.env.KIRI_FIXTURE, 'utf8'));
 const db = JSON.parse(readFileSync(f.db, 'utf8'));
 const [flag, context, ...args] = process.argv.slice(2);
 const [command, verb, argument] = args;
+const value = key => args[args.indexOf(key) + 1];
 const values = key => args.flatMap((arg, i) => arg === key ? [args[i + 1]] : []);
 const passwordPresent = 'PF_STATION_PASSWORD' in process.env;
 assert.deepEqual([flag, context], ['--context', 'kiri']);
@@ -17,82 +21,105 @@ assert.equal(passwordPresent, command === 'run' && verb === '--detach');
 assert.ok(!args.some(arg => arg.includes(f.password)));
 const entry = changes => appendFileSync(f.events, `${JSON.stringify({ args, passwordPresent, ...changes })}\n`);
 const save = () => writeFileSync(f.db, JSON.stringify(db));
+const fail = () => {
+  entry();
+  process.stderr.write(`private diagnostic ${f.password}\n`);
+  process.exit(1);
+};
+const port = { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: '30143' }] };
 
-if (command === 'version' && verb === '--format') {
+const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs'];
+if (command === 'image' && verb === 'ls') {
+  // start.mjs: the older seed images (legacyPrevious) and the images to collect.
+} else if (command === 'run' && verb === '--rm' && args.includes('--entrypoint')) {
+  // Stage 0's offline status in a one-shot container: none in this image.
+  process.exit(1);
+} else if (command === 'exec' && args[2] === stage0[0] && args[3] === stage0[1] && args[4] === 'status') {
+  process.exit(1);
+} else if (command === 'container' && verb === 'inspect' && value('--format') === '{{.State.Running}}') {
+  console.log(db.containers[args.at(-1)] ? 'true' : 'false');
+} else if (command === 'version' && verb === '--format') {
   console.log('0.3.0-fixture');
+} else if (command === 'context' && verb === 'inspect') {
+  entry();
+  console.log(f.endpoint);
 } else if (command === 'load') {
   const hash = createHash('sha256').update(readFileSync(argument)).digest('hex');
-  assert.ok(hash === f.seedHash || hash === f.sha256);
-  db.loaded = hash === f.sha256;
+  assert.equal(hash, f.seedHash);
   entry({ hash });
-  save();
-} else if (command === 'run' && verb === '--detach' && !args.includes('--label')) {
+} else if (command === 'image' && verb === 'inspect') {
+  entry();
+  if (args.at(-1) !== f.previousId) fail();
+  console.log(`${f.previousId} linux/arm64`);
+} else if (command === 'run' && verb === '--detach') {
   assert.equal(process.env.PF_STATION_PASSWORD, f.password);
   assert.deepEqual(Object.keys(db.containers), []);
   const image = args.at(-1);
-  assert.equal(image, db.loaded ? f.candidateId : f.previousId);
-  assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_PASSWORD']);
+  assert.equal(image, f.previousId);
+  assert.equal(value('--publish'), '127.0.0.1:30143:30141/tcp');
+  // The host owner (main/mac-owner.ts) names the built-in AIHub's administrator; on a Mac it starts by default (P2).
+  assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_PASSWORD',
+    'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']);
+  assert.equal(process.env.PF_STATION_AIHUB_DEFAULT, 'on');
+  assert.ok(process.env.PF_STATION_OWNER_LOGIN && process.env.PF_STATION_OWNER_NAME);
   const mounts = values('--mount').map(mount => {
-    const [, Name, Destination, reuse] = /^type=volume,src=([^,]+),dst=([^,]+)(,volume-nocopy)?$/.exec(mount);
-    if (reuse) assert.ok(Name in db.volumes);
-    if (!(Name in db.volumes)) {
-      assert.ok(Object.values(f.volumes).includes(Name));
-      mkdirSync(join(f.dir, Name));
-      writeFileSync(join(f.dir, Name, 'schema'), `old ${Name.endsWith('state') ? 'state' : 'workspace'}`);
-      db.volumes[Name] = null;
-    }
+    const [, Name, Destination] = /^type=volume,src=([^,]+),dst=([^,]+)$/.exec(mount);
+    assert.ok(Object.values(f.volumes).includes(Name));
     return { Type: 'volume', Name, Destination, RW: true };
   });
-  const id = db.started ? f.restarted : f.old;
-  db.started = true;
-  db.containers[id] = { id, role: 'old', image, mounts, name: '/polyforge-kiri-workstation' };
+  const id = f.old;
+  db.containers[id] = { id, image, mounts, name: '/polyforge-kiri-workstation' };
   entry({ id });
   save();
   console.log(id);
+} else if (command === 'container' && verb === 'inspect') {
+  entry();
+  // start.mjs reads the published port only.
+  if (!db.containers[args.at(-1)] || value('--format') !== '{{json .NetworkSettings.Ports}}') fail();
+  console.log(JSON.stringify(port));
 } else if (command === 'exec') {
-  assert.ok(verb === f.old || verb === f.restarted);
+  assert.equal(verb, f.old);
   assert.ok(db.containers[verb]);
   assert.equal(argument, 'node');
-  assert.equal(args[3] === '-e' ? args[5] : args[3], '/opt/polyforge/bootstrap/bundle.mjs');
+  assert.equal(args[3], '/opt/polyforge/bootstrap/bundle.mjs');
   entry();
-  if (args[3] === '-e') {
-    console.log(f.bundle ? 'present' : 'absent');
+  assert.ok(f.bundle);
+  const action = args[4];
+  const gate = join(f.dir, `hold-${action}`);
+  const deadline = performance.now() + 15_000;
+  while (existsSync(gate) && performance.now() < deadline) await delay(30);
+  assert.ok(!existsSync(gate), `Timed out waiting for ${action} fixture.`);
+  const current = db.bundleVersion ?? 'v0.3.0';
+  const latest = f.bundle.latest ?? 'v0.4.0';
+  if (action === 'check') {
+    assert.equal(args.length, 5);
+    if (f.bundle.checkError) {
+      console.error(`private diagnostic ${f.password}`);
+      process.exitCode = 1;
+    } else console.log(JSON.stringify({ current, latest, upgradable: current !== latest }));
   } else {
-    assert.ok(f.bundle);
-    const action = args[4];
-    const gate = join(f.dir, `hold-${action}`);
-    const deadline = performance.now() + 15_000;
-    while (existsSync(gate) && performance.now() < deadline) await delay(30);
-    assert.ok(!existsSync(gate), `Timed out waiting for ${action} fixture.`);
-    const current = db.bundleVersion ?? 'v0.3.0';
-    const latest = f.bundle.latest ?? 'v0.4.0';
-    if (action === 'check') {
-      assert.equal(args.length, 5);
-      if (f.bundle.checkError) {
-        console.error(`private diagnostic ${f.password}`);
-        process.exitCode = 1;
-      } else console.log(JSON.stringify({ current, latest, upgradable: current !== latest }));
-    } else {
-      assert.equal(action, 'upgrade');
-      assert.deepEqual(args.slice(5), [latest]);
-      const status = f.bundle.status ?? 'upgraded';
-      if (status === 'upgraded') {
-        db.bundleVersion = latest;
-        save();
-      }
-      if (!f.bundle.lostReceipt) {
-        const version = f.bundle.supervisorUnavailable ? null : db.bundleVersion ?? current;
-        console.log(JSON.stringify({ status, version, reason: f.bundle.reason ?? f.password }));
-      }
-      if (f.bundle.lostReceipt || f.bundle.supervisorUnavailable) process.exitCode = 1;
+    assert.equal(action, 'upgrade');
+    assert.deepEqual(args.slice(5), [latest]);
+    const status = f.bundle.status ?? 'upgraded';
+    if (status === 'upgraded') {
+      db.bundleVersion = latest;
+      save();
     }
+    if (!f.bundle.lostReceipt) {
+      const version = f.bundle.supervisorUnavailable ? null : db.bundleVersion ?? current;
+      console.log(JSON.stringify({ status, version, reason: f.bundle.reason ?? f.password }));
+    }
+    if (f.bundle.lostReceipt || f.bundle.supervisorUnavailable) process.exitCode = 1;
   }
-} else if (command === 'container' && verb === 'stop' && argument !== '--time' && argument !== f.candidate) {
-  assert.ok(db.containers[argument]);
-  delete db.containers[argument];
+} else if (command === 'container' && verb === 'stop') {
+  // stage 0's stop grace (local-workstation.ts stopArgs, start.mjs stopLocal).
+  assert.deepEqual(args.slice(2, 4), ['--time', '90']);
+  const id = args.at(-1);
+  assert.ok(db.containers[id]);
+  delete db.containers[id];
   entry();
   save();
-  console.log(argument);
+  console.log(id);
 } else {
-  await import('../../../workstation/kiri/fixtures/switch-docker.mjs');
+  fail();
 }

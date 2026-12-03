@@ -1,7 +1,5 @@
 import type { ClientWorkstation, WorkstationId, WorkstationResult } from '../shared/client-app-bridge.ts';
 
-export { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-
 export const START_LOCAL = 'launcher:start-local';
 export const LOCAL_AVAILABILITY = 'launcher:local-availability';
 export const CANCEL = 'launcher:cancel';
@@ -26,17 +24,18 @@ export const LOCAL_LAUNCHER_SEARCH = '?view=local';
 export const LOCAL_START_STEPS = ['runtime', 'container', 'interface'] as const;
 export type LocalStartStep = (typeof LOCAL_START_STEPS)[number];
 
-export type ConnectResult = { origin: string } | { error: string };
+/** A local start's outcome: `error` says why it did not start ('' when it needs no words: shown already, or cancelled). */
+export type ConnectResult = { error?: string };
 /** A row of the launcher's host list: this Mac's host (if bundled) first, then the saved remote hosts. */
 export type LauncherWorkstation = Omit<ClientWorkstation, 'current' | 'install'>;
 export type Launcher = {
-  startLocal: (unused?: undefined) => Promise<ConnectResult>;
+  startLocal: () => Promise<ConnectResult>;
   localAvailability: () => Promise<string | null>;
   cancel: () => Promise<void>;
   /** The saved hosts; their statuses update in the background and arrive through onWorkstations. */
   workstations: () => Promise<LauncherWorkstation[]>;
   onWorkstations: (listener: (rows: LauncherWorkstation[]) => void) => void;
-  /** Shows a host: a cached window at once, a remote one after signing in with its saved key, 'local' by starting it. */
+  /** Shows a host: a kept page at once, a remote one after signing in with its saved key, 'local' by starting it. */
   openWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   /** 「连接已有主机」: checks the address and key by signing in, saves the host, then opens it. */
   addWorkstation: (input: { name: string; origin: string; key: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;

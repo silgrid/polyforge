@@ -2,31 +2,27 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ErrorDetail } from '../ui/index.ts';
 import { useSettingsFeedback } from './feedback.tsx';
-import { providerLabel } from './ProviderKeyForm.tsx';
 import { installationLabels } from '../useHarnessSetup.ts';
-import { copyText } from '../clipboard.ts';
+import { FailureReason } from '../ReadFailure.tsx';
 import { harnessLabel } from '../../shared/contract.ts';
-import type { Harness } from '../../shared/contract.ts';
+import type { Harness, PiExtensionsState } from '../../shared/contract.ts';
 import { AddConnection, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
-import { isEditableConnection } from './connection-types.ts';
+import { isEditableConnection, providerLabel } from './connection-types.ts';
 import type { EditableConnection } from './connection-types.ts';
-import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineSwitch, useInlineGroup } from './inline.tsx';
+import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
+  useInstant } from './inline.tsx';
 import type { SettingsCatalogModel, SettingsHarnessChange, SettingsHarnessDefaults, SettingsModel, SettingsModelConnection,
-  SettingsModelMetadata, SettingsPiExtensions, SettingsViewProps } from './types.ts';
+  SettingsModelMetadata, SettingsViewProps } from './types.ts';
 import { Button, Empty, Icon, PageHead, useSettingsAction } from './ui.tsx';
 import { invalidateSessionOptions } from '../useSessionOptions.ts';
+import { SettingsSubagents } from './SettingsSubagents.tsx';
 
 export const harnesses: readonly Harness[] = ['pi', 'claude'];
-const authLabels = { 'third-party': '第三方 API', 'provider-key': '预设服务商 API Key' };
 const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '授权方式未知' };
-const effortLabels = new Map(Object.entries({ off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' }));
+export const effortLabels = new Map(Object.entries({ off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' }));
 const piEffortOrder = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '支持' }, { value: 'false', label: '不支持' }];
 
-
-function isConfiguredConnection(row: SettingsModelConnection): row is SettingsModelConnection & { authentication: keyof typeof authLabels } {
-  return row.authentication === 'third-party' || row.authentication === 'provider-key';
-}
 
 function configuredModel(model: SettingsModel, entry?: SettingsCatalogModel): SettingsModel {
   if (!entry) return model;
@@ -51,10 +47,9 @@ function groupModels(harness: Harness, catalog: readonly SettingsCatalogModel[],
     entries.set(model.id, model);
     byProvider.set(model.provider, entries);
   }
-  const nativeDetails = new Map(rows.filter(row => !isConfiguredConnection(row))
-    .map(row => [row.id, new Map(row.models?.map(model => [model.id, model]))]));
-  const configuredGroups = rows.filter(isConfiguredConnection).flatMap(connection => {
-    const managedPi = harness === 'pi' && isEditableConnection(connection) ? connection : undefined;
+  // Every saved third-party connection is editable: the host's connection list holds no other (workstation-connections-client.ts).
+  const configuredGroups = rows.filter(isEditableConnection).flatMap(connection => {
+    const managedPi = harness === 'pi' ? connection : undefined;
     const entries = byProvider.get(connection.id);
     const models = connection.models?.map(model => {
       const entry = entries?.get(model.id);
@@ -64,18 +59,22 @@ function groupModels(harness: Harness, catalog: readonly SettingsCatalogModel[],
     return managedPi || models.length ? [{ connection, managedPi, models }] : [];
   });
   const nativeGroups = [...byProvider].flatMap(([provider, entries]) => {
-    const details = provider === undefined ? undefined : nativeDetails.get(`${harness}:${provider}`);
-    const models = [...entries.values()].map(entry => ({ ...details?.get(entry.id), ...entry }));
+    const models = [...entries.values()];
     return models.length ? [{ provider, title: models[0].providerName ?? provider, models }] : [];
   });
   return { configuredGroups, nativeGroups };
 }
 
+/**
+ * A harness's install as the pages show it. The host reports an update in progress as `installing` (harnesses.ts):
+ * the installed version stays usable meanwhile, so it reads `ready` with `updating`.
+ */
 export function installationState(setup: SettingsViewProps['harnessSetup'], harness: Harness) {
   const row = setup?.rows?.find(item => item.id === harness);
   const error = setup?.installErrors?.[harness];
-  const state = setup?.pending?.includes(harness) ? 'installing' : error ? 'failed' : row?.state;
-  return { state, version: row?.version, error: error ?? row?.error, detail: error ? undefined : row?.detail,
+  const updating = Boolean(setup?.updating?.includes(harness));
+  const state = setup?.pending?.includes(harness) ? 'installing' : error ? 'failed' : updating ? 'ready' : row?.state;
+  return { state, updating, version: row?.version, error: error ?? row?.error, detail: error ? undefined : row?.detail,
     startedAt: row?.state === 'installing' ? row.startedAt : undefined };
 }
 
@@ -91,53 +90,77 @@ function useElapsed(startedAt?: number) {
   return startedAt === undefined ? undefined : Math.max(0, Math.floor((now - startedAt) / 1000));
 }
 
-const registryLabels = { npmmirror: 'npmmirror 国内镜像（默认）', npmjs: '官方 registry.npmjs.org', custom: '自定义地址…' };
+/** The npm registry select's 「自定义地址…」: it opens the address field and is never a saved choice. */
+const newRegistryAddress = 'new-address';
+
+function registryHost(url: string) {
+  try { return new URL(url).host || url; } catch { return url; }
+}
 
 /**
- * The host's npm registry for installing and updating Pi and Claude Code (one for the host): npmmirror by default, the
- * official registry, or an https address of the owner's. The host checks each harness's own package against the
- * official registry either way. Picking 「自定义地址…」 saves nothing until the address is entered.
+ * The host's npm registry for installing and updating Pi and Claude Code: one for the host, so both harness pages show
+ * it. npmmirror by default, the official registry, or an https address of the owner's; the host checks each harness's
+ * own package against the official registry either way. `select` sits in the install line left of its button, the
+ * address in use in its tooltip and description, and is disabled while an install or update runs (`busy`). `below` goes
+ * under that line: 「自定义地址…」's address field — it saves nothing until Enter; ×, Esc or leaving it closes it — and
+ * a refused choice.
  */
-function NpmRegistry({ setup, connected }: { setup: SettingsViewProps['harnessSetup']; connected: boolean }) {
-  const current = setup?.registry;
-  const [custom, setCustom] = useState(false);
-  useEffect(() => setCustom(false), [current?.choice, current?.url]);
-  if (!current || !setup?.setRegistry) return null;
-  const write = setup.setRegistry;
-  const options = (['npmmirror', 'npmjs', 'custom'] as const).map(value => ({ value, label: registryLabels[value] }));
-  return <div className="pf-settings-npm-registry">
-    <InlineSelect label="npm 源" value={current.choice} options={options} disabled={!connected} onChange={async value => {
-      setCustom(value === 'custom');
-      // 「自定义地址…」 saves nothing until its address is entered: no check yet.
-      if (value === 'custom') return false;
-      await write(value);
-    }} />
-    {(custom || current.choice === 'custom') && <InlineField label="自定义 npm 源地址" value={current.choice === 'custom' ? current.url : ''}
-      type="url" inputMode="url" mono placeholder="https://npm.example.com/" onSave={connected ? value => write(value) : undefined}
-      validate={value => /^https:\/\/\S+$/i.test(value) ? undefined : '请填写 https 开头的 npm 源地址（不含用户名和密码）。'} />}
-    <p className="pf-settings-muted">当前：{current.url}（主机共用；安装和更新从这里下载，主包会与官方源核对）</p>
-  </div>;
+function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boolean, busy: boolean): { select?: ReactNode; below?: ReactNode } {
+  const registry = setup?.registry;
+  const write = setup?.setRegistry;
+  const [editing, setEditing] = useState(false);
+  const select = useRef<HTMLSelectElement>(null);
+  // Only a named registry saves on change; 「自定义地址…」 never reaches it, so no check shows before a save.
+  const choice = useInstant<string | undefined>(registry?.choice, write && (async next => { await write(next ?? ''); }));
+  useEffect(() => setEditing(false), [registry?.choice, registry?.url]);
+  if (!registry || !write) return {};
+  const open = editing && !busy;
+  const options = [
+    { value: 'npmmirror', label: 'npmmirror 国内镜像（默认）' },
+    { value: 'npmjs', label: '官方 registry.npmjs.org' },
+    ...registry.choice === 'custom' ? [{ value: 'custom', label: `自定义：${registryHost(registry.url)}` }] : [],
+    { value: newRegistryAddress, label: '自定义地址…' },
+  ];
+  return {
+    select: <span className="pf-inline-control pf-inline-instant pf-settings-npm-registry">
+      <InlineStatus phase={choice.phase} />
+      <select ref={select} className="pf-inline-select" aria-label="npm 源" value={open ? newRegistryAddress : choice.value}
+        title={`当前：${registry.url}（主机共用：Pi 和 Claude Code 从这里安装和更新，主包会与官方源核对）`}
+        disabled={!connected || busy} onChange={event => {
+          const next = event.target.value;
+          choice.clearError();
+          setEditing(next === newRegistryAddress);
+          // 'custom' is the saved address itself: nothing to save.
+          if (next !== newRegistryAddress && next !== 'custom') choice.change(next);
+        }}>
+        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </span>,
+    below: <>
+      {open && <InlineField adding autoFocus label="自定义 npm 源地址" value={registry.choice === 'custom' ? registry.url : ''}
+        type="url" inputMode="url" mono placeholder="https://npm.example.com/"
+        validate={value => /^https:\/\/\S+$/i.test(value) ? undefined : '请填写 https 开头的 npm 源地址（不含用户名和密码）。'}
+        onSave={connected ? async value => { await write(value); setEditing(false); } : undefined}
+        onCancel={left => { setEditing(false); if (!left) select.current?.focus(); }} />}
+      {choice.error && <p className="pf-settings-error" role="alert">{choice.error}</p>}
+    </>,
+  };
 }
 
 /**
  * Why an install or update failed, in the host's one line, and 「复制详情」 for the rest it reported (the failed step, its
  * error and the end of npm's output, credentials masked): what the owner sends when asking why.
  */
-function FailureReason({ reason, detail, alert }: { reason?: string; detail?: string; alert?: boolean }) {
-  const [copied, setCopied] = useState<'done' | 'failed'>();
-  if (!reason) return null;
-  return <div className="pf-settings-failure">
-    <p className="pf-settings-error" role={alert ? 'alert' : undefined}>{reason}</p>
-    {detail && <Button size="small" onClick={() => copyText(`${reason}\n${detail}`).then(() => setCopied('done'), () => setCopied('failed'))}>
-      复制详情
-    </Button>}
-    <span className="pf-settings-muted" aria-live="polite">{copied === 'done' ? '已复制' : copied === 'failed' ? '无法复制，请手动选择文字。' : ''}</span>
-  </div>;
+function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: string; alert?: boolean }) {
+  return <FailureReason failure={reason ? { reason, detail } : undefined} className="pf-settings-failure" alert={alert} />;
 }
 
-/** `active`: the Harness page is the one shown (Settings keeps it mounted while another page is). */
+/**
+ * `active`: the Harness page is the one shown (Settings keeps it mounted while another page is). `claudePanel`: Claude
+ * Code's login, kept mounted while Claude Code is installed and hidden unless it is `shown`.
+ */
 export function SettingsModels({ props, active, claudePanel }: {
-  props: SettingsViewProps; active: boolean; claudePanel: (onAuthenticated: () => void) => ReactNode;
+  props: SettingsViewProps; active: boolean; claudePanel: (onAuthenticated: () => void, shown: boolean) => ReactNode;
 }) {
   const [harness, setHarness] = useState<Harness>('pi');
   // The saved connection whose 「添加模型」 picker is open.
@@ -147,42 +170,35 @@ export function SettingsModels({ props, active, claudePanel }: {
   const test = useSettingsAction();
   const modelRefresh = useSettingsAction();
   const { notify } = useSettingsFeedback();
-  const { workstation, harnessSetup: setup, onAddConnection, onEditConnection, onTestConnection, onSetProviderKey, onProbeModels,
+  const { workstation, harnessSetup: setup, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetProviderKey, onProbeModels,
     onSetModels, onSetModelEnabled, onSetModelMetadata, onChangeHarnessDefault, onRefreshSettings, sessionDefaultsRead } = props;
   const label = harnessLabel(harness);
   const { state } = installationState(setup, harness);
-  // The installs are read again on entering this page, and whenever the window or the settings dialog gets the focus back
-  // (say after installing in a terminal); an install in progress polls by itself (useHarnessSetup).
-  const page = useRef<HTMLDivElement>(null);
+  const claudeReady = installationState(setup, 'claude').state === 'ready';
+  // The installs are read again on entering this page, and whenever the window gets the focus back (say after installing
+  // in a terminal); an install in progress polls by itself (useHarnessSetup). The settings dialog is modal: focus never
+  // comes back into it from the page.
   const refreshSetup = useRef(setup?.refresh);
   refreshSetup.current = setup?.refresh;
   useEffect(() => {
     if (!active) return;
     const refresh = () => refreshSetup.current?.();
-    const dialog = page.current?.closest('dialog');
-    const backInDialog = (event: FocusEvent) => {
-      if (!(event.relatedTarget instanceof Node && dialog?.contains(event.relatedTarget))) refresh();
-    };
     refresh();
     window.addEventListener('focus', refresh);
-    dialog?.addEventListener('focusin', backInDialog);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      dialog?.removeEventListener('focusin', backInDialog);
-    };
+    return () => window.removeEventListener('focus', refresh);
   }, [active]);
   const waiting = Boolean(!state && setup?.loading);
   const blocked = waiting || Boolean(state && state !== 'ready');
   const rows = props.connections?.filter(row => row.harness === harness) ?? [];
-  const authRows = rows.filter(isConfiguredConnection);
+  const authRows = rows.filter(isEditableConnection);
   const hasGateway = harness === 'claude' && authRows.length > 0;
   const catalog = props.harnessCatalogs?.[harness];
   const { configuredGroups, nativeGroups } = groupModels(harness, catalog ?? [], rows);
   const modelCount = [...configuredGroups, ...nativeGroups].reduce((total, group) => total + group.models.length, 0);
-  const modelRead = props.polyforgeSettingsRead ?? { loading: props.settingsLoading, error: props.settingsError };
-  const modelsLoading = modelRead.loading || modelRefresh.pending;
+  const modelRead = props.polyforgeSettingsRead;
+  const modelsLoading = modelRead?.loading || modelRefresh.pending;
   const modelsIssue = harness === 'pi' ? props.issues?.models : props.issues?.claudeModels;
-  const modelsError = modelRead.error || modelRefresh.error;
+  const modelsError = modelRead?.error || modelRefresh.error;
   const defaults = props.harnessDefaults?.find(row => row.harness === harness);
   const disabled = !workstation?.connected;
 
@@ -218,43 +234,38 @@ export function SettingsModels({ props, active, claudePanel }: {
 
   const addConnection = saved(onAddConnection, () => '连接已添加');
   const editConnection = saved(onEditConnection, () => '连接已保存');
+  const removeConnection = saved(onRemoveConnection, () => '连接已删除');
   const setProviderKey = saved(onSetProviderKey, input => `${providerLabel(input.provider)} API Key 已保存`);
   return <>
     <PageHead title="Harness" />
-    <div ref={page} className="pf-settings-split pf-settings-harness-split">
+    <div className="pf-settings-split pf-settings-harness-split">
       <nav className="pf-settings-harness-list" aria-label="Harness 列表">
         {harnesses.map(id => {
-          const { state: status } = installationState(setup, id);
+          const { state: status, updating } = installationState(setup, id);
           const name = harnessLabel(id);
           return <button key={id} type="button" className="pf-settings-list-row" aria-label={name}
             aria-controls={detailId} aria-pressed={harness === id} onClick={() => selectHarness(id)}>
             <span className="pf-settings-tile"><Icon name={id === 'pi' ? 'terminal' : 'spark'} /></span>
-            <span className="pf-settings-grow">{name}{status && status !== 'ready' && <small>{installationLabels[status]}</small>}</span>
+            <span className="pf-settings-grow">{name}{updating ? <small>更新中…</small>
+              : status && status !== 'ready' && <small>{installationLabels[status]}</small>}</span>
           </button>;
         })}
       </nav>
       <section id={detailId} className="pf-settings-harness-detail" aria-label="Harness 详情" data-harness={harness}>
         <HarnessSection title="安装状态">
           <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)}
-            extensions={harness === 'pi' ? setup?.piExtensions ?? props.piExtensions : undefined} />
+            extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
         </HarnessSection>
         <HarnessSection title="授权状态（登录）">
+          {claudeReady && claudePanel(refreshModels, harness === 'claude')}
           {blocked ? <Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : '登录或配置网关'}`}</Empty> : <>
-            {harness === 'claude' ? claudePanel(refreshModels) : <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead.loading}
+            {harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading}
               onUpdate={!disabled ? setProviderKey : undefined} />}
-            {authRows.map(connection => {
-              const editable = isEditableConnection(connection) ? connection : undefined;
-              const badge = connection.status && <Badge status={connection.status} />;
-              return editable ? <ConnectionCard key={connection.id} connection={editable} harness={harness} disabled={disabled} badge={badge}
-                onEdit={editConnection} test={{ pending: test.pending && testing === editable.id,
-                  error: testing === editable.id ? test.error : undefined, run: onTestConnection && (() => runTest(editable)) }} />
-                : <div className="pf-settings-harness-line" key={connection.id}>
-                  <div className="pf-settings-grow">
-                    <div className="pf-settings-harness-connection-name">{connection.name}{badge}</div>
-                    <p className="pf-settings-muted">{authLabels[connection.authentication]}{connection.address && <> · <code>{connection.address}</code></>}</p>
-                  </div>
-                </div>;
-            })}
+            {authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled}
+              badge={connection.status && <Badge status={connection.status} />} onEdit={editConnection}
+              onRemove={removeConnection && (() => removeConnection({ id: connection.id, version: connection.version }))} test={{
+                pending: test.pending && testing === connection.id, error: testing === connection.id ? test.error : undefined,
+                run: onTestConnection && (() => runTest(connection)) }} />)}
             {!hasGateway && <AddConnection key={harness} harness={harness} disabled={disabled} authorizations={props.piAuthorizations}
               onAdd={addConnection} onSetProviderKey={harness === 'pi' ? setProviderKey : undefined} onProbe={onProbeModels} />}
           </>}
@@ -309,6 +320,8 @@ export function SettingsModels({ props, active, claudePanel }: {
               !sessionDefaultsRead?.loading && <Empty>默认值未加载</Empty>}
           </>}
         </HarnessSection>
+        <SettingsSubagents harness={harness} active={active} disabled={disabled}
+          blocked={blocked ? waiting ? '正在检查安装状态…' : `安装 ${label} 后可设置子代理` : undefined} />
       </section>
     </div>
   </>;
@@ -330,19 +343,18 @@ function HarnessSection({ title, description, actions, children, className }: {
 const extensionStates = { enabled: '已启用', pending: '尚未检测' };
 
 /** The line under a ready Pi: whether its native sessions load the host's bundled extensions, and why not. */
-function extensionLine(extensions: SettingsPiExtensions) {
+function extensionLine(extensions: PiExtensionsState) {
   return `子代理、后台任务 · ${extensions.state === 'degraded' ? `降级：${extensions.reason}` : extensionStates[extensions.state]}`;
 }
 
 /** `extensions`: whether Pi's native sessions load its bundled extensions (the host's piExtensions), Pi only. */
 function HarnessInstallation({ harness, setup, connected, extensions }: {
-  harness: Harness; setup: SettingsViewProps['harnessSetup']; connected: boolean; extensions?: SettingsPiExtensions;
+  harness: Harness; setup: SettingsViewProps['harnessSetup']; connected: boolean; extensions?: PiExtensionsState;
 }) {
   const label = harnessLabel(harness);
-  const { state, version, error, detail, startedAt } = installationState(setup, harness);
+  const { state, updating, version, error, detail, startedAt } = installationState(setup, harness);
   const elapsed = useElapsed(startedAt);
   const update = state === 'ready' ? setup?.update : undefined;
-  const updating = setup?.updating?.includes(harness);
   const feedback = setup?.updateFeedback?.[harness];
   // 「检查安装状态」 only while the harness is not installed (missing, failed, or not the host's install): a ready one
   // updates with 「更新」, an install in progress polls by itself.
@@ -350,33 +362,41 @@ function HarnessInstallation({ harness, setup, connected, extensions }: {
     ? setup.refresh : undefined;
   const install = !updating && (state === 'missing' || state === 'failed') ? setup?.install : undefined;
   // Status tones as the design's pills: failed is red, a missing install needs the owner (amber).
-  const tone = state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
+  const tone = updating ? undefined : state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
+  // The registry is the host's: an install or update of either harness holds it.
+  const registry = useNpmRegistry(setup, connected,
+    harnesses.some(id => installationState(setup, id).state === 'installing') || Boolean(setup?.updating?.length));
   return <>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-harness-install-copy">
         <span className="pf-settings-badge" data-tone={tone} role="status">{updating ? '更新中…' : state ? installationLabels[state] : setup?.loading ? '正在检查安装状态…' : '暂无安装状态'}
           {(state === 'ready' || updating) && version ? ` · ${version}` : ''}</span>
-        {state === 'ready' && <p className="pf-settings-muted">{harness === 'pi' ? '多服务商 API 与兼容网关' : 'Anthropic 订阅登录与兼容网关'}</p>}
+        {state === 'ready' && !updating && <p className="pf-settings-muted">{harness === 'pi' ? '多服务商 API 与兼容网关' : 'Anthropic 订阅登录与兼容网关'}</p>}
         {state === 'missing' && <p className="pf-settings-muted">未检测到 {label}。</p>}
         {elapsed !== undefined && <p className="pf-settings-muted pf-settings-elapsed">
           {updating ? '正在更新' : '正在安装'}… 已用 {elapsed} 秒
         </p>}
       </div>
-      {(update || updating || refresh || install) && <div className="pf-settings-actions">
-        {(update || updating) && <Button icon={<Icon name="refresh" />} disabled={!connected || updating || setup?.checking} onClick={() => update?.(harness)}>
-          更新
-        </Button>}
+      {(registry.select || update || updating || refresh || install) && <div className="pf-settings-actions pf-settings-harness-actions">
         {refresh && <Button icon={<Icon name="refresh" />} disabled={!connected || setup?.checking} onClick={refresh}>
           {setup?.checking ? '正在检查…' : '检查安装状态'}
         </Button>}
-        {install && <Button kind="primary" disabled={!connected} onClick={() => install(harness)}>
-          {state === 'failed' ? `重试安装 ${label}` : `初始化 ${label}`}
-        </Button>}
+        {/* The registry right before the button that downloads from it, the two kept on one line. */}
+        {(registry.select || update || updating || install) && <span className="pf-settings-harness-download">
+          {registry.select}
+          {(update || updating) && <Button icon={<Icon name="refresh" />} disabled={!connected || updating || setup?.checking} onClick={() => update?.(harness)}>
+            更新
+          </Button>}
+          {install && <Button kind="primary" disabled={!connected} onClick={() => install(harness)}>
+            {state === 'failed' ? `重试安装 ${label}` : `初始化 ${label}`}
+          </Button>}
+        </span>}
       </div>}
     </div>
+    {registry.below}
     {/* The host bundles Pi's sub-agent and background-task extensions and checks them at the first native Pi session; a
         failed self-check or start leaves them off, and says why. */}
-    {harness === 'pi' && state === 'ready' && extensions && <p role="note"
+    {harness === 'pi' && state === 'ready' && !updating && extensions && <p role="note"
       className={`pf-settings-pi-extensions ${extensions.state === 'degraded' ? 'pf-settings-error' : 'pf-settings-muted'}`}
       title={extensions.state === 'pending' ? '主机在启动第一个 Pi 会话时检测扩展。' : extensions.state === 'degraded' ? extensionLine(extensions) : undefined}>
       {extensionLine(extensions)}</p>}
@@ -385,7 +405,7 @@ function HarnessInstallation({ harness, setup, connected, extensions }: {
     </ErrorDetail>}
     {feedback?.kind === 'failed' && <>
       <p className="pf-settings-error" role="alert">{state === 'ready' ? '更新失败，当前版本仍可用。' : '更新失败，请重试。'}</p>
-      <FailureReason reason={feedback.error} detail={feedback.detail} />
+      <InstallFailure reason={feedback.error} detail={feedback.detail} />
     </>}
     {feedback?.kind === 'unknown' && <ErrorDetail className="pf-settings-error" detail={feedback.error}>
       无法确认更新结果，返回此页时会重新检测。
@@ -394,8 +414,7 @@ function HarnessInstallation({ harness, setup, connected, extensions }: {
       {feedback?.kind === 'updated' && <p className="pf-settings-muted">更新完成。</p>}
       {feedback?.kind === 'up-to-date' && <p className="pf-settings-muted">没有可用更新。</p>}
     </div>
-    {state === 'failed' && feedback?.kind !== 'failed' && <FailureReason reason={error} detail={detail} alert />}
-    <NpmRegistry setup={setup} connected={connected} />
+    {state === 'failed' && feedback?.kind !== 'failed' && <InstallFailure reason={error} detail={detail} alert />}
   </>;
 }
 
@@ -419,6 +438,23 @@ function PiAuthorizations({ authorizations, loading, onUpdate }: {
   </div>;
 }
 
+/**
+ * A default model the host gave without options (no labels), in any shape hosts send: `[provider,id]` JSON
+ * (session-defaults.ts), `provider / id` (settings-service.ts), `pi:provider/id` or a bare ID. Named by the model's ID and its
+ * provider, except a managed connection's internal key (`polyforge-<uuid>`), which is never shown.
+ */
+function modelValueLabel(value: string) {
+  let provider: string | undefined;
+  let id = value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(part => typeof part === 'string')) [provider, id] = parsed;
+  } catch { /* not JSON */ }
+  const split = provider === undefined && (/^(.+?) \/ (.+)$/.exec(value) ?? /^pi:([^/]+)\/(.+)$/.exec(value));
+  if (split) [, provider, id] = split;
+  return provider && !/^polyforge-[0-9a-f]{8}-/.test(provider) ? `${id} · ${provider}` : id;
+}
+
 /** New sessions' defaults; each applies on change, and a refusal goes back with the host's reason. */
 function HarnessDefaults({ values, disabled, onChange }: {
   values: SettingsHarnessDefaults;
@@ -437,7 +473,7 @@ function HarnessDefaults({ values, disabled, onChange }: {
     {fields.map(({ field, label, options, description, unavailable }) => {
       const value = values[field];
       if (!options?.length) return <div key={field} className="pf-settings-default-readonly">
-        <div>{label}{value && <span>{field === 'effort' ? effortLabels.get(value) ?? value : value}</span>}</div>
+        <div>{label}{value && <span>{field === 'effort' ? effortLabels.get(value) ?? value : field === 'model' ? modelValueLabel(value) : value}</span>}</div>
         <p className="pf-settings-muted">{description ?? unavailable}</p>
       </div>;
       const hasAlternative = options.some(option => option.value !== value);

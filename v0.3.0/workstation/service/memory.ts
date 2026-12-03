@@ -1,12 +1,11 @@
 import { isAbsolute } from 'node:path';
 import { pairOutOfScope, profileName, projectName, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
-import { HttpError, json } from './http.ts';
+import { HttpError, json, record } from './http.ts';
 import { runPf } from './pf-run.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
-// Keep the source fields, filter choices and body cap aligned with pi-web/lib/polyforge-memory*.ts.
+// Keep the source fields and body cap aligned with pi-web/lib/polyforge-memory*.ts.
 // The workstation image packages this service independently of pi-web.
-export const memoryTypes = ['*', 'doc.*', 'experience.*', 'fact.*', 'methodology.*', 'rule.*'] as const;
 const browseLimit = 20;
 const searchLimit = 200;
 const queryMaxBytes = 1024;
@@ -18,21 +17,17 @@ const memoryId = /^mem_[A-Za-z0-9]{1,124}$/;
 const projectId = /^prj_[A-Za-z0-9]{1,124}$/;
 
 /** The memory route authorizes this tuple (a Pair of the request's scope) before calling the reader. */
-export type MemoryScope = Readonly<{ profile: string; project: string; cwd: string }>;
+type MemoryScope = Readonly<{ profile: string; project: string; cwd: string }>;
 
-/** Omit q to browse. after is a cursor from a browse in the same scope and type. */
-export type MemoryListInput = { type?: unknown; q?: unknown; after?: unknown };
+/** Omit q to browse. after is a cursor from a browse in the same scope. */
+type MemoryListInput = { q?: unknown; after?: unknown };
 
-export type MemoryHit = { id: string; title: string; project: string; type: string; updatedAt: string };
-export type MemoryPage = { items: MemoryHit[]; nextCursor?: string };
+type MemoryHit = { id: string; title: string; project: string; type: string; updatedAt: string };
+type MemoryPage = { items: MemoryHit[]; nextCursor?: string };
 export type MemoryDetail = MemoryHit & { text: string };
-export type MemoryResult<T> = { ok: true; value: T } | { ok: false; reason: 'invalid' | 'unavailable' };
+type MemoryResult<T> = { ok: true; value: T } | { ok: false; reason: 'invalid' | 'unavailable' };
 
 type JsonObject = Record<string, unknown>;
-
-function object(value: unknown): JsonObject | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : undefined;
-}
 
 function boundedText(value: unknown, maxBytes: number): value is string {
   return typeof value === 'string' && value.length <= maxBytes && !controls.test(value)
@@ -74,22 +69,17 @@ function capBody(content: string): string {
   return content.slice(0, end);
 }
 
-/** pfBin is an absolute path supplied by trusted service configuration. */
+/** pfBin is the absolute path config.ts checked at start. */
 export function createMemoryReader(pfBin: string) {
-  const hasBinary = boundedText(pfBin, 4096) && isAbsolute(pfBin);
-
   async function read(scope: MemoryScope, args: string[]): Promise<JsonObject | undefined> {
-    if (!hasBinary) return;
     const result = await runPf(pfBin, ['--profile', scope.profile, '--json', ...args], { cwd: scope.cwd, timeoutMs: readTimeoutMs });
-    return result.kind === 'json' ? object(result.value) : undefined;
+    return result.kind === 'json' ? record(result.value) : undefined;
   }
 
   return {
     async list(scope: MemoryScope, input: MemoryListInput = {}): Promise<MemoryResult<MemoryPage>> {
       if (!validScope(scope)) return { ok: false, reason: 'invalid' };
       const { q, after } = input;
-      const type = input.type === undefined ? '*' : input.type;
-      if (typeof type !== 'string' || !memoryTypes.some(choice => choice === type)) return { ok: false, reason: 'invalid' };
 
       let query: string | undefined;
       if (q !== undefined) {
@@ -105,14 +95,13 @@ export function createMemoryReader(pfBin: string) {
       const args = ['recall', '--project', project, '--limit', String(limit)];
       if (query === undefined) args.push('--sort', 'updated');
       if (after !== undefined) args.push('--after', after);
-      if (type !== '*') args.push('--type', type);
       if (query !== undefined) args.push(query);
 
       const raw = await read(scope, args);
       if (!raw || !Array.isArray(raw.items)) return { ok: false, reason: 'unavailable' };
       const items: MemoryHit[] = [];
       for (const entry of raw.items.slice(0, limit)) {
-        const row = object(entry);
+        const row = record(entry);
         const hit = row && projectHit(row, project);
         if (hit) items.push(hit);
       }

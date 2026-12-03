@@ -16,7 +16,8 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  // The precondition reads the environment the image started the station with, before the deletions below.
+  // The precondition reads the environment the image started the station with, before the deletions below. Both are
+  // transition code for older apps and images: delete at the v0.3.0 release (station-preflight.ts).
   const stationIssue = stationPreflight(config.state);
   if (stationIssue) config.stationIssue = stationIssue;
   // Runtime children must never inherit the station login secret. Pi and Claude keep their configuration in the

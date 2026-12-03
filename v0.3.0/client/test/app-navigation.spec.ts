@@ -80,9 +80,19 @@ test('work-item navigation opens a full-width central page and the toolbar contr
   await memoryNav.click();
   await expect(memoryNav).toHaveAttribute('aria-current', 'page');
   await expect(workPage).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeFocused();
   await workNav.click();
   await expect(memoryNav).not.toHaveAttribute('aria-current', 'page');
-  await workPage.getByRole('button', { name: '返回会话', exact: true }).click();
+  // Entering the page focuses the page itself, so the next Tab reaches its section tabs.
+  await expect(page.getByRole('main', { name: '工作', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('navigation', { name: '工作分类' }).getByRole('button', { name: '工单', exact: true })).toBeFocused();
+  await expect(workPage.getByRole('button', { name: '返回会话' })).toHaveCount(0);
+  // No 「返回会话」 (owner 2026-12-02): the sidebar's session row leaves the page; focus stays on that row, and the
+  // selected session and both drafts are kept.
+  const claudeRow = rail(page).getByRole('button', { name: 'Claude 历史', exact: false });
+  await claudeRow.click();
+  await expect(claudeRow).toBeFocused();
   await expect(crumbs.getByText('会话', { exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
   await expect(composer(page)).toHaveValue('另一个窗格的草稿');
@@ -167,6 +177,9 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
   await expect(rail(page).getByRole('region', { name: '未初始化目录' })).toHaveCount(0);
   // The workstation marks the session general by its cwd; nothing about it is kept in the page state.
   expect(await savedState(page)).not.toHaveProperty('generalSessions');
+  // The reload reopens the layout the workstation keeps. The page saves it 300 ms after the last change; a reload
+  // sooner leaves it to the write sent on leaving, which can reach the workstation after the reloaded page's read.
+  await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"fixture-2"');
   await page.reload();
   await expect(renamed).toBeVisible();
   await expect(page.locator('.conversation-pane')).toHaveCount(2);
@@ -187,7 +200,7 @@ test('a reload reopens the last panes and tabs of this workstation and skips ses
   expect(await browserStorage(page)).toEqual({ local: [], session: [] });
 
   // The browser login resumes on reload and reads the list at once, so the list is filtered before it.
-  await page.route(/\/api\/sessions\?summary=1$/, async route => {
+  await page.route(/\/api\/sessions$/, async route => {
     const response = await route.fetch();
     const body = await response.json() as { sessions: { id: string }[] };
     await route.fulfill({ response, json: { ...body, sessions: body.sessions.filter(row => row.id !== 'seed-claude') } });
@@ -224,7 +237,9 @@ test('general preferences persist and reach the conversation, the panes and the 
   await settings.getByLabel('发送快捷键').selectOption('modifier');
   await settings.getByLabel('窗格最小宽度').selectOption('280');
   await settings.getByRole('switch', { name: '紧凑列表' }).check();
-  await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toBeDisabled();
+  // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
+  await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
+  await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['常规', 'Harness', '能力档', 'Polyforge']);
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   const expectApplied = async () => {
@@ -233,7 +248,8 @@ test('general preferences persist and reach the conversation, the panes and the 
     await expect(send).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
     await expect(jump).toHaveCount(0);
     await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
-    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(24);
+    // Two lines since the time line under the title (D24): compact keeps them tight.
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(32);
   };
   await expectApplied();
   await expect.poll(() => savedState(page)).toMatchObject({
@@ -390,7 +406,7 @@ test('side panels take focus, close with Esc, keep a choice per page, and make c
   await expect(files).toBeHidden();
   await tool(page, '团队消息').click();
   await expect(team).toBeVisible();
-  await page.locator('.shell-center-page').getByRole('button', { name: '返回会话', exact: true }).click();
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await expect(files).toBeVisible();
   await expect(team).toBeHidden();
   await workNav.click();
@@ -398,7 +414,7 @@ test('side panels take focus, close with Esc, keep a choice per page, and make c
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   await expect(files).toBeVisible();
 
-  await page.getByRole('button', { name: '返回会话', exact: true }).click();
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await page.setViewportSize({ width: 900, height: 900 });
   const center = page.locator('.shell-center');
   await expect(files).toBeVisible();
@@ -535,8 +551,9 @@ test('a workspace header shows its folder, its name over its projects, and its c
   const indent = async (head: Locator, row: Locator) => {
     const left = (await box(head)).x;
     const guide = await row.evaluate(node => {
-      const style = getComputedStyle(node.parentElement!);
-      return { x: node.parentElement!.getBoundingClientRect().left, width: style.borderInlineStartWidth,
+      const rows = node.closest('.shell-directory-rows')!;
+      const style = getComputedStyle(rows);
+      return { x: rows.getBoundingClientRect().left, width: style.borderInlineStartWidth,
         style: style.borderInlineStartStyle, color: style.borderInlineStartColor };
     });
     const icon = (await box(row.locator('svg'))).x;
@@ -682,7 +699,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-4');
   await expect(composer(page)).toHaveValue('先写好的草稿');
   await expect.poll(deletes).toEqual(['/api/sessions/fixture-1', '/api/sessions/fixture-2', '/api/sessions/fixture-3']);
-  await expect(rail(page).getByRole('button', { name: /^(新会话|未命名会话) Claude Code$/ })).toHaveCount(1);
+  await expect(rail(page).getByRole('button', { name: '新会话 Claude Code', exact: true })).toHaveCount(1);
   await expect(page.locator('.desktop-toast')).toHaveCount(0);
   expect(requests).toEqual([
     { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
@@ -730,7 +747,7 @@ test('a refused delete of the left session keeps the new one, leaves the old one
   await page.getByRole('option', { name: 'pi', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
   await expect(page.locator('.desktop-toast')).toHaveText('空会话删除失败：会话正在运行，不能删除。');
-  await expect(rail(page).getByRole('button', { name: '未命名会话 Claude Code', exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: '新会话 Claude Code', exact: true })).toBeVisible();
   await expect(composer(page)).toHaveValue('草稿');
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(selected(page).locator('[data-streaming]')).toBeVisible();

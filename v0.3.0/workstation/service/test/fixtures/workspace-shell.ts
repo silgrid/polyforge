@@ -26,9 +26,22 @@ export async function serveWorkspaceShellFixture(root: string, workspace: string
       else frontend(req, res);
     });
   }
+  // The page event streams' connections, for a test that drops them as a network blip would.
+  const streams = new Set<ServerResponse>();
+  station.server.on('request', (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'GET' || req.url !== '/api/stream') return;
+    streams.add(res);
+    res.once('close', () => streams.delete(res));
+  });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   if (!address || typeof address === 'string') throw new Error('Expected a loopback HTTP fixture.');
   config.origin.port = String(address.port);
-  return { origin: config.origin.origin, ids, close: station.close };
+  /** Cuts every open event stream's connection; returns how many. */
+  const dropStreams = () => {
+    const count = streams.size;
+    for (const res of streams) res.socket?.destroy();
+    return count;
+  };
+  return { origin: config.origin.origin, ids, close: station.close, dropStreams };
 }

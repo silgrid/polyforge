@@ -1,0 +1,215 @@
+// The page's one way back from a lost login (a 401 while it works: the session cookie expired, or the host key was
+// rotated and the host dropped every login). Every request that meets one waits for the same renewal (pi-web.ts
+// Relogin), then goes again once. The Mac app holds the host's key and signs in again by itself; the Android app's
+// shell logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
+// the key once (LoginRenewal.tsx). The pages that fetch on their own go through fetchWithLogin, by the same rules.
+import { errorText } from '../shared/contract.ts';
+import { untouched } from '../shared/pi-web.ts';
+import type { Method } from '../shared/pi-web.ts';
+import { record } from '../shared/wire.ts';
+
+export const renewalText = {
+  title: '登录已过期，请重新输入主机密钥',
+  /** Why the requests that waited for a cancelled prompt failed, and every one after it until a sign-in. */
+  declined: '登录已过期，请重新输入主机密钥。',
+  wrongKey: '主机密钥不正确，请重新输入。',
+  macFailed: (reason: string) => `登录已过期，自动重新登录未成功：${reason}`,
+  /** The Android shell said why itself (device removed, host key rotated: scan again; offline); the page only fails. */
+  androidFailed: '登录已过期，App 未能重新登录主机。',
+};
+
+/**
+ * After a refused sign-in through the Mac app or the Android shell, lost logins fail at once with its reason for this
+ * long: each refused device login counts towards the host's login limit (8 a minute per origin).
+ */
+const appRetryMs = 60_000;
+/** A lost login right after a renewal is a request sent before it: it just goes again. */
+const freshMs = 5_000;
+
+type RenewalView = {
+  /** The browser's prompt for the key, while one is open. */
+  prompt?: { busy: boolean; error?: string };
+  /** The prompt was cancelled: lost logins fail at once until the user signs in. */
+  declined: boolean;
+};
+
+export type LoginRenewal = {
+  /** pi-web.ts Relogin: resolves once the page's host has a login again; rejects with why it has none. */
+  renew(): Promise<void>;
+  subscribe(listener: () => void): () => void;
+  snapshot(): RenewalView;
+  /** The browser's prompt: signs in with `key`; a wrong one keeps the prompt open with the reason. */
+  submit(key: string): Promise<void>;
+  /** The prompt's 「稍后」. */
+  cancel(): void;
+  /** 「重新登录」 after a cancelled prompt. */
+  reopen(): void;
+  /** The page signed in by itself (its own login dialog): every waiting request goes on. */
+  reset(): void;
+  /**
+   * The page shows its own sign-in (the connection expired, or the user signed out): the prompt and the notice give
+   * way to it, and lost logins fail at once without asking until the page signs in (reset).
+   */
+  standDown(): void;
+};
+
+type Deps = {
+  /** The app's bridge on this page (window.polyforgeClient), any version of the Mac or Android app; a browser has none. */
+  app(): { platform?: unknown; reauth?: unknown; workstations?: { signInAgain?: unknown } } | undefined;
+  /** A browser's sign-in with the host key (POST /api/web-auth). */
+  signIn(key: string): Promise<void>;
+  now(): number;
+};
+
+type SignInAgain = (options: { reload: false }) => Promise<unknown>;
+type Reauth = () => Promise<boolean>;
+
+export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
+  const listeners = new Set<() => void>();
+  let view: RenewalView = { declined: false };
+  let waiting: PromiseWithResolvers<void>[] = [];
+  let pending: Promise<void> | undefined;
+  let appFailure: { at: number; message: string } | undefined;
+  let renewedAt = -Infinity;
+  let signedOut = false;
+
+  const show = (next: RenewalView) => {
+    view = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const settle = (failure?: Error) => {
+    const done = waiting;
+    waiting = [];
+    for (const wait of done) {
+      if (failure) wait.reject(failure);
+      else wait.resolve();
+    }
+  };
+  const renewed = () => {
+    renewedAt = now();
+    appFailure = undefined;
+    show({ declined: false });
+    settle();
+  };
+
+  /** The Mac app (signInAgain without reloading) or the Android shell (reauth); a failure is kept for appRetryMs. */
+  async function viaApp(signInAgain: () => Promise<unknown>, failed: (result: unknown) => string) {
+    let result: unknown;
+    try { result = await signInAgain(); } catch (error) { result = { ok: false, message: errorText(error) }; }
+    if (result === true || record(result).ok === true) {
+      renewedAt = now();
+      return;
+    }
+    appFailure = { at: now(), message: failed(result) };
+    throw new Error(appFailure.message);
+  }
+  const macReason = (result: unknown) => {
+    const { message } = record(result);
+    return renewalText.macFailed(typeof message === 'string' && message.trim() ? message.trim() : '请在 设置 → 主机 检查这台主机的密钥。');
+  };
+
+  return {
+    renew() {
+      if (now() - renewedAt < freshMs) return Promise.resolve();
+      const bridge = app();
+      const workstations = bridge?.workstations;
+      const shell = typeof bridge?.reauth === 'function' ? (bridge.reauth as Reauth).bind(bridge)
+        : typeof workstations?.signInAgain === 'function' ? () => (workstations.signInAgain as SignInAgain).call(workstations, { reload: false })
+          : undefined;
+      if (shell) {
+        if (appFailure && now() - appFailure.at < appRetryMs) return Promise.reject(new Error(appFailure.message));
+        pending ??= viaApp(shell, typeof bridge?.reauth === 'function' ? () => renewalText.androidFailed : macReason)
+          .finally(() => { pending = undefined; });
+        return pending;
+      }
+      if (view.declined || signedOut) return Promise.reject(new Error(renewalText.declined));
+      const wait = Promise.withResolvers<void>();
+      waiting.push(wait);
+      if (!view.prompt) show({ ...view, prompt: { busy: false } });
+      return wait.promise;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    snapshot: () => view,
+    async submit(key) {
+      if (!view.prompt || view.prompt.busy) return;
+      show({ ...view, prompt: { busy: true } });
+      try {
+        await signIn(key);
+      } catch (error) {
+        if (view.prompt) show({ ...view, prompt: { busy: false, error: record(error).status === 401 ? renewalText.wrongKey : errorText(error) } });
+        return;
+      }
+      renewed();
+    },
+    cancel() {
+      if (!view.prompt) return;
+      show({ declined: true });
+      settle(new Error(renewalText.declined));
+    },
+    reopen() {
+      if (!view.prompt) show({ ...view, prompt: { busy: false } });
+    },
+    reset() {
+      signedOut = false;
+      if (view.declined || view.prompt || waiting.length) renewed();
+    },
+    standDown() {
+      signedOut = true;
+      if (view.declined || view.prompt) show({ declined: false });
+      settle(new Error(renewalText.declined));
+    },
+  };
+}
+
+type Relogin = () => Promise<void>;
+let pageRelogin: Relogin | undefined;
+/** browser-transport.ts: the page's renewal, for fetchWithLogin. */
+export function setPageRelogin(relogin: Relogin | undefined) {
+  pageRelogin = relogin;
+}
+
+/** Rejects with the abort reason once `signal` aborts. */
+function unlessAborted(promise: Promise<void>, signal: AbortSignal | null | undefined) {
+  if (!signal) return promise;
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+/**
+ * `fetch` for a page that requests its host on its own, with the transport's rules for a lost login (pi-web.ts
+ * request): a 401 that says the host did nothing (`untouched`: a GET, or a write's with `accepted: false`) waits for
+ * `relogin`, then the same request goes again once. Any other 401, one for /api/web-auth (a wrong key), and a second
+ * one are the answer as it came. A renewal that fails answers 401 with its reason as `error`, the host's other fields
+ * kept, so the page's own 401 handling still applies. `timeoutMs` times each attempt by itself: the wait for a sign-in
+ * (a browser asks for the key) does not count; `signal` aborts the wait too.
+ */
+export function loginFetch(send: typeof fetch, relogin: () => Relogin | undefined) {
+  return async (path: string, { timeoutMs, ...init }: RequestInit & { timeoutMs?: number } = {}): Promise<Response> => {
+    const attempt = () => send(path, timeoutMs === undefined ? init
+      : { ...init, signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
+    const response = await attempt();
+    const renew = relogin();
+    if (response.status !== 401 || !renew || path.split('?')[0] === '/api/web-auth') return response;
+    const payload = (response.headers.get('content-type') ?? '').startsWith('application/json')
+      ? record(await response.clone().json().catch(() => null)) : {};
+    if (!untouched((init.method ?? 'GET').toUpperCase() as Method, payload)) return response;
+    await response.body?.cancel().catch(() => undefined);
+    try {
+      await unlessAborted(renew(), init.signal);
+    } catch (error) {
+      if (init.signal?.aborted) throw init.signal.reason;
+      return Response.json({ ...payload, error: error instanceof Error && error.message ? error.message : payload.error }, { status: 401 });
+    }
+    return attempt();
+  };
+}
+
+/** The page's fetch for its own requests to its host (loginFetch with the page's renewal). */
+export const fetchWithLogin = loginFetch((input, init) => fetch(input, init), () => pageRelogin);

@@ -62,6 +62,9 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(await style(page, 'html', '--titlebar-inset')).toBe('78px');
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
   expect((await page.locator('.shell-brand-mark').boundingBox())!.x).toBeGreaterThanOrEqual(78);
+  // The traffic lights centre in the 48px brand row (main/window-chrome.ts y 16); the toolbar beside it is 42px.
+  expect((await page.locator('.shell-brand').boundingBox())!.height).toBe(48);
+  expect((await page.locator('.shell-topbar').boundingBox())!.height).toBe(42);
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('drag');
   // The brand row is only the mark, so it moves the window too; every control in the toolbar stays clickable.
   expect(await style(page, '.shell-brand', '-webkit-app-region')).toBe('drag');
@@ -76,9 +79,10 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('12px');
   await page.evaluate(() => (window as unknown as { fullScreen: (on: boolean) => void }).fullScreen(false));
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
-  // With the sidebar folded away the toolbar is the window's top left.
+  // With the sidebar folded away the toolbar is the window's top left (the lights sit 3px below its 42px centre).
   await page.setViewportSize({ width: 700, height: 800 });
   expect(await style(page, '.shell-topbar', 'padding-left')).toBe('78px');
+  expect((await page.locator('.shell-topbar').boundingBox())!.height).toBe(42);
 });
 
 test('a window that starts full screen leaves no room; a bad width changes nothing', async ({ page }) => {

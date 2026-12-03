@@ -1,6 +1,7 @@
 // carries: v0.3.0/client/src/shared/workstation-install.ts
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,19 +13,19 @@ import { memoryText, TERM, WORKSTATION_COPY } from '../src/shared/workstation-co
 import {
   authorizedKeyCommand, compareHostVersions, DEFAULT_DATA_DIR, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER,
   DEFAULT_WORKSPACE_DIR, defaultResources, DOCKER_DAEMON_JSON, dockerDaemonConfig, dockerInstallOffer, dockerInstallPreview,
-  dockerInstallScript, dockerOptionsIssue, draftIssue, hostKeyCheckCommand, INSTALLER_DIR, installAddressIssue, installCommand,
-  installerError, installPathIssue, installPlanIssue, issueFailure, keyIssue, linkedWorkspaceDir, MIN_MEMORY_MIB, nameIssue,
+  dockerInstallScript, dockerOptionsIssue, draftIssue, hostKeyCheckCommand, INSTALLER_DIR, installAddress, installAddressIssue, installCommand,
+  installerError, installerOutcome, installerProgress, installPathIssue, installPlanIssue, issueFailure, keyIssue, linkedWorkspaceDir, MIN_MEMORY_MIB, nameIssue,
   osFamily, parseAddress, parseLimit, parseOrigin, parseOsRelease, parsePort, parseRemoteMarker, parseSshTarget,
-  reinstallCommand, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS, shellPath, shellQuote, splitPastedAddress,
-  sshAuthIssue, sshInstallScript, sshTargetIssue,
+  reinstallCommand, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS, shellPath, shellQuote, splitHostAddress, splitPastedAddress,
+  sshAuthIssue, sshInstallScript, sshTargetIssue, validAihubOwner,
 } from '../src/shared/workstation-install.ts';
-import type { InstallCommandInput, RemoteMarker, WorkstationAddress } from '../src/shared/workstation-install.ts';
+import type { InstallCommandInput, RemoteMarker, WorkstationAddress, WorkstationIssue } from '../src/shared/workstation-install.ts';
 
 const { err } = WORKSTATION_COPY;
 
 const input: InstallCommandInput = {
   scheme: 'https', host: 'office.example.com', port: 8443, dataDir: DEFAULT_DATA_DIR, workspaceDir: '/srv/pf/workspace',
-  key: 'k3y', version: 'v0.3.0-dev.19', installerUrl: 'http://dev.example.net:30081/polyforge-host-installer.tar.gz',
+  key: 'k3y', installer: { url: 'https://dl.example.net/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.26.tar.gz', sha256: 'ab'.repeat(32) },
 };
 
 function command(change: Partial<InstallCommandInput> = {}): string {
@@ -45,20 +46,24 @@ function shellWords(words: string): string[] {
   return out.toString('utf8').split('\0').slice(0, -1);
 }
 
-test('the install command downloads the bundle, unpacks it and runs the installer with each field as its argument', () => {
+test('the install command downloads the bundle, checks its sha256, unpacks it and runs the installer with each field as its argument', () => {
   assert.equal(command(),
-    "curl -fsSL 'http://dev.example.net:30081/polyforge-host-installer.tar.gz' | tar -xz && cd polyforge-host-installer && " +
+    "curl -fsSL --proto '=https' -o polyforge-host-installer.tar.gz 'https://dl.example.net/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.26.tar.gz' && " +
+    `printf '%s  %s\\n' ${'ab'.repeat(32)} polyforge-host-installer.tar.gz | sha256sum -c --quiet && ` +
+    'tar -xzf polyforge-host-installer.tar.gz && cd polyforge-host-installer && ' +
     "printf '%s\\n' 'k3y' | ./install-workstation.sh --scheme https --host 'office.example.com' --port 8443 " +
-    "--data-dir \"$HOME\"'/polyforge/data' --workspace-dir '/srv/pf/workspace' --version 'v0.3.0-dev.19' --key-stdin");
+    "--data-dir \"$HOME\"'/polyforge/data' --workspace-dir '/srv/pf/workspace' --key-stdin");
   assert.equal(INSTALLER_DIR, 'polyforge-host-installer');
 });
 
-test('the installer URL and the version enter the command as given', () => {
-  const odd = command({ installerUrl: 'https://x.example/a b?c=1&d=$e', version: "v9.9.9-dev.1'x" });
-  assert.ok(odd.startsWith("curl -fsSL 'https://x.example/a b?c=1&d=$e' | tar -xz"));
-  assert.ok(odd.includes(`--version 'v9.9.9-dev.1'\\''x' --key-stdin`));
-  assert.throws(() => installCommand({ ...input, version: '' }), TypeError);
-  assert.throws(() => installCommand({ ...input, installerUrl: '' }), TypeError);
+test('the installer URL enters the command as given; a missing URL or a sha256 that is not 64 hex is a programming error', () => {
+  const odd = command({ installer: { url: 'https://x.example/a b?c=1&d=$e', sha256: '0'.repeat(64) } });
+  assert.ok(odd.startsWith("curl -fsSL --proto '=https' -o polyforge-host-installer.tar.gz 'https://x.example/a b?c=1&d=$e' && "));
+  assert.ok(!odd.includes('--version'));
+  for (const installer of [{ url: '', sha256: '0'.repeat(64) }, { url: 'https://x.example/i.tar.gz', sha256: '' },
+    { url: 'https://x.example/i.tar.gz', sha256: 'A'.repeat(64) }, { url: 'https://x.example/i.tar.gz', sha256: '0'.repeat(63) }]) {
+    assert.throws(() => installCommand({ ...input, installer }), TypeError, JSON.stringify(installer));
+  }
 });
 
 test("values are single-quoted with ' written as '\\'', so quotes, $ and spaces reach the installer unchanged", () => {
@@ -131,6 +136,47 @@ test('a new Docker host needs the address port to equal the published port; HTTP
   assert.equal(parsePort(' 8443 '), 8443);
   assert.equal(installAddressIssue(address('https', '[::1]:443'), 443)?.message, err.installHost);
   assert.equal(installAddressIssue(address('https', 'under_score.example'), 443)?.message, err.installHost);
+});
+
+test('a new Docker host\'s address field is the host only: a typed protocol and port split off for their own fields', () => {
+  assert.deepEqual(splitHostAddress(' office.example.com '), { host: 'office.example.com' });
+  assert.deepEqual(splitHostAddress('34.84.200.247:9443'), { host: '34.84.200.247', port: '9443' });
+  assert.deepEqual(splitHostAddress('HTTP://h.example:8080/'), { scheme: 'http', host: 'h.example', port: '8080' });
+  assert.deepEqual(splitHostAddress('https://h.example'), { scheme: 'https', host: 'h.example' });
+  assert.deepEqual(splitHostAddress('[2001:db8::1]:9443'), { host: '[2001:db8::1]', port: '9443' });
+  // A bare IPv6 literal has no port to split; a path, an empty port or a sixth digit stays for installAddress to refuse.
+  for (const text of ['2001:db8::1', 'h.example:8080/app', 'h.example:', 'h.example:123456']) {
+    assert.deepEqual(splitHostAddress(text), { host: text }, text);
+  }
+});
+
+test('a new Docker host\'s address is built from protocol, host and published port, so it always carries that port', () => {
+  assert.deepEqual(installAddress('https', 'Office.Example.COM.', 8443),
+    { ok: true, origin: 'https://office.example.com:8443', scheme: 'https', host: 'office.example.com', port: 8443 });
+  assert.deepEqual(installAddress('http', '34.84.200.247', 9443),
+    { ok: true, origin: 'http://34.84.200.247:9443', scheme: 'http', host: '34.84.200.247', port: 9443 });
+  assert.deepEqual(installAddress('https', 'h.example', 443), { ok: true, origin: 'https://h.example', scheme: 'https', host: 'h.example', port: 443 });
+  assert.equal((installAddress('http', 'h.example', 80) as WorkstationAddress).origin, 'http://h.example');
+  // The old address-port mismatch cannot happen.
+  for (const [scheme, port] of [['https', 8443], ['https', 443], ['http', 80], ['http', 30141]] as const) {
+    assert.equal(installAddressIssue(installAddress(scheme, 'h.example', port) as WorkstationAddress, port), undefined, `${scheme} ${port}`);
+  }
+  // IPv6 gets its brackets; the installer takes a DNS name or IPv4 only.
+  for (const host of ['2001:DB8:0:0::1', '[2001:db8::1]']) {
+    const address = installAddress('https', host, 8443) as WorkstationAddress;
+    assert.equal(address.origin, 'https://[2001:db8::1]:8443', host);
+    assert.equal(installAddressIssue(address, 8443)?.message, err.installHost, host);
+  }
+  assert.deepEqual(installAddress('https', '  ', 8443), { ok: false, code: 'invalid', field: 'address', message: err.installHostMissing });
+  for (const host of ['h.example/app', 'user@h.example', 'h.example?x', 'h.example#x']) {
+    assert.equal((installAddress('https', host, 8443) as WorkstationIssue).message, err.root, host);
+  }
+  for (const host of ['a b', 'h.example:', 'h.example:x']) {
+    assert.equal((installAddress('https', host, 8443) as WorkstationIssue).message, err.installHost, host);
+  }
+  for (const port of [0, 65536, 1.5, Number.NaN, parsePort(''), parsePort('8e3')]) {
+    assert.deepEqual(installAddress('https', 'h.example', port), { ok: false, code: 'invalid', field: 'port', message: err.port }, String(port));
+  }
 });
 
 test('install directories: absolute or ~/, not /, no control character, ":", "//", "." or ".." segment', () => {
@@ -217,7 +263,10 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   };
   walk(WORKSTATION_COPY);
   assert.ok(texts.length > 80);
-  for (const text of texts) assert.doesNotMatch(text, /工作站|客户端|Cell|宿主机/, text);
+  // The owner's one exception: the two install directories are labelled as the server's (宿主机) directories.
+  const hostDirs: readonly string[] = [WORKSTATION_COPY.dialog.dataDir, WORKSTATION_COPY.dialog.workspaceDir];
+  assert.deepEqual(hostDirs, ['数据目录（宿主机目录）', '工作空间目录（宿主机目录）']);
+  for (const text of texts) assert.doesNotMatch(hostDirs.includes(text) ? '' : text, /工作站|客户端|Cell|宿主机/, text);
   assert.equal(WORKSTATION_COPY.dialog.httpHint, 'HTTP 会明文传输密钥，只适合内网或 VPN。');
   assert.equal(WORKSTATION_COPY.dialog.installIntro, '在 Linux amd64 机器上运行，需要 Docker 与 Compose v2。');
   assert.equal('http' in WORKSTATION_COPY.err, false);
@@ -268,9 +317,9 @@ for a; do [ "$prev" != -o ] || out=$a; prev=$a; done
 cp "$PF_TEST_SOURCE" "$out"`;
 
 test('installCommand and reinstallCommand carry --cpus and --memory only when given, before --key-stdin', () => {
-  assert.ok(command({ cpus: 2, memoryMiB: 4096 }).endsWith(`--version 'v0.3.0-dev.19' --cpus 2 --memory 4096 --key-stdin`));
-  assert.ok(command({ cpus: 3 }).endsWith(`--version 'v0.3.0-dev.19' --cpus 3 --key-stdin`));
-  assert.ok(command({ memoryMiB: 2048 }).endsWith(`--version 'v0.3.0-dev.19' --memory 2048 --key-stdin`));
+  assert.ok(command({ cpus: 2, memoryMiB: 4096 }).endsWith(`--workspace-dir '/srv/pf/workspace' --cpus 2 --memory 4096 --key-stdin`));
+  assert.ok(command({ cpus: 3 }).endsWith(`--workspace-dir '/srv/pf/workspace' --cpus 3 --key-stdin`));
+  assert.ok(command({ memoryMiB: 2048 }).endsWith(`--workspace-dir '/srv/pf/workspace' --memory 2048 --key-stdin`));
   assert.ok(!command().includes('--cpus') && !command().includes('--memory'));
   const reinstall = reinstallCommand({ ...input, key: undefined, cpus: 5, memoryMiB: 22937 } as Omit<InstallCommandInput, 'key'>);
   assert.ok(reinstall.ok && reinstall.command.endsWith('--cpus 5 --memory 22937 --key-stdin; unset pf_key'));
@@ -281,6 +330,66 @@ test('installCommand and reinstallCommand carry --cpus and --memory only when gi
     assert.equal(result.ok ? '' : issueFailure(result).field, 'install');
   }
   assert.equal(installPlanIssue({ scheme: 'https', host: 'h.example', port: 443, dataDir: '/srv/d', workspaceDir: '/srv/w' }), undefined);
+});
+
+test('--aihub only for aihub: true and --aihub-owner only when given, quoted, after the limits and before --key-stdin', () => {
+  assert.ok(command({ aihub: true }).endsWith(`--workspace-dir '/srv/pf/workspace' --aihub --key-stdin`));
+  assert.ok(command({ cpus: 2, aihub: true }).endsWith(`--cpus 2 --aihub --key-stdin`));
+  assert.ok(!command().includes('--aihub'));
+  // Anything but true (an old or odd page) starts nothing.
+  for (const aihub of [false, 'true', 1, null]) assert.ok(!command({ aihub } as unknown as Partial<InstallCommandInput>).includes('--aihub'), String(aihub));
+  const owner = `Zoë O'Brien $HOME "q" 名`;
+  const text = command({ aihub: true, aihubOwner: owner });
+  assert.ok(text.endsWith(`--aihub --aihub-owner ${shellQuote(owner)} --key-stdin`));
+  assert.deepEqual(shellWords(shellQuote(owner)), [owner]);
+  const reinstall = reinstallCommand({ ...input, key: undefined, aihub: true } as Omit<InstallCommandInput, 'key'>);
+  assert.ok(reinstall.ok && reinstall.command.endsWith('--aihub --key-stdin; unset pf_key'));
+  const script = sshInstallScript({ ...input, key: undefined, aihubOwner: 'Ann Lee' } as Omit<InstallCommandInput, 'key'>);
+  assert.ok(script.ok && script.script.includes(`--workspace-dir '/srv/pf/workspace' --aihub-owner 'Ann Lee' --key-stdin`));
+  // The owner comes from the app, never the user: one the installer refuses is a programming error.
+  for (const bad of ['', ' ', 'a\nb', '--x', 'x'.repeat(257)]) {
+    assert.throws(() => installCommand({ ...input, aihubOwner: bad }), TypeError, JSON.stringify(bad));
+  }
+});
+
+test('validAihubOwner takes what install-workstation.sh takes as --aihub-owner', () => {
+  const longest = `${'名'.repeat(85)}x`;
+  assert.equal(new TextEncoder().encode(longest).length, 256);
+  const names: [string, boolean][] = [
+    ['Ann Lee', true], ['  Ann  ', true], [`Zoë O'Brien $HOME "q" \\ \`id\``, true], ['-a', true], [longest, true],
+    ['', false], ['   ', false], ['a\tb', false], ['a\nb', false], ['a\x7f', false], [`${longest}x`, false],
+  ];
+  for (const [name, valid] of names) assert.equal(validAihubOwner(name), valid, JSON.stringify(name));
+  // Refused here and by the installer as a missing value; stricter here: C1 controls and Unicode-only blanks.
+  for (const name of ['--x', 'a\u0085b', '　', undefined, 3]) assert.equal(validAihubOwner(name), false, JSON.stringify(name));
+  // The installer itself, stopped right after its argument checks by a uname that is not Linux.
+  const dir = scratch('aihub-owner');
+  const bin = binDir(join(dir, 'bin'), [], { uname: 'echo Stub stub' });
+  const installer = new URL('../../workstation/install-workstation.sh', import.meta.url).pathname;
+  for (const [name, valid] of names) {
+    const run = spawnSync('bash', [installer, '--scheme', 'http', '--host', 'localhost', '--port', '80', '--data-dir', join(dir, 'd'),
+      '--workspace-dir', join(dir, 'w'), '--key', 'k', '--aihub', '--aihub-owner', name], { env: { PATH: `${bin}:${process.env.PATH}` } });
+    const said = run.stderr.toString();
+    assert.equal(run.status, 1, said);
+    assert.equal(said.includes('the installer supports Linux amd64'), valid, `${JSON.stringify(name)}: ${said}`);
+  }
+});
+
+test('the installer\'s AIHub line: running, failed with a code, or none; only a finished install counts as finished', () => {
+  assert.deepEqual(installerOutcome(['Workstation available at https://h:8443/app/', 'AIHub: running', 'Resources: cpus=2 memory=4096m']),
+    { finished: true, aihub: { running: true } });
+  assert.deepEqual(installerOutcome(['AIHub: failed aihub-default-cell-taken\r', 'Resources: cpus=2 memory=4096m']),
+    { finished: true, aihub: { running: false, code: 'aihub-default-cell-taken' } });
+  assert.deepEqual(installerOutcome(['Resources: cpus=2 memory=4096m']), { finished: true });
+  assert.deepEqual(installerOutcome(['Starting the built-in AIHub...']), { finished: false });
+  for (const line of ['AIHub: failed', 'AIHub: failed Not A Code', 'AIHub: stopped', 'echo AIHub: running', 'AIHub: failed a b']) {
+    assert.equal(installerOutcome([line]).aihub, undefined, line);
+  }
+  // The lines the installer prints, word for word.
+  const script = readFileSync(new URL('../../workstation/install-workstation.sh', import.meta.url), 'utf8');
+  assert.ok(script.includes(`printf 'AIHub: running\\n'`) && script.includes(`printf 'AIHub: failed %s\\n' "$aihub_code"`));
+  assert.ok(script.includes(`aihub_code='aihub-start-failed'`));
+  assert.deepEqual(installerOutcome(['AIHub: failed aihub-start-failed']).aihub, { running: false, code: 'aihub-start-failed' });
 });
 
 test('the default limits are 70 % of the machine, rounded down, at least one CPU and 2048 MiB, as the installer\'s', () => {
@@ -342,8 +451,9 @@ echo 'Workstation available at https://office.example.com:8443/app/'
   const tarball = join(dir, 'installer.tar.gz');
   execFileSync('tar', ['-czf', tarball, '-C', join(dir, 'bundle'), INSTALLER_DIR]);
   const bin = binDir(join(dir, 'bin'), [], { id: 'echo 0', curl: curlStub });
-  const url = "http://dev.example.net:30081/a'b c.tar.gz?x=$y";
-  const result = sshInstallScript({ ...input, key: undefined, installerUrl: url, dataDir: "~/o'neil $USER data", cpus: 3, memoryMiB: 4096 } as Omit<InstallCommandInput, 'key'>);
+  const url = "https://dl.example.net/a'b c.tar.gz?x=$y";
+  const installer = { url, sha256: createHash('sha256').update(readFileSync(tarball)).digest('hex') };
+  const result = sshInstallScript({ ...input, key: undefined, installer, dataDir: "~/o'neil $USER data", cpus: 3, memoryMiB: 4096 } as Omit<InstallCommandInput, 'key'>);
   assert.ok(result.ok, JSON.stringify(result));
   assert.ok(result.script.startsWith('set -eu\nexport LC_ALL=C\n[ "$(id -u)" = 0 ] || {'));
   // The key waits in stdin through the download: curl and tar read /dev/null, the installer reads the key.
@@ -357,16 +467,50 @@ echo 'Workstation available at https://office.example.com:8443/app/'
   assert.ok(run.stdout.toString().includes('Workstation available at https://office.example.com:8443/app/'));
   assert.deepEqual(nulls(join(log, 'args')), [
     '--scheme', 'https', '--host', 'office.example.com', '--port', '8443', '--data-dir', `${home}/o'neil $USER data`,
-    '--workspace-dir', '/srv/pf/workspace', '--version', 'v0.3.0-dev.19', '--cpus', '3', '--memory', '4096', '--key-stdin',
+    '--workspace-dir', '/srv/pf/workspace', '--cpus', '3', '--memory', '4096', '--key-stdin',
   ]);
   assert.equal(readFileSync(join(log, 'key'), 'utf8'), 'k3y $x \'q\'');
   const curl = nulls(join(log, 'curl'));
-  assert.ok(curl.includes(url) && curl.includes('=http,https'), curl.join(' '));
+  assert.ok(curl.includes(url) && curl.includes('=https'), curl.join(' '));
   assert.deepEqual(readdirSync(join(home, '.cache', 'polyforge')), []);
   // The arguments are installCommand's, word for word.
-  const manual = installCommand({ ...input, installerUrl: url, dataDir: "~/o'neil $USER data", cpus: 3, memoryMiB: 4096 });
+  const manual = installCommand({ ...input, installer, dataDir: "~/o'neil $USER data", cpus: 3, memoryMiB: 4096 });
   assert.ok(manual.ok);
   assert.ok(result.script.includes(manual.command.slice(manual.command.indexOf('--scheme'))));
+});
+
+test('a downloaded bundle whose sha256 differs stops both the SSH install and the manual command before the installer runs', () => {
+  const dir = scratch('ssh-install-sha');
+  const home = join(dir, 'home');
+  const log = join(dir, 'log');
+  const bundle = join(dir, 'bundle', INSTALLER_DIR);
+  mkdirSync(home);
+  mkdirSync(log);
+  mkdirSync(bundle, { recursive: true });
+  writeFileSync(join(bundle, 'install-workstation.sh'), 'echo ran > "$PF_TEST_LOG/ran"\n', { mode: 0o755 });
+  const tarball = join(dir, 'installer.tar.gz');
+  execFileSync('tar', ['-czf', tarball, '-C', join(dir, 'bundle'), INSTALLER_DIR]);
+  const bin = binDir(join(dir, 'bin'), [], { id: 'echo 0', curl: curlStub });
+  const installer = { url: 'https://dl.example.net/i.tar.gz', sha256: 'f'.repeat(64) };
+  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, PF_TEST_LOG: log, PF_TEST_SOURCE: tarball };
+  const result = sshInstallScript({ ...input, key: undefined, installer } as Omit<InstallCommandInput, 'key'>);
+  assert.ok(result.ok);
+  const run = spawnSync('sh', ['-c', result.script], { input: 'k3y\n', env });
+  assert.notEqual(run.status, 0);
+  assert.equal(existsSync(join(log, 'ran')), false);
+  const manual = installCommand({ ...input, installer });
+  assert.ok(manual.ok);
+  const work = join(dir, 'manual');
+  mkdirSync(work);
+  const typed = spawnSync('bash', ['-c', manual.command], { cwd: work, env });
+  assert.notEqual(typed.status, 0);
+  assert.equal(existsSync(join(log, 'ran')), false);
+  // With the right sha256 the same manual command runs the installer.
+  const good = installCommand({ ...input, installer: { ...installer, sha256: createHash('sha256').update(readFileSync(tarball)).digest('hex') } });
+  assert.ok(good.ok);
+  rmSync(join(work, 'polyforge-host-installer.tar.gz'), { force: true });
+  assert.equal(spawnSync('bash', ['-c', good.command], { cwd: work, env }).status, 0);
+  assert.equal(existsSync(join(log, 'ran')), true);
 });
 
 test('sshInstallScript stops before downloading when the login is not root, and checks its input like installCommand', () => {
@@ -382,7 +526,7 @@ test('sshInstallScript stops before downloading when the login is not root, and 
   assert.equal(existsSync(join(log, 'curl')), false);
   assert.equal(sshInstallScript({ ...input, key: undefined, port: 0 } as Omit<InstallCommandInput, 'key'>).ok, false);
   assert.equal(sshInstallScript({ ...input, key: undefined, memoryMiB: 100 } as Omit<InstallCommandInput, 'key'>).ok, false);
-  assert.throws(() => sshInstallScript({ ...input, key: undefined, installerUrl: '' } as Omit<InstallCommandInput, 'key'>), TypeError);
+  assert.throws(() => sshInstallScript({ ...input, key: undefined, installer: { url: '', sha256: '0'.repeat(64) } } as Omit<InstallCommandInput, 'key'>), TypeError);
 });
 
 const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq8w0Yb3dGQh5cN0bYcVbqKXv3rU5o2mGvO8Q2c3pXy polyforge-mac-20261201';
@@ -632,13 +776,39 @@ test('marker lines: pgid, a known phase or a known error, exactly three fields; 
   }
 });
 
+test('the installer\'s progress lines (install-workstation.sh, from dev.26) become the step the dialog shows; the last one counts', () => {
+  const at = (...lines: string[]) => installerProgress(lines);
+  assert.equal(at('Upgrading the host of /srv/d (https://h:8443, workspace /srv/w).'), undefined);
+  assert.deepEqual(at('Checking the host image polyforge-base-0.3.0-dev.26-amd64.tar.zst next to the installer...'),
+    { step: 'check', text: '正在核对安装器旁的主机镜像…' });
+  assert.deepEqual(at('Downloading the host image polyforge-base-0.3.0-dev.26-amd64.tar.zst (137 MB, 10 connections)...'),
+    { step: 'download', text: '正在下载主机镜像（137 MB）…' });
+  assert.deepEqual(at('Downloading the HTTPS front image (Caddy) caddy-2.10.2-alpine-aac61abc4024-amd64.tar.zst (16 MB, 10 connections)...'),
+    { step: 'download', text: '正在下载 HTTPS 前置镜像（Caddy）（16 MB）…' });
+  assert.deepEqual(at('Loading the host image into Docker...'), { step: 'load', text: '正在把主机镜像载入 Docker…' });
+  assert.deepEqual(at('Copying the old volumes into /d/station and /w (the old host stops meanwhile)...'), { step: 'migrate', text: '正在迁移旧数据卷…' });
+  assert.deepEqual(at('Starting the host (waiting up to 300 s for it to report healthy, up to 2000 s while a new Bundle is on trial)...'),
+    { step: 'start', text: '正在启动主机，等待健康检查…' });
+  assert.deepEqual(at('The host did not become healthy on the new image (health-timeout); going back to the previous image 0123456789ab...'),
+    { step: 'rollback', text: '新镜像没有通过健康检查，正在回到上一镜像…' });
+  assert.deepEqual(at('Starting the built-in AIHub...'), { step: 'aihub', text: '正在启动内置 AIHub…' });
+  // segfetch's own progress (stderr) and other lines leave the step as it was.
+  assert.deepEqual(at('Loading the host image into Docker...', '42.0%  57 / 137.0 MB  3.10 MB/s', 'Host image: 0.3.0-dev.26 (base level 1, image 0123456789ab)'),
+    { step: 'load', text: '正在把主机镜像载入 Docker…' });
+});
+
 test('installer failures map to the page\'s sentence; every mapped English fragment is still in install-workstation.sh', () => {
   const copy = WORKSTATION_COPY.installer.errors;
-  assert.deepEqual(installerError(['Pulling image …', 'install-workstation: workstation image pull failed']),
-    { message: '拉取主机镜像失败，请检查服务器能否访问 ghcr.io。' });
+  assert.deepEqual(installerError(['Downloading …', 'install-workstation: downloading the host image failed (http-403); rerun the same command to resume']),
+    { message: '下载镜像失败，请检查服务器能否访问 dl.polyforge.silgrid.ai（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。' });
+  assert.equal(installerError(['install-workstation: the new host image abc did not start (x); the host runs the previous image def again.'])?.message,
+    '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。');
+  assert.equal(WORKSTATION_COPY.installer.rolledBack, '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。');
+  assert.equal(installerError(['install-workstation: the new host image did not start (x), nor did the previous image def in project p; both directories were retained'])?.message,
+    '新的主机镜像没能启动，回到上一镜像也失败了，两个目录已保留。可在服务器上查看容器日志后重试。');
   assert.deepEqual(installerError(['install-workstation: cannot reach the local Docker engine']),
     { message: '连不上服务器上的 Docker 服务。', fix: 'systemctl enable --now docker' });
-  assert.deepEqual(installerError(['install-workstation: workstation image pull failed', 'install-workstation: something new ']),
+  assert.deepEqual(installerError(['install-workstation: downloading the host image failed', 'install-workstation: something new ']),
     { message: 'something new' });
   assert.equal(installerError(['Error response from daemon', '']), undefined);
   const script = readFileSync(new URL('../../workstation/install-workstation.sh', import.meta.url), 'utf8');
@@ -650,7 +820,7 @@ test('the SSH copy: root only in the owner\'s words, and the channels are distin
   assert.equal(WORKSTATION_COPY.check.root.fail, '第一期需要用 root 登录部署。');
   assert.equal(WORKSTATION_COPY.ssh.fail['not-root'], WORKSTATION_COPY.check.root.fail);
   assert.ok(WORKSTATION_COPY.ssh.userHint.startsWith(WORKSTATION_COPY.check.root.fail));
-  assert.ok(WORKSTATION_COPY.docker.log('10m', 3).includes('不配置镜像加速'));
+  assert.equal(WORKSTATION_COPY.docker.noMirror, '不配置镜像加速。');
   const channels = Object.values(CLIENT_REMOTE_INSTALL);
   assert.equal(new Set(channels).size, channels.length);
   for (const channel of channels) assert.match(channel, /^client-remote-install:[a-z-]+$/);

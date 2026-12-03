@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { claude } from './claude.ts';
+import { claude } from './fixtures/claude-adapter.ts';
 import { claudeRewindPoint, listClaudeForkEntries } from './claude-fork.ts';
 import type { Runtime } from './types.ts';
 
@@ -89,7 +89,7 @@ test('Claude CLI: a truncating resume continues the same native session from bef
     HOME: home, XDG_CACHE_HOME: join(root, 'cache'), XDG_CONFIG_HOME: join(root, 'config'),
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key',
     DISABLE_TELEMETRY: '1', DISABLE_AUTOUPDATER: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    // The station runs as a non-root user; Claude refuses bypassPermissions as root outside a declared sandbox.
+    // Claude refuses bypassPermissions as root outside a declared sandbox; a root host sets IS_SANDBOX=1 the same way.
     ...(process.getuid?.() === 0 ? { IS_SANDBOX: '1' } : {}),
   };
   const replaced = Object.keys(env).map(key => [key, process.env[key]] as const);

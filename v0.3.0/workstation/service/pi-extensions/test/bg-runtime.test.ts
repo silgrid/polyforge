@@ -55,7 +55,7 @@ test('the extension registers the four bg tools and handshakes in RPC mode only'
   const { fake } = await setup(t);
   assert.deepEqual([...fake.tools.keys()], ['bg_run', 'bg_status', 'bg_output', 'bg_stop']);
   assert.deepEqual(JSON.parse(fake.notes[0]), {
-    polyforgeExtension: 'bg-tasks', protocol: 1, version: '1.0.0', tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop'],
+    polyforgeExtension: 'bg-tasks', protocol: 2, version: '2.0.0', tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop'],
   });
   await fake.emit('session_start', fake.ctx('session-1', '/', 'tui'));
   assert.equal(fake.notes.length, 1);
@@ -83,7 +83,9 @@ test('bg_run persists the record, writes a running entry with the wrapper identi
   const { message, options } = fake.messages[0];
   assert.equal(message.customType, BG_TASK_NOTIFICATION_TYPE);
   assert.equal(message.display, true);
-  assert.match(message.content, /^Background task `[0-9a-f]{8}` succeeded\ncommand: make build · exit code 0 · duration/);
+  assert.match(message.content, /^Background task `[0-9a-f-]{36}` succeeded\ncommand: make build · exit code 0 · duration/);
+  // The notice names the task by the whole id bg_output, bg_status and bg_stop take.
+  assert.equal(/`([^`]+)`/.exec(message.content)![1], task.id);
   assert.deepEqual(options, { deliverAs: 'followUp', triggerTurn: true });
   const record = JSON.parse(readFileSync(join(root, 'bg-tasks', 'session-1', task.id, 'task.json'), 'utf8'));
   assert.equal(record.status, 'succeeded');
@@ -127,7 +129,7 @@ test('a log-limit end reads as failed and says so', async t => {
   assert.match(fake.messages[0].message.content, /log reached the 64 MiB cap/);
 });
 
-test('bg_stop stops the group, records stopped at once and wakes; a second stop is a no-op', async t => {
+test('bg_stop stops the group and records stopped at once without waking the model that asked; a second stop is a no-op', async t => {
   const { fake, supervisor, tasks, call } = await setup(t);
   const task = ((await call('bg_run', { command: 'sleep 9' })).details as any).task;
   const stopped = await call('bg_stop', { task_id: task.id });
@@ -138,8 +140,8 @@ test('bg_stop stops the group, records stopped at once and wakes; a second stop 
   await flush();
   await tasks.settled();
   assert.deepEqual(fake.entriesOf(BG_TASK_ENTRY_TYPE).map(entry => entry.status), ['running', 'stopped']);
-  assert.equal(fake.messages.length, 1);
-  assert.match(fake.messages[0].message.content, /was stopped/);
+  await delay(50);
+  assert.equal(fake.messages.length, 0, 'the bg_stop result already told the model');
   const again = await call('bg_stop', { task_id: task.id });
   assert.match(again.content[0].text, /already stopped/);
   assert.equal(supervisor.spawned[0].stops, 1);
@@ -183,7 +185,7 @@ test('bg_output returns the log tail within the 8 KiB budget, range and path inc
   const small = await call('bg_output', { task_id: task.id, max_bytes: 10 });
   assert.match(small.content[0].text, /^Output of background task [0-9a-f-]+:\naaaTAIL-é\n/);
   // The formatter cuts an oversized excerpt from its front, never the newest bytes.
-  const formatted = formatOutput('x', { text: 'b'.repeat(9000) + 'END', startByte: 0, endByte: 9003, totalBytes: 9003, logPath: '/l', truncated: false, tail: true });
+  const formatted = formatOutput('x', { text: 'b'.repeat(9000) + 'END', startByte: 0, endByte: 9003, totalBytes: 9003, logPath: '/l', truncated: false });
   assert.ok(Buffer.byteLength(formatted.content[0].text) <= BG_OUTPUT_MAX_BYTES);
   assert.match(formatted.content[0].text, /END\n--- log: \/l \(bytes \d+-9003 of 9003, tail excerpt\)$/);
 });

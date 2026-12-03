@@ -164,7 +164,6 @@
 .aihub .hub-memory .memory-content { padding: 0; background: transparent; }
 .aihub .hub-memory .memory-content h1 { margin: 0 0 20px; font-size: 31px; font-weight: 740; }
 .aihub .hub-memory :is(.memory-list, .memory-detail) { background: var(--surface); }
-.aihub .hub-memory .memory-back { display: none; }
 /* The console scrolls as one page, its memory columns included: the app shell's own column scrolling stays out. */
 .aihub .hub-memory .memory-content { display: block; height: auto; }
 .aihub .hub-memory .memory-columns { grid-template-rows: 30px auto; }

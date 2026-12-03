@@ -12,31 +12,19 @@
   background: var(--canvas);
 }
 .memory-content { max-width: 1440px; min-height: 100%; margin-inline: auto; padding: 14px 20px 20px; background: var(--surface); }
-.memory-content .memory-back { margin-inline-start: -3px; color: var(--blue); font-size: 13px; }
-.memory-content .memory-back .shell-icon { width: 16px; height: 16px; }
-.memory-content h1 { margin: 8px 0 10px; font-size: 22px; line-height: 30px; font-weight: 650; }
+.memory-content h1 { margin: 0 0 10px; font-size: 22px; line-height: 30px; font-weight: 650; }
 .memory-content h1:focus { outline: 0; }
 .memory-columns {
   display: grid;
-  grid-template: 30px auto / minmax(0, .8fr) minmax(0, 1.3fr);
+  /* The list column's width is the list pages' one value (list-filters.css): as wide as the work items' list. */
+  grid-template: 30px auto / var(--list-columns);
   align-items: start;
   gap: 16px 14px;
 }
-.memory-filters { grid-area: 1 / 1; display: flex; align-items: center; gap: 7px; min-width: 0; }
-.memory-filters .scope-picker { flex: none; max-width: 60%; flex-wrap: nowrap; }
+/* As the work items' toolbar (list-filters.css .list-toolbar): 项目, 类型, then the search, a magnifier where the
+   column is narrow. */
+.memory-filters { grid-area: 1 / 1; }
 .memory-scope { margin-bottom: 10px; }
-.memory-search {
-  min-height: 30px;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--sub);
-  font-size: 12px;
-}
-.memory-search { flex: 1; display: flex; align-items: center; gap: 5px; padding-inline: 7px; color: var(--muted); }
-.memory-search:focus-within { border-color: var(--blue); }
-.memory-search input { width: 100%; min-width: 0; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text); }
-.memory-search input::placeholder { color: var(--muted); }
 .memory-list, .memory-detail { min-width: 0; border: 1px solid var(--line); border-radius: 5px; }
 .memory-list { grid-area: 2 / 1; }
 .memory-list ul { margin: 0; padding: 0; list-style: none; }
@@ -86,7 +74,7 @@
   @container (min-width: 521px) {
     .memory-content { display: flex; flex-direction: column; height: 100%; }
     .memory-content > .memory-columns { flex: 1 1 0; min-height: 0; }
-    .memory-columns { grid-template: 30px minmax(0, 1fr) / minmax(0, .8fr) minmax(0, 1.3fr); }
+    .memory-columns { grid-template: 30px minmax(0, 1fr) / var(--list-columns); }
     .memory-list, .memory-detail { max-height: 100%; overflow: auto; overscroll-behavior: contain; }
   }
 }
@@ -103,12 +91,26 @@
 }
 @media (max-width: 700px) {
   .memory-content { padding: 8px 12px 20px; }
-  .memory-content .memory-back { min-height: 40px; }
   .memory-content h1 { margin: 0 0 8px; font-size: 21px; line-height: 26px; }
-  .memory-filters > * { min-height: 44px; }
   .memory-row { min-height: 50px; gap: 6px; }
   .memory-row-content small { margin-top: 1px; }
   .memory-detail { padding: 12px; }
   .memory-detail h2 { margin-bottom: 6px; font-size: 17px; line-height: 24px; }
   .memory-text { margin-top: 6px; }
 }
+
+/* The Android app in one column (a phone): a picked memory's detail takes the list's place until 返回列表 — the back
+   button presses it (mobile-shell.ts) —, as the work items' detail does; before a pick the list shows alone. A browser
+   keeps the two stacked. */
+.memory-detail-back { display: none; }
+@media (max-width: 720px) {
+  :root[data-shell='android'] .memory-detail-back { display: inline-flex; }
+  :root[data-shell='android'] .memory-columns:has(> .memory-detail[data-picked]) > :is(.memory-filters, .memory-list),
+  :root[data-shell='android'] .memory-columns:not(:has(> .memory-detail[data-picked])) > .memory-detail { display: none; }
+  /* The first memory, current before a pick, is not marked in a list shown alone. */
+  :root[data-shell='android'] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current]:not(:hover) {
+    background: transparent; }
+  :root[data-shell='android'] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current] strong { color: inherit; }
+}
+.memory-detail .memory-detail-back { gap: 4px; min-height: 40px; margin: -8px 0 4px -6px; padding-inline: 6px; color: var(--blue); font-size: 13px; }
+.memory-detail-back .shell-icon { width: 14px; height: 14px; }

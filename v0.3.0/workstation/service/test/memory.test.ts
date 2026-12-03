@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
-import { createMemoryReader, createMemoryRoute, memoryTypes } from '../memory.ts';
+import { createMemoryReader, createMemoryRoute } from '../memory.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
 
 const invalid = { ok: false, reason: 'invalid' };
@@ -72,10 +72,10 @@ test('browse and continue with fixed argv in the authorized scope and project on
   await replies({ recall: json({ items: [null, { id: '--fake' }, row], total: 31, next_cursor: 'opaque_cursor' }) });
   const page = { ok: true, value: { items: [projectedRow], nextCursor: 'opaque_cursor' } };
   assert.deepEqual(await reader.list(scope), page);
-  assert.deepEqual(await reader.list(scope, { after: 'opaque_cursor', type: 'doc.*' }), page);
+  assert.deepEqual(await reader.list(scope, { after: 'opaque_cursor' }), page);
   assert.deepEqual(await calls(), [
     call(scope.cwd, 'recall', '--project', 'polyforge', '--limit', '20', '--sort', 'updated'),
-    call(scope.cwd, 'recall', '--project', 'polyforge', '--limit', '20', '--sort', 'updated', '--after', 'opaque_cursor', '--type', 'doc.*'),
+    call(scope.cwd, 'recall', '--project', 'polyforge', '--limit', '20', '--sort', 'updated', '--after', 'opaque_cursor'),
   ]);
 });
 
@@ -83,11 +83,11 @@ test('search sends one literal query argument and preserves recall order without
   const { scope, reader, replies, calls } = await fixture(t);
   const query = `记忆 "quote" $(literal) --project other`;
   await replies({ recall: json({ items: [row, { ...row, id: 'mem_second' }], next_cursor: 'opaque_cursor' }) });
-  assert.deepEqual(await reader.list(scope, { type: 'experience.*', q: ` ${query} ` }), {
+  assert.deepEqual(await reader.list(scope, { q: ` ${query} ` }), {
     ok: true, value: { items: [projectedRow, { ...projectedRow, id: 'mem_second' }] },
   });
   assert.deepEqual(await calls(), [
-    call(scope.cwd, 'recall', '--project', 'polyforge', '--limit', '200', '--type', 'experience.*', query),
+    call(scope.cwd, 'recall', '--project', 'polyforge', '--limit', '200', query),
   ]);
 });
 
@@ -105,16 +105,14 @@ test('row limits, empty result and unsafe upstream cursor are handled at the pro
   assert.deepEqual(await reader.list(scope), { ok: true, value: { items: [] } });
 });
 
-test('scope, type, query, cursor and ID validation refuse before any pf invocation', async t => {
+test('scope, query, cursor and ID validation refuse before any pf invocation', async t => {
   const { scope, reader, calls } = await fixture(t);
-  assert.deepEqual(memoryTypes, ['*', 'doc.*', 'experience.*', 'fact.*', 'methodology.*', 'rule.*']);
   for (const badScope of [
     { ...scope, profile: '' }, { ...scope, profile: '--host' }, { ...scope, profile: 'cell-1\n' },
     { ...scope, project: 'bad/project' }, { ...scope, project: '--profile' },
     { ...scope, cwd: '.' }, { ...scope, cwd: '/bad\0path' },
   ]) assert.deepEqual(await reader.list(badScope), invalid);
   for (const input of [
-    { type: 'doc.design' }, { type: '*.doc' }, { type: null },
     { q: '' }, { q: '  ' }, { q: '\u0085' }, { q: ' --type' }, { q: 'hi\nworld' }, { q: 'x'.repeat(1025) },
     { q: '界'.repeat(342) }, { q: 'search', after: 'opaque' }, { q: 123 },
     { after: '-cursor' }, { after: 'x\0' }, { after: 'x'.repeat(1025) },
@@ -164,7 +162,6 @@ test('spawn, exit, decoding and buffer failures return only unavailable', async 
     assert.deepEqual(await reader.list(scope), unavailable);
   }
   assert.deepEqual(await createMemoryReader(join(root, 'missing')).list(scope), unavailable);
-  assert.deepEqual(await createMemoryReader('pf').list(scope), unavailable);
 });
 
 test('a pf that never exits is terminated by the reader timeout', { timeout: 10000 }, async t => {

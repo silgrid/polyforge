@@ -3,11 +3,8 @@ import type {
   BindingConflict, BindingError, InitResult, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
 } from './workspaces.ts';
 
-export const CALL = 'workstation:call';
-export const EVENTS = 'workstation:event';
-
 export type Harness = 'pi' | 'claude';
-export type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
+type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
 /**
  * `error`: why the install or the last update failed, one line; `detail`: the rest the host reported (step, error, npm
  * output); `startedAt`: when an install or update in progress began (epoch ms).
@@ -22,10 +19,10 @@ export type HarnessRegistry = { choice: 'npmmirror' | 'npmjs' | 'custom'; url: s
 export type PiExtensionsState = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
 export type HarnessInstallations =
   | { kind: 'snapshot'; harnesses: readonly HarnessInstallation[]; registry?: HarnessRegistry; piExtensions?: PiExtensionsState }
-  | { kind: 'unsupported' | 'expired' };
+  | { kind: 'expired' };
 export type DeliveryMode = 'steer' | 'followUp';
 export type ImageAttachment = { type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string };
-export type AuthMode = 'none' | 'cookie' | 'basic';
+type AuthMode = 'none' | 'cookie';
 export type Config = { address: string; auth: AuthMode; password: string };
 export type Session = {
   id: string; title: string; cwd: string; harness: Harness | 'unknown'; archived: boolean;
@@ -37,6 +34,10 @@ export type Session = {
   deletedWorkspace?: string;
   /** Last activity (last history write or metadata update) in epoch milliseconds, when the workstation reports it. */
   modified?: number;
+  /** The time of its latest message (its history's last write, else its creation) in epoch ms, when reported. */
+  lastMessageAt?: number;
+  /** The latest message time the owner has seen (the host keeps it); a later `lastMessageAt` is unread. */
+  seenAt?: number;
 };
 /**
  * `defaultCwd` is the workstation root: general conversations run there. `stationIssue` is the workstation's failed
@@ -50,7 +51,8 @@ export type WorkspaceAdded = { workspace: Workspace; init: InitResult[]; binding
 export type WorkspaceDeleted = { deleted: true; sessions: number };
 export type ProjectCandidates =
   | { candidates: { name: string; description?: string }[] }
-  | { candidates: null; reason: 'unsupported' | 'unavailable' };
+  /** `stopped`: the host's built-in AIHub is not running (workstation/service/workspaces.ts). */
+  | { candidates: null; reason: 'unavailable' | 'stopped' };
 /** `release`: the directories that give the requested projects up first (「从 A 解绑后绑到这里」). */
 export type WorkspaceBinding = { path: string; profile: string; projects: string[]; expectHash: string | null; release?: string[] };
 /**
@@ -70,7 +72,8 @@ export type BindingResult =
 export type Message = { role: 'user' | 'assistant'; text: string; entryId?: string; timestamp?: number; model?: string; provider?: string };
 /**
  * A history row that is neither prompt nor reply: background work (`background_task`) or a background sub-agent
- * (`subagent`) that ended and woke the agent. It starts a turn of its own, as a prompt does.
+ * (`subagent`) that ended and woke the agent. The round it opens has no prompt: it continues the turn before it, the
+ * notice in place.
  */
 export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent'; text: string; timestamp?: number };
 /**
@@ -85,6 +88,25 @@ export type BackgroundTask = {
   startedAt?: number;
   toolKey?: string;
   detail?: 'output' | 'transcript';
+  /** A running Pi sub-agent that takes steers (`steerBackground`); absent from hosts that cannot steer. */
+  steerable?: true;
+  /** An isolated Pi sub-agent's git worktree (`subagentWorktree`); absent from hosts without isolation. */
+  worktree?: SubagentWorktree;
+};
+/**
+ * The git worktree of a Pi sub-agent started with `isolation: "worktree"`: its path and branch, `state` as last reported
+ * (`active` while it runs in it, `kept` with changes, `removed`). `agentId` names the agent on a tool row.
+ */
+export type SubagentWorktree = { agentId?: string; path: string; branch: string; state: 'active' | 'kept' | 'removed' };
+/** What an isolated sub-agent's worktree holds against the commit it started from (the host's live reading). */
+export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
+/**
+ * A worktree as the host reads it now (`GET …/background/<agentId>/worktree`); after a removal also whether its branch
+ * went (`branchDeleted`) or stays for its commits (`branchCommits`).
+ */
+export type SubagentWorktreeState = {
+  agentId: string; path: string; branch: string; base: string; state: 'active' | 'kept' | 'removed'; changes?: WorktreeChanges;
+  branchDeleted?: boolean; branchCommits?: number;
 };
 /** A background task's log (`detail: 'output'`): bytes `startByte`–`endByte` of the `totalBytes` it has written. */
 export type BackgroundOutput = { text: string; startByte: number; endByte: number; totalBytes: number };
@@ -110,7 +132,7 @@ export type SubagentRun = {
   status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; tools: SubagentTool[]; result?: string;
   startedAt?: number; background?: true;
 };
-export type ToolDetail = { args?: ToolArgs; diff?: ToolDiff; agent?: SubagentRun };
+export type ToolDetail = { args?: ToolArgs; diff?: ToolDiff; agent?: SubagentRun; worktree?: SubagentWorktree };
 export type HistoryTool = {
   entryId: string;
   key: string;
@@ -144,6 +166,7 @@ export type Dialog = { id: string; title: string; expiresAt?: number } & (
 );
 export type Answer = { confirmed: boolean } | { value: string } | { cancelled: true };
 export type Availability = 'available' | 'unavailable' | 'unknown';
+/** `claude`: whether Claude Code can run, by the harness snapshot read on connecting (`unknown` when that read failed). */
 export type Connection = { key: string; address: string; claude: Availability; list: SessionList };
 /** A running step session's context window: counts and a model id only. */
 export type JobContext = { tokens?: number; window?: number; percent?: number; model?: string };
@@ -166,7 +189,7 @@ export type TaskRow = {
  */
 export type ListFailure = { reason: string; detail?: string };
 export type JobQuestion = { id: string; question: string; step?: string; askedAt?: string };
-export type JobEvent = { at: string; kind: string; step?: string };
+type JobEvent = { at: string; kind: string; step?: string };
 export type JobReplyReceipt = { step: string; askedAt: string; recordedAt: string; deliveredAt?: string };
 export type JobDetail = {
   wi: string;
@@ -201,7 +224,7 @@ type ToolIdentity = { toolCallId: string; toolName: string; toolKey?: string };
 export type ToolEvent = { type: 'tool' } & ToolIdentity & (
   | { phase: 'start'; args?: ToolArgs; startedAt?: number }
   | { phase: 'update'; output: string | undefined }
-  | { phase: 'end'; output: string | undefined; isError: boolean | undefined; args?: ToolArgs; diff?: ToolDiff }
+  | { phase: 'end'; output: string | undefined; isError: boolean | undefined; args?: ToolArgs; diff?: ToolDiff; worktree?: SubagentWorktree }
   // A sub-agent snapshot can arrive after its call ended, when the agent runs in the background.
   | { phase: 'agent'; agent: SubagentRun }
 );
@@ -210,7 +233,6 @@ export type Event =
   | { type: 'connected'; running: boolean }
   | { type: 'dialog'; dialog: Dialog; attempted?: true }
   | { type: 'dialog-closed'; id: string }
-  | { type: 'force-stop-needed'; work: { id: string; label: string }[] }
   | { type: 'compaction-end'; aborted: boolean }
   | { type: 'started' }
   // The texts are a bounded preview (at most 20 items, each clipped); the counts are complete.
@@ -225,7 +247,8 @@ export type Event =
   | { type: 'delta' | 'text-end'; index: number; text: string }
   | { type: 'notice' | 'lost'; text: string }
   // A terminal channel (`openTerminal`): output is base64 bytes; `exit` is the host ending it, with its reason.
-  | { type: 'terminal-ready' }
+  // `ready` names the terminal's host id (to attach it again) and the byte offset of the output that follows.
+  | { type: 'terminal-ready'; terminal?: string; offset?: number }
   | { type: 'terminal-output'; data: string }
   | { type: 'terminal-exit'; code: number | null; reason?: string };
 /** `watch` is the channel on the page's event stream: a session view's watch token or a terminal's id. */
@@ -253,6 +276,20 @@ type Operations = {
   create: [{ key: string; harness: Harness; cwd: string }, Session];
   /** Deletes a session nobody used (no message, nothing running); the workstation refuses any other. */
   deleteSession: [{ key: string; id: string }, void];
+  /** Renames a session; '' drops the name, so it is named by its first message again. Answers the name it lists. */
+  renameSession: [{ key: string; id: string; name: string }, string];
+  /** 归档 (true) or restores (false) a session; the workstation refuses an archive while the session runs. */
+  archiveSession: [{ key: string; id: string; archived: boolean }, void];
+  /** Records on the host that the owner has seen the session's messages up to `at` (its `lastMessageAt`). */
+  markSessionSeen: [{ key: string; id: string; at: number }, void];
+  /**
+   * Deletes a session for good: its history and the harness's own session file (Pi's session JSONL, Claude Code's
+   * transcript); its working directory stays. A running one is stopped first (pi-web's delete). `removeWorktrees`: the
+   * worktrees its Pi sub-agents kept (`sessionWorktrees`) go first; WriteRefused, nothing deleted, when one cannot.
+   */
+  deleteSessionWithHistory: [{ key: string; id: string; removeWorktrees?: boolean }, void];
+  /** The worktrees a Pi session's sub-agents kept, still on the host, for its delete confirmation; [] on older hosts. */
+  sessionWorktrees: [{ key: string; id: string }, SubagentWorktreeState[]];
   fork: [{ key: string; id: string; entryId: string }, Session];
   status: [{ key: string; id: string }, Lease];
   harnessOptions: [{ key: string; id: string; catalog?: boolean }, HarnessOptions];
@@ -264,20 +301,34 @@ type Operations = {
   backgroundOutput: [{ key: string; id: string; taskId: string; before?: number }, BackgroundOutput];
   /** Asks the host to stop a background task; its end arrives as a `background` event. */
   stopBackground: [{ key: string; id: string; taskId: string }, void];
+  /**
+   * Queues a steer for a running Pi sub-agent (`BackgroundTask.steerable`): it reaches the agent after its current step,
+   * before its next model call. Resolves once the agent's Pi queued it; WriteRefused when it was not delivered.
+   */
+  steerBackground: [{ key: string; id: string; taskId: string; message: string }, void];
   /** A background sub-agent's own session (`BackgroundTask.detail: 'transcript'`), its latest rows. */
   backgroundTranscript: [{ key: string; id: string; taskId: string }, BackgroundTranscript];
+  /** An isolated Pi sub-agent's worktree now (`SubagentWorktree`): where, its state and what it holds. */
+  subagentWorktree: [{ key: string; id: string; taskId: string }, SubagentWorktreeState];
+  /**
+   * Removes the kept worktree of an ended isolated sub-agent, uncommitted changes included; its branch goes too unless
+   * it holds commits. WriteRefused while the agent runs or when git refuses.
+   */
+  removeSubagentWorktree: [{ key: string; id: string; taskId: string }, SubagentWorktreeState];
   resume: [{ key: string; id: string; watch: string }, void];
   answer: [{ key: string; id: string; watch: string; requestId: string; answer: Answer }, void];
   watch: [{ key: string; id: string; watch: string }, void];
   unwatch: [{ key: string; watch: string }, void];
   /**
    * Starts a terminal in HOME, or in session `id`'s directory; its events arrive as packets on channel `terminal`.
-   * The host runs at most 4 on a page and 8 in all.
+   * The host runs at most 4 on a page and 8 in all. With `attach` it takes the running terminal of that host id (its
+   * stream dropped, the page reloaded) onto channel `terminal` instead, with its output from byte `since`; `'gone'`
+   * when the host no longer runs it (detached too long, stopped, or the host restarted).
    */
-  openTerminal: [{ key: string; id?: string; terminal: string; cols: number; rows: number }, void];
+  openTerminal: [{ key: string; id?: string; terminal: string; cols: number; rows: number; attach?: { terminal: string; since: number } }, void | 'gone'];
   terminalInput: [{ key: string; terminal: string } & TerminalCommand, void];
-  /** Stops the terminal; no exit event follows. */
-  closeTerminal: [{ key: string; terminal: string }, void];
+  /** Stops the terminal; no exit event follows. `host` (its host id) stops it also when no channel holds it any more. */
+  closeTerminal: [{ key: string; terminal: string; host?: string }, void];
   workspaces: [{ key: string }, WorkspaceIndex];
   /** The root's first-level folders the add dialog offers (no dot folder, none registered). */
   workspaceFolders: [{ key: string }, WorkspaceFolders];
@@ -305,16 +356,20 @@ export class WriteRefused extends Error {}
 export interface Transport {
   call<A extends Action>(action: A, input: Input<A>): Promise<Reply<Output<A>>>;
   onEvent(listener: (packet: EventPacket) => void): () => void;
-  harnessInstallations?(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
+  harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
   /** Chooses the host's npm registry (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
-  setHarnessRegistry?(key: string, signal: AbortSignal, registry: string): Promise<HarnessInstallations>;
+  setHarnessRegistry(key: string, signal: AbortSignal, registry: string): Promise<HarnessInstallations>;
 }
 
 export const harnessLabel = (harness: Session['harness']) => harness === 'pi' ? 'Pi' : harness === 'claude' ? 'Claude Code' : '未知';
 
-export function effectiveClaude(legacy: Availability, harnesses?: readonly HarnessInstallation[]): Availability {
+/** A harness sessions can run on: installed, also while an update runs beside it (the host reports that as installing). */
+export const harnessUsable = (row: HarnessInstallation) => row.state === 'ready' || row.updateStatus === 'updating';
+
+/** Whether Claude Code can run, by the host's harness snapshot (GET /api/harnesses); `known` without a Claude Code row. */
+export function effectiveClaude(known: Availability, harnesses?: readonly HarnessInstallation[]): Availability {
   const claude = harnesses?.find(row => row.id === 'claude');
-  return claude ? (claude.state === 'ready' ? 'available' : 'unavailable') : legacy;
+  return claude ? (harnessUsable(claude) ? 'available' : 'unavailable') : known;
 }
 
 export function runtimeCapability(harness: Session['harness'], claude: Availability): string | null {

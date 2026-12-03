@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { forkPiSession, listPiForkAnchors, PiForkError } from './pi-fork.ts';
+import { forkPiSession, listPiForkAnchors, parsePiSession, PiForkError } from './pi-fork.ts';
 
 const fixture = readFileSync(new URL('fixtures/pi-fork.jsonl', import.meta.url), 'utf8').trimEnd();
 const [fixtureHeader, ...records] = fixture.split('\n');
@@ -151,6 +151,12 @@ test('rejects incompatible headers, malformed records and broken ancestry withou
     [JSON.stringify(header), row('cycle', 'cycle', 'text')].join('\n'),
     [JSON.stringify(header), row('a', null, [{ type: 'image', mimeType: 'image/png' }])].join('\n'),
     [JSON.stringify(header), row('a', null, [{ type: 'image', mimeType: 'image/png', data: '!!!!' }])].join('\n'),
+    '', JSON.stringify({ ...header, timestamp: 'never' }), [JSON.stringify(header), JSON.stringify(header)].join('\n'),
+    [JSON.stringify(header), JSON.stringify({ type: 'custom', id: 'a', parentId: null })].join('\n'),
+    [JSON.stringify(header), JSON.stringify({ type: '', id: 'a', parentId: null, timestamp })].join('\n'),
+    [JSON.stringify(header), row('bad id', null, 'text')].join('\n'),
+    [JSON.stringify(header), row('a', null, 'text'), JSON.stringify({ type: 'message', id: 'b', parentId: null, timestamp, message: {} }),
+      row('c', 'a', 'text')].join('\n'),
   ];
   for (const transcript of incompatible) {
     writeFileSync(sourceFile, transcript);
@@ -158,6 +164,26 @@ test('rejects incompatible headers, malformed records and broken ancestry withou
     assert.throws(() => forkPiSession(source, destination, 'a'), hasCode('source-incompatible'));
     assert.equal(readFileSync(sourceFile, 'utf8'), transcript);
     assert.deepEqual(readdirSync(destination.stateDir), []);
+  }
+});
+
+test('the shared session parser checks the header and ancestry only; the restricted start reads what the fork refuses', () => {
+  const header = JSON.stringify({ type: 'session', version: 3, id: fixtureId });
+  // The restricted start (pi-restricted.ts) needs no entry timestamps, Pi-shaped ids or message roles.
+  const lenient = [header, '', JSON.stringify({ type: 'custom', id: 'root entry', parentId: null }),
+    JSON.stringify({ type: '', id: 'b', parentId: 'root entry', message: 'not a record' }),
+    JSON.stringify({ type: 'message', id: 'off', parentId: null }), JSON.stringify({ type: 'x', id: 'leaf', parentId: 'b' })].join('\n');
+  const { header: parsed, entries, branch } = parsePiSession(lenient);
+  assert.equal(parsed.id, fixtureId);
+  assert.deepEqual(entries.map(entry => entry.id), ['root entry', 'b', 'off', 'leaf']);
+  assert.deepEqual(branch.map(entry => entry.id), ['root entry', 'b', 'leaf']);
+  assert.equal(branch[2].line, JSON.stringify({ type: 'x', id: 'leaf', parentId: 'b' }));
+  assert.deepEqual(parsePiSession(`${header}\n`).branch, []);
+  for (const data of ['', '\n', 'null', JSON.stringify({ type: 'session', version: 2 }), `${header}\n[]`, `${header}\n${header}`,
+    `${header}\n{"type":"x","id":"","parentId":null}`, `${header}\n{"type":1,"id":"a","parentId":null}`,
+    `${header}\n{"type":"x","id":"a"}`, `${header}\n{"type":"x","id":"a","parentId":"a"}`,
+    `${header}\n{"type":"x","id":"a","parentId":null}\n{"type":"x","id":"a","parentId":null}`, `${header}\n{"type":"x"`]) {
+    assert.throws(() => parsePiSession(data), JSON.stringify(data));
   }
 });
 

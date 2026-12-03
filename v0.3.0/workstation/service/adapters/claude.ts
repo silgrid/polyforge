@@ -1,30 +1,29 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { constants } from 'node:fs';
-import { access, readdir, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { label } from '../harness-options.ts';
 import type { PermissionProfile } from '../permissions.ts';
+import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog } from './claude-options.ts';
+import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { claudePermissionCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
-import { workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
-import { argumentDiff, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
+import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
+import { LineSplitter } from '../pi-extensions/common.ts';
+import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
+import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { usageStats } from '../tool-projection.ts';
 import type { UsageCategory, UsageStats } from '../tool-projection.ts';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
 const record = (value: unknown): Frame => object(value) ? value : {};
-const missing = (error: unknown) => record(error).code === 'ENOENT';
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const permissionTimeout = 30 * 60_000;
 const receiptTimeout = 5000;
 const maxFrame = 32 * 1024 * 1024;
-const toolResultLimit = 8 * 1024;
 const allowOnce = '允许一次';
 const allowSession = '本会话内总是允许';
 const deny = '拒绝';
@@ -37,42 +36,6 @@ function summaryUsage(version: unknown): boolean {
   if (!match) return false;
   const [major, minor, patch] = match.slice(1).map(Number);
   return major !== 2 ? major > 2 : minor !== 1 ? minor > 1 : patch >= 326;
-}
-
-async function binary(): Promise<string | undefined> {
-  const name = process.env.PF_STATION_CLAUDE?.trim() || 'claude';
-  const paths = name.includes('/')
-    ? [resolve(name)]
-    : (process.env.PATH ?? '/usr/bin:/bin').split(delimiter).map(dir => resolve(dir, name));
-  for (const path of paths) {
-    try {
-      if (!(await stat(path)).isFile()) continue;
-      await access(path, constants.X_OK);
-      return path;
-    } catch {
-      // Try the next PATH entry.
-    }
-  }
-}
-
-// Claude owns the transcript under its native config. A launch with no transcript
-// (e.g. a session closed before its first prompt) must still use --session-id.
-async function hasTranscript(configDir: string, id: string): Promise<boolean> {
-  const projects = join(configDir, 'projects');
-  const dirs = await readdir(projects, { withFileTypes: true }).catch((error: unknown) => {
-    if (missing(error)) return [];
-    throw error;
-  });
-  for (const dir of dirs) {
-    if (!dir.isDirectory()) continue;
-    try {
-      const file = await stat(join(projects, dir.name, `${id}.jsonl`));
-      if (file.isFile() && file.size > 0) return true;
-    } catch (error) {
-      if (!missing(error)) throw error;
-    }
-  }
-  return false;
 }
 
 type TextBlock = { type: 'text'; text: string };
@@ -115,6 +78,8 @@ type Turn = {
   nativeActive: boolean;
   canSteer: boolean;
   steered: boolean;
+  /** A turn Claude started by itself (wake): it has no input of ours to track a steer against. */
+  own?: true;
   error?: string;
 };
 
@@ -145,24 +110,9 @@ function textContent(content: unknown, summarizeImages = false): TextBlock[] {
   });
 }
 
-function toolResult(content: unknown): { content: TextBlock[] } {
+function toolResult(content: unknown): unknown {
   const blocks = textContent(content, true);
-  const result = { content: blocks };
-  if (Buffer.byteLength(JSON.stringify(result)) <= toolResultLimit) return result;
-
-  let preview = '';
-  for (const block of blocks) {
-    if (preview) preview += '\n';
-    preview += block.text.slice(0, toolResultLimit - preview.length);
-    if (preview.length >= toolResultLimit) break;
-  }
-  result.content = [{ type: 'text', text: '' }];
-  do {
-    preview = preview.replace(/[\uD800-\uDBFF]$/u, '');
-    result.content[0].text = `${preview}\n… [tool output truncated]`;
-    if (Buffer.byteLength(JSON.stringify(result)) <= toolResultLimit) return result;
-    preview = preview.slice(0, Math.floor(preview.length / 2));
-  } while (true);
+  return boundToolResult({ content: blocks }, () => blocks.map(block => block.text));
 }
 
 // Native permission suggestions can add session rules or directories. Never
@@ -245,7 +195,8 @@ type Approval = {
 };
 
 function childEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
+  // Claude's tools find the owner's mise toolchains first (mise-shims.ts).
+  const env = withMiseShims(process.env);
   // Keep the operator's native Claude settings and login in the default ~/.claude. Service credentials stay in the service.
   for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'CLAUDECODE', 'NODE_ENV', 'TMUX', 'TMUX_PANE',
     'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR']) delete env[name];
@@ -261,10 +212,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const selected = await select();
   const restricted = restrictedProfile ? await prepareRestrictedClaude(input, restrictedProfile, selected ?? '') : undefined;
   const executable = restricted?.bin ?? selected;
-  if (!executable) throw new Error('Claude executable not found (PF_STATION_CLAUDE or PATH)');
+  if (!executable) throw new Error('Claude executable not found.');
   const cwd = restricted?.cwd ?? input.cwd;
   const env = restricted?.env ?? childEnv();
-  const resume = restricted ? restricted.transcript : (await hasTranscript(join(homedir(), '.claude'), input.id) ? input.id : undefined);
+  // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
+  // prompt, say) still uses --session-id.
+  const resume = restricted ? restricted.transcript : (await claudeTranscript(input.id))?.size ? input.id : undefined;
   try {
     if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
     if (profile) input.authorizePermissionApplication?.();
@@ -272,16 +225,21 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   // Native stderr can contain provider diagnostics or credentials. Report only exit status.
   // Owner ruling: a session without a profile runs with full native permissions (no per-command
   // confirmation), like Pi's native default; the profiles stay opt-in restrictions. Claude refuses
-  // bypassPermissions as root, so the service runs as a non-root user (the image's node).
-  const child = spawn(executable, [
+  // bypassPermissions as root outside a declared sandbox: a host that runs as root (its workspace directory is
+  // root's) has IS_SANDBOX=1 in its container environment (install-workstation.sh), which this child inherits.
+  // Claude Code is a native binary; a Node script in its place runs on the station's Node (harnessLaunch, plan-v2 F10).
+  const launch = harnessLaunch(executable, [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
+    // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start. A restricted profile has no Agent tool (`--tools ''`).
+    ...(restricted ? [] : claudeSubagentArgs(readClaudeSubagents())),
     '--permission-mode', profile ? 'default' : 'bypassPermissions',
     '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio',
     resume ? '--resume' : '--session-id', resume ?? input.id,
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
     ...(restricted?.args ?? []),
-  ], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+  ]);
+  const child = spawn(launch.command, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
 
   let started = false;
   let closing = false;
@@ -289,7 +247,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let failure: Error | undefined;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
-  let buffer = '';
+  const lines = new LineSplitter(maxFrame);
   let turn: Turn | undefined;
   let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   let interrupt: { id: string; acknowledged: boolean } | undefined;
@@ -305,8 +263,15 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const tools = new Map<string, ToolCall>();
   const agents = new Map<string, Subagent>();
   const approvals = new Map<string, Approval>();
+  // Restricted requests the file worker is still checking, by native id: a cancel drops one before its dialog.
+  const checking = new Set<string>();
   const nativeTasks = new Set<string>();
   const shellTasks = new Map<string, ShellTask>();
+  // Claude's `local_agent` tasks by task id: what the agent was asked to do, and whether it runs in the background.
+  const agentTasks = new Map<string, { label: string; background: boolean }>();
+  // Background work that ended since Claude's last turn began: Claude follows its end up with a turn of its own, which
+  // opens with these notice rows (wake below). A prompt's turn takes them in instead.
+  let wakes: Frame[] = [];
   let usedTokens: number | undefined;
   let contextWindow: number | undefined;
   // The latest top-level request's usage, keyed by its message id: its frames report the output count as it grows.
@@ -348,31 +313,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     return promise;
   }
 
-  async function configurePermissions(profile: PermissionProfile): Promise<void> {
-    if (restricted || profile !== 'confirm') throw new Error('Unsupported Claude permission profile');
-    if (nativeTasks.size) throw new Error('Claude session is busy');
-    const unconfirmed = () => { permissionProfile = undefined; };
-    await configureOption({ subtype: 'set_permission_mode', mode: 'default' }, unconfirmed, reply => {
-      if (reply.mode !== 'default') {
-        unconfirmed();
-        throw new Error('Claude did not echo the requested permission mode');
-      }
-      confirmSelected = true;
-      permissionProfile = 'confirm';
-    });
-    if (closing || exited || permissionProfile !== 'confirm') throw new Error('Claude permission mode is no longer confirmed');
-  }
-
+  // It runs from close()'s timers: a refused group signal (EPERM) falls back to the child itself, never throws.
   function signal(signal: NodeJS.Signals): void {
     if (child.pid === undefined || exited) return;
-    if (process.platform === 'win32') {
-      child.kill(signal);
-    } else {
-      try {
-        process.kill(-child.pid, signal);
-      } catch (error) {
-        if (record(error).code !== 'ESRCH') throw error;
-      }
+    try { process.kill(-child.pid, signal); }
+    catch {
+      try { child.kill(signal); } catch { /* already gone */ }
     }
   }
 
@@ -430,7 +376,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
 
   function reportModel(value: unknown) {
     const reported = label(value);
-    if (!reported) return;
+    // `<synthetic>` marks a reply Claude made up itself (an API error, say): no model answered it.
+    if (!reported || reported === '<synthetic>') return;
     if (model && model !== reported) effort = undefined;
     model = reported;
   }
@@ -522,7 +469,54 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
     if ((raw.subtype !== 'task_notification' && raw.subtype !== 'task_updated') || !status || status === 'running') return;
     shellTasks.delete(taskId);
-    if (task.background) reportShellTask(taskId, task, status);
+    if (!task.background) return;
+    reportShellTask(taskId, task, status);
+    // A stopped task is marked notified when it is killed: Claude follows only an end of its own up (pi-web shellTask).
+    if (status !== 'stopped') {
+      const seconds = ((Date.now() - task.startedAt) / 1000).toFixed(1);
+      wakeNotice('bg-task', `Background task \`${taskId}\` ${status}\n${task.kind === 'monitor' ? 'monitor' : 'command'}: ${task.label} · duration ${seconds}s`);
+    }
+  }
+
+  /** A background `local_agent` task: its end, unless stopped, is followed up as a background shell task's is. */
+  function agentTask(raw: Frame): void {
+    const taskId = raw.task_id as string;
+    if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
+      const call = typeof raw.tool_use_id === 'string' ? tools.get(raw.tool_use_id) : undefined;
+      const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+      agentTasks.set(taskId, { label: text(raw.description) || text(record(call?.input).description) || taskId,
+        background: raw.is_backgrounded === true });
+      return;
+    }
+    const agent = agentTasks.get(taskId);
+    if (!agent) return;
+    if (raw.subtype === 'task_updated' && record(raw.patch).is_backgrounded === true) agent.background = true;
+    if (raw.subtype !== 'task_notification') return;
+    agentTasks.delete(taskId);
+    const status = shellTaskStatus(raw.status ?? 'completed');
+    if (agent.background && (status === 'completed' || status === 'failed')) {
+      wakeNotice('subagent', `Background agent \`${taskId}\` ${status}: ${agent.label}`);
+    }
+  }
+
+  /** A notice row of a turn Claude starts after background work ended, as the Bundle's Pi extensions word theirs (store.ts). */
+  function wakeNotice(kind: 'bg-task' | 'subagent', text: string): void {
+    wakes.push({ role: 'custom', customType: `polyforge.${kind}-notification`, content: [{ type: 'text', text }], display: true,
+      timestamp: Date.now() });
+  }
+
+  /**
+   * An `init` starts each of Claude's turns. One with no prompt of ours running is a turn Claude starts by itself — the
+   * follow-up to background work that ended (pi-web claudeTaskNotificationAnchor), or any other: it runs as a turn of
+   * the workstation's, opened by the notice rows of the work it follows up.
+   */
+  function wake(): void {
+    const notices = wakes;
+    wakes = [];
+    if (turn || closing || !started) return;
+    turn = { commands: new Map(), nativeActive: true, canSteer: false, steered: false, own: true };
+    emit({ type: 'agent_start' });
+    for (const message of notices) emit({ type: 'message_end', message });
   }
 
   function reportShellTask(taskId: string, task: ShellTask, status: 'running' | 'completed' | 'failed' | 'stopped'): void {
@@ -574,7 +568,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     } else if (raw.subtype === 'task_notification') {
       const agent = agents.get(parentId);
       if (!agent) return;
-      agent.status = raw.status === 'completed' ? 'completed' : raw.status === 'failed' ? 'failed' : 'stopped';
+      // One reading of a task's end with the wake notice's (agentTask): a status it does not name is completed.
+      const status = shellTaskStatus(raw.status ?? 'completed');
+      agent.status = status && status !== 'running' ? status : 'stopped';
       if (typeof raw.summary === 'string' && raw.summary.trim()) agent.summary = raw.summary.trim().slice(0, subagentTextLimit);
       const uses = record(raw.usage).tool_uses;
       if (count(uses)) agent.toolCount = Math.max(agent.toolCount, uses);
@@ -586,6 +582,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   // share its message id; its assistant frames carry a placeholder output count, message_delta (no message) the real one.
   function reportUsage(value: unknown, message?: unknown): void {
     const usage = record(value);
+    // A report that counts nothing (a reply Claude made up itself) leaves the context as it was.
+    if (!usageParts.some(key => { const part = usage[key]; return count(part) && part > 0; })) return;
     if (message !== undefined) {
       const id = record(message).id;
       if (typeof id !== 'string' || !id || id !== step.id) step = { id: typeof id === 'string' && id ? id : undefined, parts: {} };
@@ -731,17 +729,26 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   function approveRequest(nativeId: string, request: Frame): void {
-    if (approvals.has(nativeId)) return;
-    if (restricted) {
-      const server = record(request.mcp_server);
-      const toolName = typeof request.tool_name === 'string' ? request.tool_name : '';
-      const name = toolName.slice(`mcp__${workspaceServer}__`.length);
-      if (permissionProfile !== restricted.profile || server.name !== workspaceServer || server.source !== 'dynamic' ||
-          !!request.agent_id || !restrictedTools.includes(toolName) || !workspaceRequest(restricted.profile, name, request.input)) {
-        void respond(nativeId, request.tool_use_id, { behavior: 'deny', message: 'Claude workspace request is outside the verified tool policy' }).catch(fail);
-        return;
-      }
-    }
+    if (approvals.has(nativeId) || checking.has(nativeId)) return;
+    if (!restricted) return presentRequest(nativeId, request);
+    const server = record(request.mcp_server);
+    const toolName = typeof request.tool_name === 'string' ? request.tool_name : '';
+    const action = permissionProfile === restricted.profile && server.name === workspaceServer && server.source === 'dynamic' &&
+      !request.agent_id && restrictedTools.includes(toolName)
+      ? workspaceRequest(restricted.profile, toolName.slice(`mcp__${workspaceServer}__`.length), request.input) : undefined;
+    const outside = () => void respond(nativeId, request.tool_use_id,
+      { behavior: 'deny', message: 'Claude workspace request is outside the verified tool policy' }).catch(fail);
+    if (!action) return outside();
+    // The worker owns the path policy; what it refuses is never put to the user.
+    checking.add(nativeId);
+    void workspaceAllowed(restricted.profile, action).then(allowed => {
+      if (!checking.delete(nativeId) || closing || exited) return;
+      if (allowed) presentRequest(nativeId, request);
+      else outside();
+    });
+  }
+
+  function presentRequest(nativeId: string, request: Frame): void {
     const ask = request.tool_name === 'AskUserQuestion' && object(request.input) ? questions(request.input) : [];
     if (!turn?.nativeActive || interrupt || typeof request.tool_name !== 'string' || !request.tool_name || !object(request.input) ||
         (request.tool_name === 'AskUserQuestion' && !ask.length)) {
@@ -869,6 +876,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.type === 'control_cancel_request' && typeof raw.request_id === 'string') {
       const approval = approvals.get(raw.request_id);
       if (approval) drop(approval);
+      checking.delete(raw.request_id);
       return;
     }
     if (raw.type === 'control_response') {
@@ -907,6 +915,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       if (raw.subtype === 'task_notification') nativeTasks.delete(raw.task_id);
       if (turn && typeof raw.tool_use_id === 'string') subagentTask(raw.tool_use_id, raw);
       shellTask(raw);
+      agentTask(raw);
     }
     if (raw.type === 'system' && raw.subtype === 'init') {
       if (restricted) {
@@ -927,6 +936,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       permissionProfile = undefined;
       if (restricted) { fail(new Error('Claude 超出了受限权限档。')); return; }
     }
+    if (raw.type === 'system' && raw.subtype === 'init') wake();
     if (raw.type === 'command_lifecycle') return lifecycle(raw);
     if (!turn?.nativeActive) return;
     if (raw.type === 'stream_event') {
@@ -973,20 +983,18 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
 
   child.stdin.on('error', error => { if (!closing) fail(error); });
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-    buffer += chunk;
-    let start = 0;
-    for (let end = buffer.indexOf('\n'); end >= 0 && !closing; end = buffer.indexOf('\n', start)) {
-      if (end - start > maxFrame) { fail(new Error('Claude frame exceeded workstation read limit')); break; }
-      readLine(buffer.slice(start, end));
-      start = end + 1;
+    if (closing) return;
+    for (const line of lines.next(chunk)) {
+      if (closing) return;
+      readLine(line);
     }
-    buffer = closing ? '' : buffer.slice(start);
-    if (buffer.length > maxFrame) fail(new Error('Claude frame exceeded workstation read limit'));
+    if (lines.tooLong && !closing) fail(new Error('Claude frame exceeded workstation read limit'));
   });
   child.stdout.on('error', fail);
   child.once('error', error => { failure ??= error; });
   child.once('close', (code, signal) => {
-    if (!closing && buffer) readLine(buffer);
+    const rest = lines.rest();
+    if (!closing && rest) readLine(rest);
     exited = true;
     clearTimeout(stopTimer);
     clearTimeout(killTimer);
@@ -1005,10 +1013,20 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   });
   try { await once(child, 'spawn'); }
   catch (error) { await restricted?.dispose(); throw error; }
+  // 按需确认 takes effect once Claude echoes the native default mode it was launched in.
   if (profile === 'confirm') {
     try {
       input.authorizePermissionApplication?.();
-      await configurePermissions(profile);
+      const unconfirmed = () => { permissionProfile = undefined; };
+      await configureOption({ subtype: 'set_permission_mode', mode: 'default' }, unconfirmed, reply => {
+        if (reply.mode !== 'default') {
+          unconfirmed();
+          throw new Error('Claude did not echo the requested permission mode');
+        }
+        confirmSelected = true;
+        permissionProfile = 'confirm';
+      });
+      if (closing || exited || permissionProfile !== 'confirm') throw new Error('Claude permission mode is no longer confirmed');
       input.authorizePermissionApplication?.();
     } catch (error) {
       if (!exited) {
@@ -1028,7 +1046,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   return {
     permissionProfile: () => closing || exited ? undefined : permissionProfile,
     permissionsBusy: () => nativeTasks.size > 0,
-    configurePermissions,
     options: () => ({ model: model ? { id: model } : undefined, effort, busy: Boolean(turn || interrupt || approvals.size || optionRequest) }),
     async configure(picks) {
       if (picks.model) {
@@ -1058,7 +1075,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     async deliver(text, mode, images = []) {
       if (mode !== 'steer') throw new Error('Claude does not support native followUp delivery');
       if (closing || exited || !child.stdin.writable) throw new Error('Claude process is closed');
-      if (!turn?.canSteer || interrupt) throw new Error('Claude steer requires an active turn with native input tracking');
+      // A result names the inputs its turn took in; a turn of Claude's own has none to name a steer against.
+      if (turn?.own) throw new DeliveryRefused('claude-self-started', 'Claude started this turn by itself; it takes no message until it ends.');
+      // Claude takes a steer once it reports the turn's command started, and not while it stops one.
+      if (!turn?.canSteer || interrupt) throw new DeliveryRefused('claude-steer-not-ready', 'Claude cannot take a message at this point of the turn.');
       const { frame, summary } = userInput(text, images);
       const { promise, resolve, reject } = Promise.withResolvers<void>();
       const timer = setTimeout(() => fail(new Error('Claude did not acknowledge the steer')), receiptTimeout).unref();
@@ -1131,13 +1151,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
 
 type SelectClaude = () => string | undefined | Promise<string | undefined>;
 
-export function createClaudeAdapter(select: SelectClaude = binary): Adapter {
+/** `select` finds the Claude CLI: the station passes its Harness lookup (harnesses.ts). */
+export function createClaudeAdapter(select: SelectClaude): Adapter {
   return {
-    permissionProfiles: ['confirm'],
     async permissionCapability(cwd, requested, stateDir) {
       return claudePermissionCapability(cwd, requested, stateDir, await select() ?? '');
     },
-    permissionChangesRequireRestart: true,
     available: async () => !!await select(),
     async catalog(cwd) {
       const executable = await select();
@@ -1146,5 +1165,3 @@ export function createClaudeAdapter(select: SelectClaude = binary): Adapter {
     start: input => start(input, select),
   };
 }
-
-export const claude = createClaudeAdapter();

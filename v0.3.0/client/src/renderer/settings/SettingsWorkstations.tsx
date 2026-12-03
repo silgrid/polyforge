@@ -1,26 +1,31 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
-import type { ClientWorkstation, WorkstationChange, WorkstationStatus } from '../../shared/client-app-bridge.ts';
+import type { ListFailure } from '../../shared/contract.ts';
+import type {
+  ClientWorkstation, ExistingHost, HostFacts, SshResult, SshTarget, WorkstationChange, WorkstationResult, WorkstationStatus,
+} from '../../shared/client-app-bridge.ts';
 import type { LocalExportPhase, LocalResourceLimits, LocalResources } from '../../shared/local-workstation-bridge.ts';
-import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
+import { LOCAL_HOST_KEY_CLEAR_SECONDS, LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
 import { memoryText, WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
-import { keyIssue, nameIssue, parseLimit, parseOrigin, reinstallCommand, resourceIssue } from '../../shared/workstation-install.ts';
+import { defaultResources, keyIssue, nameIssue, parseLimit, parseOrigin, reinstallCommand, resourceIssue } from '../../shared/workstation-install.ts';
+import type { ResourceLimits } from '../../shared/workstation-install.ts';
 import { bridgeFailure, clientApp, remoteInstallBridge, settle, settleRemote, useClientWorkstations } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
+import { FailureReason } from '../ReadFailure.tsx';
 import { ConfirmDialog, toast } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { installationLabels } from '../useHarnessSetup.ts';
-import { GroupField, GroupSecret, InlineField, InlineGroup, useInlineGroup } from './inline.tsx';
+import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, useInlineGroup } from './inline.tsx';
 import { harnesses, installationState } from './SettingsModels.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
 import type { SettingsViewProps } from './types.ts';
 import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import { WorkstationDialog } from './WorkstationDialog.tsx';
 
-const { settings: copy, dialog: dialogCopy, menu, export: exportCopy, resources: resourcesCopy, err } = WORKSTATION_COPY;
+const { settings: copy, dialog: dialogCopy, menu, export: exportCopy, resources: resourcesCopy, hostKey: keyCopy, err } = WORKSTATION_COPY;
 const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber', unchecked: undefined } as const satisfies
   Record<WorkstationStatus, string | undefined>;
 
@@ -81,7 +86,8 @@ export function SettingsWorkstations({ props }: { props: SettingsViewProps }) {
       </dl> : <Empty>{copy.notConnected}</Empty>}
       {shown?.install && hosts && <InstallParameters row={shown} hosts={hosts} />}
       {shown && !shown.local && <RemoteResourcesRow row={shown} />}
-      {(shown?.local ?? workstation?.address === LOCAL_ORIGIN) && <><LocalResourcesRow hosts={hosts} /><ExportData /></>}
+      {editable && hosts?.removeCurrent && <RemoveCurrent row={editable} remove={hosts.removeCurrent} />}
+      {(shown?.local ?? workstation?.address === LOCAL_ORIGIN) && <><LocalResourcesRow hosts={hosts} /><ExportData /><LocalHostKey /></>}
     </section>
     {workstation && <WorkstationHarnesses setup={props.harnessSetup} />}
     {hosts ? <section className="pf-settings-group" aria-label={copy.all}>
@@ -94,7 +100,9 @@ export function SettingsWorkstations({ props }: { props: SettingsViewProps }) {
         <Icon name="computer" /><span className="pf-settings-grow">{row.name}<small>{row.local ? menu.localHint : row.origin}</small></span>
         <HostBadge row={row} /><Icon name="chevron" />
       </button>)}</div> : <p className="pf-settings-muted" role="status">{dialogCopy.pending}</p>}
-    </section> : clientApp() && <p className="pf-settings-muted pf-settings-host-old">{copy.oldApp}</p>}
+    </section>
+      // A Mac app without the host bridge (0.3.0 dev builds). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）.
+      : clientApp() && <p className="pf-settings-muted pf-settings-host-old">{copy.oldApp}</p>}
     {action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
     {adding && hosts && <WorkstationDialog hosts={hosts} onClose={() => setAdding(false)} />}
   </>;
@@ -110,7 +118,8 @@ function focusKey(box: HTMLElement | null) {
   box?.querySelector<HTMLInputElement>('input[data-inline-name="key"]')?.focus();
 }
 
-type Link = { address: string; key: string };
+/** Named as the Mac app's failures name the fields (WorkstationFailure.field), so a refusal shows under its field. */
+type Link = { origin: string; key: string };
 
 /**
  * A remote host's name, and its address and key saved together (design workstation.js:208-290). The Mac app saves a new
@@ -124,8 +133,10 @@ function HostConnection({ ref, row, hosts, onSaved }: {
 
   async function save(change: WorkstationChange, signIn: boolean) {
     const updated = await settle(() => hosts.bridge.update(row.id, change));
-    const result = updated.ok && signIn ? await settle(() => hosts.bridge.signInAgain()) : updated;
-    if (!result.ok) throw new Error(result.message);
+    // The page's one sign-in (client-workstations.ts): the host menu waits for it; undefined while a switch or sign-in runs.
+    const result = updated.ok && signIn ? await hosts.signInAgain() : updated;
+    if (!result) throw new InlineRefusal('正在切换或登录主机，请稍后再试。');
+    if (!result.ok) throw new InlineRefusal(result.message, result.field);
     onSaved?.();
   }
 
@@ -139,12 +150,12 @@ function HostConnection({ ref, row, hosts, onSaved }: {
   return <div ref={ref} className="pf-settings-host-edit">
     <InlineField label={dialogCopy.name} value={row.name} placeholder={dialogCopy.namePlaceholder} maxLength={120}
       validate={value => nameIssue(value, others.map(other => other.name))?.message} onSave={name => save({ name }, false)} />
-    <InlineGroup<Link> label={copy.link} values={{ address: row.origin, key: '' }} onSave={draft => {
-      const parsed = parseOrigin(draft.address);
+    <InlineGroup<Link> label={copy.link} values={{ origin: row.origin, key: '' }} onSave={draft => {
+      const parsed = parseOrigin(draft.origin);
       const origin = parsed.ok && parsed.origin !== row.origin ? parsed.origin : undefined;
       return save({ ...(origin && { origin }), ...(draft.key && { key: draft.key }) }, row.current && !origin && Boolean(draft.key));
     }}>
-      <GroupField name="address" label={copy.address} layout="row" mono description={<HttpWarning />} validate={addressProblem} />
+      <GroupField name="origin" label={copy.address} layout="row" mono description={<HttpWarning />} validate={addressProblem} />
       <GroupSecret name="key" label={dialogCopy.key} layout="row" configured trim={false}
         validate={value => value ? keyIssue(value)?.message : undefined} />
     </InlineGroup>
@@ -154,7 +165,7 @@ function HostConnection({ ref, row, hosts, onSaved }: {
 /** Plain HTTP sends the key in clear text: said under the address while it starts with http://. */
 function HttpWarning() {
   const { draft } = useInlineGroup<Link>();
-  return /^\s*http:\/\//i.test(draft.address) ? dialogCopy.httpHint : null;
+  return /^\s*http:\/\//i.test(draft.origin) ? dialogCopy.httpHint : null;
 }
 
 /** Another saved host: its name, address and key in place, its state, 打开主机 and 移除 (design workstation.js:62-64). */
@@ -208,11 +219,46 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
   </section>;
 }
 
+/**
+ * 「移除」 on the shown remote host's own card (owner 2026-12-02): after a confirmation that says only this Mac's record
+ * goes, the window switches to 本机 first and the app deletes the record then (ClientWorkstations.removeCurrent); the
+ * page closes with it. A failed switch deletes nothing and says why here. Only where useClientWorkstations offers it: a
+ * remote host shown in a Mac app that has removeCurrent and 本机. A browser saves no host record (it is the host's own
+ * page; 「退出登录」 drops its login), so it has none.
+ */
+function RemoveCurrent({ row, remove }: { row: ClientWorkstation; remove: () => Promise<WorkstationResult | undefined> }) {
+  const [asking, setAsking] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function confirm() {
+    setAsking(false);
+    setRemoving(true);
+    setError('');
+    const result = await remove();
+    setRemoving(false);
+    // Done: the window shows 本机 and this page closes. Undefined: another switch from this page runs.
+    if (!result) setError(WORKSTATION_COPY.fail.switching);
+    else if (!result.ok) setError(result.message);
+  }
+
+  return <div className="pf-settings-host-remove">
+    <div className="pf-settings-host-remove-row">
+      <Button kind="danger" disabled={removing} aria-busy={removing || undefined} onClick={() => setAsking(true)}>{copy.remove}</Button>
+      {removing && <small className="pf-settings-muted" role="status">{copy.removingCurrent}</small>}
+    </div>
+    {error && <p className="pf-settings-error" role="alert">{error}</p>}
+    {asking && <ConfirmDialog title={copy.removeTitle(row.name)} confirmLabel={copy.remove} danger
+      message={<div className="pf-settings-host-remove-ask">{copy.removeCurrentBody.map(line => <p key={line}>{line}</p>)}</div>}
+      onConfirm={() => void confirm()} onCancel={() => setAsking(false)} />}
+  </div>;
+}
+
 /** A new Docker host's install directories, and its install command again with the key asked for at the prompt. */
 function InstallParameters({ row, hosts }: { row: ClientWorkstation; hosts: ClientHosts }) {
   const [copied, setCopied] = useState('');
   const install = row.install!;
-  const command = hosts.installer ? reinstallCommand({ ...install, version: hosts.installer.version, installerUrl: hosts.installer.url }) : undefined;
+  const command = hosts.installer ? reinstallCommand({ ...install, installer: hosts.installer }) : undefined;
   return <div className="pf-settings-host-install" role="group" aria-label={copy.installParams}>
     <h4>{copy.installParams}</h4>
     <dl className="pf-settings-info">
@@ -228,43 +274,129 @@ function InstallParameters({ row, hosts }: { row: ClientWorkstation; hosts: Clie
   </div>;
 }
 
+/** A remote host's limits as hosts() read them, with the server's totals (the fields' maximum). */
+type RemoteLimits = { facts: HostFacts; host: ExistingHost };
+/** The two limit fields' text; blank is the server's 70 %, as in the add dialog. */
+type LimitDraft = { cpus: string; memoryMiB: string };
+const limitText = (value?: number) => value === undefined ? '' : String(value);
+
 /**
- * A remote host's resource limits, read only (plan-ssh §7.2): logs in with the app key to the SSH target saved when the
- * host was installed over SSH, reads its station container's limits and the server's totals, and logs out. Hidden for a
- * host without a saved target (added by hand) and without the SSH bridge.
+ * A remote host's resource limits (plan-ssh §7.2), for a host installed or connected over SSH: the page logs in with the
+ * app key to the saved SSH target, reads its station container's limits and the server's totals, and logs out. Hidden
+ * for a host without a saved target (added by hand) and without the SSH bridge.
+ *
+ * CPU and memory are edited in place, checked as the add dialog checks them (blank: 70 % of the server). Enter asks
+ * first, saying what really happens (main/remote-install.ts updateResources, docker update): the new limits apply at once
+ * and nothing restarts, except that a memory limit below what the host uses now makes the kernel kill its processes and
+ * Docker restart its container. Applying logs in again, runs docker update, reads the limits back and logs out. A
+ * failure keeps the change and says why, with 「复制详情」 for what the server printed. Its own block in the host card:
+ * actions added to the card later go beside it, not into it.
  */
 function RemoteResourcesRow({ row }: { row: ClientWorkstation }) {
   const [remote] = useState(remoteInstallBridge);
-  const [text, setText] = useState<string>();
+  const [target, setTarget] = useState<SshTarget>();
+  const [limits, setLimits] = useState<RemoteLimits>();
   const [error, setError] = useState('');
+  const [asking, setAsking] = useState<{ wanted: ResourceLimits; answer: (yes: boolean) => void }>();
+  const [applying, setApplying] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const [failure, setFailure] = useState<ListFailure>();
+  // Bumped by 取消: the fields start again from the saved values.
+  const [round, setRound] = useState(0);
+
+  /** Logs in to the saved target, runs `task` in that session, and always logs out. */
+  const inSession = useCallback(async <T extends object>(where: SshTarget, task: (session: string) => Promise<SshResult<T>>) => {
+    const login = await settleRemote(() => remote!.connect({ ...where, auth: { method: 'key' } }));
+    if (!login.ok) return login;
+    try { return await task(login.session); } finally { void remote!.close(login.session).catch(() => {}); }
+  }, [remote]);
+
+  /** This host among the server's, by its address. */
+  const readIn = useCallback(async (session: string): Promise<SshResult<RemoteLimits>> => {
+    const found = await settleRemote(() => remote!.hosts(session));
+    if (!found.ok) return found;
+    const host = found.hosts.find(item => item.origin === row.origin);
+    return host ? { ok: true, facts: found.facts, host } : { ok: false, code: 'remote-failed', message: WORKSTATION_COPY.fail.notFound };
+  }, [remote, row.origin]);
+
   useEffect(() => {
     if (!remote) return;
     let active = true;
-    setText(undefined);
+    setTarget(undefined);
+    setLimits(undefined);
     setError('');
     void (async () => {
       const targets = await remote.targets().catch(() => undefined);
-      const target = targets && Object.hasOwn(targets, row.id) ? targets[row.id] : undefined;
-      if (!target || !active) return;
-      setText(dialogCopy.pending);
-      const login = await settleRemote(() => remote.connect({ ...target, auth: { method: 'key' } }));
-      if (!login.ok) return active && setError(login.message);
-      const found = await settleRemote(() => remote.hosts(login.session));
-      void remote.close(login.session).catch(() => {});
+      const saved = targets && Object.hasOwn(targets, row.id) ? targets[row.id] : undefined;
+      if (!saved || !active) return;
+      setTarget(saved);
+      const read = await inSession(saved, readIn);
       if (!active) return;
-      if (!found.ok) return setError(found.message);
-      const host = found.hosts.find(item => item.origin === row.origin);
-      if (!host) return setError(WORKSTATION_COPY.fail.notFound);
-      const { facts } = found;
-      setText(host.cpus === undefined || host.memoryMiB === undefined ? resourcesCopy.unlimited
-        : resourcesCopy.remote(host.cpus, memoryText(host.memoryMiB), facts.cpus, memoryText(facts.memoryMiB)));
+      if (read.ok) setLimits({ facts: read.facts, host: read.host });
+      else setError(read.message);
     })();
     return () => { active = false; };
-  }, [remote, row.id, row.origin]);
-  if (!text && !error) return null;
+  }, [remote, row.id, inSession, readIn]);
+  if (!target) return null;
+
+  /** Enter: asks, then docker update and the limits read back. A refusal keeps the draft (InlineRefusal). */
+  async function apply(draft: LimitDraft) {
+    if (!limits || !target) return;
+    const defaults = defaultResources(limits.facts);
+    const wanted = { cpus: parseLimit(draft.cpus) ?? defaults.cpus, memoryMiB: parseLimit(draft.memoryMiB) ?? defaults.memoryMiB };
+    setApplied(false);
+    setFailure(undefined);
+    const yes = await new Promise<boolean>(answer => setAsking({ wanted, answer }));
+    setAsking(undefined);
+    if (!yes) {
+      // The group remounts with the saved values; its pending save is dropped with it.
+      setRound(value => value + 1);
+      throw new InlineRefusal('');
+    }
+    setApplying(true);
+    const result = await inSession(target, async session => {
+      const updated = await settleRemote(() => remote!.updateResources(session, { container: limits.host.container, ...wanted }));
+      if (!updated.ok) return updated;
+      // Applied; a read that fails after it shows what was asked for.
+      const read = await readIn(session);
+      return read.ok ? read : { ok: true as const, facts: limits.facts, host: { ...limits.host, ...wanted } };
+    }).finally(() => setApplying(false));
+    if (result.ok) {
+      setLimits({ facts: result.facts, host: result.host });
+      setApplied(true);
+      return;
+    }
+    if (result.field === 'cpus' || result.field === 'memoryMiB') throw new InlineRefusal(result.message, result.field);
+    setFailure({ reason: result.message, ...(result.detail && { detail: result.detail }) });
+    // Said below the group with its detail, not twice.
+    throw new InlineRefusal('');
+  }
+
+  const { host, facts } = limits ?? {};
+  const lower = asking && host && (host.memoryMiB === undefined || asking.wanted.memoryMiB < host.memoryMiB);
   return <div className="pf-settings-host-resources" role="group" aria-label={resourcesCopy.title}>
     <h4>{resourcesCopy.title}</h4>
-    {error ? <p className="pf-settings-muted">{error}</p> : <p role="status">{text}</p>}
+    {error ? <p className="pf-settings-muted">{error}</p> : !host || !facts ? <p role="status">{dialogCopy.pending}</p> : <>
+      <p>{host.cpus === undefined || host.memoryMiB === undefined ? resourcesCopy.unlimited
+        : resourcesCopy.remote(host.cpus, memoryText(host.memoryMiB), facts.cpus, memoryText(facts.memoryMiB))}</p>
+      <InlineGroup<LimitDraft> key={round} label={resourcesCopy.limits} hint={resourcesCopy.applyHint} onSave={draft => apply(draft)}
+        values={{ cpus: limitText(host.cpus), memoryMiB: limitText(host.memoryMiB) }}>
+        <GroupField name="cpus" label={resourcesCopy.cpus} layout="row" inputMode="numeric" placeholder={resourcesCopy.placeholder}
+          validate={value => resourceIssue({ cpus: parseLimit(value) }, facts)?.message} />
+        <GroupField name="memoryMiB" label={resourcesCopy.memory} layout="row" inputMode="numeric" placeholder={resourcesCopy.placeholder}
+          validate={value => resourceIssue({ memoryMiB: parseLimit(value) }, facts)?.message} />
+        {/* Inside the group: 「复制详情」 keeps the focus there, so the change stays for another Enter. */}
+        <FailureReason failure={failure} className="pf-settings-host-resources-failure" alert />
+      </InlineGroup>
+    </>}
+    {applying && <p className="pf-settings-muted" role="status">{resourcesCopy.applying}</p>}
+    {applied && <small className="pf-settings-muted" role="status">{resourcesCopy.applied}</small>}
+    {asking && <ConfirmDialog title={resourcesCopy.applyTitle} confirmLabel={resourcesCopy.apply} danger={lower}
+      message={<div className="pf-settings-host-resources-ask">
+        <p>{resourcesCopy.applyBody(asking.wanted.cpus, memoryText(asking.wanted.memoryMiB))}</p>
+        <p>{lower ? resourcesCopy.applyLower(memoryText(asking.wanted.memoryMiB)) : resourcesCopy.applyLive}</p>
+      </div>}
+      onConfirm={() => asking.answer(true)} onCancel={() => asking.answer(false)} />}
   </div>;
 }
 
@@ -281,6 +413,7 @@ function LocalResourcesRow({ hosts }: { hosts?: ClientHosts }) {
   const [asking, setAsking] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [stopped, setStopped] = useState(false);
+  // Each member is probed: an older Mac app (0.3.0 dev builds) lacks some. 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）, with the other probes below.
   const supported = typeof bridge?.resources === 'function';
   const load = useCallback(() => {
     bridge?.resources?.().then(setState, failure => setError(bridgeFailure(failure).message));
@@ -420,16 +553,97 @@ function ExportData() {
   </div>;
 }
 
+/**
+ * 「显示主机密钥」/「复制主机密钥」 on this Mac's own host page (owner 2026-12-02): the password the app signs in with by
+ * itself, for signing in from a browser or the Android app. Only through the local bridge, which only this page has (a
+ * remote host page and a browser have none). Each asks first; a shown key is masked until asked, and goes away after
+ * 60 s and when the page does. The app copies and clears the clipboard itself (main/local-host-key.ts). Never logged.
+ */
+function LocalHostKey() {
+  const bridge = localBridge();
+  const [asking, setAsking] = useState<'show' | 'copy'>();
+  const [key, setKey] = useState('');
+  const [unmasked, setUnmasked] = useState(false);
+  const [copied, setCopied] = useState(0);
+  const [error, setError] = useState('');
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hide = useCallback(() => {
+    clearTimeout(hideTimer.current);
+    setKey('');
+    setUnmasked(false);
+    setCopied(0);
+  }, []);
+  // Leaving the page: another settings page or closing settings unmounts this; switching hosts or windows hides it.
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState === 'hidden') hide(); };
+    document.addEventListener('visibilitychange', hidden);
+    return () => { document.removeEventListener('visibilitychange', hidden); clearTimeout(hideTimer.current); };
+  }, [hide]);
+  // Each member is probed: an older Mac app lacks them.
+  if (typeof bridge?.hostKey !== 'function') return null;
+  const canCopy = typeof bridge.copyHostKey === 'function';
+  const seconds = LOCAL_HOST_KEY_CLEAR_SECONDS;
+
+  async function show() {
+    setError('');
+    try {
+      const value = await bridge!.hostKey!();
+      clearTimeout(hideTimer.current);
+      setKey(value);
+      setUnmasked(false);
+      hideTimer.current = setTimeout(hide, seconds * 1000);
+    } catch (failure) { setError(bridgeFailure(failure).message); }
+  }
+
+  async function copyKey() {
+    setError('');
+    try {
+      const answer = await bridge!.copyHostKey!();
+      setCopied(answer?.clearAfterSeconds ?? seconds);
+    } catch (failure) { setError(bridgeFailure(failure).message); }
+  }
+
+  async function confirm() {
+    const action = asking;
+    setAsking(undefined);
+    if (action === 'show') await show();
+    else if (action === 'copy') await copyKey();
+  }
+
+  return <div className="pf-settings-host-key" role="group" aria-label={keyCopy.title}>
+    {key ? <div className="pf-settings-host-key-row">
+      <input className="pf-inline-input pf-settings-host-key-value" type={unmasked ? 'text' : 'password'} readOnly value={key}
+        aria-label={keyCopy.field} spellCheck={false} autoComplete="off" />
+      <Button size="small" aria-pressed={unmasked} onClick={() => setUnmasked(!unmasked)}>{unmasked ? keyCopy.mask : keyCopy.unmask}</Button>
+      {canCopy && <Button size="small" onClick={() => void copyKey()}>{keyCopy.copyShort}</Button>}
+      <Button size="small" onClick={hide}>{keyCopy.close}</Button>
+    </div> : <div className="pf-settings-host-key-row">
+      <Button onClick={() => setAsking('show')}>{keyCopy.show}</Button>
+      {canCopy && <Button onClick={() => setAsking('copy')}>{keyCopy.copy}</Button>}
+    </div>}
+    <small className="pf-settings-muted">{key ? keyCopy.autoHide(seconds) : keyCopy.note}</small>
+    {copied > 0 && <small className="pf-settings-host-key-copied" role="status">{keyCopy.copied(copied)}</small>}
+    {error && <p className="pf-settings-error" role="alert">{error}</p>}
+    {asking && <ConfirmDialog title={asking === 'show' ? keyCopy.askShow : keyCopy.askCopy}
+      confirmLabel={asking === 'show' ? keyCopy.confirmShow : keyCopy.confirmCopy}
+      message={<div className="pf-settings-host-key-ask">
+        {keyCopy.body.map(line => <p key={line}>{line}</p>)}
+        <p>{asking === 'show' ? keyCopy.showHint(seconds) : keyCopy.copyHint(seconds)}</p>
+      </div>}
+      onConfirm={() => void confirm()} onCancel={() => setAsking(undefined)} />}
+  </div>;
+}
+
 /** Each Harness's install state on the current host, as the Harness page reads it. */
 function WorkstationHarnesses({ setup }: { setup: SettingsViewProps['harnessSetup'] }) {
   return <section className="pf-settings-group" aria-label="Harness">
     <SectionHead title="Harness" />
     <dl className="pf-settings-info">{harnesses.map(harness => {
-      const { state, version } = installationState(setup, harness);
-      const tone = state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
+      const { state, updating, version } = installationState(setup, harness);
+      const tone = updating ? undefined : state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
       return <Fragment key={harness}>
         <dt>{harnessLabel(harness)}</dt>
-        <dd><span className="pf-settings-badge" data-tone={tone}>{state ? installationLabels[state] : setup?.loading ? '正在检查…' : '未知'}
+        <dd><span className="pf-settings-badge" data-tone={tone}>{updating ? '更新中…' : state ? installationLabels[state] : setup?.loading ? '正在检查…' : '未知'}
           {state === 'ready' && version ? ` · ${version}` : ''}</span></dd>
       </Fragment>;
     })}</dl>

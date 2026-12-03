@@ -41,22 +41,35 @@ export function runningWork(runs: { live: boolean; current: ReadonlyMap<string, 
 /** A log as far as the page has read it: the text of bytes `start`–`end` of the `total` written. */
 export type LogRange = { text: string; start: number; end: number; total: number };
 
+/** The most of a log the page keeps: a growing tail drops its start past it, reading back stops at it. */
+export const logLimit = 1024 * 1024;
+/** A log kept up to logLimit (a cut at a character boundary keeps up to 3 bytes less). */
+export const fullLog = (range: LogRange) => range.end - range.start > logLimit - 4;
+
 const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder();
 
 /**
  * The log after a newer excerpt `next` (a tail, or the bytes before `range.start`): contiguous text grows on either side;
  * a tail that starts past the end read so far replaces it (the bytes between are not loaded, scrolling back reads them).
+ * A tail keeps the last `limit` bytes, the start moved past the ones dropped.
  */
-export function mergeLog(range: LogRange | undefined, next: { text: string; startByte: number; endByte: number; totalBytes: number }): LogRange {
+export function mergeLog(range: LogRange | undefined, next: { text: string; startByte: number; endByte: number; totalBytes: number },
+  limit = logLimit): LogRange {
   const fresh = { text: next.text, start: next.startByte, end: next.endByte, total: next.totalBytes };
   if (!range) return fresh;
   // The bytes just before the ones read: prepended.
   if (next.endByte === range.start && next.startByte < range.start) return { ...range, text: next.text + range.text, start: next.startByte };
   if (next.startByte < range.start || next.startByte > range.end || next.endByte < range.end) return fresh;
-  // A tail overlapping or adjoining the end read so far: keep the bytes before it, then the tail.
-  const kept = fromUtf8.decode(utf8.encode(range.text).subarray(0, next.startByte - range.start));
-  return { text: kept + next.text, start: range.start, end: next.endByte, total: next.totalBytes };
+  // A tail overlapping or adjoining the end read so far: keep the bytes before it, then the tail, at most `limit` of them.
+  const kept = utf8.encode(range.text).subarray(0, next.startByte - range.start);
+  const tail = utf8.encode(next.text);
+  const merged = new Uint8Array(kept.length + tail.length);
+  merged.set(kept);
+  merged.set(tail, kept.length);
+  let cut = Math.max(0, merged.length - limit);
+  while (cut < merged.length && (merged[cut] & 0xc0) === 0x80) cut++;
+  return { text: fromUtf8.decode(merged.subarray(cut)), start: range.start + cut, end: next.endByte, total: next.totalBytes };
 }
 
 /** Time since the start, as a turn's duration reads; — when the start is unknown. */

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { errorText } from '../../shared/contract.ts';
-import { protocolLabels, protocols } from './connection-types.ts';
+import { ConfirmDialog } from '../ui/index.ts';
+import { piKeyProviders, protocolLabels, protocols, providerLabel } from './connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
   ModelProbeResult, SetModelsInput } from './connection-types.ts';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineGroup, useInlineGroup } from './inline.tsx';
 import type { InlinePhase } from './inline.tsx';
 import { ModelPicker, pickOf } from './ModelPicker.tsx';
 import type { ProbeState } from './ModelPicker.tsx';
-import { piKeyProviders, providerLabel } from './ProviderKeyForm.tsx';
 import type { SettingsPiAuthorization } from './types.ts';
 import { Button, Icon } from './ui.tsx';
 import './connections.css';
@@ -41,26 +41,42 @@ function FixedRow({ label, children }: { label: string; children: ReactNode }) {
   return <div className="pf-settings-row pf-inline-row"><span className="pf-inline-label">{label}</span><span className="pf-inline-cell">{children}</span></div>;
 }
 
-export type ConnectionTest = { pending: boolean; error?: string; run?: () => void };
+type ConnectionTest = { pending: boolean; error?: string; run?: () => void };
 
 /**
  * A saved third-party connection edited in place: its name, protocol (Pi), address and key save as one group. A new
- * address needs the key again. 「核验配置」 asks the gateway with the saved key.
+ * address needs the key again. 「核验配置」 asks the gateway with the saved key; 「删除」 asks first, and the host refuses
+ * while a model of it is in use (onRemove rejects with its reason).
  */
-export function ConnectionCard({ connection, harness, disabled, onEdit, test, badge }: {
+export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge }: {
   connection: EditableConnection;
   harness: ConnectionHarness;
   disabled: boolean;
   onEdit?: (edit: ConnectionEdit) => Promise<void>;
+  onRemove?: () => Promise<void>;
   test: ConnectionTest;
   badge?: ReactNode;
 }) {
   const { id, version, name, protocol, address = '', hasApiKey } = connection;
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState('');
+  function remove() {
+    if (!onRemove || removing) return;
+    setRemoving(true);
+    setRemoveError('');
+    onRemove().catch(failure => setRemoveError(errorText(failure))).finally(() => {
+      setRemoving(false);
+      setConfirming(false);
+    });
+  }
   return <section className="pf-settings-connection" aria-label={`连接 ${name}`}>
     <div className="pf-settings-connection-head">
       <div className="pf-settings-grow pf-settings-harness-connection-name">{name}{badge}</div>
       <Button icon={<Icon name="refresh" />} disabled={!test.run || disabled || test.pending} onClick={test.run}>
         {test.pending ? '正在核验…' : '核验配置'}</Button>
+      {onRemove && <Button aria-label={`删除连接 ${name}`} disabled={disabled || removing}
+        onClick={() => { setRemoveError(''); setConfirming(true); }}>删除</Button>}
     </div>
     <InlineGroup label={`编辑连接 ${name}`} values={{ name, protocol, address, apiKey: '' }}
       validate={draft => !sameAddress(draft.address, address) && !draft.apiKey ? '更换接口地址时请重新输入 API Key。'
@@ -76,6 +92,11 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, test, ba
     </InlineGroup>
     {connection.lastCheck && <small>最近核验：{new Date(connection.lastCheck).toLocaleString('zh-CN')}</small>}
     {test.error && <p className="pf-settings-error" role="alert">{test.error}</p>}
+    {removeError && <p className="pf-settings-error" role="alert">{removeError}</p>}
+    {confirming && <ConfirmDialog title={`删除连接 ${name}？`} danger busy={removing} confirmLabel="删除"
+      message={harness === 'pi' ? '从 Pi 的 models.json 删除此连接和它的模型。新会话默认值、能力档或工作流步骤仍用到其中的模型时，主机会拒绝删除。'
+        : '从 Claude Code 的 settings.json 删除此网关；之后 Claude Code 用本机登录。'}
+      onConfirm={remove} onCancel={() => { if (!removing) setConfirming(false); }} />}
   </section>;
 }
 

@@ -1,0 +1,232 @@
+// Build the static home page (plan-distribution v2 §3.1, §5.3; v1 §2.2) from the channel's signed mac envelope and,
+// when given, its android envelope. The page has a stable section (nothing released yet: it points at dev) and a
+// dev section (Mac app + install-mac.sh, Android APK).
+// Node 24 stdlib only. Usage:
+//   node site/build.mjs --mac-envelope manifest-<v>.json [--android-envelope android-manifest-<v>.json] --public-key dev.pem --out DIR
+//        [--channel dev] [--dl-origin https://dl.polyforge.silgrid.ai] [--site-origin https://polyforge.silgrid.ai]
+// The envelope ({key, payload, signature}) is verified with the public key before anything is read from it; the
+// version, size, sha256 and file names on the pages and the values pinned in install-mac.sh all come from its
+// payload. Home page download buttons use the stable URL <dl>/channels/<channel>/<mac|android>/latest (the VM answers
+// 302 to the versioned file the live signed pointer names, R/vm/PROVISION.md); /verify/ links the versioned files. Nothing is fetched at build time. Writes DIR/{index.html, verify/index.html, 404.html, style.css, copy.js,
+// favicon.svg, install-mac.sh, SHA256SUMS}; DIR must not exist or be empty.
+import { createHash, createPublicKey, verify } from 'node:crypto';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const GiB = 1024 ** 3;
+
+export class BuildError extends Error {}
+const fail = message => { throw new BuildError(message); };
+
+/** Key id as used in envelopes: `<channel>-` + first 16 hex of sha256(DER SPKI). */
+export function keyInfo(pem, channel) {
+  let key;
+  try { key = createPublicKey(pem); } catch { fail('public key: not a PEM public key'); }
+  if (key.asymmetricKeyType !== 'ed25519') fail('public key: not Ed25519');
+  const der = key.export({ type: 'spki', format: 'der' });
+  const fingerprint = createHash('sha256').update(der).digest('hex');
+  return { key, fingerprint, keyId: `${channel}-${fingerprint.slice(0, 16)}`, pem: key.export({ type: 'spki', format: 'pem' }).toString() };
+}
+
+/** Verify a signed envelope ({key, payload, signature}) and return its parsed payload. LABEL prefixes errors. */
+function readEnvelope(text, { key, keyId }, label = '') {
+  let envelope;
+  try { envelope = JSON.parse(text); } catch { fail(`${label}envelope: not JSON`); }
+  if (!envelope || typeof envelope !== 'object' || Object.keys(envelope).sort().join() !== 'key,payload,signature') fail(`${label}envelope: keys must be exactly key, payload, signature`);
+  const { key: id, payload, signature } = envelope;
+  if (id !== keyId) fail(`${label}envelope: key ${JSON.stringify(id)} is not ${keyId}`);
+  const b64 = /^[A-Za-z0-9+/]+={0,2}$/;
+  if (typeof payload !== 'string' || !b64.test(payload) || typeof signature !== 'string' || !b64.test(signature)) fail(`${label}envelope: payload and signature must be base64`);
+  const bytes = Buffer.from(payload, 'base64');
+  const sig = Buffer.from(signature, 'base64');
+  if (sig.length !== 64 || !verify(null, bytes, key, sig)) fail(`${label}envelope: signature does not verify`);
+  try { return JSON.parse(bytes.toString('utf8')); } catch { fail(`${label}payload: not JSON`); }
+}
+
+/** Verify a signed envelope and return its parsed mac-app payload. */
+export function readMacEnvelope(text, keys, channel) {
+  const p = readEnvelope(text, keys);
+  const want = (cond, field) => { if (!cond) fail(`payload: bad ${field}`); };
+  want(p.schema === 2, 'schema');
+  want(p.kind === 'mac-app', 'kind');
+  want(p.channel === channel, 'channel');
+  want(typeof p.version === 'string' && /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/.test(p.version), 'version');
+  want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
+  want(p.arch === 'arm64', 'arch');
+  want(typeof p.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.zip$/.test(p.file), 'file');
+  want(Number.isSafeInteger(p.size) && p.size > 0 && p.size <= GiB, 'size');
+  want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
+  want(typeof p.minMacOS === 'string' && /^\d+(\.\d+){0,2}$/.test(p.minMacOS), 'minMacOS');
+  want(p.signing === 'adhoc' || p.signing === 'developer-id', 'signing');
+  return p;
+}
+
+/** Verify a signed envelope and return its parsed android-apk payload (plan-distribution v2 §4.2). */
+export function readAndroidEnvelope(text, keys, channel) {
+  const p = readEnvelope(text, keys, 'android ');
+  const want = (cond, field) => { if (!cond) fail(`android payload: bad ${field}`); };
+  want(p.schema === 2, 'schema');
+  want(p.kind === 'android-apk', 'kind');
+  want(p.channel === channel, 'channel');
+  want(typeof p.version === 'string' && /^\d+\.\d+\.\d+(-[a-z]+\.\d+(\.[a-z0-9]+)?)?$/.test(p.version), 'version');
+  want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
+  want(typeof p.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.apk$/.test(p.file), 'file');
+  want(Number.isSafeInteger(p.size) && p.size > 0 && p.size <= GiB, 'size');
+  want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
+  want(Number.isSafeInteger(p.versionCode) && p.versionCode > 0, 'versionCode');
+  want(p.versionName === undefined || (typeof p.versionName === 'string' && /^[0-9A-Za-z.+-]{1,64}$/.test(p.versionName)), 'versionName');
+  want(Number.isSafeInteger(p.minSdk) && p.minSdk >= 21 && p.minSdk <= 99, 'minSdk');
+  want(p.certSha256 === undefined || (typeof p.certSha256 === 'string' && /^[0-9a-f]{64}$/.test(p.certSha256)), 'certSha256');
+  return p;
+}
+
+const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fill = (template, values) => template.replace(/\{\{(\w+)\}\}/g, (_, name) => {
+  if (!(name in values)) fail(`template: unknown placeholder ${name}`);
+  return values[name];
+});
+
+/** install-mac.sh with the pinned values and the segfetch library inlined. */
+export function renderInstaller({ mac, keys, dl, channel }) {
+  const template = readFileSync(join(here, 'install-mac.sh'), 'utf8');
+  const segfetch = readFileSync(join(here, '..', 'workstation', 'channel', 'segfetch.sh'), 'utf8');
+  const lib = /^# BEGIN segfetch-lib\n([\s\S]*?)^# END segfetch-lib$/m.exec(segfetch)?.[1] ?? fail('segfetch.sh: library markers missing');
+  const pins = { VERSION: mac.version, FILE: mac.file, SIZE: String(mac.size), SHA256: mac.sha256, DL: dl, CHANNEL: channel,
+    MIN_MACOS: mac.minMacOS, KEY_ID: keys.keyId };
+  let out = template.replace(/^# @@SEGFETCH-LIB@@$/m, () => `# --- segfetch library, inlined from workstation/channel/segfetch.sh ---\n${lib}# --- end of segfetch library ---`);
+  out = out.replace(/@@PUBLIC_KEY_PEM@@\n/, () => keys.pem);
+  out = out.replace(/@@([A-Z0-9_]+)@@/g, (_, name) => pins[name] ?? fail(`install-mac.sh: unknown pin ${name}`));
+  if (out.includes('@@')) fail('install-mac.sh: unreplaced marker');
+  return out;
+}
+
+const mb = size => (size / 1e6).toFixed(1);
+const group = hex => hex.match(/.{1,4}/g).join(' ');
+
+const ANDROID_RELEASE = { 21: '5.0', 22: '5.1', 23: '6.0', 24: '7.0', 25: '7.1', 26: '8.0', 27: '8.1', 28: '9', 29: '10', 30: '11',
+  31: '12', 32: '12L', 33: '13', 34: '14', 35: '15', 36: '16' };
+
+/** The Android card of the dev section and its /verify/ section (both empty-state when there is no APK yet). */
+function androidBlocks(apk, base) {
+  if (!apk) {
+    return { index: '<h3>Android 版</h3>\n  <p class="placeholder">Android 版尚未发布。</p>', verify: '' };
+  }
+  const url = esc(`${base}/${apk.file}`), file = esc(apk.file), name = esc(apk.versionName ?? apk.version);
+  const envelopeUrl = esc(`${base}/manifest-${apk.version}.json`), envelopeFile = esc(`manifest-${apk.version}.json`);
+  const min = ANDROID_RELEASE[apk.minSdk] ? `Android ${ANDROID_RELEASE[apk.minSdk]} 或更新` : `Android API ${apk.minSdk} 或更新`;
+  // A debug-signed APK (the dev builds so far): a later release-signed build has another certificate and cannot install over it.
+  const debugNote = apk.signing === 'debug'
+    ? '\n  <p class="small">目前是 debug 签名：以后的正式签名版本签名不同，届时要先卸载这个版本再安装。</p>'
+    : '';
+  const cert = apk.certSha256 ? `\n  <tr><th>签名证书</th><td><code class="fp">SHA-256 ${apk.certSha256}</code></td></tr>` : '';
+  const index = `<h3 id="android">Android 版</h3>
+  <p class="meta">版本 <strong>${name}</strong>（versionCode ${apk.versionCode}，频道版本 ${esc(apk.version)}）· arm64 · ${min} · ${mb(apk.size)} MB · 发布于 ${esc(apk.published.slice(0, 10))}</p>
+  <p><a class="button primary" href="${esc(`${base}/latest`)}" download>下载 ${file}</a></p>
+  <p class="small">固定下载地址：<code>${esc(`${base}/latest`)}</code>，总是指向这个频道的当前版本。</p>
+  <p class="small">在手机浏览器里打开本页点下载，再打开下载的文件安装（需要允许浏览器「安装未知应用」），可以直接覆盖安装之前的版本。默认用内置 Tailscale 连接主机，不需要另装 Tailscale App；在主机「设置 → 对外访问 → 手机」扫码配对（主机需 0.3.0-dev.26 或更新）。</p>${debugNote}
+  <p class="small sha">sha256 <code>${apk.sha256}</code></p>`;
+  const verify = `
+<h2 id="android">Android 版 ${name}</h2>
+<table class="kv">
+  <tr><th>文件</th><td><a href="${url}">${file}</a></td></tr>
+  <tr><th>大小</th><td>${apk.size} 字节</td></tr>
+  <tr><th>sha256</th><td><code class="fp">${apk.sha256}</code></td></tr>${cert}
+  <tr><th>签名清单</th><td><a href="${envelopeUrl}">${envelopeFile}</a></td></tr>
+</table>
+<p class="small">核对方法与上面的 Mac 版相同：<code>sha256sum ${file}</code>，签名清单换成 <code>${envelopeFile}</code>。</p>
+`;
+  return { index, verify };
+}
+
+export function build({ envelopeText, androidEnvelopeText, publicKeyPem, out, channel = 'dev', dl = 'https://dl.polyforge.silgrid.ai', site = 'https://polyforge.silgrid.ai' }) {
+  for (const [name, value] of [['dl-origin', dl], ['site-origin', site]]) {
+    let url;
+    try { url = new URL(value); } catch { fail(`${name}: not a URL`); }
+    if (url.protocol !== 'https:' || url.search || url.hash || url.username || value.endsWith('/')) fail(`${name}: must be https://host[/path] without a trailing slash`);
+  }
+  if (!/^[a-z][a-z0-9-]*$/.test(channel)) fail('channel: bad name');
+  const keys = keyInfo(publicKeyPem, channel);
+  const mac = readMacEnvelope(envelopeText, keys, channel);
+  const android = androidEnvelopeText === undefined ? null : readAndroidEnvelope(androidEnvelopeText, keys, channel);
+  let existing = [];
+  try { existing = readdirSync(out); } catch { /* created below */ }
+  if (existing.length) fail(`out: ${out} is not empty`);
+
+  const installer = renderInstaller({ mac, keys, dl, channel });
+  const installerSha = createHash('sha256').update(installer).digest('hex');
+  const macBase = `${dl}/channels/${channel}/mac`;
+  const blocks = androidBlocks(android, `${dl}/channels/${channel}/android`);
+  const values = {
+    version: esc(mac.version),
+    channel: esc(channel),
+    channelLabel: channel === 'dev' ? '开发版（dev 频道）' : esc(`${channel} 频道`),
+    published: esc(mac.published.slice(0, 10)),
+    macUrl: esc(`${macBase}/${mac.file}`),
+    macLatestUrl: esc(`${macBase}/latest`),
+    macFile: esc(mac.file),
+    macSizeMb: mb(mac.size),
+    macSize: String(mac.size),
+    macSha: mac.sha256,
+    minMacOS: esc(mac.minMacOS),
+    envelopeUrl: esc(`${macBase}/manifest-${mac.version}.json`),
+    envelopeFile: esc(`manifest-${mac.version}.json`),
+    keyUrl: esc(`${dl}/keys/${channel}.pem`),
+    keyFile: esc(`${channel}.pem`),
+    keyId: esc(keys.keyId),
+    fingerprint: group(keys.fingerprint),
+    fingerprintRaw: keys.fingerprint,
+    publicKeyPem: esc(keys.pem.trim()),
+    installCmd: esc(`curl -fsSL ${site}/install-mac.sh | sh`),
+    installUrl: esc(`${site}/install-mac.sh`),
+    installerSha,
+    androidBlock: blocks.index,
+    androidVerifyBlock: blocks.verify,
+    signingNote: mac.signing === 'adhoc'
+      ? '这一版是 ad-hoc 签名，还没有 Apple 公证。浏览器下载的应用带隔离标记，第一次打开时请在「访达」里按住 Control 点按应用并选「打开」；macOS 15 起若被拦下，到「系统设置 → 隐私与安全性」点「仍要打开」。'
+      : '应用已用 Developer ID 签名并经 Apple 公证。',
+  };
+  const page = name => fill(readFileSync(join(here, 'src', name), 'utf8'), values);
+  const files = {
+    'index.html': page('index.html'),
+    'verify/index.html': page('verify.html'),
+    '404.html': page('404.html'),
+    'style.css': readFileSync(join(here, 'src', 'style.css'), 'utf8'),
+    'copy.js': readFileSync(join(here, 'src', 'copy.js'), 'utf8'),
+    'favicon.svg': readFileSync(join(here, 'src', 'favicon.svg'), 'utf8'),
+    'install-mac.sh': installer,
+  };
+  mkdirSync(out, { recursive: true });
+  const sums = [];
+  for (const [name, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(out, name)), { recursive: true });
+    writeFileSync(join(out, name), body, { flag: 'wx' });
+    sums.push(`${createHash('sha256').update(body).digest('hex')}  ${name}`);
+  }
+  chmodSync(join(out, 'install-mac.sh'), 0o644);
+  writeFileSync(join(out, 'SHA256SUMS'), `${sums.sort((a, b) => a.slice(66).localeCompare(b.slice(66))).join('\n')}\n`, { flag: 'wx' });
+  return { mac, android, keyId: keys.keyId, fingerprint: keys.fingerprint, installerSha, files: Object.keys(files) };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const usage = 'Usage: node site/build.mjs --mac-envelope FILE [--android-envelope FILE] --public-key PEM --out DIR [--channel dev] [--dl-origin URL] [--site-origin URL]';
+  let values;
+  try {
+    ({ values } = parseArgs({ options: { 'mac-envelope': { type: 'string' }, 'android-envelope': { type: 'string' }, 'public-key': { type: 'string' }, out: { type: 'string' },
+      channel: { type: 'string', default: 'dev' }, 'dl-origin': { type: 'string', default: 'https://dl.polyforge.silgrid.ai' },
+      'site-origin': { type: 'string', default: 'https://polyforge.silgrid.ai' } } }));
+  } catch { console.error(usage); process.exit(2); }
+  if (!values['mac-envelope'] || !values['public-key'] || !values.out) { console.error(usage); process.exit(2); }
+  try {
+    const result = build({ envelopeText: readFileSync(values['mac-envelope'], 'utf8'),
+      androidEnvelopeText: values['android-envelope'] ? readFileSync(values['android-envelope'], 'utf8') : undefined, publicKeyPem: readFileSync(values['public-key'], 'utf8'),
+      out: values.out, channel: values.channel, dl: values['dl-origin'], site: values['site-origin'] });
+    console.log(JSON.stringify({ version: result.mac.version, file: result.mac.file, android: result.android?.file ?? null, keyId: result.keyId, installMacSha256: result.installerSha, files: result.files }));
+  } catch (error) {
+    if (!(error instanceof BuildError)) throw error;
+    console.error(`site build: ${error.message}`);
+    process.exit(1);
+  }
+}

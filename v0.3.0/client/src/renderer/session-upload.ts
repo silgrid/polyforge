@@ -1,20 +1,20 @@
-const maxFileBytes = 10 * 1024 * 1024;
+import { fetchWithLogin } from './host-login.ts';
+
 const attachmentPath = /^\.polyforge-attachments\/[\p{L}\p{M}\p{N}._-]{1,260}$/u;
 // A sent message names each uploaded file as `@.polyforge-attachments/<uuid>-<sanitized name>`.
 const attachmentReference = /(^|\s)@(\.polyforge-attachments\/[\p{L}\p{M}\p{N}._-]{1,260})(?=\s|$)/gu;
 const uploadPrefix = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/;
 
-/** Store a file in the session's working directory and return its relative path. */
+/** Store a file in the session's working directory and return its relative path (checkAttachmentLimits checks its size). */
 export async function uploadSessionFile(sessionId: string, file: File): Promise<string> {
-  if (file.size > maxFileBytes) throw new Error(`「${file.name}」超过 10 MiB。`);
   const query = new URLSearchParams({ name: file.name });
-  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/uploads?${query}`, {
+  const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/uploads?${query}`, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream' },
     body: file,
     credentials: 'same-origin',
     redirect: 'error',
-    signal: AbortSignal.timeout(60_000),
+    timeoutMs: 60_000,
   });
   const body: unknown = await response.json().catch(() => null);
   const result = body && typeof body === 'object' ? body as Record<string, unknown> : {};
@@ -49,19 +49,33 @@ export function fileKind(name: string) {
   return extension ? fileKinds[extension] ?? extension.toUpperCase() : '文件';
 }
 
+/** One GET of a session's file route (`path` relative to its working directory): its status and JSON body, {} without one. */
+export async function readSessionRoute(sessionId: string, route: 'files' | 'file-preview' | 'file-image', path: string, signal: AbortSignal) {
+  const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/${route}?${new URLSearchParams({ path })}`, {
+    credentials: 'same-origin', redirect: 'error', signal,
+  });
+  const body: Record<string, unknown> = await response.json().then(value => value && typeof value === 'object' ? value : {}, () => ({}));
+  return { status: response.status, ok: response.ok, body };
+}
+
+/** Why a file route refused, in the page's language (the host's own words are English). */
+export function sessionRouteFailure(status: number, what: '文件' | '目录'): string {
+  if (status === 401) return '主机登录已失效，请重新登录。';
+  if (status === 403) return `无权读取此${what}。`;
+  if (status === 404) return `${what}不存在。`;
+  if (status >= 500) return `主机暂时无法读取${what}（HTTP ${status}），请稍后重试。`;
+  return `无法读取${what}（HTTP ${status}）。`;
+}
+
 export type FilePreview = { text: string; truncated: boolean };
 
 /** Read the workstation's UTF-8 preview of a file under the session's working directory. */
 export async function previewSessionFile(sessionId: string, path: string, signal: AbortSignal): Promise<FilePreview> {
-  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/file-preview?${new URLSearchParams({ path })}`, {
-    credentials: 'same-origin', redirect: 'error', signal,
-  });
-  const body: unknown = await response.json().catch(() => null);
-  const result = body && typeof body === 'object' ? body as Record<string, unknown> : {};
-  if (response.status === 415) throw new Error('此附件不是 UTF-8 文本，无法预览。');
-  if (response.status === 404) throw new Error('工作目录中已找不到此附件。');
-  if (!response.ok || typeof result.text !== 'string' || typeof result.truncated !== 'boolean') {
-    throw new Error(typeof result.error === 'string' ? result.error : '主机未返回附件预览。');
+  const { status, ok, body } = await readSessionRoute(sessionId, 'file-preview', path, signal);
+  if (status === 415) throw new Error('此附件不是 UTF-8 文本，无法预览。');
+  if (status === 404) throw new Error('工作目录中已找不到此附件。');
+  if (!ok || typeof body.text !== 'string' || typeof body.truncated !== 'boolean') {
+    throw new Error(typeof body.error === 'string' ? body.error : '主机未返回附件预览。');
   }
-  return { text: result.text, truncated: result.truncated };
+  return { text: body.text, truncated: body.truncated };
 }

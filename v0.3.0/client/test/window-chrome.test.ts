@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { IpcRenderer } from 'electron';
 import {
-  exposedWindowChrome, isThemeSource, themeSourceSetter, TOOLBAR_HEIGHT, TRAFFIC_LIGHT_POSITION,
+  exposedWindowChrome, isThemeSource, themeSourceSetter, TRAFFIC_LIGHT_POSITION, TRAFFIC_LIGHT_ROW_HEIGHT,
   WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_THEME_SOURCE, windowBackground, windowChrome, windowOptions,
 } from '../src/main/window-chrome.ts';
 
@@ -17,14 +18,19 @@ function fakeIpc(fullScreen: unknown = false) {
   return { ipc: ipc as unknown as IpcRenderer & EventEmitter, sent };
 }
 
-test('the macOS client windows inset their title bar and centre the traffic lights in the toolbar row', () => {
+test('the macOS client windows inset their title bar and centre the traffic lights in the brand row', () => {
   // One set of options for the launcher and the workstation window: their traffic lights sit at the same place.
   assert.deepEqual(windowOptions('darwin', false), {
-    title: 'Polyforge', backgroundColor: '#f7f7f8', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 14 },
+    title: 'Polyforge', backgroundColor: '#f7f7f8', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
   });
-  // AppKit's buttons are 16 high: the same gap above and below them in the 44-px toolbar.
-  assert.equal(TOOLBAR_HEIGHT, 44);
-  assert.equal(2 * TRAFFIC_LIGHT_POSITION.y + 16, TOOLBAR_HEIGHT);
+  // AppKit's buttons are 16 high: the same gap above and below them in the 48-px brand row (app-shell.css
+  // --shell-brand-height) and the launcher's top strip of the same height; the toolbar beside the brand row stays 42.
+  assert.equal(TRAFFIC_LIGHT_ROW_HEIGHT, 48);
+  const shell = readFileSync('src/renderer/app-shell.css', 'utf8');
+  assert.match(shell, /^\s*--shell-brand-height: 48px;$/m);
+  assert.match(shell, /^\s*--shell-toolbar-height: 42px;$/m);
+  assert.match(readFileSync('src/launcher/style.css', 'utf8'), /^\s*grid-template-rows: 48px /m);
+  assert.equal(2 * TRAFFIC_LIGHT_POSITION.y + 16, TRAFFIC_LIGHT_ROW_HEIGHT);
 });
 
 test('the preload reports the traffic lights width Electron reserves for them, on macOS only', () => {
@@ -51,7 +57,7 @@ test('the window background follows the system theme', () => {
   assert.equal(windowBackground(false), '#f7f7f8');
   assert.equal(windowBackground(true), '#1e1e20');
   assert.deepEqual(windowOptions('darwin', true), {
-    title: 'Polyforge', backgroundColor: '#1e1e20', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 14 },
+    title: 'Polyforge', backgroundColor: '#1e1e20', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
   });
   assert.deepEqual(windowOptions('linux', true), { title: 'Polyforge', backgroundColor: '#1e1e20' });
 });

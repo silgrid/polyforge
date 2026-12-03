@@ -8,14 +8,17 @@ import type {
   RemoteInstallEvent, RemoteInstallField, RemoteRunKind, SshFailure, SshHostKey, SshIdentity, SshTarget, WorkstationFailure,
   WorkstationId, WorkstationResult,
 } from '../../shared/client-app-bridge.ts';
+import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import { memoryText, WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
-import { DEFAULT_DOCKER_OPTIONS, defaultResources, dockerInstallPreview, hostKeyCheckCommand, resourceIssue } from '../../shared/workstation-install.ts';
+import {
+  DEFAULT_DOCKER_OPTIONS, defaultResources, dockerInstallPreview, hostKeyCheckCommand, installerOutcome, installerProgress, resourceIssue,
+} from '../../shared/workstation-install.ts';
 import type { ResourceLimits } from '../../shared/workstation-install.ts';
 import { copyText } from '../clipboard.ts';
 import { Button, Field } from '../ui/index.ts';
 
 const { dialog: dialogCopy, settings: settingsCopy, ssh: sshCopy, wizard, check: checkCopy, existing: existingCopy, docker: dockerCopy,
-  installer: installerCopy, resources: resourcesCopy } = WORKSTATION_COPY;
+  installer: installerCopy, resources: resourcesCopy, aihub: aihubCopy } = WORKSTATION_COPY;
 
 export const WIZARD_STEPS = ['form', 'login', 'precheck', 'run', 'done'] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
@@ -47,7 +50,10 @@ export function CommandBlock({ label, text, copyLabel = checkCopy.copyFix, copie
 
 export type SshFormValues = { host: string; port: string; user: string; method: 'key' | 'password'; password: string };
 
-/** 「SSH 登录」: server, port, user (root, with why), and the login method with the app key or a one-time password. */
+/**
+ * 「SSH 登录」: server, port, user (root only), and the login method: the app key's append command (it carries the
+ * key, so the key is not shown apart) or a one-time password.
+ */
 export function SshLoginFields({ values, identity, identityError, problem, busy, passwordRef, onChange, onTouch }: {
   values: SshFormValues;
   identity?: SshIdentity;
@@ -96,10 +102,6 @@ export function SshLoginFields({ values, identity, identityError, problem, busy,
       : <div className="workstation-dialog-pubkey" role="group" aria-label={sshCopy.publicKey}>
         {identity ? <>
           {identity.regenerated && <p className="workstation-dialog-warning" role="status">{sshCopy.regenerated}</p>}
-          <dl className="workstation-dialog-info">
-            <dt>{sshCopy.publicKey}</dt><dd><code>{identity.publicKey}</code></dd>
-            <dt>{sshCopy.fingerprint}</dt><dd><code>{identity.fingerprint}</code></dd>
-          </dl>
           <small className="desktop-field-hint">{sshCopy.appendHint}</small>
           <pre className="workstation-dialog-command" aria-label={sshCopy.copyAppend} tabIndex={0}><code>{identity.appendCommand}</code></pre>
           <div className="workstation-dialog-copy">
@@ -113,7 +115,7 @@ export function SshLoginFields({ values, identity, identityError, problem, busy,
   </section>;
 }
 
-/** CPU and memory limits; blank is the default (70 % of the server). */
+/** CPU and memory limits; blank is the default (70 % of the server), which the placeholder says. */
 export function ResourceFields({ cpus, memory, problem, busy, onChange, onTouch }: {
   cpus: string; memory: string; problem(field: 'cpus' | 'memoryMiB'): string | undefined; busy: boolean;
   onChange(next: { cpus?: string; memory?: string }): void; onTouch(field: 'cpus' | 'memoryMiB'): void;
@@ -127,8 +129,32 @@ export function ResourceFields({ cpus, memory, problem, busy, onChange, onTouch 
       <input name="memoryMiB" value={memory} inputMode="numeric" autoComplete="off" placeholder={resourcesCopy.placeholder} disabled={busy}
         onChange={event => onChange({ memory: event.target.value })} onBlur={() => onTouch('memoryMiB')} />
     </Field>
-    <small className="desktop-field-hint">{resourcesCopy.hint}</small>
   </div>;
+}
+
+/** 「同时启动内置 AIHub」 under the limits, unchecked by default: the installer's --aihub. */
+export function AihubField({ checked, busy, onChange }: { checked: boolean; busy: boolean; onChange(checked: boolean): void }) {
+  const ids = useId();
+  return <div className="workstation-dialog-aihub">
+    <label className="workstation-dialog-check">
+      <input type="checkbox" name="aihub" checked={checked} disabled={busy} aria-describedby={`${ids}-hint`}
+        onChange={event => onChange(event.target.checked)} />{aihubCopy.start}
+    </label>
+    <small id={`${ids}-hint`} className="desktop-field-hint">{aihubCopy.hint}</small>
+  </div>;
+}
+
+/**
+ * ④ and ⑤: the built-in AIHub as the installer's log tells it, a warning only (the host is installed and added all the
+ * same): its start failed with a code, or it was asked for and the finished installer never mentioned it (a Mac app
+ * before --aihub, dev.22–dev.24, left the flag out). Nothing while it runs or once it is running. The `skipped` warning
+ * is a transition for those apps: 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）.
+ */
+export function AihubNote({ lines, requested }: { lines: readonly string[]; requested: boolean }) {
+  const outcome = installerOutcome(lines);
+  const text = outcome.aihub ? (outcome.aihub.running ? undefined : aihubCopy.failed(aihubReason(outcome.aihub.code)))
+    : requested && outcome.finished ? aihubCopy.skipped : undefined;
+  return text ? <p className="workstation-dialog-warning" role="status">{text}</p> : null;
 }
 
 /** ② 登录 while the login runs. */
@@ -210,8 +236,8 @@ export function ExistingHosts({ hosts, appVersion, pending, error, busy, onActio
           <span className="workstation-dialog-badge" data-tone={host.state === 'running' && state === existingCopy.state.running ? 'green' : 'amber'}>{state}</span>
           {host.savedId && <span className="workstation-dialog-badge" data-tone="blue">{existingCopy.saved}</span>}
         </div>
+        {/* The address heads the row already. */}
         <dl className="workstation-dialog-info">
-          <dt>{settingsCopy.address}</dt><dd><code>{host.origin}</code></dd>
           <dt>{settingsCopy.version}</dt><dd>{host.version ? `${host.version}（${existingCopy.compare[host.compare]}）` : existingCopy.compare.unknown}</dd>
           <dt>{dialogCopy.dataDir}</dt><dd><code>{host.dataDir}</code></dd>
           <dt>{dialogCopy.workspaceDir}</dt><dd>{host.workspaceDir ? <code>{host.workspaceDir}</code> : existingCopy.volumes}</dd>
@@ -260,7 +286,7 @@ export function DockerPanel({ dataRoot, busy, onDataRoot, onCancel, onConfirm }:
     <Field label={dockerCopy.dataRoot} hint={dockerCopy.dataRootHint} error={preview.ok ? undefined : preview.message}>
       <input name="dataRoot" value={dataRoot} autoComplete="off" spellCheck={false} disabled={busy} onChange={event => onDataRoot(event.target.value)} />
     </Field>
-    <p className="workstation-dialog-note">{dockerCopy.log(DEFAULT_DOCKER_OPTIONS.logMaxSize, DEFAULT_DOCKER_OPTIONS.logMaxFile)}</p>
+    <p className="workstation-dialog-note">{dockerCopy.noMirror}</p>
     {preview.ok && <>
       <h4>{dockerCopy.commands}</h4>
       <pre className="workstation-dialog-command" aria-label={dockerCopy.commands} tabIndex={0}><code>{preview.commands.join('\n')}</code></pre>
@@ -274,8 +300,11 @@ export function DockerPanel({ dataRoot, busy, onDataRoot, onCancel, onConfirm }:
   </section>;
 }
 
-/** The limits the install will use: blank fields are the server's 70 %; a value over the server's totals blocks. */
-export function ResourceSummary({ facts, limits }: { facts: HostFacts; limits: Partial<ResourceLimits> }) {
+/**
+ * The limits the install will use (blank fields are the server's 70 %; a value over the server's totals blocks) and
+ * whether it starts the built-in AIHub.
+ */
+export function ResourceSummary({ facts, limits, aihub }: { facts: HostFacts; limits: Partial<ResourceLimits>; aihub: boolean }) {
   const defaults = defaultResources(facts);
   const found = resourceIssue(limits, facts);
   const text = limits.cpus === undefined && limits.memoryMiB === undefined
@@ -284,6 +313,7 @@ export function ResourceSummary({ facts, limits }: { facts: HostFacts; limits: P
       facts.cpus, memoryText(facts.memoryMiB))}`;
   return <div className="workstation-dialog-resources">
     <p>{text}</p>
+    <p>{aihubCopy.summary(aihub)}</p>
     {found && <p className="desktop-field-error" role="alert">{found.message}</p>}
   </div>;
 }
@@ -317,7 +347,7 @@ export const MAX_LOG_LINES = 2000;
  * The run this dialog started, from the bridge's events. Events of a run whose id install() has not returned yet are
  * kept and replayed once begin() names it. `onDone` gets each run's outcome once, from the event or from finish().
  */
-export function useRemoteRun(remote: RemoteInstall | undefined, onDone: (kind: RemoteRunKind, result: RunResult) => void) {
+export function useRemoteRun(remote: RemoteInstall | undefined, onDone: (kind: RemoteRunKind, result: RunResult, id: string) => void) {
   const [run, setRun] = useState<RunState>();
   const current = useRef<string>(undefined);
   const ended = useRef(new Set<string>());
@@ -329,7 +359,7 @@ export function useRemoteRun(remote: RemoteInstall | undefined, onDone: (kind: R
     if (ended.current.has(id)) return;
     ended.current.add(id);
     setRun(state => state?.id === id ? { ...state, result, endedAt: Date.now() } : state);
-    done.current(kind, result);
+    done.current(kind, result, id);
   }, []);
 
   const apply = useCallback((event: RemoteInstallEvent) => {
@@ -371,8 +401,11 @@ function clock(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** ④: the phases (● reached, ○ to come), the time so far and the log, following its end unless scrolled up. */
-export function RunView({ run }: { run: RunState }) {
+/**
+ * ④: the phases (● reached, ○ to come), the time so far and the log, following its end unless scrolled up; for a host
+ * install, the built-in AIHub's warning (`aihub`: the plan asked to start it).
+ */
+export function RunView({ run, aihub = false }: { run: RunState; aihub?: boolean }) {
   const labels: Record<string, string> = run.kind === 'docker' ? installerCopy.dockerPhase : installerCopy.phase;
   const phases = Object.keys(labels);
   const at = run.result?.ok ? phases.length : run.phase ? phases.indexOf(run.phase) : -1;
@@ -389,16 +422,20 @@ export function RunView({ run }: { run: RunState }) {
     if (element && follow.current) element.scrollTop = element.scrollHeight;
   }, [run.lines]);
   const seconds = Math.max(0, Math.floor(((run.endedAt ?? now) - run.startedAt) / 1000));
+  // The installer's own step inside 「安装」 (download, load, health check, going back), from its progress lines.
+  const progress = run.kind === 'host' && run.phase === 'install' ? installerProgress(run.lines) : undefined;
   return <div className="workstation-dialog-run">
     <div className="workstation-dialog-phases">
       <ol>{phases.map((phase, index) => <li key={phase} data-state={index < at ? 'done' : index === at ? 'current' : undefined}
         aria-current={index === at ? 'step' : undefined}>{labels[phase]}</li>)}</ol>
       <span className="workstation-dialog-elapsed">{installerCopy.elapsed(clock(seconds))}</span>
     </div>
+    {run.kind === 'host' && !run.result && progress && <p className="workstation-dialog-progress" role="status">{progress.text}</p>}
     <pre ref={log} className="workstation-dialog-log" role="log" aria-label={wizard.log} tabIndex={0} onScroll={event => {
       const element = event.currentTarget;
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
     }}>{run.lines.join('\n')}</pre>
+    {run.kind === 'host' && <AihubNote lines={run.lines} requested={aihub} />}
     {run.result && (run.result.ok
       ? <p className="workstation-dialog-tested" role="status">{run.kind === 'docker' ? dockerCopy.done : installerCopy.opening}</p>
       : <Outcome failure={run.result} />)}

@@ -1,11 +1,8 @@
-import type { Availability, BindingResult, Harness, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from '../../shared/contract.ts';
+import type { BindingResult, Harness, ListFailure, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from '../../shared/contract.ts';
 import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
-import type * as nativeClaude from '../claude-account-client.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
-
-export type SettingsClaudeLoginTransport = Pick<typeof nativeClaude, 'readClaudeAccount' | 'readClaudeLogin' | 'updateClaudeLogin'>;
 
 export type SettingsEntry = 'general' | 'models' | 'workstation' | 'cells' | 'projects' | 'workflow' | 'workspaces';
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
@@ -17,7 +14,6 @@ export type SettingsWorkstation = {
   address: string;
   connected: boolean;
   local?: boolean;
-  claude?: Availability;
 };
 
 export type SettingsPreferences = {
@@ -28,7 +24,6 @@ export type SettingsPreferences = {
   chatSendKey?: 'enter' | 'modifier';
   paneMinWidth?: '280' | '320' | '380' | '440' | '640';
   compact?: boolean;
-  notifications?: boolean;
   /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor and its font. */
   terminalScrollback?: number;
   terminalCursorStyle?: 'block' | 'bar' | 'underline';
@@ -65,7 +60,7 @@ export type SettingsModelConnection = {
   id: string;
   name: string;
   harness: Harness;
-  authentication: 'claude-native' | 'pi-native' | 'third-party' | 'provider-key';
+  authentication: 'third-party';
   status?: { label: string; tone?: 'blue' | 'green' | 'amber' };
   address?: string;
   lastCheck?: string;
@@ -125,6 +120,11 @@ export type SettingsCell = {
   /** Go durations set in the Cell file; null inherits pf's default; undefined is unknown. */
   stepTimeout?: string | null;
   stallWindow?: string | null;
+  /**
+   * The default Cell only: `builtin` the host's built-in AIHub (shown as 「内置 AIHub」, its key the host's own),
+   * `placeholder` pf's unset default (never shown). Absent for any other Cell, a default the owner pointed elsewhere too.
+   */
+  identity?: 'builtin' | 'placeholder';
 };
 export type SettingsCellTimeout = { id: string; key: 'step_timeout' | 'stall_window'; value: string | null; expected: string | null };
 export type SettingsCellInput = { id: string; server: string; apiKey: string };
@@ -133,24 +133,33 @@ export type SettingsRotateStatus = 'pending-drain' | 'applied' | 'unchanged' | '
 export type SettingsRotateResult = { status: SettingsRotateStatus; detail?: string };
 /** The sidebar session filter kept in the client state (../session-filter.ts). */
 export type SettingsSessionFilter = { hideRules: readonly string[]; showFiltered: boolean; recentDays: number };
-export type SettingsTier = { id: string; name: string; candidates?: readonly string[] };
+/**
+ * One [step_tiers] tier. `builtin`: `default` or a tier the Bundle's lanes name, listed even when the catalog holds no row
+ * for it — then its candidates are empty (未配置): pf stores no empty tier, so that placeholder is never written.
+ */
+export type SettingsTier = { id: string; name: string; candidates?: readonly string[]; builtin?: boolean };
 /**
  * Why a settings area cannot be read; `station` is the workstation's failed start precondition (an outdated Mac app or
  * image).
  */
 export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'workflows' | 'tiers' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station', string>>;
-/**
- * Whether Pi's native sessions load the host's bundled extensions (sub-agents, background tasks): `pending` until the
- * first native Pi session checked them, `degraded` with the host's reason when they are off.
- */
-export type SettingsPiExtensions = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
+/** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
+export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'workflows' | 'version', ListFailure>>;
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
-export type SettingsComponentsCheck = SettingsComponentVersions & ({ kind?: undefined } | { kind: 'bundle'; upgradable: boolean });
+/** The host's Bundle against its channel (GET /api/settings/components); a host not run by the Bundle has no check. */
+export type SettingsComponentsCheck = SettingsComponentVersions & {
+  kind: 'bundle'; upgradable: boolean;
+  /**
+   * From M's stage 1: why the newest release cannot be installed in the app (`base-required`: it needs a newer base
+   * image, level `requiredBase`), and the host's sentence saying how to get it (a new Mac app or the installer's --upgrade).
+   */
+  blocked?: string; requiredBase?: number; blockedMessage?: string;
+};
 export type SettingsValidation = { ok: boolean; contract: number; lanes: readonly {
   name: string; ok: boolean; errors: readonly { code: string; line?: number; path?: string }[];
 }[] };
-export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'workflows' | 'tiers' | 'connections' |
-  'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'piExtensions'> & {
+export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'workflows' | 'tiers' |
+  'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {
   version?: string;
   bundleVersion?: string;
   bundlePreviousVersion?: string | null;
@@ -170,17 +179,16 @@ export type SettingsViewProps = {
   initialPage?: SettingsEntry;
   workstation?: SettingsWorkstation;
   claudeLoginEnabled?: boolean;
-  claudeLoginTransport?: SettingsClaudeLoginTransport;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
   onOpenOnboarding?: SettingsAction;
-  account?: { name: string; description?: string };
   connections?: readonly SettingsModelConnection[];
   harnessCatalogs?: SettingsHarnessCatalogs;
   piAuthorizations?: readonly SettingsPiAuthorization[];
-  piExtensions?: SettingsPiExtensions;
   onAddConnection?: SettingsAction<ConnectionDraft>;
   onEditConnection?: SettingsAction<ConnectionEdit>;
+  /** Deletes a saved connection; the host refuses while a model of it is in use. */
+  onRemoveConnection?: SettingsAction<ConnectionRef>;
   onTestConnection?: SettingsAction<ConnectionRef>;
   /** Adds and removes a Pi connection's models in one write. */
   onSetModels?: SettingsAction<SetModelsInput>;
@@ -204,6 +212,7 @@ export type SettingsViewProps = {
   canAddCells?: boolean;
   tiers?: readonly SettingsTier[];
   issues?: SettingsIssues;
+  failures?: SettingsFailures;
   /** Read state of /api/settings, independent of model connections and session defaults. */
   polyforgeSettingsRead?: { loading: boolean; error?: string; status?: number };
   settingsLoading?: boolean;
@@ -246,5 +255,6 @@ export type SettingsViewProps = {
   onWorkspaceDeletePlan?: (path: string) => Promise<WorkspaceDeletePlan>;
   /** Deletes a workspace for good (its name typed to confirm); its sessions stay as read-only history. */
   onDeleteWorkspace?: (input: { path: string; confirmName: string; expect: Record<string, string> }) => Promise<WorkspaceDeleted>;
+  /** Writes a tier's whole list against the one read (`expected`, null for no row); an empty list removes the row. */
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
 };

@@ -1,23 +1,26 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, WriteRefused } from '../shared/contract.ts';
 import type { JobDetail, ListFailure } from '../shared/contract.ts';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
+import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { FailureReason } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast } from './ui/index.ts';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
-import { candidateLabel, dateTime, durationLabel, relativeTime, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
+import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
+import { fetchWithLogin } from './host-login.ts';
+import './list-filters.css';
 import './work-items-view.css';
 
 type ConnectionAction = { label: string; run: () => void };
 type Props = {
-  onBack: () => void; onOpenRunning?: (wi: string) => void; blocked?: string; connectionAction?: ConnectionAction;
+  onOpenRunning?: (wi: string) => void; blocked?: string; connectionAction?: ConnectionAction;
   /** Opens the add-workspace dialog, offered when no workspace is registered yet. */
   onAddWorkspace?: () => void;
   /** The workspace whose Cell·项目 pairs the page reads, by default the session's; see ScopePicker. */
@@ -39,46 +42,99 @@ type Row = {
   content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string; wallMs?: number;
   /** A work item whose job on this host waits for the owner's answer. */
   awaiting?: true;
+  /** How many work items name it their parent (the AIHub's summary row, polyforge#286); absent: none known. */
+  childCount?: number;
 };
 /**
  * One page of a list. `unavailable` names the pairs (or Cells) that could not be read, `failure` the host's reason; the
  * rows of the others are listed. `next`: the cursor of the page after it (work items only; none at the end).
  */
 type Listing = { rows: Row[]; next?: string; unavailable?: string; failure?: ListFailure };
-type Watch = JobDetail & { profile?: string; reportedSlug?: string };
+type Watch = JobDetail & { reportedSlug?: string };
+/**
+ * A work item's execution as the host read it: its steps; `note`, why it has none to show here (not started, run on
+ * another machine…); `failed`, why the host could not read it, with pf's cause for 「复制详情」.
+ */
+type Execution = { watch: Watch; note?: never; failed?: never } | { note: string; watch?: never; failed?: never }
+  | { failed: string; failure?: ListFailure; watch?: never; note?: never };
 type Read<T> = { value: T; error?: never } | { error: string; value?: never };
 /** A page alert the owner acts on; receipts are toasts. */
 type Notice = { text: string; refresh?: true };
 const api = '/api/polyforge';
 
-const statusGroups = [
-  { label: '运行中', values: ['running', 'in_progress'] },
-  { label: '等待答复', values: ['needs_input', 'awaiting_owner'] },
-  { label: '排队中', values: ['queued'] },
-  { label: '已完成', values: ['done', 'completed', 'wrapped'] },
-] as const;
-const statuses = new Map<string, string>([
-  ...statusGroups.flatMap(({ label, values }) => values.map(value => [value, label] as const)),
-  ['pending', '待处理'], ['blocked', '已阻塞'], ['paused', '已暂停'], ['failed', '失败'],
-  ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['canceled', '已取消'], ['cancelled', '已取消'],
-]);
-const statusLabel = (value: string) => statuses.get(value) ?? value;
-const activeStatus = (value: string) => statusGroups.slice(0, 2).some(group => group.values.some(status => status === value));
+/** The statuses of running and of waiting work, by their label (statusLabel's). */
+const runningStatuses = ['running', 'in_progress'];
+const awaitingStatuses = ['needs_input', 'awaiting_owner'];
 /**
- * The status segments, each its own paged list on the host, the latest by creation first: 进行中 ('', the default) the
- * unfinished work items, 运行中 / 排队中 / 已完成 one AIHub status, 等待答复 the jobs on this host waiting for the owner's
- * answer (no AIHub status says so), 全部 every status.
+ * The status filter's choices, by the label a row shows (statusLabel of rowStatus), each with the AIHub statuses
+ * (work-items.ts) the host reads for it. 等待答复 is no AIHub status: a job on this host waiting for the owner's answer,
+ * listed among the running, paused and blocked work items.
  */
-const allStatuses = '全部';
-const segments = ['', ...statusGroups.map(group => group.label), allStatuses];
-const hostViews: Readonly<Record<string, string>> = { 运行中: 'running', 等待答复: 'awaiting', 排队中: 'queued', 已完成: 'wrapped', [allStatuses]: 'all' };
-const hostView = (filter: string) => Object.hasOwn(hostViews, filter) ? hostViews[filter] : undefined;
-const finishedStatus = (status: string) => ['wrapped', 'completed', 'done', 'canceled', 'cancelled', 'failed'].includes(status);
+const statusChoices = [
+  { label: '运行中', reads: ['running'] },
+  { label: '等待答复', reads: ['running', 'paused', 'blocked'] },
+  { label: '排队中', reads: ['queued'] },
+  { label: '已暂停', reads: ['paused'] },
+  { label: '已阻塞', reads: ['blocked'] },
+  { label: '已完成', reads: ['wrapped'] },
+  { label: '失败', reads: ['failed'] },
+  { label: '已取消', reads: ['canceled'] },
+] as const;
+/** The AIHub's work-item statuses in the host's order: the unfinished ones first. */
+const aihubStatuses = ['queued', 'running', 'paused', 'blocked', 'wrapped', 'failed', 'canceled'];
+const unfinishedStatuses = aihubStatuses.slice(0, 4);
+const statusLabels = statusChoices.map(choice => choice.label);
+/** 进行中: the unfinished work items, as the host's active view lists them. */
+const activeLabels = statusLabels.slice(0, 5);
+const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进行中', values: activeLabels }];
+/**
+ * A work item's type. The AIHub stores no kind (v2-converge §12, ruling 1): a work item with children, or on the epic
+ * lane, is an epic; one without a lane is a registration ticket (登记: it runs nothing); any other is its lane, the
+ * default develop being 普通. A lane of this list's own (a workspace lane) is shown by its name.
+ */
+const laneTypes = new Map([['develop', '普通'], ['integrate', '集成'], ['release', '发布'], ['micro', '微改']]);
+const plainType = '普通';
+const types = [plainType, 'Epic', '集成', '发布', '微改', '登记'];
+function workType(row: Row): string {
+  if (row.childCount || row.bundle_name === 'epic') return 'Epic';
+  if (!row.bundle_name) return '登记';
+  return laneTypes.get(row.bundle_name) ?? row.bundle_name;
+}
+const activeStatus = (value: string) => runningStatuses.includes(value) || awaitingStatuses.includes(value);
+const allSelected = (labels: readonly string[]) => statusLabels.every(label => labels.includes(label));
+/**
+ * The host's list for the selected statuses (`status=`), one paged list the latest by creation first: `all` every status
+ * (the default), `awaiting` only the jobs waiting for an answer (no AIHub status says so; not paged), `active` the
+ * unfinished ones, else the AIHub statuses the labels need, comma-separated, merged by the host into one order. The rows
+ * of a status the list holds but no label selects (运行中 beside 等待答复) are filtered here (statusMatches).
+ */
+function hostView(labels: readonly string[]): string {
+  if (allSelected(labels)) return 'all';
+  if (labels.length === 1 && labels[0] === '等待答复') return 'awaiting';
+  const reads = new Set<string>(statusChoices.filter(choice => labels.includes(choice.label)).flatMap(choice => choice.reads));
+  const statuses = aihubStatuses.filter(status => reads.has(status));
+  return statuses.length === unfinishedStatuses.length && unfinishedStatuses.every(status => reads.has(status)) ? 'active' : statuses.join(',');
+}
+/** The status dropdown's closed face (owner 2026-12-02): 状态 when all are selected, 进行中, the one label, or how many. */
+function statusSummary(labels: readonly string[]) {
+  if (allSelected(labels)) return '状态';
+  if (labels.length === activeLabels.length && activeLabels.every(label => labels.includes(label))) return '进行中';
+  return labels.length === 1 ? labels[0] : `${labels.length} 项`;
+}
 /** The status a list row shows: 等待答复 for a job waiting for the owner's answer, else the AIHub's. */
-const rowStatus = (row: Row) => row.awaiting && !finishedStatus(row.status) ? 'awaiting_owner' : row.status;
+const rowStatus = (row: Row) => row.awaiting && !endedStatus(row.status) ? 'awaiting_owner' : row.status;
 
 const isoTime = (value: unknown): value is string => typeof value === 'string' &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+
+/** A request the workstation answered with an HTTP error, by its status. */
+class RequestFailed extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /**
  * One request to the workstation's work-item API: a GET, or a POST of `body`. A refusal's own text (pf's wording included)
@@ -89,7 +145,7 @@ async function request(path: string, { body, signal }: { body?: unknown; signal?
   const write = body !== undefined;
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetchWithLogin(path, {
       method: write ? 'POST' : 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
       ...(write ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
@@ -101,7 +157,7 @@ async function request(path: string, { body, signal }: { body?: unknown; signal?
   if (response.ok) return data;
   const message = response.status === 401 ? '主机登录已失效，请重新登录。'
     : typeof data.error === 'string' && data.error.trim() ? data.error.slice(0, 2000) : `主机请求失败（HTTP ${response.status}）。`;
-  throw write && data.outcome === 'refused' ? new WriteRefused(message) : new Error(message);
+  throw write && data.outcome === 'refused' ? new WriteRefused(message) : new RequestFailed(message, response.status);
 }
 
 /** The Cell a work item runs in, and the workspace whose scope the workstation checks it against. */
@@ -144,7 +200,7 @@ const optionalText = (value: unknown) => typeof value === 'string' && value.trim
 
 function parseRow(value: unknown, task: boolean): Row {
   const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    awaiting } = record(value);
+    awaiting, childCount } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -161,6 +217,7 @@ function parseRow(value: unknown, task: boolean): Row {
     endedAt: task && isoTime(endedAt) ? endedAt : undefined,
     wallMs: task && typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? wallMs : undefined,
     ...(!task && awaiting === true ? { awaiting: true as const } : {}),
+    ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
   };
 }
 
@@ -213,14 +270,11 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
     .map(option => option.profile))];
   for (const profile of profiles) {
     const path = `${api}/work-items/${encodeURIComponent(ref)}?${new URLSearchParams({ profile, ...(workspace ? { workspace } : {}) })}`;
-    const response = await fetch(path, { method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal })
-      .catch(error => { throw signal.aborted ? error : new Error('无法连接主机，请稍后重试。', { cause: error }); });
-    // Not in this Cell, or in a project of it outside the scope: try the next one.
-    if (response.status === 404 || response.status === 403) continue;
-    const data = record(await response.json().catch(() => null));
-    if (!response.ok) {
-      throw new Error(response.status === 401 ? '主机登录已失效，请重新登录。'
-        : typeof data.error === 'string' && data.error.trim() ? data.error.slice(0, 2000) : `主机请求失败（HTTP ${response.status}）。`);
+    let data: Record<string, unknown>;
+    try { data = await request(path, { signal }); } catch (error) {
+      // Not in this Cell, or in a project of it outside the scope: try the next one.
+      if (error instanceof RequestFailed && (error.status === 404 || error.status === 403)) continue;
+      throw error;
     }
     const row = parseRow(data.item, false);
     if ((row.id !== ref && row.slug !== ref) || row.profile !== profile) throw new Error('主机返回的详情与所选记录不符。');
@@ -228,21 +282,28 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
   }
 }
 
-async function readExecution(path: string, signal: AbortSignal): Promise<Watch | null> {
+/**
+ * `GET /api/polyforge/watch?wi&profile[&workspace]`: `{ status }` the steps, `{ status: null, note }` why there are none
+ * to show here, `{ status: null, error, reason, detail }` why the host could not read them.
+ */
+async function readExecution(path: string, signal: AbortSignal): Promise<Execution> {
   const data = await request(path, { signal });
-  if (data.error !== undefined || data.unavailable !== undefined) {
-    throw new Error('无法读取执行步骤。');
+  if (data.status === null) {
+    if (typeof data.error === 'string' && data.error.trim()) {
+      const failure = listFailure(data);
+      return { failed: data.error.slice(0, 2000), ...(failure ? { failure } : {}) };
+    }
+    return { note: typeof data.note === 'string' && data.note.trim() ? data.note.slice(0, 2000) : '暂无执行步骤' };
   }
-  if (data.status === null) return null;
+  // The path names the work item and its Cell (cellQuery).
   const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
   const status = record(data.status);
   const wi = params.get('wi');
-  const profile = params.get('profile') ?? status.profile ?? '';
+  const profile = params.get('profile');
   // The queue already provides the identity shown on this page. The watch only needs to prove the wi and execution state.
-  const detail = wi && typeof profile === 'string' && jobDetail({ status: { ...status, slug: status.slug ?? wi } }, wi, profile);
+  const detail = wi && profile && jobDetail({ status: { ...status, slug: status.slug ?? wi } }, wi, profile);
   if (!detail) throw new Error('主机返回了无效的执行步骤。');
-  return { ...detail, profile: validProfile(profile) ? profile : undefined,
-    reportedSlug: typeof status.slug === 'string' ? status.slug : undefined };
+  return { watch: { ...detail, reportedSlug: typeof status.slug === 'string' ? status.slug : undefined } };
 }
 
 /** One read of `path`, again on retry and whenever `basis` (e.g. the scope's params) is a new object. */
@@ -286,11 +347,18 @@ function Status({ value, label = statusLabel(value) }: { value: string; label?: 
   return <span className="work-status" data-status={value}>{label}</span>;
 }
 
-function Note({ children, retry, loading }: { children: ReactNode; retry?: () => void; loading?: boolean }) {
+function Note({ children, retry, loading, failure }: { children: ReactNode; retry?: () => void; loading?: boolean; failure?: ListFailure }) {
   return <div className="work-note">
     <p role={retry ? 'alert' : loading ? 'status' : undefined}>{children}</p>
+    <FailureReason failure={failure} />
     {retry && <Button onClick={retry}>重试</Button>}
   </div>;
+}
+
+/** The row's type tag beside its title: none for the default 普通. */
+function TypeTag({ row }: { row: Row }) {
+  const type = workType(row);
+  return type === plainType ? null : <span className="work-type">{type}</span>;
 }
 
 const displayRef = (row: Row) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
@@ -310,7 +378,7 @@ function taskElapsed(row: Row, now = Date.now()) {
   const end = row.endedAt ? Date.parse(row.endedAt) : activeTask(row.status) ? now : undefined;
   return end === undefined ? undefined : end - Date.parse(row.startedAt);
 }
-const activeTask = (status: string) => statusGroups[0].values.some(value => value === status);
+const activeTask = (status: string) => runningStatuses.includes(status);
 
 function rowMeta(row: Row, task: boolean) {
   if (task) {
@@ -334,7 +402,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   // Read the detail before any watch read: it proves the work item is in the selected scope.
   const execution = useRead(watchable && read?.value ? `${api}/watch?${new URLSearchParams(cellQuery(item.id, profile, workspace))}` : undefined,
     readExecution);
-  const progress = execution.read?.value;
+  const executed = execution.read?.value;
+  const progress = executed?.watch;
   const steps = progress ? workflowSteps(progress) : [];
   const currentStep = steps.find(item => item.name === progress?.currentStep)?.name;
   const confirmedCurrentStep = progress?.steps.find(item => item.name === progress.currentStep)?.name;
@@ -343,16 +412,14 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   const questionStep = question?.step ?? progress?.currentStep;
   const hiddenQuestionStep = question && questionStep !== step && steps.some(item => item.name === questionStep) ? questionStep : undefined;
   const showQuestion = question && !hiddenQuestionStep;
-  const answerProfile = profile ?? progress?.profile;
-  const target = watchable && answerProfile ? { wi: item.id, profile: answerProfile } : undefined;
+  const target = watchable ? { wi: item.id, profile } : undefined;
   const canAnswer = answers && target && question && progress.status === 'running' && progress.reportedSlug === item.slug &&
     confirmedCurrentStep && questionStep === confirmedCurrentStep;
-  const status = question && !['wrapped', 'completed', 'done', 'canceled', 'failed'].includes(item.status)
-    ? 'awaiting_owner' : item.status;
+  const status = question && !endedStatus(item.status) ? 'awaiting_owner' : item.status;
   const canOpen = onOpenRunning && watchable && progress && (activeStatus(progress.status) || status === 'awaiting_owner');
   const report = task ? item.content || item.summary || row.summary : undefined;
   // pf keeps an overlay only for a work item that runs again.
-  const runsAgain = !['wrapped', 'completed', 'done', 'canceled', 'cancelled', 'failed'].includes(item.status);
+  const runsAgain = !endedStatus(item.status);
   const dispatch = useMemo(() => watchable && runsAgain && read?.value ? dispatchClient(item.id, profile, workspace) : undefined,
     [watchable, runsAgain, Boolean(read?.value), item.id, profile, workspace]); // eslint-disable-line react-hooks/exhaustive-deps
   const transcript = useMemo(() => watchable && read?.value ? transcriptSource(item.id, profile, workspace) : undefined,
@@ -361,7 +428,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   const elapsed = task ? taskElapsed(item) : undefined;
   return <>
     <div className="work-card work-detail-summary">
-      <button type="button" className="shell-button work-link work-detail-back" onClick={onList}><Icon name="back" />返回列表</button>
+      <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><Icon name="back" />返回列表</button>
       <div className="work-detail-title"><h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
         <Status value={status} /></div>
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
@@ -397,6 +464,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         : read?.error ? <Note>读取工单详情后才能查看执行步骤。</Note>
           : !execution.read ? <Note loading>正在读取执行步骤…</Note>
             : execution.read.error ? <Note retry={execution.retry}>{execution.read.error}</Note>
+              : executed?.failed ? <Note retry={execution.retry} failure={executed.failure}>{executed.failed}</Note>
+              : executed?.note ? <Note>{executed.note}</Note>
               : progress && steps.length ? <div className="work-execution-body">
                 <StepProgress detail={progress} selected={step} onSelect={setSelectedStep} hiddenQuestionStep={hiddenQuestionStep}
                   dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" />
@@ -415,8 +484,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
 
 /**
  * The design's 建工单: the Cell·项目 of the workspace, title and goal, both required. The title is pf's one-line --goal
- * and the goal text the ticket body (what to deliver and how to accept it). The lane stays: without one, pf files a
- * registration ticket the daemon never claims, so 「加入队列」 would queue nothing.
+ * and the goal text the ticket body (what to deliver and how to accept it). The lane starts empty: pf then files a
+ * registration ticket the daemon never claims (「登记」); a lane queues it to run (「加入队列」).
  */
 function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }: {
   workspace: string; pairs: readonly ScopeOption[]; initial: string; lanes: string[];
@@ -427,7 +496,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
   const pair = pairs.find(row => row.key === pairKey);
   const [goal, setGoal] = useState('');
   const [content, setContent] = useState('');
-  const [bundle, setBundle] = useState(lanes[0] ?? '');
+  const [bundle, setBundle] = useState('');
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; unknown?: true }>({});
   const lane = bundle.trim();
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '' &&
@@ -459,7 +528,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
 
   return <Dialog title="建工单" onClose={close} onSubmit={() => { if (valid && !locked) void create(); }} footer={<>
     <Button disabled={Boolean(state.sending)} onClick={close}>{state.unknown ? '关闭并刷新列表' : '取消'}</Button>
-    <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : '加入队列'}</Button>
+    <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : lane ? '加入队列' : '登记'}</Button>
   </>}>
     <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
       onChange={event => setPairKey(event.target.value)}>
@@ -484,9 +553,13 @@ function notFoundText(wi: string, range: Scope) {
     : `${where}中没有工单 ${wi}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers, models, focus, onFocused }: {
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, answers, models, focus, onFocused }: {
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope;
-  filter: string; onFilter: (value: string) => void; answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
+  /** The status labels shown (statusChoices'), all of them by default. */
+  filter: readonly string[]; onFilter: (value: readonly string[]) => void;
+  /** The work-item type shown ('' every type; workType's labels). */
+  type: string; onType: (value: string) => void;
+  answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
   focus?: WorkItemFocus; onFocused: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -499,8 +572,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
   const label = task ? '任务' : '工单';
   const prompt = task ? '搜索任务或项目' : '搜索工单、项目或编号';
   const params = new URLSearchParams(range.params);
-  const view = task ? undefined : hostView(filter);
-  if (view) params.set('status', view);
+  const every = allSelected(filter);
+  if (!task) params.set('status', hostView(filter));
   const path = `${api}/${section}${params.size ? `?${params}` : ''}`;
   const paged = usePagedRead(path, readListing, rowKey, range.params);
   const read = paged.first;
@@ -509,8 +582,14 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
   const partials = paged.partials;
   const retry = paged.retry;
   const search = query.trim().toLocaleLowerCase();
-  const visible = rows.filter(row => (task || !filter || filter === allStatuses || statusLabel(rowStatus(row)) === filter) &&
+  // The type, like the search, filters the pages read so far: the list's end stays in view and reads on (ListEnd) until
+  // the list fills or 「已全部加载」. The AIHub's list filters one lane exactly and cannot select 登记 (no lane) or an
+  // epic (children), so the host does not filter by type.
+  const visible = rows.filter(row => (task || every || filter.includes(statusLabel(rowStatus(row)))) &&
+    (task || !type || workType(row) === type) &&
     [row.id, row.slug, row.goal, row.project].some(value => value?.toLocaleLowerCase().includes(search)));
+  // The types to pick: the known ones, then any other lane the rows read so far run (a workspace's own lane).
+  const typeOptions = [...types, ...[...new Set(rows.map(workType))].filter(value => !types.includes(value)).sort((a, b) => a.localeCompare(b))];
   const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected ? linked : undefined);
   const detailRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -536,9 +615,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
     const found = 'task' in focus ? rows.find(row => row.id === focus.task && row.profile === focus.profile)
       : rows.find(row => row.id === focus.wi || row.slug === focus.wi);
     if (found) {
+      // The status filter stays: the row is selected even where the filter would not list it.
       setNotice(undefined);
       setQuery('');
-      onFilter('');
+      onType('');
+      setLinked(found);
       setSelected(found.id);
     } else if (range.option) {
       // Only one Cell·项目 is listed: look again in all of the workspace's pairs.
@@ -590,7 +671,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
       setNotice(undefined);
       toast(`已创建 ${displayRef(item)}`);
       setQuery('');
-      onFilter('');
+      onFilter(statusLabels);
+      onType('');
       if (range.option && range.option.key !== JSON.stringify([item.profile, item.project])) range.selectOption('');
       setSelected(item.id);
       retry();
@@ -609,18 +691,19 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
       </EmptyState>
     </> : <div className={`work-columns${selection ? ' has-selection' : ''}`}>
       <div className="work-list-pane">
-        {/* The filter row heads the list column only, so the detail column starts level with it (design work.js:141):
-            the scope dropdown, search in the remaining width, then the status segments on a row of their own. */}
-        <div className="work-toolbar">
+        {/* The filter row heads the list column only, so the detail column starts level with it (design work.js:141).
+            One row, the dropdowns first (owner 2026-12-02): 项目, 类型, 状态, then search in the remaining width, a magnifier
+            where the column is narrow (list-filters.css). Closed, the type and status say 类型 and 状态 until filtered. */}
+        <div className="work-toolbar list-toolbar" data-filters={task ? 1 : 3}>
           <ScopePicker scope={range} />
-          <label className="work-search"><Icon name="search" />
-            <input type="search" aria-label={prompt} placeholder={prompt} value={query}
-              onChange={event => { setQuery(event.target.value); setSelected(undefined); }} />
-          </label>
-          {!task && <div className="work-segments work-status-filters" role="group" aria-label="工单状态">
-            {segments.map(name => <button type="button" key={name} aria-pressed={filter === name}
-              onClick={() => { onFilter(name); setSelected(undefined); }}>{name || '进行中'}</button>)}
-          </div>}
+          {!task && <ChoiceSelect className="work-type-filter" label="工单类型" value={type} summary={type || '类型'}
+            groups={[{ key: 'types', choices: [{ value: '', label: '全部类型' }, ...typeOptions.map(value => ({ value, label: value }))] }]}
+            onChange={value => { onType(value); setSelected(undefined); }} />}
+          {!task && <CheckboxSelect className="work-status-filter" label="工单状态" options={statusLabels} selected={filter}
+            summary={statusSummary(filter)} spoken={every ? '全部状态' : statusSummary(filter)} presets={statusPresets}
+            onChange={value => { onFilter(value); setSelected(undefined); }} />}
+          <ListSearch className="work-search" label={prompt} value={query} icon={<Icon name="search" />}
+            onChange={value => { setQuery(value); setSelected(undefined); }} />
         </div>
         <section className="work-card work-list" ref={listPane} aria-label={`${label}列表`}>
           {visible.length > 0 ? <ul ref={listRef}>{visible.map(row => <li key={rowKey(row)}>
@@ -628,15 +711,15 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
               onClick={() => setSelected(row.id)}>
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
-              <span className="work-row-text"><strong>{titleOf(row)}</strong>
+              <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
               <Status value={rowStatus(row)} />
             </button>
           </li>)}</ul> : read?.error ? <Note retry={retry}>{read.error}</Note> : !listing ? <Note loading>正在读取{label}…</Note>
-            : <Note>{query || range.option || (!task && filter && filter !== allStatuses) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
+            : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
           {/* Rows filtered out by the search still page on: the end stays in view and reads on until a match or the end. */}
           {listing && (rows.length > 0 || paged.end !== 'done') &&
-            <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun={label} count={rows.length} />}
+            <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun={label} count={rows.length} read={read} />}
         </section>
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
@@ -648,26 +731,29 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, answers,
   </>;
 }
 
-export function WorkItemsView({ onBack, onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
+export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
   workspaceRevision }: Props) {
   const [section, setSection] = useState<Section>('work-items');
   const range = useScope(scope, 'filter', !blocked, workspaceRevision);
   const { status } = range;
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState<readonly string[]>(statusLabels);
+  const [type, setType] = useState('');
   const [element, setElement] = useState<HTMLElement | null>(null);
   const answers = useShellJobAnswers(element);
   // This page reads its own workstation, so the dispatch settings offer that workstation's connected models.
   const models = useDispatchModels(blocked ? undefined : 'page');
-  const back = useRef<HTMLButtonElement>(null);
+  const page = useRef<HTMLElement | null>(null);
+  const attach = useCallback((node: HTMLElement | null) => { page.current = node; setElement(node); }, []);
   const label = useId();
-  useLayoutEffect(() => { back.current?.focus({ preventScroll: true }); }, []);
+  // The sidebar opens and leaves this page (owner 2026-12-02: no 「返回会话」): opening it moves focus to the page itself,
+  // so the next Tab reaches its section tabs.
+  useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
   // The work item list resolves the request; the owner calls it done so it never runs again.
   useEffect(() => { if (focusRequest) setSection('task' in focusRequest ? 'tasks' : 'work-items'); }, [focusRequest]);
-  return <main ref={setElement} className="work-workspace" aria-labelledby={label}>
+  return <main ref={attach} className="work-workspace" aria-labelledby={label} tabIndex={-1}>
     <div className="work-content">
       <span className="shell-visually-hidden" id={label}>工作</span>
       <div className="work-navigation">
-        <button type="button" ref={back} className="shell-button work-link work-back" onClick={onBack}><Icon name="back" />返回会话</button>
         <nav className="work-segments work-section-tabs" aria-label="工作分类">
           <button type="button" aria-pressed={section === 'work-items'} onClick={() => setSection('work-items')}>工单</button>
           <button type="button" aria-pressed={section === 'tasks'} onClick={() => setSection('tasks')}>任务</button>
@@ -679,7 +765,7 @@ export function WorkItemsView({ onBack, onOpenRunning, blocked, connectionAction
         {blocked}
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
-          filter={filter} onFilter={setFilter} answers={answers} models={models}
+          filter={filter} onFilter={setFilter} type={type} onType={setType} answers={answers} models={models}
           focus={focusRequest} onFocused={() => onFocusDone?.()} />}
     </div>
   </main>;

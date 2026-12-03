@@ -4,15 +4,25 @@
 .shell-station-option[aria-disabled='true'] { opacity: .6; cursor: default; }
 .shell-station-status { margin: 3px 7px; color: var(--muted); font-size: 11px; }
 
-/* The dialog: a segmented choice, the endpoint row (protocol + address, the published port beside it), the install box. */
+/* The dialog: a segmented choice; a new Docker host's row (protocol | host | published port, the access address they make
+   under it) and its key with a show / hide toggle at the right edge; connecting's protocol + address; the install box. */
 .workstation-dialog-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border: 1px solid var(--line);
   border-radius: 6px; background: var(--sub); }
 .workstation-dialog-modes button { min-height: 26px; padding: 3px 9px; border: 1px solid transparent; border-radius: 4px;
   background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .workstation-dialog-modes button:hover:not(:disabled) { color: var(--text); }
 .workstation-dialog-modes [aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--blue); font-weight: 600; }
+.workstation-dialog-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(72px, 22%); gap: 4px 8px; align-items: start; min-width: 0; }
+.workstation-dialog-row > :is(small, p) { grid-column: 1 / -1; }
+.workstation-dialog-access { font-size: 13px; overflow-wrap: anywhere; }
+.workstation-dialog-access code { font: 12px/1.5 'IBM Plex Mono', ui-monospace, monospace; }
+.workstation-dialog-secret { position: relative; min-width: 0; }
+.desktop-field.workstation-dialog-key .workstation-dialog-secret input { padding-inline-end: 36px; }
+.workstation-dialog-reveal { position: absolute; inset-block: 2px; inset-inline-end: 2px; display: grid; place-items: center; width: 30px;
+  padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.workstation-dialog-reveal:hover:not(:disabled) { color: var(--text); }
+.workstation-dialog-reveal .desktop-icon { width: 16px; height: 16px; }
 .workstation-dialog-endpoint { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 8px; align-items: start; min-width: 0; }
-.workstation-dialog-endpoint[data-port] { grid-template-columns: minmax(0, 1fr) minmax(72px, 22%); }
 .workstation-dialog-endpoint > :is(small, p) { grid-column: 1 / -1; }
 .workstation-dialog-address { display: grid; grid-template-columns: auto minmax(0, 1fr); min-width: 0; }
 .workstation-dialog-address select { width: auto; min-height: 30px; border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end: 0; }
@@ -26,8 +36,8 @@
 .workstation-dialog-note { margin: 0; color: var(--muted); font-size: 12px; }
 .workstation-dialog-tested { margin: 0; color: var(--green); font-size: 12px; }
 @media (max-width: 350px) {
-  .workstation-dialog-endpoint[data-port] { grid-template-columns: minmax(0, 1fr); }
-  .workstation-dialog-port { width: 100px; }
+  .workstation-dialog-row { grid-template-columns: auto minmax(0, 1fr); }
+  .workstation-dialog-row > .workstation-dialog-port { grid-column: 1 / -1; width: 100px; }
 }
 @media (max-width: 700px) {
   .workstation-dialog-modes button { min-height: 40px; }
@@ -43,10 +53,8 @@
 .pf-settings-host-list .pf-settings-list-row > .pf-settings-icon { color: var(--muted); }
 .pf-settings-host-list .pf-settings-list-row > .pf-settings-icon:last-child { transform: rotate(-90deg); }
 .pf-settings-host-back { margin: -4px 0 6px -6px; }
+/* An older Mac app's line (SettingsWorkstations oldApp). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）. */
 .pf-settings-host-old { margin-top: 10px; }
-/* A remote host's name, address and key, edited in place: one run of rows, the address-and-key group included. */
-.pf-settings-host-edit > .pf-inline-group { gap: 0; padding: 0; }
-.pf-settings-host-edit > .pf-inline-group > .pf-settings-row:first-child { border-top: 1px solid var(--line); }
 
 /* The SSH wizard (plan-ssh §6.2): the step bar, the bordered sections, the login row, the key box, the precheck list,
    the hosts found on the server, the Docker preview and the install log. Neutral tokens only, so light and dark follow. */
@@ -73,7 +81,7 @@
 .workstation-dialog-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .workstation-dialog-info code, .workstation-dialog-existing-head code { font: 12px/1.5 'IBM Plex Mono', ui-monospace, monospace; }
 .workstation-dialog-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; align-items: start; min-width: 0; }
-.workstation-dialog-limits > small { grid-column: 1 / -1; }
+.workstation-dialog-aihub { display: grid; justify-items: start; gap: 2px; min-width: 0; }
 .workstation-dialog-manual { min-width: 0; border: 1px dashed var(--line); border-radius: 6px; }
 .workstation-dialog-manual > summary { padding: 7px 9px; color: var(--dim); font-size: 13px; cursor: pointer; }
 .workstation-dialog-manual[open] > summary { border-bottom: 1px dashed var(--line); }
@@ -113,6 +121,7 @@
 .workstation-dialog-phases [data-state='done'] { color: var(--dim); }
 .workstation-dialog-phases [data-state='current'] { color: var(--blue); font-weight: 600; }
 .workstation-dialog-elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
+.workstation-dialog-progress { margin: 0; color: var(--muted); font-size: 12px; }
 .workstation-dialog-log { min-width: 0; height: min(280px, 40dvh); margin: 0; padding: 7px 9px; overflow: auto; border: 1px solid var(--line);
   border-radius: 5px; background: var(--sub); font: 11px/1.5 'IBM Plex Mono', ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 520px) {
@@ -123,7 +132,27 @@
 
 /* Settings → 主机: the resource limits row (this Mac's edited in place, a remote host's read only). */
 .pf-settings-host-resources { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
-.pf-settings-host-resources > .pf-inline-group { gap: 0; padding: 0; }
 .pf-settings-host-resources h4 { margin: 0; color: var(--dim); font-size: 12px; font-weight: 600; }
 .pf-settings-host-resources-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-settings-host-resources p { margin: 0; }
+/* The question before a remote host's limits apply: what changes, then what it stops (or that it stops nothing). */
+.pf-settings-host-resources-ask { display: grid; gap: 8px; }
+.pf-settings-host-resources-ask p { margin: 0; }
+/* Why applying failed: red like the group's other refusals, 「复制详情」 beside it. */
+.pf-settings-host-resources-failure .read-failure-reason { color: var(--red); }
+/* 「移除」 on the shown remote host's card: its own block, after the resource limits. */
+.pf-settings-host-remove { display: grid; gap: 4px; padding: 10px 0 2px; border-top: 1px solid var(--line); }
+.pf-settings-host-remove-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pf-settings-host-remove .pf-settings-error { margin: 0; }
+.pf-settings-host-remove-ask { display: grid; gap: 8px; }
+.pf-settings-host-remove-ask p { margin: 0; }
+/* 本机's host key (LocalHostKey). */
+.pf-settings-host-key { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+.pf-settings-host-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+/* Outranks .pf-inline-input's own width and transparent border (settings/inline.css). */
+:is(.pf-settings, .pf-inline-scope) .pf-settings-host-key-row .pf-settings-host-key-value { flex: 0 1 400px; width: auto; border-color: var(--line); background: var(--surface);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; }
+.pf-settings-host-key .pf-settings-host-key-copied { color: var(--green); }
+.pf-settings-host-key .pf-settings-error { margin: 0; }
+.pf-settings-host-key-ask { display: grid; gap: 8px; }
+.pf-settings-host-key-ask p { margin: 0; }

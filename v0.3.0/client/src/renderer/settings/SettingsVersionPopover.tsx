@@ -2,6 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { releasesUrl } from '../../shared/client-app-bridge.ts';
+import { updateRefusal } from '../../shared/bundle-update-reasons.ts';
+import { clientApp } from '../client-workstations.ts';
+import { cancelHostUpdate, confirmHostUpdate, hostUpdateText, probeHostUpdate, startHostUpdate, useHostUpdate } from '../host-update.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
 import type { SettingsComponentsCheck, SettingsSnapshot } from './types.ts';
 import { Button, Icon, useSettingsAction } from './ui.tsx';
@@ -17,13 +20,25 @@ type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> &
    * popover then opens left-aligned under it.
    */
   trigger?: { className: string; label: string; children: ReactNode };
+  /**
+   * Opens on the Mac app menu's 「检查主机更新…」 too (polyforgeClient.onHostUpdateRequest, a remote host's page only
+   * asks for it): one popover per page takes it, the rail's brand.
+   */
+  fromMenu?: boolean;
 };
 
 /**
- * The desktop client's update of its local workstation. An update closes the workstation's terminals: with some
- * running, `run` first asks (`terminals`, their count) and `confirm` closes them before the update starts.
+ * The update of the page's host. The desktop client updates its local workstation itself (the bridge); any other page
+ * asks its host to update itself (host-update.ts). An update closes the workstation's terminals: with some running, `run`
+ * first asks (`terminals`, their count) and `confirm` closes them before the update starts.
  */
-type LocalUpdate = { run: () => void; confirm: () => void; cancel: () => void; terminals?: number; pending: boolean; error: string };
+type HostUpdateControl = {
+  run: (version: string) => void; confirm: () => void; cancel: () => void; terminals?: number; pending: boolean; error: string;
+  /** The line while it runs. */
+  progress: string;
+  /** Reads the host's update when the popover opens. */
+  probe?: () => void;
+};
 
 /** What a click outside may have focused instead: then focus stays there. */
 const controls = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
@@ -33,17 +48,30 @@ const controls = 'a[href], button, input, select, textarea, summary, [tabindex]:
  * Esc, the button, a click outside, focus moving elsewhere or the window losing focus closes it; focus goes back to the
  * button unless another control took it.
  */
-export function SettingsVersionPopover({ trigger: custom, ...props }: Props) {
+export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: Props) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  // The menu item opens it as a click would (it checks at once, then 「更新」 and its questions); an app without the
+  // member keeps the item off for this host.
+  useEffect(() => {
+    const subscribe = clientApp()?.onHostUpdateRequest;
+    if (!fromMenu || typeof subscribe !== 'function') return;
+    return subscribe(() => {
+      const element = popup.current;
+      if (!element || element.matches(':popover-open')) return;
+      element.showPopover();
+      element.focus();
+    });
+  }, [fromMenu]);
   // Outlives the popover, so a running local update still shows when it opens again.
   const update = useSettingsAction();
   // The running terminals the user is asked about before an update closes them.
   const [terminals, setTerminals] = useState<number>();
   const bridge = localBridge();
-  const localUpdate: LocalUpdate | undefined = typeof bridge?.update === 'function' ? {
+  const host = useHostUpdate();
+  const hostUpdate: HostUpdateControl = typeof bridge?.update === 'function' ? {
     run: () => void update.run(async () => {
       const running = await runningTerminals();
       if (running) setTerminals(running);
@@ -55,8 +83,17 @@ export function SettingsVersionPopover({ trigger: custom, ...props }: Props) {
       await bridge.update!();
     }),
     cancel: () => setTerminals(undefined),
-    terminals, pending: update.pending, error: update.error,
-  } : undefined;
+    terminals, pending: update.pending, error: update.error, progress: '正在更新本机…',
+  } : {
+    run: version => void startHostUpdate(version),
+    confirm: confirmHostUpdate,
+    cancel: cancelHostUpdate,
+    terminals: host.state === 'confirm' ? host.terminals : undefined,
+    pending: host.state === 'running',
+    error: host.state === 'failed' ? host.message : '',
+    progress: host.state === 'running' ? hostUpdateText(host) : '',
+    probe: () => void probeHostUpdate(),
+  };
 
   /** Right-aligned under the button (left-aligned under a custom trigger), inside the window. */
   function place() {
@@ -123,23 +160,25 @@ export function SettingsVersionPopover({ trigger: custom, ...props }: Props) {
       onToggle={event => {
         if (event.newState === 'open') return;
         setOpen(false);
-        setTerminals(undefined);
+        hostUpdate.cancel();
         const focused = document.activeElement;
         if (!focused || event.currentTarget.contains(focused) || !focused.matches(controls)) trigger.current?.focus();
       }}>
-      {open && <VersionPanel {...props} titleId={`${id}-title`} localUpdate={localUpdate} />}
+      {open && <VersionPanel {...props} titleId={`${id}-title`} hostUpdate={hostUpdate} />}
     </div>
   </>;
 }
 
-function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, titleId, localUpdate }: Props & {
-  titleId: string; localUpdate?: LocalUpdate;
+function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, titleId, hostUpdate: update }: Props & {
+  titleId: string; hostUpdate: HostUpdateControl;
 }) {
   const action = useSettingsAction();
   const request = useRef<AbortController>(null);
   const checked = useRef(false);
   const [report, setReport] = useState<SettingsComponentsCheck>();
   useEffect(() => () => request.current?.abort(), []);
+  // A host update another window started shows from the first opening on.
+  useEffect(() => { update.probe?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening checks at once, as soon as the workstation's settings are read.
   useEffect(() => {
     if (checked.current || !onCheck || loading) return;
@@ -147,35 +186,36 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
     check();
   }, [onCheck, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const checkedBundle = report?.kind === 'bundle' ? report : undefined;
-  const installedBundle = bundleVersion ?? checkedBundle?.current;
-  const bundleReport = checkedBundle?.current === installedBundle ? checkedBundle : undefined;
+  const installedBundle = bundleVersion ?? report?.current;
+  const bundleReport = report?.current === installedBundle ? report : undefined;
   const label = installedBundle ? '主机' : '主机组件';
-  const reportPrevious = (installedBundle ? bundleReport : report)?.previous;
-  const previous = bundlePreviousVersion === undefined ? reportPrevious : bundlePreviousVersion;
+  const previous = bundlePreviousVersion === undefined ? bundleReport?.previous : bundlePreviousVersion;
   const pending = action.pending || loading;
   // The channel's answer: `latest` when this version is the newest, else the version to update to.
-  let channel: { latest: true } | { update: string } | { note: string } | undefined;
+  let channel: { latest: true } | { update: string } | { note: string } | { blocked: string; message: string } | undefined;
   if (bundleReport) {
-    const { current, latest, upgradable } = bundleReport;
-    channel = upgradable ? { update: latest } : latest === current ? { latest: true } : { note: `暂无可用更新（频道 ${latest}）` };
-  } else if (checkedBundle) {
+    const { current, latest, upgradable, blocked, blockedMessage } = bundleReport;
+    channel = upgradable ? { update: latest } : latest === current ? { latest: true }
+      // A newer release this host cannot take in the app (M's stage 1 `blocked`): the host's sentence says how.
+      : blocked ? { blocked: blocked === 'base-required' ? `有新版本 ${latest}，需要更新主机镜像` : `有新版本 ${latest}，暂时不能在应用内更新`,
+        message: blockedMessage ?? updateRefusal(blocked, '主机') ?? `${latest} 暂时不能在应用内更新（${blocked}）。` }
+      : { note: `暂无可用更新（频道 ${latest}）` };
+  } else if (report) {
     channel = { note: '版本已变更，请重新检查' };
-  } else if (report && !installedBundle) {
-    channel = report.latest === report.current ? { latest: true } : { update: report.latest };
   }
   const upToDate = Boolean(channel && 'latest' in channel);
   const updateTo = channel && 'update' in channel ? channel.update : undefined;
-  // One small line under the version: the local update, then the check, then the channel's answer.
+  // One small line under the version: the update, then the check, then the channel's answer.
   let line: { text: string; error?: boolean } | undefined;
-  if (localUpdate?.pending) line = { text: '正在更新本机…' };
-  else if (localUpdate?.error) line = { text: localUpdate.error, error: true };
+  if (update.pending) line = { text: update.progress };
+  else if (update.error) line = { text: update.error, error: true };
   else if (action.pending) line = { text: '正在检查…' };
   else if (action.error) line = { text: action.error, error: true };
   else if (loading) line = { text: '正在读取主机版本…' };
   else if (upToDate) line = { text: '已是最新版本' };
   else if (updateTo) line = { text: `可更新到 ${updateTo}` };
   else if (channel && 'note' in channel) line = { text: channel.note };
+  else if (channel && 'blocked' in channel) line = { text: channel.blocked };
   else if (!onCheck) line = { text: '无法检查更新' };
 
   function check() {
@@ -194,14 +234,15 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
       <Button icon={<Icon name="refresh" />} kind="icon" size="small" aria-label="检查更新" title="检查更新"
         disabled={!onCheck || pending} onClick={check} /></header>
     <div className="pf-version-body">
-      <p className="pf-version-number"><strong>{installedBundle ?? report?.current ?? '未知'}</strong>
+      <p className="pf-version-number"><strong>{installedBundle ?? '未知'}</strong>
         {upToDate && !pending && <span className="pf-version-latest" aria-hidden="true"><Icon name="check" /></span>}</p>
       {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{line.text}</p>}
-      {updateTo && localUpdate && (localUpdate.terminals ? <div className="pf-version-confirm">
-        <p role="alert">有 {localUpdate.terminals} 个终端在运行，更新会关闭它们。</p>
-        <Button size="small" onClick={localUpdate.cancel}>取消</Button>
-        <Button kind="danger" size="small" disabled={localUpdate.pending} onClick={localUpdate.confirm}>关闭终端并更新</Button>
-      </div> : <Button kind="primary" size="small" disabled={localUpdate.pending} onClick={localUpdate.run}>更新</Button>)}
+      {channel && 'blocked' in channel && !update.pending && <p className="pf-version-blocked" role="note">{channel.message}</p>}
+      {updateTo && (update.terminals ? <div className="pf-version-confirm">
+        <p role="alert">有 {update.terminals} 个终端在运行，更新会关闭它们。</p>
+        <Button size="small" onClick={update.cancel}>取消</Button>
+        <Button kind="danger" size="small" disabled={update.pending} onClick={update.confirm}>关闭终端并更新</Button>
+      </div> : <Button kind="primary" size="small" disabled={update.pending} onClick={() => update.run(updateTo)}>更新</Button>)}
     </div>
     <a className="pf-version-releases" href={releasesUrl} target="_blank" rel="noopener noreferrer"><GitHubMark />查看发布</a>
     <details className="pf-version-rollback">

@@ -15,6 +15,10 @@ test.afterAll(async () => { await vite?.close(); });
 const dialog = (page: Page) => page.getByRole('dialog', { name: '原地编辑' });
 const events = (page: Page) => page.evaluate(() => (window as Window & { inlineEvents?: string[] }).inlineEvents ?? []);
 const failNext = (page: Page) => page.evaluate(() => { (window as Window & { inlineControl?: { fail: boolean } }).inlineControl!.fail = true; });
+/** The next save fails with a refusal naming `field`, as a host names the field it refuses. */
+const failField = (page: Page, field: string) => page.evaluate(name => {
+  Object.assign((window as Window & { inlineControl?: object }).inlineControl!, { fail: true, field: name });
+}, field);
 
 async function load(page: Page, query = '') {
   await page.goto(`${base}${query}`);
@@ -218,6 +222,92 @@ test('「＋ 添加…」 opens a blank group in place; Enter adds it, Esc and l
   await expect(dialog(page).getByRole('list', { name: '条目' }).getByRole('listitem')).toHaveText(['alpha', 'beta']);
   await expect(add).toBeFocused();
   expect(await events(page)).toEqual(['add=beta']);
+});
+
+test('a refusal naming a group field shows under that field, and a name the group lacks at the group end', async ({ page }) => {
+  await load(page);
+  const link = dialog(page).getByRole('region', { name: '主机' }).getByRole('group', { name: '主机连接' });
+  const origin = link.getByLabel('主机地址');
+  const key = link.getByLabel('主机密钥', { exact: true });
+  // `has` is matched inside each row, so it starts from the page.
+  const rowOf = (label: string) => link.locator('.pf-inline-row').filter({ has: page.getByLabel(label, { exact: true }) });
+  const foot = link.locator('.pf-inline-group-foot');
+
+  // The host names the key: its reason shows under the key, the caret goes there, the group's end shows none.
+  await origin.fill('https://lab2.example.com');
+  await key.fill('wrong-key');
+  await failField(page, 'key');
+  await origin.press('Enter');
+  await expect(rowOf('主机密钥').getByRole('alert')).toHaveText('主机拒绝了「key」。');
+  await expect(link.getByRole('alert')).toHaveCount(1);
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  await expect(origin).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(key).toBeFocused();
+  await expect(foot.getByRole('alert')).toHaveCount(0);
+  await expect(key).toHaveValue('wrong-key');
+
+  // The next save clears it; a refusal naming the address shows under the address.
+  await failField(page, 'origin');
+  await key.press('Enter');
+  await expect(rowOf('主机地址').getByRole('alert')).toHaveText('主机拒绝了「origin」。');
+  await expect(rowOf('主机密钥').getByRole('alert')).toHaveCount(0);
+  await expect(origin).toBeFocused();
+
+  // A field the group does not have: the reason shows at the group's end and marks no field.
+  await failField(page, 'install');
+  await origin.press('Enter');
+  await expect(foot.getByRole('alert')).toHaveText('主机拒绝了「install」。');
+  await expect(link.getByRole('alert')).toHaveCount(1);
+  await expect(link.locator('[aria-invalid="true"]')).toHaveCount(0);
+
+  // Esc reverts the group and clears the reason; a save that goes through shows no reason.
+  await origin.press('Escape');
+  await expect(link.getByRole('alert')).toHaveCount(0);
+  await expect(origin).toHaveValue('https://lab.example.com');
+  await origin.fill('https://lab3.example.com');
+  await origin.press('Enter');
+  await expect(link.getByRole('status', { name: '已保存' })).toBeVisible();
+  expect(await events(page)).toEqual(['refused host origin,key', 'refused host origin,key', 'refused host origin,key', 'host origin']);
+});
+
+test('a group of row fields lines up with the single-field rows around it', async ({ page }) => {
+  await load(page);
+  const host = dialog(page).getByRole('region', { name: '主机' });
+  // The name row, the group's address and key rows, the switch row: one run of rows, as single-field rows alone make.
+  const rows = await host.locator('.pf-settings-row').evaluateAll(list => list.map(row => {
+    const box = row.getBoundingClientRect();
+    const style = getComputedStyle(row);
+    const input = row.querySelector('input:not([type=checkbox])')?.getBoundingClientRect();
+    return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, line: style.borderTopWidth,
+      inner: box.height - parseFloat(style.borderTopWidth), inputLeft: input?.left, inputRight: input?.right };
+  }));
+  expect(rows).toHaveLength(4);
+  // No gap or padding between them, and the separating line above every row but the first.
+  for (let index = 1; index < rows.length; index++) expect(Math.abs(rows[index].top - rows[index - 1].bottom)).toBeLessThan(0.5);
+  expect(rows.map(row => row.line)).toEqual(['0px', '1px', '1px', '1px']);
+  expect(new Set(rows.map(row => `${row.left}:${row.right}`)).size).toBe(1);
+  // The name row and the group's key row (the same control; the address is monospace) are as tall as each other, and
+  // the three inputs stand in one column.
+  const [name, address, key] = rows;
+  expect(Math.round(key.inner)).toBe(Math.round(name.inner));
+  const columns = [name, address, key].map(row => `${Math.round(row.inputLeft!)}:${Math.round(row.inputRight!)}`);
+  expect(columns).toEqual([columns[0], columns[0], columns[0]]);
+});
+
+test('a group field refusal and mixed rows in light and dark', async ({ page }, info) => {
+  for (const theme of ['light', 'dark']) {
+    await load(page, `?theme=${theme}`);
+    const host = dialog(page).getByRole('region', { name: '主机' });
+    await host.scrollIntoViewIfNeeded();
+    // animations disabled: the fields' colour transitions are shown finished.
+    await host.screenshot({ path: info.outputPath(`inline-host-rows-${theme}.png`), animations: 'disabled' });
+    const key = host.getByLabel('主机密钥', { exact: true });
+    await key.fill('wrong-key');
+    await failField(page, 'key');
+    await key.press('Enter');
+    await expect(host.getByRole('alert')).toHaveText('主机拒绝了「key」。');
+    await host.screenshot({ path: info.outputPath(`inline-host-field-error-${theme}.png`), animations: 'disabled' });
+  }
 });
 
 test('the primitives in light and dark', async ({ page }, info) => {

@@ -1,6 +1,8 @@
 // Workspace contract of the renderer. workstation/service/workspace-index.ts
-// carries the same shapes for the service (the Bundle ships only the service
-// directory, so the two copies are kept in step by hand).
+// carries the same shapes for the service. The Bundle ships only the service
+// directory, so the service cannot import this file; nor can this file import
+// the service's: the release builds the web page (vite.web.config.ts, its own
+// Bundle component) from client/src alone. test/workspaces-parity.test.ts fails when the two copies drift.
 // A workspace is a directory the workstation registered; its Cell/project
 // bindings are pf's [workspace."<path>"] sections, one per Cell.
 
@@ -11,8 +13,14 @@ export type Binding = { profile: string; projects: string[] };
  */
 export type Workspace = { path: string; name: string; bindings: Binding[]; disabled?: true };
 export type CellState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
-/** `unreadable`: a serving or degraded Cell whose `pf config list` failed — its mappings are unknown, not absent. */
-export type CellRef = { profile: string; state: CellState; configHash: string | null; unreadable?: true };
+/** The host's built-in AIHub's state (workstation/service/host-aihub.ts); `unknown` when its supervisor did not say. */
+export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled' | 'unknown';
+/**
+ * `unreadable`: a serving or degraded Cell whose `pf config list` failed — its mappings are unknown, not absent.
+ * `builtin`: the default Cell is the host's built-in AIHub, in this state; `placeholder`: the default Cell is pf's
+ * unset placeholder (no AIHub listens there), so nothing is bound to it. Any other Cell has neither.
+ */
+export type CellRef = { profile: string; state: CellState; configHash: string | null; unreadable?: true; builtin?: BuiltinState; placeholder?: true };
 export type WorkspaceIndex = {
   root: string;
   /** Where the root lives on the machine that runs the workstation (PF_STATION_WORKSPACE_HOST); null when unknown. */
@@ -47,8 +55,6 @@ export type BindingConflict = { profile: string; project: string; path: string; 
 export type WorkspaceDeletePlan = {
   path: string; name: string; bindings: Binding[]; expect: Record<string, string>; sessions: number; capsules: number; blockers: string[];
 };
-/** One (workspace, Cell, project) scope a data view reads. */
-export type Pair = { workspace: string; profile: string; project: string };
 /** One `pf init` of a workspace: `notesFile` is the notes file pf chose (AGENTS.md, else CLAUDE.md); `error` is pf's own text. */
 export type InitResult =
   | { ok: true; profile: string | null; notesFile: string; memoryPolicy: 'inserted' | 'unchanged' | 'unmapped' }

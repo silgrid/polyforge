@@ -1,25 +1,28 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineChecks, InlineField, InlineGroup, InlineSecret, InlineSelect,
-  InlineSwitch } from '../src/renderer/settings/inline.tsx';
+import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineChecks, InlineField, InlineGroup, InlineRefusal, InlineSecret,
+  InlineSelect, InlineSwitch } from '../src/renderer/settings/inline.tsx';
 import { useDocumentTheme } from '../src/renderer/ui/index.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/settings-view.css';
 
 // The in-place editing primitives in a modal dialog, as Settings shows them. Every save, refusal and dialog cancel is
-// appended to window.inlineEvents; window.inlineFail makes the next instant change or save fail.
+// appended to window.inlineEvents; window.inlineControl.fail makes the next instant change or save fail, naming
+// inlineControl.field when set (as a host names the field it refuses).
 const params = new URLSearchParams(location.search);
 const events: string[] = [];
-const control = { fail: false };
+const control: { fail: boolean; field?: string } = { fail: false };
 Object.assign(window, { inlineEvents: events, inlineControl: control });
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function write(event: string) {
   await wait(250);
   if (control.fail) {
+    const { field } = control;
     control.fail = false;
+    control.field = undefined;
     events.push(`refused ${event}`);
-    throw new Error('主机拒绝了这次修改。');
+    throw field ? new InlineRefusal(`主机拒绝了「${field}」。`, field) : new Error('主机拒绝了这次修改。');
   }
   events.push(event);
 }
@@ -34,6 +37,7 @@ function Fixture() {
   const [size, setSize] = useState('14');
   const [levels, setLevels] = useState<readonly string[]>(['low']);
   const [items, setItems] = useState<string[]>(['alpha']);
+  const [host, setHost] = useState({ name: '实验室', origin: 'https://lab.example.com', autoOpen: true });
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="pf-settings" aria-label="原地编辑" onCancel={event => { event.preventDefault(); events.push('dialog cancel'); }}>
     <header className="pf-settings-head"><h2>原地编辑</h2></header>
@@ -65,6 +69,19 @@ function Fixture() {
         onSave={async draft => { await write(`add=${draft.item}`); setItems(list => [...list, draft.item]); }}>
         <GroupField name="item" label="条目名称" validate={value => !value ? '请输入条目名称。' : undefined} />
       </InlineAdd>
+      {/* Mixed rows, as 设置 → 主机 shows a host: a single-field row, a group of row fields, a single-field row. */}
+      <section className="pf-fixture-host" aria-label="主机">
+        <InlineField label="主机名称" value={host.name} onSave={async name => { await write(`host name=${name}`); setHost(saved => ({ ...saved, name })); }} />
+        <InlineGroup label="主机连接" values={{ origin: host.origin, key: '' }} onSave={async (draft, changed) => {
+          await write(`host ${changed.join(',')}`);
+          setHost(saved => ({ ...saved, origin: draft.origin }));
+        }}>
+          <GroupField name="origin" label="主机地址" layout="row" mono />
+          <GroupSecret name="key" label="主机密钥" layout="row" configured trim={false} />
+        </InlineGroup>
+        <InlineSwitch label="启动时打开" checked={host.autoOpen}
+          onChange={async autoOpen => { await write(`host autoOpen=${autoOpen}`); setHost(saved => ({ ...saved, autoOpen })); }} />
+      </section>
       <button type="button">外部按钮</button>
     </div>
   </dialog>;

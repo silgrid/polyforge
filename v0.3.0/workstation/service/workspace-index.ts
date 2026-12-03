@@ -2,8 +2,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 // Workspace contract of the workstation service. client/src/shared/workspaces.ts
 // carries the same shapes for the renderer: the Bundle ships only this service
-// directory, so the two copies are kept in step by hand (and by the tests that
-// exercise the wire).
+// directory, and the release builds the web page (client/vite.web.config.ts, its
+// own Bundle component) from client/src alone, so neither side imports the other. client/test/workspaces-parity.test.ts
+// fails when the two copies drift.
 // A workspace is a directory the workstation registered; its Cell/project
 // bindings are pf's [workspace."<path>"] sections, one per Cell.
 
@@ -14,8 +15,14 @@ export type Binding = { profile: string; projects: string[] };
  */
 export type Workspace = { path: string; name: string; bindings: Binding[]; disabled?: true };
 export type CellState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
-/** `unreadable`: a serving or degraded Cell whose `pf config list` failed — its mappings are unknown, not absent. */
-export type CellRef = { profile: string; state: CellState; configHash: string | null; unreadable?: true };
+/** The host's built-in AIHub's state (host-aihub.ts); `unknown` when its supervisor did not say. */
+export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled' | 'unknown';
+/**
+ * `unreadable`: a serving or degraded Cell whose `pf config list` failed — its mappings are unknown, not absent.
+ * `builtin`: the default Cell is the host's built-in AIHub, in this state; `placeholder`: the default Cell is pf's
+ * unset placeholder (no AIHub listens there), so nothing is bound to it. Any other Cell has neither.
+ */
+export type CellRef = { profile: string; state: CellState; configHash: string | null; unreadable?: true; builtin?: BuiltinState; placeholder?: true };
 export type WorkspaceIndex = {
   root: string;
   /** Where the root lives on the machine that runs the workstation (PF_STATION_WORKSPACE_HOST); null when unknown. */
@@ -83,5 +90,6 @@ export type RouteHandler = (
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
-  ctx: { token: string; verify(): void },
+  /** `origin` is the one the request's Host matched (origins.ts): a write that needs an explicit Origin names it. */
+  ctx: { token: string; verify(): void; origin: URL },
 ) => Promise<boolean>;

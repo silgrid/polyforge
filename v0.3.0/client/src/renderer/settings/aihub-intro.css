@@ -1,0 +1,13 @@
+/* 设置 → Polyforge: the built-in AIHub's first-use prompt (AihubIntro.tsx) and the one-click 「新建项目并绑定」 (SettingsWorkspaces.tsx). */
+.pf-aihub-intro {
+  display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--blue-bg);
+}
+.pf-aihub-intro h3 { margin: 2px 0 4px; font-size: 13px; }
+.pf-aihub-intro p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.pf-aihub-intro p + p { margin-top: 2px; color: var(--text); }
+.pf-aihub-intro .pf-settings-tile { background: var(--surface); }
+.pf-aihub-intro-actions { display: flex; flex: none; gap: 6px; align-items: center; align-self: center; }
+.pf-settings-create-bind { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 8px; }
+.pf-settings-create-bind .pf-inline-add { flex: 1 1 260px; }
+.pf-settings-create-bind > .pf-settings-muted, .pf-settings-create-bind > .pf-settings-error { flex: 1 0 100%; margin: 0; }

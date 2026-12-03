@@ -57,9 +57,12 @@ test('unknown languages and oversized code are not highlighted', async () => {
   assert.equal(await highlightCode('x', undefined), undefined);
   const lines = 'a\n'.repeat(highlightLimits.maxLines);
   assert.equal(withinHighlightLimits(lines.slice(0, -1)), true);
-  assert.equal(withinHighlightLimits(lines), false);
+  // A file's last newline ends its last line and starts none (the file view's line numbers count the same).
+  assert.equal(withinHighlightLimits(lines), true);
+  assert.equal(withinHighlightLimits(`${lines}a`), false);
   assert.equal(withinHighlightLimits('x'.repeat(highlightLimits.maxChars + 1)), false);
-  assert.equal(await highlightCode(lines, 'js'), undefined);
+  assert.equal(await highlightCode(`${lines}a`, 'js'), undefined);
+  assert.ok(await highlightCode(lines, 'js'));
 });
 
 test('highlightToReact yields React elements', async () => {

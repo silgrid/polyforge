@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -172,7 +171,7 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   assert.equal(requests[0]?.path, '/v1/chat/completions');
   // The Bundle's Pi extensions passed their self-check and add their tools.
   assert.deepEqual((requests[0]?.body.tools as Wire[]).map(tool => (tool.function as Wire).name).sort(),
-    ['Agent', 'bash', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'edit', 'find', 'grep', 'ls', 'read', 'write']);
+    ['Agent', 'bash', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'edit', 'find', 'get_subagent_result', 'grep', 'ls', 'read', 'steer_subagent', 'write']);
 
   let from = events.length;
   const confirming = runtime.prompt('/fixture-confirm');
@@ -439,7 +438,7 @@ export default function (pi) {
     parameters: { type: 'object', properties: {} },
     async execute() { return { content: [{ type: 'text', text: 'ok' }], details: {} }; } });
   pi.on('session_start', async (_event, ctx) => {
-    ctx.ui.notify(JSON.stringify({ polyforgeExtension: ${JSON.stringify(id)}, protocol: 1, version: 'fixture', tools: ${JSON.stringify(tools)} }), 'info');
+    ctx.ui.notify(JSON.stringify({ polyforgeExtension: ${JSON.stringify(id)}, protocol: 2, version: 'fixture', tools: ${JSON.stringify(tools)} }), 'info');
   });
 }
 `;
@@ -526,7 +525,7 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
     await mkdir(join(dir, 'bg-tasks'), { recursive: true });
     await mkdir(join(dir, 'subagents'), { recursive: true });
     await writeFile(join(dir, 'bg-tasks', 'index.ts'), fakeExtension('bg-tasks', ['bg_run', 'bg_status', 'bg_output', 'bg_stop']));
-    await writeFile(join(dir, 'subagents', 'index.ts'), subagents ?? fakeExtension('subagents', ['Agent'], subagentsGuard));
+    await writeFile(join(dir, 'subagents', 'index.ts'), subagents ?? fakeExtension('subagents', ['Agent', 'steer_subagent', 'get_subagent_result'], subagentsGuard));
     return createPiExtensions({ root: dir });
   };
 
@@ -543,7 +542,8 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
   const withExtensions = await session(good);
   await withExtensions.close();
   assert.deepEqual(good.status(binary), { state: 'enabled' });
-  assert.deepEqual(withExtensions.tools, [...without.tools, 'Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop'].sort());
+  assert.deepEqual(withExtensions.tools,
+    [...without.tools, 'Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'get_subagent_result', 'steer_subagent'].sort());
   assert.deepEqual(handshakes(withExtensions.events), []);
   // Nothing is installed into Pi's agent directory.
   assert.deepEqual((await readdir(agentDir)).filter(name => name === 'extensions'), []);
@@ -562,8 +562,7 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
 });
 
 test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background command holds the session until it ends and wakes the model', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1' ? true
-    : !existsSync(new URL('../pi-extensions/', import.meta.url)) && 'the Bundle extensions (E1) are not in this tree yet',
+  skip: process.env.PF_STATION_PI_TEST_REAL !== '1',
   timeout: 60_000,
 }, async t => {
   const binary = process.env.PF_STATION_PI?.trim() || 'pi';
@@ -578,9 +577,9 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
   const extensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
   const launch = await extensions.launch(binary);
   assert.deepEqual(extensions.status(binary), { state: 'enabled' });
-  assert.deepEqual(launch?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent']);
+  assert.deepEqual(launch?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result']);
   const run = await session(extensions, 'run it in the background');
-  assert.ok(['Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop'].every(tool => run.tools.includes(tool)), JSON.stringify(run.tools));
+  assert.ok(['Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'steer_subagent', 'get_subagent_result'].every(tool => run.tools.includes(tool)), JSON.stringify(run.tools));
   assert.deepEqual(handshakes(run.events), []);
   const end = run.events.find(event => event.type === 'tool_execution_end' && event.toolName === 'bg_run');
   assert.equal(end?.isError, false, JSON.stringify(end));
@@ -600,44 +599,8 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
   await run.close();
 });
 
-test('Pi CLI RPC: the Bundle\'s own extensions, broken or failing a start, leave the session without them', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1' ? true
-    : !existsSync(new URL('../pi-extensions/', import.meta.url)) && 'the Bundle extensions (E1) are not in this tree yet',
-  timeout: 60_000,
-}, async t => {
-  const binary = process.env.PF_STATION_PI?.trim() || 'pi';
-  const { root, agentDir, session } = await extensionHome(t);
-  /** A copy of the Bundle's extensions whose subagents entry is changed by `edit`. */
-  const copy = async (name: string, edit: (source: string) => string) => {
-    const dir = join(root, name, 'pi-extensions');
-    await cp(new URL('../pi-extensions/', import.meta.url), dir, { recursive: true });
-    const entry = join(dir, 'subagents', 'index.ts');
-    await writeFile(entry, edit(await readFile(entry, 'utf8')));
-    return createPiExtensions({ root: dir });
-  };
-  const extensionTools = ['Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop'];
-
-  const broken = await copy('broken', source => `${source}\nexport const broken = ;\n`);
-  const without = await session(broken);
-  await without.close();
-  assert.match(degradedReason(broken.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts"/);
-  assert.ok(!without.tools.some(tool => extensionTools.includes(tool)), JSON.stringify(without.tools));
-
-  await writeFile(join(agentDir, 'refuse-subagents'), '');
-  const refusing = await copy('refusing', source => `import { existsSync as fixtureExists } from 'node:fs';
-import { homedir as fixtureHome } from 'node:os';
-if (fixtureExists(fixtureHome() + '/.pi/agent/refuse-subagents')) throw new Error('fixture refuses this HOME');
-${source}`);
-  const fallback = await session(refusing);
-  await fallback.close();
-  assert.deepEqual(fallback.tools, without.tools);
-  assert.match(degradedReason(refusing.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts".*fixture refuses this HOME/);
-  t.diagnostic(`${degradedReason(broken.status(binary))} | ${degradedReason(refusing.status(binary))}`);
-});
-
 test('Pi CLI RPC: the host stops a background command, the wake-up becomes a notice, a foreground Agent reports its sub-agent', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1' ? true
-    : !existsSync(new URL('../pi-extensions/', import.meta.url)) && 'the Bundle extensions (E1) are not in this tree yet',
+  skip: process.env.PF_STATION_PI_TEST_REAL !== '1',
   timeout: 90_000,
 }, async t => {
   // Replies by the last text the model was given: the parent asks for a command or an agent, the child answers.

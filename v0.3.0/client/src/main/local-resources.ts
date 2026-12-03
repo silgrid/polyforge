@@ -4,15 +4,14 @@
 // keeps the daemon), so applying new limits means stopping the daemon the bundled kiri started. A daemon some other
 // Kiri started (the user's own Kiri.app) is never signalled. Loads without Electron, for the unit tests.
 import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
-import { open, realpath, rm } from 'node:fs/promises';
+import { realpath, rm } from 'node:fs/promises';
 import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import type { LocalResourceLimits, LocalResources, LocalResourcesSaveResult } from '../shared/local-workstation-bridge.ts';
-import { writePrivateAtomic } from './private-file.ts';
+import { readPrivateFile, writePrivateAtomic } from './private-file.ts';
 
 const execute = promisify(execFile);
 const mebibyte = 1024 * 1024;
@@ -80,15 +79,8 @@ function savedShape(value: unknown): LocalResourceLimits | null {
  * or does not parse. The next save replaces it.
  */
 export async function readSavedLimits(userData: string): Promise<LocalResourceLimits | null> {
-  const file = await open(join(userData, LOCAL_RESOURCES_FILE), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    .catch(() => undefined);
-  if (!file) return null;
-  try {
-    const st = await file.stat();
-    if (!st.isFile() || (st.mode & 0o777) !== 0o600 || st.uid !== process.getuid?.() || st.nlink !== 1 || st.size > 4096) return null;
-    return savedShape(JSON.parse(await file.readFile('utf8')));
-  } catch { return null; }
-  finally { await file.close(); }
+  try { return savedShape(JSON.parse((await readPrivateFile(fsPromises, join(userData, LOCAL_RESOURCES_FILE), 4096)).toString('utf8'))); }
+  catch { return null; }
 }
 
 /** Replaces the saved limits (a new 0600 file renamed into place, private-file.ts), or removes them for null. */
@@ -158,7 +150,7 @@ export async function listDaemons(engine: string): Promise<KiriDaemons> {
 }
 
 /** Which Kiri started the running engine: someone else's wins over a bundled one, as the safe answer. */
-export function engineOwner(daemons: KiriDaemons): LocalResources['engine'] {
+function engineOwner(daemons: KiriDaemons): LocalResources['engine'] {
   return daemons.other.length ? 'other' : daemons.bundled.length ? 'bundled' : 'none';
 }
 

@@ -13,7 +13,8 @@ const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 Agent 
 const meta = (drawer: Locator, term: string) => drawer.locator('.session-running-detail-meta > div').filter({ hasText: term }).locator('dd');
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
 
-type Task = { taskId: string; kind: 'bash' | 'agent'; label: string; status: string; startedAt?: number; toolKey?: string; detail?: string };
+type Task = { taskId: string; kind: 'bash' | 'agent'; label: string; status: string; startedAt?: number; toolKey?: string; detail?: string;
+  steerable?: true };
 async function seed(request: APIRequestContext, task: Task, extra: { log?: string; transcript?: object } = {}) {
   expect((await request.post('/__fixture/background', { data: { id: 'seed-pi', task, ...extra } })).ok()).toBe(true);
 }
@@ -260,14 +261,49 @@ test('a turn background work wakes shows its notice row as it starts, before the
   expect((await trace(request)).slice(before).filter(call => call.method === 'GET' && call.pathname === '/api/sessions/seed-pi')).not.toHaveLength(0);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).not.toHaveText('运行中');
+  // D24: the woken round continues the turn before it, which folds as one under the new answer; open, the notice is
+  // there once, between the two answers.
+  await thread(page).locator('.session-process-toggle').last().click();
   await expect(notice).toHaveCount(1);
   await expect(thread(page).getByText('流式回答完成')).toHaveCount(2);
 });
 
+test('a page that joins a woken turn already running shows its notice row as it joins, not when the turn ends', async ({ page, request }) => {
+  // The page opens the session idle, so it does not watch it and misses the turn's start; its idle poll finds the turn.
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '主机设置' });
+  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
+  const leases = async () => (await trace(request)).filter(call => call.pathname.endsWith('/lease')).length;
+  await expect.poll(leases).toBe(1);
+  const text = '后台任务 build 已结束（退出码 0），输出见 bg_output。';
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' },
+    history: { role: 'notice', source: 'background_task', content: [{ type: 'text', text }] } } })).ok()).toBe(true);
+  await page.clock.fastForward(32_500);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  const notice = thread(page).locator('.session-notice-row');
+  await expect(notice).toHaveText(`后台任务：${text}`);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(thread(page).getByText('流式回答完成')).toBeVisible();
+  await expect(page.locator('.session-state')).not.toHaveText('运行中');
+  // D24: the woken round continues the turn before it, which folds as one; open, the notice is there once.
+  await thread(page).locator('.session-process-toggle').last().click();
+  await expect(notice).toHaveCount(1);
+});
+
 test('Settings → Harness → Pi says the extensions are on, not checked yet, or in one line why they are off', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' }, claude: 'missing' } } })).ok()).toBe(true);
+  // The host reports them with the harness installs (GET /api/harnesses), which the Harness page reads on entering it.
   let extensions: object | undefined = { state: 'pending' };
-  await page.route(/\/api\/settings$/, route => route.fulfill({ json: { connections: [], issues: {}, ...extensions && { piExtensions: extensions } } }));
+  await page.route(/\/api\/harnesses$/, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), ...extensions && { piExtensions: extensions } } });
+  });
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const login = page.getByRole('dialog', { name: '主机设置' });
@@ -281,7 +317,6 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
   };
-  // The page reads the host's settings when it connects: a reload reads them again.
   const reopen = async (state: object | undefined) => {
     extensions = state;
     await page.reload();
@@ -322,8 +357,6 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
 
 test('the Pi extensions line follows the host without a page reload: entering Settings → Harness reads it again', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' }, claude: 'missing' } } })).ok()).toBe(true);
-  // GET /api/settings is read once, at connect, before any native Pi session has checked the extensions.
-  await page.route(/\/api\/settings$/, route => route.fulfill({ json: { connections: [], issues: {}, piExtensions: { state: 'pending' } } }));
   // The Harness page's own read carries the host's current state.
   let extensions: object = { state: 'pending' };
   await page.route(/\/api\/harnesses$/, async route => {
@@ -360,4 +393,112 @@ test('the Pi extensions line follows the host without a page reload: entering Se
   await expect(line).toHaveText(`子代理、后台任务 · 降级：${reason}`);
   await expect(line).toHaveClass(/pf-settings-error/);
   expect(await page.evaluate(() => (window as Window & { sameDocument?: boolean }).sameDocument)).toBe(true);
+});
+
+// ---- 插话 (steer) ---------------------------------------------------------------------------------------------------
+
+const steerAgent: Task = { taskId: '7a2b3c4d-5e6f-4a1b-8c9d-0e1f2a3b4c5d', kind: 'agent', label: '整理依赖', status: 'running',
+  startedAt: Date.now(), toolKey: key(20), detail: 'transcript', steerable: true };
+const steerPrompt = { role: 'user', content: '列出 package.json 里没用到的依赖' };
+
+async function openSteerDrawer(page: Page, request: APIRequestContext, task: Task = steerAgent, messages: object[] = [steerPrompt]) {
+  await openRunning(page);
+  await card(request, 20, 'Agent', { description: task.label, prompt: '列出 package.json 里没用到的依赖', run_in_background: true });
+  await seed(request, task, { transcript: { subagentType: 'general-purpose', messages } });
+  await runningList(page).getByRole('button').click();
+  const drawer = agentDrawer(page);
+  await expect(drawer.getByRole('region', { name: '子会话记录' }).getByRole('article')).toHaveCount(messages.length);
+  return drawer;
+}
+
+test('a running steerable sub-agent takes a steer: sending, 已排队 once the host queued it, 已送达 once it shows in its session', async ({ page, request }) => {
+  const drawer = await openSteerDrawer(page, request);
+  const box = drawer.getByRole('form', { name: '插话' });
+  const input = box.getByLabel('插话内容');
+  const send = box.getByRole('button', { name: '插话', exact: true });
+  await expect(box).toContainText('当前这一步（含正在运行的命令）结束后送达，不会打断它。');
+  await expect(send).toBeDisabled();
+  // Shift+Enter breaks the line; Enter sends. The host takes a moment: the box says so and holds the text.
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/background\/[^/]+\/steer$/, async route => { await held; await route.continue(); });
+  await input.fill('也看看 devDependencies');
+  await input.press('Shift+Enter');
+  await input.pressSequentially('别删 typescript');
+  await expect(input).toHaveValue('也看看 devDependencies\n别删 typescript');
+  const posted = page.waitForRequest(req => /\/steer$/.test(req.url()) && req.method() === 'POST');
+  await input.press('Enter');
+  const request1 = await posted;
+  expect(request1.postDataJSON()).toEqual({ message: '也看看 devDependencies\n别删 typescript' });
+  await expect(box.getByRole('button', { name: '正在发送…' })).toBeDisabled();
+  await expect(input).toBeDisabled();
+  release();
+  const sent = box.getByRole('list', { name: '已发送的插话' }).getByRole('listitem');
+  await expect(sent).toHaveCount(1);
+  await expect(sent.getByRole('status')).toHaveText('已排队');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeEnabled();
+  // The sub-agent reads it after its current step: it appears among its prompts, labelled 插话.
+  await seed(request, steerAgent, { transcript: { subagentType: 'general-purpose',
+    messages: [steerPrompt, { role: 'user', content: '也看看 devDependencies\n别删 typescript' }] } });
+  await expect(sent.getByRole('status')).toHaveText('已送达', { timeout: 10_000 });
+  const session = drawer.getByRole('region', { name: '子会话记录' });
+  await expect(session.getByRole('article').locator('span')).toHaveText(['任务', '插话']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a steer the host refuses keeps the draft and says why; one with an unknown outcome says so', async ({ page, request }) => {
+  const drawer = await openSteerDrawer(page, request);
+  const box = drawer.getByRole('form', { name: '插话' });
+  const input = box.getByLabel('插话内容');
+  await page.route(/\/background\/[^/]+\/steer$/, route => route.fulfill({ status: 409,
+    json: { ok: false, outcome: 'refused', error: '子 Agent 已经结束，插话未送达。' } }));
+  await input.fill('换个思路');
+  await box.getByRole('button', { name: '插话', exact: true }).click();
+  await expect(box.getByRole('alert')).toHaveText('插话未送达：子 Agent 已经结束，插话未送达。');
+  await expect(input).toHaveValue('换个思路');
+  await expect(box.getByRole('list', { name: '已发送的插话' })).toHaveCount(0);
+  await page.unroute(/\/background\/[^/]+\/steer$/);
+  await page.route(/\/background\/[^/]+\/steer$/, route => route.fulfill({ status: 504,
+    json: { error: '子 Agent 已收到插话但未确认，结果未知，请查看子会话记录。' } }));
+  await input.press('Enter');
+  await expect(box.getByRole('alert')).toHaveText(/^插话结果未知：/);
+  await expect(input).toHaveValue('换个思路');
+  // Too long for the host: not sent at all.
+  await input.fill('长'.repeat(2731));
+  await expect(box).toContainText('插话最长 8 KiB。');
+  await expect(box.getByRole('button', { name: '插话', exact: true })).toBeDisabled();
+});
+
+test('the steer box shows only for a running sub-agent the host marks steerable; it goes when the agent ends', async ({ page, request }) => {
+  const { steerable: _steerable, ...plain } = steerAgent;
+  const drawer = await openSteerDrawer(page, request, plain);
+  // A host that cannot steer (no `steerable`): no box, nothing asked of it.
+  await expect(drawer.getByRole('form', { name: '插话' })).toHaveCount(0);
+  await seed(request, steerAgent, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
+  await expect(drawer.getByRole('form', { name: '插话' })).toBeVisible();
+  await seed(request, { ...steerAgent, status: 'completed' }, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
+  await expect(meta(drawer, '状态')).toHaveText('已完成');
+  await expect(drawer.getByRole('form', { name: '插话' })).toHaveCount(0);
+  expect((await trace(request)).filter(entry => entry.pathname.endsWith('/steer'))).toEqual([]);
+});
+
+test('a foreground sub-agent is in the running list while its call runs and its drawer takes steers too', async ({ page, request }) => {
+  await openRunning(page);
+  // A foreground Agent call still running: its card, its progress, and the extension's entry as steerable work.
+  const identity = { toolCallId: 'call-21', toolName: 'Agent', toolKey: key(21) };
+  expect((await emit(request, { type: 'tool_execution_start', ...identity, args: { description: '前台核对', prompt: '核对 CHANGELOG' } })).ok()).toBe(true);
+  expect((await emit(request, { type: 'subagent_update', ...identity, agent: { status: 'running', startedAt: Date.now(), toolCount: 0, tools: [] } })).ok()).toBe(true);
+  const task: Task = { taskId: '8b3c4d5e-6f7a-4b2c-9d0e-1f2a3b4c5d6e', kind: 'agent', label: '前台核对', status: 'running', startedAt: Date.now(),
+    toolKey: key(21), detail: 'transcript', steerable: true };
+  await seed(request, task, { transcript: { subagentType: 'general-purpose', messages: [{ role: 'user', content: '核对 CHANGELOG' }] } });
+  // Listed once (the call and its work are the same agent), opening the drawer.
+  const item = runningList(page).getByRole('button');
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText('前台核对');
+  await item.click();
+  const box = agentDrawer(page).getByRole('form', { name: '插话' });
+  await box.getByLabel('插话内容').fill('只看 1.x 的条目');
+  await box.getByRole('button', { name: '插话', exact: true }).click();
+  await expect(box.getByRole('list', { name: '已发送的插话' }).getByRole('status')).toHaveText('已排队');
 });

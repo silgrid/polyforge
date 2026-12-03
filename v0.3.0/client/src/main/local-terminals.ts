@@ -1,7 +1,7 @@
 // The local host's running terminals before an update (workstation/service station.ts, GET and DELETE
 // /api/workstation/terminals). A running terminal keeps the update's maintenance lease busy, so the update would stop
 // at maintenance-busy. The page's version popover asks before it calls the bridge; the main process asks the same way
-// when it confirms an update, which covers the menu's 「检查本机更新…」 too. The requests carry the local window's own
+// when it confirms an update, which covers the menu's 「检查主机更新…」 too. The requests carry the local page's own
 // login (its partition's cookie, set by signInLocal), no other credential.
 import type { AuthRequest } from './remote-auth.ts';
 
@@ -10,10 +10,7 @@ const countTimeout = 5_000;
 // The host answers once every terminal's processes have ended; a stopping terminal takes up to 3 s.
 const closeTimeout = 30_000;
 
-const updateDetail = {
-  bundle: '更新期间本机会短暂中断，完成后页面自动刷新并显示结果。',
-  image: '会先下载更新并复制当前数据；切换时本机短暂中断，完成后重新打开窗口。',
-};
+const updateDetail = '更新期间本机会短暂中断，完成后页面自动刷新并显示结果。';
 
 function parse(text: string): Record<string, unknown> | undefined {
   try {
@@ -49,9 +46,8 @@ export type AskUpdate = (prompt: { message: string; detail: string; confirm: str
  * cannot be read, it is the plain 「更新本机到 X？」; a terminal that does run then makes the host refuse the update,
  * and the outcome says so (local-workstation.ts refusedUpdate). A failed close is left to that refusal too.
  */
-export async function confirmLocalUpdate({ version, kind, signal, request, ask, warn }: {
+export async function confirmLocalUpdate({ version, signal, request, ask, warn }: {
   version: string;
-  kind: keyof typeof updateDetail;
   signal: AbortSignal;
   request: AuthRequest;
   ask: AskUpdate;
@@ -61,9 +57,9 @@ export async function confirmLocalUpdate({ version, kind, signal, request, ask, 
   try { running = await runningTerminals(request); }
   catch (error) { warn(`Cannot count the local host's terminals: ${(error as Error).message}`); }
   if (signal.aborted) return false;
-  if (!running) return ask({ message: `更新本机到 ${version}？`, detail: updateDetail[kind], confirm: '下载并更新' });
+  if (!running) return ask({ message: `更新本机到 ${version}？`, detail: updateDetail, confirm: '下载并更新' });
   const confirmed = await ask({
-    message: `有 ${running} 个终端在运行，更新会关闭它们。`, detail: `更新本机到 ${version}。${updateDetail[kind]}`, confirm: '关闭终端并更新',
+    message: `有 ${running} 个终端在运行，更新会关闭它们。`, detail: `更新本机到 ${version}。${updateDetail}`, confirm: '关闭终端并更新',
   });
   if (!confirmed || signal.aborted) return false;
   try { await closeTerminals(request); }

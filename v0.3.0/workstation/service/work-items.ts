@@ -1,14 +1,17 @@
-import { homedir } from 'node:os';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { count } from './cells.ts';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam } from './data-scope.ts';
 import type { Cell } from './data-scope.ts';
-import { redactedTail } from './harnesses.ts';
+import { claudeEfforts, piEfforts } from './harness-options.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
-import { pfTimedOut, runPf } from './pf-run.ts';
-import type { PfResult } from './pf-run.ts';
+import { failureReport, readFailure } from './pf-failure.ts';
+import type { ReadFailure } from './pf-failure.ts';
+import { declined, pfReason, requestAborted, runPf } from './pf-run.ts';
+import type { PfRefusal, PfResult } from './pf-run.ts';
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
@@ -20,10 +23,7 @@ const stepId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 // pf candidate grammar (internal/common/harness ParseCandidate): <harness>:<model>[:<effort>].
 const modelName = /^[A-Za-z0-9][A-Za-z0-9._/@+:-]{0,199}$/;
-const harnessEfforts: Readonly<Record<string, readonly string[]>> = {
-  pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
-};
+const harnessEfforts: Readonly<Record<string, readonly string[]>> = { pi: piEfforts, claude: claudeEfforts };
 const effortWords = new Set(harnessEfforts.pi);
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const textControls = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
@@ -37,16 +37,22 @@ const listTimeout = 65_000;
 const unfinished = ['queued', 'running', 'paused', 'blocked'] as const;
 const finished = ['wrapped', 'failed', 'canceled'] as const;
 /**
- * The `status` of a work-item list: `active` (the default: every unfinished status), one status, `awaiting` (the jobs
- * this host's daemons run that wait for the owner's answer) or `all`.
+ * The `status` of a work-item list: `active` (the default: every unfinished status), `awaiting` (the jobs this host's
+ * daemons run that wait for the owner's answer), `all`, or one or more AIHub statuses, comma-separated, each once (the
+ * client's status filter, e.g. `running,wrapped`).
  */
-type QueueView = 'active' | 'running' | 'awaiting' | 'queued' | typeof finished[number] | 'all';
-/** The AIHub statuses a view reads, one paged `pf queue --summary` list each; `''` is every status. */
-const viewStatuses: Readonly<Record<QueueView, readonly string[]>> = {
-  active: unfinished, running: ['running'], awaiting: ['running', 'paused', 'blocked'], queued: ['queued'],
-  wrapped: ['wrapped'], failed: ['failed'], canceled: ['canceled'], all: [''],
-};
-const queueViews: ReadonlySet<string> = new Set(Object.keys(viewStatuses));
+type QueueView = string;
+const namedViews: Readonly<Record<string, readonly string[]>> = { active: unfinished, awaiting: ['running', 'paused', 'blocked'], all: [''] };
+const aihubStatuses: readonly string[] = [...unfinished, ...finished];
+/**
+ * The AIHub statuses a view reads, one paged `pf queue --summary` list each, merged into one order (pagedList); `''` is
+ * every status. Undefined: no view.
+ */
+function viewStatuses(view: string): readonly string[] | undefined {
+  if (Object.hasOwn(namedViews, view)) return namedViews[view];
+  const statuses = view.split(',');
+  return statuses.every(status => aihubStatuses.includes(status)) && new Set(statuses).size === statuses.length ? statuses : undefined;
+}
 /**
  * One page of a work-item list: at most this many rows, the latest by creation first (`pf queue --summary --limit`, the
  * AIHub's created_at DESC, id DESC). Each list a view merges is read this many at a time.
@@ -100,12 +106,6 @@ type Target = Readonly<{ profile: string; cwd: string }>;
 type Scoped = Target & Readonly<{ project: string }>;
 type Verify = () => void;
 type Run = PfResult;
-type Refused = Extract<PfResult, { kind: 'refused' }>;
-
-/** A refusal pf itself reported: it ran, exited 1 and declined (a typed code, or a local usage error). */
-function declined(result: Run): result is Refused {
-  return result.kind === 'refused' && result.exit === 1;
-}
 
 function decoded(result: Run): Data | undefined {
   return result.kind === 'json' ? record(result.value) : undefined;
@@ -127,10 +127,6 @@ function timestamp(value: unknown): string | undefined {
 function moment(value: unknown): string | undefined {
   const at = timestamp(value);
   return at && !at.startsWith('0001-') ? at : undefined;
-}
-
-function count(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 /** protocol.ContextUsage: numbers, a model id and a timestamp. An unknown value stays absent. */
@@ -155,21 +151,23 @@ function writeRefusal(result: Run, verb: string): string | undefined {
   return refusedEarly ? pfMessage(result) : undefined;
 }
 
-/** pf's own refusal wording, line-capped, for a write the owner must be able to act on. */
+/** pf's own refusal wording, one line, for a write the owner must be able to act on: pf ran and exited non-zero. */
 function pfMessage(result: Run): string | undefined {
-  if (result.kind !== 'refused' || result.exit === null || result.exit === 0) return;
-  const detail = result.detail.isWellFormed() ? result.detail.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, 2000) : '';
-  if (!detail) return;
-  return result.code ? `${result.code}: ${detail}` : detail;
+  return result.kind === 'refused' && result.exit ? pfReason(result) || undefined : undefined;
 }
 
-function cappedText(value: unknown, maxBytes: number): string | undefined {
-  if (typeof value !== 'string' || !value.isWellFormed() || textControls.test(value)) return;
+/** A well-formed text cut to at most `maxBytes` of UTF-8 on a code point boundary. */
+function byteCapped(value: string, maxBytes: number): string {
   if (Buffer.byteLength(value) <= maxBytes) return value;
   const bytes = Buffer.from(value);
   let end = maxBytes;
   while ((bytes[end] & 0xc0) === 0x80) end--;
   return bytes.toString('utf8', 0, end);
+}
+
+function cappedText(value: unknown, maxBytes: number): string | undefined {
+  if (typeof value !== 'string' || !value.isWellFormed() || textControls.test(value)) return;
+  return byteCapped(value, maxBytes);
 }
 
 function slugInProject(value: unknown, project: string): value is string {
@@ -191,9 +189,11 @@ function workRow(value: unknown, pair: Readonly<{ profile: string; project: stri
   const bundle = line(row.bundle_name, 128);
   const updatedAt = moment(row.updated_at);
   const createdAt = moment(row.created_at);
+  // A summary row's child_count (polyforge#286): a work item with children is an epic. An AIHub before it sends none.
+  const children = count(row.child_count);
   return { id: row.id, slug: row.slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
-    ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}) };
+    ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 
@@ -242,7 +242,7 @@ function decodeCursor(value: string, view: QueueView, pairs: readonly Scoped[]):
   try {
     doc = record(JSON.parse(inflateRawSync(Buffer.from(value, 'base64url'), { maxOutputLength: 1 << 20 }).toString('utf8')));
   } catch { throw refused(400, cursorRefused); }
-  const statuses = viewStatuses[view];
+  const statuses = viewStatuses(view) ?? [];
   if (view === 'awaiting' || doc?.v !== 1 || doc.view !== view || !Array.isArray(doc.lists) || !doc.lists.length ||
       doc.lists.length > pairs.length * statuses.length) throw refused(400, cursorRefused);
   const seen = new Set<string>();
@@ -345,6 +345,8 @@ function jobState(raw: Data | undefined, id: string, slug: string) {
     ...(question ? { question: question.question.trim().split('\n')[0].slice(0, 200) } : {}) };
 }
 
+const byCodeUnit = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+
 function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<typeof workRow>>) {
   const watched = watchedExecution(raw, item.id, item.slug);
   if (!raw || !watched) return;
@@ -357,7 +359,8 @@ function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<typeof 
     const status = line(row?.status, 64);
     const startedAt = timestamp(row?.started_at);
     return status ? [{ name, status, ...(startedAt ? { startedAt } : {}) }] : [];
-  }).sort((a, b) => (a.startedAt ?? '~').localeCompare(b.startedAt ?? '~') || a.name.localeCompare(b.name)).slice(0, 200);
+  // By start, unstarted last ('~' after every digit: compared by code unit, not by locale, which sorts it first).
+  }).sort((a, b) => byCodeUnit(a.startedAt ?? '~', b.startedAt ?? '~') || a.name.localeCompare(b.name)).slice(0, 200);
   const currentStep = line(execution.current_step);
   const updatedAt = timestamp(execution.updated_at);
   const question = pendingQuestion(execution.pending_question);
@@ -381,6 +384,36 @@ function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<typeof 
     declared_steps: declared.length ? declared : null, ...(currentStep ? { currentStep } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(question ? { pendingQuestion: question } : {}), ...(context ? { context } : {}) };
 }
+
+/**
+ * Why a well-formed `pf watch <wi> --once` answer carries no steps to show, in the owner's words: the daemon holds no job
+ * or capsule of the work item (`known: false`; the AIHub status says why), it was claimed but its driver wrote no step
+ * yet, or the machine running it did not answer (a lock-only relay, polyforge#249 Q3). undefined for an answer of another
+ * shape: the caller reports that as a failure.
+ */
+function watchNote(raw: Data | undefined, item: WorkRow): string | undefined {
+  if (raw?.work_item !== item.id || typeof raw.known !== 'boolean') return;
+  if (raw.lock_only === true) {
+    const code = line(raw.progress_error, 64);
+    return `执行此工单的机器暂时没有回应${code ? `（${code}）` : ''}，本机看不到它的执行步骤，请稍后刷新。`;
+  }
+  if (raw.known) return raw.execution === undefined ? '工单已开始执行，还没有步骤记录。' : undefined;
+  if (raw.queued === true) return '工单已提交到本机，等待开始执行。';
+  if (!item.bundle_name) return '登记工单只作记录，不会执行，没有执行步骤。';
+  switch (line(raw.hub_status, 64) ?? item.status) {
+    case 'queued': return '还没有开始执行。';
+    case 'running': case 'paused': case 'blocked': return '此工单由其他机器执行，本机看不到它的执行步骤。';
+    case 'canceled': return '工单已取消，本机没有它的执行记录。';
+    case 'wrapped': case 'failed': return '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。';
+    default: return '本机没有此工单的执行记录。';
+  }
+}
+
+/** pf's refusals of a watch that mean the steps are on a machine this one cannot read them from (progresslookup.go). */
+const watchElsewhere = new Map([
+  ['CORE-410', '执行此工单的机器已从 AIHub 注销，看不到它的执行步骤'],
+  ['CORE-501', '执行此工单的机器不支持跨机查看，本机看不到它的执行步骤'],
+]);
 
 function overrideRow(value: unknown) {
   const row = record(value);
@@ -460,7 +493,7 @@ function verifyWritten(verify: Verify) {
 
 // DAEMON-409 also covers recorded-but-undelivered writes. Recognize only
 // documented pre-recording refusals and render controlled text for the client.
-function answerRefusal(result: Refused, wi: string): HttpError | undefined {
+function answerRefusal(result: PfRefusal, wi: string): HttpError | undefined {
   const { code, context } = result;
   const detail = line(result.detail, 8192);
   const reason = record(result.extra)?.reason;
@@ -494,76 +527,13 @@ function pairName({ profile, project }: Readonly<{ profile: string; project: str
 }
 
 /**
- * A list read pf did not answer usably: whose list it was (an AIHub·项目 for a queue, an AIHub for its tasks or jobs),
- * the step and pf call, and what came back. `shape` names what a JSON answer lacked.
+ * One work item looked up by findWork: found in scope (`item`, `value` pf's record), `foreign` (its project lies outside
+ * the scope), `unavailable` (pf did not answer usably, `failure` why), or none of these: no such work item.
  */
-type ReadFailure = Readonly<{ where: string; step: string; target: Target; args: readonly string[]; result: Run;
-  timeout: number; shape: string }>;
-
-function readFailure(where: string, step: string, target: Target, args: readonly string[], result: Run, timeout: number,
-  shape: string): ReadFailure {
-  return { where, step, target: { profile: target.profile, cwd: target.cwd }, args, result, timeout, shape };
-}
-
-/** pf's words on one capped line, HOME shortened and anything credential-like masked. */
-function oneLine(text: string, max = 300): string {
-  const flat = redactedTail(text.replace(/\s+/g, ' ').trim(), [[homedir(), '~']]);
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-}
-
-/** The cause in a few words: pf's code and message, its time limit, its exit status, unreadable output, a missing pf. */
-function failureCause({ result, timeout, shape, args }: ReadFailure): string {
-  if (result.kind === 'missing') return 'pf 无法启动（未安装或不可执行）';
-  if (result.kind === 'json') return `pf 的输出缺少${shape}`;
-  if (result.exit === null && result.detail === pfTimedOut) return `pf 未在 ${timeout / 1000} 秒内返回`;
-  const said = oneLine(result.detail).replace(/。$/, '');
-  // The paged summary list (polyforge#286) needs a pf and an AIHub that know it; neither falls back to the whole list.
-  if (args[0] === 'queue' && args.includes('--summary')) {
-    // pf's flag parser rejects an unknown flag with exit 2 and no code; with --json every server error carries one.
-    if (result.exit === 2 && !result.code) return '本机 pf 版本过旧，不支持工单摘要分页（--summary / --after），请升级 pf';
-    if (result.code === 'CORE-404' && result.detail.startsWith('queue --summary:')) {
-      return `AIHub 版本过旧，不支持工单摘要列表，请升级 AIHub（pf 返回 ${result.code}：${said}）`;
-    }
-    if (!result.code && result.detail.startsWith('queue --after:')) return `AIHub 版本过旧，不支持工单列表分页，请升级 AIHub（pf：${said}）`;
-  }
-  if (result.code) return `pf 返回 ${result.code}：${said}`;
-  const exited = `pf 以状态 ${result.exit} 退出`;
-  return result.exit && said !== exited ? `${exited}：${said}` : said;
-}
-
-/** One failure for 「复制详情」: the step, the pf call (argv carries no secret), pf's code, message, exit and stderr tail. */
-function failureDetail(failure: ReadFailure): string {
-  const { where, step, target, args, result, timeout } = failure;
-  const home: [string, string][] = [[homedir(), '~']];
-  const lines = [where, `步骤：${step}`, `命令：pf ${['--profile', target.profile, '--json', ...args].join(' ')}`,
-    `目录：${redactedTail(target.cwd, home)}`, `时限：${timeout / 1000} 秒`, `原因：${failureCause(failure)}`];
-  if (result.kind === 'refused') {
-    if (result.code) lines.push(`错误码：${result.code}`);
-    lines.push(`信息：${oneLine(result.detail, 2000)}`, `退出码：${result.exit ?? '无'}`);
-    const context = result.context && redactedTail(result.context, home);
-    if (context) lines.push('--- pf 输出末尾 ---', context);
-  } else if (result.kind === 'json') {
-    const value = record(result.value);
-    lines.push(`内容：${value ? `顶层字段 ${oneLine(Object.keys(value).slice(0, 20).join(', ')) || '（无）'}` : '不是 JSON 对象'}`);
-  }
-  return lines.join('\n');
-}
-
-/**
- * A list response's failures as `reason` (one line: whose list and why) and `detail` (what 「复制详情」 copies), also
- * written to the host log. Without a failure: no fields.
- */
-function failureReport(failures: readonly ReadFailure[], what: string): { reason?: string; detail?: string } {
-  if (!failures.length) return {};
-  // The reads of one pair (one per status) often fail alike: each different cause once.
-  const causes = [...new Set(failures.map(failure => `${failure.where}：${failureCause(failure)}`))];
-  const shown = causes.slice(0, 3);
-  const more = causes.length - shown.length;
-  const reason = `${shown.join('；')}${more ? `；另有 ${more} 处` : ''}。`;
-  const detail = failures.map(failureDetail).join('\n\n');
-  console.error(`[work-items] ${what}${reason}\n${detail}`);
-  return { reason, detail };
-}
+type Found = { item: WorkRow; value: Data; foreign?: never; unavailable?: never; failure?: never }
+  | { foreign: true; item?: never; value?: never; unavailable?: never; failure?: never }
+  | { unavailable: true; failure: ReadFailure; item?: never; value?: never; foreign?: never }
+  | { item?: never; value?: never; foreign?: never; unavailable?: never; failure?: never };
 
 /** The (Cell, project) pairs once each: one workspace of a pair is enough to run its pf calls in. */
 function distinctPairs(pairs: readonly Pair[]): Scoped[] {
@@ -584,11 +554,7 @@ function selectorParam(value: string | null, max: number): string | undefined {
 /** A transcript text field: well-formed, capped by bytes on a code point boundary. */
 function transcriptText(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.isWellFormed()) return;
-  if (Buffer.byteLength(value) <= transcriptFieldCap) return value;
-  const bytes = Buffer.from(value);
-  let end = transcriptFieldCap;
-  while ((bytes[end] & 0xc0) === 0x80) end--;
-  return bytes.toString('utf8', 0, end);
+  return byteCapped(value, transcriptFieldCap);
 }
 
 /** One `pf watch <wi> --transcript --json` answer (polyforge#287), its fields kept by name and checked by shape. */
@@ -652,12 +618,15 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
   const overriding = new Set<string>();
   /** The Cells with a file create in flight: one at a time per Cell. */
   const creating = new Set<string>();
+  /** A GET's end (requestAborted): its pf reads still waiting for a slot leave the queue when its client is gone. */
+  const reading = new AsyncLocalStorage<AbortSignal>();
 
   function run(target: Target, args: string[], timeout = readTimeout, input?: string): Promise<Run> {
-    if (!isAbsolute(pf) || pf.includes('\0') || !isAbsolute(target.cwd) || !isProfile(target.profile)) {
+    if (!isAbsolute(target.cwd) || !isProfile(target.profile)) {
       return Promise.resolve({ kind: 'missing' });
     }
-    return runPf(pf, ['--profile', target.profile, '--json', ...args], { cwd: target.cwd, stdin: input, timeoutMs: timeout });
+    return runPf(pf, ['--profile', target.profile, '--json', ...args], { cwd: target.cwd, stdin: input, timeoutMs: timeout,
+      signal: reading.getStore() });
   }
 
   async function read(target: Target, args: string[], verify: Verify) {
@@ -773,7 +742,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     const failures = actives.flatMap(active => active.failure ? [active.failure] : []);
     const read = pairs.filter(pair => cells.some((cell, index) => cell.profile === pair.profile &&
       actives[index].jobs?.some(job => job.question && job.project === pair.project)));
-    const pages = (await mapLimited(read, pairConcurrency, pair => Promise.all(viewStatuses.awaiting.map(status =>
+    const pages = (await mapLimited(read, pairConcurrency, pair => Promise.all(namedViews.awaiting.map(status =>
       summaryPage(pair, status, wideLimit, '', verify))))).flat();
     const rows = new Map(pages.flatMap(page => page.rows ?? []).flatMap(row =>
       row.createdAt && waiting.has(JSON.stringify([row.profile, row.id, row.slug])) ? [[row.id, row as ListedRow] as const] : []));
@@ -786,17 +755,47 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
    * One work item read through its Cell by its wi_ ID or its slug (pf file show takes either); foreign when its project
    * lies outside the Cell's projects in scope.
    */
-  async function findWork(cell: Cell, ref: string, verify: Verify) {
-    const result = await run(cell, ['file', 'show', ref]);
+  async function findWork(cell: Cell, ref: string, verify: Verify): Promise<Found> {
+    const args = ['file', 'show', ref];
+    const result = await run(cell, args);
     verify();
     if (declined(result) && result.code === 'CORE-404') return {};
     const value = decoded(result);
-    if (!value || (value.id !== ref && value.slug !== ref)) return { unavailable: true };
+    // `failure`: why it could not be read, for a reader that reports it (the watch).
+    const unreadable = (shape: string) => ({ unavailable: true as const,
+      failure: readFailure(cell.profile, '读取工单', cell, args, result, readTimeout, shape) });
+    if (!value || (value.id !== ref && value.slug !== ref)) return unreadable('此工单的记录（id 或 slug）');
     const project = value.project;
     if (!isProject(project) || !cell.projects.includes(project)) return { foreign: true };
     const item = workRow(value, { profile: cell.profile, project });
-    if (!item) return { unavailable: true };
+    if (!item) return unreadable('可读的工单记录（id、slug 与 status）');
     return { item, value };
+  }
+
+  /**
+   * One work item's execution as `pf watch <wi> --once` reports it, its project checked first (findWork): `{ status }`
+   * with its steps; `{ status: null, note }` when there are none to show here and why (watchNote, a machine the steps
+   * cannot be read from); `{ status: null, error, reason, detail }` when pf could not be read, with pf's own cause.
+   */
+  async function watchRead(cell: Cell, wi: string, verify: Verify) {
+    const found = await findWork(cell, wi, verify);
+    if (found.foreign) throw new HttpError(403, workOutOfScope);
+    const failed = (failure: ReadFailure) => ({ status: null, error: watchUnavailable, ...failureReport([failure], watchUnavailable) });
+    if (!found.item) {
+      if (found.failure) return failed(found.failure);
+      throw new HttpError(404, workMissing);
+    }
+    const { item } = found;
+    // Pi Web's additional --demand flag arms background summarization.
+    const args = ['watch', item.id, '--once'];
+    const result = await run(cell, args);
+    verify();
+    const raw = decoded(result);
+    const status = watchStatus(raw, item);
+    if (status) return { status };
+    const note = watchNote(raw, item) ?? (declined(result) && result.code ? watchElsewhere.get(result.code) : undefined);
+    if (note) return { status: null, note: result.kind === 'refused' ? `${note}（${result.code}）。` : note };
+    return failed(readFailure(cell.profile, '读取执行步骤', cell, args, result, readTimeout, '可读的执行快照（work_item、known 与 execution）'));
   }
 
   /** The Cell's daemon jobs in its projects in scope, as one `pf ops status` lists them, or why they could not be read. */
@@ -877,9 +876,12 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
   async function listing(selected: Pair[], view: QueueView, cursor: string | null, verify: Verify) {
     const pairs = distinctPairs(selected);
     const cells = cellsOf(selected);
-    const lists = cursor === null ? pairs.flatMap(pair => viewStatuses[view].map(status => ({ pair, status, after: '' })))
+    const statuses = viewStatuses(view) ?? [];
+    const lists = cursor === null ? pairs.flatMap(pair => statuses.map(status => ({ pair, status, after: '' })))
       : decodeCursor(cursor, view, pairs);
-    const jobsRead = mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify));
+    // A view of ended work items has no job to show a step or a question of.
+    const jobsRead = statuses.every(status => (finished as readonly string[]).includes(status)) ? Promise.resolve(cells.map(() => ({ jobs: [] })))
+      : mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify));
     const [actives, page] = await Promise.all([jobsRead,
       view === 'awaiting' ? jobsRead.then(actives => awaitingList(pairs, cells, actives, verify)) : pagedList(lists, verify)]);
     verify();
@@ -1083,7 +1085,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     return create({ profile, project, cwd: pair.workspace }, input, verify);
   }
 
-  return async (req, res, url, { verify }) => {
+  const handle: RouteHandler = async (req, res, url, { verify }) => {
     const route = /^\/api\/polyforge\/(work-items|tasks|cards|running|watch|answer|override|transcript)(?:\/([^/]+))?$/.exec(url.pathname);
     if (!route) return false;
     const [, kind, id] = route;
@@ -1113,7 +1115,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
       if (!allowed.includes(key) || query.getAll(key).length !== 1) throw refused(400, '查询参数无效。');
     }
     const view = query.get('status') ?? 'active';
-    if (!queueViews.has(view)) throw refused(400, '工单状态筛选无效。');
+    if (!viewStatuses(view)) throw refused(400, '工单状态筛选无效。');
     const cursor = query.get('cursor');
     if (cursor !== null && !listCursor.test(cursor)) throw refused(400, cursorRefused);
     const wi = query.get('wi');
@@ -1136,12 +1138,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
       } else if (kind === 'override') {
         json(res, 200, await dispatchView(cell, wi as string, verify));
       } else if (kind === 'watch') {
-        const { item, foreign } = await findWork(cell, wi as string, verify);
-        if (foreign) throw new HttpError(403, workOutOfScope);
-        // Pi Web's additional --demand flag arms background summarization.
-        const raw = item && await read(cell, ['watch', item.id, '--once'], verify);
-        const status = item && watchStatus(raw || undefined, item);
-        json(res, 200, status ? { status } : { status: null, error: watchUnavailable });
+        json(res, 200, await watchRead(cell, wi as string, verify));
       } else if (kind === 'tasks') {
         const result = await run(cell, ['task', 'show', id]);
         verify();
@@ -1177,9 +1174,10 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     if (!selected.length) throw new HttpError(403, project === null ? cellOutOfScope : pairOutOfScope);
     const cells = cellsOf(selected);
     const body = kind === 'cards' ? await cards(cells, verify) : kind === 'running' ? await running(cells, verify)
-      : kind === 'tasks' ? await tasks(cells, verify) : await listing(selected, view as QueueView, cursor, verify);
+      : kind === 'tasks' ? await tasks(cells, verify) : await listing(selected, view, cursor, verify);
     verify();
     json(res, 200, { ...body, pairs });
     return true;
   };
+  return (req, res, url, ctx) => req.method === 'GET' ? reading.run(requestAborted(res), () => handle(req, res, url, ctx)) : handle(req, res, url, ctx);
 }

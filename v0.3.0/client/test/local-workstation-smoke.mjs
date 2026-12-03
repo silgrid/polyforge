@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { zstdCompressSync } from 'node:zlib';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -30,22 +31,21 @@ const engine = join(installedBundle, 'Contents', 'MacOS', 'kiri');
 const token = 'k'.repeat(43);
 const cookie = `pi_web_session=${token}`;
 let password;
-const archive = join(kiri, 'seed.tar');
-// A `docker image save` archive in miniature: one uncompressed layer with the image's channel and its seed's Bundle
-// version, which is where 「新建 Docker 主机」 reads its installer from (installer-source.ts); no update-config.json.
-const installerOrigin = 'https://releases.example.com';
-async function seedArchive() {
-  const image = join(scratch, 'seed image');
-  const bootstrap = join(image, 'layer', 'opt/polyforge/bootstrap');
-  await mkdir(join(bootstrap, 'seed'), { recursive: true });
-  await mkdir(join(image, 'out', 'blobs', 'sha256'), { recursive: true });
-  await writeFile(join(bootstrap, 'channel.json'), JSON.stringify({ origin: installerOrigin, path: '/bundle/dev2', publicKeyPem: 'fixture' }));
-  await writeFile(join(bootstrap, 'seed', 'bundle-version'), '0.3.0-dev.21\n');
-  const blob = `blobs/sha256/${'1'.repeat(64)}`;
-  execFileSync('tar', ['-cf', join(image, 'out', blob), '-C', join(image, 'layer'), '.']);
-  await writeFile(join(image, 'out', 'manifest.json'), JSON.stringify([{ Config: 'blobs/sha256/config', Layers: [blob] }]));
-  execFileSync('tar', ['-cf', join(image, 'seed.tar'), '-C', join(image, 'out'), 'blobs', 'manifest.json']);
-  return readFile(join(image, 'seed.tar'));
+const baseDir = join(kiri, 'base');
+const archive = join(baseDir, 'base.tar.zst');
+// The app's host image as export-base.mjs writes it (base.json, base.tar.zst); the fixture Docker already has the
+// image, so start.mjs never reads the archive. base.json's version is this package's release: 「检查更新…」 compares it
+// and 「新建 Docker 主机」 asks the channel for that release's installer (installer-source.ts).
+const release = '0.3.0-dev.26';
+async function writeBase() {
+  const raw = Buffer.from('synthetic docker save');
+  const archive = zstdCompressSync(raw);
+  await mkdir(baseDir, { recursive: true });
+  await writeFile(join(baseDir, 'base.tar.zst'), archive);
+  await writeFile(join(baseDir, 'base.json'), JSON.stringify({
+    schema: 1, platform: 'linux/arm64', version: release, level: 1, imageId,
+    sha256: createHash('sha256').update(archive).digest('hex'), size: archive.length, rawSize: raw.length,
+  }));
 }
 const overrides = ['DOCKER_CONFIG', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_API_VERSION', 'DOCKER_DEFAULT_PLATFORM', 'KIRI_SOCKET'];
 const fixtureScript = resolve('../workstation/kiri/fixtures/docker.mjs');
@@ -163,16 +163,23 @@ const calls = async () => (await readFile(callsFile, 'utf8')).split('\n').filter
 const runtimeEvents = async () => (await readFile(appEvents, 'utf8')).trim().split('\n').map(JSON.parse);
 const engineEnvs = async () => (await readFile(engineEnvFile, 'utf8')).trim().split('\n').map(JSON.parse);
 const stops = async () => (await calls()).filter(call => call.args[1] === 'stop');
-const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(window => window.webContents.getURL()));
+// Every page of the app, shown or not: a host page detached from the window is still one (webContents).
+const windows = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(contents => !contents.isDestroyed())
+  .map(contents => contents.getURL()));
 // The main process reports a window's URL before Playwright's page for that window does: wait for the page itself.
 const pageWhere = async test => {
   await expect.poll(() => app.windows().some(window => test(window.url()))).toBe(true);
   return app.windows().find(window => test(window.url()));
 };
-// A host window shows only once its page has loaded (index.ts present), well after its URL commits: a step that needs
-// the shown window waits for this, not for windows().
-const shownWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
-  .filter(window => window.isVisible()).map(window => window.webContents.getURL()));
+// A host page shows only once it has loaded (index.ts present), well after its URL commits: a step that needs the shown
+// page waits for this, not for windows(). The page on screen in each visible window: its top visible view.
+const channelRequests = () => app.evaluate(() => globalThis.fixtureChannel ?? []);
+const shownWindows = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().filter(window => window.isVisible())
+  .flatMap(window => window.contentView.children.filter(view => view.webContents && view.getVisible()).slice(-1)
+    .map(view => view.webContents.getURL())));
+// Closes the window showing the page at `url` (the red button, ⌘W).
+const closeWindowOf = url => app.evaluate(({ BaseWindow }, url) => BaseWindow.getAllWindows()
+  .find(window => window.contentView.children.some(view => view.webContents?.getURL() === url)).close(), url);
 const launchOptions = {
   ...(process.env.CLIENT_FIXTURE_ELECTRON ? { executablePath: process.env.CLIENT_FIXTURE_ELECTRON } : {}),
   args: [appPath, `--user-data-dir=${join(scratch, 'user-data')}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])],
@@ -242,11 +249,7 @@ try {
   await quit();
 
   await cp(startScript, join(kiri, 'start.mjs'));
-  const seed = await seedArchive();
-  await writeFile(archive, seed);
-  await writeFile(join(kiri, 'seed-manifest.json'), JSON.stringify({
-    sha256: createHash('sha256').update(seed).digest('hex'), imageId, platform: 'linux/arm64',
-  }));
+  await writeBase();
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
   await expect(launcher.getByText('此安装包不含本地运行环境。')).toBeVisible();
@@ -275,7 +278,8 @@ try {
   await expect(progress).toHaveAttribute('aria-valuetext', '第 2 步，共 3 步：启动主机容器');
   await expect(launcher.getByText('第 2 步，共 3 步 · 启动主机容器')).toBeVisible();
   await expect(launcher.getByLabel('主机地址')).toBeHidden();
-  await expect(launcher.getByRole('button')).toHaveCount(0);
+  // While it starts the view's one button is 「取消」.
+  await expect(launcher.getByRole('button')).toHaveText(['取消']);
   const unauthorized = await app.evaluate(async ({ BrowserWindow }, { url, preload }) => {
     const other = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true, contextIsolation: true } });
     try {
@@ -286,7 +290,7 @@ try {
   assert.match(unauthorized.error, /无权启动/);
   authReady = true;
   await expect.poll(windows).toContain(`${origin}/app/`);
-  const page = await pageWhere(url => url === `${origin}/app/`);
+  let page = await pageWhere(url => url === `${origin}/app/`);
   await expect(page).toHaveURL(`${origin}/app/`);
   await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   await expect(passwordPrompts(launcher)).toHaveCount(0);
@@ -315,16 +319,17 @@ try {
   assert.deepEqual(await launcher.evaluate(() => Object.entries(localStorage)), []);
   assert.ok((await calls()).every(call => call.context === 'kiri' && !call.overridesPresent && !JSON.stringify(call).includes(password)));
   assert.deepEqual((await calls()).filter(call => call.passwordPresent).map(call => call.args[0]), ['run']);
-  const load = (await calls()).find(call => call.args[0] === 'load');
-  await assert.rejects(stat(load.args[2]), { code: 'ENOENT' });
+  // Kiri has base.json's image already (the fixture reports it): start.mjs never loads the archive (plan-v2 F12).
+  assert.ok((await calls()).some(call => call.args.slice(0, 2).join(' ') === 'image inspect' && call.args.at(-1) === imageId));
+  assert.ok(!(await calls()).some(call => call.args[0] === 'load'));
 
   // The owned page's file actions (local-ipc.ts): read-only workspaces through Kiri's ~/Kiri mount, and the data export.
   {
     const { readdir } = await import('node:fs/promises');
     const local = window => window.evaluate(() => Object.keys(window.polyforgeLocalWorkstation ?? {}).sort());
     assert.deepEqual(await local(page),
-      ['exportData', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal', 'revealExport',
-        'revealWorkspace', 'setResources', 'update']);
+      ['copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
+        'revealExport', 'revealWorkspace', 'setResources', 'update']);
     assert.deepEqual(await local(launcher), []);
     const macHome = join(scratch, 'mac home');
     const kiriWorkspace = join(macHome, 'Kiri', 'polyforge-kiri-workstation', 'workspace');
@@ -360,6 +365,23 @@ try {
     }, { url: `${origin}/app/`, preload: join(appPath, 'out/preload/local-workstation.js') });
     assert.deepEqual(other.map(message => /无权访问本机/.test(message)), [true, true]);
 
+    // 本机's host key (local-host-key.ts): the password the host signed in with, read by localSecret; only to this page.
+    // The main process copies it; its 60 s clearing is unit-tested (test/local-host-key.test.ts).
+    assert.equal(await page.evaluate(() => window.polyforgeLocalWorkstation.hostKey()), password);
+    assert.deepEqual(await page.evaluate(() => window.polyforgeLocalWorkstation.copyHostKey()), { clearAfterSeconds: 60 });
+    assert.equal(await app.evaluate(async ({ clipboard }) => await clipboard.readText()), password);
+    await app.evaluate(async ({ clipboard }) => { await clipboard.writeText(''); });
+    const keyRefused = await app.evaluate(async ({ BrowserWindow }, { url, preload }) => {
+      const window = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true, contextIsolation: true } });
+      try {
+        await window.loadURL(url);
+        return await window.webContents.executeJavaScript(`Promise.all(['hostKey', 'copyHostKey']
+          .map(name => window.polyforgeLocalWorkstation[name]().then(() => 'allowed', error => error.message)))`);
+      } finally { window.destroy(); }
+    }, { url: `${origin}/app/`, preload: join(appPath, 'out/preload/local-workstation.js') });
+    assert.deepEqual(keyRefused.map(message => /无权查看本机的主机密钥/.test(message) && !message.includes(password)), [true, true]);
+    assert.equal(await app.evaluate(async ({ clipboard }) => await clipboard.readText()), '');
+
     const exportData = () => page.evaluate(async () => {
       const phases = [];
       const stop = window.polyforgeLocalWorkstation.onExportProgress(phase => phases.push(phase));
@@ -378,7 +400,9 @@ try {
     assert.equal(exported.result.bytes, 'fixture archive'.length);
     assert.equal(await readFile(exported.result.file, 'utf8'), 'fixture archive');
     assert.equal((await stat(exported.result.file)).mode & 0o777, 0o600);
-    const exportCalls = (await calls()).filter(call => ['pause', 'unpause'].includes(call.args[0]) || call.args[1] === '--rm');
+    // start.mjs's one-shot stage 0 `status` is a --rm run too, not the export's.
+    const exportCalls = (await calls()).filter(call => ['pause', 'unpause'].includes(call.args[0]) ||
+      (call.args[1] === '--rm' && !call.args.includes('/opt/polyforge/bootstrap/bundle.mjs')));
     assert.deepEqual(exportCalls.map(call => call.args[0] === 'run' ? call.args.at(-2) : call.args.join(' ')),
       ['check', `pause ${container}`, 'copy', `unpause ${container}`]);
     assert.ok(exportCalls.every(call => !call.passwordPresent));
@@ -405,8 +429,8 @@ try {
       globalThis.fixtureFolder = undefined;
     }, realHome);
   }
-  // Switching to a remote host and back (index.ts host windows): the local window hides and its container keeps
-  // running; back is the same window, not a reload. The update menu follows the shown window.
+  // Switching to a remote host and back (index.ts host pages): the local page is detached and its container keeps
+  // running; back is the same page, not a reload. The update menu follows the shown page.
   {
     const remoteKey = 'remote host key';
     const remote = createServer((req, res) => {
@@ -429,15 +453,23 @@ try {
     await once(remote.listen(0, '127.0.0.1'), 'listening');
     const remoteOrigin = `http://127.0.0.1:${remote.address().port}`;
     try {
-      const updateMenu = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('update-local-workstation').enabled);
+      const updateMenu = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('update-workstation').enabled);
       const hosts = target => target.evaluate('window.polyforgeClient.workstations.list()');
       await expect.poll(updateMenu).toBe(true);
       assert.deepEqual((await hosts(page)).map(row => [row.id, row.name, row.origin, row.current, row.status]),
         [['local', '本机', origin, true, 'online']]);
-      // 「新建 Docker 主机」: the installer of the image's own Bundle version on its channel, with no update-config.json.
-      await assert.rejects(stat(join(kiri, 'update-config.json')), { code: 'ENOENT' });
-      assert.deepEqual(await page.evaluate('window.polyforgeClient.workstations.installerSource()'),
-        { url: `${installerOrigin}/install/polyforge-host-installer-v0.3.0-dev.21.tar.gz`, version: 'v0.3.0-dev.21' });
+      // 「新建 Docker 主机」: the channel's signed installer manifest of this release, asked once through the main
+      // process's net (no network here: it fails, and the page offers no new Docker host). Its verification is unit-tested.
+      await app.evaluate(({ protocol }) => {
+        globalThis.fixtureChannel = [];
+        protocol.handle('https', request => {
+          globalThis.fixtureChannel.push(new URL(request.url).pathname);
+          return new Response('not found', { status: 404 });
+        });
+      });
+      // The page asked once already on load (no network: a failure, which is read again next time).
+      await expect.poll(async () => [await page.evaluate('window.polyforgeClient.workstations.installerSource()'),
+        (await channelRequests()).includes(`/channels/dev/installer/manifest-${release}.json`)]).toEqual([null, true]);
       const added = await page.evaluate(`window.polyforgeClient.workstations.add(${JSON.stringify({ name: '远程', origin: remoteOrigin, key: remoteKey })})`);
       assert.equal(added.ok, true);
       await expect.poll(shownWindows).toEqual([`${remoteOrigin}/app/`]);
@@ -446,6 +478,24 @@ try {
       assert.equal(await remotePage.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
       await expect.poll(updateMenu).toBe(false);
       assert.deepEqual(await stops(), []);
+      // The detached local page's renderer dies (index.ts hostFailed): only that page closes. The remote page stays on
+      // screen and the local host keeps running; 「本机」 then opens a new page on it, without a new start.
+      const runs = (await calls()).filter(call => call.args[0] === 'run').length;
+      await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(contents => contents.getURL() === url)
+        .forcefullyCrashRenderer(), `${origin}/app/`);
+      await expect.poll(windows).not.toContain(`${origin}/app/`);
+      assert.deepEqual(await shownWindows(), [`${remoteOrigin}/app/`]);
+      await expect(remotePage.getByText('远程已登录')).toBeVisible();
+      assert.deepEqual(await stops(), []);
+      assert.deepEqual((await hosts(remotePage)).map(row => [row.id, row.status]), [['local', 'online'], [added.id, 'online']]);
+      assert.deepEqual(await remotePage.evaluate(`window.polyforgeClient.workstations.open('local')`), { ok: true });
+      await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
+      assert.equal((await calls()).filter(call => call.args[0] === 'run').length, runs);
+      assert.deepEqual(await stops(), []);
+      await expect.poll(() => app.windows().filter(window => window.url() === `${origin}/app/`).length).toBe(1);
+      page = await pageWhere(url => url === `${origin}/app/`);
+      assert.deepEqual(await page.evaluate(`window.polyforgeClient.workstations.open(${JSON.stringify(added.id)})`), { ok: true });
+      await expect.poll(shownWindows).toEqual([`${remoteOrigin}/app/`]);
       const localLoads = serverRequests.filter(([, path]) => path === '/app/').length;
       assert.deepEqual(await remotePage.evaluate(`window.polyforgeClient.workstations.open('local')`), { ok: true });
       await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
@@ -454,6 +504,73 @@ try {
       assert.deepEqual(await page.evaluate(`window.polyforgeClient.workstations.remove(${JSON.stringify(added.id)})`), { ok: true });
       assert.deepEqual((await hosts(page)).map(row => row.id), ['local']);
       assert.deepEqual(await stops(), []);
+
+      // 「移除」 on the shown remote host's own card (removeCurrent): the window shows 本机 first, then the record goes and
+      // the remote page closes. Only the shown page may ask, only for its own host.
+      const savedNames = async () => JSON.parse(await readFile(join(scratch, 'user-data', 'remote-workstations.json'), 'utf8'))
+        .workstations.map(row => row.name);
+      const addRemote = async () => {
+        const result = await page.evaluate(`window.polyforgeClient.workstations.add(${JSON.stringify({ name: '远程', origin: remoteOrigin, key: remoteKey })})`);
+        assert.equal(result.ok, true);
+        await expect.poll(shownWindows).toEqual([`${remoteOrigin}/app/`]);
+        return [result.id, await pageWhere(url => url === `${remoteOrigin}/app/`)];
+      };
+      const removeCurrent = (target, id) => target.evaluate(`window.polyforgeClient.workstations.removeCurrent(${JSON.stringify(id)})`);
+      const localUrl = `${origin}/app/`;
+      const appLoads = () => serverRequests.filter(([, path]) => path === '/app/').length;
+      const runCount = async () => (await calls()).filter(call => call.args[0] === 'run').length;
+      // A: 本机 runs with its kept page: that page shows again (no new start, no reload), then the record goes.
+      {
+        const [id, shownRemote] = await addRemote();
+        assert.deepEqual(await removeCurrent(shownRemote, 'local'), { ok: false, code: 'not-found', message: '找不到这个主机，它可能已被移除。' });
+        await assert.rejects(removeCurrent(page, id), /此页面无权管理主机/);
+        const [loads, runCount0] = [appLoads(), await runCount()];
+        assert.deepEqual(await removeCurrent(shownRemote, id), { ok: true });
+        await expect.poll(shownWindows).toEqual([localUrl]);
+        assert.deepEqual((await hosts(page)).map(row => row.id), ['local']);
+        assert.deepEqual(await savedNames(), []);
+        await expect.poll(windows).not.toContain(`${remoteOrigin}/app/`);
+        assert.equal(appLoads(), loads);
+        assert.equal(await runCount(), runCount0);
+        assert.deepEqual(await stops(), []);
+      }
+      // B: 本机 runs without a page and its new page fails to load: the app resets to the launcher as any failed open of
+      // 本机 does (the remote page closes with it); the record stays.
+      {
+        const [id] = await addRemote();
+        await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(contents => contents.getURL() === url)
+          .forcefullyCrashRenderer(), localUrl);
+        await expect.poll(windows).not.toContain(localUrl);
+        const shownRemote = await pageWhere(url => url === `${remoteOrigin}/app/`);
+        mode = 'redirect';
+        await assert.rejects(removeCurrent(shownRemote, id));
+        await expect(status(launcher)).toContainText('主机将页面重定向到了不允许的地址。');
+        mode = 'application';
+        assert.deepEqual(await savedNames(), ['远程']);
+        await expect.poll(async () => (await stops()).length).toBe(1);
+        // C: 本机 is stopped and its start fails: the remote page (detached meanwhile) learns why; nothing is deleted.
+        await configure({ fail: 'run' });
+        assert.deepEqual(await launcher.evaluate(target => window.polyforgeLauncher.openWorkstation(target), id), { ok: true });
+        await expect.poll(shownWindows).toEqual([`${remoteOrigin}/app/`]);
+        const reopened = await pageWhere(url => url === `${remoteOrigin}/app/`);
+        const failed = await removeCurrent(reopened, id);
+        assert.equal(failed.ok, false);
+        assert.match(failed.message, /^没能切换到本机，「远程」没有移除：无法启动本机/);
+        await expect(status(launcher)).toContainText('无法启动本机');
+        assert.deepEqual(await savedNames(), ['远程']);
+        // D: 本机 is stopped and starts: the record goes once its page shows.
+        await configure();
+        assert.deepEqual(await launcher.evaluate(target => window.polyforgeLauncher.openWorkstation(target), id), { ok: true });
+        await expect.poll(shownWindows).toEqual([`${remoteOrigin}/app/`]);
+        assert.deepEqual(await removeCurrent(reopened, id), { ok: true });
+        await expect.poll(shownWindows).toEqual([localUrl]);
+        assert.deepEqual(await savedNames(), []);
+        await expect.poll(windows).not.toContain(`${remoteOrigin}/app/`);
+        page = await pageWhere(url => url === localUrl);
+        assert.deepEqual((await hosts(page)).map(row => row.id), ['local']);
+        assert.equal(await runCount(), 1);
+        await configure();
+      }
     } finally {
       remote.closeAllConnections();
       remote.close();
@@ -464,20 +581,18 @@ try {
   // The same build answers on another address too (a remote host may use plain HTTP, any address); the local window
   // still never opens or navigates there.
   assert.equal(await page.evaluate(url => window.open(url) === null, forbidden), true);
-  await app.evaluate(({ BrowserWindow }, { origin, forbidden }) => {
-    const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === `${origin}/app/`).webContents;
+  await app.evaluate(({ webContents }, { origin, forbidden }) => {
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === `${origin}/app/`);
     contents.once('will-frame-navigate', event => { globalThis.fixtureNavigation = [event.url, event.defaultPrevented]; });
     void contents.executeJavaScript(`document.body.append(Object.assign(document.createElement('a'), { href: ${JSON.stringify(forbidden)} })); document.body.lastChild.click();`);
   }, { origin, forbidden });
   await expect.poll(() => app.evaluate(() => globalThis.fixtureNavigation)).toEqual([forbidden, true]);
   assert.ok((await windows()).includes(`${origin}/app/`));
-  await app.evaluate(({ BrowserWindow }, origin) => {
-    BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === `${origin}/app/`).close();
-  }, origin);
+  await closeWindowOf(`${origin}/app/`);
   const startButton = launcher.getByRole('button', { name: '启动本机' });
   await expect(startButton).toBeEnabled();
   await expect(launcher.getByLabel('主机地址')).toBeHidden();
-  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
 
   await configure({ fail: 'run' });
   await startButton.click();
@@ -489,9 +604,7 @@ try {
   assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 1);
   // 「连接设置」 shows the host list over the hidden local window: the local host keeps running and its row brings the
   // same window back. Closing that window stops it, as before.
-  const closeLocal = () => app.evaluate(({ BrowserWindow }, origin) => {
-    BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === `${origin}/app/`).close();
-  }, origin);
+  const closeLocal = () => closeWindowOf(`${origin}/app/`);
   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('connection-settings').click());
   await expect(launcher.getByLabel('主机地址')).toBeVisible();
   await expect(localButton(launcher)).toBeEnabled();
@@ -502,7 +615,7 @@ try {
   await closeLocal();
   await expect(localButton(launcher)).toBeEnabled();
   await expect(launcher.getByLabel('主机地址')).toBeVisible();
-  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
 
   const eventsBeforeConflict = (await runtimeEvents()).length;
   const conflictingEndpoint = 'ssh://docker.example.invalid';
@@ -543,7 +656,7 @@ try {
   await configure({ ports: { '30141/tcp': [{ HostIp: '0.0.0.0', HostPort: '30143' }] } });
   await start(launcher);
   await expect(status(launcher)).toContainText('无法启动本机');
-  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
   assert.deepEqual(await windows(), [launcher.url()]);
 
   for (const source of [
@@ -572,7 +685,7 @@ try {
   await expect(localButton(launcher)).toBeDisabled();
   authReady = true;
   await expect(localButton(launcher)).toBeEnabled();
-  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
   assert.deepEqual(await windows(), [launcher.url()]);
 
   await configure();
@@ -580,14 +693,14 @@ try {
   await start(launcher);
   await expect(status(launcher)).toContainText('无法打开本机界面');
   assert.ok(!serverRequests.some(([, url]) => url === '/outside'));
-  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
 
   await configure();
   mode = 'redirect';
   await start(launcher);
   await expect(status(launcher)).toContainText('重定向到了不允许的地址');
   assert.ok(!serverRequests.some(([, url]) => url === '/outside'));
-  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
 
   await configure();
   mode = 'application';
@@ -596,10 +709,28 @@ try {
   await start(launcher);
   await expect.poll(async () => (await calls()).some(call => call.args[0] === 'run')).toBe(true);
   const cleanup = quit();
-  await expect(status(launcher)).toContainText('等待本机清理后退出');
+  await expect(status(launcher)).toContainText('正在停止主机…');
   authReady = true;
   await cleanup;
-  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
+
+  // The start view's 「取消」: the start ends as 「取消连接」 ends it, and the local host stops.
+  await configure();
+  authReady = false;
+  app = await electron.launch(launchOptions);
+  launcher = await app.firstWindow();
+  await expect(launcher.getByRole('heading', { name: '正在启动本机' })).toBeVisible();
+  await expect.poll(async () => (await calls()).some(call => call.args[0] === 'run')).toBe(true);
+  await launcher.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(status(launcher)).toContainText('正在等待本机清理');
+  await expect(launcher.getByRole('button', { name: '取消', exact: true })).toBeHidden();
+  authReady = true;
+  await expect(launcher.getByRole('heading', { name: '本机已停止' })).toBeVisible();
+  await expect(launcher.getByRole('button', { name: '启动本机' })).toBeEnabled();
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
+  assert.deepEqual(await windows(), [launcher.url()]);
+  await quit();
+
   await configure();
   await writeFile(engineState, 'stopped');
   app = await electron.launch(launchOptions);
@@ -712,7 +843,7 @@ try {
     daemonPids.push(afterRestart.at(-1).pid);
     assert.deepEqual(afterRestart.slice(-2).map(({ event, pid }) => [event, pid === fresh]), [['term', true], ['start', false]]);
     assert.deepEqual((await engineEnvs()).at(-1), { KIRI_CPUS: '1', KIRI_MEMORY_MIB: '2048' });
-    assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', container]]);
+    assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
     assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 2);
     await expect.poll(() => bridge('resources').then(value => [value.effective, value.applied], () => undefined))
       .toEqual([reported(wanted), true]);

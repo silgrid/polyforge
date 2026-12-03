@@ -17,7 +17,7 @@ const snapshot = {
   pendingQuestion: question,
 };
 const ack = { kind: 'reply', at, askAt: askedAt, step: 'build', delivered: false, disposition: 'queued' };
-const opts = { address: 'https://work.example', auth: 'basic', password: 'mock' };
+const opts = { address: 'https://work.example', auth: 'cookie', password: 'mock' };
 const cardResponse = () => Response.json({ pfPresent: true, cards: [card('lab')] });
 const detailResponse = () => Response.json({ status: snapshot });
 
@@ -35,9 +35,11 @@ function mockStation() {
     const url = new URL(String(input));
     assert.equal(url.origin, opts.address);
     switch (url.pathname) {
-      case '/api/web-auth': return Response.json({ enabled: true, authenticated: true });
+      case '/api/web-auth': return init.method === 'POST'
+        ? Response.json({ ok: true }, { headers: { 'set-cookie': 'pi_web_session=mock.token; Secure; HttpOnly' } })
+        : Response.json({ enabled: true, authenticated: true });
       case '/api/sessions': return Response.json({ sessions: [] });
-      case '/api/claude': return Response.json({ available: false });
+      case '/api/harnesses': return Response.json({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }] });
     }
     calls.push({ url, init });
     switch (url.pathname) {
@@ -73,7 +75,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-test('cards projects explicit Cells and distinguishes empty, unsupported, unavailable and ambiguous rows', async t => {
+test('cards projects explicit Cells and distinguishes empty, unavailable and ambiguous rows', async t => {
   const { ws, connect, mock } = mockStation();
   t.after(() => ws.close());
   const key = await connect();
@@ -85,7 +87,6 @@ test('cards projects explicit Cells and distinguishes empty, unsupported, unavai
   assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { jobs: [] } });
   const failures = [
     [() => Response.json({ pfPresent: false, cards: null }), /未安装/],
-    [() => new Response('not found', { status: 404 }), /不支持/],
     [() => Response.json({ pfPresent: true, cards: null, error: '无法读取运行工单。' }), /无法读取运行工单/],
     [() => Response.json({ pfPresent: false, cards: null, unavailable: '无法读取运行工单。' }), /无法读取运行工单/],
     [() => Response.json({ pfPresent: true, cards: [], error: '无法读取 lab 的运行工单。' }), /lab/],
@@ -157,7 +158,7 @@ test('answer preflights cards and watch, reuses credentials and sends only verba
     for (const { init } of calls) {
       assert.equal(init.redirect, 'error');
       assert.equal(init.credentials, 'omit');
-      assert.equal(new Headers(init.headers).get('authorization'), `Basic ${btoa('pi:mock')}`);
+      assert.equal(new Headers(init.headers).get('cookie'), 'pi_web_session=mock.token');
     }
     assert.equal(new Headers(calls[2].init.headers).get('content-type'), 'application/json');
     assert.deepEqual(JSON.parse(String(calls[2].init.body)), { wi, profile, text: input.text });

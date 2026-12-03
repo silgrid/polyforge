@@ -10,7 +10,7 @@ function actions() {
   const record = (name: keyof MenuActions) => () => { calls.push(name); };
   const all: MenuActions = {
     checkClientUpdate: record('checkClientUpdate'), connectionSettings: record('connectionSettings'),
-    reloadWorkstation: record('reloadWorkstation'), updateLocalWorkstation: record('updateLocalWorkstation'),
+    reloadWorkstation: record('reloadWorkstation'), updateWorkstation: record('updateWorkstation'),
     cancelLocalUpdate: record('cancelLocalUpdate'),
   };
   return { all, calls };
@@ -34,6 +34,13 @@ test('the macOS app menu names Polyforge in Chinese, with 「检查更新…」 
   assert.deepEqual(calls, ['checkClientUpdate']);
 });
 
+test('a package without a release (no bundled base.json) has no 「检查更新…」', () => {
+  const { checkClientUpdate: _check, ...rest } = actions().all;
+  assert.deepEqual(items(applicationMenu('darwin', rest)[0]), [
+    'about:关于 Polyforge', '—', 'hide:隐藏 Polyforge', 'hideOthers:隐藏其他', 'unhide:全部显示', '—', 'quit:退出 Polyforge',
+  ]);
+});
+
 test('the edit and workstation menus keep their items; other platforms have no app menu', () => {
   const { all, calls } = actions();
   for (const platform of ['linux', 'win32']) {
@@ -42,11 +49,11 @@ test('the edit and workstation menus keep their items; other platforms have no a
   const [edit, workstation] = applicationMenu('linux', all);
   assert.deepEqual(items(edit), ['undo:撤销', 'redo:重做', '—', 'cut:剪切', 'copy:复制', 'paste:粘贴', 'selectAll:全选']);
   assert.deepEqual(items(workstation), [
-    'connection-settings:连接设置', 'reload-workstation:刷新主机界面', 'update-local-workstation:检查本机更新…',
+    'connection-settings:连接设置', 'reload-workstation:刷新主机界面', 'update-workstation:检查主机更新…',
     'cancel-local-update:取消本机更新', '—', 'close:关闭窗口', 'quit:退出 Polyforge',
   ]);
   for (const item of workstation.submenu as MenuItemConstructorOptions[]) (item.click as (() => void) | undefined)?.();
-  assert.deepEqual(calls, ['connectionSettings', 'reloadWorkstation', 'updateLocalWorkstation', 'cancelLocalUpdate']);
+  assert.deepEqual(calls, ['connectionSettings', 'reloadWorkstation', 'updateWorkstation', 'cancelLocalUpdate']);
 });
 
 test('the app is named Polyforge while userData stays in the polyforge-client directory', () => {

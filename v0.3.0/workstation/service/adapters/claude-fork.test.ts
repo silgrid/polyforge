@@ -5,7 +5,7 @@ import { chmod, copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rm,
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { claude } from './claude.ts';
+import { claude } from './fixtures/claude-adapter.ts';
 import { ClaudeForkError, forkClaudeSession, listClaudeForkEntries, locateClaudeResumeTranscript } from './claude-fork.ts';
 
 const fixture = new URL('./fixtures/claude-fork.jsonl', import.meta.url);

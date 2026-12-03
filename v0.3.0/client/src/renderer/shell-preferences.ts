@@ -1,7 +1,7 @@
 import type { SettingsPreferences } from './settings/types.ts';
 
 type TerminalKey = 'terminalScrollback' | 'terminalCursorStyle' | 'terminalCursorBlink' | 'terminalFont' | 'terminalFontCustom' | 'terminalFontSize';
-/** The Shell panel's terminals (WorkspaceShell.tsx), set under 设置 → 常规 → Shell. */
+/** The Shell panel's terminals (WorkspaceShell.tsx), set under 设置 → 常规 → 使用偏好 → 终端. */
 export type TerminalPreferences = Required<Pick<SettingsPreferences, TerminalKey>>;
 export type TerminalFont = TerminalPreferences['terminalFont'];
 

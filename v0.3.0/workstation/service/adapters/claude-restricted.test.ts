@@ -9,7 +9,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { claude } from './claude.ts';
+import { claude } from './fixtures/claude-adapter.ts';
 import { confirmsRestrictedClaude } from './claude-restricted.ts';
 import { workspaceRequest, workspaceToolNames } from './claude-workspace-mcp.mjs';
 
@@ -61,14 +61,21 @@ test('Claude restricted verifies the exact tools, connected server and default p
   assert.equal(confirmsRestrictedClaude({ ...frame, mcp_servers: [{ ...mcp[0], status: 'failed' }] }, 'workspace'), false);
 });
 
-test('Claude broker rejects protected paths and any model attempt to supply a scope or operation', () => {
-  for (const path of ['../canary', '/outside', '.claude/file', '.mcp.json', 'nested/.claude.json', 'nested/.mcp.json']) {
-    assert.equal(workspaceRequest('workspace', 'workspace_write', { path, text: '{}' }), undefined);
+test('both restricted Claude profiles list project directories, as Pi\'s do', async () => {
+  assert.deepEqual(workspaceToolNames('read-only'), ['mcp__pf_workspace__workspace_read', 'mcp__pf_workspace__workspace_list']);
+  assert.deepEqual(workspaceToolNames('workspace'),
+    ['mcp__pf_workspace__workspace_read', 'mcp__pf_workspace__workspace_list', 'mcp__pf_workspace__workspace_write']);
+  for (const profile of ['read-only', 'workspace'] as const) {
+    assert.deepEqual(workspaceRequest(profile, 'workspace_list', { path: '.' }), { operation: 'list', path: '.' });
+    assert.deepEqual(workspaceRequest(profile, 'workspace_list', { path: 'src/lib' }), { operation: 'list', path: 'src/lib' });
+    assert.equal(workspaceRequest(profile, 'workspace_list', { path: '.', text: '' }), undefined);
   }
-  assert.equal(workspaceRequest('workspace', 'workspace_read', { path: 'file', directories: ['/tmp'] }), undefined);
-  assert.equal(workspaceRequest('read-only', 'workspace_write', { path: 'file', text: '' }), undefined);
-  assert.deepEqual(workspaceRequest('workspace', 'workspace_write', { path: 'project/file', text: '' }),
-    { operation: 'write', path: 'project/file', text: '' });
+  // The broker offers the tool it names.
+  const broker = execFile(process.execPath, [fileURLToPath(new URL('./claude-workspace-mcp.mjs', import.meta.url)), '/tmp', 'read-only']);
+  const reply = new Promise<string>(resolve => broker.stdout!.once('data', chunk => resolve(String(chunk))));
+  broker.stdin!.end(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })}\n`);
+  const { result } = JSON.parse(await reply);
+  assert.deepEqual(result.tools.map((tool: { name: string }) => tool.name), ['workspace_read', 'workspace_list']);
 });
 
 test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and mediates ordinary project files', { skip: !native, timeout: 45_000 }, async t => {
@@ -100,6 +107,8 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    // Claude 2.1.326 probes the gateway's reachability before its first request; the probe carries nothing.
+    if (url.pathname === '/fixture/api/hello') return res.writeHead(404).end();
     if (url.pathname !== '/fixture/v1/messages') {
       requests.push({ unexpected: url.pathname });
       return res.writeHead(404).end();
@@ -203,7 +212,8 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
       assert.deepEqual(events.filter(row => row.type === 'prompt_error'), [], JSON.stringify(requests.map(row => row.unexpected ?? 'messages')));
       assert.equal(runtime.permissionProfile!(), profile);
       assert.equal(authEvents.length, writing ? 4 : 3);
-      assert(requests.every(row => row.auth && !row.projectInstructions && JSON.stringify(row.tools) === JSON.stringify(tools)));
+      // Claude lists the tools sorted by name.
+      assert(requests.every(row => row.auth && !row.projectInstructions && JSON.stringify(row.tools) === JSON.stringify(tools.toSorted())));
       const results = issuedToolIds.map(toolUseId => requests.at(-1)?.results.find((result: Frame) => result.tool_use_id === toolUseId));
       assert.deepEqual(results.map((result: Frame) => result.is_error ?? false), [false, !writing, ...Array(9).fill(true)]);
       assert.match(JSON.stringify(results[0]), /PROJECT_CANARY/);
@@ -251,7 +261,7 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
   requests = [];
   index = 0;
   const restart = fileURLToPath(new URL('./fixtures/claude-restricted-restart.mjs', import.meta.url));
-  await run(process.execPath, ['--experimental-transform-types', restart, sessionId, historyCwd, historyState, model],
+  await run(process.execPath, [restart, sessionId, historyCwd, historyState, model],
     { cwd: root, timeout: 8000 });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].auth, true);
@@ -303,7 +313,7 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
 });
 
 test('a real system managed settings mount refuses the restricted Claude profile', { skip: !managed }, async () => {
-  assert.match((await claude.permissionCapability!('/tmp', undefined, '/tmp')).reason ?? '', /managed 设置/);
+  assert.match((await claude.permissionCapability!('/tmp', undefined, '/tmp')).reason ?? '', /托管设置/);
   await assert.rejects(claude.start({ id: randomUUID(), cwd: '/tmp', stateDir: '/tmp', permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /托管设置/);
 });
 

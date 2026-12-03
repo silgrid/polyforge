@@ -1,9 +1,9 @@
 import { constants } from 'node:fs';
-import { open, readFile, readdir, realpath } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { open, readdir, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
+import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
 import { projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
 
@@ -12,7 +12,6 @@ import { toolArgs } from './tool-projection.ts';
 // the process to stop. The routes name the work by the session and the extension's id; every path is rebuilt from
 // them and must resolve to itself, so nothing outside `~/.pi/agent/polyforge/<kind>/<session>/<id>/` is read.
 
-const segment = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export const piOutputLimit = 8 * 1024;
 const recordLimit = 64 * 1024;
 const transcriptLimit = 16 * 1024 * 1024;
@@ -22,8 +21,8 @@ const notFound = () => new HttpError(404, '找不到这个后台任务。');
 const refused = (message: string) => new HttpError(409, message, { ok: false, outcome: 'refused' });
 
 async function workDir(kind: 'bg-tasks' | 'subagents', sessionId: string, taskId: string): Promise<string> {
-  if (!segment.test(sessionId) || !segment.test(taskId)) throw notFound();
-  const root = join(homedir(), '.pi', 'agent', 'polyforge');
+  if (!isPathSegment(sessionId) || !isPathSegment(taskId)) throw notFound();
+  const root = polyforgeDataRoot();
   try {
     const base = await realpath(root);
     const dir = join(base, kind, sessionId, taskId);
@@ -50,6 +49,9 @@ async function readRecord(path: string): Promise<Data | undefined> {
     return record(JSON.parse((await file.handle.readFile()).toString('utf8')));
   } catch { return; } finally { await file.handle.close(); }
 }
+
+// The same checks for the sub-agent steer route (pi-steer.ts).
+export { openFile as openRecordFile, readRecord as readPiRecord, workDir as piWorkDir };
 
 /**
  * At most `maxBytes` (≤ 8 KiB) of a background command's log ending at byte `before` (its end by default), cut to
@@ -79,15 +81,6 @@ export async function piBackgroundOutput(sessionId: string, taskId: string, maxB
   } finally { await file.handle.close(); }
 }
 
-/** Field 22 of `/proc/<pid>/stat`: with the pid it names one process, since a reused pid starts later. */
-async function processStart(pid: number): Promise<number | undefined> {
-  try {
-    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
-    const start = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
-    return Number.isSafeInteger(start) ? start : undefined;
-  } catch { return; }
-}
-
 /**
  * Sends SIGTERM to the process behind a running command (its wrapper) or background sub-agent (its guard), once its
  * record names this session and the process still has the recorded start time. The extension then records the stop
@@ -102,9 +95,27 @@ export async function stopPiBackground(sessionId: string, taskId: string, kind: 
     throw refused('任务已经结束，无需停止。');
   }
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1 || typeof start !== 'number' ||
-      await processStart(pid) !== start) throw refused('任务的进程已不在或无法核对，未发送停止信号。');
+      procStartTime(pid) !== start) throw refused('任务的进程已不在或无法核对，未发送停止信号。');
   try { process.kill(pid, 'SIGTERM'); }
   catch { throw refused('任务的进程已不在，未发送停止信号。'); }
+}
+
+/**
+ * Removes what the extensions keep for a deleted session: its commands' logs and records (`bg-tasks/<session>/`) and
+ * its background sub-agents' sessions (`subagents/<session>/`). Call it once the session's Pi has exited, since its
+ * session_shutdown may still write. Missing directories are fine; an id that is no path segment names nothing the
+ * extensions wrote, so nothing is removed. A directory that does not resolve to itself under the data root (a link
+ * on the way) is left alone; links inside are removed, not followed. Rejects only when a removal itself fails.
+ */
+export async function removePiBackground(sessionId: string): Promise<void> {
+  if (!isPathSegment(sessionId)) return;
+  let base: string;
+  try { base = await realpath(polyforgeDataRoot()); } catch { return; }
+  await Promise.all((['bg-tasks', 'subagents'] as const).map(async kind => {
+    const dir = join(base, kind, sessionId);
+    try { if (await realpath(dir) !== dir) return; } catch { return; }
+    await rm(dir, { recursive: true, force: true });
+  }));
 }
 
 /**

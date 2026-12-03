@@ -1,14 +1,20 @@
-# Linux host: the image of the Mac seed (workstation/kiri/Containerfile,
-# linux/amd64). install-workstation.sh copies this file next to its override
+# Linux host: the host image (linux/amd64) that image.json pins, run by image ID (a loaded image has no repo
+# digest). install-workstation.sh copies this file next to its override
 # (published ports, the two host directories bound to /var/lib/polyforge/station
-# and /workspace, PF_STATION_WORKSPACE_HOST) and supplies the project name,
-# WORKSTATION_IMAGE, PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password.
+# and /workspace, PF_STATION_WORKSPACE_HOST, PF_STATION_STATE_HOST and the
+# built-in AIHub's administrator (PF_STATION_OWNER_LOGIN, PF_STATION_OWNER_NAME),
+# PF_STATION_MACHINE_NAME (对外访问's default tailnet name polyforge-<name>),
+# PF_STATION_USER: the user who runs the installer, whom the image's
+# entrypoint becomes, with IS_SANDBOX for root, and for HTTPS the Caddy image's ID)
+# and supplies the project name, WORKSTATION_IMAGE (the host image's ID),
+# PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password.
 services:
   station:
     image: ${WORKSTATION_IMAGE:?Set WORKSTATION_IMAGE}
     pull_policy: never
     init: true
-    # The bootstrap stops the station and the pf daemon within 65 seconds.
+    # stage 0 stops stage 1 (station, pf daemon, built-in AIHub) within 85
+    # seconds, then kills what is left (boot/CONTRACT.md I1.10).
     stop_grace_period: 90s
     restart: unless-stopped
     environment:
@@ -34,7 +40,10 @@ services:
 
   caddy:
     profiles: [https]
-    image: docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    # The override names the pinned Caddy image by ID (image.json's caddy, from the channel, never Docker Hub).
+    # Compose wants an image even for a service whose profile is off; this name is never run or pulled.
+    image: polyforge-caddy:named-by-install-override
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       station:

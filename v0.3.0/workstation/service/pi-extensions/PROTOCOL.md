@@ -1,6 +1,7 @@
-# Pi 扩展与主机之间的协议（protocol 1）
+# Pi 扩展与主机之间的协议（protocol 2）
 
-两个扩展：`bg-tasks`（后台 shell 任务）和 `subagents`（`Agent` 子代理）。本文件是扩展一侧的约定，
+两个扩展：`bg-tasks`（后台 shell 任务）和 `subagents`（`Agent` 子代理、`steer_subagent` 插话、
+`get_subagent_result` 取结果）。本文件是扩展一侧的约定，
 供主机（`adapters/pi.ts`、`pi-extensions.ts`、`host.ts`）和页面对接。来源与许可证见 `SOURCE.md`。
 
 ## 1. 加载
@@ -9,8 +10,12 @@
   （从源码运行时是 `workstation/service/pi-extensions/…`，同一相对路径）。
 - 只由主机在**原生** Pi 会话上用 `-e <绝对路径>` 加载；不装进 `~/.pi/agent`。`-ne/--no-extensions`
   不影响显式的 `-e`。
-- `--tools` 白名单会挡掉扩展工具，所以原生会话的白名单必须加上这 5 个名字：
-  `bg_run,bg_status,bg_output,bg_stop,Agent`。
+- `--tools` 白名单会挡掉扩展工具，所以原生会话的白名单必须加上这 7 个名字：
+  `bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result`。
+- 受限档案的 Pi、终端里的 `pi`、工作项步骤的 Pi（pf 自己的 agent 目录）都不加载：加载点只有主机原生会话
+  （`adapters/pi.ts` 的 `nativeArgs`）。
+- 环境变量 `POLYFORGE_SUBAGENT=1` 时 `subagents` 什么都不注册、不发握手：子 Pi 的环境带着它（§8），
+  所以子代理即使在 bash 里自己跑 `pi -e …/subagents/index.ts` 也起不了子代理。主机自检与原生会话不带它。
 - 兼容：Pi 1.4.0 与 1.7.0 都实测过（`test/native.test.ts`）。扩展只用两版类型定义里都有的 API：
   `registerTool`（`name/label/description/promptSnippet/promptGuidelines/parameters/executionMode/execute`，
   参数用普通 JSON Schema）、`on('session_start'|'session_shutdown')`、`sendMessage(…, {deliverAs:
@@ -24,12 +29,14 @@
 `extension_ui_request{method:'notify', message:text}`，`text` 是 JSON：
 
 ```json
-{"polyforgeExtension":"bg-tasks","protocol":1,"version":"1.0.0","tools":["bg_run","bg_status","bg_output","bg_stop"]}
-{"polyforgeExtension":"subagents","protocol":1,"version":"1.0.0","tools":["Agent"]}
+{"polyforgeExtension":"bg-tasks","protocol":2,"version":"2.0.0","tools":["bg_run","bg_status","bg_output","bg_stop"]}
+{"polyforgeExtension":"subagents","protocol":2,"version":"2.0.0","tools":["Agent","steer_subagent","get_subagent_result"]}
 ```
 
 Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一条 RPC 响应到达。主机吞掉它们，
-不转给页面。`protocol` 变了表示本文件有不兼容的改动。
+不转给页面。`protocol` 变了表示本文件有不兼容的改动；主机严格比对 protocol 和工具清单，对不上就自检失败、
+自动降级（不写兼容代码：扩展与主机同在一个 Bundle 里）。protocol 2 相对 1：子 Pi 改为 RPC 模式、
+新增 `steer_subagent`/`get_subagent_result`、前台 agent 也写 entry、`inbox/`、`polyforge.subagent-steer`。
 
 ## 3. 数据目录
 
@@ -38,13 +45,21 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 
 ```text
 ~/.pi/agent/polyforge/
+├── settings.json        主机发布的子代理设置 {"subagents": {enabled, limit, model, tiers?}}（§9.3、§10；只有主机写）
+├── agents/<name>.md     自定义子代理类型，Pi 与 Claude Code 共用（§10；页面或用户写，扩展只读）
+├── claude-agents.json   主机把带 claude-tools 的类型编译成 Claude 的 --agents 文件（§10.4；只有主机写）
+├── claude-subagents.json  Claude 子代理设置（claude-subagent-settings.ts；只有主机写）
 ├── bg-tasks/<piSessionId>/<taskId>/
 │   ├── task.json        任务记录（BgTaskInfo，含 notified）
 │   └── log              stdout+stderr，上限 64 MiB
 └── subagents/<piSessionId>/<agentId>/
     ├── <时间戳>_<agentId>.jsonl   子 Pi 的会话文件（子会话记录）
-    └── agent.json       仅后台 agent：记录（与 entry 相同）
+    ├── agent.json       记录（与 entry 相同；前台、后台 agent 都写）
+    └── inbox/           主机的插话请求（§7.1）：<uuid>.req.json → 扩展回 <uuid>.ack.json
 ```
+
+隔离的子代理（§11）的 worktree 不在这个根目录下，而在工作站根目录（`PF_STATION_WORKSPACE`，缺省 `/workspace`）的
+`.polyforge-worktrees/<仓库名>-<id8>/`。
 
 `<piSessionId>` 就是主机给原生会话的 `--session-id`（主机会话 id）。主机读文件前必须确认路径
 （realpath 后）落在这个根目录内；`logPath` 恒等于 `<根>/bg-tasks/<sid>/<id>/log`，`sessionFile` 恒在
@@ -73,11 +88,11 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 | `wrapperPid` | number | 包装进程 pid，也是进程组 id |
 | `wrapperStart` | number\|null | 包装进程 starttime（`/proc/<pid>/stat` 第 22 字段） |
 
-写入时机：`bg_run` 在包装进程装好 SIGTERM 处理后写 `running`；结束写终态；`session_start` 把本会话
-遗留的 `running` 记录（包装进程已不在）写成 `interrupted`（不唤醒）；`session_shutdown` 把仍在跑的
-写成 `stopped`（不唤醒）。
+写入时机：`bg_run` 在包装进程装好 SIGTERM 处理后写 `running`；结束写终态（模型调用 `bg_stop` 时立即写
+`stopped`）；`session_start` 把本会话遗留的 `running` 记录（包装进程已不在）写成 `interrupted`（不唤醒）；
+`session_shutdown` 在停止进程组之前同步把仍在跑的写成 `stopped`（不唤醒）。
 
-### 4.2 `polyforge.subagent`（键：`agentId`，只用于后台 agent）
+### 4.2 `polyforge.subagent`（键：`agentId`，前台、后台 agent 都写）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -86,25 +101,51 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 | `toolCallId` | string | 启动它的 `Agent` 调用 |
 | `description` | string | 3–5 词的描述 |
 | `subagentType` | `general-purpose`\|`explore` | |
+| `background` | boolean | 是否后台 agent。protocol 1 的记录没有这个字段（当时只写后台），按 `true` 读 |
 | `status` | `running`\|`completed`\|`failed`\|`stopped`\|`interrupted` | |
 | `startedAt` / `endedAt` | number / number\|null | |
-| `sessionFile` | string\|null | 子会话文件（子 Pi 首行宣布后才知道；`running` entry 一般已带上） |
+| `sessionFile` | string\|null | 子会话文件（扩展启动子 Pi 后用 RPC `get_state` 取得；`running` entry 一般已带上） |
 | `childPid` | number | 守护进程 pid（也是进程组 id）；主机停止时发 SIGTERM 给它 |
 | `childStart` | number\|null | 守护进程 starttime |
 | `error` | string\|null | 失败/停止的原因（≤1 KiB） |
+| `worktree` | object? | 只有 `isolation: "worktree"` 的 agent 有（§11.3）：`{repo, path, branch, base, cwd, state, changes?, error?}` |
 
-写入时机：工具返回前写 `running`（已带 `sessionFile`）；结束写终态；`session_start` 写
-`interrupted`；`session_shutdown` 写 `stopped`。
+写入时机：拿到 `sessionFile` 后写 `running`（后台 agent 在工具返回前；前台 agent 在第一条进度之后，工具结束前
+一定有终态）；守护进程退出后写终态；`session_start` 把本会话遗留的 `running` 记录（守护进程已不在）写成
+`interrupted`。`session_shutdown` 自己不写：它停止每个子进程（先 RPC `abort`、关 stdin，约 1 秒内没退出再由守护
+进程 SIGTERM 子 Pi，5 秒宽限后 SIGKILL 整组），`stopped` 在守护进程退出之后才写（不唤醒）。
+主机在 EOF 后 3 秒 SIGKILL Pi（`adapters/pi.ts`），子 Pi 退得慢时这条 `stopped` 可能写不出来，记录停在
+`running`，下次 `session_start` 把它写成 `interrupted`。
 
-### 4.3 映射到 `background_task`（`tool-projection.ts` 的 `backgroundTask()`）
+### 4.3 映射到 `background_task`（`pi-extensions.ts` 的 `piBackgroundTask()`）
+
+状态和字段的映射在主机的 `piBackgroundTask()`；之后 `tool-projection.ts` 的 `backgroundTask()` 只做校验和截断。
 
 | entry | `taskId` | `kind` | `label` | `status` 映射 | `detail` |
 |---|---|---|---|---|---|
 | `polyforge.bg-task` | `id` | `bash` | `command` | running→running，succeeded→completed，stopped→stopped，failed/interrupted→failed | `output` |
 | `polyforge.subagent` | `agentId` | `agent` | `description` | running/completed/stopped 原样，failed/interrupted→failed | `transcript` |
 
+`polyforge.subagent` 映射出的 `running` 任务另带 `steerable: true`（主机 → 页面的能力协商：页面只在任务带这个
+字段时显示插话框，并且只有这时才调插话路由，§7.1；旧主机不发、旧页面的白名单丢掉它，两边都不需要兼容代码）。
+前台 agent 也因此进入页面的运行中列表，详情抽屉里能插话。
+隔离的 agent 另带 `worktree: {path, branch, state}`（§11.4；`tool-projection.ts` 校验分支名 `polyforge/agent-…` 和绝对路径）。
+
 `toolKey` 由主机按 `toolCallId` 找到对应卡片。只要某条工作的最新 entry 是 `running`，就说明运行时
 里还有后台工作（`permissionsBusy()`）。
+
+### 4.4 `polyforge.subagent-steer`（每条插话一条，只记录）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `agentId` / `sessionId` | string | 被插话的 agent、父 Pi 会话 |
+| `by` | `model`\|`user` | `model`：父模型调用 `steer_subagent`；`user`：页面经主机 inbox 发来（§7.1） |
+| `text` | string | 插话正文（≤1 KiB，原文最多 8 KiB） |
+| `at` | number | Pi 接受进队列的时间（毫秒） |
+| `disposition` | `queued` | Pi 已排进它的插话队列 |
+
+主机不映射它（不是后台工作）。页面插话不实时告诉父模型：后台 agent 的结束通知、前台 agent 的工具结果末尾
+附上「期间用户的插话」（最近 3 条，每条 ≤1 KiB，§6）。
 
 ## 5. 扩展 → 主机：`Agent` 的工具事件
 
@@ -125,44 +166,295 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 - `tool_execution_end` 的 result 正文是子 agent 的完整答复（≤32 KiB），可能超过 8 KiB：要 details 的话，
   在 `boundedToolResult` 之前取。前台失败或被停止时工具抛错（`isError: true`），正文是原因。
 - 后台 agent 的工具立即返回，`details.background === true`、`status === 'running'`；之后的进度只走 entry。
+- 前台 agent 的结果正文（成功时）或错误原因（失败/停止时）末尾附上期间页面发来的插话（§4.4），格式同 §6。
+
+`steer_subagent{agent_id, message}`（模型工具）：成功时结果正文
+`Steer queued for agent <id>. It reaches the agent after its current step ends, …`，
+`details: {kind:'polyforge-subagent-steer', agentId, disposition:'queued'}`。失败时工具抛错（`isError`），正文是英文原因：
+message 空或超过 8 KiB；`agent_id` 不是本会话起过的 agent（`no agent … was started in this session`）；
+已结束（`has already finished (<status>)`，也包括正在停止、正在收尾）；由另一个 Pi 进程运行（`run by another Pi process`）。
 
 ## 6. 扩展 → 模型：唤醒
 
-后台任务或后台 agent 结束时（含被停止；不含 `interrupted` 和 shutdown），扩展等到 `ctx.isIdle()`
+后台任务或后台 agent 结束时（含被主机停止；不含模型自己调用 `bg_stop`、`interrupted` 和 shutdown），扩展等到 `ctx.isIdle()`
 （每 500 ms 查一次，最多 10 分钟），再 `pi.sendMessage({customType, content, display: true, details},
 {deliverAs: 'followUp', triggerTurn: true})`。空闲时这会**开一轮新的 run**（`agent_start` 之前没有主机的
-prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只唤醒一次。
+prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只唤醒一次。模型自己调用 `bg_stop` 时只写
+`stopped` entry、不唤醒：`bg_stop` 的返回值已经告诉它任务停了。
+
+通知正文里的 id 是完整 id（UUID），`bg_output`、`bg_status`、`bg_stop` 直接可用。
 
 | customType | `details` | 正文 |
 |---|---|---|
-| `polyforge.bg-task-notification` | `{taskId, status}` | `Background task \`<id8>\` succeeded\ncommand: … · exit code 0 · duration 1.2s · log: …` |
-| `polyforge.subagent-notification` | `{agentId, status}` | `Background agent \`<id8>\` (<type>) completed: <description>\nduration … · transcript: …\n\nResult:\n<≤32 KiB>` |
+| `polyforge.bg-task-notification` | `{taskId, status}` | `Background task \`<taskId>\` succeeded\ncommand: … · exit code 0 · duration 1.2s · log: …` |
+| `polyforge.subagent-notification` | `{agentId, status}` | `Background agent \`<agentId>\` (<type>) completed: <description>\nduration … · transcript: …\n\nResult:\n<≤32 KiB>`，有页面插话时末尾再加 `\n\nThe user steered this agent N times while it ran (it followed these instructions too):\n- <插话>`（最近 3 条，更早的写条数） |
 
 主机收到的是 `message_start/message_end{message:{role:'custom', customType, content, display, details}}`；
-页面应把它投影成一行 notice，作为新一轮的起点。
+页面把它投影成一行 notice，留在原位：被唤醒的这一轮没有用户消息，接在上一轮后面续写（不另起一轮、不另起头），
+它的回复成为这一轮的最终回答。
 
 ## 7. 主机 → 扩展：停止与读取
 
 - **停止**：主机先读 `/proc/<pid>/stat` 第 22 字段，与 entry 的 `wrapperStart` / `childStart` 一致才向
   `wrapperPid` / `childPid` 发 **SIGTERM**（只发给这个 pid，不发给进程组）。
-  - 后台任务：包装进程上报 `stopped` 并 SIGKILL 整组 → 扩展写 `stopped` entry 并唤醒模型，与模型自己调用
-    `bg_stop` 相同。
+  - 后台任务：包装进程上报 `stopped` 并 SIGKILL 整组 → 扩展写 `stopped` entry 并唤醒模型（模型自己调用
+    `bg_stop` 时不唤醒，见 §6）。
   - 后台 agent：守护进程把 SIGTERM 转给子 Pi（Pi 会先停掉自己的工具进程），5 秒宽限后 SIGKILL 整组 →
-    `stopped` entry 并唤醒。
+    `stopped` entry 并唤醒。（扩展自己停 agent——父会话 Stop、shutdown——时先走 RPC：`clear_queue`、`abort`，
+    子 Pi 停下这一步后关 stdin，子 Pi 有序退出；等不到才由守护进程 SIGTERM/SIGKILL。）
   - 发信号前 starttime 对不上，表示进程已结束、pid 已被复用：不要发。
-- **读日志**：`logPath` 的尾部，格式同 `bg_output`（≤8 KiB）。
-- **读子会话**：`sessionFile` 是普通 Pi 会话 JSONL，只读。
+- **读日志**（`pi-background.ts` 的 `piBackgroundOutput()`）：直接读 `logPath`，返回
+  `{text, startByte, endByte, totalBytes}`——截止到字节 `before`（缺省为日志末尾）的至多 8 KiB，按完整 UTF-8
+  字符裁切；用上一页的 `startByte` 作 `before` 向前翻页。不是 `bg_output` 的格式化文本。
+- **读子会话**：`sessionFile` 是普通 Pi 会话 JSONL，只读。插话送达后在子会话里是一条普通 user 消息。
+
+### 7.1 插话（页面 → 主机 → 扩展）
+
+页面 `POST /api/sessions/<id>/background/<agentId>/steer`，body `{"message": string}`（去掉首尾空白后 1–8192 字节）。
+鉴权与其他会话路由相同（登录 cookie）。主机（`station.ts` → `pi-steer.ts`）依次检查：Pi 会话、正在运行且
+`steerable` 的 `agent` 任务、`agent.json` 属于这个会话且 `running`、`childPid` 的 starttime 对得上、
+`inbox/` realpath 后就是它自己。然后：
+
+1. 写 `inbox/<uuid>.tmp`（`wx`、0600）再 rename 成 `<uuid>.req.json`，内容 `{"message"}`；
+2. 扩展（fs.watch，另每秒扫一次）读到后**先删请求**，再走与 `steer_subagent` 同一段代码，写
+   `<uuid>.ack.json`：`{"disposition":"queued"}` 或 `{"error":"ended"|"not-steerable"|"invalid","message"}`；
+3. 主机每 50 ms 查回执，最多 5 秒；读到就删掉回执并回页面。
+
+| 结果 | HTTP | body |
+|---|---|---|
+| 已排队 | 200 | `{ok:true, disposition:'queued'}` |
+| 没有运行中的可插话 agent / 已结束 / 进程不在 / 没有 inbox / 扩展回 `ended`、`not-steerable` | 409 | `{error, ok:false, outcome:'refused'}` |
+| body 不对 / 扩展回 `invalid` | 400 | `{error, ok:false, outcome:'refused'}` |
+| 5 秒内请求一直没被取走：主机删掉请求（确定没送达） | 409 | `{error:'子 Agent 没有响应，插话未送达。', ok:false, outcome:'refused'}` |
+| 请求已被取走但 5 秒内没有回执 | 504 | `{error}`（结果未知，页面提示去看子会话记录） |
+| 非 Pi 会话 / 会话不存在 / 路径段非法 | 404 | |
+
+扩展在每次运行开始时建 `inbox/`（里面已有的请求是更早一次运行的，直接回 `ended`），运行结束时停止监听并把剩下的
+请求回 `ended`；目录保留，随会话删除（`removePiBackground`）。
+
+**送达时机**（Pi 自己的队列，`set_steering_mode all`）：不打断正在流式的回复，也不打断正在跑的工具；当前这一步的
+工具都跑完后、下一次调模型前，这期间排队的插话一次全部送达。子代理在最后一步（不再调工具）时收到的插话，Pi 会留在
+队列里不处理：扩展在 `agent_settled` 时用 `clear_queue` 取回，连同这时新到的插话合成一条 `prompt` 再跑一轮；
+没有剩余才结束（关 stdin）。从关 stdin 起插话一律回 `ended`。
 
 不走 RPC 命令（`prompt "/…"`）：命令会进斜杠菜单。
 
 ## 8. 生命周期
 
 - 后台工作活不过启动它的 Pi 进程：包装进程/守护进程每 250 ms 比较父 pid，Pi 一死就杀掉整组；
-  `session_shutdown`（退出、reload、换会话）停掉全部并写 `stopped`。
-- 每会话最多 4 个后台任务、4 个后台 agent。
-- 子 Pi 的参数：`--mode json -p --session-dir <agent 目录> --session-id <agentId> --no-extensions
+  `session_shutdown`（退出、reload、换会话）停掉全部并写 `stopped`（后台 agent 的 `stopped` 在子进程退出后
+  才写，见 §4.2）。
+- 每会话最多 4 个后台任务；同时运行的 agent 数见 §9.3。
+- 子 Pi 的 stdout 一行超过 32 MiB（与主机读 Pi RPC 的上限相同）时，扩展不再往下读、停掉子进程，
+  这次运行记为 `failed`。
+- 子 Pi 的参数：`--mode rpc --session-dir <agent 目录> --session-id <agentId> --no-extensions
   --no-skills --no-prompt-templates --no-mcp --no-approve --offline --tools <profile> --model
-  <父会话模型> --thinking <父会话思考等级> --append-system-prompt <profile 提示词> -- <prompt>`。
-  `--no-extensions` 保证子代理既不能再起子代理，也拿不到后台任务。
+  <父会话模型> --thinking <父会话思考等级> --append-system-prompt <profile 提示词>`；环境另加
+  `POLYFORGE_SUBAGENT=1`。`--no-extensions` 与 `--tools <profile>` 保证子代理既拿不到 `Agent`、
+  `steer_subagent`、`get_subagent_result`，也拿不到后台任务；`POLYFORGE_SUBAGENT` 挡住它在 bash 里自己 `pi -e` 加载本扩展。
+- 子 Pi 的 stdin 是扩展经守护进程写 RPC 命令的管道。启动顺序：`set_steering_mode all` → `get_state`（取
+  `sessionFile`）→ `prompt`。`agent_settled` 后队列为空就关 stdin（Pi 约 10 ms 内 exit 0）。退出码 0 但没走到
+  这一步（自己退了）记为 `failed`；守护进程意外死掉时扩展关掉 stdin 并 SIGKILL 剩下的进程组。
 - profile：`general-purpose`（`read,bash,edit,write,grep,find,ls`，默认）、`explore`
   （`read,grep,find,ls,bash`，提示词要求只读）。
+
+## 9. 继续运行、读取结果与子代理设置（SA2）
+
+实现：`subagents/resume.ts`、`subagents/result.ts`、`subagents/records.ts`、`subagents/settings.ts`，接线在 `runtime.ts`
+（`execute`、`result`）。主机与页面不用为 §9.1、§9.2 改动：卡片参数里多一个 `resume`，结果是普通工具结果。
+
+### 9.1 `Agent{resume: <agentId>}`
+
+- 继续本会话一个**已结束**的 agent：子 Pi 用同一个 `--session-dir <agent 目录> --session-id <agentId>` 再起，
+  Pi 打开同一个会话文件续写，新的 `prompt` 接在它的完整历史后面（Pi 1.4.0、1.7.0 实测）。`agentId` 不变。
+- 模型与思考等级与新建 agent 相同：缺省用**父会话当前的**（owner 12-02），设置了「子代理模型」能力档时用能力档解析出的（§9.3）；profile 用它第一次运行时的
+  （`agent.json` 的 `subagentType`），`subagent_type` 省略或相同，否则拒绝。`run_in_background` 照常可选。
+- 依据 `agent.json`（dev.26 起前台、后台都写）。拒绝（工具出错，正文给模型）：
+  | 情况 | 正文开头 |
+  |---|---|
+  | 不是单个路径段 | `Agent: resume must be the id of an agent this session started` |
+  | 本会话没有 | `Agent resume: no agent <id> was started in this session.` |
+  | 别的会话的 | `Agent resume: agent <id> belongs to another session; …` |
+  | 有目录无记录（v1 前台 agent） | `Agent resume: agent <id> has no record …` |
+  | 本进程正在运行 | `Agent resume: agent <id> is still running; steer it with steer_subagent, …` |
+  | 本会话另一个活着的 Pi 进程在运行（守护进程 pid+starttime 仍对得上） | `… is still running in another Pi process on this session; …` |
+  | `subagent_type` 不同 | `Agent resume: agent <id> ran as <type>; omit subagent_type or pass <type>.` |
+- `interrupted`（记录停在 `running` 但守护进程已不在）的可以继续。
+- entry：同一个 `agentId` 重新写 `running`（`toolCallId` 是这次的调用），结束写终态；主机按 `taskId` 覆盖，页面列表重新出现这一条。
+- 计入 §9.3 的数量。
+
+### 9.2 `get_subagent_result{agent_id, wait?, timeout_seconds?}`
+
+- 返回本会话一个 agent 的状态与结果（正文给模型），`details = {kind:'polyforge-subagent-result', agentId, status}`。
+  `status`：`running`、`completed`、`failed`、`stopped`、`interrupted`。
+- 正文：首行 `Agent <id> (<type>, background|foreground) <status>: <description>`；开始时间与时长、本次运行的工具调用数与
+  最近工具；`transcript: <会话文件> — <n> user / <n> assistant messages, <n> tool calls`（会话文件 ≤8 MiB 全读，更大只读末尾并注明）；
+  失败/停止的 `Error:`；结束的 `Result:`（≤32 KiB，同通知）；运行中的 `Latest reply so far:`（≤4 KiB）。
+- 来源：本进程启动过的运行在内存里（含已结束的最近 64 个）；其余从 `agent.json` + 会话文件读（Pi 重启后也能取）。
+  本会话另一个 Pi 进程正在跑的，只报记录（`running`，注明在别的进程）。
+- `wait: true`：等到结束或 `timeout_seconds`（缺省 600，1–3600）为止。超时**不是错误**：报 `running` 并提示再调用。
+  父会话 Stop（工具的 abort signal）只结束等待（工具出错 `the wait was stopped; agent <id> goes on.`），agent 继续。
+  上限的理由：等待期间父会话这一轮一直占着；结束通知照样会来，不需要更长的等待。
+- **去重**：模型经本工具拿到某个运行的终态结果后，这次运行的结束通知（§6）不再发送；等空闲期间才拿到的也算
+  （唤醒循环每次检查）。未经本工具取结果的，照常通知。
+- 拒绝：`agent_id` 不是路径段、本会话没有、别的会话的、有目录无记录——正文同 §9.1（前缀 `get_subagent_result:`）。
+
+### 9.3 子代理设置（启用、数量、模型）
+
+owner 在 设置 → Harness → 子代理 → Pi 设置三项。主机存在 `<state>/subagent-settings.json`（与 Harness 的其他设置
+`session-defaults.json` 同目录，按 harness 分键：`{"pi": {"enabled", "limit", "model"}, "claude": {…}}`，`subagent-settings.ts`），
+并把 Pi 的生效值发布到 `~/.pi/agent/polyforge/settings.json`：
+
+```json
+{"subagents": {"enabled": true, "limit": 20, "model": null}}
+{"subagents": {"enabled": true, "limit": 20, "model": {"model": "fixture/swift", "thinking": "high", "tier": "strong"}}}
+```
+
+- 发布时机：主机启动时（仅当存过设置或文件已存在；否则不碰 HOME）、每次保存（**先发布成功才算保存成功**，失败 503）、每次读
+  `/api/settings/subagents`、每次在页面写能力档之后。终端里 `pf config set` 改的能力档在下一次上述时机生效。
+- 扩展**每次 `Agent` 调用**读这个文件（`subagents/settings.ts`）；缺失、坏、某字段越界 → 该字段缺省（`enabled` true、`limit` 20、`model` null）。
+- `enabled`（缺省开）：关时主机启动原生 Pi 会话**不带** `-e …/subagents/index.ts`，`--tools` 也不列它的 3 个工具（`pi-extensions.ts`
+  的 `launch()` 在自检结果上去掉；自检本身仍检查两个扩展，降级逻辑不变）。关之前已加载扩展的会话：`Agent` 调用出错
+  `Subagents are turned off in Polyforge's Harness settings; …`；已在运行的子代理不受影响。
+- `limit`（1–32，缺省 20，owner 12-02 由 8 改为 20）：每个 Pi 会话**同时运行**的 agent 数（前台、后台、继续运行的都算）；第 n+1 个 `Agent` 调用出错：
+  `This session already runs <n> subagents (limit <n>, set in Polyforge's Harness settings); …`。计数与启动之间不 await，并行调用不会越过。
+  至少 1（关掉用 `enabled`）；至多 32：每个子代理是一个约 110 MB RSS 的子 Pi（SUBAGENT-v2 plan §1.5），32 个约 3.5 GB。没有跨会话上限。
+- `model`：`parent`（缺省，父会话当前模型 + 思考等级）或 `tier:<id>`（主机 `[step_tiers]` 的一档，设置 → 能力档）。主机按 pf 的
+  `ParseCandidate` 拆候选，取第一个 Pi 模型目录列出的 `pi:` 候选，发布 `{model: "<provider>/<id>", thinking?: <候选的 effort>, tier}`；
+  扩展用它作 `--model`，有 effort 才带 `--thinking`（没有就用该模型的默认思考档，不沿用父会话的）。能力档未配置、没有 `pi:` 候选、
+  候选都不在 Pi 目录里、或读不到能力档 → 发布 `model: null`（沿用父会话模型），页面显示原因（`effective.kind: 'fallback'`）。
+  Pi 目录读不到时取第一个 `pi:` 候选不核验。`Agent{resume}` 同样按此设置。
+- 主机不能写 HOME 时（过旧的 Mac 应用或镜像，`stationIssue`）不发布、拒绝修改（409），扩展用缺省值。
+- （SA3）模型不可用时的回退见 §10.3。
+
+## 10. 自定义子代理类型（SA3，Pi 与 Claude Code 共用）
+
+### 10.1 位置与优先级
+
+- 目录：`~/.pi/agent/polyforge/agents/*.md`，一个类型一个文件，**文件名 = 类型名**（`<name>.md`）。这是 Polyforge 自有目录；
+  不读 `~/.pi/agent/agents/`（pi-web 与 Pi 示例扩展共用）。Claude Code 自己的 `~/.claude/agents/`、`<项目>/.claude/agents/` 照旧由
+  Claude 读（CSA handoff §3.4），不经过这里。
+- 优先级：内置类型（Pi：`general-purpose`、`explore`）最高且**不能被覆盖**；类型名与任一 Harness 的内置名
+  （`general-purpose`、`explore`、`plan`、`claude`、`statusline-setup`）相同的文件判为无效。文件名就是类型名，所以不会有两个文件定义同一类型。
+  Claude 侧：`--agents` 的定义胜过 `~/.claude/agents` 里同名的（CSA K19）。
+- 不做项目级目录：仓库内容不应能给有 bash 的子代理定义工具和提示词。
+- 只看 `.md` 普通文件（不跟随符号链接），单个文件 ≤ 64 KiB，最多 100 个（按文件名排序取前 100，页面提示）。
+
+### 10.2 格式（`subagents/agent-files.ts` 是唯一的解析与校验实现，主机与扩展共用）
+
+```md
+---
+name: reviewer                     # 必填；^[a-z0-9][a-z0-9-]{0,63}$，须与文件名一致；不得是内置名
+description: Reviews a change       # 必填；≤ 1024 字符（空白折叠成一个空格）；模型据此选类型
+model: tier:strong                  # 可选：inherit（缺省，跟随「子代理模型」设置）| parent（父会话当前模型）| tier:<能力档>
+pi-tools: read, grep, find, ls      # 给 Pi 用：read、bash、edit、write、grep、find、ls 的子集（大小写不敏感）；缺这个键 = Pi 不能用
+pi-model: provider/model-id         # 可选，Pi 专用，优先于 model
+pi-thinking: high                   # 可选，Pi 专用：off、minimal、low、medium、high、xhigh、max
+claude-tools: Read, Grep, Glob      # 给 Claude Code 用：Claude 工具名或 mcp__…；不得含 Agent/Task/Workflow/SendMessage；缺 = Claude 不能用
+claude-model: claude-haiku-4-5      # 可选，Claude 专用（别名或 ID），优先于 model
+isolation: worktree                 # 可选；Claude Code 在 git worktree 里运行（CSA K17）；Pi 把它当作这个类型的缺省隔离（§11.1），Agent{isolation} 显式参数优先
+---
+系统提示词（正文，必填，≤ 32 KiB）
+```
+
+- 与 CSA §3.4 建议的差别：增加 `pi-model`、`pi-thinking`、`claude-model`（「model 或 tier」之外的具体模型，两个 Harness 的模型 ID 不同，
+  所以分键）；`model` 多一个 `inherit`（省略时的值）；`pi-tools`/`claude-tools` 至少有一个。
+- Claude 文件里的 `tools:` 不被接受（两个 Harness 工具名不同）：报「请改用 pi-tools 和/或 claude-tools」。`model: sonnet` 这类 Claude 别名也
+  报错（写在 `claude-model`）。
+- frontmatter 是 YAML 子集：`键: 值`，值可以是普通、单引号、双引号（JSON 转义）标量，`[a, b]` 行内列表，`- 项` 块列表，`|`/`>` 块标量；
+  `#` 注释行；不支持对象。其他键（`color` 等，别的工具或新版本写的）**原样保留**：页面保存时写在已知键之后。
+- 无效文件：不加载、不让扩展失败；页面列出文件和每一条错误（中文）；模型用到它时 `Agent` 报
+  `subagent_type "<name>" is defined in <file> but the file is invalid: <错误>`。
+- Pi 的子代理系统提示词 = Pi 默认提示词 + `--append-system-prompt`（两行固定前言「You are a subagent … cannot ask questions …」+ 正文）。
+
+### 10.3 Pi 侧（扩展）
+
+- 扩展加载时读目录，`Agent` 的说明列出内置 + 可用的自定义类型（每行 ≤ 300 字符）和目录位置；`subagent_type` 不再是 enum。
+  **每次 `Agent` 调用重新读目录**：会话开始后新建/修改的类型从下一次调用起生效；未知、无效、只给 Claude 的类型报错并列出可用类型。
+- 子进程：`--tools <pi-tools>`、`--append-system-prompt <前言+正文>`，仍 `--no-extensions` + `POLYFORGE_SUBAGENT=1`（不能嵌套）。
+- `Agent{resume}` 用该类型**当前**的定义；类型已删除或已无效 → 拒绝（`… which does not exist any more …`）。
+- 模型（`subagents/model-choice.ts`）：`pi-model` > `model: parent`（父会话） > `model: tier:<id>`（主机在 `settings.json` 的
+  `subagents.tiers.<id>` 发布的解析结果 `{model, thinking?, tier}` 或 `null`） > `inherit`（§9.3 的 `subagents.model`，再缺省父会话）。
+  `pi-thinking` 不论哪个模型都生效。
+- **模型不可用时回退父会话模型并在结果里说明，不失败**（主会话 12-02 定）：
+  1. 启动前：选中的模型不在本 Pi 的模型注册表（`ctx.modelRegistry.find(provider,id)`；裸 id 查 `getAll()`）→ 用父会话模型；
+  2. 类型的能力档发布为 `null`（无可用 Pi 模型）或还没发布 → 用父会话模型；
+  3. 注册表过期（模型在父 Pi 启动后才被删）：子 Pi 启动即退出并打印 `Model "<m>" not found`（实测 1.4.0/1.7.0：provider 不存在时 exit 1；
+     provider 在但 id 不在时只警告并照发该 id，此情况由第 1 条拦住）→ 同一 agentId 立即用父会话模型重启一次。
+  说明文本 `The subagent model <m> (<来源>) is not available in Pi (…); this agent runs on the parent session's model (<p>) instead.`
+  附在前台结果末尾（方括号）、后台启动返回和结束通知里，`details.modelFallback` 同文。
+
+### 10.4 主机侧（`subagent-types.ts`，路由在 `station.ts`，鉴权同其他设置路由）
+
+- `GET /api/settings/subagents` 的快照多一个 `types`：`{dir, truncated, items: [{file, name, valid, errors[], fields, harnesses?: {pi?, claude?:
+  {label, model}}}], builtins, reserved, tools: {pi, claude}, thinking}`。
+- `POST /api/settings/subagents/types`：`{action:'save', type:{name, description, prompt, model, piTools|null, claudeTools|null, piModel?, piThinking?,
+  claudeModel?, isolation?}, previous?}`（`previous` = 改名前的名字）或 `{action:'delete', name}`；回完整快照 + `saved`/`deleted`。
+  校验失败 400 `{error, fields: {<字段>: 中文原因}}`；同名已存在 409；删除不存在 404；主机不能写 HOME 409。
+- 每次发布（§9.3 的时机 + 每次类型保存/删除后）：
+  - Pi：类型引用的能力档按 §9.3 的规则解析，写进 `settings.json` 的 `subagents.tiers`（有引用时即使没存过设置也写）；
+  - Claude：带 `claude-tools` 的有效类型编译成 `claude-agents.json` = Claude `--agents` 的 JSON
+    `{"<name>": {description, prompt, tools, model?, isolation?}}`；`model: parent` → `"inherit"`，能力档 → 第一个可用 Claude 模型（没有则
+    `"inherit"`），`inherit` → 不写 model；没有 Claude 类型时删掉该文件。原生 Claude 启动（非受限、子代理开启）时有这个文件就加
+    `--agents <文件>`（`adapters/claude-subagents.ts`；真 Claude 2.1.326/2.1.329 实测：类型出现在 init.agents，prompt/tools/model 生效）。
+  - 注意：Claude「子代理模型」设为「跟随父会话」或能力档时（FORCE），类型自己的模型不生效（CSA K8/K9）。
+
+## 11. worktree 隔离与 input_files（SA4）
+
+### 11.1 `Agent{isolation: "worktree" | "none"}`
+
+子代理在父会话所在 git 仓库的一个新 worktree 里工作，用自己的分支，父会话的 checkout 不受影响。实现在
+`subagents/worktree.ts`（主机的 `pi-worktree.ts` 也用它）。
+
+| 项 | 规则 |
+|---|---|
+| 仓库 | 父 cwd 所在的 checkout（`git rev-parse --show-toplevel`；linked worktree 也算）。必须在工作站根目录内，且不能包含根目录本身 |
+| 拒绝（什么都不写） | 不是 git checkout；还没有提交；正在 merge/rebase/cherry-pick/revert/bisect；有已跟踪文件的未提交改动（暂存或未暂存，列出前 5 个路径）——worktree 从 HEAD 开始，看不到这些改动。未跟踪文件不算（留在父目录，不复制）。父 cwd 在 HEAD 里不存在（未提交的目录）时，刚建的 worktree 收回再拒绝 |
+| 位置 | `<根>/.polyforge-worktrees/<仓库名>-<agentId 前 8 位>`（名字已占用时用完整 agentId）：在工作站卷上、各工作空间旁边；点目录，主机的文件夹列表不显示；永远不在某个仓库里面 |
+| 分支 | `polyforge/agent-<id8>`（已存在时 `polyforge/agent-<agentId>`；仍存在则拒绝），起点是父 HEAD 的提交 |
+| 子进程 cwd | worktree 里对应父 cwd 的子目录 |
+| 子进程第一条 prompt | 前面加一段说明：所在 worktree、分支、起点；任务里指向父仓库的路径都对应 worktree 里的同名文件，只在 worktree 里改 |
+| 结束时 | 没有改动（分支没有新提交、没有修改、没有未跟踪文件）：删除 worktree 和分支（`state: removed`）；有改动：保留（`state: kept`，带 `changes`）。收尾失败也保留并在 `error` 说明。停止、失败的运行同样处理 |
+| 结果文字 | 前台结果、后台启动回执、后台结束通知都附一段：分支、路径、起点、改动摘要和 `git diff --stat`（≤20 个文件）+ 未跟踪文件名 |
+| 并发上限 | 建 worktree 要等 git；建完后重新数一次本会话的运行数，超限则收回 worktree 再拒绝 |
+| 类型缺省 | 自定义类型文件写了 `isolation: worktree`（由 `agent-files.ts` 解析校验，`profiles.ts` 带进 profile）时，该类型不带 `isolation` 参数的调用也隔离；显式参数优先：`"worktree"` 隔离，`"none"` 不隔离。resume 不看类型缺省 |
+| resume | `Agent{resume}` 不接受 `isolation`/`input_files`；隔离过的 agent 在原 worktree 里继续（cwd 同上次）；worktree 已被移除则拒绝，提示新开 agent |
+| steer | 不受影响 |
+
+### 11.2 `Agent{input_files: string[]}`
+
+移植 pi-web 的 `lib/subagent-input.ts`（`subagents/input.ts`）：扩展读父 cwd 下的文件，内容以
+`<documents><document path="…">…</document></documents>` 放在子代理第一条 prompt 前面（隔离时在说明之后、任务之前）。
+
+- 路径相对父 cwd（cwd 内的绝对路径也接受）；跟随链接后必须是 cwd 内的普通文件：`..` 或指向外面的链接拒绝。
+- 最多 8 个，合计 ≤512 KiB；父模型上下文窗口已知且较小时为窗口的约 1/10（按 4 字符/token）。
+- 只收 UTF-8 文本：解码失败或含 NUL 视为二进制拒绝。同一文件只读一次。
+- 隔离时也从父 cwd 读（不是 worktree）。
+
+### 11.3 记录与 `details`
+
+`agent.json`、`polyforge.subagent` entry 和 `Agent` 的 `details` 都带 `worktree`：
+
+| 字段 | 说明 |
+|---|---|
+| `repo` | 父 checkout 顶层 |
+| `path` / `branch` / `base` | worktree 路径、分支、起点提交 |
+| `cwd` | 子进程 cwd |
+| `state` | `active`（运行中）、`kept`、`removed`：上一次运行结束时的状态 |
+| `changes?` | `{commits, dirty, untracked, files, insertions, deletions, stat}` |
+| `error?` | 收尾失败的原因 |
+
+### 11.4 主机与页面
+
+- `background_task` 带 `worktree: {path, branch, state}`（§4.3）。
+- `Agent` 调用的 `tool_execution_end`：`adapters/pi.ts` 从 `details` 取出 `worktree: {agentId, path, branch, state}`（截断结果前），
+  主机存进这一行工具记录（`history.jsonl`）并随事件发给页面；卡片据此显示 worktree。
+- `GET /api/sessions/<id>/background/<agentId>/worktree`（`pi-worktree.ts`）：现读磁盘，回
+  `{agentId, path, branch, base, state, changes?}`；`state`：记录 `running` 且守护进程还在 → `active`，目录在 → `kept`，否则 `removed`。
+- `POST …/worktree`，body 必须是 `{"action": "remove"}`：移除已结束 agent 保留的 worktree（`git worktree remove --force`，
+  未提交改动一并删除）；分支没有新提交则删分支，有提交则保留（`branchCommits`）。回 `{ok:true, …状态, branchDeleted, branchCommits}`；
+  已不存在时照样回 `removed`。运行中 409；git 拒绝 409（`outcome: refused`）。
+- 主机只信任这样的记录：`path` 是 `<根>/.polyforge-worktrees/` 下的一级目录，分支 `polyforge/agent-…`，`base` 是提交哈希，
+  `repo` 在根目录内，且 `git worktree list` 里有这个路径；否则 404/409，什么都不动。主机不写记录。
+- 删除会话（`removePiBackground`）默认不动 worktree：保留的 worktree 里是用户的改动。删除确认框经 `GET /api/sessions/<id>/worktrees` 列出分支与路径，并给「同时移除这 N 个子代理工作树」勾选项（默认不勾）；勾选后页面发 `POST /api/sessions/<id>/delete?worktrees=remove`，主机先停会话、再逐个按上面的移除规则删 worktree，最后才删会话（任一移除被拒则 409、会话不删）。不勾时只能事后在终端里 `git worktree remove`。
+

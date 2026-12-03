@@ -27,10 +27,11 @@ function textResult(text) {
   return result;
 }
 
-function invokeWorker(root, profile, request, signal) {
+// The worker runs one request (`<root> <profile>`) or, with `--check <profile>`, only judges it without opening anything.
+function invokeWorker(root, args, request, signal) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = execFile('/usr/bin/python3', ['-I', '-S', worker, root, profile], {
+    const child = execFile('/usr/bin/python3', ['-I', '-S', worker, ...args], {
       cwd: root, env: { LC_ALL: 'C.UTF-8' }, signal, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 128 * 1024,
     }, (error, stdout) => {
       if (error) return reject(new Error('Workspace worker failed.'));
@@ -59,7 +60,7 @@ export default function (pi) {
       name: `workspace_${operation}`, label, description,
       parameters: { type: 'object', properties: { path: pathParam }, required: ['path'], additionalProperties: false },
       async execute(_id, { path }, signal) {
-        return invokeWorker(root, 'read-only', { operation, path }, signal);
+        return invokeWorker(root, [root, 'read-only'], { operation, path }, signal);
       },
     });
   }
@@ -76,6 +77,9 @@ export default function (pi) {
         const bytes = Buffer.byteLength(text);
         if (bytes > writeLimit) throw new Error('The text exceeds the file-write limit.');
         if (profile === 'confirm') {
+          // A write the worker would refuse (a reserved name, a path out of the workspace) is refused before the owner
+          // is asked, as Claude's broker does (claude.ts approveRequest).
+          await invokeWorker(root, ['--check', 'workspace'], { operation: 'write', path, text }, signal);
           const digest = createHash('sha256').update(text).digest('hex');
           const preview = JSON.stringify(text.slice(0, 512));
           const detail = `${JSON.stringify(path)} · ${JSON.stringify(id)} · ${bytes} bytes\nSHA-256 ${digest}\n${preview}${text.length > 512 ? ' [preview]' : ''}`;
@@ -83,7 +87,7 @@ export default function (pi) {
             throw new Error('Workspace write declined.');
           }
         }
-        return invokeWorker(root, 'workspace', { operation: 'write', path, text }, signal);
+        return invokeWorker(root, [root, 'workspace'], { operation: 'write', path, text }, signal);
       },
     });
   }

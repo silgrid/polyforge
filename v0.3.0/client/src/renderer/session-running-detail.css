@@ -286,3 +286,72 @@ main.session-view {
   overflow-wrap: anywhere;
   user-select: text;
 }
+
+/* 「插话」 at the foot of a running sub-agent's drawer (SteerBox). */
+.session-running-steer {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px 12px;
+  border-block-start: 1px solid var(--line);
+}
+
+.session-running-steer textarea {
+  width: 100%;
+  min-height: 3.2em;
+  max-height: 10em;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sub);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.session-running-steer textarea:focus-visible {
+  outline: 2px solid var(--session-kind);
+  outline-offset: -1px;
+}
+
+.session-running-steer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.session-running-steer-row button {
+  flex: none;
+  min-height: 26px;
+  padding: 2px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.session-running-steer-sent {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-running-steer-sent li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.session-running-steer-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-running-steer-sent li[data-state='delivered'] .session-tool-pill { color: var(--green); }

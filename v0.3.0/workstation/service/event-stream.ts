@@ -22,7 +22,7 @@ const maxBufferedBytes = 4 * 1024 * 1024;
 const maxShellBacklog = 256 * 1024;
 const heartbeatMs = 15_000;
 
-type Channel = { session: string; unsubscribe: () => void } | { terminal: string };
+type Channel = { session: string; unsubscribe: () => void } | { terminal: string; sink: ShellSink };
 type Stream = { token: string; res: ServerResponse; channels: Map<string, Channel> };
 
 /**
@@ -30,7 +30,8 @@ type Stream = { token: string; res: ServerResponse; channels: Map<string, Channe
  * channel on it. Its first frame names it (`{type:'stream', id}`); every later frame is a heartbeat,
  * `{channel, event}`, `{channel, end: true}` when the service ends a channel by itself, or a host-wide frame without a
  * channel (`broadcast`). A stream belongs to the
- * login that opened it. When it closes, its watches end and its terminals stop.
+ * login that opened it. When it closes, its watches end and its terminals are detached: they keep running for a while,
+ * and a later stream of the same login may attach them again (workspace-shell.ts).
  */
 export function createEventStreams({ active, session, host, shells }: {
   active(token: string): boolean;
@@ -50,12 +51,14 @@ export function createEventStreams({ active, session, host, shells }: {
     return true;
   }
 
-  function drop(stream: Stream, name: string): void {
+  /** Ends a channel: a terminal stops when the page closed it, and is only detached when its stream dropped. */
+  function drop(stream: Stream, name: string, closed = true): void {
     const channel = stream.channels.get(name);
     if (!channel) return;
     stream.channels.delete(name);
     if ('session' in channel) channel.unsubscribe();
-    else shells.stop(channel.terminal);
+    else if (closed) shells.stop(channel.terminal);
+    else shells.detach(channel.terminal, channel.sink);
   }
 
   function open(res: ServerResponse, token: string): void {
@@ -71,7 +74,7 @@ export function createEventStreams({ active, session, host, shells }: {
     res.once('close', () => {
       clearInterval(heartbeat);
       streams.delete(id);
-      for (const name of [...stream.channels.keys()]) drop(stream, name);
+      for (const name of [...stream.channels.keys()]) drop(stream, name, false);
     });
   }
 
@@ -91,24 +94,29 @@ export function createEventStreams({ active, session, host, shells }: {
   }
 
   function shell(res: ServerResponse, stream: Stream, token: string, name: string, body: Data): void {
-    if (body.type !== 'open') {
+    if (body.type !== 'open' && body.type !== 'attach') {
       const channel = stream.channels.get(name);
       if (!channel || !('terminal' in channel)) throw new HttpError(404, 'Terminal not found.');
       shells.write(channel.terminal, token, body);
       return json(res, 200, { ok: true });
     }
-    // Without a session the terminal starts in HOME; with one, in that session's directory.
-    if (Object.keys(body).some(key => !['channel', 'type', 'session', 'cols', 'rows'].includes(key)) ||
+    // Without a session the terminal starts in HOME; with one, in that session's directory. `attach` takes a running
+    // terminal of this login (its host id, from its `ready`) onto this channel, with its output from byte `since`.
+    const attach = body.type === 'attach';
+    if (attach ? Object.keys(body).some(key => !['channel', 'type', 'terminal', 'since'].includes(key)) || !validId(body.terminal)
+      : Object.keys(body).some(key => !['channel', 'type', 'session', 'cols', 'rows'].includes(key)) ||
         (body.session !== undefined && typeof body.session !== 'string')) {
-      throw new HttpError(400, 'Expected channel, cols, rows and an optional session.');
+      throw new HttpError(400, attach ? 'Expected channel, terminal and since.' : 'Expected channel, cols, rows and an optional session.');
     }
     if (stream.channels.has(name)) throw new HttpError(409, 'The channel is already open.');
     const target = typeof body.session === 'string' ? session(body.session) : undefined;
     if (typeof body.session === 'string' && !target) throw new HttpError(404, 'Session not found.');
-    if ([...stream.channels.values()].filter(channel => 'terminal' in channel).length >= maxStreamTerminals) {
-      throw new HttpError(429, `每个窗口最多运行 ${maxStreamTerminals} 个终端。`);
+    // A channel of this stream that holds the terminal being attached gives it up, so it takes no second place.
+    if ([...stream.channels.values()].filter(channel => 'terminal' in channel && !(attach && channel.terminal === body.terminal)).length >=
+        maxStreamTerminals) {
+      throw new HttpError(429, `每个页面最多运行 ${maxStreamTerminals} 个终端。`);
     }
-    let terminal = '';
+    let terminal = attach ? body.terminal as string : '';
     const sink: ShellSink = {
       send: event => write(stream, { channel: name, event }),
       throttle(output: Readable) {
@@ -118,13 +126,23 @@ export function createEventStreams({ active, session, host, shells }: {
       },
       end() {
         const channel = stream.channels.get(name);
-        if (!channel || !('terminal' in channel) || channel.terminal !== terminal) return;
+        if (!channel || !('sink' in channel) || channel.sink !== sink) return;
         stream.channels.delete(name);
         write(stream, { channel: name, end: true });
       },
     };
-    terminal = shells.open(sink, token, target?.cwd, shellSize(body));
-    stream.channels.set(name, { terminal });
+    if (attach) {
+      // Held before the replay is written, so the stream's close finds the channel and detaches the terminal again.
+      stream.channels.set(name, { terminal, sink });
+      try { shells.attach(sink, token, terminal, body.since); } catch (error) {
+        const held = stream.channels.get(name);
+        if (held && 'sink' in held && held.sink === sink) stream.channels.delete(name);
+        throw error;
+      }
+    } else {
+      terminal = shells.open(sink, token, target?.cwd, shellSize(body));
+      stream.channels.set(name, { terminal, sink });
+    }
     json(res, 200, { ok: true });
   }
 
@@ -141,7 +159,12 @@ export function createEventStreams({ active, session, host, shells }: {
     if (!validId(name)) throw new HttpError(400, 'Expected a channel identifier.');
     if (action === 'watch') return watch(res, stream, name, body);
     if (action === 'shell') return shell(res, stream, token, name, body);
+    // `terminal` names a terminal of this login the page no longer holds on a channel (its stream dropped): it stops too.
+    if (Object.keys(body).some(key => key !== 'channel' && key !== 'terminal') || (body.terminal !== undefined && !validId(body.terminal))) {
+      throw new HttpError(400, 'Expected channel and an optional terminal.');
+    }
     drop(stream, name);
+    if (typeof body.terminal === 'string') shells.stop(body.terminal, token);
     json(res, 200, { ok: true });
   }
 

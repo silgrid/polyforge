@@ -2,10 +2,12 @@ import { constants } from 'node:fs';
 import { link, lstat, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
+import { contains } from '../config.ts';
+import { record } from '../http.ts';
 import type { RuntimeInput } from './types.ts';
 
 export type ClaudeForkSource = Pick<RuntimeInput, 'id' | 'cwd' | 'stateDir'>;
-export type ClaudeForkDestination = Pick<RuntimeInput, 'id' | 'stateDir'>;
+export type ClaudeForkDestination = Pick<RuntimeInput, 'id'>;
 export interface ClaudeForkEntry {
   entryId: string;
   content: ({ type: 'text'; text: string } | { type: 'image' })[];
@@ -35,12 +37,29 @@ interface Row {
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const isUuid = (value: unknown): value is string => typeof value === 'string' && uuid.test(value);
-const record = (value: unknown): Frame | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Frame : undefined;
 const errno = (error: unknown) => record(error)?.code;
 const invalid = (message: string) => new ClaudeForkError('invalid-transcript', message);
 const unsafe = (message: string) => new ClaudeForkError('unsafe-prefix', message);
 const collision = () => new ClaudeForkError('destination-exists', 'Claude destination already exists.');
+
+/**
+ * Claude's own transcript of session `id`: `<config>/projects/<project>/<id>.jsonl` (config: the station HOME's
+ * ~/.claude, as claude.start() uses), a regular file and never a link — the first one found. Starting a session resumes
+ * it and deleting one removes it; a fork reads it through `locate`, which also wants it unique and protected.
+ */
+export async function claudeTranscript(id: string, config = join(homedir(), '.claude')): Promise<{ path: string; size: number } | undefined> {
+  const projects = join(config, 'projects');
+  const dirs = await readdir(projects, { withFileTypes: true }).catch((error: unknown) => {
+    if (errno(error) === 'ENOENT') return [];
+    throw error;
+  });
+  for (const dir of dirs) {
+    if (!dir.isDirectory()) continue;
+    const path = join(projects, dir.name, `${id}.jsonl`);
+    const info = await lstatIfPresent(path);
+    if (info?.isFile()) return { path, size: info.size };
+  }
+}
 
 async function lstatIfPresent(path: string) {
   try { return await lstat(path); }
@@ -203,18 +222,13 @@ function conversation(text: string, source: ClaudeForkSource) {
   return { rows, chain };
 }
 
-function includesPath(base: string, path: string): boolean {
-  const child = relative(base, path);
-  return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`));
-}
-
 /** Resolve the existing authoritative native file in the protected account directory. */
 export async function locateClaudeResumeTranscript(source: ClaudeForkSource, config: string): Promise<string | undefined> {
   if (basename(source.stateDir) !== 'runtime' || basename(dirname(source.stateDir)) !== source.id) {
     throw invalid('Claude transcript requires the workstation-owned runtime directory for this session.');
   }
   if (!isAbsolute(config) || !isAbsolute(source.cwd) || await realpath(source.cwd) !== source.cwd ||
-      [config, source.stateDir].some(path => includesPath(source.cwd, path) || includesPath(path, source.cwd))) {
+      [config, source.stateDir].some(path => contains(source.cwd, path) || contains(path, source.cwd))) {
     throw invalid('Claude transcript and runtime directories must be outside the authorized project.');
   }
   await requireProtectedDirectory(source.stateDir);

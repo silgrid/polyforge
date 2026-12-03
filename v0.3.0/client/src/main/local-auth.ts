@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, rename, rm, writeFile } from 'node:fs/promises';
+import * as fsPromises from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
-import { LOCAL_ORIGIN } from '../launcher/bridge.ts';
+import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
+import { writePrivateAtomic } from './private-file.ts';
 
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 /** The local workstation password under userData: one format byte, 0 (UTF-8 text), then the password; mode 0600. */
@@ -13,8 +14,18 @@ export const LOCAL_SECRET_FILE = 'kiri-workstation-secret';
 // own profile, the same trust boundary. So it is a plain 0600 file and never touches the macOS keychain: an ad-hoc
 // signed build has a new code identity each time, and the keychain would ask about it again after every new package.
 export async function localSecret(userData: string): Promise<string> {
+  const stored = await readLocalSecret(userData);
+  if (stored !== undefined) return stored;
+  const secret = randomBytes(32).toString('base64url');
+  await writePrivateAtomic(fsPromises, join(userData, LOCAL_SECRET_FILE), Buffer.concat([Buffer.from([0]), Buffer.from(secret)]));
+  return secret;
+}
+
+/** The stored password, read only: undefined when there is none yet (no file, or the old format 1 that is replaced). */
+export async function readLocalSecret(userData: string): Promise<string | undefined> {
   const path = join(userData, LOCAL_SECRET_FILE);
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => {
+  // Read by hand, not readPrivateFile: a link here rejects with its own ELOOP.
+  const file = await fsPromises.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
   });
   if (file) {
@@ -25,8 +36,8 @@ export async function localSecret(userData: string): Promise<string> {
       }
       const [format, ...data] = await file.readFile();
       // Transition code; delete it after the first formal v0.3.0 tag. Earlier v0.3.0 builds wrote format 1, the
-      // keychain-encrypted (safeStorage) password. It is not decrypted, which would ask the keychain again: it is
-      // replaced by a new password below. The client reads this file only in LocalWorkstation.start(), right before
+      // keychain-encrypted (safeStorage) password. It is not decrypted, which would ask the keychain again: it reads as
+      // none, and localSecret replaces it by a new password. The client reads this file only in LocalWorkstation.start(), right before
       // start.mjs runs a new container (`docker run --rm --name …`, which never adopts a running one), so no running
       // container still needs the old password.
       if (format !== 1) {
@@ -36,14 +47,7 @@ export async function localSecret(userData: string): Promise<string> {
       }
     } finally { await file.close(); }
   }
-
-  const secret = randomBytes(32).toString('base64url');
-  const pending = `${path}.${randomBytes(8).toString('hex')}`;
-  try {
-    await writeFile(pending, Buffer.concat([Buffer.from([0]), Buffer.from(secret)]), { mode: 0o600, flag: 'wx', flush: true });
-    await rename(pending, path);
-  } finally { await rm(pending, { force: true }); }
-  return secret;
+  return undefined;
 }
 
 // Direct loopback request from the main process. Redirects are never followed.

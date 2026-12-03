@@ -23,10 +23,11 @@
 
 本地修改（相对上游）：
 
-- `supervisor.ts`：包装进程源码不变；改用 Pi 自己的 Node 启动包装进程（`nodeExecutable()`），
-  启动后记下包装进程的 starttime（`/proc/<pid>/stat` 第 22 字段），停止时只在 pid 的 starttime
-  仍然一致时才按 pid 发信号；包装进程启动中途收到 SIGTERM 也记为 `stopped`；删去无任务对象的
-  `stopBgTaskGroup`。
+- `supervisor.ts`：包装进程源码（`WRAPPER_SOURCE` 模板正文）与上游逐字节相同；启动包装进程改用
+  `common.ts` 的 `spawnGroupLeader`（与 `subagents/guard.ts` 共用）：用 Pi 自己的 Node（`nodeExecutable()`）
+  以独立进程组启动，记下包装进程的 starttime（`/proc/<pid>/stat` 第 22 字段），就绪等待 10 秒封顶；
+  停止时只在 pid 的 starttime 仍然一致时才按 pid 发信号；包装进程启动中途收到 SIGTERM 也记为
+  `stopped`；删去无任务对象的 `stopBgTaskGroup`。
 - `protocol.ts`：去掉 pi-web 的页面端快照（`bgTaskClientSnapshot`）和重启拒绝码；记录加
   `toolCallId`、`wrapperPid`、`wrapperStart`，去掉 `pgid`；消息与 entry 类型改到 `polyforge.`
   命名空间（`polyforge.bg-task-notification`、`polyforge.bg-task`），不与 pi-web 的
@@ -37,7 +38,8 @@
   'followUp', triggerTurn: true})`；每次状态变化写一条 `pi.appendEntry('polyforge.bg-task', …)`；
   数据目录改为 `~/.pi/agent/polyforge/bg-tasks/<piSessionId>/<taskId>/`，路径段一律校验；
   session_start 只恢复本会话的记录，且包装进程仍在（pid + starttime 一致）时不动；`bg_run` 等包装
-  进程装好 SIGTERM 处理后才写 running entry。
+  进程装好 SIGTERM 处理后才写 running entry；结束通知写完整任务 id（上游只写前 8 位，`bg_*` 工具却要
+  完整 id）；模型自己 `bg_stop` 停掉的任务照常记 `stopped`，但不再唤醒模型（上游会唤醒）。
 - `index.ts`：由 pi-web 的 `InlineExtension` 改为 `export default (pi) => …` 的扩展工厂；参数改用
   普通 JSON Schema（不再依赖 `typebox`）；去掉 pi-web 专有的 `exposure`；加握手和生命周期。
 
@@ -80,23 +82,42 @@ SOFTWARE.
 | `subagents/profiles.ts`（`explore` 提示词） | `examples/extensions/subagent/agents/scout.md` | `3b84e8e01c6e05c8dfbff1c845c0c6371f4f16350735d4d1dbd02bfa98b1d4e6` |
 | `subagents/profiles.ts`（`general-purpose` 提示词） | `examples/extensions/subagent/agents/worker.md` | `ca2b2298fcbd8bfafcfe61977dc8075001a64b9c4d8c289c3b5eaa896efe6238` |
 
-取自示例的部分：每次调用起一个子 Pi 进程（`--mode json -p`）、从 stdout 逐行读 JSON 事件
+取自示例的部分：每次调用起一个子 Pi 进程、从 stdout 逐行读 JSON 事件
 （`message_end` 的最后一条 assistant 文本为结果）、`getPiInvocation` 的启动方式（本目录的
-`piInvocation`）、结束状态的判定顺序、停止时先 SIGTERM 再 SIGKILL。
+`piInvocation`）、结束状态的判定顺序、停止的最后手段先 SIGTERM 再 SIGKILL。
 
 重写的部分（相对上游）：
 
 - 工具改为 `Agent{description, prompt, subagent_type?, run_in_background?}`（pi-web 与 Claude
   `Agent` 的公共子集），去掉 parallel/chain 模式和 TUI 渲染；
-- 不从磁盘发现 agent：只有 `general-purpose`、`explore` 两个内置 profile；
+- 两个内置 profile（`general-purpose`、`explore`）之外，自定义类型只从 Polyforge 自有目录
+  `~/.pi/agent/polyforge/agents/*.md` 读（SA3，PROTOCOL.md §10；不读示例的 `~/.pi/agent/agents/` 和项目目录）。
+  格式是本仓自定、Pi 与 Claude Code 共用的 frontmatter（`pi-tools`/`claude-tools` 分键），解析器 `subagents/agent-files.ts`
+  本仓新写（YAML 子集，不依赖示例或 Pi 的 `parseFrontmatter`，以便主机复用）；内置名不可覆盖、坏文件只报告不加载，
+  做法参考 pi-web `lib/subagents.ts` 的 `parseProfileFile`/`saveSubagentProfile`（保留未知 frontmatter 键）与
+  `lib/subagent-profile-precedence.ts`（pi-web 允许文件覆盖内置，这里相反）；选模型与「模型已删回退父会话」
+  在 `subagents/model-choice.ts`（本仓新写）；
+- 子进程从示例的 `--mode json -p <prompt>` 改为 `--mode rpc`（`subagents/rpc-child.ts`，本仓新写，按 Pi 包内
+  `docs/rpc.md`、`docs/rpc-commands.md`）：prompt 作为 RPC 命令发出，可以插话（`steer`，Pi 自己的队列，
+  当前一步结束后送达）和中止（`abort`）；结束时由扩展关 stdin（Pi 的有序退出）；插话与主机 inbox 见
+  `subagents/steer.ts`（本仓新写）；
 - 子进程参数加 `--no-extensions --no-skills --no-prompt-templates --no-mcp --no-approve --offline`，
   用 `--session-dir <每个 agent 自己的目录> --session-id <agentId>` 保留会话文件（详情页读它），
   不再用 `--no-session` 和临时提示词文件；
-- 子进程由守护进程（`guard.ts`，与 `bg-tasks` 包装进程同一做法）启动：自成进程组，父 Pi 死亡或
+- 子进程环境加 `POLYFORGE_SUBAGENT=1`，扩展在带这个变量的进程里什么都不注册（子代理不能再起子代理）；
+- `isolation: "worktree"` 与 `input_files`（SA4，PROTOCOL.md §11）：`subagents/input.ts` 移植自 pi-web
+  `lib/subagent-input.ts`（MIT，许可证正文见 §1；上游 sha256 `41684a62712250b4c69ae4f9b43554bdf21d73745f02de57e98b0e1b54eb65e3`），
+  限额（8 个、512 KiB、上下文窗口约 1/10）与 `<documents>` 格式相同，改为放在任务前面、拒绝含 NUL 的文件、读前先查大小；
+  `subagents/worktree.ts` 本仓新写，参考 pi-web `lib/worktree.ts`（sha256 `60516b11b4e12cbc06d05f7a80b4f026fa29bbdf4a4ce9673434f9134e1efa3c`）
+  的 `git worktree add -b`/`worktree remove` 与「有改动不删」做法；位置（工作站根下 `.polyforge-worktrees/`）、分支名、
+  脏仓库拒绝、按改动决定保留与主机移除路由是本仓自定；
+- 子进程由守护进程（`guard.ts`，与 `bg-tasks` 包装进程同一做法，启动骨架共用 `common.ts` 的 `spawnGroupLeader`）启动：自成进程组，父 Pi 死亡或
   收到 SIGTERM 时先 SIGTERM 子 Pi、宽限后 SIGKILL 整组；子 Pi 的 stdout/stderr 由守护进程转发，
-  扩展读的那条流只有守护进程一个写者，它自己的就绪/退出报告总是独占一行；
+  子 Pi 的 stdin 继承守护进程的 stdin（扩展写 RPC 命令的管道，守护进程自己不读）；
+  扩展读的那条流只有守护进程一个写者，它自己的就绪/退出报告总是独占一行；这条流按行读，单行上限
+  32 MiB（与主机读 Pi RPC 相同），超过即停掉子 agent；
 - 新增后台模式：立即返回 `agentId`，状态变化写 `polyforge.subagent` entry，结束时发
-  `polyforge.subagent-notification` 唤醒；每会话最多 4 个（示例的 `MAX_CONCURRENCY`）；
+  `polyforge.subagent-notification` 唤醒（通知写完整 `agentId`）；每会话最多 4 个（示例的 `MAX_CONCURRENCY`）；
 - 前台进度的 `details` 改为主机 `subagentProjection` 能校验的形状，并控制在 6 KiB 内。
 
 pf 的 `internal/polyforge/runtime/stepagentassets/extensions/subagent/` 是同一示例的另一份 fork，

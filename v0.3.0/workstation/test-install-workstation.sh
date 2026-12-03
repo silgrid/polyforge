@@ -1,20 +1,348 @@
 #!/usr/bin/env bash
-# Offline installer contract tests. All Docker commands go to a recording mock
-# whose containers, networks and volumes live in a fixture directory. The mock
-# runs the installer's root helpers (directory owners, the volume migration)
-# itself on the host paths their mounts name, a volume's content being a
-# fixture directory, so as root the migration copies, verifies and renames
-# real files. WORKSTATION_TEST_REAL_COMPOSE=1 also renders each configuration
+# Installer tests in three modes.
+#
+# (default) Offline contract tests. All Docker commands go to a recording mock
+# whose images, containers, networks and volumes live in a fixture directory. The
+# installer runs from a fixture package (image.json and channel.json pinning two
+# fixture images; segfetch.sh replaced by a recording stand-in, the real one has
+# channel/test/run-tests.sh). The mock runs the installer's root helpers (the
+# owner of station/, the volume migration, stage 0's offline revert) itself on the
+# host paths their mounts name, a volume's content being a fixture directory, so
+# as root the migration copies, verifies and renames real files. getent reads a
+# fixture passwd (the host user's name for the built-in AIHub). Run as root, the
+# tests also cover host users other than root (sudo: SUDO_UID, SUDO_GID) over a
+# workspace of another owner; as another user they cover that user's own
+# directories. WORKSTATION_TEST_REAL_COMPOSE=1 also renders each configuration
 # with the local Docker Compose CLI (no Docker engine resources are created).
+#
+# --real: the scenario below on this machine's Docker (root; inside unshare -n with lo up, for the local HTTPS
+# channel). --dind VERSIONS (e.g. 23,24,27): the same scenario inside throwaway Docker-in-Docker engines of those
+# versions, from an offline package (the image files next to the installer) with the engine cut off the network.
+# See the real-Docker section at the end of this header block.
 set -euo pipefail
 umask 077
 export LC_ALL=C
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-installer=$here/install-workstation.sh
+
+# ---------------------------------------------------------------------------------------------------------------
+# Real Docker (--real, --dind VERSIONS; --scenario DIR MODE is the part both run, also inside a DinD engine).
+# Fixture images built on this machine from busybox:1.37 stand in for the host image: a stage 0 stand-in whose
+# `boot` adopts the image's release into selection.json and then serves /api/web-auth (good) or reports hold
+# (broken), whose `status` and `revert` follow boot/CONTRACT.md I1.18, and a Caddy stand-in. They are saved as
+# zstd files (the host images over 12 MiB, so segfetch.sh uses 10 connections) and packed by package-installer.sh into three packages: v1 (good, release 1), v2 (good, release 2),
+# v3 (broken, release 3). Every name starts with pf286-d26-lnx- (PF_INSTALL_TEST_NAME_PREFIX); the fixtures, the
+# test's projects, volumes, images and DinD engines are removed at the end. TMPDIR must be a directory the Docker
+# daemon sees at the same path (a bind source).
+lnx=pf286-d26-lnx-
+real_fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
+# real_fixtures DIR: images, their zstd files (DIR/files) and three unpacked packages (DIR/pkg1..3), a channel.json
+# whose origin is https://127.0.0.1:PORT (DIR/port).
+real_fixtures() {
+  local dir=$1 ctx=$1/ctx n release behaviour key_id
+  mkdir -p "$ctx/bootstrap" "$dir/files" "$dir/out"
+  cat > "$ctx/bootstrap/enter-station.sh" <<'SH'
+#!/bin/sh
+# Stand-in entrypoint: the real one becomes PF_STATION_USER; these tests run as root.
+exec "$@"
+SH
+  cat > "$ctx/bootstrap/boot-station.sh" <<'SH'
+#!/bin/sh
+# Stand-in stage 0 boot: this image's release becomes current (the one before previous), then the Bundle serves
+# (good) or ends in hold (hold).
+. /opt/polyforge/bootstrap/fake.env
+c=/var/lib/polyforge/station/components
+mkdir -p "$c"
+cur=$(sed -n 's/.*"current":\({[^}]*}\).*/\1/p' "$c/selection.json" 2>/dev/null)
+case $cur in
+  *"\"id\":\"$RELEASE_ID\""*) ;;
+  *) printf '{"current":{"version":"%s","id":"%s"},"previous":%s,"pending":null}\n' "$RELEASE_VERSION" "$RELEASE_ID" "${cur:-null}" \
+       > "$c/.selection-new" && mv "$c/.selection-new" "$c/selection.json" ;;
+esac
+echo starting > "$c/fake-state"
+trap 'exit 0' TERM INT
+if [ "$BEHAVIOUR" = good ]; then
+  sleep 2
+  mkdir -p /tmp/www/api && echo '{"enabled":true}' > /tmp/www/api/web-auth
+  httpd -p 127.0.0.1:30141 -h /tmp/www
+  echo running > "$c/fake-state"
+else
+  sleep 1
+  echo hold > "$c/fake-state"
+fi
+while :; do sleep 1; done
+SH
+  cat > "$ctx/node" <<'SH'
+#!/bin/sh
+# Stand-in node: `node -e …` is Compose's health check (GET /api/web-auth); `node bundle.mjs CMD` is stage 0.
+case $1 in -e) exec wget -q -O /dev/null http://127.0.0.1:30141/api/web-auth ;; esac
+shift
+. /opt/polyforge/bootstrap/fake.env
+c=/var/lib/polyforge/station/components
+refuse() { printf '{"status":"refused","mode":"offline","reason":"%s","current":null}\n' "$1"; echo "$1" >&2; exit 3; }
+case $1 in
+  status)
+    state=$(cat "$c/fake-state" 2>/dev/null || echo stopped)
+    ready=false
+    [ "$state" != running ] || ready=true
+    printf '{"abi":1,"image":{"version":"%s","level":1,"seed":"%s"},"live":true,"state":"%s","running":{"id":"%s","version":"%s","mode":"normal","foster":false,"pid":7,"since":"2026-12-03T00:00:00.000Z","ready":%s,"readyAt":null,"transition":null},"selection":%s,"transition":null,"lastOutcome":null,"seedRejected":[],"legacy":[],"crash":null,"error":null}\n' \
+      "$RELEASE_VERSION" "$RELEASE_VERSION" "$state" "$RELEASE_ID" "$RELEASE_VERSION" "$ready" "$(cat "$c/selection.json" 2>/dev/null || echo null)"
+    ;;
+  revert)
+    [ "$2" = --expect-current ] && [ "$4" = --to ] || { echo usage >&2; exit 2; }
+    sel=$(cat "$c/selection.json")
+    case $sel in *"\"current\":{\"version\":\"$RELEASE_VERSION\",\"id\":\"$3\"}"*) ;; *) refuse revert-expect-mismatch ;; esac
+    prev=$(printf '%s' "$sel" | sed -n 's/.*"previous":\({[^}]*}\).*/\1/p')
+    case $prev in *"\"id\":\"$5\""*) ;; *) refuse revert-target-invalid ;; esac
+    printf '{"current":%s,"previous":null,"pending":null}\n' "$prev" > "$c/selection.json"
+    printf 'reverted by %s: %s -> %s as %s\n' "$RELEASE_VERSION" "$3" "$5" "$(id -u):$(id -g)" >> "$c/fake-reverts"
+    printf '{"status":"reverted","mode":"offline","reason":null,"current":%s}\n' "$prev"
+    ;;
+  aihub) printf '{"enabled":true,"state":"running"}\n' ;;
+  *) echo unknown-command >&2; exit 2 ;;
+esac
+SH
+  cat > "$ctx/Dockerfile" <<'DOCKERFILE'
+FROM busybox:1.37
+ARG RELEASE_ID
+ARG RELEASE_VERSION
+ARG BEHAVIOUR
+LABEL ai.silgrid.polyforge.base=1 ai.silgrid.polyforge.base.level=1 ai.silgrid.polyforge.test=pf286-d26-lnx
+COPY bootstrap/ /opt/polyforge/bootstrap/
+COPY node /opt/polyforge/node/bin/node
+RUN printf 'RELEASE_ID=%s\nRELEASE_VERSION=%s\nBEHAVIOUR=%s\n' "$RELEASE_ID" "$RELEASE_VERSION" "$BEHAVIOUR" > /opt/polyforge/bootstrap/fake.env && \
+    chmod 755 /opt/polyforge/bootstrap/enter-station.sh /opt/polyforge/bootstrap/boot-station.sh /opt/polyforge/node/bin/node && \
+    mkdir -p /usr/local/bin && ln -s /opt/polyforge/node/bin/node /usr/local/bin/node && \
+    head -c 12582912 /dev/urandom > /opt/polyforge/filler
+ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]
+CMD ["/opt/polyforge/bootstrap/boot-station.sh"]
+DOCKERFILE
+  for n in 1 2 3; do
+    release=$(printf '%08d-0000-4000-8000-%012d' "$n" "$n") behaviour=good
+    [[ $n != 3 ]] || behaviour=hold
+    printf '%s\n' "$release" > "$dir/release$n"
+    docker build -q --build-arg "RELEASE_ID=$release" --build-arg "RELEASE_VERSION=0.3.0-test.$n" --build-arg "BEHAVIOUR=$behaviour" \
+      -t "${lnx}fx-base:$n" "$ctx" > /dev/null || real_fail "fixture image $n"
+    docker save "${lnx}fx-base:$n" | zstd -q -3 -o "$dir/files/polyforge-base-0.3.0-test.$n-amd64.tar.zst" || real_fail "save $n"
+  done
+  mkdir "$ctx/caddy"
+  printf 'FROM busybox:1.37\nLABEL ai.silgrid.polyforge.test=pf286-d26-lnx-caddy\nCMD ["sh", "-c", "trap \\"exit 0\\" TERM; while :; do sleep 1; done"]\n' \
+    > "$ctx/caddy/Dockerfile"
+  docker build -q -t "${lnx}fx-caddy:1" "$ctx/caddy" > /dev/null || real_fail 'fixture Caddy image'
+  docker save "${lnx}fx-caddy:1" | zstd -q -3 -o "$dir/files/caddy-2.10.2-alpine-fixture-amd64.tar.zst" || real_fail 'save Caddy'
+  docker rmi "${lnx}fx-base:1" "${lnx}fx-base:2" "${lnx}fx-base:3" "${lnx}fx-caddy:1" > /dev/null || real_fail 'remove fixture tags'
+  openssl genpkey -algorithm ed25519 -out "$dir/key.pem" 2> /dev/null || real_fail 'test key'
+  openssl pkey -in "$dir/key.pem" -pubout -out "$dir/pub.pem" || real_fail 'test key'
+  key_id=$(node "$here/channel/envelope.mjs" key-id --name test --public-key "$dir/pub.pem") || real_fail 'key id'
+  # shellcheck disable=SC2016 # JavaScript
+  node -e 'const fs = require("fs"); const [port, id, pem, out] = process.argv.slice(1);
+    fs.writeFileSync(out, JSON.stringify({ channel: "test", origins: [`https://127.0.0.1:${port}`], root: "/-/ch", keyId: id,
+      publicKeyPem: fs.readFileSync(pem, "utf8") }) + "\n");' "$(< "$dir/port")" "$key_id" "$dir/pub.pem" "$dir/channel.json"
+  for n in 1 2 3; do
+    SOURCE_DATE_EPOCH=0 bash "$here/package-installer.sh" "v0.3.0-dev.90$n" "$dir/out" \
+      --base "$dir/files/polyforge-base-0.3.0-test.$n-amd64.tar.zst" --caddy "$dir/files/caddy-2.10.2-alpine-fixture-amd64.tar.zst" \
+      --caddy-source docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d \
+      --channel "$dir/channel.json" > /dev/null || real_fail "package $n"
+    mkdir "$dir/pkg$n"
+    tar -xzf "$dir/out/polyforge-host-installer-v0.3.0-dev.90$n.tar.gz" -C "$dir/pkg$n"
+  done
+  # package-installer.sh: the same inputs give the same bytes; the manifest describes the archive and repeats
+  # image.json; unusable inputs are refused.
+  package() { # OUT BASE [CHANNEL]
+    SOURCE_DATE_EPOCH=0 bash "$here/package-installer.sh" v0.3.0-dev.901 "$1" --base "$2" \
+      --caddy "$dir/files/caddy-2.10.2-alpine-fixture-amd64.tar.zst" \
+      --caddy-source docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d \
+      --channel "${3:-$dir/channel.json}"
+  }
+  package "$dir/again" "$dir/files/polyforge-base-0.3.0-test.1-amd64.tar.zst" > /dev/null || real_fail 'package again'
+  for file in polyforge-host-installer-v0.3.0-dev.901.tar.gz polyforge-host-installer-v0.3.0-dev.901.manifest.json; do
+    cmp -s "$dir/out/$file" "$dir/again/$file" || real_fail "package-installer.sh is not reproducible: $file"
+  done
+  # shellcheck disable=SC2016 # JavaScript
+  node -e 'const fs = require("fs"), crypto = require("crypto"); const [m, a, i] = process.argv.slice(1);
+    const manifest = JSON.parse(fs.readFileSync(m)), image = JSON.parse(fs.readFileSync(i)), bytes = fs.readFileSync(a);
+    const ok = manifest.schema === 2 && manifest.kind === "installer" && manifest.version === "0.3.0-dev.901" &&
+      manifest.file === "polyforge-host-installer-v0.3.0-dev.901.tar.gz" && manifest.size === bytes.length &&
+      manifest.sha256 === crypto.createHash("sha256").update(bytes).digest("hex") &&
+      JSON.stringify({ base: manifest.base, caddy: manifest.caddy }) === JSON.stringify(image) &&
+      image.base.version === "0.3.0-test.1" && image.base.level === 1 && /^sha256:[0-9a-f]{64}$/.test(image.base.manifestDigest);
+    process.exit(ok ? 0 : 1);' "$dir/out/polyforge-host-installer-v0.3.0-dev.901.manifest.json" \
+    "$dir/out/polyforge-host-installer-v0.3.0-dev.901.tar.gz" "$dir/pkg1/polyforge-host-installer/image.json" ||
+    real_fail 'the installer manifest does not match its archive and image.json'
+  [[ $(tar -tzf "$dir/out/polyforge-host-installer-v0.3.0-dev.901.tar.gz" | sort | tr '\n' ' ') == \
+     'polyforge-host-installer/ polyforge-host-installer/Caddyfile.linux polyforge-host-installer/README.md polyforge-host-installer/channel.json polyforge-host-installer/compose.linux.yaml polyforge-host-installer/image.json polyforge-host-installer/install-workstation.sh polyforge-host-installer/segfetch.sh ' ]] ||
+    real_fail "package contents: $(tar -tzf "$dir/out/polyforge-host-installer-v0.3.0-dev.901.tar.gz" | tr '\n' ' ')"
+  cp "$dir/files/caddy-2.10.2-alpine-fixture-amd64.tar.zst" "$dir/files/polyforge-base-9.9.9-amd64.tar.zst"
+  if package "$dir/bad1" "$dir/files/polyforge-base-9.9.9-amd64.tar.zst" 2> "$dir/bad.log" || ! grep -q 'the entrypoint is null' "$dir/bad.log"; then
+    real_fail 'package-installer.sh took a host image without the entrypoint'
+  fi
+  rm "$dir/files/polyforge-base-9.9.9-amd64.tar.zst"
+  sed 's|"https://127|"http://127|' "$dir/channel.json" > "$dir/channel-http.json"
+  if package "$dir/bad2" "$dir/files/polyforge-base-0.3.0-test.1-amd64.tar.zst" "$dir/channel-http.json" 2> "$dir/bad.log" ||
+     ! grep -q 'is not an https origin' "$dir/bad.log"; then
+    real_fail 'package-installer.sh took an http origin'
+  fi
+  printf 'PASS: package-installer.sh: reproducible, manifest = archive + image.json, contents, refuses a host image without the entrypoint and http origins\n'
+  mkdir -p "$dir/srv/ch/base/amd64" "$dir/srv/ch/deps/amd64"
+  cp "$dir"/files/polyforge-base-* "$dir/srv/ch/base/amd64/"
+  cp "$dir"/files/caddy-* "$dir/srv/ch/deps/amd64/"
+}
+# real_scenario DIR MODE: the installs, on the Docker at /var/run/docker.sock. MODE download: the images come from
+# the HTTPS channel; offline: the files lie next to each installer, the engine has no network.
+real_scenario() {
+  local dir=$1 mode=$2 data=$1/data ws=$1/ws port out rc project station before g1 g2 g3 k1 n
+  export PF_INSTALL_TEST_NAME_PREFIX=$lnx PF_INSTALL_TEST_GATE='90 180 1'
+  port=$((20000 + RANDOM % 20000))
+  out=$dir/output
+  if [[ $mode == offline ]]; then for n in 1 2 3; do cp "$dir"/files/*-test.$n-amd64.tar.zst "$dir"/files/caddy-* "$dir/pkg$n/polyforge-host-installer/"; done; fi
+  run_real() { # RC PACKAGE ARGS...
+    local expected=$1 package=$2
+    shift 2
+    rc=0
+    printf 'real-test-key\n' | "$dir/pkg$package/polyforge-host-installer/install-workstation.sh" "$@" --key-stdin > "$out" 2>&1 || rc=$?
+    printf -- '--- install-workstation.sh %s (package %s): exit %s\n' "$*" "$package" "$rc"
+    cat "$out"
+    ((rc == expected)) || real_fail "exit $rc, expected $expected"
+  }
+  has() { grep -Fq -- "$1" "$out" || real_fail "missing in the output: $1"; }
+  image_of() { docker container inspect --format '{{.Image}}' "$1"; }
+  id_of() { docker image inspect --format '{{.Id}}' "$1"; }
+  service() { docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"; }
+  current() { sed -n 's/.*"current":{[^}]*"id":"\([0-9a-f-]*\)".*/\1/p' "$data/station/components/selection.json"; }
+  project=${lnx}pf-station-$(printf '%s' "$data" | sha256sum | cut -c1-24)
+  printf '== Docker %s, %s\n' "$(docker version --format '{{.Server.Version}}')" "$(docker info --format '{{.Driver}}')"
+  # S1 a fresh HTTPS install with the built-in AIHub.
+  run_real 0 1 --scheme https --host localhost --port "$port" --bind 127.0.0.1 --data-dir "$data" --workspace-dir "$ws" --aihub
+  if [[ $mode == download ]]; then has 'Downloading the host image polyforge-base-0.3.0-test.1-amd64.tar.zst'; has 'Downloading the HTTPS front image (Caddy)'
+  else has 'Checking the host image polyforge-base-0.3.0-test.1-amd64.tar.zst next to the installer...'; fi
+  has 'Loading the host image into Docker...'
+  has 'Bundle: 0.3.0-test.1'
+  has 'AIHub: running'
+  g1=$(id_of "${lnx}polyforge-base:0.3.0-test.1") k1=$(id_of "${lnx}polyforge-caddy:2.10.2-alpine")
+  station=$(service station)
+  [[ $(image_of "$station") == "$g1" && $(image_of "$(service caddy)") == "$k1" ]] || real_fail 'S1 runs the pinned images by ID'
+  grep -Fxq "    image: $k1" "$data/.pf-station/install.override.yaml" || real_fail 'S1 override names the Caddy image by ID'
+  [[ $(current) == "$(< "$dir/release1")" && ! -e $data/.pf-station/downloads ]] || real_fail 'S1 release 1, downloads gone'
+  # S2 the same package again: nothing loaded, the station container kept.
+  run_real 0 1 --scheme https --host localhost --port "$port" --bind 127.0.0.1 --data-dir "$data" --workspace-dir "$ws"
+  if grep -Eq 'Downloading|Loading|Checking the' "$out"; then real_fail 'S2 loaded again'; fi
+  [[ $(service station) == "$station" ]] || real_fail 'S2 recreated the station'
+  # S3 upgrade to v2.
+  run_real 0 2 --upgrade --data-dir "$data"
+  has 'Bundle: 0.3.0-test.2'
+  g2=$(id_of "${lnx}polyforge-base:0.3.0-test.2")
+  [[ $(image_of "$(service station)") == "$g2" && $(current) == "$(< "$dir/release2")" ]] || real_fail 'S3 runs v2, release 2'
+  [[ $(< "$data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$g2\",\"previous\":\"$g1\"},\"caddy\":{\"current\":\"$k1\",\"previous\":null}}" ]] ||
+    real_fail "S3 host-image.json: $(< "$data/.pf-station/host-image.json")"
+  # S4 upgrade to v3, which ends in hold: offline revert with v3, v2 again, exit 10; v1 goes.
+  run_real 10 3 --upgrade --data-dir "$data"
+  has 'The host did not become healthy on the new image (bundle-hold); going back to the previous image'
+  has 'Bundle revert: reverted'
+  g3=$(id_of "${lnx}polyforge-base:0.3.0-test.3")
+  grep -Fxq "reverted by 0.3.0-test.3: $(< "$dir/release3") -> $(< "$dir/release2") as 0:0" "$data/station/components/fake-reverts" ||
+    real_fail 'S4 the revert ran in v3'
+  station=$(service station)
+  [[ -n $station && $(image_of "$station") == "$g2" && $(current) == "$(< "$dir/release2")" ]] || real_fail 'S4 back on v2, release 2'
+  [[ $(docker container inspect --format '{{.State.Health.Status}}' "$station") == healthy ]] || real_fail 'S4 v2 healthy'
+  [[ $(< "$data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$g2\",\"previous\":\"$g3\"},\"caddy\":{\"current\":\"$k1\",\"previous\":null}}" ]] ||
+    real_fail "S4 host-image.json: $(< "$data/.pf-station/host-image.json")"
+  ! docker image inspect "$g1" > /dev/null 2>&1 || real_fail 'S4 v1 kept'
+  [[ $(docker image ls --no-trunc --format '{{.ID}}' "${lnx}polyforge-base" | sort -u) == "$(printf '%s\n' "$g2" "$g3" | sort)" ]] ||
+    real_fail "S4 base images: $(docker image ls "${lnx}polyforge-base")"
+  # S5 v2 again: nothing to load, the previous image stays v3.
+  run_real 0 2 --upgrade --data-dir "$data"
+  [[ $(< "$data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$g2\",\"previous\":\"$g3\"},\"caddy\":{\"current\":\"$k1\",\"previous\":null}}" ]] ||
+    real_fail 'S5 host-image.json'
+  printf 'PASS: real Docker %s (%s): download/offline package, zstd load, IDs in the override, rerun, --upgrade, offline revert and exit 10, two images kept\n' \
+    "$(docker version --format '{{.Server.Version}}')" "$mode"
+}
+# real_cleanup DIR: every Docker object of the test (DinD engines included), then DIR.
+real_cleanup() {
+  local ids
+  ids=$(docker ps -aq --filter "name=^${lnx}dind")
+  # shellcheck disable=SC2086 # IDs
+  [[ -z $ids ]] || docker rm -f -v $ids > /dev/null
+  ids=$(docker ps -a --filter "label=com.docker.compose.project" --format '{{.ID}} {{.Label "com.docker.compose.project"}}' 2>/dev/null |
+    awk -v p="$lnx" 'index($2, p) == 1 { print $1 }')
+  # shellcheck disable=SC2086 # IDs
+  [[ -z $ids ]] || docker rm -f $ids > /dev/null
+  for kind in volume network; do
+    ids=$(docker "$kind" ls --filter "label=com.docker.compose.project" --format '{{.Name}}' | grep "^$lnx" || true)
+    # shellcheck disable=SC2086 # names
+    [[ -z $ids ]] || docker "$kind" rm $ids > /dev/null
+  done
+  ids=$(docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}' | awk -v p="$lnx" 'index($1, p) == 1 { print $2 }' | sort -u)
+  # shellcheck disable=SC2086 # IDs
+  [[ -z $ids ]] || docker rmi -f $ids > /dev/null 2>&1 || true
+  ids=$(docker image ls -q --filter label=ai.silgrid.polyforge.test=pf286-d26-lnx --filter label=ai.silgrid.polyforge.test=pf286-d26-lnx-caddy)
+  # shellcheck disable=SC2086 # IDs
+  [[ -z $ids ]] || docker rmi -f $ids > /dev/null 2>&1 || true
+  rm -rf -- "$1"
+}
+case ${1:-} in
+  --scenario)
+    real_scenario "$2" "$3"
+    exit 0
+    ;;
+  --real|--dind)
+    (($(id -u) == 0)) || real_fail 'the real-Docker tests need root'
+    for tool in docker node openssl zstd; do command -v "$tool" > /dev/null || real_fail "$tool is required"; done
+    real=$(mktemp -d -- "${TMPDIR:-/tmp}/${lnx}real.XXXXXX")
+    trap 'real_cleanup "$real"' EXIT
+    if [[ $1 == --real ]]; then
+      [[ -z $(ip route show default 2>/dev/null) ]] || real_fail 'run --real inside unshare -n with lo up (the local HTTPS channel)'
+      openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$real/tls.key" -out "$real/tls.crt" \
+        -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 2> /dev/null || real_fail 'TLS certificate'
+      mkdir -p "$real/srv"
+      node "$here/channel/test/test-server.mjs" --dir "$real/srv" --cert "$real/tls.crt" --key "$real/tls.key" --log "$real/requests.log" \
+        > "$real/port" &
+      server=$!
+      trap 'kill "$server" 2> /dev/null; real_cleanup "$real"' EXIT
+      for _ in $(seq 50); do [[ -s $real/port ]] && break; sleep 0.1; done
+      real_fixtures "$real"
+      export CURL_CA_BUNDLE=$real/tls.crt
+      real_scenario "$real" download
+      [[ $(grep -c '"range":"bytes=0-0"' "$real/requests.log") -ge 2 ]] || real_fail 'segfetch did not probe Range'
+      printf 'PASS: segfetch.sh fetched %s requests over HTTP/1.1\n' "$(grep -c '"http":"1.1"' "$real/requests.log")"
+      exit 0
+    fi
+    printf '0\n' > "$real/port"
+    real_fixtures "$real"
+    IFS=, read -r -a versions <<< "${2:?--dind VERSIONS, e.g. 23,24,27}"
+    failed=0
+    for version in "${versions[@]}"; do
+      engine=${lnx}dind$version
+      docker rm -f -v "$engine" > /dev/null 2>&1 || true
+      # The legacy iptables of the older images cannot run on this host; the scenario needs no NAT.
+      docker run -d --privileged --name "$engine" -e DOCKER_TLS_CERTDIR= "docker:$version-dind" --iptables=false > /dev/null ||
+        real_fail "cannot start docker:$version-dind"
+      for _ in $(seq 90); do docker exec "$engine" docker version > /dev/null 2>&1 && break; sleep 1; done
+      for attempt in 1 2 3 4; do
+        if docker exec "$engine" apk add --no-cache bash coreutils findutils util-linux > "$real/apk.log" 2>&1; then break; fi
+        ((attempt < 4)) || { cat "$real/apk.log" >&2; real_fail "apk in $engine"; }
+        sleep 5
+      done
+      docker exec "$engine" mkdir -p /work/case
+      tar -C "$real" -cf - pkg1 pkg2 pkg3 files release1 release2 release3 | docker exec -i "$engine" tar -xf - -C /work/case
+      docker cp "$here/test-install-workstation.sh" "$engine:/work/test-install-workstation.sh" > /dev/null
+      # From here on the engine has no network: nothing can come from Docker Hub.
+      docker network disconnect bridge "$engine"
+      if docker exec "$engine" bash /work/test-install-workstation.sh --scenario /work/case offline; then
+        printf 'DIND %s: exit 0\n' "$version"
+      else
+        printf 'DIND %s: FAILED\n' "$version"
+        failed=1
+      fi
+      docker rm -f -v "$engine" > /dev/null
+    done
+    exit "$failed"
+    ;;
+esac
+
 work=$(mktemp -d -- "${TMPDIR:-/tmp}/pf-install-test.XXXXXXXX")
 work=$(cd -- "$work" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
-mkdir "$work/bin" "$work/world" "$work/world/containers" "$work/world/networks" "$work/world/volumes" "$work/world/volume-data"
+mkdir "$work/bin" "$work/world" "$work/world/images" "$work/world/containers" "$work/world/networks" "$work/world/volumes" \
+  "$work/world/volume-data"
 export MOCK_WORLD=$work/world MOCK_STATE=$work/mock-state MOCK_TRACE=$work/trace MOCK_REAL_COMPOSE=''
 if [[ ${WORKSTATION_TEST_REAL_COMPOSE:-0} == 1 ]]; then
   MOCK_REAL_COMPOSE=$(command -v docker)
@@ -27,6 +355,8 @@ export PATH="$work/bin:$PATH"
 # Settings that must not leak into the install: contexts, Compose files and
 # profiles, and the variables the installer hands to Compose.
 export DOCKER_CONTEXT=wrong COMPOSE_PROFILES=https COMPOSE_FILE=wrong PF_STATION_PASSWORD=wrong
+# The host user is this user unless a test sets these (sudo).
+unset SUDO_UID SUDO_GID SUDO_USER SUDO_COMMAND
 export PF_STATION_ORIGIN=https://wrong.example WORKSTATION_IMAGE=wrong WORKSTATION_HTTPS_HOST=wrong.example
 
 cat > "$work/bin/docker" <<'MOCK'
@@ -46,19 +376,73 @@ labelled() {
   done
   return 0
 }
+# An image is a file images/<name> with id= (its local ID), platform=, entrypoint= and tag= lines.
+image_file() {
+  local item
+  for item in "$MOCK_WORLD/images"/*; do
+    [[ -e $item ]] || continue
+    if [[ $(field id "$item") == "$1" ]] || grep -Fxq "tag=$1" "$item"; then printf '%s\n' "$item"; return 0; fi
+  done
+  return 1
+}
+# The selection.json of a station directory: current release UUID, previous release UUID or empty.
+write_selection() {
+  mkdir -p "$1/components"
+  if [[ -n $3 ]]; then
+    printf '{"current":{"version":"0.3.0-dev.26","id":"%s"},"previous":{"version":"0.3.0-dev.25","id":"%s"},"pending":null}\n' "$2" "$3"
+  else
+    printf '{"current":{"version":"0.3.0-dev.25","id":"%s"},"previous":null,"pending":null}\n' "$2"
+  fi > "$1/components/selection.json"
+}
 case $1 in
   info)
-    [[ $2 == --format && $3 == '{{.OSType}}/{{.Architecture}} {{.NCPU}} {{.MemTotal}}' ]]
-    # The engine's CPUs and MemTotal (bytes); default 8 CPUs and 16 GiB.
-    printf 'linux/x86_64 %s %s\n' "${MOCK_NCPU:-8}" "${MOCK_MEMTOTAL:-17179869184}"
+    [[ $2 == --format && $3 == '{{.OSType}}/{{.Architecture}} {{.NCPU}} {{.MemTotal}} {{.ServerVersion}}' ]]
+    # The engine's CPUs, MemTotal (bytes) and version; default 8 CPUs, 16 GiB, Docker 27.
+    printf 'linux/x86_64 %s %s %s\n' "${MOCK_NCPU:-8}" "${MOCK_MEMTOTAL:-17179869184}" "${MOCK_DOCKER_VERSION-27.5.1}"
     ;;
   image)
     [[ -z ${PF_STATION_PASSWORD+x} ]]
     case $2 in
-      pull) fail pull; touch "$MOCK_STATE.pulled" ;;
       inspect)
-        [[ ${MOCK_MISSING:-} != yes || -f $MOCK_STATE.pulled ]] || exit 1
-        printf '%s %s\n' "$MOCK_ID" "${MOCK_PLATFORM:-linux/amd64}"
+        [[ $3 == --format ]]
+        item=$(image_file "$5") || exit 1
+        case $4 in
+          '{{.Id}} {{.Os}}/{{.Architecture}}') printf '%s %s\n' "$(field id "$item")" "${MOCK_PLATFORM:-$(field platform "$item")}" ;;
+          '{{json .Config.Entrypoint}}')
+            # Docker 29 fails this template for an image without an entrypoint.
+            entrypoint=${MOCK_ENTRYPOINT:-$(field entrypoint "$item")}
+            [[ $entrypoint != null ]] || exit 1
+            printf '%s\n' "$entrypoint"
+            ;;
+          *) exit 99 ;;
+        esac
+        ;;
+      load)
+        # The archive's lines are the image (id= its config digest, manifest=, platform=, entrypoint=); the
+        # containerd store (MOCK_STORE=containerd) reports the manifest digest as its ID.
+        [[ $3 == --input && -f $4 ]]
+        fail load
+        id=$(field id "$4")
+        [[ ${MOCK_STORE:-classic} == classic ]] || id=$(field manifest "$4")
+        { printf 'id=%s\n' "$id"; grep -E '^(platform|entrypoint)=' "$4"; } > "$MOCK_WORLD/images/loaded-${id:7:12}"
+        ;;
+      tag)
+        fail tag
+        item=$(image_file "$3") || exit 1
+        for other in "$MOCK_WORLD/images"/*; do sed -i "\\|^tag=$4\$|d" "$other"; done
+        printf 'tag=%s\n' "$4" >> "$item"
+        ;;
+      ls)
+        [[ $3 == --no-trunc && $4 == --format && $5 == '{{.ID}}' ]]
+        for item in "$MOCK_WORLD/images"/*; do
+          [[ -e $item ]] && grep -q "^tag=$6:" "$item" && field id "$item"
+        done
+        exit 0
+        ;;
+      rm)
+        [[ $3 == --force ]]
+        item=$(image_file "$4") || exit 1
+        rm -- "$item"
         ;;
       *) exit 99 ;;
     esac
@@ -95,11 +479,35 @@ case $1 in
     [[ $2 == inspect && $3 == --format ]]
     case $4 in
       '{{.State.Status}}') [[ -f $MOCK_WORLD/containers/$5 ]] || exit 1; printf 'running\n' ;;
+      '{{.State.Status}} {{.RestartCount}}')
+        [[ -f $MOCK_WORLD/containers/$5 ]] || exit 1
+        printf '%s\n' "${MOCK_CONTAINER_STATE:-running 0}"
+        ;;
+      '{{.Image}}')
+        # The image ID of each container (an old station's from the fixture, a Compose one's from the mock up).
+        shift 4
+        for id; do field image "$MOCK_WORLD/containers/$id"; done
+        ;;
+      *'com.docker.compose.project.working_dir'*)
+        # Each container's Compose project and directory (`workdir=`; a mock up's project is in its own state file).
+        shift 4
+        for id; do
+          project=$(field project "$MOCK_WORLD/containers/$id")
+          workdir=$(field workdir "$MOCK_WORLD/containers/$id")
+          [[ -n $workdir || ! -f $MOCK_STATE.$project ]] || workdir=$(< "$MOCK_STATE.$project")
+          printf '%s\t%s\n' "$project" "$workdir"
+        done
+        ;;
       '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}')
         # Limits as Docker reports them: 0 when unset.
         fail limits
         nano=$(field nano "$MOCK_WORLD/containers/$5") memory=$(field memory "$MOCK_WORLD/containers/$5")
         printf '%s %s\n' "${nano:-0}" "${memory:-0}"
+        ;;
+      *'"PF_STATION_ORIGIN"'*)
+        # Only PF_STATION_ORIGIN of the container's environment (an install before .pf-station/origin).
+        origin=$(field origin "$MOCK_WORLD/containers/$5")
+        if [[ -n $origin ]]; then printf 'PF_STATION_ORIGIN=%s\n' "$origin"; else printf '\n'; fi
         ;;
       *'{{.Destination}}'*)
         # The workspace binds of an old station, one `wsbind=TARGET<TAB>SOURCE` line each.
@@ -149,22 +557,23 @@ case $1 in
       if [[ $(field empty "$MOCK_WORLD/volumes/${BASH_REMATCH[1]}") == no ]]; then printf '/old/projects\n'; fi
       exit 0
     fi
-    # A root helper: options, the image, then `-c PROGRAM ARG0 ARGS...`.
+    # A root helper: options, the image, then its arguments.
     [[ $8 == --init && $9 == -e && ${10} == TINI_KILL_PROCESS_GROUP=1 ]]
     shift 10
-    name='' entry='' maps=()
-    while [[ $1 == --* || $1 == -v ]]; do
+    name='' entry='' maps=() envs=()
+    while [[ $1 == --* || $1 == -v || $1 == -e ]]; do
       case $1 in
         --name) name=$2 ;;
         --entrypoint) entry=$2 ;;
         -v) maps+=("$2") ;;
+        -e) envs+=("$2") ;;
         *) exit 99 ;;
       esac
       shift 2
     done
-    [[ $1 == "$MOCK_ID" && $2 == -c ]]
-    program=$3
-    shift 3
+    [[ $1 =~ ^sha256:[0-9a-f]{64}$ ]] && image_file "$1" >/dev/null
+    printf '%s\n' "$1" > "$MOCK_STATE.helper-image"
+    shift
     # Container paths become the host paths (a volume: its fixture directory).
     args=()
     for arg; do
@@ -178,16 +587,35 @@ case $1 in
     case $entry in
       sh)
         # shellcheck disable=SC2016 # The helper's program text.
-        [[ -z $name && ${args[0]} == own && $program == 'chown 1000:1000 "$1" && chmod "$2" "$1"' ]]
-        fail own
-        printf '%s\n' "${args[1]}" >> "$MOCK_STATE.owned"
-        if [[ $(id -u) == 0 ]]; then bash -c "$program" "${args[@]}"; fi
+        [[ -z $name && ${args[0]} == -c && ${args[1]} == 'chown -R -h "$1" "$2" && chmod 0700 "$2"' && ${args[2]} == hand ]]
+        fail hand
+        printf '%s %s\n' "${args[3]}" "${args[4]}" >> "$MOCK_STATE.owned"
+        if [[ $(id -u) == 0 ]]; then bash "${args[@]}"; fi
         ;;
       bash)
-        [[ $name == pf-station-*-migrate && ${args[0]} == migrate ]]
+        [[ $name == pf-station-*-migrate && ${args[0]} == -c && ${args[2]} == migrate ]]
         # The helper's messages reach the user; it never sees the key.
-        if [[ ${MOCK_FAIL:-} == "migrate-${args[1]}" ]]; then printf 'mock helper failure\n' >&2; exit 23; fi
-        bash -c "$program" "${args[@]}"
+        if [[ ${MOCK_FAIL:-} == "migrate-${args[3]}" ]]; then printf 'mock helper failure\n' >&2; exit 23; fi
+        bash "${args[@]}"
+        ;;
+      /opt/polyforge/bootstrap/enter-station.sh)
+        # The offline revert of stage 0 in the new image, as the host user, on station/ (CONTRACT.md I1.18.3).
+        [[ ${#maps[@]} == 1 && ${maps[0]} == *:/var/lib/polyforge/station && ${envs[0]} =~ ^PF_STATION_USER=[0-9]+:[0-9]+$ &&
+           ${args[0]} == /opt/polyforge/node/bin/node && ${args[1]} == /opt/polyforge/bootstrap/bundle.mjs && ${args[2]} == revert &&
+           ${args[3]} == --expect-current && ${args[5]} == --to && ${#args[@]} == 7 ]]
+        printf '%s %s %s\n' "${envs[0]}" "${args[4]}" "${args[6]}" >> "$MOCK_STATE.reverted"
+        station=${maps[0]%:/var/lib/polyforge/station}
+        case ${MOCK_REVERT:-reverted} in
+          reverted)
+            write_selection "$station" "${args[6]}" ''
+            printf '{"status":"reverted","mode":"offline","reason":null,"current":{"version":"0.3.0-dev.25","id":"%s"}}\n' "${args[6]}"
+            ;;
+          *)
+            printf '{"status":"%s","mode":"offline","reason":"%s","current":null}\n' "${MOCK_REVERT%% *}" "${MOCK_REVERT#* }"
+            printf 'mock stage 0 diagnostic\n%s\n' "${MOCK_REVERT#* }" >&2
+            exit 5
+            ;;
+        esac
         ;;
       *) exit 99 ;;
     esac
@@ -209,11 +637,11 @@ case $1 in
       esac
       ((global_count += 2))
     done
-    [[ $project == pf-station-* && -d $dir && $WORKSTATION_IMAGE == "$MOCK_ID" && $PF_STATION_ORIGIN != *wrong* &&
+    [[ $project == *pf-station-* && -d $dir && $WORKSTATION_IMAGE =~ ^sha256:[0-9a-f]{64}$ && $PF_STATION_ORIGIN != *wrong* &&
        $WORKSTATION_HTTPS_HOST != *wrong* ]]
     case $1 in
       config)
-        [[ $* == 'config --quiet' && $PF_STATION_PASSWORD == config-check-only ]]
+        [[ $* == 'config --quiet' && $PF_STATION_PASSWORD == config-check-only && $WORKSTATION_IMAGE == "${MOCK_EXPECT_IMAGE:-$MOCK_ID}" ]]
         fail config
         printf '%s %s\n' "$PF_STATION_ORIGIN" "$WORKSTATION_HTTPS_HOST" > "$MOCK_STATE.env"
         if [[ -n $MOCK_REAL_COMPOSE ]]; then
@@ -221,27 +649,154 @@ case $1 in
             "${compose_args[@]:0:global_count}" config --format json > "$MOCK_STATE.compose.json"
         fi
         ;;
-      pull) [[ $* == 'pull --policy missing caddy' && $PF_STATION_PASSWORD == config-check-only && $https == 1 ]]; fail pull ;;
       rm) [[ $* == 'rm --stop --force caddy' && $https == 1 && $PF_STATION_PASSWORD == config-check-only ]]; fail rm ;;
       up)
+        # The new image: `up -d … station`, then for HTTPS `up -d … --wait … station caddy`; going back to the
+        # previous image: `up -d … --wait …` with every service.
         [[ $PF_STATION_PASSWORD == "$MOCK_KEY" ]]
-        if ((https)); then
-          [[ $* == 'up -d --no-build --pull never --wait --wait-timeout 180 station caddy' ]]
-        else
-          [[ $* == 'up -d --no-build --pull never --wait --wait-timeout 180 station' ]]
-        fi
+        services='station'
+        ((https == 0)) || services='station caddy'
+        [[ $* == 'up -d --no-build --pull never station' || $* == "up -d --no-build --pull never --wait --wait-timeout 180 $services" ]]
         fail up
+        if [[ $WORKSTATION_IMAGE == "${MOCK_FAIL_UP_IMAGE:-none}" ]]; then printf 'mock up failure\n' >&2; exit 23; fi
+        if [[ $* == *' caddy' && $WORKSTATION_IMAGE == "${MOCK_FAIL_FRONT_IMAGE:-none}" ]]; then printf 'mock front failure\n' >&2; exit 23; fi
         printf '%s\n' "$dir" > "$MOCK_STATE.$project"
+        # A recreated container keeps the limits and origin the fixture gave the one before.
+        kept=$(grep -E '^(nano|memory|origin)=' "$MOCK_WORLD/containers/station-$project" 2>/dev/null) || kept=''
+        printf '%s\n' "project=$project" service=station "image=$WORKSTATION_IMAGE" running=yes ${kept:+"$kept"} \
+          > "$MOCK_WORLD/containers/station-$project"
+        if [[ $* == *' caddy' ]]; then
+          caddy_image=$(sed -n '/^  caddy:$/,$ s/^    image: //p' "$dir/install.override.yaml")
+          printf '%s\n' "project=$project" service=caddy "image=$caddy_image" running=yes > "$MOCK_WORLD/containers/caddy-$project"
+        fi
+        # MOCK_UP_SELECTION="IMAGE UUID STATION_DIR": that image's stage 0 adopts its seed UUID (current), the
+        # release before becoming previous.
+        if [[ -n ${MOCK_UP_SELECTION:-} ]]; then
+          read -r up_image up_uuid up_station <<< "$MOCK_UP_SELECTION"
+          if [[ $WORKSTATION_IMAGE == "$up_image" ]]; then
+            before=$(sed -n 's/.*"current":{[^}]*"id":"\([0-9a-f-]*\)".*/\1/p' "$up_station/components/selection.json")
+            write_selection "$up_station" "$up_uuid" "$before"
+          fi
+        fi
+        ;;
+      # The station container of a project that is up (the health gate's and --aihub's docker exec).
+      ps)
+        [[ $* == 'ps -q station' && $PF_STATION_PASSWORD == config-check-only ]]
+        fail station-ps
+        if [[ -f $MOCK_WORLD/containers/station-$project ]]; then printf 'station-%s\n' "$project"; fi
         ;;
       *) exit 99 ;;
+    esac
+    ;;
+  exec)
+    [[ -z ${PF_STATION_PASSWORD+x} && $2 == --user && $3 =~ ^[0-9]+:[0-9]+$ && $4 == station-*pf-station-* ]]
+    if [[ ${*:5} == '/opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status' ]]; then
+      # stage 0 `status` (CONTRACT.md I1.18.1). MOCK_STATUS: one state per call (the last one repeats): running,
+      # trial, starting, hold, or down (exec fails: no stage 0 yet, or no status command).
+      count=$(($(cat "$MOCK_STATE.status-calls" 2>/dev/null || echo 0) + 1))
+      printf '%s\n' "$count" > "$MOCK_STATE.status-calls"
+      read -r -a states <<< "${MOCK_STATUS:-running}"
+      state=${states[$((count <= ${#states[@]} ? count - 1 : ${#states[@]} - 1))]}
+      [[ $state != down ]] || exit 1
+      ready=false
+      [[ $state != running ]] || ready=true
+      printf '{"abi":1,"image":{"version":"0.3.0-dev.26","level":1,"seed":"0.3.0-dev.26"},"live":true,"state":"%s","running":{"id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71","version":"%s","mode":"normal","foster":false,"pid":31,"since":"2026-12-03T01:00:01.000Z","ready":%s,"readyAt":null,"transition":null},"selection":null,"transition":null,"lastOutcome":null,"seedRejected":[],"legacy":[],"crash":null,"error":null}\n' \
+        "$state" "${MOCK_BUNDLE:-0.3.0-dev.26}" "$ready"
+      exit 0
+    fi
+    # --aihub: the Bundle supervisor's CLI, as the host user, without the key.
+    # MOCK_AIHUB is its failure: the last stderr line, exit 1.
+    [[ ${*:5} == 'node /opt/polyforge/bootstrap/bundle.mjs aihub start' ]]
+    case ${MOCK_AIHUB:-running} in
+      running) printf '{"enabled":true,"state":"running"}\n' ;;
+      *) printf 'mock supervisor diagnostic\n%s\n' "$MOCK_AIHUB" >&2; exit 1 ;;
     esac
     ;;
   *) exit 99 ;;
 esac
 MOCK
 chmod 700 "$work/bin/docker"
+# The server's passwd for the host user's name (PF_STATION_OWNER_LOGIN): root,
+# 1000 and the user running the tests; 1001 has no entry.
+me_login=tester
+case $(id -u) in
+  0) me_login=root ;;
+  1000) me_login=dev ;;
+esac
+{ printf '%s\n' 'root:x:0:0:root:/root:/bin/bash' 'dev:x:1000:1000:Dev User:/home/dev:/bin/bash'
+  if [[ $me_login == tester ]]; then printf 'tester:x:%s:%s::/home/tester:/bin/sh\n' "$(id -u)" "$(id -g)"; fi
+} > "$work/passwd"
+cat > "$work/bin/getent" <<GETENT
+#!/usr/bin/env bash
+[[ \$1 == passwd && \$# == 2 ]] || exit 99
+grep -m1 "^[^:]*:[^:]*:\$2:" '$work/passwd' || exit 2
+GETENT
+chmod 700 "$work/bin/getent"
+# The server's name for 对外访问's default machine name (PF_STATION_MACHINE_NAME): `uname -n` answers MOCK_UNAME_N
+# (default Office_Box.example.com, so polyforge-office-box); every other uname call is the real one.
+real_uname=$(PATH=${PATH#"$work/bin:"} command -v uname)
+cat > "$work/bin/uname" <<UNAME
+#!/usr/bin/env bash
+if [[ \$* == -n ]]; then printf '%s\n' "\${MOCK_UNAME_N-Office_Box.example.com}"; exit 0; fi
+exec '$real_uname' "\$@"
+UNAME
+chmod 700 "$work/bin/uname"
+
+# The installer package: the installer and its two Compose files from this directory, segfetch.sh replaced by a
+# recording stand-in that copies artifacts/<file>, and the pins of two fixture images as package-installer.sh
+# writes them. An artifact's lines are what the mock's `docker load` makes of it; Docker starts with both images.
+pkg=$work/pkg
+mkdir "$pkg" "$work/artifacts"
+cp -- "$here/install-workstation.sh" "$here/compose.linux.yaml" "$here/Caddyfile.linux" "$pkg/"
+installer=$pkg/install-workstation.sh
+export MOCK_ARTIFACTS=$work/artifacts
+export MOCK_MANIFEST=sha256:1111111111111111111111111111111111111111111111111111111111111111
+export MOCK_CADDY_ID=sha256:aac61abc4024c323602ccb9ee38bd68b147601f518626b2a055e06944e01c510
+export MOCK_CADDY_MANIFEST=sha256:2222222222222222222222222222222222222222222222222222222222222222
+base_file=polyforge-base-0.3.0-dev.26-amd64.tar.zst
+caddy_file=caddy-2.10.2-alpine-aac61abc4024-amd64.tar.zst
+caddy_source=docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+entry='["/opt/polyforge/bootstrap/enter-station.sh"]'
+# artifact FILE ID MANIFEST ENTRYPOINT: a fixture image file.
+artifact() { printf 'id=%s\nmanifest=%s\nplatform=linux/amd64\nentrypoint=%s\n' "$2" "$3" "$4" > "$work/artifacts/$1"; }
+artifact "$base_file" "$MOCK_ID" "$MOCK_MANIFEST" "$entry"
+artifact "$caddy_file" "$MOCK_CADDY_ID" "$MOCK_CADDY_MANIFEST" null
+# pins BASE_FILE BASE_ID BASE_MANIFEST VERSION: image.json of a package with that host image and the fixture Caddy.
+pins() {
+  local base_sum caddy_sum
+  base_sum=$(sha256sum < "$work/artifacts/$1") caddy_sum=$(sha256sum < "$work/artifacts/$caddy_file")
+  printf '{"base":{"version":"%s","level":1,"file":"%s","size":%s,"sha256":"%s","rawSize":%s,"imageId":"%s","manifestDigest":"%s"},' \
+    "$4" "$1" "$(stat -c %s "$work/artifacts/$1")" "${base_sum%% *}" 99000000 "$2" "$3"
+  printf '"caddy":{"file":"%s","size":%s,"sha256":"%s","rawSize":%s,"imageId":"%s","manifestDigest":"%s","source":"%s"}}\n' \
+    "$caddy_file" "$(stat -c %s "$work/artifacts/$caddy_file")" "${caddy_sum%% *}" 58700000 "$MOCK_CADDY_ID" "$MOCK_CADDY_MANIFEST" "$caddy_source"
+}
+pins "$base_file" "$MOCK_ID" "$MOCK_MANIFEST" 0.3.0-dev.26 > "$pkg/image.json"
+pem='-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMeU+v9J1JDrrLaf8wxqYqyK61NycOcQ6MymhNv8KeHo=\n-----END PUBLIC KEY-----\n'
+printf '{"channel":"dev","origins":["https://dl.example","https://mirror.example:8443"],"root":"/channels/dev","keyId":"dev-1a312310322d2bf5","publicKeyPem":"%s"}\n' \
+  "$pem" > "$pkg/channel.json"
+cat > "$pkg/segfetch.sh" <<'SEGFETCH'
+#!/bin/sh
+# Stand-in for segfetch.sh: records its arguments, copies the artifact; MOCK_SEGFETCH_FAIL is a reason code.
+printf '%s\n' "$*" >> "$MOCK_STATE.segfetch"
+if [ -n "${MOCK_SEGFETCH_FAIL:-}" ]; then printf 'segfetch: failed ({})\n%s\n' "$MOCK_SEGFETCH_FAIL" >&2; exit 6; fi
+[ "$1" = --max-size ] || exit 99
+cp "$MOCK_ARTIFACTS/${5##*/}" "$5"
+printf 'segfetch: ok %s\n' "$5" >&2
+printf '{"mode":"segmented"}\n'
+SEGFETCH
+chmod 755 "$pkg/segfetch.sh"
+# world_images: Docker has the host image (also as the --image test's reference) and the Caddy image, nothing else.
+world_images() {
+  rm -f -- "$work/world/images"/*
+  printf 'id=%s\nplatform=linux/amd64\nentrypoint=%s\ntag=registry.example:5000/ws@sha256:%s\n' "$MOCK_ID" "$entry" "${MOCK_ID#sha256:}" \
+    > "$work/world/images/base"
+  printf 'id=%s\nplatform=linux/amd64\nentrypoint=null\n' "$MOCK_CADDY_ID" > "$work/world/images/caddy"
+}
+world_images
 
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
+# field_of KEY FILE: a fixture object's KEY= value.
+field_of() { sed -n "s/^$1=//p" "$2"; }
 assert_line() { grep -Fq -- "$1" "$2" || fail "missing assertion: $1 in ${2##*/}"; }
 refute_line() { if grep -Fq -- "$1" "$2"; then fail "unexpected: $1 in ${2##*/}"; fi; }
 assert_no_secret() {
@@ -263,20 +818,32 @@ hash_of() { local sum; sum=$(printf '%s' "$1" | sha256sum); printf '%s' "${sum:0
 world() { local kind=$1 name=$2; shift 2; printf '%s\n' "$@" > "$MOCK_WORLD/$kind/$name"; }
 # owner_mode PATH: uid:gid and mode.
 owner_mode() { stat -c '%u:%g %a' -- "$1"; }
+# label_of UID:GID: the installer's name for a user, root or `uid U gid G`.
+label_of() { if [[ ${1%:*} == 0 ]]; then printf root; else printf 'uid %s gid %s' "${1%:*}" "${1#*:}"; fi; }
 root=0
 if [[ $(id -u) == 0 ]]; then root=1; fi
-# The installer hands both directories to uid 1000 and checks that on reruns:
-# without root the mock cannot change owners, so only uid 1000 itself can run this.
-if ((!root)) && [[ $(id -u) != 1000 ]]; then
-  printf 'SKIP: run as root or as uid 1000 (the installer hands both host directories to uid 1000)\n'
-  exit 0
-fi
+# The host user is the user running the tests, who also owns a workspace directory the installer creates.
+me=$(id -u):$(id -g)
+# env_lines TARGET: the override's two lines for the host user TARGET (IS_SANDBOX for root only).
+env_lines() {
+  printf '      PF_STATION_USER: "%s"\n' "$1"
+  if [[ ${1%:*} == 0 ]]; then printf '      IS_SANDBOX: "1"\n'; fi
+}
+# yaml TEXT: TEXT as the override quotes it (Compose's $$, YAML's '').
+yaml() { local value=${1//\$/\$\$}; printf "'%s'" "${value//\'/\'\'}"; }
+# owner_lines DATA LOGIN [NAME]: the override's built-in AIHub lines (NAME defaults to LOGIN).
+owner_lines() {
+  printf '      PF_STATION_STATE_HOST: %s\n' "$(yaml "$1/station")"
+  printf '      PF_STATION_OWNER_LOGIN: %s\n' "$(yaml "$2")"
+  printf '      PF_STATION_OWNER_NAME: %s\n' "$(yaml "${3:-$2}")"
+}
+# The override's 对外访问 machine name line for the default MOCK_UNAME_N.
+machine_line="      PF_STATION_MACHINE_NAME: 'office-box'"
+machine_lines() { grep -E '^      PF_STATION_MACHINE_NAME: ' "$1"; }
+# The override's built-in AIHub lines of OVERRIDE.
+aihub_lines() { grep -E '^      PF_STATION_(STATE_HOST|OWNER_LOGIN|OWNER_NAME|AIHUB_DEFAULT): ' "$1"; }
 
 : > "$MOCK_TRACE"
-not_node=$work/not-node
-mkdir "$not_node"
-printf 'kept\n' > "$not_node/file"
-if [[ $(id -u) == 1000 ]]; then not_node=/usr/share; fi
 # Both paths carry YAML quotes and Compose interpolation.
 data="$work/office data"
 ws="$work/work 'space' \$HOME"
@@ -289,10 +856,18 @@ project=pf-station-$hash
 assert_line "Workstation available at http://127.0.0.1:3027/app/ (Compose project $project)" "$work/output"
 assert_line "Data directory: $data" "$work/output"
 assert_line "Workspace directory: $ws" "$work/output"
-assert_line 'Starting the host (waiting up to 180 s for its health check)...' "$work/output"
+assert_line 'Starting the host (waiting up to 300 s for it to report healthy, up to 2000 s while a new Bundle is on trial)...' "$work/output"
+assert_line 'Bundle: 0.3.0-dev.26 (the image carries 0.3.0-dev.26)' "$work/output"
 [[ $(tail -n1 "$work/output") == 'Resources: cpus=5 memory=11468m' ]] || fail 'the last line reports the resource limits'
 refute_line 'Pulling' "$work/output"
-assert_line 'image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} ghcr.io/silgrid/polyforge-workstation:v0.3.0' "$MOCK_TRACE"
+refute_line 'Downloading' "$work/output"
+assert_line 'Host image: 0.3.0-dev.26 (base level 1, image 0123456789ab)' "$work/output"
+assert_line "image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} $MOCK_ID" "$MOCK_TRACE"
+assert_line "image tag $MOCK_ID polyforge-base:0.3.0-dev.26" "$MOCK_TRACE"
+refute_line 'image load' "$MOCK_TRACE"
+refute_line "image tag $MOCK_CADDY_ID" "$MOCK_TRACE"
+[[ ! -e $MOCK_STATE.segfetch ]] || fail 'downloaded an image Docker has'
+assert_line "exec --user $(id -u):$(id -g) station-$project /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status" "$MOCK_TRACE"
 [[ $(< "$MOCK_STATE.env") == 'http://127.0.0.1:3027 127.0.0.1' ]] || fail 'origin and HTTPS host passed to Compose'
 config=$(< "$MOCK_STATE.$project")
 [[ $config == "$data/.pf-station" ]] || fail "unexpected config directory $config"
@@ -300,11 +875,12 @@ expected=$work/expected.yaml
 ws_yaml="'$work/work ''space'' \$\$HOME'"
 # Default limits: 70 % of the mock engine's 8 CPUs and 16384 MiB, rounded down.
 limits=('    cpus: 5' '    mem_limit: 11468m' '    memswap_limit: 11468m')
-printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: $ws_yaml" \
-  '    ports:' '      - "127.0.0.1:3027:30141"' '    volumes:' \
+{ printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    user: "0:0"' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: $ws_yaml"
+  owner_lines "$data" "$me_login"; printf '%s\n' "$machine_line"; env_lines "$me"; } > "$expected"
+printf '%s\n' '    ports:' '      - "127.0.0.1:3027:30141"' '    volumes:' \
   '      - type: bind' "        source: '$data/station'" '        target: /var/lib/polyforge/station' \
   '        bind:' '          create_host_path: false' \
-  '      - type: bind' "        source: $ws_yaml" '        target: /workspace' '        bind:' '          create_host_path: false' > "$expected"
+  '      - type: bind' "        source: $ws_yaml" '        target: /workspace' '        bind:' '          create_host_path: false' >> "$expected"
 cmp -s "$expected" "$config/install.override.yaml" || { diff "$expected" "$config/install.override.yaml" >&2 || true; fail 'HTTP override'; }
 cmp -s "$here/compose.linux.yaml" "$config/compose.linux.yaml" || fail 'compose file copy'
 cmp -s "$here/Caddyfile.linux" "$config/Caddyfile.linux" || fail 'Caddyfile copy'
@@ -312,19 +888,24 @@ for file in "$config"/*; do refute_line 'PI_WEB' "$file"; refute_line 'AIHUB' "$
 refute_line 'aihub' "$MOCK_TRACE"
 refute_line 'migrate' "$MOCK_TRACE"
 [[ ! -e $config/migrated.json ]] || fail 'migrated a fresh install'
-[[ $(stat -c %a "$data" "$config" "$config/install.override.yaml" "$config/compose.linux.yaml") == $'700\n700\n600\n600' ]] || fail 'permissions'
+[[ $(stat -c %a "$data" "$config" "$config/install.override.yaml" "$config/compose.linux.yaml" "$config/origin" "$config/host-image.json") == \
+   $'700\n700\n600\n600\n600\n600' ]] || fail 'permissions'
 [[ $(stat -c %a "$data/station" "$ws") == $'700\n750' ]] || fail 'modes of the two host directories'
-# The root helper hands both new directories to node.
-if ((root)); then
-  [[ $(< "$MOCK_STATE.owned") == "$ws"$'\n'"$data/station" ]] || fail "directories handed to node: $(< "$MOCK_STATE.owned")"
-  [[ $(owner_mode "$data/station") == '1000:1000 700' && $(owner_mode "$ws") == '1000:1000 750' ]] || fail 'owners of the two host directories'
-  assert_line "run --rm --pull=never --network none --user 0:0 --init -e TINI_KILL_PROCESS_GROUP=1 --entrypoint sh -v $data/station:/target $MOCK_ID -c" "$MOCK_TRACE"
-fi
+[[ $(< "$config/origin") == 'http://127.0.0.1:3027' ]] || fail "origin file: $(< "$config/origin")"
+[[ $(< "$config/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$MOCK_ID\",\"previous\":null},\"caddy\":{\"current\":null,\"previous\":null}}" ]] ||
+  fail "host-image.json: $(< "$config/host-image.json")"
+# The new workspace directory is this user's, so the host runs as this user and station/ needs no helper.
+[[ $(owner_mode "$data/station") == "$me 700" && $(owner_mode "$ws") == "$me 750" ]] || fail 'owners of the two host directories'
+[[ ! -e $MOCK_STATE.owned ]] || fail "a root helper ran for directories this user owns: $(< "$MOCK_STATE.owned")"
+user_line=root
+[[ ${me%:*} == 0 ]] || user_line="uid ${me%:*} gid ${me#*:}"
+assert_line "The host runs as $user_line, the user who runs this installer; the workspace directory belongs to $user_line." "$work/output"
+refute_line 'Handed' "$work/output"
 if grep -rFq -- "$MOCK_KEY" "$data" "$ws"; then fail 'credential stored in installer files'; fi
 [[ -z $(find "$config" -maxdepth 1 -name 'stage.*' -print -quit) ]] || fail 'staging directory leaked'
 assert_line "compose --project-name $project --project-directory $config --env-file /dev/null -f $config/compose.linux.yaml -f $config/install.override.yaml --profile https rm --stop --force caddy" "$MOCK_TRACE"
 if [[ -n $MOCK_REAL_COMPOSE ]]; then
-  python3 - "$MOCK_STATE.compose.json" "$data" "$work/work 'space' \$HOME" <<'PY'
+  python3 - "$MOCK_STATE.compose.json" "$data" "$work/work 'space' \$HOME" "$me" "$me_login" <<'PY'
 import json
 import sys
 
@@ -333,6 +914,13 @@ station = rendered['services']['station']
 # `config` prints a reusable file: a literal dollar sign stays escaped as $$.
 data, ws = sys.argv[2], sys.argv[3].replace('$', '$$')
 assert station['environment']['PF_STATION_WORKSPACE_HOST'] == ws, station['environment']
+assert station['environment']['PF_STATION_USER'] == sys.argv[4], station['environment']
+assert station['environment']['PF_STATION_STATE_HOST'] == data + '/station', station['environment']
+assert station['environment']['PF_STATION_OWNER_LOGIN'] == sys.argv[5], station['environment']
+assert station['environment']['PF_STATION_OWNER_NAME'] == sys.argv[5], station['environment']
+assert 'PF_STATION_AIHUB_DEFAULT' not in station['environment'], station['environment']
+assert ('IS_SANDBOX' in station['environment']) == sys.argv[4].startswith('0:'), station['environment']
+assert station['user'] == '0:0', station
 assert [(v['type'], v['source'], v['target'], v['bind']['create_host_path']) for v in station['volumes']] == [
     ('bind', data + '/station', '/var/lib/polyforge/station', False), ('bind', ws, '/workspace', False)], station['volumes']
 port, = station['ports']
@@ -377,6 +965,7 @@ https_data=$work/https
 https_ws=$work/https-workspace
 https=(--scheme https --host Office.Example.com --port 9443 --data-dir "$https_data" --workspace-dir "$https_ws"
   --image "registry.example:5000/ws@sha256:${MOCK_ID#sha256:}")
+: > "$MOCK_TRACE"
 printf '%s\n' "$MOCK_KEY" | bash -x "$installer" "${https[@]}" --key-stdin > "$work/output" 2>&1
 assert_no_secret
 https_project=pf-station-$(hash_of "$https_data")
@@ -384,18 +973,29 @@ assert_line "Workstation available at https://office.example.com:9443/app/ (Comp
 [[ $(< "$MOCK_STATE.env") == 'https://office.example.com:9443 office.example.com' ]] || fail 'HTTPS origin passed to Compose'
 https_config=$(< "$MOCK_STATE.$https_project")
 caddy_sum=$(sha256sum < "$here/Caddyfile.linux")
-printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: '$https_ws'" \
-  '    volumes:' '      - type: bind' "        source: '$https_data/station'" '        target: /var/lib/polyforge/station' \
+{ printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    user: "0:0"' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: '$https_ws'"
+  owner_lines "$https_data" "$me_login"; printf '%s\n' "$machine_line"; env_lines "$me"; } > "$expected"
+printf '%s\n' '    volumes:' '      - type: bind' "        source: '$https_data/station'" '        target: /var/lib/polyforge/station' \
   '        bind:' '          create_host_path: false' \
   '      - type: bind' "        source: '$https_ws'" '        target: /workspace' '        bind:' '          create_host_path: false' \
-  '  caddy:' '    platform: linux/amd64' '    labels:' \
-  "      io.polyforge.station.caddyfile-sha256: \"${caddy_sum%% *}\"" '    ports:' '      - "0.0.0.0:9443:443"' > "$expected"
+  '  caddy:' "    image: $MOCK_CADDY_ID" '    platform: linux/amd64' '    labels:' \
+  "      io.polyforge.station.caddyfile-sha256: \"${caddy_sum%% *}\"" '    ports:' '      - "0.0.0.0:9443:443"' >> "$expected"
 cmp -s "$expected" "$https_config/install.override.yaml" || { diff "$expected" "$https_config/install.override.yaml" >&2 || true; fail 'HTTPS override'; }
-assert_line 'pull --policy missing caddy' "$MOCK_TRACE"
-assert_line 'Pulling the HTTPS front (Caddy) if missing...' "$work/output"
+refute_line 'image pull' "$MOCK_TRACE"
+refute_line 'pull --policy' "$MOCK_TRACE"
+refute_line 'Host image:' "$work/output"
+assert_line "image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} $MOCK_CADDY_ID" "$MOCK_TRACE"
+assert_line "image tag $MOCK_CADDY_ID polyforge-caddy:2.10.2-alpine" "$MOCK_TRACE"
+refute_line 'image tag sha256:0123' "$MOCK_TRACE"
+assert_line 'up -d --no-build --pull never station' "$MOCK_TRACE"
 assert_line 'up -d --no-build --pull never --wait --wait-timeout 180 station caddy' "$MOCK_TRACE"
+[[ $(grep -c ' up -d ' "$MOCK_TRACE") == 2 ]] || fail 'HTTPS starts the station, then both'
+[[ $(field_of image "$MOCK_WORLD/containers/caddy-$https_project") == "$MOCK_CADDY_ID" ]] ||
+  fail 'the front runs the pinned Caddy image by ID'
+[[ $(< "$https_config/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$MOCK_ID\",\"previous\":null},\"caddy\":{\"current\":\"$MOCK_CADDY_ID\",\"previous\":null}}" ]] ||
+  fail "HTTPS host-image.json: $(< "$https_config/host-image.json")"
 if [[ -n $MOCK_REAL_COMPOSE ]]; then
-  python3 - "$MOCK_STATE.compose.json" "$https_data" "$https_ws" <<'PY'
+  python3 - "$MOCK_STATE.compose.json" "$https_data" "$https_ws" "$me" "$me_login" <<'PY'
 import json
 import sys
 
@@ -405,7 +1005,11 @@ station, caddy = services['station'], services['caddy']
 assert not station.get('ports'), station.get('ports')
 assert station['environment'] == {'PF_STATION_ORIGIN': 'https://office.example.com:9443',
                                   'PF_STATION_PASSWORD': 'config-check-only',
-                                  'PF_STATION_WORKSPACE_HOST': sys.argv[3]}, station['environment']
+                                  'PF_STATION_WORKSPACE_HOST': sys.argv[3], 'PF_STATION_USER': sys.argv[4],
+                                  'PF_STATION_STATE_HOST': sys.argv[2] + '/station',
+                                  'PF_STATION_OWNER_LOGIN': sys.argv[5], 'PF_STATION_OWNER_NAME': sys.argv[5],
+                                  'PF_STATION_MACHINE_NAME': 'office-box',
+                                  **({'IS_SANDBOX': '1'} if sys.argv[4].startswith('0:') else {})}, station['environment']
 assert station['init'] is True and station['stop_grace_period'] == '1m30s', station
 assert station['healthcheck']['test'][:3] == ['CMD', 'node', '-e'], station['healthcheck']
 assert {(v['type'], v['source'], v['target']) for v in station['volumes']} == {
@@ -415,6 +1019,7 @@ port, = caddy['ports']
 assert (port['host_ip'], str(port['published']), port['target']) == ('0.0.0.0', '9443', 443), port
 assert caddy['environment'] == {'WORKSTATION_HTTPS_HOST': 'office.example.com'}, caddy['environment']
 assert caddy['depends_on']['station']['condition'] == 'service_healthy'
+assert caddy['image'] == 'sha256:aac61abc4024c323602ccb9ee38bd68b147601f518626b2a055e06944e01c510' and caddy['pull_policy'] == 'never', caddy
 assert any(v['target'] == '/etc/caddy/Caddyfile' and v.get('read_only') for v in caddy['volumes']), caddy['volumes']
 PY
   printf 'PASS: HTTPS configuration rendered by the local Compose CLI\n'
@@ -426,7 +1031,7 @@ assert_line '"127.0.0.1:443:443"' "$https_config/install.override.yaml"
 mark=$(wc -l < "$MOCK_TRACE")
 run_ok --scheme https --host 127.0.0.2 --port 8443 "${https_base[@]}"
 assert_line '"127.0.0.2:8443:443"' "$https_config/install.override.yaml"
-if tail -n "+$((mark + 1))" "$MOCK_TRACE" | grep -Eq 'pull --policy|image pull'; then fail '--offline pulled an image'; fi
+if tail -n "+$((mark + 1))" "$MOCK_TRACE" | grep -Eq 'image pull|pull --policy|image load'; then fail '--offline loaded an image'; fi
 
 # Rejections never contact Docker.
 before=$(wc -l < "$MOCK_TRACE")
@@ -443,6 +1048,7 @@ run_bad '--bind must be an IPv4 literal' "${base[@]}" --bind localhost
 run_bad 'unknown argument' "${base[@]}" --app-dir "$work"
 run_bad 'repeated option' "${base[@]}" --port 30
 run_bad 'repeated option' "${base[@]}" --workspace-dir "$ws"
+# Deleted with the volume migration (install-workstation.sh).
 run_bad 'install-workstation: --mount was removed: put each directory under --workspace-dir (README: 迁移)' \
   --scheme http --host localhost --port 80 --data-dir "$data" --mount "$ws:/workspace/a:rw"
 run_bad '--data-dir is required' --scheme http --host localhost --port 80 --workspace-dir "$ws"
@@ -459,12 +1065,15 @@ for pair in "$data:$data" "$data:$data/workspace" "$ws/data:$ws" "$work/data-lin
 done
 printf 'a file\n' > "$work/a-file"
 run_bad '--workspace-dir must be a directory' --scheme http --host localhost --port 80 --data-dir "$data" --workspace-dir "$work/a-file"
-run_bad 'the workspace directory must belong to uid 1000 (the container user node): sudo chown 1000:1000' \
-  --scheme http --host localhost --port 80 --data-dir "$data" --workspace-dir "$not_node"
 run_bad 'requires an explicit' "${base[@]}" --image workstation:latest
-run_bad 'choose either' "${base[@]}" --image workstation:fixed --version v0.3.0
-run_bad 'invalid --version' "${base[@]}" --version latest
-run_bad 'invalid --version' "${base[@]}" --version v0.3.0-rc.1
+# --version went with ghcr: the package's image.json names the image.
+run_bad 'unknown argument' "${base[@]}" --version v0.3.0
+# --upgrade reads the settings it would otherwise be given; it needs an earlier install.
+for option in --scheme --host --port --bind --workspace-dir --image; do
+  run_bad "--upgrade takes $option from the earlier install; leave it out" --upgrade --data-dir "$data" "$option" x
+done
+run_bad '--upgrade needs an earlier install in this data directory' --upgrade --data-dir "$work/never-installed"
+run_bad 'repeated option: --upgrade' --upgrade --upgrade --data-dir "$data"
 for bad_cpus in 0 00 -1 1.5 '' ' 2' 2c 1234567890; do
   run_bad 'install-workstation: CPU 上限须为正整数。' "${base[@]}" --cpus "$bad_cpus"
 done
@@ -474,16 +1083,27 @@ done
 run_bad 'missing value for --cpus' "${base[@]}" --cpus
 run_bad 'missing value for --memory' "${base[@]}" --memory --cpus 2
 run_bad 'repeated option: --cpus' "${base[@]}" --cpus 2 --cpus 3
+# --aihub takes no value; --aihub-owner a nonblank name without control characters, at most 256 bytes.
+run_bad 'repeated option: --aihub' "${base[@]}" --aihub --aihub
+run_bad 'unknown argument' "${base[@]}" --aihub yes
+run_bad 'missing value for --aihub-owner' "${base[@]}" --aihub-owner
+run_bad 'missing value for --aihub-owner' "${base[@]}" --aihub-owner --aihub
+run_bad 'repeated option: --aihub-owner' "${base[@]}" --aihub-owner a --aihub-owner b
+long_owner=$(printf 'x%.0s' {1..257})
+for bad_owner in '' '   ' $'Ann\tLee' $'Ann\nLee' $'Ann\x7f' "$long_owner"; do
+  run_bad 'install-workstation: --aihub-owner must be a nonblank name without control characters, at most 256 bytes' \
+    "${base[@]}" --aihub-owner "$bad_owner"
+done
 [[ $(wc -l < "$MOCK_TRACE") == "$before" ]] || fail 'invalid inputs contacted Docker'
 [[ ! -e $work/outside && ! -e $ws/data && ! -e $data/workspace ]] || fail 'a rejected run created a directory'
 
-# An empty workspace directory that is not node's yet is handed over; a new one gets its parents.
+# An existing workspace directory keeps its owner and mode; a new one gets its parents.
 empty_ws=$work/empty-workspace
 mkdir -m 0755 "$empty_ws"
 run_ok --scheme http --host localhost --port 3030 --data-dir "$work/empty-data" --workspace-dir "$empty_ws" --offline
-if ((root)); then [[ $(owner_mode "$empty_ws") == '1000:1000 750' ]] || fail 'empty workspace directory not handed over'; fi
+[[ $(owner_mode "$empty_ws") == "$me 755" ]] || fail 'an existing workspace directory changed'
 run_ok --scheme http --host localhost --port 3031 --data-dir "$work/nested-data" --workspace-dir "$work/new/parents/ws" --offline
-[[ -d $work/new/parents/ws && $(stat -c %a "$work/new/parents/ws") == 750 ]] || fail 'new nested workspace directory'
+[[ -d $work/new/parents/ws && $(owner_mode "$work/new/parents/ws") == "$me 750" ]] || fail 'new nested workspace directory'
 
 # Environment and engine failures.
 mode_dir=$work/mode
@@ -494,37 +1114,32 @@ run_bad 'mode 0700' --scheme http --host localhost --port 80 --data-dir "$mode_d
   flock -n 8
   run_bad 'directory lock' "${base[@]}"
 ) 8< "$data"
+# station/ is a directory, never a symbolic link; an empty one of this user is made 0700.
+odd=$work/odd-station
+mkdir -m 0700 "$odd"
+ln -s "$ws" "$odd/station"
+run_bad 'must be a directory, not a symbolic link' --scheme http --host localhost --port 80 --data-dir "$odd" --workspace-dir "$ws" --offline
+rm "$odd/station"
+mkdir -m 0755 "$odd/station"
+run_ok --scheme http --host localhost --port 3032 --data-dir "$odd" --workspace-dir "$work/odd-ws" --offline
+[[ $(owner_mode "$odd/station") == "$me 700" ]] || fail 'empty station/ not made 0700'
 if ((root)); then
-  # station/ that is neither node's nor an empty leftover of this user.
-  odd=$work/odd-station
-  mkdir -m 0700 "$odd" "$odd/station"
-  printf 'data\n' > "$odd/station/file"
-  run_bad "must belong to uid 1000 with mode 0700: sudo chown 1000:1000 $odd/station && sudo chmod 0700 $odd/station" \
-    --scheme http --host localhost --port 80 --data-dir "$odd" --workspace-dir "$ws" --offline
-  rm -r "$odd/station"
-  ln -s "$ws" "$odd/station"
-  run_bad 'must be a directory, not a symbolic link' --scheme http --host localhost --port 80 --data-dir "$odd" --workspace-dir "$ws" --offline
-  rm "$odd/station"
-  # An empty station/ left by a run that stopped before the helper: handed over.
-  mkdir -m 0755 "$odd/station"
-  run_ok --scheme http --host localhost --port 3032 --data-dir "$odd" --workspace-dir "$work/odd-ws" --offline
-  [[ $(owner_mode "$odd/station") == '1000:1000 700' ]] || fail 'empty leftover station/ not handed over'
+  # Through sudo from 1001, station/ goes to 1001 with the helper.
+  SUDO_UID=1001 SUDO_GID=1001 MOCK_FAIL=hand run_bad "cannot hand $work/own-data/station to uid 1001 gid 1001" \
+    --scheme http --host localhost --port 80 --data-dir "$work/own-data" --workspace-dir "$work/own-ws" --offline
 fi
-if ((root)); then
-  MOCK_FAIL=own run_bad 'cannot hand' --scheme http --host localhost --port 80 --data-dir "$work/own-data" --workspace-dir "$work/own-ws" --offline
-fi
+MOCK_ENTRYPOINT='["docker-entrypoint.sh"]' run_bad 'the workstation image predates running as the installing user' "${base[@]}"
+MOCK_ENTRYPOINT=null run_bad 'the workstation image predates running as the installing user' "${base[@]}"
 MOCK_PLATFORM=linux/arm64 run_bad 'must be Linux amd64' "${base[@]}"
-MOCK_MISSING=yes run_bad 'missing locally' "${base[@]}"
-pull_args=(--scheme http --host localhost --port 80 --data-dir "$work/pull" --workspace-dir "$work/pull-ws")
-MOCK_MISSING=yes MOCK_FAIL=pull run_bad 'image pull failed' "${pull_args[@]}"
-MOCK_MISSING=yes run_ok "${pull_args[@]}" --version v0.3.0-dev.12
-assert_line 'image pull --platform linux/amd64 ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.12' "$MOCK_TRACE"
-assert_line 'Pulling image ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.12...' "$work/output"
+rm "$MOCK_WORLD/images/base"
+run_bad "the host image is neither in Docker nor next to the installer (--offline): $base_file" "${base[@]}"
+run_bad 'the --image image is not in Docker: --image runs a local image and never pulls' "${base[@]}" --image "registry.example:5000/ws@sha256:${MOCK_ID#sha256:}"
+world_images
 for phase in config rm up; do
   case $phase in
     config) message='Compose configuration rejected' ;;
     rm) message='cannot remove the previous HTTPS front' ;;
-    up) message="workstation startup failed (or timed out) in project $project; both directories were retained" ;;
+    up) message="workstation startup failed (compose-up-failed) in project $project; both directories were retained" ;;
   esac
   MOCK_FAIL=$phase run_bad "$message" "${base[@]}"
   [[ $(< "$ws/kept") == 'workspace content' && $(< "$data/station/kept") == 'station content' ]] || fail 'data lost after Docker failure'
@@ -535,7 +1150,8 @@ done
 # unrelated container binding it, an unrelated project, and the project of a
 # directory renamed to this one since (it still binds its old path, which
 # Docker keeps, so it is left alone). The data directory keeps the old
-# installer's files and daemon data.
+# installer's files and daemon data. Deleted with the retirement (transition
+# code until v0.3.0 is formally released).
 legacy=$work/legacy
 legacy_ws=$work/legacy-workspace
 mkdir -m 0700 "$legacy"
@@ -591,13 +1207,16 @@ refute_line "volume rm ${old}_workspace" "$MOCK_TRACE"
 refute_line 'pf-ws-unrelated' "$MOCK_TRACE"
 refute_line 'pf-ws-destination' "$MOCK_TRACE"
 refute_line "$renamed" "$MOCK_TRACE"
-refute_line 'c-renamed' "$MOCK_TRACE"
+# (The image clean-up only reads which image each container uses, and its Compose project and directory.)
+if grep -v -e '^container inspect --format {{.Image}} ' -e '^container inspect --format {{index .Config.Labels "com.docker.compose.project"}}' \
+  "$MOCK_TRACE" | grep -Fq c-renamed; then fail 'touched c-renamed'; fi
 # ${old} hashes a temporary path: sort the expected names the same way instead of assuming where it falls.
 kept_objects=$(printf '%s\n' ./containers/c-destination ./containers/c-other ./containers/c-renamed ./containers/c-unrelated \
   "./volumes/${old}_workspace" ./volumes/pf-ws-destination_pf-home "./volumes/${renamed}_pf-home" ./volumes/pf-ws-unrelated_workspace |
   sort | tr '\n' ' ')
-[[ $(cd "$MOCK_WORLD" && find . -type f | sort | tr '\n' ' ') == "$kept_objects" ]] ||
-  fail "unexpected Docker objects left: $(cd "$MOCK_WORLD" && find . -type f | sort | tr '\n' ' ')"
+# (Besides the images and this test's own Compose containers.)
+objects() { (cd "$MOCK_WORLD" && find ./containers ./networks ./volumes -type f ! -name 'station-pf-station-*' ! -name 'caddy-pf-station-*' | sort | tr '\n' ' '); }
+[[ $(objects) == "$kept_objects" ]] || fail "unexpected Docker objects left: $(objects)"
 # Retiring happens after the configuration check and before the new project starts.
 config_line=$(grep -n ' config --quiet$' "$MOCK_TRACE" | head -1 | cut -d: -f1)
 retire_line=$(grep -n '^volume rm ' "$MOCK_TRACE" | head -1 | cut -d: -f1)
@@ -674,7 +1293,6 @@ limits_ok 'cpus=2.5 memory=8192m' --memory 8g
 : > "$MOCK_TRACE"
 limits_ok 'cpus=2 memory=2048m' --cpus 2 --memory 2048
 refute_line 'NanoCpus' "$MOCK_TRACE"
-refute_line 'service=station' "$MOCK_TRACE"
 # More CPUs than the engine has now are capped; memory is taken in whole MiB.
 world containers c-lim project="$lim_project" service=station nano=12000000000 memory=$(((3072 << 20) + 5))
 limits_ok 'cpus=8 memory=3072m'
@@ -694,16 +1312,449 @@ MOCK_FAIL=limits limits_ok 'cpus=6 memory=4096m' --cpus 6 --memory 4096
 rm "$MOCK_WORLD/containers/c-lim"
 printf 'PASS: resource limits: 70 %% defaults and rounding, given values, units, rejections, current limits kept and capped\n'
 
+# The built-in AIHub (README: 内置 AIHub): the override names its data and
+# administrator; --aihub starts it once the host is healthy, and a failure to
+# start leaves the install a success.
+ai_data=$work/ai-data
+ai_project=pf-station-$(hash_of "$ai_data")
+ai_override=$ai_data/.pf-station/install.override.yaml
+ai=(--scheme http --host localhost --port 3070 --data-dir "$ai_data" --workspace-dir "$work/ai-ws" --offline)
+# last_lines: the output's last two lines.
+last_lines() { tail -n2 "$work/output"; }
+: > "$MOCK_TRACE"
+run_ok "${ai[@]}"
+[[ $(aihub_lines "$ai_override") == "$(owner_lines "$ai_data" "$me_login")" ]] || fail "AIHub lines without --aihub-owner: $(aihub_lines "$ai_override")"
+refute_line 'AIHub' "$work/output"
+refute_line 'aihub' "$MOCK_TRACE"
+: > "$MOCK_TRACE"
+run_ok "${ai[@]}" --aihub
+[[ $(last_lines) == $'AIHub: running\nResources: cpus=5 memory=11468m' ]] || fail "--aihub result lines: $(last_lines)"
+assert_line 'Starting the built-in AIHub...' "$work/output"
+assert_line "compose --project-name $ai_project --project-directory $ai_data/.pf-station --env-file /dev/null -f $ai_data/.pf-station/compose.linux.yaml -f $ai_override ps -q station" "$MOCK_TRACE"
+assert_line "exec --user $me station-$ai_project node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
+up_line=$(grep -n ' up -d ' "$MOCK_TRACE" | cut -d: -f1)
+exec_line=$(grep -n '^exec .* aihub start$' "$MOCK_TRACE" | cut -d: -f1)
+((up_line < exec_line)) || fail 'started the AIHub before the host was up'
+# --aihub only starts: the override does not record it.
+[[ $(aihub_lines "$ai_override") == "$(owner_lines "$ai_data" "$me_login")" ]] || fail '--aihub changed the override'
+# --aihub-owner: any text, quoted for YAML and Compose; HTTPS finds the station the same way.
+# shellcheck disable=SC2016 # Literal interpolation syntax is part of the fixture.
+owner='Zoë O'"'"'Brien ${HOME} $x "q" \ 名'
+run_ok "${ai[@]}" --aihub-owner "$owner"
+[[ $(aihub_lines "$ai_override") == "$(owner_lines "$ai_data" "$me_login" "$owner")" ]] || fail "AIHub lines with --aihub-owner: $(aihub_lines "$ai_override")"
+refute_line 'AIHub' "$work/output"
+if [[ -n $MOCK_REAL_COMPOSE ]]; then
+  python3 - "$MOCK_STATE.compose.json" "$owner" "$me_login" <<'PY'
+import json
+import sys
+
+environment = json.load(open(sys.argv[1]))['services']['station']['environment']
+# `config` prints a reusable file: a literal dollar sign stays escaped as $$.
+assert environment['PF_STATION_OWNER_NAME'] == sys.argv[2].replace('$', '$$'), environment
+assert environment['PF_STATION_OWNER_LOGIN'] == sys.argv[3], environment
+PY
+fi
+# A rerun without --aihub-owner keeps the name an earlier run was given: the override stays byte for byte, so
+# Compose keeps the station container (and its sessions).
+cp "$ai_override" "$work/override-before"
+run_ok "${ai[@]}"
+cmp -s "$work/override-before" "$ai_override" ||
+  fail "a rerun without --aihub-owner changed the override: $(aihub_lines "$ai_override")"
+long_owner=$(printf '名%.0s' {1..85})x
+run_ok --scheme https --host localhost --port 3071 --data-dir "$ai_data" --workspace-dir "$work/ai-ws" --offline \
+  --aihub --aihub-owner "$long_owner"
+[[ $(last_lines) == $'AIHub: running\nResources: cpus=5 memory=11468m' ]] || fail "HTTPS --aihub result lines: $(last_lines)"
+assert_line "--profile https ps -q station" "$MOCK_TRACE"
+assert_line "      PF_STATION_OWNER_NAME: '$long_owner'" "$ai_override"
+# Failures: the supervisor's code or anything else; each still a successful install.
+MOCK_AIHUB=aihub-default-cell-taken run_ok "${ai[@]}" --aihub
+[[ $(last_lines) == $'AIHub: failed aihub-default-cell-taken\nResources: cpus=5 memory=11468m' ]] || fail "failed code: $(last_lines)"
+MOCK_AIHUB='Error: Not A Code' run_ok "${ai[@]}" --aihub
+[[ $(last_lines) == $'AIHub: failed aihub-start-failed\nResources: cpus=5 memory=11468m' ]] || fail "failed text: $(last_lines)"
+refute_line 'Not A Code' "$work/output"
+# The health gate finds no station: a failed install (it never reaches the AIHub).
+: > "$MOCK_TRACE"
+PF_INSTALL_TEST_GATE='2 4 1' MOCK_FAIL=station-ps run_bad "workstation startup failed (health-timeout) in project $ai_project" "${ai[@]}" --aihub
+refute_line 'exec ' "$MOCK_TRACE"
+refute_line 'AIHub' "$work/output"
+# A failed install never starts the AIHub.
+: > "$MOCK_TRACE"
+MOCK_FAIL=up run_bad 'workstation startup failed' "${ai[@]}" --aihub
+refute_line 'AIHub' "$work/output"
+refute_line 'exec ' "$MOCK_TRACE"
+printf 'PASS: built-in AIHub: override lines, --aihub after the health check, --aihub-owner quoting, failures keep the install\n'
+
+# 对外访问's default machine name (README: 对外访问): the server name's first label made a tailnet name, or no line.
+MOCK_UNAME_N='-- My_Server --.corp.example' run_ok "${ai[@]}"
+[[ $(machine_lines "$ai_override") == "      PF_STATION_MACHINE_NAME: 'my-server'" ]] || fail "machine name: $(machine_lines "$ai_override")"
+MOCK_UNAME_N="$(printf 'a%.0s' {1..52})-xyz" run_ok "${ai[@]}"
+[[ $(machine_lines "$ai_override") == "      PF_STATION_MACHINE_NAME: '$(printf 'a%.0s' {1..52})'" ]] || fail "long machine name: $(machine_lines "$ai_override")"
+for name in '' '...' '___.lan'; do
+  MOCK_UNAME_N=$name run_ok "${ai[@]}"
+  [[ -z $(machine_lines "$ai_override") ]] || fail "machine name from '$name': $(machine_lines "$ai_override")"
+done
+printf 'PASS: 对外访问 machine name: sanitised from uname -n, truncated, omitted when empty\n'
+
+# Docker Engine 23 or later (README: 主机镜像): an older engine cannot load the zstd images; refused before any image
+# is looked at.
+dv=(--scheme http --host localhost --port 3090 --data-dir "$work/dv-data" --workspace-dir "$work/dv-ws" --offline)
+for old_docker in 20.10.24 22.06.0-beta.0 ''; do
+  : > "$MOCK_TRACE"
+  shown=$old_docker
+  [[ -n $shown ]] || shown=unknown
+  MOCK_DOCKER_VERSION=$old_docker run_bad "install-workstation: 需要 Docker Engine 23 或更新版本（这台服务器是 $shown）：主机镜像以 zstd 压缩，更早的 Docker 无法载入。" "${dv[@]}"
+  [[ $(grep -cv '^info ' "$MOCK_TRACE") == 0 ]] || fail "an old Docker went past docker info: $(grep -v '^info ' "$MOCK_TRACE")"
+done
+MOCK_DOCKER_VERSION=23.0.6 run_ok "${dv[@]}"
+printf 'PASS: Docker Engine 23 or later required, with a Chinese reason, before anything else\n'
+
+# Getting the pinned images (README: 主机镜像): Docker lacks both; they come from the channel through segfetch.sh
+# (every origin, the channel's directory, the size cap), are loaded, checked by their pin and tagged; the downloads
+# go. A rerun finds them in Docker.
+rm -f -- "$MOCK_WORLD/images"/*
+dl_data=$work/dl-data
+dl=(--scheme https --host localhost --port 3091 --data-dir "$dl_data" --workspace-dir "$work/dl-ws")
+: > "$MOCK_TRACE"
+rm -f "$MOCK_STATE.segfetch"
+MOCK_SEGFETCH_FAIL=download-http-status run_bad 'install-workstation: downloading the host image failed (download-http-status); rerun the same command to resume' "${dl[@]}"
+assert_line 'download-http-status' "$work/output"
+if grep -Eq ' up -d |image load' "$MOCK_TRACE"; then fail 'started or loaded after a failed download'; fi
+rm -f "$MOCK_STATE.segfetch"
+run_ok "${dl[@]}"
+base_sum=$(sha256sum < "$work/artifacts/$base_file") caddy_sum=$(sha256sum < "$work/artifacts/$caddy_file")
+[[ $(< "$MOCK_STATE.segfetch") == "--max-size 2147483648 $(stat -c %s "$work/artifacts/$base_file") ${base_sum%% *} $dl_data/.pf-station/downloads/$base_file https://dl.example/channels/dev/base/amd64/$base_file https://mirror.example:8443/channels/dev/base/amd64/$base_file
+--max-size 268435456 $(stat -c %s "$work/artifacts/$caddy_file") ${caddy_sum%% *} $dl_data/.pf-station/downloads/$caddy_file https://dl.example/channels/dev/deps/amd64/$caddy_file https://mirror.example:8443/channels/dev/deps/amd64/$caddy_file" ]] ||
+  fail "segfetch arguments: $(< "$MOCK_STATE.segfetch")"
+assert_line "Downloading the host image $base_file (0 MB, 10 connections)..." "$work/output"
+assert_line 'Loading the host image into Docker...' "$work/output"
+assert_line "Downloading the HTTPS front image (Caddy) $caddy_file" "$work/output"
+assert_line "segfetch: ok $dl_data/.pf-station/downloads/$base_file" "$work/output"
+assert_line "image load --input $dl_data/.pf-station/downloads/$base_file" "$MOCK_TRACE"
+assert_line "image tag $MOCK_ID polyforge-base:0.3.0-dev.26" "$MOCK_TRACE"
+assert_line "image tag $MOCK_CADDY_ID polyforge-caddy:2.10.2-alpine" "$MOCK_TRACE"
+[[ ! -e $dl_data/.pf-station/downloads ]] || fail 'downloads left behind'
+load_line=$(grep -n '^image load ' "$MOCK_TRACE" | tail -1 | cut -d: -f1)
+up_line=$(grep -n ' up -d ' "$MOCK_TRACE" | head -1 | cut -d: -f1)
+((load_line < up_line)) || fail 'started before loading'
+rm "$MOCK_STATE.segfetch"
+run_ok "${dl[@]}"
+[[ ! -e $MOCK_STATE.segfetch ]] || fail 'a rerun downloaded again'
+# The containerd image store reports a loaded image by its manifest digest: the other pin finds it, and the host
+# runs that ID.
+rm -f -- "$MOCK_WORLD/images"/*
+cs=(--scheme http --host localhost --port 3092 --data-dir "$work/cs-data" --workspace-dir "$work/cs-ws")
+MOCK_STORE=containerd MOCK_EXPECT_IMAGE=$MOCK_MANIFEST run_ok "${cs[@]}"
+[[ $(field_of image "$MOCK_WORLD/containers/station-pf-station-$(hash_of "$work/cs-data")") == "$MOCK_MANIFEST" ]] ||
+  fail 'the containerd store: the station runs the manifest digest'
+assert_line "Host image: 0.3.0-dev.26 (base level 1, image ${MOCK_MANIFEST:7:12})" "$work/output"
+rm -f "$MOCK_STATE.segfetch"
+MOCK_STORE=containerd MOCK_EXPECT_IMAGE=$MOCK_MANIFEST run_ok "${cs[@]}"
+[[ ! -e $MOCK_STATE.segfetch ]] || fail 'the containerd store: a rerun downloaded the image it has'
+# An offline package: the image file next to the installer, checked by size and sha256 here, never downloaded.
+rm -f -- "$MOCK_WORLD/images"/* "$MOCK_STATE.segfetch"
+cp "$work/artifacts/$base_file" "$pkg/$base_file"
+off=(--scheme http --host localhost --port 3093 --data-dir "$work/off-data" --workspace-dir "$work/off-ws" --offline)
+printf 'x' >> "$pkg/$base_file"
+run_bad "$base_file next to the installer is not the pinned host image (its size or sha256 differs); remove it to download" "${off[@]}"
+# Same size, one byte different.
+sed 's/^platform=linux/platform=Linux/' "$work/artifacts/$base_file" > "$pkg/$base_file"
+run_bad "$base_file next to the installer is not the pinned host image (its size or sha256 differs); remove it to download" "${off[@]}"
+cp "$work/artifacts/$base_file" "$pkg/$base_file"
+run_ok "${off[@]}"
+assert_line "Checking the host image $base_file next to the installer..." "$work/output"
+[[ ! -e $MOCK_STATE.segfetch && -f $pkg/$base_file ]] || fail 'an offline package downloaded, or lost its file'
+rm "$pkg/$base_file"
+# A loaded image that is not the pinned one; broken package files.
+rm -f -- "$MOCK_WORLD/images"/*
+cp "$work/artifacts/$base_file" "$work/base.keep"
+artifact "$base_file" sha256:3333333333333333333333333333333333333333333333333333333333333333 "$MOCK_MANIFEST" "$entry"
+run_bad "the loaded host image is not the pinned image $MOCK_ID" --scheme http --host localhost --port 3093 \
+  --data-dir "$work/mismatch-data" --workspace-dir "$work/mismatch-ws"
+mv "$work/base.keep" "$work/artifacts/$base_file"
+cp "$pkg/channel.json" "$work/channel.keep"
+sed -i 's|https://mirror.example:8443|http://mirror.example|' "$pkg/channel.json"
+run_bad 'channel.json origins must be https origins' --scheme http --host localhost --port 3094 --data-dir "$work/bad-data" --workspace-dir "$work/bad-ws"
+rm "$pkg/channel.json"
+run_bad 'channel.json must be next to the installer (use the installer package)' --scheme http --host localhost --port 3094 --data-dir "$work/bad-data" --workspace-dir "$work/bad-ws"
+mv "$work/channel.keep" "$pkg/channel.json"
+cp "$pkg/image.json" "$work/image.keep"
+sed -i 's|"level":1|"level":0|' "$pkg/image.json"
+: > "$MOCK_TRACE"
+run_bad 'image.json is not the one package-installer.sh writes' --scheme http --host localhost --port 3094 --data-dir "$work/bad-data" --workspace-dir "$work/bad-ws"
+[[ ! -s $MOCK_TRACE ]] || fail 'a broken image.json contacted Docker'
+mv "$work/image.keep" "$pkg/image.json"
+world_images
+printf 'PASS: pinned images: download through segfetch.sh from every origin, load, pin check, tags, resume message, rerun, containerd store, offline package, broken package files\n'
+
+# --upgrade and going back (README: 升级与回退). Packages of three host images: A (the first install, used by no other
+# project), B (good) and C (its Bundle never becomes healthy). C0, C1, C2: the Bundle releases selection.json names before, after B's seed, after C's seed.
+A_ID=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+B_ID=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+C_ID=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+C0=0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d C1=5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71 C2=7e6d5c4b-3a29-4810-9f8e-7d6c5b4a3928
+# make_pkg NAME VERSION ID: a package whose image.json pins a host image with ID (manifest digest: ID with 9s).
+make_pkg() {
+  local dir=$work/$1 file=polyforge-base-$2-amd64.tar.zst
+  mkdir "$dir"
+  cp -- "$pkg/install-workstation.sh" "$pkg/compose.linux.yaml" "$pkg/Caddyfile.linux" "$pkg/segfetch.sh" "$pkg/channel.json" "$dir/"
+  artifact "$file" "$3" "sha256:9${3:8}" "$entry"
+  pins "$file" "$3" "sha256:9${3:8}" "$2" > "$dir/image.json"
+}
+make_pkg pkg-a 0.3.0-dev.26 "$A_ID"
+make_pkg pkg-b 0.3.0-dev.27 "$B_ID"
+make_pkg pkg-c 0.3.0-dev.28 "$C_ID"
+up_data=$work/up-data
+up_ws=$work/up-ws
+up_project=pf-station-$(hash_of "$up_data")
+station_file=$MOCK_WORLD/containers/station-$up_project
+selection_of() { sed -n 's/.*"current":{[^}]*"id":"\([0-9a-f-]*\)".*/\1/p' "$up_data/station/components/selection.json"; }
+# run_rc RC ARGS...: the installer exits RC.
+run_rc() {
+  local expected=$1 rc=0
+  shift
+  "$installer" "$@" --key "$MOCK_KEY" > "$work/output" 2>&1 || rc=$?
+  assert_no_secret
+  ((rc == expected)) || { cat "$work/output" >&2; fail "exit $rc, expected $expected"; }
+}
+installer=$work/pkg-a/install-workstation.sh
+MOCK_EXPECT_IMAGE=$A_ID run_ok --scheme http --host localhost --port 3080 --bind 127.0.0.1 --data-dir "$up_data" --workspace-dir "$up_ws" \
+  --cpus 3 --memory 4g
+mkdir -p "$up_data/station/components"
+printf '{"current":{"version":"0.3.0-dev.25","id":"%s"},"previous":null,"pending":null}\n' "$C0" > "$up_data/station/components/selection.json"
+cp "$up_data/.pf-station/install.override.yaml" "$work/up-override"
+printf 'nano=3000000000\nmemory=%s\n' $((4096 << 20)) >> "$station_file"
+# A stray image of this installer's repository (no container) goes; one a container of another project uses stays.
+printf 'id=sha256:%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.20\n' "$(printf 'd%.0s' {1..64})" > "$MOCK_WORLD/images/stray"
+printf 'id=sha256:%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.21\n' "$(printf 'e%.0s' {1..64})" > "$MOCK_WORLD/images/used"
+world containers c-other-host project=other "image=sha256:$(printf 'e%.0s' {1..64})"
+# Upgrade to B: settings from the earlier install, B downloaded; a seed trial extends the gate (2 s) until the
+# release is ready.
+installer=$work/pkg-b/install-workstation.sh
+rm -f "$MOCK_STATE.segfetch" "$MOCK_STATE.status-calls"
+: > "$MOCK_TRACE"
+PF_INSTALL_TEST_GATE='2 30 1' MOCK_STATUS='down starting trial trial trial trial running' MOCK_EXPECT_IMAGE=$B_ID \
+  MOCK_UP_SELECTION="$B_ID $C1 $up_data/station" MOCK_BUNDLE=0.3.0-dev.27 run_rc 0 --upgrade --data-dir "$up_data"
+assert_line "Upgrading the host of $up_data (http://localhost:3080, workspace $up_ws)." "$work/output"
+assert_line 'Bundle: 0.3.0-dev.27 (the image carries 0.3.0-dev.26)' "$work/output"
+assert_line 'Removed 1 older image(s) this host no longer keeps: dddddddddddd' "$work/output"
+[[ $(< "$MOCK_STATE.status-calls") == 7 ]] || fail "the gate polled $(< "$MOCK_STATE.status-calls") times, not through the trial"
+cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || { diff "$work/up-override" "$up_data/.pf-station/install.override.yaml" >&2; fail "--upgrade changed the settings"; }
+[[ $(field_of image "$station_file") == "$B_ID" && $(selection_of) == "$C1" ]] || fail 'the host runs B and its seed'
+[[ $(< "$up_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$B_ID\",\"previous\":\"$A_ID\"},\"caddy\":{\"current\":null,\"previous\":null}}" ]] ||
+  fail "host-image.json after B: $(< "$up_data/.pf-station/host-image.json")"
+[[ -f $MOCK_WORLD/images/used && ! -f $MOCK_WORLD/images/stray && -f $MOCK_WORLD/images/loaded-aaaaaaaaaaaa ]] || fail 'image clean-up after B'
+[[ $(tail -n1 "$work/output") == 'Resources: cpus=3 memory=4096m' ]] || fail '--upgrade keeps the limits'
+# Upgrade to C, whose Bundle ends in hold: stop C, revert the Bundle to C1 with C's stage 0 as the host user,
+# start B again, keep B and C, drop A (exit 10).
+installer=$work/pkg-c/install-workstation.sh
+rm -f "$MOCK_STATE.reverted" "$MOCK_STATE.status-calls"
+: > "$MOCK_TRACE"
+MOCK_STATUS='starting hold' MOCK_EXPECT_IMAGE=$C_ID MOCK_UP_SELECTION="$C_ID $C2 $up_data/station" run_rc 10 --upgrade --data-dir "$up_data"
+assert_line "The host did not become healthy on the new image (bundle-hold); going back to the previous image ${B_ID:7:12}..." "$work/output"
+assert_line "Reverting the Bundle to the release before ($C1) with the new image, offline..." "$work/output"
+assert_line 'Bundle revert: reverted' "$work/output"
+[[ $(tail -n1 "$work/output") == "install-workstation: the new host image ${C_ID:7:12} did not start (bundle-hold); the host runs the previous image ${B_ID:7:12} again. The new image stays for a retry." ]] ||
+  fail "last line: $(tail -n1 "$work/output")"
+[[ $(< "$MOCK_STATE.reverted") == "PF_STATION_USER=$me $C2 $C1" && $(< "$MOCK_STATE.helper-image") == "$C_ID" ]] || fail 'the revert ran with C as the host user'
+[[ $(selection_of) == "$C1" && $(field_of image "$station_file") == "$B_ID" ]] || fail 'back on B with release C1'
+stop_line=$(grep -n "^stop --time 90 station-$up_project$" "$MOCK_TRACE" | cut -d: -f1)
+revert_line=$(grep -n -- '--entrypoint /opt/polyforge/bootstrap/enter-station.sh' "$MOCK_TRACE" | cut -d: -f1)
+back_line=$(grep -n ' up -d --no-build --pull never --wait --wait-timeout 180 station$' "$MOCK_TRACE" | cut -d: -f1)
+((stop_line < revert_line && revert_line < back_line)) || fail 'going back out of order'
+[[ $(< "$up_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$B_ID\",\"previous\":\"$C_ID\"},\"caddy\":{\"current\":null,\"previous\":null}}" ]] ||
+  fail "host-image.json after going back: $(< "$up_data/.pf-station/host-image.json")"
+if [[ -f $MOCK_WORLD/images/loaded-aaaaaaaaaaaa ]] || ! grep -q "^id=$C_ID" "$MOCK_WORLD/images"/* || ! grep -q "^id=$B_ID" "$MOCK_WORLD/images"/*; then
+  fail "keep exactly B and C: $(head -n1 "$MOCK_WORLD/images"/*)"
+fi
+assert_line "image rm --force $A_ID" "$MOCK_TRACE"
+cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || fail 'going back changed the settings'
+# A rerun of C finds it in Docker; the revert refused (still back on B), an unchanged Bundle (no revert), a health
+# timeout, a stopped container, Compose failing to start C: each goes back to B with exit 10.
+write_c1() { printf '{"current":{"version":"0.3.0-dev.27","id":"%s"},"previous":null,"pending":null}\n' "$C1" > "$up_data/station/components/selection.json"; }
+rm -f "$MOCK_STATE.segfetch" "$MOCK_STATE.reverted"
+MOCK_STATUS=hold MOCK_EXPECT_IMAGE=$C_ID MOCK_UP_SELECTION="$C_ID $C2 $up_data/station" MOCK_REVERT='refused revert-expect-mismatch' \
+  run_rc 10 --upgrade --data-dir "$up_data"
+[[ ! -e $MOCK_STATE.segfetch ]] || fail 'C was downloaded again'
+assert_line 'Bundle revert: refused revert-expect-mismatch' "$work/output"
+write_c1
+rm -f "$MOCK_STATE.reverted"
+MOCK_STATUS=hold MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
+[[ ! -e $MOCK_STATE.reverted ]] || fail 'reverted a Bundle that did not change'
+refute_line 'Bundle revert' "$work/output"
+PF_INSTALL_TEST_GATE='2 4 1' MOCK_STATUS=starting MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
+assert_line 'new image (health-timeout)' "$work/output"
+MOCK_STATUS=down MOCK_CONTAINER_STATE='restarting 3' MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
+assert_line 'new image (container-stopped)' "$work/output"
+MOCK_FAIL_UP_IMAGE=$C_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
+assert_line 'new image (compose-up-failed)' "$work/output"
+# The previous image does not start either: a plain failure.
+MOCK_STATUS=hold MOCK_FAIL_UP_IMAGE=$B_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 1 --upgrade --data-dir "$up_data"
+assert_line "install-workstation: the new host image did not start (bundle-hold), nor did the previous image ${B_ID:7:12} in project $up_project; both directories were retained" "$work/output"
+# B again: same image, previous stays C.
+installer=$work/pkg-b/install-workstation.sh
+MOCK_EXPECT_IMAGE=$B_ID run_rc 0 --upgrade --data-dir "$up_data"
+[[ $(< "$up_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$B_ID\",\"previous\":\"$C_ID\"},\"caddy\":{\"current\":null,\"previous\":null}}" ]] ||
+  fail "host-image.json after B again: $(< "$up_data/.pf-station/host-image.json")"
+# Another host on this server (its own data directory and Compose project): the images its host-image.json records
+# stay, though no container uses its previous one; an image nobody records goes. A record that cannot be read keeps
+# every image this time.
+oh_config=$work/other-host-data/.pf-station
+mkdir -p "$oh_config"
+OH_CUR=sha256:$(printf 'e%.0s' {1..64}) OH_PREV=sha256:$(printf 'f%.0s' {1..64}) STRAY=sha256:$(printf '7%.0s' {1..64})
+printf '{"schema":1,"base":{"current":"%s","previous":"%s"},"caddy":{"current":null,"previous":null}}\n' "$OH_CUR" "$OH_PREV" > "$oh_config/host-image.json"
+world containers station-pf-station-otherhost project=pf-station-otherhost service=station "image=$OH_CUR" "workdir=$oh_config"
+printf 'id=%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.19\n' "$OH_PREV" > "$MOCK_WORLD/images/other-previous"
+printf 'id=%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.18\n' "$STRAY" > "$MOCK_WORLD/images/stray-2"
+MOCK_EXPECT_IMAGE=$B_ID run_rc 0 --upgrade --data-dir "$up_data"
+[[ -f $MOCK_WORLD/images/other-previous && ! -f $MOCK_WORLD/images/stray-2 ]] || fail 'image clean-up beside another host'
+assert_line "Removed 1 older image(s) this host no longer keeps: ${STRAY:7:12}" "$work/output"
+printf 'id=%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.18\n' "$STRAY" > "$MOCK_WORLD/images/stray-2"
+mv "$oh_config/host-image.json" "$oh_config/host-image.real"
+ln -s host-image.real "$oh_config/host-image.json"
+MOCK_EXPECT_IMAGE=$B_ID run_rc 0 --upgrade --data-dir "$up_data"
+[[ -f $MOCK_WORLD/images/other-previous && -f $MOCK_WORLD/images/stray-2 ]] || fail 'an unreadable record of another host removed images'
+assert_line "Kept every older image: cannot read the host-image.json of another host on this server ($oh_config)." "$work/output"
+rm -r "$MOCK_WORLD/containers/station-pf-station-otherhost" "$MOCK_WORLD/images/other-previous" "$MOCK_WORLD/images/stray-2" "$work/other-host-data"
+# An install from before .pf-station/origin: the origin comes from the station container's PF_STATION_ORIGIN alone.
+rm "$up_data/.pf-station/origin"
+printf 'origin=http://localhost:3080\n' >> "$station_file"
+: > "$MOCK_TRACE"
+MOCK_EXPECT_IMAGE=$B_ID run_rc 0 --upgrade --data-dir "$up_data"
+assert_line "container inspect --format {{range .Config.Env}}{{if eq (index (split . \"=\") 0) \"PF_STATION_ORIGIN\"}}{{.}}{{end}}{{end}} station-$up_project" "$MOCK_TRACE"
+[[ $(< "$up_data/.pf-station/origin") == http://localhost:3080 ]] || fail 'the origin file was not written'
+rm "$up_data/.pf-station/origin" "$station_file"
+run_bad '--upgrade cannot tell the origin of the earlier install; run the full install command' --upgrade --data-dir "$up_data"
+# HTTPS: the front's image by ID; a front that does not start goes back too (both on their previous IDs).
+installer=$pkg/install-workstation.sh
+hs_data=$work/hs-data
+run_ok --scheme https --host office.example.com --port 9443 --bind 127.0.0.1 --data-dir "$hs_data" --workspace-dir "$work/hs-ws"
+cp "$hs_data/.pf-station/install.override.yaml" "$work/hs-override"
+installer=$work/pkg-c/install-workstation.sh
+MOCK_FAIL_FRONT_IMAGE=$C_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$hs_data"
+assert_line 'new image (front-start-failed)' "$work/output"
+[[ $(field_of image "$MOCK_WORLD/containers/station-pf-station-$(hash_of "$hs_data")") == "$MOCK_ID" ]] || fail 'HTTPS went back to A'
+cmp -s "$work/hs-override" "$hs_data/.pf-station/install.override.yaml" || fail 'HTTPS going back changed the override'
+[[ $(< "$hs_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$MOCK_ID\",\"previous\":\"$C_ID\"},\"caddy\":{\"current\":\"$MOCK_CADDY_ID\",\"previous\":null}}" ]] ||
+  fail "HTTPS host-image.json after going back: $(< "$hs_data/.pf-station/host-image.json")"
+installer=$pkg/install-workstation.sh
+rm "$MOCK_WORLD/containers/c-other-host"
+world_images
+printf 'PASS: --upgrade and going back: settings kept, trial extends the gate, offline revert as the host user, previous image again (exit 10), two images kept, origin from an old container, HTTPS front\n'
 
 if ((!root)); then
-  printf 'SKIP: the volume migration needs root (its helper hands copies to uid 1000)\n'
+  printf 'SKIP: other host users (sudo) and the volume migration need root\n'
   exit 0
 fi
+
+# The host user is the user who runs the installer (README: 主机用户): root,
+# or under sudo the user behind it (SUDO_UID:SUDO_GID), whoever owns the
+# workspace directory. station/ is made by this installer (root) and handed to
+# the host user; an existing workspace directory and its content keep their
+# owners and modes.
+# user_ok DATA WS TARGET [SUDO_UID:SUDO_GID]: an install (under that sudo when
+# given) whose override, output and station/ name TARGET.
+user_ok() {
+  local data=$1 ws=$2 target=$3 sudo=${4:-} login=uid${3%:*}
+  case ${target%:*} in 0) login=root ;; 1000) login=dev ;; esac
+  if [[ -n $sudo ]]; then
+    SUDO_UID=${sudo%:*} SUDO_GID=${sudo#*:} run_ok --scheme http --host localhost --port 3060 --data-dir "$data" --workspace-dir "$ws" --offline
+  else
+    run_ok --scheme http --host localhost --port 3060 --data-dir "$data" --workspace-dir "$ws" --offline
+  fi
+  assert_line "The host runs as $(label_of "$target"), the user who runs this installer; the workspace directory belongs to $(label_of "$(stat -c %u:%g "$ws")")." "$work/output"
+  [[ $(grep -E '^      (PF_STATION_USER|IS_SANDBOX): ' "$data/.pf-station/install.override.yaml") == "$(env_lines "$target")" ]] ||
+    fail "override user lines for $target"
+  # The AIHub's administrator is the host user by name: the fixture passwd has 0 and 1000, not 1001.
+  [[ $(aihub_lines "$data/.pf-station/install.override.yaml") == "$(owner_lines "$data" "$login")" ]] ||
+    fail "AIHub lines for $target: $(aihub_lines "$data/.pf-station/install.override.yaml")"
+  [[ $(owner_mode "$data/station") == "$target 700" ]] || fail "station/ for $target: $(owner_mode "$data/station")"
+  if [[ -n $MOCK_REAL_COMPOSE ]]; then
+    python3 - "$MOCK_STATE.compose.json" "$target" <<'PY'
+import json
+import sys
+
+environment = json.load(open(sys.argv[1]))['services']['station']['environment']
+assert environment['PF_STATION_USER'] == sys.argv[2], environment
+assert environment.get('IS_SANDBOX') == ('1' if sys.argv[2].startswith('0:') else None), environment
+PY
+  fi
+}
+# The workspace of another user (ubuntu, 1000) with content: root runs the
+# installer, so the host runs as root and station/ needs no helper; through
+# sudo from 1000 or 1001 the host runs as that user and station/ is handed
+# over. The workspace and its content never change owner.
+uws=$work/user-ws
+mkdir -p "$uws/repo"
+printf 'code\n' > "$uws/repo/file"
+chown -R 1000:1000 "$uws"
+chmod 0755 "$uws"
+for case in 0:0:: 1000:1000:1000:1000 1001:1001:1001:1001; do
+  IFS=: read -r uid gid sudo_uid sudo_gid <<< "$case"
+  udata=$work/user-$uid
+  sudo=''
+  [[ -z $sudo_uid ]] || sudo=$sudo_uid:$sudo_gid
+  rm -f "$MOCK_STATE.owned"
+  user_ok "$udata" "$uws" "$uid:$gid" "$sudo"
+  if [[ $uid == 0 ]]; then
+    [[ ! -e $MOCK_STATE.owned ]] || fail 'a root helper ran for a root host user'
+  else
+    [[ $(< "$MOCK_STATE.owned") == "$uid:$gid $udata/station" ]] || fail "station/ not handed to $uid:$gid: $(< "$MOCK_STATE.owned")"
+  fi
+  refute_line 'Handed' "$work/output"
+  [[ $(owner_mode "$uws") == '1000:1000 755' && $(stat -c %u:%g "$uws/repo/file") == 1000:1000 ]] || fail "the workspace changed for $uid:$gid"
+  rm -f "$MOCK_STATE.owned"
+  user_ok "$udata" "$uws" "$uid:$gid" "$sudo"
+  [[ ! -e $MOCK_STATE.owned ]] || fail "a rerun for $uid:$gid ran a root helper"
+  # --aihub runs the supervisor's CLI as the host user.
+  : > "$MOCK_TRACE"
+  if [[ -n $sudo ]]; then export SUDO_UID=$sudo_uid SUDO_GID=$sudo_gid; fi
+  run_ok --scheme http --host localhost --port 3060 --data-dir "$udata" --workspace-dir "$uws" --offline --aihub
+  unset SUDO_UID SUDO_GID
+  assert_line "exec --user $uid:$gid station-pf-station-$(hash_of "$udata") node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
+  [[ $(tail -n2 "$work/output" | head -n1) == 'AIHub: running' ]] || fail "--aihub for $uid:$gid"
+done
+# A missing workspace directory is made for the host user, also under sudo; a
+# SUDO_UID that is not a number is no sudo.
+user_ok "$work/user-new" "$work/user-new-ws/nested" 1001:1001 1001:1001
+[[ $(owner_mode "$work/user-new-ws/nested") == '1001:1001 750' ]] || fail "new workspace under sudo: $(owner_mode "$work/user-new-ws/nested")"
+SUDO_UID=x SUDO_GID=1000 run_ok --scheme http --host localhost --port 3060 --data-dir "$work/user-odd" --workspace-dir "$uws" --offline
+assert_line 'The host runs as root, the user who runs this installer; the workspace directory belongs to uid 1000 gid 1000.' "$work/output"
+# The user changes between runs (root, sudo from 1000, sudo from 1001, root):
+# station/ and all its content (a link itself, not what it points to) go to the
+# new host user once, and the output says so; the workspace keeps its owners.
+cdata=$work/user-change
+cws=$work/user-change-ws
+mkdir -m 0700 "$cws"
+printf 'kept\n' > "$cws/kept"
+chown -R 1000:1000 "$cws"
+user_ok "$cdata" "$cws" 0:0
+mkdir -p "$cdata/station/home/.ssh"
+printf 'key\n' > "$cdata/station/home/.ssh/id_ed25519"
+printf 'outside\n' > "$work/outside-file"
+ln -s "$work/outside-file" "$cdata/station/home/link"
+user_ok "$cdata" "$cws" 1000:1000 1000:1000
+assert_line "Handed $cdata/station and its content to uid 1000 gid 1000 (it belonged to uid 0 gid 0)." "$work/output"
+[[ -z $(find "$cdata/station" \( ! -user 1000 -o ! -group 1000 \) -print -quit) ]] || fail 'station/ content not handed to 1000'
+# Written by a `docker exec` as root.
+printf 'root\n' > "$cdata/station/home/by-root"
+user_ok "$cdata" "$cws" 1001:1001 1001:1001
+assert_line "Handed $cdata/station and its content to uid 1001 gid 1001 (it belonged to uid 1000 gid 1000)." "$work/output"
+[[ -z $(find "$cdata/station" \( ! -user 1001 -o ! -group 1001 \) -print -quit) ]] || fail 'station/ content not handed to 1001'
+[[ $(stat -c %u:%g "$work/outside-file") == 0:0 && $(owner_mode "$cws") == '1000:1000 700' && $(stat -c %u:%g "$cws/kept") == 1000:1000 ]] ||
+  fail 'a link target or the workspace changed owner'
+user_ok "$cdata" "$cws" 1001:1001 1001:1001
+refute_line 'Handed' "$work/output"
+user_ok "$cdata" "$cws" 0:0
+assert_line "Handed $cdata/station and its content to root (it belonged to uid 1001 gid 1001)." "$work/output"
+[[ -z $(find "$cdata/station" \( ! -user 0 -o ! -group 0 \) -print -quit) ]] || fail 'station/ content not handed to root'
+printf 'PASS: host user is the installing user: root over a workspace of 1000, sudo from 1000 and 1001, new workspace under sudo; station/ handed over once on a change\n'
 
 # Migration from a v0.3.0-dev install with the Compose volumes `state` and
 # `workspace`: the old station binds two workspaces with --mount; the
 # workspace volume holds one more workspace, an attachments directory and the
-# empty mount points of the two binds.
+# empty mount points of the two binds. The old host ran as node (1000); the
+# installs below run through sudo from 1000, so the host user stays 1000.
+export SUDO_UID=1000 SUDO_GID=1000
 mdata=$work/m-data
 mws=$work/m-binds
 mkdir -m 0700 "$mdata"
@@ -840,4 +1891,31 @@ run_ok "${resume[@]}"
 [[ $(< "$rws/ws-b/f") == b && $(< "$rws/ws-a/f") == a && ! -e $rws/.polyforge-migrating ]] || fail 'resumed renames'
 [[ $(< "$rdata/station/home/marker") == 'changed after the copy' ]] || fail 'a finished state copy was redone'
 assert_line 'docker volume rm' "$work/output"
-printf 'PASS: volume migration: bind checks, conflicts, free space, copy, verification, resume, idempotent rerun, volumes kept\n'
+# A host user other than the old volumes' owner (node, 1000): 1001 through sudo, then root. The old station still
+# exists, so the bind check reads its mounts first. The copy and station/ become the host user's, the output says
+# so, and --aihub runs as that user.
+for case in 1001:1001:1001:1001 0:0::; do
+  IFS=: read -r uid gid sudo_uid sudo_gid <<< "$case"
+  hdata=$work/h-data-$uid
+  hws=$work/h-ws-$uid
+  mkdir -m 0700 "$hdata"
+  mkdir -m 0755 "$hws"
+  hproject=pf-station-$(hash_of "$hdata")
+  mkdir -p "$MOCK_WORLD/volume-data/${hproject}_state/home" "$MOCK_WORLD/volume-data/${hproject}_workspace/ws-a"
+  printf 'state\n' > "$MOCK_WORLD/volume-data/${hproject}_state/home/file"
+  printf 'a\n' > "$MOCK_WORLD/volume-data/${hproject}_workspace/ws-a/f"
+  chown -R 1000:1000 "$MOCK_WORLD/volume-data/${hproject}_state" "$MOCK_WORLD/volume-data/${hproject}_workspace"
+  world volumes "${hproject}_state" project="$hproject" role=state
+  world volumes "${hproject}_workspace" project="$hproject" role=workspace
+  world containers "c-station-$uid" project="$hproject" service=station running=yes
+  : > "$MOCK_TRACE"
+  if [[ -n $sudo_uid ]]; then export SUDO_UID=$sudo_uid SUDO_GID=$sudo_gid; else unset SUDO_UID SUDO_GID; fi
+  run_ok --scheme http --host localhost --port 3042 --data-dir "$hdata" --workspace-dir "$hws" --offline --aihub
+  [[ $(owner_mode "$hdata/station") == "$uid:$gid 700" ]] || fail "migrated station/ for $uid:$gid: $(owner_mode "$hdata/station")"
+  [[ -z $(find "$hdata/station" "$hws/ws-a" \( ! -user "$uid" -o ! -group "$gid" \) -print -quit) ]] ||
+    fail "migrated content is not $uid:$gid's"
+  assert_line "Handed $hdata/station and its content to $(label_of "$uid:$gid") (it belonged to uid 1000 gid 1000)." "$work/output"
+  assert_line "exec --user $uid:$gid station-$hproject node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
+done
+unset SUDO_UID SUDO_GID
+printf 'PASS: volume migration: bind checks, conflicts, free space, copy, verification, resume, idempotent rerun, volumes kept, host users 1001 and root\n'

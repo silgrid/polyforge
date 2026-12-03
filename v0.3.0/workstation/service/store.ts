@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { HttpError, record } from './http.ts';
+import type { Data } from './http.ts';
 import { readPicks } from './harness-options.ts';
 import type { Picks } from './harness-options.ts';
 import { isPermissionProfile } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { contextUsage, usageStats } from './tool-projection.ts';
-import type { ContextUsage, SubagentProjection, ToolArgs, ToolDiff, UsageStats } from './tool-projection.ts';
+import type { ContextUsage, SubagentProjection, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from './tool-projection.ts';
 
 export type Harness = 'pi' | 'claude';
 export type Session = {
@@ -26,11 +27,23 @@ export type Session = {
    * to start on extra fields there, while it carries an unknown key along.
    */
   usageStats?: UsageStats;
+  /** The owner's name for the session (the sidebar's 重命名); without one the list names it by its first message. */
+  title?: string;
+  /** 归档: listed apart until restored; the page keeps it read only. */
+  archived?: boolean;
+  /** The latest message time (`lastMessageAt`) the owner has seen, epoch ms: a later message is unread. */
+  seenAt?: number;
 };
+/** The longest session name the sidebar keeps. */
+export const maxSessionTitle = 200;
+/** A session name the store keeps: trimmed, one line, at most `maxSessionTitle` characters. */
+export const validTitle = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value === value.trim() && Array.from(value).length <= maxSessionTitle &&
+  !/[\u0000-\u001f\u007f]/.test(value);
 export type SessionInitialOptions = Pick<Session, 'requested' | 'permissionProfile'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentProjection } & (
   | { ended?: undefined }
-  | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff }
+  | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree }
 );
 /** An assistant message keeps the model that wrote it (`model`, and Pi's `provider`), so a mid-session switch reads per message. */
 export type MessageProjection = {
@@ -41,8 +54,9 @@ export type MessageProjection = {
 };
 /**
  * A row that is neither prompt nor reply: background work that ended and woke the agent (a Pi extension's
- * notification), which starts a turn of its own. It is kept under `message` so a service without notices passes it
- * through as a message of an unknown role, which its page leaves out.
+ * notification, or the Claude adapter's for a turn Claude starts by itself). The round it opens continues the turn
+ * before it on the page. It is kept under `message` so a service without notices passes it through as a message of an
+ * unknown role, which its page leaves out.
  */
 export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent'; content: { type: 'text'; text: string }[] };
 // `at` is the native message time in epoch milliseconds. Rows without one have no known time.
@@ -71,7 +85,7 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
   return { role: 'assistant', content, ...(modelLabel(model) ? { model } : {}), ...(modelLabel(provider) ? { provider } : {}) };
 }
 
-// The Pi extensions' wake-up messages (pi-extensions/PROTOCOL.md §6), by customType.
+// The Pi extensions' wake-up messages (pi-extensions/PROTOCOL.md §6), by customType; the Claude adapter words its own so.
 const noticeSources = new Map<unknown, NoticeProjection['source']>([
   ['polyforge.bg-task-notification', 'background_task'], ['polyforge.subagent-notification', 'subagent']]);
 const noticeLimit = 4_000;
@@ -134,6 +148,7 @@ export class SessionStore {
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     if (realpathSync(this.root) !== this.root) throw new Error('Expected a private sessions directory.');
     const leftovers = new Map(leftoverNames.map(([kind]) => [kind, { found: 0, failed: 0 }]));
+    const skipped: string[] = [];
     for (const entry of readdirSync(this.root, { withFileTypes: true })) {
       // Only real directories: a link is never followed, whatever its name.
       if (!entry.isDirectory()) continue;
@@ -148,14 +163,19 @@ export class SessionStore {
         continue;
       }
       if (!uuid.test(entry.name)) continue;
-      const value = record(JSON.parse(readFileSync(join(this.root, entry.name, 'meta.json'), 'utf8')));
+      let value: Data | undefined;
+      try { value = record(JSON.parse(readFileSync(join(this.root, entry.name, 'meta.json'), 'utf8'))); }
+      catch { /* skipped below */ }
+      // A session this version cannot read (a newer one wrote a value it does not know, say) is left out and left as it
+      // is, so that version still finds it whole.
       if (!value || value.id !== entry.name || !isHarness(value.harness) || typeof value.cwd !== 'string' || !isAbsolute(value.cwd) ||
           typeof value.createdAt !== 'number' || typeof value.inFlight !== 'boolean' ||
           (value.firstMessage !== undefined && typeof value.firstMessage !== 'string') ||
           (value.requested !== undefined && !readPicks(value.requested, value.harness === 'pi')) ||
           (value.permissionProfile !== undefined && !isPermissionProfile(value.permissionProfile)) ||
           (value.contextUsage !== undefined && JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage))) {
-        throw new Error('Invalid station session metadata.');
+        skipped.push(entry.name);
+        continue;
       }
       // Statistics are display-only: a part this version does not accept is dropped, never a start failure.
       if (value.usageStats !== undefined) {
@@ -163,11 +183,16 @@ export class SessionStore {
         if (stats) value.usageStats = stats;
         else delete value.usageStats;
       }
+      // So are the sidebar's name, archive mark and last-seen time.
+      if (value.title !== undefined && !validTitle(value.title)) delete value.title;
+      if (value.archived !== undefined && value.archived !== true) delete value.archived;
+      if (value.seenAt !== undefined && !(Number.isSafeInteger(value.seenAt) && (value.seenAt as number) > 0)) delete value.seenAt;
       this.sessions.set(entry.name, value as Session);
     }
     for (const [kind, { found, failed }] of leftovers) {
       if (found) process.stdout.write(`Removed ${found - failed} of ${found} leftover session ${kind} directories.\n`);
     }
+    if (skipped.length) process.stderr.write(`Skipped ${skipped.length} session directories with unreadable metadata: ${skipped.join(', ')}.\n`);
   }
 
   create(harness: Harness, cwd: string, options?: SessionInitialOptions): Session {
@@ -211,7 +236,8 @@ export class SessionStore {
     return path;
   }
 
-  update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'permissionProfile' | 'contextUsage' | 'usageStats'>>): void {
+  update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'permissionProfile' | 'contextUsage' |
+    'usageStats' | 'title' | 'archived' | 'seenAt'>>): void {
     const next = { ...session, ...patch };
     const dir = join(this.root, session.id);
     const tmp = join(dir, '.meta.tmp');
@@ -247,6 +273,15 @@ export class SessionStore {
       catch { return []; }
     });
     return times.length ? Math.max(...times) : session.createdAt;
+  }
+
+  /**
+   * The time of the session's latest message in epoch ms: its history's last write (each message and tool row is
+   * appended as it completes), else its creation time. A rename, an archive or a read of it changes only the metadata.
+   */
+  lastMessageAt(session: Session): number {
+    try { return Math.floor(statSync(this.historyFile(session.id)).mtimeMs); }
+    catch { return session.createdAt; }
   }
 
   private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }

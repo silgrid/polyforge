@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,14 +96,13 @@ test('the workspace folder is the directory in Kiri\'s Finder mount of the runni
   await mkdir(join(root, 'demo'), { recursive: true });
   await writeFile(join(root, 'notes.txt'), '');
   await symlink(join(root, 'demo'), join(root, 'linked'));
-  assert.equal(await workspaceFolder(home, 'polyforge-kiri-workstation', null), root);
-  assert.equal(await workspaceFolder(home, 'polyforge-kiri-workstation', 'demo'), join(root, 'demo'));
+  assert.equal(await workspaceFolder(home, null), root);
+  assert.equal(await workspaceFolder(home, 'demo'), join(root, 'demo'));
   for (const name of ['notes.txt', 'linked', 'missing', '..', 'demo/..']) {
-    assert.equal(await workspaceFolder(home, 'polyforge-kiri-workstation', name), undefined, name);
+    assert.equal(await workspaceFolder(home, name), undefined, name);
   }
   // Kiri's mount is off or the container stopped: nothing under ~/Kiri.
-  assert.equal(await workspaceFolder(home, 'other-container', null), undefined);
-  assert.equal(await workspaceFolder(home, '../escape', null), undefined);
+  assert.equal(await workspaceFolder(await mkdtemp(join(tmpdir(), 'local-reveal-')), null), undefined);
 });
 
 test('the backup file name carries the UTC time to the second', () => {
@@ -128,12 +128,13 @@ test('an export folder must be a writable Mac folder whose path the --mount opti
   }
 });
 
-test('the local container must mount one state and one workspace volume of the same generation', async () => {
-  const { docker } = fakeDocker({ mounts: volumeMounts(`-${'1'.repeat(32)}`) });
+test('the local container must mount the host\'s state and workspace volumes', async () => {
+  const { docker } = fakeDocker({ mounts: volumeMounts() });
   assert.deepEqual(await inspectLocal(docker, id), { name: 'polyforge-kiri-workstation', image, paused: false,
-    volumes: { state: `polyforge-kiri-state-${'1'.repeat(32)}`, workspace: `polyforge-kiri-workspace-${'1'.repeat(32)}` } });
+    volumes: { state: 'polyforge-kiri-state', workspace: 'polyforge-kiri-workspace' } });
   const [state, workspace] = volumeMounts();
   for (const mounts of [
+    volumeMounts(`-${'1'.repeat(32)}`),
     [state, { ...workspace, Name: `polyforge-kiri-workspace-${'1'.repeat(32)}` }],
     [state, { ...workspace, Type: 'bind', Name: '' }],
     [state],
@@ -234,4 +235,29 @@ test('an already paused host, an unusable folder or an existing name exports not
   assert.match((await taken.run() as { message: string }).message, /同名文件/);
   assert.equal(await readFile(join(taken.target, file), 'utf8'), 'an older file');
   assert.deepEqual(taken.commands(), ['container inspect']);
+});
+
+// The helper's own script, run with this host's bash and GNU tar on /from and /to stand-ins: the built-in AIHub's
+// snapshots and tailscaled's state (对外访问's node identity) stay out; the hub's data and quarantine, the rest of
+// state/tailscale and workspace paths of the same names go in.
+test('the copy leaves out state/aihub/snapshots and state/tailscale/state and nothing else', { skip: process.platform !== 'linux' && 'needs GNU tar' }, async () => {
+  const f = await fixture();
+  await f.run();
+  const copy = f.state.calls.filter(args => args[0] === 'run')[1];
+  const script = copy[copy.indexOf('-euc') + 1];
+  const from = join(f.home, 'from');
+  const to = join(f.home, 'to');
+  const left = ['state/aihub/snapshots/20261202T000000Z-enable-0.3.0/aihub.db', 'state/tailscale/state/tailscaled.state'];
+  const files = [...left, 'state/aihub/data/aihub.db',
+    'state/aihub/quarantine/20261202T000000Z-enable-0.3.0/aihub.db', 'state/polyforge-config/polyforge/cli.toml',
+    'state/tailscale/station.json', 'state/tailscale/remote.json', 'state/tailscale/current', 'state/tailscale/bin/1.104.7/tailscale',
+    'workspace/demo/state/aihub/snapshots/notes.md', 'workspace/demo/state/tailscale/state/notes.md'];
+  for (const name of files) {
+    await mkdir(join(from, name, '..'), { recursive: true });
+    await writeFile(join(from, name), name);
+  }
+  await mkdir(to);
+  execFileSync('bash', ['-euc', script.replaceAll('/from', from).replaceAll('"/to/', `"${to}/`), 'kiri-export', 'copy', 'out.tar.gz']);
+  const listed = execFileSync('tar', ['-tzf', join(to, 'out.tar.gz')], { encoding: 'utf8' }).split('\n').filter(name => name && !name.endsWith('/'));
+  assert.deepEqual(listed.sort(), files.slice(left.length).sort());
 });

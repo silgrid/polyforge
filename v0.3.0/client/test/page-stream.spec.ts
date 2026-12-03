@@ -84,7 +84,7 @@ const copiedTexts = (page: Page) => page.evaluate(() => (window as unknown as { 
 
 test.use({ viewport: { width: 1440, height: 980 } });
 
-test('outside a secure context (plain HTTP on another address) the page signs in, watches a session, copies a reply, starts a terminal and says notifications are unavailable', async ({ page, request }) => {
+test('outside a secure context (plain HTTP on another address) the page signs in, watches a session, copies a reply, starts a terminal and opens 使用偏好 without an alert', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await insecureContext(page);
   const errors: string[] = [];
@@ -109,11 +109,34 @@ test('outside a secure context (plain HTTP on another address) the page signs in
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true }).click();
-  const row = settings.locator('.pf-settings-row').filter({ hasText: '接收权限与工单问题提醒' });
-  await expect(row).toContainText('HTTP 主机不支持系统通知。');
-  await expect(row.getByRole('switch')).toBeDisabled();
   await expect(settings.getByRole('alert')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('when the clipboard API refuses to write (the Mac app refuses every permission) a reply is still copied through the textarea', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  await page.addInitScript(() => {
+    Object.defineProperty(Clipboard.prototype, 'writeText', {
+      value: () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError')),
+    });
+    const copied: string[] = [];
+    (window as unknown as { __copied: string[] }).__copied = copied;
+    const exec = Document.prototype.execCommand;
+    Document.prototype.execCommand = function (this: Document, command: string, ...rest: [boolean?, string?]) {
+      const area = document.activeElement;
+      if (command === 'copy' && area instanceof HTMLTextAreaElement) copied.push(area.value.slice(area.selectionStart, area.selectionEnd));
+      return exec.call(this, command, ...rest);
+    };
+  });
+  await signIn(page);
+  expect(await page.evaluate(() => isSecureContext && 'clipboard' in navigator)).toBe(true);
+  await sidebar(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const reply = selected(page).locator('article[data-role="assistant"]').filter({ hasText: 'Pi 历史回答' });
+  await expect(reply).toBeVisible();
+  await reply.hover();
+  await reply.getByRole('group', { name: '消息操作' }).getByRole('button', { name: '复制', exact: true }).click();
+  await expect(reply.getByRole('group', { name: '消息操作' }).getByRole('button', { name: '已复制', exact: true })).toBeVisible();
+  expect(await copiedTexts(page)).toEqual(['Pi 历史回答']);
 });
 
 test('four watched panes and two terminals in two windows hold one event stream per window, and other requests go through', async ({ page, context, request }) => {

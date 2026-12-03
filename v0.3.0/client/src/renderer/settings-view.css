@@ -118,7 +118,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-info dd { margin: 0; }
 /* 主机版本 and its 「检查更新」 on the right; the 28px button reaches into the row gaps instead of heightening the row. */
 .pf-settings-info .pf-settings-version { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -4px; }
-.pf-settings-info-block { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px; color: var(--text); border: 0; border-radius: 6px; }
 .pf-settings-list-row + .pf-settings-list-row { margin-top: 4px; }
 .pf-settings-general nav .pf-settings-icon { color: var(--muted); }
@@ -185,13 +184,16 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-harness-install-copy, .pf-settings-harness-connection-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 /* Pi's extensions: one line, the whole reason in the tooltip. */
 .pf-settings-pi-extensions { margin-block: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A failed install or update: the host's reason, 「复制详情」 and what the copy did, on one wrapping row. */
-.pf-settings-failure { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-.pf-settings-failure > p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-/* The host's npm registry under the install line: the choice, a custom address and what is in use. */
-.pf-settings-npm-registry { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
-.pf-settings-npm-registry input { flex: 1 1 220px; min-width: 0; }
-.pf-settings-npm-registry > p { margin: 2px 0 0; overflow-wrap: anywhere; }
+/* A failed install or update (FailureReason, read-failure.css): the host's reason in red, flush with the lines around it. */
+.read-failure.pf-settings-failure { margin-top: 0; }
+.pf-settings-failure .read-failure-reason { color: var(--red); }
+/* The install line's actions, right-aligned: the host's npm registry left of 更新 or 初始化, the two on one line 8px apart,
+   the select as tall as the button. A narrow page wraps the actions under the status; the select narrows before the button. */
+.pf-settings-harness-actions { justify-content: end; margin-inline-start: auto; max-width: 100%; }
+.pf-settings-harness-download { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.pf-settings-harness-download > * { flex: none; }
+.pf-settings-harness-download > .pf-settings-npm-registry { flex: 0 1 auto; }
+.pf-settings .pf-settings-npm-registry select { min-width: 7em; max-width: min(100%, 240px); min-height: 30px; text-overflow: ellipsis; }
 .pf-settings-models > .pf-settings-section-head { margin-bottom: 10px; }
 .pf-settings-models > .pf-settings-section-head h3 { font-size: 15px; font-weight: 650; }
 .pf-settings-model-group {
@@ -315,7 +317,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-candidates > li::marker { color: var(--muted); }
 .pf-settings-candidates > li + li { border-top: 1px solid var(--line); }
 .pf-settings-candidate { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 8px; }
-.pf-settings-candidate code { overflow-wrap: anywhere; }
 .pf-settings-candidates > li[data-dragging] > .pf-settings-candidate { opacity: .5; background: var(--blue-bg); }
 .pf-settings-candidates > li[data-drop='before'] { box-shadow: inset 0 3px 0 var(--blue); }
 .pf-settings-candidates > li[data-drop='after'] { box-shadow: inset 0 -3px 0 var(--blue); }
@@ -325,6 +326,10 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-candidates[data-dragging] .pf-settings-handle { cursor: grabbing; }
 .pf-settings-grip { width: 12px; height: 18px; background: radial-gradient(circle, currentColor 1.3px, transparent 1.6px) 0 0 / 6px 6px; forced-color-adjust: none; }
 @media (any-pointer: coarse) { .pf-settings-handle { width: 44px; height: 44px; } }
+/* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 beside its link. */
+.pf-settings-tier-model > .pf-settings-muted { margin-inline-start: 8px; }
+.pf-settings-tier-hint { margin-top: 8px; }
+.pf-settings-tier-hint > p { margin: 0; }
 /* A page's bottom band (design .fallback-page-footer): an explainer sits under the page, at the bottom of the view. */
 .pf-settings-content:has(> section > .pf-settings-page-footer) { display: flex; flex-direction: column; }
 .pf-settings-content > section:has(> .pf-settings-page-footer) { display: flex; flex: 1 0 auto; flex-direction: column; }
@@ -380,13 +385,15 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-project-names { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; }
 .pf-settings-projects { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-settings-projects legend { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
-.pf-settings-projects label { display: flex; align-items: start; gap: 8px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; }
+/* One project a line (InlineChecks lays its options out in a row). */
+.pf-settings-projects .pf-inline-check-options { display: grid; gap: 4px; }
+.pf-settings-projects .pf-inline-check-options label { display: flex; align-items: start; gap: 8px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; }
 .pf-settings-projects label > span { min-width: 0; overflow-wrap: anywhere; }
 .pf-settings-projects label small { display: block; }
 .pf-settings-projects label[data-invalid] { border-color: var(--red); color: var(--red); }
 .pf-settings-projects input { margin-top: 2px; accent-color: var(--blue); }
 /* A project the AIHub maps to another workspace names it; 「从 A 解绑后绑到这里」 sits under the refusal. */
-.pf-settings-projects label[data-taken] > span { color: var(--muted); }
+.pf-settings-projects span[data-taken] { color: var(--muted); }
 .pf-settings-projects .pf-settings-taken { color: var(--red); }
 .pf-settings-conflict { display: grid; gap: 4px; justify-items: start; margin-top: 6px; }
 /* 已停用: each row selects the workspace, 启用 applies at once. */

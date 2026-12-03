@@ -101,12 +101,62 @@ test('the fold line names its parts and leaves out what is zero or unknown', () 
   assert.equal(formatTurnDuration(-5), '0 秒');
 });
 
-test('a notice — background work that ended and woke the agent — starts a turn of its own', () => {
-  const notice = (id: string, timestamp?: number): Row => ({ id, role: 'notice', timestamp });
-  assert.deepEqual(shape([user('u'), reply('a1'), tool('t'), reply('a2'), notice('n', 1_000), reply('b1', 1_500), tool('t2'), reply('b2', 4_000)]), [
-    { anchor: 'u', process: ['a1', 't'], outside: [], final: 'a2', messages: 1, tools: 1, durationMs: undefined, answered: true },
-    { anchor: 'n', process: ['b1', 't2'], outside: [], final: 'b2', messages: 1, tools: 1, durationMs: 3_000, answered: true },
+// D24: a round the agent runs without a user message — woken by background work that ended (its notice row), or any
+// other round the runtime starts by itself — continues the turn before it instead of starting one.
+const notice = (id: string, timestamp?: number): Row => ({ id, role: 'notice', timestamp });
+
+test('a wake-up continues the turn before it: its notice in place, its reply the answer, the earlier answer folded', () => {
+  const at = Date.UTC(2026, 11, 1, 1);
+  const rows = [user('u', at), tool('bg_run'), reply('a1', at + 4_000), notice('n', at + 34_000), tool('bg_output'), reply('b1', at + 36_000)];
+  assert.deepEqual(shape(rows), [
+    { anchor: 'u', process: ['bg_run', 'a1', 'n', 'bg_output'], outside: [], final: 'b1', messages: 1, tools: 2, durationMs: 36_000, answered: true },
   ]);
+  // The turn after it still starts at its user message.
+  assert.deepEqual(shape([...rows, user('u2'), reply('c')]).map(turn => 'anchor' in turn ? turn.anchor : turn.flat?.[0]), ['u', 'u2']);
+});
+
+test('a round with no notice row — one the runtime started by itself — continues the turn too', () => {
+  assert.deepEqual(shape([user('u'), reply('a1'), reply('b1'), tool('t'), reply('b2')]), [
+    { anchor: 'u', process: ['a1', 'b1', 't'], outside: [], final: 'b2', messages: 2, tools: 1, durationMs: undefined, answered: true },
+  ]);
+});
+
+test('while the wake-up runs the whole turn is flat and has no answer; once it ends the turn folds as one', () => {
+  const rows = [user('u'), tool('bg_run'), reply('a1'), notice('n'), tool('bg_output')];
+  assert.deepEqual(shape(rows, { running: true, interrupted: false }), [{ flat: ['u', 'bg_run', 'a1', 'n', 'bg_output'] }]);
+  assert.deepEqual(layoutTurns(rows, { running: true, interrupted: false }).map(turn => turn.final), [undefined]);
+  // Before the wake the turn had folded on its first answer.
+  assert.deepEqual(shape(rows.slice(0, 3)), [
+    { anchor: 'u', process: ['bg_run'], outside: [], final: 'a1', messages: 0, tools: 1, durationMs: undefined, answered: true },
+  ]);
+  assert.deepEqual(shape([...rows, reply('b1')]), [
+    { anchor: 'u', process: ['bg_run', 'a1', 'n', 'bg_output'], outside: [], final: 'b1', messages: 1, tools: 2, durationMs: undefined, answered: true },
+  ]);
+  // A wake-up that ends on a call, or was stopped, leaves the turn open with no answer.
+  assert.deepEqual(shape(rows), [
+    { anchor: 'u', process: ['bg_run', 'a1', 'n', 'bg_output'], outside: [], final: undefined, messages: 1, tools: 2, durationMs: undefined, answered: false },
+  ]);
+});
+
+test('a wake-up keeps the turn\'s one head; a reply by another model shows the switch, open and folded', () => {
+  const glm5 = { id: 'glm-5.3', provider: 'zai' };
+  const k2 = { id: 'kimi-k2', provider: 'moonshot' };
+  const rows = [user('u'), tool('bg_run'), { ...reply('a1'), model: glm5 }, notice('n'), { ...reply('b1'), model: k2 }];
+  const [turn] = layoutTurns(rows, settled);
+  assert.equal(turn.head?.model?.id, 'glm-5.3');
+  assert.deepEqual([...turn.switched].map(row => row.id), ['b1']);
+  assert.equal(turn.kind === 'turn' && turn.finalSwitchedFolded, true);
+  // The same model: no switch anywhere.
+  const same = layoutTurns([...rows.slice(0, 4), { ...reply('b1'), model: glm5 }], settled)[0];
+  assert.deepEqual([...same.switched], []);
+  assert.equal(same.kind === 'turn' && same.finalSwitchedFolded, false);
+});
+
+test('a page that starts at a wake-up\'s notice folds it into the rows it has, under one head', () => {
+  const [turn] = layoutTurns([notice('n'), tool('t'), reply('b1')], settled);
+  assert.equal(turn.kind, 'turn');
+  assert.ok(turn.head);
+  assert.deepEqual(turn.kind === 'turn' && { anchor: turn.anchor, process: ids(turn.process), final: turn.final?.id }, { anchor: undefined, process: ['n', 't'], final: 'b1' });
 });
 
 // D23-L1: a turn reads as one reply under one head; a reply by another model than the one shown before it names it.

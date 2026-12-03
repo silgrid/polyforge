@@ -77,7 +77,7 @@ test('restricted Pi native CLI profiles, file worker, approval, restart and cred
       assert.equal(req.headers['x-guard'], undefined);
       const parts = [];
       for await (const part of req) parts.push(part);
-      const body = JSON.parse(Buffer.concat(parts));
+      const body = JSON.parse(Buffer.concat(parts).toString('utf8'));
       assert.equal(body.model, usesOriginal ? model : next.id);
       requests.push(body);
       const last = body.messages.at(-1);
@@ -195,11 +195,11 @@ export default pi => pi.registerCommand('canary', { handler: async () => {} });`
     assert.equal(events.find(event => event.type === 'fixture_error' || event.type === 'prompt_error'), undefined);
   }
   function result(id: string, isError: boolean): string {
-    const event = events.find(event => event.type === 'message_end' && (event.message as Wire)?.toolCallId === id);
-    const message = event?.message as Wire;
-    assert.ok(message, `Missing result ${id}`);
-    assert.equal(message.isError, isError);
-    return (message.content as { text: string }[])[0].text;
+    // The adapter drops a tool result's message events; tool_execution_end carries the bounded result.
+    const event = events.find(event => event.type === 'tool_execution_end' && event.toolCallId === id);
+    assert.ok(event, `Missing result ${id}`);
+    assert.equal(event.isError, isError);
+    return ((event.result as Wire).content as { text: string }[])[0].text;
   }
   function exactTools(start: number, expected: string[]) {
     for (const request of requests.slice(start)) {
@@ -210,7 +210,6 @@ export default pi => pi.registerCommand('canary', { handler: async () => {} });`
   }
 
   const capability = pi.permissionCapability!.bind(pi);
-  assert.equal(pi.permissionChangesRequireRestart, true);
   await rm(join(agent, 'settings.json'));
   assert.deepEqual((await capability(cwd)).profiles, []);
   assert.deepEqual((await capability(cwd, { model: selected })).profiles, ['confirm', 'workspace', 'read-only']);

@@ -74,8 +74,6 @@ const initDoc = dir => ({ workspace: dir, scratch: 'exists', notes_file: 'unchan
 if (!profile) {
   const [action] = args;
   if (verb === 'version') out({ version: '0.2.6-e2e' });
-  if (verb === 'components' && action === 'check') out({ current: 'v0.2.26', latest: 'v0.2.27', upgradable: true });
-  if (verb === 'components' && action === 'status') out({ current: 'v0.2.26', previous: 'v0.2.25' });
   if (verb === 'cell' && action === 'list') out({ profiles: cells.map(cell => ({ profile: cell, state: 'serving', workspaces: Object.keys(state.mappings[cell] ?? {}) })) });
   if (verb === 'config' && action === 'list') out({ items: [{ key: 'step_tiers.review', source: 'file', value: ['pi:test-model'] }] });
   if (verb === 'workflows' && action === 'validate') out({ ok: true, contract: 2, lanes: [{ name: 'fixture-lane', ok: true, errors: [] }] });
@@ -687,11 +685,12 @@ async function run() {
     await page.getByRole('button', { name: '记忆', exact: true }).click();
     await check(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();
     await check(page.getByRole('complementary', { name: '工单', exact: true })).toHaveCount(0);
-    // The memory page starts in the session's workspace, the only one registered, so it offers no workspace select;
-    // its memories live in the memory-e2e Cell's project.
+    // The memory page starts in the session's workspace, the only one registered; its memories live in the memory-e2e
+    // Cell's project, picked in the one 项目 dropdown (radio buttons under the workspace's name).
     const memoryScope = page.getByRole('group', { name: '数据范围', exact: true });
-    await check(memoryScope.getByRole('combobox', { name: '工作空间', exact: true })).toHaveCount(0);
-    await memoryScope.getByRole('combobox', { name: 'AIHub · 项目', exact: true }).selectOption({ label: 'memory-e2e.sandbox' });
+    await check(memoryScope.getByRole('combobox')).toHaveCount(0);
+    await memoryScope.getByRole('button', { name: /^项目：/ }).click();
+    await memoryScope.getByRole('radio', { name: 'memory-e2e.sandbox', exact: true }).click();
     await page.getByRole('searchbox', { name: '搜索记忆标题或正文' }).fill('部署');
     const memoryList = page.getByRole('region', { name: '记忆列表' });
     await memoryList.getByRole('button', { name: /部署检查表/ }).click();
@@ -699,7 +698,8 @@ async function run() {
     await check(memoryDetail.getByText('确认主机健康后再切换。', { exact: true })).toBeVisible();
     await memoryDetail.getByRole('button', { name: '引用到当前会话', exact: true }).click();
     await check(memoryDetail.getByRole('button', { name: '取消引用', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '返回会话', exact: true }).click();
+    // The sidebar's row of the active (Claude) session leaves the memory page (no 「返回会话」, owner 2026-12-02).
+    await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(page.getByRole('list', { name: '已附上的记忆', exact: true })).toContainText('已附上记忆 · 部署检查表');
     await check(composer).toHaveValue('');
     await page.getByRole('button', { name: '移除记忆引用 部署检查表', exact: true }).click();
@@ -720,7 +720,7 @@ async function run() {
     const taskList = page.getByRole('region', { name: '任务列表', exact: true });
     await taskList.getByRole('button', { name: /验证测试任务/ }).click();
     await check(page.getByRole('region', { name: '任务详情', exact: true })).toContainText('任务结论');
-    await page.getByRole('button', { name: '返回会话', exact: true }).click();
+    await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(composer).toBeVisible();
     console.log('PASS sidebar work navigation opens a full page with item and task details');
 
@@ -735,17 +735,21 @@ async function run() {
     assert.equal((await workflowValidation.json()).ok, true);
     console.log('PASS settings returns authorized Cell and Workflow fixtures and a validation report');
 
-    // The version popover is on Settings → 主机 and checks as it opens.
+    // The version popover is on Settings → 主机 and checks as it opens. This host is not run by the Bundle (no
+    // components/selection.json): it has no update check (owner Q8 #16, dev.25) and answers 502 without asking pf.
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
     await stationSettings.getByRole('navigation', { name: '常规分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
+    const callsBeforeCheck = (await pfCalls()).length;
     await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' }).click();
     const versionPanel = page.getByRole('dialog', { name: '当前版本', exact: true });
-    await check(versionPanel.getByRole('status')).toHaveText('可更新到 v0.2.27');
+    await check(versionPanel.getByRole('alert')).toHaveText('无法读取主机版本或频道。');
+    await check(versionPanel.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+    assert.deepEqual((await pfCalls()).slice(callsBeforeCheck).filter(call => call.argv.includes('components')), []);
     await page.keyboard.press('Escape');
     await check(versionPanel).toBeHidden();
     await stationSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
-    console.log('PASS the version popover shows the fixture component update result');
+    console.log('PASS the version popover of a host not run by the Bundle says it cannot check, without asking pf');
 
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });
@@ -819,10 +823,17 @@ async function run() {
     const defaultModel = defaults.getByRole('combobox', { name: /新会话默认模型/ });
     const defaultEffort = defaults.getByRole('combobox', { name: /新会话默认 Effort/ });
     const piDefault = JSON.stringify(['fixture', 'pi-standard']);
+    // Each default saves on change, one after the other, while the select already shows it: a new session reads what the
+    // host saved, so wait for both saves (a quick model-then-Effort change keeps both).
+    const defaultSaved = field => page.waitForResponse(response => response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/settings/session-defaults' && response.request().postDataJSON()?.field === field);
+    const modelDefaultSaved = defaultSaved('model');
     await defaultModel.selectOption(piDefault);
     await check(defaultModel).toHaveValue(piDefault);
+    const effortDefaultSaved = defaultSaved('effort');
     await defaultEffort.selectOption('high');
     await check(defaultEffort).toHaveValue('high');
+    for (const saved of [await modelDefaultSaved, await effortDefaultSaved]) assert.equal(saved.status(), 200);
     await settingsDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const newPi = await createSession(page, 'project', 'pi');
@@ -854,8 +865,9 @@ async function run() {
 
     await page.getByRole('button', { name: '团队消息', exact: true }).click();
     const team = page.getByRole('complementary', { name: '团队消息', exact: true });
-    await team.getByRole('group', { name: '数据范围', exact: true }).getByRole('combobox', { name: 'AIHub', exact: true })
-      .selectOption({ label: 'messages-e2e' });
+    const teamScope = team.getByRole('group', { name: '数据范围', exact: true });
+    await teamScope.getByRole('button', { name: /^AIHub：/ }).click();
+    await teamScope.getByRole('radio', { name: 'messages-e2e', exact: true }).click();
     await team.getByRole('region', { name: '联系人分组' }).getByRole('button', { name: /测试同事/ }).click();
     const teamHistory = team.getByRole('list', { name: '会话消息', exact: true });
     await check(teamHistory.getByText('请确认主机升级安排。', { exact: true })).toBeVisible();
@@ -902,7 +914,19 @@ async function run() {
     const clientStatePath = join(root, 'state', 'client-state.json');
     await check.poll(async () => JSON.parse(await readFile(clientStatePath, 'utf8').catch(() => '{}')).theme).toBe('dark');
     assert.ok(JSON.parse(await readFile(clientStatePath, 'utf8')).paneLayout, 'the pane layout is saved with the theme');
-    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+    // The only browser storage the page writes is the tab's own list of running terminals to attach again after a
+    // reload (WorkspaceShell keepTabs, keyed by host name): 「终端 1」 above still runs with the Shell panel closed.
+    const storage = await page.evaluate(() => ({
+      local: Object.keys(localStorage),
+      session: Object.fromEntries(Object.keys(sessionStorage).map(key => [key, JSON.parse(sessionStorage.getItem(key))])),
+    }));
+    assert.deepEqual(storage.local, []);
+    assert.deepEqual(Object.keys(storage.session), [`polyforge.workspace-shell.${new URL(origin).host}`]);
+    const keptTerminals = Object.values(storage.session)[0];
+    assert.equal(keptTerminals.length, 1);
+    assert.deepEqual(Object.keys(keptTerminals[0]).sort(), ['host', 'n']);
+    assert.equal(keptTerminals[0].n, 1);
+    assert.match(keptTerminals[0].host, /^[A-Za-z0-9_-]{1,128}$/);
     await originalContext.close();
     page = undefined;
     assert.deepEqual(await stopService(), { code: 0, signal: null }, 'first service must exit before restart');

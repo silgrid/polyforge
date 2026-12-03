@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { highlightLimits, useHighlightedCode, withinHighlightLimits } from './code-highlight.ts';
+import { codeLanguageForPath, highlightLimits, lineCount, useHighlightedCode, withinHighlightLimits } from './code-highlight.ts';
 import type { CodeLanguage } from './code-highlight.ts';
-import { fileKind, formatBytes, formatJson, sourceLanguage } from './file-types.ts';
+import { fileKind, formatBytes, formatJson } from './file-types.ts';
 import { PictureFailure, PictureView, useSvgPicture } from './MarkdownDiagram.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
+import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
 import './code-highlight.css';
 import './file-view.css';
 
-/** The host's text preview cap (workstation/service/files.ts) and image cap (file-image). */
+/** The host's text preview cap (workstation/service/files.ts). */
 const previewCap = '256 KB';
 
 type Loaded =
@@ -23,19 +24,11 @@ const byteCount = (value: unknown): value is number => typeof value === 'number'
 
 /** One read of `file-preview` (text) or `file-image` (base64 bytes); a refusal the panel explains is not an error. */
 async function readFile(sessionId: string, path: string, image: boolean, signal: AbortSignal): Promise<Loaded> {
-  const endpoint = image ? 'file-image' : 'file-preview';
-  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/${endpoint}?${new URLSearchParams({ path })}`, {
-    credentials: 'same-origin', redirect: 'error', signal,
-  });
-  const body: Record<string, unknown> = await response.json().then(value => value && typeof value === 'object' ? value : {}, () => ({}));
+  const { ok, status, body } = await readSessionRoute(sessionId, image ? 'file-image' : 'file-preview', path, signal);
   const size = byteCount(body.size) ? body.size : undefined;
-  if (response.status === 415) return { kind: 'binary', size };
-  if (response.status === 413) return { kind: 'oversized', size };
-  if (response.status === 404) return { kind: 'error', message: '文件不存在。' };
-  if (!response.ok) {
-    const detail = typeof body.error === 'string' ? body.error : undefined;
-    return { kind: 'error', message: detail || `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}` };
-  }
+  if (status === 415) return { kind: 'binary', size };
+  if (status === 413) return { kind: 'oversized', size };
+  if (!ok) return { kind: 'error', message: sessionRouteFailure(status, '文件') };
   if (body.path === path && size !== undefined) {
     if (image && typeof body.mime === 'string' && imageMimes.has(body.mime) && typeof body.data === 'string') {
       return { kind: 'image', mime: body.mime, data: body.data, size };
@@ -47,12 +40,6 @@ async function readFile(sessionId: string, path: string, image: boolean, signal:
   return { kind: 'error', message: '主机返回了无效的文件数据。' };
 }
 
-function lineCount(code: string) {
-  let lines = 1;
-  for (let index = code.indexOf('\n'); index >= 0 && index < code.length - 1; index = code.indexOf('\n', index + 1)) lines++;
-  return lines;
-}
-
 /** Source with line numbers, highlighted when the grammar is known and the code within highlightLimits. */
 function CodeBlock({ code, language }: { code: string; language?: CodeLanguage }) {
   const highlight = Boolean(language) && withinHighlightLimits(code);
@@ -60,7 +47,7 @@ function CodeBlock({ code, language }: { code: string; language?: CodeLanguage }
   const lines = lineCount(code);
   return <>
     {language && !highlight && <p className="file-view-note" role="status">
-      文件超过 {highlightLimits.maxLines.toLocaleString()} 行或 10 万字符，未做语法高亮。</p>}
+      文件超过 {highlightLimits.maxLines.toLocaleString()} 行或 {highlightLimits.maxChars / 10_000} 万字符，未做语法高亮。</p>}
     <div className="file-code" tabIndex={0}>
       <pre className="file-code-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, index) => index + 1).join('\n')}</pre>
       <pre className="file-code-body code-highlight" data-language={language} data-highlighted={nodes ? 'true' : undefined}>
@@ -104,23 +91,29 @@ function TextView({ path, text, truncated, size, mode }: { path: string; text: s
   const name = path.split('/').pop() ?? path;
   // A cut-off document is shown as source: rendering half a Markdown or JSON file would mislead.
   const rendered = mode === 'preview' && !truncated;
+  // Up to 256 KB of JSON: formatted once per text, not on each render (e.g. 「插入草稿」's).
+  const formatted = useMemo(() => kind === 'json' && rendered ? formatJson(text) : undefined, [kind, rendered, text]);
+  const language = codeLanguageForPath(path);
   if (kind === 'markdown' && rendered) return <div className="file-view-markdown"><SafeSessionMarkdown text={text} /></div>;
-  if (kind === 'svg' && rendered) return <SvgFile name={name} text={text} size={size} language={sourceLanguage(path)} />;
+  if (kind === 'svg' && rendered) return <SvgFile name={name} text={text} size={size} language={language} />;
   if (kind === 'json' && rendered) {
-    const formatted = formatJson(text);
     if (formatted === undefined) return <>
       <p className="file-view-note" role="status">JSON 无法解析，显示原文。</p>
       <CodeBlock code={text} language="json" />
     </>;
     return <CodeBlock code={formatted} language="json" />;
   }
-  const language = sourceLanguage(path);
   if (language) return <CodeBlock code={text} language={language} />;
   return <pre className="file-view-text" tabIndex={0}>{text}</pre>;
 }
 
-/** A file tab's content: a 28px bar (path, 预览/源码, 插入草稿) over the file rendered by its type. */
-export function FileView({ sessionId, path, onInsert }: { sessionId: string; path: string; onInsert: (reference: string) => void }) {
+/**
+ * A file tab's content: a 28px bar (path, 预览/源码, 插入草稿) over the file rendered by its type. A new `revision` reads
+ * the file again; the last read stays meanwhile.
+ */
+export function FileView({ sessionId, path, revision, onInsert }: {
+  sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
+}) {
   const kind = fileKind(path);
   const [loaded, setLoaded] = useState<Loaded>();
   const [mode, setMode] = useState<Mode>('preview');
@@ -132,7 +125,7 @@ export function FileView({ sessionId, path, onInsert }: { sessionId: string; pat
       error => { if (!controller.signal.aborted) setLoaded({ kind: 'error', message: errorText(error) }); },
     );
     return () => controller.abort();
-  }, [sessionId, path, kind]);
+  }, [sessionId, path, kind, revision]);
 
   const switchable = (kind === 'markdown' || kind === 'json' || kind === 'svg') && loaded?.kind === 'text' && !loaded.truncated && loaded.text !== '';
   const labels = kind === 'json' ? ['格式化', '原文'] : ['预览', '源码'];

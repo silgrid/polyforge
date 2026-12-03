@@ -1,17 +1,19 @@
-import { randomUUID } from 'node:crypto';
-import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Adapter } from './adapters/types.ts';
 import { claudeEfforts, piEfforts, providerLabel, readPicks, sameModel } from './harness-options.ts';
 import type { Catalog, ModelRef, Picks } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
+import type { Data } from './http.ts';
 import { isPermissionProfile } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
+import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 import { isHarness } from './store.ts';
 import type { Harness, SessionInitialOptions } from './store.ts';
 
 const harnesses = ['pi', 'claude'] as const;
 const fileName = 'session-defaults.json';
+const readFailure = '无法读取主机的会话默认值。';
+const saveFailure = '无法保存主机的会话默认值。';
 const nativeChoice = { value: '', label: '沿用原生默认值' };
 const effortLabels: Readonly<Record<string, string>> = {
   off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
@@ -19,6 +21,7 @@ const effortLabels: Readonly<Record<string, string>> = {
 const permissionLabels: Record<PermissionProfile, string> = { confirm: '按需确认', workspace: '项目内授权', 'read-only': '只读' };
 type Defaults = { requested?: Picks; permissionProfile?: PermissionProfile };
 type SavedDefaults = Partial<Record<Harness, Defaults>>;
+type Stored = { saved: SavedDefaults; damaged: boolean };
 type Field = 'model' | 'effort' | 'permission';
 type Capability = { catalog: Catalog | null; permissions: readonly PermissionProfile[]; permissionReason?: string };
 
@@ -27,56 +30,34 @@ function modelValue(model: ModelRef): string {
   return model.provider === undefined ? model.id : JSON.stringify([model.provider, model.id]);
 }
 
-function load(path: string): SavedDefaults {
-  let fd: number;
-  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new HttpError(503, '无法读取主机的会话默认值。');
+// A file that is not valid as a whole is still read harness by harness: a row this version cannot read (one a newer
+// version wrote, say) counts as absent, and `damaged` asks the next write to move the file aside instead of overwriting it.
+function load(path: string): Stored {
+  const file = readSmallFile(path, 16 * 1024);
+  if (file.kind === 'missing') return { saved: {}, damaged: false };
+  if (file.kind === 'unopenable' || file.kind === 'not-file') throw new HttpError(503, readFailure);
+  let data: Data | undefined;
+  if (file.kind === 'file') {
+    try { data = record(JSON.parse(file.bytes.toString('utf8'))); }
+    catch { /* unreadable JSON */ }
   }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > 16 * 1024) throw new Error();
-    const data = record(JSON.parse(readFileSync(fd, 'utf8')));
-    if (!data) throw new Error();
-    const saved: SavedDefaults = {};
-    for (const harness of harnesses) {
-      if (!Object.hasOwn(data, harness)) continue;
-      const row = record(data[harness]);
-      if (!row) throw new Error();
-      const requested = row.requested === undefined ? undefined : readPicks(row.requested, harness === 'pi');
-      if ((row.requested !== undefined && !requested) ||
-          (row.permissionProfile !== undefined && !isPermissionProfile(row.permissionProfile))) throw new Error();
-      saved[harness] = { requested, permissionProfile: row.permissionProfile as Defaults['permissionProfile'] };
-    }
-    return saved;
-  } catch {
-    throw new HttpError(503, '无法读取主机的会话默认值。');
-  } finally { closeSync(fd); }
+  if (!data) return { saved: {}, damaged: true };
+  const saved: SavedDefaults = {};
+  let damaged = false;
+  for (const harness of harnesses) {
+    if (!Object.hasOwn(data, harness)) continue;
+    const row = record(data[harness]);
+    const requested = row?.requested === undefined ? undefined : readPicks(row.requested, harness === 'pi');
+    if (!row || (row.requested !== undefined && !requested) ||
+        (row.permissionProfile !== undefined && !isPermissionProfile(row.permissionProfile))) damaged = true;
+    else saved[harness] = { requested, permissionProfile: row.permissionProfile as Defaults['permissionProfile'] };
+  }
+  return { saved, damaged };
 }
 
-/** The model saved as a harness's new-session default, if any. Throws when the defaults file is unreadable. */
+/** The model saved as a harness's new-session default, if any. Throws when the defaults file cannot be read at all. */
 export function savedDefaultModel(state: string, harness: Harness): ModelRef | undefined {
-  return load(join(state, fileName))[harness]?.requested?.model;
-}
-
-function save(state: string, path: string, data: SavedDefaults): void {
-  const temp = join(state, `.${fileName}.${randomUUID()}`);
-  let created = false;
-  try {
-    const fd = openSync(temp, 'wx', 0o600);
-    created = true;
-    try {
-      writeFileSync(fd, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-      fsyncSync(fd);
-    } finally { closeSync(fd); }
-    renameSync(temp, path);
-  } catch {
-    if (created) {
-      try { rmSync(temp, { force: true }); } catch { /* preserve the write failure */ }
-    }
-    throw new HttpError(503, '无法保存主机的会话默认值。');
-  }
+  return load(join(state, fileName)).saved[harness]?.requested?.model;
 }
 
 function supportedEfforts(harness: Harness, catalog: Catalog | null, model = catalog?.defaultModel): string[] {
@@ -205,9 +186,7 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
   async function permissionFor(harness: Harness, requested?: Picks) {
     const adapter = adapters[harness];
     try {
-      if (adapter.permissionCapability) return await adapter.permissionCapability(cwd, requested);
-      const profiles = adapter.permissionProfiles;
-      return { profiles: profiles?.length && await adapter.available() ? profiles : [], reason: undefined };
+      return await adapter.permissionCapability?.(cwd, requested) ?? { profiles: [], reason: undefined };
     } catch { return { profiles: [], reason: undefined }; }
   }
   function capabilities(saved: SavedDefaults) {
@@ -225,11 +204,21 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
     catch { /* Connection metadata is optional for the defaults API. */ }
     return { harnessDefaults: harnesses.map((harness, i) => project(harness, saved[harness], caps[i], piGatewayNames)) };
   }
+  // A damaged file is reported once, not on each new session, until a read finds the file whole again.
+  let reported = false;
+  function current(): Stored {
+    const stored = load(path);
+    if (stored.damaged && !reported) {
+      process.stderr.write(`Skipped unreadable session defaults in ${path}; the next save moves the file aside.\n`);
+    }
+    reported = stored.damaged;
+    return stored;
+  }
   return {
     adapters: validateRuntimeEfforts(adapters),
     async read(verify: () => void) {
       verify();
-      const saved = load(path);
+      const { saved } = current();
       const caps = await capabilities(saved);
       verify();
       return snapshot(saved, caps);
@@ -240,7 +229,7 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
           typeof value !== 'string' || value.length > 2048) throw new HttpError(400, '会话默认值请求无效。');
       verify();
       const result = writing.then(async () => {
-        const saved = load(path);
+        const { saved, damaged } = current();
         const caps = await capabilities(saved);
         verify();
         const index = harnesses.indexOf(harness);
@@ -254,14 +243,18 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
           caps[index] = { ...caps[index], permissions: permission.profiles, permissionReason: permission.reason };
         }
         saved[harness] = next;
-        save(state, path, saved);
+        try {
+          // Keep the damaged bytes for inspection; the readable rows carry over into the new file.
+          if (damaged) moveAside(path);
+          writeFileAtomic(path, `${JSON.stringify(saved, null, 2)}\n`);
+        } catch { throw new HttpError(503, saveFailure); }
         return { ...snapshot(saved, caps), saved: { harness, field, value } };
       });
       writing = result.then(() => {}, () => {});
       return result;
     },
     initialOptions(harness: Harness): SessionInitialOptions | undefined {
-      return load(path)[harness];
+      return current().saved[harness];
     },
   };
 }

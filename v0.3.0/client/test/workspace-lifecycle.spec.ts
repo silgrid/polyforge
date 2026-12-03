@@ -4,6 +4,7 @@
 // Settings behind the typed name, its sessions kept as read-only history under 「已删除的工作空间」.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { scopeChoices } from './scope-picker.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
@@ -64,8 +65,7 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   await expect(group(page, '/fixture/alpha')).toBeVisible();
   // The data pages' workspace picker leaves it out too.
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
-  const picker = page.getByRole('group', { name: '数据范围' }).getByRole('combobox', { name: '工作空间' });
-  await expect(picker.locator('option')).toHaveText(['alpha', 'beta']);
+  expect(Object.keys(await scopeChoices(page))).toEqual(['alpha', 'beta']);
 
   await openWorkspaceSettings(page);
   const disabled = workspaceList(page).getByRole('region', { name: '已停用' });
@@ -87,7 +87,7 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   expect(patches.at(-1)).toEqual({ path: '/fixture/work', name: 'Work 主仓' });
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(group(page, '/fixture/work')).toContainText('Work 主仓');
-  await expect(picker.locator('option')).toHaveText(['Work 主仓', 'alpha', 'beta']);
+  expect(Object.keys(await scopeChoices(page))).toEqual(['Work 主仓', 'alpha', 'beta']);
 });
 
 test('a project the AIHub maps to another workspace is named on binding, and 「从 A 解绑后绑到这里」 moves it in one step; the add dialog says so too', async ({ page }) => {
@@ -178,15 +178,65 @@ test('deleting a workspace needs its typed name and no blocker; its sessions sta
   const draft = page.locator('.shell-conversations [data-selected="true"]').getByRole('textbox', { name: '消息' });
   await expect(draft).toHaveValue(/^继续之前的会话「Pi 历史」（工作空间「work」已删除，原会话只读）。要点：\n起始请求：历史提问\n最近回复：Pi 历史回答\n$/);
 
-  // One read-only session goes after a confirmation; the others stay.
+  // One read-only session goes after the one delete's confirmation (the 「⋯」 menu's), its Claude transcript with it; the
+  // others stay.
   const row = gone.locator('.shell-deleted-row', { hasText: 'Claude 历史' });
   await row.hover();
   await row.getByRole('button', { name: '删除会话 Claude 历史', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除会话' });
-  await expect(confirm).toContainText('删除只读会话「Claude 历史」？会话记录删除后无法恢复。');
-  const removed = page.waitForRequest(request => request.method() === 'DELETE' && new URL(request.url()).pathname === '/api/sessions/seed-claude');
+  await expect(confirm).toContainText('删除会话「Claude 历史」？');
+  await expect(confirm).toContainText('Claude Code 自己的会话文件（~/.claude/projects 下的会话 JSONL，之后不能再用 claude --resume 打开）');
+  await expect(confirm).not.toContainText('归档');
+  const removed = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/sessions/seed-claude/delete');
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await removed;
   await expect(gone.getByRole('button', { name: /^Claude 历史/ })).toHaveCount(0);
   await expect(gone.getByRole('button', { name: /^Pi 历史/ })).toBeVisible();
+});
+
+test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, so it can be retried', async ({ page }) => {
+  await start(page, { list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
+    { path: '/fixture/alpha', name: 'alpha', bindings: [] },
+  ] });
+  await openWorkspaceSettings(page);
+  await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
+  const cell = detail(page).getByRole('region', { name: 'AIHub default' });
+  await cell.getByRole('checkbox', { name: /^polyforge/ }).check();
+  await expect(cell.getByRole('alert')).toHaveText('项目 polyforge 已绑定到工作空间 work（AIHub default）。');
+  const offer = cell.getByRole('group', { name: '绑定冲突' });
+  const move = offer.getByRole('button', { name: '从 work 解绑后绑到这里', exact: true });
+  // pf refuses the write (the Cell file changed meanwhile), then the request does not reach the host at all.
+  await page.route('**/api/workspaces/binding', route => route.fulfill({ status: 409,
+    json: { error: 'config: the config file changed since it was read (CORE-409)', code: 'CORE-409', source: 'pf' } }), { times: 1 });
+  await move.click();
+  await expect(offer.getByRole('alert')).toHaveText('配置已变，请刷新后重试。');
+  await expect(move).toBeEnabled();
+  await page.route('**/api/workspaces/binding', route => route.abort('connectionrefused'), { times: 1 });
+  await move.click();
+  await expect(offer.getByRole('alert')).not.toHaveText('');
+  await expect(move).toBeEnabled();
+  await move.click();
+  await expect(cell.getByRole('checkbox', { name: /^polyforge/ })).toBeChecked();
+  await expect(offer).toHaveCount(0);
+});
+
+test('the sidebar\'s 重命名, 停用 and 重新初始化 dialogs name the workspace by its host location, not the container path', async ({ page }) => {
+  await start(page, { hostRoot: '/srv/polyforge/workspace', list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
+  ] });
+  await workspaceMenu(page, 'work', '重命名');
+  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
+  await expect(rename).toContainText('/srv/polyforge/workspace/work');
+  await expect(rename).not.toContainText('/fixture/work');
+  await rename.getByRole('button', { name: '取消', exact: true }).click();
+  await workspaceMenu(page, 'work', '停用');
+  const disable = page.getByRole('dialog', { name: '停用工作空间' });
+  await expect(disable).toContainText('/srv/polyforge/workspace/work');
+  await expect(disable).not.toContainText('/fixture/work');
+  await disable.getByRole('button', { name: '取消', exact: true }).click();
+  await workspaceMenu(page, 'work', '重新初始化');
+  const init = page.getByRole('dialog', { name: '重新初始化工作空间' });
+  await expect(init).toContainText('/srv/polyforge/workspace/work');
+  await expect(init).not.toContainText('/fixture/work');
 });

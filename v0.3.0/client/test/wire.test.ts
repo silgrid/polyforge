@@ -1,23 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { workstationOrigin } from '../src/main/workstation-url.ts';
-import { runtimeCapability } from '../src/shared/contract.ts';
+import { effectiveClaude, runtimeCapability, WriteRefused } from '../src/shared/contract.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { agentEvent, historyTool, message, randomUuid, sse } from '../src/shared/wire.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
-test('host origin validation and capability defaults', () => {
-  assert.equal(workstationOrigin(' https://work.example:8443/ '), 'https://work.example:8443');
-  // A remote host may be reached over plain HTTP on any address (the owner's call); the host checks Host and Origin either way.
-  assert.equal(workstationOrigin('http://work.example'), 'http://work.example');
-  assert.equal(workstationOrigin('http://192.168.1.20:30141/'), 'http://192.168.1.20:30141');
-  for (const url of ['https://pi:pw@work.example', 'https://work.example/api', 'https://work.example/?', 'file:///tmp/x']) {
-    assert.throws(() => workstationOrigin(url), Error, url);
-  }
+test('capability defaults', () => {
   assert.equal(runtimeCapability('pi', 'unknown'), null);
   assert.equal(runtimeCapability('claude', 'available'), null);
   assert.ok(runtimeCapability('claude', 'unknown'));
   assert.ok(runtimeCapability('unknown', 'available'));
+  // Claude Code runs by the host's harness snapshot: installed, also while an update runs beside it.
+  assert.equal(effectiveClaude('unknown', [{ id: 'claude', state: 'installing', updateStatus: 'updating' }]), 'available');
+  assert.equal(effectiveClaude('unknown', [{ id: 'claude', state: 'installing' }]), 'unavailable');
+  assert.equal(effectiveClaude('unknown', [{ id: 'pi', state: 'ready' }]), 'unknown');
 });
 
 test('SSE decodes fragmented UTF-8 and CRLF and projects documented event fields', async () => {
@@ -94,7 +90,7 @@ test('transport binds authentication, disables redirects and rejects arbitrary I
     if (path === '/api/web-auth') return init.method === 'POST'
       ? Response.json({ ok: true }, { headers: { 'set-cookie': 'pi_web_session=test.token; Secure; HttpOnly' } })
       : Response.json({ enabled: true, authenticated: true });
-    if (path === '/api/sessions') return Response.json({ sessions: [{ id: 'test-session' }, { id: '../agent/new' }] });
+    if (path === '/api/sessions') return Response.json({ sessions: [{ id: 'test-session', harness: 'pi' }, { id: '../agent/new', harness: 'pi' }] });
     return Response.json({ available: true });
   };
   const ws = new Workstation(url => new PiWeb(url, false, fetchImpl), () => undefined);
@@ -122,4 +118,22 @@ test('randomUuid makes distinct RFC 4122 v4 ids without crypto.randomUUID (absen
     delete (crypto as { randomUUID?: unknown }).randomUUID;
   }
   assert.equal(typeof crypto.randomUUID, 'function');
+});
+
+test('a lost login on the jobs, the tasks, the running count or an answer is the login\'s error, not a read or answer failure', async () => {
+  const api = new PiWeb('https://work.example', false, async () => Response.json({}, { status: 401 }));
+  const expired = { status: 401, message: '主机认证失败或已过期，请重新连接。' };
+  await assert.rejects(api.jobs(), expired);
+  await assert.rejects(api.tasks(), expired);
+  await assert.rejects(api.runningJobs(), expired);
+  await assert.rejects(api.jobAnswer('wi_A1', 'lab', '答复'), expired);
+});
+
+test('a steer the runtime refuses before writing reads as its reason: Claude\'s own turn, or Claude not ready yet', async () => {
+  for (const [reason, text] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。'],
+    ['claude-steer-not-ready', 'Claude 还没准备好接收插话，请稍后再发。']]) {
+    const api = new PiWeb('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
+    await assert.rejects(api.command('s1', { type: 'prompt', message: '插话', streamingBehavior: 'steer' }),
+      (error: Error) => error instanceof WriteRefused && error.message === text);
+  }
 });

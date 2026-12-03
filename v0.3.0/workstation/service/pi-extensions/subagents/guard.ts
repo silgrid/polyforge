@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { groupAlive, nodeExecutable, procStartTime, sameProcess } from '../common.ts';
+import type { Writable } from 'node:stream';
+import { LineSplitter, groupAlive, sameProcess, spawnGroupLeader } from '../common.ts';
 
 /**
  * The guard process that runs one child Pi. Same shape as the background-task
@@ -19,9 +19,19 @@ import { groupAlive, nodeExecutable, procStartTime, sameProcess } from '../commo
  * straggler holding them cannot hold the report), then kills what is left of
  * the group.
  *
+ * The child's stdin is the guard's own (inherited): the extension writes the
+ * child's RPC commands into the pipe it holds to the guard's stdin, and the
+ * guard never reads it. Closing that pipe is the child's orderly shutdown (Pi's
+ * RPC mode exits on stdin EOF); when the guard dies first the extension closes
+ * it, so the child is never left waiting for commands.
+ *
  * A SIGTERM to the guard (from the extension or from the host) or the host's
  * death sends SIGTERM to the child — Pi then kills its own tool processes and
  * exits — and SIGKILLs the whole group after a grace period.
+ *
+ * A stdout line longer than {@link GUARD_LINE_LIMIT} is never read whole: the
+ * extension stops reading, stops the child the same way, and the run ends with
+ * reason `line-limit`.
  */
 const GUARD_SOURCE = String.raw`
 const fs = require("node:fs");
@@ -76,7 +86,7 @@ function terminate(reason) {
 }
 process.on("SIGTERM", () => terminate("stopped"));
 line({ event: "ready", pid: process.pid });
-child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+child = spawn(command, args, { stdio: ["inherit", "pipe", "pipe"] });
 child.stdout.on("data", out);
 child.stderr.on("data", (chunk) => { writeAll(2, chunk); });
 child.on("error", (error) => {
@@ -101,8 +111,11 @@ hostWatch.unref();
 export interface GuardExit {
   code: number | null;
   signal: string | null;
-  /** `stopped` when a SIGTERM to the guard ended the child, `host-exit` when the parent Pi died. */
-  reason: 'stopped' | 'host-exit' | null;
+  /**
+   * `stopped` when a SIGTERM to the guard ended the child, `host-exit` when the parent Pi died, `line-limit` when
+   * the child wrote a stdout line over {@link GUARD_LINE_LIMIT} and was stopped for it.
+   */
+  reason: 'stopped' | 'host-exit' | 'line-limit' | null;
   error?: string;
 }
 
@@ -113,6 +126,8 @@ export interface GuardedChild {
   start: number | null;
   ready: Promise<void>;
   done: Promise<GuardExit>;
+  /** The child's stdin (through the guard's): one RPC command per line; `end()` asks the child to exit. */
+  stdin: Writable;
   /** Stops the child (SIGTERM, then SIGKILL to the group); idempotent. */
   stop(): Promise<void>;
 }
@@ -126,34 +141,27 @@ export interface GuardOptions {
   onLine(line: string): void;
   /** Receives the child's stderr. */
   onStderr?(chunk: string): void;
-  hostPid?: number;
   graceMs?: number;
 }
 
 export const GUARD_GRACE_MS = 5_000;
-const READY_TIMEOUT_MS = 10_000;
+/** The longest stdout line read from the child, in characters: the host's limit for one Pi RPC record. */
+export const GUARD_LINE_LIMIT = 32 * 1024 * 1024;
 const POLL_MS = 50;
 const sleep = (ms: number) => new Promise<void>(done => { setTimeout(done, ms); });
 
 export function spawnGuarded(options: GuardOptions): GuardedChild {
   const graceMs = options.graceMs ?? GUARD_GRACE_MS;
-  const guard = spawn(nodeExecutable(), [
-    '-e', GUARD_SOURCE, '--', String(options.hostPid ?? process.pid), String(graceMs), options.command, ...options.args,
-  ], { detached: true, cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'] });
-  const pid = guard.pid;
-  if (!pid) {
-    guard.on('error', () => {});
-    throw new Error('Could not start the subagent process.');
-  }
-  const start = procStartTime(pid);
+  const { child: guard, pid, start, ready, markReady: resolveReady } = spawnGroupLeader(GUARD_SOURCE,
+    [String(process.pid), String(graceMs), options.command, ...options.args], { ...options, stdin: 'pipe' },
+    'Could not start the subagent process.');
+  const stdin = guard.stdin!;
+  // A child that is gone (or a guard that died) makes writes fail with EPIPE: the run's end reports it.
+  stdin.on('error', () => {});
   let exited = false;
-  let resolveReady: () => void = () => {};
-  const ready = new Promise<void>(resolve => {
-    resolveReady = resolve;
-    setTimeout(resolve, READY_TIMEOUT_MS).unref();
-  });
   const done = new Promise<GuardExit>(resolve => {
-    let buffer = '';
+    const lines = new LineSplitter(GUARD_LINE_LIMIT);
+    let overflow = false;
     let result: GuardExit | undefined;
     const handle = (line: string) => {
       if (!line.trim()) return;
@@ -180,18 +188,26 @@ export function spawnGuarded(options: GuardOptions): GuardedChild {
       options.onLine(line);
     };
     guard.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      const lines = (buffer + chunk).split('\n');
-      buffer = lines.pop() ?? '';
-      for (const line of lines) handle(line);
+      for (const line of lines.next(chunk)) handle(line);
+      if (!lines.tooLong || overflow) return;
+      // The rest of the stream, the guard's report included, goes unread.
+      overflow = true;
+      lines.rest();
+      void stop();
     });
     guard.stderr.setEncoding('utf8').on('data', (chunk: string) => options.onStderr?.(chunk));
     const finish = (fallback: GuardExit) => {
       if (exited) return;
       exited = true;
-      if (buffer) handle(buffer);
-      buffer = '';
+      // Without a guard nobody waits for the child: its stdin closes, and whatever is left of the group goes.
+      stdin.destroy();
+      if (!result && groupAlive(pid)) {
+        try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
+      }
+      const rest = lines.rest();
+      if (rest) handle(rest);
       resolveReady();
-      resolve(result ?? fallback);
+      resolve(overflow ? { ...fallback, reason: 'line-limit' } : result ?? fallback);
     };
     guard.on('close', (code, signal) => finish({ code, signal: signal ?? null, reason: null }));
     guard.on('error', error => finish({ code: null, signal: null, reason: null, error: error.message }));
@@ -209,5 +225,5 @@ export function spawnGuarded(options: GuardOptions): GuardedChild {
       try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
     }
   };
-  return { pid, start, ready, done, stop };
+  return { pid, start, ready, done, stdin, stop };
 }

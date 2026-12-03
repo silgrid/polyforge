@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { historyNotice } from '../../../client/src/shared/wire.ts';
-import { piBackgroundOutput, piBackgroundTranscript, stopPiBackground } from '../pi-background.ts';
+import { piBackgroundOutput, piBackgroundTranscript, removePiBackground, stopPiBackground } from '../pi-background.ts';
 import { projectNotice, SessionStore } from '../store.ts';
 
 /** A station HOME holding the Pi extensions' data root for one session. */
@@ -154,6 +155,47 @@ test('a background sub-agent\'s own session reads as the history projects it: pr
   assert.deepEqual(tail.context.messages.map(row => 'type' in row ? row.type : row.role), ['assistant', 'tool']);
   assert.equal(tail.context.hasMore, true);
   await assert.rejects(piBackgroundTranscript(sessionId, randomUUID()), { status: 404 });
+});
+
+test('removing a session\'s background work deletes its two directories and nothing else', async t => {
+  const { dir, root, sessionId, work } = await home(t);
+  const task = await work('bg-tasks', randomUUID());
+  await writeFile(join(task, 'log'), 'output');
+  await writeFile(join(await work('subagents', randomUUID()), 'agent.json'), '{}');
+  const other = join(root, 'bg-tasks', randomUUID(), 'task');
+  await mkdir(other, { recursive: true });
+  // A link inside the session's work goes with it; what it points at stays.
+  const outside = join(dir, 'outside');
+  await mkdir(outside);
+  await writeFile(join(outside, 'keep'), 'keep');
+  await symlink(outside, join(task, 'linked'));
+  await removePiBackground(sessionId);
+  assert.equal(existsSync(join(root, 'bg-tasks', sessionId)), false);
+  assert.equal(existsSync(join(root, 'subagents', sessionId)), false);
+  assert.ok(existsSync(other));
+  assert.equal(await readFile(join(outside, 'keep'), 'utf8'), 'keep');
+  // Nothing left, or nothing ever written, is fine; an id that is no path segment removes nothing.
+  await removePiBackground(sessionId);
+  await removePiBackground(randomUUID());
+  for (const id of ['', '.', '..', '../x', 'a/b', '.hidden']) await removePiBackground(id);
+  assert.ok(existsSync(other));
+});
+
+test('removing background work never follows a link out of the data root', async t => {
+  const { dir, root, sessionId } = await home(t);
+  const outside = join(dir, 'outside');
+  // The kind directory is a link: the session directory it leads to is not the data root's.
+  await mkdir(join(outside, 'agents', sessionId), { recursive: true });
+  await writeFile(join(outside, 'agents', sessionId, 'keep'), 'keep');
+  await mkdir(join(root, 'bg-tasks'), { recursive: true });
+  await symlink(join(outside, 'agents'), join(root, 'subagents'));
+  // The session directory is a link.
+  await mkdir(join(outside, 'tasks'));
+  await writeFile(join(outside, 'tasks', 'keep'), 'keep');
+  await symlink(join(outside, 'tasks'), join(root, 'bg-tasks', sessionId));
+  await removePiBackground(sessionId);
+  assert.equal(await readFile(join(outside, 'agents', sessionId, 'keep'), 'utf8'), 'keep');
+  assert.equal(await readFile(join(outside, 'tasks', 'keep'), 'utf8'), 'keep');
 });
 
 test('a Pi extension\'s wake-up message is kept as a notice row of the history', async t => {

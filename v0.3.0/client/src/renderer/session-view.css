@@ -463,7 +463,7 @@ main.session-view {
 }
 
 /* A new turn: the user message after a reply or the turn's activity sits apart by the design's thread gap (16px). */
-.session-tools > :not(.session-message[data-role='user']) + :is(.session-message[data-role='user'], .session-notice-row) {
+.session-tools > :not(.session-message[data-role='user']) + .session-message[data-role='user'] {
   margin-block-start: 16px;
 }
 
@@ -472,7 +472,7 @@ main.session-view {
   margin-inline-start: 34px;
 }
 
-/* Background work that ended and woke the agent: the line a turn of its own starts with. */
+/* Background work that ended and woke the agent: a line inside the turn it continues, in line with its tool rows. */
 .session-notice-row {
   display: flex;
   align-items: flex-start;
@@ -1534,7 +1534,7 @@ main.session-view {
     min-height: 34px;
   }
 
-  .session-tools > :not(.session-message[data-role='user']) + :is(.session-message[data-role='user'], .session-notice-row) {
+  .session-tools > :not(.session-message[data-role='user']) + .session-message[data-role='user'] {
     margin-block-start: 12px;
   }
 
@@ -1551,5 +1551,39 @@ main.session-view {
   :is(.session-working-dots > i, .session-tool[data-state='running'] .session-tool-status::before) {
     animation: none;
     opacity: 1;
+  }
+}
+
+/* A phone's touch screen (plan-android §2.4): stop, steer, queue, approve, answer and attach at 44 px; long diff and
+   code lines scroll inside their block instead of widening the conversation. */
+@media (max-width: 700px) and (pointer: coarse) {
+  .session-view .session-actions > button,
+  .session-view .session-actions > .session-turn,
+  .session-dialog-content .session-actions button {
+    min-height: 44px;
+  }
+
+  .session-view .session-actions > .session-command {
+    width: 44px;
+    height: 44px;
+  }
+
+  .session-view .session-chip {
+    min-height: 40px;
+  }
+
+  .session-view button.session-paperclip {
+    min-width: 44px;
+  }
+
+  .session-composer > textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 700px) {
+  .session-view :is(pre, .session-tool-diff) {
+    max-width: 100%;
+    overflow-x: auto;
   }
 }

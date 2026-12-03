@@ -3,12 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { mkdtemp, open, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Picks, ModelRef } from '../harness-options.ts';
 import { sameModel } from '../harness-options.ts';
+import { contains } from '../config.ts';
+import { HttpError, record } from '../http.ts';
 import type { PermissionProfile } from '../permissions.ts';
+import { parsePiSession } from './pi-fork.ts';
 import type { PermissionCapability, RuntimeInput } from './types.ts';
 
 // Tested on Pi 1.4.0 and 1.7.0 (pi-restricted.native.test.ts). Any later 1.x is accepted: each start still proves the
@@ -27,7 +30,7 @@ const env = { PATH: path, LC_ALL: 'C.UTF-8', PI_OFFLINE: '1', PI_TELEMETRY: '0' 
 const run = promisify(execFile);
 const probeOptions = { env, cwd: dirname(worker), encoding: 'utf8' as const, timeout: 5000,
   killSignal: 'SIGKILL' as const, maxBuffer: 4096 };
-export const restrictedPiProfiles = ['confirm', 'workspace', 'read-only'] as const;
+const restrictedPiProfiles = ['confirm', 'workspace', 'read-only'] as const;
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const configLimit = 4 * 1024 * 1024;
 const transcriptLimit = 64 * 1024 * 1024;
@@ -35,11 +38,12 @@ const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
 const providerFields = new Set(['name', 'api', 'apiKey', 'baseUrl', 'models', 'modelOverrides', 'authHeader', 'polyforgeConnection']);
 const modelFields = new Set(['id', 'name', 'api', 'baseUrl', 'contextWindow', 'maxTokens', 'input', 'reasoning', 'cost']);
 
-class ReadinessError extends Error {}
+// What keeps this host from running a restricted Pi: a capability reports it as the reason, a start refuses with it.
+class ReadinessError extends HttpError {
+  constructor(message: string) { super(409, message); }
+}
 const unsafeSession = () => new ReadinessError('Pi 会话文件无法安全续接。');
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
-const record = (value: unknown): Record<string, unknown> | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
 function restrictedBinary(executable: string): string {
   const candidates = isAbsolute(executable) ? [executable] : path.split(delimiter).map(dir => join(dir, executable));
@@ -50,11 +54,6 @@ function restrictedBinary(executable: string): string {
     } catch { /* try the next installed binary */ }
   }
   throw new ReadinessError(restrictedPiMissing);
-}
-
-function includesPath(base: string, target: string): boolean {
-  const child = relative(base, target);
-  return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`));
 }
 
 /** Pi's default agent directory, where the operator's models and credentials live. */
@@ -85,7 +84,7 @@ async function readConfig(dir: string, name: string, cwd: string, optional = fal
   let target;
   try { target = await realpath(join(dir, name)); }
   catch (error) { if (optional && missing(error)) return undefined; throw error; }
-  if (includesPath(cwd, target)) throw new Error('Configuration must be outside the workspace');
+  if (contains(cwd, target)) throw new Error('Configuration must be outside the workspace');
   const input = await readBounded(target, configLimit);
   // Pi's models.json (1.4.0 and 1.7.0) accepts line comments and trailing commas, preserving quoted strings.
   const text = name === 'models.json' ? input
@@ -189,28 +188,17 @@ async function inspectTranscript(stateDir: string, cwd: string, expectedId?: str
     if (!files.length) return { existing: false as const };
     if (files.length !== 1 || !files[0].isFile()) throw unsafeSession();
     const file = join(stateDir, files[0].name);
-    const lines = (await readBounded(file, transcriptLimit)).split('\n').filter(line => line.trim());
-    const header = record(JSON.parse(lines.shift() ?? 'null'));
-    if (header?.type !== 'session' || header.version !== 3 || typeof header.id !== 'string' || !uuidPattern.test(header.id) ||
+    const { header, branch } = parsePiSession(await readBounded(file, transcriptLimit));
+    if (typeof header.id !== 'string' || !uuidPattern.test(header.id) ||
         expectedId !== undefined && header.id !== expectedId || typeof header.cwd !== 'string' || !isAbsolute(header.cwd) ||
         typeof header.timestamp !== 'string' || !Number.isFinite(Date.parse(header.timestamp)) ||
         await realpath(header.cwd) !== cwd) throw unsafeSession();
     if (files[0].name !== `${header.id}.jsonl` && !files[0].name.endsWith(`_${header.id}.jsonl`)) throw unsafeSession();
-    const nodes = new Map<string, Record<string, unknown>>();
-    let entry: Record<string, unknown> | undefined;
-    for (const line of lines) {
-      entry = record(JSON.parse(line));
-      if (!entry || typeof entry.type !== 'string' || entry.type === 'session' || typeof entry.id !== 'string' || !entry.id ||
-          nodes.has(entry.id) || entry.parentId !== null && (typeof entry.parentId !== 'string' || !nodes.has(entry.parentId))) {
-        throw unsafeSession();
-      }
-      nodes.set(entry.id, entry);
-    }
-    // Pi (1.4.0 and 1.7.0) walks from the last appended entry, and the latest model_change or assistant on that branch wins.
+    // The latest model_change or assistant on the active branch wins, as in Pi (1.4.0 and 1.7.0).
     let model: PiModel | undefined;
     let hasHistory = false;
     let foundModel = false;
-    for (; entry; entry = typeof entry.parentId === 'string' ? nodes.get(entry.parentId) : undefined) {
+    for (const { value: entry } of branch.toReversed()) {
       if (['message', 'custom_message', 'compaction', 'branch_summary', 'model_change'].includes(String(entry.type))) hasHistory = true;
       if (foundModel) continue;
       if (entry.type === 'model_change') {
@@ -229,6 +217,36 @@ async function inspectTranscript(stateDir: string, cwd: string, expectedId?: str
   } catch { throw unsafeSession(); }
 }
 
+// A session's permissions are read on every pane mount and run-state change. Neither answer below changes while the
+// files stay: `pi --version` is kept by the executable's identity, the worker's Landlock/seccomp probe once it passed.
+// A failed probe is asked again next time.
+let piVersion: { identity: string; reported: Promise<string | undefined> } | undefined;
+let workerProbe: Promise<boolean> | undefined;
+
+async function reportedVersion(bin: string): Promise<string | undefined> {
+  const info = await stat(bin, { bigint: true });
+  const identity = `${bin}:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+  if (piVersion?.identity !== identity) {
+    const reported = run(bin, ['--version'], probeOptions).then(({ stdout }) => stdout.trim(), () => undefined);
+    piVersion = { identity, reported };
+    void reported.then(value => { if (value === undefined && piVersion?.reported === reported) piVersion = undefined; });
+  }
+  return piVersion.reported;
+}
+
+function workerAvailable(cwd: string): Promise<boolean> {
+  if (workerProbe) return workerProbe;
+  const probe = run(python, ['-I', '-S', worker, '--probe'], { ...probeOptions, cwd }).then(({ stdout }) => {
+    try {
+      const result = record(JSON.parse(stdout));
+      return result?.ok === true && result.text === 'available';
+    } catch { return false; }
+  }, () => false);
+  workerProbe = probe;
+  void probe.then(ready => { if (!ready && workerProbe === probe) workerProbe = undefined; });
+  return probe;
+}
+
 async function inspectReadiness(executable: string, project: string, requested?: Picks, state?: string, expectedId?: string) {
   if (process.platform !== 'linux') throw new ReadinessError('此系统不支持项目内授权和只读。');
   const cwd = await realpath(project);
@@ -238,20 +256,11 @@ async function inspectReadiness(executable: string, project: string, requested?:
   const bin = restrictedBinary(executable);
   const outside = [bin, await realpath(extension), await realpath(worker), await realpath(python)];
   if (stateDir !== undefined) outside.push(dirname(stateDir), stateDir);
-  if (outside.some(target => includesPath(cwd, target))) throw new ReadinessError('Pi 运行目录和安装文件须在工作区之外。');
-  const [version, probe] = await Promise.all([
-    run(bin, ['--version'], probeOptions).catch(() => undefined),
-    run(python, ['-I', '-S', worker, '--probe'], { ...probeOptions, cwd }).catch(() => undefined),
-  ]);
-  const reported = version?.stdout.trim();
+  if (outside.some(target => contains(cwd, target))) throw new ReadinessError('Pi 运行目录和安装文件须在工作区之外。');
+  const [reported, workerReady] = await Promise.all([reportedVersion(bin).catch(() => undefined), workerAvailable(cwd)]);
   if (!supportedVersion(reported)) {
     throw new ReadinessError(`项目内授权和只读需要 ${supportedPi}，当前 Pi ${reported?.replace(/[^ -~]/g, '').slice(0, 32) || '未报告版本'}。`);
   }
-  let workerReady = false;
-  try {
-    const result = probe && record(JSON.parse(probe.stdout));
-    workerReady = result?.ok === true && result.text === 'available';
-  } catch { /* invalid probe */ }
   if (!workerReady) throw new ReadinessError('项目内授权和只读需要系统支持 Landlock 和 seccomp。');
   const inferredId = stateDir === undefined ? undefined : basename(dirname(stateDir));
   const transcript = stateDir === undefined ? undefined : await inspectTranscript(stateDir, cwd,

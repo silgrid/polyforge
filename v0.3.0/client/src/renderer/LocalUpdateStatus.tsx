@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { LocalUpdatePhase, LocalWorkstationBridge } from '../shared/local-workstation-bridge.ts';
+import { hostUpdatePhase, takeHostUpdateNotice, useHostUpdate } from './host-update.ts';
 import { toast } from './ui/index.ts';
 import './local-update-status.css';
 
@@ -16,11 +17,17 @@ export function localBridge(): Partial<LocalWorkstationBridge> | undefined {
 /**
  * A local workstation update as its own page sees it: while it runs, a thin status strip under the toolbar with the
  * step and its progress; when it ends, a toast with the outcome (rolled back and failed as errors; a cancelled update
- * only clears the strip). Mount once per window. Renders nothing without the bridge's update events (a browser, or a
- * client whose main process does not send them).
+ * only clears the strip). Mount once per window. Without the bridge's update events (a browser, a remote host, or a
+ * client whose main process does not send them) it shows the page's own host update (host-update.ts) the same way:
+ * its strip while it runs, and the outcome that reloaded the page as a toast.
  */
 export function LocalUpdateStatus() {
   const [phase, setPhase] = useState<LocalUpdatePhase>();
+  const host = useHostUpdate();
+  useEffect(() => {
+    const notice = takeHostUpdateNotice();
+    if (notice) toast(notice.message, notice.error ? { tone: 'error', durationMs: 8000 } : undefined);
+  }, []);
   useEffect(() => {
     const bridge = localBridge();
     if (typeof bridge?.onUpdatePhase !== 'function' || typeof bridge.onUpdateResult !== 'function') return;
@@ -33,11 +40,12 @@ export function LocalUpdateStatus() {
     });
     return () => { stopPhase(); stopResult(); };
   }, []);
-  if (!phase) return null;
-  const done = position(phase.step);
+  const shown = phase ?? (host.state === 'running' ? hostUpdatePhase(host) : undefined);
+  if (!shown) return null;
+  const done = position(shown.step);
   return <div className="local-update-status" role="status">
-    <span>{phase.text}</span>
-    <span className="local-update-progress" role="progressbar" aria-label="本机更新进度" aria-valuemin={0}
+    <span>{shown.text}</span>
+    <span className="local-update-progress" role="progressbar" aria-label={phase ? '本机更新进度' : '主机更新进度'} aria-valuemin={0}
       aria-valuemax={steps.length} aria-valuenow={done} style={{ '--progress': done / steps.length } as CSSProperties} />
   </div>;
 }

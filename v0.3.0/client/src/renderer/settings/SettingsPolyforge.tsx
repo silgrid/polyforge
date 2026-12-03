@@ -1,14 +1,19 @@
 import { Fragment, useState } from 'react';
-import type { FocusEvent } from 'react';
+import type { FocusEvent, ReactNode } from 'react';
 import type { WorkspaceIndex } from '../../shared/workspaces.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
+import { FailureReason } from '../ReadFailure.tsx';
 import { useSettingsFeedback } from './feedback.tsx';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, InlineSelect, useInlineGroup } from './inline.tsx';
 import type { SettingsCell, SettingsCellTimeout, SettingsRotateResult, SettingsRotateStatus, SettingsValidation, SettingsViewProps } from './types.ts';
-import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
+import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import { WorkflowGraph } from './WorkflowGraph.tsx';
 import { WorkspacesTab } from './SettingsWorkspaces.tsx';
 import { SettingsProjects } from './SettingsProjects.tsx';
+import { useHostAihub } from './aihub-client.ts';
+import type { HostAihubRead } from './aihub-client.ts';
+import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
+import { AihubIntro } from './AihubIntro.tsx';
 
 export type PolyforgeTab = 'cells' | 'projects' | 'workspaces' | 'workflow';
 
@@ -22,6 +27,12 @@ export function SettingsPolyforge({ props, tab, selectTab, focusWorkspace }: {
   // Both selections outlive a tab switch.
   const [cell, selectCell] = useState<string>();
   const [workspace, selectWorkspace] = useState(focusWorkspace);
+  // The built-in AIHub, read once for the three tabs that show it; once a start or stop settles, the Cells and the
+  // workspace bindings are read again (the default Cell's state follows the hub).
+  const aihub = useHostAihub(Boolean(props.workstation?.connected), () => {
+    void props.onRefreshSettings?.();
+    props.onRefreshWorkspaces?.();
+  });
   return <>
     <nav className="pf-settings-segments pf-settings-poly-tabs" aria-label="Polyforge 配置">
       <button type="button" aria-pressed={tab === 'cells'} onClick={() => selectTab('cells')}><Icon name="grid" /> AIHub</button>
@@ -29,9 +40,13 @@ export function SettingsPolyforge({ props, tab, selectTab, focusWorkspace }: {
       <button type="button" aria-pressed={tab === 'workspaces'} onClick={() => selectTab('workspaces')}><Icon name="folder" /> 工作空间</button>
       <button type="button" aria-pressed={tab === 'workflow'} onClick={() => selectTab('workflow')}><Icon name="flow" /> Workflow</button>
     </nav>
-    {tab === 'workflow' ? <Workflow props={props} /> : tab === 'projects' ? <SettingsProjects props={props} /> : tab === 'workspaces'
-      ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} />
-      : <Cells props={props} id={cell} select={selectCell} />}
+    {/* The built-in AIHub's first use (§7.5): on the tabs that show it, read again on each tab switch. */}
+    {tab !== 'workflow' && <AihubIntro revision={tab} hub={aihub.data} index={props.workspaces} connected={Boolean(props.workstation?.connected)}
+      local={Boolean(props.workstation?.local)} onLoadProjects={props.onLoadProjects}
+      onNext={tab === 'workspaces' ? undefined : () => selectTab('workspaces')} />}
+    {tab === 'workflow' ? <Workflow props={props} /> : tab === 'projects' ? <SettingsProjects props={props} aihub={aihub} /> : tab === 'workspaces'
+      ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} aihub={aihub.data} />
+      : <Cells props={props} id={cell} select={selectCell} aihub={aihub} />}
   </>;
 }
 
@@ -40,12 +55,12 @@ function Workflow({ props }: { props: SettingsViewProps }) {
   const action = useSettingsAction();
   const [validation, setValidation] = useState<SettingsValidation>();
   const { onValidateWorkflow, workstation, onRefreshSettings, onSuggestWorkflowTier } = props;
-  const read = props.polyforgeSettingsRead ?? { loading: props.settingsLoading, error: props.settingsError };
+  const read = props.polyforgeSettingsRead;
   const issue = props.issues?.workflows;
-  const readDetail = workstation?.connected && !read.loading ? read.error : undefined;
+  const readDetail = workstation?.connected && !read?.loading ? read?.error : undefined;
   const readMessage = !workstation?.connected ? '未连接主机' :
-    read.loading ? '正在读取工作流…' :
-    read.error ? '无法读取工作流，请重试。' :
+    read?.loading ? '正在读取工作流…' :
+    read?.error ? '无法读取工作流，请重试。' :
     !props.workflows && !issue ? (onRefreshSettings ? '主机未返回工作流列表。' : '当前连接不支持读取工作流。') : undefined;
   const tierOptions = [{ value: 'default', label: 'default' }, ...(props.tiers ?? []).filter(tier => tier.id !== 'default').map(tier => ({ value: tier.id, label: tier.name }))];
   const workflows = props.workflows ?? [];
@@ -63,11 +78,12 @@ function Workflow({ props }: { props: SettingsViewProps }) {
     <PageHead title="Workflow" />
     {readMessage && <div className="pf-settings-read-state">
       {readDetail ? <ErrorDetail className="pf-settings-error" detail={readDetail}>{readMessage}</ErrorDetail>
-        : <p className={read.error ? 'pf-settings-error' : 'pf-settings-muted'} role={read.error ? 'alert' : 'status'}>{readMessage}</p>}
-      {workstation?.connected && !read.loading && onRefreshSettings && <Button onClick={() => void onRefreshSettings()}>重试</Button>}
+        : <p className={read?.error ? 'pf-settings-error' : 'pf-settings-muted'} role={read?.error ? 'alert' : 'status'}>{readMessage}</p>}
+      {workstation?.connected && !read?.loading && onRefreshSettings && <Button onClick={() => void onRefreshSettings()}>重试</Button>}
     </div>}
     {issue && <div className="pf-settings-read-state">
       <p className="pf-settings-muted">{issue}</p>
+      <FailureReason failure={props.failures?.workflows} />
       {!readMessage && workstation?.connected && onRefreshSettings && <Button onClick={() => void onRefreshSettings()}>重试</Button>}
     </div>}
     {(props.workflows || onValidateWorkflow) && <div className="pf-settings-split pf-settings-workflows">
@@ -122,7 +138,7 @@ function Workflow({ props }: { props: SettingsViewProps }) {
           {selected.configPath && <details className="pf-settings-config"><summary>查看配置位置</summary><code>{selected.configPath}</code></details>}
         </> : props.workflows && <Empty>暂无工作流</Empty>}
         {(selected || onValidateWorkflow) && <div className="pf-settings-workflow-validation">
-          <Button disabled={!onValidateWorkflow || action.pending || !workstation?.connected || read.loading || Boolean(read.error)}
+          <Button disabled={!onValidateWorkflow || action.pending || !workstation?.connected || read?.loading || Boolean(read?.error)}
             onClick={() => onValidateWorkflow && void action.run(async () => {
               setValidation(undefined);
               setValidation(await onValidateWorkflow());
@@ -151,39 +167,61 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
   return new Map(rows.filter(row => row.profile === profile).map(row => [row.path, row.projects] as const));
 }
 
-function Cells({ props, id, select }: { props: SettingsViewProps; id?: string; select: (id?: string) => void }) {
+function Cells({ props, id, select, aihub }: { props: SettingsViewProps; id?: string; select: (id?: string) => void; aihub: HostAihubRead }) {
   const [added, setAdded] = useState(false);
   const [removed, setRemoved] = useState<string>();
+  const [adding, setAdding] = useState(false);
   const { cells, onAddCell, onRefreshSettings, onSetCellLimit, workstation } = props;
-  const read = props.polyforgeSettingsRead ?? { loading: props.settingsLoading, error: props.settingsError, status: undefined };
+  const read = props.polyforgeSettingsRead;
   const blocked = !workstation?.connected ? '未连接主机' :
-    read.loading ? '正在读取 AIHub…' :
-    read.status === 401 ? '主机登录已失效，请重新登录。' :
-    read.status === 403 ? '当前账号无权读取或添加 AIHub。' :
-    read.status === 404 || read.status === 405 || read.status === 501 ? '当前主机不支持 AIHub 设置。' :
-    read.error ? '无法读取 AIHub 配置，请重试。' :
+    read?.loading ? '正在读取 AIHub…' :
+    read?.status === 401 ? '主机登录已失效，请重新登录。' :
+    read?.status === 403 ? '当前账号无权读取或添加 AIHub。' :
+    read?.error ? '无法读取 AIHub 配置，请重试。' :
     props.canAddCells === false ? (props.issues?.cellAdd ?? '主机未开放添加 AIHub。') :
     props.canAddCells !== true || !onAddCell ? '当前连接不支持添加 AIHub。' : undefined;
-  const readDetail = workstation?.connected && !read.loading && !(read.status && [401, 403, 404, 405, 501].includes(read.status)) ? read.error : undefined;
-  const selected = cells?.find(cell => cell.id === id) ?? cells?.[0];
+  const readDetail = workstation?.connected && !read?.loading && read?.status !== 401 && read?.status !== 403 ? read?.error : undefined;
+  // The built-in AIHub takes the default Cell's place (it is pf's default Cell); pf's unset placeholder is never shown.
+  const hub = aihub.data;
+  const defaultCell = cells?.find(cell => cell.id === 'default');
+  const builtinShown = Boolean(hub?.supported || defaultCell?.identity === 'builtin');
+  const listed = cells?.filter(cell => !(cell.id === 'default' && cell.identity)) ?? [];
+  const builtinSelected = builtinShown && (id === builtinRowId || !listed.some(cell => cell.id === id));
+  const selected = builtinSelected ? undefined : listed.find(cell => cell.id === id) ?? listed[0];
   const writable = workstation?.connected && (selected?.state === 'serving' || selected?.state === 'degraded');
+  // §7.2: no other AIHub and the built-in one never started (or not on this host).
+  const empty = Boolean(workstation?.connected && cells && !read?.loading && !read?.error && !listed.length &&
+    defaultCell?.identity !== 'builtin' && !aihub.loading && (!hub || !hub.supported || (hub.state === 'disabled' && !hub.pending)));
+  const builtinMappings = cellMappings(props.workspaces, 'default');
+  const builtinWritable = workstation?.connected && defaultCell?.identity === 'builtin' &&
+    (defaultCell.state === 'serving' || defaultCell.state === 'degraded');
+  const cellAdd = (open?: boolean) => <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings} open={open}
+    onOpen={() => { setAdded(false); setRemoved(undefined); }} onClose={() => setAdding(false)}
+    onAdded={profile => { setAdding(false); select(profile); setAdded(true); }} />;
   return <>
     <PageHead title="AIHub" description="主机已连接的 AIHub 及其生效配置。" />
     {blocked && <div className="pf-settings-read-state">
       {readDetail ? <ErrorDetail className="pf-settings-error" detail={readDetail}>{blocked}</ErrorDetail>
-        : <p className={read.error ? 'pf-settings-error' : 'pf-settings-muted'} role={read.error ? 'alert' : 'status'}>{blocked}</p>}
-      {workstation?.connected && !read.loading && onRefreshSettings && read.status !== 401 &&
-        <Button onClick={() => void onRefreshSettings()}>{read.error ? '重试' : '刷新 AIHub 列表'}</Button>}
+        : <p className={read?.error ? 'pf-settings-error' : 'pf-settings-muted'} role={read?.error ? 'alert' : 'status'}>{blocked}</p>}
+      {workstation?.connected && !read?.loading && onRefreshSettings && read?.status !== 401 &&
+        <Button onClick={() => void onRefreshSettings()}>{read?.error ? '重试' : '刷新 AIHub 列表'}</Button>}
     </div>}
     {props.issues?.cells && <p className="pf-settings-muted">{props.issues.cells}</p>}
+    <FailureReason failure={props.failures?.cells} />
     {props.issues?.skill && <p className="pf-settings-muted" role="note">{props.issues.skill}</p>}
     {added && <p className="pf-settings-muted" role="status">已添加 AIHub。</p>}
     {removed && <p className="pf-settings-muted" role="status">已移除 AIHub {removed}，历史记录保留在此主机。</p>}
-    <div className="pf-settings-split pf-settings-workflows">
+    {empty ? <>
+      <AihubEmpty read={aihub} connected={Boolean(workstation?.connected)} addBlocked={blocked} onAdd={() => setAdding(true)} />
+      {adding && cellAdd(true)}
+    </> : <div className="pf-settings-split pf-settings-workflows">
       <div>
         <SectionHead title="AIHub 列表" />
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
-          {cells?.map(cell => {
+          {builtinShown && <BuiltinRow hub={hub} current={builtinSelected}
+            projects={builtinMappings && new Set([...builtinMappings.values()].flat()).size}
+            onSelect={() => { select(builtinRowId); setAdded(false); setRemoved(undefined); }} />}
+          {listed.map(cell => {
             const current = selected?.id === cell.id;
             const mappings = cellMappings(props.workspaces, cell.id);
             const projects = mappings && new Set([...mappings.values()].flat()).size;
@@ -196,36 +234,44 @@ function Cells({ props, id, select }: { props: SettingsViewProps; id?: string; s
               {current && <Icon name="check" />}
             </button>;
           })}
-          {cells?.length === 0 && <Empty>暂无 AIHub</Empty>}
+          {cells && !listed.length && !builtinShown && !aihub.loading && <Empty>暂无 AIHub</Empty>}
         </nav>
-        <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings}
-          onOpen={() => { setAdded(false); setRemoved(undefined); }} onAdded={profile => { select(profile); setAdded(true); }} />
+        {cellAdd()}
       </div>
-      <section className="pf-settings-detail" aria-label="AIHub 详情">{selected && <CellDetails key={selected.id} cell={selected}
+      <section className="pf-settings-detail" aria-label="AIHub 详情">{builtinSelected
+        ? <BuiltinDetails read={aihub} connected={Boolean(workstation?.connected)} local={Boolean(workstation?.local)}
+          config={defaultCell?.identity === 'builtin' && <CellConfig cell={defaultCell}
+            onSave={builtinWritable ? onSetCellLimit : undefined} onSaveTimeout={builtinWritable ? props.onSetCellTimeout : undefined} />} />
+        : selected && <CellDetails key={selected.id} cell={selected}
         mappings={cellMappings(props.workspaces, selected.id)}
         onSave={writable ? onSetCellLimit : undefined} onSaveTimeout={writable ? props.onSetCellTimeout : undefined}
         rotate={workstation?.connected && selected.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined}
         remove={workstation?.connected && selected.id !== 'default' && selected.state !== 'removed' ? {
           run: props.onRemoveCell, onRemoved: removedId => { select(undefined); setAdded(false); setRemoved(removedId); },
         } : undefined} />}</section>
-    </div>
+    </div>}
   </>;
 }
 
 type CellDraft = { id: string; server: string; apiKey: string };
 const blankCell: CellDraft = { id: '', server: '', apiKey: '' };
 
-/** 「＋ 添加 AIHub」 under the list: pf cell add. A refusal keeps the draft and offers a list refresh to check what landed. */
-function CellAdd({ blocked, onAdd, onRefresh, onOpen, onAdded }: {
+/**
+ * 「＋ 添加 AIHub」 under the list: pf cell add. A refusal keeps the draft and offers a list refresh to check what landed.
+ * `open`: opened by the page (the empty state's 「添加外部 AIHub」); `onClose` once it closes again.
+ */
+function CellAdd({ blocked, onAdd, onRefresh, onOpen, onAdded, open, onClose }: {
   blocked?: string;
   onAdd: SettingsViewProps['onAddCell'];
   onRefresh: SettingsViewProps['onRefreshSettings'];
   onOpen: () => void;
   onAdded: (id: string) => void;
+  open?: boolean;
+  onClose?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
-  return <InlineAdd label="添加 AIHub" disabled={Boolean(blocked)} values={blankCell}
-    onOpenChange={open => { setFailed(false); if (open) onOpen(); }}
+  return <InlineAdd label="添加 AIHub" disabled={Boolean(blocked)} values={blankCell} open={open}
+    onOpenChange={next => { setFailed(false); if (next) onOpen(); else onClose?.(); }}
     onSave={async ({ id, server, apiKey }) => {
       if (blocked || !onAdd) throw new Error(blocked ?? '当前连接不支持添加 AIHub。');
       setFailed(false);
@@ -275,6 +321,45 @@ function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: 
   /** Present for a connected workstation's Cell other than default that is not removed yet; run is missing while settings reload. */
   remove?: { run: SettingsViewProps['onRemoveCell']; onRemoved: (id: string) => void };
 }) {
+  // pf's directories for this Cell and the ones the workspace index maps to it, once each.
+  const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
+  return <>
+    <SectionHead title="AIHub 详情" actions={<span className="pf-settings-badge" data-tone={cell.state && stateTones[cell.state]}>
+      {cell.state ? states[cell.state] ?? cell.state : '状态未知'}{cell.draining && ' · 等待排空'}</span>} />
+    {cell.description && <p className="pf-settings-muted">{cell.description}</p>}
+    <dl className="pf-settings-info">
+      <dt>AIHub ID</dt><dd><code>{cell.id}</code></dd>
+      <dt>AIHub 地址</dt><dd><code>{cell.server ?? '未提供'}</code></dd>
+      <dt>机器 ID</dt><dd><code>{cell.machineId ?? '未知'}</code></dd>
+      <dt>最近心跳</dt><dd>{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</dd>
+      <dt>工单</dt><dd>{cell.running ?? '未知'} 运行 · {cell.pending ?? '未知'} 排队</dd>
+      <dt>工单执行</dt><dd>{cell.executionDisabled === undefined ? '未知' : cell.executionDisabled ? '已禁用' : '正常'}</dd>
+      <dt>有效并发上限</dt><dd>{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</dd>
+    </dl>
+    <CellConfig cell={cell} onSave={onSave} onSaveTimeout={onSaveTimeout} rotate={rotate && <RotateToken cell={cell} run={rotate.run} />} />
+    <section className="pf-settings-group" aria-label="工作空间映射">
+      <SectionHead title="工作空间映射" />
+      {paths?.length ? <dl className="pf-settings-info">{paths.map(path => {
+        const projects = mappings?.get(path);
+        return <Fragment key={path}>
+          <dt>工作空间</dt><dd><code>{path}</code></dd>
+          <dt>项目</dt><dd>{projects?.length ? <ul className="pf-settings-cell-projects">{projects.map(name => <li key={name}><code>{name}</code></li>)}</ul>
+            : projects ? '未配置项目' : '未知'}</dd>
+        </Fragment>;
+      })}</dl> : <Empty>{paths ? '暂无工作空间' : '工作空间未知'}</Empty>}
+    </section>
+    {cell.configPath && <details className="pf-settings-config"><summary>查看配置位置</summary><code>{cell.configPath}</code></details>}
+    {remove && <RemoveCell cell={cell} run={remove.run} onRemoved={remove.onRemoved} />}
+  </>;
+}
+
+/**
+ * 「AIHub 配置」: a Cell's concurrency limit and timeouts, edited in place; `rotate` its token field (none for the
+ * built-in AIHub, whose key is the host's own).
+ */
+function CellConfig({ cell, onSave, onSaveTimeout, rotate }: {
+  cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout']; rotate?: ReactNode;
+}) {
   const { notify } = useSettingsFeedback();
   const limit = cell.limit;
   const saveLimit = onSave && limit !== undefined ? async (value: string) => {
@@ -295,46 +380,17 @@ function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: 
     return { ...field, current, save };
   });
   const editable = Boolean(saveLimit) || timeouts.some(field => field.save);
-  // pf's directories for this Cell and the ones the workspace index maps to it, once each.
-  const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
-  return <>
-    <SectionHead title="AIHub 详情" actions={<span className="pf-settings-badge" data-tone={cell.state && stateTones[cell.state]}>
-      {cell.state ? states[cell.state] ?? cell.state : '状态未知'}{cell.draining && ' · 等待排空'}</span>} />
-    {cell.description && <p className="pf-settings-muted">{cell.description}</p>}
-    <dl className="pf-settings-info">
-      <dt>AIHub ID</dt><dd><code>{cell.id}</code></dd>
-      <dt>AIHub 地址</dt><dd><code>{cell.server ?? '未提供'}</code></dd>
-      <dt>机器 ID</dt><dd><code>{cell.machineId ?? '未知'}</code></dd>
-      <dt>最近心跳</dt><dd>{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</dd>
-      <dt>工单</dt><dd>{cell.running ?? '未知'} 运行 · {cell.pending ?? '未知'} 排队</dd>
-      <dt>工单执行</dt><dd>{cell.executionDisabled === undefined ? '未知' : cell.executionDisabled ? '已禁用' : '正常'}</dd>
-      <dt>有效并发上限</dt><dd>{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</dd>
-    </dl>
-    <section className="pf-settings-group pf-settings-cell-config" aria-label="AIHub 配置">
-      <SectionHead title="AIHub 配置" />
-      <InlineField label="AIHub 并发上限" value={limit === undefined ? '' : String(limit)} placeholder="未知" inputMode="numeric"
-        description={limit === undefined ? '主机未报告此设置。' : '0 表示沿用主机上限。'} onSave={saveLimit}
-        validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : 'AIHub 并发上限须为非负整数。'} />
-      {timeouts.map(({ key, label, hint, current, save }) => <InlineField key={key} label={label} mono
-        value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
-        description={current === undefined ? '主机未报告此设置。' : hint} onSave={save} validate={value => timeoutProblem(key, value)} />)}
-      {!editable && <p className="pf-settings-muted">此配置只读。</p>}
-      {rotate && <RotateToken cell={cell} run={rotate.run} />}
-    </section>
-    <section className="pf-settings-group" aria-label="工作空间映射">
-      <SectionHead title="工作空间映射" />
-      {paths?.length ? <dl className="pf-settings-info">{paths.map(path => {
-        const projects = mappings?.get(path);
-        return <Fragment key={path}>
-          <dt>工作空间</dt><dd><code>{path}</code></dd>
-          <dt>项目</dt><dd>{projects?.length ? <ul className="pf-settings-cell-projects">{projects.map(name => <li key={name}><code>{name}</code></li>)}</ul>
-            : projects ? '未配置项目' : '未知'}</dd>
-        </Fragment>;
-      })}</dl> : <Empty>{paths ? '暂无工作空间' : '工作空间未知'}</Empty>}
-    </section>
-    {cell.configPath && <details className="pf-settings-config"><summary>查看配置位置</summary><code>{cell.configPath}</code></details>}
-    {remove && <RemoveCell cell={cell} run={remove.run} onRemoved={remove.onRemoved} />}
-  </>;
+  return <section className="pf-settings-group pf-settings-cell-config" aria-label="AIHub 配置">
+    <SectionHead title="AIHub 配置" />
+    <InlineField label="AIHub 并发上限" value={limit === undefined ? '' : String(limit)} placeholder="未知" inputMode="numeric"
+      description={limit === undefined ? '主机未报告此设置。' : '0 表示沿用主机上限。'} onSave={saveLimit}
+      validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : 'AIHub 并发上限须为非负整数。'} />
+    {timeouts.map(({ key, label, hint, current, save }) => <InlineField key={key} label={label} mono
+      value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
+      description={current === undefined ? '主机未报告此设置。' : hint} onSave={save} validate={value => timeoutProblem(key, value)} />)}
+    {!editable && <p className="pf-settings-muted">此配置只读。</p>}
+    {rotate}
+  </section>;
 }
 
 const timeoutFields = [
@@ -361,7 +417,6 @@ function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: Setting
       {action.pending ? '正在移除…' : '移除 AIHub'}</Button>} />
     <p className="pf-settings-muted">停止此 AIHub 并删除它在此主机上的配置；仍有工单或任务时无法移除。</p>
     {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
-    {/* danger: owner 待定删除类确认是否用红色按钮；回退时去掉 danger 即可。 */}
     {confirming && <ConfirmDialog title={`移除 AIHub ${cell.id}？`} confirmLabel="确认移除" danger onCancel={() => setConfirming(false)} onConfirm={() => {
       setConfirming(false);
       if (run) void action.run(async () => {
@@ -407,7 +462,7 @@ function RotateToken({ cell, run }: { cell: SettingsCell; run: SettingsViewProps
         clear();
         try { setRotated(await run({ id: cell.id, apiKey })); }
         catch (failure) {
-          setDetail(failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '');
+          setDetail(failureDetail(failure));
           throw failure;
         }
       })} />

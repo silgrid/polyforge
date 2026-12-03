@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { KIRI_ARCHIVE as archiveName, KIRI_VERSION as runtimeVersion } from './kiri-pin.mjs';
+import type { Docker } from './local-data.ts';
 
 const execute = promisify(execFile);
-const runtimeVersion = '0.3.0';
-const archiveName = `Kiri-${runtimeVersion}-arm64.tar.gz`;
 const appName = 'Kiri.app';
 const engine = 'Contents/MacOS/kiri';
 const cli = 'Contents/Resources/bin/docker';
@@ -82,6 +82,13 @@ async function installRuntime(resources: string, userData: string, signal: Abort
 
 export type Runtime = { dockerPath: string; endpoint: string };
 
+/** The bundled CLI's `docker --context kiri ARGS` with `env`: trimmed stdout; 30 s unless `timeout` says otherwise. */
+export function kiriDocker(dockerPath: string, env: NodeJS.ProcessEnv): Docker {
+  return async (args, { signal, timeout = 30_000 } = {}) => (await execute(dockerPath, ['--context', 'kiri', ...args], {
+    env, signal, timeout, maxBuffer: 8192,
+  })).stdout.trim();
+}
+
 /** The bundled kiri executable; the daemon it spawns runs as `<this path> daemon`. */
 export function bundledEngine(userData: string) {
   return join(userData, 'kiri-runtime', appName, engine);
@@ -94,10 +101,8 @@ export function bundledEngine(userData: string) {
 export async function engineResources(runtime: Runtime, env: NodeJS.ProcessEnv,
   signal?: AbortSignal): Promise<{ cpus: number; memoryMiB: number } | undefined> {
   try {
-    const { stdout } = await execute(runtime.dockerPath, ['--context', 'kiri', 'info', '--format', '{{.NCPU}} {{.MemTotal}}'], {
-      env, signal, timeout: 10_000, maxBuffer: 8192,
-    });
-    const match = /^(\d+) (\d+)$/.exec(stdout.trim());
+    const info = await kiriDocker(runtime.dockerPath, env)(['info', '--format', '{{.NCPU}} {{.MemTotal}}'], { signal, timeout: 10_000 });
+    const match = /^(\d+) (\d+)$/.exec(info);
     if (!match || Number(match[1]) < 1) return undefined;
     return { cpus: Number(match[1]), memoryMiB: Math.floor(Number(match[2]) / (1024 * 1024)) };
   } catch { return undefined; }
@@ -109,9 +114,7 @@ export async function readyRuntime(resources: string, userData: string, home: st
   const dockerPath = join(bundle, cli);
   const endpoint = `unix://${join(home, '.kiri/run/docker.sock')}`;
   const wait = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
-  const docker = async (args: string[]) => (await execute(dockerPath, ['--context', 'kiri', ...args], {
-    env, signal: wait, timeout: 3_000, maxBuffer: 8192,
-  })).stdout.trim();
+  const docker = (args: string[]) => kiriDocker(dockerPath, env)(args, { signal: wait, timeout: 3_000 });
   const inspectContext = () => docker(['context', 'inspect', 'kiri', '--format', '{{.Endpoints.docker.Host}}']);
   let address = await inspectContext().catch(() => undefined);
   if (address === undefined) {

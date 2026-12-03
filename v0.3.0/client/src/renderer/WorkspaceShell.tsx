@@ -7,7 +7,7 @@ import { errorText } from '../shared/contract.ts';
 import type { Event, TerminalCommand, Transport } from '../shared/contract.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { copyText } from './clipboard.ts';
-import { defaultPreferences, terminalFontFamily, terminalPreferences } from './shell-preferences.ts';
+import { terminalFontFamily } from './shell-preferences.ts';
 import type { TerminalPreferences } from './shell-preferences.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import { call } from './transport.ts';
@@ -15,25 +15,38 @@ import '@xterm/xterm/css/xterm.css';
 import './workspace-shell.css';
 
 type Session = { id: string; cwd: string };
-type Status = 'connecting' | 'ready' | 'exited' | 'error';
+type Status = 'connecting' | 'reconnecting' | 'ready' | 'exited' | 'error';
 /**
  * A terminal tab: 「终端 n」 (n is never reused while the panel lives), the session whose directory it starts in (none:
- * HOME), and `run`, its channel on the page's event stream — a restart takes a new one.
+ * HOME), `run`, the run's id and its first channel on the page's event stream (a restart takes a new one; each attach
+ * a new channel), and `host`, the terminal's id on the host once it started (a run mounted with one attaches that
+ * terminal instead of starting one).
  */
-type Tab = { n: number; run: string; session?: Session; status: Status; notice: string };
+type Tab = { n: number; run: string; session?: Session; status: Status; notice: string; host?: string };
 
-/** Terminals one window runs at once, the host's cap for a page's event stream. */
-export const maxTerminals = 4;
+/** Terminals one page runs at once, the host's cap for a page's event stream. */
+const maxTerminals = 4;
+/** The input waiting for the host, at most; an input is sent whole or not at all. */
 const maxPendingBytes = 64 * 1024;
+const queueFullText = '终端输入队列已满，此次输入未发送。';
+const tooLargeText = '一次输入超过终端的输入上限（64 KB），未发送；请分段粘贴。';
 const connectionTimeoutMs = 20_000;
+/**
+ * How long the page tries to attach a terminal again after its stream dropped: the host keeps a detached terminal for
+ * 5 minutes (workspace-shell.ts detachedGraceMs) and answers `gone` after; the page stops trying a little later.
+ */
+const reconnectMs = 5 * 60_000 + 15_000;
+const retryDelaysMs = [250, 1_000, 2_000, 4_000, 8_000];
+const retryMaxMs = 10_000;
+const reconnectingText = '与主机的连接已断开，正在重新连接…（终端在主机上继续运行，最多保留 5 分钟）';
+const goneText = '终端已结束：主机已重启，或断开超过 5 分钟。';
 const encoder = new TextEncoder();
-const statusLabel: Record<Status, string> = { connecting: '正在连接', ready: '运行中', exited: '已退出', error: '出错' };
+const statusLabel: Record<Status, string> = { connecting: '正在连接', reconnecting: '正在重新连接', ready: '运行中', exited: '已退出', error: '出错' };
 const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const copyKeys = mac ? '⌘C' : 'Ctrl+C';
 const pasteKeys = mac ? '⌘V' : 'Ctrl+V';
-const defaultTerminal = terminalPreferences(defaultPreferences);
 
-/** What a terminal takes from 设置 → 常规 → Shell. */
+/** What a terminal takes from 设置 → 常规 → 使用偏好 → 终端. */
 function terminalOptions(preferences: TerminalPreferences) {
   return {
     scrollback: preferences.terminalScrollback, cursorStyle: preferences.terminalCursorStyle, cursorBlink: preferences.terminalCursorBlink,
@@ -83,17 +96,21 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
     case 'shutdown': return '主机正在关闭。';
     case 'update': return '主机更新前已关闭终端。';
     case 'failed': return '主机终端进程异常退出。';
+    case 'moved': return '终端已在另一个页面接回。';
     default: return typeof event.code === 'number' ? `终端已退出（${event.code}）。` : '终端已退出。';
   }
 }
 
 /**
  * One terminal run: an xterm and its channel on the page's event stream. Short requests start it, send input and stop
- * it; unmounting stops it. It stays mounted while its tab lives, hidden when another tab is shown.
+ * it; unmounting stops it. It stays mounted while its tab lives, hidden when another tab is shown. When the stream drops
+ * (a network blip, a sleeping laptop) the host keeps the terminal running, and the run attaches it again on a new
+ * stream, asking for the output after the bytes it has; mounted with the tab's `host` (a reloaded page), it attaches
+ * that terminal from its first kept byte instead of starting one.
  */
-function TerminalRun({ tab, active, shown, preferences, transport, connection, onStatus, onRestart }: {
+function TerminalRun({ tab, active, shown, preferences, transport, connection, onStatus, onHost, onRestart }: {
   tab: Tab; active: boolean; shown: boolean; preferences: TerminalPreferences; transport: Transport; connection: string;
-  onStatus: (run: string, status: Status, notice?: string) => void; onRestart: () => void;
+  onStatus: (run: string, status: Status, notice?: string) => void; onHost: (run: string, host: string) => void; onRestart: () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const run = useRef<HTMLDivElement>(null);
@@ -103,6 +120,8 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
   const [menu, setMenu] = useState<{ x: number; y: number; selection: boolean }>();
   const report = useRef(onStatus);
   report.current = onStatus;
+  const reportHost = useRef(onHost);
+  reportHost.current = onHost;
   const options = terminalOptions(preferences);
   const latest = useRef(options);
   latest.current = options;
@@ -112,11 +131,26 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
     if (!element) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const channel = tab.run;
-    const address = { key: connection, terminal: channel };
+    const run = tab.run;
+    // Each attach takes a new channel: the one it replaces may still be open on a stream that stalled, until the host
+    // moves the terminal off it.
+    let channel = tab.run;
+    const address = () => ({ key: connection, terminal: channel });
     let ready = false;
-    // Set once the host ended the terminal (exit, lost stream): there is nothing left to close.
+    // Set once the host ended the terminal (exit, gone): there is nothing left to close.
     let ended = false;
+    // The terminal's id on the host (its `ready`), and the bytes of its output this run has: an attach asks for the rest.
+    let host = tab.host;
+    let received = 0;
+    // Counts the attaches: input queued for an earlier one fails with its stream and is dropped, not reported.
+    let generation = 0;
+    let deadline = 0;
+    let retries = 0;
+    // Attempts after the deadline: a laptop that slept past it gets a few on waking, so the host can answer `gone`.
+    let late = 0;
+    // Only the latest start's answer counts: an earlier attach that answers late must not undo a newer one.
+    let attempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let pendingBytes = 0;
     let queue = Promise.resolve();
     // Input waits for the host's terminal-ready (disableStdin): there is nothing to send it to before.
@@ -148,61 +182,142 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
     });
 
     const close = () => {
-      if (!ended) void call(transport, 'closeTerminal', address).catch(() => undefined);
+      if (!ended) void call(transport, 'closeTerminal', { ...address(), ...(host && { host }) }).catch(() => undefined);
       ended = true;
     };
+    let readyTimer: ReturnType<typeof setTimeout> | undefined;
     const finish = (next: 'exited' | 'error', message: string) => {
       if (signal.aborted) return;
       clearTimeout(readyTimer);
+      clearTimeout(retryTimer);
       controller.abort();
       close();
       terminal.options.disableStdin = true;
       setInputNotice('');
-      report.current(channel, next, message);
+      report.current(run, next, message);
     };
-    const readyTimer = setTimeout(() => finish('error', '终端连接超时。'), connectionTimeoutMs);
-    const enqueue = (command: TerminalCommand) => {
-      if (!ready || signal.aborted) return;
-      const cost = command.type === 'input' ? encoder.encode(command.data).length + 64 : 64;
-      if (pendingBytes + cost > maxPendingBytes) {
-        setInputNotice('终端输入队列已满，后续输入已省略。');
+    /** The stream dropped, or an attach failed: tries again after a growing pause until the host's grace is over. */
+    const reconnect = () => {
+      if (signal.aborted) return;
+      clearTimeout(readyTimer);
+      clearTimeout(retryTimer);
+      if (ready) {
+        ready = false;
+        generation++;
+        terminal.options.disableStdin = true;
+        setInputNotice('');
+      }
+      if (!deadline) {
+        deadline = Date.now() + reconnectMs;
+        report.current(run, 'reconnecting', reconnectingText);
+      }
+      if (Date.now() >= deadline && ++late > 3) {
+        ended = true;
+        finish('exited', '无法重新连接主机，终端已断开。');
         return;
       }
-      pendingBytes += cost;
-      queue = queue.then(async () => {
-        if (!signal.aborted) await call(transport, 'terminalInput', { ...address, ...command });
-      }).catch((error: unknown) => {
+      retryTimer = setTimeout(start, retryDelaysMs[retries] ?? retryMaxMs);
+      retries++;
+    };
+    /** Starts the terminal, or attaches it once the host named it. */
+    const start = () => {
+      if (signal.aborted) return;
+      const attaching = host;
+      const mine = ++attempt;
+      if (attaching) channel = randomUuid();
+      readyTimer = setTimeout(() => attaching ? reconnect() : finish('error', '终端连接超时。'), connectionTimeoutMs);
+      void call(transport, 'openTerminal', {
+        ...address(), ...dimensions(terminal),
+        ...(attaching ? { attach: { terminal: attaching, since: received } } : tab.session && { id: tab.session.id }),
+      }).then(result => {
+        if (result !== 'gone' || mine !== attempt) return;
+        ended = true;
+        finish('exited', goneText);
+      }, (error: unknown) => {
+        if (mine !== attempt) return;
+        if (attaching) return reconnect();
+        ended = true;
         finish('error', errorText(error));
-      }).finally(() => { pendingBytes -= cost; });
+      });
+    };
+    // A refused input's note goes once an input is taken; 「队列已满」 also once the queue has drained. A resize is no
+    // input (the note itself refits the terminal), and 「超过上限」 stays when the queue drains: what was queued before
+    // it (the resize sent on ready, say) finishing says nothing about it.
+    const clearRefusal = () => setInputNotice(current => current === queueFullText || current === tooLargeText ? '' : current);
+    /** Queues the commands of one input (a paste's requests): all of them, or none when they do not fit. */
+    const enqueue = (...commands: TerminalCommand[]) => {
+      if (!ready || signal.aborted) return;
+      const costs = commands.map(command => command.type === 'input' ? encoder.encode(command.data).length + 64 : 64);
+      const total = costs.reduce((sum, cost) => sum + cost, 0);
+      // Half a paste would run its complete lines and drop the rest.
+      if (pendingBytes + total > maxPendingBytes) {
+        setInputNotice(total > maxPendingBytes ? tooLargeText : queueFullText);
+        return;
+      }
+      if (commands.some(command => command.type === 'input')) clearRefusal();
+      const current = generation;
+      commands.forEach((command, index) => {
+        pendingBytes += costs[index];
+        queue = queue.then(async () => {
+          if (!signal.aborted && current === generation) await call(transport, 'terminalInput', { ...address(), ...command });
+        }).catch((error: unknown) => {
+          if (current !== generation) return;
+          // Input fails first when the network went (the stream may take its idle timeout to end): a terminal the host
+          // named is attached again, not ended; the input is lost.
+          if (host) reconnect();
+          else finish('error', errorText(error));
+        }).finally(() => {
+          pendingBytes -= costs[index];
+          if (!pendingBytes) setInputNotice(current => current === queueFullText ? '' : current);
+        });
+      });
     };
     const unsubscribe = transport.onEvent(({ watch, event }) => {
       if (watch !== channel || signal.aborted) return;
       if (event.type === 'terminal-ready' && !ready) {
         ready = true;
         clearTimeout(readyTimer);
+        // Output the host no longer kept (more than its buffer while detached, or before a reload) is said, not shown.
+        if (event.offset !== undefined && event.offset > received) {
+          terminal.write(`${received ? '\r\n' : ''}\x1b[2m[更早的输出超出主机缓冲，未能恢复]\x1b[0m\r\n`);
+        }
+        if (event.terminal && event.offset !== undefined) {
+          received = event.offset;
+          if (host !== event.terminal) reportHost.current(run, event.terminal);
+          host = event.terminal;
+        }
+        deadline = 0;
+        retries = 0;
+        late = 0;
         terminal.options.disableStdin = false;
         enqueue({ type: 'resize', ...dimensions(terminal) });
-        report.current(channel, 'ready');
+        report.current(run, 'ready');
         if (!element.closest('[hidden]')) terminal.focus();
       } else if (event.type === 'terminal-output' && ready) {
-        terminal.write(Uint8Array.from(atob(event.data), character => character.charCodeAt(0)));
+        const bytes = Uint8Array.from(atob(event.data), character => character.charCodeAt(0));
+        received += bytes.length;
+        terminal.write(bytes);
       } else if (event.type === 'terminal-exit') {
         ended = true;
         finish(event.reason === 'failed' ? 'error' : 'exited', exitLabel(event));
       } else if (event.type === 'lost') {
+        // A host that names no terminal (before 0.3.0-dev.26) stopped it with the stream.
+        if (host) return reconnect();
         ended = true;
         finish('exited', '终端连接已断开。');
       }
     });
     const onData = terminal.onData(data => {
       // Preserve full Unicode characters while bounding each paste request.
+      const commands: TerminalCommand[] = [];
       for (let start = 0; start < data.length;) {
         let end = Math.min(data.length, start + 2048);
         const last = data.charCodeAt(end - 1);
         if (end < data.length && last >= 0xd800 && last <= 0xdbff) end--;
-        enqueue({ type: 'input', data: data.slice(start, end) });
+        commands.push({ type: 'input', data: data.slice(start, end) });
         start = end;
       }
+      enqueue(...commands);
     });
     const onResize = terminal.onResize(() => enqueue({ type: 'resize', ...dimensions(terminal) }));
     // A hidden run has no size: it fits and repaints once shown.
@@ -215,16 +330,12 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
-    const pageHide = () => finish('exited', '终端已断开。');
-    window.addEventListener('pagehide', pageHide);
-    void call(transport, 'openTerminal', { ...address, ...(tab.session && { id: tab.session.id }), ...dimensions(terminal) })
-      .catch((error: unknown) => {
-        ended = true;
-        finish('error', errorText(error));
-      });
+    // A page that goes away (a reload too) leaves its terminals to the host, which keeps them for a page to attach.
+    if (host) deadline = Date.now() + reconnectMs;
+    start();
     return () => {
       clearTimeout(readyTimer);
-      window.removeEventListener('pagehide', pageHide);
+      clearTimeout(retryTimer);
       controller.abort();
       close();
       unsubscribe();
@@ -236,7 +347,7 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
       view.current = undefined;
       refit.current = undefined;
     };
-  // A run is its channel: the tab's session and the connection do not change under it.
+  // A run keeps its tab's session and connection: they do not change under it.
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A changed setting applies to the running terminal at once; a new font or size fits it to the panel again.
@@ -270,7 +381,9 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
     work(terminal);
     terminal.focus();
   }
-  // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither.
+  // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither. 粘贴 reads
+  // first and names the keys only when the read is refused (a browser that asks and is told no, a Mac app up to
+  // 0.3.0-dev.22, whose host sessions refuse every permission).
   const readable = typeof navigator.clipboard?.readText === 'function';
   async function paste(terminal: Terminal) {
     setInputNotice('');
@@ -285,6 +398,8 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
     {ended ? <div className="workspace-shell-controls">
       <span role="status">{tab.notice}</span>
       <button type="button" onClick={onRestart}>重新启动</button>
+    </div> : tab.status === 'reconnecting' ? <div className="workspace-shell-controls">
+      <span role="status">{tab.notice}</span>
     </div> : <span className="shell-visually-hidden" role="status">{tab.status === 'ready' ? '已连接' : '正在连接…'}</span>}
     {inputNotice && <p className="workspace-shell-info" role="alert">{inputNotice}</p>}
     <div className="workspace-shell-terminal" ref={container} onContextMenu={openMenu} />
@@ -352,23 +467,50 @@ const plusIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" str
 const chevronIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
   strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg>;
 
+/** The tabs a reloaded page attaches again, per host name, in the tab's own sessionStorage (a new window starts none). */
+const storageKey = (station: string) => `polyforge.workspace-shell.${station}`;
+type Kept = { n: number; host: string; session?: Session };
+
+function keptTabs(station: string): Tab[] {
+  try {
+    const rows: unknown = JSON.parse(sessionStorage.getItem(storageKey(station)) ?? '[]');
+    if (!Array.isArray(rows)) return [];
+    return rows.filter((row): row is Kept => typeof row?.n === 'number' && Number.isInteger(row.n) && row.n > 0 &&
+      typeof row.host === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(row.host) &&
+      (row.session === undefined || (typeof row.session?.id === 'string' && typeof row.session?.cwd === 'string')))
+      .slice(0, maxTerminals)
+      .map(row => ({ n: row.n, host: row.host, session: row.session, run: randomUuid(), status: 'reconnecting', notice: '正在接回终端…' }));
+  } catch { return []; }
+}
+
+function keepTabs(station: string, tabs: Tab[]) {
+  const rows: Kept[] = tabs.filter(tab => tab.host && tab.status !== 'exited' && tab.status !== 'error')
+    .map(tab => ({ n: tab.n, host: tab.host!, ...(tab.session && { session: tab.session }) }));
+  try {
+    if (rows.length) sessionStorage.setItem(storageKey(station), JSON.stringify(rows));
+    else sessionStorage.removeItem(storageKey(station));
+  } catch { /* A reload then starts fresh terminals; the host reaps the old ones. */ }
+}
+
 /**
  * The Shell panel: one tab per terminal, at most `maxTerminals`. The App mounts it once per host connection and hides
  * it (`hidden`) while another panel is shown or the panel is collapsed, so its terminals keep running; they end with
  * the connection or the page. Shown for the first time, it starts 「终端 1」 in HOME. 「+」 starts another in HOME; its
  * menu also starts one in the selected session's directory. Closing a tab stops its terminal; an ended one keeps its
- * tab until it is restarted or closed.
+ * tab until it is restarted or closed. The running tabs are kept in the page's sessionStorage: after a reload (or a new
+ * connection to the same host) the panel attaches their terminals again instead of starting one.
  */
-export function WorkspaceShell({ session, transport, connection, station, onClose, hidden = false, preferences = defaultTerminal }: {
-  session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden?: boolean;
-  /** 设置 → 常规 → Shell; a change applies to the running terminals at once. */
-  preferences?: TerminalPreferences;
+export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences }: {
+  session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
+  /** 设置 → 常规 → 使用偏好 → 终端; a change applies to the running terminals at once. */
+  preferences: TerminalPreferences;
 }) {
   const panelId = useId();
-  const [tabs, setTabs] = useState<Tab[]>([]);
-  const [active, setActive] = useState<number>();
-  const numbered = useRef(0);
-  const started = useRef(false);
+  const [tabs, setTabs] = useState<Tab[]>(() => connection ? keptTabs(station) : []);
+  const [active, setActive] = useState<number | undefined>(() => tabs[0]?.n);
+  const numbered = useRef(Math.max(0, ...tabs.map(tab => tab.n)));
+  const started = useRef(tabs.length > 0);
+  useEffect(() => { if (connection) keepTabs(station, tabs); }, [connection, station, tabs]);
   const menu = useRef<HTMLDetailsElement>(null);
   const full = tabs.length >= maxTerminals;
 
@@ -389,8 +531,9 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
 
   const report = (run: string, status: Status, notice = '') =>
     setTabs(current => current.map(tab => (tab.run === run ? { ...tab, status, notice } : tab)));
+  const attached = (run: string, host: string) => setTabs(current => current.map(tab => (tab.run === run ? { ...tab, host } : tab)));
   const restart = (n: number) => setTabs(current => current.map(tab => (tab.n === n
-    ? { ...tab, run: randomUuid(), status: 'connecting', notice: '' } : tab)));
+    ? { ...tab, run: randomUuid(), status: 'connecting', notice: '', host: undefined } : tab)));
 
   // Opening Shell starts a terminal once; after the last tab is closed it waits for 「新建终端」.
   useEffect(() => {
@@ -399,7 +542,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
     create();
   }, [hidden, connection]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fullTitle = `每个窗口最多 ${maxTerminals} 个终端`;
+  const fullTitle = `每个页面最多 ${maxTerminals} 个终端`;
   const pick = (at?: Session) => {
     if (menu.current) menu.current.open = false;
     create(at);
@@ -432,13 +575,15 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
       tabs={tabs.map(tab => ({
         id: String(tab.n), label: `终端 ${tab.n}`, closeLabel: `关闭终端 ${tab.n}（结束其中的进程）`,
         title: `${station} · ${tab.session ? tab.session.cwd : '主目录'} · ${statusLabel[tab.status]}`,
-        badge: <span className="workspace-shell-dot" data-status={tab.status} role="img" aria-label={statusLabel[tab.status]} />,
+        badge: <span className="workspace-shell-dot" data-status={tab.status === 'reconnecting' ? 'connecting' : tab.status} role="img"
+          aria-label={statusLabel[tab.status]} />,
       }))}
       actions={actions} closeIcon={closeIcon} collapseLabel="关闭 Shell 栏" onCollapse={onClose} />
     <div id={panelId} className="workspace-shell-panel" role="tabpanel"
       {...(shown >= 0 ? { 'aria-labelledby': sidePanelTabId(panelId, shown) } : { 'aria-label': '终端' })}>
       {connection && tabs.map(tab => <TerminalRun key={tab.run} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}
-        preferences={preferences} transport={transport} connection={connection} onStatus={report} onRestart={() => restart(tab.n)} />)}
+        preferences={preferences} transport={transport} connection={connection} onStatus={report} onHost={attached}
+        onRestart={() => restart(tab.n)} />)}
       {!connection ? <p className="workspace-shell-info">连接主机后可使用终端。</p> : !tabs.length &&
         <div className="workspace-shell-empty">
           <p>没有打开的终端。终端以主机账户权限运行。</p>

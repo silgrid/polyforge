@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DeliveryRefused } from './adapters/types.ts';
 import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
 import { catalogModel, sameModel, selection } from './harness-options.ts';
@@ -8,7 +9,7 @@ import type { Data } from './http.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
-import { backgroundTask, contextUsage, subagentProjection, toolArgs, toolDiff, usageStats } from './tool-projection.ts';
+import { backgroundTask, contextUsage, subagentProjection, subagentWorktree, toolArgs, toolDiff, usageStats } from './tool-projection.ts';
 import type { BackgroundTask } from './tool-projection.ts';
 
 // `resumeAt` and `cut` belong to a Claude 「从此处编辑」: the runtime starts with a truncating resume, and the history
@@ -34,6 +35,7 @@ const queuePreviewText = 200;
 // was killed, is what the kernel's OOM killer leaves (host-memory.ts tells the pages when it was).
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
+const startFailure = () => new HttpError(502, 'Could not start the session runtime.', { accepted: false });
 
 export class SessionHost {
   private slot?: RuntimeSlot;
@@ -79,6 +81,23 @@ export class SessionHost {
   /** Background work `taskId` while the live runtime still runs it; undefined once it ended or the runtime is gone. */
   runningBackground(taskId: string): BackgroundTask | undefined { return this.background.get(taskId); }
 
+  /** Whether the live runtime still runs background work (it ends with the runtime). */
+  get backgroundRunning(): boolean { return this.background.size > 0; }
+
+  /**
+   * Stops the session before it is deleted, as pi-web's delete shuts its session down first: its runtime — the turn, an
+   * input request, background work — is closed and awaited (at most 10 s). A fork or another command in progress
+   * refuses it; nothing is stopped then. Refusals carry the write contract's `outcome: 'refused'`.
+   */
+  async stopForDelete(): Promise<void> {
+    const refuse = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
+    if (this.forkLock) throw refuse(409, '会话正在创建分支，请稍后再删除。');
+    if (this.controlling || this.delivering) throw refuse(409, '会话正在处理另一条命令，请稍后再删除。');
+    const slot = this.slot;
+    if (!slot) return;
+    await this.stop(slot, '会话已删除，本轮已停止。', refuse(504, '会话没能在 10 秒内停止，未删除。'));
+  }
+
   private catalog(): Promise<Catalog | null> {
     if (this.catalogRead && this.catalogRead.expiresAt > Date.now()) return this.catalogRead.result;
     const result = this.adapter.catalog?.(this.session.cwd).catch(() => null) ?? Promise.resolve(null);
@@ -111,7 +130,7 @@ export class SessionHost {
   }
 
   private async permissionCapability(requested = this.session.requested): Promise<PermissionCapability> {
-    if (!this.adapter.permissionCapability) return { profiles: this.adapter.permissionProfiles ?? [] };
+    if (!this.adapter.permissionCapability) return { profiles: [] };
     try {
       return await this.adapter.permissionCapability(this.session.cwd, requested, this.store.runtimeDir(this.session.id));
     } catch {
@@ -159,27 +178,9 @@ export class SessionHost {
     if (!profile && !snapshot.requested) return snapshot;
     this.controlling = true;
     try {
-      const restart = !profile || (snapshot.active !== profile && this.adapter.permissionChangesRequireRestart);
-      if (runtime && slot && restart) {
-        if (snapshot.requested !== profile) this.store.update(this.session, { permissionProfile: profile });
-        this.interrupt(slot, 'The permission profile will apply on the next launch.');
-        return this.permissionsSnapshot(capability);
-      }
-      if (runtime && profile && snapshot.active !== profile) {
-        if (!runtime.configurePermissions) {
-          throw new HttpError(409, '运行时无法修改权限档。', { ...snapshot, accepted: false });
-        }
-        try {
-          await runtime.configurePermissions(profile);
-          if (this.slot !== slot || slot?.retiring || runtime.permissionProfile?.() !== profile) {
-            throw new Error('Permission profile is not active');
-          }
-        } catch {
-          throw new HttpError(502, '运行时未确认权限档变更。', { ...this.permissionsSnapshot(capability), accepted: false });
-        }
-        // The command was authorized before sending it. Record the acknowledged result.
-      }
       if (snapshot.requested !== profile) this.store.update(this.session, { permissionProfile: profile });
+      // A runtime takes its profile at launch: one running with another stops, and the next prompt starts it anew.
+      if (runtime && slot && (!profile || snapshot.active !== profile)) this.interrupt(slot, 'The permission profile will apply on the next launch.');
     } finally { this.controlling = false; }
     return this.permissionsSnapshot(capability);
   }
@@ -306,14 +307,18 @@ export class SessionHost {
     this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId });
   }
 
-  /** Closes an idle runtime and waits until it has exited (it flushes its native transcript first). */
-  private async stop(slot: RuntimeSlot): Promise<void> {
+  /**
+   * Closes the runtime and waits until it has exited (it flushes its native transcript first), at most 10 s. A turn,
+   * its input requests and its background work end with it, told `message`.
+   */
+  private async stop(slot: RuntimeSlot, message = 'The session is continuing from an earlier message.',
+    failure = new HttpError(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
     const { promise, resolve } = Promise.withResolvers<void>();
     slot.exited = resolve;
-    this.interrupt(slot, 'The session is continuing from an earlier message.');
+    this.interrupt(slot, message);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new HttpError(502, 'The runtime did not stop.', { accepted: false })), 10_000);
+      timer = setTimeout(() => reject(failure), 10_000);
     });
     try { await Promise.race([promise, timeout]); }
     finally { clearTimeout(timer); }
@@ -335,7 +340,9 @@ export class SessionHost {
     this.delivering = true;
     try {
       await runtime.deliver(text, mode, images);
-    } catch {
+    } catch (error) {
+      // Refused before anything was written: nothing to check, the page keeps the draft and says why.
+      if (error instanceof DeliveryRefused) throw new HttpError(409, error.message, { accepted: false, reason: error.reason });
       throw new HttpError(502, 'The runtime did not confirm message delivery.');
     } finally {
       this.delivering = false;
@@ -379,7 +386,6 @@ export class SessionHost {
   }
 
   private async initialize(slot: RuntimeSlot, stateDir: string): Promise<Runtime> {
-    const message = 'Could not start the session runtime.';
     let runtime: Runtime;
     try {
       runtime = await this.adapter.start({
@@ -393,14 +399,17 @@ export class SessionHost {
           this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
         },
       });
-    } catch {
+    } catch (error) {
+      // A refusal of the service's own (an Effort the model does not take, a restricted profile this host cannot run)
+      // keeps its status and words; anything else is the runtime's business and reads as a failed start.
+      const refusal = error instanceof HttpError ? new HttpError(error.status, error.message, { accepted: false }) : startFailure();
       if (this.slot === slot && this.turn && !this.turn.started) this.slot = undefined;
-      else this.interrupt(slot, message, true);
-      throw new HttpError(502, message, { accepted: false });
+      else this.interrupt(slot, refusal.message, true);
+      throw refusal;
     }
     if (this.slot !== slot || slot.retiring) {
       this.closeRuntime(runtime);
-      throw new HttpError(502, message, { accepted: false });
+      throw startFailure();
     }
     slot.runtime = runtime;
     return runtime;
@@ -417,12 +426,14 @@ export class SessionHost {
       }
       turn.started = true;
       await runtime.prompt(text, images);
-    } catch {
+    } catch (error) {
       if (this.turn === turn) {
         if (turn.started) this.interrupt(slot, 'Runtime could not complete the prompt.');
         else {
-          this.finish(wasInterrupted);
-          this.publish({ type: 'prompt_error', errorMessage: 'Could not start the session runtime.' });
+          // Recording the end can fail too (a full disk, a removed session directory): the turn still ends, unrecorded,
+          // rather than leave a rejection nobody handles.
+          try { this.finish(wasInterrupted); } catch { this.turn = undefined; }
+          this.publish({ type: 'prompt_error', errorMessage: (error instanceof HttpError ? error : startFailure()).message });
           this.publish({ type: 'prompt_done', aborted: true, interrupted: wasInterrupted });
         }
       }
@@ -595,14 +606,17 @@ export class SessionHost {
     const ended = event.type === 'tool_execution_end';
     const published: Data = { ...event, toolKey, args, ...(event.type === 'tool_execution_start' ? { startedAt } : {}) };
     delete published.diff;
+    delete published.worktree;
     let saved = existing?.saved ?? tool;
     if (ended) {
       const isError = event.result != null && typeof event.isError === 'boolean' ? event.isError : undefined;
       // A patch describes an applied change, so only a successful call keeps one.
       const diff = isError === false ? toolDiff(event.diff) : undefined;
-      saved = { ...tool, ended: true, isError, output: toolResultText(event.result), ...(diff ? { diff } : {}) };
+      // An isolated Pi sub-agent's worktree, for the card's 「移除 worktree」 (pi-worktree.ts).
+      const worktree = subagentWorktree(event.worktree);
+      saved = { ...tool, ended: true, isError, output: toolResultText(event.result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}) };
       this.store.appendTool(this.session.id, saved);
-      Object.assign(published, { isError, diff });
+      Object.assign(published, { isError, diff }, worktree ? { worktree } : {});
     } else if (!existing) {
       this.store.appendTool(this.session.id, tool);
     }
@@ -633,9 +647,17 @@ export class SessionHost {
     const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) : undefined;
     const task = backgroundTask({ ...event, toolKey: event.toolKey ?? call?.toolKey });
     if (!task) return;
-    if (task.status === 'running') this.background.set(task.taskId, { ...task, startedAt: task.startedAt ?? Date.now() });
-    else if (!this.background.delete(task.taskId)) return;
-    this.publish({ type: 'background_task', ...(this.background.get(task.taskId) ?? task) });
+    if (task.status === 'running') {
+      this.background.set(task.taskId, { ...task, startedAt: task.startedAt ?? Date.now() });
+      this.publish({ type: 'background_task', ...this.background.get(task.taskId) });
+      return;
+    }
+    const running = this.background.get(task.taskId);
+    if (!running) return;
+    this.background.delete(task.taskId);
+    // Its end keeps the card and start time it ran with: after its turn, the call that started it is gone.
+    const toolKey = task.toolKey ?? running.toolKey;
+    this.publish({ type: 'background_task', ...task, ...(toolKey && { toolKey }), startedAt: task.startedAt ?? running.startedAt });
   }
 
   /** The runtime is gone, and its background work with it. */

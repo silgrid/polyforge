@@ -7,12 +7,15 @@ import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts
 import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
 import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
-import { createPiExtensions, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
+import { createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
 import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
-import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing, restrictedPiProfiles } from './pi-restricted.ts';
+import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing } from './pi-restricted.ts';
 import type { RestrictedPi } from './pi-restricted.ts';
-import { argumentDiff } from '../tool-projection.ts';
+import { record } from '../http.ts';
+import { LineSplitter } from '../pi-extensions/common.ts';
+import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
+import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
@@ -26,7 +29,8 @@ const executable = () => {
   return /[\\/]/.test(name) ? resolve(name) : name;
 };
 const childEnv = () => {
-  const env = { ...process.env };
+  // Pi's bash tool finds the owner's mise toolchains first (mise-shims.ts); Pi itself runs on the station's Node (harnessLaunch).
+  const env = withMiseShims(process.env);
   // Pi reads the operator's configuration from its default ~/.pi/agent only.
   for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR']) delete env[name];
   return env;
@@ -41,11 +45,8 @@ const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
 const nativeArgs = (extensions?: PiExtensionLaunch) =>
   ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','), ...(extensions?.args ?? [])];
-const record = (value: unknown): RecordValue | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : undefined;
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const rpcLineLimit = 32 * 1024 * 1024;
-const toolResultLimit = 8 * 1024;
 
 function projectUserMessage(value: unknown): unknown {
   const message = record(value);
@@ -63,44 +64,27 @@ function projectUserMessage(value: unknown): unknown {
 }
 
 function projectMessageEvent(event: RecordValue): RecordValue {
-  // Pi owns the native transcript. Strip user image payloads from service events,
-  // including the message copies in run summaries and appended entries.
-  if (event.type === 'agent_end' && Array.isArray(event.messages)) {
-    return { ...event, messages: event.messages.map(projectUserMessage) };
-  }
-  if (event.type === 'entry_appended') {
-    const entry = record(event.entry);
-    if (entry?.type !== 'message') return event;
-    const message = projectUserMessage(entry.message);
-    return message === entry.message ? event : { ...event, entry: { ...entry, message } };
-  }
+  // Pi owns the native transcript. Strip user image payloads from service events.
   const message = projectUserMessage(event.message);
   return message === event.message ? event : { ...event, message };
 }
 
 function boundedToolResult(result: unknown): unknown {
-  if (Buffer.byteLength(JSON.stringify(result)) <= toolResultLimit) return result;
-
-  const content = record(result)?.content;
-  let preview = typeof result === 'string' ? result.slice(0, toolResultLimit) : '';
-  if (Array.isArray(content)) {
-    for (const item of content) {
+  return boundToolResult(result, () => {
+    if (typeof result === 'string') return [result];
+    const content = record(result)?.content;
+    return Array.isArray(content) ? content.flatMap(item => {
       const block = record(item);
-      if (block?.type !== 'text' || typeof block.text !== 'string' || !block.text) continue;
-      if (preview) preview += '\n';
-      preview += block.text.slice(0, toolResultLimit - preview.length);
-      if (preview.length >= toolResultLimit) break;
-    }
-  }
-  const summary = { content: [{ type: 'text', text: '' }] };
-  do {
-    // A UTF-16 slice may land in the middle of a surrogate pair.
-    preview = preview.replace(/[\uD800-\uDBFF]$/u, '');
-    summary.content[0].text = preview ? `${preview}\n… [tool output truncated]` : '[tool output omitted: exceeds 8 KiB]';
-    if (Buffer.byteLength(JSON.stringify(summary)) <= toolResultLimit) return summary;
-    preview = preview.slice(0, Math.floor(preview.length / 2));
-  } while (true);
+      return block?.type === 'text' && typeof block.text === 'string' && block.text ? [block.text] : [];
+    }) : [];
+  }, '[tool output omitted: exceeds 8 KiB]');
 }
+
+// Pi's run summaries and session entries repeat the turn's messages whole, tool results and images included, and so do
+// the message events of a tool result: the pages read none of them (the bounded tool_execution_end carries the result).
+// agent_end still goes out, empty: the mobile app resyncs on it.
+const unread = (event: RecordValue) => event.type === 'turn_end' || event.type === 'entry_appended' ||
+  ((event.type === 'message_start' || event.type === 'message_end') && record(event.message)?.role === 'toolResult');
 
 class PiRuntime implements Runtime {
   private readonly input: RuntimeInput;
@@ -112,7 +96,7 @@ class PiRuntime implements Runtime {
   // Native arguments of calls still running, for a write's patch at its end.
   private readonly toolInputs = new Map<string, unknown>();
   private sequence = 0;
-  private buffer = '';
+  private readonly lines = new LineSplitter(rpcLineLimit);
   private stderr = '';
   private ready = false;
   private closing = false;
@@ -131,12 +115,14 @@ class PiRuntime implements Runtime {
   constructor(input: RuntimeInput, stateDir: string, binary: string, restricted?: RestrictedPi, extensions?: PiExtensionLaunch) {
     this.input = input;
     this.restricted = restricted;
-    this.child = spawn(restricted?.bin ?? binary, [
+    const launch = harnessLaunch(restricted?.bin ?? binary, [
       '--mode', 'rpc', '--session-dir', stateDir,
       ...(restricted ? [] : ['--session-id', input.id]),
       '--offline', '--no-approve', '--no-mcp', ...(restricted ? ['--no-skills'] : []), '--no-prompt-templates',
       ...(restricted?.args ?? nativeArgs(extensions)),
-    ], { cwd: restricted?.cwd ?? input.cwd, env: restricted?.env ?? childEnv(), stdio: 'pipe', windowsHide: true });
+    ]);
+    this.child = spawn(launch.command, launch.args,
+      { cwd: restricted?.cwd ?? input.cwd, env: restricted?.env ?? childEnv(), stdio: 'pipe', windowsHide: true });
     this.child.stdout.setEncoding('utf8').on('data', (chunk: string) => this.read(chunk));
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       if (!restricted) this.stderr = (this.stderr + chunk).slice(-2048);
@@ -200,14 +186,13 @@ class PiRuntime implements Runtime {
   permissionsBusy() { return this.background.size > 0; }
 
   /** An extension's entry about its background work becomes the host's `background_task`; the raw entry stays here. */
-  private backgroundEntry(value: unknown): boolean {
+  private backgroundEntry(value: unknown): void {
     const task = piBackgroundTask(value);
-    if (!task) return false;
+    if (!task) return;
     const key = `${task.kind}:${task.taskId}`;
     if (task.status === 'running') this.background.add(key);
     else this.background.delete(key);
     this.input.onEvent(task);
-    return true;
   }
 
   private restrictedModelMatches(state: unknown) {
@@ -388,18 +373,9 @@ class PiRuntime implements Runtime {
 
   private read(chunk: string) {
     if (this.closing) return;
-    this.buffer += chunk;
-    let start = 0;
-    while (!this.closing) {
-      const end = this.buffer.indexOf('\n', start);
-      const length = (end === -1 ? this.buffer.length : end) - start;
-      if (length > rpcLineLimit) {
-        this.shutdown(new Error('Pi RPC record exceeds the size limit'));
-        return;
-      }
-      if (end === -1) break;
-      const line = this.buffer.slice(start, end).trim();
-      start = end + 1;
+    for (const raw of this.lines.next(chunk)) {
+      if (this.closing) return;
+      const line = raw.trim();
       if (!line) continue;
       let event: RecordValue | undefined;
       try { event = record(JSON.parse(line)); } catch { /* handled below */ }
@@ -409,7 +385,7 @@ class PiRuntime implements Runtime {
       }
       this.receive(event);
     }
-    this.buffer = this.buffer.slice(start);
+    if (this.lines.tooLong && !this.closing) this.shutdown(new Error('Pi RPC record exceeds the size limit'));
   }
 
   private receive(event: RecordValue) {
@@ -461,7 +437,9 @@ class PiRuntime implements Runtime {
         const patch = record(record(event.result)?.details)?.patch;
         const diff = event.isError ? undefined : typeof patch === 'string' ? patch : argumentDiff(toolName, args);
         if (!this.restricted) agent = piForegroundAgent(toolName, event.result);
-        event = { ...event, result: boundedToolResult(event.result), ...(diff ? { diff } : {}) };
+        // An isolated Agent call names its worktree in the details, which bounding drops (SA4).
+        const worktree = this.restricted ? undefined : piAgentWorktree(toolName, event.result);
+        event = { ...event, result: boundedToolResult(event.result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}) };
       }
       const update = agent && { type: 'subagent_update', toolCallId, toolName, agent };
       // The host saves a call's sub-agent with its end row, so the final state goes first; progress follows its frame.
@@ -471,7 +449,7 @@ class PiRuntime implements Runtime {
       return;
     }
     const turn = this.turn;
-    if (event.type === 'entry_appended' && !this.restricted && this.backgroundEntry(event.entry)) return;
+    if (event.type === 'entry_appended' && !this.restricted) this.backgroundEntry(event.entry);
     if (event.type === 'agent_start') {
       this.running = true;
       if (turn) turn.settled = undefined;
@@ -498,7 +476,7 @@ class PiRuntime implements Runtime {
       for (const id of this.dialogs.keys()) this.closeDialog(id);
       if (error && !aborted) this.input.onEvent({ type: 'prompt_error', errorMessage: error });
     }
-    this.input.onEvent(projectMessageEvent(event));
+    if (!unread(event)) this.input.onEvent(event.type === 'agent_end' ? { type: 'agent_end' } : projectMessageEvent(event));
     // A listener can submit a new prompt as soon as an independent run settles.
     if (event.type === 'agent_settled' && turn?.accepted) this.finishPrompt(turn, event.aborted === true);
     if (event.type === 'agent_settled' || event.type === 'compaction_end') this.refreshUsage();
@@ -592,13 +570,11 @@ class PiRuntime implements Runtime {
 
 export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions): Adapter {
   return {
-    permissionProfiles: restrictedPiProfiles,
     permissionCapability(cwd, requested, stateDir) {
       const binary = select();
       return binary ? restrictedPiCapability(binary, cwd, requested, stateDir)
         : Promise.resolve({ profiles: [], reason: restrictedPiMissing });
     },
-    permissionChangesRequireRestart: true,
     extensionStatus() {
       const binary = select();
       return binary ? extensions.status(binary) : undefined;
@@ -610,7 +586,8 @@ export function createPiAdapter(select = executable as () => string | undefined,
     async available() {
       const binary = select();
       return !!binary && new Promise<boolean>(resolve => {
-        execFile(binary, ['--offline', '--version'], {
+        const launch = harnessLaunch(binary, ['--offline', '--version']);
+        execFile(launch.command, launch.args, {
           env: childEnv(), timeout: 5_000, killSignal: 'SIGKILL', windowsHide: true,
         }, error => resolve(!error));
       });

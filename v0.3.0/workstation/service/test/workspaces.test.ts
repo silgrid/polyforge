@@ -38,7 +38,7 @@ async function fixture(t: TestContext, world: Record<string, unknown> = {}) {
     const service = createWorkspaces({ pf: bin, root, state, host, activity, now: () => clock.now });
     const server = createServer((req, res) => {
       const url = new URL(req.url!, 'http://station.test');
-      service.handle(req, res, url, { token: 'fixture-token', verify: () => {} })
+      service.handle(req, res, url, { token: 'fixture-token', verify: () => {}, origin: new URL(url.origin) })
         .then(done => { if (!done) json(res, 404, { error: 'Not found.' }); })
         .catch(error => error instanceof HttpError ? json(res, error.status, { error: error.message, ...error.extra })
           : json(res, 500, { error: String(error) }));
@@ -50,7 +50,9 @@ async function fixture(t: TestContext, world: Record<string, unknown> = {}) {
     async function call(method: string, path: string, body?: unknown): Promise<Reply> {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, { method,
         ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
-      return { status: response.status, body: await response.json() };
+      const reply: unknown = await response.json();
+      assert.ok(typeof reply === 'object' && reply !== null);
+      return { status: response.status, body: reply };
     }
     return { service, call };
   }
@@ -211,11 +213,14 @@ test('a folder the workstation cannot write is listed read-only and refused', { 
   const f = await fixture(t);
   const locked = join(f.root, 'locked');
   await mkdir(locked, { mode: 0o500 });
-  t.after(() => chmod(locked, 0o700));
-  const { call } = await f.start();
-  assert.deepEqual((await call('GET', '/api/workspaces/folders')).body.folders, [{ name: 'locked', state: 'readonly' }]);
-  const reply = await addExisting(call, locked);
-  assert.deepEqual(reply, { status: 403, body: { error: '主机对该文件夹没有写权限。' } });
+  // The mode is restored in the test body: after-hooks run in the order they were added, and the fixture's removal of
+  // the whole tree was added first (a chmod after it found nothing, ENOENT, as a non-root run showed).
+  try {
+    const { call } = await f.start();
+    assert.deepEqual((await call('GET', '/api/workspaces/folders')).body.folders, [{ name: 'locked', state: 'readonly' }]);
+    const reply = await addExisting(call, locked);
+    assert.deepEqual(reply, { status: 403, body: { error: '主机对该文件夹没有写权限。' } });
+  } finally { await chmod(locked, 0o700); }
 });
 
 test('bindings are checked before anything is made: an unwritable Cell or an unreadable project is 422 and nothing changes', async t => {
@@ -260,9 +265,9 @@ test('an add with bindings maps each Cell with the hash read just before, then i
   const fresh = ['--json cell list', '--profile alpha --json config list', '--profile default --json config list'];
   assert.equal(argv.length, 11);
   assert.deepEqual(reads(argv.slice(0, 3)), fresh);
-  assert.deepEqual(argv.slice(3, 8), [
-    ['--profile', 'default', '--json', 'projects', 'get', 'alpha'],
-    ['--profile', 'default', '--json', 'projects', 'get', 'beta'],
+  // The project checks run in parallel.
+  assert.deepEqual(reads(argv.slice(3, 5)), ['--profile default --json projects get alpha', '--profile default --json projects get beta']);
+  assert.deepEqual(argv.slice(5, 8), [
     ['--profile', 'default', '--json', 'config', 'list'],
     ['--profile', 'default', '--json', 'config', 'set', `[workspace."${path}"]`, 'projects=alpha,beta', '--expect-hash', hash],
     ['--profile', 'default', '--json', 'init', path],
@@ -381,11 +386,13 @@ test('binding checks every project, writes with the expected hash, then initiali
     init: { ok: true, profile: 'default', notesFile: 'AGENTS.md', memoryPolicy: 'inserted' },
     configHash: bound.body.configHash,
   });
-  assert.deepEqual((await f.calls()).map(row => row.argv), [
+  const calls = (await f.calls()).map(row => row.argv);
+  // The project checks run in parallel.
+  assert.deepEqual(calls.slice(2, 4).map(row => row.join(' ')).sort(),
+    ['--profile default --json projects get alpha', '--profile default --json projects get beta']);
+  assert.deepEqual([...calls.slice(0, 2), ...calls.slice(4)], [
     ['--json', 'cell', 'list'],
     ['--profile', 'default', '--json', 'config', 'list'],
-    ['--profile', 'default', '--json', 'projects', 'get', 'alpha'],
-    ['--profile', 'default', '--json', 'projects', 'get', 'beta'],
     ['--profile', 'default', '--json', 'config', 'list'],
     ['--profile', 'default', '--json', 'config', 'set', section, 'projects=alpha,beta', '--expect-hash', hash],
     ['--profile', 'default', '--json', 'init', path],
@@ -493,15 +500,16 @@ test('rename and reorder persist across a restart; a damaged registry reads 503 
   assert.equal((await readdir(f.state)).filter(name => name.startsWith('workspaces.json.damaged-')).length, 1);
 });
 
-test('project candidates come from projects list and degrade to manual entry on an AIHub without polyforge#290', async t => {
+test('project candidates come from projects list; a refused or failed list is unavailable', async t => {
   const f = await fixture(t);
   const { call } = await f.start();
   const ok = await call('GET', '/api/workspaces/projects?profile=default');
   assert.deepEqual(ok.body, { candidates: [{ name: 'alpha', description: 'the alpha line' }, { name: 'beta' }] });
   assert.deepEqual((await f.calls()).at(-1)?.argv, ['--profile', 'default', '--json', 'projects', 'list']);
-  for (const [mode, reason] of [['forbidden', 'unsupported'], ['down', 'unavailable']]) {
+  // AUTH-403: a key AIHub no longer accepts for the list.
+  for (const mode of ['forbidden', 'down']) {
     await f.world(world => { world.projectsList = mode; });
-    assert.deepEqual((await call('GET', '/api/workspaces/projects?profile=default')).body, { candidates: null, reason }, mode);
+    assert.deepEqual((await call('GET', '/api/workspaces/projects?profile=default')).body, { candidates: null, reason: 'unavailable' }, mode);
   }
   for (const query of ['', '?profile=', '?profile=Bad', '?profile=a&profile=b', '?profile=a&x=1']) {
     assert.equal((await call('GET', `/api/workspaces/projects${query}`)).status, 400, query);

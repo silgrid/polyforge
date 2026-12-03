@@ -40,8 +40,9 @@
 html { height: 100%; }
 body {
   display: grid;
-  /* The top row is TOOLBAR_HEIGHT (window-chrome.ts): the traffic lights sit centred in it on macOS. */
-  grid-template-rows: 44px minmax(0, 1fr) auto;
+  /* The top row is TRAFFIC_LIGHT_ROW_HEIGHT (window-chrome.ts), as the workstation's brand row: the traffic lights sit
+     centred in it on macOS. */
+  grid-template-rows: 48px minmax(0, 1fr) auto;
   min-height: 100%;
   margin: 0;
   background: var(--canvas);
@@ -92,11 +93,11 @@ h1 { font-size: 15px; font-weight: 600; line-height: 1.35; }
   .progress i.current::after, .progress.indeterminate i:first-child::after { animation: none; width: 50%; }
 }
 #startup .hint { margin-top: 12px; }
+#startup-cancel { margin-top: 14px; }
 
 label { display: block; margin: 16px 0 4px; font-size: 12px; font-weight: 650; }
 input, button { font: inherit; color: inherit; }
 input {
-  flex: 1;
   min-width: 0;
   min-height: 30px;
   padding: 5px 8px;
@@ -137,6 +138,7 @@ input:focus-visible { outline-offset: -1px; }
 .label { margin: 16px 0 6px; color: var(--muted); font-size: 12px; font-weight: 650; }
 #hosts { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 #hosts li {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: "name badge" "hint badge";
@@ -161,12 +163,10 @@ input:focus-visible { outline-offset: -1px; }
   white-space: nowrap;
 }
 .host::after { content: ''; position: absolute; inset: 0; }
-#hosts li { position: relative; }
 .host:disabled { opacity: .55; }
 .host-hint { grid-area: hint; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .badge { grid-area: badge; padding: 1px 6px; border-radius: 4px; background: var(--sub); color: var(--dim); font-size: 11px; }
 .badge.offline, .badge.host-mismatch { background: var(--red-bg); color: var(--red); }
-#hosts-empty, #local-requirements { margin-top: 6px; }
 
 details { margin-top: 14px; }
 summary { color: var(--dim); font-size: 12px; font-weight: 650; cursor: default; }

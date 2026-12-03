@@ -1,16 +1,18 @@
 // carries: claude.ts fixtures/claude.mjs
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { agentEvent } from '../../../client/src/shared/wire.ts';
-import { claude } from './claude.ts';
+import { claude } from './fixtures/claude-adapter.ts';
+import { DeliveryRefused } from './types.ts';
 import type { Runtime } from './types.ts';
 import type { PermissionProfile } from '../permissions.ts';
+import { projectNotice } from '../store.ts';
 
 type Frame = Record<string, any>;
 const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
@@ -95,16 +97,48 @@ function untimed(event: ReturnType<typeof agentEvent>) {
   return { ...event, message };
 }
 
+test('Claude runs on the station\'s own Node when its command is a Node script; its tools see mise\'s shims first', testOptions, async t => {
+  const h = await environment(t);
+  const shimmed = join(h.root, 'other-node');
+  await mkdir(shimmed);
+  await writeFile(join(shimmed, 'node'), '#!/bin/sh\necho not the station node >&2\nexit 3\n', { mode: 0o700 });
+  const data = join(h.root, 'mise data');
+  const previous = [process.env.PATH, process.env.MISE_DATA_DIR, process.env.PF_STATION_WORKSPACE] as const;
+  process.env.PATH = `${shimmed}${delimiter}${process.env.PATH}`;
+  process.env.MISE_DATA_DIR = data;
+  process.env.PF_STATION_WORKSPACE = join(h.root, 'work space');
+  t.after(() => {
+    process.env.PATH = previous[0];
+    if (previous[1] === undefined) delete process.env.MISE_DATA_DIR;
+    else process.env.MISE_DATA_DIR = previous[1];
+    if (previous[2] === undefined) delete process.env.PF_STATION_WORKSPACE;
+    else process.env.PF_STATION_WORKSPACE = previous[2];
+  });
+  const native = await h.launch();
+  await native.runtime.prompt('hello');
+  await native.event('agent_settled');
+  const [launch] = (await h.records()).filter(row => row.kind === 'launch');
+  assert.equal(launch.execPath, process.execPath);
+  assert.equal(launch.path, `${join(data, 'shims')}${delimiter}${process.env.PATH}`);
+  assert.equal(launch.miseData, data);
+  assert.equal(launch.miseTrusted, join(h.root, 'work space'));
+  await native.close();
+});
+
 test('native default launches with bypassPermissions; confirm uses the native default receipt, preserves the host dialog, and reapplies on native resume', testOptions, async t => {
   const h = await environment(t);
-  const live = await h.launch();
-  assert.equal(live.runtime.permissionProfile!(), undefined);
-  await live.runtime.configurePermissions!('confirm');
+  const native = await h.launch();
+  assert.equal(native.runtime.permissionProfile!(), undefined);
+  await native.runtime.prompt('hello');
+  await native.event('agent_settled');
+  await native.close();
+
+  // A profile takes effect at launch: the next start of the session asks for it.
+  const live = await h.launch('confirm');
   assert.equal(live.runtime.permissionProfile!(), 'confirm');
   await live.runtime.prompt('approve');
   const request = await live.event('extension_ui_request');
   assert.deepEqual(request.options, ['允许一次', '拒绝']);
-  await assert.rejects(live.runtime.configurePermissions!('confirm'), /busy/);
   await live.answer(request, { value: '允许一次' });
   await live.event('agent_settled');
   await live.runtime.prompt('permission-drift');
@@ -119,40 +153,33 @@ test('native default launches with bypassPermissions; confirm uses the native de
   const records = await h.records();
   const launches = records.filter(row => row.kind === 'launch');
   assert.deepEqual(launches[0].args.slice(-8, -2), ['--permission-mode', 'bypassPermissions', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio']);
-  assert.deepEqual(launches[1].args.slice(-8), [
-    '--permission-mode', 'default', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--resume', h.id,
-  ]);
-  assert.ok(launches[1].resumedHistory.length > 0);
-  assert.deepEqual(turns(records.filter(row => row.pid === launches[1].pid))[0].request, { subtype: 'set_permission_mode', mode: 'default' });
+  for (const launch of launches.slice(1)) {
+    assert.deepEqual(launch.args.slice(-8), [
+      '--permission-mode', 'default', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--resume', h.id,
+    ]);
+    assert.ok(launch.resumedHistory.length > 0);
+    assert.deepEqual(turns(records.filter(row => row.pid === launch.pid))[0].request, { subtype: 'set_permission_mode', mode: 'default' });
+  }
 });
 
-test('reported Claude tasks block a permission change after the parent turn settles', testOptions, async t => {
+test('reported Claude tasks hold the session\'s permissions after the parent turn settles, until they end', testOptions, async t => {
   const h = await environment(t);
   const live = await h.launch();
   await live.runtime.prompt('permission-background');
   await live.event('agent_settled');
   assert.equal(live.runtime.options!().busy, false);
   assert.equal(live.runtime.permissionsBusy!(), true);
-  await assert.rejects(live.runtime.configurePermissions!('confirm'), /busy/);
   const from = live.events.length;
   await live.runtime.prompt('permission-background-done');
   await live.event('agent_settled', from);
   assert.equal(live.runtime.permissionsBusy!(), false);
-  await live.runtime.configurePermissions!('confirm');
-  assert.equal(live.runtime.permissionProfile!(), 'confirm');
 });
 
 for (const behavior of ['refuse', 'mismatch', 'no-echo', 'missing']) {
-  test(`Claude confirm requires a matching success receipt with the correct mode (${behavior})`, testOptions, async t => {
+  test(`Claude confirm requires a matching success receipt with the correct mode at launch (${behavior})`, testOptions, async t => {
     const h = await environment(t, '', behavior);
-    if (behavior === 'refuse') {
-      await assert.rejects(h.launch('confirm'), /refused/);
-      assert.deepEqual(turns(await h.records()).map(frame => frame.type), ['control_request']);
-    } else {
-      const live = await h.launch();
-      await assert.rejects(live.runtime.configurePermissions!('confirm'), /did not echo|timed out/);
-      assert.equal(live.runtime.permissionProfile!(), undefined);
-    }
+    await assert.rejects(h.launch('confirm'), behavior === 'refuse' ? /refused/ : /did not echo|timed out/);
+    assert.deepEqual(turns(await h.records()).map(frame => frame.type), ['control_request']);
   });
 }
 
@@ -261,7 +288,7 @@ for (const scenario of ['steer-absorbed', 'steer-queued']) {
     await s.runtime.deliver!(steerText, 'steer');
     assert.deepEqual(await s.event('agent_settled'), { type: 'agent_settled', aborted: false });
     await s.runtime.abort();
-    await assert.rejects(s.runtime.deliver!('idle', 'steer'), /active turn/);
+    await assert.rejects(s.runtime.deliver!('idle', 'steer'), (error: unknown) => error instanceof DeliveryRefused && error.reason === 'claude-steer-not-ready');
     await s.close();
     const messages = s.events.filter(event => event.type === 'message_end').map(event => event.message);
     assert.deepEqual(messages.filter(message => message.role === 'user').map(message => message.content), [baseText, steerText]);
@@ -344,7 +371,7 @@ test('a steer needs its own receipt, an attributed result and lifecycle completi
   const old = await h.launch();
   await old.runtime.prompt('approve');
   await old.event('extension_ui_request');
-  await assert.rejects(old.runtime.deliver!('old protocol', 'steer'), /native input tracking/);
+  await assert.rejects(old.runtime.deliver!('old protocol', 'steer'), (error: unknown) => error instanceof DeliveryRefused && error.reason === 'claude-steer-not-ready');
   await old.close();
 
   const withoutReceipt = await h.launch();
@@ -471,6 +498,106 @@ test('a background Bash or Monitor is reported as background work while it runs;
   await s.close();
 });
 
+test('a turn Claude starts by itself after background work ended runs as a workstation turn, opened by its notices', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background wake');
+  await s.event('agent_settled');
+  const from = s.events.length;
+  // No prompt of ours: Claude's own `init` opens the turn, and each piece of work it follows up is a notice row.
+  const start = await s.event('agent_start', from);
+  const at = s.events.indexOf(start);
+  await s.event('agent_settled', at);
+  const turn = s.events.slice(at);
+  const notices = turn.filter(event => event.type === 'message_end' && event.message.role === 'custom').map(event => event.message);
+  assert.deepEqual(notices.map(({ customType, content, display }) => ({ customType, content, display })), [
+    { customType: 'polyforge.bg-task-notification', display: true,
+      content: [{ type: 'text', text: notices[0].content[0].text }] },
+    { customType: 'polyforge.subagent-notification', display: true,
+      content: [{ type: 'text', text: 'Background agent `wake-agent` completed: 复核日志' }] },
+  ]);
+  assert.match(notices[0].content[0].text, /^Background task `wake-bash` completed\ncommand: sleep 30 && echo done · duration \d+\.\ds$/);
+  assert.ok(notices.every(notice => typeof notice.timestamp === 'number'));
+  // The history keeps them as notice rows, as it does Pi's wake-up messages.
+  assert.deepEqual(notices.map(notice => projectNotice(notice)?.source), ['background_task', 'subagent']);
+  // The notices come first, then the reply, as Pi's wake-up message does; the stopped task wakes nothing.
+  const order = turn.map(event => event.type === 'message_end' ? `message_end:${event.message.role}` : event.type)
+    .filter(type => ['agent_start', 'message_end:custom', 'message_end:assistant', 'agent_settled'].includes(type));
+  assert.deepEqual(order, ['agent_start', 'message_end:custom', 'message_end:custom', 'message_end:assistant', 'agent_settled']);
+  const reply = turn.find(event => event.type === 'message_end' && event.message.role === 'assistant');
+  assert.deepEqual(reply?.message.content, [{ type: 'text', text: '后台任务跑完了，输出是：done' }]);
+  assert.equal(turn.find(event => event.type === 'agent_settled')?.aborted, false);
+  // The page reads the turn as one it did not start; the notices reach it from the history, not the live stream.
+  assert.equal(agentEvent(start, 'session')?.type, 'started');
+  assert.equal(agentEvent(turn.find(event => event.message?.role === 'custom'), 'session'), undefined);
+  // The next prompt runs as before, with no notice left over.
+  const next = s.events.length;
+  await s.runtime.prompt('hello');
+  await s.event('agent_settled', next);
+  assert.equal(s.events.slice(next).filter(event => event.message?.role === 'custom').length, 0);
+  await s.close();
+});
+
+test('a turn Claude starts by itself refuses a steer with a typed reason, writing nothing', testOptions, async t => {
+  const env = await environment(t);
+  const s = await env.launch();
+  await s.runtime.prompt('background wake held');
+  await s.event('agent_settled');
+  const from = s.events.length;
+  const start = await s.event('agent_start', from);
+  const sent = async () => turns(await env.records()).filter(frame => frame.type === 'user').length;
+  const written = await sent();
+  await assert.rejects(s.runtime.deliver!('顺便看下日志', 'steer'),
+    (error: unknown) => error instanceof DeliveryRefused && error.reason === 'claude-self-started');
+  assert.equal(await sent(), written);
+  assert.equal(s.events.some(event => event.type === 'agent_settled' && s.events.indexOf(event) > s.events.indexOf(start)), false);
+  // The turn runs on and ends as before.
+  await s.event('agent_settled', s.events.indexOf(start));
+  await s.close();
+});
+
+test('a steer before Claude has taken the prompt in is a typed refusal that writes nothing', testOptions, async t => {
+  const env = await environment(t);
+  const s = await env.launch();
+  // This turn never reports its command started, so Claude cannot take a steer in it.
+  await s.runtime.prompt('approve');
+  const dialog = await s.event('extension_ui_request');
+  const sent = async () => turns(await env.records()).filter(frame => frame.type === 'user').length;
+  const written = await sent();
+  await assert.rejects(s.runtime.deliver!('顺便看下日志', 'steer'),
+    (error: unknown) => error instanceof DeliveryRefused && error.reason === 'claude-steer-not-ready');
+  assert.equal(await sent(), written);
+  await s.answer(dialog, { value: '允许一次' });
+  await s.event('agent_settled');
+  await s.close();
+});
+
+test('a process group the station may not signal falls back to the child and never takes the service down', { timeout: 15_000 }, async t => {
+  const env = await environment(t);
+  const s = await env.launch();
+  await s.runtime.prompt('linger');
+  await s.event('agent_settled');
+  const uncaught: unknown[] = [];
+  const onUncaught = (error: unknown) => { uncaught.push(error); };
+  const kill = process.kill;
+  const restore = () => {
+    process.kill = kill;
+    process.off('uncaughtException', onUncaught);
+  };
+  t.after(restore);
+  process.on('uncaughtException', onUncaught);
+  // The group holds a process of another user, say: the kernel refuses the group signal.
+  process.kill = ((pid: number, signal?: string | number) => {
+    if (pid < 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+    return kill.call(process, pid, signal);
+  }) as typeof process.kill;
+  s.runtime.close();
+  const exited = await Promise.race([s.exit.then(() => true), pause(6000).then(() => false)]);
+  restore();
+  if (!exited) for (const row of await env.records()) if (row.kind === 'launch') kill.call(process, row.pid, 'SIGKILL');
+  assert.deepEqual(uncaught.map(String), []);
+  assert.ok(exited, 'Claude did not exit after close');
+});
+
 async function usageSession(t: TestContext, mode = '') {
   const previous = process.env.PF_STATION_CLAUDE_FIXTURE_USAGE;
   process.env.PF_STATION_CLAUDE_FIXTURE_USAGE = mode;
@@ -536,6 +663,24 @@ test('each result reports session totals, then the summary breakdown and auto-co
   await s.event('agent_settled', from);
   const third = await reports(6);
   assert.deepEqual(third.slice(4).map(report => report.stats.totals), [fixtureTotals(2), fixtureTotals(2)]);
+  await s.close();
+});
+
+test('a reply Claude makes up itself (an API error) changes neither the model, the Effort nor the context usage', testOptions, async t => {
+  const { s, reports } = await usageSession(t, 'error');
+  await s.runtime.configure!({ model: { id: 'opus' } });
+  await s.runtime.configure!({ effort: 'high' });
+  let from = s.events.length;
+  await s.runtime.prompt('usage stats');
+  await s.event('agent_settled', from);
+  const [, before] = await reports(2);
+  assert.equal(before.usedTokens, 5150);
+  from = s.events.length;
+  await s.runtime.prompt('synthetic');
+  await s.event('agent_settled', from);
+  const after = (await reports(4)).slice(2);
+  assert.deepEqual(after.map(report => [report.usedTokens, report.stats.model]), [[5150, 'fixture-opus'], [5150, 'fixture-opus']]);
+  assert.deepEqual(s.runtime.options!(), { model: { id: 'fixture-opus' }, effort: 'high', busy: false });
   await s.close();
 });
 
@@ -669,14 +814,12 @@ test('an expired host approval denies even before its timeout callback runs', te
   assert.match(response.response.message, /permission timeout/);
 });
 
-test('reports native result and process errors, supports PATH lookup, rejects a missing binary', testOptions, async t => {
+test('reports native result and process errors, rejects a missing binary', testOptions, async t => {
   const h = await environment(t);
   process.env.PF_STATION_CLAUDE = join(h.root, 'missing');
   assert.equal(await claude.available(), false);
   await assert.rejects(h.launch(), /not found/);
-  delete process.env.PF_STATION_CLAUDE;
-  await symlink(h.executable, join(h.root, 'claude'));
-  process.env.PATH = [h.root, process.env.PATH].join(delimiter);
+  process.env.PF_STATION_CLAUDE = h.executable;
   assert.equal(await claude.available(), true);
   const s = await h.launch();
   await s.runtime.prompt('error');

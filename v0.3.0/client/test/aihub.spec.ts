@@ -1,6 +1,7 @@
 // carries: v0.3.0/client/src/renderer/AIHubView.tsx v0.3.0/client/src/renderer/aihub-view.css v0.3.0/client/src/renderer/App.tsx v0.3.0/client/src/renderer/client-state.ts
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
+import { scopeChoices } from './scope-picker.ts';
 
 // All browser requests are intercepted. Only compiled fixture assets are fetched from loopback.
 const origin = 'https://workstation.test';
@@ -17,7 +18,7 @@ const work: WorkRow[] = [
 ];
 
 // Two registered workspaces: AIHub reads all of them, never one workspace.
-const workspaceIndex = { root: '/workspace', unregistered: [], cells: [], workspaces: [
+const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], cells: [], workspaces: [
   { path: '/workspace/polyforge', name: 'polyforge', bindings: [{ profile, projects: ['polyforge'] }] },
   { path: '/workspace/sandbox', name: 'sandbox', bindings: [{ profile, projects: ['sandbox'] }] },
 ] };
@@ -32,6 +33,8 @@ type Fixture = {
   authenticated: boolean; recorded: boolean; listUnavailable: boolean; partialList: boolean; watchDenied: boolean; wrongDetail: boolean;
   /** This many more wrapped work items of polyforge, listed 50 a page. */
   finished: number;
+  /** The host's watch answer in place of the steps (workstation/service/work-items.ts watchRead). */
+  watchAnswer?: unknown;
 };
 async function fixture(context: BrowserContext, assets: string, options: Partial<Fixture> = {}) {
   const state: Fixture = { authenticated: true, recorded: false, listUnavailable: false, partialList: false, watchDenied: false, wrongDetail: false,
@@ -66,8 +69,7 @@ async function fixture(context: BrowserContext, assets: string, options: Partial
         if (!state.authenticated) return send({}, 401);
         if (path === '/api/client-state') return send({ state: clientState });
         if (path === '/api/sessions') return send({ sessions: [] });
-        if (path === '/api/claude') return send({ available: false });
-        if (path === '/api/harnesses') return send({}, 404);
+        if (path === '/api/harnesses') return send({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }] });
         // The rail's brand reads the host's version on connecting.
         if (path === '/api/settings') return send({ version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.19' });
         if (path === '/api/polyforge/cards') return send({ pfPresent: true, cards: [{ job: { wi: work[0].id, slug: work[0].slug, profile, status: 'needs_input' } }] });
@@ -94,6 +96,7 @@ async function fixture(context: BrowserContext, assets: string, options: Partial
         }
         if (path === '/api/polyforge/watch') {
           if (keys.some(key => !['workspace', 'profile', 'wi'].includes(key))) return send({}, 400);
+          if (state.watchAnswer) return send(state.watchAnswer);
           if (state.watchDenied || url.searchParams.get('wi') !== work[0].id || url.searchParams.get('profile') !== profile) return send({}, 403);
           return send({ status: {
             wi: work[0].id, slug: work[0].slug, profile, workflowStatus: 'running', currentStep: 'review', updatedAt: at,
@@ -110,6 +113,8 @@ async function fixture(context: BrowserContext, assets: string, options: Partial
           return pair.profile && pair.project ? send({ pair, pairs: [pair], items: [] }) : send({ error: '记忆请求需要 profile 与 project。' }, 400);
         }
         if (path === '/api/team-messages') return send({ owner: 'me', contacts: [], conversations: [], projects: [] });
+        // The shell's one read of the host's update channel (LegacyChannelBanner.tsx): the new channel.
+        if (path === '/api/host/update' && url.search === '?for=channel') return send({ phase: 'idle' });
       }
     }
     blocked.push(request.url());
@@ -202,9 +207,26 @@ test('先检查会话，区分主机未配置、权限拒绝和会话过期', as
   await expect(page.getByRole('link', { name: '在 Polyforge 中处理' })).toHaveCount(0);
   state.authenticated = false;
   await page.getByRole('button', { name: '刷新执行状态' }).click();
+  // A browser holds no key: the page asks for it once (LoginRenewal.tsx, host-login.ts fetchWithLogin); put off, the login stays lost.
+  await page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' }).getByRole('button', { name: '稍后', exact: true }).click();
   await expect(page.getByRole('link', { name: '打开 Polyforge 登录' })).toBeVisible();
   await expect(page.getByText('当前工单正文。')).toHaveCount(0);
   expect(api.every(({ method, path }) => method === 'GET' && !path.includes('untrusted'))).toBe(true);
+});
+
+test('执行步骤读不到时显示主机的说明；读取失败时显示主机的原因并可复制详情', async ({ page, context, baseURL }) => {
+  const { state } = await fixture(context, baseURL!, { watchAnswer: { status: null, note: '此工单由其他机器执行，本机看不到它的执行步骤。' } });
+  await page.goto(`${origin}/app/aihub`);
+  await page.getByRole('button', { name: '查看全部工单' }).click();
+  await queue(page).getByRole('button', { name: /#286/ }).click();
+  await expect(page.getByText('此工单由其他机器执行，本机看不到它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  state.watchAnswer = { status: null, error: '无法读取工单运行状态。', reason: 'fixture-cell：pf 返回 CORE-504：holder m-other is stale。',
+    detail: '步骤：读取执行步骤\n命令：pf --profile fixture-cell --json watch wi_286 --once' };
+  await page.getByRole('button', { name: '刷新执行状态' }).click();
+  await expect(page.getByRole('alert')).toHaveText('无法读取工单运行状态。');
+  await expect(page.getByText('fixture-cell：pf 返回 CORE-504：holder m-other is stale。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '复制详情' })).toBeVisible();
 });
 
 test('拒绝身份不匹配的详情，移动导航和列表无横向溢出', async ({ page, context, baseURL }, testInfo) => {
@@ -230,9 +252,7 @@ test('拒绝身份不匹配的详情，移动导航和列表无横向溢出', as
   await expect(page.getByRole('heading', { level: 1, name: '记忆' })).toBeVisible();
   await expect(page.getByText('暂无记忆', { exact: true })).toBeVisible();
   // The global memory view lists every workspace's Cell·项目 and reads without a workspace.
-  await expect(page.getByRole('group', { name: '数据范围' }).getByRole('combobox', { name: '工作空间' })).toHaveCount(0);
-  await expect(page.getByRole('group', { name: '数据范围' }).getByRole('combobox', { name: 'AIHub · 项目' }).locator('option'))
-    .toHaveText(['fixture-cell.polyforge', 'fixture-cell.sandbox']);
+  expect(await scopeChoices(page)).toEqual({ '': ['fixture-cell.polyforge', 'fixture-cell.sandbox'] });
   expect(api.filter(({ path }) => path.startsWith('/api/memory'))).toEqual(expect.arrayContaining([
     expect.objectContaining({ path: `/api/memory?${new URLSearchParams({ profile, project: 'polyforge' })}` })]));
   expect(api.some(({ path }) => path.startsWith('/api/memory') && path.includes('workspace='))).toBe(false);
@@ -263,4 +283,32 @@ test('全部工单的「已完成」列出已结束的工单：按页读取，�
   await page.screenshot({ path: testInfo.outputPath('aihub-finished-paged.png'), fullPage: true });
   expect(api.map(({ path }) => path).filter(path => path.startsWith('/api/polyforge/work-items?status=wrapped')))
     .toEqual(['/api/polyforge/work-items?status=wrapped', '/api/polyforge/work-items?status=wrapped&cursor=p50']);
+});
+
+test('步骤与状态用工单页同一份中文标签：fix、deploy 与门禁失败、待执行、已取消', async ({ page, context, baseURL }) => {
+  await fixture(context, baseURL!, { watchAnswer: { status: { wi: work[0].id, slug: work[0].slug, profile, workflowStatus: 'cancelled',
+    declared_steps: [{ id: 'fix' }, { id: 'deploy' }], steps: [{ name: 'fix', status: 'failed_gate' }] } } });
+  await page.goto(`${origin}/app/aihub`);
+  await page.getByRole('button', { name: '查看全部工单' }).click();
+  await queue(page).getByRole('button', { name: /#286/ }).click();
+  await expect(page.locator('.hub-steps li')).toHaveText([/^1修复门禁失败$/, /^2部署待执行$/]);
+  await expect(page.locator('.hub-card').filter({ has: page.getByRole('heading', { name: '执行步骤' }) }).locator('.hub-card-head .hub-pill'))
+    .toHaveText('已取消');
+});
+
+test('总览按项目写「N 张进行中」，没有占位的「主机」页；「刷新列表」只重读队列', async ({ page, context, baseURL }) => {
+  const { api } = await fixture(context, baseURL!);
+  await page.goto(`${origin}/app/aihub`);
+  const projects = page.locator('.hub-card').filter({ has: page.getByRole('heading', { name: '项目分布' }) });
+  await expect(projects.getByRole('button')).toHaveText([/^polyforge2 张进行中$/, /^sandbox1 张进行中$/]);
+  await expect(nav(page).getByRole('button')).toHaveText(['管理总览', '全部工单', '团队记忆']);
+  await expect(page.getByRole('heading', { name: '主机', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '查看全部工单' }).click();
+  await expect(queue(page).getByRole('row')).toHaveCount(4);
+  const reads = () => api.filter(({ path }) => path.startsWith('/api/polyforge/work-items')).map(({ path }) => path);
+  const before = reads().length;
+  await page.getByRole('button', { name: '刷新列表' }).click();
+  await expect.poll(() => reads().length).toBeGreaterThan(before);
+  await page.waitForTimeout(300);
+  expect(reads().slice(before)).toEqual(['/api/polyforge/work-items?status=all']);
 });

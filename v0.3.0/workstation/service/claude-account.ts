@@ -10,6 +10,7 @@ export const maxClaudeLoginRequestBytes = 4 * 1024;
 const maxInputBytes = 2048;
 const maxOutputBytes = 32 * 1024;
 const retentionMs = 60_000;
+const unavailable = '主机未找到可用的 Claude Code。';
 const authMethods = new Set(['none', 'oauth_token', 'claude.ai', 'api_key', 'api_key_helper', 'third_party']);
 const authorizeEndpoints = new Set([
   'https://claude.com/cai/oauth/authorize',
@@ -25,8 +26,6 @@ const manualCallbacks = new Set([
   'https://platform.claude.com/oauth/code/callback',
   'https://console.anthropic.com/oauth/code/callback',
 ]);
-
-const defaultBinary = () => process.env.PF_STATION_CLAUDE?.trim() || 'claude';
 
 function cli() {
   const env = { ...process.env };
@@ -86,7 +85,8 @@ export class ClaudeAccount {
   private readonly loginTimeoutMs: number;
   private readonly select: () => string | undefined;
 
-  constructor(ownerActive: (token: string) => boolean, loginTimeoutMs = 10 * 60_000, select = defaultBinary as () => string | undefined) {
+  /** `select`: the Claude Code to run (harnesses.ts); none when it answers undefined. */
+  constructor(ownerActive: (token: string) => boolean, loginTimeoutMs = 10 * 60_000, select: () => string | undefined) {
     this.ownerActive = ownerActive;
     this.loginTimeoutMs = loginTimeoutMs;
     this.select = select;
@@ -97,7 +97,7 @@ export class ClaudeAccount {
   status(): Promise<Data> {
     if (this.statusRun) return this.statusRun.result;
     const binary = this.select();
-    if (!binary) return Promise.resolve({ available: false, loggedIn: null, reason: 'Claude Code is unavailable.' });
+    if (!binary) return Promise.resolve({ available: false, loggedIn: null, reason: unavailable });
     const env = cli();
     let child!: ChildProcess;
     const result = new Promise<Data>(resolve => {
@@ -107,7 +107,7 @@ export class ClaudeAccount {
         this.statusRun = undefined;
         if (error && error.code !== 1) {
           const available = error.code !== 'ENOENT' && error.code !== 'EACCES';
-          resolve({ available, loggedIn: null, reason: available ? 'Claude account status could not be read.' : 'Claude Code is unavailable.' });
+          resolve({ available, loggedIn: null, reason: available ? '无法读取 Claude 账号状态。' : unavailable });
           return;
         }
         try {
@@ -119,7 +119,7 @@ export class ClaudeAccount {
             return;
           }
         } catch { /* Only the projected status fields are returned. */ }
-        resolve({ available: true, loggedIn: null, reason: 'Claude account status could not be read.' });
+        resolve({ available: true, loggedIn: null, reason: '无法读取 Claude 账号状态。' });
       });
     });
     child.stdin?.end();
@@ -130,7 +130,7 @@ export class ClaudeAccount {
   get(owner: string, id: unknown) {
     this.revokeInactive();
     const login = this.login;
-    if (!login || login.id !== id || login.owner !== owner) throw new HttpError(404, 'Claude login attempt not found.');
+    if (!login || login.id !== id || login.owner !== owner) throw new HttpError(404, '未找到此次 Claude 登录。');
     return snapshot(login);
   }
 
@@ -138,26 +138,26 @@ export class ClaudeAccount {
     this.revokeInactive();
     const { action, id, input } = body;
     const fields = action === 'start' ? ['action'] : action === 'cancel' ? ['action', 'id'] : ['action', 'id', 'input'];
-    if (Object.keys(body).some(key => !fields.includes(key))) throw new HttpError(400, 'Unexpected Claude login fields.');
+    if (Object.keys(body).some(key => !fields.includes(key))) throw new HttpError(400, 'Claude 登录请求包含不支持的字段。');
     if (action === 'start') return this.start(owner);
-    if (action !== 'input' && action !== 'cancel') throw new HttpError(400, 'Unknown Claude login action.');
+    if (action !== 'input' && action !== 'cancel') throw new HttpError(400, '不支持此 Claude 登录操作。');
     const login = this.login;
-    if (!login || login.id !== id || login.owner !== owner) throw new HttpError(404, 'Claude login attempt not found.');
+    if (!login || login.id !== id || login.owner !== owner) throw new HttpError(404, '未找到此次 Claude 登录。');
     if (action === 'cancel') {
-      this.stop(login, 'cancelled', 'Claude Code login cancelled.');
+      this.stop(login, 'cancelled', '已取消 Claude Code 登录。');
       await login.closed;
       return snapshot(login);
     }
     if (typeof input !== 'string' || /[^ -~]/.test(input) || input.length > maxInputBytes) {
-      throw new HttpError(400, 'Expected one printable authorization line of at most 2048 bytes.');
+      throw new HttpError(400, '授权码须为一行可打印字符，最多 2048 字节。');
     }
     if (login.state !== 'running' || !login.link || login.inputCount >= 4 || login.submitted || !login.child.stdin?.writable) {
-      throw new HttpError(409, 'Claude Code is not accepting login input.');
+      throw new HttpError(409, 'Claude Code 当前不接受登录输入。');
     }
     login.inputCount++;
     if (input.length) {
       login.submitted = true;
-      login.message = 'Authorization code submitted. Waiting for Claude Code.';
+      login.message = '授权码已提交，正在等待 Claude Code。';
     }
     login.child.stdin.write(`${input}\n`);
     return snapshot(login);
@@ -167,11 +167,11 @@ export class ClaudeAccount {
     const current = this.login;
     if (current && !current.exited) {
       if (current.state === 'running' && current.owner === owner) return snapshot(current);
-      throw new HttpError(409, 'Another Claude Code login attempt is still active.');
+      throw new HttpError(409, '另一次 Claude Code 登录仍在进行。');
     }
     if (current) this.forget(current);
     const binary = this.select();
-    if (!binary) throw new HttpError(503, 'Claude Code is unavailable.');
+    if (!binary) throw new HttpError(503, unavailable);
     const env = cli();
     // The owner completes browser authorization for this attempt.
     delete env.CLAUDE_CODE_OAUTH_REFRESH_TOKEN;
@@ -185,7 +185,7 @@ export class ClaudeAccount {
       stdio: ['pipe', 'pipe', 'ignore', 'pipe'],
     });
     const login: Login = {
-      id: randomUUID(), owner, state: 'running', message: 'Starting Claude Code login…', deadline: Date.now() + this.loginTimeoutMs,
+      id: randomUUID(), owner, state: 'running', message: '正在启动 Claude Code 登录…', deadline: Date.now() + this.loginTimeoutMs,
       child, timer: setInterval(() => this.revokeInactive(), Math.min(1000, this.loginTimeoutMs)),
       closed: new Promise(resolve => child.once('close', () => resolve())), exited: false, inputCount: 0, submitted: false,
     };
@@ -193,7 +193,7 @@ export class ClaudeAccount {
     this.login = login;
     const pidPipe = child.stdio[3]!;
     let pidLine = '';
-    pidPipe.on('error', () => this.stop(login, 'failed', 'Claude Code login could not be started.'));
+    pidPipe.on('error', () => this.stop(login, 'failed', '无法启动 Claude Code 登录。'));
     pidPipe.on('data', (chunk: Buffer) => {
       pidLine += chunk.toString('ascii');
       if (pidLine.length > 16 || pidLine.includes('\n')) {
@@ -209,7 +209,7 @@ export class ClaudeAccount {
       if (login.state !== 'running') return;
       bytes += Buffer.byteLength(chunk);
       if (bytes > maxOutputBytes) {
-        this.stop(login, 'failed', 'Claude Code exceeded the login output limit.');
+        this.stop(login, 'failed', 'Claude Code 登录输出超出上限。');
         return;
       }
       if (login.link || login.submitted) return;
@@ -217,17 +217,17 @@ export class ClaudeAccount {
       login.link = authorizationLink(startup);
       if (login.link) {
         startup = '';
-        login.message = 'Open the official Claude Code link and paste the authorization code here.';
+        login.message = '请打开 Claude Code 官方链接，把授权码粘贴到这里。';
       }
     });
-    child.stdin!.on('error', () => this.stop(login, 'failed', 'Claude Code could not accept login input.'));
-    child.on('error', () => this.stop(login, 'failed', 'Claude Code login could not be started.'));
+    child.stdin!.on('error', () => this.stop(login, 'failed', 'Claude Code 无法接收登录输入。'));
+    child.on('error', () => this.stop(login, 'failed', '无法启动 Claude Code 登录。'));
     child.once('close', code => {
       startup = '';
       login.exited = true;
       clearTimeout(login.stopTimer);
       if (login.state === 'running') {
-        this.stop(login, code === 0 ? 'done' : 'failed', code === 0 ? 'Claude Code login complete.' : 'Claude Code login failed.');
+        this.stop(login, code === 0 ? 'done' : 'failed', code === 0 ? 'Claude Code 登录完成。' : 'Claude Code 登录失败。');
       }
       clearInterval(login.timer);
       if (this.login === login && this.ownerActive(login.owner)) {
@@ -271,17 +271,17 @@ export class ClaudeAccount {
     const login = this.login;
     if (!login) return;
     if (!this.ownerActive(login.owner)) {
-      this.stop(login, 'cancelled', 'Claude Code login cancelled.');
+      this.stop(login, 'cancelled', '已取消 Claude Code 登录。');
       if (login.exited) this.forget(login);
     } else if (Date.now() >= login.deadline) {
-      this.stop(login, 'failed', 'Claude Code login timed out.');
+      this.stop(login, 'failed', 'Claude Code 登录超时。');
     }
   }
 
   async close(): Promise<void> {
     const login = this.login;
     if (login) {
-      this.stop(login, 'cancelled', 'Claude Code login cancelled.');
+      this.stop(login, 'cancelled', '已取消 Claude Code 登录。');
       this.forget(login);
     }
     const statusRun = this.statusRun;

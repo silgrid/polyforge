@@ -18,10 +18,11 @@
     "start": "electron .",
     "package:linux": "npm run build && electron-builder --linux deb --x64 --publish never",
     "package:mac": "node scripts/package-mac.mjs",
-    "test:unit": "node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
+    "test:unit": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
     "test:browser": "playwright test",
     "test:e2e:workstation": "node test/workstation-e2e.mjs",
     "test:desktop": "node test/desktop-smoke.mjs",
+    "test:local": "node test/local-workstation-smoke.mjs && node test/local-workstation-update-smoke.mjs",
     "test": "npm run typecheck && npm run test:unit && npm run test:browser"
   },
   "devDependencies": {
@@ -45,6 +46,7 @@
     "remark-gfm": "4.0.1",
     "ssh2": "1.17.0",
     "typescript": "5.9.3",
+    "uqr": "0.1.3",
     "vite": "7.3.8"
   },
   "build": {
@@ -72,7 +74,6 @@
       "target": [
         "zip"
       ],
-      "artifactName": "polyforge-client_${version}_mac_${arch}-adhoc.${ext}",
       "identity": null,
       "notarize": false
     }

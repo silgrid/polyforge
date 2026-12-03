@@ -37,7 +37,7 @@ export function fakePi(): FakePi {
       cwd,
       mode,
       model: { provider: 'fixture', id: 'station-fixture' },
-      sessionManager: { getSessionId: () => sessionId, getSessionFile: () => undefined },
+      sessionManager: { getSessionId: () => sessionId },
       isIdle: () => fake.idle,
       ui: { notify: message => { fake.notes.push(message); } },
     }),

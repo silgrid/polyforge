@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Install a Polyforge host on Linux: the image of the Mac seed (linux/amd64)
-# under Docker Compose, with compose.linux.yaml and Caddyfile.linux from this
-# directory. The host keeps everything in two host directories: --data-dir
-# (the installer's configuration in .pf-station/, the host's data in station/,
-# the container's /var/lib/polyforge/station) and --workspace-dir (the
-# container's /workspace).
+# Install or upgrade a Polyforge host on Linux: the host image (linux/amd64) under Docker Compose, with
+# compose.linux.yaml and Caddyfile.linux from this directory. The host image, and for HTTPS the Caddy image, are the
+# ones image.json next to this script pins by sha256: Docker already has them, they lie next to this script (an
+# offline package), or segfetch.sh downloads them from the channel in channel.json (10 connections, resumable);
+# each is checked against its sha256, loaded with `docker load` and run by image ID (a loaded image has no repo
+# digest). The host keeps everything in two host directories: --data-dir (the installer's configuration in
+# .pf-station/, the host's data in station/, the container's /var/lib/polyforge/station) and --workspace-dir (the
+# container's /workspace). The host runs as the user who runs the installer (UID:GID; under sudo, the user behind
+# it), whoever owns the workspace directory. A host that does not report healthy on a new image (stage 0 `status`,
+# boot/CONTRACT.md I1.18.1) goes back to its previous image: an offline `bundle.mjs revert` in the new image when
+# its Bundle was switched, then the previous image again (exit 10).
 set +x +v
 set -euo pipefail
 umask 077
@@ -13,11 +18,22 @@ export LC_ALL=C
 usage() {
   printf '%s\n' 'Usage: install-workstation.sh --scheme http|https --host HOST --port PORT' \
     '       --data-dir /PATH --workspace-dir /PATH (--key KEY | --key-stdin)' \
-    '       [--bind IPV4] [--version vX.Y.Z | --image REPO:TAG|REPO@sha256:DIGEST] [--offline]' \
-    '       [--cpus N] [--memory MIB | Nm | Ng]' \
+    '       [--bind IPV4] [--image REF] [--offline]' \
+    '       [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
+    '   or: install-workstation.sh --upgrade --data-dir /PATH (--key KEY | --key-stdin)' \
+    '       [--offline] [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
     'HTTP sends the key in clear text: use it on a trusted network or VPN only.' \
-    'Defaults to ghcr.io/silgrid/polyforge-workstation:v0.3.0. --offline uses local images only.' \
-    'Without --cpus or --memory the host keeps its container'"'"'s current limit, else gets 70 % of the server.'
+    'The host image (and for HTTPS the Caddy image) is the one image.json next to the installer pins: taken from' \
+    '  Docker or from next to the installer when there, else downloaded from the channel in channel.json.' \
+    '--offline uses images Docker has or files next to the installer, never the network. --image runs a local' \
+    '  image instead of the pinned host image (smoke tests). Docker Engine 23 or later is required.' \
+    '--upgrade takes the scheme, host, port, bind address and workspace directory from the earlier install in' \
+    '  --data-dir. A host that does not become healthy on a new image goes back to its previous one (exit 10).' \
+    'Without --cpus or --memory the host keeps its container'"'"'s current limit, else gets 70 % of the server.' \
+    'The host runs as the user who runs the installer (under sudo, SUDO_UID:SUDO_GID); a missing --workspace-dir is made for that user.' \
+    '--aihub starts the built-in AIHub after the install; without it the AIHub stays started or stopped as it is.' \
+    '--aihub-owner names its administrator when it first starts (default: the host user'"'"'s user name;' \
+    '  a rerun without it keeps the name an earlier run was given).'
 }
 
 die() { printf 'install-workstation: %s\n' "$1" >&2; exit 1; }
@@ -25,15 +41,16 @@ die() { printf 'install-workstation: %s\n' "$1" >&2; exit 1; }
 unset key PF_STATION_PASSWORD PF_STATION_ORIGIN WORKSTATION_IMAGE WORKSTATION_HTTPS_HOST DOCKER_CONTEXT
 for var in ${!COMPOSE_@}; do unset "$var"; done
 
-key='' scheme='' host='' port='' data_dir='' workspace_dir='' version='' image='' offline=0 bind_override=''
-cpus_arg='' memory_arg=''
+key='' scheme='' host='' port='' data_dir='' workspace_dir='' image='' offline=0 bind_override='' upgrade=0
+cpus_arg='' memory_arg='' aihub=0 aihub_owner=''
 declare -A seen=()
 while (($#)); do
   case $1 in
     -h|--help) usage; exit 0 ;;
+    # Part of the volume migration's transition code below: deleted with it.
     --mount) die '--mount was removed: put each directory under --workspace-dir (README: 迁移)' ;;
-    --offline|--key-stdin) ;;
-    --scheme|--host|--port|--data-dir|--workspace-dir|--key|--version|--image|--bind|--cpus|--memory)
+    --offline|--key-stdin|--aihub|--upgrade) ;;
+    --scheme|--host|--port|--data-dir|--workspace-dir|--key|--image|--bind|--cpus|--memory|--aihub-owner)
       if (($# < 2)) || [[ $2 == --* ]]; then die "missing value for $1"; fi
       ;;
     *) die 'unknown argument (see --help)' ;;
@@ -43,6 +60,9 @@ while (($#)); do
   case $1 in
     --offline) offline=1; shift; continue ;;
     --key-stdin) shift; continue ;;
+    --aihub) aihub=1; shift; continue ;;
+    --upgrade) upgrade=1; shift; continue ;;
+    --aihub-owner) aihub_owner=$2 ;;
     --scheme) scheme=$2 ;;
     --host) host=$2 ;;
     --port) port=$2 ;;
@@ -50,13 +70,88 @@ while (($#)); do
     --data-dir) data_dir=$2 ;;
     --workspace-dir) workspace_dir=$2 ;;
     --key) key=$2 ;;
-    --version) version=$2 ;;
     --image) image=$2 ;;
     --cpus) cpus_arg=$2 ;;
     --memory) memory_arg=$2 ;;
   esac
   shift 2
 done
+
+valid_path() {
+  [[ $1 == /* && $1 != / && $1 != *[[:cntrl:]:]* && $1 != *//* && $1/ != */./* && $1/ != */../* ]]
+}
+overlap() { [[ $1 == "$2" || $1 == "$2/"* || $2 == "$1/"* ]]; }
+protected=(/run /proc /sys /dev)
+# canonical OPTION VALUE: the canonical path of a valid directory option, in REPLY.
+canonical() {
+  local system_dir
+  [[ -n $2 ]] || die "$1 is required"
+  valid_path "$2" || die "$1 must be a non-root absolute directory path"
+  IFS= read -r -d '' REPLY < <(realpath -zm -- "$2" 2>/dev/null) || die "cannot resolve $1"
+  valid_path "$REPLY" || die "invalid canonical $1"
+  for system_dir in "${protected[@]}"; do
+    ! overlap "$REPLY" "$system_dir" || die "$1 overlaps a protected host directory"
+  done
+}
+# override_value NAME FILE: NAME's value in an override an earlier run wrote (yaml_path's quoting undone).
+override_value() {
+  local line
+  line=$(grep -m1 -E "^      $1: '" -- "$2") || return 1
+  line=${line#*: \'}
+  line=${line%\'}
+  line=${line//\'\'/\'}
+  printf '%s' "${line//\$\$/\$}"
+}
+# Bind sources refer to the local daemon's host paths. Fix the endpoint and
+# do not let a context, .env or Compose setting change the project or profiles.
+docker_cli=(docker --host unix:///var/run/docker.sock)
+# Test-only (like segfetch.sh's SEGFETCH_* knobs): a prefix for the Compose project and the image repositories, so
+# that the real-Docker tests never touch an owner's host (test-install-workstation.sh). Hosts never set it.
+name_prefix=${PF_INSTALL_TEST_NAME_PREFIX:-}
+[[ $name_prefix =~ ^([a-z0-9][a-z0-9-]{0,31})?$ ]] || die 'invalid PF_INSTALL_TEST_NAME_PREFIX'
+unset PF_INSTALL_TEST_NAME_PREFIX
+
+# --upgrade: the settings of the earlier install in --data-dir. The origin (scheme, host, port) is in
+# .pf-station/origin; an install made before that file existed has it only in its station container's
+# PF_STATION_ORIGIN (read alone, never the key next to it). The bind address and the workspace directory are in the
+# override. They then pass the same checks as given ones.
+if ((upgrade)); then
+  for option in --scheme --host --port --bind --workspace-dir --image; do
+    [[ ! ${seen[$option]+yes} ]] || die "--upgrade takes $option from the earlier install; leave it out"
+  done
+  canonical --data-dir "$data_dir"
+  earlier=$REPLY/.pf-station
+  [[ ! -L $earlier && -f $earlier/install.override.yaml && ! -L $earlier/install.override.yaml ]] ||
+    die "--upgrade needs an earlier install in this data directory ($earlier/install.override.yaml is missing); run the full install command"
+  earlier_origin=''
+  if [[ -f $earlier/origin && ! -L $earlier/origin ]]; then
+    IFS= read -r earlier_origin < "$earlier/origin" || true
+  else
+    earlier_hash=$(printf '%s' "$REPLY" | sha256sum)
+    earlier_station=$("${docker_cli[@]}" ps -aq --filter "label=com.docker.compose.project=${name_prefix}pf-station-${earlier_hash:0:24}" \
+      --filter label=com.docker.compose.service=station 2>/dev/null) || earlier_station=''
+    if [[ -n $earlier_station ]]; then
+      earlier_origin=$("${docker_cli[@]}" container inspect --format \
+        '{{range .Config.Env}}{{if eq (index (split . "=") 0) "PF_STATION_ORIGIN"}}{{.}}{{end}}{{end}}' \
+        "${earlier_station%%$'\n'*}" 2>/dev/null) || earlier_origin=''
+      earlier_origin=${earlier_origin#PF_STATION_ORIGIN=}
+    fi
+  fi
+  [[ $earlier_origin =~ ^(https?)://([a-z0-9.-]+)(:([0-9]{1,5}))?$ ]] ||
+    die '--upgrade cannot tell the origin of the earlier install; run the full install command'
+  scheme=${BASH_REMATCH[1]} host=${BASH_REMATCH[2]} port=${BASH_REMATCH[4]}
+  if [[ -z $port ]]; then if [[ $scheme == https ]]; then port=443; else port=80; fi; fi
+  published=$(grep -m1 -E '^      - "[0-9.]+:[0-9]+:(30141|443)"$' -- "$earlier/install.override.yaml") ||
+    die '--upgrade cannot read the published port of the earlier install; run the full install command'
+  if [[ ! $published =~ \"([0-9.]+):([0-9]+): ]] || ((10#${BASH_REMATCH[2]} != 10#$port)); then
+    die '--upgrade found a published port that differs from the origin; run the full install command'
+  fi
+  bind_override=${BASH_REMATCH[1]}
+  seen[--bind]=1
+  workspace_dir=$(override_value PF_STATION_WORKSPACE_HOST "$earlier/install.override.yaml") ||
+    die '--upgrade cannot read the workspace directory of the earlier install; run the full install command'
+  printf 'Upgrading the host of %s (%s, workspace %s).\n' "$REPLY" "$earlier_origin" "$workspace_dir"
+fi
 
 [[ $scheme == http || $scheme == https ]] || die '--scheme must be http or https'
 host=${host,,}
@@ -98,14 +193,9 @@ fi
 [[ $key =~ [^[:space:]] && $key != *[[:cntrl:]]* ]] || die 'a nonblank key without control characters is required'
 
 if [[ ${seen[--image]+yes} ]]; then
-  [[ ! ${seen[--version]+yes} ]] || die 'choose either --version or --image'
-else
-  [[ ${seen[--version]+yes} ]] || version=v0.3.0
-  [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(dev|gmi)\.[0-9]+)?$ ]] || die 'invalid --version'
-  image=ghcr.io/silgrid/polyforge-workstation:$version
+  [[ $image =~ ^[a-z0-9][a-z0-9._:/-]*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$ && ${image##*:} != latest ]] ||
+    die '--image requires an explicit non-latest tag or a sha256 digest'
 fi
-[[ $image =~ ^[a-z0-9][a-z0-9._:/-]*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$ && ${image##*:} != latest ]] ||
-  die '--image requires an explicit non-latest tag or a sha256 digest'
 
 # Resource limits of the station container (README: 资源上限): --cpus whole
 # CPUs from 1, --memory MiB (or with m or g) from 2048, neither above the
@@ -125,28 +215,72 @@ if [[ ${seen[--memory]+yes} ]]; then
   [[ ${BASH_REMATCH[2]} != [gG] ]] || memory_mib=$((memory_mib * 1024))
   ((memory_mib >= min_memory_mib)) || die "内存上限须为不小于 $min_memory_mib 的整数（MiB）。"
 fi
+# The built-in AIHub's administrator, by display name (README: 内置 AIHub). The
+# SSH install passes the Mac account's full name and checks it the same way
+# (shared/workstation-install.ts validAihubOwner): not blank, no control
+# character, at most 256 bytes.
+if [[ ${seen[--aihub-owner]+yes} ]]; then
+  [[ $aihub_owner =~ [^[:space:]] && $aihub_owner != *[[:cntrl:]]* && ${#aihub_owner} -le 256 ]] ||
+    die '--aihub-owner must be a nonblank name without control characters, at most 256 bytes'
+fi
 
 [[ $(uname -sm) == 'Linux x86_64' ]] || die 'the installer supports Linux amd64'
 for tool in cmp docker find flock mktemp realpath sha256sum stat; do
   command -v "$tool" >/dev/null || die "required command not found: $tool"
 done
 
-valid_path() {
-  [[ $1 == /* && $1 != / && $1 != *[[:cntrl:]:]* && $1 != *//* && $1/ != */./* && $1/ != */../* ]]
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# The pinned images (README: 主机镜像): image.json next to the installer, written by package-installer.sh. It is
+# trusted through the installer package itself, whose sha256 the install command checks (the client and the home
+# page take it from the signed installer manifest), so the server needs no signature tool. Only the one canonical
+# line package-installer.sh writes is accepted. base_* and caddy_*: file, size, sha256, rawSize, imageId (config
+# digest), manifestDigest; base_version and base_level; caddy_tag from caddy_source.
+hex='[0-9a-f]{64}' num='(0|[1-9][0-9]{0,15})' file_name='[A-Za-z0-9][A-Za-z0-9._+-]{0,127}'
+semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
+pins_pattern="^\{\"base\":\{\"version\":\"$semver\",\"level\":[1-9][0-9]{0,5},\"file\":\"$file_name\",\"size\":$num,\"sha256\":\"$hex\",\"rawSize\":$num,\"imageId\":\"sha256:$hex\",\"manifestDigest\":\"sha256:$hex\"\},\"caddy\":\{\"file\":\"$file_name\",\"size\":$num,\"sha256\":\"$hex\",\"rawSize\":$num,\"imageId\":\"sha256:$hex\",\"manifestDigest\":\"sha256:$hex\",\"source\":\"[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:$hex\"\}\}$"
+# pin TEXT KEY: KEY's string or number in TEXT, in REPLY.
+pin() {
+  [[ $1 =~ \"$2\":(\"([^\"]*)\"|([0-9]+)) ]] || die "image.json lacks $2"
+  REPLY=${BASH_REMATCH[2]}${BASH_REMATCH[3]}
 }
-overlap() { [[ $1 == "$2" || $1 == "$2/"* || $2 == "$1/"* ]]; }
-protected=(/run /proc /sys /dev)
-# canonical OPTION VALUE: the canonical path of a valid directory option, in REPLY.
-canonical() {
-  local system_dir
-  [[ -n $2 ]] || die "$1 is required"
-  valid_path "$2" || die "$1 must be a non-root absolute directory path"
-  IFS= read -r -d '' REPLY < <(realpath -zm -- "$2" 2>/dev/null) || die "cannot resolve $1"
-  valid_path "$REPLY" || die "invalid canonical $1"
-  for system_dir in "${protected[@]}"; do
-    ! overlap "$REPLY" "$system_dir" || die "$1 overlaps a protected host directory"
-  done
+# read_pins KIND (base or caddy): that object's fields as KIND_file, KIND_size, KIND_sha, KIND_pinid (imageId),
+# KIND_manifest (manifestDigest); base_version, base_level; caddy_source and caddy_tag.
+read_pins() {
+  local text object
+  [[ -f $here/image.json && ! -L $here/image.json && $(stat -c %s -- "$here/image.json") -le 4096 ]] ||
+    die 'image.json must be next to the installer (use the installer package)'
+  text=$(< "$here/image.json")
+  [[ $text != *$'\n'* && $text =~ $pins_pattern ]] || die 'image.json is not the one package-installer.sh writes'
+  object=${text#*\""$1"\":\{}
+  object=${object%%\}*}
+  if [[ $1 == base ]]; then
+    pin "$object" file; base_file=$REPLY
+    pin "$object" size; base_size=$REPLY
+    pin "$object" sha256; base_sha=$REPLY
+    pin "$object" imageId; base_pinid=$REPLY
+    pin "$object" manifestDigest; base_manifest=$REPLY
+    pin "$object" version; base_version=$REPLY
+    pin "$object" level; base_level=$REPLY
+  else
+    pin "$object" file; caddy_file=$REPLY
+    pin "$object" size; caddy_size=$REPLY
+    pin "$object" sha256; caddy_sha=$REPLY
+    pin "$object" imageId; caddy_pinid=$REPLY
+    pin "$object" manifestDigest; caddy_manifest=$REPLY
+    pin "$object" source; caddy_source=$REPLY
+    caddy_tag=${caddy_source%@*}
+    caddy_tag=${caddy_tag##*:}
+  fi
 }
+if [[ ! ${seen[--image]+yes} ]]; then
+  read_pins base
+  ((base_size <= 2147483648)) || die 'image.json pins a host image larger than 2 GiB'
+fi
+if [[ $scheme == https ]]; then
+  read_pins caddy
+  ((caddy_size <= 268435456)) || die 'image.json pins a Caddy image larger than 256 MiB'
+fi
+
 canonical --data-dir "$data_dir"
 data_dir=$REPLY
 canonical --workspace-dir "$workspace_dir"
@@ -155,22 +289,21 @@ workspace_dir=$REPLY
 station_dir=$data_dir/station
 # q PATH: PATH quoted for a command line the user can paste.
 q() { printf '%q' "$1"; }
-# The container runs as node (uid 1000), which owns both bind sources.
 empty_dir() { [[ -z $(find "$1" -mindepth 1 -maxdepth 1 -print -quit 2>&1) ]]; }
 if [[ -e $workspace_dir || -L $workspace_dir ]]; then
   [[ -d $workspace_dir ]] || die '--workspace-dir must be a directory'
-  if [[ $(stat -c %u -- "$workspace_dir") != 1000 ]] && ! empty_dir "$workspace_dir"; then
-    die "the workspace directory must belong to uid 1000 (the container user node): sudo chown 1000:1000 $(q "$workspace_dir")"
-  fi
 fi
 
-# Bind sources refer to the local daemon's host paths. Fix the endpoint and
-# do not let a context, .env or Compose setting change the project or profiles.
-docker_cli=(docker --host unix:///var/run/docker.sock)
-engine=$("${docker_cli[@]}" info --format '{{.OSType}}/{{.Architecture}} {{.NCPU}} {{.MemTotal}}' 2>/dev/null) ||
+engine=$("${docker_cli[@]}" info --format '{{.OSType}}/{{.Architecture}} {{.NCPU}} {{.MemTotal}} {{.ServerVersion}}' 2>/dev/null) ||
   die 'cannot reach the local Docker engine'
-read -r engine total_cpus total_memory <<< "$engine"
+read -r engine total_cpus total_memory server_version <<< "$engine"
 [[ $engine == linux/x86_64 || $engine == linux/amd64 ]] || die 'the Docker engine must be Linux amd64'
+# The images are zstd-compressed tars, which `docker load` reads from Docker Engine 23 on (README: 主机镜像).
+# Chinese, like the resource messages below: the SSH install shows it as it is.
+[[ $server_version =~ ^[0-9A-Za-z.+~-]{1,64}$ ]] || server_version=unknown
+if [[ ! $server_version =~ ^([0-9]{1,4})\. ]] || ((10#${BASH_REMATCH[1]} < 23)); then
+  die "需要 Docker Engine 23 或更新版本（这台服务器是 $server_version）：主机镜像以 zstd 压缩，更早的 Docker 无法载入。请先升级 Docker（https://docs.docker.com/engine/install/），再重跑同一条命令。"
+fi
 # The engine's CPUs bound docker's --cpus; its MemTotal is /proc/meminfo's, in bytes.
 [[ $total_cpus =~ ^[1-9][0-9]{0,5}$ && $total_memory =~ ^[1-9][0-9]{0,18}$ ]] || die '无法从 Docker 读取服务器的 CPU 核数和内存总量。'
 total_memory_mib=$((total_memory / 1048576))
@@ -185,31 +318,66 @@ mkdir -p -- "$data_dir" 2>/dev/null || die 'cannot create the data directory'
 [[ -O $data_dir && $(stat -c '%a' -- "$data_dir") == 700 ]] || die 'the data directory must be owned by the installer user with mode 0700'
 { exec 9<"$data_dir"; } 2>/dev/null || die 'cannot open the data directory for locking'
 flock -n 9 2>/dev/null || die 'another install holds the data directory lock'
-# station/ belongs to node with mode 0700. An empty one still owned by this
-# user is the leftover of a run that stopped before handing it over.
+# station/ is handed to the host user below, whoever owns it now.
 if [[ -e $station_dir || -L $station_dir ]]; then
   [[ -d $station_dir && ! -L $station_dir ]] || die "$station_dir must be a directory, not a symbolic link"
-  if [[ $(stat -c '%u %a' -- "$station_dir") != '1000 700' ]] && ! { [[ -O $station_dir ]] && empty_dir "$station_dir"; }; then
-    die "$station_dir must belong to uid 1000 with mode 0700: sudo chown 1000:1000 $(q "$station_dir") && sudo chmod 0700 $(q "$station_dir")"
+fi
+# The host runs as the user who runs this installer (README: 主机用户): the
+# SSH install's root login, a user in the docker group, or under sudo the user
+# behind it (SUDO_UID:SUDO_GID). Who owns the workspace directory does not
+# matter; what the host writes there is the host user's. A missing workspace
+# directory is created now for the host user; an existing one keeps its owner.
+target=$(id -u):$(id -g)
+if [[ ${target%:*} == 0 && ${SUDO_UID:-} =~ ^(0|[1-9][0-9]{0,9})$ && ${SUDO_GID:-} =~ ^(0|[1-9][0-9]{0,9})$ ]]; then
+  target=$SUDO_UID:$SUDO_GID
+fi
+if [[ ! -e $workspace_dir ]]; then
+  mkdir -p -- "$workspace_dir" 2>/dev/null || die 'cannot create the workspace directory'
+  chmod 0750 -- "$workspace_dir"
+  if [[ $target != "$(id -u):$(id -g)" ]]; then
+    chown -- "$target" "$workspace_dir" 2>/dev/null || die 'cannot give the new workspace directory to the host user'
   fi
 fi
-
-inspect_image() {
-  "${docker_cli[@]}" image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image" 2>/dev/null
-}
-if ! image_info=$(inspect_image); then
-  ((offline == 0)) || die 'workstation image is missing locally (--offline)'
-  printf 'Pulling image %s...\n' "$image"
-  "${docker_cli[@]}" image pull --platform linux/amd64 "$image" >/dev/null 2>&1 || die 'workstation image pull failed'
-  image_info=$(inspect_image) || die 'cannot inspect the pulled workstation image'
+# label UID:GID: root, or `uid U gid G`.
+label() { if [[ ${1%:*} == 0 ]]; then printf root; else printf 'uid %s gid %s' "${1%:*}" "${1#*:}"; fi; }
+user_label=$(label "$target")
+ws_owner=$(stat -c %u:%g -- "$workspace_dir") || die 'cannot read the owner of the workspace directory'
+# The built-in AIHub's administrator when it first starts (README: 内置 AIHub):
+# the host user's name on this server (uid<N> when it has none), and the
+# display name --aihub-owner gives instead. A rerun without --aihub-owner keeps
+# the name an earlier run was given (one other than that run's login): the
+# administrator keeps its own once made, and a changed override would make
+# Compose recreate the station and cut its sessions.
+owner_login=''
+if command -v getent >/dev/null && passwd_entry=$(getent passwd "${target%:*}" 2>/dev/null); then
+  owner_login=${passwd_entry%%:*}
 fi
-[[ $image_info =~ ^(sha256:[a-f0-9]{64})\ linux/amd64$ ]] || die 'workstation image must be Linux amd64'
-image_id=${BASH_REMATCH[1]}
+[[ $owner_login =~ [^[:space:]] && $owner_login != *[[:cntrl:]]* ]] || owner_login=uid${target%:*}
+owner_name=${aihub_owner:-$owner_login}
+previous_override=$data_dir/.pf-station/install.override.yaml
+if [[ ! ${seen[--aihub-owner]+yes} && ! -L $data_dir/.pf-station && -f $previous_override && ! -L $previous_override ]] &&
+   previous_name=$(override_value PF_STATION_OWNER_NAME "$previous_override") &&
+   previous_login=$(override_value PF_STATION_OWNER_LOGIN "$previous_override") &&
+   [[ $previous_name != "$previous_login" && $previous_name =~ [^[:space:]] && $previous_name != *[[:cntrl:]]* &&
+      ${#previous_name} -le 256 ]]; then
+  owner_name=$previous_name
+fi
+# 对外访问's default tailnet machine name is polyforge-<this server's name> (README: 对外访问): the first label of
+# `uname -n`, lowercased, anything but a-z 0-9 - turned into -, runs of - folded, - trimmed at both ends, at most 53
+# characters. Nothing is passed when nothing is left; the host then defaults to polyforge.
+machine_name=$(uname -n 2>/dev/null) || machine_name=''
+machine_name=${machine_name%%.*}
+machine_name=${machine_name,,}
+machine_name=${machine_name//[^a-z0-9-]/-}
+while [[ $machine_name == *--* ]]; do machine_name=${machine_name//--/-}; done
+machine_name=${machine_name#-}
+machine_name=${machine_name:0:53}
+machine_name=${machine_name%-}
 
 # The project name derives from the data directory, so a rerun reuses the
 # project. Installers before v0.3.0 used pf-ws-<same hash>.
 project_hash=$(printf '%s' "$data_dir" | sha256sum)
-project=pf-station-${project_hash:0:24}
+project=${name_prefix}pf-station-${project_hash:0:24}
 
 # An absent --cpus or --memory keeps the limit of this project's station
 # container, so one changed with docker update survives a reinstall or an
@@ -258,7 +426,101 @@ trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# Images (README: 主机镜像). Docker reports a loaded image under the ID its image store uses: the classic store the
+# config digest (imageId), the containerd store the manifest digest (manifestDigest); either pin finds it.
+# local_image REF...: `ID OS/ARCH` of the first REF Docker has, in REPLY.
+local_image() {
+  local ref
+  for ref; do
+    if REPLY=$("${docker_cli[@]}" image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$ref" 2>/dev/null); then return 0; fi
+  done
+  return 1
+}
+downloads=$config/downloads
+origins=() channel_root=''
+# read_channel: origins and root of channel.json next to the installer (boot/CONTRACT.md I6.2, the canonical line
+# package-installer.sh writes); segfetch.sh speaks https only.
+read_channel() {
+  local text list origin
+  [[ -f $here/channel.json && ! -L $here/channel.json && $(stat -c %s -- "$here/channel.json") -le 8192 ]] ||
+    die 'channel.json must be next to the installer (use the installer package)'
+  [[ -f $here/segfetch.sh && ! -L $here/segfetch.sh ]] || die 'segfetch.sh must be next to the installer (use the installer package)'
+  text=$(< "$here/channel.json")
+  [[ $text != *$'\n'* && $text =~ ^\{\"channel\":\"[a-z][a-z0-9-]{0,31}\",\"origins\":\[([^]]+)\],\"root\":\"(/([a-z0-9_-]+/)*[a-z0-9_-]+)\",\"keyId\":\"[a-z][a-z0-9]{0,15}-[0-9a-f]{16}\",\"publicKeyPem\":\"[^\"]+\"\}$ ]] ||
+    die 'channel.json is not the one package-installer.sh writes'
+  list=${BASH_REMATCH[1]} channel_root=${BASH_REMATCH[2]}
+  IFS=, read -r -a origins <<< "$list"
+  ((${#origins[@]} >= 1 && ${#origins[@]} <= 8)) || die 'channel.json must list 1 to 8 origins'
+  for origin in "${!origins[@]}"; do
+    [[ ${origins[origin]} =~ ^\"(https://[a-z0-9.-]+(:[0-9]{1,5})?)\"$ ]] || die 'channel.json origins must be https origins'
+    origins[origin]=${BASH_REMATCH[1]}
+  done
+}
+# obtain LABEL FILE SIZE SHA256 CHANNEL_DIR MAX_BYTES IMAGE_ID MANIFEST_DIGEST TAG: the pinned image in Docker,
+# tagged TAG; its `ID OS/ARCH` in REPLY. When Docker lacks it: the file next to the installer (an
+# offline package; size and sha256 checked here) or segfetch.sh's download into .pf-station/downloads (10
+# connections, resumable by a rerun, size and sha256 checked by segfetch.sh); then `docker load` and the pin again.
+obtain() {
+  local label=$1 file=$2 size=$3 sha=$4 dir=$5 max=$6 id=$7 manifest=$8 tag=$9 source reason avail need origin
+  local -a urls=()
+  if ! local_image "$id" "$manifest"; then
+    if [[ -f $here/$file && ! -L $here/$file ]]; then
+      source=$here/$file
+      printf 'Checking the %s %s next to the installer...\n' "$label" "$file"
+      [[ $(stat -c %s -- "$source") == "$size" && $(sha256sum < "$source") == "$sha "* ]] ||
+        die "$file next to the installer is not the pinned $label (its size or sha256 differs); remove it to download"
+    else
+      ((offline == 0)) || die "the $label is neither in Docker nor next to the installer (--offline): $file"
+      ((${#origins[@]})) || read_channel
+      command -v curl >/dev/null || die 'required command not found: curl (it downloads the images)'
+      mkdir -p -- "$downloads" 2>/dev/null || die "cannot create $downloads"
+      chmod 0700 -- "$downloads" || die "cannot create $downloads"
+      # The parts and the joined file sit side by side before the rename.
+      need=$((2 * size / 1024 + 65536))
+      avail=$(df -Pk -- "$downloads" 2>/dev/null | awk 'NR == 2 { print $4 }') || avail=''
+      if [[ $avail =~ ^[0-9]+$ ]] && ((avail < need)); then
+        die "not enough free space in $downloads for the $label: the download needs $((need / 1024)) MiB"
+      fi
+      for origin in "${origins[@]}"; do urls+=("$origin$channel_root/$dir/$file"); done
+      printf 'Downloading the %s %s (%s MB, 10 connections)...\n' "$label" "$file" "$((size / 1000000))"
+      if ! (sh "$here/segfetch.sh" --max-size "$max" "$size" "$sha" "$downloads/$file" "${urls[@]}" 2>&1 >/dev/null) |
+           tee -- "$stage/segfetch.log" >&2; then
+        reason=$(tail -n 1 -- "$stage/segfetch.log")
+        [[ $reason =~ ^[a-z0-9-]{1,64}$ ]] || reason=download-failed
+        die "downloading the $label failed ($reason); rerun the same command to resume"
+      fi
+      source=$downloads/$file
+    fi
+    printf 'Loading the %s into Docker...\n' "$label"
+    "${docker_cli[@]}" image load --input "$source" >/dev/null 2>&1 || die "docker load of the $label failed"
+    if [[ $source == "$downloads/"* ]]; then rm -f -- "$source"; rmdir -- "$downloads" 2>/dev/null || true; fi
+    local_image "$id" "$manifest" || die "the loaded $label is not the pinned image $id"
+  fi
+  [[ $REPLY =~ ^(sha256:[a-f0-9]{64})\ linux/amd64$ ]] || die "the $label must be Linux amd64"
+  "${docker_cli[@]}" image tag "${BASH_REMATCH[1]}" "$tag" >/dev/null 2>&1 || die "cannot tag the $label as $tag"
+}
+image_repo=${name_prefix}polyforge-base caddy_repo=${name_prefix}polyforge-caddy
+if [[ ${seen[--image]+yes} ]]; then
+  local_image "$image" || die 'the --image image is not in Docker: --image runs a local image and never pulls'
+else
+  obtain 'host image' "$base_file" "$base_size" "$base_sha" base/amd64 2147483648 "$base_pinid" "$base_manifest" \
+    "$image_repo:$base_version"
+  printf 'Host image: %s (base level %s, image %s)\n' "$base_version" "$base_level" "${REPLY:7:12}"
+fi
+[[ $REPLY =~ ^(sha256:[a-f0-9]{64})\ linux/amd64$ ]] || die 'workstation image must be Linux amd64'
+image_id=${BASH_REMATCH[1]}
+# Its entrypoint becomes PF_STATION_USER; an image without it would run the host as root (user 0:0 below). (Docker
+# 29 fails this template for an image without an entrypoint, which then reads as none.)
+entrypoint=$("${docker_cli[@]}" image inspect --format '{{json .Config.Entrypoint}}' "$image_id" 2>/dev/null) || entrypoint=null
+[[ $entrypoint == '["/opt/polyforge/bootstrap/enter-station.sh"]' ]] ||
+  die 'the workstation image predates running as the installing user; use the image of this installer version'
+caddy_id=''
+if [[ $scheme == https ]]; then
+  obtain 'HTTPS front image (Caddy)' "$caddy_file" "$caddy_size" "$caddy_sha" deps/amd64 268435456 "$caddy_pinid" \
+    "$caddy_manifest" "$caddy_repo:$caddy_tag"
+  caddy_id=${REPLY%% *}
+fi
+
 files=(compose.linux.yaml Caddyfile.linux)
 for file in "${files[@]}"; do
   [[ -f $here/$file && ! -L $here/$file ]] || die "$file must be next to the installer"
@@ -272,13 +534,30 @@ yaml_path() {
   local value=${1//\$/\$\$}
   printf "'%s'" "${value//\'/\'\'}"
 }
+# write_override CADDY_IMAGE_ID: the override into the staging directory. The Caddy service runs the pinned image by
+# ID (compose.linux.yaml names no image Docker would have to pull).
+write_override() {
 {
   printf '%s\n' 'services:' '  station:' '    platform: linux/amd64'
+  # The image runs as node (as on the Mac); started as root here, its entrypoint
+  # becomes PF_STATION_USER (below) before anything else runs.
+  printf '%s\n' '    user: "0:0"'
   # Swap is capped with memory: no swap beyond the limit, so a host past it
   # loses a process (README: 资源上限) instead of slowing down.
   printf '    cpus: %s\n    mem_limit: %sm\n    memswap_limit: %sm\n' "$cpus" "$memory_mib" "$memory_mib"
   printf '%s\n' '    environment:'
   printf '      PF_STATION_WORKSPACE_HOST: %s\n' "$(yaml_path "$workspace_dir")"
+  # Where the settings page says the built-in AIHub keeps its data, and its
+  # administrator (yaml_path quotes any text). Without PF_STATION_AIHUB_DEFAULT
+  # a Linux host's AIHub is off until --aihub or the settings page start it.
+  printf '      PF_STATION_STATE_HOST: %s\n' "$(yaml_path "$station_dir")"
+  printf '      PF_STATION_OWNER_LOGIN: %s\n' "$(yaml_path "$owner_login")"
+  printf '      PF_STATION_OWNER_NAME: %s\n' "$(yaml_path "$owner_name")"
+  if [[ -n $machine_name ]]; then printf '      PF_STATION_MACHINE_NAME: %s\n' "$(yaml_path "$machine_name")"; fi
+  # The image's entrypoint becomes this user. Claude Code refuses to bypass
+  # permissions as root unless IS_SANDBOX is set; the host's Claude sessions do.
+  printf '      PF_STATION_USER: "%s"\n' "$target"
+  if [[ $user_label == root ]]; then printf '      IS_SANDBOX: "1"\n'; fi
   if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$bind_ip" "$port"; fi
   printf '%s\n' '    volumes:'
   for bind in "$station_dir:/var/lib/polyforge/station" "$workspace_dir:/workspace"; do
@@ -287,12 +566,16 @@ yaml_path() {
   done
   if [[ $scheme == https ]]; then
     # A changed Caddyfile changes this label, so Compose replaces the front.
-    printf '%s\n' '  caddy:' '    platform: linux/amd64' '    labels:'
+    printf '%s\n' '  caddy:' "    image: $1" '    platform: linux/amd64' '    labels:'
     printf '      io.polyforge.station.caddyfile-sha256: "%s"\n' "${caddy_sum%% *}"
     printf '    ports:\n      - "%s:%s:443"\n' "$bind_ip" "$port"
   fi
 } > "$stage/install.override.yaml"
-files+=(install.override.yaml)
+}
+write_override "$caddy_id"
+# The origin, for --upgrade.
+printf '%s\n' "$origin" > "$stage/origin"
+files+=(install.override.yaml origin)
 
 export WORKSTATION_IMAGE="$image_id" PF_STATION_ORIGIN="$origin" WORKSTATION_HTTPS_HOST="$host"
 profiles=()
@@ -309,11 +592,6 @@ compose() {
 }
 PF_STATION_PASSWORD=config-check-only compose "$stage" config --quiet >/dev/null 2>&1 ||
   die 'Compose configuration rejected (requires Docker Compose v2)'
-if [[ $scheme == https ]] && ((offline == 0)); then
-  printf 'Pulling the HTTPS front (Caddy) if missing...\n'
-  PF_STATION_PASSWORD=config-check-only compose "$stage" pull --policy missing caddy >/dev/null 2>&1 ||
-    die 'HTTPS front image pull failed'
-fi
 
 # listing ARGS...: one Docker listing into the array `listed`, or stop.
 listing() {
@@ -333,21 +611,23 @@ as_root() {
   "${docker_cli[@]}" run --rm --pull=never --network none --user 0:0 --init -e TINI_KILL_PROCESS_GROUP=1 \
     "${options[@]}" "$image_id" "$@"
 }
-# own DIR MODE: hand DIR (not its content) to node with MODE.
-own() {
-  chmod "$2" -- "$1" 2>/dev/null || true
-  [[ $(stat -c '%u:%g %a' -- "$1") != "1000:1000 ${2#0}" ]] || return 0
+# hand_station: station/ to the host user with mode 0700. One that belongs to
+# someone else (an install by another user, or the copy of old volumes) is
+# handed over with its content, once: later runs
+# find it the host user's and leave its content alone.
+hand_station() {
+  local was empty=1
+  chmod 0700 -- "$station_dir" 2>/dev/null || true
+  was=$(stat -c %u:%g -- "$station_dir")
+  [[ $was != "$target" || $(stat -c %a -- "$station_dir") != 700 ]] || return 0
+  empty_dir "$station_dir" || empty=0
   # shellcheck disable=SC2016 # Expanded by the helper's shell.
-  as_root --entrypoint sh -v "$1:/target" -- -c 'chown 1000:1000 "$1" && chmod "$2" "$1"' own /target "$2" >/dev/null 2>&1 ||
-    die "cannot hand $1 to uid 1000"
+  as_root --entrypoint sh -v "$station_dir:/target" -- -c 'chown -R -h "$1" "$2" && chmod 0700 "$2"' hand "$target" /target \
+    >/dev/null 2>&1 || die "cannot hand $station_dir to $user_label"
+  if [[ $was != "$target" ]] && ((!empty)); then
+    printf 'Handed %s and its content to %s (it belonged to uid %s gid %s).\n' "$station_dir" "$user_label" "${was%:*}" "${was#*:}"
+  fi
 }
-# The workspace directory: created, or empty and not node's yet (checked above).
-if [[ ! -e $workspace_dir ]]; then
-  mkdir -p -- "$workspace_dir" 2>/dev/null || die 'cannot create the workspace directory'
-  own "$workspace_dir" 0750
-elif [[ $(stat -c %u -- "$workspace_dir") != 1000 ]]; then
-  own "$workspace_dir" 0750
-fi
 
 # Transition code: installs from v0.3.0-dev builds before the two host
 # directories kept the host's data in this project's Compose volumes `state`
@@ -370,9 +650,11 @@ old_volumes=()
 for volume in "$old_state" "$old_workspace"; do [[ $volume == - ]] || old_volumes+=("$volume"); done
 # The migration helper as one bash program run by as_root. Phases: `check`
 # (read only: name conflicts and free space) and `copy` (state volume to
-# station.migrating, verified, renamed to station; workspace volume entries to
-# .polyforge-migrating/copy, verified, renamed to .polyforge-migrating/ready,
-# then each into the workspace directory; then the migrated.json marker). Each
+# station.migrating, verified, renamed to station, handed to the host user
+# afterwards like any station/; workspace volume entries to
+# .polyforge-migrating/copy, verified, given to the host user, renamed to
+# .polyforge-migrating/ready, then each into the workspace directory; then the
+# migrated.json marker). Each
 # step is redone or skipped by what exists, so a rerun continues after any
 # interruption. Sockets are not copied. Exit 3: refused with a message.
 read -r -d '' migrate_program <<'MIGRATE' || true
@@ -380,8 +662,8 @@ set -euo pipefail
 shopt -s nullglob dotglob
 umask 077
 export LC_ALL=C
-phase=$1 old_state=$2 old_workspace=$3 data=$4 workspace=$5 owner=$6 marker=$7 record=$8
-shift 8
+phase=$1 old_state=$2 old_workspace=$3 data=$4 workspace=$5 owner=$6 user=$7 marker=$8 record=$9
+shift 9
 declare -A mounted=()
 for name; do mounted[$name]=1; done
 refuse() { printf 'install-workstation: %s\n' "$1" >&2; shift; printf '%s\n' "$@" >&2; exit 3; }
@@ -446,8 +728,6 @@ fi
 if ((copy_state)); then
   rm -rf -- "$data/station.migrating"
   copy_verified "$old_state" "$data/station.migrating"
-  chown 1000:1000 -- "$data/station.migrating"
-  chmod 0700 -- "$data/station.migrating"
   sync -f -- "$data/station.migrating"
   mv -T -- "$data/station.migrating" "$data/station"
   sync -f -- "$data"
@@ -456,6 +736,7 @@ if [[ ! -d $stage/ready ]] && ((${#picked[@]})); then
   rm -rf -- "$stage"
   mkdir -m 0700 -- "$stage" "$stage/copy"
   for name in "${picked[@]}"; do copy_verified "$old_workspace/$name" "$stage/copy/$name"; done
+  chown -R -h -- "$user" "$stage/copy"
   sync -f -- "$stage"
   mv -T -- "$stage/copy" "$stage/ready"
 fi
@@ -478,7 +759,8 @@ migrate() {
   record=$(printf '"%s",' "${old_volumes[@]}")
   record="{\"schema\":1,\"volumes\":[${record%,}]}"
   as_root --name "$project-migrate" --entrypoint bash "${helper_mounts[@]}" -- -c "$migrate_program" migrate "$1" \
-    "$state_arg" "$workspace_arg" /data /workspace "$(id -u):$(id -g)" /data/.pf-station/migrated.json "$record" "${mount_names[@]}"
+    "$state_arg" "$workspace_arg" /data /workspace "$(id -u):$(id -g)" "$target" /data/.pf-station/migrated.json "$record" \
+    "${mount_names[@]}"
 }
 # A helper left running by an installer killed with its Docker client
 # finishes first; it may complete the migration itself.
@@ -498,8 +780,8 @@ if ((${#old_volumes[@]})) && [[ ! -e $migrated ]]; then
     binds=$("${docker_cli[@]}" container inspect --format \
       '{{range .Mounts}}{{if eq .Type "bind"}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}{{end}}' "$id" 2>/dev/null) ||
       die 'cannot inspect the old station container'
-    while IFS=$'\t' read -r target source; do
-      [[ $target =~ ^/workspace/([^/]+)$ ]] || continue
+    while IFS=$'\t' read -r dest source; do
+      [[ $dest =~ ^/workspace/([^/]+)$ ]] || continue
       name=${BASH_REMATCH[1]}
       mount_names+=("$name")
       if [[ -e $source ]]; then
@@ -531,13 +813,11 @@ if ((${#old_volumes[@]})) && [[ ! -e $migrated ]]; then
   migrate copy || die 'the migration stopped with the old station stopped and its volumes unchanged; rerun the same command to continue'
   printf 'Copied the old volumes into %s and %s.\n' "$station_dir" "$workspace_dir"
 fi
-# station/: created here unless migrated, or the empty leftover checked above.
+# station/: created here unless an earlier run or the migration made it.
 if [[ ! -e $station_dir ]]; then
   mkdir -m 0700 -- "$station_dir" 2>/dev/null || die "cannot create $station_dir"
-  own "$station_dir" 0700
-elif [[ -O $station_dir && $(stat -c '%u %a' -- "$station_dir") != '1000 700' ]]; then
-  own "$station_dir" 0700
 fi
+hand_station
 
 # Retire installs made by the installer before v0.3.0: the project named after
 # this data directory, and any other pf-ws-* project whose container binds this
@@ -547,7 +827,9 @@ fi
 # (README.md, 旧安装). Their containers, networks and named volumes go
 # (pf-home and aihub included), except a non-empty `workspace` volume, which
 # may hold workspaces that never existed on the host. Host paths (--data-dir,
-# --workspace-dir and old bind sources) are never removed.
+# --workspace-dir and old bind sources) are never removed. Transition code:
+# delete it (volume_empty, retire and this check) when v0.3.0 is formally
+# released.
 volume_empty() {
   local entry
   entry=$("${docker_cli[@]}" run --rm --pull=never --network none --user 0:0 --entrypoint find \
@@ -603,6 +885,119 @@ for old in "${olds[@]}"; do
   retire "$old"
 done
 
+# The images this project ran before (README: 主机镜像), taken before anything restarts: the station's and the
+# front's from their containers, else host-image.json's current ones. A different station image is the one to go
+# back to when the new one does not become healthy. host-image.json keeps a current and a previous image per kind;
+# others of this installer's repositories, and the ones it stops keeping, go after the start (collect_garbage).
+host_image=$config/host-image.json
+# recorded KIND: host-image.json's current and previous image of KIND, in REPLY and REPLY2 (empty when none).
+recorded() {
+  local text=''
+  REPLY='' REPLY2=''
+  if [[ -f $host_image && ! -L $host_image ]]; then text=$(head -c 4096 -- "$host_image"); fi
+  if [[ $text =~ \"$1\":\{\"current\":(null|\"(sha256:[a-f0-9]{64})\"),\"previous\":(null|\"(sha256:[a-f0-9]{64})\")\} ]]; then
+    REPLY=${BASH_REMATCH[2]} REPLY2=${BASH_REMATCH[4]}
+  fi
+}
+# container_image SERVICE: the image ID of this project's container of SERVICE, in REPLY (empty when none).
+container_image() {
+  local ids
+  REPLY=''
+  ids=$("${docker_cli[@]}" ps -aq --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1" 2>/dev/null) || return 0
+  [[ -n $ids ]] || return 0
+  REPLY=$("${docker_cli[@]}" container inspect --format '{{.Image}}' "${ids%%$'\n'*}" 2>/dev/null) || REPLY=''
+  [[ $REPLY =~ ^sha256:[a-f0-9]{64}$ ]] || REPLY=''
+}
+# selected: the Bundle release station/components/selection.json names current (its uuid), in REPLY. stage 0 is its
+# only writer (boot/CONTRACT.md I1.4); dev.22-25 launchers wrote the same format.
+selected() {
+  local text=''
+  REPLY=''
+  if [[ -f $station_dir/components/selection.json && ! -L $station_dir/components/selection.json ]]; then
+    text=$(head -c 4096 -- "$station_dir/components/selection.json" 2>/dev/null) || text=''
+  fi
+  if [[ $text =~ \"current\":\{[^{}]*\"id\":\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\" ]]; then
+    REPLY=${BASH_REMATCH[1]}
+  fi
+}
+container_image station
+prior=$REPLY
+recorded base
+base_was=$REPLY base_previous=$REPLY2
+[[ -n $prior ]] || prior=$base_was
+rollback_image=''
+if [[ -n $prior && $prior != "$image_id" ]]; then rollback_image=$prior base_previous=$prior; fi
+[[ $base_previous != "$image_id" ]] || base_previous=''
+container_image caddy
+caddy_prior=$REPLY
+recorded caddy
+caddy_was=$REPLY caddy_previous=$REPLY2 caddy_current=$REPLY
+[[ -n $caddy_prior ]] || caddy_prior=$caddy_was
+rollback_caddy=$caddy_id
+if [[ $scheme == https ]]; then
+  caddy_current=$caddy_id
+  if [[ -n $caddy_prior && $caddy_prior != "$caddy_id" ]]; then rollback_caddy=$caddy_prior caddy_previous=$caddy_prior; fi
+  [[ $caddy_previous != "$caddy_id" ]] || caddy_previous=''
+fi
+# Images host-image.json held and stops holding.
+dropped=("$base_was" "$caddy_was")
+recorded base
+dropped+=("$REPLY2")
+recorded caddy
+dropped+=("$REPLY2")
+selected
+bundle_before=$REPLY
+
+# save_host_image BASE_CURRENT BASE_PREVIOUS CADDY_CURRENT CADDY_PREVIOUS: host-image.json.
+save_host_image() {
+  local -a values=()
+  local value
+  for value; do if [[ -n $value ]]; then values+=("\"$value\""); else values+=(null); fi; done
+  printf '{"schema":1,"base":{"current":%s,"previous":%s},"caddy":{"current":%s,"previous":%s}}\n' "${values[@]}" \
+    > "$config/.host-image.json.new" || die 'cannot write host-image.json'
+  mv -fT -- "$config/.host-image.json.new" "$host_image" || die 'cannot write host-image.json'
+}
+# collect_garbage KEPT_ID...: remove the images of this installer's repositories, and the ones host-image.json stopped
+# holding (`dropped`), except the KEPT_IDs, any image a container (of any project) uses, and the images another host
+# on this server records in its host-image.json. A container of another station project names its Compose directory
+# (the label com.docker.compose.project.working_dir), where that host keeps host-image.json; when one cannot be read,
+# nothing is removed this time.
+collect_garbage() {
+  local id ids used other dir
+  local -a removed=()
+  local -A keep=() seen_id=() seen_dir=()
+  for id; do [[ -z $id ]] || keep[$id]=1; done
+  ids=$("${docker_cli[@]}" ps -aq 2>/dev/null) || return 0
+  if [[ -n $ids ]]; then
+    # shellcheck disable=SC2086 # one container ID per word
+    used=$("${docker_cli[@]}" container inspect --format '{{.Image}}' $ids 2>/dev/null) || return 0
+    for id in $used; do keep[$id]=1; done
+    # shellcheck disable=SC2086 # one container ID per word
+    used=$("${docker_cli[@]}" container inspect --format \
+      $'{{index .Config.Labels "com.docker.compose.project"}}\t{{index .Config.Labels "com.docker.compose.project.working_dir"}}' \
+      $ids 2>/dev/null) || return 0
+    while IFS=$'\t' read -r other dir; do
+      [[ $other == *pf-station-* && $other != "$project" && -n $dir && ! ${seen_dir[$dir]+yes} ]] || continue
+      seen_dir[$dir]=1
+      [[ -e $dir/host-image.json || -L $dir/host-image.json ]] || continue
+      if [[ -L $dir/host-image.json || ! -f $dir/host-image.json || ! -r $dir/host-image.json ]]; then
+        printf 'Kept every older image: cannot read the host-image.json of another host on this server (%s).\n' "$dir"
+        return 0
+      fi
+      for id in $(head -c 4096 -- "$dir/host-image.json" | grep -oE 'sha256:[a-f0-9]{64}'); do keep[$id]=1; done
+    done <<< "$used"
+  fi
+  ids=$("${docker_cli[@]}" image ls --no-trunc --format '{{.ID}}' "$image_repo" 2>/dev/null; \
+    "${docker_cli[@]}" image ls --no-trunc --format '{{.ID}}' "$caddy_repo" 2>/dev/null) || true
+  for id in $ids "${dropped[@]}"; do
+    [[ $id =~ ^sha256:[a-f0-9]{64}$ && ! ${keep[$id]+yes} && ! ${seen_id[$id]+yes} ]] || continue
+    seen_id[$id]=1
+    if "${docker_cli[@]}" image rm --force "$id" >/dev/null 2>&1; then removed+=("${id:7:12}"); fi
+  done
+  ((${#removed[@]} == 0)) || printf 'Removed %s older image(s) this host no longer keeps: %s\n' "${#removed[@]}" "${removed[*]}"
+}
+
 # Leave unchanged files in place; Compose recreates only what changed.
 for file in "${files[@]}"; do
   if [[ -f $config/$file && ! -L $config/$file ]] && cmp -s -- "$stage/$file" "$config/$file"; then continue; fi
@@ -615,12 +1010,103 @@ if [[ $scheme == http ]]; then
     die 'cannot remove the previous HTTPS front'
 fi
 
-printf 'Starting the host (waiting up to 180 s for its health check)...\n'
-if ! PF_STATION_PASSWORD="$key" compose "$config" up -d --no-build --pull never --wait --wait-timeout 180 \
-    "${services[@]}" >/dev/null 2>&1; then
-  die "workstation startup failed (or timed out) in project $project; both directories were retained. Check the project in Docker and retry."
+printf 'The host runs as %s, the user who runs this installer; the workspace directory belongs to %s.\n' "$user_label" "$(label "$ws_owner")"
+# The health gate (boot/CONTRACT.md I1.18.1): healthy = stage 0 `status` says live, state running and the running
+# release ready. It waits up to 300 s, and up to 2000 s from the start while state is trial (a new Bundle on trial,
+# AIHub migration included); hold (a crash loop) or a stopped or restarting container fails at once. Test-only:
+# PF_INSTALL_TEST_GATE="GATE TRIAL POLL" seconds.
+gate_seconds=300 trial_seconds=2000 poll_seconds=2
+if [[ ${PF_INSTALL_TEST_GATE:-} =~ ^([1-9][0-9]{0,3})\ ([1-9][0-9]{0,3})\ ([1-9])$ ]]; then
+  gate_seconds=${BASH_REMATCH[1]} trial_seconds=${BASH_REMATCH[2]} poll_seconds=${BASH_REMATCH[3]}
+fi
+unset PF_INSTALL_TEST_GATE
+# gate: 0 when healthy (station, bundle_version, seed_version set), else 1 with gate_reason.
+station=''
+gate() {
+  local status state info deadline=$((SECONDS + gate_seconds)) cap=$((SECONDS + trial_seconds))
+  gate_reason='' bundle_version='' seed_version=''
+  while :; do
+    if [[ -z $station ]]; then
+      station=$(PF_STATION_PASSWORD=config-check-only compose "$config" ps -q station 2>/dev/null) || station=''
+      [[ $station =~ ^[0-9a-zA-Z_.-]+$ ]] || station=''
+    fi
+    if [[ -n $station ]] && status=$("${docker_cli[@]}" exec --user "$target" "$station" /opt/polyforge/node/bin/node \
+         /opt/polyforge/bootstrap/bundle.mjs status 2>/dev/null); then
+      state=''
+      if [[ $status =~ \"state\":\"([a-z-]{1,32})\" ]]; then state=${BASH_REMATCH[1]}; fi
+      if [[ $status == *'"live":true'* && $state == running && $status =~ \"running\":\{[^{}]*\"ready\":true ]]; then
+        if [[ $status =~ \"running\":\{[^{}]*\"version\":\"([0-9A-Za-z.+-]{1,128})\" ]]; then bundle_version=${BASH_REMATCH[1]}; fi
+        if [[ $status =~ \"image\":\{[^{}]*\"seed\":\"([0-9A-Za-z.+-]{1,128})\" ]]; then seed_version=${BASH_REMATCH[1]}; fi
+        return 0
+      fi
+      if [[ $state == hold ]]; then gate_reason=bundle-hold; return 1; fi
+      if [[ $state == trial ]]; then deadline=$cap; fi
+    elif [[ -n $station ]] && info=$("${docker_cli[@]}" container inspect --format '{{.State.Status}} {{.RestartCount}}' \
+           "$station" 2>/dev/null) && [[ $info =~ ^(exited|dead)\  || $info =~ \ ([3-9]|[1-9][0-9]+)$ ]]; then
+      gate_reason=container-stopped
+      return 1
+    fi
+    if ((SECONDS >= deadline)); then gate_reason=health-timeout; return 1; fi
+    sleep "$poll_seconds"
+  done
+}
+# roll_back REASON: the new image did not become healthy. Without another image to go back to: fail as before.
+# Otherwise stop the new station; when its Bundle release is no longer the one before (stage 0 adopted the image's
+# seed), revert it offline with the new image's stage 0 (boot/CONTRACT.md I1.18.3; dev.22-25 launchers cannot,
+# and read the reverted selection.json as it is); then start the previous image (and front) by ID again, passing
+# Compose's health check, keep both images and exit 10.
+roll_back() {
+  local reason=$1 now revert_out revert_status revert_reason
+  if [[ -z $rollback_image ]]; then
+    die "workstation startup failed ($reason) in project $project; both directories were retained. Check the project in Docker and retry."
+  fi
+  printf 'The host did not become healthy on the new image (%s); going back to the previous image %s...\n' "$reason" "${rollback_image:7:12}"
+  listing ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station
+  if ((${#listed[@]})); then
+    "${docker_cli[@]}" stop --time 90 "${listed[@]}" >/dev/null 2>&1 || die "cannot stop the new station of project $project to go back"
+  fi
+  selected
+  now=$REPLY
+  if [[ -n $bundle_before && -n $now && $now != "$bundle_before" ]]; then
+    printf 'Reverting the Bundle to the release before (%s) with the new image, offline...\n' "$bundle_before"
+    revert_out=$(as_root --entrypoint /opt/polyforge/bootstrap/enter-station.sh -e "PF_STATION_USER=$target" \
+      -v "$station_dir:/var/lib/polyforge/station" -- /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs \
+      revert --expect-current "$now" --to "$bundle_before" 2>/dev/null) || true
+    revert_status=failed revert_reason=''
+    if [[ $revert_out =~ \"status\":\"(reverted|refused|failed)\" ]]; then revert_status=${BASH_REMATCH[1]}; fi
+    if [[ $revert_out =~ \"reason\":\"([a-z0-9-]{1,64})\" ]]; then revert_reason=${BASH_REMATCH[1]}; fi
+    printf 'Bundle revert: %s%s\n' "$revert_status" "${revert_reason:+ $revert_reason}"
+  fi
+  write_override "$rollback_caddy"
+  mv -fT -- "$stage/install.override.yaml" "$config/install.override.yaml" || die 'cannot publish the installer configuration'
+  WORKSTATION_IMAGE=$rollback_image
+  if ! PF_STATION_PASSWORD="$key" compose "$config" up -d --no-build --pull never --wait --wait-timeout 180 \
+      "${services[@]}" >/dev/null 2>&1; then
+    die "the new host image did not start ($reason), nor did the previous image ${rollback_image:7:12} in project $project; both directories were retained"
+  fi
+  if [[ -n $caddy_id && $rollback_caddy != "$caddy_id" ]]; then
+    caddy_current=$rollback_caddy caddy_previous=$caddy_id
+  fi
+  save_host_image "$rollback_image" "$image_id" "$caddy_current" "$caddy_previous"
+  collect_garbage "$rollback_image" "$image_id" "$caddy_current" "$caddy_previous"
+  printf 'install-workstation: the new host image %s did not start (%s); the host runs the previous image %s again. The new image stays for a retry.\n' \
+    "${image_id:7:12}" "$reason" "${rollback_image:7:12}" >&2
+  exit 10
+}
+printf 'Starting the host (waiting up to %s s for it to report healthy, up to %s s while a new Bundle is on trial)...\n' \
+  "$gate_seconds" "$trial_seconds"
+if ! PF_STATION_PASSWORD="$key" compose "$config" up -d --no-build --pull never station >/dev/null 2>&1; then
+  roll_back compose-up-failed
+elif ! gate; then
+  roll_back "$gate_reason"
+elif [[ $scheme == https ]] && ! PF_STATION_PASSWORD="$key" compose "$config" up -d --no-build --pull never --wait \
+       --wait-timeout 180 "${services[@]}" >/dev/null 2>&1; then
+  roll_back front-start-failed
 fi
 unset key
+save_host_image "$image_id" "$base_previous" "$caddy_current" "$caddy_previous"
+collect_garbage "$image_id" "$base_previous" "$caddy_current" "$caddy_previous"
+if [[ -n $bundle_version ]]; then printf 'Bundle: %s (the image carries %s)\n' "$bundle_version" "${seed_version:-?}"; fi
 printf 'Workstation available at %s/app/ (Compose project %s)\n' "$origin" "$project"
 printf 'Data directory: %s\nWorkspace directory: %s\n' "$data_dir" "$workspace_dir"
 # The old volumes stay until their owner removes them.
@@ -632,6 +1118,24 @@ if [[ -e $migrated ]]; then
   if ((${#kept[@]})); then
     printf 'The old volumes were kept. Once the host works, remove them: docker volume rm %s\n' "${kept[*]}"
   fi
+fi
+# --aihub: the Bundle supervisor starts the built-in AIHub and keeps it on
+# (README: 内置 AIHub). Its failure leaves the install a success: the line
+# before the last one says `AIHub: failed CODE`, the supervisor's code from the
+# last line of its stderr (aihub-start-failed for anything else), and the
+# settings page can start it later.
+if ((aihub)); then
+  printf 'Starting the built-in AIHub...\n'
+  aihub_code='aihub-start-failed'
+  # The station container the health gate found.
+  if [[ -n $station ]]; then
+    if aihub_error=$("${docker_cli[@]}" exec --user "$target" "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start 2>&1 >/dev/null); then
+      aihub_code=''
+    elif [[ ${aihub_error##*$'\n'} =~ ^[a-z0-9-]{1,64}$ ]]; then
+      aihub_code=${aihub_error##*$'\n'}
+    fi
+  fi
+  if [[ -z $aihub_code ]]; then printf 'AIHub: running\n'; else printf 'AIHub: failed %s\n' "$aihub_code"; fi
 fi
 # Last line, for the SSH install's log: CPUs (with at most two decimals, only
 # when docker update set a fraction) and memory in MiB (also the swap cap).

@@ -4,11 +4,17 @@ import { fileURLToPath } from 'node:url';
 
 export const workspaceServer = 'pf_workspace';
 const readName = 'workspace_read';
+const listName = 'workspace_list';
 const writeName = 'workspace_write';
 const worker = fileURLToPath(new URL('./workspace-worker.py', import.meta.url));
+const descriptions = {
+  read: 'Read a text file using a project-relative path.',
+  list: 'List a project directory using a project-relative path; "." is the project root.',
+  write: 'Write a text file using a project-relative path.',
+};
 const schema = (name, operation) => ({
   name,
-  description: `${operation === 'read' ? 'Read' : 'Write'} a text file using a project-relative path.`,
+  description: descriptions[operation],
   inputSchema: {
     type: 'object',
     properties: { path: { type: 'string' }, ...(operation === 'write' ? { text: { type: 'string' } } : {}) },
@@ -17,46 +23,52 @@ const schema = (name, operation) => ({
   },
 });
 
+// Both profiles read and list, as Pi's restricted profiles do; `workspace` also writes.
 export function workspaceToolNames(profile) {
-  return (profile === 'workspace' ? [readName, writeName] : [readName]).map(name => `mcp__${workspaceServer}__${name}`);
+  return (profile === 'workspace' ? [readName, listName, writeName] : [readName, listName]).map(name => `mcp__${workspaceServer}__${name}`);
 }
 
+// A tool call's worker request, judged by its shape alone: paths and sizes are the worker's (`workspaceAllowed`).
 export function workspaceRequest(profile, name, input) {
-  const operation = name === readName ? 'read' : name === writeName && profile === 'workspace' ? 'write' : undefined;
+  const operation = name === readName ? 'read' : name === listName ? 'list' : name === writeName && profile === 'workspace' ? 'write' : undefined;
   if (!operation || !input || typeof input !== 'object' || Array.isArray(input)) return;
   const { path, text } = input;
   const allowed = operation === 'write' ? ['path', 'text'] : ['path'];
   if (!Object.keys(input).every(key => allowed.includes(key)) || typeof path !== 'string' ||
-      Buffer.byteLength(path) > 512 || /[\x00-\x1f\x7f\\]/.test(path) ||
-      path.split('/').some(part => !part || ['.', '..', '.git', '.claude', '.pi', '.polyforge', '.mcp.json', '.claude.json'].includes(part)) ||
-      (operation === 'write' && (typeof text !== 'string' || Buffer.byteLength(text) > 65536))) return;
-  return operation === 'read' ? { operation, path } : { operation, path, text };
+      (operation === 'write' && typeof text !== 'string')) return;
+  return operation === 'write' ? { operation, path, text } : { operation, path };
 }
 
 const toolResult = (text, isError = false) => ({ content: [{ type: 'text', text }], isError });
 
-function runWorker(root, profile, request) {
+// The worker's reply, or undefined when it failed or answered out of shape.
+function callWorker(args, request) {
   return new Promise(resolve => {
-    const child = execFile('/usr/bin/python3', ['-I', '-S', worker, root, profile], {
+    const child = execFile('/usr/bin/python3', ['-I', '-S', worker, ...args], {
       cwd: '/', env: { PATH: '/usr/bin:/bin', LC_ALL: 'C.UTF-8' }, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 96 * 1024,
     }, (error, stdout) => {
-      if (!error) {
-        try {
-          const reply = JSON.parse(stdout);
-          if (reply.ok === true && typeof reply.text === 'string') return resolve(toolResult(reply.text));
-          if (reply.ok === false && typeof reply.error === 'string') return resolve(toolResult(reply.error, true));
-        } catch { /* The worker response failed validation. */ }
-      }
-      resolve(toolResult('The isolated file worker was unavailable.', true));
+      let reply;
+      try { reply = error ? undefined : JSON.parse(stdout); } catch { /* The worker response failed validation. */ }
+      resolve(reply?.ok === true && typeof reply.text === 'string' || reply?.ok === false && typeof reply.error === 'string' ? reply : undefined);
     });
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(request));
   });
 }
 
+/** Whether the worker's policy admits `request` under `profile`; the worker opens nothing to answer. */
+export async function workspaceAllowed(profile, request) {
+  return (await callWorker(['--check', profile], request))?.ok === true;
+}
+
+async function runWorker(root, profile, request) {
+  const reply = await callWorker([root, profile], request);
+  return reply ? toolResult(reply.ok ? reply.text : reply.error, !reply.ok) : toolResult('The isolated file worker was unavailable.', true);
+}
+
 async function serve(root, profile) {
   if (!root?.startsWith('/') || !['read-only', 'workspace'].includes(profile)) throw new Error('Invalid workspace broker configuration');
-  const tools = [schema(readName, 'read'), ...(profile === 'workspace' ? [schema(writeName, 'write')] : [])];
+  const tools = [schema(readName, 'read'), schema(listName, 'list'), ...(profile === 'workspace' ? [schema(writeName, 'write')] : [])];
   for await (const line of createInterface({ input: process.stdin })) {
     const request = JSON.parse(line);
     if (request.id === undefined) continue;

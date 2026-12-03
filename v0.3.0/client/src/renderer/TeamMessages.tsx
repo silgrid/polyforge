@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
-import { randomUuid } from '../shared/wire.ts';
+import { randomUuid, record } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field } from './ui/index.ts';
+import { fetchWithLogin } from './host-login.ts';
 import './team-messages.css';
 
 const endpoint = '/api/team-messages';
@@ -56,11 +57,14 @@ type Props = {
 
 /** A refusal the workstation answered with; `status` tells a deleted or forbidden group from other failures. */
 class RequestFailure extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
 }
 
-const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value)
-  ? value as Record<string, unknown> : {};
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
 const isContact = (value: unknown): value is Contact => nonempty(record(value).id) && typeof record(value).name === 'string';
@@ -90,33 +94,33 @@ const at = (path: string, params: Params) => `${path}?${new URLSearchParams(para
 
 /**
  * A GET, or a write. A write the workstation marks `outcomeUnknown` (or that got no readable answer) may have taken
- * effect: CommandOutcomeUnknown. Any other refusal wrote nothing; a 501 `unsupported` group create means the Cell's
- * AIHub predates group chat (polyforge#288).
+ * effect: CommandOutcomeUnknown. Any other refusal wrote nothing. A GET that got no readable answer says so in Chinese.
  */
 async function request(url: string, signal: AbortSignal, write?: { method: 'POST' | 'DELETE'; body?: unknown; requestId?: string }) {
   let response: Response;
   let body: Record<string, unknown>;
+  let answered = false;
   try {
-    response = await fetch(url, {
+    response = await fetchWithLogin(url, {
       method: write?.method ?? 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      signal, timeoutMs: 30_000,
       ...(write && {
         headers: { ...(write.body !== undefined ? { 'content-type': 'application/json' } : {}),
           ...(write.requestId ? { 'idempotency-key': write.requestId } : {}) },
         ...(write.body !== undefined ? { body: JSON.stringify(write.body) } : {}),
       }),
     });
+    answered = true;
     body = record(await response.json().catch(error => {
       if (response.ok) throw error;
       return undefined;
     }));
   } catch (cause) {
     if (write) throw new CommandOutcomeUnknown('没有收到可确认的回执。', { cause });
-    throw cause;
+    if (signal.aborted) throw cause;
+    throw new Error(answered ? '主机返回了无效的响应。' : '无法连接主机，请稍后重试。', { cause });
   }
   const error = nonempty(body.error) ? body.error : `团队消息请求失败（HTTP ${response.status}）。`;
-  // Transition: an AIHub without group chat. 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
-  if (response.status === 501 && body.unsupported === true) throw new RequestFailure(error, 501);
   if (write && (body.outcomeUnknown === true || response.status === 408 || (response.status >= 500 && !nonempty(body.error)))) {
     throw new CommandOutcomeUnknown(error);
   }
@@ -147,9 +151,9 @@ async function readThread(params: Params, id: string, signal: AbortSignal): Prom
 
 /** Marks a conversation the owner opened as read up to the sequence it showed; returns the server's remaining unread count. */
 async function markRead(params: Params, id: string, seq: number, signal: AbortSignal): Promise<number> {
-  const response = await fetch(at(`${endpoint}/${encodeURIComponent(id)}/read`, params), {
+  const response = await fetchWithLogin(at(`${endpoint}/${encodeURIComponent(id)}/read`, params), {
     method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    signal, timeoutMs: 30_000,
     headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seq }),
   });
   const { unread } = record(await response.json().catch(() => undefined));
@@ -236,9 +240,8 @@ function ContactsDivider({ width, min, max, resize }: { width: number; min: numb
 }
 
 /** 建群: a name and at least one member picked from the contacts. */
-function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
-  params: Params; contacts: Contact[]; onClose: (unknown: boolean) => void;
-  onCreated: (conversation: Conversation) => void; onUnsupported: (message: string) => void;
+function CreateGroup({ params, contacts, onClose, onCreated }: {
+  params: Params; contacts: Contact[]; onClose: (unknown: boolean) => void; onCreated: (conversation: Conversation) => void;
 }) {
   const [name, setName] = useState('');
   const [members, setMembers] = useState<string[]>([]);
@@ -260,11 +263,6 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnsupported }: {
       }
       onCreated(conversation);
     } catch (error) {
-      // Transition: an AIHub without group chat. 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
-      if (error instanceof RequestFailure && error.status === 501) {
-        onUnsupported(error.message);
-        return;
-      }
       setState(error instanceof CommandOutcomeUnknown
         ? { error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', detail: errorText(error), unknown: true }
         : { error: errorText(error) });
@@ -332,9 +330,6 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
   const [room, setRoom] = useState(388);
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
-  // Transition: the Cell's AIHub answered group create with 501, its reason kept here; it predates groups (polyforge#288).
-  // 删除条件：PUBLIC AIHub 部署含 polyforge#288/#290 的版本后删除
-  const [unsupported, setUnsupported] = useState<string>();
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
   const columns = useRef<HTMLDivElement>(null);
   const stream = useRef<HTMLDivElement>(null);
@@ -394,6 +389,25 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
     });
     return () => controller.abort();
   }, [params, refresh]);
+
+  // As the AIHub page does: every 15 s while the page is visible (and at once when it shows again) the list and the
+  // open conversation are read again in place; a failed list read keeps what is shown, the next one tries again.
+  const [poll, setPoll] = useState(0);
+  useEffect(() => {
+    const tick = () => { if (document.visibilityState === 'visible' && !sendRequest.current) setPoll(value => value + 1); };
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+  useEffect(() => {
+    if (!poll) return;
+    const controller = new AbortController();
+    void readListing(params, controller.signal).then(next => { if (!controller.signal.aborted) setListing(next); }, () => undefined);
+    return () => controller.abort();
+  }, [poll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reconcile a newly indexed direct conversation with a draft for a previously unstarted contact.
   useLayoutEffect(() => {
@@ -462,7 +476,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
       else setDetailResult({ id, token: refresh, error: errorText(error) });
     });
     return () => controller.abort();
-  }, [open, refreshing, available, key, id, refresh, params]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, refreshing, available, key, id, refresh, params, poll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => sendRequest.current?.abort(), []);
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
@@ -646,10 +660,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
         <Icon name="refresh" />刷新团队消息
       </button>
     </div>
-    {creating && listing && <CreateGroup params={params} contacts={contacts} onUnsupported={message => {
-      setUnsupported(message);
-      setCreating(false);
-    }} onClose={unknown => {
+    {creating && listing && <CreateGroup params={params} contacts={contacts} onClose={unknown => {
       setCreating(false);
       if (unknown) reload();
     }} onCreated={conversation => {
@@ -741,11 +752,10 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
             {renderProjects()}
             <section className="team-messages-list" aria-label="群聊">
               <div className="team-messages-list-head"><h3>群聊</h3>
-                {!unsupported && <button type="button" className="shell-button team-messages-link"
-                  onClick={() => { setNotice(undefined); setCreating(true); }}>建群</button>}</div>
+                <button type="button" className="shell-button team-messages-link"
+                  onClick={() => { setNotice(undefined); setCreating(true); }}>建群</button></div>
               {renderRows(groups, 2)}
-              {unsupported ? <p className="team-messages-note" role="status">{unsupported}</p>
-                : !groups.length && <p className="team-messages-note">暂无群聊</p>}
+              {!groups.length && <p className="team-messages-note">暂无群聊</p>}
             </section>
           </div>
         </section>

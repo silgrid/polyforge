@@ -16,6 +16,12 @@ export type SubagentProjection = {
   startedAt?: number;
   background?: true;
 };
+/**
+ * An isolated Pi sub-agent's git worktree (`Agent{isolation: "worktree"}`, pi-extensions/PROTOCOL.md §11): `agentId` names
+ * the agent for `…/background/<agentId>/worktree` on a tool row; `state` is how the extension last reported it (the
+ * route reads the live one).
+ */
+export type SubagentWorktree = { agentId?: string; path: string; branch: string; state: 'active' | 'kept' | 'removed' };
 export type ContextUsage = { usedTokens?: number; contextWindow?: number };
 export type UsageCategory = { id: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' };
 /**
@@ -61,6 +67,30 @@ function clip(value: unknown, text: number, items: number, depth: number): unkno
 }
 
 /** Keeps the call's structure and drops what does not fit, never a partial JSON. */
+const toolResultLimit = 8 * 1024;
+
+/**
+ * A runtime's tool result as the adapters hand it to the host: `result` when its JSON fits in 8 KiB, else one text block
+ * holding the start of its `texts` (joined by newlines) and a mark that it was cut, or `omitted` when no text is left.
+ */
+export function boundToolResult(result: unknown, texts: () => string[], omitted?: string): unknown {
+  if (Buffer.byteLength(JSON.stringify(result)) <= toolResultLimit) return result;
+  let preview = '';
+  for (const text of texts()) {
+    if (preview) preview += '\n';
+    preview += text.slice(0, toolResultLimit - preview.length);
+    if (preview.length >= toolResultLimit) break;
+  }
+  const summary = { content: [{ type: 'text', text: '' }] };
+  do {
+    // A UTF-16 slice may land in the middle of a surrogate pair.
+    preview = unpaired(preview);
+    summary.content[0].text = preview || omitted === undefined ? `${preview}\n… [tool output truncated]` : omitted;
+    if (Buffer.byteLength(JSON.stringify(summary)) <= toolResultLimit) return summary;
+    preview = preview.slice(0, Math.floor(preview.length / 2));
+  } while (true);
+}
+
 export function toolArgs(input: unknown, budget = argsBudget): ToolArgs | undefined {
   const source = record(input);
   if (!source) return;
@@ -208,6 +238,10 @@ export type BackgroundTask = {
   startedAt?: number;
   toolKey?: string;
   detail?: 'output' | 'transcript';
+  /** A running Pi sub-agent that takes steers from the page (`POST …/background/<taskId>/steer`). */
+  steerable?: true;
+  /** An isolated Pi sub-agent's worktree (`…/background/<taskId>/worktree`). */
+  worktree?: SubagentWorktree;
 };
 const backgroundLabelLimit = 200;
 
@@ -223,7 +257,22 @@ export function backgroundTask(input: unknown): BackgroundTask | undefined {
   if (Number.isSafeInteger(value.startedAt) && (value.startedAt as number) > 0) task.startedAt = value.startedAt as number;
   if (typeof value.toolKey === 'string' && /^[a-f0-9-]{36}$/.test(value.toolKey)) task.toolKey = value.toolKey;
   if (value.detail === 'output' || value.detail === 'transcript') task.detail = value.detail;
+  if (value.steerable === true && task.kind === 'agent' && task.status === 'running') task.steerable = true;
+  const worktree = task.kind === 'agent' ? subagentWorktree(value.worktree) : undefined;
+  if (worktree) task.worktree = { path: worktree.path, branch: worktree.branch, state: worktree.state };
   return task;
+}
+
+const worktreeStates = new Set(['active', 'kept', 'removed']);
+
+export function subagentWorktree(input: unknown): SubagentWorktree | undefined {
+  const value = record(input);
+  if (!value || typeof value.path !== 'string' || !value.path.startsWith('/') || value.path.length > 4096 || /[\u0000-\u001f]/.test(value.path) ||
+      typeof value.branch !== 'string' || !/^polyforge\/agent-[A-Za-z0-9-]{1,64}$/.test(value.branch) || !worktreeStates.has(value.state as string)) return;
+  return {
+    ...(typeof value.agentId === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.agentId) ? { agentId: value.agentId } : {}),
+    path: value.path, branch: value.branch, state: value.state as SubagentWorktree['state'],
+  };
 }
 
 export function contextUsage(input: unknown): ContextUsage | undefined {

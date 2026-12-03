@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BackgroundTask } from '../src/shared/contract.ts';
 import { mergeLog, runningWork } from '../src/renderer/session-running.ts';
-import { backgroundOutput, backgroundTranscript } from '../src/shared/wire.ts';
+import { backgroundOutput, backgroundTask, backgroundTranscript } from '../src/shared/wire.ts';
 
 type Run = { key: string; name: string; args?: Record<string, unknown>; agent?: { status: string; startedAt?: number }; startedAt?: number };
 const runs = (live: boolean, ...items: Run[]) => ({ live, current: new Map(items.map(item => [item.key, item])) });
@@ -158,5 +158,27 @@ test('the host\'s sub-agent session reads as the drawer\'s profile, tool calls a
   } finally {
     process.env.HOME = previous;
     await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('a log that keeps growing at its end keeps its last `limit` bytes, cut at a character boundary', () => {
+  // Each poll answers the last 12 bytes; the task writes 6 more bytes (two 3-byte characters) between polls.
+  const written = '甲乙丙丁戊己庚辛壬癸'.repeat(4);
+  const bytes = new TextEncoder().encode(written);
+  const tail = (end: number) => excerpt(new TextDecoder().decode(bytes.subarray(end - 12, end)), end - 12, end);
+  let log = mergeLog(undefined, tail(12), 20);
+  for (let end = 18; end <= bytes.length; end += 6) log = mergeLog(log, tail(end), 20);
+  const kept = new TextEncoder().encode(log.text).length;
+  assert.ok(kept <= 20 && kept > 16, `${kept} bytes kept`);
+  assert.deepEqual({ start: log.start, end: log.end }, { start: bytes.length - kept, end: bytes.length });
+  assert.equal(log.text, written.slice(-kept / 3));
+});
+
+test('steerable survives the page\'s parse only on a running sub-agent; other values and kinds drop it', () => {
+  const base = { taskId: 'a-1', kind: 'agent', label: 'scan', status: 'running', detail: 'transcript' };
+  assert.deepEqual(backgroundTask({ ...base, steerable: true }), { taskId: 'a-1', kind: 'agent', label: 'scan', status: 'running', detail: 'transcript', steerable: true });
+  for (const value of [{ ...base }, { ...base, steerable: 'yes' }, { ...base, steerable: true, status: 'completed' },
+    { ...base, steerable: true, kind: 'bash', detail: 'output' }]) {
+    assert.equal(backgroundTask(value)?.steerable, undefined, JSON.stringify(value));
   }
 });

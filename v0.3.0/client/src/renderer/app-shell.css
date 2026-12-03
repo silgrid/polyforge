@@ -1,6 +1,9 @@
 .app-shell {
   /* Colours come from the document tokens (style.css :root / [data-theme='dark'], design client-chrome.css). */
   --shell-toolbar-height: 42px;
+  /* The sidebar's brand row, the toolbar's 44 × 1.1 (owner 2026-12-01: the brand area 10% taller, the toolbar 5% shorter),
+     so the two rows' bottom lines no longer meet. The Mac traffic lights centre in it (main/window-chrome.ts). */
+  --shell-brand-height: 48px;
   /* The session tab bar and every side panel's header: 35 × .9 rounded to whole pixels, 42 on touch (below). */
   --shell-tabs-height: 32px;
   display: grid;
@@ -18,7 +21,7 @@
 .shell-rail, .shell-topbar { user-select: none; }
 /* The Mac app's inset title bar (ui/window-chrome.ts): the toolbar row and the brand row move the window, the
    toolbar's controls and popovers stay clickable, and the traffic lights keep --titlebar-inset at the window's top
-   left (the brand row, or the toolbar when the sidebar is folded away). */
+   left (the brand row, centred in its 48px; or the toolbar when the sidebar is folded away, 3px below its 42px centre). */
 :root[data-titlebar='inset'] :is(.shell-topbar, .shell-brand) { -webkit-app-region: drag; }
 :root[data-titlebar='inset'] .shell-topbar :is(button, a, input, select, textarea, summary, label,
   [tabindex], [role='menu'], [role='listbox'], [popover], .shell-station-popover) { -webkit-app-region: no-drag; }
@@ -66,7 +69,7 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: var(--shell-toolbar-height);
+  min-height: var(--shell-brand-height);
   margin: 0 -8px 6px;
   padding-inline: 12px;
   border-bottom: 1px solid var(--line);
@@ -147,12 +150,43 @@
 .shell-directory-rows { display: grid; gap: 1px; margin: 2px 0 4px 10px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
 .shell-general-group { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
 /* 普通对话 reads as a section title, as 工作空间 does (its type is with .shell-section-toggle); its rows keep the group indent. */
-.shell-session-row { width: 100%; gap: 6px; color: var(--muted); }
-.shell-session-row[aria-current] { background: var(--nav-active); color: var(--text); }
-.shell-session-row small { flex: none; color: var(--muted); font-size: 10px; white-space: nowrap; }
-.shell-session-row .shell-icon { width: 12px; height: 12px; }
-.shell-activity { margin-inline-start: auto; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--blue); }
-.shell-activity[data-awaiting] { background: var(--amber); }
+/* A session row (SessionRows.tsx, after pi-web's session list): a status before the title, the latest message's time under
+   it, and the 「⋯」 at its end. The item carries the row's background, so the menu shares it. */
+.shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: 4px; }
+.shell-session-item[data-current] { background: var(--nav-active); }
+.shell-session-item:not([data-current]):is(:hover, :has(> .shell-group-menu[open])) { background: var(--hover); }
+.shell-session-row { flex: 1 1 auto; width: 100%; min-width: 0; align-items: flex-start; gap: 6px; color: var(--muted); }
+.shell-session-row[aria-current] { color: var(--text); }
+.shell-session-text { display: grid; flex: 1; min-width: 0; gap: 1px; line-height: 1.3; }
+/* The time line keeps the old harness label's type: 10px in the row's weight (design 550). */
+.shell-session-meta { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+/* The status slot (pi-web's RunningSessionIndicator / UnreadSessionIndicator): the icon, a spinner, amber, a green dot. */
+.shell-session-status { display: grid; place-items: center; flex: none; width: 12px; height: 12px; margin-top: 2px; }
+.shell-session-status .shell-icon { width: 12px; height: 12px; }
+.shell-session-spinner { color: var(--blue); animation: shell-session-spin .9s linear infinite; }
+.shell-session-status[data-activity='awaiting'] { color: var(--amber); }
+.shell-session-unread { position: relative; }
+.shell-session-unread::before, .shell-session-unread::after { content: ''; grid-area: 1 / 1; width: 6px; height: 6px; border-radius: 50%; }
+.shell-session-unread::before { background: var(--green); }
+.shell-session-unread::after { box-sizing: border-box; border: 1.4px solid var(--green); animation: shell-session-pulse 1.6s ease-out infinite; }
+@keyframes shell-session-spin { to { transform: rotate(1turn); } }
+@keyframes shell-session-pulse { 0% { transform: scale(1); opacity: .55; } 70%, 100% { transform: scale(2.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .shell-session-spinner { animation-duration: 2.4s; }
+  .shell-session-unread::after { animation: none; opacity: 0; }
+}
+/* With a pointer the 「⋯」 shows while the row is hovered, holds keyboard focus or has its menu open (as a group header's). */
+@media (hover: hover) {
+  .shell-session-item:not(:hover, :has(:focus-visible)) > .shell-group-menu:not([open]) { width: 0; overflow: hidden; }
+  .shell-session-item:not(:hover, :has(:focus-visible)) > .shell-group-menu:not([open]) summary { opacity: 0; }
+}
+/* 重命名 in place: the title's input (settings/inline.tsx) fills the row, its status slot kept. */
+.shell-session-rename { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 2px 2px 2px 6px; }
+.shell-session-rename > .shell-session-status { margin-top: 0; }
+.shell-session-rename > .pf-inline { flex: 1; min-width: 0; }
+.shell-session-rename .pf-inline-input { min-height: 28px; padding: 3px 6px; font-size: 12px; }
+.shell-session-rename .pf-inline-error { font-size: 11px; }
+.shell-session-restore { flex: none; min-height: 24px; padding: 2px 7px; color: var(--blue); font-size: 11px; }
 .shell-list-note { padding: 8px 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .shell-list-note[role='alert'], .shell-station-issue { color: var(--red); }
 .shell-group-empty { padding-block: 4px; font-size: 11px; }
@@ -183,10 +217,13 @@
   border: 1px solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--surface); box-shadow: var(--desktop-menu-shadow);
 }
 .shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
+.shell-group-popover .shell-button[data-danger]:not(:disabled) { color: var(--red); }
+.shell-group-popover .shell-button:disabled { color: var(--muted); opacity: .6; }
+.shell-menu-note { max-width: 190px; margin: 2px 0 0; padding: 4px 7px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .shell-directory-section { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
 /* 已删除的工作空间: each read-only session row has its own delete button, shown on hover or focus. */
 .shell-deleted-row { display: flex; align-items: center; min-width: 0; }
-.shell-deleted-row > .shell-session-row { flex: 1 1 auto; min-width: 0; }
+.shell-deleted-row > .shell-session-item { flex: 1 1 auto; min-width: 0; }
 .shell-deleted-row > .shell-icon-button { flex: none; opacity: 0; }
 .shell-deleted-row:is(:hover, :focus-within) > .shell-icon-button { opacity: 1; }
 @media (any-pointer: coarse) { .shell-deleted-row > .shell-icon-button { opacity: 1; } }
@@ -200,6 +237,12 @@
   .app-shell[data-compact] :is(.shell-session-row, .shell-directory-toggle, .shell-section-toggle) { min-height: 22px; padding-block: 1px; }
   .app-shell[data-compact] .shell-directory-rows { gap: 0; }
 }
+/* 已归档 (pi-web's archive footer and view): a count under the list opens it in the list's place, 返回 closes it. */
+.shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0; color: var(--muted); font-size: 11px; }
+.shell-archive-toggle .shell-icon { width: 12px; height: 12px; }
+.shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+.shell-archive-head .shell-section-heading { margin-inline-start: auto; }
+.shell-archive-group { margin-top: 6px; }
 .shell-rail-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 .shell-footer-destination { display: flex; align-items: center; gap: 7px; padding-inline: 6px; font-size: 12px; color: inherit; text-decoration: none; }
 
@@ -323,3 +366,33 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
+
+/* 删除会话's confirmation: the worktrees its sub-agents kept (branch, path below it) and whether they go too. */
+.session-delete-worktrees { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }
+.session-delete-worktrees li { display: grid; gap: 2px; min-width: 0; }
+.session-delete-worktrees code, .session-delete-worktrees small { overflow-wrap: anywhere; }
+.session-delete-worktrees small { color: var(--muted); }
+.session-delete-worktrees-choice { display: flex; align-items: center; gap: 6px; }
+/* ---- Phones and the Android app (plan-android §2.4; mobile-shell.ts marks <html data-shell="android">) ---- */
+/* Safe areas (index.html viewport-fit=cover): zero on a desktop and where the app pads its WebView itself. The bottom also
+   keeps the composer above a soft keyboard that covers the page (--pf-keyboard-inset, mobile-shell.ts): zero where the
+   app or the browser shrinks the page for it instead. */
+.app-shell {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    max(env(safe-area-inset-bottom, 0px), var(--pf-keyboard-inset, 0px)) env(safe-area-inset-left, 0px);
+}
+@media (max-width: 760px) {
+  /* The drawer and its scrim lie over the whole window, safe areas included. */
+  .shell-rail { padding-top: env(safe-area-inset-top, 0px); padding-inline-start: max(8px, env(safe-area-inset-left, 0px)); }
+}
+/* Without hover the sidebar's search toggle shows at rest, as its other buttons do. */
+@media (hover: none) { .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 1; } }
+/* A finger's targets (44 px, plan-android §2.4) on a phone's touch screen. */
+@media (max-width: 700px) and (pointer: coarse) {
+  .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 44px; }
+  .shell-station-menu summary, .shell-rail .shell-button, .shell-station-popover .shell-button { min-height: 44px; }
+  .app-shell { --shell-toolbar-height: 48px; }
+}
+/* The Android app offers sessions, approvals, answers, work items and memory (plan-android §4): no files, terminal,
+   settings or AIHub on the phone. */
+:root[data-shell='android'] :is(.shell-side-tool[data-tool='files'], .shell-side-tool[data-tool='shell'], .shell-rail-footer) { display: none; }

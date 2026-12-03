@@ -1,7 +1,7 @@
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
-import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
 const cookieName = 'pi_web_session';
 const lifetime = 12 * 60 * 60 * 1000;
@@ -11,12 +11,7 @@ const fileName = 'auth-sessions.json';
 const hash = (text: string) => createHash('sha256').update(text).digest();
 const tokenKey = (token: string) => hash(token).toString('hex');
 
-// The TLS proxy must preserve Host. Forwarding headers never establish trust.
-export function allowedHost(req: IncomingMessage, origin: URL): boolean {
-  const hosts = req.headersDistinct.host;
-  return hosts?.length === 1 && hosts[0].toLowerCase() === origin.host;
-}
-
+/** `origin` is the one the request's Host matched (origins.ts): a page of one origin never writes to another. */
 export function sameOrigin(req: IncomingMessage, origin: URL): boolean {
   const origins = req.headersDistinct.origin;
   if (origins && (origins.length !== 1 || origins[0] !== origin.origin)) return false;
@@ -27,57 +22,62 @@ export function sameOrigin(req: IncomingMessage, origin: URL): boolean {
 }
 
 /** The salted password fingerprint the file is bound to: another password invalidates every stored login. */
-function fingerprint(password: string, salt: Buffer): Buffer {
+export function fingerprint(password: string, salt: Buffer): Buffer {
   return scryptSync(password, salt, 32);
 }
 
-type Stored = { salt: Buffer; sessions: Map<string, number> };
+type Session = { expiresAt: number; device?: string };
+type Stored = { salt: Buffer; sessions: Map<string, Session> };
+const deviceId = /^[a-f0-9]{16}$/;
 
-// Only sha256(token) and the expiry are kept: the file never holds a cookie value or the password.
+// Only sha256(token), the expiry and a device session's device ID are kept: the file never holds a cookie value or the
+// password. Version 2 (dev.26) added `device`; a version 1 file is not read, so every login of an older station ends
+// once at the upgrade (plan-android §3.3) and the file is replaced.
 function load(path: string, password: string, now: number): Stored | undefined {
-  let fd: number;
-  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch { return; }
+  const file = readSmallFile(path, 64 * 1024);
+  if (file.kind !== 'file') return;
   try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > 64 * 1024) return;
-    const doc = JSON.parse(readFileSync(fd, 'utf8')) as Record<string, unknown>;
-    if (doc?.version !== 1 || typeof doc.salt !== 'string' || typeof doc.password !== 'string' || !Array.isArray(doc.sessions)) return;
+    const doc = JSON.parse(file.bytes.toString('utf8')) as Record<string, unknown>;
+    if (doc?.version !== 2 || typeof doc.salt !== 'string' || typeof doc.password !== 'string' || !Array.isArray(doc.sessions)) return;
     const salt = Buffer.from(doc.salt, 'base64');
     const expected = Buffer.from(doc.password, 'base64');
     const actual = fingerprint(password, salt);
     if (salt.length !== 16 || expected.length !== actual.length || !timingSafeEqual(expected, actual)) return;
-    const sessions = new Map<string, number>();
+    const sessions = new Map<string, Session>();
     for (const row of doc.sessions as unknown[]) {
-      const { token, expiresAt } = (row ?? {}) as Record<string, unknown>;
+      const { token, expiresAt, device } = (row ?? {}) as Record<string, unknown>;
       if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) && typeof expiresAt === 'number' &&
-          expiresAt > now && expiresAt <= now + lifetime && sessions.size < maxSessions) sessions.set(token, expiresAt);
+          expiresAt > now && expiresAt <= now + lifetime && sessions.size < maxSessions &&
+          (device === undefined || (typeof device === 'string' && deviceId.test(device)))) {
+        sessions.set(token, { expiresAt, ...(device !== undefined && { device: device as string }) });
+      }
     }
     return { salt, sessions };
   } catch { return; }
-  finally { closeSync(fd); }
 }
 
 export class Auth {
   private readonly digest: Buffer;
-  private readonly secure: string;
   private readonly path: string | undefined;
   private readonly salt: Buffer;
-  private readonly sessions: Map<string, number>;
+  private readonly sessions: Map<string, Session>;
   private readonly passwordFingerprint: string;
-  private failures = 0;
-  private resetAt = 0;
+  /** Failed logins per origin (`URL.origin`), so guessing on the tailnet never locks the local page out. */
+  private readonly attempts = new Map<string, { failures: number; resetAt: number }>();
 
-  /** With `state`, logins survive a restart in `<state>/auth-sessions.json` (0600) until they expire or the password changes. */
-  constructor(password: string, origin: URL, state?: string) {
+  /**
+   * With `state`, logins survive a restart in `<state>/auth-sessions.json` (0600) until they expire or the password changes.
+   * The sessions are shared by every origin; the cookie is host-only, so each origin logs in by itself. A session is the
+   * host key's (no device) or one paired device's (devices.ts), which can be revoked alone.
+   */
+  constructor(password: string, state?: string) {
     this.digest = hash(password);
-    this.secure = origin.protocol === 'https:' ? '; Secure' : '';
     this.path = state === undefined ? undefined : join(state, fileName);
     const stored = this.path ? load(this.path, password, Date.now()) : undefined;
     this.salt = stored?.salt ?? randomBytes(16);
     this.sessions = stored?.sessions ?? new Map();
     this.passwordFingerprint = fingerprint(password, this.salt).toString('base64');
-    // A file bound to another password (or unreadable) is replaced at once, so its logins stay revoked.
+    // A file bound to another password (or unreadable, or version 1) is replaced at once, so its logins stay revoked.
     if (this.path && !stored) this.save();
   }
 
@@ -85,20 +85,11 @@ export class Auth {
   private save(): void {
     if (!this.path) return;
     const now = Date.now();
-    for (const [token, expires] of this.sessions) if (expires <= now) this.sessions.delete(token);
-    const text = `${JSON.stringify({ version: 1, salt: this.salt.toString('base64'), password: this.passwordFingerprint,
-      sessions: [...this.sessions].map(([token, expiresAt]) => ({ token, expiresAt })) })}\n`;
-    const temp = join(dirname(this.path), `.${fileName}.${randomUUID()}`);
-    try {
-      const fd = openSync(temp, 'wx', 0o600);
-      try {
-        writeFileSync(fd, text, 'utf8');
-        fsyncSync(fd);
-      } finally { closeSync(fd); }
-      renameSync(temp, this.path);
-    } catch {
-      try { rmSync(temp, { force: true }); } catch { /* keep the in-memory session */ }
-    }
+    for (const [token, session] of this.sessions) if (session.expiresAt <= now) this.sessions.delete(token);
+    const text = `${JSON.stringify({ version: 2, salt: this.salt.toString('base64'), password: this.passwordFingerprint,
+      sessions: [...this.sessions].map(([token, { expiresAt, device }]) => ({ token, expiresAt, ...(device && { device }) })) })}\n`;
+    try { writeFileAtomic(this.path, text); }
+    catch { /* keep the in-memory session */ }
   }
 
   private token(req: IncomingMessage): string | undefined {
@@ -107,7 +98,7 @@ export class Auth {
   }
 
   active(token: string): boolean {
-    return (this.sessions.get(tokenKey(token)) ?? 0) > Date.now();
+    return (this.sessions.get(tokenKey(token))?.expiresAt ?? 0) > Date.now();
   }
 
   authenticated(req: IncomingMessage): string | undefined {
@@ -115,41 +106,81 @@ export class Auth {
     if (token && this.active(token)) return token;
   }
 
-  retryAfter(): number {
-    const now = Date.now();
-    if (now >= this.resetAt) return 0;
-    return this.failures >= 8 ? Math.ceil((this.resetAt - now) / 1000) : 0;
+  /** The device an active session belongs to; undefined for a host-key session (or none). */
+  device(token: string): string | undefined {
+    return this.active(token) ? this.sessions.get(tokenKey(token))?.device : undefined;
   }
 
-  private cookie(value: string, age: number): string {
-    return `${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${this.secure}`;
+  /** Seconds until `origin` takes another login after 8 failures within its 60 s window; 0 while it may try. */
+  retryAfter(origin: URL): number {
+    const now = Date.now();
+    const window = this.attempts.get(origin.origin);
+    if (!window || now >= window.resetAt) return 0;
+    return window.failures >= 8 ? Math.ceil((window.resetAt - now) / 1000) : 0;
   }
 
-  login(req: IncomingMessage, res: ServerResponse, password: unknown): boolean {
+  /**
+   * Counts one login attempt of `origin` (the host key, a pairing claim or a device login, devices.ts): a failure
+   * counts toward retryAfter, a success clears the window.
+   */
+  attempt(origin: URL, ok: boolean): void {
     const now = Date.now();
-    if (now >= this.resetAt) {
-      this.failures = 0;
-      this.resetAt = now + windowMs;
+    for (const [key, ended] of this.attempts) if (now >= ended.resetAt) this.attempts.delete(key);
+    let window = this.attempts.get(origin.origin);
+    if (!window) this.attempts.set(origin.origin, window = { failures: 0, resetAt: now + windowMs });
+    if (ok) window.failures = 0;
+    else window.failures++;
+  }
+
+  /** `Secure` follows the origin the request matched: an `https://` one (a ts.net name always is) gets it. */
+  private cookie(value: string, age: number, origin: URL): string {
+    return `${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${origin.protocol === 'https:' ? '; Secure' : ''}`;
+  }
+
+  login(req: IncomingMessage, res: ServerResponse, password: unknown, origin: URL): boolean {
+    const ok = typeof password === 'string' && timingSafeEqual(hash(password), this.digest);
+    this.attempt(origin, ok);
+    if (ok) this.issue(req, res, origin);
+    return ok;
+  }
+
+  /**
+   * A new 12 h session and its cookie: the host key's, or `device`'s (devices.ts), whose earlier sessions end, so one
+   * device holds one session. The request's own previous session ends too. Answers when it expires.
+   */
+  issue(req: IncomingMessage, res: ServerResponse, origin: URL, device?: string): number {
+    const now = Date.now();
+    for (const [token, session] of this.sessions) {
+      if (session.expiresAt <= now || (device !== undefined && session.device === device)) this.sessions.delete(token);
     }
-    if (typeof password !== 'string' || !timingSafeEqual(hash(password), this.digest)) {
-      this.failures++;
-      return false;
-    }
-    this.failures = 0;
-    for (const [token, expires] of this.sessions) if (expires <= now) this.sessions.delete(token);
     const previous = this.token(req);
     if (previous) this.sessions.delete(tokenKey(previous));
     while (this.sessions.size >= maxSessions) this.sessions.delete(this.sessions.keys().next().value!);
     const token = randomBytes(32).toString('base64url');
-    this.sessions.set(tokenKey(token), now + lifetime);
+    const expiresAt = now + lifetime;
+    this.sessions.set(tokenKey(token), { expiresAt, ...(device !== undefined && { device }) });
     this.save();
-    res.setHeader('set-cookie', this.cookie(token, lifetime / 1000));
-    return true;
+    res.setHeader('set-cookie', this.cookie(token, lifetime / 1000, origin));
+    return expiresAt;
   }
 
-  logout(req: IncomingMessage, res: ServerResponse): void {
+  /** Ends every session of the devices `keep` refuses (a removed device; one a lost devices.json no longer names). */
+  retainDevices(keep: (device: string) => boolean): void {
+    let changed = false;
+    for (const [token, session] of this.sessions) {
+      if (session.device !== undefined && !keep(session.device)) changed = this.sessions.delete(token);
+    }
+    if (changed) this.save();
+  }
+
+  /** Clears the request's cookie (its session already ended). */
+  clearCookie(res: ServerResponse, origin: URL): void {
+    res.setHeader('set-cookie', this.cookie('', 0, origin));
+  }
+
+  logout(req: IncomingMessage, res: ServerResponse, origin: URL): void {
     const token = this.token(req);
     if (token && this.sessions.delete(tokenKey(token))) this.save();
-    res.setHeader('set-cookie', this.cookie('', 0));
+    this.clearCookie(res, origin);
   }
 }

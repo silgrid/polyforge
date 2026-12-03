@@ -3,42 +3,36 @@ import { once } from 'node:events';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { LOCAL_ORIGIN } from '../launcher/bridge.ts';
 import type { LocalStartStep } from '../launcher/bridge.ts';
-import { KiriDeployments, isContainer, mapping, sameMapping } from './kiri-deployments.ts';
-import type { Deployment, Staged } from './kiri-deployments.ts';
-import { compareVersions } from './kiri-update-config.mjs';
-import { bundledEngine, engineResources, readyRuntime, runtimeFiles } from './kiri-runtime.ts';
+import { bundledEngine, engineResources, kiriDocker, readyRuntime, runtimeFiles } from './kiri-runtime.ts';
 import type { Runtime } from './kiri-runtime.ts';
-import { describeResources, kiriEnv, limitsApplied, listDaemons, readSavedLimits, saveResources as saveLimits, stopDaemons,
+import { describeResources, kiriEnv, limitsApplied, listDaemons, readSavedLimits, saveResources, stopDaemons,
   thisMac, wantedLimits } from './local-resources.ts';
 import type { KiriDaemons } from './local-resources.ts';
 import { localSecret, localSessionToken } from './local-auth.ts';
-import { exportVolumes, inspectLocal, LOCAL_EXPORT_BUSY, workspaceFolder } from './local-data.ts';
-import type { Docker } from './local-data.ts';
-import { OTHER_KIRI_ENGINE } from '../shared/local-workstation-bridge.ts';
+import { macOwner } from './mac-owner.ts';
+import type { MacOwner } from './mac-owner.ts';
+import { exportVolumes, LOCAL_EXPORT_BUSY, workspaceFolder } from './local-data.ts';
+import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import type { LocalExportPhase, LocalExportResult, LocalResources, LocalRestartResult, LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { rollbackReason, updateRefusal } from '../shared/bundle-update-reasons.ts';
 import type { UpdateResult } from './local-update.ts';
 
 const execute = promisify(execFile);
-const seedFiles = ['start.mjs', 'seed-manifest.json', 'seed.tar'];
+// start.mjs with the app's host image: its trusted manifest and its `docker image save` archive (kiri/export-base.mjs).
+const kiriFiles = ['start.mjs', 'base/base.json', 'base/base.tar.zst'];
 const startFailure = '无法启动本机，请检查本地运行环境后重试。';
 const stopFailure = '无法停止本机，请检查本地运行环境。';
 const restartBusy = '本机正在启动、更新、导出或停止，请稍后再重启。';
 const restartFailure = '无法重启本机，请检查本地运行环境后重试。';
-const unavailableUpdate = '此安装包不支持更新本机。';
+// Every Kiri image has it: stage 0 (workstation/boot/CONTRACT.md §I1.1), or the launcher of an older image start.mjs
+// fell back to.
 const bundlePath = '/opt/polyforge/bootstrap/bundle.mjs';
 const bundleRecovery = '本机更新结果无法确认，可能仍在恢复，请检查本地运行环境。';
 const outputLimit = 8192;
-const probeBundle = `
-try {
-  require('node:fs').lstatSync(process.argv[1]);
-  process.stdout.write('present');
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error;
-  process.stdout.write('absent');
-}
-`;
+// The Bundle launcher's own version rule (workstation/launcher/common.mjs versionPattern and versionParts).
+const bundleVersionPattern = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 // The private stdin pipe is the only input to this trusted entry point. Never
 // forward subprocess output or exception properties to the UI or the log.
@@ -62,9 +56,10 @@ function childEnv() {
   return env;
 }
 
-async function invokeKiri(directory: string, action: 'start' | 'switch', options: object): Promise<unknown> {
+/** Runs start.mjs's startLocal(options) in Electron's Node and resolves its one-line JSON result. */
+async function startKiri(directory: string, options: object): Promise<unknown> {
   const command = execute(process.execPath, ['--input-type=module', '--eval', runKiri,
-    join(directory, `${action}.mjs`), `${action}Local`], {
+    join(directory, 'start.mjs'), 'startLocal'], {
     cwd: directory, env: { ...childEnv(), ELECTRON_RUN_AS_NODE: '1' }, maxBuffer: 8192,
   });
   command.child.stdin?.on('error', () => { /* The child may exit before reading the pipe. */ }).end(JSON.stringify(options));
@@ -73,47 +68,69 @@ async function invokeKiri(directory: string, action: 'start' | 'switch', options
   return JSON.parse(line);
 }
 
+function isContainer(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
+}
+
+/**
+ * What start.mjs reports about the host image (workstation/kiri/README.md 「启动接口」): `reverted` and `held` mean the
+ * app's own image failed its health gate and the previous image runs.
+ */
+export type LocalImageOutcome = 'current' | 'installed' | 'upgraded' | 'reverted' | 'held';
+const imageOutcomes: readonly unknown[] = ['current', 'installed', 'upgraded', 'reverted', 'held'];
+
 function liveId(value: unknown) {
-  const result = value as { container: unknown; origin: unknown; url: unknown };
-  if (result?.origin !== LOCAL_ORIGIN || result.url !== `${LOCAL_ORIGIN}/app/` || !isContainer(result.container)) {
+  const result = value as { container: unknown; origin: unknown; url: unknown; image: unknown };
+  if (result?.origin !== LOCAL_ORIGIN || result.url !== `${LOCAL_ORIGIN}/app/` || !isContainer(result.container) ||
+      !imageOutcomes.includes(result.image)) {
     throw new Error('Invalid Kiri container result.');
   }
-  return result.container;
+  return { id: result.container, image: result.image as LocalImageOutcome };
 }
 
-function docker(runtime: Runtime, args: string[], signal?: AbortSignal) {
-  return execute(runtime.dockerPath, ['--context', 'kiri', ...args], {
-    env: childEnv(), signal, timeout: 30_000, maxBuffer: outputLimit,
-  });
+/**
+ * startLocal's options (workstation/kiri/start.mjs): the bundled base image, this Mac's host-image.json, the Kiri
+ * runtime, the password and the owner. The built-in AIHub starts by default on the Mac (plan P2); a state volume that
+ * already has its aihub/state.json keeps what it says.
+ */
+export function localStartOptions(kiri: string, userData: string, runtime: Runtime, password: string,
+  owner: MacOwner | undefined) {
+  return { base: join(kiri, 'base', 'base.json'), archive: join(kiri, 'base', 'base.tar.zst'),
+    hostImage: join(userData, 'host-image.json'), ...runtime, password, owner, aihubDefault: true };
 }
 
-/** The Kiri Docker CLI for local-data.ts: trimmed stdout, 30 s unless `timeout` says otherwise. */
-function kiriDocker(runtime: Runtime): Docker {
-  return async (args, { signal, timeout = 30_000 } = {}) => (await execute(runtime.dockerPath, ['--context', 'kiri', ...args], {
-    env: childEnv(), signal, timeout, maxBuffer: outputLimit,
-  })).stdout.trim();
+/** `docker --context kiri ARGS` with the app's child environment: trimmed stdout. */
+function docker(runtime: Runtime, args: string[], signal?: AbortSignal, timeout?: number) {
+  return kiriDocker(runtime.dockerPath, childEnv())(args, { signal, ...(timeout && { timeout }) });
 }
+
+/**
+ * How long `docker stop` gives the host before it kills it: stage 0 sends stage 1 SIGTERM and kills its process group
+ * 85 s later (boot/CONTRACT.md), so AIHub and the station end cleanly; 90 s as Linux's compose stop_grace_period and
+ * workstation/kiri/start.mjs's own stop. Quitting the app may wait that long (index.ts shows 「正在停止主机…」).
+ */
+export const STOP_GRACE_SECONDS = 90;
+/** The docker CLI's own limit for that stop: the grace and some margin. */
+export const STOP_TIMEOUT_MS = 120_000;
+export const stopArgs = (id: string) => ['container', 'stop', '--time', String(STOP_GRACE_SECONDS), id];
 
 async function verifyContext(runtime: Runtime, signal?: AbortSignal) {
-  const { stdout } = await docker(runtime, ['context', 'inspect', 'kiri', '--format', '{{.Endpoints.docker.Host}}'], signal);
-  const endpoint = stdout.trim();
+  const endpoint = await docker(runtime, ['context', 'inspect', 'kiri', '--format', '{{.Endpoints.docker.Host}}'], signal);
   if (!/^unix:\/\/\/[^\r\n]+$/.test(endpoint) || endpoint !== runtime.endpoint) throw new Error('Unexpected Kiri endpoint.');
 }
 
 async function stopContainer(id: string, runtime: Runtime) {
   try {
     await verifyContext(runtime);
-    await docker(runtime, ['container', 'stop', id]);
+    await docker(runtime, stopArgs(id), undefined, STOP_TIMEOUT_MS);
   } catch {
     throw new Error(stopFailure);
   }
 }
 
 function bundleVersion(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length > 128) return false;
-  const semver = value.replace(/^v/, '');
-  try { compareVersions(semver, semver); return true; }
-  catch { return false; }
+  const match = typeof value === 'string' && value.length <= 128 ? bundleVersionPattern.exec(value) : null;
+  return !!match && !match[4]?.split('.').some(part => /^0\d+$/.test(part));
 }
 
 async function upgradeBundle(runtime: Runtime, id: string, version: string): Promise<UpdateResult> {
@@ -134,111 +151,55 @@ async function upgradeBundle(runtime: Runtime, id: string, version: string): Pro
   if (result?.status === 'recovery-required') return { status: 'recovery-required', message: bundleRecovery };
   if (code !== 0 || !bundleVersion(result?.version)) throw new Error('Invalid Bundle upgrade result.');
   if (result.status === 'upgraded' && result.version === version) {
-    return { status: 'switched', kind: 'bundle', message: `本机已更新到 ${version}。` };
+    return { status: 'switched', message: `本机已更新到 ${version}。` };
   }
   if (result.status === 'rolled-back') {
-    return { status: 'rolled-back', kind: 'bundle', message: '本机更新失败，已恢复更新前的版本。' };
+    // A rollback the built-in AIHub caused names it (its snapshot, integrity or restore), as the host page does.
+    return { status: 'rolled-back', message: `本机更新失败，已恢复更新前的版本。${rollbackReason(result.reason) ?? ''}` };
   }
   if (result.status === 'unchanged') return refusedUpdate(result.reason, '本机未更新，请稍后重试。');
   throw new Error('Unconfirmed Bundle upgrade.');
 }
 
-const busy = '本机未更新：主机正忙（有终端或会话在运行，或正在安装）。请关闭终端或等它们结束后重试。';
-const notMaintained = '本机未更新：主机未能进入维护状态，请稍后重试。';
-const notDownloaded = '本机未更新：无法下载或验证更新，请检查网络后重试。';
 /**
- * Why the host kept its version, by the reason the Bundle runtime (workstation/bundle/runtime.mjs upgrade) or the image
- * switch (workstation/kiri/switch.mjs) reported. Only these fixed sentences reach the page: the reason itself is
- * subprocess output.
+ * The outcome of an update the host declined, by the reason the Bundle runtime reported (the sentences are shared with
+ * a page's own host update: shared/bundle-update-reasons.ts); `fallback` for a reason without its own sentence.
  */
-const refusals: Record<string, string> = {
-  'maintenance-busy': busy,
-  'daemon-busy': '本机未更新：pf 还有任务在运行，请等任务结束后重试。',
-  'operation-in-progress': '本机未更新：主机正在进行另一次更新或重启，请稍后重试。',
-  'switch-in-progress': '本机未更新：主机正在进行另一次更新，请稍后重试。',
-  'components-not-ready': '本机未更新：主机服务尚未就绪，请稍后重试。',
-  'channel-version-changed': '本机未更新：更新频道的版本刚刚变化，请重新检查更新。',
-  'maintenance-auth-failed': notMaintained,
-  authenticate: notMaintained,
-  'maintenance-unconfirmed': notMaintained,
-  'daemon-idle-unconfirmed': notMaintained,
-  'daemon-unconfirmed': notMaintained,
-  'daemon-changed': notMaintained,
-  'channel-invalid': notDownloaded,
-  'channel-unavailable': notDownloaded,
-  'manifest-invalid': notDownloaded,
-  'signature-invalid': notDownloaded,
-  'archive-download-failed': notDownloaded,
-  'archive-size-mismatch': notDownloaded,
-  'archive-digest-mismatch': notDownloaded,
-  'archive-layout-invalid': notDownloaded,
-};
-
-/** The outcome of an update the host declined; `fallback` for a reason without its own sentence. */
 export function refusedUpdate(reason: unknown, fallback: string): UpdateResult {
   if (reason === 'version-not-newer') return { status: 'unchanged', message: '本机已是最新版本。' };
-  return { status: 'failed', message: typeof reason === 'string' && Object.hasOwn(refusals, reason) ? refusals[reason] : fallback };
-}
-
-// Keep recovery evidence limited to the fields and enums returned by switch.mjs.
-const reasons = new Set(['ok', 'switch-in-progress', 'prepare-candidate', 'verify-previous', 'authenticate',
-  'maintenance-unconfirmed', 'maintenance-busy', 'snapshot', 'revalidate-before-stop', 'stop-previous',
-  'launch-candidate', 'health-candidate', 'recover-context', 'remove-candidate', 'verify-rollback',
-  'launch-rollback', 'health-rollback']);
-const maintenance = new Set(['not-entered', 'unknown', 'entered', 'released', 'ended']);
-
-function switchResult(value: unknown, id: string, previous: Deployment, staged: Staged) {
-  const result = value as Record<string, unknown>;
-  const status = result?.status;
-  if (result?.previousContainer !== id || !sameMapping(mapping(result.previous), previous) ||
-      (status !== 'switched' && status !== 'rolled-back' && status !== 'unchanged' && status !== 'recovery-required')) {
-    throw new Error('Unrecognized Kiri switch result.');
-  }
-  const candidate = result.candidate === undefined ? undefined : mapping(result.candidate);
-  if (candidate && (candidate.imageId !== staged.deployment.imageId || candidate.volumes.state === previous.volumes.state ||
-      candidate.volumes.state === 'polyforge-kiri-state')) throw new Error('Unexpected Kiri candidate mapping.');
-  const text = (key: string, allowed: Set<string>) => typeof result[key] === 'string' && allowed.has(result[key]) ? result[key] : undefined;
-  const evidence = { status, candidate, reason: text('reason', reasons), recoveryReason: text('recoveryReason', reasons),
-    maintenance: text('maintenance', maintenance),
-    candidateContainer: isContainer(result.candidateContainer) ? result.candidateContainer : undefined,
-    rollbackContainer: isContainer(result.rollbackContainer) ? result.rollbackContainer : undefined };
-  if (status === 'unchanged' || status === 'recovery-required') return { status, evidence };
-  const container = liveId(result);
-  const deployment = mapping(result.deployment);
-  const confirmed = status === 'switched' ? candidate : previous;
-  const expectedId = status === 'switched' ? evidence.candidateContainer : evidence.rollbackContainer;
-  if (container === id || container !== expectedId || !confirmed || !sameMapping(deployment, confirmed)) {
-    throw new Error('Unexpected running Kiri deployment.');
-  }
-  return { status, evidence, container, deployment: { ...(status === 'switched' ? staged.deployment : previous), ...deployment } };
+  return { status: 'failed', message: updateRefusal(reason, '本机') ?? fallback };
 }
 
 const cancelled: UpdateResult = { status: 'cancelled', message: '' };
-type ConfirmUpdate = (version: string, signal: AbortSignal, kind: 'bundle' | 'image') => Promise<boolean>;
+type ConfirmUpdate = (version: string, signal: AbortSignal) => Promise<boolean>;
 type Phase = (phase: LocalUpdatePhase) => void;
 type Update = { controller: AbortController; switching: boolean; done?: Promise<UpdateResult> };
 type Export = { controller: AbortController; done: Promise<LocalExportResult> };
-type Launch = { ready: Promise<void>; controller: AbortController; password: string; deployment: Deployment;
+type Launch = { ready: Promise<void>; controller: AbortController; password: string;
   runtime?: Runtime; id?: string; update?: Update; export?: Export; closing?: Promise<void>;
   /** A restart that applies new Kiri limits (restart()); the host is not running meanwhile. */
-  restart?: Promise<void>;
-  /** The running container's name, as inspected for its ID (Kiri's ~/Kiri folder is named after it). */
-  named?: { id: string; name: string } };
+  restart?: Promise<void> };
 
 export class LocalWorkstation {
   private launch?: Launch;
   private readonly directory: string;
-  private readonly deployments: KiriDeployments;
+  /** What the last start reported about the host image (null before one finished). */
+  private image: LocalImageOutcome | null = null;
+  private readonly userData: string;
+  private readonly home: string;
+  private readonly supported: boolean;
 
-  constructor(resourcesPath: string, private readonly userData: string, private readonly home: string,
-    private readonly supported: boolean) {
+  constructor(resourcesPath: string, userData: string, home: string, supported: boolean) {
+    this.userData = userData;
+    this.home = home;
+    this.supported = supported;
     this.directory = join(resourcesPath, 'kiri');
-    this.deployments = new KiriDeployments(this.directory, userData);
   }
 
   get busy() { return this.launch !== undefined; }
   get running() { return !!this.launch?.id && !this.launch.closing && !this.launch.restart; }
   get updating() { return !!this.launch?.update; }
+  get imageOutcome() { return this.image; }
   /** Whether an export can start now: the host runs, and no start, update, export or stop is in progress. */
   get canExport() {
     const launch = this.launch;
@@ -251,16 +212,13 @@ export class LocalWorkstation {
 
   unavailable(): string | null {
     if (!this.supported) return '本机仅支持 Mac ARM64 安装包。';
-    try {
-      if (!seedFiles.every(file => lstatSync(join(this.directory, file), { throwIfNoEntry: false })?.isFile())) {
-        return '此安装包不支持本机。';
-      }
-      if (!runtimeFiles.every(file => lstatSync(join(this.directory, file), { throwIfNoEntry: false })?.isFile())) {
-        return '此安装包不含本地运行环境。';
-      }
-      this.deployments.select();
-      return null;
-    } catch { return this.deployments.recoveryMessage; }
+    const present = (file: string) => {
+      try { return !!lstatSync(join(this.directory, file), { throwIfNoEntry: false })?.isFile(); }
+      catch { return false; }
+    };
+    if (!kiriFiles.every(present)) return '此安装包不支持本机。';
+    if (!runtimeFiles.every(present)) return '此安装包不含本地运行环境。';
+    return null;
   }
 
   /** Starts the owned container. `step` hears 'runtime' and then 'container'; the caller's own 'interface' step follows. */
@@ -268,20 +226,24 @@ export class LocalWorkstation {
     if (this.launch) throw new Error('本机正在启动、运行或停止。');
     const unavailable = this.unavailable();
     if (unavailable) throw new Error(unavailable);
-    const { paths, deployment, reuse } = this.deployments.select();
     const controller = new AbortController();
     step('runtime');
     const ready = this.readyEngine(controller.signal, true).then(async runtime => {
       launch.runtime = runtime;
       launch.password = await localSecret(this.userData);
+      const owner = await macOwner();
       controller.signal.throwIfAborted();
-      // start.mjs loads the seed image when Kiri lacks it, runs the container and waits for the service to answer.
+      // start.mjs loads the base image when Kiri lacks its ID, runs the container (a new image on trial, falling back to
+      // the previous one) and waits for the service to answer.
       step('container');
-      // Once Docker starts, wait for the owned container ID so close() can stop it safely.
-      launch.id = liveId(await invokeKiri(this.directory, 'start', { ...paths, ...runtime,
-        password: launch.password, volumes: reuse ? deployment.volumes : undefined }));
+      // Once Docker starts, wait for the owned container ID so close() can stop it safely. The owner names the
+      // built-in AIHub's administrator; it rides the Docker CLI's environment like the password.
+      const live = liveId(await startKiri(this.directory,
+        localStartOptions(this.directory, this.userData, runtime, launch.password, owner)));
+      launch.id = live.id;
+      this.image = live.image;
     });
-    const launch: Launch = { ready, controller, password: '', deployment };
+    const launch: Launch = { ready, controller, password: '' };
     this.launch = launch;
     try {
       await ready;
@@ -319,7 +281,7 @@ export class LocalWorkstation {
       daemons = await listDaemons(engine);
       if (daemons.other.length || !daemons.bundled.length) return false;
       if (limitsApplied(await engineResources(runtime, childEnv(), signal), limits) !== false) return false;
-      if ((await docker(runtime, ['ps', '-q'], signal)).stdout.trim()) return false;
+      if (await docker(runtime, ['ps', '-q'], signal)) return false;
     } catch {
       signal.throwIfAborted();
       return false;
@@ -343,16 +305,12 @@ export class LocalWorkstation {
     if (!idle()) return { ok: false, message: restartBusy };
     const engine = bundledEngine(this.userData);
     let daemons: KiriDaemons;
-    let selected: ReturnType<KiriDeployments['select']>;
-    try {
-      daemons = await listDaemons(engine);
-      selected = this.deployments.select();
-    } catch { return { ok: false, message: restartFailure }; }
-    if (daemons.other.length) return { ok: false, engine: 'other', message: OTHER_KIRI_ENGINE };
+    try { daemons = await listDaemons(engine); }
+    catch { return { ok: false, message: restartFailure }; }
+    if (daemons.other.length) return { ok: false, engine: 'other', message: WORKSTATION_COPY.resources.userKiri };
     const current = idle();
     if (!current) return { ok: false, message: restartBusy };
     const { launch, id, runtime } = current;
-    const { paths, deployment, reuse } = selected;
     const signal = launch.controller.signal;
     const run = (async () => {
       await stopContainer(id, runtime);
@@ -360,10 +318,12 @@ export class LocalWorkstation {
       await stopDaemons(engine, daemons.bundled, signal);
       const next = await this.readyEngine(signal, false);
       launch.runtime = next;
+      const owner = await macOwner();
       signal.throwIfAborted();
-      launch.id = liveId(await invokeKiri(this.directory, 'start', { ...paths, ...next,
-        password: launch.password, volumes: reuse ? deployment.volumes : undefined }));
-      launch.deployment = deployment;
+      const live = liveId(await startKiri(this.directory,
+        localStartOptions(this.directory, this.userData, next, launch.password, owner)));
+      launch.id = live.id;
+      this.image = live.image;
     })();
     launch.restart = run;
     try {
@@ -396,7 +356,7 @@ export class LocalWorkstation {
 
   /** Saves the page's limits (null: the defaults) in userData; they apply when the bundled engine next starts. */
   saveResources(value: unknown) {
-    return saveLimits(this.userData, value);
+    return saveResources(this.userData, value);
   }
 
   sessionToken() {
@@ -426,23 +386,14 @@ export class LocalWorkstation {
     try {
       phase({ step: 'checking', text: '正在检查本机更新…' });
       await verifyContext(runtime, signal);
-      const { stdout } = await docker(runtime, ['exec', id, 'node', '-e', probeBundle, bundlePath], signal);
-      signal.throwIfAborted();
-      const capability = stdout.trim();
-      if (capability === 'absent') {
-        if (!this.deployments.canUpdate) return { status: 'failed', message: unavailableUpdate };
-        return this.runImageUpdate(launch, id, update, confirm, phase);
-      }
-      if (capability !== 'present') throw new Error('Invalid Bundle capability response.');
-      await verifyContext(runtime, signal);
       const check = await docker(runtime, ['exec', id, 'node', bundlePath, 'check'], signal);
       signal.throwIfAborted();
-      const { current, latest, upgradable } = JSON.parse(check.stdout);
+      const { current, latest, upgradable } = JSON.parse(check);
       if (!bundleVersion(current) || !bundleVersion(latest) || typeof upgradable !== 'boolean' || (upgradable && current === latest)) {
         throw new Error('Invalid Bundle check result.');
       }
       if (!upgradable) return { status: 'unchanged', message: '当前没有可用的本机更新。' };
-      if (!await confirm(latest, signal, 'bundle') || signal.aborted) return cancelled;
+      if (!await confirm(latest, signal) || signal.aborted) return cancelled;
       await verifyContext(runtime, signal);
       signal.throwIfAborted();
       update.switching = true;
@@ -462,75 +413,14 @@ export class LocalWorkstation {
     return { status: 'recovery-required', message: bundleRecovery };
   }
 
-  private async runImageUpdate(launch: Launch, id: string, update: Update,
-    confirm: ConfirmUpdate, phase: Phase): Promise<UpdateResult> {
-    const signal = update.controller.signal;
-    let staged: Staged | undefined;
-    let keepArchive = false;
-    try {
-      const { deployment: previous } = this.deployments.select();
-      if (!previous.version || !sameMapping(previous, launch.deployment) || previous.sha256 !== launch.deployment.sha256 ||
-          previous.version !== launch.deployment.version || previous.source !== launch.deployment.source) {
-        throw new Error('The running and saved Kiri deployments do not match.');
-      }
-      const discovery = await this.deployments.discover(AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
-      signal.throwIfAborted();
-      const version = discovery.release.version;
-      if (compareVersions(version, previous.version) <= 0) {
-        return { status: 'unchanged', message: '签名清单中的版本不高于当前本机版本。' };
-      }
-      if (discovery.release.imageId === previous.imageId) {
-        return { status: 'unchanged', message: '签名清单未提供不同的主机镜像。' };
-      }
-      if (!await confirm(version, signal, 'image') || signal.aborted) return cancelled;
-      phase({ step: 'downloading', text: `正在下载本机 ${version}…` });
-      staged = await this.deployments.stage(discovery, AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]));
-      signal.throwIfAborted();
-      keepArchive = true;
-      const attempt = this.deployments.begin(id, previous, staged);
-      update.switching = true;
-      phase({ step: 'switching', text: `正在切换本机 ${version}，服务会短暂中断…` });
-      const result = switchResult(await invokeKiri(this.directory, 'switch', { container: id,
-        ...launch.runtime, previous, manifest: staged.manifest, archive: staged.archive, password: launch.password }), id, previous, staged);
-      this.deployments.saveOutcome(attempt, result.evidence);
-      if (result.status === 'recovery-required') throw new Error('Unconfirmed Kiri deployment.');
-      this.deployments.finish(result.deployment);
-      if (result.container && result.deployment) {
-        launch.id = result.container;
-        launch.deployment = result.deployment;
-      }
-      keepArchive = result.status === 'switched';
-      if (result.status === 'switched') return { status: 'switched', kind: 'image', message: `本机已更新到 ${version}。` };
-      if (result.status === 'rolled-back') return { status: 'rolled-back', kind: 'image', message: '本机更新失败，已恢复原镜像与卷。' };
-      return refusedUpdate(result.evidence.reason, '本机未更新，请检查本地运行环境后重试。');
-    } catch {
-      if (update.switching) {
-        // Keep pending and both generations. The old ID may be gone and none of
-        // the reported replacements is safe for the shell to stop.
-        launch.id = undefined;
-        launch.password = '';
-        return { status: 'recovery-required', message: this.deployments.recoveryMessage };
-      }
-      if (keepArchive) return { status: 'recovery-required', message: this.deployments.recoveryMessage };
-      if (signal.aborted) return cancelled;
-      return { status: 'failed', message: '无法检查或下载本机更新，请检查网络后重试。' };
-    } finally {
-      if (staged && !keepArchive) await staged.cleanup().catch(() => {});
-    }
-  }
-
   /**
    * The Finder folder of workspace `name` (null: the workspace root) in Kiri's read-only ~/Kiri mount of the running
    * container under `home`; undefined when it is not there.
    */
   async workspaceFolder(home: string, name: string | null): Promise<string | undefined> {
     const launch = this.launch;
-    const id = launch?.id;
-    if (!launch || !id || !launch.runtime || launch.closing) return undefined;
-    try {
-      if (launch.named?.id !== id) launch.named = { id, name: (await inspectLocal(kiriDocker(launch.runtime), id)).name };
-      return await workspaceFolder(home, launch.named.name, name);
-    } catch { return undefined; }
+    if (!launch?.id || !launch.runtime || launch.closing) return undefined;
+    return workspaceFolder(home, name);
   }
 
   /** Exports both data volumes to `folder` (see exportVolumes); busy while a start, update, export or stop runs. */
@@ -544,7 +434,7 @@ export class LocalWorkstation {
     const done = (async (): Promise<LocalExportResult> => {
       try { await verifyContext(runtime, signal); }
       catch { return { ok: false, message: signal.aborted ? '导出已取消。' : '无法连接本地运行环境，未导出数据。' }; }
-      return exportVolumes({ docker: kiriDocker(runtime), id, folder, home, phase, signal });
+      return exportVolumes({ docker: kiriDocker(runtime.dockerPath, childEnv()), id, folder, home, phase, signal });
     })().finally(() => { launch.export = undefined; });
     launch.export = { controller, done };
     return done;
@@ -557,8 +447,8 @@ export class LocalWorkstation {
     // A cancelled export removes its file and unpauses the container before the stop below.
     launch.export?.controller.abort();
     launch.controller.abort();
-    // Wait for the updater's switch or rollback result before stopping the owned
-    // container. An image update can replace the container ID.
+    // Wait for the updater's result before stopping the owned container: an
+    // unconfirmed update leaves it running for recovery (launch.id cleared).
     return launch.closing ??= launch.ready.catch(() => {}).then(async () => {
       await launch.restart?.catch(() => {});
       await launch.update?.done;

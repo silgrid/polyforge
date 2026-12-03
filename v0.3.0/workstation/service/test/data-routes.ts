@@ -28,13 +28,14 @@ export type Reply = { status: number | undefined; body: any };
 export async function serveRoute(t: TestContext, handler: RouteHandler) {
   let session = 'session-1';
   const revoked = new Set<string>();
+  const origin = new URL('https://station.test');
   const server = createServer((req, res) => {
     const token = session;
-    const url = new URL(req.url ?? '/', 'https://station.test');
+    const url = new URL(req.url ?? '/', origin);
     const verify = () => {
       if (revoked.has(token)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false });
     };
-    void handler(req, res, url, { token, verify }).then(answered => {
+    void handler(req, res, url, { token, verify, origin }).then(answered => {
       if (!answered) json(res, 404, { error: 'Not found.' });
     }).catch(error => {
       if (res.headersSent) { res.destroy(); return; }
@@ -47,11 +48,13 @@ export async function serveRoute(t: TestContext, handler: RouteHandler) {
   t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }));
   const port = (server.address() as AddressInfo).port;
 
-  function raw(path: string, { method = 'GET', body, headers = {} }: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+  /** `signal`: the client gives up (its connection closes) when it aborts. */
+  function raw(path: string, { method = 'GET', body, headers = {}, signal }:
+    { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
     return new Promise<Reply>((resolve, reject) => {
       const all: Record<string, string> = { ...headers };
       if (body !== undefined) all['content-type'] = 'application/json';
-      const req = request({ host: '127.0.0.1', port, path, method, headers: all }, res => {
+      const req = request({ host: '127.0.0.1', port, path, method, headers: all, signal }, res => {
         const chunks: Buffer[] = [];
         res.on('data', chunk => chunks.push(chunk));
         res.on('error', reject);

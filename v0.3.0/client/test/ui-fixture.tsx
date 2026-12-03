@@ -47,9 +47,6 @@ function Fixture() {
     <div style={{ ...row, alignItems: 'start' }}>
       <select aria-label="原生下拉"><option>polyforge</option><option>sandbox</option></select>
       <Field label="会话名称" hint="最多 40 个字。"><input placeholder="新会话" /></Field>
-      <div className="desktop-menu" role="menu" aria-label="Effort" style={{ width: 180 }}>
-        {['低', '中', '高'].map(level => <button key={level} role="menuitemradio" aria-checked={level === '中'}>{level}</button>)}
-      </div>
     </div>
 
     {open === 'add-project' && <AddProject onClose={close} />}

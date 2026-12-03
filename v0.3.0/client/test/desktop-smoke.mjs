@@ -90,6 +90,8 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
     const token = /(?:^|;\s*)pi_web_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
     const authenticated = !!token && host.tokens.has(token);
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
+      // A test may hold the host's pages until it lets them go (host.hold, a promise).
+      await host.hold;
       host.pages.push({ url: req.url, authenticated });
       if (body) return body(req, res, { authenticated, host });
       return html(res, `<h1>${label} v${host.version}</h1><p>${authenticated ? '已登录' : '未登录'}</p>`);
@@ -149,24 +151,40 @@ async function menu(app, id) {
   await app.evaluate(({ Menu }, itemId) => Menu.getApplicationMenu().getMenuItemById(itemId).click(), id);
 }
 async function windowChrome(app) {
-  return app.evaluate(({ BrowserWindow, nativeTheme }) => ({
+  return app.evaluate(({ BaseWindow, nativeTheme }) => ({
     dark: nativeTheme.shouldUseDarkColors,
-    windows: BrowserWindow.getAllWindows().map(window => [window.getTitle(), window.getBackgroundColor().toLowerCase()]),
+    windows: BaseWindow.getAllWindows().map(window => [window.getTitle(), window.getBackgroundColor().toLowerCase()]),
   }));
 }
+/**
+ * Every page of the app, shown or not (webContents: a detached view's page counts too). A page is visible when it is
+ * the one on screen in a visible window: its top visible view.
+ */
 async function windowState(app) {
-  return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().flatMap(window => {
-    if (window.isDestroyed() || !window.webContents || window.webContents.isDestroyed()) return [];
-    const contents = window.webContents;
-    return [{ url: contents.getURL(), visible: window.isVisible(), prefs: contents.getLastWebPreferences() }];
-  }));
+  return app.evaluate(({ BaseWindow, webContents }) => {
+    const shown = new Set();
+    for (const window of BaseWindow.getAllWindows()) {
+      if (window.isDestroyed() || !window.isVisible()) continue;
+      const views = window.contentView.children.filter(view => view.webContents && view.getVisible());
+      if (views.length) shown.add(views.at(-1).webContents.id);
+    }
+    return webContents.getAllWebContents().filter(contents => !contents.isDestroyed()).map(contents => ({
+      id: contents.id, url: contents.getURL(), visible: shown.has(contents.id), prefs: contents.getLastWebPreferences(),
+    }));
+  });
 }
 const visible = async app => (await windowState(app)).filter(window => window.visible).map(window => window.url);
 const page = (app, url) => app.windows().find(window => window.url() === url);
-/** Calls the page bridge in the window showing `url`, shown or hidden, from the main process. */
+/** The pages attached to the app's window (a BaseWindow, not a BrowserWindow), bottom to top. */
+const stagePages = app => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().filter(window => !window.webContents)
+  .flatMap(window => window.contentView.children.map(view => ({ url: view.webContents.getURL(), visible: view.getVisible(), bounds: view.getBounds() }))));
+/** The windows: [the app's windows (BaseWindow only), the URLs of the BrowserWindows]. */
+const windowKinds = app => app.evaluate(({ BaseWindow, BrowserWindow }) => [BaseWindow.getAllWindows().filter(window => !window.webContents).length,
+  BrowserWindow.getAllWindows().map(window => window.webContents.getURL())]);
+/** Calls the page bridge in the page at `url`, shown or detached, from the main process. */
 async function inWindow(app, url, script) {
-  return app.evaluate(async ({ BrowserWindow }, [target, code]) => {
-    const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === target).webContents;
+  return app.evaluate(async ({ webContents }, [target, code]) => {
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === target);
     try { return { value: await contents.executeJavaScript(code) }; }
     catch (error) { return { error: String(error?.message ?? error) }; }
   }, [url, script]);
@@ -249,6 +267,9 @@ try {
   let launcher = await app.firstWindow();
   await expect(launcher.getByRole('heading', { name: '连接主机' })).toBeVisible();
   assert.match(launcher.url(), appDir ? /^file:.*\/out\/renderer\/index\.html$/ : /^file:.*\/app\.asar\/out\/renderer\/index\.html$/);
+  // One window, a BaseWindow: the launcher is a page in it, as every host page will be; no BrowserWindow at all.
+  assert.deepEqual(await windowKinds(app), [1, []]);
+  assert.deepEqual((await stagePages(app)).map(({ url, visible: shown }) => [url, shown]), [[launcher.url(), true]]);
   // Off macOS the app keeps package.json's name and there is no app menu; userData is the profile given.
   assert.deepEqual(await app.evaluate(({ app: main, Menu }) => [main.name, main.getPath('userData'),
     Menu.getApplicationMenu().items.map(item => item.label)]), ['polyforge-client', userData, ['编辑', '主机']]);
@@ -366,15 +387,15 @@ try {
   assert.deepEqual({ sandbox, contextIsolation, nodeIntegration, nodeIntegrationInSubFrames, nodeIntegrationInWorker, preload, webviewTag, webSecurity },
     { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false,
       preload: undefined, webviewTag: false, webSecurity: true });
-  // Off macOS the host window keeps the system title bar: the bridge has no windowChrome, and no window title shows
-  // the page title or the address. The window background follows the system theme.
+  // Off macOS the window keeps the system title bar: the bridge has no windowChrome, and the window title shows neither
+  // the page title nor the address. The window background follows the system theme.
   assert.deepEqual(await remote.evaluate(() => [typeof window.polyforgeClient, 'windowChrome' in window.polyforgeClient]), ['object', false]);
   const chrome = await windowChrome(app);
   const background = chrome.dark ? '#1e1e20' : '#f7f7f8';
-  assert.deepEqual(chrome.windows, [['Polyforge', background], ['Polyforge', background]]);
+  assert.deepEqual(chrome.windows, [['Polyforge', background]]);
   for (const [themeSource, color] of [['dark', '#1e1e20'], ['light', '#f7f7f8']]) {
     await app.evaluate(({ nativeTheme }, value) => { nativeTheme.themeSource = value; }, themeSource);
-    await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color, color]);
+    await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color]);
   }
   await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'system'; });
   // The page's theme choice reaches nativeTheme and the window background on every platform; bad values and other
@@ -385,7 +406,7 @@ try {
   for (const [value, color] of [['dark', '#1e1e20'], ['light', '#f7f7f8']]) {
     await remote.evaluate(theme => window.polyforgeClient.setThemeSource(theme), value);
     await expect.poll(themeSource).toBe(value);
-    await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color, color]);
+    await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color]);
   }
   for (const bad of ['blue', 'System', '', null, 1, {}]) {
     assert.match(await remote.evaluate(theme => {
@@ -409,12 +430,14 @@ try {
   assert.equal(otherWindowCalls[0], 'dark');
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
-  // The page bridge: the theme hook, the hosts and the SSH install; client updates live in the app menu.
-  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)), ['setThemeSource', 'workstations', 'remoteInstall']);
+  // The page bridge: the theme hook, the hosts, the SSH install and the menu's host update; client updates live in the
+  // app menu.
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
+    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['cancel', 'close', 'connect',
     'connectExisting', 'hosts', 'identity', 'install', 'installDocker', 'onEvent', 'precheck', 'startExisting', 'targets', 'updateResources']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.workstations).sort()), ['add', 'generateKey',
-    'installerSource', 'list', 'onChange', 'open', 'refresh', 'remove', 'signInAgain', 'test', 'update']);
+    'installerSource', 'list', 'onChange', 'open', 'refresh', 'remove', 'removeCurrent', 'signInAgain', 'test', 'update']);
   await remote.evaluate(() => window.polyforgeClient.setThemeSource('system'));
   await expect.poll(themeSource).toBe('system');
 
@@ -479,7 +502,8 @@ try {
   assert.equal(limitedResult.message, `登录尝试过多，请 ${limitedResult.retryAfter} 秒后重试。`);
   assert.equal(JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8')).workstations.length, 1);
 
-  // A second host from the page: its window shows, the first hides and stays.
+  // A second host from the page: its page shows in the same window, the first is detached and stays.
+  const officeContents = (await windowState(app)).find(window => window.url === officeApp).id;
   const changes = remote.evaluate(() => new Promise(resolve => {
     const stop = window.polyforgeClient.workstations.onChange(rows => { if (rows.length === 2) { stop(); resolve(rows); } });
   }));
@@ -491,6 +515,9 @@ try {
   await expect(labPage.getByText('已登录')).toBeVisible();
   await expect.poll(() => visible(app)).toEqual([labApp]);
   assert.equal((await windowState(app)).length, 3);
+  // Still the one window: every host page in it, one attached at a time; the launcher's page detached and kept.
+  assert.deepEqual(await windowKinds(app), [1, []]);
+  assert.deepEqual((await stagePages(app)).map(({ url, visible: shown }) => [url, shown]), [[labApp, true]]);
   // The first change with both rows comes while the first host is still the one shown.
   assert.deepEqual((await changes).map(row => [row.name, row.current]), [['办公室', true], ['实验室', false]]);
   assert.deepEqual((await client(labPage, 'list()')).map(row => [row.name, row.current, row.status]), [['办公室', false, 'online'], ['实验室', true, 'online']]);
@@ -515,23 +542,67 @@ try {
   await delay(200);
   assert.equal(await themeSource(), 'dark');
 
-  // Back to the first host: the cached window, no reload, its own theme.
+  // The window resized: the attached page follows at once, a detached one when it shows again.
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().find(window => !window.webContents).setContentSize(1000, 700));
+  const resized = { x: 0, y: 0, width: 1000, height: 700 };
+  await expect.poll(async () => (await stagePages(app)).map(view => view.bounds)).toEqual([resized]);
+
+  // Back to the first host: the kept page (same webContents), no reload, its own theme, the window's new size.
   const officePages = office.pages.length;
   assert.deepEqual(await client(labPage, `open(${JSON.stringify(officeId)})`), { ok: true });
   await expect.poll(() => visible(app)).toEqual([officeApp]);
   assert.equal(office.pages.length, officePages);
+  assert.equal((await windowState(app)).find(window => window.url === officeApp).id, officeContents);
+  assert.deepEqual(await stagePages(app), [{ url: officeApp, visible: true, bounds: resized }]);
+  // The keyboard went to the page shown.
+  await expect.poll(() => app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getURL())).toBe(officeApp);
   await expect.poll(themeSource).toBe('light');
   await expect(remote.getByText('已登录')).toBeVisible();
-  assert.deepEqual(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('update-local-workstation').enabled), false);
   assert.deepEqual(await client(remote, `open('local')`), { ok: false, code: 'not-found', message: '找不到这个主机，它可能已被移除。' });
+  // No 本机 in this app (Linux): removing the shown host has nowhere to switch to first, so nothing is deleted.
+  assert.deepEqual(await client(remote, `removeCurrent(${JSON.stringify(officeId)})`), { ok: false, code: 'busy', message: '请先切换到其他主机，再移除它。' });
+  assert.deepEqual(JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.name), ['办公室', '实验室']);
+  await expect.poll(() => visible(app)).toEqual([officeApp]);
+  // 「检查主机更新…」 for a remote host: off until the shown page listens (polyforgeClient.onHostUpdateRequest), then it
+  // asks that page only. A detached page's listener does not count; once the shown page stops listening it is off.
+  const updateItem = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('update-workstation').enabled);
+  const listen = target => target.evaluate(() => {
+    window.updateRequests = 0;
+    window.stopUpdateRequests = window.polyforgeClient.onHostUpdateRequest(() => { window.updateRequests++; });
+  });
+  assert.equal(await updateItem(), false);
+  await listen(labPage);
+  await delay(200);
+  assert.equal(await updateItem(), false);
+  await listen(remote);
+  await expect.poll(updateItem).toBe(true);
+  await menu(app, 'update-workstation');
+  await expect.poll(() => remote.evaluate(() => window.updateRequests)).toBe(1);
+  assert.equal(await labPage.evaluate(() => window.updateRequests), 0);
+  await remote.evaluate(() => window.stopUpdateRequests());
+  await expect.poll(updateItem).toBe(false);
+  await listen(remote);
+  await expect.poll(updateItem).toBe(true);
 
-  // A third host, then removing the second: its window goes, its key and partition data are cleared.
-  const spareAdded = await client(remote, `add(${JSON.stringify({ name: '临时', origin: spare.origin, key: spare.key })})`);
+  // A third host, then removing the second: its page goes, its key and partition data are cleared. Its first load is
+  // slow: meanwhile its page waits hidden at the bottom and the shown page stays on top, usable.
+  let releaseSpare;
+  spare.hold = new Promise(resolve => { releaseSpare = resolve; });
+  const spareAdding = client(remote, `add(${JSON.stringify({ name: '临时', origin: spare.origin, key: spare.key })})`);
+  await expect.poll(async () => (await stagePages(app)).length, { timeout: 10_000 }).toBe(2);
+  const loadingPages = await stagePages(app);
+  assert.deepEqual(loadingPages.map(view => [view.visible, view.bounds]), [[false, resized], [true, resized]]);
+  assert.equal(loadingPages[1].url, officeApp);
+  assert.deepEqual(await visible(app), [officeApp]);
+  releaseSpare();
+  spare.hold = undefined;
+  const spareAdded = await spareAdding;
   assert.equal(spareAdded.ok, true);
   await expect.poll(() => visible(app)).toEqual([spareApp]);
   const sparePage = page(app, spareApp);
   assert.deepEqual(await client(sparePage, `remove(${JSON.stringify(spareAdded.id)})`), { ok: false, code: 'busy', message: '请先切换到其他主机，再移除它。' });
   assert.deepEqual(await client(sparePage, `remove(${JSON.stringify(labId)})`), { ok: true });
+  // The removed host's page is closed, not only detached: gone from the app's webContents.
   await expect.poll(async () => (await windowState(app)).map(window => window.url).sort()).toEqual([launcher.url(), officeApp, spareApp].sort());
   assert.deepEqual(JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.name), ['办公室', '临时']);
   assert.deepEqual((await readdir(join(userData, 'remote-workstation-keys'))).sort(), [officeId, spareAdded.id].sort());
@@ -557,13 +628,15 @@ try {
   await expect(remote.getByRole('heading', { name: '办公室 v2' })).toBeVisible();
   await expect(remote.getByText('已登录')).toBeVisible();
   assert.equal(app.process().pid, pid);
+  // The reloaded page has not listened (yet): 「检查主机更新…」 is off again.
+  assert.equal(await updateItem(), false);
 
   await remote.getByRole('link', { name: '远端详情' }).click();
   await expect(remote).toHaveURL(`${office.origin}/app/details`);
   await remote.getByRole('link', { name: '返回' }).click();
   await expect(remote).toHaveURL(officeApp);
-  await app.evaluate(({ BrowserWindow }, url) => {
-    const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url).webContents;
+  await app.evaluate(({ webContents }, url) => {
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === url);
     globalThis.desktopSmokeNavigations = [];
     for (const name of ['will-frame-navigate', 'will-redirect']) {
       contents.on(name, event => globalThis.desktopSmokeNavigations.push([name, event.url, event.defaultPrevented]));
@@ -574,20 +647,70 @@ try {
     ['跨源导航', 'will-frame-navigate', `${other}/app/`],
     ['跨源重定向', 'will-redirect', `${other}/app/`],
   ]) {
-    await app.evaluate(({ BrowserWindow }, [url, label]) => {
-      const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url).webContents;
+    await app.evaluate(({ webContents }, [url, label]) => {
+      const contents = webContents.getAllWebContents().find(item => item.getURL() === url);
       void contents.executeJavaScript(`Array.from(document.links).find(link => link.textContent === ${JSON.stringify(label)}).click()`);
     }, [officeApp, name]);
     await expect.poll(() => app.evaluate(() => globalThis.desktopSmokeNavigations)).toContainEqual([event, target, true]);
     assert.deepEqual(await visible(app), [officeApp]);
   }
-  const popupResults = await app.evaluate(({ BrowserWindow }, [source, ...targets]) => {
-    const contents = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === source).webContents;
+  const popupResults = await app.evaluate(({ webContents }, [source, ...targets]) => {
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === source);
     return contents.executeJavaScript(`${JSON.stringify(targets)}.map(url => window.open(url) === null)`);
   }, [officeApp, `${office.origin}/app/details`, `${other}/app/`]);
   assert.deepEqual(popupResults, [true, true]);
   assert.equal(office.pages.some(request => request.url === '/outside'), false);
   assert.equal(office.pages.some(request => request.url === '/app/redirect'), true);
+
+  // 设置 → GitHub's device-code page, the version popover's release notes and 设置 → 对外访问's Tailscale login page, all
+  // target=_blank links, go to the system browser (shell.openExternal, recorded here instead); any other address, a near
+  // miss included, opens nowhere.
+  const external = ['https://github.com/login/device', 'https://github.com/silgrid/polyforge/releases', 'https://login.tailscale.com/a/1f2e3d4c5b6a'];
+  assert.equal(await app.evaluate(({ shell }) => {
+    globalThis.desktopSmokeExternal = [];
+    const record = async url => { globalThis.desktopSmokeExternal.push(url); };
+    shell.openExternal = record;
+    return shell.openExternal === record;
+  }), true);
+  const windowsBefore = (await windowState(app)).length;
+  const linkResults = await app.evaluate(({ webContents }, [source, targets]) => {
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === source);
+    return contents.executeJavaScript(`${JSON.stringify(targets)}.map(url => {
+      const link = Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noreferrer noopener' });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      return window.open(url) === null;
+    })`, true);
+  }, [officeApp, [...external, 'https://github.com/login/device/', 'https://github.com/login/device?user_code=ABCD-1234',
+    'http://github.com/login/device', 'https://github.com.example.com/login/device', 'https://example.com/',
+    'http://login.tailscale.com/a/1f2e3d4c5b6a', 'https://login.tailscale.com.example.com/a/1f2e3d4c5b6a',
+    'https://evil.login.tailscale.com/a/1f2e3d4c5b6a', 'https://user@login.tailscale.com/a/1f2e3d4c5b6a',
+    'https://login.tailscale.com:8443/a/1f2e3d4c5b6a']]);
+  assert.deepEqual(linkResults, Array(13).fill(true));
+  // Each allowed address twice, the link's and window.open's, in whatever order they arrive; nothing else.
+  await expect.poll(async () => (await app.evaluate(() => globalThis.desktopSmokeExternal)).sort())
+    .toEqual([...external, ...external].sort());
+  await delay(300);
+  assert.equal((await app.evaluate(() => globalThis.desktopSmokeExternal)).length, 6);
+  assert.equal((await windowState(app)).length, windowsBefore);
+  assert.deepEqual(await visible(app), [officeApp]);
+
+  // The host page's own origin may write and read the clipboard (copyText, Shell's 粘贴); every other permission stays
+  // refused (main/index.ts workstationSession).
+  await app.evaluate(({ BaseWindow, webContents }, url) => {
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === url);
+    BaseWindow.getAllWindows().find(window => window.contentView.children.some(view => view.webContents === contents)).focus();
+    contents.focus();
+  }, officeApp);
+  await app.evaluate(({ clipboard }) => clipboard.writeText('from the Mac'));
+  assert.equal(await remote.evaluate(() => navigator.clipboard.readText()), 'from the Mac');
+  await remote.evaluate(() => navigator.clipboard.writeText('from the host page'));
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'from the host page');
+  assert.deepEqual(await remote.evaluate(() => Promise.all(['clipboard-read', 'clipboard-write', 'geolocation', 'notifications', 'camera']
+    .map(name => navigator.permissions.query({ name }).then(status => `${name}=${status.state}`)))),
+  ['clipboard-read=granted', 'clipboard-write=granted', 'geolocation=denied', 'notifications=denied', 'camera=denied']);
+  assert.equal(await remote.evaluate(() => Notification.requestPermission()), 'denied');
 
   // 「连接设置」 shows the host list over hidden windows; a theme chosen meanwhile shows on the launcher; a row reopens
   // the cached window.
@@ -625,21 +748,28 @@ try {
   assert.deepEqual(await client(restored, `open(${JSON.stringify(spareAdded.id)})`),
     { ok: false, code: 'unreachable', message: '临时 当前离线。' });
   assert.deepEqual(await visible(app), [officeApp]);
-  // Closing the shown window closes every host window and returns to the list.
-  await app.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url).close(), officeApp);
+  // Closing the window (⌘W, the red button) while a host shows closes every host page and shows the list in the same
+  // window, which stays; the closed pages are gone from the app's webContents.
+  await app.evaluate(({ BaseWindow }, url) => BaseWindow.getAllWindows()
+    .find(window => window.contentView.children.some(view => view.webContents?.getURL() === url)).close(), officeApp);
   await expect.poll(() => visible(app)).toEqual([launcher.url()]);
   assert.equal((await windowState(app)).length, 1);
+  assert.deepEqual(await windowKinds(app), [1, []]);
+  assert.deepEqual((await stagePages(app)).map(({ url, visible: shown }) => [url, shown]), [[launcher.url(), true]]);
   await expect(launcher.locator('#hosts .badge.offline')).toHaveText('离线');
   await launcher.getByRole('button', { name: '临时', exact: true }).click();
   await expect(launcher.getByRole('status')).toHaveText('临时 当前离线。');
-  await quit(app);
+  // On the launcher the window really closes; off macOS the app quits with it.
+  const closedExit = once(app.process(), 'exit');
+  await app.evaluate(({ BaseWindow }) => { setTimeout(() => BaseWindow.getAllWindows()[0].close(), 10); });
+  assert.deepEqual(await Promise.race([closedExit, delay(5000, [-1, 'timeout'], { ref: false })]), [0, null]);
 
   // The last host is offline at the next start: the launcher stays, with the list and the reason. The last chosen
   // theme colours that first window before any page has loaded; a damaged cache starts with the system theme.
   office.server.close();
   office.server.closeAllConnections();
-  const firstWindow = () => app.evaluate(({ BrowserWindow, nativeTheme }) => ({ themeSource: nativeTheme.themeSource,
-    dark: nativeTheme.shouldUseDarkColors, backgrounds: BrowserWindow.getAllWindows().map(window => window.getBackgroundColor().toLowerCase()) }));
+  const firstWindow = () => app.evaluate(({ BaseWindow, nativeTheme }) => ({ themeSource: nativeTheme.themeSource,
+    dark: nativeTheme.shouldUseDarkColors, backgrounds: BaseWindow.getAllWindows().map(window => window.getBackgroundColor().toLowerCase()) }));
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
   assert.deepEqual(await firstWindow(), { themeSource: 'dark', dark: true, backgrounds: ['#1e1e20'] });
@@ -653,7 +783,7 @@ try {
   assert.deepEqual(fallback, { themeSource: 'system', dark: fallback.dark, backgrounds: [fallback.dark ? '#1e1e20' : '#f7f7f8'] });
   await expect(launcher.getByRole('status')).toHaveText('办公室 当前离线。', { timeout: 15_000 });
   await quit(app);
-  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } finally {
   await app?.close();
   for (const server of servers) {

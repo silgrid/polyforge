@@ -21,7 +21,6 @@ const attachmentLimitText = '每条消息最多 8 个附件，合计不超过 20
 const imageLimitText = '最多发送 4 张图片，单张不超过 2 MiB，合计不超过 4 MiB。';
 const invalidImage = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
 const readFailed = '无法读取图片，请重试。';
-const filesUnavailable = '此连接只能附加图片，其他文件请在主机网页上传。';
 
 const isImage = (file: File) => imageTypes.has(file.type);
 
@@ -38,8 +37,8 @@ function describeSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Throw the message to show when adding `files` to `current` would break a limit. */
-export function checkAttachmentLimits(current: readonly ComposerAttachment[], files: readonly File[], uploads: boolean): void {
+/** Throw the message to show when adding `files` to `current` would break a limit (uploads are checked only here). */
+export function checkAttachmentLimits(current: readonly ComposerAttachment[], files: readonly File[]): void {
   const total = [...current, ...files].reduce((sum, item) => sum + item.size, 0);
   if (current.length + files.length > maxAttachments || total > maxAttachmentBytes) throw new Error(attachmentLimitText);
   const images = current.filter(item => item.kind === 'image');
@@ -49,7 +48,6 @@ export function checkAttachmentLimits(current: readonly ComposerAttachment[], fi
   for (const file of files) {
     if (!file.size) throw new Error(`「${file.name || '粘贴的文件'}」是空文件。`);
     if (!isImage(file)) {
-      if (!uploads) throw new Error(filesUnavailable);
       if (file.size > maxFileBytes) throw new Error(`「${file.name}」超过 10 MiB。`);
       continue;
     }
@@ -84,7 +82,7 @@ function readBase64(file: File): Promise<string> {
 }
 
 /** Read images and upload other files in order. Call checkAttachmentLimits() first. */
-export async function prepareAttachments(files: readonly File[], upload?: (file: File) => Promise<string>): Promise<ComposerAttachment[]> {
+export async function prepareAttachments(files: readonly File[], upload: (file: File) => Promise<string>): Promise<ComposerAttachment[]> {
   const added: ComposerAttachment[] = [];
   for (const file of files) {
     if (isImage(file)) {
@@ -92,18 +90,9 @@ export async function prepareAttachments(files: readonly File[], upload?: (file:
       const mimeType = imageMime(data);
       if (!mimeType || file.type !== mimeType) throw new Error(invalidImage);
       added.push({ kind: 'image', name: file.name || '粘贴的图片', size: file.size, image: { type: 'image', mimeType, data } });
-    } else {
-      if (!upload) throw new Error(filesUnavailable);
-      added.push({ kind: 'file', name: file.name, size: file.size, path: await upload(file) });
-    }
+    } else added.push({ kind: 'file', name: file.name, size: file.size, path: await upload(file) });
   }
   return added;
-}
-
-/** A document outline; SessionIcon has no file glyph. */
-export function FileGlyph() {
-  return <svg className="session-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4" /></svg>;
 }
 
 function AttachmentList({ value, label, onRemove, disabled }: {
@@ -112,7 +101,7 @@ function AttachmentList({ value, label, onRemove, disabled }: {
   if (!value.length) return null;
   return <ul className="session-attachments-list" aria-label={label}>
     {value.map((item, index) => <li key={index}>
-      {item.kind === 'image' ? <img src={`data:${item.image.mimeType};base64,${item.image.data}`} alt="" /> : <FileGlyph />}
+      {item.kind === 'image' ? <img src={`data:${item.image.mimeType};base64,${item.image.data}`} alt="" /> : <SessionIcon name="file" />}
       <span className="session-attachment-info">
         <span className="session-attachment-name" title={item.name}>{item.name}</span>
         <small>{describeSize(item.size)}</small>
@@ -128,8 +117,6 @@ type Props = {
   /** Validate, read and append the chosen files. */
   onAdd(files: File[]): void;
   onRemove(index: number): void;
-  /** False when non-image files cannot be uploaded from this connection. */
-  uploads: boolean;
   disabled?: boolean;
   busy?: boolean;
   /** Rendered between the pending list and the toolbar, such as memory references. */
@@ -138,15 +125,14 @@ type Props = {
   actions: ReactNode;
 };
 
-export function SessionAttachments({ value, onAdd, onRemove, uploads, disabled = false, busy = false, children, settings, actions }: Props) {
+export function SessionAttachments({ value, onAdd, onRemove, disabled = false, busy = false, children, settings, actions }: Props) {
   const hintId = useId();
   const input = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLButtonElement>(null);
   const full = value.length >= maxAttachments;
   const unavailable = busy || full;
-  const pickerTitle = uploads ? '添加本地文件' : '添加图片';
   return <div className="session-attachments">
-    <input ref={input} type="file" accept={uploads ? undefined : [...imageTypes].join(',')} multiple hidden disabled={disabled}
+    <input ref={input} type="file" multiple hidden disabled={disabled}
       onChange={event => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
@@ -163,7 +149,7 @@ export function SessionAttachments({ value, onAdd, onRemove, uploads, disabled =
     <div className="session-toolbar">
       <div className="session-composer-tools">
         <button ref={picker} className="session-chip session-paperclip" type="button" aria-label="添加附件"
-          title={`${pickerTitle} · ${attachmentLimitText}`} disabled={disabled} aria-disabled={unavailable || undefined}
+          title={`添加本地文件 · ${attachmentLimitText}`} disabled={disabled} aria-disabled={unavailable || undefined}
           aria-describedby={hintId} onClick={() => { if (!unavailable) input.current?.click(); }}><SessionIcon name="paperclip" /></button>
         {settings}
       </div>

@@ -49,7 +49,7 @@ test('the terminal count and close requests carry the window login and check the
 test('with no terminal running the update asks as before and closes nothing', async () => {
   const fake = host();
   const { asked, ask } = dialogs();
-  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', kind: 'bundle', signal: new AbortController().signal,
+  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', signal: new AbortController().signal,
     request: fake.request, ask, warn: assert.fail }), true);
   assert.deepEqual(asked, [{ message: '更新本机到 v0.4.0？', detail: bundleDetail, confirm: '下载并更新' }]);
   assert.deepEqual(fake.calls.map(call => call.method), ['GET']);
@@ -58,24 +58,24 @@ test('with no terminal running the update asks as before and closes nothing', as
 test('running terminals: the page\'s question, and a confirmed update closes them first', async () => {
   const fake = host({ running: 3 });
   const { asked, ask } = dialogs();
-  assert.equal(await confirmLocalUpdate({ version: '0.4.0', kind: 'image', signal: new AbortController().signal,
+  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', signal: new AbortController().signal,
     request: fake.request, ask, warn: assert.fail }), true);
-  assert.deepEqual(asked, [{ message: '有 3 个终端在运行，更新会关闭它们。',
-    detail: '更新本机到 0.4.0。会先下载更新并复制当前数据；切换时本机短暂中断，完成后重新打开窗口。', confirm: '关闭终端并更新' }]);
+  assert.deepEqual(asked, [{ message: '有 3 个终端在运行，更新会关闭它们。', detail: `更新本机到 v0.4.0。${bundleDetail}`,
+    confirm: '关闭终端并更新' }]);
   assert.deepEqual(fake.calls.map(call => call.method), ['GET', 'DELETE']);
   assert.equal(fake.running(), 0);
 });
 
 test('cancelling, or an aborted update, leaves the terminals running', async () => {
   const declined = host({ running: 1 });
-  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', kind: 'bundle', signal: new AbortController().signal,
+  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', signal: new AbortController().signal,
     request: declined.request, ask: dialogs(false).ask, warn: assert.fail }), false);
   assert.deepEqual(declined.calls.map(call => call.method), ['GET']);
   assert.equal(declined.running(), 1);
 
   const controller = new AbortController();
   const aborted = host({ running: 1 });
-  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', kind: 'bundle', signal: controller.signal, request: aborted.request,
+  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', signal: controller.signal, request: aborted.request,
     ask: async () => { controller.abort(); return true; }, warn: assert.fail }), false);
   assert.equal(aborted.running(), 1);
 });
@@ -84,7 +84,7 @@ test('when the count cannot be read the update asks as before; a failed close st
   for (const count of [() => { throw new AuthNetworkError('timeout'); }, () => ({ status: 401, body: '{}' })]) {
     const warnings: string[] = [];
     const { asked, ask } = dialogs();
-    assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', kind: 'bundle', signal: new AbortController().signal,
+    assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', signal: new AbortController().signal,
       request: host({ running: 2, count }).request, ask, warn: message => warnings.push(message) }), true);
     assert.deepEqual(asked.map(prompt => prompt.message), ['更新本机到 v0.4.0？']);
     assert.equal(warnings.length, 1);
@@ -92,7 +92,7 @@ test('when the count cannot be read the update asks as before; a failed close st
   }
   const warnings: string[] = [];
   const failing = host({ running: 2, close: () => ({ status: 409, body: '{}' }) });
-  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', kind: 'bundle', signal: new AbortController().signal,
+  assert.equal(await confirmLocalUpdate({ version: 'v0.4.0', signal: new AbortController().signal,
     request: failing.request, ask: dialogs().ask, warn: message => warnings.push(message) }), true);
   assert.deepEqual(failing.calls.map(call => call.method), ['GET', 'DELETE']);
   assert.match(warnings.join('\n'), /Cannot close the local host's terminals: .*409/);
@@ -104,7 +104,7 @@ test('an update the host declined says why, never 「本机版本未变更」, a
     { status: 'failed', message: '本机未更新：主机正忙（有终端或会话在运行，或正在安装）。请关闭终端或等它们结束后重试。' });
   assert.match(refusedUpdate('daemon-busy', fallback).message, /pf 还有任务在运行/);
   assert.match(refusedUpdate('archive-download-failed', fallback).message, /无法下载或验证更新/);
-  assert.match(refusedUpdate('switch-in-progress', fallback).message, /另一次更新/);
+  assert.match(refusedUpdate('operation-in-progress', fallback).message, /另一次更新/);
   assert.deepEqual(refusedUpdate('version-not-newer', fallback), { status: 'unchanged', message: '本机已是最新版本。' });
   for (const reason of [undefined, null, 'private diagnostic secret', 'constructor', 'toString', 42]) {
     assert.deepEqual(refusedUpdate(reason, fallback), { status: 'failed', message: fallback });

@@ -1,64 +1,117 @@
-# Build from v0.3.0/ with --platform linux/arm64 or linux/amd64.
-# WORKSTATION_IMAGE: same-platform workstation/Containerfile runtime target.
-# --build-context pf-artifact=DIR: trusted pf binary and matching workflows/ and skills/polyforge/.
-# --build-context bundle-channel=DIR: channel.json with origin, path, publicKeyPem.
-# --build-arg PF_BUNDLE_VERSION: explicit version of the embedded Workstation Bundle.
-# HOME, the passwd home of node and PATH (with $HOME/.local/bin for harnesses
-# installed on demand) come from workstation/Containerfile; the checks below
-# refuse a WORKSTATION_IMAGE that predates them.
-ARG WORKSTATION_IMAGE
-FROM scratch AS pf-artifact
+# check=skip=SecretsUsedInArgOrEnv
+# The host image of migration version M and later (plan-distribution v2 §6, M-design §2.2): base image B
+# (kiri/base/Containerfile) plus stage 0 and the seed Bundle, the layout of boot/CONTRACT.md §I1.1. Mac (Kiri,
+# linux/arm64) and Linux (linux/amd64) run the same image.
+# Build context: v0.3.0/ (Containerfile.dockerignore sends only the three stage-0 files). Inputs:
+#   --build-context base=oci-layout:///DIR@sha256:<manifest>   B, pinned by digest (B built with
+#                                     --output type=oci,dest=DIR,tar=false; README.md, 「构建」)
+#   --build-context bundle=DIR        package.mjs --out DIR's <arch>/: release.json + components/{pf,station,web,workflows}.zip
+#   --build-context bundle-channel=DIR  channel.json, the new format (CONTRACT §I6.2)
+#   --build-arg PF_BUNDLE_VERSION     the image's version = the seed's version (base.json.version)
+#   --build-arg PF_ARTIFACT_SHA256 / PF_ARTIFACT_VERSION / PF_ARTIFACT_COMMIT   the pf the seed must carry
+#   --build-arg PF_CHANNEL_KEY_ID     channel.json's keyId; the default is the dev channel's key. Only throwaway test
+#                                     images, signed with a test key, pass another one. It is a public key's ID, not a
+#                                     secret (hence the check=skip directive on line 1).
+#   --build-arg PF_BASE_LEVEL         B's level (its label ai.silgrid.polyforge.base.level; test-in-image.sh compares)
+# The image keeps B's labels (ai.silgrid.polyforge.base=1, …base.level): kiri/export-base.mjs and kiri/start.mjs's
+# image collection select images by them.
+# The image runs as node, as Kiri (the Mac) starts it and as its `docker exec` runs. The Linux installer's Compose
+# file starts it as root with PF_STATION_USER: enter-station.sh then becomes that user and runs boot-station.sh in its
+# place.
+FROM scratch AS base
+FROM scratch AS bundle
 FROM scratch AS bundle-channel
-FROM ${WORKSTATION_IMAGE}
+
+# /opt/polyforge/bootstrap/ is put together here and copied into the image once: the seed (the signed components,
+# extracted, plus .release.json) is the only place pf, the station, the web page and the workflows enter the image.
+FROM base AS bootstrap
+ARG TARGETARCH
+ARG PF_BUNDLE_VERSION
+ARG PF_BASE_LEVEL=1
+USER root
+COPY --chmod=0444 workstation/boot/bootloader.mjs /opt/polyforge/bootstrap/bundle.mjs
+COPY --chmod=0555 workstation/kiri/boot-station.sh workstation/kiri/enter-station.sh /opt/polyforge/bootstrap/
+COPY --from=bundle-channel --chmod=0444 /channel.json /opt/polyforge/bootstrap/channel.json
+RUN --network=none --mount=from=bundle,target=/bundle set -eu; \
+    umask 022; \
+    b=/opt/polyforge/bootstrap; \
+    test -n "$PF_BUNDLE_VERSION"; \
+    # The components must be the ones the envelope signs (version, platform, ZIP sha256 and size); bundle.mjs
+    # self-check below verifies the signature and every extracted tree.
+    /opt/polyforge/node/bin/node -e ' \
+      const { readFileSync } = require("node:fs"); const { createHash } = require("node:crypto"); \
+      const [dir, version, arch] = process.argv.slice(1); \
+      const payload = JSON.parse(Buffer.from(JSON.parse(readFileSync(dir + "/release.json")).envelope.payload, "base64")); \
+      if (payload.version !== version || payload.platform !== "linux/" + arch) throw new Error("bundle " + payload.version + " " + payload.platform); \
+      const names = payload.components.map(c => c.name).join(); \
+      if (names !== "pf,station,web,workflows") throw new Error("components " + names); \
+      for (const c of payload.components) { \
+        const zip = readFileSync(dir + "/components/" + c.name + ".zip"); \
+        if (zip.length !== c.size || createHash("sha256").update(zip).digest("hex") !== c.sha256) throw new Error(c.name + ".zip is not the signed one"); \
+      }' /bundle "$PF_BUNDLE_VERSION" "$TARGETARCH"; \
+    mkdir "$b/seed"; \
+    for c in pf station web workflows; do unzip -q "/bundle/components/$c.zip" -d "$b/seed"; done; \
+    cp /bundle/release.json "$b/seed/.release.json"; \
+    # Root's, read-only for everyone else; the tree digest sees only whether a file has an exec bit.
+    chown -R 0:0 "$b/seed"; \
+    find "$b/seed" -type d -exec chmod 0555 {} +; \
+    find "$b/seed" -type f -perm /0111 -exec chmod 0555 {} +; \
+    find "$b/seed" -type f ! -perm /0111 -exec chmod 0444 {} +; \
+    scratch=$(mktemp -d); \
+    mise=$(HOME=$scratch MISE_CONFIG_DIR=$scratch/c MISE_DATA_DIR=$scratch/d MISE_CACHE_DIR=$scratch/k \
+      MISE_STATE_DIR=$scratch/s MISE_OFFLINE=1 mise --version); \
+    rm -rf "$scratch"; \
+    # base.json (CONTRACT §I1.1): stage 0 reads level, version and platform; node and mise are informational.
+    /opt/polyforge/node/bin/node -e ' \
+      const [level, version, arch, mise] = process.argv.slice(1); \
+      process.stdout.write(JSON.stringify({ level: Number(level), version, platform: "linux/" + arch, \
+        node: process.versions.node, mise: mise.split(" ")[0] }) + "\n");' \
+      "$PF_BASE_LEVEL" "$PF_BUNDLE_VERSION" "$TARGETARCH" "$mise" > "$b/base.json"; \
+    chmod 0444 "$b/base.json"
+
+FROM base
 ARG TARGETARCH
 ARG PF_ARTIFACT_SHA256
 ARG PF_ARTIFACT_VERSION
 ARG PF_ARTIFACT_COMMIT
-ARG PF_BUNDLE_VERSION
+ARG PF_CHANNEL_KEY_ID=dev-1a312310322d2bf5
 LABEL org.opencontainers.image.revision=$PF_ARTIFACT_COMMIT
-ENV XDG_CONFIG_HOME=/var/lib/polyforge/station/polyforge-config \
+# NODE_ENV: as the dev.25 runtime image (agents inherit it). pf's configuration and data live on the state volume.
+# The stage-1 launcher gives the station PF_STATION_HOST/PORT/WEB itself (launcher/components.mjs).
+ENV NODE_ENV=production \
+    XDG_CONFIG_HOME=/var/lib/polyforge/station/polyforge-config \
     POLYFORGE_DATA_DIR=/var/lib/polyforge/station/polyforge-data
+COPY --from=bootstrap /opt/polyforge/bootstrap/ /opt/polyforge/bootstrap/
 USER root
-RUN apt-get update \
- && apt-get install -y --no-install-recommends unzip \
- && rm -rf /var/lib/apt/lists/*
-COPY --from=pf-artifact --chmod=0555 /pf /opt/polyforge/bootstrap/seed/bin/pf
-COPY --from=pf-artifact /workflows/ /opt/polyforge/bootstrap/seed/workflows/
-# The seed's station is /opt/polyforge/service: its skills/polyforge is what a Bundle ZIP carries as
-# station/skills/polyforge, linked by the station into the harnesses' skill directories.
-COPY --from=pf-artifact /skills/polyforge/ /opt/polyforge/service/skills/polyforge/
-# Its Pi extensions too, as a Bundle ZIP carries them in station/pi-extensions (workstation/bundle/package.mjs: the
-# TypeScript sources and notes, no tests); the runtime target copies only the service's top level and adapters/.
-COPY workstation/service/pi-extensions/ /opt/polyforge/service/pi-extensions/
-COPY --from=bundle-channel --chmod=0444 /channel.json /opt/polyforge/bootstrap/channel.json
-COPY --chmod=0444 workstation/bundle/runtime.mjs /opt/polyforge/bootstrap/bundle.mjs
-COPY --chmod=0555 workstation/kiri/boot-station.sh /opt/polyforge/bootstrap/boot-station.sh
+# Checks the image as built, with no network, as root. pf runs with a scratch HOME and pf directories, so the image's
+# HOME and state directory stay empty (a named volume's first mount copies them). No `! cmd` here: sh -e ignores the
+# status of a negated command.
 RUN --network=none set -eu; \
     case "$(uname -m):$TARGETARCH" in aarch64:arm64|x86_64:amd64) ;; *) exit 1 ;; esac; \
+    b=/opt/polyforge/bootstrap; \
+    node=/opt/polyforge/node/bin/node; \
+    test -x "$node"; test -x /usr/bin/flock; test -x /usr/bin/setpriv; \
     test -n "$PF_ARTIFACT_VERSION"; \
     test -n "$PF_ARTIFACT_COMMIT"; \
     test "${#PF_ARTIFACT_SHA256}" -eq 64; \
     case "$PF_ARTIFACT_SHA256" in *[!0-9a-f]*) exit 1 ;; esac; \
-    seed=/opt/polyforge/bootstrap/seed; \
-    if [ -n "${PF_BUNDLE_VERSION:-}" ]; then printf '%s\n' "$PF_BUNDLE_VERSION" > "$seed/bundle-version"; fi; \
-    printf '%s  %s\n' "$PF_ARTIFACT_SHA256" "$seed/bin/pf" | sha256sum --check --strict; \
-    "$seed/bin/pf" --json version | node -e 'const info = JSON.parse(require("node:fs").readFileSync(0)); if (info.version !== process.argv[1] || info.commit !== process.argv[2]) process.exit(1)' "$PF_ARTIFACT_VERSION" "$PF_ARTIFACT_COMMIT"; \
-    test -s /opt/polyforge/service/src.ts; \
-    test -s /opt/polyforge/service/skills/polyforge/SKILL.md; \
-    test -s /opt/polyforge/service/pi-extensions/bg-tasks/index.ts; \
-    test -s /opt/polyforge/service/pi-extensions/subagents/index.ts; \
-    ! test -e /opt/polyforge/service/pi-extensions/test; \
-    test -s /opt/polyforge/web/index.html; \
-    command -v flock; \
-    ln -s /opt/polyforge/service "$seed/station"; \
-    ln -s /opt/polyforge/web "$seed/web"; \
-    ln -s /opt/polyforge/bootstrap/boot-station.sh /usr/local/bin/pf; \
-    node --input-type=module -e 'import { readChannel } from "/opt/polyforge/bootstrap/bundle.mjs"; readChannel()'; \
-    test "$HOME" = /var/lib/polyforge/station/home; \
-    test "$(getent passwd node | cut -d: -f6)" = "$HOME"; \
-    case ":$PATH:" in *:/var/lib/polyforge/station/home/.local/bin:*) ;; *) exit 1 ;; esac; \
-    test -z "${PI_CODING_AGENT_DIR+set}${CLAUDE_CONFIG_DIR+set}"; \
-    ! command -v pi; \
-    ! command -v claude
+    printf '%s  %s\n' "$PF_ARTIFACT_SHA256" "$b/seed/bin/pf" | sha256sum --check --strict; \
+    scratch=$(mktemp -d); \
+    HOME=$scratch XDG_CONFIG_HOME=$scratch/c POLYFORGE_DATA_DIR=$scratch/d "$b/seed/bin/pf" --json version \
+      | "$node" -e 'const info = JSON.parse(require("node:fs").readFileSync(0)); if (info.version !== process.argv[1] || info.commit !== process.argv[2]) process.exit(1)' "$PF_ARTIFACT_VERSION" "$PF_ARTIFACT_COMMIT"; \
+    rm -rf "$scratch"; \
+    "$node" -e 'const c = JSON.parse(require("node:fs").readFileSync(process.argv[1])); if (c.keyId !== process.argv[2]) { console.error("channel.json keyId " + c.keyId); process.exit(1) }' \
+      "$b/channel.json" "$PF_CHANNEL_KEY_ID"; \
+    if env | grep '^PF_BOOT_'; then exit 1; fi; \
+    ln -s "$b/boot-station.sh" /usr/local/bin/pf; \
+    # One pf: the seed's (the dev.25 image also had it in a lower layer under a whiteout).
+    test "$(find / -xdev \( -path /proc -o -path /sys -o -path /dev \) -prune -o -name pf -type f -print)" = "$b/seed/bin/pf"; \
+    test ! -e /opt/polyforge/service; test ! -e /opt/polyforge/web; \
+    # Signature, layout and every tree of the seed, against channel.json and base.json (CONTRACT §I1.18.2).
+    "$node" --disable-warning=ExperimentalWarning "$b/bundle.mjs" self-check; \
+    if command -v pi || command -v claude; then exit 1; fi; \
+    test -z "$(find /var/lib/polyforge/station -mindepth 1 ! -path /var/lib/polyforge/station/home)"; \
+    test -z "$(find /var/lib/polyforge/station/home /tmp /var/tmp -mindepth 1)"
 USER node
+ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]
 CMD ["/opt/polyforge/bootstrap/boot-station.sh"]

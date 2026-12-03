@@ -2,9 +2,9 @@
 import { expect, test } from '@playwright/test';
 
 // The built page as a host serves it, under index.html's CSP: the Shell panel's terminal (the fixture's fake one) and
-// 设置 → 常规 → Shell, wired through App and saved in the host's client state.
+// 设置 → 常规 → 使用偏好 → 终端, wired through App and saved in the host's client state.
 
-test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 常规 → Shell applies to it and saves on the host', async ({ page, request }, info) => {
+test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 常规 → 使用偏好 → 终端 applies to it and saves on the host', async ({ page, request }, info) => {
   // A font size saved earlier on this host.
   expect((await request.post('/__fixture/reset', { data: { clientState: { terminalFontSize: 15 } } })).ok()).toBe(true);
   const patches: Record<string, unknown>[] = [];
@@ -43,7 +43,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   // Changed while the terminal shows, a setting applies at once.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const section = settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: 'Shell', exact: true });
+  const section = settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true });
   await section.click();
   const size = settings.getByRole('combobox', { name: '字号' });
   await expect(size).toHaveValue('15');

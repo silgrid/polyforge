@@ -8,6 +8,7 @@
   background: var(--canvas);
   line-height: 1.5;
 }
+.work-workspace:focus { outline: 0; }
 .work-content {
   max-width: 1440px;
   min-width: 0;
@@ -19,7 +20,6 @@
 .work-navigation { display: grid; justify-items: start; gap: 10px; margin-bottom: 16px; }
 .work-content .work-link { color: var(--blue); font-size: 13px; }
 .work-content .work-link .shell-icon { width: 16px; height: 16px; }
-.work-content .work-back { margin-inline-start: -3px; }
 .work-segments {
   display: flex;
   align-items: center;
@@ -58,27 +58,13 @@
 .work-notice-text { min-width: 0; }
 .work-page-head h1 { font-size: 21px; font-weight: 700; line-height: 27px; }
 .work-page-head p { margin-top: 4px; color: var(--muted); font-size: 12px; }
-.work-columns { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.3fr); align-items: start; gap: 16px 14px; }
+/* The list column's width is the list pages' one value (list-filters.css), so 工单 and 记忆 lists are equally wide. */
+.work-columns { display: grid; grid-template-columns: var(--list-columns); align-items: start; gap: 16px 14px; }
 .work-list-pane, .work-detail { display: grid; gap: 16px; min-width: 0; }
-/* The filter row heads the list column only, so the detail column's top is level with it (design work.js:141): the
-   scope dropdown at its content width and search in the rest share the first row, the status segments take the next
-   (design .memory-toolbar grid with .tabs on 1 / -1; the design client's 6px toolbar gap). */
-.work-toolbar { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr); align-items: center; gap: 6px; min-width: 0; }
-.work-toolbar > .scope-picker { max-width: 100%; flex-wrap: nowrap; }
-.work-toolbar > .work-status-filters { grid-column: 1 / -1; }
+/* The filter row heads the list column only, so the detail column's top is level with it (design work.js:141). One row
+   (owner 2026-12-02), laid out by list-filters.css (.list-toolbar): 项目, 类型, 状态, then the search, which collapses to
+   a magnifier where the column is narrow. */
 .work-unavailable-scope { margin-bottom: 10px; }
-.work-search {
-  min-height: 30px;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--sub);
-  font-size: 12px;
-}
-.work-search { display: flex; align-items: center; gap: 5px; padding-inline: 7px; color: var(--muted); }
-.work-search:focus-within { border-color: var(--blue); }
-.work-search input { width: 100%; min-width: 0; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text); }
-.work-search input::placeholder { color: var(--muted); }
 .work-card { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; }
 .work-list ul { list-style: none; margin: 0; padding: 0; }
 .work-list li + li { border-top: 1px solid var(--line); }
@@ -106,7 +92,24 @@
 .work-ref { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 12px ui-monospace, monospace; }
 .work-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .work-row-text strong { display: block; font-size: 14px; font-weight: 500; }
+/* A title takes at most two lines, then an ellipsis; the full title is the row title's tooltip. */
+.work-row-text .work-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .work-row-text small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+/* The type tag leads the title, neutral in both themes; 普通 (the default lane) has none. */
+.work-type {
+  display: inline-block;
+  margin-inline-end: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--sub);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 17px;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
 .work-row-text small:empty { display: none; }
 .work-status {
   flex: 0 0 auto;
@@ -209,8 +212,7 @@
   .work-content .work-link { min-height: 40px; }
   .work-page-head { margin-bottom: 8px; }
   .work-columns, .work-list-pane, .work-detail { row-gap: 6px; }
-  .work-search, .work-segments button, .work-page-head .work-create-open { min-height: 44px; }
-  .work-status-filters button { padding-inline: 6px; }
+  .work-segments button, .work-page-head .work-create-open { min-height: 44px; }
   .work-row { gap: 6px; min-height: 48px; }
   .work-row-text small { margin-top: 1px; }
   .work-detail-summary { gap: 6px; padding: 10px; border-radius: 12px; }

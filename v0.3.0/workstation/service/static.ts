@@ -37,8 +37,12 @@ export async function serveApp(req: IncomingMessage, res: ServerResponse, root: 
   const found = (parts.some(Boolean) ? await file(root, join(root, ...parts)) : undefined) ??
     (!ext && parts[0] !== 'assets' ? await file(root, join(root, 'index.html')) : undefined);
   if (!found) throw new HttpError(404, 'Not found.');
+  // The build names every file under assets/ by its content hash: a name never changes its bytes, so the browser keeps
+  // it. index.html, which names the current ones, stays no-store (station.ts).
+  const hashed = parts[0] === 'assets';
   res.writeHead(200, {
     'content-type': types[extname(found.path)] ?? 'application/octet-stream', 'content-length': found.size,
+    ...(hashed && { 'cache-control': 'public, max-age=31536000, immutable' }),
   });
   if (req.method === 'HEAD') res.end();
   else await pipeline(createReadStream(found.path), res);

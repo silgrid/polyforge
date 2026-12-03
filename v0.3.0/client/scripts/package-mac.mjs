@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { accessSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { accessSync, constants, copyFileSync, createReadStream, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clientUpdateConfig } from '../src/main/client-update-config.mjs';
-import { updateConfig } from '../src/main/kiri-update-config.mjs';
+import { KIRI_ARCHIVE, KIRI_VERSION } from '../src/main/kiri-pin.mjs';
+import { readBase } from '../../workstation/kiri/start.mjs';
 
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' });
 const [mode, ...extraArgs] = process.argv.slice(2);
@@ -12,13 +12,9 @@ if (extraArgs.length || (mode && mode !== '--preflight')) throw new Error('Usage
 
 const macOS = process.platform === 'darwin';
 const rcodesign = process.env.RCODESIGN;
-const feedUrl = process.env.PF_CLIENT_UPDATE_FEED_URL;
-const clientUpdate = feedUrl ? clientUpdateConfig({ feedUrl }) : undefined;
 const identity = process.env.PF_CLIENT_SIGN_IDENTITY?.toUpperCase();
 const notaryProfile = process.env.APPLE_KEYCHAIN_PROFILE;
-if ((clientUpdate || notaryProfile) && !identity) {
-  throw new Error('PF_CLIENT_UPDATE_FEED_URL and APPLE_KEYCHAIN_PROFILE require PF_CLIENT_SIGN_IDENTITY.');
-}
+if (notaryProfile && !identity) throw new Error('APPLE_KEYCHAIN_PROFILE requires PF_CLIENT_SIGN_IDENTITY.');
 if (identity) {
   if (!/^[0-9A-F]{40}$/.test(identity)) {
     throw new Error('PF_CLIENT_SIGN_IDENTITY must be the 40-digit SHA-1 fingerprint of a Developer ID Application certificate.');
@@ -40,21 +36,23 @@ if (!macOS && (process.platform !== 'linux' || !rcodesign)) {
 
 if (!macOS) accessSync(resolve(rcodesign), constants.X_OK);
 
-// The packager supplies the trusted manifest and its Docker save archive as a pair.
-const seedDir = process.env.PF_KIRI_SEED_DIR;
-const seed = seedDir ? [
-  [fileURLToPath(new URL('../../workstation/kiri/start.mjs', import.meta.url)), 'start.mjs'],
-  [resolve(seedDir, 'seed-manifest.json'), 'seed-manifest.json'],
-  [resolve(seedDir, 'seed.tar'), 'seed.tar'],
-] : [];
+// The packager supplies the host image as export-base.mjs wrote it (base.json, the trusted manifest, and base.tar.zst,
+// the image with its seed Bundle) and the Kiri runtime with them: an image without the runtime would list 本机 on
+// every Mac and only ever say that the package has no runtime.
+const baseDir = process.env.PF_KIRI_BASE_DIR;
 const runtimeArchive = process.env.PF_KIRI_RUNTIME_ARCHIVE;
+if (!baseDir !== !runtimeArchive) throw new Error('PF_KIRI_BASE_DIR and PF_KIRI_RUNTIME_ARCHIVE go together.');
+const seed = baseDir ? [
+  [fileURLToPath(new URL('../../workstation/kiri/start.mjs', import.meta.url)), 'start.mjs'],
+  [resolve(baseDir, 'base.json'), 'base/base.json'],
+  [resolve(baseDir, 'base.tar.zst'), 'base/base.tar.zst'],
+] : [];
 const runtime = runtimeArchive ? {
-  version: '0.3.0',
-  archive: 'Kiri-0.3.0-arm64.tar.gz',
+  version: KIRI_VERSION,
+  archive: KIRI_ARCHIVE,
   sha256: '932badac44bbfa879f0260ccabff5c28314916e2b87ff7d2fab304363ba5a8c1',
 } : undefined;
 if (runtime && runtimeArchive) {
-  if (!seed.length) throw new Error('PF_KIRI_RUNTIME_ARCHIVE requires PF_KIRI_SEED_DIR.');
   const archive = resolve(runtimeArchive);
   if (!lstatSync(archive, { throwIfNoEntry: false })?.isFile() ||
       createHash('sha256').update(readFileSync(archive)).digest('hex') !== runtime.sha256) {
@@ -64,23 +62,24 @@ if (runtime && runtimeArchive) {
   // application signature seals the archive without re-signing Kiri itself.
   seed.push([archive, runtime.archive]);
 }
-const updateConfigFile = process.env.PF_KIRI_UPDATE_CONFIG;
-let updateConfigBytes;
-if (updateConfigFile) {
-  if (!seed.length) throw new Error('PF_KIRI_UPDATE_CONFIG requires PF_KIRI_SEED_DIR.');
-  updateConfigBytes = readFileSync(resolve(updateConfigFile));
-  if (updateConfigBytes.length > 64 * 1024) throw new Error('Kiri update configuration exceeds 64 KiB.');
-  updateConfig(JSON.parse(updateConfigBytes.toString('utf8')));
-  for (const name of ['update.mjs', 'switch.mjs']) seed.push([fileURLToPath(new URL(`../../workstation/kiri/${name}`, import.meta.url)), name]);
-}
 for (const [source] of seed) {
-  if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing Kiri seed file: ${source}`);
+  if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing Kiri file: ${source}`);
+}
+if (baseDir) {
+  // The pair start.mjs checks on the user's Mac, checked here first: a mismatch would only fail the first start there.
+  const base = await readBase(resolve(baseDir, 'base.json'));
+  const archive = resolve(baseDir, 'base.tar.zst');
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(archive)) hash.update(chunk);
+  if (lstatSync(archive).size !== base.size || hash.digest('hex') !== base.sha256) {
+    throw new Error('base.tar.zst must match the size and SHA-256 in base.json.');
+  }
 }
 
 const { version, build: { productName } } = JSON.parse(readFileSync('package.json', 'utf8'));
 // electron-builder names the bundle after build.productName (also the Dock name and CFBundleName).
 const appName = `${productName}.app`;
-const variant = runtime ? '-kiri-bundled' : seed.length ? '-kiri' : '';
+const variant = runtime ? '-kiri-bundled' : '';
 const artifact = `polyforge-client_${version}_mac_arm64${variant}-${identity ? 'signed' : 'adhoc'}.zip`;
 const files = [artifact, `${artifact}.blockmap`];
 for (const file of files) {
@@ -90,7 +89,7 @@ for (const file of files) {
 }
 
 if (mode === '--preflight') {
-  console.log(`Preflight OK: ${artifact}${clientUpdate ? ' (update feed configured)' : ''}`);
+  console.log(`Preflight OK: ${artifact}`);
   process.exit(0);
 }
 
@@ -107,11 +106,12 @@ try {
   if (seed.length) {
     const kiri = join(resources, 'kiri');
     mkdirSync(kiri);
-    for (const [source, name] of seed) copyFileSync(source, join(kiri, name), constants.COPYFILE_FICLONE);
+    for (const [source, name] of seed) {
+      mkdirSync(dirname(join(kiri, name)), { recursive: true });
+      copyFileSync(source, join(kiri, name), constants.COPYFILE_FICLONE);
+    }
     if (runtime) writeFileSync(join(kiri, 'runtime.json'), JSON.stringify(runtime) + '\n', { flag: 'wx' });
-    if (updateConfigBytes) writeFileSync(join(kiri, 'update-config.json'), updateConfigBytes, { flag: 'wx' });
   }
-  if (clientUpdate) writeFileSync(join(resources, 'client-update.json'), JSON.stringify(clientUpdate) + '\n', { flag: 'wx' });
 
   // Sign the finished bundle after electron-builder has applied all packaging changes.
   if (identity) {
@@ -124,7 +124,7 @@ try {
       identityValidation: false,
       preAutoEntitlements: false,
       preEmbedProvisioningProfile: false,
-      // Seal data as resources. ShipIt and unpacked native modules are code.
+      // Seal data as resources. Unpacked native modules (and Electron's bundled ShipIt) are code.
       ignore: file => {
         const withinApp = file.slice(app.length);
         const isResource = withinApp.includes('/Resources/');
@@ -147,7 +147,7 @@ try {
   const zip = join(stage, artifact);
   run('electron-builder', ['--mac', 'zip', ...builderArgs, '--prepackaged', app]);
   if (identity) {
-    // Verify what Squirrel will unpack, including the certificate and the sealed resources.
+    // Verify what the zip unpacks to (install-mac.sh unpacks it with ditto), with the certificate and sealed resources.
     const unpacked = join(stage, 'verify');
     const archivedApp = join(unpacked, appName);
     run('/usr/bin/ditto', ['-x', '-k', zip, unpacked]);

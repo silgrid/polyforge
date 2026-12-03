@@ -122,7 +122,7 @@ test('linking AIHub projects: AIHub.项目 choices from each writable AIHub, a h
       { profile: 'broken', state: 'invalid', configHash: null }, { profile: 'locked', state: 'serving', configHash: null, unreadable: true },
       { profile: 'team', state: 'serving', configHash: 'sha-3' }],
     candidates: { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }, { name: 'ghost' }],
-      manual: { reason: 'unsupported' }, team: [{ name: 'docs' }] },
+      manual: { reason: 'unavailable' }, team: [{ name: 'docs' }] },
     known: ['polyforge', 'sandbox', 'docs'],
     bindingFailures: ['team'],
   });
@@ -241,7 +241,7 @@ test('the dialog in light and dark', async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme });
     await openAdd(page, { hostRoot: '/home/owner/polyforge/workspace',
       cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'manual', state: 'degraded', configHash: 'sha-2' }],
-      candidates: { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }], manual: { reason: 'unsupported' } } });
+      candidates: { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }], manual: { reason: 'unavailable' } } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
     await mode(page, '选择已有文件夹').click();
     await folders(page).getByRole('radio', { name: 'alpha', exact: true }).check();

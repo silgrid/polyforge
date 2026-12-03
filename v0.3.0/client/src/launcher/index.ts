@@ -21,6 +21,7 @@ const title = $('#startup-title');
 const stepLine = $<HTMLElement>('#startup-step');
 const progress = $<HTMLElement>('#startup-progress');
 const detail = $<HTMLElement>('#startup-detail');
+const startupCancel = $<HTMLButtonElement>('#startup-cancel');
 const actions = $<HTMLElement>('#startup-actions');
 const retry = $<HTMLButtonElement>('#retry');
 const elsewhere = $<HTMLButtonElement>('#elsewhere');
@@ -86,6 +87,8 @@ function showLocal(message: string, connecting: boolean, step?: LocalStartStep) 
   if (connecting) showProgress(starting ? step : undefined);
   detail.textContent = starting ? step ? steps[step].detail : '首次启动可能需要几分钟。' : '';
   detail.hidden = !detail.textContent;
+  // A start can be cancelled while it runs (as 「取消连接」 in the host list); a cleanup cannot.
+  startupCancel.hidden = !starting;
   status.textContent = starting ? '' : message;
   status.classList.toggle('error', failed);
   actions.hidden = connecting;
@@ -179,7 +182,7 @@ async function startLocal() {
   showStatus(LOCAL_STARTING, true);
   try {
     const result = await window.polyforgeLauncher.startLocal();
-    if ('error' in result && result.error) showStatus(result.error);
+    if (result.error) showStatus(result.error);
   } catch {
     showStatus('无法启动本机，请重试。');
   }
@@ -236,6 +239,8 @@ form.addEventListener('submit', async event => {
     showStatus(`无法保存${TERM.host}，请重试。`);
   }
 });
-cancel.addEventListener('click', () => {
-  void window.polyforgeLauncher.cancel().catch(() => showStatus('无法取消连接，请重试。'));
-});
+for (const button of [cancel, startupCancel]) {
+  button.addEventListener('click', () => {
+    void window.polyforgeLauncher.cancel().catch(() => showStatus('无法取消连接，请重试。'));
+  });
+}

@@ -68,7 +68,6 @@ export interface BgTaskOutput {
   totalBytes: number;
   logPath: string;
   truncated: boolean;
-  tail: true;
 }
 
 const utf8Encoder = new TextEncoder();
@@ -91,18 +90,16 @@ export function utf8SkipLeading(text: string, bytes: number): { text: string; sk
   return { text: clean, skipped: skip + (kept.length - clean.length) };
 }
 
-/** The completion notification: outcome, exit code or signal, duration, log path. */
+/** The completion notification (a task that ended or was stopped by the host): outcome, exit code or signal, duration, log path. */
 export function bgTaskNotificationText(info: BgTaskInfo): string {
-  const id = info.id.slice(0, 8);
+  const id = info.id;
   const head = info.status === 'stopped'
     ? `Background task \`${id}\` was stopped`
     : info.status === 'failed'
       ? info.reason === 'log-limit'
         ? `Background task \`${id}\` failed: its log reached the ${BG_LOG_MAX_BYTES / (1024 * 1024)} MiB cap and the task was stopped`
         : `Background task \`${id}\` failed`
-      : info.status === 'interrupted'
-        ? `Background task \`${id}\` was interrupted by a restart`
-        : `Background task \`${id}\` succeeded`;
+      : `Background task \`${id}\` succeeded`;
   const outcome = info.exitCode !== null
     ? `exit code ${info.exitCode}`
     : info.signal !== null

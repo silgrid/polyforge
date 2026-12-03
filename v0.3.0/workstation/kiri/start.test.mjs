@@ -1,37 +1,70 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { zstdCompressSync } from 'node:zlib';
+import { legacyImages, offlineArgs } from './start.mjs';
 
 const exec = promisify(execFile);
 const launcher = new URL('./start.mjs', import.meta.url);
 const dockerFixture = fileURLToPath(new URL('./fixtures/docker.mjs', import.meta.url));
-const imageId = `sha256:${'a'.repeat(64)}`;
+const NEW = `sha256:${'a'.repeat(64)}`;
+const OLD = `sha256:${'c'.repeat(64)}`;
+const OLDER = `sha256:${'d'.repeat(64)}`;
+const USER = `sha256:${'e'.repeat(64)}`;
+const [LEGACY, LEGACY_OLDER] = legacyImages;
 const container = 'b'.repeat(64);
+const second = 'f'.repeat(64);
 const platform = 'linux/arm64';
 const password = 'fixture secret with spaces';
-const seed = Buffer.from('synthetic archive bytes\n');
-const sha256 = createHash('sha256').update(seed).digest('hex');
-const overrides = ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY',
-  'DOCKER_API_VERSION', 'DOCKER_DEFAULT_PLATFORM'];
+const C0 = { version: '0.3.0-dev.25', id: '0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d' };
+const C1 = { version: '0.3.0-dev.26', id: '5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71' };
+const raw = Buffer.from('synthetic docker save tar bytes\n'.repeat(64));
+const archiveBytes = zstdCompressSync(raw);
+const rawSha = createHash('sha256').update(raw).digest('hex');
+const overrides = ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_API_VERSION', 'DOCKER_DEFAULT_PLATFORM'];
+const fast = { healthTimeoutMs: 1200, trialTimeoutMs: 4000, statusIntervalMs: 100 };
+const status = (state, current, extra = {}) => ({ abi: 1, live: state !== 'stopped', state,
+  running: state === 'running' ? { ready: true } : null, selection: current && { current, previous: null, pending: null },
+  lastOutcome: null, ...extra });
+const offlineStatus = current => ({ status: { code: 0, stdout: status('stopped', current) } });
+const recorded = (current, previous = null, extra = {}) => ({ schema: 1, current, previous, trial: null, rejected: null, ...extra });
 
-async function fixture(t, { manifestChanges, response, portBindings, ...changes } = {}) {
+/**
+ * A fake Kiri (fixtures/docker.mjs in stateful mode) and a loopback web-auth that answers for the images in `healthy`
+ * only. `hostImage` seeds userData/host-image.json (a string is written as is).
+ */
+async function fixture(t, { baseChanges, archive: archiveOverride, hostImage, healthy: initiallyHealthy = [NEW, OLD, OLDER, LEGACY],
+  response, env: extraEnv = {}, ...changes } = {}) {
+  const healthy = [...initiallyHealthy];
   const dir = await mkdtemp(join(tmpdir(), 'polyforge-kiri-test-'));
+  const userData = join(dir, 'user data');
+  await (await import('node:fs/promises')).mkdir(userData, { mode: 0o700 });
   const docker = join(dir, 'docker');
-  const manifest = join(dir, 'trusted manifest.json');
-  const archive = join(dir, 'initial seed.tar');
+  const base = join(dir, 'trusted base.json');
+  const archive = join(dir, 'base archive.tar.zst');
+  const hostImagePath = join(userData, 'host-image.json');
   const calls = join(dir, 'calls.jsonl');
   const config = join(dir, 'docker.json');
   const requests = [];
+  const runningImage = () => {
+    if (!existsSync(`${calls}.state`)) return undefined;
+    return Object.values(JSON.parse(readFileSync(`${calls}.state`, 'utf8')).containers).find(c => c.running)?.image;
+  };
   const server = createServer((req, res) => {
-    requests.push({ url: req.url, host: req.headers.host, cookie: req.headers.cookie });
+    requests.push({ url: req.url, host: req.headers.host, image: runningImage() });
     if (response && response(req, res, requests.length)) return;
+    if (!healthy.includes(runningImage())) {
+      res.writeHead(503);
+      return res.end();
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ enabled: true, authenticated: false }));
   });
@@ -44,14 +77,19 @@ async function fixture(t, { manifestChanges, response, portBindings, ...changes 
   const { port } = server.address();
   await writeFile(docker, '#!/bin/sh\nexec "$KIRI_FIXTURE_NODE" "$KIRI_FIXTURE_DOCKER" "$@"\n');
   await chmod(docker, 0o700);
+  const bytes = archiveOverride ?? archiveBytes;
   await Promise.all([
-    writeFile(manifest, JSON.stringify({ sha256, imageId, platform, ...manifestChanges })),
-    writeFile(archive, seed),
+    writeFile(base, JSON.stringify({ schema: 1, platform, version: '0.3.0-dev.26', level: 1, imageId: NEW,
+      sha256: createHash('sha256').update(archiveBytes).digest('hex'), size: archiveBytes.length, rawSize: raw.length,
+      ...baseChanges })),
+    writeFile(archive, bytes),
     writeFile(calls, ''),
+    hostImage === undefined ? undefined
+      : writeFile(hostImagePath, typeof hostImage === 'string' ? hostImage : JSON.stringify(hostImage), { mode: 0o600 }),
     writeFile(config, JSON.stringify({
-      archive, calls, password, overrides, platform, imageId, container,
+      calls, password, overrides, platform, imageId: NEW, container, images: [],
       endpoint: 'unix:///fixture/kiri.sock',
-      ports: portBindings ? portBindings(port) : { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: String(port) }] },
+      ports: { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: String(port) }] },
       ...changes,
     })),
   ]);
@@ -63,23 +101,46 @@ async function fixture(t, { manifestChanges, response, portBindings, ...changes 
     KIRI_FIXTURE: config,
     KIRI_FIXTURE_NODE: process.execPath,
     KIRI_FIXTURE_DOCKER: dockerFixture,
+    ...extraEnv,
   };
+  const origin = `http://127.0.0.1:${port}`;
   return {
-    archive, port, requests,
-    run: () => exec(process.execPath, [fileURLToPath(launcher), manifest, archive, String(port)], { env }),
-    runWithShortDeadline: () => exec(process.execPath, ['--input-type=module', '-e', `
+    archive, port, origin, requests, userData, hostImagePath, calls, healthy,
+    config: async change => {
+      const value = JSON.parse(await readFile(config, 'utf8'));
+      await writeFile(config, JSON.stringify(change(value)));
+    },
+    // The CLI, as the README documents it.
+    cli: (...args) => exec(process.execPath, [fileURLToPath(launcher), ...args], { env }),
+    run: () => exec(process.execPath, [fileURLToPath(launcher), base, archive, hostImagePath, String(port)], { env }),
+    // startLocal(options) as the app calls it (client/src/main/local-workstation.ts), with short gates.
+    start: (options = {}) => exec(process.execPath, ['--input-type=module', '-e', `
       import { startLocal } from ${JSON.stringify(launcher.href)};
       try {
-        await startLocal({ manifest: process.argv[1], archive: process.argv[2], port: Number(process.argv[3]),
-          password: process.env.PF_STATION_PASSWORD, healthTimeoutMs: 400 });
+        const options = JSON.parse(process.argv[1]);
+        console.log(JSON.stringify(await startLocal({ ...options, password: process.env.PF_STATION_PASSWORD })));
       } catch (error) {
         console.error(error.message);
         process.exitCode = 1;
       }
-    `, manifest, archive, String(port)], { env }),
-    calls: async () => (await readFile(calls, 'utf8')).split('\n').filter(Boolean).map(JSON.parse),
+    `, JSON.stringify({ base, archive, hostImage: hostImagePath, port, ...fast, ...options })], { env }),
+    log: async () => (await readFile(calls, 'utf8')).split('\n').filter(Boolean).map(JSON.parse),
+    state: async () => JSON.parse(await readFile(`${calls}.state`, 'utf8')),
+    // The app stopped its container (`--rm` removed it).
+    stopAll: async () => {
+      const value = JSON.parse(await readFile(`${calls}.state`, 'utf8'));
+      for (const c of Object.values(value.containers)) c.running = false;
+      await writeFile(`${calls}.state`, JSON.stringify(value));
+    },
+    hostImage: async () => JSON.parse(await readFile(hostImagePath, 'utf8')),
   };
 }
+
+const commands = log => log.map(c => c.args[0] === 'context' ? 'context' : c.args[1] === 'inspect' || c.args[1] === 'ls' || c.args[1] === 'rm' ||
+  c.args[1] === 'stop' ? c.args.slice(0, 2).join(' ') : c.args[0]).filter((c, i, all) => c !== 'exec' || all[i - 1] !== 'exec');
+const runs = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--detach').map(c => c.args.at(-1));
+const offline = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--rm').map(c => c.args);
+const removed = log => log.filter(c => c.args[0] === 'image' && c.args[1] === 'rm').map(c => c.args[2]);
 
 async function expectFailure(run, message) {
   await assert.rejects(run, error => {
@@ -91,91 +152,360 @@ async function expectFailure(run, message) {
   });
 }
 
-test('launches only the verified snapshot and waits for loopback workstation auth', async t => {
-  const f = await fixture(t, { replaceSource: true, response: (_req, res, count) => {
-    if (count !== 1) return false;
-    res.writeHead(503);
-    res.end();
-    return true;
-  } });
-  const origin = `http://127.0.0.1:${f.port}`;
+async function assertNoTemporaries(dir) {
+  assert.deepEqual((await readdir(dir)).filter(name => name !== 'host-image.json'), []);
+}
+
+test('first start: verifies and loads the base archive, runs it, and records it in host-image.json', async t => {
+  const f = await fixture(t, { offline: { [NEW]: offlineStatus(null) }, live: { [NEW]: [status('starting', null), status('running', C1)] } });
   const result = await f.run();
-  assert.deepEqual(JSON.parse(result.stdout), { container, origin, url: `${origin}/app/` });
+  assert.deepEqual(JSON.parse(result.stdout), { container, origin: f.origin, url: `${f.origin}/app/`, image: 'installed' });
   assert.equal(result.stderr, '');
-  const calls = await f.calls();
-  assert.deepEqual(calls.map(c => c.args[0]), ['context', 'load', 'image', 'run', 'container']);
-  assert.ok(calls.every(c => c.contextFlag === '--context' && c.context === 'kiri' && !c.overridesPresent));
-  assert.deepEqual(calls.map(c => c.passwordPresent), [false, false, false, true, false]);
-  assert.deepEqual(calls[0].args, ['context', 'inspect', 'kiri', '--format', '{{.Endpoints.docker.Host}}']);
-  const load = calls[1];
+  const log = await f.log();
+  assert.ok(log.every(c => c.contextFlag === '--context' && c.context === 'kiri' && !c.overridesPresent));
+  assert.deepEqual(commands(log), ['context', 'image ls', 'image inspect', 'load', 'image inspect', 'run', 'run',
+    'container inspect', 'exec', 'image ls', 'image ls']);
+  assert.deepEqual(log.map(c => c.passwordPresent), log.map(c => c.args[0] === 'run' && c.args[1] === '--detach'));
+  const load = log.find(c => c.args[0] === 'load');
   assert.deepEqual(load.args.slice(0, 2), ['load', '--input']);
-  assert.notEqual(load.args[2], f.archive);
-  assert.deepEqual([load.hash, load.fileMode, load.dirMode], [sha256, 0o600, 0o700]);
-  assert.equal(await readFile(f.archive, 'utf8'), 'replaced after staging');
+  assert.deepEqual([load.hash, load.fileMode, load.dirMode], [rawSha, 0o600, 0o700]);
   await assert.rejects(stat(load.args[2]), { code: 'ENOENT' });
-  assert.deepEqual(calls[2].args, ['image', 'inspect', '--format', '{{.Id}} {{.Os}}/{{.Architecture}}', imageId]);
-  assert.deepEqual(calls[3].args, ['run', '--detach', '--rm', '--init', '--name', 'polyforge-kiri-workstation',
+  // The volume's Bundle before the trial, read by the new image's stage 0 with only the state volume and no network.
+  assert.deepEqual(offline(log), [offlineArgs(NEW, ['status'])]);
+  assert.deepEqual(offlineArgs(NEW, ['status']), ['run', '--rm', '--network', 'none', '--init', '--platform', platform,
+    '--pull', 'never', '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
+    '--entrypoint', '/opt/polyforge/bootstrap/enter-station.sh', NEW,
+    '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
+  assert.deepEqual(log.find(c => c.args[1] === '--detach').args, ['run', '--detach', '--rm', '--init',
+    '--name', 'polyforge-kiri-workstation', '--label', 'ai.silgrid.polyforge.host=1',
     '--platform', platform, '--pull', 'never', '--publish', `127.0.0.1:${f.port}:30141/tcp`,
     '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
     '--mount', 'type=volume,src=polyforge-kiri-workspace,dst=/workspace',
-    '--env', `PF_STATION_ORIGIN=${origin}`, '--env', 'PF_STATION_PASSWORD', imageId]);
-  assert.deepEqual(calls[4].args, ['container', 'inspect', '--format', '{{json .NetworkSettings.Ports}}', container]);
-  assert.deepEqual(f.requests, Array(2).fill({ url: '/api/web-auth', host: `127.0.0.1:${f.port}`, cookie: undefined }));
+    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', 'PF_STATION_PASSWORD', NEW]);
+  assert.deepEqual(log.find(c => c.args[0] === 'exec').args,
+    ['exec', container, '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
+  assert.deepEqual(await f.hostImage(), recorded(NEW));
+  assert.equal((await stat(f.hostImagePath)).mode & 0o777, 0o600);
+  await assertNoTemporaries(f.userData);
 });
 
-for (const [name, changes, message] of [
-  ['wrong digest', { manifestChanges: { sha256: '0'.repeat(64) } }, /SHA-256 mismatch/],
-  ['unsupported seed platform', { manifestChanges: { platform: 'linux/amd64' } }, /linux\/arm64 image ID/],
-  ['mutable image reference', { manifestChanges: { imageId: 'station:latest' } }, /linux\/arm64 image ID/],
+test('a later start of the same image skips the load and the trial', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW, OLD), images: [{ id: NEW }, { id: OLD }] });
+  const before = await readFile(f.hostImagePath, 'utf8');
+  const result = await f.run();
+  assert.equal(JSON.parse(result.stdout).image, 'current');
+  const log = await f.log();
+  assert.ok(!log.some(c => c.args[0] === 'load'));
+  assert.deepEqual(offline(log), []);
+  assert.deepEqual(runs(log), [NEW]);
+  assert.equal(await readFile(f.hostImagePath, 'utf8'), before);
+  // Only the staged archive's absence matters: the archive itself is not read when Kiri has the image.
+  await rm(f.archive);
+  await f.stopAll();
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
+});
+
+test('reloads the recorded image when Kiri no longer has it', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [] });
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
+  assert.ok((await f.log()).some(c => c.args[0] === 'load'));
+});
+
+test('upgrading from an older image: commits after the gate, keeps it as previous, collects only labelled and known old images', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD, OLDER),
+    images: [{ id: OLD }, { id: OLDER }, { id: USER }, { id: LEGACY_OLDER }, { id: `sha256:${'9'.repeat(64)}` }],
+    labelled: [NEW, OLD, OLDER, `sha256:${'9'.repeat(64)}`], offline: { [NEW]: offlineStatus(C0) } });
+  const result = await f.run();
+  assert.equal(JSON.parse(result.stdout).image, 'upgraded');
+  assert.deepEqual(await f.hostImage(), recorded(NEW, OLD));
+  const log = await f.log();
+  assert.deepEqual(removed(log).sort(), [OLDER, `sha256:${'9'.repeat(64)}`, LEGACY_OLDER].sort());
+  assert.deepEqual(Object.keys((await f.state()).images).sort(), [NEW, OLD, USER].sort());
+  assert.ok(log.filter(c => c.args[1] === 'ls').every(c => c.args.includes('--no-trunc')));
+});
+
+test('a volume from before host-image.json takes the newest known seed image as previous', async t => {
+  const f = await fixture(t, { images: [{ id: LEGACY }, { id: LEGACY_OLDER }], offline: { [NEW]: offlineStatus(C0) } });
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'upgraded');
+  assert.deepEqual(await f.hostImage(), recorded(NEW, LEGACY));
+  assert.deepEqual(removed(await f.log()), [LEGACY_OLDER]);
+});
+
+test('an unreadable host-image.json counts as missing', async t => {
+  const f = await fixture(t, { hostImage: '{"schema":1,"current":"latest"}', images: [{ id: LEGACY }],
+    offline: { [NEW]: offlineStatus(C0) } });
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'upgraded');
+  assert.deepEqual(await f.hostImage(), recorded(NEW, LEGACY));
+});
+
+test('the gate waits while stage 0 reports a Bundle trial, then commits', async t => {
+  const trial = status('trial', C0);
+  const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }], offline: { [NEW]: offlineStatus(C0) },
+    // Six trial reports, one per gate round (about 0.3 s each): longer than the 1.2 s gate.
+    live: { [NEW]: [...Array(6).fill(trial), status('running', C1)] } });
+  const started = performance.now();
+  assert.equal(JSON.parse((await f.start()).stdout).image, 'upgraded');
+  assert.ok(performance.now() - started > fast.healthTimeoutMs, 'the gate slid past its 300 s equivalent');
+  assert.deepEqual(await f.hostImage(), recorded(NEW, OLD));
+});
+
+test('a trial that never settles fails at the 2000 s cap and the previous image runs', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }],
+    offline: { [NEW]: offlineStatus(C0) }, live: { [NEW]: [status('trial', C0)] } });
+  const started = performance.now();
+  const result = await f.start({ trialTimeoutMs: 2500 });
+  const elapsed = performance.now() - started;
+  assert.equal(JSON.parse(result.stdout).image, 'reverted');
+  assert.ok(elapsed > 2500 && elapsed < 2500 + 3 * fast.healthTimeoutMs, `${elapsed}`);
+});
+
+test('a failed new image: stops it, reverts the committed seed offline, runs the previous image and remembers the failure', async t => {
+  // The volume read C0 before the new image ran and C1 after it (its seed was committed).
+  const f = await fixture(t, { hostImage: recorded(OLD, OLDER), images: [{ id: OLD }, { id: OLDER }], healthy: [OLD],
+    containers: [container, second],
+    offline: { [NEW]: { status: [{ code: 0, stdout: status('stopped', C0) }, { code: 0, stdout: status('stopped', C1) }],
+      revert: { code: 0, stdout: { status: 'reverted', mode: 'offline', reason: null, current: C0 } } } } });
+  const result = await f.start();
+  assert.deepEqual(JSON.parse(result.stdout), { container: second, origin: f.origin, url: `${f.origin}/app/`, image: 'reverted' });
+  assert.equal(result.stderr, '');
+  const log = await f.log();
+  assert.deepEqual(runs(log), [NEW, OLD]);
+  assert.deepEqual(log.find(c => c.args[1] === 'stop').args, ['container', 'stop', '--time', '90', container]);
+  assert.deepEqual(offline(log), [offlineArgs(NEW, ['status']), offlineArgs(NEW, ['status']),
+    offlineArgs(NEW, ['revert', '--expect-current', C1.id, '--to', C0.id])]);
+  // The revert ran after the new container stopped and before the previous image started.
+  const order = log.map(c => c.args[1] === 'stop' ? 'stop' : c.args.includes('revert') ? 'revert' : c.args[1] === '--detach' ? c.args.at(-1) : '').filter(Boolean);
+  assert.deepEqual(order, [NEW, 'stop', 'revert', OLD]);
+  assert.deepEqual(await f.hostImage(), recorded(OLD, OLDER, { rejected: NEW }));
+  // Both images stay: the rejected one is the app's own.
+  assert.ok(!removed(log).includes(NEW) && !removed(log).includes(OLD));
+});
+
+test('a failed new image whose seed was not committed runs the previous image without a revert', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }], healthy: [OLD], containers: [container, second],
+    offline: { [NEW]: offlineStatus(C0) } });
+  assert.equal(JSON.parse((await f.start()).stdout).image, 'reverted');
+  assert.deepEqual(offline(await f.log()), [offlineArgs(NEW, ['status']), offlineArgs(NEW, ['status'])]);
+});
+
+for (const [code, stdout, word] of [
+  [3, { status: 'refused', mode: 'offline', reason: 'revert-expect-mismatch', current: C1 }, 'refused'],
+  [5, { status: 'failed', mode: 'offline', reason: 'revert-settle-failed', current: C1 }, 'failed'],
+  [4, '', 'error'],
+  [0, { status: 'refused' }, 'error'],
 ]) {
-  test(`rejects ${name} before contacting Docker`, async t => {
-    const f = await fixture(t, changes);
-    await expectFailure(f.run, message);
-    assert.deepEqual(await f.calls(), []);
-    assert.deepEqual(f.requests, []);
+  test(`an offline revert that exits ${code} (${word}) still brings the previous image back`, async t => {
+    const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }], healthy: [OLD], containers: [container, second],
+      offline: { [NEW]: { status: { code: 0, stdout: status('stopped', C1) }, revert: { code, stdout } } } });
+    // The trial recorded C0 before the new image ran (an earlier attempt), so the volume now differs.
+    await writeFile(f.hostImagePath, JSON.stringify({ ...recorded(OLD), trial: { image: NEW, bundleBefore: C0, startedAt: '2026-12-03T00:00:00.000Z' } }));
+    const result = await f.start();
+    assert.equal(JSON.parse(result.stdout).image, 'reverted');
+    assert.equal(result.stderr, `kiri-start revert-${word}\n`);
+    assert.deepEqual(await f.hostImage(), recorded(OLD, null, { rejected: NEW }));
   });
 }
 
-for (const [name, changes, message, commands] of [
-  ['remote context', { endpoint: 'ssh://remote' }, /local Unix socket/, ['context']],
-  ['load failure', { fail: 'load' }, /load failed/, ['context', 'load']],
-  ['wrong image ID', { reportedImageId: `sha256:${'c'.repeat(64)}` }, /image ID or platform/, ['context', 'load', 'image']],
-  ['wrong image platform', { platform: 'linux/amd64' }, /image ID or platform/, ['context', 'load', 'image']],
-  ['run failure', { fail: 'run' }, /run failed/, ['context', 'load', 'image', 'run']],
+test('the next start after a rejected image runs the previous one without loading or trying the new one again', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD, null, { rejected: NEW }), images: [{ id: OLD }], labelled: [OLD] });
+  const before = await readFile(f.hostImagePath, 'utf8');
+  assert.equal(JSON.parse((await f.start()).stdout).image, 'held');
+  const log = await f.log();
+  assert.deepEqual(runs(log), [OLD]);
+  assert.ok(!log.some(c => c.args[0] === 'load'));
+  assert.deepEqual(offline(log), []);
+  assert.equal(await readFile(f.hostImagePath, 'utf8'), before);
+});
+
+test('a rejected image whose previous image is gone is tried again', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD, null, { rejected: NEW }), images: [], offline: { [NEW]: offlineStatus(C0) } });
+  assert.equal(JSON.parse((await f.start()).stdout).image, 'upgraded');
+  assert.deepEqual(await f.hostImage(), recorded(NEW, OLD));
+});
+
+test('when the previous image fails too, the start fails as recovery-required', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }], healthy: [], containers: [container, second],
+    offline: { [NEW]: offlineStatus(C0) } });
+  await expectFailure(f.start, /recovery-required/);
+  assert.deepEqual(runs(await f.log()), [NEW, OLD]);
+  assert.deepEqual((await f.log()).filter(c => c.args[1] === 'stop').map(c => c.args.at(-1)), [container, second]);
+  assert.deepEqual(await f.hostImage(), recorded(OLD, null, { rejected: NEW }));
+});
+
+test('a failed first image has nothing to fall back to: it fails and the trial stays for the next start', async t => {
+  const f = await fixture(t, { healthy: [], offline: { [NEW]: offlineStatus(null) } });
+  await expectFailure(f.start, /did not become healthy/);
+  const host = await f.hostImage();
+  assert.equal(host.trial.image, NEW);
+  assert.equal(host.trial.bundleBefore, null);
+  assert.deepEqual({ ...host, trial: null }, recorded(null));
+  assert.deepEqual(offline(await f.log()), [offlineArgs(NEW, ['status'])]);
+});
+
+test('a container that exits at once fails the gate early', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }], exits: [NEW], containers: [container, second],
+    offline: { [NEW]: offlineStatus(C0) } });
+  const started = performance.now();
+  assert.equal(JSON.parse((await f.start({ healthTimeoutMs: 20_000 })).stdout).image, 'reverted');
+  assert.ok(performance.now() - started < 15_000);
+});
+
+test('a docker run that fails (e.g. a container of that name still runs) neither reverts nor falls back', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }], fail: 'run', offline: { [NEW]: offlineStatus(C0) } });
+  await expectFailure(f.start, /run failed/);
+  assert.deepEqual(offline(await f.log()), [offlineArgs(NEW, ['status'])]);
+  assert.equal((await f.hostImage()).trial.image, NEW);
+});
+
+test('no revert while another container holds the volume', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }], healthy: [OLD], containers: [container, second],
+    offline: { [NEW]: { status: { code: 0, stdout: status('running', C1, { live: true }) } } } });
+  await writeFile(f.hostImagePath, JSON.stringify({ ...recorded(OLD), trial: { image: NEW, bundleBefore: C0, startedAt: '2026-12-03T00:00:00.000Z' } }));
+  assert.equal(JSON.parse((await f.start()).stdout).image, 'reverted');
+  assert.ok(!offline(await f.log()).some(args => args.includes('revert')));
+});
+
+test('an app that quit during a trial redoes it with the Bundle it recorded first', async t => {
+  const f = await fixture(t, { hostImage: recorded(OLD), images: [{ id: OLD }], healthy: [], containers: [container, second],
+    offline: { [NEW]: offlineStatus(C0) } });
+  const child = f.start({ healthTimeoutMs: 60_000 });
+  for (let i = 0; i < 400; i++) {
+    if ((await readFile(f.calls, 'utf8')).includes('"exec"')) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  child.child.kill('SIGKILL');
+  await assert.rejects(child);
+  const trial = (await f.hostImage()).trial;
+  assert.deepEqual([trial.image, trial.bundleBefore], [NEW, C0]);
+  await assertNoTemporaries(f.userData);
+  // Kiri stopped the orphaned container. The volume now answers C1, which must not replace the recorded C0.
+  await f.stopAll();
+  await f.config(value => ({ ...value, containers: [container, second, container],
+    offline: { [NEW]: { status: { code: 0, stdout: status('stopped', C1) },
+      revert: { code: 0, stdout: { status: 'reverted', mode: 'offline', reason: null, current: C0 } } } } }));
+  f.healthy.push(OLD);
+  await writeFile(f.calls, '');
+  const again = await f.start();
+  assert.equal(JSON.parse(again.stdout).image, 'reverted');
+  assert.deepEqual(offline(await f.log()), [offlineArgs(NEW, ['status']),
+    offlineArgs(NEW, ['revert', '--expect-current', C1.id, '--to', C0.id])]);
+});
+
+test('passes the host owner and the built-in AIHub default to the container through the Docker CLI environment', async t => {
+  const name = 'Alice Example — 张三';
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }],
+    env: { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: name, PF_STATION_AIHUB_DEFAULT: 'on' } });
+  await f.run();
+  const log = await f.log();
+  const run = log.find(c => c.args[1] === '--detach');
+  assert.deepEqual(run.args.slice(run.args.indexOf('--env')), ['--env', `PF_STATION_ORIGIN=${f.origin}`,
+    '--env', 'PF_STATION_PASSWORD', '--env', 'PF_STATION_OWNER_LOGIN', '--env', 'PF_STATION_OWNER_NAME',
+    '--env', 'PF_STATION_AIHUB_DEFAULT', NEW]);
+  assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: name, PF_STATION_AIHUB_DEFAULT: 'on' });
+  // Only `docker run` sees them, and never on argv.
+  assert.ok(log.filter(c => c !== run).every(c => Object.keys(c.station).length === 0));
+  assert.ok(log.every(c => !c.args.some(arg => arg.includes('alice') || arg.includes(name))));
+});
+
+test('the app\'s startLocal({ owner, aihubDefault: true }) turns the built-in AIHub on', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  await f.start({ owner: { login: 'alice', name: 'Alice' }, aihubDefault: true });
+  const run = (await f.log()).find(c => c.args[1] === '--detach');
+  assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'Alice', PF_STATION_AIHUB_DEFAULT: 'on' });
+  assert.ok(run.args.includes('PF_STATION_AIHUB_DEFAULT'));
+});
+
+test('leaves out an owner value with a control character and a default other than on', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }],
+    env: { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'bad\nname', PF_STATION_AIHUB_DEFAULT: 'yes' } });
+  await f.run();
+  const run = (await f.log()).find(c => c.args[1] === '--detach');
+  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(1), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
+  assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice' });
+});
+
+for (const [name, baseChanges] of [
+  ['an unsupported platform', { platform: 'linux/amd64' }],
+  ['a mutable image reference', { imageId: 'polyforge-base:latest' }],
+  ['a short digest', { sha256: 'abc' }],
+  ['a missing size', { size: undefined }],
+  ['an unknown key', { file: 'base.tar.zst' }],
+  ['schema 2', { schema: 2 }],
+  ['a bad version', { version: 'latest' }],
+]) {
+  test(`rejects a base manifest with ${name} before contacting Docker`, async t => {
+    const f = await fixture(t, { baseChanges });
+    await expectFailure(f.run, /trusted base manifest/);
+    assert.deepEqual(await f.log(), []);
+    assert.equal(existsSync(f.hostImagePath), false);
+  });
+}
+
+for (const [name, changes, message] of [
+  ['a wrong digest', { baseChanges: { sha256: '0'.repeat(64) } }, /SHA-256 mismatch/],
+  ['a wrong size', { baseChanges: { size: archiveBytes.length + 1 } }, /size mismatch/],
+  ['a wrong expanded size', { baseChanges: { rawSize: raw.length - 1 } }, /expands beyond/],
+  ['a larger expanded size', { baseChanges: { rawSize: raw.length + 1 } }, /expands to another size/],
+  ['bytes that are not zstd', { archive: Buffer.alloc(archiveBytes.length, 7),
+    baseChanges: { sha256: createHash('sha256').update(Buffer.alloc(archiveBytes.length, 7)).digest('hex') } }, /Cannot read the base archive/],
+]) {
+  test(`does not load an archive with ${name}`, async t => {
+    const f = await fixture(t, changes);
+    await expectFailure(f.run, message);
+    assert.deepEqual(commands(await f.log()), ['context', 'image ls', 'image inspect']);
+    assert.equal(existsSync(f.hostImagePath), false);
+  });
+}
+
+for (const [name, changes, message, expected] of [
+  ['a remote context', { endpoint: 'ssh://remote' }, /local Unix socket/, ['context']],
+  ['a load failure', { fail: 'load' }, /load failed/, ['context', 'image ls', 'image inspect', 'load']],
+  ['a loaded image with another ID', { loadImage: `sha256:${'7'.repeat(64)}` }, /image ID or platform/,
+    ['context', 'image ls', 'image inspect', 'load', 'image inspect']],
+  ['a loaded image of another platform', { loadPlatform: 'linux/amd64' }, /image ID or platform/,
+    ['context', 'image ls', 'image inspect', 'load', 'image inspect']],
 ]) {
   test(`stops on ${name}`, async t => {
     const f = await fixture(t, changes);
     await expectFailure(f.run, message);
-    const calls = await f.calls();
-    assert.deepEqual(calls.map(c => c.args[0]), commands);
-    const load = calls.find(c => c.args[0] === 'load');
+    const log = await f.log();
+    assert.deepEqual(commands(log), expected);
+    const load = log.find(c => c.args[0] === 'load');
     if (load) await assert.rejects(stat(load.args[2]), { code: 'ENOENT' });
     assert.deepEqual(f.requests, []);
   });
 }
 
-for (const [description, portBindings] of [
-  ['a wildcard mapping', port => ({ '30141/tcp': [{ HostIp: '0.0.0.0', HostPort: String(port) }] })],
-  ['an additional published port', port => ({
-    '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: String(port) }],
-    '8080/tcp': [{ HostIp: '0.0.0.0', HostPort: '8080' }],
-  })],
-]) {
-  test(`stops the new container when Kiri reports ${description}`, async t => {
-    const f = await fixture(t, { portBindings });
-    await expectFailure(f.run, /loopback-only port mapping/);
-    assert.deepEqual((await f.calls()).at(-1).args, ['container', 'stop', container]);
-    assert.deepEqual(f.requests, []);
-  });
-}
+test('stops the new container when Kiri reports a wildcard mapping', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }],
+    ports: { '30141/tcp': [{ HostIp: '0.0.0.0', HostPort: '30143' }] } });
+  await expectFailure(f.run, /loopback-only port mapping/);
+  assert.deepEqual((await f.log()).filter(c => c.args[1] === 'stop').map(c => c.args), [['container', 'stop', '--time', '90', container]]);
+  assert.deepEqual(f.requests, []);
+});
 
 test('stops the new container when the loopback HTTP response is not workstation auth', async t => {
-  const f = await fixture(t, { response: (_req, res) => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }], response: (_req, res) => {
     res.writeHead(200);
     res.end('hello from an unrelated listener');
     return true;
   } });
-  await expectFailure(f.runWithShortDeadline, /did not become healthy/);
+  await expectFailure(() => f.start({ healthTimeoutMs: 400 }), /did not become healthy/);
   assert.ok(f.requests.length > 0);
-  assert.deepEqual((await f.calls()).at(-1).args, ['container', 'stop', container]);
+  assert.deepEqual((await f.log()).filter(c => c.args[1] === 'stop').map(c => c.args.at(-1)), [container]);
+});
+
+test('fails when host-image.json cannot be written, before any container runs', async t => {
+  const f = await fixture(t, { offline: { [NEW]: offlineStatus(null) } });
+  await expectFailure(() => f.start({ hostImage: join(f.userData, 'missing', 'host-image.json') }), /Cannot write host-image.json/);
+  assert.deepEqual(runs(await f.log()), []);
+});
+
+test('CLI exit codes: 2 for usage, 1 for a failure, 0 with the JSON line', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  for (const args of [[], ['base.json', 'archive'], ['a', 'b', 'c', 'port'], ['a', 'b', 'c', '30143', 'extra']]) {
+    await assert.rejects(f.cli(...args), error => error.code === 2 && /^Usage: node start\.mjs TRUSTED_BASE_JSON/.test(error.stderr));
+  }
+  await expectFailure(() => f.cli(join(f.userData, 'none.json'), f.archive, f.hostImagePath, String(f.port)), /trusted base manifest/);
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
 });

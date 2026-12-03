@@ -1,0 +1,13 @@
+/* /app/pair (PairLanding.tsx): one card, readable on a phone, in the client's tokens (light and dark). */
+.pf-pair-landing { display: grid; justify-items: center; align-content: start; min-height: 100dvh; padding: 32px 16px; }
+.pf-pair-card { display: grid; gap: 12px; width: min(100%, 480px); padding: 20px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); color: var(--text); line-height: 1.55; }
+.pf-pair-card h1 { margin: 0; font-size: 20px; }
+.pf-pair-card p { margin: 0; overflow-wrap: anywhere; }
+.pf-pair-card code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 13px; }
+.pf-pair-muted { color: var(--muted); font-size: 13px; }
+.pf-pair-note { padding: 8px 10px; border-radius: 8px; background: var(--sub); color: var(--muted); font-size: 13px; }
+.pf-pair-warning { padding: 8px 10px; border-radius: 8px; color: var(--amber); background: var(--amber-bg); font-size: 13px; }
+.pf-pair-app { display: grid; gap: 8px; justify-items: start; }
+.pf-pair-app a.desktop-button { display: inline-flex; align-items: center; min-height: 40px; padding-inline: 16px; text-decoration: none; color: var(--surface); }
+.pf-pair-card a:not(.desktop-button) { color: var(--blue); }

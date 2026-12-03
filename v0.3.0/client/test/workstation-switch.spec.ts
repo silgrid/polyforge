@@ -5,13 +5,22 @@ import type { Page } from '@playwright/test';
 // The Mac app's host bridge (window.polyforgeClient.workstations) and its local-only export bridge, faked in the page:
 // each call is recorded, and a test sets the next results through window.__fakeResults.
 type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; install?: Record<string, unknown> };
-type Fake = { rows: Row[]; installer?: { url: string; version: string } | null; exporting?: boolean; oldApp?: boolean };
+type Fake = {
+  rows: Row[]; installer?: { url: string; version: string } | null; exporting?: boolean; oldApp?: boolean;
+  /** A Mac app with the host list but before removeCurrent (dev.25 and older). */
+  noRemoveCurrent?: boolean;
+};
 type Call = [string, ...unknown[]];
 
 const localRow = (current = true): Row => ({ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current, status: 'online' });
 const office: Row = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: 'https://office.example.com:8443', current: false, status: 'online' };
 const lab: Row = { id: 'r-fedcba9876543210', local: false, name: '实验室', origin: 'http://lab.example.com:30141', current: false, status: 'offline' };
-const installer = { url: 'https://dev.example.com/bundle/dev2/polyforge-host-installer.tar.gz', version: 'v0.3.0-dev.19' };
+// The app's installer from the channel's signed manifest (main/installer-source.ts): the command checks its sha256.
+const installer = { url: 'https://dl.example.com/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.19.tar.gz', version: 'v0.3.0-dev.19',
+  sha256: 'ab'.repeat(32), size: 15000 };
+const download = `curl -fsSL --proto '=https' -o polyforge-host-installer.tar.gz '${installer.url}' && ` +
+  `printf '%s  %s\\n' ${installer.sha256} polyforge-host-installer.tar.gz | sha256sum -c --quiet && ` +
+  'tar -xzf polyforge-host-installer.tar.gz && cd polyforge-host-installer';
 const generatedKey = 'Qm9ndXMta2V5LWZvci10aGUtc3BlYy0wMTIzNDU2Nzg5';
 const backup = '/Users/me/Documents/polyforge-backup-20261201T080000Z.tar.gz';
 
@@ -27,7 +36,7 @@ const setResults = (page: Page, results: Record<string, unknown>) =>
   page.evaluate(next => { (window as unknown as { __fakeResults: unknown }).__fakeResults = next; }, results);
 
 async function fakeApp(page: Page, fake: Fake) {
-  await page.addInitScript(({ rows, installer, key, exporting, oldApp }) => {
+  await page.addInitScript(({ rows, installer, key, exporting, oldApp, noRemoveCurrent }) => {
     const win = window as unknown as Record<string, unknown>;
     const calls: unknown[][] = [];
     const listeners = new Set<(rows: unknown) => void>();
@@ -62,6 +71,12 @@ async function fakeApp(page: Page, fake: Fake) {
         return { ok: true };
       },
       installerSource: async () => installer,
+      // Answers __fakeResults.removeCurrent at once; without one it waits for __finishRemoveCurrent (the switch to 本机).
+      ...(!noRemoveCurrent && { removeCurrent: (id: string) => {
+        record('removeCurrent', id);
+        const answer = result('removeCurrent', undefined);
+        return answer ? Promise.resolve(answer) : new Promise(resolve => { win.__finishRemoveCurrent = resolve; });
+      } }),
     } };
     if (!exporting) return;
     let progress: ((phase: string) => void) | undefined;
@@ -74,7 +89,8 @@ async function fakeApp(page: Page, fake: Fake) {
       onExportProgress: (listener: (phase: string) => void) => { progress = listener; return () => { progress = undefined; }; },
       revealExport: async (file: string) => { record('revealExport', file); return result('revealExport', true); },
     };
-  }, { rows: fake.rows, installer: fake.installer ?? null, key: generatedKey, exporting: Boolean(fake.exporting), oldApp: Boolean(fake.oldApp) });
+  }, { rows: fake.rows, installer: fake.installer ?? null, key: generatedKey, exporting: Boolean(fake.exporting), oldApp: Boolean(fake.oldApp),
+    noRemoveCurrent: Boolean(fake.noRemoveCurrent) });
 }
 
 /** The page's host login already in the context, as the Mac app leaves it before it shows a host. */
@@ -218,17 +234,26 @@ test('「新建 Docker 主机」 builds the install command from the form and ad
   await expect(add.getByRole('alert')).toHaveCount(0);
   await expect(add.getByText('填好以上各项后显示安装命令。')).toBeVisible();
 
+  // The address is the host only; protocol and port have their own fields, so the address cannot disagree with the port.
   const address = add.getByLabel('主机地址');
+  const port = add.getByLabel('对外端口');
   await add.getByLabel('主机名称').fill('新办公室');
   await address.fill('Office2.Example.com');
   await address.blur();
-  await expect(add.getByRole('alert')).toHaveText('主机地址的端口应为 8443。HTTPS 的默认端口 443 可省略。');
-  await address.fill('office2.example.com:8443');
+  await expect(add.getByRole('alert')).toHaveCount(0);
+  await expect(add.getByText('访问地址：https://office2.example.com:8443')).toBeVisible();
+  // A port typed into the address moves to its field on blur.
+  await address.fill('office2.example.com:9443');
+  await address.blur();
+  await expect(address).toHaveValue('office2.example.com');
+  await expect(port).toHaveValue('9443');
+  await expect(add.getByRole('status').filter({ hasText: '已把端口 9443 移到「对外端口」。' })).toBeVisible();
+  await port.fill('8443');
   await expect(add.getByRole('alert')).toHaveCount(0);
   const command = add.getByLabel('安装命令');
-  await expect(command).toHaveText(`curl -fsSL '${installer.url}' | tar -xz && cd polyforge-host-installer && printf '%s\\n' '${generatedKey}' | ` +
+  await expect(command).toHaveText(`${download} && printf '%s\\n' '${generatedKey}' | ` +
     `./install-workstation.sh --scheme https --host 'office2.example.com' --port 8443 --data-dir "$HOME"'/polyforge/data' ` +
-    `--workspace-dir "$HOME"'/polyforge/workspace' --version 'v0.3.0-dev.19' --key-stdin`);
+    `--workspace-dir "$HOME"'/polyforge/workspace' --key-stdin`);
   await page.screenshot({ path: info.outputPath('host-add-install-light.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: info.outputPath('host-add-install-dark.png') });
@@ -247,13 +272,14 @@ test('「新建 Docker 主机」 builds the install command from the form and ad
   await expect(command).toHaveCount(0);
   await add.getByLabel('工作空间目录').fill('/srv/repos');
 
-  // A pasted full address sets the protocol; plain HTTP is allowed anywhere, with a warning.
+  // A pasted full address sets the protocol and the port on blur; plain HTTP is allowed anywhere, with a warning.
   await address.fill('http://office2.example.com:8080');
-  await expect(add.getByRole('combobox', { name: '连接协议' })).toHaveValue('http');
-  await expect(address).toHaveValue('office2.example.com:8080');
+  await address.blur();
+  await expect(add.getByRole('combobox', { name: '协议', exact: true })).toHaveValue('http');
+  await expect(address).toHaveValue('office2.example.com');
+  await expect(port).toHaveValue('8080');
   await expect(add.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toBeVisible();
-  await expect(add.getByRole('alert')).toHaveText('主机地址的端口应为 8443。HTTP 的默认端口 80 可省略。');
-  await add.getByLabel('对外端口').fill('8080');
+  await expect(add.getByRole('alert')).toHaveCount(0);
   await expect(command).toContainText("--scheme http --host 'office2.example.com' --port 8080 --data-dir '/srv/other/data' --workspace-dir '/srv/repos'");
   // A path, an address already added and this Mac's own address are refused.
   for (const [typed, problem] of [['office2.example.com:8080/app', '主机地址须为根地址，不含路径、参数或凭据。'],
@@ -295,7 +321,7 @@ test('「连接已有主机」 hides the port and the install box, takes the typ
   const key = add.getByLabel('密钥', { exact: true });
   await expect(key).toHaveValue('');
   await expect(key).not.toHaveAttribute('readonly', '');
-  await expect(add.getByText('请输入该主机当前的密钥。忘记后需要在主机上更新。')).toBeVisible();
+  await expect(add.getByText('忘记后需要在主机上更新。')).toBeVisible();
   await add.getByRole('button', { name: '添加并打开' }).click();
   await expect(add.getByRole('alert')).toHaveText(['请输入一个远程主机名称（不超过 60 字，不含控制字符）。', '请输入完整的 HTTP 或 HTTPS 地址。', '请输入主机密钥。']);
   expect(await named(page, 'add')).toEqual([]);
@@ -414,12 +440,32 @@ test('Settings → 主机 lists every host, edits a host\'s name, address and ke
   await expect(link.getByRole('status', { name: '已保存' })).toBeVisible();
   expect(await named(page, 'open')).toEqual([[lab.id]]);
   expect(await named(page, 'signInAgain')).toEqual([]);
-  // What the app refuses shows at the group's end, and the change stays to retry or undo.
+  // What the app refuses shows under the field it names, else at the group's end; the change stays to retry or undo.
   await setResults(page, { update: { ok: false, code: 'key-rejected', field: 'key', message: '实验室 拒绝了密钥，请更新密钥。' } });
   await key.fill('wrong-key');
   await key.press('Enter');
-  await expect(link.getByRole('alert')).toHaveText('实验室 拒绝了密钥，请更新密钥。');
+  // `has` is matched inside each row, so it starts from the page.
+  await expect(link.locator('.pf-inline-row').filter({ has: page.getByLabel('密钥', { exact: true }) }).getByRole('alert'))
+    .toHaveText('实验室 拒绝了密钥，请更新密钥。');
+  await expect(link.getByRole('alert')).toHaveCount(1);
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  await expect(address).not.toHaveAttribute('aria-invalid', 'true');
   await expect(key).toHaveValue('wrong-key');
+  // Shots once the fields' colour transitions (the refusal's, the theme's) have ended.
+  const settled = () => page.evaluate(async () => {
+    await Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished));
+  });
+  await settled();
+  await page.screenshot({ path: info.outputPath('settings-host-key-refused-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await settled();
+  await page.screenshot({ path: info.outputPath('settings-host-key-refused-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await setResults(page, { update: { ok: false, code: 'unreachable', message: '无法连接 实验室。' } });
+  await key.press('Enter');
+  await expect(link.locator('.pf-inline-group-foot').getByRole('alert')).toHaveText('无法连接 实验室。');
+  await expect(key).not.toHaveAttribute('aria-invalid', 'true');
   await key.press('Escape');
   await expect(key).toHaveValue('');
   await setResults(page, {});
@@ -537,6 +583,8 @@ test('without the bridge a browser keeps its own host and password sign-in; an o
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '退出登录' })).toBeVisible();
   await expect(settings(page).getByText('更新 Polyforge Mac 应用后可添加和切换远程主机。')).toHaveCount(0);
+  // A browser saves no host record (the host's own page and its login cookie): nothing to remove, 「退出登录」 instead.
+  await expect(settings(page).getByRole('region', { name: '当前主机' }).getByRole('button', { name: '移除' })).toHaveCount(0);
 
   const older = await context.newPage();
   await fakeApp(older, { rows: [], oldApp: true });
@@ -551,6 +599,84 @@ test('without the bridge a browser keeps its own host and password sign-in; an o
   await expect(settings(older).getByRole('button', { name: '退出登录' })).toHaveCount(0);
 });
 
+test('the shown remote host is removed from its own card: a confirmation, the switch to 本机 first, a failure deletes nothing', async ({ page }, info) => {
+  const shown = { ...office, current: true, status: 'offline' };
+  await openSignedIn(page, { rows: [localRow(false), shown, lab], installer });
+  await openHostSettings(page);
+  const dialog = settings(page);
+  const current = dialog.getByRole('region', { name: '当前主机' });
+  const remove = current.getByRole('button', { name: '移除', exact: true });
+  // An offline host too: removing touches nothing on the server.
+  await expect(remove).toBeVisible();
+  await remove.click();
+  const confirm = page.getByRole('dialog', { name: '移除「办公室 Linux」？' });
+  await expect(confirm).toContainText('只删除这台 Mac 上保存的连接记录（地址和密钥），不会停止或删除服务器上的主机容器和数据。');
+  await expect(confirm).toContainText('窗口会先切换到本机，再删除这条记录。');
+  await page.screenshot({ path: info.outputPath('settings-host-remove-confirm-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: info.outputPath('settings-host-remove-confirm-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(await named(page, 'removeCurrent')).toEqual([]);
+  await expect(remove).toBeFocused();
+
+  // Confirmed: the app switches to 本机 first; meanwhile the card says so and 「移除」 waits.
+  await remove.click();
+  await confirm.getByRole('button', { name: '移除', exact: true }).click();
+  await expect.poll(() => named(page, 'removeCurrent')).toEqual([[office.id]]);
+  await expect(confirm).toHaveCount(0);
+  await expect(current.getByRole('status').filter({ hasText: '正在切换到本机…' })).toBeVisible();
+  await expect(remove).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('settings-host-remove-switching-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: info.outputPath('settings-host-remove-switching-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  // The switch failed: nothing was deleted, the reason shows in the card and 「移除」 works again.
+  const failure = '没能切换到本机，「办公室 Linux」没有移除：本机界面加载失败。';
+  await page.evaluate(message => (window as unknown as { __finishRemoveCurrent: (value: unknown) => void })
+    .__finishRemoveCurrent({ ok: false, code: 'load-failed', message }), failure);
+  await expect(current.getByRole('alert')).toHaveText(failure);
+  await expect(remove).toBeEnabled();
+  await expect(dialog.getByRole('region', { name: '所有主机' }).getByRole('button')).toHaveText([/^本机/, /^办公室 Linux/, /^实验室/]);
+  await page.screenshot({ path: info.outputPath('settings-host-remove-failed-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: info.outputPath('settings-host-remove-failed-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  // Again, and it works: the app shows 本机 and closes this page (here the page stays: the error goes).
+  await setResults(page, { removeCurrent: { ok: true } });
+  await remove.click();
+  await confirm.getByRole('button', { name: '移除', exact: true }).click();
+  await expect.poll(() => named(page, 'removeCurrent')).toEqual([[office.id], [office.id]]);
+  await expect(current.getByRole('alert')).toHaveCount(0);
+  // The other hosts are still removed from 所有主机 (remove), never through removeCurrent.
+  expect(await named(page, 'remove')).toEqual([]);
+});
+
+test('「移除」 is only on a shown remote host\'s card: never on 本机, nor without 本机 to switch to, nor in an older Mac app', async ({ page, context }) => {
+  await openSignedIn(page, { rows: [localRow(), office], installer });
+  await openHostSettings(page);
+  const current = settings(page).getByRole('region', { name: '当前主机' });
+  await expect(current).toBeVisible();
+  await expect(current.getByRole('button', { name: '移除' })).toHaveCount(0);
+
+  // A Mac without its own host (no 本机 row): the window has nowhere to go first.
+  const noLocal = await context.newPage();
+  await openSignedIn(noLocal, { rows: [{ ...office, current: true }, lab], installer });
+  await openHostSettings(noLocal);
+  const noLocalCard = settings(noLocal).getByRole('region', { name: '当前主机' });
+  await expect(noLocalCard.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(noLocalCard.getByRole('button', { name: '移除' })).toHaveCount(0);
+
+  // A Mac app before removeCurrent: still its 「所有主机」 removal of the other hosts, nothing on the shown one.
+  const older = await context.newPage();
+  await openSignedIn(older, { rows: [localRow(false), { ...office, current: true }, lab], installer, noRemoveCurrent: true });
+  await openHostSettings(older);
+  const olderCard = settings(older).getByRole('region', { name: '当前主机' });
+  await expect(olderCard.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(olderCard.getByRole('button', { name: '移除' })).toHaveCount(0);
+});
+
 test('a narrow window keeps the menu on screen and the address beside its port, under it below 350px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSignedIn(page, { rows: [localRow(), office, lab], installer });
@@ -560,7 +686,7 @@ test('a narrow window keeps the menu on screen and the address beside its port, 
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await options(page).getByRole('button', { name: '添加远程主机' }).click();
   const add = addDialog(page);
-  const [scheme, address, port] = await Promise.all([add.getByRole('combobox', { name: '连接协议' }).boundingBox(),
+  const [scheme, address, port] = await Promise.all([add.getByRole('combobox', { name: '协议', exact: true }).boundingBox(),
     add.getByLabel('主机地址').boundingBox(), add.getByLabel('对外端口').boundingBox()]);
   expect(scheme!.x + scheme!.width).toBeLessThanOrEqual(address!.x + 1);
   expect(address!.x + address!.width).toBeLessThanOrEqual(port!.x);
@@ -572,4 +698,29 @@ test('a narrow window keeps the menu on screen and the address beside its port, 
   expect(narrowAddress!.y + narrowAddress!.height).toBeLessThan(narrowPort!.y);
   // The dialog body never scrolls sideways.
   expect(await add.locator('.desktop-dialog-body').evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
+});
+
+test('a new key for the shown host signs it in again as the page\'s one sign-in: meanwhile the menu switches to no other host', async ({ page }) => {
+  await openSignedIn(page, { rows: [localRow(false), { ...office, current: true }, lab], installer });
+  // The app takes its time to sign in again.
+  await page.evaluate(() => {
+    const win = window as unknown as { polyforgeClient: { workstations: Record<string, unknown> }; __fakeCalls: unknown[][] };
+    win.polyforgeClient.workstations.signInAgain = () => {
+      win.__fakeCalls.push(['signInAgain']);
+      return new Promise(() => {});
+    };
+  });
+  await openHostSettings(page);
+  const key = settings(page).getByRole('region', { name: '当前主机' }).getByLabel('密钥', { exact: true });
+  await key.fill('rotated');
+  await key.press('Enter');
+  await expect.poll(() => named(page, 'signInAgain')).toEqual([[]]);
+  expect((await named(page, 'update')).at(-1)).toEqual([office.id, { key: 'rotated' }]);
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await summary(page).click();
+  const other = options(page).getByRole('button', { name: /^实验室/ });
+  await expect(other).toHaveAttribute('aria-disabled', 'true');
+  await other.click({ force: true });
+  await expect(options(page).getByRole('button', { name: '添加远程主机' })).toBeDisabled();
+  expect(await named(page, 'open')).toEqual([]);
 });

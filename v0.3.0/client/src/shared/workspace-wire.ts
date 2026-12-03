@@ -3,9 +3,9 @@
 // whole: the shell then shows a read error instead of a partial workspace list.
 import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceDeleted } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
-import { record } from './wire.ts';
+import { isCount, record } from './wire.ts';
 import type {
-  Binding, BindingConflict, BindingError, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex,
+  Binding, BindingConflict, BindingError, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex,
 } from './workspaces.ts';
 
 const invalid = () => new Error('主机返回了无效的工作空间数据。');
@@ -44,11 +44,15 @@ export function workspace(value: unknown): Workspace {
   return { path, name, bindings: list(bindings, binding), ...(disabled ? { disabled } : {}) };
 }
 
+const builtinStates = new Set<unknown>(['running', 'starting', 'stopped', 'failed', 'disabled', 'unknown']);
+
 function cell(value: unknown): CellRef {
-  const { profile, state, configHash, unreadable } = record(value);
+  const { profile, state, configHash, unreadable, builtin, placeholder } = record(value);
   if (!validProfile(profile) || !cellStates.has(state) || (configHash !== null && typeof configHash !== 'string') ||
-      (unreadable !== undefined && typeof unreadable !== 'boolean')) throw invalid();
-  return { profile, state: state as CellRef['state'], configHash, ...(unreadable ? { unreadable } : {}) };
+      (unreadable !== undefined && typeof unreadable !== 'boolean') || (builtin !== undefined && !builtinStates.has(builtin)) ||
+      (placeholder !== undefined && placeholder !== true)) throw invalid();
+  return { profile, state: state as CellRef['state'], configHash, ...(unreadable ? { unreadable } : {}),
+    ...(builtin !== undefined ? { builtin: builtin as BuiltinState } : {}), ...(placeholder ? { placeholder } : {}) };
 }
 
 export function workspaceIndex(value: unknown): WorkspaceIndex {
@@ -105,9 +109,8 @@ export function workspaceAdded(value: unknown): WorkspaceAdded {
 /** GET /api/workspaces/delete: the plan a delete's confirmation shows. */
 export function workspaceDeletePlan(value: unknown): WorkspaceDeletePlan {
   const row = record(value);
-  const count = (item: unknown) => typeof item === 'number' && Number.isSafeInteger(item) && item >= 0;
   const expect = record(row.expect);
-  if (!validWorkspacePath(row.path) || !validName(row.name) || !count(row.sessions) || !count(row.capsules) ||
+  if (!validWorkspacePath(row.path) || !validName(row.name) || !isCount(row.sessions) || !isCount(row.capsules) ||
       !Object.entries(expect).every(([profile, hash]) => validProfile(profile) && typeof hash === 'string' && hash.length <= 128)) throw invalid();
   return { path: row.path, name: row.name, bindings: list(row.bindings, binding), expect: expect as Record<string, string>,
     sessions: row.sessions as number, capsules: row.capsules as number, blockers: list(row.blockers, item => text(item) || '未知原因') };
@@ -115,7 +118,7 @@ export function workspaceDeletePlan(value: unknown): WorkspaceDeletePlan {
 
 export function workspaceDeleted(value: unknown): WorkspaceDeleted {
   const row = record(value);
-  if (row.deleted !== true || typeof row.sessions !== 'number' || !Number.isSafeInteger(row.sessions) || row.sessions < 0) throw invalid();
+  if (row.deleted !== true || !isCount(row.sessions)) throw invalid();
   return { deleted: true, sessions: row.sessions };
 }
 
@@ -128,7 +131,7 @@ function conflict(value: unknown): BindingConflict {
 export function projectCandidates(value: unknown): ProjectCandidates {
   const row = record(value);
   if (row.candidates === null) {
-    if (row.reason !== 'unsupported' && row.reason !== 'unavailable') throw invalid();
+    if (row.reason !== 'unavailable' && row.reason !== 'stopped') throw invalid();
     return { candidates: null, reason: row.reason };
   }
   return { candidates: list(row.candidates, item => {

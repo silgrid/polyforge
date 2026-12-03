@@ -1,63 +1,171 @@
-# Kiri 本机工作站种子
+# Kiri 本机主机镜像
 
-面向 Apple Silicon Mac，种子镜像平台固定为 `linux/arm64`。Linux 安装用同一个 `Containerfile` 以 `linux/amd64` 构建（见 [工作站安装](../README.md)）。启动入口要求 Kiri 已启动并且 Docker CLI 的 `kiri` context 指向本机 Unix socket。每条 Docker 命令都显式使用 `--context kiri`。参考 [Kiri 官方 README](https://github.com/libracoder/kiri#docker-commands)。
+面向 Apple Silicon Mac，主机镜像平台固定为 `linux/arm64`。Linux 安装用同一个 `Containerfile` 以 `linux/amd64` 构建（见 [工作站安装](../README.md)）。启动入口要求 Kiri 已启动并且 Docker CLI 的 `kiri` context 指向本机 Unix socket。每条 Docker 命令都显式使用 `--context kiri`。参考 [Kiri 官方 README](https://github.com/libracoder/kiri#docker-commands)。
 
-## 种子与信任来源
+## 构建
 
-两个镜像构建都使用 `v0.3.0/` 作为上下文。`bundle-channel` 目录提供 `channel.json`，其中包含下载源 `origin`、频道根路径 `path` 和 Ed25519 公钥 `publicKeyPem`。签名私钥留在发布端。Kiri 种子复用 TypeScript 服务和 Web 构建产物。镜像不预装 Pi 和 Claude Code，构建时会核对这一点；它们由工作站设置页按需安装到 `$HOME/.local`。
+主机镜像分两层构建，上下文都是 `v0.3.0/`：
 
-为 `pf-artifact` 构建上下文准备三个条目。`pf` 是从 `v0.3.0-dev.14`（`713361a1a1aef6773f4494478238cf9e735c2e2a`）构建的二进制，版本与 Bundle 版本相同。用 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 make dev-build VERSION=v0.3.0-dev.14 COMMIT=713361a1a1aef6773f4494478238cf9e735c2e2a OUT=/absolute/path/to/pf-artifact/pf` 生成内嵌 Console 资源和二进制。`workflows/` 和 `skills/polyforge/`（polyforge skill，须含 `SKILL.md`）取自同一个 Git 提交（例如 `git archive 713361a1 workflows skills/polyforge | tar -x -C /absolute/path/to/pf-artifact`）；镜像把 skill 放进种子工作站的 `skills/polyforge/`，与 Bundle ZIP 的 `station/skills/polyforge/` 同位。Kiri 构建会执行 `pf --json version` 核对版本和提交，并核对二进制的 SHA-256。
+| 层 | 文件 | 内容 |
+|---|---|---|
+| 基础镜像 B | `base/Containerfile` | Ubuntu 24.04、私有 Node、python3、git、ssh、mise，用户 `node`，label `ai.silgrid.polyforge.base=1`、`…base.level`（见 [基础镜像 B](base/README.md)）。每个 level 只构建一次，之后按镜像 ID 复用 |
+| 主机镜像（迁移版 M 起） | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0（`boot/bootloader.mjs` 装为 `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、新格式 `channel.json`、`base.json`、种子 `seed/`（[两级启动器契约 §I1.1](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
+
+Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `Containerfile`。B 的 label 由主机镜像继承：`export-base.mjs` 只导出带这两个 label 的镜像，`start.mjs` 也只回收带 label 的镜像。
+
+主机镜像的输入：
+
+| 输入 | 内容 |
+|---|---|
+| `--build-context base=…` | B，按 digest 钉住：`oci-layout:///<目录>@sha256:<manifest digest>`，B 构建时加 `--output type=oci,dest=<目录>,tar=false`（buildx `docker-container` builder 看不到本机 Docker 的镜像，按 ID 引用不可用）|
+| `--build-context bundle=…` | `bundle/package.mjs --out DIR` 输出的 `DIR/<arch>/`：`release.json` 与 `components/{pf,station,web,workflows}.zip`（[工作站 Bundle：打包](../bundle/README.md)） |
+| `--build-context bundle-channel=…` | 含 `channel.json` 的目录（新格式，契约 §I6.2：`channel`、`origins`、`root`、`keyId`、`publicKeyPem`）。签名私钥留在发布端 |
+| `PF_BUNDLE_VERSION` | 镜像版本，等于种子版本，写进 `base.json` |
+| `PF_ARTIFACT_SHA256`、`PF_ARTIFACT_VERSION`、`PF_ARTIFACT_COMMIT` | 种子里 `bin/pf` 的 SHA-256 与 `pf --json version` 的版本、提交 |
+| `PF_CHANNEL_KEY_ID` | `channel.json` 的 `keyId` 必须等于它。默认 `dev-1a312310322d2bf5`（dev 频道）；只有用测试密钥签名的一次性测试镜像才传别的值 |
+| `PF_BASE_LEVEL` | B 的 level，默认 `1`，写进 `base.json`（`base/test-in-image.sh --host` 核对它与 label 相同） |
 
 ```sh
-docker buildx build --platform linux/arm64 --target runtime --load \
-  -f workstation/Containerfile -t polyforge-workstation-browser:kiri-arm64 .
-docker buildx build --platform linux/arm64 --load \
-  --build-context pf-artifact=/absolute/path/to/pf-artifact \
-  --build-context bundle-channel=/absolute/path/to/channel-config \
-  --build-arg WORKSTATION_IMAGE=polyforge-workstation-browser:kiri-arm64 \
-  --build-arg PF_ARTIFACT_SHA256="$(sha256sum /absolute/path/to/pf-artifact/pf | cut -d ' ' -f 1)" \
-  --build-arg PF_ARTIFACT_VERSION=v0.3.0-dev.14 \
-  --build-arg PF_ARTIFACT_COMMIT=713361a1a1aef6773f4494478238cf9e735c2e2a \
-  -f workstation/kiri/Containerfile -t polyforge-workstation-kiri:arm64 .
+cd v0.3.0
+docker buildx build --builder BUILDER --platform linux/arm64 \
+  --output type=docker,name=polyforge-base:l1-arm64 --output type=oci,dest=/abs/b-oci-arm64,tar=false \
+  -f workstation/kiri/base/Containerfile .
+digest=$(node -p "require('/abs/b-oci-arm64/index.json').manifests[0].digest")
+docker buildx build --builder BUILDER --platform linux/arm64 --load \
+  --build-context "base=oci-layout:///abs/b-oci-arm64@$digest" \
+  --build-context bundle=/abs/staged/bundle/arm64 \
+  --build-context bundle-channel=/abs/channel-config \
+  --build-arg PF_BUNDLE_VERSION=0.3.0-dev.26 \
+  --build-arg PF_ARTIFACT_SHA256="$(sha256sum /abs/pf-artifact/arm64/pf | cut -d ' ' -f 1)" \
+  --build-arg PF_ARTIFACT_VERSION=v0.3.0-dev.26 --build-arg PF_ARTIFACT_COMMIT=<40 位提交> \
+  -f workstation/kiri/Containerfile -t polyforge-host:0.3.0-dev.26-arm64 .
+workstation/kiri/base/test-in-image.sh polyforge-host:0.3.0-dev.26-arm64 --host
 ```
 
-`HOME` 和 `node` 的 passwd 家目录来自 `workstation/Containerfile`，均为状态卷上的 `/var/lib/polyforge/station/home`，`PATH` 包含其中的 `.local/bin`。构建会核对这些值，并确认镜像不再设置 `PI_CODING_AGENT_DIR` 和 `CLAUDE_CONFIG_DIR`。
+构建分两个阶段：
 
-容器启动器在状态卷中保存初始 Bundle 和生效版本，先等 `pf` daemon 就绪，再提供工作站 HTTP 服务。配置和 daemon 数据保存在同一个状态卷的独立目录中。Cell 注册需要用户提供 AIHub 地址和密钥。内置 Workflow 可直接列出和校验。HTTP origin 检查与宿主机回环映射共同限制浏览器入口。
+1. `bootstrap` 阶段（不进最终镜像）：核对 `release.json` 中签名 payload 的版本、平台与四个组件 ZIP 的 SHA-256 和大小，把四个 ZIP 解到 `seed/`，`release.json` 复制为 `seed/.release.json`，统一为 root 所有、只读（有可执行位的 0555，其余 0444，目录 0555），再写 `base.json`（`level`、`version`、`platform`、`node`、`mise`，后两项从 B 里实测）。
+2. 最终镜像只加两层：一条 `COPY` 把整个 `/opt/polyforge/bootstrap/` 复制进来（种子只写这一次，pf、station、Web、Workflow 只从这里进入镜像），一条不联网的 `RUN` 自检：架构；`seed/bin/pf` 的 SHA-256 与 `pf --json version`（用临时 HOME 和 pf 目录运行）；`channel.json` 的 `keyId`；环境里没有 `PF_BOOT_*`；建 `/usr/local/bin/pf` → `boot-station.sh`；镜像里只有一个名为 `pf` 的普通文件；没有 `/opt/polyforge/service`、`/opt/polyforge/web`；`bundle.mjs self-check`（种子签名、布局、四个树摘要，契约 §I1.18.2）；PATH 上没有 `pi`、`claude`；状态目录与 `HOME`、`/tmp` 为空（命名卷第一次挂载时会复制它们）。
 
-封装方用 `docker save` 导出单一版本的种子，并随受信任的应用资源提供 JSON 清单。可用 `node workstation/kiri/export-seed.mjs IMAGE NEW_OUTPUT_DIRECTORY` 生成 `seed.tar` 和 `seed-manifest.json`。工具先核对 `linux/arm64`，再按镜像 ID 导出和计算 SHA-256。Mac 薄壳打包时将 `PF_KIRI_SEED_DIR` 指向这个目录。`sha256` 是整个归档的 64 位小写十六进制 SHA-256，`imageId` 是该镜像的 Docker `.Id`（`sha256:` 加 64 位小写十六进制），`platform` 为 `linux/arm64`。清单与归档须来自独立的信任路径。比如由应用包固定清单，启动时读取归档并和清单核对。将任意归档与它自带的清单交给启动器无法建立信任。后续签名在线更新可在验证签名后，把已验证的清单交给同一个入口。
+最终镜像设置 `NODE_ENV=production`、`XDG_CONFIG_HOME=<state>/polyforge-config`、`POLYFORGE_DATA_DIR=<state>/polyforge-data`；`PF_STATION_HOST/PORT/WEB` 由 stage 1 传给 station（`launcher/components.mjs`），镜像不再设置。Web 页面在发布端构建（`client/` 的 `npm run build:web`），只以签名的 `web` 组件进入镜像，镜像构建不再编译 client。npm 的全局配置在 B 的 `/opt/polyforge/node/etc/npmrc`。Pi 和 Claude Code 不预装，由工作站设置页按需安装到 `$HOME/.local`；Polyforge skill 与 Pi 扩展只在 Bundle 的 `station/` 里。
 
-启动器将归档复制到私有临时目录并核对哈希，再把同一份快照交给 `docker load`。运行前还通过 CLI 校验镜像 ID 和平台，随后按 ID 运行并禁用拉取。原生 OCI 布局能否导入取决于目标 Kiri 对 `docker load` 的支持。打包约定采用 Docker save 格式。
+`base/test-in-image.sh IMAGE --host [--key-id ID]` 在构建好的镜像里跑发布前的检查：label、`base.json`、`channel.json` 的 `keyId`（默认 dev key）、只有一个 pf、`bundle.mjs self-check`、离线 `status`（node 身份与 root + `PF_STATION_USER` 两种）、新卷首启（种子装好、stage 1 READY、`docker stop --time 90` 退出码 0），再以 `node` 身份在镜像里跑 stage 0、stage 1、kiri 与 service 的测试（细节见脚本头注释）。
+
+镜像默认以 `node` 运行，入口是 `enter-station.sh`：Kiri 不加 `--user`、不设置 `PF_STATION_USER`，入口原样运行 `boot-station.sh`，stage 0、stage 1 和 `docker exec`（包括应用更新用的 `bundle.mjs status`、`check`、`upgrade`）都是 `node`（`1000:1000`）。只有 Linux 安装器的 Compose 配置以 root 启动容器并给出 `PF_STATION_USER`（运行安装器的用户），入口这时变成该用户后以同一进程运行 `boot-station.sh`，`--init` 的 tini 仍是 PID 1（见[主机用户](../README.md#主机用户)）。
+
+stage 1 在状态卷中保存种子和生效版本，先等 `pf` daemon 就绪，再提供工作站 HTTP 服务。配置和 daemon 数据保存在同一个状态卷的独立目录中。在设置里启动内置 AIHub 后，它自动绑定为默认 Cell（见 [二级启动器：内置 AIHub](../launcher/README.md#运行时内置-aihub)）；连接其他 AIHub 的 Cell 需要用户提供地址和密钥。内置 Workflow 可直接列出和校验。HTTP origin 检查与宿主机回环映射共同限制浏览器入口。
+
+## 基础镜像与信任来源
+
+Mac 应用随包带一个主机镜像（plan-v2 §3.1，F14）：镜像里有 stage 0 和种子 Bundle（`/opt/polyforge/bootstrap/seed/`，见 [两级启动器契约](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)），应用把它和启动器放在 `Polyforge.app/Contents/Resources/kiri/`：
+
+| 文件 | 内容 |
+|---|---|
+| `start.mjs` | 本目录的启动器，只依赖 Node 内置模块 |
+| `base/base.json` | 受信任的清单，见下表 |
+| `base/base.tar.zst` | `docker image save`（按镜像 ID）的 zstd 压缩 |
+
+用 `node workstation/kiri/export-base.mjs IMAGE VERSION NEW_OUTPUT_DIRECTORY` 生成这两个文件（需要 Docker CLI 和 `zstd`）。它只接受 `linux/arm64`、带 label `ai.silgrid.polyforge.base=1` 与 `ai.silgrid.polyforge.base.level=<正整数>` 的镜像（基础镜像 B 的 label，上层镜像继承），按 inspect 得到的 ID 导出（导出期间 tag 被改也不会换成别的镜像），`zstd -19` 压缩后再用 Node 自带的 zstd 解回、核对与导出的字节相同（start.mjs 用的是同一个解码器），最后写 `base.json`（0600）。输出目录必须不存在，失败时整个删除。退出码：0 成功（stdout 一行 `{"manifest","archive"}`），1 失败，2 用法错误。打包时把 `PF_KIRI_BASE_DIR` 指向这个目录（`client/scripts/package-mac.mjs` 先用 start.mjs 的同一套规则读 `base.json`，再核对归档的大小与 SHA-256）。
+
+`base.json`（键正好这 8 个）：
+
+| 键 | 规定 |
+|---|---|
+| `schema` | `1` |
+| `platform` | `linux/arm64` |
+| `version` | 镜像版本（如 `0.3.0-dev.26`，Bundle 的版本规则） |
+| `level` | 基础镜像 level（Bundle 清单 `requires.base` 对照的整数，M = 1），取自 label |
+| `imageId` | Docker `.Id`，`sha256:` 加 64 位小写十六进制 |
+| `sha256` | `base.tar.zst` 的 SHA-256，64 位小写十六进制 |
+| `size` | `base.tar.zst` 的字节数（≤ 2 GiB） |
+| `rawSize` | 解压后 tar 的字节数（≤ 8 GiB） |
+
+信任只来自应用包：清单与归档都在签名的应用里，启动器只认清单里的镜像 ID，从不读 Kiri 报告的 tag（Kiri 的 `docker load` 是否保留 tag 未验证）。把任意归档与它自带的清单交给启动器无法建立信任。
+
+Kiri 里已有 `imageId`（`image inspect` 报告同一 ID 且平台为 `linux/arm64`）就直接用，不读归档。没有时：打开归档（必须是普通文件、大小等于 `size`），边算压缩字节的 SHA-256 边解压，写进私有临时目录（0700）里的 tar（0600），解出的字节数超过 `rawSize` 立即中止；SHA-256 与 `rawSize` 都相符才交给 `docker load --input`，随后删除临时目录，再 inspect 核对 ID 和平台。之后一律按 ID 运行并禁用拉取。
 
 ## 启动脚本
 
-`boot-station.sh` 先取得状态卷上的 `components/supervisor.lock`，同一状态卷的第二个容器会直接退出。随后以 `0700` 创建 `HOME`（已有目录也收紧到 `0700`），再启动 Bundle 启动器。Pi 和 Claude Code 的配置使用默认位置 `~/.pi/agent`、`~/.claude` 和 `~/.claude.json`。旧镜像设置了 `CLAUDE_CONFIG_DIR=<state>/claude`，Claude Code 把主状态文件放在 `<state>/claude/.claude.json`；不设置时它在 `~/.claude.json`。从旧镜像升级的状态卷，启动脚本依次执行四步迁移，每步只在目标不存在时把源移过去，从不覆盖已有配置：
+`boot-station.sh` 先取得状态卷上的 `components/supervisor.lock`（fd 9，持有到容器结束；文件名与 dev.22–25 镜像相同，新旧镜像不会同时使用一个状态卷），同一状态卷的第二个容器会直接退出。随后以 `0700` 创建 `HOME`（已有目录也收紧到 `0700`），再以绝对路径 `exec /opt/polyforge/node/bin/node … /opt/polyforge/bootstrap/bundle.mjs boot` 启动 stage 0（[契约 §I1.1](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)）。以 `pf` 的名字调用（`/usr/local/bin/pf` 链接）时运行 `bundle.mjs run-pf`。
 
-1. `<state>/pi` → `~/.pi/agent`；
-2. `~/.claude/.claude.json` → `~/.claude.json`（较早的启动只移了目录、没移这个文件时）；
-3. `<state>/claude/.claude.json` → `~/.claude.json`（目录还没移时）；
-4. `<state>/claude` → `~/.claude`。
-
-每步是状态卷内的一次 rename，启动在任意两步之间中断（容器被杀、宿主机断电），下次启动会补完剩下的步骤。源本身是符号链接，或要经过符号链接目录（`<state>/claude`、`~/.claude`）才能读到时，这一步跳过，源留在原处，并在容器日志（stderr）记一行 `boot-station: left <源> in place: <链接> is a symbolic link`：移动链接会让配置继续指向另一棵目录树，跟随链接则会把那棵树里的文件搬走。需要时由管理员手动处理后重启。这段迁移是过渡代码，v0.3.0 首个正式 tag 发布后删除。
+Pi 和 Claude Code 的配置使用默认位置 `~/.pi/agent`、`~/.claude` 和 `~/.claude.json`。旧镜像设置过 `PI_CODING_AGENT_DIR=<state>/pi` 与 `CLAUDE_CONFIG_DIR=<state>/claude`；从这些状态卷搬到默认位置的一次性迁移不在启动脚本里，由 stage 1 每次启动时执行（`launcher/legacy-home.mjs`，四步 rename，只在目标不存在时移动，符号链接源留在原处并在容器日志记 `launcher: left <源> in place: <链接> is a symbolic link`）。这段迁移是过渡代码，v0.3.0 首个正式 tag 发布后删除。
 
 ## 启动接口
 
 调用方先注入 `PF_STATION_PASSWORD`，然后在 `v0.3.0/` 目录下用 Node 24 运行启动器。
 
 ```sh
-node workstation/kiri/start.mjs /path/to/trusted-seed.json /path/to/seed.tar [PORT]
+node workstation/kiri/start.mjs /path/to/base.json /path/to/base.tar.zst /path/to/host-image.json [PORT]
 ```
 
-默认发布到 `127.0.0.1:30143`，容器端口为 `30141/tcp`。启动器确认 CLI 报告的回环映射，并在最多 30 秒内等待 `/api/web-auth` 返回预期的未登录状态。成功时 stdout 提供一行 JSON（`container`、`origin` 和 `url`）。本机选择与远端连接的调用方可以直接使用这份结果。Docker 管理员可以读取容器环境中的密码。
+退出码：0 已启动，stdout 一行 JSON（`container`、`origin`、`url`、`image`）；1 失败（stderr 一行原因，不含密码；没有容器在运行）；2 用法错误。Mac 应用不走 CLI，而是在 Electron 的 Node 里调用 `startLocal({ base, archive, hostImage, dockerPath, endpoint, password, owner, aihubDefault })`（`client/src/main/local-workstation.ts` 的 `localStartOptions`），`hostImage` 是 `~/Library/Application Support/polyforge-client/host-image.json`。
 
-容器名固定为 `polyforge-kiri-workstation`。状态卷 `polyforge-kiri-state` 挂载到 `/var/lib/polyforge/station`，工作区卷 `polyforge-kiri-workspace` 挂载到 `/workspace`。启动器遇到已在运行的同名容器会返回失败，已有实例由调用方管理。通过 `docker --context kiri container stop polyforge-kiri-workstation` 停机后可重跑，两个卷会保留。映射或健康检查失败时，启动器尝试停止本次新建的容器。
+默认发布到 `127.0.0.1:30143`，容器端口为 `30141/tcp`。启动器确认 CLI 报告的回环映射，再过健康门。Docker 管理员可以读取容器环境中的密码。
+
+内置 AIHub 的三个环境变量与密码同法进入容器：只写在 Docker CLI 进程的环境里，`docker run` 只带 `--env 名称`，值不上 argv。
+
+- `PF_STATION_OWNER_LOGIN`、`PF_STATION_OWNER_NAME`：Mac 账户的登录名和全名（`/usr/bin/id -F`，取不到用登录名；`client/src/main/mac-owner.ts`），内置 AIHub 第一次启动时据此建管理员。
+- `PF_STATION_AIHUB_DEFAULT=on`：状态卷里还没有 `aihub/state.json` 时，内置 AIHub 默认启动。
+
+CLI 方式从调用方环境读这三项；`startLocal` 接收 `owner: { login, name }` 和 `aihubDefault: true`。含控制字符或超过 256 字节的值不传，`PF_STATION_AIHUB_DEFAULT` 只认 `on`。Mac 应用同时传 owner 和 `aihubDefault: true`：状态卷里还没有 `aihub/state.json` 时内置 AIHub 默认启动；在设置里停止后以文件为准。内置 AIHub 的数据在状态卷的 `aihub/` 下，运行时说明见 [二级启动器：内置 AIHub](../launcher/README.md#运行时内置-aihub)。
+
+容器名固定为 `polyforge-kiri-workstation`，带 label `ai.silgrid.polyforge.host=1`。状态卷 `polyforge-kiri-state` 挂载到 `/var/lib/polyforge/station`，工作区卷 `polyforge-kiri-workspace` 挂载到 `/workspace`。启动器遇到已在运行的同名容器会返回失败（`docker run` 失败时既不回退也不 revert），已有实例由调用方管理。通过 `docker --context kiri container stop polyforge-kiri-workstation` 停机后可重跑，两个卷会保留。映射或健康检查失败时，启动器以 `container stop --time 90`（stage 0 的停止宽限）停止本次新建的容器，并等到 `--rm` 把它删掉。
+
+### 健康门
+
+`/api/web-auth` 在 300 秒内返回预期的未登录状态即为健康。启动器每 5 秒在容器里运行一次 stage 0 的 `status`（`docker exec … /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status`，[契约 §I1.18.1](../boot/CONTRACT.md#i1181-status)）：
+
+- `state` 为 `trial`（Bundle 正在试运行，例如种子事务）时，即使 web-auth 已就绪也继续等，期限顺延到最后一次看到 `trial` 之后 300 秒，但从容器启动算起总共不超过 2000 秒；
+- 没有 stage 0 的镜像（dev.22–25 的种子）`status` 没有回答，只看 web-auth；
+- `status` 没有回答且容器已不在运行（`--rm` 已删除，例如 stage 0 以 4 `seed-invalid` 退出）时立即判失败。
+
+### host-image.json 与镜像回退
+
+`host-image.json`（0600，临时文件 → fsync → rename → fsync 目录）记录哪个镜像在用这对卷：
+
+```json
+{"schema":1,"current":"sha256:…","previous":"sha256:…","trial":null,"rejected":null}
+```
+
+| 键 | 含义 |
+|---|---|
+| `current` | 最近一次通过健康门的镜像 ID，或 `null` |
+| `previous` | 它之前的镜像 ID，或 `null` |
+| `trial` | `null`，或 `{"image","bundleBefore","startedAt"}`：正在试的镜像、它运行前卷上的 `selection.current`（R 或 `null`）、开始时间 |
+| `rejected` | 最近一次试运行失败的镜像 ID，或 `null` |
+
+文件缺失或读不懂时按没有记录处理：`current` 取 Kiri 里还在的、已知的旧种子镜像中最新的一个（`start.mjs` 的 `legacyImages`，dev.5–dev.25 的 arm64 种子 ID，过渡代码，老服务器退役时删除），即从 dev.22–25 换到 M 应用时旧镜像成为 previous。
+
+| 情形 | 动作 | `image` |
+|---|---|---|
+| 应用的镜像 = `current` | （缺了就载入）运行，过健康门；失败就停掉容器并报错，不换镜像 | `current` |
+| 应用的镜像 = `rejected`，`current` 还在 | 直接运行 `current`，不载入、不再试新镜像（换一个带别的镜像的应用后才会再试） | `held` |
+| 其他（新镜像） | 载入；用新镜像在一次性容器里读 `status` 得到 `bundleBefore`，写 `trial`；运行新镜像并过健康门 | — |
+| 　通过 | 写 `{current: 新, previous: 旧 current, trial: null, rejected: null}` | 有旧 current 为 `upgraded`，否则 `installed` |
+| 　失败，有旧 current | 停掉新容器；新镜像再读一次 `status`，卷没有被别的容器占用（`live: false`）且 `selection.current ≠ bundleBefore`（种子已提交）时，离线 revert；写 `{current: 旧, trial: null, rejected: 新}`；运行旧镜像并过同样的健康门 | `reverted` |
+| 　旧镜像也失败 | 停掉容器，报 `recovery-required` | （失败） |
+| 　失败，没有旧镜像 | 停掉容器并报错，`trial` 保留，下次启动重试 | （失败） |
+| 应用在试运行中途退出或崩溃 | 下次启动看到同一镜像的 `trial`，沿用记下的 `bundleBefore` 重做 | — |
+
+离线命令都用新镜像、只挂状态卷、不联网：
+
+```sh
+docker --context kiri run --rm --network none --init --platform linux/arm64 --pull never \
+  --mount type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station \
+  --entrypoint /opt/polyforge/bootstrap/enter-station.sh IMAGE_ID \
+  /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs revert --expect-current C1 --to C0
+```
+
+revert 的结果按 [契约 §I1.18.3](../boot/CONTRACT.md#i1183-revert---expect-current-uuid---to-uuid) 的退出码与 `status` 判定（0 `reverted`、3 `refused`、5 `failed`）；不是 `reverted` 时 stderr 记一行 `kiri-start revert-<结果>`，照样起旧镜像（老启动器能直接读 selection；M 的 Bundle 也能在老镜像上跑）。
+
+镜像回收：每次成功启动后，删除不在 {`current`, `previous`, 应用自己的镜像} 里的镜像，范围只有带 label `ai.silgrid.polyforge.base=1` 的镜像和上面的已知旧种子 ID；按完整 ID 删除，不加 `--force`（容器还在用的镜像删不掉，下次再试），失败不影响启动。
 
 ## 在访达中查看与导出数据
 
 两个卷都在 Kiri 的虚拟磁盘里（`~/Library/Application Support/Kiri/vm/data.img`），不在 Mac 的文件夹中。Mac 应用（`client/src/main/local-data.ts`）提供两项能力：
 
 - 只读查看：Kiri 守护进程启动时把运行中容器的文件以只读 NFS 挂到 `~/Kiri/<容器名>/`（设置 `KIRI_NO_FINDER=1` 时不挂）。应用打开 `~/Kiri/polyforge-kiri-workstation/workspace[/<工作空间>]`；容器没在运行或挂载关着时打不开。
-- 导出：选一个文件夹，生成 `polyforge-backup-<UTC 时间>.tar.gz`（0600），顶层是 `state/` 和 `workspace/`。导出期间本机容器 `docker pause`，同一镜像的一次性辅助容器（`--network none`，root，两个卷只读）经 `--mount type=bind` 写入该文件夹，先写临时名，校验 gzip 后改名，最后 `unpause`。文件夹须在个人文件夹或 `/Volumes` 下，路径不能含逗号、双引号或换行。**备份含 AIHub Token、模型密钥和登录凭据，按密码保管。**
+- 导出：选一个文件夹，生成 `polyforge-backup-<UTC 时间>.tar.gz`（0600），顶层是 `state/` 和 `workspace/`。导出期间本机容器 `docker pause`，同一镜像的一次性辅助容器（`--network none`，root，两个卷只读）经 `--mount type=bind` 写入该文件夹，先写临时名，校验 gzip 后改名，最后 `unpause`。文件夹须在个人文件夹或 `/Volumes` 下，路径不能含逗号、双引号或换行。**备份含 AIHub Token、模型密钥和登录凭据，按密码保管。** 内置 AIHub 的数据（`state/aihub/data`）和隔离区（`state/aihub/quarantine`）随状态卷导出；`state/aihub/snapshots` 不导出（tar `--anchored --exclude`，工作区里同名路径照常导出），它们只是主机升级用的本地保险。对外访问的 tailscaled 状态 `state/tailscale/state`（这台主机在 tailnet 里的节点身份）同样不导出，以免导入后两台机器共用一个身份；导入后对外访问显示「需要重新登录」，重新登录即可。容器处于 pause 时，数据库和它的 WAL 冻结在同一时刻，副本是崩溃一致的，打开时自动恢复；`cli.toml` 里的密钥与数据库同卷同时复制，恢复后仍然配对。
 
 恢复（手工，在 Mac 终端执行）。`B` 是导出的文件，`IMG` 在应用运行时取：
 
@@ -67,7 +175,7 @@ B="$HOME/Documents/polyforge-backup-20261201T074512Z.tar.gz"
 IMG=$("$D" --context kiri container inspect polyforge-kiri-workstation --format '{{.Image}}')
 ```
 
-1. 设目标卷名 `S`、`W`：`~/Library/Application Support/polyforge-client/kiri-deployment/deployment.json` 存在时取其中 `deployment.volumes` 的 `state`、`workspace`，否则 `S=polyforge-kiri-state W=polyforge-kiri-workspace`。只想核对备份内容时，用两个不存在的新名字（例如 `S=polyforge-restore-state W=polyforge-restore-workspace`），并跳过第 3 步。
+1. 设目标卷名 `S=polyforge-kiri-state W=polyforge-kiri-workspace`（本机的两个卷）。只想核对备份内容时，用两个不存在的新名字（例如 `S=polyforge-restore-state W=polyforge-restore-workspace`），并跳过第 3 步。
 2. 退出 Polyforge（容器停止并删除，卷保留），再确认归档可读：`tar -tzf "$B" > /dev/null`。
 3. 删除要替换的两个旧卷（会丢掉其中的现有数据；需要时先导出一份）：`"$D" --context kiri volume rm "$S" "$W"`。
 4. 建卷并解包：
@@ -101,31 +209,24 @@ ps -A -ww -o pid= -o args= | grep 'kiri daemon'
 
 ## 工作站 Bundle 更新
 
-Mac 的「工作站 → 检查本地工作站更新」（`⌘⇧U`）会通过容器内的 Bundle 启动器查询版本。Bundle 在校验签名与摘要后解压到版本目录，等工作站空闲再切换并重启服务。只有健康检查通过才提交新版本。启动器用 `PF_STATION_ORIGIN` 的 Host 和 Origin 登录工作站并取得维护租约，因此 Kiri 的回环 HTTP 和 Linux 的 HTTPS 安装都能升级。开发频道的构建与发布见 [Bundle 打包](../bundle/README.md)。测试频道的版本使用同一数据格式。
-
-构建开发频道种子时，可向 `workstation/kiri/Containerfile` 传入 `--build-arg PF_BUNDLE_VERSION=0.3.0-dev.2`，将实际 Bundle 版本写入镜像的 `seed/bundle-version`。冷启动复用状态卷时，只要显式标记比卷内已提交版本更新就试启动种子；种子的 `pf` 可以与卷内已提交的不同。种子的工作站服务须能直接读取现有会话。试启动只在健康检查下进行，通过后才切换并开放 HTTP 服务，失败或提交前中断时恢复上次提交的版本（诊断 `seed-adopted` / `seed-rolled-back`）。该过程保留状态卷、配置和会话数据。
+Mac 的「主机 → 检查主机更新…」（`⌘⇧U`）通过容器内的 `bundle.mjs` 查询和更新版本：stage 0 把 `check`、`upgrade` 转给当前 release 的 stage 1。下载、校验、试运行、提交与回滚由两级启动器完成，见 [两级启动器契约](../boot/CONTRACT.md) 与 [Bundle 打包](../bundle/README.md)。镜像自带的种子 Bundle 比卷上的新时，由 stage 0 提供给当前 release 接受（种子事务，契约 §I1.16）；镜像换回上一个由本目录的启动器负责（上文「host-image.json 与镜像回退」）。
 
 ```sh
 docker --context kiri exec polyforge-kiri-workstation node /opt/polyforge/bootstrap/bundle.mjs check
-docker --context kiri exec polyforge-kiri-workstation node /opt/polyforge/bootstrap/bundle.mjs upgrade 0.3.0-dev.2
+docker --context kiri exec polyforge-kiri-workstation node /opt/polyforge/bootstrap/bundle.mjs upgrade 0.3.0-dev.27
+docker --context kiri exec polyforge-kiri-workstation /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status
 ```
-
-## 基础镜像更新清单签名
-
-从已导出的种子目录生成更新清单和分离签名。发布时把归档、清单和签名放在同一个受信任的 HTTPS 源。签名私钥由离线签名端保管，应用只携带公钥。
-
-```sh
-node workstation/kiri/sign-update.mjs ./seed 0.3.1 https://updates.example.com \
-  https://updates.example.com/arm64/seed.tar ./signed-update < ed25519-private.pem
-```
-
-命令核对种子归档的 SHA-256，输出 `seed.json` 和 `seed.json.sig`。应用下载后按这组签名和摘要验证归档。
 
 ## Linux fixture 验证
 
 ```sh
-node --test workstation/kiri/start.test.mjs workstation/kiri/boot-station.test.mjs
-node --test workstation/bundle/runtime.test.mjs
+node --test workstation/kiri/start.test.mjs workstation/kiri/export-base.test.mjs workstation/kiri/boot-station.test.mjs workstation/kiri/enter-station.test.mjs
+node --test workstation/boot/*.test.mjs workstation/launcher/test/*.test.mjs
+SMOKE_UPGRADE=0.3.0-dev.27 workstation/kiri/smoke-exec-user.sh polyforge-host:0.3.0-dev.26-amd64
 ```
 
-`boot-station.test.mjs` 用假 `node` 运行启动脚本，覆盖 `HOME` 权限、一次性迁移（含 `.claude.json`）、重复启动、在每次 rename 后杀掉启动再重启、符号链接源的跳过与日志、监督锁和 `pf` 入口。`runtime.test.mjs` 覆盖 Bundle 启动器的签名、解压、种子采用（`pf` 相同或不同、健康或回退），并在私有网络命名空间中用假 pf 和假工作站跑完 HTTPS origin 下的升级与维护租约，以及旧卷遇到新种子（`pf` 不同）时的冷启动采用与健康失败回退（需要 `unshare --map-root-user --net` 和 `ip`，否则跳过这四项）。`start.test.mjs` 以 shell shim 拦截 Docker CLI，使用合成归档和回环 HTTP fixture。覆盖归档快照校验、固定 context、按镜像 ID 启动、卷与端口参数、健康重试和失败清理。Apple Silicon 真机验收还需核对 Kiri 的 `load`、inspect 输出、`run` flags、实际回环转发范围、卷可写性和重启后的数据保留。
+`enter-station.test.mjs` 核对镜像默认用户是 `node`、只有安装器的 override 以 root 启动，以及没有 `PF_STATION_USER`（或不是 root 启动）时入口原样、原进程运行命令。以 root 运行时，`boot/bootloader.test.mjs` 另核对 `bundle.mjs` 带 `PF_STATION_USER` 时先变成该用户，`launcher/test/two-stage.test.mjs` 核对经真 stage 0 的 `run-pf` 也是该用户（非 root 时这两条跳过）。`smoke-exec-user.sh` 在本机 Docker 上按 Kiri 的方式（`--init`、两个命名卷、回环端口、不加 `--user`）运行镜像，核对镜像、启动器和普通 `docker exec` 都是 `node`，`bundle.mjs check`（设 `SMOKE_UPGRADE` 时再 `upgrade`）之后状态卷里只有 `node` 的文件；资源名用 `SMOKE_NAME` 前缀，结束后删除。
+
+`boot-station.test.mjs` 用假 `node` 运行启动脚本，覆盖监督锁（fd 9）、`HOME` 以 0700 创建、按绝对路径运行私有 Node 的 `bundle.mjs boot`、同一状态卷上第二个容器停在锁上、以 `pf` 调用时转为 `bundle.mjs run-pf`，以及用真 stage 0 核对锁（B1）。Harness 配置的一次性迁移已移到 stage 1（`launcher/legacy-home.mjs`，测试在 `launcher/test/units.test.mjs`）。stage 0 的测试（`boot/bootloader.test.mjs`、断电矩阵 `boot/bootloader.powerloss.test.mjs`）与 stage 1 的测试（含内置 AIHub 与 tailscaled 的端到端、经真 stage 0 的两级用例；需要 `unshare --map-root-user --net --mount` 和 `ip`，否则跳过这些用例）见 [二级启动器：测试](../launcher/README.md#测试)。`start.test.mjs` 以 shell shim 拦截 Docker CLI（`fixtures/docker.mjs` 的有状态模式：Kiri 的镜像表、容器、容器内与一次性容器里 stage 0 的回答），使用 zstd 合成归档和回环 HTTP fixture（在私有网络命名空间里运行）。覆盖清单与归档校验（SHA-256、大小、解压大小、非 zstd）、已载入就跳过、按 ID 载入后核对、`host-image.json` 各情形（首次、同一镜像、旧卷取已知旧种子、升级、试运行顺延与 2000 秒上限、失败回退与离线 revert 的 argv 和各退出码、`held`、旧镜像也失败、无旧镜像、容器立即退出、`docker run` 失败、卷被占用、试运行中被杀后重做）、只回收带 label 与已知旧 ID 的镜像、owner 与内置 AIHub 默认值只经 Docker CLI 环境进入 `docker run`、固定 context、回环映射与失败清理、CLI 退出码。`export-base.test.mjs` 用假 docker 和本机 `zstd`，核对按 ID 导出、label 与平台检查、`base.json` 被 start.mjs 接受、失败时不留输出、退出码。
+
+Apple Silicon 真机还需核对：Kiri 的 `load --input`（zstd 解出的 tar）、`image inspect`/`image ls --no-trunc --filter label=…` 的输出、`run` 的 `--label`/`--entrypoint`/`--network none` 与 `container stop --time 90`、`--rm` 删除的时机、实际回环转发范围、卷可写性和重启后的数据保留；第二次启动不再 load（启动到页面就绪的耗时）；`host-image.json` 的 `current`/`previous`；人为让新镜像健康失败后自动回到上一镜像。

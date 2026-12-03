@@ -10,7 +10,7 @@ import './inline.css';
  * - A text value: a click puts the caret in it. Enter saves (a spinner, then a check that fades); an invalid value is not
  *   saved and its reason shows in red under it. A change shows × at its end; × or Esc reverts it.
  * - Focus leaving the field, or its group, cancels; moving between a group's fields does not. A window switch keeps it.
- * - A group (InlineGroup) saves and reverts as one.
+ * - A group (InlineGroup) saves and reverts as one. A refusal naming one of its fields (InlineRefusal) shows under it.
  * - A switch, select, radio or multi-select applies on change; a refusal restores the previous value and says why.
  * - A secret shows 「已配置」; a new value and Enter replace it.
  * - 「＋ 添加…」 (InlineAdd) opens a blank group in place; Enter adds, Esc, × or leaving it drops it.
@@ -28,10 +28,24 @@ type Values = Record<string, unknown>;
 const savedFor = 1600;
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * A refused save whose reason is about one field (the host's `field`): an InlineGroup shows it under its field of that
+ * name, and at the group's end when it has none.
+ */
+export class InlineRefusal extends Error {
+  readonly field?: string;
+  constructor(message: string, field?: string) {
+    super(message);
+    this.field = field;
+  }
+}
+
+type Refusal = { message: string; field?: string };
+
 /** One save at a time: its phase (a spinner, then a check that fades) and its refusal. */
 function useCommit() {
   const [phase, setPhase] = useState<InlinePhase>('idle');
-  const [error, setError] = useState('');
+  const [refusal, setRefusal] = useState<Refusal>();
   const running = useRef(false);
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -39,16 +53,18 @@ function useCommit() {
     mounted.current = true;
     return () => { mounted.current = false; clearTimeout(timer.current); };
   }, []);
-  async function commit(work: () => InstantWork): Promise<boolean> {
+  /** `onRefused` hears a refusal before it shows, while the page still holds the draft. */
+  async function commit(work: () => InstantWork, onRefused?: (refusal: Refusal) => void): Promise<boolean> {
     if (running.current) return false;
     running.current = true;
     clearTimeout(timer.current);
     setPhase('saving');
-    setError('');
+    setRefusal(undefined);
     let result: void | false;
     try { result = await work(); }
     catch (failure) {
-      if (mounted.current) { setPhase('idle'); setError(errorText(failure)); }
+      const refused = { message: errorText(failure), ...(failure instanceof InlineRefusal && failure.field ? { field: failure.field } : {}) };
+      if (mounted.current) { setPhase('idle'); setRefusal(refused); onRefused?.(refused); }
       return false;
     } finally { running.current = false; }
     if (result === false) {
@@ -61,7 +77,8 @@ function useCommit() {
     }
     return true;
   }
-  return { phase, error, setError, commit, busy: () => running.current };
+  const setError = (message: string) => setRefusal(message ? { message } : undefined);
+  return { phase, refusal, error: refusal?.message ?? '', setError, commit, busy: () => running.current };
 }
 
 /** The spinner while saving, the check after, and × while there is something to revert. */
@@ -94,6 +111,8 @@ type GroupContextValue = {
   saving: boolean;
   readOnly: boolean;
   adding: boolean;
+  /** Saves the group, as Enter does: for a control with no text to press Enter in (a list of checkboxes). */
+  save: () => void;
   /** One field standing alone (InlineField, InlineSecret): its status and error show at the field. */
   single?: { status: ReactNode; error: string; layout: InlineLayout };
 };
@@ -106,10 +125,10 @@ function useGroup(component: string) {
   return group;
 }
 
-/** A custom control inside an InlineGroup: the draft, its setter and whether the group is saving. */
+/** A custom control inside an InlineGroup: the draft, its setter, whether the group is saving, and its save. */
 export function useInlineGroup<V extends Values = Values>() {
-  const { draft, set, saving, readOnly, adding } = useGroup('useInlineGroup');
-  return { draft: draft as V, set: set as <K extends keyof V & string>(name: K, value: V[K]) => void, saving, readOnly, adding };
+  const { draft, set, saving, readOnly, adding, save } = useGroup('useInlineGroup');
+  return { draft: draft as V, set: set as <K extends keyof V & string>(name: K, value: V[K]) => void, saving, readOnly, adding, save };
 }
 
 export type InlineGroupProps<V extends Values> = {
@@ -117,7 +136,10 @@ export type InlineGroupProps<V extends Values> = {
   label: string;
   /** The saved values; the draft starts from them and reverts to them. A secret's saved value is ''. */
   values: V;
-  /** Saves the whole draft (text trimmed); `changed` names the fields that differ. Absent: read only. */
+  /**
+   * Saves the whole draft (text trimmed); `changed` names the fields that differ. Absent: read only. A refusal shows at
+   * the group's end, or under the field an InlineRefusal names.
+   */
   onSave?: (draft: V, changed: (keyof V & string)[]) => Work;
   /** The group's own rule after each field's; its message shows at the group's end. */
   validate?: (draft: V) => string | undefined;
@@ -135,7 +157,7 @@ export type InlineGroupProps<V extends Values> = {
 };
 
 /**
- * Fields saved and reverted together. Its fields are GroupField, GroupSecret, GroupSelect, GroupChoice, or any control
+ * Fields saved and reverted together. Its fields are GroupField, GroupSecret, GroupSelect, or any control
  * reading useInlineGroup(). Enter in any field (not a button) saves the group; Esc or × reverts it; focus leaving the group
  * cancels.
  */
@@ -145,9 +167,12 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   // What a save sent shows until the saved values change, so a reply that lands a moment later does not flicker.
   const [settled, setSettled] = useState<{ base: V; shown: V }>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const { phase, error, setError, commit, busy } = useCommit();
+  const { phase, refusal, error, setError, commit, busy } = useCommit();
   const fields = useRef(new Map<string, FieldEntry>());
   const box = useRef<HTMLDivElement>(null);
+  // A refusal about one of the group's fields shows under that field; any other at the group's end.
+  const refusedField = (name?: string) => !single && name !== undefined && fields.current.has(name) ? name : undefined;
+  const hostField = refusedField(refusal?.field);
   const saved = settled && same(settled.base, values) ? settled.shown : values;
   const current = draft ?? saved;
   const changed = (Object.keys(current) as (keyof V & string)[]).filter(key =>
@@ -181,6 +206,10 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
     return out as V;
   }
 
+  function focusField(name: string) {
+    box.current?.querySelector<HTMLElement>(`[data-inline-name="${CSS.escape(name)}"]`)?.focus();
+  }
+
   async function save() {
     if (!onSave || busy() || !dirty) return;
     const next = final();
@@ -191,15 +220,17 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
     }
     if (Object.keys(found).length) {
       setFieldErrors(found);
-      const first = Object.keys(found)[0];
-      box.current?.querySelector<HTMLElement>(`[data-inline-name="${CSS.escape(first)}"]`)?.focus();
+      focusField(Object.keys(found)[0]);
       return;
     }
     const problem = validate?.(next);
     if (problem) return setError(problem);
     const base = values;
     const keys = changed;
-    if (!await commit(() => onSave(next, keys))) return;
+    if (!await commit(() => onSave(next, keys), refused => {
+      const field = refusedField(refused.field);
+      if (field) focusField(field);
+    })) return;
     const shown: Values = { ...next };
     for (const [name, entry] of fields.current) if (entry.secret) shown[name] = '';
     setSettled({ base, shown: shown as V });
@@ -244,7 +275,8 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   const status = <InlineStatus phase={phase} dirty={dirty && !readOnly} onRevert={() => revert()} label={single ? label : undefined}
     hint={single ? undefined : hint ?? (adding ? 'Enter 添加 · Esc 取消' : 'Enter 保存 · Esc 撤销')} />;
   const context: GroupContextValue = {
-    draft: current, set, register, fieldError: name => fieldErrors[name], saving: phase === 'saving', readOnly, adding,
+    draft: current, set, register, fieldError: name => fieldErrors[name] ?? (name === hostField ? error : undefined),
+    saving: phase === 'saving', readOnly, adding, save: () => { void save(); },
     single: single ? { status, error, layout } : undefined,
   };
   const classes = ['pf-inline', single ? 'pf-inline-single' : 'pf-inline-group', single && layout === 'row' ? 'pf-settings-row pf-inline-row' : '', className]
@@ -256,9 +288,9 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
       aria-busy={phase === 'saving' || undefined}
       onBlur={leave} onKeyDown={keyDown}>
       {children}
-      {!single && (showStatus || error) && <div className="pf-inline-group-foot">
+      {!single && (showStatus || (error && !hostField)) && <div className="pf-inline-group-foot">
         {status}
-        <InlineError message={error} />
+        <InlineError message={hostField ? undefined : error} />
       </div>}
     </div>
   </GroupContext>;
@@ -368,32 +400,16 @@ export function GroupSelect({ name, label, options, description, placeholder = '
   return <FieldShell id={id} label={label} description={description} layout={layout} control={control} error={error} status={status} />;
 }
 
-/** A few choices of an InlineGroup as a segmented row of radio buttons, saved with the group. */
-export function GroupChoice({ name, label, options, description }: {
-  name: string; label: string; options: readonly SettingsChoice[]; description?: ReactNode;
-}) {
-  const { group, id, error } = useField(name, { trim: false });
-  const value = String(group.draft[name] ?? '');
-  return <fieldset className="pf-inline-choice" disabled={group.readOnly}>
-    <legend>{label}</legend>
-    <div className="pf-inline-segments">
-      {options.map(option => <label key={option.value} data-checked={option.value === value || undefined}>
-        <input type="radio" name={`${id}-${name}`} value={option.value} checked={option.value === value} data-inline-name={name}
-          onChange={() => { if (!group.saving) group.set(name, option.value); }} />
-        <span>{option.label}</span>
-      </label>)}
-    </div>
-    {description && <small className="pf-inline-description">{description}</small>}
-    <InlineError message={error} />
-  </fieldset>;
-}
-
-/** One text value edited in place (a single-field InlineGroup). No onSave shows it read only. */
-export function InlineField({ value, onSave, validate, layout = 'row', className, ...options }: TextOptions & {
+/**
+ * One text value edited in place (a single-field InlineGroup). No onSave shows it read only. `adding`: a value opened to
+ * be entered (as InlineGroup's): × shows from the start, and Esc, × or leaving it calls onCancel.
+ */
+export function InlineField({ value, onSave, validate, layout = 'row', className, adding, onCancel, autoFocus, ...options }: TextOptions & {
   value: string; onSave?: (value: string) => Work; validate?: InlineCheck; className?: string;
+  adding?: boolean; onCancel?: (left: boolean) => void; autoFocus?: boolean;
 }) {
   return <InlineGroup single label={options.label} layout={layout} className={className} values={{ value }}
-    onSave={onSave && (draft => onSave(String(draft.value)))}>
+    adding={adding} onCancel={onCancel} autoFocus={autoFocus} onSave={onSave && (draft => onSave(String(draft.value)))}>
     <GroupField name="value" validate={validate} {...options} layout={layout} />
   </InlineGroup>;
 }
@@ -499,21 +515,27 @@ export function InlineRadio({ label, value, options, onChange, disabled, descrip
   </fieldset>;
 }
 
-/** Checkboxes that apply on each change; onChange gets the whole selection, in the options' order. */
-export function InlineChecks({ label, values, options, onChange, disabled, description, className }: {
-  label: string; values: readonly string[]; options: readonly SettingsChoice[]; onChange?: (values: readonly string[]) => Work;
-  disabled?: boolean; description?: ReactNode; className?: string;
+/**
+ * Checkboxes that apply on each change (the next one waits for it; a refusal ticks back). onChange gets the whole
+ * selection: a tick adds in the options' order, an untick keeps the rest's order. An option's label may carry more than
+ * its name (a description, a note); `empty` shows without options.
+ */
+export function InlineChecks({ label, values, options, onChange, disabled, description, className, empty }: {
+  label: string; values: readonly string[]; options: readonly { value: string; label: ReactNode }[];
+  onChange?: (values: readonly string[]) => Work; disabled?: boolean; description?: ReactNode; className?: string; empty?: ReactNode;
 }) {
   const instant = useInstant<readonly string[]>(values, onChange);
   return <fieldset className={className ? `pf-inline-checks ${className}` : 'pf-inline-checks'} disabled={disabled || !instant.enabled}>
     <legend>{label}<InlineStatus phase={instant.phase} /></legend>
     <div className="pf-inline-check-options">
       {options.map(option => <label key={option.value}>
-        <input type="checkbox" checked={instant.value.includes(option.value)} onChange={event => instant.change(options
-          .map(item => item.value).filter(item => item === option.value ? event.target.checked : instant.value.includes(item)))} />
+        <input type="checkbox" checked={instant.value.includes(option.value)} onChange={event => instant.change(event.target.checked
+          ? options.map(item => item.value).filter(item => item === option.value || instant.value.includes(item))
+          : instant.value.filter(item => item !== option.value))} />
         {option.label}
       </label>)}
     </div>
+    {!options.length && empty}
     {description && <small className="pf-inline-description">{description}</small>}
     <InlineError message={instant.error} />
   </fieldset>;

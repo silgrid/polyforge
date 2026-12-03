@@ -11,7 +11,8 @@ export type PiForkSource = PiForkDestination & { cwd: string };
 export type PiForkAnchor = { entryId: string; text: string; imageCount: number };
 type PreviewBlock = { type: 'text'; text: string } | { type: 'image' };
 export type PiForkMessage = { role: 'user' | 'assistant'; content: PreviewBlock[] };
-export type PiForkResult = { sessionFile: string; history: PiForkMessage[] };
+// `anchor` is the fork point's preview, checked as the fork read it.
+export type PiForkResult = { sessionFile: string; history: PiForkMessage[]; anchor: PiForkAnchor };
 
 type ErrorCode = 'source-missing' | 'source-incompatible' | 'anchor-not-found' | 'destination-conflict';
 export class PiForkError extends Error {
@@ -36,14 +37,44 @@ const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const incompatible = () => new PiForkError('source-incompatible', 'Unsupported or inconsistent Pi native transcript.');
 const conflict = () => new PiForkError('destination-conflict', 'Pi fork requires a fresh workstation UUID and runtime directory.');
 
-type Entry = {
-  id: string;
-  parentId: string | null;
-  line: string;
-  message?: Record<string, unknown>;
-};
+/** One entry of a Pi session file: the record and its line as written. */
+export type PiSessionEntry = { id: string; parentId: string | null; line: string; value: Record<string, unknown> };
 
-type Branch = { sessionFile: string; entries: Entry[]; ids: ReadonlySet<string>; terminated: boolean };
+type Branch = { sessionFile: string; entries: PiSessionEntry[]; ids: ReadonlySet<string>; terminated: boolean };
+
+/**
+ * The one parser of Pi's session files (version 3), for the fork here and the restricted start (pi-restricted.ts):
+ * the header is the first record; each entry has a type and an id of its own, and its parent comes before it, which
+ * also rules out broken chains and cycles. `branch` is the active one, root first: Pi (1.4.0, 1.7.0) rebuilds its leaf
+ * from the last entry in append order. Throws on anything else; each caller checks what it needs beyond this.
+ */
+export function parsePiSession(data: string) {
+  let header: Record<string, unknown> | undefined;
+  const byId = new Map<string, PiSessionEntry>();
+  let leaf: PiSessionEntry | undefined;
+  for (const line of data.split('\n')) {
+    if (!line.trim()) continue;
+    const value = record(JSON.parse(line));
+    if (!header) {
+      if (value?.type !== 'session' || value.version !== sessionVersion) throw new Error('Invalid Pi session header');
+      header = value;
+      continue;
+    }
+    const id = value?.id;
+    const parentId = value?.parentId;
+    if (!value || typeof value.type !== 'string' || value.type === 'session' || typeof id !== 'string' || !id || byId.has(id) ||
+        (parentId !== null && (typeof parentId !== 'string' || !byId.has(parentId)))) throw new Error('Invalid Pi session entry');
+    leaf = { id, parentId, line, value };
+    byId.set(id, leaf);
+  }
+  if (!header) throw new Error('Missing Pi session header');
+  const branch: PiSessionEntry[] = [];
+  for (let entry = leaf; entry; entry = entry.parentId === null ? undefined : byId.get(entry.parentId)) branch.push(entry);
+  return { header, entries: [...byId.values()], branch: branch.reverse() };
+}
+
+const message = (entry: PiSessionEntry) => entry.value.type === 'message' ? record(entry.value.message) : undefined;
+const timed = (value: Record<string, unknown>) => typeof value.timestamp === 'string' && Number.isFinite(Date.parse(value.timestamp));
 
 function readTranscript(path: string): string {
   // SessionManager.open can migrate/repair files. Read through a read-only fd
@@ -77,50 +108,19 @@ function loadBranch(source: PiForkSource): Branch | undefined {
   if (files.length !== 1 || !files[0].isFile()) throw incompatible();
   const sessionFile = join(dir, files[0].name);
   const data = readTranscript(sessionFile);
-  const byId = new Map<string, Entry>();
-  let sawHeader = false;
-  let leaf: Entry | undefined;
-  for (let start = 0; start < data.length;) {
-    const newline = data.indexOf('\n', start);
-    const end = newline < 0 ? data.length : newline;
-    const line = data.slice(start, end);
-    start = end + 1;
-    if (!line.trim()) continue;
-    let value;
-    try { value = record(JSON.parse(line)); }
-    catch { throw incompatible(); }
-    if (typeof value?.type !== 'string' || !value.type || typeof value.timestamp !== 'string' ||
-        !Number.isFinite(Date.parse(value.timestamp))) throw incompatible();
-    if (!sawHeader) {
-      if (value.type !== 'session' || value.version !== sessionVersion || value.id !== source.id || value.cwd !== source.cwd) {
-        throw incompatible();
-      }
-      sawHeader = true;
-      continue;
-    }
-    const { id, parentId } = value;
-    // Pi appends parents before children. This also rules out broken chains and cycles.
-    if (value.type === 'session' || typeof id !== 'string' || !nativeId.test(id) || byId.has(id) ||
-        (parentId !== null && (typeof parentId !== 'string' || !byId.has(parentId))) || byId.size >= maxEntries) {
-      throw incompatible();
-    }
-    const message = value.type === 'message' ? record(value.message) : undefined;
-    if (value.type === 'message' && typeof message?.role !== 'string') throw incompatible();
-    leaf = { id, parentId, line, message };
-    byId.set(id, leaf);
-  }
-  if (!sawHeader) throw incompatible();
-
-  // Pi 1.4 rebuilds the persisted leaf from the last entry in append order.
-  const entries: Entry[] = [];
-  for (let entry = leaf; entry; entry = entry.parentId === null ? undefined : byId.get(entry.parentId)) {
-    entries.push(entry);
-  }
-  return { sessionFile, entries: entries.reverse(), ids: new Set(byId.keys()), terminated: data.endsWith('\n') };
+  let session;
+  try { session = parsePiSession(data); }
+  catch { throw incompatible(); }
+  const { header, entries, branch } = session;
+  // A fork also needs every record timed, Pi's own entry ids and a role on every message.
+  if (header.id !== source.id || header.cwd !== source.cwd || entries.length > maxEntries || !timed(header) ||
+      entries.some(entry => !entry.value.type || !timed(entry.value) || !nativeId.test(entry.id) ||
+        entry.value.type === 'message' && typeof message(entry)?.role !== 'string')) throw incompatible();
+  return { sessionFile, entries: branch, ids: new Set(entries.map(entry => entry.id)), terminated: data.endsWith('\n') };
 }
 
-function projectMessage(entry: Entry): PiForkMessage | undefined {
-  const { role, content } = entry.message ?? {};
+function projectMessage(entry: PiSessionEntry): PiForkMessage | undefined {
+  const { role, content } = message(entry) ?? {};
   if (role !== 'user' && role !== 'assistant') return;
   const blocks: PreviewBlock[] = [];
   if (typeof content === 'string') {
@@ -144,13 +144,13 @@ function projectMessage(entry: Entry): PiForkMessage | undefined {
   return { role, content: blocks };
 }
 
-function anchorFor(entry: Entry): PiForkAnchor | undefined {
-  if (entry.message?.role !== 'user') return;
-  const message = projectMessage(entry);
-  if (!message) return;
+function anchorFor(entry: PiSessionEntry): PiForkAnchor | undefined {
+  if (message(entry)?.role !== 'user') return;
+  const projected = projectMessage(entry);
+  if (!projected) return;
   let text = '';
   let imageCount = 0;
-  for (const block of message.content) {
+  for (const block of projected.content) {
     if (block.type === 'image') imageCount++;
     else if (text.length <= previewLength) {
       if (text) text += '\n';
@@ -174,9 +174,8 @@ export function forkPiSession(source: PiForkSource, destination: PiForkDestinati
   const branch = loadBranch(source);
   if (!branch) throw new PiForkError('source-missing', 'Pi native transcript has not been saved.');
   const index = branch.entries.findIndex(entry => entry.id === entryId);
-  if (index < 0 || !anchorFor(branch.entries[index])) {
-    throw new PiForkError('anchor-not-found', 'Pi user anchor was not found on the current branch.');
-  }
+  const anchor = index < 0 ? undefined : anchorFor(branch.entries[index]);
+  if (!anchor) throw new PiForkError('anchor-not-found', 'Pi user anchor was not found on the current branch.');
   const prefix = branch.entries.slice(0, index);
   const history = prefix.flatMap(entry => projectMessage(entry) ?? []);
   const dir = resolve(destination.stateDir);
@@ -200,7 +199,7 @@ export function forkPiSession(source: PiForkSource, destination: PiForkDestinati
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  return { sessionFile, history };
+  return { sessionFile, history, anchor };
 }
 
 /**

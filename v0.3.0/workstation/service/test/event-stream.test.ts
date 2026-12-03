@@ -56,7 +56,9 @@ async function fixture(t: TestContext) {
   async function session(cookie: string) {
     const response = await post('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: workspace }, cookie);
     assert.equal(response.status, 200);
-    return (await response.json()).sessionId as string;
+    const body: unknown = await response.json();
+    assert.ok(typeof body === 'object' && body !== null && 'sessionId' in body && typeof body.sessionId === 'string');
+    return body.sessionId;
   }
   const prompt = async (cookie: string, id: string, message: string) => {
     assert.equal((await post(`/api/agent/${id}`, { type: 'prompt', message }, cookie)).status, 200);

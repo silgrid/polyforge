@@ -20,7 +20,7 @@ function fileReply({ id, endpoint, path, method }: FileRequest): Reply {
     if (endpoint === 'files') {
       if (path === '') return listing(path, [directory('docs'), directory('pi-web'), file('README.md')]);
       if (path === 'docs') return listing(path, [file('docs/upgrade.md'), file('docs/workstation.md')]);
-      if (path === 'pi-web') return { status: 403, json: { error: '主机拒绝读取 pi-web。' } };
+      if (path === 'pi-web') return { status: 403, json: { error: 'Cannot access session file path.' } };
     } else if (endpoint === 'file-preview') {
       if (path === 'docs/upgrade.md') return preview(path, '# 升级说明\n\n首启记录、工作机命令及模型设置的修改见本次更新。');
       if (path === 'docs/workstation.md') return { status: 415, json: { error: 'Preview requires UTF-8 text.', size: 3_481 } };

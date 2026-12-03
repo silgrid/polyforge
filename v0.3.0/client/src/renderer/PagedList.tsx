@@ -13,12 +13,17 @@ export type ListEndState = 'more' | 'loading' | 'done' | 'error';
  * place a dashed down arrow that reads it on a click, a spinner while it reads, 「已全部加载」 at the end, and the reason a
  * read failed, which reads it again on a click.
  */
-export function ListEnd({ state, error, onLoad, noun, count }: {
+export function ListEnd({ state, error, onLoad, noun, count, read }: {
   state: ListEndState; error?: string; onLoad: () => void;
   /** What the list holds, e.g. 工单, for the arrow's accessible name. */
   noun: string;
   /** How many rows the list has read: new rows move the end, so where it was seen before no longer counts. */
   count: number;
+  /**
+   * The first-page read the rows come from: a new one (the scope read again, as many rows as before) reads on from an
+   * end still in view, which a load asked for during that read could not.
+   */
+  read: unknown;
 }) {
   const sentinel = useRef<HTMLSpanElement>(null);
   const observer = useRef<IntersectionObserver>(undefined);
@@ -50,7 +55,7 @@ export function ListEnd({ state, error, onLoad, noun, count }: {
   // The next page is read while the end is in view (again after a page that left it in view, as in a short list); a
   // failure waits for a click.
   const auto = state === 'more' && seen.visible && seen.count === count;
-  useEffect(() => { if (auto) load.current(); }, [auto]);
+  useEffect(() => { if (auto) load.current(); }, [auto, read]);
   return <div className="list-end" data-state={state}>
     <span ref={sentinel} className="list-end-sentinel" aria-hidden="true" />
     {state === 'more' ? <button type="button" className="list-end-arrow" aria-label={`加载更多${noun}`} title="加载更多" onClick={onLoad}>
@@ -76,12 +81,14 @@ function ArrowIcon() {
  * A page of a paged read: its rows, the cursor of the page after it (none at the end), and `unavailable` when part of
  * it could not be read (its rows are the rest).
  */
-export type Page<R> = { rows: R[]; next?: string; unavailable?: string };
+type Page<R> = { rows: R[]; next?: string; unavailable?: string };
 
 type Paged<R, P> = {
   key: string; version: number;
   /** The first-page read these rows came from: a later page continues only the latest one. */
   generation: number;
+  /** The `basis` that first page was read for. */
+  basis?: object;
   /** The first page as read: its rows are `rows`' start. */
   first?: { value: P; error?: never; cause?: never } | { error: string; cause: unknown; value?: never };
   rows: R[];
@@ -117,10 +124,12 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
     const controller = new AbortController();
     pending.current = controller;
     void read(key, undefined, controller.signal).then(value => {
-      if (!controller.signal.aborted) setState({ key, version, generation: run, first: { value }, rows: dedupe(value.rows, identity),
+      if (!controller.signal.aborted) setState({ key, version, generation: run, basis, first: { value }, rows: dedupe(value.rows, identity),
         next: value.next, partials: value.unavailable !== undefined ? [value] : [] });
     }, error => {
-      if (!controller.signal.aborted) setState({ key, version, generation: run, first: { error: errorText(error), cause: error }, rows: [], partials: [] });
+      if (!controller.signal.aborted) {
+        setState({ key, version, generation: run, basis, first: { error: errorText(error), cause: error }, rows: [], partials: [] });
+      }
     });
     return () => controller.abort();
   }, [key, read, version, basis]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -151,6 +160,8 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
   return {
     /** The first page's read: undefined while it reads. */
     first: current?.first,
+    /** The rows are an earlier first page's: the first page is read again for a new `basis`. */
+    stale: current !== undefined && current.basis !== basis,
     rows: current?.rows ?? [],
     /** The pages that could not read all of their lists: what they name stays missing from the pages after them. */
     partials: current?.partials ?? [],

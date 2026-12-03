@@ -32,7 +32,7 @@ const claudeSpec = `${claudePackage}@${firstClaude}`;
 const latestPi = '1.7.0';
 const latestClaude = '2.1.332';
 const checkFailed = (label: string, minimum: string, host = 'registry.npmmirror.com') =>
-  `无法从 npm 源 ${host} 查询 ${label} 的最新受支持版本（不低于 ${minimum}），请检查主机网络或在下方换一个 npm 源后重试。`;
+  `无法从 npm 源 ${host} 查询 ${label} 的最新受支持版本（不低于 ${minimum}），请检查主机网络或换一个 npm 源后重试。`;
 const credentials = { CLAUDE_CODE_OAUTH_REFRESH_TOKEN: 'fixture-refresh-token', NPM_TOKEN: 'fixture-npm-token' };
 const piFixture = new URL('../adapters/fixtures/pi.mjs', import.meta.url).href;
 const claudeFixture = new URL('../adapters/fixtures/claude.mjs', import.meta.url).href;
@@ -304,7 +304,7 @@ if (args.includes('--version')) {
   assert.equal(await readlink(join(prefix, 'bin', 'pi')), `../lib/node_modules/${piPackage}/dist/bundle/cli.js`);
   assert.equal(await readlink(join(prefix, 'bin', 'claude')), `../lib/node_modules/${claudePackage}/claude`);
   await assert.rejects(lstat(join(state, 'harnesses')), { code: 'ENOENT' });
-  assert.ok((await app.ok('/api/settings')).connections.some((row: { harness: string }) => row.harness === 'pi'));
+  assert.ok((await app.ok('/api/settings')).harnessCatalogs.pi.length > 0);
 
   const startClaude = await app.ok(login, { action: 'start' });
   assert.deepEqual(await app.ok(account), { available: true, loggedIn: false, authMethod: 'none' });
@@ -413,7 +413,8 @@ if (args.includes('--version')) {
   assert.equal(blocked.version, latestClaude);
   assert.equal(blocked.updateStatus, 'failed');
   assert.match(blocked.error, /saved permission profile unavailable for resume/);
-  assert.equal((await guarded.send(`/api/agent/${piSession}`, { type: 'resume' })).status, 502);
+  // The service's own refusal keeps its status (409) rather than reading as a failed start (host.ts).
+  assert.equal((await guarded.send(`/api/agent/${piSession}`, { type: 'resume' })).status, 409);
   assert.equal(calls.length, 9);
 });
 
@@ -639,12 +640,12 @@ test('installs from the chosen npm registry, checks the tarball against the offi
   const tampered = await attempt(fresh());
   assert.equal(tampered.error, `${piPackage}@1.7.0 的主包与官方源的校验值不一致，已拒绝安装。`);
   assert.match(tampered.detail ?? '', /^步骤：核对主包\n所选源：https:\/\/registry\.npmmirror\.com\/\n地址：.*\n期望：sha512-.*\n实际：sha512-/);
-  assert.deepEqual(installs, []);
+  assert.deepEqual<typeof installs>(installs, []);
   // A release the official registry does not list is refused too.
   tamper = 'none';
   officialLists = false;
   assert.equal((await attempt(fresh())).error, `官方源 registry.npmjs.org 没有 ${piPackage}@1.7.0 的校验值，已拒绝安装。`);
-  assert.deepEqual(installs, []);
+  assert.deepEqual<typeof installs>(installs, []);
   officialLists = true;
 
   // The official registry unreachable: the chosen registry's own integrity checks it, and the log says so.

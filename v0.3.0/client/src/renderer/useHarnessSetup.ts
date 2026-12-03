@@ -29,7 +29,7 @@ export type HarnessSetup = {
   registry?: HarnessRegistry;
   /** Chooses it (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
   setRegistry?: (registry: string) => Promise<void>;
-  /** The Pi extensions' state as of the last read; absent on a host that does not report it here. */
+  /** The Pi extensions' state as of the last read (GET/POST /api/harnesses); absent when the host does not report it. */
   piExtensions?: PiExtensionsState;
 };
 
@@ -39,10 +39,8 @@ const installed = (rows: readonly HarnessInstallation[] | undefined) =>
 export function useHarnessSetup(transport: Transport, key: string | undefined, onExpired: (key: string) => void): HarnessSetup {
   const [view, setView] = useState<{ key: string; setup: HarnessSetup }>();
   useEffect(() => {
-    const read = transport.harnessInstallations?.bind(transport);
-    if (!key || !read) return;
+    if (!key) return;
     const scope = key;
-    const requestInstallations = read;
     const controller = new AbortController();
     const { signal } = controller;
     let rows: readonly HarnessInstallation[] | undefined;
@@ -54,7 +52,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
     const pending = new Set<Harness>();
     const pendingUpdates = new Set<Harness>();
     let reading = false;
-    // Whether a read has answered (rows, no endpoint, or an error): only the first read shows as loading; a later one
+    // Whether a read has answered (rows or an error): only the first read shows as loading; a later one
     // (the Harness page refreshes on entering it and on focus) keeps what the page shows.
     let answered = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -79,7 +77,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         key: scope,
         setup: { rows, readError, installErrors: { ...installErrors }, pending: [...pending], updating: [...updating], updateFeedback,
           loading: reading && !answered, checking: reading, refresh, install, update,
-          ...(registry && writeRegistry ? { registry, setRegistry } : {}), ...(piExtensions ? { piExtensions } : {}) },
+          ...(registry ? { registry, setRegistry } : {}), ...(piExtensions ? { piExtensions } : {}) },
       });
     }
 
@@ -91,9 +89,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         return;
       }
       const before = installed(rows);
-      rows = result.kind === 'snapshot' ? result.harnesses : undefined;
-      registry = result.kind === 'snapshot' ? result.registry : undefined;
-      piExtensions = result.kind === 'snapshot' ? result.piExtensions : undefined;
+      ({ harnesses: rows, registry, piExtensions } = result);
       // An install or update that finished changes what the sessions can run.
       if (before !== undefined && before !== installed(rows)) invalidateSessionOptions();
       for (const row of rows ?? []) {
@@ -103,12 +99,11 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
       readError = undefined;
     }
 
-    const writeRegistry = transport.setHarnessRegistry?.bind(transport);
     /** In request order with the reads; the host's refusal rejects for the page to show. */
     function setRegistry(choice: string): Promise<void> {
       const done = queue.then(async () => {
-        if (signal.aborted || !writeRegistry) throw new Error('主机连接已切换。');
-        const result = await writeRegistry(scope, signal, choice);
+        if (signal.aborted) throw new Error('主机连接已切换。');
+        const result = await transport.setHarnessRegistry(scope, signal, choice);
         if (signal.aborted) return;
         apply(result);
         publish();
@@ -150,7 +145,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
       clearTimeout(timer);
       try {
         if (id && !(action === 'update' ? canUpdate(id) : canInstall(rows?.find(row => row.id === id)))) return;
-        const result = await requestInstallations(scope, signal, id, action);
+        const result = await transport.harnessInstallations(scope, signal, id, action);
         if (signal.aborted) return;
         apply(result);
         if (result.kind === 'expired') return;
@@ -182,7 +177,5 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
     };
   }, [transport, key, onExpired]);
 
-  return key && transport.harnessInstallations
-    ? (view?.key === key ? view.setup : { loading: true })
-    : {};
+  return key ? (view?.key === key ? view.setup : { loading: true }) : {};
 }
