@@ -1,0 +1,1 @@
+{"body":"{\"answer_text\":\"yes, proceed\",\"answered_by\":\"usr_9\"}","headers":{"Content-Type":"application/json","X-Pf-User":"usr_9"},"kind":"daemon","method":"POST","path":"/jobs/wi_abc/answer","response":"{\"applied\":true,\"delivered\":true}","response_headers":{"Content-Type":"application/json"},"run":0,"seq":1,"status":200,"test":"TestDaemonClientAnswerRoundtrip"}

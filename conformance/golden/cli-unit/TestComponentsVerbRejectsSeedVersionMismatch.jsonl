@@ -1,0 +1,1 @@
+{"argv":["components","upgrade","--version","v0.2.6","--seed-dir","<tmp>/004/seed"],"env":{"PF_DAEMON_SOCKET":"<tmp>/005/polyforge.sock"},"exit":1,"files":{},"kind":"run","run":1,"seq":1,"stderr":"pf: requested version v0.2.6 does not match seed version v0.2.5\n","stdin":"","stdout":"","test":"TestComponentsVerbRejectsSeedVersionMismatch"}

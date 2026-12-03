@@ -1,0 +1,3 @@
+{"body":"","headers":{},"kind":"daemon","method":"GET","path":"/profiles","response":"{\"profiles\":[],\"index\":[]}","response_headers":{},"run":1,"seq":1,"status":200,"test":"TestErrorNoEnvelopeDegradesToHTTPCode"}
+{"body":"","headers":{"X-Pf-Profile":"default"},"kind":"daemon","method":"GET","path":"/jobs/wi_x/watch?after=0","response":"proxy garbage","response_headers":{},"run":1,"seq":2,"status":502,"test":"TestErrorNoEnvelopeDegradesToHTTPCode"}
+{"argv":["watch","wi_x","--once"],"env":{"PF_DAEMON_SOCKET":"<tmp>/001/polyforge.sock"},"exit":2,"files":{},"kind":"run","run":1,"seq":3,"stderr":"pf: HTTP-502: proxy garbage\n","stdin":"","stdout":"","test":"TestErrorNoEnvelopeDegradesToHTTPCode"}
