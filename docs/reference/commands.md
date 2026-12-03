@@ -2827,11 +2827,13 @@ and [skills/polyforge/verbs/remember.md](../../skills/polyforge/verbs/remember.m
   `POST /api/v1/memories/{id}/redact`: the author or an admin only
   (`MEM-403` otherwise), irreversible — afterwards no read or search
   serves it, and an unknown, invisible or already-redacted id answers
-  `MEM-404` alike. It prints `redacted <id>` (`--json`: the server's
+  `MEM-404` alike. Of two redacts of one memory at once, the later may
+  get `MEM-409` (`memory is redacted`): it is redacted, treat it as done.
+  It prints `redacted <id>` (`--json`: the server's
   `{"id":…,"status":"redacted"}`).
 - `pf remember --related id,...` stores the ids of related memories
-  (each must be a `mem_…` id, checked locally; aihub stores them
-  unchecked). `--idempotency-key K` makes a write safe to retry: the same
+  (each must be a `mem_…` id with no whitespace, checked locally; aihub
+  stores them unchecked). `--idempotency-key K` makes a write safe to retry: the same
   key by the same author in the same project answers the original memory
   and writes nothing, a key another author or project holds is `MEM-409`
   (`IDEMPOTENCY_KEY_REUSED`), and a key whose memory was redacted is

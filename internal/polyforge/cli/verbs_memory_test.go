@@ -525,12 +525,14 @@ func TestVerbRememberIdempotencyKeyAndRelated(t *testing.T) {
 }
 
 // TestVerbRememberRelatedLocalValidation: every --related element must be
-// a memory id (mem_…, no blank element, no padding) — the server stores
+// a memory id (mem_…, no blank element, no whitespace — "mem_a ,mem_b"
+// once stored "mem_a ", REVIEW-G) — the server stores
 // related ids unchecked, so a typo is refused here, exit 1, nothing sent.
 func TestVerbRememberRelatedLocalValidation(t *testing.T) {
 	var rec reqRecorder
 	env := rememberHub(t, &rec, http.StatusCreated, rememberCanned)
-	for _, rel := range []string{"mem_a,,mem_b", "wi_1", "mem_a, mem_b", "mem_a,"} {
+	for _, rel := range []string{"mem_a,,mem_b", "wi_1", "mem_a, mem_b", "mem_a,",
+		"mem_a ,mem_b", "mem_a\t", "mem_a b", "mem_a\n"} {
 		code, _, stderr := runPf(t, env, "remember", "--project", "polyforge", "--type", "fact.note",
 			"--related", rel, "body")
 		if code != 1 || !strings.Contains(stderr, "remember: --related takes comma-separated memory ids") {

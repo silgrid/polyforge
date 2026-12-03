@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/workflow"
@@ -1667,15 +1668,16 @@ var cmdRemember = &Command{
 
 // relatedMemoryIDs splits remember's --related list ("" = none). aihub
 // stores related ids as given, unchecked, so every element must at least
-// be a memory id (mem_…): a blank element, padding or another id kind is
-// refused here, before any wire call.
+// be a memory id (mem_…): a blank element, whitespace anywhere in it
+// (padding around a comma included) or another id kind is refused here,
+// before any wire call.
 func relatedMemoryIDs(list string) ([]string, error) {
 	if list == "" {
 		return nil, nil
 	}
 	ids := strings.Split(list, ",")
 	for _, id := range ids {
-		if !strings.HasPrefix(id, "mem_") || id == "mem_" {
+		if !strings.HasPrefix(id, "mem_") || id == "mem_" || strings.IndexFunc(id, unicode.IsSpace) >= 0 {
 			return nil, fmt.Errorf("remember: --related takes comma-separated memory ids (mem_…); got %q", id)
 		}
 	}

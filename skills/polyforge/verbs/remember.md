@@ -56,7 +56,8 @@ item is refused with CORE-400.
 
 `--related id,...` stores the ids of related memories (the `related`
 field of the memory's metadata). Every element must be a memory id
-(`mem_…`, no blank element, no spaces) — checked locally, because aihub
+(`mem_…`, no blank element, no whitespace — `"mem_a ,mem_b"` is
+refused) — checked locally, because aihub
 stores related ids as given without checking that they exist.
 
 `--idempotency-key K` makes the write safe to retry (a script re-running
@@ -141,7 +142,7 @@ visibility V)`.
 
 A local `pf: remember: ...` line (exit 1, no typed code) means a local
 refusal before any wire call — missing `--type`, missing content, a
-`--related` element that is not a `mem_…` id, a
+`--related` element that is not a `mem_…` id or carries whitespace, a
 missing `--project` (on an unbound Cell: `remember: --project is required
 — this Cell is unbound …`), or, on a bound Cell, a `--project` that is not
 listed under a `[workspace."<path>"]` section of the routed Cell's

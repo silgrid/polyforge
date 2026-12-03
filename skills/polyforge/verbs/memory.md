@@ -87,6 +87,7 @@ body verbatim, `{"id":"mem_…","status":"redacted"}`.
 | Code | When | What to tell the user |
 |---|---|---|
 | `MEM-404` | Unknown or invisible id, or a memory already redacted — the server answers all three alike | Nothing to redact (it may already be gone) — the id comes from a `recall` hit or a `remember` answer. |
+| `MEM-409` `memory is redacted` | Two redacts of the same memory at once: the later one lost the race | It is redacted — treat it as done, exactly like a success. |
 | `MEM-403` | You are neither the author nor an admin | Only its author (or an admin) can redact it; nothing changed. |
 | `CORE-403` `PROJECT_DEACTIVATED` | The memory's project is deactivated (read-only) | Restore the project first (`pf projects restore <name>`). |
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key`. |
