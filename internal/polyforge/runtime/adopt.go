@@ -28,12 +28,13 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
 	"github.com/silgrid/polyforge/internal/common/capsule"
-	"github.com/silgrid/polyforge/internal/common/protocol"
 	"github.com/silgrid/polyforge/internal/common/workflow"
 	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
 	"github.com/silgrid/polyforge/internal/polyforge/gitops"
@@ -86,12 +87,50 @@ type adoptMeta struct {
 	taskRefs, wipRefs  []string
 }
 
-// adoptPublishFn and adoptPushRefsFn are the graft's two hub writes (seams
-// for the cut-claim tests).
+// adoptPublishFn and adoptPushRefsFn are the graft's two hub writes,
+// adoptRenameFn and adoptRemoveFn the store's moves (seams for the
+// cut-claim and cut-swap tests).
 var (
 	adoptPublishFn  = gitops.CommitPush
 	adoptPushRefsFn = gitops.PushStoreRefs
+	adoptRenameFn   = os.Rename
+	adoptRemoveFn   = os.RemoveAll
 )
+
+// retireName answers a dot-named sibling path a store leaves its place
+// to (kind: done, old): the doctor never scans a dot entry and the
+// daemon's startup sweep removes it (SweepAdoptResidue).
+func retireName(root, kind, wi string) string {
+	return filepath.Join(root, fmt.Sprintf(".%s-%s-%s", kind, wi, strconv.FormatInt(time.Now().UnixNano(), 36)))
+}
+
+// SweepAdoptResidue removes every dot entry under <dataDir>/adopt — a
+// staging (.staging-*) or a lane read (.lane-*) a crash cut short, a
+// store retired by its claim (.done-*) or replaced by a new staging
+// (.old-*) whose removal did not finish. A store itself (<wi>.git) is
+// never touched. The daemon runs it at start, as the data-dir lock
+// holder, so nothing of a live staging can be there. Best-effort: the
+// first failure is answered, the rest still removed.
+func SweepAdoptResidue(dataDir string) error {
+	root := filepath.Join(dataDir, adoptDir)
+	entries, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
 
 func (r *Runtime) adoptStorePath(wi string) string {
 	return filepath.Join(r.cfg.DataDir, adoptDir, wi+".git")
@@ -163,20 +202,70 @@ func (r *Runtime) StageAdopt(ctx context.Context, item *api.WorkItem, bundle str
 			st, _ := j.snapshot()
 			return AdoptRefusal(AdoptNotQueued, fmt.Sprintf("adopt into %s refused: this daemon holds it (state %s)", item.ID, st), nil)
 		}
-		dst := r.adoptStorePath(item.ID)
-		if err := os.RemoveAll(dst); err != nil {
+		// the caller's read of the hub may be stale by now (another
+		// machine claimed the ticket, it was re-bound): read it again on
+		// the actor, the turn every claim of it waits for
+		if err := r.recheckAdoptable(item.ID, meta.lane); err != nil {
 			return err
 		}
-		if err := os.Rename(tmp, dst); err != nil {
+		// the store takes its path by renames only, so the path holds a
+		// whole store or none: the old one steps aside, the new one
+		// moves in (a failure puts the old one back), the old one goes
+		dst := r.adoptStorePath(item.ID)
+		old := ""
+		if dirExists(dst) {
+			old = retireName(root, "old", item.ID)
+			if err := adoptRenameFn(dst, old); err != nil {
+				return err
+			}
+		}
+		if err := adoptRenameFn(tmp, dst); err != nil {
+			if old != "" {
+				if rerr := adoptRenameFn(old, dst); rerr != nil {
+					return fmt.Errorf("adopt into %s: the new store could not take its place (%v) and the old one could not be put back from %s (%v)", item.ID, err, old, rerr)
+				}
+			}
 			return err
 		}
 		staged = true
+		if old != "" {
+			if err := adoptRemoveFn(old); err != nil {
+				fmt.Fprintf(os.Stderr, "runtime: %s: removing the replaced staged chain %s failed (the next daemon start sweeps it): %v\n", item.ID, old, err)
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return info, nil
+}
+
+// recheckAdoptable reads wi at the hub again: it must still be queued
+// (AdoptNotQueued) and bound to no lane or to the chain's
+// (AdoptLaneMismatch). A hub that cannot be read refuses the staging
+// (DAEMON-503, nothing staged).
+func (r *Runtime) recheckAdoptable(wi, lane string) error {
+	cur, err := r.hub.GetWorkItem(wi)
+	if err != nil {
+		if claimRefused(err) {
+			return err
+		}
+		return &api.Error{Code: api.ErrDaemonHubUnavailable, Detail: fmt.Sprintf("adopt into %s: the work item could not be read at aihub again (nothing staged; retry later): %v", wi, err)}
+	}
+	if cur == nil || cur.Status != api.StatusQueued {
+		st := "unknown"
+		if cur != nil {
+			st = cur.Status
+		}
+		return AdoptRefusal(AdoptNotQueued, fmt.Sprintf("adopt into %s refused: it is %s at aihub now — a capsule chain is adopted only by a queued registration ticket that was never claimed", wi, st), nil)
+	}
+	if cur.BundleName != nil && *cur.BundleName != "" && *cur.BundleName != lane {
+		return AdoptRefusal(AdoptLaneMismatch,
+			fmt.Sprintf("adopt into %s refused: it is bound to lane %s now, the capsule chain runs lane %s", wi, *cur.BundleName, lane),
+			map[string]any{"lane": lane, "bound_lane": *cur.BundleName})
+	}
+	return nil
 }
 
 // judgeAdoptLane refuses (AdoptLaneUnfit) a chain the installed lane of
@@ -456,9 +545,9 @@ func (r *Runtime) adoptStaged(ctx context.Context, j *job) error {
 	if err := rewriteExecutionIdentity(j.capsuleDir, j.wi); err != nil {
 		return err
 	}
-	pctx, cancel := context.WithTimeout(ctx, protocol.PushTimeout)
-	defer cancel()
-	_, pushed, _, perr := adoptPublishFn(pctx, j.git, fmt.Sprintf("adopt: the exported capsule of %s continues as %s", meta.source, j.wi))
+	// the claim's own context: the chain push's per-call bound
+	// (gitops.CommitPush) applies, as on every publish
+	_, pushed, _, perr := adoptPublishFn(ctx, j.git, fmt.Sprintf("adopt: the exported capsule of %s continues as %s", meta.source, j.wi))
 	if perr == nil && !pushed {
 		perr = errors.New("the push did not reach aihub")
 	}
@@ -470,9 +559,12 @@ func (r *Runtime) adoptStaged(ctx context.Context, j *job) error {
 }
 
 // finishAdoption pushes the store's carrier and WIP refs to the hub (a ref
-// already there is a no-op), removes the store and records the
+// already there is a no-op), retires the store and records the
 // capsule_adopted event. From here the claim restores the task repos from
-// the hub like any re-claim.
+// the hub like any re-claim. The store leaves its path by one rename —
+// the adoption's commit point: a claim cut before it finishes the
+// adoption again, one cut after it finds no store — and only then is it
+// removed, best-effort (a leftover is the startup sweep's).
 func (r *Runtime) finishAdoption(ctx context.Context, j *job, store string, meta *adoptMeta) error {
 	var refs []string
 	for _, n := range meta.taskRefs {
@@ -481,14 +573,19 @@ func (r *Runtime) finishAdoption(ctx context.Context, j *job, store string, meta
 	for _, n := range meta.wipRefs {
 		refs = append(refs, gitops.TaskWIPRefName(n))
 	}
-	pctx, cancel := context.WithTimeout(ctx, protocol.PushTimeout)
-	defer cancel()
-	if err := adoptPushRefsFn(pctx, j.git, store, refs); err != nil {
+	// the claim's own context: the carrier lane's per-push bound
+	// (gitops.PushStoreRefs) applies to each ref
+	if err := adoptPushRefsFn(ctx, j.git, store, refs); err != nil {
 		return fmt.Errorf("adopt: pushing the task-repo carriers of %s failed (the chain is on aihub and the staged carriers are kept; pf resume %s finishes the adoption): %w", j.wi, j.wi, err)
 	}
 	crashpoint.At("adopt.carriers")
-	if err := os.RemoveAll(store); err != nil {
-		return fmt.Errorf("adopt: removing the staged chain %s of %s failed: %w", store, j.wi, err)
+	retired := retireName(filepath.Dir(store), "done", j.wi)
+	if err := adoptRenameFn(store, retired); err != nil {
+		return fmt.Errorf("adopt: retiring the staged chain %s of %s failed (the hub holds the chain; pf resume %s finishes the adoption): %w", store, j.wi, j.wi, err)
+	}
+	crashpoint.At("adopt.retired")
+	if err := adoptRemoveFn(retired); err != nil {
+		fmt.Fprintf(os.Stderr, "runtime: %s: removing the retired staged chain %s failed (the next daemon start sweeps it): %v\n", j.wi, retired, err)
 	}
 	fmt.Fprintf(os.Stderr, "runtime: %s: adopted the exported capsule chain of %s at %s\n", j.wi, meta.source, meta.head)
 	r.tap(j.wi, "capsule_adopted", map[string]any{

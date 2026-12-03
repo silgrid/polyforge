@@ -272,7 +272,7 @@ came back on the spot or at a later claim.
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was submitted. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-412` | The work item's project is not in the `[workspace]` mapping of this machine (refused before any capsule or claim state exists) | Add the project to a `[workspace."<path>"]` section; `pf doctor` checks the mapping. |
 | `DAEMON-403` (`--adopt-capsule`) | Run inside a workflow step or a task | Adopting a chain is the owner's move: run it from the owner's session. |
-| `DAEMON-409` `ADOPT_NOT_QUEUED` / `ADOPT_LANE_MISMATCH` / `ADOPT_LANE_UNFIT` (`--adopt-capsule`) | The ticket is not a queued, unclaimed registration ticket; it is bound to another lane than the chain's; or this machine's lane cannot continue the chain (exit 1, nothing changed) | See "Adopting an exported capsule chain": keep it a registration ticket; never re-bind the lane to force it. |
+| `DAEMON-409` `ADOPT_NOT_QUEUED` / `ADOPT_LANE_MISMATCH` / `ADOPT_LANE_UNFIT` (`--adopt-capsule`) | The ticket is not a queued, unclaimed registration ticket; it is bound to another lane than the chain's; or this machine's lane cannot continue the chain (exit 1, nothing changed). `ADOPT_LANE_MISMATCH` at the claim instead: re-bound since the staging — the ticket ends blocked, nothing published | See "Adopting an exported capsule chain": keep it a registration ticket; never re-bind the lane to force it. |
 | `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` (`--adopt-capsule`) | At the claim: the ticket's AIHub chain holds other history (the ticket ends blocked; nothing overwritten) | Tell the owner; `pf cancel <id>` and adopt into a new registration ticket. |
 | `DAEMON-516` | (surfaces as a `submit_rejected` event) re-claim clone refusal: the capsule clone failed for a work item with published progress, so a local init that would restart at step 1 is refused | Fix aihub reachability / credentials, then `pf resume <id>`. |
 | `dial unix …` | The daemon is not running on this machine | Run `pf daemon ensure`, then retry once (or check `--socket` / `PF_DAEMON_SOCKET`). |
@@ -297,9 +297,10 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 - The acceptance and analysis checks do not apply. Ask the owner before
   running it like any submit (placement precheck above); run it only from
   the owner's session, never from a step (refused `DAEMON-403`).
-- Success adds one line before the usual answer: `adopted capsule <head> of
-  <old id> into <slug>: lane <lane>, resumes at step <step>, done: …`. Relay
-  it with the placement line. `--json` adds an `adopt` object (`lane`,
+- Success adds one line before the usual answer, exactly
+  `adopted capsule <head12> of <source_work_item> into <slug>: lane <lane>, resumes at step <current_step>[, done: <steps>][, task repos: <repos>][, uncommitted work: <repos>]` (each bracketed part only when non-empty;
+  `resumes at the first step` when the chain carries no execution record).
+  Relay it with the placement line. `--json` adds an `adopt` object (`lane`,
   `head`, `current_step`, `steps_done`, `task_refs`, `wip_refs`,
   `lane_bound`, …).
 - `DAEMON-409` `ADOPT_LANE_UNFIT` (the installed lane cannot continue the
@@ -307,6 +308,9 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
   `DAEMON-400` (not a capsule bundle): nothing changed — keep the ticket a
   registration ticket and tell the owner it cannot resume here; the import's
   reference markdown stays its record.
+- `DAEMON-409` `ADOPT_LANE_MISMATCH` at the claim: the ticket was re-bound to
+  another lane after the staging; the ticket is blocked and nothing reached
+  AIHub — tell the owner; never re-bind a ticket you adopt into.
 - `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` at the claim: the ticket's AIHub chain
   already has other history; it is never overwritten and the ticket is
   blocked — tell the owner; the way out is `pf cancel <new-id>` and adopting
@@ -314,10 +318,13 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 - A ticket canceled before any claim took its chain leaves the staged copy
   in the daemon's data dir; `pf doctor --prune-capsules` removes it once the
   ticket is terminal past the retention (the doctor's `capsule retention` row).
-- A team AIHub's auto-pull on another machine could claim the ticket in the
-  short window between the lane binding and the claim and start it from step
-  1; the built-in AIHub has no other machine. Confirm with the team first
-  when the AIHub is shared.
+- On a team AIHub another machine's auto-pull can take the ticket once its
+  lane is bound — in the moment before this command's claim, and for as long
+  as that claim waits on the queue (the answer `queued: …`, no free slot):
+  the ticket then sits at AIHub queued and bound. That machine starts it from
+  step 1, and this machine's claim later refuses `ADOPT_CHAIN_NOT_EMPTY`. The
+  built-in AIHub has no other machine. Confirm with the team first when the
+  AIHub is shared.
 
 ## Recovering a work item held by a dead or stuck daemon
 

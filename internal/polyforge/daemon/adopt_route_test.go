@@ -160,3 +160,60 @@ func TestAdoptRouteHelperProcess(t *testing.T) {
 	raw, _ := io.ReadAll(resp.Body)
 	fmt.Println("PFADOPT-STATUS", resp.StatusCode, strings.TrimSpace(string(raw)))
 }
+
+// ADOPT_NOT_QUEUED for a ticket the hub still calls queued but this daemon
+// holds — a live job, or a claim waiting on the submit queue.
+func TestAdoptRouteRefusesATicketThisDaemonHolds(t *testing.T) {
+	td := newTestDaemon(t, func(c *Config) { c.MaxConcurrent = 1 })
+	bundle, _ := minimalChainBundle(t)
+	td.submitClaim(t, "wi_live")
+	mkBare(t, td.cfg.GitRemoteBase, "wi_wait")
+	td.hub.mu.Lock()
+	td.hub.status["wi_live"] = api.StatusQueued // a stale hub: the job is live here
+	td.hub.status["wi_wait"] = api.StatusQueued
+	td.hub.mu.Unlock()
+	raw, err := td.client.ClaimWithModels("wi_wait", "normal", nil)
+	if err != nil || !strings.Contains(string(raw), `"state":"queued"`) {
+		t.Fatalf("setup: the second claim must wait on the queue: %s %v", raw, err)
+	}
+	for _, wi := range []string{"wi_live", "wi_wait"} {
+		_, err := td.client.AdoptCapsule(wi, bundle)
+		if code, reason := adoptErr(t, err); code != api.ErrDaemonConflict || reason != runtime.AdoptNotQueued || !strings.Contains(err.Error(), "this daemon holds it") {
+			t.Fatalf("%s = %v, want DAEMON-409 %s naming this daemon's hold", wi, err, runtime.AdoptNotQueued)
+		}
+	}
+	if ents, _ := os.ReadDir(filepath.Join(td.cfg.DataDir, "adopt")); len(ents) != 0 {
+		t.Fatalf("a refusal staged %d entries", len(ents))
+	}
+}
+
+// The daemon's start sweeps the adopt dir's dot-named residue (a cut
+// staging or lane read, a retired or replaced store whose removal did not
+// finish) and keeps every staged store.
+func TestDaemonStartSweepsAdoptResidue(t *testing.T) {
+	var adopt string
+	td := newTestDaemon(t, func(c *Config) {
+		adopt = filepath.Join(c.DataDir, "adopt")
+		for _, d := range []string{".staging-1", ".lane-2", ".done-wi_a-3", ".old-wi_b-4", "wi_keep.git"} {
+			if err := os.MkdirAll(filepath.Join(adopt, d, "objects"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	_ = td
+	names := func() string {
+		ents, _ := os.ReadDir(adopt)
+		var out []string
+		for _, e := range ents {
+			out = append(out, e.Name())
+		}
+		return strings.Join(out, ",")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for names() != "wi_keep.git" {
+		if time.Now().After(deadline) {
+			t.Fatalf("adopt dir after the start = %s, want only the staged store", names())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

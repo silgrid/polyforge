@@ -281,11 +281,20 @@ apply: the chain carries the run they guard. In order:
 The claim grafts the staged chain into the ticket's empty hub repo: the chain
 head is checked out, the execution record is rewritten to the new work item's
 identity, the capsule is published, the carrier and WIP refs are pushed
-(non-forced) and the staged copy removed; from there it is an ordinary
-re-claim — the task repos restore from the carriers with the uncommitted work
-on top, and the driver continues from the recorded step (finished steps are
-not run again). A claim cut anywhere in the graft redoes or finishes it the
-next time. A staged chain no claim took — the ticket canceled first — is
+(non-forced), and the staged copy leaves its place by one rename — the
+graft's commit point; its removal follows, and the daemon's start sweeps one a
+crash cut short. From there it is an ordinary re-claim — the task repos restore
+from the carriers with the uncommitted work on top, and the driver continues
+from the recorded step (finished steps are not run again). The publish and each
+carrier push run under the claim's own context with the chain and carrier
+lanes' per-call bounds. A claim cut anywhere in the graft redoes or finishes it
+the next time. A claim whose lane is no longer the chain's (the ticket re-bound
+since the staging) is refused `DAEMON-409` `ADOPT_LANE_MISMATCH` and the ticket
+ends blocked, nothing published. When the claim waits on the queue (the answer
+is `state: queued`: no free slot), the ticket sits at aihub queued and already
+bound to the lane: on a shared AIHub another machine's auto-pull may take it
+there and start it from step 1, after which this machine's claim refuses
+`ADOPT_CHAIN_NOT_EMPTY`. A staged chain no claim took — the ticket canceled first — is
 removed by `pf doctor --prune-capsules` once the work item is terminal past the
 retention (the `capsule retention` row). A hub chain that already holds other history is refused
 `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` and the ticket ends blocked (never
@@ -293,10 +302,11 @@ overwritten; cancel it and adopt into a new registration ticket); a failed
 publish or carrier push leaves it blocked too, and `pf resume <id>` retries.
 The adoption is recorded as the `capsule_adopted` event.
 
-The human output adds one line before the submit answer —
-`adopted capsule <head> of <source work item> into <slug>: lane <lane>, resumes
-at step <step>` with the finished steps, the task repos and those carrying
-uncommitted work — and `--json` adds an `adopt` object to the submit answer:
+The human output adds one line before the submit answer, exactly
+`adopted capsule <head12> of <source_work_item> into <slug>: lane <lane>, resumes at step <current_step>[, done: <steps>][, task repos: <repos>][, uncommitted work: <repos>]` — the head's first 12 hex digits, each bracketed part only
+when non-empty, and `resumes at the first step` in place of
+`resumes at step <current_step>` when the chain carries no execution record —
+and `--json` adds an `adopt` object to the submit answer:
 `work_item_id`, `source_work_item`, `lane`, `head`, `current_step`,
 `workflow_status`, `steps_done`, `task_refs`, `wip_refs` and `lane_bound`
 (whether this command bound the lane). Exit 0 once submitted, 1 on a refusal,

@@ -161,3 +161,32 @@ func TestSubmitAdoptRefusedInAStep(t *testing.T) {
 		t.Fatalf("the refused step call made %d requests", n)
 	}
 }
+
+// Inside a task agent the verb is refused before any call (taskRefusal:
+// a task never drives the daemon).
+func TestSubmitAdoptRefusedInATask(t *testing.T) {
+	env, hubRec, d := adoptRig(t, "", adoptAnswer, http.StatusOK)
+	env["PF_TASK_ID"], env["PF_DAEMON_ID"] = "task_x", "m-1"
+	code, _, stderr := runPf(t, env, "submit", "wi_abc", "--adopt-capsule", "/abs/chain.bundle")
+	if code != 1 || !strings.Contains(stderr, "DAEMON-403") {
+		t.Fatalf("code=%d stderr=%q, want DAEMON-403", code, stderr)
+	}
+	if n := len(d.rec.all()) + len(hubRec.all()); n != 0 {
+		t.Fatalf("the refused task call made %d requests", n)
+	}
+}
+
+// A chain without an execution record starts at the lane's first step,
+// and the line says so — the one exact shape interface §4 pins.
+func TestSubmitAdoptLineForAChainWithoutARecord(t *testing.T) {
+	noRecord := `{"work_item_id":"wi_abc","source_work_item":"wi_old","lane":"develop","bound_lane":"",` +
+		`"head":"` + adoptHead + `","current_step":"","workflow_status":"","steps_done":[],"task_refs":[],"wip_refs":[]}`
+	env, _, _ := adoptRig(t, "", noRecord, http.StatusOK)
+	code, stdout, stderr := runPf(t, env, "submit", "wi_abc", "--adopt-capsule", "/abs/chain.bundle")
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	if want := "adopted capsule 0123456789ab of wi_old into pf-42: lane develop, resumes at the first step\n"; !strings.HasPrefix(stdout, want) {
+		t.Fatalf("stdout %q, want it to open with %q", stdout, want)
+	}
+}

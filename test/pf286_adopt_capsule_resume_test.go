@@ -79,25 +79,10 @@ func TestPF286AdoptedCapsuleResumesAtTheInterruptedStep(t *testing.T) {
 	gitRun(t, bareOld, "bundle", "create", bundle, "--all")
 	oldHead := strings.TrimSpace(gitRun(t, bareOld, "rev-parse", "refs/heads/main"))
 
-	// the new registration ticket (no lane) on the same project
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: "pf286 MIG-G1: the adopting registration ticket", Content: strPtr(v1AcceptanceContent),
-	})
-	if err != nil {
-		t.Fatalf("create the registration ticket: %v", err)
-	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" {
-		t.Fatalf("create answer %s: %v", raw, err)
-	}
-	wi := created.ID
-	inst.trackWI(wi)
-	t.Cleanup(func() { killOrphans(wi) })
-	// spawn ordinals continue the chain's journal: B's first dispatch is
-	// #3, and it parks there so the scene stays still while the test looks
-	inst.setPlan(t, wi, []map[string]any{
+	// the new registration ticket (no lane) on the same project; spawn
+	// ordinals continue the chain's journal: B's first dispatch is #3, and
+	// it parks there so the scene stays still while the test looks
+	wi := newRegistrationWI(t, inst, "pf286 MIG-G1: the adopting registration ticket", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "park": true},
 		{"do": "envelope", "id": "review", "park": true},
@@ -182,4 +167,27 @@ func rigCapsule(t *testing.T, rig *inprocRig, wi string) string {
 		t.Fatalf("the rig holds no job of %s", wi)
 	}
 	return ji.CapsuleDir
+}
+
+// newRegistrationWI files a registration ticket (no lane) on the e2e
+// project — the ticket an exported capsule chain is adopted into — and
+// scripts its agent with actions.
+func newRegistrationWI(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
+	t.Helper()
+	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
+		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent),
+	})
+	if err != nil {
+		t.Fatalf("create the registration ticket: %v", err)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" {
+		t.Fatalf("create answer %s: %v", raw, err)
+	}
+	inst.trackWI(created.ID)
+	t.Cleanup(func() { killOrphans(created.ID) })
+	inst.setPlan(t, created.ID, actions)
+	return created.ID
 }
