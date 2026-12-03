@@ -1,0 +1,39 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/SubmitResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "accepted": {
+      "type": "boolean"
+    },
+    "capsule_path": {
+      "type": "string"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "missing_repos": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "queued_reason": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string"
+    },
+    "work_item_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "accepted",
+    "work_item_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.SubmitResponse",
+  "type": "object"
+}

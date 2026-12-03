@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
 func w161Slug(t *testing.T, inst *v1Install, id string) string {

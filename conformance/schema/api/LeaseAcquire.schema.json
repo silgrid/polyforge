@@ -1,0 +1,30 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/LeaseAcquire.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "branch": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "nonce": {
+      "type": "string"
+    },
+    "repo": {
+      "type": "string"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "request_id",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.LeaseAcquire",
+  "type": "object"
+}

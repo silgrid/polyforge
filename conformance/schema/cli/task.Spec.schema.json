@@ -1,0 +1,53 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/task.Spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "analysis_of": {
+      "type": "string"
+    },
+    "analysis_retries": {
+      "type": "integer"
+    },
+    "caller_id": {
+      "type": "string"
+    },
+    "candidates": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "max_duration_ns": {
+      "description": "time.Duration: nanoseconds",
+      "type": "integer"
+    },
+    "max_tokens": {
+      "type": "integer"
+    },
+    "project": {
+      "type": "string"
+    },
+    "prompt": {
+      "type": "string"
+    },
+    "read_only_tools": {
+      "type": "boolean"
+    },
+    "reporter": {
+      "type": "string"
+    },
+    "synchronous": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "max_duration_ns",
+    "max_tokens",
+    "project"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/task.Spec",
+  "type": "object"
+}

@@ -1,0 +1,2 @@
+{"argv":["waive","wi_x","--to","plan","--step","check","--reason","x"],"env":{},"exit":2,"files":{},"kind":"run","run":1,"seq":1,"stderr":"pf: unknown command \"waive\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestOwnerCommandsAreResumeAndCancelOnly"}
+{"argv":["rewind","wi_x","--to","plan","--step","check","--reason","x"],"env":{},"exit":2,"files":{},"kind":"run","run":2,"seq":2,"stderr":"pf: unknown command \"rewind\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestOwnerCommandsAreResumeAndCancelOnly"}

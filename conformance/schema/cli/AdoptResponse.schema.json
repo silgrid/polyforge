@@ -1,0 +1,68 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/AdoptResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bound_lane": {
+      "type": "string"
+    },
+    "current_step": {
+      "type": "string"
+    },
+    "head": {
+      "type": "string"
+    },
+    "lane": {
+      "type": "string"
+    },
+    "source_work_item": {
+      "type": "string"
+    },
+    "steps_done": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "task_refs": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "wip_refs": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "work_item_id": {
+      "type": "string"
+    },
+    "workflow_status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "bound_lane",
+    "current_step",
+    "head",
+    "lane",
+    "source_work_item",
+    "steps_done",
+    "task_refs",
+    "wip_refs",
+    "work_item_id",
+    "workflow_status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.AdoptResponse",
+  "type": "object"
+}

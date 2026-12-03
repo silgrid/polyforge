@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/UnclassifiedItem.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "count": {
+      "type": "integer"
+    },
+    "last_at": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "count",
+    "last_at",
+    "text"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.UnclassifiedItem",
+  "type": "object"
+}

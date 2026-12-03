@@ -37,9 +37,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/protocol"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
 )
 
 // placementMachine is the daemon machine id every scenario boots with.

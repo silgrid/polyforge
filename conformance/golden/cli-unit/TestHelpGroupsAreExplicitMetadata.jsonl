@@ -1,0 +1,7 @@
+{"argv":["observe","wi_1"],"env":{},"exit":2,"files":{},"kind":"run","run":1,"seq":1,"stderr":"pf: unknown command \"observe\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestHelpGroupsAreExplicitMetadata"}
+{"argv":["takeover","wi_1"],"env":{},"exit":2,"files":{},"kind":"run","run":2,"seq":2,"stderr":"pf: unknown command \"takeover\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestHelpGroupsAreExplicitMetadata"}
+{"argv":["verify-session","wi_1"],"env":{},"exit":2,"files":{},"kind":"run","run":3,"seq":3,"stderr":"pf: unknown command \"verify-session\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestHelpGroupsAreExplicitMetadata"}
+{"argv":["unblock","wi_1"],"env":{},"exit":2,"files":{},"kind":"run","run":4,"seq":4,"stderr":"pf: unknown command \"unblock\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestHelpGroupsAreExplicitMetadata"}
+{"argv":["batch-confirm","wi_1"],"env":{},"exit":2,"files":{},"kind":"run","run":5,"seq":5,"stderr":"pf: unknown command \"batch-confirm\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestHelpGroupsAreExplicitMetadata"}
+{"argv":["chat","wi_1"],"env":{},"exit":2,"files":{},"kind":"run","run":6,"seq":6,"stderr":"pf: unknown command \"chat\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestHelpGroupsAreExplicitMetadata"}
+{"argv":["watch-probe","wi_1"],"env":{},"exit":2,"files":{},"kind":"run","run":7,"seq":7,"stderr":"pf: unknown command \"watch-probe\" (see `pf help`)\n","stdin":"","stdout":"","test":"TestHelpGroupsAreExplicitMetadata"}

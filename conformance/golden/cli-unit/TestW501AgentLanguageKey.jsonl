@@ -1,0 +1,1 @@
+{"body":"{}","headers":{"Content-Type":"application/json"},"kind":"daemon","method":"POST","path":"/config/reload","response":"{\"jobs\":[],\"machine_id\":\"m\",\"workflows_dir\":\"<tmp>/001/workflows\"}","response_headers":{},"run":0,"seq":1,"status":200,"test":"TestW501AgentLanguageKey"}

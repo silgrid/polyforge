@@ -1,0 +1,33 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchJob.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "last_progress_ago_sec": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "origin": {
+      "anyOf": [
+        {
+          "$ref": "Origin.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "question_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchJob",
+  "type": "object"
+}

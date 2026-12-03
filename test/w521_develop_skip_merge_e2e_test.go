@@ -39,8 +39,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/workflow"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
 )
 
 // The PR body's two closing lines of the publish skill (step 2): the

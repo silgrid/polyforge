@@ -1,3 +1,5 @@
+//go:build gobox
+
 package test
 
 // w174 env hygiene: `pf daemon ensure` launches the daemon with exactly

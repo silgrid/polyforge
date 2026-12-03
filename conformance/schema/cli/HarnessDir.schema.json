@@ -1,0 +1,17 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/HarnessDir.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "exists": {
+      "type": "boolean"
+    },
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "exists"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.HarnessDir",
+  "type": "object"
+}

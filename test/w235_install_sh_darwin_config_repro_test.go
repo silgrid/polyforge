@@ -1,3 +1,5 @@
+//go:build gobox
+
 package test
 
 // polyforge#235 repro: the darwin config path split. tools/install.sh

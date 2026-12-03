@@ -1,0 +1,30 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchRewinds.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "agent": {
+      "type": "integer"
+    },
+    "max_rewinds": {
+      "type": "integer"
+    },
+    "max_uncounted_rewinds": {
+      "type": "integer"
+    },
+    "owner": {
+      "type": "integer"
+    },
+    "uncounted": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "agent",
+    "max_rewinds",
+    "max_uncounted_rewinds",
+    "owner",
+    "uncounted"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchRewinds",
+  "type": "object"
+}

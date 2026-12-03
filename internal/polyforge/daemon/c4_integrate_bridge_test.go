@@ -507,10 +507,7 @@ func TestC4BatchWritesAreContract3Effects(t *testing.T) {
 	}
 	clear := write("wi_c", cleared)
 	clear["per_owner"] = at
-	for _, s := range []struct {
-		step string
-		ops  []map[string]any
-	}{
+	batches := []c4Batch{
 		{"collect", []map[string]any{ // collect-ops.json
 			{"verb": "file", "key": "hold-fix/wi_h/1", "lane": "develop", "goal": "fix proj#2's red", "content": fixH, "priority": "high", "labels": []string{"integration-fix"}},
 			write("wi_h", map[string]any{"state": "landed", "red_rounds": 1.0, "fix_tickets": []any{"proj#9", "key:hold-fix/wi_h/1"}}),
@@ -522,7 +519,8 @@ func TestC4BatchWritesAreContract3Effects(t *testing.T) {
 			write("wi_r", set(attribution, "fix_tickets", []any{"key:wi_batch/fix/wi_r/0"})),
 		}},
 		{"close", []map[string]any{write("wi_g", green)}}, // integrate.py close --ops-out
-	} {
+	}
+	for _, s := range batches {
 		f.as(s.step, 1)
 		if code, body := c4Call(t, f.td, "hub.batch", map[string]any{"ops": s.ops}); code != 200 {
 			t.Fatalf("%s: the batch = %d %s", s.step, code, body)
@@ -532,6 +530,7 @@ func TestC4BatchWritesAreContract3Effects(t *testing.T) {
 		}
 	}
 
+	assertC4BatchInputs(t, writesFixture(), at, words, batches)
 	got := h4.state() + "\n--- writes ---\n" + strings.Join(h4.sortedWrites(), "\n") + "\n"
 	golden := filepath.Join("testdata", "c4_batch_writes.golden")
 	if os.Getenv("PF_WRITE_C4_BATCH_GOLDEN") == "1" {
@@ -702,4 +701,75 @@ func plainOp(m map[string]any) map[string]any {
 		}
 	}
 	return out
+}
+
+// c4Batch is one step's registered ops file (`pf step hub batch`).
+type c4Batch struct {
+	step string
+	ops  []map[string]any
+}
+
+// assertC4BatchInputs writes (PF_WRITE_C4_BATCH_GOLDEN=1) or pins
+// testdata/c4_batch_writes.input.json (polyforge#286 dev.28, PFTS
+// plan-test R11): the inputs testdata/c4_batch_writes.golden is the
+// outcome of, as language-neutral JSON — the aihub work items before the
+// batches, the owner message the hold clear rests on, the step identity
+// and hub whitelist every dispatch runs with, and each step's ops in
+// order (each made by the pending-writes executor right after it is
+// registered, dispatch 1 of a round-1 step). The golden's first part is
+// the aihub items after the batches, its second the attrs writes aihub
+// received, sorted.
+func assertC4BatchInputs(t *testing.T, items []map[string]any, at, words string, batches []c4Batch) {
+	t.Helper()
+	type batch struct {
+		Step  string           `json:"step"`
+		Spawn int              `json:"spawn"`
+		Ops   []map[string]any `json:"ops"`
+	}
+	doc := struct {
+		Golden       string            `json:"golden"`
+		WorkItem     string            `json:"work_item"`
+		HubItems     []map[string]any  `json:"hub_items"`
+		OwnerMessage capsule.AskLine   `json:"owner_message"`
+		HubAllow     []string          `json:"hub_allow"`
+		HubAttrs     []string          `json:"hub_attrs"`
+		Language     string            `json:"language"`
+		Batches      []batch           `json:"batches"`
+		Notes        map[string]string `json:"notes"`
+	}{
+		Golden:       "c4_batch_writes.golden",
+		WorkItem:     "wi_batch",
+		HubItems:     items,
+		OwnerMessage: capsule.AskLine{At: at, Step: "collect", Spawn: 1, Kind: capsule.AskKindMessage, Text: words, By: "owner"},
+		HubAllow:     stepcall.HubVerbs,
+		HubAttrs:     []string{"integration"},
+		Language:     stepcall.LangZhCN,
+		Notes: map[string]string{
+			"golden":    "the aihub work items after the batches (sorted by id, one JSON array), then a line `--- writes ---`, then every write aihub received, sorted",
+			"per_owner": "an op's per_owner names the owner message (its stamp) the write rests on; the write carries that message to aihub",
+		},
+	}
+	for _, b := range batches {
+		doc.Batches = append(doc.Batches, batch{Step: b.step, Spawn: 1, Ops: b.ops})
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(doc); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join("testdata", "c4_batch_writes.input.json")
+	if os.Getenv("PF_WRITE_C4_BATCH_GOLDEN") == "1" {
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%s: %v (PF_WRITE_C4_BATCH_GOLDEN=1 writes it)", path, err)
+	}
+	if !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("the batch golden's input differs from %s (PF_WRITE_C4_BATCH_GOLDEN=1 rewrites it):\n%s", path, buf.String())
+	}
 }

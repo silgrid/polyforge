@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-111"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-111\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-111\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-111\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-111/workflow.yaml\",\n          \"line\": 6,\n          \"path\": \"steps[0](work).context_policy\",\n          \"message\": \"this lane uses key \\\"context_policy\\\", which this pf (workflow contract 1) does not know: upgrade pf — a newer release may define it (the keys this pf takes here: budget, facts_proof, fast_check_proof, gate, hub, human_mergeable, id, model_candidates, model_tier, on_fail, params, protected_stop, resources, rewind_only, skill, skippable, vars, vars_files, waivable, wrap_attrs)\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

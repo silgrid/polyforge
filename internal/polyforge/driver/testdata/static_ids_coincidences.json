@@ -1,0 +1,18 @@
+{
+  "invariant": "workflow contract §13.1 ⑥: no execution-plane or CLI code branches on a shipped lane name or step id; a string literal equal to one is a defect unless listed here with what it names",
+  "ids": "every shipped lane's name and step ids: the lane directories under workflows/ (their workflow.yaml name and steps[].id)",
+  "coincidences": {
+    "cli/runtime_layout.go:release": "the release tree's directory",
+    "cli/verbs_cell.go:repair": "a cell verb (a profile's repair: `pf cell repair <profile>`), predating the step id",
+    "cli/verbs_step.go:evidence": "the `pf step handoff --evidence` flag and its wire key",
+    "cli/verbs_workflow.go:release": "the release tree's directory",
+    "cli/verbs_workflow_check.go:epic": "the lane key epic: the authoring lint refuses it in a custom lane (WFL-190), whatever the lane's name",
+    "daemon/ensure.go:release": "the release tree's directory",
+    "driver/handoff.go:evidence": "a blocker field (a blocked hand-off's)",
+    "driver/supervision.go:evidence": "a supervision fact field",
+    "runtime/adopt.go:verify": "a git subcommand (`git bundle verify` on an adopted capsule chain)",
+    "runtime/recover.go:release": "a park kind (a job's release)",
+    "runtime/runtime.go:close": "a lifecycle phase",
+    "workspace/workspace.go:integrate": "the removed .polyforge.yaml top-level section integrate:, refused with its rewrite hint"
+  }
+}

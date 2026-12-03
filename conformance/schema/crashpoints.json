@@ -1,0 +1,191 @@
+{
+  "points": [
+    {
+      "point": "aihub.migrate.intent",
+      "family": "aihub.migrate.intent",
+      "package": "internal/aihub",
+      "file": "internal/aihub/migrate.go"
+    },
+    {
+      "point": "aihub.migrate.committed",
+      "family": "aihub.migrate.committed",
+      "package": "internal/aihub",
+      "file": "internal/aihub/migrate.go"
+    },
+    {
+      "point": "aihub.snapshot.synced",
+      "family": "aihub.snapshot.synced",
+      "package": "internal/aihub",
+      "file": "internal/aihub/snapshot.go"
+    },
+    {
+      "point": "aihub.restore.built",
+      "family": "aihub.restore.built",
+      "package": "internal/aihub",
+      "file": "internal/aihub/snapshot.go"
+    },
+    {
+      "point": "aihub.restore.aside",
+      "family": "aihub.restore.aside",
+      "package": "internal/aihub",
+      "file": "internal/aihub/snapshot.go"
+    },
+    {
+      "point": "aihub.restore.swapped",
+      "family": "aihub.restore.swapped",
+      "package": "internal/aihub",
+      "file": "internal/aihub/snapshot.go"
+    },
+    {
+      "point": "migrate-published-<Item>",
+      "family": "migrate-published",
+      "package": "internal/polyforge/cellcfg",
+      "file": "internal/polyforge/cellcfg/migrate.go"
+    },
+    {
+      "point": "migrate-before-version",
+      "family": "migrate-before-version",
+      "package": "internal/polyforge/cellcfg",
+      "file": "internal/polyforge/cellcfg/migrate.go"
+    },
+    {
+      "point": "config.before-rename",
+      "family": "config.before-rename",
+      "package": "internal/polyforge/cli",
+      "file": "internal/polyforge/cli/config_write.go"
+    },
+    {
+      "point": "config.after-rename",
+      "family": "config.after-rename",
+      "package": "internal/polyforge/cli",
+      "file": "internal/polyforge/cli/config_write.go"
+    },
+    {
+      "point": "components.staged",
+      "family": "components.staged",
+      "package": "internal/polyforge/components",
+      "file": "internal/polyforge/components/install.go"
+    },
+    {
+      "point": "components.published",
+      "family": "components.published",
+      "package": "internal/polyforge/components",
+      "file": "internal/polyforge/components/install.go"
+    },
+    {
+      "point": "components.journaled",
+      "family": "components.journaled",
+      "package": "internal/polyforge/components",
+      "file": "internal/polyforge/components/install.go"
+    },
+    {
+      "point": "components.current-swapped",
+      "family": "components.current-swapped",
+      "package": "internal/polyforge/components",
+      "file": "internal/polyforge/components/install.go"
+    },
+    {
+      "point": "queue.replay:<i>",
+      "family": "queue.replay",
+      "package": "internal/polyforge/daemon",
+      "file": "internal/polyforge/daemon/modes.go"
+    },
+    {
+      "point": "driver.autoanswer.reply:<Step>",
+      "family": "driver.autoanswer.reply",
+      "package": "internal/polyforge/driver",
+      "file": "internal/polyforge/driver/autoanswer.go"
+    },
+    {
+      "point": "driver.collected:<stepID>",
+      "family": "driver.collected",
+      "package": "internal/polyforge/driver",
+      "file": "internal/polyforge/driver/driver.go"
+    },
+    {
+      "point": "driver.writes:<stepID>",
+      "family": "driver.writes",
+      "package": "internal/polyforge/driver",
+      "file": "internal/polyforge/driver/handoff.go"
+    },
+    {
+      "point": "driver.settled:<stepID>",
+      "family": "driver.settled",
+      "package": "internal/polyforge/driver",
+      "file": "internal/polyforge/driver/handoff.go"
+    },
+    {
+      "point": "driver.owner_message:<step>",
+      "family": "driver.owner_message",
+      "package": "internal/polyforge/driver",
+      "file": "internal/polyforge/driver/relay.go"
+    },
+    {
+      "point": "adopt.published",
+      "family": "adopt.published",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/adopt.go"
+    },
+    {
+      "point": "adopt.carriers",
+      "family": "adopt.carriers",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/adopt.go"
+    },
+    {
+      "point": "adopt.retired",
+      "family": "adopt.retired",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/adopt.go"
+    },
+    {
+      "point": "bounded.closing",
+      "family": "bounded.closing",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/restart.go"
+    },
+    {
+      "point": "claim.before-answer",
+      "family": "claim.before-answer",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/runtime.go"
+    },
+    {
+      "point": "claim.after-answer",
+      "family": "claim.after-answer",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/runtime.go"
+    },
+    {
+      "point": "seal.ended",
+      "family": "seal.ended",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/runtime.go"
+    },
+    {
+      "point": "seal.committing",
+      "family": "seal.committing",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/runtime.go"
+    },
+    {
+      "point": "seal.pushed",
+      "family": "seal.pushed",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/runtime.go"
+    },
+    {
+      "point": "pause.persisted",
+      "family": "pause.persisted",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/runtime.go"
+    },
+    {
+      "point": "quarantine.between",
+      "family": "quarantine.between",
+      "package": "internal/polyforge/runtime",
+      "file": "internal/polyforge/runtime/scene.go"
+    }
+  ],
+  "switch": "PF_CRASH_AT=<point>: the process SIGKILLs itself on reaching the point (internal/polyforge/crashpoint); a computed suffix is written <name>"
+}

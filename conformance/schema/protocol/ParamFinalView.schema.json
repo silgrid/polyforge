@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/ParamFinalView.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "value": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "source",
+    "value"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.ParamFinalView",
+  "type": "object"
+}

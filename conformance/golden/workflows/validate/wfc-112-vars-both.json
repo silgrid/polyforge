@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-112-vars-both"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-112-vars-both\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-112-vars-both\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-112\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-112-vars-both/workflow.yaml\",\n          \"line\": 7,\n          \"path\": \"steps[0](echo).vars_files.note\",\n          \"message\": \"var \\\"note\\\" is declared in vars and in vars_files: a var takes one of the two\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

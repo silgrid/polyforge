@@ -1,0 +1,56 @@
+{
+  "golden": "prompt_c4_zh-CN.golden",
+  "normalize": {
+    "<capsule>": "the capsule root (the work item's capsule directory)"
+  },
+  "work_item": {
+    "bundle_name": "autopilot-x",
+    "id": "wi_sp",
+    "session_handle": "ab12cd34"
+  },
+  "language": "zh-CN",
+  "spawn": {
+    "StepID": "fix",
+    "WIID": "",
+    "StepOrder": null,
+    "SpawnN": 4,
+    "Model": "",
+    "Effort": "",
+    "Candidate": "",
+    "Harness": "pi",
+    "Round": 2,
+    "ToolWindow": 0,
+    "Resume": false,
+    "RewindResume": false,
+    "Fresh": false,
+    "PriorEndedWithoutResult": true,
+    "RecordedTreeHash": "",
+    "RetryTriggered": false,
+    "RecordedAttemptAt": "",
+    "OwnerMessages": [
+      {
+        "at": "2026-11-11T10:00:00.000000001Z",
+        "step": "fix",
+        "spawn": 3,
+        "kind": "message",
+        "text": "keep the tests",
+        "by": "owner"
+      }
+    ],
+    "MessageResume": false,
+    "Params": null
+  },
+  "capability": {
+    "pi_subagents": false
+  },
+  "capsule": {
+    "workflows/_shared/build_subagents.md": "Dispatch sub-agents for independent units.",
+    "workflows/_shared/handoff.md": "# The hand-off body (probe)\n\n### 结论\n### 这一步要回答什么\n### 做了什么\n### 关键决定和理由\n### 验证\n### 发现的问题和风险\n### 给下游与未决\n",
+    "workflows/_shared/skills/tidy.md": "---\nname: tidy\ndescription: tidy\ncommands: [pf-run]\n---\n\n1. Run `pf-run --json --out artifacts/run/result.json` as written.\n",
+    "workflows/_shared/step-header.md": "# How a step runs (probe)\n\nRead artifacts/handoff.md first; end with one `pf step handoff`.\n",
+    "workflows/autopilot-x/steps/fix.md": "---\nname: fix\ndescription: probe step fix\n---\n\nfix: implement the micro-spec\n{{build_subagents}}",
+    "workflows/autopilot-x/steps/grill.md": "---\nname: grill\ndescription: probe step grill\n---\n\ngrill: ask the sharp questions",
+    "workflows/autopilot-x/steps/verification.md": "---\nname: verification\ndescription: probe step verification\n---\n\nverification: build, lint, test",
+    "workflows/autopilot-x/workflow.yaml": "contract: 1\nname: autopilot-x\ndescription: probe lane of the spawn tests\nmax_rewinds: 3\ndefaults:\n  model_candidates: [pi:prov/a, pi:prov/b]\nsteps:\n  - id: grill\n  - id: fix\n    skill: tidy\n  - id: verification\n    gate: true\n    on_fail: { target: fix }\n"
+  }
+}

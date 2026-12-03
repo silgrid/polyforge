@@ -1,0 +1,78 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchExecution.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "blocked": {
+      "anyOf": [
+        {
+          "$ref": "WatchBlocked.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "current_step": {
+      "type": "string"
+    },
+    "declared_steps": {
+      "items": {
+        "$ref": "WatchDeclaredStep.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "overrides": {
+      "additionalProperties": {
+        "$ref": "WatchOverride.schema.json"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "pending_question": {
+      "anyOf": [
+        {
+          "$ref": "WatchPendingQuestion.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rewinds": {
+      "anyOf": [
+        {
+          "$ref": "WatchRewinds.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "steps": {
+      "additionalProperties": {
+        "$ref": "WatchStep.schema.json"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "workflow_status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "current_step",
+    "workflow_status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchExecution",
+  "type": "object"
+}

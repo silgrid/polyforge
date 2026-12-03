@@ -1,3 +1,5 @@
+//go:build gobox
+
 // carries: test/v1_inproc_harness_test.go, internal/polyforge/runtime/stepagentdir.go
 
 package test

@@ -1,0 +1,2 @@
+{"body":"","headers":{},"kind":"daemon","method":"GET","path":"/profiles","response":"{\"profiles\":[],\"index\":[]}","response_headers":{},"run":0,"seq":1,"status":200,"test":"TestProjectsDeleteJSONPassthrough"}
+{"body":"","headers":{"X-Pf-Profile":"default"},"kind":"hub","method":"DELETE","path":"/aihub/api/v1/projects/doomed","response":"{\"id\":\"prj_doomed\",\"name\":\"doomed\",\"work_items\":2,\"dry_run\":false}","response_headers":{"Content-Type":"text/plain; charset=utf-8"},"run":0,"seq":2,"status":200,"test":"TestProjectsDeleteJSONPassthrough"}

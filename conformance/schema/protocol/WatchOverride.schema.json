@@ -1,0 +1,26 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchOverride.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "models": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "pending": {
+      "type": "boolean"
+    },
+    "skip": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchOverride",
+  "type": "object"
+}

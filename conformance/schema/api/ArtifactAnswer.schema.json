@@ -1,0 +1,36 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ArtifactAnswer.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "content": {
+      "contentEncoding": "base64",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "pointer": {
+      "type": "boolean"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "too_large": {
+      "type": "boolean"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ArtifactAnswer",
+  "type": "object"
+}

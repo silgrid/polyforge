@@ -1,3 +1,5 @@
+//go:build gobox
+
 // carries: internal/polyforge/runtime/adopt.go, internal/polyforge/gitops/adoptstore.go
 package test
 
@@ -32,8 +34,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 func TestPF286AdoptedCapsuleResumesAtTheInterruptedStep(t *testing.T) {
@@ -167,27 +168,4 @@ func rigCapsule(t *testing.T, rig *inprocRig, wi string) string {
 		t.Fatalf("the rig holds no job of %s", wi)
 	}
 	return ji.CapsuleDir
-}
-
-// newRegistrationWI files a registration ticket (no lane) on the e2e
-// project — the ticket an exported capsule chain is adopted into — and
-// scripts its agent with actions.
-func newRegistrationWI(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
-	t.Helper()
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent),
-	})
-	if err != nil {
-		t.Fatalf("create the registration ticket: %v", err)
-	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" {
-		t.Fatalf("create answer %s: %v", raw, err)
-	}
-	inst.trackWI(created.ID)
-	t.Cleanup(func() { killOrphans(created.ID) })
-	inst.setPlan(t, created.ID, actions)
-	return created.ID
 }

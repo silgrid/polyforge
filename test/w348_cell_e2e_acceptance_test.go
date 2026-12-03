@@ -37,8 +37,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 // ---------------------------------------------------------------------------
@@ -326,14 +326,13 @@ func (h *w348Host) boot(bound time.Duration) (served bool, output string, code i
 	// daemon before the sweep inspects the bin dir.
 	h.t.Cleanup(h.stop)
 	args := []string{
-		"daemon",
 		"--socket", h.sock,
 		"--data-dir", h.dataDir,
 		"--workflows-dir", copyWorkflowsTrees(h.t, nil, filepath.Join(v1Root(h.t), "workflows")),
 		"--pi-bin", filepath.Join(binDir, "fakepi"),
 		"--claude-bin", "/nonexistent/claude-test-guard",
 	}
-	cmd := exec.Command(filepath.Join(binDir, "pf"), args...)
+	cmd := underTest.command(filepath.Join(binDir, "pf"), args)
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + h.home,
@@ -1234,14 +1233,15 @@ func w348CellMachineID(t *testing.T, h *w348Host, profile string) string {
 	return strings.TrimSpace(w348ReadString(t, filepath.Join(h.dataDir, "cells", profile, "daemon-id")))
 }
 
-// w348StatusDoc reads the Host aggregate status once.
+// w348StatusDoc reads the Host aggregate status once (`pf --json ops
+// status`).
 func w348StatusDoc(t *testing.T, h *w348Host) map[string]any {
 	t.Helper()
-	status, body := w348UDS(t, h.sock, "GET", "/status", nil, "")
-	if status != 200 {
-		t.Fatalf("GET /status: %d (%s)", status, body)
+	raw, err := engineStatusRaw(h.sock, 120*time.Second)
+	if err != nil {
+		t.Fatalf("GET /status: %v", err)
 	}
-	return w348JSON(t, "status", body)
+	return w348JSON(t, "status", string(raw))
 }
 
 func w348Jobs(doc map[string]any) []map[string]any {
@@ -1852,14 +1852,13 @@ func w348LaunchWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string, 
 	binDir := v1Bins(t)
 	t.Cleanup(h.stop)
 	args := []string{
-		"daemon",
 		"--socket", h.sock,
 		"--data-dir", h.dataDir,
 		"--workflows-dir", workflowsDir,
 		"--pi-bin", filepath.Join(binDir, "fakepi"),
 		"--claude-bin", "/nonexistent/claude-test-guard",
 	}
-	cmd := exec.Command(filepath.Join(binDir, "pf"), args...)
+	cmd := underTest.command(filepath.Join(binDir, "pf"), args)
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + h.home,

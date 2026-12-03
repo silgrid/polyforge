@@ -1,0 +1,114 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchSnapshot.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "events": {
+      "items": {
+        "$ref": "EventEntry.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "execution": {
+      "anyOf": [
+        {
+          "$ref": "WatchExecution.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "holder_machine": {
+      "type": "string"
+    },
+    "hub_status": {
+      "type": "string"
+    },
+    "job": {
+      "anyOf": [
+        {
+          "$ref": "WatchJob.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "known": {
+      "type": "boolean"
+    },
+    "landing_lock": {
+      "anyOf": [
+        {
+          "$ref": "../api/LeaseProjection.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "last_seq": {
+      "type": "integer"
+    },
+    "lock_only": {
+      "type": "boolean"
+    },
+    "progress": {
+      "anyOf": [
+        {
+          "$ref": "WatchProgress.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "progress_error": {
+      "type": "string"
+    },
+    "queued": {
+      "type": "boolean"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "summary_age_sec": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "summary_capped": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "summary_error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "events",
+    "known",
+    "last_seq",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchSnapshot",
+  "type": "object"
+}

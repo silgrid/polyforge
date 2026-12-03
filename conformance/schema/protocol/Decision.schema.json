@@ -1,0 +1,74 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/Decision.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "at": {
+      "type": "string"
+    },
+    "attention": {
+      "type": "boolean"
+    },
+    "class": {
+      "type": "string"
+    },
+    "dismissed": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "integer"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "phrase": {
+      "type": "string"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "question_id": {
+      "type": "string"
+    },
+    "replied": {
+      "type": "boolean"
+    },
+    "replied_at": {
+      "type": "string"
+    },
+    "repo": {
+      "type": "string"
+    },
+    "resolved": {
+      "type": "boolean"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "wi": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "at",
+    "attention",
+    "class",
+    "dismissed",
+    "id",
+    "kind",
+    "phrase",
+    "replied",
+    "resolved",
+    "source"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.Decision",
+  "type": "object"
+}

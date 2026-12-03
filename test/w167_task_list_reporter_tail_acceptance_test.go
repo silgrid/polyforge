@@ -40,8 +40,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
-	"github.com/silgrid/polyforge/internal/polyforge/task"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/task"
 )
 
 const w167Yaml = "steps:\n  e2e:\n    task: { models: [pi:w167/m] }\n"

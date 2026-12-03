@@ -1,0 +1,54 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/OverrideWriteRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "clear_models": {
+      "type": "boolean"
+    },
+    "clear_param": {
+      "type": "string"
+    },
+    "clear_tier": {
+      "type": "boolean"
+    },
+    "models": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "operator": {
+      "type": "string"
+    },
+    "param": {
+      "anyOf": [
+        {
+          "$ref": "OverrideParam.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "skip": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "step": {
+      "type": "string"
+    },
+    "tier": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "step"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.OverrideWriteRequest",
+  "type": "object"
+}

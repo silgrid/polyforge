@@ -1,0 +1,342 @@
+{
+ "stream": "claude-real-agent-call.jsonl",
+ "translator": "claude",
+ "granularity": "token",
+ "lines": [
+  {
+   "line": 1,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 2,
+   "signals": [
+    "alive",
+    "waiting"
+   ]
+  },
+  {
+   "line": 3,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 4,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 5,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 6,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 7,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 8,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 9,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 10,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 11,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 12,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 13,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 14,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 15,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 16,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 17,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 18,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 19,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 20,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 21,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 22,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 23,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 24,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 25,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 26,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 27,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 28,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 29,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 30,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 31,
+   "signals": [
+    "alive",
+    "tool_start:Agent:{\"description\":\"worker check\",\"prompt\":\"Run the bash command: echo WORKER-RAN. Then reply with exactly: WORKER-OK\",\"subagent_type\":\"general-purpose\"}"
+   ]
+  },
+  {
+   "line": 32,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 33,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 34,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 35,
+   "signals": [
+    "tool_active:toolu_01TnsPXmqRcr3F8W1MH8d3Ed"
+   ]
+  },
+  {
+   "line": 36,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 37,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 38,
+   "signals": [
+    "tool_active:toolu_01TnsPXmqRcr3F8W1MH8d3Ed"
+   ]
+  },
+  {
+   "line": 39,
+   "signals": [
+    "tool_active:toolu_01TnsPXmqRcr3F8W1MH8d3Ed"
+   ]
+  },
+  {
+   "line": 40,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 41,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 42,
+   "signals": [
+    "tool_end:",
+    "waiting"
+   ]
+  },
+  {
+   "line": 43,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 44,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 45,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 46,
+   "signals": [
+    "output:text"
+   ]
+  },
+  {
+   "line": 47,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 48,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 49,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 50,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 51,
+   "signals": [
+    "context_window:claude-haiku-5-5:1000000",
+    "turn_end:true:"
+   ]
+  }
+ ],
+ "exit_signals": [
+  "exit:0"
+ ],
+ "tracker": {
+  "work_signals": 47,
+  "noise_count": 7,
+  "waiting": false,
+  "model_calls_completed": 2,
+  "running_tools": null,
+  "tool_calls": 1,
+  "recent_files": null,
+  "wait_calls": 0,
+  "wait_seconds": 0,
+  "wait_call_list": null,
+  "turn_ended": true,
+  "turn_error": false,
+  "turn_error_text": "",
+  "last_error": "",
+  "exit": {
+   "code": 0
+  },
+  "context_windows": {
+   "claude-haiku-5-5": 1000000
+  }
+ }
+}

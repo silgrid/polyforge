@@ -759,6 +759,12 @@
       "name": "TestW530DoctorCodeNamesNoDeclaredHostTool",
       "via": "w530_doctor_names_no_host_tool_test.go: carries internal/polyforge/cli/* matches internal/polyforge/cli/config_validate.go"
      }
+    ],
+    "go_pkg_cmds": [
+     {
+      "name": "./conformance/go/schemagen",
+      "via": "polyforge#286 GO-REC R7: conformance/go/schemagen's registry reflects internal/polyforge/cli, task and modelhealth types to export their JSON Schemas, so a change to those packages selects it; the corpus's old set predates the package"
+     }
     ]
    },
    "cap": {
@@ -964,6 +970,10 @@
      {
       "name": "./internal/polyforge/components/seedtool",
       "via": "polyforge#190: internal/polyforge/components/seedtool/main.go imports internal/polyforge/cellcfg, so a cellcfg/schema.go change selects the package; the corpus's old set predates the import (polyforge#84 fix build B1)"
+     },
+     {
+      "name": "./conformance/go/schemagen",
+      "via": "polyforge#286 GO-REC R7: conformance/go/schemagen's registry reflects internal/polyforge/cli, task and modelhealth types to export their JSON Schemas, so a change to those packages selects it; the corpus's old set predates the package"
      }
     ],
     "e2e_run_names": [
