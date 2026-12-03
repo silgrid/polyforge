@@ -1,8 +1,8 @@
 # Quickstart (macOS — one Mac as one machine: local aihub + pf + daemon + lane)
 
 **Host installation (macOS).** This walkthrough installs `pf` on a Mac — the
-host path, which stays supported. The workstation image is not verified on
-macOS yet; a newcomer who wants the image instead starts at
+host path, which stays supported. A newcomer who wants the Polyforge Mac app
+(the local host with its built-in AIHub) instead starts at
 [getting started](getting-started.md).
 
 Everything below uses existing commands only — the macOS-native `pf`

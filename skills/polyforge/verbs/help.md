@@ -13,10 +13,11 @@ registered flags (empty for verbs whose flags live on sub-actions) and
 exits 2.
 
 Delivery has no verb (`verbs/ship.md`). The newcomer mainline is the
-workstation image: `docs/getting-started.md` (release checkout:
-`~/.local/share/polyforge/release/current/docs/getting-started.md`) — Docker,
-the image, compose, the first boot, a first submitted work item; the image
-is retired (published v0.2.x images only, no release from v0.3.0 on). Host
+Polyforge Mac app: `docs/getting-started.md` (release checkout:
+`~/.local/share/polyforge/release/current/docs/getting-started.md`) — the
+app, its local host and built-in AIHub, a Linux remote host added by the
+app's wizard, a workspace bound to an AIHub project, a first work item
+watched to the end. Host
 install / upgrade is `tools/install.sh` (`verbs/init.md`), the path for a
 machine joining an existing team. The daily-use guide is
 `docs/user-guide.md` (release checkout:

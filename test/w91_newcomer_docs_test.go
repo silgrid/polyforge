@@ -1,22 +1,26 @@
-// carries: docs/getting-started.md, docs/zh.md, docs/install.md, docs/quickstart-macos.md, docs/quickstart-developers.md, docs/user-guide.md, README.md, skills/polyforge/verbs/help.md, skills/polyforge/verbs/init.md, internal/polyforge/cli/doctor_display.go, .polyforge/verify-scope.conf
+// carries: docs/getting-started.md, docs/zh/getting-started.md, docs/zh.md, docs/install.md, docs/quickstart-macos.md, docs/quickstart-developers.md, docs/user-guide.md, README.md, skills/polyforge/verbs/help.md, skills/polyforge/verbs/init.md, internal/polyforge/cli/doctor_display.go, .polyforge/verify-scope.conf
 
 package test
 
-// w91_newcomer_docs_test.go — polyforge#166 (epic #91, unit 91-docs) e2e
-// acceptance scenarios for the newcomer mainline documentation: one English
-// page that walks a reader from Docker through the workstation image and the
-// first boot to a first submitted work item and the upgrade entry, with every
-// other entry pointing at it and the old host paths labelled for who they
-// serve. Authored against the ticket and its settled rulings alone, BEFORE
-// the page and the pointers exist: every assertion below is red on the
-// pre-implementation tree (the page is absent, no entry names it, the old
-// pages carry no mode label) and turns green only on the delivered change.
+// w91_newcomer_docs_test.go — the newcomer mainline documentation: one
+// English page that walks a reader from nothing to a first finished work
+// item, with every other entry pointing at it and the other install paths
+// labelled for who they serve. Written for polyforge#166 (epic #91, unit
+// 91-docs), whose mainline was the single-container workstation image;
+// rewritten for polyforge#293, which retired that image from the mainline
+// (the image left the repository in v0.3.0) and replaced it with the v0.3
+// path: install the Mac app → the local host starts with its built-in
+// AIHub → optionally add a Linux remote host through the app's wizard →
+// bind a workspace to an AIHub project (one-click create) → file a first
+// work item and watch it finish → optional extras. The page now carries no
+// delivery placeholder (the release ships real URLs) and has a Chinese
+// counterpart, docs/zh/getting-started.md, kept in step with it.
 //
 // Assertions are on the ticket's pinned facts — the teaching order, the
-// platform range, the placeholder registry, the entry pointers and the mode
-// labels — never on wording; the prose-level halves (the reader path, the
-// "only one mainline" discipline, the honesty of the unverified platforms)
-// are judged by review against the same ticket.
+// platform range, the install line, the execution boundaries, the entry
+// pointers and the mode labels — never on wording; the prose-level halves
+// (the reader path, the "only one mainline" discipline, the honesty of the
+// unverified platforms) are judged by review against the same ticket.
 //
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestW91' -count=1 -v
 
@@ -24,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -43,7 +48,7 @@ func w91Read(t *testing.T, rel string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(w91Root(t), rel))
 	if err != nil {
-		t.Fatalf("polyforge#166: %s is part of the deliverable and the repo must carry it: %v", rel, err)
+		t.Fatalf("the newcomer mainline: %s is part of the deliverable and the repo must carry it: %v", rel, err)
 	}
 	return string(raw)
 }
@@ -86,39 +91,30 @@ func w91Section(t *testing.T, body, kw string) string {
 		}
 	}
 	if !in {
-		t.Fatalf("polyforge#166: the page needs a '## ' section carrying %q — it is an assertion's subject", kw)
+		t.Fatalf("the mainline page needs a '## ' section carrying %q — it is an assertion's subject", kw)
 	}
 	return strings.Join(sec, "\n")
 }
 
-// w91PlaceholderRe matches one delivery placeholder's angle-bracket form.
-var w91PlaceholderRe = regexp.MustCompile(`<PF_[A-Z_]+>`)
+// w91InstallLine is the Mac app's install line, as the release notes and
+// the home page publish it (polyforge#293).
+const w91InstallLine = "curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh"
 
-// w91Placeholders answers the distinct placeholder tokens in body, in
-// document order.
-func w91Placeholders(body string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, m := range w91PlaceholderRe.FindAllString(body, -1) {
-		if seen[m] {
-			continue
-		}
-		seen[m] = true
-		out = append(out, m)
-	}
-	return out
-}
+// w91HomePage is the product's home page, where the app and the Android
+// app are offered for download.
+const w91HomePage = "https://polyforge.silgrid.ai"
 
 // TestW91NewcomerMainline: the mainline page exists, is English, and teaches
-// the newcomer path in the order the system actually runs — Docker, the
-// image pull, compose up, the first boot, the first work item, the upgrade
-// entry — linking the workstation page for every mechanism detail rather
-// than restating it, and naming whether a command runs on the host or inside
-// the container.
+// the v0.3 newcomer path in the order a reader takes it — install the Mac
+// app, the local host and its built-in AIHub, an optional Linux remote
+// host, a workspace bound to an AIHub project, the first work item, the
+// optional extras — carrying the published install line and home page,
+// linking the surface that owns each mechanism rather than restating it,
+// and naming whether a command runs on the Mac or in the host's terminal.
 func TestW91NewcomerMainline(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	if len(body) < 1500 {
-		t.Fatalf("polyforge#166: docs/getting-started.md is the newcomer mainline and must be a real page, not a stub (%d bytes)", len(body))
+		t.Fatalf("docs/getting-started.md is the newcomer mainline and must be a real page, not a stub (%d bytes)", len(body))
 	}
 	nonASCII, total := 0, 0
 	for _, r := range body {
@@ -128,17 +124,17 @@ func TestW91NewcomerMainline(t *testing.T) {
 		}
 	}
 	if nonASCII*4 > total {
-		t.Fatalf("the mainline page is English-only (the ticket's non-goal: no bilingual page); %d of %d runes are non-ASCII", nonASCII, total)
+		t.Fatalf("the mainline page is English (its Chinese version is its own page); %d of %d runes are non-ASCII", nonASCII, total)
 	}
 	heads := w91Headings(body)
 	at := -1
 	for _, step := range []struct{ what, re string }{
-		{"Docker (the host prerequisite)", `(?i)docker`},
-		{"the image pull", `(?i)\b(image|pull)\b`},
-		{"compose up", `(?i)compose`},
-		{"the first boot", `(?i)first\s+boot`},
-		{"the first work item", `(?i)work\s+item`},
-		{"the upgrade entry", `(?i)upgrad`},
+		{"installing the Mac app", `(?i)\binstall\b.*\bmac\s+app\b`},
+		{"the local host and its built-in AIHub", `(?i)\blocal\s+host\b.*\bbuilt-in\s+aihub\b`},
+		{"the optional Linux remote host", `(?i)\boptional\b.*\bremote\s+host\b`},
+		{"binding a workspace to an AIHub project", `(?i)\bworkspace\b.*\baihub\s+project\b`},
+		{"the first work item", `(?i)\bwork\s+item\b`},
+		{"the optional extras", `(?i)\boptional\s+extras\b`},
 	} {
 		found := -1
 		for i := at + 1; i < len(heads); i++ {
@@ -148,156 +144,212 @@ func TestW91NewcomerMainline(t *testing.T) {
 			}
 		}
 		if found < 0 {
-			t.Fatalf("the mainline teaches the newcomer path in the order the system runs — Docker, image pull, compose up, first boot, first work item, upgrade — but no '## ' heading after %d teaches %s:\n%s", at, step.what, strings.Join(heads, "\n"))
+			t.Fatalf("the mainline teaches the v0.3 path in order — install the Mac app, the local host and its built-in AIHub, an optional remote host, a workspace bound to an AIHub project, the first work item, optional extras — but no '## ' heading after %d teaches %s:\n%s", at, step.what, strings.Join(heads, "\n"))
 		}
 		at = found
 	}
 	norm := w91Norm(body)
+	for _, want := range []string{w91InstallLine, w91HomePage} {
+		if !strings.Contains(norm, want) {
+			t.Fatalf("the mainline carries the published install path — it never names %q", want)
+		}
+	}
 	for _, want := range []string{
-		"workstation.md#the-first-boot",
-		"workstation.md#harness-login",
-		"workstation.md#in-place-upgrade",
 		"user-guide.md",
+		"reference/commands.md",
+		"concepts.md",
+		"install.md",
+		"zh/getting-started.md",
 	} {
 		if !strings.Contains(norm, want) {
 			t.Fatalf("the mainline links the surface that owns each mechanism, never restating it — it never links %s", want)
 		}
 	}
-	// A command's execution boundary is named: the page says which steps run
-	// on the host and which inside the container.
-	if !regexp.MustCompile(`(?i)inside the container`).MatchString(norm) || !regexp.MustCompile(`(?i)\bhost\b`).MatchString(norm) {
-		t.Fatalf("the mainline says whether each command runs on the host or inside the container — it never names both boundaries")
+	// A command's execution boundary is named: the install line runs on the
+	// Mac, every pf command in the host's terminal.
+	if !regexp.MustCompile(`(?i)\bon your Mac\b`).MatchString(norm) || !regexp.MustCompile(`(?i)\bin the host's terminal\b`).MatchString(norm) {
+		t.Fatalf("the mainline says whether each command runs on the Mac or in the host's terminal — it never names both boundaries")
+	}
+	// The retired single-container steps are gone (polyforge#293): no image
+	// pull, no compose, no image variable, no first boot of the image.
+	for _, stale := range []string{`(?i)docker\s+pull`, `(?i)docker\s+compose`, `WORKSTATION_IMAGE`, `PI_WEB_PASSWORD`, `(?i)first\s+boot`, `seccomp`} {
+		if m := regexp.MustCompile(stale).FindString(norm); m != "" {
+			t.Fatalf("the mainline no longer teaches the retired single-container workstation image — it still says %q", m)
+		}
 	}
 }
 
-// TestW91SupportedPlatforms: the platform range is stated honestly — Linux is
-// the verified platform, the workstation image is unverified on macOS and on
-// Windows, no Windows support is promised, and the macOS host path still
-// points at its own Quickstart.
+// TestW91SupportedPlatforms: the platform range is stated honestly — the Mac
+// app is verified on Apple silicon (arm64), a remote host is Linux amd64
+// with Docker and Compose v2, Windows is not verified and not promised, the
+// host-installed pf keeps its own pages, and the retired v0.2.x image is
+// named as retired.
 func TestW91SupportedPlatforms(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	norm := w91Norm(w91Section(t, body, "platform"))
-	if !regexp.MustCompile(`(?i)\blinux\b`).MatchString(norm) || !regexp.MustCompile(`(?i)\bverified\b`).MatchString(norm) {
-		t.Fatalf("the platform section must name Linux as the verified platform:\n%s", norm)
-	}
-	// The verified architecture is named, as docs/workstation.md's own
-	// platform section names it (epic #91 fix build, review r1#N1): the
-	// arm64 index is built but no acceptance pass has run on it, so
-	// "Linux" alone claims more than the smoke proved.
-	if !regexp.MustCompile(`(?i)\bamd64\b`).MatchString(norm) {
-		t.Fatalf("the platform section must name the verified architecture (Linux amd64, the same reading docs/workstation.md gives) — it names no amd64:\n%s", norm)
-	}
-	for _, name := range []string{"macOS", "Windows"} {
-		if !regexp.MustCompile(`(?i)\b` + name + `\b`).MatchString(norm) {
-			t.Fatalf("the platform section must name %s as unverified for the workstation image:\n%s", name, norm)
+	for _, want := range []struct{ what, re string }{
+		{"the Mac app's verified platform, Apple silicon", `(?i)\bapple\s+silicon\b`},
+		{"the Mac app's architecture, arm64", `(?i)\barm64\b`},
+		{"the word verified", `(?i)\bverified\b`},
+		{"the remote host's platform, Linux amd64", `(?i)\blinux\s+amd64\b`},
+		{"the remote host's Docker with Compose v2", `(?i)\bdocker\b.*\bcompose\s+v2\b`},
+		{"Windows", `(?i)\bwindows\b`},
+		{"Windows not verified", `(?i)\bwindows\s+is\s+not\s+verified\b`},
+		{"the retired v0.2.x image", `(?i)\bv0\.2\.x\b.*\bretired\b`},
+	} {
+		if !regexp.MustCompile(want.re).MatchString(norm) {
+			t.Fatalf("the platform section must name %s:\n%s", want.what, norm)
 		}
-	}
-	if !regexp.MustCompile(`(?i)\bnot\s+verified\b|\bunverified\b`).MatchString(norm) {
-		t.Fatalf("the platform section states macOS and Windows are not verified — it never says so:\n%s", norm)
 	}
 	if regexp.MustCompile(`(?i)windows\s+(?:is|are)\s+supported|supports?\s+windows`).MatchString(norm) {
 		t.Fatalf("the platform section must make no Windows support promise:\n%s", norm)
 	}
-	if !strings.Contains(norm, "quickstart-macos.md") {
-		t.Fatalf("the macOS host path stays supported and links its own Quickstart — the platform section never links quickstart-macos.md:\n%s", norm)
+	for _, link := range []string{"install.md", "quickstart-macos.md"} {
+		if !strings.Contains(norm, link) {
+			t.Fatalf("the host-installed pf stays supported and links its own page — the platform section never links %s:\n%s", link, norm)
+		}
 	}
 }
 
-// TestW91FirstOpenOnboarding: the mainline page tells the newcomer what the
-// first open of Pi Web in the image actually does — the ticket's first-time
-// setup (#167): four steps in order (the AIHub connection, the account, the
-// workspace, the first ticket), each one skippable, a skipped step staying
-// "Not done", the wizard reopened from Settings › General, the first ticket
-// filed in the develop lane's dialog, and the wizard the image's own. The page
-// is where #166 and #167 meet (epic #91 fix build, review r1#B2): written
-// before the wizard landed, it said such a screen was a later unit, so the two
-// children's landings denied each other. It never says so again.
-func TestW91FirstOpenOnboarding(t *testing.T) {
+// TestW91BuiltinAihubAndBinding: the local-host step says the built-in
+// AIHub is on by default on the Mac, where it is stopped and started, and
+// that a stop keeps the data; the workspace step teaches the one-click
+// create-and-bind that makes the reader the project's maintainer.
+func TestW91BuiltinAihubAndBinding(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
-	sec := w91Norm(w91Section(t, body, "first boot"))
+	local := w91Norm(w91Section(t, body, "local host"))
 	for _, want := range []struct{ what, re string }{
-		{"the wizard the first open shows", `(?i)first-time setup`},
-		{"the four steps in order", `(?i)\bAIHub\b.*\baccount\b.*\bworkspace\b.*\bticket\b`},
-		{"a step may be skipped", `(?i)\bskipped?\b`},
-		{"a skipped step stays not done", `(?i)not done`},
-		{"the reopen entry sits in Settings › General", `(?i)settings.{0,40}\bgeneral\b`},
-		{"the wizard can be reopened", `(?i)\breopen`},
-		{"the first ticket goes through the develop lane", `(?i)\bdevelop\b`},
-		{"the wizard belongs to the image", `(?i)\bimage\b`},
+		{"the built-in AIHub on by default on the Mac", `(?i)\bon by default on the Mac\b`},
+		{"its settings page", `(?i)settings › polyforge › aihub`},
+		{"the stop", `(?i)\bstops?\b`},
+		{"a stop keeps the data", `(?i)\bkeeps the data\b`},
+		{"the first-use prompt", `(?i)\bfirst-use prompt\b`},
+	} {
+		if !regexp.MustCompile(want.re).MatchString(local) {
+			t.Fatalf("the local-host section must carry %s:\n%s", want.what, local)
+		}
+	}
+	bind := w91Norm(w91Section(t, body, "workspace"))
+	for _, want := range []struct{ what, re string }{
+		{"the workspaces settings page", `(?i)settings › polyforge › workspaces`},
+		{"the one-click create-and-bind", `(?i)\bone-click\b.*\bcreate project\b.*\band bind\b`},
+		{"the reader becoming the maintainer", `(?i)\bmaintainer\b`},
+	} {
+		if !regexp.MustCompile(want.re).MatchString(bind) {
+			t.Fatalf("the workspace section must carry %s:\n%s", want.what, bind)
+		}
+	}
+}
+
+// TestW91FirstWorkItem: the first-work-item step names its real
+// prerequisites (a model connection, the host's GitHub login, the
+// project's repository) and teaches the order the system runs — file on
+// the develop lane, pf submit, pf watch, pf answer, then the lane's own
+// publish and merge finishing it — never pf wrap as the completion.
+func TestW91FirstWorkItem(t *testing.T) {
+	sec := w91Norm(w91Section(t, w91Read(t, "docs/getting-started.md"), "work item"))
+	for _, want := range []struct{ what, re string }{
+		{"the model connection prerequisite", `(?i)\bmodel connection\b`},
+		{"the GitHub login prerequisite", `(?i)\bgithub login\b`},
+		{"the project's repository registration", `pf projects patch <project> --repos `},
 	} {
 		if !regexp.MustCompile(want.re).MatchString(sec) {
-			t.Fatalf("the first-boot section must carry %s — the newcomer reads what the first Pi Web open does there:\n%s", want.what, sec)
+			t.Fatalf("the work-item section must name %s:\n%s", want.what, sec)
 		}
 	}
-	// The seam itself: the page never denies the wizard exists.
-	norm := w91Norm(body)
-	for _, stale := range []string{`(?i)\ba later unit\b`, `(?i)nothing here fabricates`} {
-		if m := regexp.MustCompile(stale).FindString(norm); m != "" {
-			t.Fatalf("the mainline page must not claim the first-open wizard is not there — #167 ships it in the image; the page still says %q:\n%s", m, norm)
+	at := 0
+	for _, step := range []struct{ what, re string }{
+		{"filing on the develop lane", "`develop`"},
+		{"the acceptance the lane requires", `## Acceptance`},
+		{"pf submit", "`pf submit <ref>`"},
+		{"pf watch", "`pf watch <ref> --once`"},
+		{"pf answer", "`pf answer <ref> --text"},
+		{"the lane's merge finishing it", `(?i)\bmerge lands it\b`},
+	} {
+		m := regexp.MustCompile(step.re).FindStringIndex(sec[at:])
+		if m == nil {
+			t.Fatalf("the work-item section must teach the real order — file on develop, submit, watch, answer, the lane's merge — no %s after byte %d:\n%s", step.what, at, sec)
 		}
+		at += m[1]
+	}
+	if !regexp.MustCompile("`pf wrap` is the close verb for a ticket without a lane, not the workflow's completion").MatchString(sec) {
+		t.Fatalf("the work-item section must say pf wrap is the human close verb for a lane-less ticket, not the completion step:\n%s", sec)
 	}
 }
 
-// w91Placeholder is one entry of the ticket's own placeholder registration
-// (polyforge#166 Q1: "W91 测试登记位置清单"): the token, the page section
-// that uses it, and how many times that section carries it.
-type w91Placeholder struct {
-	token   string
-	section string
-	count   int
-}
-
-// w91PlaceholderRegistry is the ticket's registration, written here and
-// independent of the page under test: each delivery placeholder in the
-// section that uses it, with its count. #86 lands the real assets and a
-// later unit empties this table together with the page's registry — the
-// ticket pins no "at least one placeholder" rule.
-var w91PlaceholderRegistry = []w91Placeholder{
-	{"<PF_IMAGE>", "pull", 1},
-	{"<PF_IMAGE>", "compose", 1},
-	{"<PF_COMPOSE_URL>", "compose", 1},
-	{"<PF_SECCOMP_URL>", "compose", 1},
-}
-
-// TestW91PlaceholderInventory: until polyforge#86 publishes the delivery the
-// page carries exactly the registered placeholders, in the registered
-// sections, the registered number of times; a placeholder never stands in
-// for a `pf` command (that would read as a runnable verb the CLI does not
-// have).
-func TestW91PlaceholderInventory(t *testing.T) {
+// TestW91NoDeliveryPlaceholders: polyforge#166 carried `<PF_...>`
+// placeholders and a registry until a release published the image; the
+// v0.3 mainline names the real install line and home page, so the page
+// carries no placeholder token and no registry section.
+func TestW91NoDeliveryPlaceholders(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
-	for _, want := range w91PlaceholderRegistry {
-		sec := w91Section(t, body, want.section)
-		if got := strings.Count(sec, want.token); got != want.count {
-			t.Fatalf("polyforge#166 Q1: %s must appear %d time(s) in the %q section, found %d:\n%s", want.token, want.count, want.section, got, sec)
+	if m := regexp.MustCompile(`<PF_[A-Z_]+>`).FindString(body); m != "" {
+		t.Fatalf("the mainline names the published install line, never a delivery placeholder — it still carries %s", m)
+	}
+	for _, h := range w91Headings(body) {
+		if regexp.MustCompile(`(?i)placeholder`).MatchString(h) {
+			t.Fatalf("the mainline keeps no placeholder registry section — found heading %q", h)
 		}
 	}
-	// No unregistered token: the page's usage outside its own registry table
-	// is exactly the registered set.
-	usage := strings.Replace(body, w91Section(t, body, "placeholder"), "", 1)
-	registered := map[string]bool{}
-	for _, want := range w91PlaceholderRegistry {
-		registered[want.token] = true
-	}
-	var unregistered []string
-	for _, tok := range w91Placeholders(usage) {
-		if !registered[tok] {
-			unregistered = append(unregistered, tok)
+}
+
+// w91CodeSpanRe matches one inline code span.
+var w91CodeSpanRe = regexp.MustCompile("`([^`\n]+)`")
+
+// w91PfSpans answers the sorted distinct inline code spans that are pf
+// commands.
+func w91PfSpans(body string) []string {
+	seen := map[string]bool{}
+	for _, m := range w91CodeSpanRe.FindAllStringSubmatch(body, -1) {
+		if strings.HasPrefix(m[1], "pf ") {
+			seen[m[1]] = true
 		}
 	}
-	if len(unregistered) > 0 {
-		t.Fatalf("polyforge#166 Q1: the mainline carries unregistered placeholder(s) %v — register each in w91PlaceholderRegistry (and the page's registry table) or drop it", unregistered)
+	out := make([]string, 0, len(seen))
+	for s := range seen {
+		out = append(out, s)
 	}
-	// The page's own registry table names every registered token.
-	table := w91Section(t, body, "placeholder")
-	for _, tok := range w91Placeholders(usage) {
-		if !strings.Contains(table, "`"+tok+"`") {
-			t.Fatalf("the page's placeholder registry must list %s", tok)
+	sort.Strings(out)
+	return out
+}
+
+// TestW91ChineseCounterpart: docs/zh/getting-started.md is the mainline's
+// Chinese version (polyforge#293 "中文版同步"): it links back to the
+// English page, has the same '## ' sections, carries the same install line
+// and exactly the same pf commands, uses the product names, and every
+// relative link it carries resolves.
+func TestW91ChineseCounterpart(t *testing.T) {
+	en := w91Read(t, "docs/getting-started.md")
+	zh := w91Read(t, "docs/zh/getting-started.md")
+	if !strings.Contains(zh, "](../getting-started.md)") {
+		t.Fatalf("the Chinese page must link its English original (../getting-started.md)")
+	}
+	if e, z := len(w91Headings(en)), len(w91Headings(zh)); e != z {
+		t.Fatalf("the Chinese page mirrors the English one section for section — %d '## ' sections against %d:\nen: %s\nzh: %s", z, e, strings.Join(w91Headings(en), " | "), strings.Join(w91Headings(zh), " | "))
+	}
+	if !strings.Contains(zh, w91InstallLine) {
+		t.Fatalf("the Chinese page must carry the same install line %q", w91InstallLine)
+	}
+	if e, z := w91PfSpans(en), w91PfSpans(zh); strings.Join(e, "\n") != strings.Join(z, "\n") {
+		t.Fatalf("the Chinese page carries exactly the English page's pf commands:\nen: %q\nzh: %q", e, z)
+	}
+	for _, name := range []string{"主机", "本机", "远程主机", "内置 AIHub", "「AIHub · 项目」"} {
+		if !strings.Contains(zh, name) {
+			t.Fatalf("the Chinese page uses the product's names — it never says %s", name)
 		}
 	}
-	// A placeholder is a delivery value, never a pf verb or flag.
-	if m := regexp.MustCompile(`(?m)\bpf\s+[^\n]*<PF_`).FindString(body); m != "" {
-		t.Fatalf("a placeholder must never stand in a `pf` command — it reads as a runnable verb the CLI does not have: %q", m)
+	dir := filepath.Join(w91Root(t), "docs", "zh")
+	for _, m := range regexp.MustCompile(`\]\(([^)\s]+)\)`).FindAllStringSubmatch(zh, -1) {
+		target := m[1]
+		if strings.Contains(target, "://") || strings.HasPrefix(target, "#") {
+			continue
+		}
+		if i := strings.Index(target, "#"); i >= 0 {
+			target = target[:i]
+		}
+		if _, err := os.Stat(filepath.Join(dir, target)); err != nil {
+			t.Fatalf("the Chinese page's link %q must resolve: %v", m[1], err)
+		}
 	}
 }
 
@@ -335,8 +387,11 @@ func TestW91EntryPointersAndModes(t *testing.T) {
 	if !strings.Contains(docs, "docs/getting-started.md") {
 		t.Fatalf("README's Documentation list must name the mainline page (docs/getting-started.md):\n%s", docs)
 	}
-	if !strings.Contains(w91Norm(w91Read(t, "docs/zh.md")), "getting-started.md") {
-		t.Fatalf("docs/zh.md's routing table must route the newcomer mainline to getting-started.md")
+	zhRoute := w91Norm(w91Read(t, "docs/zh.md"))
+	for _, target := range []string{"](getting-started.md)", "](zh/getting-started.md)"} {
+		if !strings.Contains(zhRoute, target) {
+			t.Fatalf("docs/zh.md's routing table must route the newcomer mainline and its Chinese version — it never links %s", target)
+		}
 	}
 
 	for _, c := range []struct{ rel, label string }{
@@ -349,7 +404,7 @@ func TestW91EntryPointersAndModes(t *testing.T) {
 			t.Fatalf("%s must open labelled %q — the reader has to know which path the page installs:\n%s", c.rel, c.label, top)
 		}
 		if !strings.Contains(top, "getting-started.md") {
-			t.Fatalf("%s must point the image newcomer at the mainline page (getting-started.md):\n%s", c.rel, top)
+			t.Fatalf("%s must point the newcomer at the Mac app mainline page (getting-started.md):\n%s", c.rel, top)
 		}
 	}
 
@@ -357,6 +412,7 @@ func TestW91EntryPointersAndModes(t *testing.T) {
 	for _, c := range []struct{ rel, target string }{
 		{"README.md", "docs/getting-started.md"},
 		{"docs/zh.md", "getting-started.md"},
+		{"docs/zh.md", "zh/getting-started.md"},
 		{"docs/install.md", "getting-started.md"},
 		{"docs/quickstart-macos.md", "getting-started.md"},
 		{"docs/quickstart-developers.md", "getting-started.md"},
@@ -370,27 +426,28 @@ func TestW91EntryPointersAndModes(t *testing.T) {
 }
 
 // TestW91UserGuideStart: the user guide starts where the new reader starts —
-// its opening paragraph names the workstation image and links the mainline —
-// while the Install section is labelled as the host installation for a
-// machine joining an existing team (polyforge#166 Q6).
+// its opening paragraph names the Mac app and links the mainline
+// (polyforge#293; it named the workstation image before) — while the
+// Install section is labelled as the host installation for a machine
+// joining an existing team (polyforge#166 Q6).
 func TestW91UserGuideStart(t *testing.T) {
 	body := w91Read(t, "docs/user-guide.md")
 	open := w91Norm(w91BeforeFirstH2(body))
 	if !strings.Contains(open, "getting-started.md") {
-		t.Fatalf("the user guide's opening paragraph must link the workstation image mainline (getting-started.md):\n%s", open)
+		t.Fatalf("the user guide's opening paragraph must link the Mac app mainline (getting-started.md):\n%s", open)
 	}
-	if !regexp.MustCompile(`(?i)\bimage\b`).MatchString(open) {
-		t.Fatalf("the user guide's opening names the workstation image as the entry:\n%s", open)
+	if !regexp.MustCompile(`(?i)\bmac\s+app\b`).MatchString(open) {
+		t.Fatalf("the user guide's opening names the Mac app as the newcomer's entry:\n%s", open)
 	}
 	if regexp.MustCompile(`tools/install\.sh|curl\s+-`).MatchString(open) {
-		t.Fatalf("the guide's opening must not be the host install one-liner — that stays under the host installation section:\n%s", open)
+		t.Fatalf("the guide's opening must not be an install one-liner — the host one stays under the host installation section, the app's on the mainline page:\n%s", open)
 	}
 	install := w91Norm(w91Section(t, body, "install"))
 	if !regexp.MustCompile(`(?i)\bhost\b`).MatchString(install) {
 		t.Fatalf("the Install section must say it is the host-installed path (a machine joining an existing team):\n%s", install)
 	}
 	if !strings.Contains(install, "getting-started.md") {
-		t.Fatalf("the Install section must point the image newcomer at the mainline page:\n%s", install)
+		t.Fatalf("the Install section must point the Mac app newcomer at the mainline page:\n%s", install)
 	}
 }
 
