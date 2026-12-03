@@ -1,0 +1,56 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/ProfilesResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "dir": {
+      "type": "string"
+    },
+    "index": {
+      "items": {
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "projects",
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "profiles": {
+      "items": {
+        "$ref": "ProfileInfo.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "dir",
+    "index",
+    "profiles"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.ProfilesResponse",
+  "type": "object"
+}

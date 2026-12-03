@@ -1,0 +1,36 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/SessionEndRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "attrs": {
+      "additionalProperties": {
+        "description": "any JSON value"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "clean_pause": {
+      "type": "boolean"
+    },
+    "head_sha": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id",
+    "status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.SessionEndRequest",
+  "type": "object"
+}

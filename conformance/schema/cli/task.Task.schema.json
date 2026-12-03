@@ -1,0 +1,76 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/task.Task.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "attempts": {
+      "items": {
+        "$ref": "task.Attempt.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "candidate": {
+      "type": "string"
+    },
+    "context": {
+      "anyOf": [
+        {
+          "$ref": "../protocol/ContextUsage.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "created_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "ended_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "error": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "report": {
+      "type": "string"
+    },
+    "spec": {
+      "$ref": "task.Spec.schema.json"
+    },
+    "started_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "state": {
+      "description": "Go type github.com/silgrid/polyforge/internal/polyforge/task.State",
+      "type": "string"
+    },
+    "tokens_consumed": {
+      "type": "integer"
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "wall_consumed_ns": {
+      "description": "time.Duration: nanoseconds",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "created_at",
+    "id",
+    "spec",
+    "state",
+    "tokens_consumed",
+    "wall_consumed_ns"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/task.Task",
+  "type": "object"
+}

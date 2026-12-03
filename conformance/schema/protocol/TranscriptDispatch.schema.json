@@ -1,0 +1,37 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/TranscriptDispatch.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "harness": {
+      "type": "string"
+    },
+    "missing": {
+      "type": "boolean"
+    },
+    "resume": {
+      "type": "boolean"
+    },
+    "round": {
+      "type": "integer"
+    },
+    "running": {
+      "type": "boolean"
+    },
+    "spawn": {
+      "type": "integer"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "harness",
+    "spawn",
+    "step"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.TranscriptDispatch",
+  "type": "object"
+}

@@ -1,0 +1,105 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/StatusJob.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "agent_pid": {
+      "type": "integer"
+    },
+    "candidate": {
+      "type": "string"
+    },
+    "context": {
+      "anyOf": [
+        {
+          "$ref": "../protocol/ContextUsage.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "last_work_ago_sec": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "needs_input": {
+      "type": "boolean"
+    },
+    "origin": {
+      "anyOf": [
+        {
+          "$ref": "../protocol/Origin.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "profile": {
+      "type": "string"
+    },
+    "question_id": {
+      "type": "string"
+    },
+    "retry_cause": {
+      "type": "string"
+    },
+    "retry_in_sec": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "session_fingerprint": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "spawn_n": {
+      "type": "integer"
+    },
+    "status": {
+      "type": "string"
+    },
+    "step_age_sec": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "verify_queue": {
+      "anyOf": [
+        {
+          "$ref": "../protocol/WatchVerifyQueue.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "wait_calls": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "wait_seconds": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "work_item_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "work_item_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.StatusJob",
+  "type": "object"
+}

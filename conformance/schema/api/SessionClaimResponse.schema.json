@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/SessionClaimResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "claim": {
+      "$ref": "SessionClaim.schema.json"
+    },
+    "work_item": {
+      "$ref": "WorkItem.schema.json"
+    }
+  },
+  "required": [
+    "claim",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.SessionClaimResponse",
+  "type": "object"
+}

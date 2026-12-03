@@ -1,0 +1,26 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MessagePromptResult.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "duration": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "prompt": {
+      "type": "string"
+    },
+    "task_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "duration",
+    "model",
+    "prompt",
+    "task_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MessagePromptResult",
+  "type": "object"
+}

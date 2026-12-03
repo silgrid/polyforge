@@ -1,0 +1,90 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/HarnessStatus.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "api_key_env": {
+      "type": "string"
+    },
+    "auth_token_env": {
+      "type": "string"
+    },
+    "background_tasks": {
+      "type": "string"
+    },
+    "base_url_env": {
+      "type": "string"
+    },
+    "bin": {
+      "type": "string"
+    },
+    "config_root": {
+      "type": "string"
+    },
+    "credential": {
+      "type": "string"
+    },
+    "credentials_file": {
+      "type": "string"
+    },
+    "found": {
+      "type": "boolean"
+    },
+    "harness_dirs": {
+      "additionalProperties": {
+        "$ref": "HarnessDir.schema.json"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "min_version": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "settings_env": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "settings_permissions": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "settings_warning": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "source_kind": {
+      "type": "string"
+    },
+    "verified": {
+      "type": "boolean"
+    },
+    "version": {
+      "type": "string"
+    },
+    "version_error": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "bin",
+    "found"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.HarnessStatus",
+  "type": "object"
+}

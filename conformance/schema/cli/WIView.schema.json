@@ -1,0 +1,192 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/WIView.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "acceptance_missing": {
+      "type": "boolean"
+    },
+    "analysis_missing": {
+      "type": "boolean"
+    },
+    "analysis_unconfirmed": {
+      "type": "boolean"
+    },
+    "assignee": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "attrs": {
+      "additionalProperties": {
+        "description": "any JSON value"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "bundle_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cell": {
+      "type": "string"
+    },
+    "child_count": {
+      "type": "integer"
+    },
+    "child_failed": {
+      "type": "boolean"
+    },
+    "clean_pause": {
+      "type": "boolean"
+    },
+    "closed_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "comments": {
+      "items": {
+        "$ref": "../api/Comment.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "content": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "content_facts": {
+      "anyOf": [
+        {
+          "$ref": "../api/ContentFacts.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "goal": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "labels": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "landing_lock": {
+      "anyOf": [
+        {
+          "$ref": "../api/LeaseProjection.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "milestone": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "priority": {
+      "type": "string"
+    },
+    "project": {
+      "type": "string"
+    },
+    "project_id": {
+      "type": "string"
+    },
+    "reporter": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer"
+    },
+    "session_fingerprint": {
+      "type": "string"
+    },
+    "session_machine": {
+      "type": "string"
+    },
+    "session_started_at": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "waiting_for": {
+      "items": {
+        "$ref": "../api/WaitingBlocker.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "waiting_on": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "assignee",
+    "attrs",
+    "bundle_name",
+    "closed_at",
+    "comments",
+    "content",
+    "created_at",
+    "goal",
+    "id",
+    "labels",
+    "milestone",
+    "parent_id",
+    "priority",
+    "project",
+    "project_id",
+    "reporter",
+    "seq",
+    "slug",
+    "status",
+    "updated_at",
+    "waiting_on"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.WIView",
+  "type": "object"
+}

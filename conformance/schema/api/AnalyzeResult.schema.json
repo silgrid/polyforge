@@ -1,0 +1,51 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AnalyzeResult.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "duration": {
+      "type": "string"
+    },
+    "message_id": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "project": {
+      "type": "string"
+    },
+    "reply_draft": {
+      "type": "string"
+    },
+    "suggested_actions": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "duration",
+    "message_id",
+    "model",
+    "project",
+    "suggested_actions",
+    "summary",
+    "task_id",
+    "type"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AnalyzeResult",
+  "type": "object"
+}

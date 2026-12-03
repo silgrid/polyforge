@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchVerifyQueue.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "position": {
+      "type": "integer"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "since": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "position",
+    "reason",
+    "since"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchVerifyQueue",
+  "type": "object"
+}
