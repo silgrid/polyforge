@@ -1070,9 +1070,9 @@ func (r *Runtime) claimPlaceholder(ctx context.Context, spelling, sessionID stri
 	return j, cctx, nil
 }
 
-// claimScene lays the claimed capsule out: a fresh clone, the
-// cross-daemon sealed-head guard and the materialize (task-repo clones
-// included). A failure
+// claimScene lays the claimed capsule out: a fresh clone, the graft of
+// a staged exported chain, the cross-daemon sealed-head guard and the
+// materialize (task-repo clones included). A failure
 // answers the error and the close note.
 func (r *Runtime) claimScene(ctx context.Context, j *job, c api.SessionClaim) (note string, err error) {
 	if err := ctx.Err(); err != nil {
@@ -1080,6 +1080,11 @@ func (r *Runtime) claimScene(ctx context.Context, j *job, c api.SessionClaim) (n
 	}
 	if err := r.prepareCapsule(ctx, j); err != nil {
 		return "prepare capsule: " + err.Error(), err
+	}
+	// an exported capsule chain staged by `pf submit --adopt-capsule`
+	// is grafted into the fresh clone and published first (adopt.go)
+	if err := r.adoptStaged(ctx, j); err != nil {
+		return err.Error(), err
 	}
 	if err := r.verifySealedHead(ctx, j, c); err != nil {
 		return err.Error(), err
