@@ -55,6 +55,43 @@ func IsAcceptanceHeading(line string) bool {
 // position. Fenced code blocks are skipped; the section ends at the next
 // heading of level one or two.
 func AcceptanceItems(doc string, whole bool) (ids []string, found bool) {
+	items, found := acceptanceList(doc, whole)
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	return ids, found
+}
+
+// AcceptanceCriterion is one criterion of an acceptance section: its id
+// (AcceptanceItems'), its text (checkbox stripped) and the step it names
+// as its carrier — the `<criterion> — carried by <step id>` form `pf file
+// create` asks for ("" when it names none).
+type AcceptanceCriterion struct {
+	ID      string
+	Text    string
+	Carrier string
+}
+
+// carrierRe matches a criterion's `carried by <step id>` (the id
+// optionally in backquotes) and captures the id.
+var carrierRe = regexp.MustCompile("(?i)\\bcarried\\s+by\\s+`?([a-z][a-z0-9-]{0,39})`?")
+
+// AcceptanceCriteria answers the criteria of doc's first acceptance
+// section with the step each names as its carrier (found=false when doc
+// has no acceptance heading) — the same list AcceptanceItems numbers.
+func AcceptanceCriteria(doc string) (items []AcceptanceCriterion, found bool) {
+	items, found = acceptanceList(doc, false)
+	for i := range items {
+		if m := carrierRe.FindStringSubmatch(items[i].Text); m != nil {
+			items[i].Carrier = m[1]
+		}
+	}
+	return items, found
+}
+
+// acceptanceList is the one walk of an acceptance list: each top-level
+// list item's id and text (AcceptanceItems' rules).
+func acceptanceList(doc string, whole bool) (items []AcceptanceCriterion, found bool) {
 	in := whole
 	found = whole
 	fenced := false
@@ -93,9 +130,9 @@ func AcceptanceItems(doc string, whole bool) (ids []string, found bool) {
 				id = "AC0"
 			}
 		}
-		ids = append(ids, id)
+		items = append(items, AcceptanceCriterion{ID: id, Text: text})
 	}
-	return ids, found
+	return items, found
 }
 
 // AcceptanceSection answers the text of doc's first acceptance section:
