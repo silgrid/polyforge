@@ -84,6 +84,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | how did we handle X before / any past experience on X / 之前怎么处理过 X / 查一下记忆 | `verbs/recall.md` | AIHub |
 | remember this / save this lesson / note it down / 记下来 / 存个经验 / 写入项目记忆 | `verbs/remember.md` | AIHub |
 | show that memory's full body / open the stored note / 看看记忆正文 / 打开那条记忆 | `verbs/memory.md` | AIHub |
+| delete that memory / redact that note / take that memory back / 删掉那条记忆 / 撤销那条记忆 / 删除记忆 | `verbs/memory.md` (`pf memory redact <id>`: soft-deletes one memory, cannot be undone — show it and confirm with the owner first; a work item is `cancel`) | AIHub |
 | send a message to a user / send a DM / reach someone / 给 X 发消息 / 发私信 / 联系某人 | `verbs/message.md` (send) | AIHub |
 | check messages / inbox / 收信 / 看看有没有消息 / 有哪些消息 | `verbs/message.md` (list; `--before` pages backwards) | AIHub |
 | acknowledge / mark read / 标为已读 / 确认看过消息 | `verbs/message.md` (ack; read cursor only) | AIHub |
