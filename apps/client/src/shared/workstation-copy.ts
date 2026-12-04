@@ -86,6 +86,8 @@ export const WORKSTATION_COPY = {
     workspaceDir: '工作空间目录须为绝对路径或以 ~/ 开头，不能是根目录，不含冒号、控制字符、// 或 . / .. 段。',
     protected: '目录不能位于 /run、/proc、/sys 或 /dev。',
     workspaceOverlap: '工作空间目录不能与数据目录相同，也不能互相包含。',
+    /** A proxy mode or CA the main process refuses (never from a page of this version). */
+    network: `${TERM.host}的网络设置无效。`,
   },
   fail: {
     keyRejected: (name: string) => `${name} 拒绝了密钥，请更新密钥。`,
@@ -139,6 +141,16 @@ export const WORKSTATION_COPY = {
     connection: '连接状态',
     connected: '已连接',
     disconnected: '未连接',
+    /** A remote host's proxy mode (ClientWorkstation.proxy), a switch on its card. */
+    proxy: '直连（不经过系统代理）',
+    proxyHint: `默认经这台 Mac 的系统代理访问这台${TERM.host}。${TERM.host}在内网或 VPN 里、经代理连不上时打开；切换后立即生效，页面会重新连接。`,
+    /** An HTTPS host's internal CA (ClientWorkstation.ca), trusted by its own page only. */
+    certificate: 'HTTPS 证书',
+    caTrusted: (fingerprint: string) => `只在这台${TERM.host}的页面里信任它的内部证书颁发机构（SHA-256 ${fingerprint.slice(0, 23)}…），不写入系统钥匙串。`,
+    caMissing: `没有保存这台${TERM.host}的内部证书；它的证书须由这台 Mac 的系统信任。`,
+    caRefetch: '重新取回证书',
+    caRefetching: '正在经 SSH 取回证书…',
+    caFetched: '已取回证书，页面已重新连接。',
     /** The image layer (owner 2026-12-03): base system + stage 0; the Bundle is the rail's version. */
     version: '镜像版本',
     bundleVersion: 'Bundle 版本',
@@ -413,6 +425,11 @@ export const WORKSTATION_COPY = {
     macUnreachableFix: (port: number) => `ufw allow ${port}/tcp\nfirewall-cmd --add-port=${port}/tcp --permanent && firewall-cmd --reload`,
     noResponse: `${TERM.host}没有响应。可在服务器上查看容器日志后重试。`,
     noResponseFix: (container: string) => `docker logs --tail 100 ${container}`,
+    /** An HTTPS host's internal CA could not be read over SSH (remote-install.ts caScript). */
+    noCa: `没能从服务器取回${TERM.host}的 HTTPS 证书（Caddy 内部证书颁发机构），未添加。请确认 Caddy 容器在运行后重试。`,
+    noCaFix: 'docker ps --filter label=com.docker.compose.service=caddy',
+    /** fetchHostCa for a host whose address is not https://. */
+    caHttp: `这台${TERM.host}用 HTTP 访问，没有 HTTPS 证书。`,
     /** The app's own installer source (its seed's channel and version) could not be read for this install. */
     noSource: '读不到本应用自带的安装包信息，请重试；仍失败时重新安装 Mac 应用。',
     /** An image upgrade: the channel's newest installer envelope could not be read or did not verify. */
