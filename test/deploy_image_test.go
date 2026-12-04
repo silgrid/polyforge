@@ -5,7 +5,7 @@ package test
 // deployer machine pulls ghcr.io/silgrid/polyforge-aihub:<tag>, verifies the repo
 // digest against the release's aihub-image.digest, then ships the image to
 // the server with docker save | ssh docker load. Everything external is a
-// stub on PATH (gh, docker, ssh, scp, curl): the "server" is a local temp
+// stub on PATH (gh, docker, ssh, scp, curl, pf): the "server" is a local temp
 // tree reached through the ssh stub, the registry is a directory. Nothing
 // touches a real host, registry or GitHub.
 //
@@ -246,6 +246,16 @@ echo "fake gh: unhandled: $*" >&2; exit 99
 
 const fakeCurl = "#!/bin/sh\necho 200\n"
 
+// fakePF stands for the deployer machine's pf (step 7's `pf queue --limit 1`
+// post-deploy check), so a pf installed on the machine running the tests is
+// never reached: it logs its args to log-pf and answers `queue --limit 1`
+// with one line, exit 0; any other call fails (exit 2).
+const fakePF = `#!/bin/sh
+echo "local pf $*" >> "$FAKE_W/log-pf"
+[ "$*" = "queue --limit 1" ] && { echo "fake pf: queue ok"; exit 0; }
+echo "fake pf: unhandled: $*" >&2; exit 2
+`
+
 type deployWorld struct {
 	t      *testing.T
 	w      string
@@ -331,6 +341,7 @@ func newDeployWorld(t *testing.T, oldVer string) *deployWorld {
 	wf(t, filepath.Join(bin, "scp"), fakeSCP, 0o755)
 	wf(t, filepath.Join(bin, "gh"), fakeGH, 0o755)
 	wf(t, filepath.Join(bin, "curl"), fakeCurl, 0o755)
+	wf(t, filepath.Join(bin, "pf"), fakePF, 0o755)
 	// the "server": running container on the old image, a compose file, a
 	// real sqlite db. The running image is pre-consolidation (only /aihub):
 	// the first deploy after meets exactly that server
