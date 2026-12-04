@@ -51,7 +51,9 @@ export default async function setup() {
   if (!sshdBin) throw new Error('no sshd on this machine (openssh-server)');
   run('sshd', sshdBin, ['-D', '-e', '-f', join(sshd, 'sshd_config')], process.env);
 
-  // The target host: Pi on the stand-in, one workspace, the station from source serving the built page.
+  // The target host: Pi on the stand-in, one workspace, the station from source serving the built page — with
+  // --conditions=source, as the service's own start script runs it (the workspace packages it imports export their
+  // unbuilt src/ only under that condition); a flag of this node only, so Pi's children never see it.
   const home = join(work, 'home');
   const state = join(work, 'state');
   const root = join(work, 'ws');
@@ -62,7 +64,7 @@ export default async function setup() {
   const base = { PATH: '/usr/local/bin:/usr/bin:/bin', LANG: 'C.UTF-8', HOME: home };
   run('models', process.execPath, [join(import.meta.dirname, '..', '..', 'models.mjs'), '--port', '8080', '--host', '127.0.0.1', '--log', join(work, 'models.jsonl')], base);
   const password = randomBytes(18).toString('base64url');
-  run('station', process.execPath, ['--disable-warning=ExperimentalWarning', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
+  run('station', process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
     join(repo, 'apps', 'workstation', 'service', 'src.ts')], { ...base, PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1:30141',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: root, PF_STATION_WORKSPACE_HOST: root, PF_STATION_WEB: process.env.PF_MIGX_WEB,
     PF_STATION_PI: process.env.PF_MIGX_PI_BIN, PF_STATION_PF: join(work, 'no-pf') });
