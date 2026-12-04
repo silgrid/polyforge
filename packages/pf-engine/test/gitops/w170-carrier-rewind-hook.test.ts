@@ -6,7 +6,7 @@
 // foreign content is still refused and the divergence alert is raised once
 // per job instead of on every publish.
 
-import { bareRefSHA, goOnPath, mkHub, mkTaskCapsule, mkTaskRepoWithWork, mustRun, setIdentity, taskOpts } from './helpers.ts';
+import { bareRefSHA, mkHub, mkTaskCapsule, mkTaskRepoWithWork, mustRun, setIdentity, taskOpts } from './helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -14,7 +14,6 @@ import * as path from 'node:path';
 import { DirRepos } from '@polyforge/pf-core/capsule';
 import { CarrierAlerts, commitPush, EventCarrierPushFailed, EventTaskRefDiverged, taskRefName, type Opts } from '../../src/gitops/index.ts';
 
-const noGo = !goOnPath && 'go is not on PATH (the hub is aihub\'s own Manager, conformance/go/d3bgitxval)';
 
 /**
  * w170RealHookHub provisions the WI's bare repo through aihub's own Manager,
@@ -27,7 +26,7 @@ function w170RealHookHub(o: Opts, base: string): void {
 // The #159 shape, on the production hook: publish, amend the carried work
 // commit (same content, new SHA), publish again. The carrier must move to
 // the rewritten head and the successful reconcile must raise no event.
-test('TestW170CarrierRewindLandsThroughRealAihubHook', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestW170CarrierRewindLandsThroughRealAihubHook', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_w170_hook');
   w170RealHookHub(o, base);
@@ -68,7 +67,7 @@ test('TestW170CarrierRewindLandsThroughRealAihubHook', { timeout: 300_000, skip:
 // and commit unrelated work. The stale carrier's paths are gone, so the
 // containment gate must keep it, raise carrier_push_failed +
 // task_ref_diverged once, and stay quiet on the next publish.
-test('TestW170CarrierForeignRewriteRefusedAndAlertedOnce', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestW170CarrierForeignRewriteRefusedAndAlertedOnce', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_w170_foreign');
   w170RealHookHub(o, base);
