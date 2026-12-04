@@ -31,6 +31,7 @@
 
 import type { ParamOverride, StepOverride, StepOverrides } from '../capsule/overrides.ts';
 import { asLoadError, type Lane, type LaneSet, type Step } from '../workflow/index.ts';
+import { WrappedError } from '../errors/index.ts';
 import { Pi, normalizeCandidate, parseCandidate } from './candidate.ts';
 import { goQuote, trimSpace } from './go/text.ts';
 import { DefaultKey, TaskKey, TiersKey, type WorkspaceConfig } from './wsyaml.ts';
@@ -375,7 +376,7 @@ export function stepResolutionHarnesses(r: StepResolution): string[] {
     try {
       h = parseCandidate(models[i]!).harness;
     } catch (err) {
-      throw new Error(`${r.project}/${r.bundle}/${r.step}: candidate ${i} (${r.modelsFrom}): ${(err as Error).message}`, { cause: err });
+      throw new WrappedError(`${r.project}/${r.bundle}/${r.step}: candidate ${i} (${r.modelsFrom}): `, err);
     }
     if (!out.includes(h)) out.push(h);
   }

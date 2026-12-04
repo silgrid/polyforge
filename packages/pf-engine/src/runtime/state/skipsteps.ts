@@ -11,6 +11,7 @@ import { DirWorkflows, SkippedStepsJSON } from '@polyforge/pf-core/capsule';
 import { go, marshal } from '@polyforge/pf-core/contract';
 import { skippedSteps } from '@polyforge/pf-core/config';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { lanePresent, load as loadLane } from '@polyforge/pf-core/workflow';
 import type { JobCore } from './core.ts';
 import { capsuleFileAbsent, type LoadWorkspaceFn } from './stepmodes.ts';
@@ -27,6 +28,6 @@ export async function writeSkippedSteps(j: JobCore, loadWorkspace: LoadWorkspace
   try {
     await writeAsync(path, Buffer.from(marshal(go.slice(go.string), skipped) + '\n'), 0o644);
   } catch (err) {
-    throw new Error(`runtime: ${j.wi}: write ${SkippedStepsJSON}: ${(err as Error).message}`, { cause: err });
+    throw new WrappedError(`runtime: ${j.wi}: write ${SkippedStepsJSON}: `, err);
   }
 }

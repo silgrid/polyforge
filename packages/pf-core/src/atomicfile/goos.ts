@@ -215,6 +215,15 @@ export function rename(oldname: string, newname: string): void {
 // --- fs/promises twins of mkdirAll / createTemp / writeAll / rename for the
 // async writer (writeAsync): the same steps, so the same errors ---
 
+/** os.Mkdir on fs/promises (Go's "mkdir <path>: …"). */
+export async function mkdirAsync(p: string, perm: number): Promise<void> {
+  try {
+    await fsp.mkdir(fsPath(p), { mode: perm });
+  } catch (err) {
+    throw pathError('mkdir', p, err);
+  }
+}
+
 /** os.MkdirAll, step for step, on fs/promises. */
 export async function mkdirAllAsync(p: string, perm: number): Promise<void> {
   const st = await fsp.stat(fsPath(p)).catch(() => undefined);

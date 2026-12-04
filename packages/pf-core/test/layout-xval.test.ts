@@ -54,7 +54,7 @@ type Result = Record<string, unknown>;
 
 const q = goQuote;
 
-function runTS(o: Op): Result {
+async function runTS(o: Op): Promise<Result> {
   const p = o.path ?? '';
   try {
     switch (o.op) {
@@ -91,7 +91,7 @@ function runTS(o: Op): Result {
         }
       }
       case 'taskScratch': {
-        const r = taskScratch(p, o.name ?? '', BigInt(o.now!));
+        const r = await taskScratch(p, o.name ?? '', BigInt(o.now!));
         return { task_dir: q(r.taskDir), raw_dir: q(r.rawDir) };
       }
       case 'readLayoutVersion':
@@ -183,6 +183,13 @@ const notesReads = (ws = 'ws'): Op[] => [
 ];
 
 /** A notes-file case: reads, init, reads, init again (idempotency). */
+/** runTS over ops, one after the other (the writes build on each other). */
+async function inOrder(ops: Op[]): Promise<Result[]> {
+  const out: Result[] = [];
+  for (const o of ops) out.push(await runTS(o));
+  return out;
+}
+
 function notesCase(name: string, build: (f: Fx) => void): Case {
   return {
     name,
@@ -466,7 +473,7 @@ test('layout xval: Go ↔ TS on the same fixtures, both directions', { skip: goO
 
   // 1. writes: Go on G, TS on T
   const goW = runGo(bin, base, cases.flatMap((c, i) => resolveOps(c.writes, G[i]!)));
-  const tsW = cases.flatMap((c, i) => resolveOps(c.writes, T[i]!)).map(runTS);
+  const tsW = await inOrder(cases.flatMap((c, i) => resolveOps(c.writes, T[i]!)));
   let at = 0;
   let compared = 0;
   for (const [i, c] of cases.entries()) {
@@ -483,8 +490,8 @@ test('layout xval: Go ↔ TS on the same fixtures, both directions', { skip: goO
   const readsOn = (rs: string[]) => cases.flatMap((c, i) => resolveOps(c.reads, rs[i]!));
   const goG = runGo(bin, base, readsOn(G));
   const goT = runGo(bin, base, readsOn(T));
-  const tsG = readsOn(G).map(runTS);
-  const tsT = readsOn(T).map(runTS);
+  const tsG = await inOrder(readsOn(G));
+  const tsT = await inOrder(readsOn(T));
   at = 0;
   for (const c of cases) {
     const n = c.reads.length;

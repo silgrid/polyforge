@@ -12,6 +12,7 @@ import { probeTable } from './probes.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot, runPf } from './helpers.ts';
+import { rewriteText } from '../replay/allowed.ts';
 
 const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
 const stepRefused = (verb: string) =>
@@ -63,7 +64,7 @@ test('run: a task agent runs its reads and `task analysis-write` only', { timeou
 test('run: the version face (--version, version, --json, arity)', { timeout: 10_000 }, async () => {
   assert.deepEqual(await runPf(['--version'], {}), { code: 0, stdout: 'dev\n', stderr: '' });
   assert.deepEqual(await runPf(['--json', '--version'], {}), { code: 0, stdout: versionJSON() + '\n', stderr: '' });
-  assert.deepEqual(await runPf(['--json', 'version'], {}), { code: 0, stdout: '{"version":"dev","capabilities":["cells-v1","config-host-cell-v1","cell-lifecycle-v1","cell-migration-v1","cell-rotate-key-v1"]}\n', stderr: '' });
+  assert.deepEqual(await runPf(['--json', 'version'], {}), { code: 0, stdout: '{"version":"dev","capabilities":["cells-v1","config-host-cell-v1"]}\n', stderr: '' });
   assert.deepEqual(await runPf(['version', 'x', 'y'], {}), { code: 1, stdout: '', stderr: 'pf: version: unexpected arguments [x y]\n' });
 });
 
@@ -91,7 +92,7 @@ test('run: a verb whose lane has not landed answers exit 2, naming the verb', { 
 test('run: `pf` alone prints Go’s usage, less the rows of the verbs dev.29 deletes (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {
   const rows = readFileSync(join(repoRoot, 'conformance', 'golden', 'cli-unit', 'TestUsageErrors.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const go = rows.find((r) => r.kind === 'run' && r.argv.length === 0).stderr as string;
-  const want = go.replace(/^ {2}(profile|migrate|daemon|supervise|components|cell) {2,}.*\n/gm, '');
+  const want = rewriteText(go); // A2 (the deleted verbs' rows) and CDEDUP-5 (the summaries), conformance/allowed-diffs.json
   assert.notEqual(want, go);
   assert.deepEqual(await runPf([], {}), { code: 2, stdout: '', stderr: want });
   assert.deepEqual(await runPf(['help'], {}), { code: 0, stdout: want, stderr: '' });

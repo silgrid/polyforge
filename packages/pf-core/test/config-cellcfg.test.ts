@@ -31,7 +31,7 @@ test('TestFileNames', () => {
   }
   for (const base of ['cli-.toml', 'other.toml', 'cli-a.toml.bak']) assert.equal(profileOfFile(base), null, base);
   assert.equal(unknownProfileDetail('x', '/c'),
-    'unknown profile "x": no Cell is configured under that name — expected /c/cli-x.toml (create it with `pf cell add x …` or write that file and run `pf --profile x config reload`)');
+    'unknown profile "x": no Cell is configured under that name — expected /c/cli-x.toml (add the Cell in the workstation\'s settings, which writes that file)');
 });
 
 test('TestKeyScopes', () => {

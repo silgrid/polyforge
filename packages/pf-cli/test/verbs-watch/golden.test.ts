@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replaySuite } from '../replay/suite.ts';
-import { allowedFor } from './allowed.ts';
+import { acceptedBy, allowedGolden } from '../replay/allowed.ts';
 import { fakeStation } from '../verbs-step/station.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -46,8 +46,8 @@ const mine = (argv: readonly string[]): boolean => {
 
 test('G1: every recorded pf watch / pf step run passes, is skipped by the cut, or is an allowed difference', { timeout: 300_000 }, async () => {
   build();
-  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, groups: GROUPS, cut: true, runTimeoutMs: 30_000, jobs: 4 });
-  const counts = { runs: 0, pass: 0, skipped: 0, allowed: 0, allowedA1: 0, fail: 0 };
+  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, golden: allowedGolden(join(dir, 'allowed')).dir, groups: GROUPS, cut: true, runTimeoutMs: 30_000, jobs: 4 });
+  const counts = { runs: 0, pass: 0, skipped: 0, allowed: 0, fail: 0 };
   const allowed: string[] = [];
   const fails: string[] = [];
   const byTest = new Map<string, { runs: number; pass: number }>();
@@ -67,11 +67,10 @@ test('G1: every recorded pf watch / pf step run passes, is skipped by the cut, o
         counts.skipped++;
         continue;
       }
-      const a = allowedFor(t.name, r.run, r.problems);
-      if (a === 'A1') counts.allowedA1++;
-      else if (a) {
+      const a = acceptedBy(t.name, r.run, r.problems);
+      if (a) {
         counts.allowed++;
-        allowed.push(`${t.name} run ${r.run}: ${a.why}`);
+        allowed.push(`${t.name} run ${r.run}: ${a.id} ${a.why}`);
       } else {
         counts.fail++;
         fails.push(`${t.name} run ${r.run} ${JSON.stringify(r.argv)}:\n  ${r.problems.join('\n  ')}`);

@@ -24,7 +24,7 @@ export { fileKeyed, ticketKeyLine } from './keyedfile.ts';
 export { recallSnapshot, memSearch, snapshotExcerptRunes, type MemSearchHit } from './memface.ts';
 export { stampSessionWriter, memoryCreateBizPath } from './writerstamp.ts';
 export { cellStepEnv, configFile, deployEnvPath, stepPathNow, commandPathNow, commandEnv, type CellEnvSource } from './stepenv.ts';
-export { readExecutionFile, readCapsuleExecution, capsuleLaneGraph } from './lanegraph.ts';
+export { readCapsuleExecution, capsuleLaneGraph } from './lanegraph.ts';
 
 /** The step face's one row: POST /step/call at the Cell layer (uds-routes.json, daemon.stepCallRoute). */
 export function registerStep(router: Pick<Router, 'registerRoute'>, deps: StepDeps): void {

@@ -1,16 +1,15 @@
 // render.ts — the human and --json faces of queue, recall and memory
 // (polyforge#286 dev.29 C2; Go: internal/polyforge/cli/render.go WIView
-// marks, wiRow, renderWITable, queueSummaryRow, memoryPage; verbs_aihub.go
-// memoryWriterLine, memoryJSONWithContent, the memory show header). The
-// landing-lock and waiting-for cells are C1's (verbs/file render.ts).
+// marks, wiRow, renderWITable, queueSummaryRow, memoryPage). The memory
+// show face, the landing-lock and waiting-for cells are src/shared.
 
-import { api, cli, decode, go, quote, type GoType } from '@polyforge/pf-core/contract';
+import { api, cli, go, type GoType } from '@polyforge/pf-core/contract';
 import { contentFactsOf, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import type { Writer } from '../../kernel/flag.ts';
 import { goTrimSpace } from '../../kernel/gostd.ts';
-import { memoryAuthor, MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
-import { leaseProjectionLine, waitingText } from '../file/index.ts';
-import { LaneMissing } from './lanes.ts';
+import { MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
+import { LaneMissing } from '../../shared/lanes.ts';
+import { leaseProjectionLine, waitingText } from '../../shared/wi.ts';
 
 /** cli.WIView: one rendered work-item row (the wire work item, the session fields and pf queue's own marks). */
 export type WIView = Partial<cli.WIView>;
@@ -148,107 +147,4 @@ export function renderMemoryPage(w: Writer, p: MemoryPage): void {
   renderMemories(w, items);
   w.write(`${items.length} of ${p.total ?? 0}\n`);
   if ((p.next_cursor ?? '') !== '') w.write(`next: ${p.next_cursor}\n`);
-}
-
-/** memoryMetaView: the show header's decode of the memory metadata (unknown fields ignored). */
-export interface MemoryMetaView {
-  id?: string;
-  type?: string;
-  title?: string;
-  owner_user_id?: string;
-  owner_display_name?: string;
-  writer_kind?: string | null;
-  writer_details?: unknown;
-  visibility?: string;
-  updated_at?: string;
-  content_len?: number | bigint;
-}
-export const MemoryMetaView: GoType<MemoryMetaView> = go.struct<MemoryMetaView>('cli.memoryMetaView', () => [
-  go.field('id', go.string),
-  go.field('type', go.string),
-  go.field('title', go.string),
-  go.field('owner_user_id', go.string),
-  go.field('owner_display_name', go.string),
-  go.field('writer_kind', go.ptr(go.string)),
-  go.field('writer_details', go.raw),
-  go.field('visibility', go.string),
-  go.field('updated_at', go.string),
-  go.field('content_len', go.int),
-]);
-
-const rawText = (v: unknown): string => (v && typeof v === 'object' && 'text' in v ? String((v as { text: unknown }).text) : '');
-const byteOrder = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
-
-/**
- * memoryWriterLine: the writer of the show header — the kind with its
- * valued details, "kind (k=v, ...)", keys sorted, strings bare, anything
- * else as the server's JSON text; a null or "" detail is not listed; "-"
- * on a row written before the writer columns existed.
- */
-export function memoryWriterLine(kind: string | null | undefined, details: unknown): string {
-  if (kind === null || kind === undefined) return '-';
-  let d: Record<string, unknown> | null;
-  try {
-    d = decode(go.map(go.raw), rawText(details)) as Record<string, unknown> | null;
-  } catch {
-    return kind;
-  }
-  if (d === null || d === undefined) return kind;
-  const parts: string[] = [];
-  for (const k of Object.keys(d).sort(byteOrder)) {
-    const text = rawText(d[k]);
-    let v: unknown;
-    try {
-      v = decode(go.any, text);
-    } catch {
-      parts.push(k + '=' + text);
-      continue;
-    }
-    if (typeof v === 'string') {
-      if (v !== '') parts.push(k + '=' + v);
-    } else if (v !== null && v !== undefined) {
-      parts.push(k + '=' + text);
-    }
-  }
-  return parts.length === 0 ? kind : `${kind} (${parts.join(', ')})`;
-}
-
-/** defaultMemoryShowCap: the human-mode body cap, 256 KiB (--max-bytes 0 lifts it; --json is never capped). */
-export const defaultMemoryShowCap = 262144;
-
-/** The memory show human face: the metadata header, a blank line, the body capped at capBytes (0 = unlimited), the truncation notice. */
-export function renderMemoryShow(w: Writer, meta: MemoryMetaView, body: Uint8Array, capBytes: number): void {
-  w.write(`id: ${meta.id ?? ''}\n`);
-  w.write(`type: ${meta.type ?? ''}\n`);
-  w.write(`title: ${orDash(meta.title ?? '')}\n`);
-  w.write(`author: ${memoryAuthor(meta.owner_display_name ?? '', meta.owner_user_id ?? '')}\n`);
-  w.write(`writer: ${memoryWriterLine(meta.writer_kind, meta.writer_details)}\n`);
-  w.write(`visibility: ${meta.visibility ?? ''}\n`);
-  w.write(`updated: ${meta.updated_at ?? ''}\n`);
-  w.write(`content_len: ${String(meta.content_len ?? 0)}\n`);
-  w.write('\n');
-  let shown = body;
-  let truncated = false;
-  if (capBytes > 0 && body.length > capBytes) {
-    shown = body.subarray(0, capBytes); // a byte cap: the notice counts bytes, not runes
-    truncated = true;
-  }
-  w.write(shown);
-  if (shown.length === 0 || shown[shown.length - 1] !== 0x0a) w.write('\n');
-  if (truncated) w.write(`[truncated: showed ${capBytes} of ${body.length} bytes — use --max-bytes 0 for the full body]\n`);
-}
-
-/**
- * memoryJSONWithContent: the server's metadata JSON, verbatim, with one
- * CLI-added top-level "content" string (the full body) inserted before its
- * closing brace; a non-object metadata body is a loud contract failure.
- */
-export function memoryJSONWithContent(metaRaw: Uint8Array | null, content: Uint8Array): Buffer {
-  const esc = quote(content);
-  let end = metaRaw?.length ?? 0;
-  while (end > 0 && ' \t\r\n'.includes(String.fromCharCode(metaRaw![end - 1]!))) end--;
-  if (end > 0 && metaRaw![end - 1] === 0x7d) {
-    return Buffer.concat([Buffer.from(metaRaw!.subarray(0, end - 1)), Buffer.from(',"content":' + esc + '}', 'utf8')]);
-  }
-  throw new Error('memory show: metadata is not a JSON object (unexpected server response)');
 }

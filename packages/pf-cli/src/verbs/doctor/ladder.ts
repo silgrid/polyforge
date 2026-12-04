@@ -1,7 +1,7 @@
 // ladder.ts — `pf doctor`'s check ladder (polyforge#286 dev.29 C8; Go:
 // internal/polyforge/cli/verbs_doctor.go doctorRun, doctorChecks,
 // runDoctorChecks, mappingCheck, projectsCheck, the probes and reloadCheck;
-// config_yaml_edit.go dirProjects).
+// dirProjects is src/shared/mapping.ts).
 //
 // Every health dimension is one rung: the config and the workspace mapping
 // (dirs, layout, scratch, the capsules, disk, the .repo clones, memory
@@ -24,6 +24,7 @@
 import { statSync } from 'node:fs';
 import { AihubClient } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, defaultConfigPath, HostSet, loadConfig, resolvePath, validateMappingForDaemon, type Config, type Plan } from '@polyforge/pf-core/config';
+import { dirProjects } from '../../shared/mapping.ts';
 import { cli, decode, ERROR_CODES, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError } from '@polyforge/pf-core/errors';
 import { extensionsPointer } from '../../kernel/command.ts';
@@ -395,23 +396,6 @@ export async function cellHarnessFacts(sock: string, profile: string, token: str
   } catch (err) {
     return { probe_error: errText(err) };
   }
-}
-
-/** Go dirProjects: per mapped workspace directory (symlinks resolved), every project some Cell of the set maps there. */
-export function dirProjects(set: HostSet): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  const add = (m: Plan | null) => {
-    if (m === null) return;
-    for (const ws of m.workspaces()) {
-      const dir = resolvePath(ws);
-      const list = out.get(dir) ?? [];
-      for (const p of m.projectsOf(ws) ?? []) if (!list.includes(p)) list.push(p);
-      out.set(dir, list);
-    }
-  };
-  add(set.host.mapping);
-  for (const c of set.cells) if (c.invalid === '' && c.cfg !== null) add(c.cfg.mapping);
-  return out;
 }
 
 /** The mapped workspaces that exist as directories, and the ones that do not. */

@@ -16,7 +16,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { LeaseJournal, type AihubClient } from '@polyforge/pf-core/aihub';
 import { CapsuleJSON, Identity, parseRFC3339Nano } from '@polyforge/pf-core/capsule';
 import { decode, go, type api } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, WrappedError } from '@polyforge/pf-core/errors';
 import { goQuote } from '@polyforge/pf-core/yaml';
 import type { driver } from '@polyforge/pf-engine/seams';
 import { command } from '@polyforge/pf-engine/taskrepo';
@@ -217,7 +217,7 @@ export class LeaseManager implements Leases {
     try {
       await this.#journal.add({ request_id: rid, kind: leaseKind, work_item: c.wi, cycle: c.cycle });
     } catch (err) {
-      throw new Error(`the landing lock of ${c.wi} could not be journaled (no lease is requested): ${messageOf(err)}`, { cause: err });
+      throw new WrappedError(`the landing lock of ${c.wi} could not be journaled (no lease is requested): `, err);
     }
     let position = 0;
     for (;;) {
@@ -226,7 +226,7 @@ export class LeaseManager implements Leases {
         g = await this.#hub.acquireLease(leaseKind, { repo, branch, request_id: rid, work_item: c.wi });
       } catch (err) {
         await this.#withdraw(rid, c.wi, '').catch(() => {});
-        throw new Error(`the landing lock of ${repo}/${branch}: ${messageOf(err)}`, { cause: err });
+        throw new WrappedError(`the landing lock of ${repo}/${branch}: `, err);
       }
       switch (g.status) {
         case coreStatusGranted: {
@@ -314,7 +314,7 @@ export class LeaseManager implements Leases {
       try {
         await this.#hub.renewLease(leaseKind, { key: h.key, request_id: h.requestID, work_item: c.wi, token: h.token });
       } catch (err) {
-        const lost = new Error(`the landing lock of ${c.wi} was lost (renewing ${h.repo}): ${messageOf(err)}`, { cause: err });
+        const lost = new WrappedError(`the landing lock of ${c.wi} was lost (renewing ${h.repo}): `, err);
         c.setErr(lost);
         throw lost;
       }
@@ -371,7 +371,7 @@ export class LeaseManager implements Leases {
     try {
       entries = await this.#journal.entries();
     } catch (err) {
-      throw new Error(`the landing-lock journal could not be read, so no new lease is requested: ${messageOf(err)}`, { cause: err });
+      throw new WrappedError('the landing-lock journal could not be read, so no new lease is requested: ', err);
     }
     for (const e of entries) {
       const rid = e.request_id ?? '';
@@ -389,7 +389,7 @@ export class LeaseManager implements Leases {
       try {
         await this.#hub.releaseLease(leaseKind, { key: g.key ?? '', request_id: rid, work_item: wi });
       } catch (err) {
-        throw new Error(`the landing-lock recovery could not release request ${rid} (work item ${wi}): ${messageOf(err)}`, { cause: err });
+        throw new WrappedError(`the landing-lock recovery could not release request ${rid} (work item ${wi}): `, err);
       }
       await this.#journal.remove(rid);
     }
@@ -502,7 +502,7 @@ export async function targetBranchOf(capsuleDir: string): Promise<string> {
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error(`the ticket's target branch could not be read: ${messageOf(err)}`, { cause: err });
+      throw new WrappedError("the ticket's target branch could not be read: ", err);
     }
   }
   try {

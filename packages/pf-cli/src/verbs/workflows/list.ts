@@ -16,7 +16,8 @@ import {
 import { go, type GoType } from '@polyforge/pf-core/contract';
 import { Lane, LaneSet, Step, type GoInt } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/index.ts';
-import { cwdWorkspace, emitJSON, errText, goSliceV, nonNil, readDaemonFacts, S, sortedKeys, stepsWritable, strs, type DaemonFacts } from './common.ts';
+import { readHostFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';
+import { cwdWorkspace, emitJSON, errText, goSliceV, nonNil, S, sortedKeys, strs } from './common.ts';
 
 /** effectiveChain: one effective chain and the level it came from. */
 export interface EffectiveChain {
@@ -134,7 +135,7 @@ export async function runWorkflows(cli: CliContext, cwdFlag: string, args: strin
     doc.projects.push(...cw.projects);
   }
   const ws = doc.workspace ?? '';
-  const fms = fillWorkflows(doc, await readDaemonFacts(factsCtx), ws);
+  const fms = fillWorkflows(doc, await readHostFacts(factsCtx), ws);
   if (doc.workspace !== null && doc.workflows_dir !== '') {
     let cfg: WorkspaceConfig | null = null;
     let reason = '';
