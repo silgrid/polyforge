@@ -376,11 +376,20 @@ func TestW286LegacyYamlRefused(t *testing.T) {
 	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, "")
 	e := w113Env{home: home, config: cfg, json: true}
 
-	out, code := w286Run(t, e, "config", "workspace", "--cwd", ws)
-	if code == 0 {
-		t.Fatalf("config workspace accepted a legacy yaml: %s", out)
+	// The migrate hint is the Go pf's: dev.29 deletes `pf config migrate`
+	// (cut-list D6) and the hint with it (allowed difference C8-3); the
+	// refusal naming the file and its line stays.
+	hint := []string{filepath.Base(yamlPath), "line"}
+	if pfUnderTestKind() == engineGo {
+		hint = append(hint, "pf config migrate")
+		// `pf config workspace` (the Go pf only: cut TS-SPLIT K-2, allowed
+		// difference A-C4-5) refuses the legacy yaml the same way
+		out, code := w286Run(t, e, "config", "workspace", "--cwd", ws)
+		if code == 0 {
+			t.Fatalf("config workspace accepted a legacy yaml: %s", out)
+		}
+		w286MustContain(t, "the legacy refusal", out, hint...)
 	}
-	w286MustContain(t, "the legacy refusal", out, filepath.Base(yamlPath), "line", "pf config migrate")
 
 	doctorOut, _ := w286Run(t, w113Env{home: home, config: cfg, json: true}, "doctor")
 	doctor := w286JSON(t, "doctor", doctorOut)
@@ -393,14 +402,18 @@ func TestW286LegacyYamlRefused(t *testing.T) {
 		}
 		detail, _ := check["detail"].(string)
 		name, _ := check["name"].(string)
-		if strings.Contains(detail, filepath.Base(yamlPath)) && strings.Contains(detail, "line") && strings.Contains(detail, "pf config migrate") {
+		all := true
+		for _, want := range hint {
+			all = all && strings.Contains(detail, want)
+		}
+		if all {
 			found = true
 			_ = name
 			break
 		}
 	}
 	if !found {
-		t.Fatalf("doctor has no failing row naming the legacy yaml, its line and the migrate hint; report:\n%s", doctorOut)
+		t.Fatalf("doctor has no failing row naming %v; report:\n%s", hint, doctorOut)
 	}
 
 	// The policy row now reads cli.toml: a cli-declared block with no yaml

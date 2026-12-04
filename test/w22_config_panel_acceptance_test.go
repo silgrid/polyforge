@@ -18,6 +18,7 @@ package test
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -741,8 +742,9 @@ func TestW22DaemonMaxConfiguredFact(t *testing.T) {
 	raw := string(w22Read(t, cfg))
 	w22WriteFile(t, cfg, strings.Replace(raw, "max_concurrent_jobs = 6", "max_concurrent_jobs = 9", 1))
 	pid := d.cmd.Process.Pid
-	if out, code := w3PF(t, nil, env, "", "config", "reload"); code != 0 {
-		t.Fatalf("pf config reload after a hand edit: exit %d (%q)", code, out)
+	// the engine's reload route (dev.29 drops `pf config reload`, cut-list M5)
+	if code, out := engineReload(d.sock, ""); code != http.StatusOK {
+		t.Fatalf("POST /config/reload after a hand edit: HTTP %d (%q)", code, out)
 	}
 	if d.cmd.Process.Pid != pid {
 		t.Fatalf("a reload must not restart the daemon (%d -> %d)", pid, d.cmd.Process.Pid)

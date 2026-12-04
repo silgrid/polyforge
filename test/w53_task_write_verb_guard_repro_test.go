@@ -104,6 +104,10 @@ func w53DaemonProbes() []w53DaemonProbe {
 		{"POST", "/jobs/wi_0000000000000000/answer", `{"question_id":"q_x","answer":"yes","answered_by":"usr_x"}`},
 		{"POST", "/decisions/dismiss", `{"all":true}`},
 		{"POST", "/machine/role", `{"role":"interactive","force":true}`},
+		// polyforge#286 dev.29: the Host's Cell lifecycle (add / apply a
+		// Cell) — a human session's only; with `pf cell` gone this face is
+		// where an agent could reach it
+		{"POST", "/profiles", `{"profile":"w53ghost"}`},
 		{"POST", "/messages/msg_0000000000000000/analyze", ""},
 		{"POST", "/task/spawn", `{"project":"e2e","prompt":"x"}`},
 		// polyforge#72 (AC3, review r1#3): the analysis request a ticket's

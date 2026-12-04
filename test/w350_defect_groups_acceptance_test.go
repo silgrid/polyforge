@@ -367,9 +367,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "7"); code != 0 {
 		t.Fatalf("formal config writer: exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	waitUntil(t, 20*time.Second, "real admission never reached the reloaded Cell limit 7", func() bool {
 		return w350QueueRunning(t, h, "alpha") == 7
 	})
@@ -397,9 +395,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "2"); code != 0 {
 		t.Fatalf("formal config writer (lower): exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload (lower): exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the lowered Cell limit never became effective", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 2
 	})
@@ -413,9 +409,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "unset", "cell_max_concurrent_jobs"); code != 0 {
 		t.Fatalf("formal config writer (unset): exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload (unset): exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the removed Cell limit never fell back to the Host cap 8", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 8
 	})
@@ -457,9 +451,7 @@ func TestW350D4PendingRefusesNewTaskSpawn(t *testing.T) {
 	w348WaitJobStatus(t, h, "alpha", hold, "running", 30*time.Second)
 	rotated := w348RotatedKey(t, alpha, "w350-pending-task")
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("rotation reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	w348WaitProfiles(t, h, "alpha pending", func(rows map[string]map[string]any) bool {
 		row := rows["alpha"]
 		return row != nil && row["draining"] == true
@@ -506,9 +498,7 @@ func TestW350D4RunningTaskBlocksPendingSwitch(t *testing.T) {
 	})
 	rotated := w348RotatedKey(t, alpha, "w350-idle-task")
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("rotation reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	w348WaitProfiles(t, h, "alpha pending", func(rows map[string]map[string]any) bool {
 		row := rows["alpha"]
 		return row != nil && row["draining"] == true

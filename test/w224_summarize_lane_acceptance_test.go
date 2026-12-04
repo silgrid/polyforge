@@ -290,7 +290,8 @@ func w224Summarize(t *testing.T, d *v1Daemon, models ...string) {
 		d.extraArgs = append(d.extraArgs, "--config", path)
 	}
 	if d.cmd != nil {
-		d.pf(t, "config", "reload")
+		// the engine's reload route (dev.29 drops `pf config reload`, cut-list M5)
+		engineReloadOK(t, d.sock, "")
 	}
 }
 

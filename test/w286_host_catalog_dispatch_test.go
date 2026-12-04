@@ -56,7 +56,8 @@ func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	if err := os.WriteFile(rig.cfg, edited, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w113PfWant(t, inst, 0, w113Env{socket: d.sock, config: rig.cfg}, "config", "reload")
+	// the engine's reload route (dev.29 drops `pf config reload`, cut-list M5)
+	engineReloadOK(t, d.sock, "")
 
 	w113WaitCompleted(t, capDir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
@@ -96,6 +97,6 @@ func TestW286TaskLaneFallsToTheHostCatalogDefault(t *testing.T) {
 	if err := os.WriteFile(rig.cfg, edited, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w113PfWant(t, inst, 0, env, "config", "reload")
+	engineReloadOK(t, env.socket, "")
 	spawn("pi:w286-task-b")
 }
