@@ -112,7 +112,8 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
       history = store.forkHistory(session.id, prefix, message => JSON.stringify(message.content) === content);
     }
     verify();
-    return child.publish(history);
+    // The copied rows' kept images come along (history-images.ts); a rebuilt prefix names none.
+    return child.publish(history, session.id);
   } catch (error) {
     // Claude publishes outside the workstation staging directory.
     try { if (transcriptPath) await rm(transcriptPath, { force: true }); }

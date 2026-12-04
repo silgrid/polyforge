@@ -1,0 +1,38 @@
+// handoff.ts — Go: internal/polyforge/driver/handoff.go, the part the execution.json state machine owns
+// (polyforge#286 dev.29 D2a; interface.md §2): the step park's blocked reason the incomplete transition writes,
+// and the rewind budget the gate FAIL's hand-off is held to. The hand-off routing itself is D2d's.
+
+import { config, type capsule } from '@polyforge/pf-core';
+import { agentRewindCount } from './ownerrewind.ts';
+import type { Workflow } from './workflow.ts';
+
+/** opens the blocked reason of a step's own `blocked` hand-off */
+export const stepBlockedPrefix = 'step blocked: ';
+/** separates a step park's reason from its evidence */
+export const stepBlockedEvidence = ' — evidence: ';
+
+/**
+ * Go: StepBlockedReason — the blocked reason of a step's incomplete hand-off: the prefix, its reason (a default
+ * naming the step when blank) and its evidence.
+ */
+export function stepBlockedReason(step: string, blocker: Record<string, unknown> | null): string {
+  const r = blocker?.['reason'];
+  const e = blocker?.['evidence'];
+  let reason = typeof r === 'string' ? r : '';
+  const evidence = typeof e === 'string' ? e : '';
+  if (config.gotext.trimSpace(reason) === '') reason = 'step ' + step + ' handed off blocked';
+  return stepBlockedPrefix + reason + stepBlockedEvidence + evidence;
+}
+
+/**
+ * Go: RewindBudgetSpent — why the lane's rewind budget is spent ("" when it is not): the automatic rewinds ex
+ * records reached wf's max_rewinds.
+ */
+export function rewindBudgetSpent(wf: Workflow | null, ex: capsule.Execution | null): string {
+  if (wf === null) return '';
+  const n = ex !== null ? agentRewindCount(ex.rewind_stats?.rewinds) : 0;
+  if (n >= wf.maxRewinds) {
+    return `the lane's rewind budget is spent: ${n} of max_rewinds ${wf.maxRewinds} automatic rewinds already landed`;
+  }
+  return '';
+}
