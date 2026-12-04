@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// build-station.mjs — the station component's code as one esbuild bundle (polyforge#286 dev.29, A1 H1, CONTRACT
+// 附录 D): the station runs from station/station.mjs, its engine and every workspace package inside it, instead of
+// service/*.ts by type stripping (26 MB more RSS and twice the start time, A1 §2) and without node_modules (a Bundle
+// has none, and Node refuses to strip types under node_modules). Two entries, each one ESM file with node:* external:
+//   station.mjs   service/src.ts: the station process (launcher/components.mjs runs it);
+//   hub-key.mjs   service/hub-key.ts: the library call the launcher makes to bind the built-in AIHub's key into the
+//                 default Cell (hub.mjs bindHubKey; O-a: `pf cell rotate-key` has no CLI verb any more).
+// The workspace packages resolve to their TypeScript sources (export condition "source"); __PF_VERSION__ and
+// __PF_COMMIT__ are stamped as bin/pf's build stamps them (packages/pf-cli/scripts/build.mjs), so the station's
+// /status reports the version `bin/pf --json version` does (launcher statusReady compares them).
+//
+// The files the station finds beside its own sources stay where they were: a module of service/ at <rel> that reads
+// import.meta.url gets the URL of station/<rel> in the Bundle (adapters/pi.ts → station/adapters/pi.ts, whose
+// ../pi-extensions/ is station/pi-extensions/), so package.mjs ships those files (adapters/*.mjs and *.py, the Pi
+// extensions, the skills) at the same paths. import.meta.main is true only in an entry. Any other import.meta use, an
+// import.meta.url outside service/ (its file is not in a Bundle) or an import esbuild cannot resolve fails the build.
+//
+//   node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]
+//
+// Defaults: version $PF_BUILD_VERSION or "dev", commit $PF_BUILD_COMMIT or "" (as bin/pf's build). Needs the
+// repository's dependencies (npm ci at the root: esbuild). Prints each output path and its size.
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const service = resolve(here, '..', 'service');
+/** Output file → entry module under service/. */
+export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts', 'hub-key.mjs': 'hub-key.ts' });
+
+const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
+const metaPattern = /\bimport\.meta(\.\w+)/g;
+
+/**
+ * The esbuild plugin that keeps import.meta meaning what it meant in the source tree (see the header): rewrites
+ * import.meta.url of a service/ module to its station/ URL and import.meta.main of a non-entry module to false.
+ */
+export function importMetaPlugin(root, entries) {
+  const entryFiles = new Set(entries.map(entry => resolve(root, entry)));
+  return {
+    name: 'station-import-meta',
+    setup(b) {
+      b.onLoad({ filter: /\.(?:[cm]?ts|[cm]?js)$/ }, args => {
+        const text = readFileSync(args.path, 'utf8');
+        const loader = loaders[extname(args.path)] ?? 'js';
+        if (!text.includes('import.meta.')) return { contents: text, loader };
+        const rel = relative(root, args.path);
+        const inService = !rel.startsWith('..') && !rel.split(sep).includes('node_modules');
+        const errors = [];
+        const contents = text.replace(metaPattern, (match, property) => {
+          if (property === '.url' && inService) return `new URL(${JSON.stringify(`./${rel.split(sep).join('/')}`)}, import.meta.url).href`;
+          if (property === '.main') return entryFiles.has(args.path) ? match : 'false';
+          errors.push({ text: `${match} in ${args.path}: the station bundle keeps only service/'s import.meta.url and import.meta.main` });
+          return match;
+        });
+        return errors.length ? { errors } : { contents, loader };
+      });
+    },
+  };
+}
+
+/**
+ * Builds the station's files into OUT; returns {file: bytes}. `root` and `entries` (output file → entry under root)
+ * default to service/ and STATION_ENTRIES (tests give their own).
+ */
+export async function buildStation({ out, version = 'dev', commit = '', metafile, root = service, entries = STATION_ENTRIES } = {}) {
+  mkdirSync(out, { recursive: true });
+  // Loaded here, not at the top: package.mjs and its tests import this module's names without needing esbuild.
+  const { build } = await import('esbuild');
+  const result = await build({
+    entryPoints: Object.entries(entries).map(([file, entry]) => ({ in: join(root, entry), out: file.replace(/\.mjs$/, '') })),
+    outdir: out,
+    outExtension: { '.js': '.mjs' },
+    bundle: true,
+    splitting: false,
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    conditions: ['source'],
+    define: { __PF_VERSION__: JSON.stringify(version), __PF_COMMIT__: JSON.stringify(commit) },
+    legalComments: 'none',
+    metafile: true,
+    logLevel: 'silent',
+    plugins: [importMetaPlugin(root, Object.values(entries))],
+  });
+  if (result.warnings.length) {
+    // An unresolved or unanalysable dynamic import is a module missing at run time: refuse it.
+    const unbundled = result.warnings.filter(warning => /import|require/.test(warning.text));
+    if (unbundled.length) throw new Error(`station bundle: ${unbundled.map(warning => `${warning.location?.file ?? ''}: ${warning.text}`).join('; ')}`);
+  }
+  for (const file of Object.keys(entries)) {
+    const text = readFileSync(join(out, file), 'utf8');
+    // esbuild's __require shim: a CommonJS require() that throws in an ESM file at run time.
+    if (text.includes('Dynamic require of')) throw new Error(`station bundle: ${file} carries a require() it cannot serve in ESM`);
+    // A dynamic import esbuild could not inline (a computed specifier) would resolve against station/ at run time.
+    const left = text.match(/\bimport\(\s*(?!["']node:)[^)]{0,80}/);
+    if (left) throw new Error(`station bundle: ${file} keeps a dynamic import it cannot serve: ${left[0]}`);
+  }
+  if (metafile) writeFileSync(metafile, JSON.stringify(result.metafile));
+  return Object.fromEntries(Object.keys(entries).map(file => [file, statSync(join(out, file)).size]));
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { values } = parseArgs({ options: {
+    out: { type: 'string' }, version: { type: 'string', default: process.env.PF_BUILD_VERSION || 'dev' },
+    commit: { type: 'string', default: process.env.PF_BUILD_COMMIT || '' }, metafile: { type: 'string' },
+  } });
+  if (!values.out) {
+    process.stderr.write('usage: node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]\n');
+    process.exit(2);
+  }
+  try {
+    const out = resolve(values.out);
+    for (const [file, size] of Object.entries(await buildStation({ ...values, out }))) process.stdout.write(`${join(out, file)} ${size} bytes\n`);
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  }
+}
