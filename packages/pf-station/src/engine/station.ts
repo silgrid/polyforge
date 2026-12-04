@@ -22,7 +22,7 @@ import {
   type Plan,
 } from '@polyforge/pf-core/config';
 import { AcceptedWorkMarker, MigrationDirName, cellDir, checkLayout, initLayout } from '@polyforge/pf-core/layout';
-import { CellRegistry, cellStarted, machineIDConflict, registerCells, type CellsDeps } from '../cells/index.ts';
+import { CellRegistry, cellStarted, machineIDConflict, registerCells } from '../cells/index.ts';
 import { registerAnalysis } from '../analysis/index.ts';
 import { registerJobs } from '../jobs/index.ts';
 import { HostSlots, VerifyQueue } from '../resources/index.ts';
@@ -160,7 +160,7 @@ class Station implements EngineHost {
   /** Every lane's rows on the one Router (each lane's register*, then the engine's own five). */
   #register(): void {
     const r = this.router;
-    registerCells(r, { registry: this.#registry } as CellsDeps);
+    registerCells(r, { registry: this.#registry });
     registerJobs(r, { cell: (c) => engineOf(c).jobsCell, now: () => this.#now() });
     registerWatch(r, { cell: (c) => engineOf(c).jobsCell, now: () => this.#now() });
     registerStep(r, { cell: (c) => engineOf(c).stepCell, tokens: this.#tokens, now: () => this.#now() });
