@@ -6,8 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { marshal } from '@polyforge/pf-core/contract';
 import { StepOverride, StepOverrides, writeStepOverrides } from '@polyforge/pf-core/capsule';
@@ -17,12 +16,10 @@ import {
 } from '../../src/runtime/state/index.ts';
 import { goRun, goSkip } from './goxval.ts';
 import { fakeHub } from './hub.ts';
+import { tmp } from './tmp.ts';
 
 const skip = goSkip || false;
 
-function tmp(): string {
-  return mkdtempSync(join(tmpdir(), 'd1a-ovx-'));
-}
 
 function core(dataDir: string): RuntimeCore {
   return newRuntimeCore({ dataDir }, fakeHub());

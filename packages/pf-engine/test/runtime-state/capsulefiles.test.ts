@@ -7,8 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { LiveState, Plan, defaultMemoryPolicy, loadWorkspaceYAML, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import { LaneSet, type Lane } from '@polyforge/pf-core/workflow';
@@ -20,13 +19,11 @@ import {
   type JobCore, type LaneReads, type RecalledMemory, type RuntimeCore,
 } from '../../src/runtime/state/index.ts';
 import { fakeHub } from './hub.ts';
+import { tmp } from './tmp.ts';
 import { writeLane, writeLaneUnchecked } from './lane.ts';
 
 const T = { timeout: 30_000 };
 
-function tmp(): string {
-  return mkdtempSync(join(tmpdir(), 'd1a-cf-'));
-}
 
 function job(wi: string, capsuleDir: string, bundle = '', item: api.WorkItem | null = null): JobCore {
   const j = jobFromRecord({ work_item_id: wi } as never);

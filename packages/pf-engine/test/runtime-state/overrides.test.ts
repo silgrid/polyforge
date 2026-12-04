@@ -7,8 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseRFC3339Nano, readStepOverrides, writeStepOverrides, type StepOverride, type StepOverrides } from '@polyforge/pf-core/capsule';
 import { asPfError } from '@polyforge/pf-core/errors';
@@ -22,13 +21,11 @@ import {
   type CommitPushFn, type JobCore, type OverrideChange, type RuntimeCore,
 } from '../../src/runtime/state/index.ts';
 import { fakeHub } from './hub.ts';
+import { tmp } from './tmp.ts';
 import { w079Lane, w79ParamsLane, writeLane } from './lane.ts';
 
 const T = { timeout: 30_000 };
 
-function tmp(): string {
-  return mkdtempSync(join(tmpdir(), 'd1a-ov-'));
-}
 
 function core(hub = fakeHub()): RuntimeCore {
   return newRuntimeCore({ dataDir: join(tmp(), 'data') }, hub);

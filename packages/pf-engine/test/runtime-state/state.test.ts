@@ -4,8 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { decode, marshal } from '@polyforge/pf-core/contract';
 import {
@@ -16,10 +15,8 @@ import {
 import { goRun, goSkip } from './goxval.ts';
 import { seedText } from './fixtures.ts';
 import { fakeHub } from './hub.ts';
+import { tmp } from './tmp.ts';
 
-function tmp(): string {
-  return mkdtempSync(join(tmpdir(), 'd1a-state-'));
-}
 
 test('a Go-written runtime-state.json with a paused record is read and written back byte for byte', { timeout: 120_000, skip: goSkip || false }, async () => {
   const goDir = tmp();

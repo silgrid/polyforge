@@ -10,8 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   StateClaiming, StateEndPending, StatePaused, StateRecovering, StateRunning, StateSealing,
@@ -25,12 +24,10 @@ type JobInfo = seams.JobInfo;
 import { goRun, goSkip } from './goxval.ts';
 import { seedRecords, seedText } from './fixtures.ts';
 import { fakeHub } from './hub.ts';
+import { tmp } from './tmp.ts';
 
 const skip = goSkip || false;
 
-function tmp(): string {
-  return mkdtempSync(join(tmpdir(), 'd1a-xval-'));
-}
 
 function core(dataDir: string): RuntimeCore {
   return newRuntimeCore({ dataDir }, fakeHub());

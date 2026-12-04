@@ -4,7 +4,7 @@
 // request on stdin. The tests that need it are skipped, visibly, only when
 // `go` is not on PATH.
 
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -20,7 +20,9 @@ let bin = '';
 /** Builds the tool on first use and answers its path. */
 function tool(): string {
   if (bin !== '') return bin;
-  const out = join(mkdtempSync(join(tmpdir(), 'd1a-xval-bin-')), 'd1astatexval');
+  const dir = mkdtempSync(join(tmpdir(), 'd1a-xval-bin-'));
+  process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'd1astatexval');
   const r = spawnSync('go', ['build', '-o', out, './conformance/go/d1astatexval'], {
     cwd: repoRoot,
     env: { ...process.env, GOWORK: 'off' },
