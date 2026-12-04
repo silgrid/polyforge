@@ -285,7 +285,7 @@ class Station implements EngineHost {
     this.#started = true;
     const log = this.#opts.log;
     try {
-      this.#lock = await acquireDataDirLock(this.dataDir);
+      this.#lock = await acquireDataDirLock(this.dataDir, this.#opts.env);
     } catch (err) {
       throw new EngineRefusal((err as Error).message, ENGINE_EXIT.FAILURE, { cause: err });
     }
