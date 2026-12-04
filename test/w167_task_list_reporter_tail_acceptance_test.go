@@ -557,7 +557,7 @@ func TestW167ReportTailSameTextAsShow(t *testing.T) {
 	fmt.Println("PASS W167-S13")
 }
 
-// S14: the coupled docs state the two fields, the any-local-peer reach, and
+// S14: the coupled docs state the two fields, the every-caller reach, and
 // reporter's self-asserted snapshot trust.
 func TestW167CoupledDocsStateFieldsAndTrust(t *testing.T) {
 	routes := strings.ToLower(w103Doc(t, "docs/reference/uds-routes.md"))
@@ -572,7 +572,9 @@ func TestW167CoupledDocsStateFieldsAndTrust(t *testing.T) {
 	if routeLine == "" {
 		t.Fatalf("docs/reference/uds-routes.md has no /task/list row")
 	}
-	for _, want := range []string{"reporter", "report_tail", "any local peer"} {
+	// dev.29 (polyforge#286): the reach is stated by token — a step or task
+	// token may read, like any user-face caller
+	for _, want := range []string{"reporter", "report_tail", "step and task tokens may read"} {
 		if !strings.Contains(routeLine, want) {
 			t.Fatalf("the /task/list route row does not state %q: %s", want, routeLine)
 		}
