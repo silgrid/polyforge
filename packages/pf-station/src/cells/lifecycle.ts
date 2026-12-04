@@ -57,7 +57,7 @@ async function applyLocked(reg: CellRegistry, profile: string): Promise<cli.Conf
     }
     throw new PfError(
       ERROR_CODES.ErrDaemonNotFound,
-      `unknown profile ${q}: no Cell file ${reg.cellPath(profile)} exists — write it (or \`pf cell add ${profile} …\`) first`,
+      `unknown profile ${q}: no Cell file ${reg.cellPath(profile)} exists — write it (or add the Cell in the workstation's settings) first`, // E5-1
     );
   }
   const why = await identityMismatch(profile, reg.cellDataDir(profile), c.cfg?.server ?? '');

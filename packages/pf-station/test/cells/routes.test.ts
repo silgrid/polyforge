@@ -197,3 +197,20 @@ test('the proxy stamps a session memory create with the routed Cell\'s writer by
   assert.equal(broken.status, 400, 'a body that cannot be stamped is refused, never forwarded');
   assert.equal(h.def.hub.forwards.length, 1);
 });
+
+test('E5-1/E5-2: the texts that named deleted verbs name what replaces them', T, async (t) => {
+  const h = await host(t);
+  const res = await h.call('POST', '/profiles', user(''), { profile: 'nofile' });
+  assert.equal(res.status, 404);
+  assert.equal(
+    JSON.parse(res.text).detail,
+    `unknown profile "nofile": no Cell file ${join(h.conf, 'cli-nofile.toml')} exists — write it (or add the Cell in the workstation's settings) first`,
+  );
+  h.def.core.effectiveKey = '';
+  const refused = await h.call('GET', '/aihub/api/v1/work-items', user(''));
+  assert.equal(refused.status, 409);
+  assert.equal(
+    JSON.parse(refused.text).detail,
+    `Cell "default" refuses AIHub business: api_key is not set in ${h.hostPath} — this Cell holds no AIHub credential; set one with \`pf config set api_key\` (stdin)`,
+  );
+});

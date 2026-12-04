@@ -211,7 +211,7 @@ export function missingCredential(core: CellCore): string {
     return '';
   }
   if (core.effectiveKey !== '') return '';
-  return `api_key is not set in ${core.configPath} — this Cell holds no AIHub credential; set one with \`pf config set api_key\` (stdin) and run \`pf config reload\``;
+  return `api_key is not set in ${core.configPath} — this Cell holds no AIHub credential; set one with \`pf config set api_key\` (stdin)`; // E5-2: `pf config set` applies at once (M5)
 }
 
 /** Go setConnNotice. */
