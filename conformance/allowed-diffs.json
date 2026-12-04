@@ -824,6 +824,24 @@
    "affects": [
     "Go e2e: TestW159RetiredHarnessKeyRefusedAndDoctor (TS branch: the fake answers 2.1.326)"
    ]
+  },
+  {
+   "id": "GS-1",
+   "lane": "GS",
+   "source": "polyforge#286 dev.29 GS (the Go pf is deleted; CONTRACT appendix D2)",
+   "go": "`pf help aihub` (and the in-process `pf aihub`) says cmd/pf/main.go intercepts `pf aihub` argv before CLI dispatch and calls internal/aihub.Main",
+   "ts": "it says pf hands `pf aihub` and its arguments unchanged to the Bundle's built-in AIHub, station/aihub/aihub (exec: the same pid and environment), before CLI dispatch",
+   "why": "the Go pf (cmd/pf, internal/polyforge) is deleted; bin/pf execs the AIHub binary built from cmd/aihub (kernel/aihub.ts forwardAihub)",
+   "affects": [
+    "golden: TestAihubServerVerbHelpOnlyExitGoldens 3 (`pf help aihub`; run 1, `pf aihub`, is unreplayable: dispatch)",
+    "test: packages/pf-cli/test/kernel/golden.test.ts (exitcodes group)"
+   ],
+   "rewrite": [
+    {
+     "from": "The real entry is assembled: cmd/pf/main.go intercepts `pf aihub` argv\nbefore CLI dispatch and calls internal/aihub.Main. This CLI registration\nexists only to serve `pf help aihub` presentation. It needs no\ncli.toml and no aihub api key.",
+     "to": "The real entry is the AIHub binary: before CLI dispatch, pf hands\n`pf aihub` and its arguments unchanged to the built-in AIHub next to it\nin the Bundle, station/aihub/aihub (exec: the same pid and environment).\nThis CLI registration exists only to serve `pf help aihub`\npresentation. It needs no cli.toml and no aihub api key."
+    }
+   ]
   }
  ]
 }

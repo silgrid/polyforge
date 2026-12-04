@@ -71,10 +71,11 @@ single-active (an exclusive lock on <data-dir>/service.lock), SQLite-backed,
 one HTTP port for the business face, the admin face and the git proxy. A
 fresh data dir seeds one bootstrap admin whose api key is written to
 <data-dir>/bootstrap-admin.key (0600). SIGINT/SIGTERM drains and stops.
-The real entry is assembled: cmd/pf/main.go intercepts \`pf aihub\` argv
-before CLI dispatch and calls internal/aihub.Main. This CLI registration
-exists only to serve \`pf help aihub\` presentation. It needs no
-cli.toml and no aihub api key.
+The real entry is the AIHub binary: before CLI dispatch, pf hands
+\`pf aihub\` and its arguments unchanged to the built-in AIHub next to it
+in the Bundle, station/aihub/aihub (exec: the same pid and environment).
+This CLI registration exists only to serve \`pf help aihub\`
+presentation. It needs no cli.toml and no aihub api key.
 
 pf aihub init [--data-dir D] --key-out F [--email E] [--display-name N]
               [--role admin|writer] [--project P] [--key-name K]
