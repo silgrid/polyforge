@@ -140,17 +140,20 @@ sf_progress() { # RECEIVED FINAL
 # Runs in the main shell (no command substitution) so that the signal traps see the worker pids.
 sf_pass() {
   sf_run=$sf_dir/run; rm -rf "$sf_run"; mkdir -p "$sf_run" || { sf_r=download-io; return; }
-  sf_pids='' sf_ids=''
+  # sf_base_bytes: what the parts hold before their workers start (the stream worker empties its part; a segment's
+  # resumes where it is), so this pass fetched sf_sum - sf_base_bytes however late the first poll below comes
+  sf_pids='' sf_ids='' sf_base_bytes=0
   if [ "$1" = stream ]; then
     sf_ids=stream; (sf_worker stream 0 $((SF_SIZE - 1))) & sf_pids=$!
   else
     sf_i=0
     while [ "$sf_i" -lt "$sf_count" ]; do
       sf_a=$((sf_i * sf_seg)); sf_b=$((sf_a + sf_seg - 1)); [ "$sf_i" -eq $((sf_count - 1)) ] && sf_b=$((SF_SIZE - 1))
+      sf_base_bytes=$((sf_base_bytes + $(sf_len "$sf_dir/$sf_i")))
       (sf_worker "$sf_i" "$sf_a" "$sf_b") & sf_pids="$sf_pids $!"; sf_ids="$sf_ids $sf_i"; sf_i=$((sf_i + 1))
     done
   fi
-  sf_t0=$(date +%s); sf_shown=$sf_t0; sf_base_bytes=; sf_bad=
+  sf_t0=$(date +%s); sf_shown=$sf_t0; sf_bad=
   while :; do
     sf_sum=0 sf_left=0
     for sf_i in $sf_ids; do
@@ -159,7 +162,6 @@ sf_pass() {
         sf_r=$(cat "$sf_run/$sf_i.rc"); [ "$sf_r" = ok ] || [ -n "$sf_bad" ] || sf_bad=$sf_r
       else sf_left=$((sf_left + 1)); fi
     done
-    [ -n "$sf_base_bytes" ] || sf_base_bytes=$sf_sum
     [ -n "$sf_bad" ] && [ "$sf_left" -gt 0 ] && : > "$sf_run/abort"
     [ "$sf_left" -eq 0 ] && break
     sf_progress "$sf_sum" 0
