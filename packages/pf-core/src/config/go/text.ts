@@ -13,6 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import { compareKeys } from '../../contract/gojson.ts';
+import { GO_LOWER_RUNS, GO_PRINT_RANGES } from './unicode-go.ts';
 
 const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -99,9 +100,14 @@ function pushUTF8(out: number[], cp: number): void {
   else out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
 }
 
+/** A Go path string as the bytes node:fs should see (an escaped invalid byte stays that byte). */
+export function fsPath(p: string): Buffer {
+  return encodeGoString(p);
+}
+
 /** os.ReadFile + string(raw): the file's bytes as a Go string (throws the fs error). */
 export function readGoText(path: string): string {
-  return decodeGoString(readFileSync(path));
+  return decodeGoString(readFileSync(fsPath(path)));
 }
 
 /** len(s) in Go: the UTF-8 byte length (an escaped invalid byte counts 1). */
@@ -147,28 +153,53 @@ export function containsAny(s: string, chars: string): boolean {
   return false;
 }
 
-/** strings.ToLower: unicode.ToLower rune by rune (simple case mapping, no context). */
+/** unicode.ToLower for every rune it changes (Go's table, unicode-go.ts). */
+const GO_LOWER: ReadonlyMap<number, number> = (() => {
+  const m = new Map<number, number>();
+  for (let i = 0; i < GO_LOWER_RUNS.length; i += 4) {
+    const [start, count, stride, delta] = GO_LOWER_RUNS.slice(i, i + 4) as [number, number, number, number];
+    for (let k = 0; k < count; k++) m.set(start + k * stride, start + k * stride + delta);
+  }
+  return m;
+})();
+
+/**
+ * strings.ToLower: unicode.ToLower rune by rune (Go 1.26's simple case
+ * mapping, Unicode 15.0.0, whatever the JS engine's Unicode version). Like
+ * Go's strings.Map, an invalid byte (an escaped lone surrogate) comes out as
+ * U+FFFD.
+ */
 export function goToLower(s: string): string {
   if (/^[\x00-\x7f]*$/.test(s)) return s.toLowerCase();
   let out = '';
   for (const ch of s) {
-    const lower = ch.toLowerCase();
-    const first = String.fromCodePoint(lower.codePointAt(0)!);
-    out += first.length === lower.length ? lower : first;
+    const cp = ch.codePointAt(0)!;
+    if (cp >= 0xd800 && cp <= 0xdfff) {
+      out += '\ufffd';
+      continue;
+    }
+    const lower = GO_LOWER.get(cp);
+    out += lower === undefined ? ch : String.fromCodePoint(lower);
   }
   return out;
 }
 
-const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u;
-
-/** strconv.IsPrint. */
+/** strconv.IsPrint (Go 1.26's table above U+00FF, unicode-go.ts). */
 export function isGoPrint(cp: number): boolean {
   if (cp <= 0xff) {
     if (cp >= 0x20 && cp <= 0x7e) return true;
     if (cp >= 0xa1 && cp <= 0xff) return cp !== 0xad;
     return false;
   }
-  return PRINTABLE.test(String.fromCodePoint(cp));
+  // binary search for the last range whose lo <= cp
+  let lo = 0;
+  let hi = GO_PRINT_RANGES.length / 2 - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (GO_PRINT_RANGES[2 * mid]! <= cp) lo = mid;
+    else hi = mid - 1;
+  }
+  return GO_PRINT_RANGES[2 * lo]! <= cp && cp <= GO_PRINT_RANGES[2 * lo + 1]!;
 }
 
 const HEX = '0123456789abcdef';

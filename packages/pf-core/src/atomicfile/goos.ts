@@ -8,17 +8,14 @@
 // - fs errors carry Go's *fs.PathError / *os.LinkError wording
 //   (config/go/oserr.ts) with the op Go's call reports (os.ReadFile
 //   "open"/"read", os.Lstat "lstat", os.Mkdir "mkdir", …).
-// - clean/join/dir/base/ext are filepath.Clean/Join/Dir/Base/Ext (POSIX),
-//   written over node:path's posix.normalize (which keeps a trailing
-//   slash Clean drops, and answers "" where Base answers "." or "/").
-//   They stand in until config/go/filepath.ts lands; swap them then.
+// - clean/join/dir/base/ext are config/go/filepath.ts's
+//   filepath.Clean/Join/Dir/Base/Ext (POSIX), re-exported.
 // - mkdirAll, createTemp, rename and evalSymlinks follow os.MkdirAll,
 //   os.CreateTemp, os.Rename (its directory pre-check) and
 //   filepath.EvalSymlinks (walkSymlinks) step by step, so the error a
 //   caller embeds names the same op and path.
 
 import * as fs from 'node:fs';
-import { posix } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { decodeGoString, encodeGoString } from '../config/go/text.ts';
 import { GoOSError, errnoCode, linkErrorText, pathError } from '../config/go/oserr.ts';
@@ -28,43 +25,9 @@ export function fsPath(p: string): Buffer {
   return encodeGoString(p);
 }
 
-/** filepath.Clean (POSIX). */
-export function clean(p: string): string {
-  if (p === '') return '.';
-  let c = posix.normalize(p);
-  if (c.length > 1 && c.endsWith('/')) c = c.slice(0, -1);
-  return c;
-}
-
-/** filepath.Join (POSIX): empty elements ignored, all empty = "". */
-export function join(...elems: string[]): string {
-  for (let i = 0; i < elems.length; i++) {
-    if (elems[i] !== '') return clean(elems.slice(i).join('/'));
-  }
-  return '';
-}
-
-/** filepath.Dir (POSIX). */
-export function dir(p: string): string {
-  return clean(p.slice(0, p.lastIndexOf('/') + 1));
-}
-
-/** filepath.Base (POSIX). */
-export function base(p: string): string {
-  if (p === '') return '.';
-  let end = p.length;
-  while (end > 0 && p[end - 1] === '/') end--;
-  const s = p.slice(p.lastIndexOf('/', end - 1) + 1, end);
-  return s === '' ? '/' : s;
-}
-
-/** filepath.Ext: the suffix from the last "." of the last element ("" when none). */
-export function ext(p: string): string {
-  for (let i = p.length - 1; i >= 0 && p[i] !== '/'; i--) {
-    if (p[i] === '.') return p.slice(i);
-  }
-  return '';
-}
+// filepath.Clean/Join/Dir/Base/Ext (POSIX): the Go-vector-checked ports.
+import { clean } from '../config/go/filepath.ts';
+export { base, clean, dir, ext, join } from '../config/go/filepath.ts';
 
 /** os.Lstat (throws Go's "lstat <path>: …"). */
 export function lstat(p: string): fs.BigIntStats {
