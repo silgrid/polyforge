@@ -1,0 +1,203 @@
+// msg.ts — `pf msg` (polyforge#286 dev.29 C3; Go:
+// internal/polyforge/cli/verbs_msg.go). The user-to-user messaging verbs:
+//
+//	pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]
+//	pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
+//	pf msg members <conversation>
+//	pf msg group create --name <name> --member <user> [--member <user> ...]
+//	pf msg group add <conversation> --member <user> [--member <user> ...]
+//	pf msg group leave <conversation>
+//	pf msg group delete <conversation>
+//	pf msg ack <conversation> [--seq N]
+//	pf msg show <id>
+//	pf msg contacts
+//
+// All are data-plane (through the station's /aihub proxy to the routed
+// Cell); --json is the server body, except contacts, whose answer pf
+// assembles from one read per mapped project. Every msg verb is refused
+// inside a workflow step (the kernel's stepctx) before any request leaves.
+// cut-list D2: `msg analyze` and `msg prompt` are gone (usage, refusals).
+
+import { api, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { goQuote, parseCommandArgs, StringList, type CliContext, type Verb } from '../../kernel/index.ts';
+import { finish, finishAs, finishLine, printTable } from '../../render/index.ts';
+import { subFlags } from './admin.ts';
+import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from './ops.ts';
+import { msgText, renderConversations, renderMembers, renderMessages } from './render.ts';
+
+const actions = 'send|list|members|group|ack|show|contacts';
+
+export const msgVerb: Verb = {
+  usage: 'pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
+    '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
+    '       pf msg members <conversation>\n' +
+    '       pf msg group create --name <name> --member <user> [--member <user> ...]\n' +
+    '       pf msg group add <conversation> --member <user> [--member <user> ...]\n' +
+    '       pf msg group leave <conversation>\n' +
+    '       pf msg group delete <conversation>\n' +
+    '       pf msg ack <conversation> [--seq N]\n' +
+    '       pf msg show <id>\n' +
+    '       pf msg contacts',
+  setup() {},
+  async run(cli, _fs, args) {
+    if (args.length === 0) throw new Error(`msg: expected ${actions}`);
+    const [sub, ...rest] = args as [string, ...string[]];
+    switch (sub) {
+      case 'send': {
+        const f = subFlags(cli, 'msg send');
+        const to = f.string('to', '', 'recipient human user id (its direct conversation)');
+        const conv = f.string('conversation', '', 'conversation id you are a member of (a group\'s address)');
+        const text = f.string('text', '', 'message text (<=4096 bytes)');
+        const about = f.string('about-wi', '', 'optional work-item anchor (never a route)');
+        const replyTo = f.string('reply-to', '', 'optional message id in the same conversation');
+        const left = parseCommandArgs(f, rest);
+        if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
+        if (left.length !== 0 || (to.value === '' && conv.value === '') || text.value === '') throw new Error('msg send: --to (or --conversation) and --text are required');
+        const raw = await msgSend(await cli.opContext(), { to: to.value, conversation_id: conv.value, text: text.value, about_wi: about.value, reply_to: replyTo.value });
+        finishAs(cli, raw, api.Message, (m) => {
+          if (conv.value !== '') cli.stdout.write(`sent ${m.id ?? ''} to conversation ${m.conversation_id ?? ''}\n`);
+          else cli.stdout.write(`sent ${m.id ?? ''} to ${to.value} (conversation ${m.conversation_id ?? ''})\n`);
+        });
+        return;
+      }
+      case 'members': {
+        if (rest.length !== 1) throw new Error('msg members: expected exactly one conversation id');
+        const raw = await msgMembers(await cli.opContext(), { conversation: rest[0]! });
+        finishAs(cli, raw, api.Conversation, (c) => renderMembers(cli.stdout, c));
+        return;
+      }
+      case 'group':
+        return msgGroup(cli, rest);
+      case 'list': {
+        const f = subFlags(cli, 'msg list');
+        const conv = f.string('conversation', '', 'conversation id (without it: list conversations)');
+        const after = f.int64('after', 0, 'only messages with seq above this cursor');
+        const before = f.int64('before', 0, 'only messages with seq below this cursor (backward page)');
+        const limit = f.int('limit', 0, 'page size (default 50, max 200)');
+        const left = parseCommandArgs(f, rest);
+        if (left.length !== 0) throw new Error('msg list: no positional arguments');
+        if (conv.value !== '') {
+          const raw = await msgMessages(await cli.opContext(), { conversation: conv.value, after: after.value, before: before.value, limit: limit.value });
+          finishAs(cli, raw, api.MessagePage, (p) => renderMessages(cli.stdout, p.messages));
+          return;
+        }
+        const raw = await msgConversations(await cli.opContext());
+        finishAs(cli, raw, api.ConversationsAnswer, (l) => renderConversations(cli.stdout, l.conversations));
+        return;
+      }
+      case 'ack': {
+        const f = subFlags(cli, 'msg ack');
+        const seq = f.int64('seq', 0, 'sequence to acknowledge (without it: the newest message)');
+        const left = parseCommandArgs(f, rest);
+        if (left.length !== 1) throw new Error('msg ack: expected exactly one conversation id');
+        // without --seq the newest sequence is read first; an explicit --seq
+        // (0 or negative included) is forwarded unchanged — the server is the one bound enforcer (CORE-400)
+        const a = await msgAck(await cli.opContext(), { conversation: left[0]!, seq: f.changed('seq') ? seq.value : undefined });
+        finishLine(cli, a.payload, `acknowledged ${left[0]!} through seq ${String(a.seq)}\n`);
+        return;
+      }
+      case 'show': {
+        if (rest.length !== 1) throw new Error('msg show: expected exactly one message id');
+        const raw = await msgShow(await cli.opContext(), { id: rest[0]! });
+        finishAs(cli, raw, api.Message, (m) => renderMessages(cli.stdout, [m]));
+        return;
+      }
+      case 'contacts': {
+        if (rest.length !== 0) throw new Error('msg contacts: no arguments');
+        const cells = await cli.candidateCells();
+        if (cells !== null && cells.length > 1) return contactsAcrossCells(cli, cells);
+        const { plan } = await cli.routedCellMapping();
+        const raw = Buffer.from(marshal(api.ProjectMemberContacts, await msgContacts(await cli.opContext(), { projects: plan.projects() })));
+        finishAs(cli, raw, api.ProjectMemberContacts, (a) => {
+          let b = '';
+          for (const c of a.contacts ?? []) b += `${c.id ?? ''}  ${msgText(c.display_name)}\n`;
+          cli.stdout.write(b);
+        });
+        return;
+      }
+      default:
+        // the refusal never echoes the typed action: an unknown word must not
+        // read back as if pf offered it (w93: no name-resolution surface)
+        throw new Error(`msg: unknown action (expected ${actions})`);
+    }
+  },
+};
+
+/** Go msgGroup: `pf msg group create|add|leave|delete`; every answer is the server payload. */
+async function msgGroup(cli: CliContext, args: string[]): Promise<void> {
+  if (args.length === 0) throw new Error('msg group: expected create|add|leave|delete');
+  const [sub, ...rest] = args as [string, ...string[]];
+  switch (sub) {
+    case 'create': {
+      const f = subFlags(cli, 'msg group create');
+      const name = f.string('name', '', 'group name (one line, <=128 bytes)');
+      const members = new StringList();
+      f.var(members, 'member', 'human user id to add (repeatable; you are always a member)');
+      const left = parseCommandArgs(f, rest);
+      if (left.length !== 0 || name.value === '' || members.items.length === 0) throw new Error('msg group create: --name and at least one --member are required');
+      const raw = await msgGroupCreate(await cli.opContext(), { name: name.value, members: members.items });
+      finishAs(cli, raw, api.Conversation, (c) => cli.stdout.write(`created group ${c.id ?? ''} ${goQuote(msgText(c.name))} with ${(c.members ?? []).length} member(s)\n`));
+      return;
+    }
+    case 'add': {
+      const f = subFlags(cli, 'msg group add');
+      const members = new StringList();
+      f.var(members, 'member', 'human user id to add (repeatable)');
+      const left = parseCommandArgs(f, rest);
+      if (left.length !== 1 || members.items.length === 0) throw new Error('msg group add: expected one conversation id and at least one --member');
+      const raw = await msgGroupAdd(await cli.opContext(), { conversation: left[0]!, members: members.items });
+      finishAs(cli, raw, api.Conversation, (c) => cli.stdout.write(`group ${c.id ?? ''} now has ${(c.members ?? []).length} member(s)\n`));
+      return;
+    }
+    case 'leave': {
+      if (rest.length !== 1) throw new Error('msg group leave: expected exactly one conversation id');
+      finishLine(cli, await msgGroupLeave(await cli.opContext(), { conversation: rest[0]! }), `left group ${rest[0]!}\n`);
+      return;
+    }
+    case 'delete': {
+      if (rest.length !== 1) throw new Error('msg group delete: expected exactly one conversation id');
+      finishLine(cli, await msgGroupDelete(await cli.opContext(), { conversation: rest[0]! }), `deleted group ${rest[0]!}\n`);
+      return;
+    }
+    default:
+      throw new Error('msg group: unknown action (expected create|add|leave|delete)');
+  }
+}
+
+interface CellContact {
+  id: string;
+  display_name: string;
+  cell: string;
+}
+/** Go's cellContact (api.ProjectMemberContact embedded, then cell) in its {contacts} document. */
+const CellContacts: GoType<{ contacts: CellContact[] }> = go.struct('cli.cellContacts', () => [
+  go.field('contacts', go.slice(go.struct<CellContact>('cli.cellContact', () => [
+    go.field('id', go.string),
+    go.field('display_name', go.string),
+    go.field('cell', go.string),
+  ]))),
+]);
+
+/**
+ * Go contactsAcrossCells: msg contacts in a directory several Cells map
+ * (polyforge#291) — each candidate Cell's contacts through its own
+ * connection (a user id is one Hub's, so the same id in two Cells is two
+ * people), every row naming its Cell (a CELL column; `cell` in --json).
+ */
+async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): Promise<void> {
+  const doc: { contacts: CellContact[] } = { contacts: [] };
+  for (const profile of cells) {
+    const cctx = cli.forCell(profile);
+    let plan;
+    try {
+      ({ plan } = await cctx.routedCellMapping());
+    } catch (e) {
+      throw new Error(`msg contacts: Cell ${profile}: ${(e as Error).message}`, { cause: e });
+    }
+    for (const c of (await msgContacts(await cctx.opContext(), { projects: plan.projects() })).contacts ?? []) {
+      doc.contacts.push({ id: c.id, display_name: c.display_name, cell: profile });
+    }
+  }
+  const raw = Buffer.from(marshal(CellContacts, doc));
+  finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
+}
