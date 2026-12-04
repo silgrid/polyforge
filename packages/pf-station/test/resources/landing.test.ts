@@ -3,7 +3,7 @@
 // landing_server_time_test.go; the G2 precondition (two work items contend for one landing lease: FIFO queueing and
 // re-entry) runs two stations' managers against one fake server with the real server's queue semantics.
 
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -32,9 +32,12 @@ import {
 const T = { timeout: 30_000 };
 const never = new AbortController().signal;
 
-function tempDir(t: { after(fn: () => void): void }): string {
+/** The temp dirs go once every test (and its release hooks) ran: a release still landing writes the journal. */
+const dirs: string[] = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+function tempDir(_t: unknown): string {
   const d = mkdtempSync(join(tmpdir(), 'e4-landing-'));
-  t.after(() => rmSync(d, { recursive: true, force: true }));
+  dirs.push(d);
   return d;
 }
 
@@ -113,7 +116,10 @@ test('TestLandingCheckRefusesAfterLoss', T, async (t) => {
   const hub = new FakeLeaseHub();
   const [l] = manager(t, hub);
   const hold = await l.hold(never, 'wi_1', landingCapsule(t), ['o/app'], null);
-  t.after(() => hold.release());
+  t.after(async () => {
+    hold.release();
+    await l.drained();
+  });
   hub.renewErr = new Error('the token does not match the lease holder');
   await assert.rejects(l.check(never, 'wi_1', 'o/app'), /^Error: the landing lock of wi_1 was lost \(renewing o\/app\): the token does not match the lease holder$/);
   assert.ok(hold.err() !== null);
@@ -129,7 +135,10 @@ test('TestLandingRecoveryReleasesBeforeNewCycles', T, async (t) => {
   await new LeaseJournal(journalPath).add({ request_id: 'lr_old', kind: leaseKind, work_item: 'wi_1', cycle: 'lc_old' });
   hub.grants.set('lr_old', { kind: leaseKind, key: 'k/o/app', request_id: 'lr_old', status: 'held' });
   const hold = await l.hold(never, 'wi_1', landingCapsule(t), ['o/app'], null);
-  t.after(() => hold.release());
+  t.after(async () => {
+    hold.release();
+    await l.drained();
+  });
   assert.equal(hub.lookups, 1);
   const recovered = hub.releases.find((r) => r.request_id === 'lr_old');
   assert.deepEqual(recovered, { key: 'k/o/app', request_id: 'lr_old', work_item: 'wi_1' }, 'released by request id, no token');
@@ -181,7 +190,10 @@ test('TestLandingHoldJournalsBeforeGrant', T, async (t) => {
     return orig(kind, req);
   };
   const hold = await l.hold(never, 'wi_1', landingCapsule(t), ['app'], null);
-  t.after(() => hold.release());
+  t.after(async () => {
+    hold.release();
+    await l.drained();
+  });
   assert.equal(journaled.length, 1, 'the request id is journaled before the first acquire');
   const entries = await new LeaseJournal(journalPath).entries();
   assert.equal(entries.length, 1);
@@ -200,7 +212,10 @@ test('TestLandingEventsTakeTheServerQueueFacts', T, async (t) => {
   };
   const [l] = manager(t, hub);
   const hold = await l.hold(never, 'wi_1', landingCapsule(t), ['o/app'], null);
-  t.after(() => hold.release());
+  t.after(async () => {
+    hold.release();
+    await l.drained();
+  });
   const keys = hold.keys();
   assert.equal(keys.length, 1);
   assert.equal(keys[0]!.queuedMs, 12000);
@@ -214,7 +229,10 @@ test('the renew loop renews on its period and a failure voids the cycle (Q7)', T
   const hub = new FakeLeaseHub();
   const [l] = manager(t, hub, { renewEveryMs: 10 });
   const hold = await l.hold(never, 'wi_1', landingCapsule(t), ['o/app'], null);
-  t.after(() => hold.release());
+  t.after(async () => {
+    hold.release();
+    await l.drained();
+  });
   while (hub.renews < 2) await new Promise((r) => setTimeout(r, 5));
   hub.renewErr = new Error('expired');
   while (hold.err() === null) await new Promise((r) => setTimeout(r, 5));
