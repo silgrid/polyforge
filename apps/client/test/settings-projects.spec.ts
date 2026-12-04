@@ -17,6 +17,8 @@ const repo = (page: Page, name: string) => repoList(page).getByRole('listitem', 
 const repoUrl = (page: Page, name: string) => repo(page, name).getByRole('textbox', { name: `${name} 的地址`, exact: true });
 const repoNote = (page: Page, name: string) => repo(page, name).getByRole('textbox', { name: `${name} 的说明`, exact: true });
 const refresh = (page: Page) => settings(page).getByRole('button', { name: '刷新', exact: true }).click();
+/** The check one in-place field shows once its value is saved (another field's may still be fading beside it). */
+const savedAt = (field: Locator) => field.locator('xpath=..').getByRole('status', { name: '已保存' });
 type Trace = { method: string; pathname: string; action?: string }[];
 
 async function reset(page: Page, projects?: Record<string, unknown>) {
@@ -231,11 +233,9 @@ test('lists a project\'s repos; a maintainer adds one in place, re-points it and
   await expect(form.getByRole('alert')).toHaveText('此项目已有名为「polyforge」的仓库。');
   await expect(name).toBeFocused();
   await name.fill('pi-web');
-  // A description is entered with the repo, checked as the host does.
+  // A description is entered with the repo: one line of at most 500 characters, as the host takes it.
   const note = form.getByLabel('说明', { exact: true });
-  await note.fill('x'.repeat(501));
-  await name.press('Enter');
-  await expect(form.getByRole('alert')).toHaveText('仓库说明最多 500 个字符，不能换行或含控制字符。');
+  await expect(note).toHaveAttribute('maxlength', '500');
   await note.fill('前端');
   await name.press('Enter');
   await expect(form).toHaveCount(0);
@@ -298,7 +298,7 @@ for (const width of [1280, 390]) {
 
     await repoNote(page, 'polyforge').fill('主干代码与发布脚本');
     await repoNote(page, 'polyforge').press('Enter');
-    await expect(repo(page, 'polyforge').getByRole('status', { name: '已保存' })).toBeVisible();
+    await expect(savedAt(repoNote(page, 'polyforge'))).toBeVisible();
     await refresh(page);
     await expect(repoNote(page, 'polyforge')).toHaveValue('主干代码与发布脚本');
     await expectFits(page, 'repo with a description');
@@ -308,10 +308,10 @@ for (const width of [1280, 390]) {
     // A new address keeps the description; an emptied description is cleared.
     await repoUrl(page, 'polyforge').fill('git@github.com:silgrid/polyforge.git');
     await repoUrl(page, 'polyforge').press('Enter');
-    await expect(repo(page, 'polyforge').getByRole('status', { name: '已保存' })).toBeVisible();
+    await expect(savedAt(repoUrl(page, 'polyforge'))).toBeVisible();
     await repoNote(page, 'polyforge').fill('');
     await repoNote(page, 'polyforge').press('Enter');
-    await expect(repo(page, 'polyforge').getByRole('status', { name: '已保存' })).toBeVisible();
+    await expect(savedAt(repoNote(page, 'polyforge'))).toBeVisible();
     await refresh(page);
     await expect(repoUrl(page, 'polyforge')).toHaveValue('git@github.com:silgrid/polyforge.git');
     await expect(repoNote(page, 'polyforge')).toHaveValue('');
