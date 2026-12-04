@@ -282,3 +282,54 @@ test('TestAskReleasesTheDeclaredResourcesUntilTheReply', { timeout: 30_000, skip
   ac.abort();
   await running;
 });
+
+test('TestAskRestartReconciliationParksWithoutDispatch', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([{ hold: true }]);
+  const first = await runAskEnv(dir, sp, 3_600_000);
+  const ac = new AbortController();
+  const running = run(first.d, ac.signal).catch(() => undefined);
+  await waitUntil('the dispatch to start', () => sp.spawns.length === 1);
+  const ask = await writeAsk(dir, 'fix', 1, 'which one?');
+  await waitUntil('the awaiting_owner event', () => first.log.count(EvAwaitingOwner) === 1);
+  ac.abort(); // the station goes down with the process alive
+  await running;
+
+  const sp2 = new FakeSpawner([done(), done()]);
+  const second = await runAskEnv(dir, sp2, 3_600_000, { interrupted: { detail: 'daemon_restart' } });
+  const ac2 = new AbortController();
+  let returned: unknown = 'running';
+  const running2 = run(second.d, ac2.signal).then(
+    () => (returned = null),
+    (e: unknown) => (returned = e),
+  );
+  await waitUntil('the re-announced awaiting_owner', () => second.log.count(EvAwaitingOwner) === 1);
+  const ev = second.log.of(EvAwaitingOwner)[0]!.body;
+  assert.deepEqual([ev.resumed, ev.ask_at, ev.question], [true, ask.at, 'which one?']);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(sp2.dispatched(), [], 'the restart re-dispatched');
+  const st = (await readExec(join(dir, capsule.ExecutionJSON))).steps?.fix;
+  assert.deepEqual(
+    [st?.status, Number(st?.dispatch), (st?.attempts ?? []).length, Number(st?.budget_consumed?.wall_ms ?? 0)],
+    ['in_progress', 1, 0, 0],
+    'the restart archived or moved the step',
+  );
+  assert.equal(second.ow.last(), true, 'the slot is released after the restart');
+  let seen = false;
+  await waitUntil('the waiting-human fact', () => (seen ||= second.link.facts.drain().some((f) => f.kind === 'step_waiting_human')));
+  assert.equal(returned, 'running', 'Run returned while parked');
+  ac2.abort();
+  await running2;
+});
+
+test('TestStaleAskParksNothing', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  await writeAsk(dir, 'fix', 7, 'stale spawn');
+  await writeAsk(dir, 'review', 1, 'stale step');
+  const sp = new FakeSpawner([done(), done()]);
+  const { d, log, ow } = await runAskEnv(dir, sp, 3_600_000);
+  await run(d, AbortSignal.timeout(20_000));
+  assert.equal(log.count(EvAwaitingOwner), 0, 'a stale ask parked the step');
+  assert.equal(sp.spawns.length, 2);
+  assert.ok(!ow.calls.includes(true), `the slot was released for a stale ask: ${ow.calls.join(',')}`);
+});
