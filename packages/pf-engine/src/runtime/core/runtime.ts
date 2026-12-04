@@ -165,8 +165,9 @@ export function sceneHost(r: Runtime): SceneHost {
     claimRefused,
     call: (signal, wi, fn) => call(r, signal, wi, fn),
     fixTargetBranch: (j) => fixTargetBranch(r, j, lanes),
-    writeRecalledMemories: (j) => writeRecalledMemories(r, j),
-    writeMemoryPolicy: (j) => writeMemoryPolicy(r, j),
+    // best-effort by contract (SceneHost: never rejects): a stray throw is one stderr line, never a failed claim
+    writeRecalledMemories: (j) => writeRecalledMemories(r, j).catch((err: unknown) => bestEffort(j.wi, 'recalled-memories snapshot', err)),
+    writeMemoryPolicy: (j) => writeMemoryPolicy(r, j).catch((err: unknown) => bestEffort(j.wi, 'memory policy', err)),
     writeSkippedSteps: (j) => writeSkippedSteps(j, loadWS),
     writeStepModes: (j) => writeStepModes(j, loadWS),
     writePendingStepOverrides: (signal, j) => writePendingStepOverrides(r, j, signal, publish),
@@ -1278,6 +1279,11 @@ function ctxErr(signal: AbortSignal): Error {
   return new Error(reason instanceof Error && reason.name === 'TimeoutError' ? 'context deadline exceeded' : 'context canceled', {
     cause: reason,
   });
+}
+
+/** The stderr line of a best-effort claim write that threw. */
+function bestEffort(wi: string, what: string, err: unknown): void {
+  process.stderr.write(`runtime: ${wi}: ${what} write failed: ${errText(err)}\n`);
 }
 
 /** err.Error(): a thrown value's message. */
