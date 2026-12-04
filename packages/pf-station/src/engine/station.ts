@@ -302,6 +302,8 @@ class Station implements EngineHost {
           this.#registry.install({ ...e, cell: null, invalid: `load failure: ${(err as Error).message}` });
         }
       }
+      // a shutdown that arrived while the Cells started (a signal during startup) leaves nothing to serve
+      if (this.#shutdown !== null) throw new EngineRefusal('the station shut down during its startup', ENGINE_EXIT.OK);
       this.#server = await listenStation({ socket: this.socket, router: this.router, tokens: this.#tokens });
     } catch (err) {
       await this.#shutdownCells('default Cell start failure or socket refused');
