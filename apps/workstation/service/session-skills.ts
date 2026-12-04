@@ -1,19 +1,20 @@
-import { lstat, mkdir, readlink, rename, rm, symlink } from 'node:fs/promises';
+import { lstat, mkdir, readlink, rename, rm, symlink, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-// The Bundle ships pf's routing skill (skills/polyforge of the commit that built bin/pf) inside the station tree:
-// the image's Bundle runtime accepts only bin/, station/, web/ and workflows/ at the ZIP root. Linking it into the
-// harnesses' user-level skill directories tells the workstation's Claude and Pi sessions when and how to run pf.
+// The Bundle ships pf's routing skill and the output-format skill (skills/polyforge and skills/output-format of the
+// commit that built bin/pf) inside the station tree: the image's Bundle runtime accepts only bin/, station/, web/ and
+// workflows/ at the ZIP root. Linking them into the harnesses' user-level skill directories tells the workstation's
+// Claude and Pi sessions when and how to run pf, and how to shape what they say to the owner.
 // Work-item steps never read these directories: pf runs Claude steps with --safe-mode and
 // --disable-slash-commands, and Pi steps with --no-skills in a daemon-owned agent directory.
 
 /**
  * The Bundle's skills the station links, by their place in the station tree (<release>/station/…): pf's routing skill,
- * the v0.2 import's, and the export's beside its script in migrate-v02 (lanes/D26-dist/MIG-UP/interface.md §4, 增量 2).
- * The link's name is the last part.
+ * the output-format skill, the v0.2 import's, and the export's beside its script in migrate-v02
+ * (lanes/D26-dist/MIG-UP/interface.md §4, 增量 2). The link's name is the last part.
  */
-const bundledSkills = ['skills/polyforge', 'skills/import-v02', 'migrate-v02/skills/export-v02'];
+const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/import-v02', 'migrate-v02/skills/export-v02'];
 
 export type SkillLink = {
   /** `~/.claude/skills/polyforge` (Claude Code) or `~/.pi/agent/skills/polyforge` (Pi's default agent directory). */
@@ -73,23 +74,36 @@ async function linkOne(skill: string, target: string, ours: (link: string) => bo
   }
 }
 
+/** Removes TARGET when it is a link this workstation made (`ours`); anything else, or a failure, leaves it as it is. */
+async function unlinkOurs(target: string, ours: (link: string) => boolean) {
+  try {
+    if (!(await lstat(target)).isSymbolicLink()) return;
+    if (ours(resolve(dirname(target), await readlink(target)))) await unlink(target);
+  } catch { /* nothing there, or not removable: the session keeps what it has */ }
+}
+
 /**
  * Links each bundled skill beside `skill` (this station's copy of the polyforge skill, <release>/station/skills/polyforge)
- * at each target that is missing or still points at another Bundle release. A skill that is absent is skipped (the
- * service runs from source, or a release without it). Run at every station start: a Bundle switch starts the station of
- * the new release, which moves the links to its own copy.
+ * at each target that is missing or still points at another Bundle release. A skill this release does not ship takes
+ * away the links this workstation made for it (into another release, possibly pruned); the operator's own entries stay.
+ * A service run from source has no bundled skill and links nothing; the Bundle's links are not of its tree, so it
+ * removes nothing either. Run at every station start: a Bundle switch starts the station of the new release, which
+ * moves the links to its own copy. Only the links in place are reported.
  */
 export async function linkSessionSkills({ skill, home }: { skill: string; home: string }): Promise<SkillLink[]> {
   const station = resolve(skill, '..', '..');
   const results: SkillLink[] = [];
   for (const place of bundledSkills) {
     const source = join(station, place);
-    try {
-      if (!(await lstat(join(source, 'SKILL.md'))).isFile()) continue;
-    } catch { continue; }
-    for (const target of skillTargets(home, basename(place))) {
-      results.push({ target, outcome: await linkOne(source, target, link => bundleLink(station, place, link)) });
+    const ours = (link: string) => bundleLink(station, place, link);
+    const targets = skillTargets(home, basename(place));
+    let shipped = false;
+    try { shipped = (await lstat(join(source, 'SKILL.md'))).isFile(); } catch { /* not in this release */ }
+    if (!shipped) {
+      for (const target of targets) await unlinkOurs(target, ours);
+      continue;
     }
+    for (const target of targets) results.push({ target, outcome: await linkOne(source, target, ours) });
   }
   return results;
 }
