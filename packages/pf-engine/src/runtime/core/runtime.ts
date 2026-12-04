@@ -10,12 +10,12 @@
 // held across an await. The functions recover.go/restart.go own (killAgentTree, startEngine, parkClose, fence,
 // reconcile, …) are r.lc (lifecycle.ts).
 
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@polyforge/pf-core/capsule';
 import { gotext, loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
-import { ERROR_CODES, GoTyped, go, type api, type protocol } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoTyped, go, api, protocol } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, asPfError } from '@polyforge/pf-core/errors';
 import { CodeLaneMissing, LaneSet, SharedDir, WorkflowFile, type Lane } from '@polyforge/pf-core/workflow';
@@ -50,29 +50,17 @@ type Spawner = seams.Spawner;
 type DriverAnswerFace = seams.DriverAnswerFace;
 
 // ---------------------------------------------------------------------------
-// The common/protocol and common/api names runtime.go speaks (not generated into pf-core's contract yet).
+// The common/protocol and common/api names runtime.go speaks: the protocol constants and api.SessionFingerprint are
+// pf-core's contract (one copy with observe, CDEDUP); the api statuses below are runtime.go's own.
 
-/** protocol.RTStarted / RTFinished (protocol.go:61,63): the RT→Observe message kinds. */
-export const RTStarted = 'wi_started';
-export const RTFinished = 'wi_finished';
-/** protocol.OBNeedsRecovery / OBSuperseded (protocol.go:69,74): the Observe→RT message kinds. */
-export const OBNeedsRecovery = 'wi_needs_recovery';
-export const OBSuperseded = 'wi_superseded';
-/** protocol.FinishWrapped / FinishFailed / FinishBlocked (protocol.go:93): the terminal close verdicts. */
-export const FinishWrapped = 'wrapped';
-export const FinishFailed = 'failed';
-export const FinishBlocked = 'blocked';
-/** protocol.FinishPaused / FinishSuperseded (protocol.go:104): the non-terminal observe releases. */
-export const FinishPaused = 'paused';
-export const FinishSuperseded = 'superseded';
+/** protocol.RTStarted / RTFinished, OBNeedsRecovery / OBSuperseded, the Finish* close verdicts and releases. */
+export const { RTStarted, RTFinished, OBNeedsRecovery, OBSuperseded, FinishWrapped, FinishFailed, FinishBlocked, FinishPaused, FinishSuperseded } = protocol;
 /** api.StatusPaused / StatusBlocked (api/types.go:137): the SessionEnd statuses runtime.go names itself. */
 export const StatusPaused = 'paused';
 export const StatusBlocked = 'blocked';
 
-/** api.SessionFingerprint (api/types.go:565): the PUBLIC handle of a session secret, hex(sha256(secret))[:16]. */
-export function sessionFingerprint(sessionID: string): string {
-  return createHash('sha256').update(sessionID, 'utf8').digest('hex').slice(0, 16);
-}
+/** api.SessionFingerprint (api/types.go:565), pf-core's contract. */
+export const { sessionFingerprint } = api;
 
 /** api.PathName (api/types.go:122): "<project>-<seq>" from a "<project>#<seq>" slug, else the id. */
 export function pathName(slug: string, id: string): string {

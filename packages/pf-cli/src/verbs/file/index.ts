@@ -17,9 +17,10 @@ export {
   type FileShowInput, type FileShowResult,
 } from './ops.ts';
 export {
-  analysisWanted, attrsFromFlags, carrierAdvisory, checkPlacementProject, inferProjectFromCwd, laneFor, placementError, requiredProjectFlagError,
-  requiredProjectFlagErrorIn, runCreate, stationWorkflowsDir, unboundProjectRequired,
+  analysisWanted, attrsFromFlags, carrierAdvisory, inferProjectFromCwd, laneFor, requiredProjectFlagError, requiredProjectFlagErrorIn, runCreate,
+  stationWorkflowsDir,
 } from './create.ts';
-export {
-  DepsView, displayName, leaseKeysText, leaseProjectionLine, renderComment, renderDeps, renderWIDetail, waitingSplit, waitingText, type DepEdge,
-} from './render.ts';
+export { DepsView, renderComment, renderDeps, renderWIDetail, type DepEdge } from './render.ts';
+// the shared pieces F1 calls with the ops (one copy: src/shared)
+export { checkPlacementProject, placementError, unboundProjectRequired } from '../../shared/placement.ts';
+export { displayName, leaseKeysText, leaseProjectionLine, waitingSplit, waitingText } from '../../shared/wi.ts';

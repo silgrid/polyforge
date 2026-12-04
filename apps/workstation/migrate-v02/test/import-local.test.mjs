@@ -666,7 +666,7 @@ test('a work item that cannot resume (lane not installed here) is refused withou
 });
 
 test('missing project repos: the preview names them with the fix, apply leaves the work item a registration ticket, resume waits for them', async t => {
-  const pfExtra = { projects: { proj: { repos: [{ name: 'other', url: 'https://x/other.git' }] }, teamproj: { repos: [] } } };
+  const pfExtra = { projects: { proj: { repos: [{ name: 'other', url: 'https://x/other.git', description: "the team's tools, v2" }] }, teamproj: { repos: [] } } };
   const s = await localScene(t, {}, { pfExtra });
   const preview = run(s, 'inspect');
   assert.equal(preview.code, 0, JSON.stringify(preview.out));
@@ -675,7 +675,8 @@ test('missing project repos: the preview names them with the fix, apply leaves t
   assert.deepEqual(row.missingRepos, ['demo-src']);
   const fix = preview.out.target.repoFix;
   assert.deepEqual(fix.missing, [{ name: 'demo-src', url: 'https://github.com/x/demo-src.git' }], 'the v0.2 URL without its userinfo');
-  assert.equal(fix.command, 'pf --profile default projects patch proj --repos other=https://x/other.git,demo-src=https://github.com/x/demo-src.git');
+  // --repos-json: the whole list as JSON, the current repos with their descriptions (--repos would drop them)
+  assert.equal(fix.command, `pf --profile default projects patch proj --repos-json '[{"name":"other","url":"https://x/other.git","description":"the team'\\''s tools, v2"},{"name":"demo-src","url":"https://github.com/x/demo-src.git"}]'`);
   await fakeHost(t, s);
   const applied = await runAsync(s, 'apply', '--decisions', decisions(s));
   assert.equal(applied.code, 0, JSON.stringify(applied.out));

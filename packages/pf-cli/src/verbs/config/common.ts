@@ -1,11 +1,10 @@
 // common.ts — the small pieces the config verbs share (polyforge#286 dev.29
 // C4; Go: internal/polyforge/cli verbs_config.go emitJSON/orUnset,
-// config.go DefaultConfigPath, verbs_config.go readAPIKey).
+// verbs_config.go readAPIKey).
 
 import { createHash } from 'node:crypto';
 import { encodeLine, go } from '@polyforge/pf-core/contract';
-import { gotext, HostFileName } from '@polyforge/pf-core/config';
-import { isAbsolute, join } from 'node:path';
+import { gotext } from '@polyforge/pf-core/config';
 import type { Writer } from '../../kernel/flag.ts';
 import type { Reader } from '../../kernel/context.ts';
 import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
@@ -28,17 +27,6 @@ export function orUnset(s: string): string {
 /** Go hex(sha256(raw)). */
 export function sha256Hex(raw: Uint8Array): string {
   return createHash('sha256').update(raw).digest('hex');
-}
-
-/** Go DefaultConfigPath over an environment: $XDG_CONFIG_HOME (absolute only) or $HOME/.config, then polyforge/cli.toml. */
-export function defaultConfigPathFor(env: Readonly<Record<string, string | undefined>>): string {
-  let base = env.XDG_CONFIG_HOME ?? '';
-  if (!isAbsolute(base)) {
-    const home = env.HOME ?? '';
-    if (home === '') return join('polyforge', HostFileName);
-    base = join(home, '.config');
-  }
-  return join(base, 'polyforge', HostFileName);
 }
 
 /** Go readAPIKey: stdin only — a no-echo prompt on a terminal, else one line ("\r\n" trimmed). */

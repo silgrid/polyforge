@@ -15,7 +15,7 @@ export const version: string = typeof __PF_VERSION__ === 'string' && __PF_VERSIO
 /** The source commit of a development-channel build ("" on a release build). */
 export const commit: string = typeof __PF_COMMIT__ === 'string' ? __PF_COMMIT__ : '';
 /** protocol.Capabilities (internal/common/protocol/protocol.go:172): the capability list `pf --json version` reports. */
-export const capabilities: readonly string[] = ['cells-v1', 'config-host-cell-v1', 'cell-lifecycle-v1', 'cell-migration-v1', 'cell-rotate-key-v1'];
+export const capabilities: readonly string[] = ['cells-v1', 'config-host-cell-v1'];
 
 const VersionLine = go.struct<{ version: string; commit?: string; capabilities: readonly string[] | null }>('cli.versionLine', () => [
   go.field('version', go.string),

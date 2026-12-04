@@ -12,6 +12,7 @@
 
 import { pathEscape } from '@polyforge/pf-core/aihub';
 import { cli, decode, go, GoTyped, protocol, type GoType } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
 
@@ -85,7 +86,7 @@ export async function resumePaused(engine: EngineTransport, wi: string, user: st
   try {
     return decode(cli.ResumePausedResponse, raw.toString('utf8')) ?? ({} as cli.ResumePausedResponse);
   } catch (e) {
-    throw new Error(`decode the resume-paused answer: ${(e as Error).message}`, { cause: e });
+    throw new WrappedError('decode the resume-paused answer: ', e);
   }
 }
 

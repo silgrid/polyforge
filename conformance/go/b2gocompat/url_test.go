@@ -7,7 +7,8 @@ import (
 
 // The net/url section (packages/pf-core/src/config/go/url.ts): url.Parse
 // (ok = err == nil) and, when ok, u.Scheme, u.Host, u.Hostname(), u.Port()
-// — what cellcfg.NormalizeServer reads.
+// — what cellcfg.NormalizeServer reads — and u.Path, what the driver's
+// originKey (resources.go) reads.
 
 func init() {
 	register("url", func(*testing.T) any { return urlVectors() })
@@ -20,6 +21,7 @@ type urlVec struct {
 	Host     gostr `json:"host"`
 	Hostname gostr `json:"hostname"`
 	Port     gostr `json:"port"`
+	Path     gostr `json:"path"`
 }
 
 var urlInputs = []string{
@@ -88,7 +90,7 @@ func urlVectors() []urlVec {
 		u, err := url.Parse(s)
 		v := urlVec{In: gostr(s), OK: err == nil}
 		if err == nil {
-			v.Scheme, v.Host, v.Hostname, v.Port = gostr(u.Scheme), gostr(u.Host), gostr(u.Hostname()), gostr(u.Port())
+			v.Scheme, v.Host, v.Hostname, v.Port, v.Path = gostr(u.Scheme), gostr(u.Host), gostr(u.Hostname()), gostr(u.Port()), gostr(u.Path)
 		}
 		out = append(out, v)
 	}

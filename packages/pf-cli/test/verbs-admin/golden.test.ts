@@ -19,6 +19,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { acceptedBy, allowedGolden } from '../replay/allowed.ts';
 import { replaySuite } from '../replay/suite.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -45,10 +46,6 @@ function verbOf(argv: readonly string[]): string {
   return v === 'help' ? (argv[i + 1] ?? '') : v;
 }
 
-const A1 = (p: string) =>
-  /^(std(err|out) line \d+|stderr: envelope detail): first difference at offset \d+: want "…[^"]*(start or repair the daemon with `pf daemon ensure`|start it with `pf daemon ensure`)/.test(p) &&
-  /got "…[^"]*(start or repair the station|start the station) \(the workstation launcher runs it\)/.test(p);
-
 const dir = mkdtempSync(join(tmpdir(), 'c3-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -56,17 +53,18 @@ test('golden G1 (admin verbs): every replayed run of msg/whoami/users/api-keys/m
   const bin = join(dir, 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
-  const counts = { runs: 0, pass: 0, allowedA1: 0, otherLane: 0, skipped: 0, fail: 0 };
+  const counts = { runs: 0, pass: 0, allowed: 0, otherLane: 0, skipped: 0, fail: 0 };
+  const golden = allowedGolden(dir).dir;
   const fails: string[] = [];
   for (const sel of [{ groups: GROUPS }, { only: ALSO }]) {
-    const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, ...sel, cut: true, runTimeoutMs: 30_000, jobs: 4 });
+    const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, golden, ...sel, cut: true, runTimeoutMs: 30_000, jobs: 4 });
     for (const t of rep.tests) {
       for (const r of t.runs) {
         counts.runs++;
         if (r.status === 'pass') counts.pass++;
         else if (r.status === 'skipped') counts.skipped++;
         else if (!VERBS.has(verbOf(r.argv)) && r.problems.some((p) => p.includes('not in this build of the TS pf yet'))) counts.otherLane++;
-        else if (r.problems.length > 0 && r.problems.every(A1)) counts.allowedA1++;
+        else if (acceptedBy(t.name, r.run, r.problems) !== null) counts.allowed++;
         else {
           counts.fail++;
           fails.push(`${r.test} run ${r.run} ${JSON.stringify(r.argv)}:\n  ${r.problems.join('\n  ')}`);

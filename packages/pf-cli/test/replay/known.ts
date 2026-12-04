@@ -96,7 +96,6 @@ export function cutFor(run: RunRec): Skip | undefined {
   if (verb === 'ops' && (sub === 'models' || sub === 'unclassified')) return cut('Y1/Y2 (ops models, ops unclassified: deferred)');
   if (verb === 'task' && sub === 'spawn') return cut('D10 (task spawn)');
   if (verb === 'msg' && (sub === 'analyze' || sub === 'prompt')) return cut('D2 (msg analyze/prompt)');
-  if (verb === 'submit' && run.argv.some((a) => a.startsWith('--adopt-capsule'))) return cut('D5 (v0.2 adopt)');
   if (verb === 'doctor') {
     if (run.argv.some((a) => a === '--harness' || a.startsWith('--prune-chat-state'))) return cut('D7 (doctor legacy rows: claude statusline, pi package, chat leftovers)');
     if (run.argv.some((a) => a.startsWith('--fix-harness-prompts'))) return cut('Y3 (prompt hygiene rows)');

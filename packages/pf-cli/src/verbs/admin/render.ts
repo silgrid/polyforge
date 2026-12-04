@@ -6,15 +6,9 @@
 // %-Ns pads by runes, printTable measures bytes.
 
 import { api, go, type GoType } from '@polyforge/pf-core/contract';
-import { goQuote, type Writer } from '../../kernel/index.ts';
+import { goQuote, padRunes, type Writer } from '../../kernel/index.ts';
 import { nullable, orDash, printJSON, printTable } from '../../render/index.ts';
 import { decodeStruct, type Raw } from './ops.ts';
-
-/** fmt "%-Ns": s padded with spaces to n runes. */
-export function padRunes(s: string, n: number): string {
-  const len = [...s].length;
-  return len >= n ? s : s + ' '.repeat(n - len);
-}
 
 /** fmt "%v" of a []string: "[a b c]" ("[]" for nil). */
 function list(v: readonly string[] | null | undefined): string {

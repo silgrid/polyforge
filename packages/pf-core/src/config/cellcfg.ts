@@ -61,7 +61,7 @@ export function deployEnvFileName(profile: string): string {
 
 /** The one refusal text for a profile no Cell is configured under. */
 export function unknownProfileDetail(profile: string, cfgDir: string): string {
-  return `unknown profile ${goQuote(profile)}: no Cell is configured under that name — expected ${join(cfgDir, cellFileName(profile))} (create it with \`pf cell add ${profile} …\` or write that file and run \`pf --profile ${profile} config reload\`)`;
+  return `unknown profile ${goQuote(profile)}: no Cell is configured under that name — expected ${join(cfgDir, cellFileName(profile))} (add the Cell in the workstation's settings, which writes that file)`;
 }
 
 /** The profile a base file name names (null: not a Cell file at all; an invalid name is still answered). */

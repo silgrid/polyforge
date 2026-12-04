@@ -2,29 +2,14 @@
 // plain tables, a RuntimeFacade over a job list, an AIHub client over a record map, and a station Router with the
 // watch rows registered.
 //
-// TRANSITIONAL (deleted once E2's jobs implementation is merged): testFns replaces E2's still-stubbed functions of
-// WatchFns — resolveWI, readExecutionFile, loadExecution and the override-scene readers — with straight ports of their
-// Go (daemon.go:1316, watchsnap.go:336/:453, overrides.go:77-170/:300-318, paramsview.go:139). queuedLaneOf is not
-// ported: a test of a queued work item hands in its lane. D1d's pathName and D2d's blocked-reason readers are the
-// real ones (merged). After E2's merge, testFns answers watchFunctions unchanged.
+// testFns answers the real WatchFns (E2's jobs functions merged; the transitional ports of them are gone, CDEDUP).
 
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { capsule, workflow } from '@polyforge/pf-core';
-import { ERROR_CODES, decode, type api } from '@polyforge/pf-core/contract';
+import { capsule } from '@polyforge/pf-core';
+import { type api } from '@polyforge/pf-core/contract';
 import { AihubError } from '@polyforge/pf-core/aihub';
-import { PfError } from '@polyforge/pf-core/errors';
-import { loadWorkflowGraph } from '@polyforge/pf-engine/driver/state';
-import {
-  OverridePostureBlocked,
-  OverridePosturePaused,
-  OverridePostureQueued,
-  OverridePostureRunning,
-  StatePaused,
-  stepParamsOfAttrs,
-} from '@polyforge/pf-engine/runtime/state';
-import type { OverrideScene } from '../../src/jobs/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { StateRunning } from '@polyforge/pf-engine/runtime/state';
@@ -52,136 +37,9 @@ export function taskIdentity(taskID: string, wi = ''): Identity {
   return { kind: 'task', claims: { cell: '', wi, step: taskID, round: 0, spawnN: 0, kind: 'task' } };
 }
 
-// ---------------------------------------------------------------------------
-// transitional ports of the stubbed package functions (see the file header)
-
-async function readExecutionFile(path: string): Promise<capsule.Execution | null> {
-  let raw: string;
-  try {
-    raw = await readFile(path, 'utf8');
-  } catch {
-    return null;
-  }
-  try {
-    return decode(capsule.Execution, raw) ?? {};
-  } catch {
-    return null;
-  }
-}
-
-async function identityOf(dir: string): Promise<capsule.Identity> {
-  try {
-    return decode(capsule.Identity, await readFile(join(dir, capsule.CapsuleJSON), 'utf8')) ?? {};
-  } catch {
-    return {};
-  }
-}
-
-async function exists(p: string): Promise<boolean> {
-  try {
-    await stat(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function execOf(scene: OverrideScene): Promise<capsule.Execution | null> {
-  if (scene.exec === undefined) scene.exec = await readExecutionFile(join(scene.capsuleDir, capsule.ExecutionJSON));
-  return scene.exec;
-}
-
-const portedFns: Partial<WatchFns> = {
-  async resolveWI(cell, wi) {
-    const c = cell.rt.resolve(wi);
-    if (c !== '') return [c, null];
-    let item: api.WorkItem;
-    try {
-      item = await cell.hub.getWorkItem(wi);
-    } catch {
-      return ['', null];
-    }
-    if (!item || item.id === '') return ['', null];
-    return [item.id, item];
-  },
-  readExecutionFile,
-  async loadExecution(cell, wi, item, pathName) {
-    const candidates: string[] = [];
-    const ji = cell.rt.info(wi);
-    if (ji !== null && ji.capsuleDir !== '') candidates.push(ji.capsuleDir);
-    const plan = cell.plan();
-    if (candidates.length === 0 && item !== null && plan !== null) {
-      try {
-        candidates.push(join(plan.workspaceFor(item.project), 'capsules', pathName(item.slug, wi)));
-      } catch {
-        // unmapped project: no candidate
-      }
-    }
-    for (const dir of candidates) {
-      const ex = await readExecutionFile(join(dir, capsule.ExecutionJSON));
-      if (ex !== null) return [ex, dir];
-    }
-    return [null, ''];
-  },
-  async resolveOverrideScene(cell, wi, item, engine) {
-    const ji = cell.rt.info(wi);
-    if (ji !== null) {
-      if (ji.state === StateRunning) return { posture: OverridePostureRunning, capsuleDir: ji.capsuleDir, bundle: ji.bundleName, live: true };
-      if (ji.state === StatePaused) return { posture: OverridePosturePaused, capsuleDir: ji.capsuleDir, bundle: ji.bundleName, live: true };
-      throw new PfError(ERROR_CODES.ErrDaemonConflict, `${wi} is ${ji.state} on this daemon right now; try again in a moment`);
-    }
-    if (item !== null && item.status === 'queued') return { posture: OverridePostureQueued, capsuleDir: '', bundle: item.bundle_name ?? '', live: false };
-    const [ex, dir] = await portedFns.loadExecution!(cell as WatchCell, wi, item, engine.pathName);
-    if (dir === '') {
-      throw new PfError(ERROR_CODES.ErrDaemonNotFound, `${wi} is not running on this daemon and holds no capsule of it here; set the overlay on the machine that runs it`);
-    }
-    if (item === null || (item.status !== 'blocked' && item.status !== 'paused')) {
-      const status = item === null ? 'unknown to aihub' : item.status;
-      throw new PfError(ERROR_CODES.ErrDaemonConflict, `${wi} is ${status}: the overlay is for a work item that runs again (running, paused or blocked)`);
-    }
-    return { posture: OverridePostureBlocked, capsuleDir: dir, bundle: (await identityOf(dir)).bundle_name ?? '', exec: ex, live: false };
-  },
-  async laneGraph(scene) {
-    const dir = join(scene.capsuleDir, capsule.DirWorkflows, scene.bundle);
-    if (!(await exists(join(dir, workflow.WorkflowFile)))) {
-      throw new PfError(ERROR_CODES.ErrDaemonConflict, `the capsule's lane snapshot of ${scene.bundle} does not read here; the overlay needs it (the step declarations)`);
-    }
-    try {
-      return await loadWorkflowGraph(dir);
-    } catch (e) {
-      throw new PfError(ERROR_CODES.ErrDaemonConflict, (e as Error).message);
-    }
-  },
-  async statusOf(scene, step) {
-    const ex = await execOf(scene);
-    const st = ex?.steps && Object.hasOwn(ex.steps, step) ? ex.steps[step] : null;
-    return st?.status ?? '';
-  },
-  async laneSnapshotOf(scene) {
-    const dir = join(scene.capsuleDir, capsule.DirWorkflows, scene.bundle);
-    if (!(await exists(join(dir, workflow.WorkflowFile)))) return null;
-    const { lane, errors } = workflow.load(dir);
-    if (lane === null && errors.length > 0) return null;
-    return lane;
-  },
-  async laneProject(item, scene) {
-    if (item !== null && item.project !== '') return item.project;
-    return (await identityOf(scene.capsuleDir)).project ?? '';
-  },
-  queuedOverlayOf(attrs, by) {
-    const ov: capsule.StepOverrides = { steps: {} };
-    for (const [step, params] of stepParamsOfAttrs(attrs) ?? new Map()) {
-      const e: capsule.StepOverride = { params: {} };
-      for (const [name, entry] of params) e.params![name] = { value: entry.value, by };
-      ov.steps![step] = e;
-    }
-    return ov;
-  },
-};
-
-/** watchFunctions with the stubbed ones replaced by the ports above, then by over. */
+/** The real watch functions (E2's jobs exports, E3's own), then over. */
 export function testFns(over: Partial<WatchFns> = {}): WatchFns {
-  return { ...watchFunctions, ...portedFns, ...over };
+  return { ...watchFunctions, ...over };
 }
 
 // ---------------------------------------------------------------------------

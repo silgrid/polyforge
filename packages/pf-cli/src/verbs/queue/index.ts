@@ -11,34 +11,30 @@ import type { Plan } from '@polyforge/pf-core/config';
 import { api, cli as wire, decode, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { CliContext } from '../../kernel/context.ts';
-import type { RawJSON } from '../../kernel/op.ts';
 import { FlagSet, goQuote, parseCommandArgs, StringList, type Ref } from '../../kernel/flag.ts';
 import type { Verb } from '../../kernel/command.ts';
 import { emit, finishAs, finishLine, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
 import { errnoText } from '../../transport/uds.ts';
-import { missingLanesText, queueMissingLanes, readDaemonFacts, laneResolver, type FactsReader, type LaneMissing } from './lanes.ts';
+import { laneResolver, LaneMissing, missingLanesText, readHostFacts, type FactsReader } from '../../shared/lanes.ts';
+import { memoryShowWith } from '../../shared/memory.ts';
+import { checkPlacementProject, projectRequired, unboundProjectRequired } from '../../shared/placement.ts';
+import { queueMissingLanes } from './lanes.ts';
 import {
-  cancel, decodeMemoryMeta, memoryRedact, pageCursor, queue, queueFilter, queueItems, readMemory, recall, recallCheck,
+  cancel, memoryRedact, pageCursor, queue, queueFilter, queueItems, readMemory, recall, recallCheck,
   recallProjectRequired, redactRefusal, remember, rememberCheck, rememberProjectRequired, type QueueInput,
 } from './ops.ts';
-import { checkPlacementProject, unboundProjectRequired } from '../file/index.ts';
-import { projectRequired } from './placement.ts';
-import {
-  defaultMemoryShowCap, markNeedsInteraction, MemoryPage, memoryJSONWithContent, QueueDoc, QueueSummaryDoc, renderMemoryPage,
-  renderMemoryShow, renderWITable, summaryRow, type WIView,
-} from './render.ts';
+import { markNeedsInteraction, MemoryPage, QueueDoc, QueueSummaryDoc, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
 // the ops (F1 calls queue, recall and memoryShow directly)
-export { cancel, decodeMemoryMeta, memoryRedact, memoryShow, queue, queueItems, readMemory, recall, recallTypeFilter, remember } from './ops.ts';
+export { cancel, memoryRedact, memoryShow, queue, queueItems, readMemory, recall, remember } from './ops.ts';
 export type { MemoryShown, QueueInput, RecallInput, RememberInput } from './ops.ts';
-// pieces other verbs port from the same Go code (the queue marks' lane facts, `pf step recall`/`pf step
-// memory show`'s rendering): one copy, importable once merged
-export { projectRequired } from './placement.ts';
-export { laneResolver, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, LaneMissing, type DaemonFacts, type FactsReader } from './lanes.ts';
+export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
+// the shared pieces the ops' callers render and check with (one copy: src/shared)
 export {
-  markNeedsInteraction, memoryJSONWithContent, memoryWriterLine, MemoryMetaView, renderMemoryPage, renderMemoryShow,
-  renderWITable, type WIView,
-} from './render.ts';
+  decodeMemoryMeta, memoryJSONWithContent, MemoryMetaView, memoryShowWith, memoryWriterLine, recallTypeFilter, renderMemoryShow,
+} from '../../shared/memory.ts';
+export { laneResolver, LaneMissing, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, type DaemonFacts, type FactsReader } from '../../shared/lanes.ts';
+export { projectRequired } from '../../shared/placement.ts';
 
 const WIList = itemList(wire.WIView);
 const HitList = itemList(MemorySearchHit);
@@ -58,7 +54,7 @@ const bool = (fs: FlagSet, name: string): boolean => (fs.lookup(name)!.value as 
 const int = (fs: FlagSet, name: string): number => (fs.lookup(name)!.value as unknown as Ref<number>).value;
 
 /** The station's facts as Go reads them for the queue marks: GET /status on the Host socket, no Cell named (configDaemon). */
-const cliFacts = (cli: CliContext): FactsReader => () => readDaemonFacts(cli.engineFor('', cli.hostSocket()));
+const cliFacts = (cli: CliContext): FactsReader => () => readHostFacts(cli);
 
 // ---------------------------------------------------------------------------
 // queue
@@ -329,29 +325,6 @@ const rememberVerb: Verb = {
 // ---------------------------------------------------------------------------
 // memory show / redact
 // ---------------------------------------------------------------------------
-
-/**
- * memoryShowWith: `<name> <id> [--max-bytes N]` reading through read —
- * `pf memory show` reads through the Cell's AIHub (a task through the
- * station), `pf step memory show` through the step's call. --json is the
- * server metadata verbatim plus a top-level "content" (the full body);
- * the human face is the header, a blank line and the capped body.
- */
-export async function memoryShowWith(cli: CliContext, name: string, args: readonly string[], read: (id: string) => Promise<{ meta: RawJSON | null; body: Buffer }>): Promise<void> {
-  const f = new FlagSet('pf ' + name, cli.stderr);
-  const maxBytes = f.int('max-bytes', defaultMemoryShowCap, 'human-mode body cap in bytes (default 262144; 0 = unlimited)');
-  const rest = parseCommandArgs(f, args);
-  if (rest.length !== 1) throw new Error(`${name}: expected exactly one memory id`);
-  const capBytes = maxBytes.value;
-  if (capBytes < 0) throw new Error(`${name}: --max-bytes must be >= 0 (0 = unlimited)`);
-  const { meta, body } = await read(rest[0]!);
-  const view = decodeMemoryMeta(meta);
-  if (cli.json) {
-    out(cli, memoryJSONWithContent(meta, body));
-    return;
-  }
-  renderMemoryShow(cli.stdout, view, body, capBytes);
-}
 
 const memoryVerb: Verb = {
   usage: 'pf memory show <id> [--max-bytes N]\n       pf memory redact <id>',

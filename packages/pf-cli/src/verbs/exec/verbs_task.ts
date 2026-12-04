@@ -17,7 +17,8 @@ import { goTrimSpace } from '../../kernel/gostd.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { finish, finishAs, printTable } from '../../render/index.ts';
 import { taskAnalysisWrite as analysisWriteRoute, taskCancel, taskListRoute, taskShowRoute } from './daemon.ts';
-import { formatRFC3339, isZeroTime, readValueOrStdin, text, timeMs } from './shared.ts';
+import { readValueOrStdin } from '../../shared/input.ts';
+import { formatRFC3339, isZeroTime, text, timeMs } from './shared.ts';
 
 /** The GET /task/list answer. */
 interface TaskListDoc {

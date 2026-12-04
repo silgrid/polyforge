@@ -27,7 +27,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import { gotext } from '@polyforge/pf-core/config';
-import { decode, go, GoTyped, type protocol } from '@polyforge/pf-core/contract';
+import { decode, go, GoTyped, protocol } from '@polyforge/pf-core/contract';
 import * as harness from '@polyforge/pf-core/harness';
 import { durationString } from '@polyforge/pf-core/aihub';
 import {
@@ -102,17 +102,9 @@ export interface Attach {
   handle: Handle;
 }
 
-// The common/protocol names the supervisor speaks (protocol.go:61-88; not generated into pf-core's contract).
-/** protocol.RTStarted / RTRecovered / RTFinished: the Runtime→Observe lifecycle kinds. */
-export const RTStarted = 'wi_started';
-export const RTRecovered = 'wi_recovered';
-export const RTFinished = 'wi_finished';
-/** protocol.OBNeedsRecovery / OBSuperseded: the Observe→Runtime kinds. */
-export const OBNeedsRecovery = 'wi_needs_recovery';
-export const OBSuperseded = 'wi_superseded';
-/** protocol.RecoverDeath / RecoverDriverStalled: the recovery causes WINeedsRecovery carries. */
-export const RecoverDeath = 'agent_death';
-export const RecoverDriverStalled = 'driver_stalled';
+// The common/protocol names the supervisor speaks (protocol.go:61-88): pf-core's contract carries them (one copy, CDEDUP).
+/** protocol.RTStarted / RTRecovered / RTFinished, OBNeedsRecovery / OBSuperseded, RecoverDeath / RecoverDriverStalled. */
+export const { RTStarted, RTRecovered, RTFinished, OBNeedsRecovery, OBSuperseded, RecoverDeath, RecoverDriverStalled } = protocol;
 
 /** Go: DefaultDriverStall — N's documented default, ms. */
 export const DefaultDriverStall = 10 * 60_000;

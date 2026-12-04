@@ -9,6 +9,7 @@
 
 import { goQuote, trimSpace } from './go/text.ts';
 import { clean, isAbs, join } from './go/filepath.ts';
+import { configEnv, type Env } from './env.ts';
 
 /** One `[workspace."<key>"]` section as written: the key as spelled and its projects. */
 export interface Entry {
@@ -66,9 +67,9 @@ export class AmbiguityError extends Error {
   }
 }
 
-/** os.UserHomeDir on Unix: $HOME, "" when unset (Go's error is ignored by every caller here). */
-export function userHomeDir(): string {
-  return process.env.HOME ?? '';
+/** os.UserHomeDir on Unix: $HOME, "" when unset (Go's error is ignored by every caller here); env: configEnv(). */
+export function userHomeDir(env: Env = configEnv()): string {
+  return env.HOME ?? '';
 }
 
 /** The validated mapping: the ordered workspace→projects view plus the project→workspace inverse. */

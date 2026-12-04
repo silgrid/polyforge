@@ -5,13 +5,12 @@
 // ports are K0's driver.VerifyAdmission / driver.Forge (implemented by E4).
 
 import { capsule, workflow } from '@polyforge/pf-core';
-import { gotext } from '@polyforge/pf-core/config';
+import { gofilepath, gotext, gourl } from '@polyforge/pf-core/config';
 import { command, env as taskrepoEnv } from '../../taskrepo/index.ts';
 import { currentSpawnN, fact, readWorkItemDoc, repoDir } from '../loop/index.ts';
 import { TransBlocked, emit, now, transition, type DriverCore } from '../state/index.ts';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { errText, wrapText } from './internal.ts';
-import { goCleanPath, goHostname, goParseURL } from './gourl.ts';
 import { inLeaseInterval } from './landing.ts';
 
 /** time.Time.UTC().Format(time.RFC3339Nano) of a Date. */
@@ -210,9 +209,9 @@ export function originKey(raw: string): string {
   if (sep >= 0) {
     const scheme = u.slice(0, sep);
     const rest = u.slice(sep + 3);
-    const parsed = goParseURL(u);
+    const parsed = gourl.parseURL(u);
     if (parsed !== null && parsed.host !== '') {
-      host = goHostname(parsed.host);
+      host = parsed.hostname;
       path = parsed.path;
     } else if (parsed !== null) {
       path = parsed.path; // file:///path
@@ -230,7 +229,7 @@ export function originKey(raw: string): string {
   }
   path = path.replace(/\/+$/, '');
   if (path.endsWith('.git')) path = path.slice(0, -'.git'.length);
-  if (host === '') return goCleanPath(path);
+  if (host === '') return gofilepath.clean(path);
   return gotext.goToLower(host + '/' + path.replace(/^\/+|\/+$/g, ''));
 }
 

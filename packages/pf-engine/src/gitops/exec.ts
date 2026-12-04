@@ -2,6 +2,7 @@
 // exitCode, runGit, runGitCtx) and the module's error helpers
 // (polyforge#286 dev.29 D3b). Internal to the gitops module.
 
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { command, ctxError, environ, ExitError, isDeadline } from '../taskrepo/taskrepo.ts';
 
 export { ctxError, environ, isDeadline };
@@ -44,7 +45,7 @@ export function exitCode(err: unknown): number {
 
 /** wrapError is Go's fmt.Errorf("<prefix>%w", err): the message carries err's, the cause is err. */
 export function wrapError(prefix: string, err: Error): Error {
-  return new Error(prefix + err.message, { cause: err });
+  return new WrappedError(prefix, err);
 }
 
 /** errText is Go's err.Error() for any thrown value. */

@@ -10,10 +10,9 @@
 // descriptions, as Go does.
 
 import { api } from '@polyforge/pf-core/contract';
-import { goQuote, parseCommandArgs, readOneLine, StringList, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../kernel/index.ts';
+import { goQuote, parseCommandArgs, readOneLine, StringList, subFlags, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../kernel/index.ts';
 import { finish, finishAs, finishLine, itemList, printJSON } from '../../render/index.ts';
 import { goTrimSpace } from '../../transport/index.ts';
-import { subFlags } from './admin.ts';
 import {
   decodeStruct, MemberList, projectsCreate, projectsDeactivate, projectsDelete, projectsGet, projectsList, projectsMembersAdd, projectsMembersList,
   projectsMembersRemove, projectsMembersSetRole, projectsPatch, projectsRestore,

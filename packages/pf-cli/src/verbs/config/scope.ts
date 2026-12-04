@@ -10,6 +10,7 @@ import {
 } from '@polyforge/pf-core/config';
 import { goQuote } from '../../kernel/flag.ts';
 import type { CliContext } from '../../kernel/context.ts';
+import type { EngineTransport } from '../../kernel/op.ts';
 import { parseConfigWriteArgs } from './cas.ts';
 
 /**
@@ -148,4 +149,9 @@ export function listedInScope(sc: ConfigScope, section: string, name: string): b
   if (sc.host) return isHostOnly;
   if (sc.profile !== '' && sc.profile !== DefaultProfile) return !isHostOnly;
   return section !== 'model'; // the default Cell's credentials come from operator_agent_dir
+}
+
+/** Go ctx.configDaemon: the station transport the config verbs use (the scope's Cell; none under --host). */
+export function configDaemon(cli: CliContext, sc: ConfigScope): EngineTransport {
+  return cli.engineFor(sc.host ? '' : sc.profile, cli.hostSocket());
 }
