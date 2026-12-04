@@ -6,7 +6,9 @@
 // `pf supervise`, `pf components`, `pf migrate`, `pf cell`, `pf profile`,
 // `config migrate/reload/workspace`, `ops role/shutdown/models/unclassified`,
 // `task spawn`, `watch decisions/dismiss/--demand`, `msg analyze/prompt` and
-// the doctor's retired rows' flags. The station is kept up by the
+// the doctor's retired rows' flags. `pf cell list` stays read-only (#286
+// release), but the skill names no `pf cell` at all: Cells are the host
+// page's. The station is kept up by the
 // workstation launcher, so no session adapter starts anything. This guard
 // fails on any skill text that still teaches a deleted verb, sub-action or
 // flag, on any skill file the cut removed, and on a routing table that lost
@@ -33,17 +35,18 @@ var pf286TSVerbs = map[string]bool{
 	"params": true, "ops": true, "watch": true, "task": true, "step": true, "msg": true,
 	"whoami": true, "users": true, "api-keys": true, "machines": true, "projects": true, "backup": true,
 	"doctor": true, "version": true, "init": true, "config": true, "workflows": true, "aihub": true,
-	"help": true,
+	"cell": true, "help": true,
 }
 
 // pf286TSActions are the sub-actions of the verbs the cut trimmed, as the TS
 // verbs accept them: ops (C5-1, R3 keeps max), task (C5-2), msg (C3-4),
-// config (A-C4-5).
+// config (A-C4-5), cell (A-C4-6: the read-only list only).
 var pf286TSActions = map[string]map[string]bool{
 	"ops":    {"status": true, "auto": true, "max": true, "drain": true, "end-session": true},
 	"task":   {"list": true, "show": true, "cancel": true, "analysis-write": true},
 	"msg":    {"send": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true},
 	"config": {"get": true, "set": true, "unset": true, "list": true, "validate": true},
+	"cell":   {"list": true},
 }
 
 // pf286Retired are phrases no skill file may carry: a deleted verb, sub-action,

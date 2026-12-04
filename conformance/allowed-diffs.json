@@ -29,7 +29,7 @@
    "lane": "C0",
    "source": "lanes/D29/C0/handoff.md §4",
    "go": "`pf` usage lists profile, cell, migrate, components, daemon, supervise",
-   "ts": "the usage lists only the verbs the TS pf has",
+   "ts": "the usage lists only the verbs the TS pf has (cell stays, with its A-C4-6 summary)",
    "why": "cut-list O1/D6/§1.5",
    "affects": [
     "golden: bare `pf`/`pf help` runs (cut by known.ts, §1.5)",
@@ -37,7 +37,7 @@
    ],
    "rewrite": [
     {
-     "re": "^ {2}(profile|migrate|daemon|supervise|components|cell) {2,}.*\\n",
+     "re": "^ {2}(profile|migrate|daemon|supervise|components) {2,}.*\\n",
      "flags": "gm",
      "to": ""
     }
@@ -251,11 +251,18 @@
    "id": "A-C4-6",
    "lane": "C4",
    "source": "lanes/D29/C4/handoff.md §6",
-   "go": "`pf cell …` runs",
-   "ts": "`pf: unknown command \"cell\"`, exit 2; no cell line in the usage",
-   "why": "O1/O-a (as A3)",
+   "go": "`pf cell list|add|update|repair|rotate-key|remove|cleanup` runs; the usage row's summary names every action",
+   "ts": "only the read-only `pf cell list` runs (Go's GET /profiles on the Host face, the same --json body and human lines); any other action is `pf: cell: unknown action \"<a>\" (only list: Cells are added, changed and removed in the workstation's settings)`, exit 1, nothing read or sent (`cell add … --server` meets the connection-override refusal first); `pf cell` alone is `cell: expected list`; the usage row's summary names list only",
+   "why": "O1/O-a: the Cell lifecycle has no CLI; `cell list` stays because the v0.2→v0.3 migration scripts (apps/workstation/migrate-v02 import/export) read it (#286 release)",
    "affects": [
-    "test: packages/pf-cli/test/kernel/run.test.ts"
+    "test: packages/pf-cli/test/kernel/run.test.ts (usage)",
+    "test: packages/pf-cli/test/verbs-config/go-repro.test.ts"
+   ],
+   "rewrite": [
+    {
+     "from": "Cells of this Host (one per AIHub profile): list, add, update, repair, rotate-key, remove, cleanup",
+     "to": "Cells of this Host (one per AIHub profile): list — read-only; the workstation's settings add, change and remove them"
+    }
    ]
   },
   {

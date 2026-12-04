@@ -1,8 +1,11 @@
 // cell.ts — the Cell lifecycle ops of this Host (polyforge#286 dev.29 C4;
-// Go: internal/polyforge/cli/verbs_cell.go). O-a (owner 12-04): `pf cell`
-// has no CLI verb any more — these ops are what the station's cells module
-// (F1) and the workstation launcher (F2: hub.mjs bindHubKey) call, with
-// the same checks, writes and Host requests the Go verbs made.
+// Go: internal/polyforge/cli/verbs_cell.go). O-a (owner 12-04): the
+// lifecycle actions (add, update, repair, rotate-key, remove, cleanup) have
+// no CLI verb any more — these ops are what the station's cells module (F1)
+// and the workstation launcher (F2: hub.mjs bindHubKey) call, with the same
+// checks, writes and Host requests the Go verbs made. `pf cell list`, the
+// read-only registry, stays a CLI verb (#286 release): the v0.2→v0.3
+// migration scripts read it (migrate-v02 import/export).
 //
 // ctx.engine must be the Host face of the station: no Cell stamp
 // (X-PF-Profile) — the /profiles routes are Host routes. The Cell files
@@ -18,8 +21,12 @@ import {
   cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, gotext, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
   unknownProfileDetail, validName, validNamedProfile, withConfigWriter, writeConfigAtomic,
 } from '@polyforge/pf-core/config';
+import type { Verb } from '../../kernel/command.ts';
+import { goQuote, padRunes } from '../../kernel/flag.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
-import { callEngine } from '../../transport/index.ts';
+import { stationToken } from '../../kernel/stepctx.ts';
+import { finishAs } from '../../render/index.ts';
+import { callEngine, newProxyClient } from '../../transport/index.ts';
 import { readErrorText } from './common.ts';
 
 /** The directory the Cell files live in: the Host file's (Go: filepath.Dir(DefaultConfigPath())). */
@@ -42,6 +49,37 @@ export type CellListInput = Record<string, never>;
 
 /** `pf cell list`: the Host's Cell registry, GET /profiles's answer as the station sent it (cli.ProfilesResponse). */
 export const cellList: Op<CellListInput, RawJSON> = async (ctx) => callEngine(ctx.engine, 'GET', '/profiles', { signal: ctx.signal });
+
+/**
+ * `pf cell list` (Go runCell → cellList): GET /profiles on the Host face — --socket, PF_DAEMON_SOCKET, the Host
+ * file's daemon_socket, no X-PF-Profile — printed as the station answered under --json, else one line per Cell. No
+ * station is the transport's failure (Go's too): the registry is never read from the files here. Any other action is
+ * refused before anything is read or sent.
+ */
+export const cellVerb: Verb = {
+  usage: 'pf cell list',
+  setup() {},
+  async run(inv, _fs, args) {
+    if (args.length === 0) throw new Error('cell: expected list (see `pf help cell`)');
+    if (args[0] !== 'list') {
+      throw new Error(`cell: unknown action ${goQuote(args[0]!)} (only list: Cells are added, changed and removed in the workstation's settings)`);
+    }
+    // the Host face, as the station's own `cell list` gets it (pf-direct hostContext): no Cell stamp, no Cell resolution
+    const sock = inv.hostSocket();
+    const host: OpContext = {
+      hub: newProxyClient(sock, '', { token: stationToken(inv.env) }), engine: inv.engineFor('', sock), profile: '',
+      identity: inv.identity(), env: inv.env, cwd: inv.cwd, now: inv.now,
+    };
+    finishAs(inv, await cellList(host, {}), cli.ProfilesResponse, (p) => {
+      for (const c of p.profiles ?? []) {
+        let line = `${padRunes(c.profile, 16)} ${padRunes(c.state, 9)} ${c.server ?? ''}`;
+        if (c.reason) line += `  (${c.reason})`;
+        if (c.execution_disabled) line += `  [execution disabled: ${c.execution_disabled}]`;
+        inv.stdout.write(line.replace(/ +$/, '') + '\n');
+      }
+    });
+  },
+};
 
 export interface CellAddInput {
   /** a valid named profile (never `default`) */
