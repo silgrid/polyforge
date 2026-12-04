@@ -4,9 +4,48 @@
 // read face and the overlay doors to D1a; stageAdopt to D1f.
 
 import type { runtime as seams } from '../../seams/index.ts';
-import type { Runtime } from './runtime.ts';
+import {
+  applyStepOverrideTurn, canonicalID, jobInfo, list, manualModels, overrideTarget, pendingStepOverrides, persist, resolve,
+  stepTiersCatalog, taskModels,
+} from '../state/index.ts';
+import { busy, call, drain, idle } from './actor.ts';
+import {
+  checkBundle, close, coreSeams, driverAnswerHandle, loadWorkspace, noteAlias, refusedBundles, run, start, stop,
+  type Runtime,
+} from './runtime.ts';
 
 /** The RuntimeFacade of r (E6 hands it to the routes). */
 export function runtimeFacade(r: Runtime): seams.RuntimeFacade {
-  throw new Error('unimplemented: runtimeFacade');
+  return {
+    info: (wi) => jobInfo(r, wi),
+    list: () => list(r),
+    persist: () => persist(r),
+    taskModels: (project) => taskModels(r, project, (p) => loadWorkspace(r, p)),
+    stageAdopt: (signal, item, bundle) => coreSeams.stageAdopt(r, r.scene, signal, item, bundle),
+    drain: (signal) => drain(r, signal),
+    idle: () => idle(r),
+    busy: (wi) => busy(r, wi),
+    run: (signal) => run(r, signal),
+    close: () => close(r),
+    noteAlias: (alias, canonical) => noteAlias(r, alias, canonical),
+    resolve: (id) => resolve(r, id),
+    canonicalID: (wi) => canonicalID(r, wi),
+    start: (signal, wi, opts) => start(r, signal, wi, opts),
+    loadWorkspace: (project) => loadWorkspace(r, project),
+    checkBundle: (wi, project, bundle) => checkBundle(r, wi, project, bundle),
+    refusedBundles: (pairs) => refusedBundles(r, pairs),
+    stop: (signal, wi, reason) => stop(r, signal, wi, reason),
+    driverAnswerHandle: (wi) => driverAnswerHandle(r, wi),
+    saveTaskWIP: (signal, wi) => r.lc.saveTaskWIPOf(signal, wi),
+    restart: (signal) => r.lc.restart(signal),
+    resumePaused: (signal, wi) => r.lc.resumePaused(signal, wi),
+    // Runtime.ApplyStepOverride (stepoverrides.go:212): one turn of the canonical id's actor
+    applyStepOverride: (signal, wi, ch) => {
+      const id = overrideTarget(r, wi);
+      return call(r, signal, id, () => applyStepOverrideTurn(r, id, ch, signal, coreSeams.commitPush));
+    },
+    pendingStepOverrides: (wi) => pendingStepOverrides(r, wi),
+    manualModels: (wi) => manualModels(r, wi),
+    stepTiersCatalog: () => stepTiersCatalog(r),
+  };
 }
