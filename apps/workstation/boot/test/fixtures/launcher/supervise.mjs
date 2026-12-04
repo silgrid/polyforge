@@ -11,7 +11,8 @@
 //                   a no-op afterwards (the release then carries on with the next step). A candidate kept in
 //                   $FAKE_DIR/stash/<id> is first renamed into releases/ (stage 1 installs after stage 0's prune).
 //   cleanup         stage 1 obligations: delete transition.json when committed/rolled-back/rejected concerns us
-//   child MODE      start a grandchild ("group" stays in our process group, "setsid" leaves it); pid → children.jsonl
+//   child MODE      start a grandchild ("group" stays in our process group, "setsid" leaves it) and wait until it
+//                   ignores SIGTERM; pid → children.jsonl, each SIGTERM it gets → child-signals.jsonl
 // Default plan: cleanup, alive 20, send READY, wait.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, fstatSync, readFileSync, readlinkSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -69,6 +70,10 @@ process.on('SIGTERM', () => {
   if (plan.onTerm !== 'ignore') process.exit(0);
 });
 
+const grandchild = `process.on('SIGTERM', () => require('node:fs').appendFileSync(process.argv[1],
+  JSON.stringify({ pid: process.pid, signal: 'SIGTERM' }) + '\\n'));
+process.stdout.write('ready\\n');
+setInterval(() => {}, 1e9);`;
 let heartbeat;
 const keep = setInterval(() => {}, 1 << 30);
 const write = text => fd3.write(text);
@@ -83,8 +88,13 @@ for (const [op, arg] of plan.steps) {
   else if (op === 'kill') process.kill(process.pid, arg);
   else if (op === 'cleanup') cleanup();
   else if (op === 'child') {
-    const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{});setInterval(()=>{},1e9)'],
-      { detached: arg === 'setsid', stdio: 'ignore' });
+    // The grandchild ignores SIGTERM, noting each one in child-signals.jsonl, and says "ready" on its stdout once that
+    // handler is in place. Only then is it recorded and the plan goes on, so a stop never meets it without the handler.
+    const child = spawn(process.execPath, ['-e', grandchild, join(dir, 'child-signals.jsonl')],
+      { detached: arg === 'setsid', stdio: ['ignore', 'pipe', 'ignore'] });
+    const ready = await new Promise(resolve => { child.stdout.once('data', () => resolve(true)); child.stdout.once('close', () => resolve(false)); });
+    child.stdout.destroy();
+    if (!ready) throw new Error(`grandchild ${child.pid} ended before it was ready`);
     record('children.jsonl', { parent: process.pid, pid: child.pid, mode: arg });
     child.unref();
   } else if (op === 'request') {

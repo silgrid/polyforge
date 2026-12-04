@@ -7,7 +7,7 @@
 //   - path.Match for the authoring layout, laneFileKind;
 //   - the cut release fallback (TS-SPLIT §9 C-4): with no station, a lane
 //     named by name is refused with the station wording;
-//   - simulate waits for its engine (D2e): "not in this build".
+//   - simulate (D2e) refuses a path that is no lane directory.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -80,7 +80,7 @@ function pfBin(): string {
   return bin;
 }
 
-test('no station: a lane named by name is refused (no release fallback, C-4); simulate is not in this build', { timeout: 60_000 }, () => {
+test('no station: a lane named by name is refused (no release fallback, C-4); simulate refuses a path that is no lane directory', { timeout: 60_000 }, () => {
   const bin = pfBin();
   const home = join(dir, 'home');
   mkdirSync(join(home, 'xdg'), { recursive: true });
@@ -94,6 +94,6 @@ test('no station: a lane named by name is refused (no release fallback, C-4); si
   assert.equal(show.stderr, 'pf: workflows show: no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)\n');
   assert.equal(show.status, 1);
   const sim = spawnSync(process.execPath, [bin, '--config', cfg, 'workflows', 'simulate', 'x', '--auto'], { cwd: dir, encoding: 'utf8', env });
-  assert.equal(sim.stderr, 'pf: workflows simulate: not in this build of the TS pf yet\n');
+  assert.equal(sim.stderr, 'pf: workflows simulate: x is not a lane directory\n');
   assert.equal(sim.status, 1);
 });

@@ -20,6 +20,12 @@ package test
 // reports never backfilled by the task itself) pins the fragment's
 // other halves; this test adds only the drafting item's tokens. Red on
 // the base tree: the drafting list carries no 输出约束 item there.
+//
+// polyforge#286 dev.29 deletes `pf task spawn` (cut-list D10): an errand
+// runs in the session's own sub-agent, so the drafting list moved to the
+// "Errands" section and binds the brief to the session's own directories
+// (SKILL.md session rule 2: the run directory's agents/<id>/ and the raw
+// batch under scratch/raw/), not to a task's PF_SCRATCH_RAW_DIR.
 
 import (
 	"os"
@@ -36,10 +42,10 @@ func TestPF101TaskDraftingForensicsContract(t *testing.T) {
 	}
 	frag := string(raw)
 
-	// The Drafting section itself (pinned by shape, not prose).
-	i := strings.Index(frag, "## Drafting")
+	// The errand-drafting section itself (pinned by shape, not prose).
+	i := strings.Index(frag, "## Errands")
 	if i < 0 {
-		t.Fatalf("skills/polyforge/verbs/task.md: no Drafting section")
+		t.Fatalf("skills/polyforge/verbs/task.md: no Errands section")
 	}
 	sec := frag[i:]
 	if j := strings.Index(sec[3:], "\n## "); j >= 0 {
@@ -57,8 +63,8 @@ func TestPF101TaskDraftingForensicsContract(t *testing.T) {
 	for _, tok := range []string{
 		"**输出约束**",
 		"session rule 9",
-		"PF_SCRATCH_RAW_DIR",
-		"# Scratch",
+		"`scratch/raw/`",
+		"`agents/<id>/`",
 		"a summary and an evidence index",
 		"line ranges or JSON pointers",
 	} {

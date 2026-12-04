@@ -2,10 +2,10 @@
 // (test/replay, cut-list applied): the goldens of the Go test files that
 // run the workflows verb, replayed against a bin/pf built from this tree.
 //
-// Every run of the listing, validate, show and check must pass. A run of
-// another lane's verb (queue: C2, config set: C4) or of `workflows
-// simulate` (the simulate engine, D2e) is accepted only as pending — "pf:
-// <verb>: not in this build of the TS pf yet"; a run the replay skips
+// Every run of the listing, validate, show, check and simulate (D2e) must
+// pass. A run of another lane's verb (queue: C2, config set: C4) is
+// accepted only as pending — "pf: <verb>: not in this build of the TS pf
+// yet"; a run the replay skips
 // (doctor's host facts) is skipped. Anything else fails the test.
 // The replay runs over a copy of the recording with the registered allowed
 // differences applied (C4's test/verbs-config/allowed.ts: no flock file
@@ -64,7 +64,7 @@ test('verbOf: the verb after the global flags', { timeout: 10_000 }, () => {
   assert.deepEqual(verbOf(['--json', 'queue']), { verb: 'queue', sub: '' });
 });
 
-test('G1 replay: every listing/validate/show/check run passes; other lanes\' verbs and simulate wait as pending', { timeout: 300_000 }, async () => {
+test('G1 replay: every listing/validate/show/check/simulate run passes; other lanes\' verbs wait as pending', { timeout: 300_000 }, async () => {
   const bin = join(dir, 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
@@ -75,8 +75,8 @@ test('G1 replay: every listing/validate/show/check run passes; other lanes\' ver
   for (const t of rep.tests) {
     for (const r of t.runs) {
       counts.runs++;
-      const { verb, sub } = verbOf(r.argv);
-      const ours = verb === 'workflows' && sub !== 'simulate';
+      const { verb } = verbOf(r.argv);
+      const ours = verb === 'workflows';
       if (r.status === 'pass') {
         counts.pass++;
         if (ours) counts.workflowsPass++;
@@ -90,5 +90,5 @@ test('G1 replay: every listing/validate/show/check run passes; other lanes\' ver
   }
   if (process.env.PF_C7_REPLAY_REPORT) writeFileSync(process.env.PF_C7_REPLAY_REPORT, JSON.stringify(counts, null, 2) + '\n');
   assert.equal(fails.length, 0, fails.slice(0, 6).join('\n\n'));
-  assert.ok(counts.workflowsPass >= 100, JSON.stringify(counts));
+  assert.ok(counts.workflowsPass >= 110, JSON.stringify(counts));
 });

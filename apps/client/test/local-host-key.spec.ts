@@ -62,8 +62,13 @@ async function shots(page: Page, info: TestInfo, name: string) {
 test.use({ viewport: { width: 1280, height: 860 } });
 
 test('本机: 「显示主机密钥」 asks first, shows the key masked with show/hide and 「复制」, hides it after 60 s', async ({ page }, info) => {
-  await page.clock.install();
+  // The page loads on a running clock, which then stops: from here on only fastForward moves the page's time, so the
+  // screenshots and clicks between showing the key and the 59 s check (real seconds on a loaded host) count for
+  // nothing. The test times out long before 60 s, so the pause is still ahead of the clock.
+  const installed = Date.now();
+  await page.clock.install({ time: installed });
   await open(page, { rows: [localRow(), office], local: true });
+  await page.clock.pauseAt(installed + 60_000);
   const group = keyGroup(page);
   await expect(group.getByText('在浏览器或 Android 应用里登录这台 Mac 的主机时使用。这里不能更换主机密钥。')).toBeVisible();
   await shots(page, info, 'settings-host-key');

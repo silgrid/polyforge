@@ -1,9 +1,7 @@
-// scenario.test.ts — the TS scenario reader against the Go one
-// (polyforge#286 dev.29 C7): every vector of
-// conformance/tables/c7-scenario-vectors.json (written by
-// conformance/go/c7xval from internal/polyforge/simulate's Load and
-// Validate) — the error text, or the decoded scenario and every problem
-// Validate finds against the table's lane.
+// scenario-vectors.test.ts — the scenario reader against the Go one (polyforge#286 dev.29 C7, moved with the
+// reader into @polyforge/pf-engine/simulate by D2e): every vector of conformance/tables/c7-scenario-vectors.json
+// (written by conformance/go/c7xval from internal/polyforge/simulate's Load and Validate) — the error text, or the
+// decoded scenario and every problem Validate finds against the table's lane.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,14 +10,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from '@polyforge/pf-core/workflow';
-import { loadScenario, validateScenario, type Scenario } from '../../src/verbs/workflows/scenario.ts';
+import { load as loadScenario, validate as validateScenario, type Scenario } from '../../src/simulate/index.ts';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const table = JSON.parse(readFileSync(join(repo, 'conformance', 'tables', 'c7-scenario-vectors.json'), 'utf8')) as {
   lane: Record<string, string>;
   cases: { yaml: string; error: string; scenario: unknown; problems: string[] | null }[];
 };
-const dir = mkdtempSync(join(tmpdir(), 'c7-scen-'));
+const dir = mkdtempSync(join(tmpdir(), 'd2e-scen-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 function summarize(sc: Scenario): unknown {
