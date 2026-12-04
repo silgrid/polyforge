@@ -1,0 +1,248 @@
+// cli.ts — the `pf file` verb (polyforge#286 dev.29 C1; Go:
+// internal/polyforge/cli/verbs_aihub.go cmdFile, fileAnalysis*, fileDep,
+// fileEdit, fileComment, fileShow). argv → local checks → op (ops.ts) →
+// render (render.ts); create lives in create.ts. Each sub-action binds the
+// project its reference names before the first Cell-scoped request and asks
+// for the OpContext where Go first asks for a client.
+
+import { api, cli as clic, decode, go } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
+import type { Verb } from '../../kernel/command.ts';
+import type { CliContext } from '../../kernel/context.ts';
+import { goQuote, OptString, parseCommandArgs, StringList } from '../../kernel/flag.ts';
+import type { RawJSON } from '../../kernel/op.ts';
+import { finishAs } from '../../render/index.ts';
+import { runCreate } from './create.ts';
+import { readStdin, readValueOrStdin, subFlags } from './input.ts';
+import { fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
+import { displayName, DepsView, renderComment, renderDeps, renderWIDetail } from './render.ts';
+
+/** `pf help file` (Go cmdFile.Usage, byte for byte). */
+export const fileUsage =
+  'pf file create --project P --goal G [--repo NAME]... [--after ID]... [flags] | --stdin\n' +
+  'pf file edit <id> [flags] | --stdin\n' +
+  'pf file comment <id> --body TEXT [--reply-to COMMENT]\n' +
+  'pf file show <id>\n' +
+  'pf file dep add <blocking> <blocked>\n' +
+  'pf file dep rm <blocking> <blocked>\n' +
+  'pf file dep list <id>\n' +
+  'pf file analysis confirm <id>\n' +
+  'pf file analysis redo <id>\n\n' +
+  '`pf file analysis redo <id>` re-schedules a queued or blocked\n' +
+  "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
+  'written against a stale base, or after a materially changed scope. The\n' +
+  "old analysis (旧分析) is kept verbatim in the ticket's `## 历次分析` section; the\n" +
+  'new draft stays unconfirmed until `pf file analysis confirm <id>`. A\n' +
+  'claimed, running or terminal ticket, or one with a local execution job,\n' +
+  'a running analysis task or a pending analysis request, is refused. The\n' +
+  "strong guarantee covers this machine's daemon only; another machine\n" +
+  'relies on the unconfirmed marker.\n\n' +
+  'Dependencies are `blocks` edges inside one project: the blocked work\n' +
+  'item is not claimed until every blocker is WRAPPED. A blocker must be\n' +
+  'an execution ticket (bundle bound). A failed or canceled blocker keeps\n' +
+  'it waiting — remove the edge to proceed. --after is atomic: a bad\n' +
+  'blocker creates nothing.\n\n' +
+  'Comments are append-only: each carries author, server time, body and an\n' +
+  'optional reply_to on the SAME work item. There is no edit and no delete.';
+
+/** The human face of a work-item answer: a blank line, then the detail record. */
+function renderDetail(cli: CliContext, raw: RawJSON): void {
+  finishAs(cli, raw, clic.WIView, (wi) => {
+    cli.stdout.write('\n');
+    renderWIDetail(cli.stdout, wi);
+  });
+}
+
+/** `pf file analysis confirm|redo <id>`. */
+async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
+  if (args.length !== 2) {
+    throw new Error("file analysis: expected `confirm <id>` or `redo <id>` — the owner's confirmation of the auto-scheduled analysis, or a re-scheduling of a stale one (see `pf help file`)");
+  }
+  const [action, ref] = args as [string, string];
+  cli.bindRef(ref);
+  switch (action) {
+    case 'confirm': {
+      const raw = await fileAnalysisConfirm(await cli.opContext(), { ref });
+      finishAs(cli, raw, clic.WIView, (v) => {
+        cli.stdout.write(`已确认分析（标记已去除；自动领取放行）：${displayName(v.slug, v.id)}\n`);
+      });
+      return;
+    }
+    case 'redo': {
+      const r = await fileAnalysisRedo(await cli.opContext(), { ref });
+      if (r.state === 'scheduled') cli.stdout.write(`已重新安排分析：${r.taskID}（旧分析已归档到 \`## 历次分析\`；确认前自动领取跳过，见 \`pf file analysis confirm\`）\n`);
+      else cli.stdout.write(`分析重排已排队（${r.requestID}；daemon 会在有空位时自动派出）\n`);
+      return;
+    }
+    default:
+      throw new Error(`file analysis: unknown action ${goQuote(action)} — expected \`confirm <id>\` or \`redo <id>\` (see \`pf help file\`)`);
+  }
+}
+
+/** `pf file dep add|rm <blocking> <blocked>`, `pf file dep list <id>`: `blocks` edges, "A blocks B" = `dep add A B`. */
+async function runDep(cli: CliContext, args: string[]): Promise<void> {
+  if (args.length === 0) throw new Error('file dep: expected add|rm|list (see `pf help file`)');
+  const sub = args[0]!;
+  const rest = parseCommandArgs(subFlags(cli, 'file dep ' + sub), args.slice(1));
+  let raw: RawJSON;
+  let self: string;
+  switch (sub) {
+    case 'add':
+    case 'rm': {
+      if (rest.length !== 2) throw new Error(`file dep ${sub}: expected <blocking> <blocked> ("A blocks B" is \`pf file dep ${sub} A B\`)`);
+      const [blocking, blocked] = rest as [string, string];
+      cli.bindRef(blocking);
+      cli.bindRef(blocked);
+      const ctx = await cli.opContext();
+      try {
+        raw = await (sub === 'add' ? fileDepAdd : fileDepRm)(ctx, { blocking, blocked });
+      } catch (err) {
+        throw cli.json ? err : reasonErr(err);
+      }
+      self = blocked;
+      break;
+    }
+    case 'list':
+      if (rest.length !== 1) throw new Error('file dep list: expected exactly one work item id');
+      self = rest[0]!;
+      cli.bindRef(self);
+      raw = await fileDepList(await cli.opContext(), { ref: self });
+      break;
+    default:
+      throw new Error(`file dep: unknown action ${goQuote(sub)} (expected add|rm|list)`);
+  }
+  finishAs(cli, raw, DepsView, (d) => {
+    cli.stdout.write(`${self}\n`);
+    renderDeps(cli.stdout, d);
+  });
+}
+
+/** `pf file edit <id> [flags] | --stdin`: a PATCH carrying only the flags given. */
+async function runEdit(cli: CliContext, args: string[]): Promise<void> {
+  const f = subFlags(cli, 'file edit');
+  const goal = new OptString();
+  const content = new OptString();
+  const labels = new StringList();
+  const priority = new OptString();
+  const milestone = new OptString();
+  const waitingOn = new OptString();
+  const bundle = new OptString();
+  const parent = new OptString();
+  const useStdin = f.bool('stdin', false, 'read the full PATCH-body JSON from stdin');
+  f.var(bundle, 'bundle', 'bundle_name (empty string unbinds); aihub accepts it only while the work item is queued and never claimed');
+  f.var(goal, 'goal', 'new goal');
+  f.var(content, 'content', "new markdown background; '-' reads stdin, '@file' reads a file");
+  f.var(labels, 'label', 'labels (repeatable; replaces the whole set)');
+  f.var(priority, 'priority', 'low|normal|high|urgent');
+  f.var(milestone, 'milestone', 'milestone (empty string clears it)');
+  f.var(waitingOn, 'waiting-on', 'waiting_on value');
+  f.var(parent, 'parent', 'only "" — detaches the work item from its parent (aihub refuses a running one; re-parenting is not supported)');
+  // no --attr: attrs are set at create only (AIHub's PATCH whitelist refuses the key, CORE-400 IMMUTABLE)
+  const rest = parseCommandArgs(f, args);
+  if (rest.length !== 1 && !useStdin.value) throw new Error('file edit: expected exactly one work item id');
+  let id = rest.length === 1 ? rest[0]! : '';
+
+  let body: Record<string, unknown> = {};
+  if (useStdin.value) {
+    let decoded: Record<string, unknown> | null;
+    try {
+      decoded = decode(go.map(go.any), readStdin(cli).toString('utf8')) as Record<string, unknown> | null;
+    } catch (e) {
+      throw new WrappedError('stdin JSON: ', e);
+    }
+    body = decoded ?? {};
+    const sid = Object.hasOwn(body, 'id') ? body.id : undefined;
+    if (typeof sid === 'string' && id === '') id = sid;
+    delete body.id;
+  }
+  if (id === '') throw new Error('file edit: work item id required');
+  cli.bindRef(id);
+  // polyforge#77: AIHub only clears parent_id (re-parenting is IMMUTABLE); a value is refused before the wire
+  if (parent.isSet && parent.val !== '') throw new Error(`file edit: --parent only detaches (--parent ""); re-parenting ${id} under ${parent.val} is not supported`);
+  if (goal.isSet) body.goal = goal.val;
+  if (content.isSet) body.content = readValueOrStdin(cli, content.val);
+  if (labels.items.length > 0) body.labels = [...labels.items];
+  if (priority.isSet) body.priority = priority.val;
+  if (milestone.isSet) body.milestone = milestone.val;
+  if (waitingOn.isSet) body.waiting_on = waitingOn.val;
+  if (bundle.isSet) body.bundle_name = bundle.val === '' ? null : bundle.val;
+  if (parent.isSet) body.parent_id = null;
+  const ctx = await cli.opContext();
+  let raw: RawJSON;
+  try {
+    raw = await fileEdit(ctx, { ref: id, body });
+  } catch (err) {
+    // --json keeps the server envelope verbatim
+    throw cli.json ? err : reasonErr(err);
+  }
+  renderDetail(cli, raw);
+}
+
+/** `pf file comment <id> --body TEXT [--reply-to COMMENT]`: the only comment write. */
+async function runComment(cli: CliContext, args: string[]): Promise<void> {
+  const f = subFlags(cli, 'file comment');
+  const body = new OptString();
+  const replyTo = new OptString();
+  f.var(body, 'body', "comment text ('-' reads stdin, '@file' reads a file)");
+  f.var(replyTo, 'reply-to', 'id of an earlier comment on the SAME work item');
+  const rest = parseCommandArgs(f, args);
+  if (rest.length !== 1) throw new Error('file comment: expected exactly one work item id');
+  const ref = rest[0]!;
+  cli.bindRef(ref);
+  if (!body.isSet) throw new Error('file comment: --body is required');
+  const req: api.AddCommentRequest = { body: readValueOrStdin(cli, body.val) };
+  if (replyTo.isSet) req.reply_to = replyTo.val;
+  const raw = await fileComment(await cli.opContext(), { ref, req });
+  finishAs(cli, raw, api.Comment, (c) => {
+    cli.stdout.write('\n');
+    renderComment(cli.stdout, c);
+  });
+}
+
+/** `pf file show <id>`: the detail record; the human face appends the dependency block, --json stays the verbatim body. */
+async function runShow(cli: CliContext, args: string[]): Promise<void> {
+  const rest = parseCommandArgs(subFlags(cli, 'file show'), args);
+  if (rest.length !== 1) throw new Error('file show: expected exactly one work item id');
+  const ref = rest[0]!;
+  cli.bindRef(ref);
+  const r = await fileShow(await cli.opContext(), { ref, deps: !cli.json });
+  let deps: DepsView | null = null;
+  if (r.deps !== null) {
+    try {
+      deps = decode(DepsView, r.deps.toString('utf8')) ?? {};
+    } catch (e) {
+      throw new WrappedError('file show: dependencies: ', e);
+    }
+  }
+  finishAs(cli, r.wi, clic.WIView, (wi) => {
+    cli.stdout.write('\n');
+    renderWIDetail(cli.stdout, wi);
+    renderDeps(cli.stdout, deps);
+  });
+}
+
+/** The `pf file` verb: create, edit, comment, show, dep, analysis (the verb's own set has no flags: the tail goes to the action). */
+export const fileVerb: Verb = {
+  usage: fileUsage,
+  setup() {},
+  async run(cli, _fs, args) {
+    if (args.length === 0) throw new Error('file: expected create|edit|comment|show|dep (see `pf help file`)');
+    const [sub, ...rest] = args as [string, ...string[]];
+    switch (sub) {
+      case 'create':
+        return runCreate(cli, rest);
+      case 'edit':
+        return runEdit(cli, rest);
+      case 'comment':
+        return runComment(cli, rest);
+      case 'show':
+        return runShow(cli, rest);
+      case 'dep':
+        return runDep(cli, rest);
+      case 'analysis':
+        return runAnalysis(cli, rest);
+      default:
+        throw new Error(`file: unknown action ${goQuote(sub)}`);
+    }
+  },
+};

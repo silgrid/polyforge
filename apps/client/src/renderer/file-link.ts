@@ -110,6 +110,35 @@ export function fileLinkFromCode(text: string): FileLinkTarget | undefined {
   return fileName(name, lone) ? target : undefined;
 }
 
+/** Extensions of web pages, not of files a repository holds (a site's `…/fs.html`). */
+const pageExtensions = new Set(['html', 'htm', 'xhtml', 'php', 'asp', 'aspx', 'jsp', 'cgi']);
+/** A code host's path names before the file: `<owner>/<repo>/(-/)?(blob|raw|blame|src)/<ref>/<file>`. */
+const fileViews = new Set(['blob', 'raw', 'blame', 'src']);
+
+/**
+ * The file a web link names when it points into a repository (owner 2026-12-04: a reply that links a source file on a
+ * code host): its path after a code host's `blob/<ref>/` (GitHub, GitLab's `-/blob/`, Gitea, `src/<ref>/` on Bitbucket,
+ * raw.githubusercontent.com's `<owner>/<repo>/<ref>/`), else the URL's whole path, and its `#L12` line. Only a file with a
+ * source or document extension (or a known name such as Makefile) counts: pages, folders and archives do not. The
+ * workspace is not asked here; a click looks the path up as a relative one (resolveFileLink).
+ */
+export function fileLinkFromWebUrl(href: string): FileLinkTarget | undefined {
+  let url: URL;
+  try { url = new URL(href); } catch { return; }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password) return;
+  let names: string[];
+  try { names = url.pathname.split('/').filter(Boolean).map(name => decodeURIComponent(name)); } catch { return; }
+  const view = names.findIndex((name, index) => index >= 2 && fileViews.has(name));
+  if (url.hostname === 'raw.githubusercontent.com') names = names.slice(3);
+  else if (view >= 0) names = names.slice(view + 2);
+  const path = names.join('/');
+  const name = names.at(-1);
+  if (!name || !pathShaped(path) || pageExtensions.has(extension(name)?.toLowerCase() ?? '')) return;
+  if (!namedFiles.has(name) && !fileExtensions.has(extension(name)?.toLowerCase() ?? '')) return;
+  const line = /^#L([1-9]\d*)/.exec(url.hash)?.[1];
+  return { path, ...line && { line: Number(line) } };
+}
+
 /** The link's accessible name and tooltip. */
 export function fileLinkName({ path, line }: FileLinkTarget): string {
   return `在文件浏览器中打开 ${path}${line ? ` 第 ${line} 行` : ''}`;

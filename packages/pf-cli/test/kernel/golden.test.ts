@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replaySuite, type Report } from '../replay/suite.ts';
+import { allowedFor } from '../verbs-watch/allowed.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, '..', '..');
@@ -51,10 +52,10 @@ function probeBuild(outfile: string): void {
   build(copy, outfile);
 }
 
-type Counts = { runs: number; pass: number; pending: number; allowedA1: number; skipped: number; fail: number };
+type Counts = { runs: number; pass: number; pending: number; allowedA1: number; allowedC6: number; skipped: number; fail: number };
 
 function judge(rep: Report, probes: boolean): { counts: Counts; fails: string[] } {
-  const counts: Counts = { runs: 0, pass: 0, pending: 0, allowedA1: 0, skipped: 0, fail: 0 };
+  const counts: Counts = { runs: 0, pass: 0, pending: 0, allowedA1: 0, allowedC6: 0, skipped: 0, fail: 0 };
   const fails: string[] = [];
   for (const t of rep.tests) {
     for (const r of t.runs) {
@@ -64,6 +65,8 @@ function judge(rep: Report, probes: boolean): { counts: Counts; fails: string[] 
       else if (r.problems.some((p) => p.includes('not in this build of the TS pf yet')) || (probes && r.argv[0] === 'watch' && !(r.argv.length === 3 && r.argv[2] === '--once'))) counts.pending++;
       // CR reports the first difference with its context cut: the want side at the Go remedy, the got side at the station's
       else if (r.problems.length > 0 && r.problems.every((p) => /^std(err|out) line \d+: first difference at offset \d+: want "… nothing was sent — start or repair the daemon with `pf daemon ensure`|^std(err|out) line \d+: first difference at offset \d+: want "…[^"]*start it with `pf daemon ensure`/.test(p) && /got "…[^"]*(start or repair the station|start the station) \(the workstation launcher runs it\)/.test(p))) counts.allowedA1++;
+      // a pf watch run C6 differs on by a cut (test/verbs-watch/allowed.ts, pinned in watch.test.ts)
+      else if (allowedFor(t.name, r.run, r.problems) !== null) counts.allowedC6++;
       else {
         counts.fail++;
         fails.push(`${r.test} run ${r.run} ${JSON.stringify(r.argv)}:\n  ${r.problems.join('\n  ')}`);

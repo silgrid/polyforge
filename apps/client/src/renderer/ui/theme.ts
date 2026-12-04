@@ -13,6 +13,22 @@ export const isThemeChoice = (value: unknown): value is ThemeChoice => choices.i
 /** A palette's scheme: 雾青 is light, so color-scheme, the diagrams' colours and the client apps take it as light. */
 export const themeScheme = (theme: Theme): Scheme => theme === 'dark' ? 'dark' : 'light';
 
+/** A light palette: what the top bar's switch goes back to from 深色. */
+export type LightTheme = Exclude<Theme, 'dark'>;
+
+/**
+ * What the top bar's switch saves: a light palette shown goes to 深色 and is remembered; 深色 goes back to the light
+ * palette last shown or chosen (`lastLight`), 浅色 when there is none — so 雾青 → 深色 → 雾青, not 浅色.
+ */
+export function themeSwitch(shown: Theme, lastLight: LightTheme | undefined): { theme: Theme; lightTheme?: LightTheme } {
+  return shown === 'dark' ? { theme: lastLight ?? 'light' } : { theme: 'dark', lightTheme: shown };
+}
+
+/** What a choice in 设置 saves: a light palette is also remembered for the top bar's switch. */
+export function themeChoiceUpdate(choice: ThemeChoice): { theme: ThemeChoice; lightTheme?: LightTheme } {
+  return choice === 'light' || choice === 'mist' ? { theme: choice, lightTheme: choice } : { theme: choice };
+}
+
 /** What the client apps learn of a choice: they accept only system, light or dark, so a palette goes as its scheme. */
 export const appThemeSource = (choice: ThemeChoice): 'system' | Scheme => choice === 'system' ? 'system' : themeScheme(choice);
 

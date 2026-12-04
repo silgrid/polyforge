@@ -11,9 +11,10 @@
 // :989 EventRetryExhausted). D1e imports them from here instead of porting them again (the D1a precedent:
 // isTerminalStopReason lives in runtime/state's info.ts).
 
-import { PfError } from '@polyforge/pf-core/errors';
+import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import type { token, runtime as seams } from '../../seams/index.ts';
-import type { JobCore, JobState, jobRecord } from '../state/index.ts';
+import { StatePaused, isTerminalStopReason, type JobCore, type JobState, type jobRecord } from '../state/index.ts';
 import type { Runtime } from './runtime.ts';
 
 type AgentHandle = seams.AgentHandle;
@@ -108,25 +109,51 @@ export const EventRetryExhausted = 'retry_exhausted';
 
 /** job.closeParked (recover.go:794): a close of j is parked on a live Run. */
 export function closeParked(j: JobCore): boolean {
-  throw new Error('unimplemented: closeParked');
+  return j.closePark !== null;
 }
 
 /** job.parkedError (recover.go:801): the operator-facing answer of j's parked close. */
 export function parkedError(j: JobCore, wi: string): PfError {
-  throw new Error('unimplemented: parkedError');
+  return closeParkedError(wi, j.closePark?.kind ?? '');
 }
 
 /** closeParkedError (recover.go:813): the DAEMON-409 answer of a parked close of the given kind. */
 export function closeParkedError(wi: string, kind: string): PfError {
-  throw new Error('unimplemented: closeParkedError');
+  if (kind === parkKindRelease) {
+    return new PfError(
+      ERROR_CODES.ErrDaemonConflict,
+      `${wi}: the release of this work item is parked — its session is no longer this daemon's, but the previous driver Run outlived its bounded teardown and may still write the capsule, so the capsule is not quarantined and the record not dropped next to it; the release finishes by itself once that Run exits (event ${EventCloseParked}; a daemon restart finishes it too)`,
+    );
+  }
+  return new PfError(
+    ERROR_CODES.ErrDaemonConflict,
+    `${wi}: the close is parked — the previous driver Run outlived its bounded teardown and may still write the capsule, so nothing is pushed, saved or sealed next to it; the close finishes by itself once that Run exits (event ${EventCloseParked}; a daemon restart finishes it too)`,
+  );
 }
 
 /** isStaleSession (restart.go:330): the hub's typed "this session no longer holds the work item" refusal (CORE-403 STALE_SESSION). */
 export function isStaleSession(err: unknown): boolean {
-  throw new Error('unimplemented: isStaleSession');
+  const ae = asPfError(err);
+  if (!ae || ae.code !== ERROR_CODES.ErrCoreForbidden) return false;
+  // Go: json.Unmarshal(ae.Extra, &struct{Reason string}) — an object whose "reason" is STALE_SESSION
+  const extra = ae.extra?.text;
+  if (extra !== undefined && extra.length > 0) {
+    try {
+      const v: unknown = JSON.parse(extra);
+      if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
+        // Go's decoder matches the field name exactly first, then case-insensitively
+        const o = v as Record<string, unknown>;
+        const key = Object.hasOwn(o, 'reason') ? 'reason' : Object.keys(o).find((k) => k.toLowerCase() === 'reason');
+        if (key !== undefined && o[key] === 'STALE_SESSION') return true;
+      }
+    } catch {
+      // Go: an Extra that does not unmarshal falls through to the detail
+    }
+  }
+  return ae.detail.includes('STALE_SESSION');
 }
 
 /** closePending (restart.go:621): a retained Paused record whose terminal close has not reached aihub. */
 export function closePending(rec: jobRecord): boolean {
-  throw new Error('unimplemented: closePending');
+  return rec.state === StatePaused && isTerminalStopReason(rec.stop_reason ?? '');
 }

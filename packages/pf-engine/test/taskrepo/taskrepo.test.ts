@@ -114,10 +114,13 @@ test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not instal
 
 // TestEveryGitCallGoesThroughCommand: no git is started outside
 // taskrepo.command (the hardening pins the programs a repo's config can
-// name). The one allowed process start is Cmd.run in taskrepo.ts, which
-// spawns the git that lookPath resolved; Go's second row (runtime/repos.go
-// gitClone) joins the list when the runtime port brings it.
-const gitStartsAllowed = new Set(['packages/pf-engine/src/taskrepo/taskrepo.ts run']);
+// name). The allowed process starts are Cmd.run in taskrepo.ts, which
+// spawns the git that lookPath resolved, and Go's second row: the runtime's
+// task-repo clone (runtime/scene/repos.ts gitClone, before the repo exists).
+const gitStartsAllowed = new Set([
+  'packages/pf-engine/src/taskrepo/taskrepo.ts run',
+  'packages/pf-engine/src/runtime/scene/repos.ts gitClone',
+]);
 
 test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   const repoRoot = path.resolve(import.meta.dirname, '../../../..');

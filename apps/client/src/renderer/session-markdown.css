@@ -290,3 +290,31 @@
 .session-markdown .session-file-link > code {
   color: inherit;
 }
+
+/* After a web link to a repository's source file (FileLinks.tsx FileLinkIcon): a small icon, on the link's line, that
+   opens the workspace's copy in the files panel. */
+.session-markdown button.session-file-link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  vertical-align: -3px;
+  cursor: pointer;
+}
+
+.session-markdown button.session-file-link-icon:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--blue);
+}
+
+.session-markdown .session-file-link-icon .session-icon {
+  width: 14px;
+  height: 14px;
+}
