@@ -19,6 +19,8 @@ workstation/kiri/base/test-in-image.sh polyforge-host:dev-amd64 --host          
 workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           # 不带选项：对照旧镜像
 ```
 
+镜像内的 service 测试从源码加载 TS workspace 包（`@polyforge/*`）：`test-in-image.sh` 把仓库根的 `packages/`、`node_modules/` 和 `workflows/` 只读挂进容器，跑之前先在仓库根 `npm ci`。
+
 构建要联网（拉 ubuntu、apt、三个下载、Go 模块代理）；自检那一步不联网。govulncheck 在构建机本架构的一次性阶段里交叉编译（`FROM --platform=$BUILDPLATFORM`），arm64 的 B 也不在 QEMU 里编译 Go。arm64 在 x86 机器上靠 QEMU binfmt；QEMU 下 `test-in-image.sh` 不跑断电矩阵（计时缩小 100 倍，QEMU 进程启动太慢），另有几项与 `/proc` 和计时有关的用例在 QEMU 下失败，arm64 的结论以真机（Mac）为准。
 
 主机镜像要按 digest 引用 B：用 buildx 的 `docker-container` builder 时，B 构建再加一个 `--output type=oci,dest=<目录>,tar=false`，主机镜像用 `--build-context base=oci-layout://<目录>@<digest>`（见 [../README.md「构建」](../README.md#构建)）。

@@ -23,7 +23,9 @@
 #     is mounted over the image's for this one container): stage 0 downloads, verifies and installs it
 #     (selection.current = its version), stage 1 reaches READY within 120 s, and `docker stop --time 90` exits 0.
 # Always, as the image's user (node) on a copy of workstation/ and client/src/shared/ (the tests import the
-# shared wire types):
+# shared wire types), with the repository's packages/, node_modules/ (npm ci's workspace links) and workflows/ mounted
+# read-only beside the copy, under /tmp: the service and its tests import the TS workspace packages (@polyforge/*),
+# which Node finds upward from the copy and loads from source with --conditions=source, as on the host:
 #   - the adapters import (Pi, Claude); workspace-worker.py compiles;
 #   - the python3 users: workspace-shell.test.ts (pty helper), workspace-worker.test.ts (ctypes Landlock/seccomp);
 #     harnesses.test.ts (npm lookup);
@@ -236,8 +238,15 @@ step "tests in $image ($platform)"
 # Five service tests replay recordings from the sibling pi-web checkout (../../../../pi-web from service/test).
 fixtures=()
 if [[ -d $v/../pi-web/lib/__fixtures__ ]]; then fixtures=(-v "$(cd "$v/../pi-web/lib/__fixtures__" && pwd):/pi-web-fixtures:ro"); fi
+# /tmp/v is apps/, so /tmp stands for the repository's root: packages/ (the TS workspace packages), node_modules/ (npm
+# ci's links to them: node_modules/@polyforge/<name> -> ../../packages/<name>, real paths outside node_modules, where
+# Node would not strip types) and workflows/ (the lanes the --full suite's pf and station tests load) go there.
+# --mount, unlike -v, refuses a missing source (no npm ci at the root) instead of creating it.
+root=$(cd "$v/.." && pwd)
+workspace=()
+for dir in packages node_modules workflows; do workspace+=(--mount "type=bind,src=$root/$dir,dst=/tmp/$dir,readonly"); done
 # shellcheck disable=SC2016 # expanded inside the container
-if ! run -v "$v:/v:ro" "${fixtures[@]}" -e "SERVICE_TESTS=$service_tests" -e "BOOT_TESTS=$boot_tests" \
+if ! run -v "$v:/v:ro" "${workspace[@]}" "${fixtures[@]}" -e "SERVICE_TESTS=$service_tests" -e "BOOT_TESTS=$boot_tests" \
   --entrypoint bash "$image" -c '
   set -euo pipefail
   mkdir -p /tmp/v/client/src && cp -a /v/workstation /tmp/v/ && cp -a /v/client/src/shared /tmp/v/client/src/
@@ -247,18 +256,18 @@ if ! run -v "$v:/v:ro" "${fixtures[@]}" -e "SERVICE_TESTS=$service_tests" -e "BO
   echo "node $node $("$node" --version), python3 $(/usr/bin/python3 --version), user $(id -un) $(id -u):$(id -g)"
   cd /tmp/v/workstation/service
   echo "-- adapter import"
-  "$node" --input-type=module -e "await import(\"./adapters/pi.ts\"); await import(\"./adapters/claude.ts\");"
+  "$node" --conditions=source --input-type=module -e "await import(\"./adapters/pi.ts\"); await import(\"./adapters/claude.ts\");"
   echo "-- workspace-worker.py compiles"
   /usr/bin/python3 -I -S -c "import sys; compile(open(sys.argv[1]).read(), sys.argv[1], \"exec\")" adapters/workspace-worker.py
   flags="--disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 --test-reporter=spec"
   rc=0
-  # group DIR "FILES…": the file list is split and its globs expanded in DIR.
+  # group DIR "FILES…" [NODE_FLAG…]: the file list is split and its globs expanded in DIR.
   group() {
     echo "-- $1: $2"
     # shellcheck disable=SC2086
-    (cd "/tmp/v/workstation/$1" && timeout 1200 "$node" $flags $2) || { echo "-- FAILED: $1"; rc=1; }
+    (cd "/tmp/v/workstation/$1" && timeout 1200 "$node" $flags "${@:3}" $2) || { echo "-- FAILED: $1"; rc=1; }
   }
-  group service "$SERVICE_TESTS"
+  group service "$SERVICE_TESTS" --conditions=source
   group boot "$BOOT_TESTS"
   group kiri "boot-station.test.mjs enter-station.test.mjs"
   group launcher "test/*.test.mjs"
