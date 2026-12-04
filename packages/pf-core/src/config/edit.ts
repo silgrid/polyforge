@@ -12,13 +12,14 @@
 // untouched line keeps its bytes even when they are not valid UTF-8.
 //
 // The Go writer serialized writers with a flock on <file>.lock; dev.29's
-// station is the single writer (plan-arch §0.2): writeConfigFile serializes
-// the read-modify-write per path inside the process, and the on-disk format
-// and the atomic replace (temp + fsync + rename + dir fsync, mode kept, a new
-// file 0600) are unchanged.
+// CLI and station share one writer section instead (withConfigWriter): the
+// read-modify-write is serialized per path inside the process and across
+// processes by the mkdir lock directory of writelock.ts (F16, ruling R1).
+// The on-disk format and the atomic replace (temp + fsync + rename + dir
+// fsync, mode kept, a new file 0600) are unchanged.
 
 import { readFileSync } from 'node:fs';
-import { writeHooked, readMode } from '../atomicfile/index.ts';
+import { write, writeHooked, readMode } from '../atomicfile/index.ts';
 import * as crashpoint from '../crashpoint/index.ts';
 import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny } from './go/text.ts';
 import { isNotExist, readFileError } from './go/oserr.ts';
@@ -29,6 +30,8 @@ import { parseConfigKey, type ConfigKey } from './keys.ts';
 import { DefaultKey, defaultMemoryPolicy, type PolicyEntry } from './memorypolicy.ts';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
 import type { Plan } from './mapping.ts';
+import { pathFor, loadWorkspaceYAMLBytes } from './wsyaml.ts';
+import { withWriteLock } from './writelock.ts';
 
 /** The mutable line view of one file. */
 export class ConfigLines {
@@ -629,8 +632,30 @@ const chains = new Map<string, Promise<unknown>>();
  * never interleave — inside one process or across the CLI and the station.
  */
 export function withConfigWriter<T>(path: string, fn: () => T | Promise<T>): Promise<T> {
+  return serialized(path, fn, 'config');
+}
+
+/**
+ * The writer section of path: after the earlier writers of path in this
+ * process, under its cross-process lock. A failure to take the lock is Go's
+ * `<scope>: lock <path>: <err>` (scope "config" for a cli.toml, "workspace"
+ * for a yaml); fn's own throw passes unchanged.
+ */
+function serialized<T>(path: string, fn: () => T | Promise<T>, scope: string): Promise<T> {
+  const locked = async (): Promise<T> => {
+    let entered = false;
+    try {
+      return await withWriteLock(path, () => {
+        entered = true;
+        return fn();
+      });
+    } catch (err) {
+      if (entered) throw err;
+      throw new Error(`${scope}: lock ${path}: ${(err as Error).message}`, { cause: err });
+    }
+  };
   const prev = chains.get(path) ?? Promise.resolve();
-  const run = prev.then(fn, fn);
+  const run = prev.then(locked, locked);
   const tail = run.then(() => undefined, () => undefined);
   chains.set(path, tail);
   void tail.then(() => {
@@ -699,10 +724,25 @@ export function editWorkspaceYAMLFile(
   apply: (text: string) => string,
   opts: { check?: (current: string, exists: boolean) => void } = {},
 ): Promise<void> {
-  void ws;
-  void apply;
-  void opts;
-  throw new Error('unimplemented: editWorkspaceYAMLFile');
+  const path = pathFor(ws);
+  return serialized(path, () => {
+    let text = '';
+    let exists = true;
+    try {
+      text = decodeGoString(readFileSync(fsPath(path)));
+    } catch (err) {
+      if (!isNotExist(err)) throw new Error(`workspace ${path}: ${readFileError(path, err).message}`);
+      exists = false;
+    }
+    opts.check?.(text, exists);
+    const final = apply(text);
+    loadWorkspaceYAMLBytes(final, path);
+    try {
+      write(path, encodeGoString(final), readMode(path) ?? 0o644);
+    } catch (err) {
+      throw new Error(`workspace: write ${path}: ${(err as Error).message}`);
+    }
+  }, 'workspace');
 }
 
 /**

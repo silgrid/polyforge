@@ -32,10 +32,9 @@ const usage =
   'validate: the daemon\'s own lane loader judges each lane (its workflow.yaml; a lane\n' +
   'still a workflow.md is refused with its rewrite) — with no lane directory,\n' +
   'the lane set of the workspace (--workspace, else the mapped workspace holding the\n' +
-  'working directory): the built-in lanes the daemon runs (its workflows dir; the\n' +
-  'installed release\'s when the daemon does not answer) and the workspace\'s user\n' +
-  'lanes (.polyforge/workflows/<lane>/). Every defect prints with its WFC code,\n' +
-  'file:line and YAML path; any defect exits 1.\n' +
+  'working directory): the built-in lanes the daemon runs (its workflows dir) and the\n' +
+  'workspace\'s user lanes (.polyforge/workflows/<lane>/). Every defect prints with its\n' +
+  'WFC code, file:line and YAML path; any defect exits 1.\n' +
   'show: one lane as the loader read it (every key, where each definition and skill\n' +
   'resolved, every file with its sha256, the effective chains), as JSON.\n' +
   'check: the authoring lint of a custom lane (WFL-* codes, outside the contract):\n' +
