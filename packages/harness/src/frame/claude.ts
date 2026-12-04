@@ -10,9 +10,11 @@
 // lifecycle of their message ids, the control_response to their request ids, and the turn boundary (system/init …
 // result) behind turnRunning.
 
+import { randomUUID } from 'node:crypto';
 import type { Delivery } from '@polyforge/pf-engine/spawn';
-import type { ClaudeRecord, Frame } from '../parse/index.ts';
-import type { HarnessProcess, Stdio, StdioOptions } from './process.ts';
+import { decodeClaude, type ClaudeRecord, type Frame } from '../parse/index.ts';
+import { attachStdio, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
+import { abortText, object } from './wait.ts';
 
 /** The output half of claude's stream-json transport (Go order, after -p and the isolation flags). */
 export const ClaudeStreamOutputArgs: readonly string[] = ['--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
@@ -22,14 +24,17 @@ export const ClaudeStreamInputArgs: readonly string[] = ['--input-format', 'stre
 /** The command_lifecycle state that ends a message's life in claude (the other two are the Disposition words). */
 export const ClaudeLifecycleCompleted = 'completed';
 
+// spawn.DispositionStarted / DispositionQueued, spelled here: harness takes only types from pf-engine (pf-engine
+// depends on harness at run time). The type ties them to the frozen constants.
+const DispositionStarted: typeof import('@polyforge/pf-engine/spawn').DispositionStarted = 'started';
+const DispositionQueued: typeof import('@polyforge/pf-engine/spawn').DispositionQueued = 'queued';
+
 /**
  * One stream-json user message line (no newline): `{"type":"user","uuid":<id>,"message":{"role":"user",
  * "content":<content>}}` — content a string, or content blocks (a prompt with images).
  */
 export function claudeUserMessage(id: string, content: string | readonly unknown[]): string {
-  void id;
-  void content;
-  throw new Error('unimplemented: claudeUserMessage');
+  return JSON.stringify({ type: 'user', uuid: id, message: { role: 'user', content } });
 }
 
 /** A control request claude answered with an error. */
@@ -74,8 +79,105 @@ export interface ClaudeFrames extends Stdio {
 
 /** Attaches the claude stream-json frames to proc; sink receives every non-blank stdout record. */
 export function attachClaude(proc: HarnessProcess, sink: (record: ClaudeRecord, line: string) => void, o: StdioOptions = {}): ClaudeFrames {
-  void proc;
-  void sink;
-  void o;
-  throw new Error('unimplemented: attachClaude');
+  const log = o.log ?? ((text: string) => void process.stderr.write(text + '\n'));
+  // our message ids awaiting claude's acknowledgement: the state, and whether a turn ran at the record's place
+  const messages = new Map<string, (state: string, running: boolean) => void>();
+  // our control requests awaiting their control_response
+  const controls = new Map<string, (response: Frame) => void>();
+  let running = false;
+
+  const stdio = attachStdio(proc, line => {
+    const record = decodeClaude(line);
+    if (record === null) return;
+    sink(record, line);
+    classify(record);
+  }, { ...o, log });
+
+  // Go classify (claude half) and V's control_response routing; everything else is the sink's.
+  function classify(record: ClaudeRecord): void {
+    switch (record.type) {
+      case 'command_lifecycle': {
+        const { command_uuid: id, state } = record.raw;
+        if (typeof id !== 'string' || id === '' || typeof state !== 'string' || state === '') return;
+        messages.get(id)?.(state, running);
+        return;
+      }
+      case 'control_response': {
+        const response = object(record.raw.response);
+        const id = response.request_id;
+        if (typeof id === 'string') controls.get(id)?.(response);
+        return;
+      }
+      case 'system':
+        if (record.subtype === 'init') running = true;
+        return;
+      case 'result':
+        running = false;
+    }
+  }
+
+  function steer(signal: AbortSignal, id: string, text: string): Promise<Delivery> {
+    if (stdio.done()) return Promise.reject(new Error(`runtime: harness process ${stdio.pid()} is gone`));
+    const { promise, resolve, reject } = Promise.withResolvers<Delivery>();
+    let queued = false;
+    let finished = false;
+    const finish = (fn: () => void) => {
+      if (finished) return;
+      finished = true;
+      signal.removeEventListener('abort', aborted);
+      messages.delete(id);
+      fn();
+    };
+    const delivered = (disposition: string) => resolve({ commandID: id, disposition });
+    const aborted = () => finish(() => queued ? delivered(DispositionQueued)
+      : reject(new Error(`runtime: harness message ${id} unacknowledged: ${abortText(signal)}`)));
+    messages.set(id, (state, turnRunning) => {
+      if (state !== DispositionQueued) {
+        finish(() => state === ClaudeLifecycleCompleted && !queued
+          ? reject(new Error(`runtime: harness dropped message ${id}: claude completed it without queuing or starting it (a uuid its session already holds?)`))
+          : delivered(DispositionStarted));
+        return;
+      }
+      queued = true;
+      if (turnRunning) finish(() => delivered(DispositionQueued));
+    });
+    if (signal.aborted) aborted();
+    else signal.addEventListener('abort', aborted, { once: true });
+    void stdio.exited.then(() => finish(() => queued ? delivered(DispositionQueued)
+      : reject(new Error(`runtime: harness exited before acknowledging message ${id}`))));
+    if (!finished) stdio.writeLine(claudeUserMessage(id, text)).catch(err => finish(() => reject(err)));
+    return promise;
+  }
+
+  function control(signal: AbortSignal, request: Frame, requestID: string = randomUUID()): Promise<Frame> {
+    const { promise, resolve, reject } = Promise.withResolvers<Frame>();
+    let finished = false;
+    const finish = (fn: () => void) => {
+      if (finished) return;
+      finished = true;
+      signal.removeEventListener('abort', aborted);
+      controls.delete(requestID);
+      fn();
+    };
+    const aborted = () => finish(() => reject(new Error(`runtime: harness control request ${requestID} unanswered: ${abortText(signal)}`)));
+    controls.set(requestID, response => finish(() => response.subtype === 'success'
+      ? resolve(object(response.response))
+      : reject(new ClaudeControlError(requestID, response))));
+    if (signal.aborted) aborted();
+    else signal.addEventListener('abort', aborted, { once: true });
+    void stdio.exited.then(() => finish(() => reject(new Error(`runtime: harness exited before answering control request ${requestID}`))));
+    if (!finished) {
+      stdio.writeLine(JSON.stringify({ type: 'control_request', request_id: requestID, request })).catch(err => finish(() => reject(err)));
+    }
+    return promise;
+  }
+
+  return {
+    ...stdio,
+    send: (id, content) => stdio.writeLine(claudeUserMessage(id, content)),
+    steer,
+    control,
+    write: frame => stdio.writeLine(JSON.stringify(frame)),
+    turnRunning: () => running,
+  };
 }
