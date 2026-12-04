@@ -247,12 +247,23 @@ function corpus(): { name: string; lines: string[] }[] {
   return [...streams, ...mutated];
 }
 
+// Go emits a result's context_window signals in map order, which Go randomizes; TS emits them in JSON key order. The
+// comparison takes each line's run of them as a set (interface.md §2).
+function windowsAsSet(a: Answer): Answer {
+  a.lines = a.lines?.map(signals => {
+    const windows = signals.filter(s => s.startsWith('context_window:')).sort();
+    let k = 0;
+    return signals.map(s => s.startsWith('context_window:') ? windows[k++]! : s);
+  });
+  return a;
+}
+
 function compare(calls: Call[], label: (i: number) => string): number {
-  const want = goAnswers(calls);
+  const want = goAnswers(calls).map(windowsAsSet);
   assert.equal(want.length, calls.length);
   let checked = 0;
   calls.forEach((c, i) => {
-    const got = tsAnswer(c);
+    const got = windowsAsSet(tsAnswer(c));
     const w = want[i]!;
     if (w.lines) {
       // line by line first: the first difference names its line
