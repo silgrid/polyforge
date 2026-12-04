@@ -76,13 +76,39 @@ func w41ConfigFile(t *testing.T, path, claudeBin string) string {
 // --claude-bin (the w113 helper pins it, which would make the reload
 // report "overridden by flag" instead of exercising the live path).
 type w41Daemon struct {
-	t        *testing.T
-	sock     string
-	home     string
-	logPath  string
-	logFile  *os.File
-	cmd      *exec.Cmd
-	waitExit chan error
+	t       *testing.T
+	sock    string
+	home    string
+	logPath string
+	logFile *os.File
+	cmd     *exec.Cmd
+	// exited is closed once cmd.Wait returned, exitErr then holds its
+	// answer: readable any number of times (the startup wait and the
+	// cleanup's stop both read it — a one-shot channel read twice
+	// deadlocked the cleanup of a daemon that never started).
+	exited  chan struct{}
+	exitErr error
+}
+
+// exitSignal answers a channel that carries the process's exit once it
+// exited (awaitAnsweredFace's shape); each call answers a fresh one.
+func (d *w41Daemon) exitSignal() <-chan error {
+	ch := make(chan error, 1)
+	go func() {
+		<-d.exited
+		ch <- d.exitErr
+	}()
+	return ch
+}
+
+// waitExited reports whether the process exited within bound.
+func (d *w41Daemon) waitExited(bound time.Duration) bool {
+	select {
+	case <-d.exited:
+		return true
+	case <-time.After(bound):
+		return false
+	}
 }
 
 func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
@@ -130,12 +156,15 @@ func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
 		t.Fatal(err)
 	}
 	d.cmd = cmd
-	d.waitExit = make(chan error, 1)
-	go func() { d.waitExit <- cmd.Wait() }()
+	d.exited = make(chan struct{})
+	go func() {
+		d.exitErr = cmd.Wait()
+		close(d.exited)
+	}()
 	t.Cleanup(d.stop)
 
 	// Readiness is an answered request, not a bare dial (awaitAnsweredFace).
-	answered, exited, werr := awaitAnsweredFace(d.sock, time.Now().Add(30*time.Second), d.waitExit)
+	answered, exited, werr := awaitAnsweredFace(d.sock, time.Now().Add(30*time.Second), d.exitSignal())
 	switch {
 	case exited:
 		t.Fatalf("daemon exited during startup: %v (log: %s)", werr, d.logTail())
@@ -164,11 +193,11 @@ func (d *w41Daemon) stop() {
 		return
 	}
 	_ = d.cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-d.waitExit:
-	case <-time.After(10 * time.Second):
+	if !d.waitExited(10 * time.Second) {
 		killGroup(d.cmd)
-		<-d.waitExit
+		if !d.waitExited(10 * time.Second) {
+			d.t.Errorf("w41 daemon pid %d still running 10s after its group was killed (log: %s)", d.cmd.Process.Pid, d.logTail())
+		}
 	}
 	killGroup(d.cmd)
 	d.cmd = nil
