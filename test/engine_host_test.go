@@ -145,7 +145,7 @@ func (h tsStationHost) isEngineArgv(argv []string) bool {
 	return false
 }
 
-func (h tsStationHost) command(_ string, flags []string) *exec.Cmd {
+func (h tsStationHost) command(pf string, flags []string) *exec.Cmd {
 	argv := h.argv
 	if len(argv) == 0 {
 		argv = tsStationDevEntry()
@@ -155,20 +155,62 @@ func (h tsStationHost) command(_ string, flags []string) *exec.Cmd {
 	if envFile != "" {
 		tsWrapperEnv.Store(cmd, envFile)
 	}
+	if pf != "" {
+		tsPfDir.Store(cmd, filepath.Dir(pf))
+	}
 	return cmd
 }
 
-// prepare writes the launch's harness environment file (tsHarnessWrappers).
+// tsPfDir maps an (unstarted) station launch to the directory of the pf
+// under test (command's pf argument).
+var tsPfDir sync.Map // *exec.Cmd -> the pf under test's directory
+
+// prepare puts the pf under test first on the station's PATH
+// (stationPath) and writes the launch's harness environment file
+// (tsHarnessWrappers).
 func (tsStationHost) prepare(cmd *exec.Cmd) {
-	v, ok := tsWrapperEnv.LoadAndDelete(cmd)
-	if !ok {
-		return
-	}
 	env := cmd.Env
 	if env == nil {
 		env = os.Environ()
 	}
+	if dir, ok := tsPfDir.LoadAndDelete(cmd); ok {
+		env = stationPath(env, dir.(string))
+		cmd.Env = env
+	}
+	v, ok := tsWrapperEnv.LoadAndDelete(cmd)
+	if !ok {
+		return
+	}
 	_ = os.WriteFile(v.(string), []byte(tsHarnessEnvScript(env)), 0o600)
+}
+
+// stationPath answers env with its PATH (the last PATH entry, as exec
+// applies it) rewritten for the station: pfDir first, and no other
+// directory that holds a `pf` — the station takes the pf a step calls
+// from its own PATH (packages/pf-station/src/engine/station.ts, lookPath
+// 'pf'), so a pf installed on the machine running the suite (e.g.
+// ~/.local/bin/pf) must never be the one it finds.
+func stationPath(env []string, pfDir string) []string {
+	path := ""
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+			continue
+		}
+		out = append(out, kv)
+	}
+	parts := []string{pfDir}
+	for _, d := range filepath.SplitList(path) {
+		if d == "" || d == pfDir {
+			continue
+		}
+		if fi, err := os.Stat(filepath.Join(d, "pf")); err == nil && !fi.IsDir() {
+			continue
+		}
+		parts = append(parts, d)
+	}
+	return append(out, "PATH="+strings.Join(parts, string(os.PathListSeparator)))
 }
 
 // The harness binaries' environment under the TS station. The Go engine

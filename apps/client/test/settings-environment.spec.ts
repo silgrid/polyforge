@@ -255,6 +255,25 @@ test('sets a default, removes after asking, switches the mirror, installs a cust
   await expectFits(page, 'installed versions');
 });
 
+// SETFIX C3 (polyforge#286): a mirror the host refuses is not shown as saved; the choice goes back to the host's value and
+// the reason shows under it.
+test('a mirror the host refuses goes back to the host\'s value and says why under it', async ({ page }) => {
+  start();
+  const refusal = '主机正在关闭，请稍后再试。';
+  await page.route(`${origin}/api/host/env`, route => route.request().method() === 'POST' && route.request().postDataJSON()?.action === 'mirror'
+    ? route.fulfill({ status: 503, json: { error: refusal } }) : route.continue());
+  await openEnvironment(page);
+  const mirror = region(page).getByRole('group', { name: /^下载源/ });
+  await expect(mirror.getByRole('radio', { name: '国内镜像' })).toBeChecked();
+  await mirror.getByRole('radio', { name: '官方源' }).click();
+  await expect(mirror.getByRole('alert')).toHaveText(refusal);
+  await expect(mirror.getByRole('radio', { name: '国内镜像' })).toBeChecked();
+  await expect(mirror.getByRole('radio', { name: '官方源' })).not.toBeChecked();
+  await expect(mirror.getByRole('status', { name: '已保存' })).toHaveCount(0);
+  await expect(mirror).toContainText('国内镜像：Node.js 用 npmmirror');
+  expect(existsSync(join(root, 'state', 'host-env.json'))).toBe(false);
+});
+
 test('a host image without mise shows 需要更新主机镜像 and stays read-only', async ({ page }) => {
   start({ noMise: true });
   await openEnvironment(page);

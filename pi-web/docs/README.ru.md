@@ -25,7 +25,7 @@ Pi Web — веб-рабочее место для [Polyforge](https://github.co
 
 > **⚠️ Предупреждение об открытии доступа.** По умолчанию `pi-web` прослушивает только `127.0.0.1`. `pi-web -H 0.0.0.0` / `npm run start:lan` открывают приложение **без аутентификации**, если не задана переменная `PI_WEB_PASSWORD`: любой, кто может достучаться до порта, сможет читать и изменять файлы, открывать терминал и управлять агентом. `deploy-piweb.sh` по умолчанию привязывается к `0.0.0.0`, но теперь отказывает в развёртывании на не-loopback-адресе без `PIWEB_PORT` и `PI_WEB_PASSWORD`, поэтому не запускает сервис без пароля. Перед открытием порта задайте `PI_WEB_PASSWORD` (или оставьте привязку к loopback-адресу / используйте доверенный reverse-proxy).
 
-Для работы Pi Web требуется Node.js 22.19.0 или новее (проверьте версию командой `node --version`). Pi Web распространяется только в составе GitHub Release Polyforge — это ассет `silgrid-pi-web-<tag>.tgz` рядом с `pf` и его строка в `SHA256SUMS` — и устанавливается установщиком Polyforge с флагом `--with-pi-web`, а не из npm: см. [установка: веб-интерфейс](https://github.com/silgrid/polyforge/blob/main/docs/install.md#optional-the-web-workbench-pi-web). После установки запустите:
+Для работы Pi Web требуется Node.js 22.19.0 или новее (проверьте версию командой `node --version`). Pi Web распространяется только в составе GitHub Release Polyforge — это ассет `silgrid-pi-web-<tag>.tgz` рядом с `pf` и его строка в `SHA256SUMS` — и устанавливается из этого релиза (`deploy-piweb.sh`), а не из npm: см. [установка: веб-интерфейс](https://github.com/silgrid/polyforge/blob/main/docs/install.md#optional-the-web-workbench-pi-web). После установки запустите:
 
 ```bash
 pi-web
@@ -35,7 +35,7 @@ pi-web
 
 Если Provider модели ещё не настроен, откройте панель **Models**, войдите в учётную запись или добавьте API Key.
 
-После установки tarball установщик запускает проверку установки, входящую в пакет. Чтобы запустить её ещё раз вручную:
+После установки tarball `deploy-piweb.sh` запускает проверку установки, входящую в пакет. Чтобы запустить её ещё раз вручную:
 
 ```bash
 node "$(npm root -g)/@silgrid/pi-web/bin/pi-web-install-check.js"

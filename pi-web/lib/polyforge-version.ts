@@ -2,8 +2,7 @@
  * The browser-safe half of the pf version comparison (polyforge#256 B1/B2).
  *
  * The version precedence already lived in `lib/polyforge-detect.ts`, but that
- * module also opens `node:crypto`, `node:fs` and the pi SDK, so the browser's
- * install card (`lib/polyforge-install-pure.ts`) could not reuse it. This
+ * module also opens `node:crypto`, `node:fs` and the pi SDK. This
  * module carries exactly the pure comparison — the SemVer 2.0 core and
  * pre-release precedence, the named line cutover (v0.2 and every later minor
  * of major 0 above the retired v2.20.x line) and the minimum-version hint — with no import at all. `polyforge-detect.ts`
@@ -85,19 +84,6 @@ export function comparePolyforgeVersions(a: string | null | undefined, b: string
     if (lc[i] !== rc[i]) return lc[i] < rc[i] ? -1 : 1;
   }
   return comparePreRelease(left.preRelease, right.preRelease);
-}
-
-/** `ahead`, `behind` or `equal` by comparePolyforgeVersions; null when either
- *  side is unparseable. `ahead` means `a` is the higher version. */
-export function comparePolyforgeVersionOrder(a: string | null | undefined, b: string | null | undefined): "ahead" | "behind" | "equal" | null {
-  const sign = comparePolyforgeVersions(a, b);
-  return sign === null ? null : sign > 0 ? "ahead" : sign < 0 ? "behind" : "equal";
-}
-
-/** Whether a version token carries a SemVer pre-release (`-dev.49`, `-rc.1`).
- *  Unparseable input is not a pre-release — never a guess. */
-export function isPolyforgePrerelease(value: string | null | undefined): boolean {
-  return (parsePolyforgeVersion(value)?.preRelease.length ?? 0) > 0;
 }
 
 /** Non-blocking minimum-version hint (pure): SemVer 2.0 precedence

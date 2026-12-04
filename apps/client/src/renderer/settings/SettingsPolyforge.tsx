@@ -33,6 +33,8 @@ export function SettingsPolyforge({ props, tab, selectTab, focusWorkspace }: {
     props.onRefreshWorkspaces?.();
   });
   return <>
+    {/* The host's sentence while its pf engine does not run (F2): once, above the tabs, so every tab has it. */}
+    {props.issues?.engine && <p className="pf-settings-error" role="alert">{props.issues.engine}</p>}
     <nav className="pf-settings-segments pf-settings-poly-tabs" aria-label="Polyforge 配置">
       <button type="button" aria-pressed={tab === 'cells'} onClick={() => selectTab('cells')}><Icon name="grid" /> AIHub</button>
       <button type="button" aria-pressed={tab === 'projects'} onClick={() => selectTab('projects')}><Icon name="person" /> 项目</button>
@@ -99,7 +101,6 @@ function Cells({ props, id, select, aihub }: { props: SettingsViewProps; id?: st
       {workstation?.connected && !read?.loading && onRefreshSettings && read?.status !== 401 &&
         <Button onClick={() => void onRefreshSettings()}>{read?.error ? '重试' : '刷新 AIHub 列表'}</Button>}
     </div>}
-    {props.issues?.engine && <p className="pf-settings-error" role="alert">{props.issues.engine}</p>}
     {props.issues?.cells && <p className="pf-settings-muted">{props.issues.cells}</p>}
     <FailureReason failure={props.failures?.cells} />
     {props.issues?.skill && <p className="pf-settings-muted" role="note">{props.issues.skill}</p>}

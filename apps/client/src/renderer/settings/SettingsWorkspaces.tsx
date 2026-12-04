@@ -65,7 +65,6 @@ export function WorkspacesTab({ props, selected, onSelect, aihub }: {
     ?? (index?.unregistered.length ? 'unregistered' : undefined);
   return <>
     <PageHead title="工作空间" description="各工作空间及其映射的 AIHub · 项目。" />
-    {props.issues?.engine && <p className="pf-settings-error" role="alert">{props.issues.engine}</p>}
     <div className="pf-settings-split pf-settings-workflows">
       <WorkspaceNav props={props} selected={shown} onSelect={onSelect} />
       <section className="pf-settings-detail" aria-label="工作空间详情">

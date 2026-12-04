@@ -102,10 +102,6 @@ const DYNAMIC_VALUES = {
     values: ["on", "warning", "error", "off"],
     source: "PolyforgeConfig.tsx CELL_STATE_TONE 的 Cell 状态取值",
   },
-  "PolyforgeInstallCard.tsx:PolyforgeInstallView:shownState": {
-    values: ["running", "succeeded", "failed", "refused", "lost"],
-    source: "lib/polyforge-install-pure.ts PolyforgeInstallState（running / succeeded / failed / refused）加页面自己的 lost",
-  },
   "SettingsUi.tsx:ConfigButton:size": {
     values: ["small", "default"],
     source: "SettingsUi.tsx ConfigButtonSize 联合类型",

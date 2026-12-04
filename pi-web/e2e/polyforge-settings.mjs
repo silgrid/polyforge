@@ -1,4 +1,4 @@
-// carries: components/PolyforgeConfig*, components/polyforge-config-helpers*, components/PolyforgeInstallCard*, lib/polyforge-install-pure*, app/api/polyforge/detect/*
+// carries: components/PolyforgeConfig*, components/polyforge-config-helpers*, app/api/polyforge/detect/*
 // carries: components/SettingsPanel*, components/SettingsUi*, components/settings-ui-helpers*, components/AgentsConfig*, lib/settings-navigation*, lib/package-settings*, app/api/plugins/*
 // pi#122 (wi_Gvm8wRZcr88O) — Settings Polyforge section: end-to-end acceptance pass.
 //
@@ -136,7 +136,7 @@ const SECRETS = [STALE_KEY, ...CLI_SECRETS, STDERR_TAIL, "E2E-SECRET-HOOK-122", 
 
 // ---- scenario bookkeeping ----
 const T = {
-  S1: "S1: Settings lists a Polyforge section with no project selected, and a pf-less machine renders 未安装 with the copyable install command",
+  S1: "S1: Settings lists a Polyforge section with no project selected, and a pf-less machine renders 未安装",
   S2: "S2: The detect endpoint answers 200 decodable JSON in every absent/degraded state; the only non-2xx is the gate's 403 JSON",
   S3: "S3: One detection implementation — the detect surface reuses the dock's presence probe",
   S4: "S4: Version reported with a non-blocking 版本过低 hint below v2.18.1",
@@ -190,7 +190,6 @@ function rawRequest(path, host) {
 const apiResponses = [];
 const detectHits = [];
 const h = createHarness({
-  permissions: ["clipboard-read", "clipboard-write"],
   // The first page load after a fresh dev-server start compiles the route cold,
   // so it gets COLD_MS (coldFirst; the warm-up ceiling other suites use); later
   // loads use NAV_MS. The first Settings open once exceeded the 30 s action
@@ -247,22 +246,6 @@ const openSettings = async (page) => {
   return dialog;
 };
 const pfTab = (dialog) => dialog.getByRole("button", { name: "Polyforge", exact: true });
-const clipboard = (page) => page.evaluate(() => navigator.clipboard?.readText().catch(() => "") ?? "");
-// The control that copies `needle`: click the section's buttons (main only —
-// the tabs and close button live in the header) until one puts it on the
-// clipboard. Wording-independent.
-// the page is master-detail — the list's entries switch the
-// detail, so the copy control is sought among the shown detail's buttons (the
-// page opens on the Host pane, the install command's home).
-async function copiesNeedle(page, dialog, needle) {
-  for (const button of await dialog.locator("main .config-detail").getByRole("button").all()) {
-    // polyforge#271: the package card's link leaves the section; it is not a copy control.
-    if (await button.getAttribute("data-package-manage") !== null) continue;
-    await button.click({ timeout: 2000 }).catch(() => {});
-    if (String(await clipboard(page)).includes(needle)) return true;
-  }
-  return false;
-}
 
 try {
   await h.launchBrowser(() => chromium.launch());
@@ -287,7 +270,7 @@ try {
     assert.equal(response.status, 200);
     for (const secret of SECRETS) assert.ok(!response.text.includes(secret), `detect leaks ${secret}`);
   });
-  // S1 — always-visible section, 未安装 state, copyable install command. No
+  // S1 — always-visible section, 未安装 state. No
   // session selected: the settings dialog opens with no project (cwd null).
   await checkPage(T.S1, "pf absent: 未安装 section", { session: false }, async (page) => {
     const dialog = await openSettings(page);
@@ -296,10 +279,7 @@ try {
     assert.equal(await tab.isDisabled(), false, "the Polyforge section is project-gated (must open with no project)");
     await tab.click();
     await page.waitForRequest((request) => new URL(request.url()).pathname === "/api/polyforge/detect", { timeout: 15_000 }).catch(() => {});
-    const text = await dialog.innerText();
-    assert.ok(text.includes("tools/install.sh"), "the 未安装 state does not show the install.sh install command");
-    assert.ok(text.includes("raw.githubusercontent.com"), "the install command text is missing its source URL");
-    assert.ok(await copiesNeedle(page, dialog, "tools/install.sh"), "no control copies the install command");
+    await dialog.getByText("Polyforge is not installed on this machine.").first().waitFor({ timeout: 15_000 });
     await delay(1500);
     assert.deepEqual(errors.splice(0), [], "console errors on the pf-less path");
     assert.ok(apiResponses.every((entry) => /^[23]/.test(entry)), `non-2xx polyforge request on the pf-less path: ${apiResponses.join(", ")}`);
