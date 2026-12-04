@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { errorText, WriteRefused } from '../shared/contract.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
 import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast } from './ui/index.ts';
-import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, startAuthorSession, validateDraft,
+import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, validateDraft,
   WorkflowRefusal } from './workflow-client.ts';
 import type { Draft, FileDiff, Finding } from './workflow-client.ts';
 import { WorkflowDag } from './workflow-dag.tsx';
@@ -11,8 +11,11 @@ import { simulationTrace } from './workflow-model.ts';
 import { DiffView, finalLabel, Findings, LaneDocs, scenarioLabel, StepInspector, TimelineView } from './workflow-parts.tsx';
 import { PublishReview } from './workflow-publish.tsx';
 
-/** The editor's chat: App renders the shell's session component for the draft's workflow-author session. */
-export type RenderChat = (chat: { sessionId: string; workspace: string; lane: string; onChange: () => void }) => ReactNode;
+/**
+ * The editor's chat: App opens the draft's workflow-author session through the shell's session bridge (the host makes it
+ * on the first request and leaves it out of its session list) and renders the shell's session component for it.
+ */
+export type RenderChat = (chat: { draftId: string; workspace: string; lane: string; onChange: () => void }) => ReactNode;
 type Tab = 'diff' | 'checks' | 'tests' | 'docs' | 'files';
 const tabs: [Tab, string][] = [['diff', '改动'], ['checks', '校验'], ['tests', '测试案例'], ['docs', '文档'], ['files', '手动编辑']];
 const authors = { import: '导入', owner: '手动', ai: 'AI' };
@@ -32,8 +35,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   const [tab, setTab] = useState<Tab>('diff');
   const [selected, setSelected] = useState<string>();
   const [scenario, setScenario] = useState<string>();
-  const [sessionId, setSessionId] = useState<string>();
-  const [starting, setStarting] = useState<{ error?: string; busy?: true }>({});
+  const [chatOpen, setChatOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [discarding, setDiscarding] = useState<{ busy?: true; error?: string }>();
   const reading = useRef<AbortController>(undefined);
@@ -64,14 +66,8 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
     }
   }), [draftId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const session = sessionId ?? draft?.sessionId ?? undefined;
-  async function startChat() {
-    setStarting({ busy: true });
-    try {
-      setSessionId(await startAuthorSession(draftId));
-      setStarting({});
-    } catch (failure) { setStarting({ error: errorText(failure) }); }
-  }
+  // A draft with a session opens its conversation at once; one without starts it on request.
+  const chatShown = chatOpen || Boolean(draft?.sessionId);
 
   async function discard() {
     setDiscarding({ busy: true });
@@ -115,13 +111,11 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
     {readOnly && <p className="wf-notice" role="note">编辑工作流需要更宽的窗口：请在电脑上打开（宽度至少 900 像素）。这里只能查看草稿。</p>}
     <div className="wf-editor-body">
       {!readOnly && <div className="wf-chat">
-        {session && renderChat ? renderChat({ sessionId: session, workspace: draft.workspace, lane: draft.lane, onChange: reload })
+        {chatShown && renderChat ? renderChat({ draftId: draft.id, workspace: draft.workspace, lane: draft.lane, onChange: reload })
           : <div className="wf-chat-start">
             <h3>与 AI 一起编辑</h3>
             <p className="wf-muted">AI 只能用专用工具读写这份草稿：每次修改都先经过校验，通过才成为新版本，不能运行命令、联网或改动已发布的工作流。</p>
-            <Button kind="primary" disabled={Boolean(starting.busy) || !renderChat} onClick={() => void startChat()}>
-              {starting.busy ? '正在准备对话…' : '开始对话'}</Button>
-            {starting.error && <ErrorDetail>{`无法开始对话：${starting.error}`}</ErrorDetail>}
+            <Button kind="primary" disabled={!renderChat} onClick={() => setChatOpen(true)}>开始对话</Button>
           </div>}
       </div>}
       <div className="wf-preview">

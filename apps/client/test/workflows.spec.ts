@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/workflow-client.ts, apps/client/src/renderer/workflow-dag.tsx, apps/client/src/renderer/workflow-detail.tsx, apps/client/src/renderer/workflow-editor.tsx, apps/client/src/renderer/workflow-parts.tsx, apps/client/src/renderer/workflow-publish.tsx, apps/client/src/renderer/workflow-model.ts, apps/client/src/renderer/workflow-view.css
+// carries: apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/workflow-client.ts, apps/client/src/renderer/workflow-dag.tsx, apps/client/src/renderer/workflow-detail.tsx, apps/client/src/renderer/workflow-editor.tsx, apps/client/src/renderer/workflow-parts.tsx, apps/client/src/renderer/workflow-publish.tsx, apps/client/src/renderer/workflow-model.ts, apps/client/src/renderer/workflow-view.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';
@@ -115,9 +115,10 @@ type Options = {
   /** A draft of develop exists already (id d000000000000001), in this workspace (default the fixture's polyforge). */
   existingDraft?: boolean;
   draftWorkspace?: string;
-  /** The session id the host answers for a workflow-author session (default author-<n>). */
-  sessionId?: string;
-  /** Only the workflow routes are faked: the rest goes to the fixture server (the whole App's page). */
+  /**
+   * Only the workflow routes are faked: the rest goes to the fixture server (the whole App's page), the draft's
+   * workflow-author session included — the fixture host makes it and, as the real host, leaves it out of its session list.
+   */
   onlyWorkflows?: boolean;
 };
 
@@ -192,8 +193,16 @@ async function fakeHost(page: Page, options: Options = {}) {
     const { pathname, search, searchParams } = new URL(request.url());
     const method = request.method();
     const send = (json: unknown, status = 200) => route.fulfill({ json, status });
-    if (options.onlyWorkflows && !/^\/api\/(workflows|workflow-drafts)(\/|$)/.test(pathname)
-      && !(pathname === '/api/sessions' && method === 'POST' && request.postDataJSON()?.kind === 'workflow-author')) return route.fallback();
+    if (options.onlyWorkflows && !/^\/api\/(workflows|workflow-drafts)(\/|$)/.test(pathname)) {
+      if (pathname !== '/api/sessions' || method !== 'POST') return route.fallback();
+      const body = request.postDataJSON() as Json;
+      bodies.push({ path: pathname, method, body });
+      const response = await route.fetch();
+      const answer = await response.json() as Json;
+      const target = drafts.get(String(body.draftId));
+      if (target && typeof answer.sessionId === 'string') target.sessionId = answer.sessionId;
+      return route.fulfill({ response, json: answer });
+    }
     if (pathname === '/api/client-state') return send({ state: {} });
     requests.push(`${method} ${pathname}${search}`);
     const body = method === 'GET' || method === 'DELETE' ? {} : (request.postDataJSON() ?? {}) as Json;
@@ -283,7 +292,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     if (pathname === '/api/sessions' && method === 'POST' && body.kind === 'workflow-author') {
       const target = drafts.get(String(body.draftId));
       if (!target) return send({ error: 'not found', code: 'not-found' }, 404);
-      target.sessionId ??= options.sessionId ?? `author-${target.id.slice(-1)}`;
+      target.sessionId ??= `author-${target.id.slice(-1)}`;
       return send({ success: true, sessionId: target.sessionId, harness: 'pi', cwd: target.workspace, kind: 'workflow-author', draftId: target.id, created: true });
     }
     if (pathname === '/__fixture/ai-turn') {
@@ -674,7 +683,7 @@ test.describe('in the whole page', () => {
   });
 
   test('the rail opens 工作流 under 工单 and 记忆, and the editor\'s conversation is the regular session component', async ({ page }) => {
-    const { bodies } = await fakeHost(page, { onlyWorkflows: true, existingDraft: true, draftWorkspace: '/fixture/work', sessionId: 'seed-pi' });
+    const { bodies } = await fakeHost(page, { onlyWorkflows: true, existingDraft: true, draftWorkspace: '/fixture/work' });
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
     await page.getByLabel('主机密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -688,18 +697,26 @@ test.describe('in the whole page', () => {
     await expect(names(page, '内置工作流')).toHaveCount(5);
     await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
     await editor(page).getByRole('button', { name: '开始对话' }).click();
-    // SessionPanel (SessionView.tsx) for the session the host made: the same history, rows and composer as a conversation.
+    // SessionPanel (SessionView.tsx) for the session the host made and keeps out of its session list (owner 12-04: dev.28
+    // refused it as 「会话不在当前主机的列表中」 and kept reconnecting): the same history, rows and composer as a conversation.
     const chat = page.getByRole('region', { name: '工作流编辑对话' });
-    await expect(chat.getByText('Pi 历史回答')).toBeVisible();
-    await expect(chat.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+    const message = chat.getByRole('textbox', { name: '消息', exact: true });
+    await expect(message).toBeVisible();
+    await message.fill('把 review 的预算改成 45 分钟');
+    await message.press('Enter');
+    await expect(chat.getByText('把 review 的预算改成 45 分钟')).toBeVisible();
+    await expect(chat.getByText('流式')).toBeVisible();
+    await expect(chat.getByText('会话不在当前主机的列表中', { exact: false })).toHaveCount(0);
+    await expect(chat.getByText('连接已断开', { exact: false })).toHaveCount(0);
     expect(bodies.find(item => item.path === '/api/sessions')?.body).toEqual({ kind: 'workflow-author', draftId: 'd000000000000001' });
+    await expect(rail(page).getByText('把 review 的预算改成 45 分钟')).toHaveCount(0);
     // Leaving through the rail returns to the conversations; the rail's 工单 and 记忆 still work.
     await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
     await expect(nav).not.toHaveAttribute('aria-current', 'page');
   });
 
   test('unsent text in the editor\'s conversation stays when the editor is left and opened again, as in a conversation tab', async ({ page }) => {
-    await fakeHost(page, { onlyWorkflows: true, existingDraft: true, draftWorkspace: '/fixture/work', sessionId: 'seed-pi' });
+    await fakeHost(page, { onlyWorkflows: true, existingDraft: true, draftWorkspace: '/fixture/work' });
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
     await page.getByLabel('主机密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();

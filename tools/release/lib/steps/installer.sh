@@ -16,7 +16,7 @@ manifest=polyforge-host-installer-v$VERSION.manifest.json
 host=$W/host/polyforge-base-$VERSION-amd64.tar.zst
 caddy=$W/caddy/$(dryval '<caddy 文件>' jq -r .file "$W/caddy/caddy.json")
 run rm -rf "$W/installer" "$W/installer-x"
-run_in "$W/source/workstation" "$L/installer-package.log" env SOURCE_DATE_EPOCH=0 bash ./package-installer.sh "v$VERSION" "$W/installer" \
+run_in "$P/workstation" "$L/installer-package.log" env SOURCE_DATE_EPOCH=0 bash ./package-installer.sh "v$VERSION" "$W/installer" \
   --base "$host" --caddy "$caddy" --caddy-source "$CADDY_SOURCE" --channel "$W/channel-config/channel.json"
 run_in "$W/installer" "$L/installer-sha.log" sha256sum -c "$archive.sha256"
 note "核对 image.json：base.file/sha256/imageId = W/host 与 amd64 镜像 ID，level $BASE_LEVEL，version $VERSION；caddy = W/caddy/caddy.json；channel.json = W/channel-config"

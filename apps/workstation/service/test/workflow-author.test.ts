@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/workflows.ts apps/workstation/service/adapters/pi.ts apps/workstation/service/store.ts apps/workstation/service/station.ts
+// carries: apps/workstation/service/workflows.ts apps/workstation/service/adapters/pi.ts apps/workstation/service/store.ts apps/workstation/service/station.ts apps/client/src/shared/workstation.ts apps/client/src/shared/pi-web.ts
 // The workflow-author session: Pi started with only the wf_* tools (adapters/pi.ts HostToolsLaunch, against a fake Pi),
 // and its wiring in the station (POST /api/sessions, the session list, the draft's deletion).
 import assert from 'node:assert/strict';
@@ -9,10 +9,14 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { Connection, EventPacket, Session } from '../../../client/src/shared/contract.ts';
+import { PiWeb } from '../../../client/src/shared/pi-web.ts';
+import { Workstation } from '../../../client/src/shared/workstation.ts';
 import { createPiAdapter } from '../adapters/pi.ts';
 import type { Adapter, HostToolsLaunch, RuntimeInput } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
@@ -195,8 +199,69 @@ async function station(t: TestContext) {
   const login = await call('/api/web-auth', { method: 'POST', body: { password } });
   assert.equal(login.status, 200);
   cookie = login.cookie!;
-  return { ws, state, starts, call };
+  return { ws, state, starts, call, port };
 }
+
+/** The shell's session bridge (client/src/shared/workstation.ts) on this station, as a page signs in to it. */
+async function shell(t: TestContext, port: number) {
+  const fetchImpl: typeof fetch = (url, options) => new Promise((resolve, reject) => {
+    const headers = new Headers(options?.headers);
+    headers.set('host', 'station.test');
+    const req = request(String(url).replace(origin, `http://127.0.0.1:${port}`), { method: options?.method, headers: Object.fromEntries(headers),
+      signal: options?.signal ?? undefined }, res => {
+      const responseHeaders = new Headers();
+      for (let i = 0; i < res.rawHeaders.length; i += 2) responseHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+      resolve(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>, { status: res.statusCode, headers: responseHeaders }));
+    });
+    req.on('error', reject);
+    req.end(options?.body);
+  });
+  const packets: EventPacket[] = [];
+  const workstation = new Workstation(address => new PiWeb(address, false, fetchImpl), packet => packets.push(packet));
+  t.after(() => workstation.close());
+  const connected = await workstation.call('connect', { address: origin, auth: 'cookie', password });
+  assert.ok(connected.ok, JSON.stringify(connected));
+  return { workstation, packets, key: (connected.value as Connection).key };
+}
+
+test('the shell\'s session bridge opens, reads, watches and prompts a draft\'s workflow-author session the list leaves out', { timeout: 20_000 }, async t => {
+  const s = await station(t);
+  const draft = await s.call('/api/workflow-drafts', { method: 'POST', body: { workspace: s.ws, name: 'notes', from: { source: 'blank' } } });
+  assert.equal(draft.status, 201, JSON.stringify(draft.body));
+  const draftId = draft.body.draft.id;
+  const { workstation, packets, key } = await shell(t, s.port);
+
+  // dev.28: the editor made the session with its own request and the bridge refused every action on it (owner 12-04).
+  const made = await s.call('/api/sessions', { method: 'POST', body: { kind: 'workflow-author', draftId } });
+  assert.deepEqual(await workstation.call('history', { key, id: made.body.sessionId }), { ok: false, error: '会话不在当前主机的列表中。' });
+
+  // The bridge asks the host for the draft's session (the same one) and takes the host's answer as the session's row.
+  const opened = await workstation.call('authorSession', { key, draftId });
+  assert.ok(opened.ok, JSON.stringify(opened));
+  const session = opened.value as Session;
+  assert.deepEqual({ id: session.id, harness: session.harness, cwd: session.cwd, archived: session.archived },
+    { id: made.body.sessionId, harness: 'pi', cwd: s.ws, archived: false });
+  const listed = await workstation.call('list', { key });
+  assert.ok(listed.ok);
+  assert.deepEqual((listed.value as { sessions: Session[] }).sessions.map(row => row.id), [], 'the list still leaves it out');
+
+  const history = await workstation.call('history', { key, id: session.id });
+  assert.ok(history.ok, JSON.stringify(history));
+  assert.deepEqual((history.value as { messages: unknown[] }).messages, []);
+  assert.ok((await workstation.call('watch', { key, id: session.id, watch: 'author-watch' })).ok);
+  for (let index = 0; index < 200 && !packets.some(packet => packet.watch === 'author-watch' && packet.event.type === 'connected'); index++) await delay(10);
+  const sent = await workstation.call('send', { key, id: session.id, watch: 'author-watch', text: '加一个评审步骤' });
+  assert.deepEqual(sent, { ok: true, value: undefined });
+  for (let index = 0; index < 100 && !s.starts.length; index++) await delay(10);
+  assert.equal(s.starts[0]?.id, session.id);
+  assert.deepEqual(s.starts[0].hosted?.tools, authorTools);
+
+  // Only a draft id, never a draft the host does not have.
+  assert.deepEqual(await workstation.call('authorSession', { key, draftId: '../x' }), { ok: false, error: '草稿标识无效。' });
+  const missing = await workstation.call('authorSession', { key, draftId: '0123456789abcdef' });
+  assert.equal(missing.ok, false);
+  assert.match(missing.ok ? '' : missing.error, /草稿不存在/);
+});
 
 test('POST /api/sessions makes a draft\'s one workflow-author session, left out of the session list and gone with its draft', { timeout: 20_000 }, async t => {
   const s = await station(t);

@@ -240,3 +240,38 @@ test('the sidebar\'s 重命名, 停用 and 重新初始化 dialogs name the work
   await expect(init).toContainText('/srv/polyforge/workspace/work');
   await expect(init).not.toContainText('/fixture/work');
 });
+
+test('a proxy\'s 502 on the sidebar\'s workspace read (the host restarting, the network) is read again by itself; one that lasts says it is the connection, and 重试 reads again', async ({ page }) => {
+  // Caddy or tailscale serve in front of a host that is restarting answers 502 with no body (owner 12-04, dev.28).
+  let failures = 2;
+  let failed = 0;
+  let served = 0;
+  await page.route('**/api/workspaces', route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    if (failures > 0) {
+      failures--;
+      failed++;
+      return route.fulfill({ status: 502, body: '' });
+    }
+    served++;
+    return route.fallback();
+  });
+  await start(page, { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] });
+  const note = rail(page).getByRole('alert').filter({ hasText: '无法读取工作空间' });
+  await expect.poll(() => served).toBeGreaterThan(0);
+  expect(failed).toBe(2);
+  await expect(note).toHaveCount(0);
+  await expect(group(page, '/fixture/work')).toBeVisible();
+
+  // One that outlasts the retries (1 s, 2 s, 4 s) is said to be the connection, not the host's verdict.
+  failures = Number.POSITIVE_INFINITY;
+  failed = 0;
+  served = 0;
+  await page.reload();
+  await expect(note).toHaveText('无法读取工作空间：主机服务暂时连不上（HTTP 502，网络波动或主机正在重启），请稍后重试。重试', { timeout: 15_000 });
+  expect(failed).toBeGreaterThanOrEqual(4);
+  failures = 0;
+  await note.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(group(page, '/fixture/work')).toBeVisible();
+  await expect(note).toHaveCount(0);
+});

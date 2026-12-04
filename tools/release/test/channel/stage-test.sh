@@ -13,7 +13,7 @@ trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 ok() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"; else fail=$((fail + 1)); printf 'FAIL %s\n' "$name"; sed 's/^/     /' "$T/out" | tail -n 8; fi; }
 no() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL %s（应失败）\n' "$name"; else pass=$((pass + 1)); printf 'ok   %s\n' "$name"; fi; }
-ENV=$V/workstation/channel/envelope.mjs
+ENV=$APPS/workstation/channel/envelope.mjs
 openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
 openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
 mkdir -p "$T/mirror" "$T/comp" "$T/wrong"
@@ -46,7 +46,7 @@ build() {   # build OUT ITEMS [extra]
     --envelope "$ENV" --key-name test --public-key "$T/pub.pem" --published 2026-12-02T00:00:00Z "$@" < "$T/key.pem"
 }
 items "$T/items.json" "$T/env.json" "$T/comp"
-ok 'bundle-envelope + mac + site builder：stage 成功' build "$T/o1" "$T/items.json" --site-builder "$V/site/build.mjs"
+ok 'bundle-envelope + mac + site builder：stage 成功' build "$T/o1" "$T/items.json" --site-builder "$APPS/site/build.mjs"
 U=$T/o1/upload/files
 ok '信封原样上传为 manifest-<v>.json 与 manifest.json（不重签）' bash -c '
   cmp "$1" "$2/dl/channels/test/bundle/amd64/manifest-0.3.0-dev.26.json" && cmp "$1" "$2/dl/channels/test/bundle/amd64/manifest.json"' _ "$T/env.json" "$U"
@@ -66,14 +66,14 @@ envelope "$T/env-dev.json" 2026-12-02T00:00:00Z dev
 items "$T/items-dev.json" "$T/env-dev.json" "$T/comp"
 no '信封的频道不是本次频道：拒绝' build "$T/o4" "$T/items-dev.json"
 jq '.items |= map(select(.kind != "mac-app"))' "$T/items.json" > "$T/items-nomac.json"
-no 'site builder 没有 mac 信封（本次与镜像目录都没有）：拒绝' build "$T/o5" "$T/items-nomac.json" --site-builder "$V/site/build.mjs"
+no 'site builder 没有 mac 信封（本次与镜像目录都没有）：拒绝' build "$T/o5" "$T/items-nomac.json" --site-builder "$APPS/site/build.mjs"
 
 # Mac DMG (owner 2026-12-03): a mac-app item's "dmg" goes up beside the zip in mac/ and stage names it in the payload as
 # dmg {file, size, sha256}; the page built from that envelope offers it at mac/latest.dmg, install-mac.sh keeps the zip.
 dmg=$T/Polyforge-0.3.0-dev.26-arm64.dmg
 head -c 3000 /dev/urandom > "$dmg"
 jq --arg d "$dmg" '(.items[] | select(.kind == "mac-app")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg.json"
-ok 'mac-app 带 dmg：stage 成功' build "$T/o6" "$T/items-dmg.json" --site-builder "$V/site/build.mjs"
+ok 'mac-app 带 dmg：stage 成功' build "$T/o6" "$T/items-dmg.json" --site-builder "$APPS/site/build.mjs"
 ok 'DMG 与 zip 同在 mac/，payload 的 dmg 是它的 file、size、sha256；主页按钮指 latest.dmg，install-mac.sh 仍钉 zip' bash -c '
   d=$1/upload/files/dl/channels/test/mac; cmp "$2" "$d/Polyforge-0.3.0-dev.26-arm64.dmg" &&
   jq -e --arg s "$(sha256sum < "$2" | cut -c1-64)" --argjson n "$(stat -c %s "$2")" \
@@ -96,8 +96,8 @@ cp -a "$T/o1/upload" "$M/incoming/20261202T000000Z-test-0-3-0-dev-26"
 pfc_at "$M" promote 20261202T000000Z-test-0-3-0-dev-26 --confirm 0.3.0-dev.26 > /dev/null
 SV=$T/sv
 mkdir -p "$SV/workstation/channel"
-cp -a "$V/site" "$SV/site"
-cp "$V/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
+cp -a "$APPS/site" "$SV/site"
+cp "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
 site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdin closed (no key can be read)
   node "$STAGE_MJS" site --mirror "${2:-$M}" --channel test --out "$1" --run 20261202T000001Z-test-site-0-3-0-dev-26 \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null
