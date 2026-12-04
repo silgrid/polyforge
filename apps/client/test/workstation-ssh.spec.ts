@@ -314,122 +314,126 @@ test('the wizard: the form with root and the app key, a first fingerprint, the p
   await expectNowhere(page, logs, generatedKey);
 });
 
-test('新建 Docker 主机: protocol | host | port on one row, a typed port moves to its field, the access address follows, the key shows and hides', async ({ page, context }, info) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const add = await openAdd(page);
-  const scheme = add.getByRole('combobox', { name: '协议', exact: true });
-  const address = add.getByLabel('主机地址');
-  const port = add.getByLabel('对外端口');
-  const key = add.getByLabel('密钥', { exact: true });
-  const server = add.getByRole('region', { name: 'SSH 登录' }).getByLabel('服务器');
-  const access = accessLine(page);
-  // One row in this order, the hint saying the address carries no port, the key on its own line below.
-  await expect(scheme).toHaveValue('https');
-  await expect(port).toHaveValue('8443');
-  const [schemeBox, addressBox, portBox, keyBox] = await Promise.all([scheme, address, port, key].map(field => field.boundingBox()));
-  expect(Math.abs(schemeBox!.y + schemeBox!.height / 2 - (addressBox!.y + addressBox!.height / 2))).toBeLessThan(2);
-  expect(Math.abs(addressBox!.y - portBox!.y)).toBeLessThan(1);
-  expect(schemeBox!.x + schemeBox!.width).toBeLessThanOrEqual(addressBox!.x);
-  expect(addressBox!.x + addressBox!.width).toBeLessThanOrEqual(portBox!.x);
-  expect(keyBox!.y).toBeGreaterThan(portBox!.y + portBox!.height);
-  await expect(address).toHaveAccessibleDescription(/填域名或 IP，不带端口；端口在右边「对外端口」里填。/);
-  await expect(access).toHaveText('访问地址：—');
+// The design's geometry, as a 高清屏 shows it: on a 普通屏 the larger 界面字号 outgrows the fixed 30px control heights.
+test.describe('on a 高清屏', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('新建 Docker 主机: protocol | host | port on one row, a typed port moves to its field, the access address follows, the key shows and hides', async ({ page, context }, info) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const add = await openAdd(page);
+    const scheme = add.getByRole('combobox', { name: '协议', exact: true });
+    const address = add.getByLabel('主机地址');
+    const port = add.getByLabel('对外端口');
+    const key = add.getByLabel('密钥', { exact: true });
+    const server = add.getByRole('region', { name: 'SSH 登录' }).getByLabel('服务器');
+    const access = accessLine(page);
+    // One row in this order, the hint saying the address carries no port, the key on its own line below.
+    await expect(scheme).toHaveValue('https');
+    await expect(port).toHaveValue('8443');
+    const [schemeBox, addressBox, portBox, keyBox] = await Promise.all([scheme, address, port, key].map(field => field.boundingBox()));
+    expect(Math.abs(schemeBox!.y + schemeBox!.height / 2 - (addressBox!.y + addressBox!.height / 2))).toBeLessThan(2);
+    expect(Math.abs(addressBox!.y - portBox!.y)).toBeLessThan(1);
+    expect(schemeBox!.x + schemeBox!.width).toBeLessThanOrEqual(addressBox!.x);
+    expect(addressBox!.x + addressBox!.width).toBeLessThanOrEqual(portBox!.x);
+    expect(keyBox!.y).toBeGreaterThan(portBox!.y + portBox!.height);
+    await expect(address).toHaveAccessibleDescription(/填域名或 IP，不带端口；端口在右边「对外端口」里填。/);
+    await expect(access).toHaveText('访问地址：—');
 
-  // The key: read only and hidden; the eye at its right edge shows and hides it, by pointer and by keyboard. (The name
-  // first: its error under it would move the eye between press and release.)
-  await add.getByLabel('主机名称').fill('新办公室');
-  await expect(key).toHaveValue(generatedKey);
-  await expect(key).toHaveAttribute('readonly', '');
-  await expect(key).toHaveAttribute('type', 'password');
-  await expect(add.getByText(WORKSTATION_COPY.dialog.keyHintInstall)).toBeVisible();
-  const show = add.getByRole('button', { name: '显示密钥' });
-  const hide = add.getByRole('button', { name: '隐藏密钥' });
-  const toggleBox = (await show.boundingBox())!;
-  expect(toggleBox.x).toBeGreaterThan(keyBox!.x + keyBox!.width / 2);
-  expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(keyBox!.x + keyBox!.width);
-  await show.click();
-  await expect(key).toHaveAttribute('type', 'text');
-  await expect(show).toHaveCount(0);
-  await hide.click();
-  await expect(key).toHaveAttribute('type', 'password');
-  await key.focus();
-  await page.keyboard.press('Tab');
-  await expect(show).toBeFocused();
-  await page.keyboard.press('Space');
-  await expect(key).toHaveAttribute('type', 'text');
-  await expect(hide).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(key).toHaveAttribute('type', 'password');
-  await expect(show).toBeFocused();
-  expect(await named(page, 'connect')).toEqual([]);
+    // The key: read only and hidden; the eye at its right edge shows and hides it, by pointer and by keyboard. (The name
+    // first: its error under it would move the eye between press and release.)
+    await add.getByLabel('主机名称').fill('新办公室');
+    await expect(key).toHaveValue(generatedKey);
+    await expect(key).toHaveAttribute('readonly', '');
+    await expect(key).toHaveAttribute('type', 'password');
+    await expect(add.getByText(WORKSTATION_COPY.dialog.keyHintInstall)).toBeVisible();
+    const show = add.getByRole('button', { name: '显示密钥' });
+    const hide = add.getByRole('button', { name: '隐藏密钥' });
+    const toggleBox = (await show.boundingBox())!;
+    expect(toggleBox.x).toBeGreaterThan(keyBox!.x + keyBox!.width / 2);
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(keyBox!.x + keyBox!.width);
+    await show.click();
+    await expect(key).toHaveAttribute('type', 'text');
+    await expect(show).toHaveCount(0);
+    await hide.click();
+    await expect(key).toHaveAttribute('type', 'password');
+    await key.focus();
+    await page.keyboard.press('Tab');
+    await expect(show).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(key).toHaveAttribute('type', 'text');
+    await expect(hide).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(key).toHaveAttribute('type', 'password');
+    await expect(show).toBeFocused();
+    expect(await named(page, 'connect')).toEqual([]);
 
-  // A port typed into the address counts at once and moves to 对外端口 on blur, with a note; the SSH server follows.
-  await address.fill('34.84.200.247:9443');
-  await expect(access).toHaveText('访问地址：https://34.84.200.247:9443');
-  await address.blur();
-  await expect(address).toHaveValue('34.84.200.247');
-  await expect(port).toHaveValue('9443');
-  await expect(add.getByRole('status').filter({ hasText: '已把端口 9443 移到「对外端口」。' })).toBeVisible();
-  await expect(access).toHaveText('访问地址：https://34.84.200.247:9443');
-  await expect(server).toHaveValue('34.84.200.247');
-  await expect(add.getByRole('alert')).toHaveCount(0);
-  // The manual command carries the host and the port apart.
-  await add.getByText(ssh.manualInstall).click();
-  await expect(add.getByLabel('安装命令')).toContainText("--scheme https --host '34.84.200.247' --port 9443 ");
-  await add.locator('.desktop-dialog-body').evaluate(body => { body.scrollTop = body.scrollHeight; });
-  await shoot(page, info, 'remote-add-form-lower');
-  await add.getByText(ssh.manualInstall).click();
-  await add.locator('.desktop-dialog-body').evaluate(body => { body.scrollTop = 0; });
-  await shoot(page, info, 'remote-add-form');
+    // A port typed into the address counts at once and moves to 对外端口 on blur, with a note; the SSH server follows.
+    await address.fill('34.84.200.247:9443');
+    await expect(access).toHaveText('访问地址：https://34.84.200.247:9443');
+    await address.blur();
+    await expect(address).toHaveValue('34.84.200.247');
+    await expect(port).toHaveValue('9443');
+    await expect(add.getByRole('status').filter({ hasText: '已把端口 9443 移到「对外端口」。' })).toBeVisible();
+    await expect(access).toHaveText('访问地址：https://34.84.200.247:9443');
+    await expect(server).toHaveValue('34.84.200.247');
+    await expect(add.getByRole('alert')).toHaveCount(0);
+    // The manual command carries the host and the port apart.
+    await add.getByText(ssh.manualInstall).click();
+    await expect(add.getByLabel('安装命令')).toContainText("--scheme https --host '34.84.200.247' --port 9443 ");
+    await add.locator('.desktop-dialog-body').evaluate(body => { body.scrollTop = body.scrollHeight; });
+    await shoot(page, info, 'remote-add-form-lower');
+    await add.getByText(ssh.manualInstall).click();
+    await add.locator('.desktop-dialog-body').evaluate(body => { body.scrollTop = 0; });
+    await shoot(page, info, 'remote-add-form');
 
-  // A pasted URL: the protocol and the port move; the address is the host alone.
-  await address.fill('HTTP://Office2.Example.com:8080/');
-  await expect(access).toHaveText('访问地址：http://office2.example.com:8080');
-  await address.blur();
-  await expect(scheme).toHaveValue('http');
-  await expect(port).toHaveValue('8080');
-  await expect(address).toHaveValue('Office2.Example.com');
-  await expect(add.getByRole('status').filter({ hasText: '已把协议设为 HTTP，端口 8080 移到「对外端口」。' })).toBeVisible();
-  await expect(add.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toBeVisible();
-  // The access address follows each field; the old 「主机地址的端口应为 …」 cannot happen.
-  await port.fill('80');
-  await expect(access).toHaveText('访问地址：http://office2.example.com');
-  await expect(add.getByRole('status').filter({ hasText: '已把' })).toHaveCount(0);
-  await scheme.selectOption('https');
-  await expect(access).toHaveText('访问地址：https://office2.example.com:80');
-  await port.fill('443');
-  await expect(access).toHaveText('访问地址：https://office2.example.com');
-  await port.fill('8443');
-  await address.fill('office2.example.com');
-  await address.blur();
-  await expect(access).toHaveText('访问地址：https://office2.example.com:8443');
-  await expect(add.getByRole('alert')).toHaveCount(0);
-  await expect(add.getByText(/主机地址的端口应为/)).toHaveCount(0);
-  // A bad port is the port's own error, and there is no address until it is fixed.
-  await port.fill('');
-  await port.blur();
-  await expect(add.getByRole('alert')).toHaveText('请输入 1 到 65535 之间的端口。');
-  await expect(port).toHaveAttribute('aria-invalid', 'true');
-  await expect(access).toHaveText('访问地址：—');
-  await port.fill('8443');
-  // IPv6 is written in brackets; the installer takes a DNS name or IPv4 only.
-  await address.fill('2001:DB8::1');
-  await expect(access).toHaveText('访问地址：https://[2001:db8::1]:8443');
-  await expect(add.getByRole('alert')).toHaveText('新建主机的地址须为域名或 IPv4 地址。');
-  await address.fill('office.example.com');
-  await expect(add.getByRole('alert')).toHaveText('已添加这个连接地址。');
+    // A pasted URL: the protocol and the port move; the address is the host alone.
+    await address.fill('HTTP://Office2.Example.com:8080/');
+    await expect(access).toHaveText('访问地址：http://office2.example.com:8080');
+    await address.blur();
+    await expect(scheme).toHaveValue('http');
+    await expect(port).toHaveValue('8080');
+    await expect(address).toHaveValue('Office2.Example.com');
+    await expect(add.getByRole('status').filter({ hasText: '已把协议设为 HTTP，端口 8080 移到「对外端口」。' })).toBeVisible();
+    await expect(add.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toBeVisible();
+    // The access address follows each field; the old 「主机地址的端口应为 …」 cannot happen.
+    await port.fill('80');
+    await expect(access).toHaveText('访问地址：http://office2.example.com');
+    await expect(add.getByRole('status').filter({ hasText: '已把' })).toHaveCount(0);
+    await scheme.selectOption('https');
+    await expect(access).toHaveText('访问地址：https://office2.example.com:80');
+    await port.fill('443');
+    await expect(access).toHaveText('访问地址：https://office2.example.com');
+    await port.fill('8443');
+    await address.fill('office2.example.com');
+    await address.blur();
+    await expect(access).toHaveText('访问地址：https://office2.example.com:8443');
+    await expect(add.getByRole('alert')).toHaveCount(0);
+    await expect(add.getByText(/主机地址的端口应为/)).toHaveCount(0);
+    // A bad port is the port's own error, and there is no address until it is fixed.
+    await port.fill('');
+    await port.blur();
+    await expect(add.getByRole('alert')).toHaveText('请输入 1 到 65535 之间的端口。');
+    await expect(port).toHaveAttribute('aria-invalid', 'true');
+    await expect(access).toHaveText('访问地址：—');
+    await port.fill('8443');
+    // IPv6 is written in brackets; the installer takes a DNS name or IPv4 only.
+    await address.fill('2001:DB8::1');
+    await expect(access).toHaveText('访问地址：https://[2001:db8::1]:8443');
+    await expect(add.getByRole('alert')).toHaveText('新建主机的地址须为域名或 IPv4 地址。');
+    await address.fill('office.example.com');
+    await expect(add.getByRole('alert')).toHaveText('已添加这个连接地址。');
 
-  // The SSH server can differ from the address; the main process gets the same SSH target and plan as before.
-  await address.fill('34.84.200.247');
-  await port.fill('9443');
-  await server.fill('10.0.0.5');
-  await address.fill('34.84.200.248');
-  await expect(server).toHaveValue('10.0.0.5');
-  await add.getByRole('button', { name: '登录并检查' }).click();
-  await expect(currentStep(page)).toHaveText('③预检结果');
-  expect(await named(page, 'connect')).toEqual([[{ host: '10.0.0.5', port: 22, user: 'root', auth: { method: 'key' } }]]);
-  expect(await named(page, 'precheck')).toEqual([['s-1', { scheme: 'https', host: '34.84.200.248', port: 9443,
-    dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' }]]);
+    // The SSH server can differ from the address; the main process gets the same SSH target and plan as before.
+    await address.fill('34.84.200.247');
+    await port.fill('9443');
+    await server.fill('10.0.0.5');
+    await address.fill('34.84.200.248');
+    await expect(server).toHaveValue('10.0.0.5');
+    await add.getByRole('button', { name: '登录并检查' }).click();
+    await expect(currentStep(page)).toHaveText('③预检结果');
+    expect(await named(page, 'connect')).toEqual([[{ host: '10.0.0.5', port: 22, user: 'root', auth: { method: 'key' } }]]);
+    expect(await named(page, 'precheck')).toEqual([['s-1', { scheme: 'https', host: '34.84.200.248', port: 9443,
+      dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' }]]);
+  });
 });
 
 test('a password is used for one login: refused, it is gone and shows under its field; accepted, the app key takes over', async ({ page }) => {

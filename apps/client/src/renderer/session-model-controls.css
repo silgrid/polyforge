@@ -46,7 +46,7 @@
   background: var(--surface);
   color: var(--dim);
   box-shadow: var(--desktop-menu-shadow);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-option-heading, .session-option-menu > p {
@@ -56,7 +56,7 @@
   overflow-wrap: anywhere;
 }
 
-.session-option-heading { font-size: 11px; }
+.session-option-heading { font-size: calc(11px * var(--pf-ui-scale, 1)); }
 
 .session-view .session-option-menu [role='option'] {
   display: flex;
@@ -70,7 +70,7 @@
   border-radius: 4px;
   background: transparent;
   color: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
   text-align: start;
   overflow-wrap: anywhere;
@@ -82,7 +82,7 @@
   display: block;
   margin-top: 1px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 
 .session-view .session-option-menu [role='option']:not(:disabled):is(:hover, :focus-visible) { background: var(--hover); }

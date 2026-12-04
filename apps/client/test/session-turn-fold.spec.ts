@@ -276,33 +276,37 @@ test('background work lists as a task with its reported start; after a reload th
   await expect(list).toHaveCount(0);
 });
 
-test('a turn\'s head shows its model and a reply by another model names it where it switched; without one only the harness', async ({ page }) => {
-  await routeHistory(page, () => [
-    ['u1', user('第一问', 0)],
-    ['a1', { role: 'assistant', content: 'glm 的回答', model: 'glm-5.3', provider: 'zai', timestamp: at(5) }],
-    ['u2', user('换模型', 10)],
-    ['a2', { role: 'assistant', content: '先看一下', model: 'kimi-k2', provider: 'moonshot', timestamp: at(11) }],
-    ['t', tool(50, 'read', { path: 'a.md' })],
-    ['a3', { role: 'assistant', content: 'Sonnet 的回答', model: 'claude-sonnet-4-5-20250929', provider: 'claude', timestamp: at(20) }],
-    ['u3', user('旧记录', 30)],
-    ['a4', reply('没有模型的回答', 31)],
-  ]);
-  await openPi(page);
-  // D23-L1: each turn has one head, with its first reply's model; a reply by another model names it where it switched.
-  const heads = thread(page).locator('.session-turn-head').getByRole('heading');
-  await expect(heads).toHaveText(['pi/glm-5.3', 'pi/kimi-k2', 'pi']);
-  await expect(heads.first().locator('.session-model-name')).toHaveAttribute('title', 'zai / glm-5.3');
-  await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
-  await fold(page).click();
-  await expect(message(page, '先看一下').locator('.session-model-switch')).toHaveCount(0);
-  await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
-  await expect(message(page, '没有模型的回答').locator('.session-model-switch')).toHaveCount(0);
-  const name = await heads.first().locator('.session-model-name').evaluate(node => {
-    const style = getComputedStyle(node);
-    return [style.fontSize, style.fontWeight];
+// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
+test.describe('on a 高清屏', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('a turn\'s head shows its model and a reply by another model names it where it switched; without one only the harness', async ({ page }) => {
+    await routeHistory(page, () => [
+      ['u1', user('第一问', 0)],
+      ['a1', { role: 'assistant', content: 'glm 的回答', model: 'glm-5.3', provider: 'zai', timestamp: at(5) }],
+      ['u2', user('换模型', 10)],
+      ['a2', { role: 'assistant', content: '先看一下', model: 'kimi-k2', provider: 'moonshot', timestamp: at(11) }],
+      ['t', tool(50, 'read', { path: 'a.md' })],
+      ['a3', { role: 'assistant', content: 'Sonnet 的回答', model: 'claude-sonnet-4-5-20250929', provider: 'claude', timestamp: at(20) }],
+      ['u3', user('旧记录', 30)],
+      ['a4', reply('没有模型的回答', 31)],
+    ]);
+    await openPi(page);
+    // D23-L1: each turn has one head, with its first reply's model; a reply by another model names it where it switched.
+    const heads = thread(page).locator('.session-turn-head').getByRole('heading');
+    await expect(heads).toHaveText(['pi/glm-5.3', 'pi/kimi-k2', 'pi']);
+    await expect(heads.first().locator('.session-model-name')).toHaveAttribute('title', 'zai / glm-5.3');
+    await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
+    await fold(page).click();
+    await expect(message(page, '先看一下').locator('.session-model-switch')).toHaveCount(0);
+    await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
+    await expect(message(page, '没有模型的回答').locator('.session-model-switch')).toHaveCount(0);
+    const name = await heads.first().locator('.session-model-name').evaluate(node => {
+      const style = getComputedStyle(node);
+      return [style.fontSize, style.fontWeight];
+    });
+    // One small line: the model in the head's own 11px (pi-web's model label).
+    expect(name).toEqual(['11px', '400']);
   });
-  // One small line: the model in the head's own 11px (pi-web's model label).
-  expect(name).toEqual(['11px', '400']);
 });
 
 test('a running turn with nothing streaming and no call running says it is at work', async ({ page, request }) => {
