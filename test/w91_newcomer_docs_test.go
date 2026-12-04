@@ -186,8 +186,9 @@ func TestW91NewcomerMainline(t *testing.T) {
 // TestW91SupportedPlatforms: the platform range is stated honestly — the Mac
 // app is verified on Apple silicon (arm64), a remote host is Linux amd64
 // with Docker and Compose v2, Windows is not verified and not promised, the
-// host-installed pf keeps its own pages, and the retired v0.2.x image is
-// named as retired.
+// hosts' install page and the record of the removed native macOS path are
+// linked (dev.29, polyforge#286, removed the host-installed pf), and the
+// retired v0.2.x image is named as retired.
 func TestW91SupportedPlatforms(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	norm := w91Norm(w91Section(t, body, "platform"))
@@ -210,7 +211,7 @@ func TestW91SupportedPlatforms(t *testing.T) {
 	}
 	for _, link := range []string{"install.md", "quickstart-macos.md"} {
 		if !strings.Contains(norm, link) {
-			t.Fatalf("the host-installed pf stays supported and links its own page — the platform section never links %s:\n%s", link, norm)
+			t.Fatalf("the platform section links the hosts' install page and the removed macOS path's record — it never links %s:\n%s", link, norm)
 		}
 	}
 }

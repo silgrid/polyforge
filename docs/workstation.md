@@ -6,7 +6,11 @@ source tree, `dist/workstation/`, left the repository in v0.3.0 and no
 release builds or publishes the image any more; a machine running a
 published v0.2.x image keeps running from it. The package's tags from
 v0.3.0 on are a different product — never switch a v0.2.x machine to one
-of them by changing the tag.
+of them by changing the tag. Everything below is the v0.2.x image's own Go
+pf — its `pf supervise`, `pf components`, daemon and tmux-free supervision —
+kept as the record of what such a machine runs; a dev.29 host (polyforge#286,
+[getting started](getting-started.md)) runs none of it: its execution
+engine lives in the station the launcher keeps alive.
 
 The workstation is a whole polyforge machine inside one container: the
 daemon runs there, `pf supervise` keeps it (and, in the default boot,
