@@ -221,5 +221,5 @@ function refuseConnectionOverride(cmd: Command, server: string, apiKey: string, 
   if (!localRepairVerbs.includes(cmd.name)) named.push(...inheritedConnectionEnv(env));
   if (named.length === 0) return null;
   const list = named.join(', ');
-  return new Error(`${list} refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell instead (\`pf [--profile NAME] config set server <url>\`, \`printf %s "$KEY" | pf [--profile NAME] config set api_key\`, or \`pf cell add\`), unset ${list}, and retry; nothing was sent`);
+  return new Error(`${list} refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell instead (\`pf [--profile NAME] config set server <url>\` and \`printf %s "$KEY" | pf [--profile NAME] config set api_key\`, or add the Cell in the workstation's settings), unset ${list}, and retry; nothing was sent`);
 }

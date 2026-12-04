@@ -573,6 +573,108 @@
    "ts": "skipped",
    "why": "every Go reader skips nil too",
    "affects": []
+  },
+  {
+   "id": "CDEDUP-1",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C4 §8)",
+   "go": "--server/--api-key/PF_SERVER/PF_API_KEY refusal recommends `pf cell add`",
+   "ts": "`(`pf [--profile NAME] config set server <url>` and `printf %s \"$KEY\" | pf [--profile NAME] config set api_key`, or add the Cell in the workstation's settings)`",
+   "why": "O1/O-a: `pf cell` has no CLI shell; a Cell is added from the workstation settings",
+   "affects": [
+    "golden: TestConnectionOverridesAreRefused 1"
+   ],
+   "rewrite": [
+    {
+     "from": "config set server <url>`, `printf %s",
+     "to": "config set server <url>` and `printf %s"
+    },
+    {
+     "from": "config set api_key`, or `pf cell add`)",
+     "to": "config set api_key`, or add the Cell in the workstation's settings)"
+    }
+   ]
+  },
+  {
+   "id": "CDEDUP-2",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C5 §5)",
+   "go": "the submit analysis refusal says `analyze it (a read-only `pf task spawn` errand; …)`",
+   "ts": "`analyze it (a read-only subagent of your own session; …)`",
+   "why": "cut-list D10 deletes `pf task spawn`",
+   "affects": [
+    "golden: TestPF27SubmitAnalysisCheck 1/2/6/8, TestW47SubmitAnalysisCheckSparesProgressTicket 3"
+   ],
+   "rewrite": [
+    {
+     "from": "analyze it (a read-only `pf task spawn` errand; ",
+     "to": "analyze it (a read-only subagent of your own session; "
+    }
+   ]
+  },
+  {
+   "id": "CDEDUP-3",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C4 §8)",
+   "go": "unknown profile: `(create it with `pf cell add <p> …` or write that file and run `pf --profile <p> config reload`)`",
+   "ts": "`(add the Cell in the workstation's settings, which writes that file)`",
+   "why": "O1/O-a and M5: `pf cell add` and `config reload` are gone",
+   "affects": [
+    "golden: TestW17UnknownNamedCellRefusedBeforeTheWire 1",
+    "test: packages/pf-core/test/config-cellcfg.test.ts"
+   ],
+   "rewrite": [
+    {
+     "re": "\\(create it with `pf cell add ([A-Za-z0-9_-]+) …` or write that file and run `pf --profile \\1 config reload`\\)",
+     "to": "(add the Cell in the workstation's settings, which writes that file)"
+    }
+   ]
+  },
+  {
+   "id": "CDEDUP-4",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C0 §5, C4 §8)",
+   "go": "`pf --json version` capabilities add cell-lifecycle-v1, cell-migration-v1, cell-rotate-key-v1",
+   "ts": "`[\"cells-v1\",\"config-host-cell-v1\"]`",
+   "why": "the cell CLI (O1/O-a) and `pf migrate` (D6) are gone; no reader in the tree (launcher and export read only `version`)",
+   "affects": [
+    "test: packages/pf-cli/test/kernel/run.test.ts, build.test.ts"
+   ]
+  },
+  {
+   "id": "CDEDUP-5",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C5 §6, C6 §5)",
+   "go": "verb table summaries: watch names the decision feed / Pi Web panel; ops names the model profile and graceful shutdown; task says Spawn … (spawn, list, show, cancel)",
+   "ts": "watch: one snapshot or one step agent's conversation; ops: status, auto-pull, max jobs; end-session recovery; task: the one-shot task agents (list, show, cancel)",
+   "why": "cut-list D1, D3, Y1, R2, D10",
+   "affects": [
+    "golden: bare `pf`/`pf help` (cut, §1.5)",
+    "test: packages/pf-cli/test/kernel/run.test.ts (usage)"
+   ],
+   "rewrite": [
+    {
+     "from": "Daemon ops: local job status, the read-only model profile, auto-pull switch, max concurrent jobs, graceful shutdown; end-session recovery",
+     "to": "Daemon ops: local job status, auto-pull switch, max concurrent jobs; end-session recovery"
+    },
+    {
+     "from": "Watch work items: one snapshot of a work item, one step agent's conversation, or the machine's decision feed (the human decisions the Pi Web panel shows)",
+     "to": "Watch work items: one snapshot of a work item, or one step agent's conversation"
+    },
+    {
+     "from": "Spawn a one-shot task agent over a project's workspace (spawn, list, show, cancel)",
+     "to": "The one-shot task agents over a project's workspace (list, show, cancel)"
+    }
+   ]
+  },
+  {
+   "id": "CDEDUP-6",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md",
+   "go": "`pf help ops`: a `pf config set`/`pf config reload` overrides `ops max`",
+   "ts": "a `pf config set` overrides it",
+   "why": "M5: `config reload` is gone",
+   "affects": []
   }
  ]
 }

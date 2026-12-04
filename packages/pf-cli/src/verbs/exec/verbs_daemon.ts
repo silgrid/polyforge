@@ -273,7 +273,7 @@ async function submitAnalysisCheck(cli: CliContext, hub: AihubClient, wi: api.Wo
   if (await wiHasReleaseProgress(hub, name)) return;
   throw new Error(`submit: ${name} has no analysis section (no content under \`## 分析\` or \`## Analysis\`), ` +
     'and its lane requires acceptance (workflow.yaml `acceptance`, default required), so it was not submitted.\n' +
-    "This ticket needs interaction first: analyze it (a read-only `pf task spawn` errand; the report format in the routing skill's submit fragment) " +
+    "This ticket needs interaction first: analyze it (a read-only subagent of your own session; the report format in the routing skill's submit fragment) " +
     `and write the report into its \`## 分析\` section (pf file edit ${name} --content @file), ` +
     'or have the owner explicitly waive it (「免分析」 with its date, written the same way).\n' +
     `To submit it without analysis anyway: pf submit ${name} --allow-no-analysis`);
@@ -649,7 +649,7 @@ export const opsStatus: Op<void, RawJSON> = async (ctx) => d.status(ctx.engine);
 export const opsVerb: Verb = {
   usage: 'pf ops status\n' +
     'pf ops auto [on|off]    # off = only explicit pf submit; on = the daemon also pulls the ready queue itself (bare = show)\n' +
-    'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set`/`pf config reload` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
+    'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
     'pf ops drain --upgrade [--force]  # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and task spawns are refused (DAEMON-409) while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until --force (in-flight sessions are interrupted and resume after the restart); the refusal ends with the daemon restart — Host-level, takes no --profile\n' +
     'pf ops end-session <wi> --reason <text>  # admin/maintainer: force-end a stuck holder\'s session (WI -> queued; then `pf submit <wi>` anywhere)',
   setup() {},

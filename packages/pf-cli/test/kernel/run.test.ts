@@ -64,7 +64,7 @@ test('run: a task agent runs its reads and `task analysis-write` only', { timeou
 test('run: the version face (--version, version, --json, arity)', { timeout: 10_000 }, async () => {
   assert.deepEqual(await runPf(['--version'], {}), { code: 0, stdout: 'dev\n', stderr: '' });
   assert.deepEqual(await runPf(['--json', '--version'], {}), { code: 0, stdout: versionJSON() + '\n', stderr: '' });
-  assert.deepEqual(await runPf(['--json', 'version'], {}), { code: 0, stdout: '{"version":"dev","capabilities":["cells-v1","config-host-cell-v1","cell-lifecycle-v1","cell-migration-v1","cell-rotate-key-v1"]}\n', stderr: '' });
+  assert.deepEqual(await runPf(['--json', 'version'], {}), { code: 0, stdout: '{"version":"dev","capabilities":["cells-v1","config-host-cell-v1"]}\n', stderr: '' });
   assert.deepEqual(await runPf(['version', 'x', 'y'], {}), { code: 1, stdout: '', stderr: 'pf: version: unexpected arguments [x y]\n' });
 });
 
