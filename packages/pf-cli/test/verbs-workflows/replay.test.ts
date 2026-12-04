@@ -7,6 +7,10 @@
 // simulate` (the simulate engine, D2e) is accepted only as pending — "pf:
 // <verb>: not in this build of the TS pf yet"; a run the replay skips
 // (doctor's host facts) is skipped. Anything else fails the test.
+// The replay runs over a copy of the recording with the registered allowed
+// differences applied (C4's test/verbs-config/allowed.ts: no flock file
+// beside a written config file; the station named instead of the deleted
+// `pf daemon ensure`; `pf help workflows` without the release fallback).
 // PF_C7_REPLAY_REPORT=<file> writes the counts.
 
 import { test } from 'node:test';
@@ -17,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replaySuite } from '../replay/suite.ts';
+import { allowedGolden } from '../verbs-config/allowed.ts';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dir = mkdtempSync(join(tmpdir(), 'c7-replay-'));
@@ -63,7 +68,8 @@ test('G1 replay: every listing/validate/show/check run passes; other lanes\' ver
   const bin = join(dir, 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
-  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, groups: GROUPS, cut: true, runTimeoutMs: 30_000, jobs: 4 });
+  const golden = allowedGolden(dir).dir;
+  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, golden, groups: GROUPS, cut: true, runTimeoutMs: 30_000, jobs: 4 });
   const counts = { runs: 0, pass: 0, workflowsPass: 0, pending: 0, skipped: 0, fail: 0 };
   const fails: string[] = [];
   for (const t of rep.tests) {

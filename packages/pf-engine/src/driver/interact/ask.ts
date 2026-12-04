@@ -7,8 +7,11 @@
 // verbatim, the process stays resident for the warm window, and the plan pass parks on the open ask (no dispatch,
 // no stall clock) until a reply line closes it. parkedAskLocked is D2a's (driver/state).
 
-import type { capsule } from '@polyforge/pf-core';
-import type { DriverCore } from '../state/index.ts';
+import { capsule } from '@polyforge/pf-core';
+import { fact } from '../loop/index.ts';
+import { emit, limits, type DriverCore } from '../state/index.ts';
+import { autoAnswer, recordAwaitingStart } from './autoanswer.ts';
+import { sleepFor } from './internal.ts';
 
 /**
  * EvAwaitingOwner is the driver event of a step parked on an open ask: `{step, spawn_n, ask_at, question_id,
@@ -40,38 +43,43 @@ export class AwaitingOwnerEnd extends Error {
 
 /** Go: askPoll — the dispatch poll interval of asks.jsonl in ms (cfg.askPollMs, else DefaultAskPoll). */
 export function askPollMs(d: DriverCore): number {
-  void d;
-  throw new Error('unimplemented: askPollMs');
+  const ms = d.cfg.askPollMs ?? 0;
+  return ms > 0 ? ms : DefaultAskPoll;
 }
 
 /** Go: askWarmWindow — the warm window a waiting process is kept for, in ms (limits().askWarmWindowMs). */
 export function askWarmWindowMs(d: DriverCore): number {
-  void d;
-  throw new Error('unimplemented: askWarmWindowMs');
+  return limits(d).askWarmWindowMs;
 }
 
 /** Go: openAsk — the open ask of dispatch (stepID, n) in the capsule's record; null when none or unreadable. */
 export async function openAsk(d: DriverCore, stepID: string, n: number): Promise<capsule.AskLine | null> {
-  void d, stepID, n;
-  throw new Error('unimplemented: openAsk');
+  if (d.wi.capsuleDir === '') return null;
+  let lines: capsule.AskLine[];
+  try {
+    lines = await capsule.readAsks(d.wi.capsuleDir);
+  } catch {
+    return null;
+  }
+  return capsule.openAsk(lines, stepID, n);
 }
 
 /** Go: parkedAsk — the open ask of the CURRENT dispatch (capsule.currentDispatch of d.exec), or null. */
 export async function parkedAsk(d: DriverCore): Promise<capsule.AskLine | null> {
-  void d;
-  throw new Error('unimplemented: parkedAsk');
+  const cur = await d.mu.run(() => capsule.currentDispatch(d.exec));
+  if (cur === null) return null;
+  return openAsk(d, cur.step, Number(cur.spawn));
 }
 
 /** Go: refreshParkedAsk — reads the current dispatch's open ask into d.parked. */
 export async function refreshParkedAsk(d: DriverCore): Promise<void> {
-  void d;
-  throw new Error('unimplemented: refreshParkedAsk');
+  const ask = await parkedAsk(d);
+  d.parked = ask;
 }
 
 /** Go: ownerWait — tells the runtime whether this work item's step waits on the owner (cfg.ownerWait). */
 export function ownerWait(d: DriverCore, waiting: boolean): void {
-  void d, waiting;
-  throw new Error('unimplemented: ownerWait');
+  if (d.cfg.ownerWait) d.cfg.ownerWait(waiting);
 }
 
 /**
@@ -79,8 +87,18 @@ export function ownerWait(d: DriverCore, waiting: boolean): void {
  * d.inputEventFor, the slot release, StepOwnerWait{waiting: true} and the awaiting_owner event, in that order.
  */
 export async function markAwaitingOwner(d: DriverCore, stepID: string, n: number, ask: capsule.AskLine): Promise<void> {
-  void d, stepID, n, ask;
-  throw new Error('unimplemented: markAwaitingOwner');
+  await recordAwaitingStart(d, stepID, n, ask);
+  d.parked = ask;
+  d.inputEventFor = ask.at ?? '';
+  ownerWait(d, true);
+  fact(d, { kind: 'step_owner_wait', step: stepID, spawnN: n, waiting: true, askAt: ask.at ?? '' });
+  await emit(d, EvAwaitingOwner, {
+    step: stepID,
+    spawn_n: n,
+    ask_at: ask.at ?? '',
+    question_id: ask.at ?? '',
+    question: ask.text ?? '',
+  });
 }
 
 /**
@@ -88,8 +106,27 @@ export async function markAwaitingOwner(d: DriverCore, stepID: string, n: number
  * event re-announced once per life with resumed: true, StepWaitingHuman once per ask.
  */
 export async function announceParkedAsk(d: DriverCore, ask: capsule.AskLine): Promise<void> {
-  void d, ask;
-  throw new Error('unimplemented: announceParkedAsk');
+  const at = ask.at ?? '';
+  const step = d.exec.current_step ?? '';
+  const n = d.spawnN;
+  const announced = d.waitingAnnounced === at;
+  d.waitingAnnounced = at;
+  const reannounce = d.inputEventFor !== at;
+  d.inputEventFor = at;
+  d.parked = ask;
+  ownerWait(d, true);
+  if (reannounce) {
+    await emit(d, EvAwaitingOwner, {
+      step,
+      spawn_n: n,
+      ask_at: at,
+      question_id: at,
+      question: ask.text ?? '',
+      resumed: true,
+    });
+  }
+  if (announced || !d.cfg.link) return;
+  d.cfg.link.fact({ kind: 'step_waiting_human', step, spawnN: n, questionId: at });
 }
 
 /**
@@ -98,6 +135,25 @@ export async function announceParkedAsk(d: DriverCore, ask: capsule.AskLine): Pr
  * automatic reply answered it. Rejects with the signal's reason when the signal aborts (Go: ctx.Err()).
  */
 export async function awaitParkedAsk(d: DriverCore, signal: AbortSignal, ask: capsule.AskLine): Promise<void> {
-  void d, signal, ask;
-  throw new Error('unimplemented: awaitParkedAsk');
+  for (;;) {
+    const failed = d.failed !== null;
+    const cur = await parkedAsk(d);
+    if (failed || cur === null || cur.at !== ask.at) {
+      d.parked = cur;
+      return; // plan re-reads the state
+    }
+    if (await autoAnswer(d, cur)) return; // the ask is answered: plan re-reads and resumes the step
+    if (signal.aborted) throw signal.reason;
+    // Go: select { <-ctx.Done(), <-d.wake, <-timer } — the first of the three ends the wait
+    const round = new AbortController();
+    const onAbort = (): void => round.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      await Promise.race([d.wake.wait(round.signal), sleepFor(askPollMs(d), round.signal)]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      round.abort();
+    }
+    if (signal.aborted) throw signal.reason;
+  }
 }
