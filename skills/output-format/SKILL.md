@@ -70,6 +70,11 @@ Every rule below is derived from one of these. They describe the reader, not the
   and state the next action: "下一步: 跑 X". The one exception is a genuine question to the
   owner — a `pf step ask` question card, the envelope face below.
 - **Don't dump large files.** Give paths; a path is navigation, a pasted file is noise.
+- **Name a local file by its workspace-relative path in inline code.** A file of the local workspace is
+  written as inline code holding its path relative to the workspace, optionally with `:line` —
+  `src/server/routes.ts:42` — never as a web link (a code host's page or any URL): the session page
+  opens such a path in its files panel, while a web link leaves the workspace for a page that may
+  show another version of the file.
 - **Match length to the question.** A yes/no question gets a yes/no and the reason.
 
 ## 图形输出（原生 SVG）

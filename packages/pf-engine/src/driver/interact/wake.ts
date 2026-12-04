@@ -3,7 +3,15 @@
 // the capsule's own records (execution.json's blocked reason, the lane snapshot's contract, the call ledger and
 // the spawn journal), which step that is and how it continues. The daemon reads none of the message's words.
 
-import type { capsule } from '@polyforge/pf-core';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { capsule } from '@polyforge/pf-core';
+import { decode } from '@polyforge/pf-core/contract';
+import { StatusBlocked as HandoffBlocked, StatusDone as HandoffDone, endedWith, lastHandoff, read as readLedger, writesUnfinished } from '../../stepcall/index.ts';
+import type { Line } from '../../stepcall/index.ts';
+import { contractBlocked, snapshotContractMismatch } from '../prompt/index.ts';
+import { NoUsableModelBlockPrefix, StatusBlocked, stepOf } from '../state/index.ts';
+import { cleanupFailedBlocked } from './handoff.ts';
 
 /** WakeKind names how an owner's message wakes a parked work item. */
 export type WakeKind = '' | 'step_blocked' | 'step' | 'write_failed' | 'cleanup_failed' | 'paused' | 'cannot_start';
@@ -42,14 +50,57 @@ export const compositionFailedMarker = 'composition failed at dispatch time';
  * unreadable ledger or journal degrades to WakeStep (never a wrong refusal).
  */
 export async function wakeOf(capsuleDir: string, ex: capsule.Execution | null): Promise<Wake> {
-  void capsuleDir, ex;
-  throw new Error('unimplemented: wakeOf');
+  if (ex === null || ex.workflow_status !== StatusBlocked) return { kind: WakeNone, step: '', spawn: 0, why: '' };
+  const w: Wake = { kind: WakeStep, step: ex.current_step ?? '', spawn: 0, why: '' };
+  w.spawn = await parkedDispatch(capsuleDir, ex);
+  const reason = ex.blocked_reason ?? '';
+  if (contractBlocked(reason)) {
+    w.kind = WakeCannotStart;
+    w.why = reason;
+    return w;
+  }
+  if (reason.startsWith(NoUsableModelBlockPrefix) || reason.includes(compositionFailedMarker)) {
+    w.kind = WakeCannotStart;
+    w.why = reason;
+    return w;
+  }
+  if (cleanupFailedBlocked(reason)) {
+    // polyforge#200: the resume re-runs the step-end sweep and continues the way the park's reason says — the
+    // message never re-dispatches the step by itself.
+    w.kind = WakeCleanupFailed;
+    return w;
+  }
+  // a park of the previous contract (made before the upgrade, whatever its reason): the claim the wake ends in would
+  // only park it `contract`, the message never reaching a step
+  const why = await capsuleContractMismatch(capsuleDir);
+  if (why !== '') {
+    w.kind = WakeCannotStart;
+    w.why = why;
+    return w;
+  }
+  let lines: Line[];
+  try {
+    lines = await readLedger(capsuleDir);
+  } catch {
+    return w;
+  }
+  if (w.step === '') return w;
+  const last = lastHandoff(lines, w.step);
+  if (last !== null && last.handoff?.status === HandoffDone && writesUnfinished(lines, w.step, last.round ?? 0)) {
+    w.kind = WakeWriteFailed;
+    w.spawn = Number(last.spawn ?? 0);
+    return w;
+  }
+  if (w.spawn > 0 && endedWith(lines, w.step, w.spawn) === HandoffBlocked) w.kind = WakeStepBlocked;
+  return w;
 }
 
 /** Go: CannotStartRefusal — the owner-facing refusal of a message to a park whose agent cannot start. */
 export function cannotStartRefusal(wi: string, w: Wake): string {
-  void wi, w;
-  throw new Error('unimplemented: cannotStartRefusal');
+  if (contractBlocked(w.why)) {
+    return `${wi} is parked and its agent cannot start, so a message cannot wake it: ${w.why} — \`pf cancel ${wi}\` and file it again on an installed lane: a resume parks it again (nothing was recorded)`;
+  }
+  return `${wi} is parked and its agent cannot start, so a message cannot wake it: ${w.why} — fix the cause, then \`pf resume ${wi}\` to continue, or \`pf cancel ${wi}\` to abandon it (nothing was recorded)`;
 }
 
 /**
@@ -57,8 +108,21 @@ export function cannotStartRefusal(wi: string, w: Wake): string {
  * workflow contract ("" when it does not, or the snapshot cannot be found).
  */
 export async function capsuleContractMismatch(capsuleDir: string): Promise<string> {
-  void capsuleDir;
-  throw new Error('unimplemented: capsuleContractMismatch');
+  if (capsuleDir === '') return '';
+  let raw: string;
+  try {
+    raw = await readFile(join(capsuleDir, capsule.CapsuleJSON), 'utf8');
+  } catch {
+    return '';
+  }
+  let idn: capsule.Identity | null | undefined;
+  try {
+    idn = decode(capsule.Identity, raw);
+  } catch {
+    return '';
+  }
+  if (!idn || !idn.bundle_name) return '';
+  return snapshotContractMismatch(join(capsuleDir, capsule.DirWorkflows, idn.bundle_name));
 }
 
 /**
@@ -66,14 +130,27 @@ export async function capsuleContractMismatch(capsuleDir: string): Promise<strin
  * execution.json names one, else the step's newest dispatch on the spawn journal (0 when none or unreadable).
  */
 export async function parkedDispatch(capsuleDir: string, ex: capsule.Execution | null): Promise<number> {
-  void capsuleDir, ex;
-  throw new Error('unimplemented: parkedDispatch');
+  if (ex === null || !ex.current_step) return 0;
+  const st = stepOf(ex, ex.current_step);
+  if (st !== null && Number(st.dispatch ?? 0) > 0) return Number(st.dispatch);
+  return lastDispatchOf(capsuleDir, ex.current_step);
 }
 
 /** Go: lastDispatchOf — the newest dispatch of step on the capsule's spawn journal (0 when none or unreadable). */
 export async function lastDispatchOf(capsuleDir: string, step: string): Promise<number> {
-  void capsuleDir, step;
-  throw new Error('unimplemented: lastDispatchOf');
+  if (capsuleDir === '') return 0;
+  let entries: capsule.SpawnJournalEntry[];
+  try {
+    entries = await capsule.readSpawnJournal(capsuleDir);
+  } catch {
+    return 0;
+  }
+  let n = 0;
+  for (const e of entries) {
+    const sn = Number(e.spawn_n ?? 0);
+    if (e.step_id === step && sn > n) n = sn;
+  }
+  return n;
 }
 
 /**
@@ -85,6 +162,25 @@ export async function endedAwaitingOwner(
   step: string,
   undelivered: readonly capsule.AskLine[] | null,
 ): Promise<boolean> {
-  void capsuleDir, step, undelivered;
-  throw new Error('unimplemented: endedAwaitingOwner');
+  const n = await lastDispatchOf(capsuleDir, step);
+  if (n === 0 || !undelivered || undelivered.length === 0) return false;
+  try {
+    const lines = await readLedger(capsuleDir);
+    if (endedWith(lines, step, n) === HandoffBlocked) return true;
+  } catch {
+    // an unreadable ledger: the record of asks still answers
+  }
+  let asks: capsule.AskLine[];
+  try {
+    asks = await capsule.readAsks(capsuleDir);
+  } catch {
+    return false;
+  }
+  for (const a of asks) {
+    if (a.kind !== capsule.AskKindAsk || a.step !== step || Number(a.spawn ?? 0) !== n) continue;
+    for (const m of undelivered) {
+      if (m.kind === capsule.AskKindReply && m.ask_at === a.at) return true;
+    }
+  }
+  return false;
 }
