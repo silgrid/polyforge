@@ -624,3 +624,91 @@ func TestTSHarnessWrapperCarriesTheHarnessEnv(t *testing.T) {
 		t.Errorf("a credential-looking value reached the environment file: %s", raw)
 	}
 }
+
+// exitDegraded is the code a start helper (w113Daemon.boot, w348Host.boot)
+// answers for a refused start the release entry survives (F2 degraded
+// mode, the main session's product ruling 12-04; allowed difference A-F2-1):
+// the workstation service keeps serving its pages when its
+// in-process engine refuses to start, so no exit code ever comes. The
+// helper has verified the degraded state (awaitStart) and stopped the
+// process before answering it; the refusal text stays the caller's to
+// judge against Go's. The Go daemon and the dev entry exit 78 instead.
+const exitDegraded = -78
+
+// engineDegradesOnRefusal reports whether the engine under test is the
+// release entry (`ENGINE_UNDER_TEST="ts <argv>"`: the workstation service,
+// the engine in its process): it degrades on a refused start instead of
+// exiting.
+func engineDegradesOnRefusal() bool {
+	h, ok := underTest.(tsStationHost)
+	return ok && len(h.argv) > 0
+}
+
+// refusedStartCode is the code a refused start answers under this run's
+// engine: Go's daemon.ExitNeedsOperator (78), or exitDegraded under the
+// release entry.
+func refusedStartCode() int {
+	if engineDegradesOnRefusal() {
+		return exitDegraded
+	}
+	return w113ExitNeedsOperator
+}
+
+// engineRefusalLine is the engine's refused-start line on the log (Go
+// daemon/main.go "pf daemon: refusing to start: …", the TS station's
+// main.ts and the service's src.ts alike).
+var engineRefusalLine = regexp.MustCompile(`(?m)^pf daemon: refusing to start: `)
+
+// stationPagesLine is the workstation service's listening line.
+var stationPagesLine = regexp.MustCompile(`Workstation listening on (\S+)`)
+
+// awaitStart waits until the engine face at sock answers, the process
+// exits (exit), or — under the release entry only — the degraded refusal
+// shows: the process still running, its log at logPath carrying the
+// engine's refusal and its pages' listening line, the pages answering
+// HTTP, and the engine face not answering.
+func awaitStart(sock, logPath string, deadline time.Time, exit <-chan error) (answered, exited, degraded bool, werr error) {
+	for {
+		if _, err := engineStatusRaw(sock, 5*time.Second); err == nil {
+			return true, false, false, nil
+		}
+		select {
+		case werr := <-exit:
+			return false, true, false, werr
+		default:
+		}
+		if engineDegradesOnRefusal() && degradedRefusal(sock, logPath) {
+			select {
+			case werr := <-exit: // it exited meanwhile after all: an exit, not a degraded station
+				return false, true, false, werr
+			default:
+				return false, false, true, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return false, false, false, nil
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// degradedRefusal: the log carries the engine's refusal and the pages'
+// listening line, the pages answer, the engine face does not.
+func degradedRefusal(sock, logPath string) bool {
+	raw, err := os.ReadFile(logPath)
+	if err != nil || !engineRefusalLine.Match(raw) {
+		return false
+	}
+	m := stationPagesLine.FindSubmatch(raw)
+	if m == nil {
+		return false
+	}
+	c := &http.Client{Timeout: 5 * time.Second}
+	resp, err := c.Get("http://" + string(m[1]) + "/")
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	_, err = engineStatusRaw(sock, 2*time.Second)
+	return err != nil
+}
