@@ -163,30 +163,30 @@ test('an unreadable runtime state refuses the start for an operator (exit 78), t
   }
 });
 
-/** This process as a station.lock holder record (pid, /proc starttime, boot id — pf-core writelock's format). */
-async function selfRecord(): Promise<string> {
-  const stat = await readFile('/proc/self/stat', 'latin1');
-  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(/\s+/);
-  const boot = (await readFile('/proc/sys/kernel/random/boot_id', 'latin1')).trim();
-  return `${process.pid} ${fields[19]} ${boot}\n`;
+/** Whether another process could take the data-dir lock now (flock(1), non-blocking). */
+function lockFree(path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const c = spawn('flock', ['-n', '-E', '75', path, 'true'], { stdio: 'ignore' });
+    c.on('exit', (code) => resolve(code === 0));
+  });
 }
 
-test('station.lock: a kill -9 leaves the data-dir lock behind, the next start judges its holder dead and takes it over', T, async () => {
+test('the data-dir lock: a kill -9 ends it with the station (crash equals shutdown), the next start takes it; a clean end releases it', T, async () => {
   const w = await world();
   try {
+    const lock = join(w.dataDir, 'daemon.lock');
     const first = station(w, flags(w));
     await waitStatus(first, w.sock);
+    assert.equal(await lockFree(lock), false, 'a serving station holds the lock');
+    assert.equal((await readFile(lock, 'latin1')).trim(), String(first.child.pid), 'the pid stamp names the holder');
     first.child.kill('SIGKILL');
     await first.exit;
-    const owner = await readFile(join(w.dataDir, 'station.lock', 'owner'), 'latin1');
-    assert.equal(owner.split(' ')[0], String(first.child.pid), 'the killed station left its lock record');
     const second = station(w, flags(w));
     try {
       assert.equal((await waitStatus(second, w.sock)).status, 200, second.stderr());
-      const now = await readFile(join(w.dataDir, 'station.lock', 'owner'), 'latin1');
-      assert.equal(now.split(' ')[0], String(second.child.pid), 'the new station holds the lock');
+      assert.equal((await readFile(lock, 'latin1')).trim(), String(second.child.pid));
       assert.equal(await stop(second), 0, second.stderr());
-      await assert.rejects(stat(join(w.dataDir, 'station.lock')), 'a clean shutdown removes the lock');
+      assert.equal(await lockFree(lock), true, 'a clean shutdown releases the lock');
     } finally {
       await stop(second);
     }
@@ -195,16 +195,20 @@ test('station.lock: a kill -9 leaves the data-dir lock behind, the next start ju
   }
 });
 
-test('station.lock: a live holder refuses the start naming its pid; nothing is served', T, async () => {
+test('the data-dir lock: a live holder refuses the start naming its pid; nothing is served', T, async () => {
   const w = await world();
+  await mkdir(w.dataDir, { recursive: true });
+  const lock = join(w.dataDir, 'daemon.lock');
+  await writeFile(lock, `${process.pid}\n`, { mode: 0o600 });
+  const holder = spawn('flock', [lock, 'sleep', '60'], { stdio: 'ignore' });
   try {
-    await mkdir(join(w.dataDir, 'station.lock'), { recursive: true });
-    await writeFile(join(w.dataDir, 'station.lock', 'owner'), await selfRecord());
+    for (let i = 0; i < 100 && (await lockFree(lock)); i++) await new Promise((r) => setTimeout(r, 20));
     const r = station(w, flags(w));
     assert.equal(await r.exit, 1, r.stderr());
-    assert.match(r.stderr(), new RegExp(`another daemon \\(pid ${process.pid}\\).*holds the data-dir lock`));
+    assert.match(r.stderr(), new RegExp(`another daemon \\(pid ${process.pid}\\).*holds the data-dir lock .*daemon\\.lock`));
     await assert.rejects(stat(w.sock), 'no socket was bound');
   } finally {
+    holder.kill('SIGKILL');
     await rm(w.dir, { recursive: true, force: true });
   }
 });
