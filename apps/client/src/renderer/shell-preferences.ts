@@ -6,18 +6,21 @@ export type TerminalPreferences = Required<Pick<SettingsPreferences, TerminalKey
 export type TerminalFont = TerminalPreferences['terminalFont'];
 
 // The workstation keeps these with the rest of the page's UI state (see client-state.ts).
-export type ShellPreferences = Required<Pick<SettingsPreferences, 'chatFontSize' | 'chatContentWidth' | 'chatSendKey' | 'paneMinWidth' | 'compact'>> &
-  TerminalPreferences;
+export type ShellPreferences = Required<Pick<SettingsPreferences, 'chatFontSize' | 'uiFontSizeStandard' | 'uiFontSizeHighDpi' |
+  'chatContentWidth' | 'chatSendKey' | 'paneMinWidth' | 'compact'>> & TerminalPreferences;
 
 /** Lines each terminal keeps above its screen, and the font sizes it takes. */
 export const scrollbackRange = { min: 1_000, max: 100_000 } as const;
 export const terminalFontSizes = { min: 11, max: 20 } as const;
 /**
  * The preferences set with a slider in 设置 → 常规 (InlineRange), kept as their digits: whole px from min in steps.
- * 对话字号 is pi-web's (12–24, step 1); 窗格最小宽度 spans the presets it replaced, in pi-web's 10 px steps.
+ * 对话字号 is pi-web's (12–24, step 1); 界面字号 is the sidebar title's size (11–18), one for each kind of screen;
+ * 窗格最小宽度 spans the presets it replaced, in pi-web's 10 px steps.
  */
 export const rangePreferences = {
   chatFontSize: { min: 12, max: 24, step: 1 },
+  uiFontSizeStandard: { min: 11, max: 18, step: 1 },
+  uiFontSizeHighDpi: { min: 11, max: 18, step: 1 },
   paneMinWidth: { min: 280, max: 640, step: 10 },
 } as const;
 export type RangePreference = keyof typeof rangePreferences;
@@ -33,9 +36,11 @@ export const terminalFonts: Record<Exclude<TerminalFont, 'custom'>, readonly [st
   'cascadia-code': ['Cascadia Code', '"Cascadia Code", monospace'],
 };
 
-// The defaults match the rendering before these preferences existed, except the terminal history (owner: 10 000 lines).
+// The defaults match the rendering before these preferences existed, except the terminal history (owner: 10 000 lines)
+// and 界面字号 on a 普通屏, one px over the design's 12 (owner 12-04: its small text read as blurred on a 1x screen).
 export const defaultPreferences: ShellPreferences = {
-  chatFontSize: '14', chatContentWidth: 'tiled', chatSendKey: 'enter', paneMinWidth: '640', compact: false,
+  chatFontSize: '14', uiFontSizeStandard: '13', uiFontSizeHighDpi: '12',
+  chatContentWidth: 'tiled', chatSendKey: 'enter', paneMinWidth: '640', compact: false,
   terminalScrollback: 10_000, terminalCursorStyle: 'block', terminalCursorBlink: true, terminalFont: 'system',
   terminalFontCustom: '', terminalFontSize: 13,
 };
@@ -105,9 +110,20 @@ export function mergePreferences(current: ShellPreferences, patch: unknown): She
   return next;
 }
 
-/** Publishes the display preferences that styles outside the shell read (see session-view.css). */
-export function applyDocumentPreferences(preferences: ShellPreferences) {
+/** The 界面字号 kept for this kind of screen: a 高清屏 (devicePixelRatio ≥ 1.5, screen-density.ts) or a 普通屏. */
+export const uiFontSizeKey = (highDpi: boolean) => highDpi ? 'uiFontSizeHighDpi' : 'uiFontSizeStandard';
+
+/** How much the interface text grows: 界面字号 over the sidebar title's design size, 12 px. */
+export const uiScale = (preferences: Pick<ShellPreferences, 'uiFontSizeStandard' | 'uiFontSizeHighDpi'>, highDpi: boolean) =>
+  Number(preferences[uiFontSizeKey(highDpi)]) / 12;
+
+/**
+ * Publishes the display preferences that styles outside the shell read: the conversation's text size and width
+ * (session-view.css), and the interface text's scale, which every other px font size multiplies (style.css).
+ */
+export function applyDocumentPreferences(preferences: ShellPreferences, highDpi: boolean) {
   const root = document.documentElement;
   root.style.setProperty('--pf-chat-font-size', `${preferences.chatFontSize}px`);
+  root.style.setProperty('--pf-ui-scale', `${uiScale(preferences, highDpi)}`);
   root.dataset.chatWidth = preferences.chatContentWidth;
 }

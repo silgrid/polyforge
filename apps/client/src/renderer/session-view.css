@@ -182,7 +182,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   font-weight: 400;
   line-height: 1.5;
   text-overflow: ellipsis;
@@ -231,14 +231,14 @@
 /* The reply's model in the head's lighter type; a reply written by another model than the one before it names it. */
 .session-model-name {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   font-weight: 400;
 }
 
 .session-model-switch {
   margin: 0 0 3px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
 }
 
@@ -259,7 +259,7 @@
   justify-content: flex-end;
   gap: 2px 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 
 .session-message[data-role='assistant'] > .session-message-actions {
@@ -273,7 +273,7 @@
 
 .session-message-actions > time {
   margin-inline-start: 3px;
-  font-size: 10px;
+  font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1)));
   white-space: nowrap;
 }
 
@@ -382,7 +382,7 @@
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--surface);
-  font-size: 13px;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
 }
 
 .session-attachment-record > summary {
@@ -430,8 +430,8 @@
   border-radius: 4px;
   background: var(--hover);
   color: var(--dim);
-  font-size: 11px;
-  font-weight: 620;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
   white-space: nowrap;
 }
 
@@ -442,7 +442,7 @@
   padding: 7px 9px 9px;
   border-block-start: 1px solid var(--line);
   color: var(--dim);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 
@@ -459,7 +459,7 @@
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--sub);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.6;
   white-space: pre-wrap;
 }
@@ -490,7 +490,7 @@
   gap: 6px;
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -508,7 +508,7 @@
   align-items: center;
   gap: 10px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
 }
 
 .session-working-dots {
@@ -552,7 +552,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   text-align: start;
 }
 
@@ -591,7 +591,7 @@
   border: 1px solid var(--tool-line);
   border-radius: 7px;
   background: var(--tool-fill);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-tool[data-state='error'] {
@@ -642,7 +642,7 @@
   gap: 7px;
   min-width: 0;
   color: var(--tool-name);
-  font-weight: 600;
+  font-weight: var(--pf-ui-medium, 600);
   overflow-wrap: anywhere;
 }
 
@@ -662,7 +662,7 @@
 /* What the call does it to: pi-web's preview type, 11px mono in the muted colour. */
 .session-tool-subject {
   color: var(--muted);
-  font: 400 11px "IBM Plex Mono", ui-monospace, monospace;
+  font: 400 calc(11px * var(--pf-ui-scale, 1)) "IBM Plex Mono", ui-monospace, monospace;
 }
 
 /* The chevron: pi-web's down arrow in the muted colour, turned when open. */
@@ -682,7 +682,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font: 11px "IBM Plex Mono", ui-monospace, monospace;
+  font: calc(11px * var(--pf-ui-scale, 1)) "IBM Plex Mono", ui-monospace, monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -691,7 +691,7 @@
 .session-tool-status {
   margin-inline-start: auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -759,7 +759,7 @@
   border-block-start: 1px solid var(--tool-divider);
   background: var(--session-subtle);
   color: var(--dim);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 
@@ -771,7 +771,7 @@
   border: 1px solid color-mix(in srgb, var(--tool-divider) 75%, transparent);
   border-radius: 5px;
   background: var(--surface);
-  font: 12px/1.5 "IBM Plex Mono", ui-monospace, monospace;
+  font: calc(12px * var(--pf-ui-scale, 1))/1.5 "IBM Plex Mono", ui-monospace, monospace;
   white-space: pre-wrap;
 }
 
@@ -822,7 +822,7 @@
   max-height: 25dvh;
   overflow: auto;
   color: var(--dim);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 
@@ -881,7 +881,7 @@
   padding: 2px 6px;
   color: var(--text);
   font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   text-align: start;
   overflow-wrap: anywhere;
 }
@@ -892,7 +892,7 @@
 
 .session-view .history-note {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 /* A session without any history yet (design panes.js empty('开启一段新对话。')). */
@@ -913,7 +913,7 @@
 }
 
 .session-queue strong {
-  font-weight: 700;
+  font-weight: var(--pf-ui-bold, 700);
 }
 
 .session-queue p {
@@ -946,7 +946,7 @@
   min-height: 26px;
   padding: 0 2px 2px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-location {
@@ -971,7 +971,7 @@
   min-width: 0;
   padding: 3px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-composer-bar > .session-context-meter {
@@ -996,8 +996,8 @@
   border-radius: 5px;
   background: var(--hover);
   color: var(--dim);
-  font-size: 11px;
-  font-weight: 620;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
   line-height: 17px;
   white-space: nowrap;
 }
@@ -1019,8 +1019,8 @@
   border-radius: 5px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
   white-space: nowrap;
 }
 
@@ -1056,7 +1056,7 @@
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--sub);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 
@@ -1077,8 +1077,8 @@
 
 .session-summary h2 {
   margin-block: 4px 1px;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 500);
 }
 
 .session-summary p {
@@ -1165,7 +1165,7 @@
   border-radius: 4px;
   background: var(--blue-bg);
   color: var(--blue);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-references span {
@@ -1198,7 +1198,7 @@
   gap: 8px;
   margin: 4px 4px 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-view .session-link {
@@ -1208,7 +1208,7 @@
   background: transparent;
   color: var(--blue);
   font-size: inherit;
-  font-weight: 600;
+  font-weight: var(--pf-ui-medium, 600);
   text-decoration: underline;
 }
 
@@ -1256,7 +1256,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--dim);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   transition: background .12s, color .12s;
 }
 
@@ -1317,7 +1317,7 @@
   gap: 5px;
   padding-inline: 6px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -1358,12 +1358,12 @@
 
 .session-context-detail h2 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--pf-ui-scale, 1));
 }
 
 .session-context-detail p {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -1379,7 +1379,7 @@
 .session-context-detail .session-context-subtitle {
   margin-top: -4px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 
 .session-context-total {
@@ -1429,8 +1429,8 @@
 
 .session-context-section h3 {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
 }
 
 .session-context-categories {
@@ -1439,7 +1439,7 @@
   gap: 3px 12px;
   margin: 6px 0 0;
   padding: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   font-variant-numeric: tabular-nums;
   list-style: none;
 }
@@ -1467,7 +1467,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 4px 16px;
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-context-totals div {
@@ -1497,7 +1497,7 @@
 .session-actions > button {
   min-height: 28px;
   padding: 3px 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-actions > .session-command {
@@ -1527,7 +1527,7 @@
   min-height: 30px;
   padding: 4px 8px;
   border-radius: 7px;
-  font-weight: 650;
+  font-weight: var(--pf-ui-medium, 650);
   white-space: nowrap;
 }
 
@@ -1539,7 +1539,7 @@
    11px text, 30 px and 12px before; the box keeps its height, which the textarea's row sets. */
 .session-view .session-composer .session-actions > button {
   min-height: 26px;
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 
 .session-view .session-composer .session-actions > .session-turn {
@@ -1606,7 +1606,7 @@
 
 .session-dialog-title {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--pf-ui-medium, 600);
 }
 
 .session-dialog-content :is(input, textarea) {
@@ -1625,7 +1625,7 @@
 
 .session-dialog-content button {
   max-width: 100%;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 
@@ -1633,7 +1633,7 @@
 .session-dialog-content .session-actions > button {
   min-height: 28px;
   border-radius: 8px;
-  font-weight: 600;
+  font-weight: var(--pf-ui-medium, 600);
 }
 
 .session-dialog-content p[role='alert'] {
@@ -1721,7 +1721,7 @@
     flex-basis: 120px;
     min-height: 44px;
     padding-block: 10px;
-    font-size: 16px;
+    font-size: calc(16px * var(--pf-ui-scale, 1));
   }
 }
 

@@ -26,14 +26,14 @@
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   white-space: nowrap;
 }
 .side-tab[data-closable='true'] .side-tab-select { padding-inline-end: 2px; }
 .side-tab-select[aria-selected='true'] { color: var(--text); }
 .side-tab-select .shell-icon { width: 13px; height: 13px; }
 .side-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.side-tab-count { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.side-tab-count { flex: none; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-variant-numeric: tabular-nums; }
 .side-tab-select:focus-visible, .side-tabs-head .shell-icon-button:focus-visible { outline-offset: -2px; }
 .shell-button.side-tab-close { align-self: center; width: 20px; min-height: 20px; flex: none; margin-inline-end: 2px; color: var(--dim); }
 .side-tab-close .shell-icon { width: 11px; height: 11px; }

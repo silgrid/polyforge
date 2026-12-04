@@ -7,7 +7,7 @@
 }
 
 .session-tool-body code {
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   color: var(--text);
 }
 
@@ -38,7 +38,7 @@
   margin: 0;
   overflow: auto;
   color: var(--text);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -47,7 +47,7 @@
 .session-tool-delta {
   flex: none;
   margin-inline-start: auto;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   white-space: nowrap;
 }
 
@@ -56,7 +56,7 @@
   border-radius: 5px;
   background: var(--hover);
   color: var(--dim);
-  font-weight: 620;
+  font-weight: var(--pf-ui-medium, 620);
   line-height: 17px;
 }
 
@@ -87,7 +87,7 @@
 .session-tool-path {
   color: var(--muted);
   font-weight: 400;
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 
 /* Each line is a block so a changed line is shaded across the whole width. */
@@ -116,7 +116,7 @@
 
 .session-tool-steps {
   gap: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-tool-pill {
@@ -126,8 +126,8 @@
   border-radius: 5px;
   background: var(--hover);
   color: var(--dim);
-  font-size: 11px;
-  font-weight: 620;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
   line-height: 18px;
   vertical-align: middle;
   white-space: nowrap;
@@ -162,8 +162,8 @@
 .session-tool-group > h3 {
   margin: 3px 0 0;
   color: var(--dim);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-bold, 700);
 }
 
 .session-tool-group > .session-tool + .session-tool {
@@ -197,7 +197,7 @@
   border-radius: 5px;
   background: var(--sub);
   color: var(--text);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 18px;
   text-align: start;
 }
@@ -224,8 +224,8 @@
   border-radius: 4px;
   background: var(--hover);
   color: var(--dim);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
   line-height: 16px;
 }
 
@@ -240,15 +240,15 @@
 .session-running-state {
   flex: none;
   color: var(--blue);
-  font-size: 11px;
-  font-weight: 620;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
   animation: session-running-pulse 1.5s ease-in-out infinite;
 }
 
 .session-running-time {
   flex: none;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 

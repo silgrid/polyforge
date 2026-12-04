@@ -17,12 +17,12 @@
   border-radius: 5px;
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
   line-height: 1.3;
   white-space: nowrap;
 }
-.desktop-button[data-size='small'] { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.desktop-button[data-size='small'] { min-height: 28px; padding: 3px 10px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-button[data-kind='primary'] { border-color: var(--blue); background: var(--blue); color: var(--surface); }
 .desktop-button[data-kind='danger'] { border-color: var(--red); background: var(--red); color: var(--surface); }
 .desktop-button:is([data-kind='plain'], [data-kind='icon']) { border-color: transparent; background: transparent; }
@@ -53,7 +53,7 @@
   color: var(--text);
   box-shadow: var(--desktop-dialog-shadow);
   /* The body's 14px/1.55 (index.html body), set here so a dialog mounted in a 13px panel or the settings looks the same. */
-  font-size: 14px;
+  font-size: calc(14px * var(--pf-ui-scale, 1));
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -69,7 +69,7 @@
   background: var(--sub);
 }
 .desktop-dialog-head { justify-content: space-between; border-bottom: 1px solid var(--line); }
-.desktop-dialog-head h2 { min-width: 0; margin: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.desktop-dialog-head h2 { min-width: 0; margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); line-height: 1.4; overflow-wrap: anywhere; }
 .desktop-dialog-close.desktop-button { border: 0; }
 .desktop-dialog-form { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
 .desktop-dialog-body {
@@ -83,7 +83,7 @@
 }
 .desktop-dialog-message { white-space: pre-wrap; }
 .desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--line); }
-.desktop-dialog-footer .desktop-button { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.desktop-dialog-footer .desktop-button { min-height: 28px; padding: 3px 10px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* The Mac app's inset title bar (app-shell.css): the toolbar and brand rows move the window, and a press there never
    reaches the page. The window keeps a drag region under whatever is drawn over it unless that marks itself no-drag
    (-webkit-app-region is not inherited), and a tall dialog's head, × included, sits over those rows (12px from the top;
@@ -93,7 +93,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 
 /* Fields: 12px label, 30px controls, radius 5 (desktop-surfaces.css:67-73, index.html:18). */
 .desktop-field, .desktop-field > label { display: grid; gap: 4px; min-width: 0; }
-.desktop-field-label { font-size: 12px; font-weight: 650; }
+.desktop-field-label { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
 .desktop-field :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
   width: 100%;
   min-width: 0;
@@ -103,14 +103,14 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 }
 .desktop-field select { min-height: 28px; }
 .desktop-field textarea { resize: vertical; }
-.desktop-field-hint { color: var(--muted); font-size: 12px; }
-.desktop-field-error { margin: 0; color: var(--red); font-size: 12px; }
+.desktop-field-hint { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.desktop-field-error { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* A form-level error, e.g. the workstation refused the submit (index.html:18 .form-error); pf's reasons keep their lines. */
-.desktop-form-error { margin: 0; padding: 8px 9px; border-radius: 7px; background: var(--red-bg); color: var(--red); font-size: 12px; white-space: pre-wrap; }
+.desktop-form-error { margin: 0; padding: 8px 9px; border-radius: 7px; background: var(--red-bg); color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: pre-wrap; }
 /* ErrorDetail: the sentence keeps the caller's colour; the raw reason folds under 「详情」 in muted text. */
 .desktop-error { display: grid; gap: 4px; min-width: 0; }
 .desktop-error > p { margin: 0; }
-.desktop-error-detail { color: var(--muted); font-size: 12px; }
+.desktop-error-detail { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-error-detail > summary { width: max-content; cursor: pointer; }
 .desktop-error-detail > pre { margin: 4px 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -127,13 +127,13 @@ dialog:modal > header { -webkit-app-region: no-drag; }
   border-radius: 5px;
   background: var(--surface);
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
   text-align: center;
   overflow-wrap: anywhere;
 }
 .desktop-empty-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; background: var(--hover); color: var(--dim); }
 .desktop-empty-icon .desktop-icon { width: 16px; height: 16px; }
-.desktop-empty-title { margin: 0; color: var(--text); font-size: 14px; font-weight: 500; line-height: 1.4; }
+.desktop-empty-title { margin: 0; color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.4; }
 .desktop-empty-text { margin: 0; white-space: pre-wrap; }
 .desktop-empty-text[role='alert'] { color: var(--red); }
 .desktop-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
@@ -155,7 +155,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--desktop-menu-shadow);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.55;
 }
 .desktop-toast[data-tone='error'] { color: var(--red); }

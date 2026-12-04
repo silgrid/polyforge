@@ -37,9 +37,17 @@
   --desktop-menu-shadow: 0 2px 5px rgb(0 0 0 / .10), 0 6px 18px rgb(0 0 0 / .14);
   --desktop-scrim: rgb(0 0 0 / .28);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: calc(14px * var(--pf-ui-scale, 1));
   color: var(--text);
   background: var(--canvas);
+}
+/* Interface type (shell-preferences.ts applyDocumentPreferences): every px font size outside the conversation's text is
+   written calc(N * var(--pf-ui-scale, 1)), 界面字号 over its design size of 12. On a 普通屏 (screen-density.ts) small
+   medium-weight Chinese text runs its strokes together (owner 12-04, a 2K screen at 1x), so there text of 13px and less
+   takes the regular weight (--pf-ui-medium, written where its weight was 500–650), its bold titles semibold
+   (--pf-ui-bold, where it was 700 or more), and nothing goes under 11px (--pf-ui-min-font, on sizes under 11px). */
+@media (max-resolution: 1.49dppx) {
+  :root { --pf-ui-medium: 400; --pf-ui-bold: 600; --pf-ui-min-font: 11px; }
 }
 [data-theme='dark'] {
   color-scheme: dark;
@@ -121,7 +129,7 @@ a[href] { cursor: pointer; }
    content (messages, code, tool output, previews, memory and work item text). Each surface marks its own bars. */
 button, summary, [role='tab'], [role='tablist'], [role='menu'], [role^='menuitem'], [role='listbox'], [role='option'] { user-select: none; }
 input, textarea { user-select: text; }
-.primary { border-color: var(--blue); background: var(--blue); color: var(--surface); font-weight: 600; }
+.primary { border-color: var(--blue); background: var(--blue); color: var(--surface); font-weight: var(--pf-ui-medium, 600); }
 .primary:hover:not(:disabled) { border-color: var(--blue-hover); background: var(--blue-hover); }
 .muted { color: var(--muted); }
 .standalone { display: grid; align-content: center; justify-items: center; min-height: 100dvh; padding: 24px; text-align: center; }

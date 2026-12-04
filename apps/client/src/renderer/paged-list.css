@@ -1,7 +1,7 @@
 /* The end of a paged list (PagedList.tsx): centered under the last row — a dashed down arrow, a spinner, 「已全部加载」 or
    the reason a read failed. The sentinel above it reads the next page once it scrolls into view. */
 .list-end { position: relative; display: grid; justify-items: center; padding: 8px 10px 10px; border-top: 1px solid var(--line);
-  color: var(--muted); font-size: 12px; text-align: center; }
+  color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-align: center; }
 .list-end-sentinel { position: absolute; inset: 0 0 auto; height: 1px; pointer-events: none; }
 .list-end-icon { width: 16px; height: 16px; flex: none; }
 .list-end-arrow {
@@ -41,7 +41,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--red, #b42318);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 .list-end-retry { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }

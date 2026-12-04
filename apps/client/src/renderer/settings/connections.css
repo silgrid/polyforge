@@ -19,7 +19,7 @@
   border-radius: 6px 6px 0 0;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   cursor: pointer;
 }
 .pf-settings .pf-settings-tabs button[aria-selected='true'] { border-color: var(--line); border-bottom-color: var(--sub); background: var(--sub); color: var(--text); }
@@ -50,7 +50,7 @@
 .pf-model-picker-row:hover { background: var(--hover); }
 /* A row reads as the model's name, then in muted the connection (a tier) or the gateway's own model ID. */
 .pf-model-picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pf-model-picker-detail { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.pf-model-picker-detail { min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .pf-model-picker-row .pf-settings-badge { flex: none; }
 .pf-model-picker-row .pf-settings-badge:first-of-type { margin-inline-start: auto; }
 .pf-model-picker-manual { display: grid; gap: 2px; }

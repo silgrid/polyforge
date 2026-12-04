@@ -16,7 +16,7 @@
   background: var(--surface);
   color: var(--red);
   box-shadow: var(--desktop-menu-shadow);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
   overflow-wrap: anywhere;
 }

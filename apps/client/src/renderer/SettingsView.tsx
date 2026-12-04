@@ -14,7 +14,8 @@ import { SettingsTiers } from './settings/SettingsTiers.tsx';
 import { SettingsWorkstations } from './settings/SettingsWorkstations.tsx';
 import type { SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './settings/types.ts';
 import { hideRules, maxRecentDays, recentDays } from './session-filter.ts';
-import { defaultPreferences, rangePreferences } from './shell-preferences.ts';
+import { defaultPreferences, rangePreferences, uiFontSizeKey } from './shell-preferences.ts';
+import { useHighDpi } from './screen-density.ts';
 import type { RangePreference } from './shell-preferences.ts';
 import { InlineField, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './settings/inline.tsx';
 import { Button, choices, Icon, PageHead, SectionHead, useSettingsAction } from './settings/ui.tsx';
@@ -187,6 +188,7 @@ function ThemeOptions({ value, onChange }: { value?: ThemeChoice; onChange?: (th
 function General({ props, section }: { props: SettingsViewProps; section: GeneralSection }) {
   const { preferences: prefs, onChangePreferences, onOpenOnboarding } = props;
   const action = useSettingsAction();
+  const highDpi = useHighDpi();
   // Each control applies on change and shows its own refusal.
   const save = onChangePreferences && ((patch: Partial<SettingsPreferences>) => onChangePreferences(patch));
   // A slider row's props for a preference kept as its digits: its range, its default for ↺, and its value as a number.
@@ -199,6 +201,9 @@ function General({ props, section }: { props: SettingsViewProps; section: Genera
       <ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} />
       <section className="pf-settings-group">
         <SectionHead title="字体与排版" />
+        {/* One value for each kind of screen: the one this window is on shows, and the slider follows it to another. */}
+        <InlineRange key={uiFontSizeKey(highDpi)} label="界面字号" {...range(uiFontSizeKey(highDpi))}
+          description={`侧栏、设置等界面文字；当前为${highDpi ? '高清屏' : '普通屏'}，两类屏幕分别记住。`} />
         <InlineRange label="对话字号" {...range('chatFontSize')} />
         <InlineSelect label="会话宽度" value={prefs?.chatContentWidth} options={widths}
           onChange={save && prefs?.chatContentWidth !== undefined ? value => save({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }) : undefined} />

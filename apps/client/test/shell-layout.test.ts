@@ -91,16 +91,17 @@ test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a sa
   assert.equal(mergePreferences({ ...defaultPreferences, chatFontSize: '17' }, { chatFontSize: '25' }).chatFontSize, '17');
 });
 
-test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 12 by default; its scale follows the screen', () => {
-  for (const key of ['uiFontSizeStandard', 'uiFontSizeHighDpi'] as const) {
-    assert.equal(defaultPreferences[key], '12');
+// A 高清屏 keeps the design's 12; a 普通屏 starts one px larger (owner 12-04: small text blurred on a 1x screen).
+test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a 普通屏 and 12 on a 高清屏 by default', () => {
+  for (const [key, fallback] of [['uiFontSizeStandard', '13'], ['uiFontSizeHighDpi', '12']] as const) {
+    assert.equal(defaultPreferences[key], fallback);
     for (const value of ['11', '12', '15', '18']) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], value);
-    for (const value of ['10', '19', '15.5', ' 15', '', 15, null]) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], '12');
+    for (const value of ['10', '19', '15.5', ' 15', '', 15, null]) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], fallback);
   }
   const both = mergePreferences(defaultPreferences, { uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
   assert.deepEqual([both.uiFontSizeStandard, both.uiFontSizeHighDpi], ['15', '11']);
   assert.deepEqual([uiScale(both, false), uiScale(both, true), uiScale(defaultPreferences, false), uiScale(defaultPreferences, true)],
-    [1.25, 11 / 12, 1, 1]);
+    [1.25, 11 / 12, 13 / 12, 1]);
 });
 
 // 界面字号 reaches every interface text through --pf-ui-scale; the conversation's text has 对话字号 instead.
@@ -109,8 +110,8 @@ test('every px font size in the renderer styles follows --pf-ui-scale, except th
   const conversation = new Set(['session-markdown.css', 'markdown-diagram.css']);
   const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css') && !conversation.has(name));
   assert.ok(sheets.length > 40);
-  const fixed = sheets.flatMap(name => readFileSync(new URL(name, root), 'utf8').split('\n')
-    .flatMap((line, index) => !line.includes('var(--pf-chat-font-size') && /font(-size)?:[^;]*?(?<![\w.])\d+(\.\d+)?px(?! \* var\(--pf-ui-scale, 1\)\))/.test(line) ? [`${name}:${index + 1}`] : []));
+  const fixed = sheets.flatMap(name => readFileSync(new URL(name, root), 'utf8').replaceAll('var(--pf-ui-min-font, 0px)', '').split('\n')
+    .flatMap((line, index) => !line.includes('var(--pf-chat-font-size') && /(?<![\w-])font(-size)?:[^;]*?(?<![\w.])\d+(\.\d+)?px(?! \* var\(--pf-ui-scale, 1\)\))/.test(line) ? [`${name}:${index + 1}`] : []));
   assert.deepEqual(fixed, []);
 });
 

@@ -25,7 +25,7 @@
   background: var(--hub-canvas);
   color: var(--hub-text);
   color-scheme: light;
-  font: 14px/1.55 Inter, Geist, "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  font: calc(14px * var(--pf-ui-scale, 1))/1.55 Inter, Geist, "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 .aihub[data-state-pending] { visibility: hidden; }
@@ -65,13 +65,13 @@
   color: var(--hub-rail-text);
   z-index: 4;
 }
-.aihub .hub-brand { display: flex; align-items: center; gap: 10px; padding: 0 9px; font-size: 20px; font-weight: 740; letter-spacing: -.035em; }
+.aihub .hub-brand { display: flex; align-items: center; gap: 10px; padding: 0 9px; font-size: calc(20px * var(--pf-ui-scale, 1)); font-weight: 740; letter-spacing: -.035em; }
 .aihub .hub-brand > span { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 9px; color: #202f66; background: #bccbff; }
 .aihub .hub-brand .hub-icon { width: 23px; height: 23px; }
-.aihub .hub-brand small, .aihub .hub-scope small { display: block; color: var(--hub-rail-muted); font-size: 11px; font-weight: 500; letter-spacing: normal; }
+.aihub .hub-brand small, .aihub .hub-scope small { display: block; color: var(--hub-rail-muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); letter-spacing: normal; }
 .aihub .hub-scope { display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin: 20px 0 12px; background: #232b3e; border: 1px solid var(--hub-rail-line); border-radius: 9px; }
 .aihub .hub-scope span { flex: 1; min-width: 0; }
-.aihub .hub-scope select { width: 100%; padding: 0; border: 0; color: var(--hub-rail-text); background: #232b3e; color-scheme: dark; font-size: 13px; }
+.aihub .hub-scope select { width: 100%; padding: 0; border: 0; color: var(--hub-rail-text); background: #232b3e; color-scheme: dark; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .aihub .hub-rail nav, .aihub .hub-rail-foot { display: grid; gap: 2px; }
 .aihub .hub-rail :is(nav button, .hub-rail-foot > *) {
   display: flex;
@@ -84,7 +84,7 @@
   border-radius: 8px;
   color: var(--hub-rail-muted);
   background: transparent;
-  font-size: 13px;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
   text-align: start;
 }
 .aihub .hub-rail .hub-icon { width: 16px; height: 16px; }
@@ -93,30 +93,30 @@
 .aihub .hub-rail-foot a .hub-icon:last-child { margin-inline-start: auto; }
 .aihub .hub-main { min-width: 0; }
 .aihub .hub-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 62px; padding: 0 30px; border-bottom: 1px solid var(--line); background: var(--surface); }
-.aihub .hub-top nav { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; color: var(--muted); font-size: 13px; }
-.aihub .hub-top nav strong { color: var(--hub-text); font-weight: 550; }
-.aihub .hub-session { padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--chrome); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.aihub .hub-top nav { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.aihub .hub-top nav strong { color: var(--hub-text); font-weight: var(--pf-ui-medium, 550); }
+.aihub .hub-session { padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--chrome); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }
 .aihub :is(.hub-theme, .hub-menu) { display: inline-grid; place-items: center; width: 34px; flex: none; padding: 0; }
 .aihub :is(.hub-menu, .hub-backdrop) { display: none; }
 .aihub .hub-content { max-width: 1440px; margin: 0 auto; padding: 27px 32px 42px; }
 .aihub .hub-page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 23px; }
-.aihub h1 { font-size: 31px; line-height: 1.25; font-weight: 740; letter-spacing: -.035em; }
+.aihub h1 { font-size: calc(31px * var(--pf-ui-scale, 1)); line-height: 1.25; font-weight: 740; letter-spacing: -.035em; }
 .aihub h1:focus { outline: none; }
-.aihub .hub-page-head p { margin-top: 7px; color: var(--muted); font-size: 13px; }
-.aihub .hub-primary { display: inline-flex; align-items: center; gap: 7px; flex: none; border-color: #2852d6; background: #2852d6; color: #fff; font-weight: 600; }
+.aihub .hub-page-head p { margin-top: 7px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.aihub .hub-primary { display: inline-flex; align-items: center; gap: 7px; flex: none; border-color: #2852d6; background: #2852d6; color: #fff; font-weight: var(--pf-ui-medium, 600); }
 .aihub .hub-primary:hover { background: #1d40b4; }
 .aihub .hub-card, .aihub .hub-stats button { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .aihub .hub-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; border-bottom: 1px solid var(--line); padding: 10px 16px; }
-.aihub .hub-card-head h2 { font-size: 16px; font-weight: 640; }
+.aihub .hub-card-head h2 { font-size: calc(16px * var(--pf-ui-scale, 1)); font-weight: 640; }
 .aihub .hub-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(248px, 1fr); align-items: start; gap: 18px; }
 .aihub .hub-stack { display: grid; gap: 14px; min-width: 0; }
 .aihub .hub-body { padding: 14px 16px; }
 .aihub .hub-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
 .aihub .hub-stats button { display: flex; align-items: center; gap: 12px; padding: 13px 14px; min-height: 74px; text-align: start; }
 .aihub .hub-stats button:hover { background: var(--chrome); }
-.aihub .hub-stats strong { display: block; font-size: 24px; line-height: 1.2; font-weight: 630; }
+.aihub .hub-stats strong { display: block; font-size: calc(24px * var(--pf-ui-scale, 1)); line-height: 1.2; font-weight: 630; }
 .aihub .hub-tile { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--hub-hover); color: var(--muted); }
-.aihub .hub-pill { display: inline-flex; font-size: 11px; font-weight: 570; white-space: nowrap; padding: 2px 7px; border-radius: 5px; background: var(--hub-hover); color: var(--muted); }
+.aihub .hub-pill { display: inline-flex; font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 570); white-space: nowrap; padding: 2px 7px; border-radius: 5px; background: var(--hub-hover); color: var(--muted); }
 .aihub [data-tone='blue'] { color: var(--accent); background: var(--tint); }
 .aihub [data-tone='amber'] { color: var(--hub-amber); background: var(--hub-amber-bg); }
 .aihub [data-tone='green'] { color: var(--hub-green); background: var(--hub-green-bg); }
@@ -125,9 +125,9 @@
 .aihub button.hub-row:hover { background: var(--chrome); }
 .aihub .hub-row + .hub-row { border-top: 1px solid var(--line); }
 .aihub .hub-row:last-child { border-radius: 0 0 12px 12px; }
-.aihub .hub-row strong { font-weight: 600; }
-.aihub :is(.hub-row, .hub-stats) small { display: block; color: var(--muted); font-size: 12px; }
-.aihub .hub-number { flex: none; color: var(--muted); font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: nowrap; }
+.aihub .hub-row strong { font-weight: var(--pf-ui-medium, 600); }
+.aihub :is(.hub-row, .hub-stats) small { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.aihub .hub-number { flex: none; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1))/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: nowrap; }
 .aihub .hub-job-row .hub-number { min-width: 8ch; }
 .aihub .hub-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; width: fit-content; max-width: 100%; padding: 4px 7px; border: 0; color: var(--accent); background: transparent; text-align: start; }
 .aihub .hub-link:hover { background: var(--tint); border-radius: 7px; }
@@ -138,23 +138,23 @@
 .aihub .hub-search { display: flex; align-items: center; gap: 8px; flex: 1 1 180px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); }
 .aihub .hub-search input { width: 100%; padding: 0; border: 0; outline: 0; color: var(--hub-text); }
 .aihub .hub-search:focus-within { outline: 2px solid var(--accent); }
-.aihub .hub-filters button { background: transparent; color: var(--muted); font-size: 12px; }
+.aihub .hub-filters button { background: transparent; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .aihub .hub-filters button[aria-pressed='true'] { color: var(--accent); background: var(--tint); border-color: transparent; }
 .aihub .hub-table table { width: 100%; border-collapse: collapse; text-align: start; }
 .aihub .hub-table :is(td, th) { padding: 10px 9px; border-bottom: 1px solid var(--line); text-align: start; }
 .aihub .hub-table :is(td, th):first-child { padding-inline-start: 15px; }
 .aihub .hub-table td:first-child { width: 36%; }
-.aihub .hub-table td { font-size: 13px; }
-.aihub .hub-table th { color: var(--muted); font-size: 12px; font-weight: 580; }
+.aihub .hub-table td { font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.aihub .hub-table th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 580); }
 .aihub .hub-table tr:last-child td { border-bottom: 0; }
 .aihub .hub-fields { display: grid; grid-template-columns: minmax(76px, auto) minmax(0, 1fr); gap: 8px 12px; margin: 0; align-items: start; }
-.aihub .hub-fields dt { color: var(--muted); font-size: 12px; }
+.aihub .hub-fields dt { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .aihub .hub-fields dd { margin: 0; }
 .aihub :is(.hub-steps, .hub-events, .hub-receipt-events) { margin: 0; padding: 10px 16px; list-style: none; }
 .aihub .hub-receipt-events { padding: 0; }
 .aihub :is(.hub-steps, .hub-events) li { display: flex; align-items: center; gap: 9px; padding: 8px 0; }
 .aihub :is(.hub-steps, .hub-events) li + li { border-top: 1px solid var(--line); }
-.aihub .hub-steps li > span:first-child { display: grid; place-items: center; flex: none; width: 25px; height: 25px; border-radius: 50%; background: var(--hub-hover); color: var(--muted); font-size: 11px; }
+.aihub .hub-steps li > span:first-child { display: grid; place-items: center; flex: none; width: 25px; height: 25px; border-radius: 50%; background: var(--hub-hover); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .aihub .hub-steps li[aria-current] > span:first-child { color: var(--accent); background: var(--tint); }
 .aihub .hub-steps strong { flex: 1; }
 .aihub .hub-events li { flex-wrap: wrap; }
@@ -162,7 +162,7 @@
 .aihub .hub-prose { white-space: pre-wrap; }
 .aihub .hub-memory .memory-workspace { position: static; background: transparent; }
 .aihub .hub-memory .memory-content { padding: 0; background: transparent; }
-.aihub .hub-memory .memory-content h1 { margin: 0 0 20px; font-size: 31px; font-weight: 740; }
+.aihub .hub-memory .memory-content h1 { margin: 0 0 20px; font-size: calc(31px * var(--pf-ui-scale, 1)); font-weight: 740; }
 .aihub .hub-memory :is(.memory-list, .memory-detail) { background: var(--surface); }
 /* The console scrolls as one page, its memory columns included: the app shell's own column scrolling stays out. */
 .aihub .hub-memory .memory-content { display: block; height: auto; }
@@ -186,13 +186,13 @@
   .aihub .hub-top { min-height: 53px; padding-inline: 12px; }
   .aihub .hub-content { padding: 17px 12px 28px; }
   .aihub .hub-page-head { align-items: flex-start; flex-direction: column; margin-bottom: 16px; }
-  .aihub :is(h1, .hub-memory .memory-content h1) { font-size: 26px; }
+  .aihub :is(h1, .hub-memory .memory-content h1) { font-size: calc(26px * var(--pf-ui-scale, 1)); }
   .aihub .hub-grid, .aihub .hub-stack { gap: 12px; }
   .aihub .hub-stats { gap: 5px; }
   .aihub .hub-stats button { gap: 6px; min-height: 52px; padding: 6px; }
   .aihub .hub-stats .hub-tile { width: 22px; height: 22px; }
-  .aihub .hub-stats strong { font-size: 17px; }
-  .aihub .hub-stats small { font-size: 11px; }
+  .aihub .hub-stats strong { font-size: calc(17px * var(--pf-ui-scale, 1)); }
+  .aihub .hub-stats small { font-size: calc(11px * var(--pf-ui-scale, 1)); }
   .aihub .hub-job-row .hub-number { min-width: 0; }
   .aihub .hub-table table, .aihub .hub-table th, .aihub .hub-table td { border: 0; }
   .aihub .hub-table :is(table, tbody, tr, td) { display: block; width: 100%; }

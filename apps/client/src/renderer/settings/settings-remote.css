@@ -10,20 +10,20 @@
 .pf-settings-remote-version { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px;
   padding-block: 8px; border-bottom: 1px solid var(--line); }
 .pf-settings-remote-version > .pf-settings-grow { flex: 1 1 260px; display: grid; gap: 4px; }
-.pf-settings-remote-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.pf-settings-remote-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: var(--pf-ui-medium, 600); }
 .pf-settings-remote-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
 .pf-settings-remote-switch:has(input:disabled) { cursor: default; }
 .pf-settings-remote-info { padding-bottom: 0; }
 .pf-settings-remote-info dd { min-width: 0; overflow-wrap: anywhere; }
 .pf-settings-remote-info dd > small { display: block; margin-top: 2px; }
 .pf-settings-remote-address { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.pf-settings-remote-address code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; user-select: all; }
+.pf-settings-remote-address code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: calc(12px * var(--pf-ui-scale, 1)); user-select: all; }
 
 .pf-settings-remote-panel { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
 .pf-settings-remote-scan { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
 .pf-settings-remote-scan-text { flex: 1 1 220px; display: grid; gap: 8px; min-width: 0; }
 .pf-settings-remote-link-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.pf-settings-remote-url { min-width: 0; color: var(--muted); font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px;
+.pf-settings-remote-url { min-width: 0; color: var(--muted); font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere; user-select: all; }
 .pf-settings-remote-qr { flex: none; display: block; width: 128px; height: 128px; border: 1px solid var(--line); border-radius: 6px; }
 .pf-settings-remote-figure .pf-settings-remote-qr { width: 116px; height: 116px; }
@@ -31,9 +31,9 @@
 .pf-settings-remote-connected { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
 .pf-settings-remote-connected > .pf-settings-remote-info { flex: 1 1 300px; min-width: 0; }
 .pf-settings-remote-figure { display: grid; justify-items: center; gap: 4px; margin: 0; }
-.pf-settings-remote-figure figcaption { color: var(--muted); font-size: 12px; text-align: center; }
+.pf-settings-remote-figure figcaption { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-align: center; }
 /* The pointer from the address QR (opens in a browser) to 手机 → 添加手机 (the app's pairing code), across the card. */
-.pf-settings-remote-pointer { flex: 1 0 100%; margin: 0; font-size: 12px; }
+.pf-settings-remote-pointer { flex: 1 0 100%; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* .pf-settings-remote: above settings-view.css's `.pf-settings :where(button)` color, which loads later. */
 .pf-settings-remote .pf-settings-remote-pointer-link { padding: 0; border: 0; background: none; color: var(--blue); }
 .pf-settings-remote .pf-settings-remote-pointer-link:hover { background: none; text-decoration: underline; }

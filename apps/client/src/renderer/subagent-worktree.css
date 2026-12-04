@@ -4,7 +4,7 @@
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-tool-body .subagent-worktree {
@@ -13,8 +13,8 @@
 
 .subagent-worktree h3 {
   margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 650;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 650);
 }
 
 .subagent-worktree dl {
@@ -39,12 +39,12 @@
 }
 
 .subagent-worktree code {
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   user-select: text;
 }
 
-.subagent-worktree [data-worktree-state='active'] { color: var(--session-kind, var(--text)); font-weight: 620; }
-.subagent-worktree [data-worktree-state='kept'] { color: var(--amber); font-weight: 620; }
+.subagent-worktree [data-worktree-state='active'] { color: var(--session-kind, var(--text)); font-weight: var(--pf-ui-medium, 620); }
+.subagent-worktree [data-worktree-state='kept'] { color: var(--amber); font-weight: var(--pf-ui-medium, 620); }
 .subagent-worktree [data-worktree-state='removed'] { color: var(--muted); }
 
 .subagent-worktree-stat {
@@ -52,7 +52,7 @@
   margin: 6px 0 0;
   overflow: auto;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   line-height: 1.5;
   white-space: pre;
   user-select: text;
@@ -63,8 +63,8 @@
   min-height: 26px;
   margin-top: 8px;
   padding: 2px 9px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
 }
 
 .subagent-worktree-confirm {

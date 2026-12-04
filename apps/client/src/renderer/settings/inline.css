@@ -17,8 +17,8 @@
 .pf-inline-cell > .pf-inline-control { width: 100%; }
 .pf-inline-instant { justify-content: end; }
 .pf-inline-stack { display: grid; gap: 3px; min-width: 0; }
-.pf-inline-stack-label { color: var(--muted); font-size: 12px; }
-.pf-inline-description { color: var(--muted); font-size: 12px; }
+.pf-inline-stack-label { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-inline-description { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 /* :is(.pf-settings, .pf-inline-scope) outranks the settings resets (settings-view.css :where rules). */
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input {
@@ -36,7 +36,7 @@
   transition: border-color .12s, background-color .12s;
 }
 :is(.pf-settings, .pf-inline-scope) textarea.pf-inline-input { resize: vertical; line-height: 1.45; }
-:is(.pf-settings, .pf-inline-scope) .pf-inline-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input::placeholder { color: var(--muted); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline:not([data-readonly]) .pf-inline-input:hover { border-color: var(--line); background: var(--surface); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input:focus {
@@ -61,10 +61,10 @@
   background: none;
   accent-color: var(--blue);
 }
-.pf-inline-range-value { min-width: 4.5em; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
+.pf-inline-range-value { min-width: 4.5em; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-variant-numeric: tabular-nums; text-align: end; }
 
 .pf-inline-status { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 20px; }
-.pf-inline-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.pf-inline-hint { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }
 .pf-inline-spin {
   width: 13px;
   height: 13px;
@@ -99,9 +99,9 @@
 .pf-inline-error { margin: 2px 0 0; }
 
 .pf-inline-choice, .pf-inline-checks { min-width: 0; margin: 0; padding: 4px 0; border: 0; }
-.pf-inline-choice legend, .pf-inline-checks legend { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 0; color: var(--muted); font-size: 12px; }
+.pf-inline-choice legend, .pf-inline-checks legend { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-inline-segments { display: inline-flex; flex-wrap: wrap; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
-.pf-inline-segments label { position: relative; display: inline-flex; align-items: center; min-height: 28px; padding: 3px 12px; cursor: pointer; font-size: 12px; }
+.pf-inline-segments label { position: relative; display: inline-flex; align-items: center; min-height: 28px; padding: 3px 12px; cursor: pointer; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-inline-segments label + label { border-inline-start: 1px solid var(--line); }
 .pf-inline-segments label[data-checked] { background: var(--blue-bg); color: var(--blue); }
 .pf-inline-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }

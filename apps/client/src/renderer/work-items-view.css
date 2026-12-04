@@ -18,7 +18,7 @@
   background: var(--surface);
 }
 .work-navigation { display: grid; justify-items: start; gap: 10px; margin-bottom: 16px; }
-.work-content .work-link { color: var(--blue); font-size: 13px; }
+.work-content .work-link { color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .work-content .work-link .shell-icon { width: 16px; height: 16px; }
 .work-segments {
   display: flex;
@@ -40,7 +40,7 @@
   border-radius: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.25;
   white-space: nowrap;
 }
@@ -52,12 +52,12 @@
 .work-create-open .shell-icon { width: 16px; height: 16px; }
 /* A page-level alert the owner acts on stays inline, in the design's attention-card shape; receipts go to toast. */
 .work-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 6px 10px;
-  border-inline-start: 2px solid var(--amber); border-radius: 6px; background: var(--amber-bg); font-size: 12px; overflow-wrap: anywhere; }
+  border-inline-start: 2px solid var(--amber); border-radius: 6px; background: var(--amber-bg); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-notice p { min-width: 0; margin: 0; }
 .work-notice button { flex: none; }
 .work-notice-text { min-width: 0; }
-.work-page-head h1 { font-size: 21px; font-weight: 700; line-height: 27px; }
-.work-page-head p { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.work-page-head h1 { font-size: calc(21px * var(--pf-ui-scale, 1)); font-weight: 700; line-height: 27px; }
+.work-page-head p { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* The list column's width is the list pages' one value (list-filters.css), so 工单 and 记忆 lists are equally wide. */
 .work-columns { display: grid; grid-template-columns: var(--list-columns); align-items: start; gap: 16px 14px; }
 .work-list-pane, .work-detail { display: grid; gap: 16px; min-width: 0; }
@@ -89,12 +89,12 @@
 .work-row[aria-pressed='true'] strong { color: var(--blue); }
 .work-row-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 5px; color: var(--dim); background: var(--hover); }
 .work-row-icon .shell-icon { width: 16px; height: 16px; }
-.work-ref { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 12px ui-monospace, monospace; }
+.work-ref { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1)) ui-monospace, monospace; }
 .work-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.work-row-text strong { display: block; font-size: 14px; font-weight: 500; }
+.work-row-text strong { display: block; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
 /* A title takes at most two lines, then an ellipsis; the full title is the row title's tooltip. */
 .work-row-text .work-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.work-row-text small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.work-row-text small { display: block; margin-top: 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* The type tag leads the title, neutral in both themes; 普通 (the default lane) has none. */
 .work-type {
   display: inline-block;
@@ -104,7 +104,7 @@
   border-radius: 4px;
   background: var(--sub);
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   font-weight: 400;
   line-height: 17px;
   vertical-align: 1px;
@@ -118,7 +118,7 @@
   border-radius: 5px;
   color: var(--muted);
   background: var(--hover);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 .work-status:is([data-status='running'], [data-status='in_progress']) { color: var(--blue); background: var(--blue-bg); }
@@ -129,7 +129,7 @@
 .work-detail-empty { display: grid; place-items: center; min-height: 230px; }
 .work-detail-summary { display: grid; justify-items: start; gap: 16px; padding: 15px 16px; overflow-wrap: anywhere; }
 .work-detail-title { display: flex; width: 100%; align-items: center; gap: 8px; justify-content: space-between; }
-.work-detail-title h2 { font-size: 20px; font-weight: 500; line-height: 29px; }
+.work-detail-title h2 { font-size: calc(20px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 29px; }
 .work-detail-title h2:focus { outline: 0; }
 .work-content .work-detail-back { display: none; }
 .work-fields {
@@ -139,9 +139,9 @@
   align-items: baseline;
   gap: 8px 12px;
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
 }
-.work-fields dt { color: var(--muted); font-size: 12px; }
+.work-fields dt { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .work-fields dd { margin: 0; }
 .work-prose { white-space: pre-wrap; }
 .work-body { width: 100%; }
@@ -155,16 +155,16 @@
   background: var(--sub);
   overflow-wrap: anywhere;
 }
-.work-callout strong { display: block; font-weight: 500; }
+.work-callout strong { display: block; font-weight: var(--pf-ui-medium, 500); }
 .work-callout strong + p { margin-top: 5px; white-space: pre-wrap; }
-.work-note { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; color: var(--muted); text-align: center; font-size: 13px; overflow-wrap: anywhere; }
+.work-note { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; color: var(--muted); text-align: center; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-note p[role='alert'] { color: var(--red); }
 .work-detail-summary .work-note { justify-items: start; padding: 0; text-align: start; }
 .work-execution > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; min-height: 50px; padding: 7px 11px; border-bottom: 1px solid var(--line); background: var(--sub); border-radius: 4px 4px 0 0; }
 .work-execution-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .work-execution-actions:empty { display: none; }
 .work-execution-actions .work-link { min-height: 28px; padding-block: 2px; }
-.work-execution h2 { font-size: 13px; font-weight: 500; }
+.work-execution h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .work-job-answer {
   position: sticky;
   bottom: 0;
@@ -218,11 +218,11 @@
   .work-row { gap: 6px; min-height: 48px; }
   .work-row-text small { margin-top: 1px; }
   .work-detail-summary { gap: 6px; padding: 10px; border-radius: 12px; }
-  .work-detail-title h2 { font-size: 17px; }
+  .work-detail-title h2 { font-size: calc(17px * var(--pf-ui-scale, 1)); }
   .work-execution { border: 0; background: transparent; }
   .work-execution > header { min-height: 0; padding: 4px 0; border: 0; background: transparent; }
-  .work-execution h2 { font-size: 15px; }
-  .work-execution-actions .work-link { padding-inline: 3px; font-size: 12px; }
+  .work-execution h2 { font-size: calc(15px * var(--pf-ui-scale, 1)); }
+  .work-execution-actions .work-link { padding-inline: 3px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
   .work-execution-body { gap: 8px; padding: 0; }
   .work-job-answer { padding-block-end: max(6px, env(safe-area-inset-bottom)); }
 }

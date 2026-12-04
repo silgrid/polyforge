@@ -12,7 +12,7 @@
   background: var(--canvas);
 }
 .memory-content { max-width: 1440px; min-height: 100%; margin-inline: auto; padding: 14px 20px 20px; background: var(--surface); }
-.memory-content h1 { margin: 0 0 10px; font-size: 22px; line-height: 30px; font-weight: 650; }
+.memory-content h1 { margin: 0 0 10px; font-size: calc(22px * var(--pf-ui-scale, 1)); line-height: 30px; font-weight: 650; }
 .memory-content h1:focus { outline: 0; }
 .memory-columns {
   display: grid;
@@ -50,22 +50,22 @@
 .memory-row-icon .shell-icon { width: 16px; height: 16px; }
 .memory-row-content { flex: 1; min-width: 0; }
 .memory-row-content > * { display: block; overflow-wrap: anywhere; }
-.memory-row-content strong { font-size: 14px; font-weight: 500; }
-.memory-row-content small { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.memory-row-content strong { font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
+.memory-row-content small { margin-top: 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .memory-detail { grid-area: 1 / 2 / 3; min-height: 230px; padding: 15px 16px; overflow-wrap: anywhere; }
-.memory-detail h2 { margin: 0 0 16px; font-size: 20px; line-height: 29px; font-weight: 500; }
+.memory-detail h2 { margin: 0 0 16px; font-size: calc(20px * var(--pf-ui-scale, 1)); line-height: 29px; font-weight: 500; }
 .memory-detail h2:focus { outline: 0; }
-.memory-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
-.memory-tag { padding: 2px 7px; border-radius: 5px; background: var(--hover); font-size: 11px; line-height: 1.5; }
+.memory-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.memory-tag { padding: 2px 7px; border-radius: 5px; background: var(--hover); font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 1.5; }
 .memory-tag-project { color: var(--blue); background: var(--blue-bg); }
 .memory-text { margin-top: 16px; line-height: 1.55; }
 .memory-text-empty { color: var(--muted); }
 .memory-insert { margin-top: 16px; }
 .memory-insert .shell-icon { width: 16px; height: 16px; }
-.memory-insert-note { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.memory-insert-note { margin-top: 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .memory-insert-note:empty { margin: 0; }
 .memory-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px; }
-.memory-note p, .memory-detail-empty { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.memory-note p, .memory-detail-empty { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .memory-detail .memory-note { padding-inline: 0; }
 
 /* Two columns: the heading, the search and the scope stay put; the list and the detail each scroll on their own (owner
@@ -91,11 +91,11 @@
 }
 @media (max-width: 700px) {
   .memory-content { padding: 8px 12px 20px; }
-  .memory-content h1 { margin: 0 0 8px; font-size: 21px; line-height: 26px; }
+  .memory-content h1 { margin: 0 0 8px; font-size: calc(21px * var(--pf-ui-scale, 1)); line-height: 26px; }
   .memory-row { min-height: 50px; gap: 6px; }
   .memory-row-content small { margin-top: 1px; }
   .memory-detail { padding: 12px; }
-  .memory-detail h2 { margin-bottom: 6px; font-size: 17px; line-height: 24px; }
+  .memory-detail h2 { margin-bottom: 6px; font-size: calc(17px * var(--pf-ui-scale, 1)); line-height: 24px; }
   .memory-text { margin-top: 6px; }
 }
 
@@ -112,5 +112,5 @@
     background: transparent; }
   :root[data-shell] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current] strong { color: inherit; }
 }
-.memory-detail .memory-detail-back { gap: 4px; min-height: 40px; margin: -8px 0 4px -6px; padding-inline: 6px; color: var(--blue); font-size: 13px; }
+.memory-detail .memory-detail-back { gap: 4px; min-height: 40px; margin: -8px 0 4px -6px; padding-inline: 6px; color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .memory-detail-back .shell-icon { width: 14px; height: 14px; }

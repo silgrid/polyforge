@@ -17,7 +17,7 @@
   border-radius: 5px;
   background-color: var(--sub);
   color: var(--text);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
   field-sizing: content;
   appearance: none;
@@ -51,7 +51,7 @@ button.list-filter-select:hover:not(:disabled) {
   border-radius: 6px;
   background: var(--surface);
   box-shadow: 0 6px 20px rgb(0 0 0 / 14%);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .checkbox-select-popup:focus { outline: 0; }
 .checkbox-select-option { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 2px 8px; border-radius: 4px;
@@ -64,7 +64,7 @@ button.list-filter-select:hover:not(:disabled) {
 .choice-select-popup { max-width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow: auto; }
 .choice-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .choice-select-group + .choice-select-group { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); }
-.choice-select-heading { padding: 4px 8px 2px; overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 600;
+.choice-select-heading { padding: 4px 8px 2px; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600);
   white-space: nowrap; text-overflow: ellipsis; }
 .choice-select-group .checkbox-select-option { padding-inline-start: 14px; }
 
@@ -86,7 +86,7 @@ button.list-filter-select:hover:not(:disabled) {
   border-radius: 5px;
   background: var(--sub);
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .list-search:focus-within { border-color: var(--blue); }
 .list-search .shell-icon { flex: none; width: 14px; height: 14px; }

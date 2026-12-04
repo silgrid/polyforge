@@ -22,7 +22,7 @@
 .pane-content .session-view { grid-template-rows: minmax(36px, 1fr) minmax(0, auto); }
 .pane-content .session-dock { min-height: 0; overflow-y: auto; }
 .pane-content .shell-empty[data-split='true'] { justify-content: center; padding: 12px; }
-.pane-content .shell-empty[data-split='true'] h1 { font-size: 13px; font-weight: 400; }
+.pane-content .shell-empty[data-split='true'] h1 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 400; }
 
 .pane-tabbar { position: relative; display: flex; min-width: 0; border-bottom: 1px solid var(--line); background: var(--sub); user-select: none; }
 .pane-workspace[data-split='true'] .conversation-pane[data-selected='true'][data-session=''] .pane-tabbar { border-bottom-color: var(--blue); }
@@ -47,7 +47,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .pane-tab-select span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-tab-select .shell-icon, .pane-tab-close .shell-icon { width: 12px; height: 12px; }
@@ -107,16 +107,16 @@
   background: var(--sub);
 }
 .pane-overflow-nav .shell-button { width: 25px; min-height: 24px; }
-.pane-overflow-nav select { max-width: min(180px, 60%); padding: 1px 4px; min-height: 24px; border-color: var(--line); border-radius: 4px; background: var(--surface); font-size: 11px; }
+.pane-overflow-nav select { max-width: min(180px, 60%); padding: 1px 4px; min-height: 24px; border-color: var(--line); border-radius: 4px; background: var(--surface); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pane-prev .shell-icon { transform: rotate(180deg); }
 
 /* The session picker's rows (design desktop-surfaces.css #modal .choice). */
 .pane-session-picker { display: grid; gap: 2px; max-height: 53dvh; overflow: auto; }
 .pane-session-picker .shell-button { min-height: 40px; gap: 8px; padding: 5px 7px; border-radius: 5px; }
 .pane-session-picker .shell-button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pane-session-picker .shell-button strong { font-size: 14px; font-weight: 400; }
+.pane-session-picker .shell-button strong { font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 400; }
 .pane-session-picker .shell-button > .shell-icon:first-child { width: 26px; height: 26px; padding: 6px; border-radius: 5px; background: var(--sub); }
-.pane-session-picker .shell-button small { display: block; color: var(--muted); font-size: 11px; }
+.pane-session-picker .shell-button small { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pane-session-picker .shell-button:focus-visible { outline-offset: -2px; }
 
 .pane-workspace[data-single='true'] .pane-viewport { position: relative; overflow: hidden; }

@@ -14,7 +14,7 @@
   border: 1px solid var(--line);
   border-radius: 5px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 .step-nav button[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); }
@@ -22,8 +22,8 @@
 
 .step-progress { display: grid; gap: 6px; min-width: 0; }
 .step-progress-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; }
-.step-progress-heading :is(h3, h4) { margin: 0; font-size: 12px; font-weight: 550; }
-.step-progress-heading small, .step-question-note { color: var(--muted); font-size: 11px; }
+.step-progress-heading :is(h3, h4) { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
+.step-progress-heading small, .step-question-note { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .step-question-note button {
   padding: 0 2px;
   border: 0;
@@ -41,8 +41,8 @@
   border-radius: 5px;
   color: var(--muted);
   background: var(--hover);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 500);
   overflow-wrap: anywhere;
 }
 .step-status:is([data-status='running'], [data-status='in_progress']) { color: var(--blue); background: var(--blue-bg); }
@@ -57,7 +57,7 @@
   border-radius: 7px;
   background: var(--surface);
 }
-.step-dispatch { display: grid; gap: 5px; padding: 4px 8px 8px; color: var(--muted); font-size: 11px; }
+.step-dispatch { display: grid; gap: 5px; padding: 4px 8px 8px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .step-dispatch legend { padding-inline: 4px; color: inherit; }
 .step-dispatch-fields { display: grid; grid-template-columns: auto minmax(0, .8fr) minmax(0, 1.2fr) minmax(0, .8fr) auto; align-items: end; gap: 6px; }
 .step-dispatch-fields label { display: grid; gap: 2px; min-width: 0; }
@@ -67,7 +67,7 @@
   min-width: 0;
   min-height: 30px;
   padding: 3px 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .step-dispatch-enable { justify-items: center; }
 .step-dispatch-enable input { width: 18px; height: 18px; margin: 6px; accent-color: var(--blue); }
@@ -81,19 +81,19 @@
 .step-dispatch-error { color: var(--red); }
 
 .step-record { overflow: hidden; }
-.step-record-header { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 40px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
-.step-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 7px 8px 0; font-size: 11px; }
+.step-record-header { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 40px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 7px 8px 0; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .step-facts div { display: flex; gap: 6px; min-width: 0; }
 .step-facts dt { color: var(--muted); }
 .step-facts dd { margin: 0; }
-.step-empty { padding: 8px; color: var(--muted); font-size: 12px; }
+.step-empty { padding: 8px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-events { display: grid; gap: 6px; margin: 8px 8px 8px 14px; padding-inline-start: 10px; border-inline-start: 1px solid var(--line); list-style: none; }
-.step-events li { position: relative; display: flex; align-items: baseline; gap: 10px; font-size: 12px; }
+.step-events li { position: relative; display: flex; align-items: baseline; gap: 10px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-events li::before { position: absolute; inset-inline-start: -14px; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); content: ''; }
-.step-events time { flex: none; color: var(--muted); font: 11px ui-monospace, monospace; }
-.step-receipts { display: grid; gap: 4px; margin: 0; padding: 7px 8px 8px; border-top: 1px solid var(--line); list-style: none; font-size: 12px; }
-.step-receipts strong { font-weight: 500; }
-.step-receipts small { display: block; color: var(--muted); font-size: 11px; }
+.step-events time { flex: none; color: var(--muted); font: calc(11px * var(--pf-ui-scale, 1)) ui-monospace, monospace; }
+.step-receipts { display: grid; gap: 4px; margin: 0; padding: 7px 8px 8px; border-top: 1px solid var(--line); list-style: none; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-receipts strong { font-weight: var(--pf-ui-medium, 500); }
+.step-receipts small { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 
 /* Narrow: Enable · Harness · Effort, then the model and Save. */
 .step-preview[data-variant='pane'] .step-dispatch-fields { grid-template-columns: auto repeat(2, minmax(0, 1fr)); }
@@ -109,7 +109,7 @@
   .step-dispatch-fields { grid-template-columns: auto repeat(2, minmax(0, 1fr)); }
   .step-dispatch-model { grid-area: 2 / 1 / 3 / 3; }
   .step-dispatch-fields .step-dispatch-save { grid-area: 2 / 3; justify-self: start; min-height: 40px; }
-  .step-dispatch-fields :is(select, input:not([type='checkbox'])) { min-height: 40px; font-size: 16px; }
+  .step-dispatch-fields :is(select, input:not([type='checkbox'])) { min-height: 40px; font-size: calc(16px * var(--pf-ui-scale, 1)); }
   .step-preview[data-variant='pane'] .step-nav button { min-height: 40px; }
   .step-preview[data-variant='page'] { gap: 8px; }
   .step-preview[data-variant='page'] .step-nav {
@@ -121,6 +121,6 @@
     background: var(--sub);
   }
   .step-preview[data-variant='page'] .step-nav button { min-height: 44px; padding-inline: 2px; border-color: transparent; background: transparent; }
-  .step-preview[data-variant='page'] .step-nav button[aria-pressed='true'] { border-color: transparent; background: var(--blue-bg); font-weight: 600; }
-  .step-preview[data-variant='page'] .step-progress-heading :is(h3, h4) { font-size: 14px; }
+  .step-preview[data-variant='page'] .step-nav button[aria-pressed='true'] { border-color: transparent; background: var(--blue-bg); font-weight: var(--pf-ui-medium, 600); }
+  .step-preview[data-variant='page'] .step-progress-heading :is(h3, h4) { font-size: calc(14px * var(--pf-ui-scale, 1)); }
 }

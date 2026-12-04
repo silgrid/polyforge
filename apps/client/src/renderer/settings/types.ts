@@ -21,6 +21,9 @@ export type SettingsPreferences = {
   theme?: ThemeChoice;
   /** Whole px (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */
   chatFontSize?: `${number}`;
+  /** 界面字号: the sidebar title's whole px, kept apart for a 普通屏 and a 高清屏 (../shell-preferences.ts uiFontSizeKey). */
+  uiFontSizeStandard?: `${number}`;
+  uiFontSizeHighDpi?: `${number}`;
   chatContentWidth?: 'narrow' | 'moderate' | 'tiled';
   chatSendKey?: 'enter' | 'modifier';
   /** Whole px in 10 px steps (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */

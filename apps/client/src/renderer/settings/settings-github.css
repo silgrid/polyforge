@@ -3,12 +3,12 @@
 .pf-settings-github-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px;
   padding-block: 8px; border-bottom: 1px solid var(--line); }
 .pf-settings-github-row > .pf-settings-grow { flex: 1 1 260px; display: grid; gap: 4px; }
-.pf-settings-github-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.pf-settings-github-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: var(--pf-ui-medium, 600); }
 .pf-settings-github-info { padding-bottom: 0; }
 .pf-settings-github-info dd { min-width: 0; overflow-wrap: anywhere; }
 .pf-settings-github-git { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-settings-github-scopes { display: flex; flex-wrap: wrap; gap: 4px; }
-.pf-settings-github-scopes code { padding: 1px 6px; border-radius: 4px; background: var(--sub); font-size: 12px; }
+.pf-settings-github-scopes code { padding: 1px 6px; border-radius: 4px; background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-github-progress, .pf-settings-github-device { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--sub); }
 .pf-settings-github-bar { position: relative; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
@@ -22,7 +22,7 @@
 }
 .pf-settings-github-code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pf-settings-github-code { padding: 4px 12px; border: 1px dashed var(--line); border-radius: 6px; background: var(--surface);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 22px; font-weight: 600; letter-spacing: .12em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: calc(22px * var(--pf-ui-scale, 1)); font-weight: 600; letter-spacing: .12em;
   user-select: all; }
 .pf-settings-github a.desktop-button { display: inline-flex; align-items: center; text-decoration: none; }
 .pf-settings-github a.desktop-button[data-kind='primary'] { color: var(--surface); }

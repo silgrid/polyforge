@@ -30,7 +30,7 @@
 .session-permission-heading {
   padding: 3px 7px 5px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 
@@ -47,7 +47,7 @@
   background: transparent;
   color: inherit;
   text-align: start;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -61,21 +61,21 @@
   display: block;
   margin-top: 1px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   line-height: 1.35;
 }
 
 .session-permission-menu em {
   margin-inline-start: 6px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   font-style: normal;
 }
 
 .session-permission-note {
   margin: 0 7px 4px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
 }
 

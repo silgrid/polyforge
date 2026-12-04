@@ -1,7 +1,7 @@
-.step-transcript { display: grid; gap: 6px; min-width: 0; padding: 6px 8px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font-size: 12px; }
-.step-transcript > header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font-weight: 550; }
+.step-transcript { display: grid; gap: 6px; min-width: 0; padding: 6px 8px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-transcript > header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font-weight: var(--pf-ui-medium, 550); }
 .step-transcript > header > span { flex: 1; }
-.step-transcript > header select { font-size: 12px; }
+.step-transcript > header select { font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-transcript-live { color: var(--blue); font-weight: 400; }
 /* A timeline (design step-agent-preview.css): a line with a dot per row, the dot blue while the step runs. */
 .step-transcript { --step-transcript-tone: var(--muted); }
@@ -18,16 +18,16 @@
 .step-transcript-detail { display: grid; gap: 3px; padding: 6px 7px; border-top: 1px solid var(--line); }
 .step-transcript-head, .step-transcript-entry summary { display: flex; align-items: baseline; gap: 6px; }
 .step-transcript-head strong, .step-transcript-entry summary > span, .step-transcript-entry summary > small, .step-transcript-detail > small {
-  color: var(--muted); font-size: 11px; font-weight: 550; }
+  color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
 .step-transcript-entry[data-kind='error'] .step-transcript-head strong { color: inherit; }
-.step-transcript-entry time { margin-inline-start: auto; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
-.step-transcript-entry summary strong { color: var(--text); font-family: ui-monospace, monospace; font-weight: 500; }
-.step-transcript-entry summary em { color: var(--red); font-size: 11px; font-style: normal; }
+.step-transcript-entry time { margin-inline-start: auto; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-variant-numeric: tabular-nums; }
+.step-transcript-entry summary strong { color: var(--text); font-family: ui-monospace, monospace; font-weight: var(--pf-ui-medium, 500); }
+.step-transcript-entry summary em { color: var(--red); font-size: calc(11px * var(--pf-ui-scale, 1)); font-style: normal; }
 .step-transcript-entry p { margin: 2px 0 0; line-height: 1.5; white-space: pre-wrap; }
 .step-transcript-detail > p { margin: 0; }
-.step-transcript-entry pre { max-height: 320px; margin: 0; overflow: auto; font: 11px/1.55 ui-monospace, monospace; white-space: pre-wrap; }
+.step-transcript-entry pre { max-height: 320px; margin: 0; overflow: auto; font: calc(11px * var(--pf-ui-scale, 1))/1.55 ui-monospace, monospace; white-space: pre-wrap; }
 .step-transcript-marker { color: var(--muted); text-align: center; background: transparent; border-style: dashed; }
-.step-transcript-cut { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.step-transcript-cut { display: block; margin-top: 3px; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); }
 .step-transcript-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; color: var(--muted); }
 .step-transcript-note p { margin: 0; }
 .step-transcript-more { justify-self: start; }

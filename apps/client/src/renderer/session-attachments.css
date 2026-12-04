@@ -6,7 +6,7 @@
 .session-attachment-reading {
   margin: 2px 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
 .session-attachments-list {
@@ -48,7 +48,7 @@
 .session-attachment-info {
   display: grid;
   min-width: 0;
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   line-height: 1.3;
 }
 
