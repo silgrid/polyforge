@@ -1,4 +1,4 @@
-import { CommandOutcomeUnknown, WriteRefused } from '../shared/contract.ts';
+import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from '../shared/contract.ts';
 import type { Action, Input, Reply, Transport } from '../shared/contract.ts';
 import { Workstation } from '../shared/workstation.ts';
 
@@ -11,6 +11,7 @@ export function workstationTransport(makeApi: ConstructorParameters<typeof Works
     call: (action, input) => workstation.call(action, input) as Promise<Reply<never>>,
     harnessInstallations: (key, signal, harness, action) => workstation.harnessInstallations(key, signal, harness, action),
     setHarnessRegistry: (key, signal, registry) => workstation.setHarnessRegistry(key, signal, registry),
+    workspaceDeletePlan: (key, signal, path) => workstation.workspaceDeletePlan(key, signal, path),
     onEvent(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -29,7 +30,8 @@ export async function call<A extends Action>(transport: Transport, action: A, in
     throw failure;
   }
   if (!result.ok) {
-    throw result.outcomeUnknown ? new CommandOutcomeUnknown(result.error) : result.refused ? new WriteRefused(result.error) : new Error(result.error);
+    throw result.outcomeUnknown ? new CommandOutcomeUnknown(result.error) : result.refused ? new WriteRefused(result.error)
+      : result.unavailable ? new HostUnavailable(result.error) : new Error(result.error);
   }
   return result.value;
 }

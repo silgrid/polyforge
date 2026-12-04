@@ -3,7 +3,7 @@ host images, before anything is published. A seedless image's first boot downloa
 points its stations at a local test channel and chooses what that channel serves (serve(): manifest-<v>.json →
 manifest.json, atomically), so the first boot installs V and a later `check` sees the target.
 
-  msmoke.py prepare --work DIR --source W/source --bundle W/bundle/<arch> --pf-artifact W/pf-artifact/<arch> --web W/web
+  msmoke.py prepare --work DIR --source W/source/apps --bundle W/bundle/<arch> --pf-artifact W/pf-artifact/<arch> --web W/web
                     --image HOST_IMAGE --version V --arch ARCH --tag PREFIX
       The local test channel, signed with a throwaway key (never the dev key: the dev key signs no test or broken
       package). Its private key is DIR/secrets/test.pem (0600), removed by the caller with DIR.

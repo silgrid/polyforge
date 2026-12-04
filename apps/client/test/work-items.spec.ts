@@ -103,6 +103,8 @@ async function mock(page: Page, options: {
   /** The session's workspace also maps `longProject`, which holds one work item with a long title (`longRow`). */
   long?: boolean;
   overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; pane?: boolean;
+  /** Each create waits for the next gate (in order) before the host answers. */
+  createGates?: Promise<void>[];
   /** GET /api/workflows (the create form's 工作流 choices) fails. */
   workflowsFail?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
@@ -179,6 +181,7 @@ async function mock(page: Page, options: {
     if (pathname === '/api/polyforge/work-items' && request.method() === 'POST') {
       const input = request.postDataJSON();
       created.push(input);
+      await options.createGates?.shift();
       if (options.create === 'refused' && input.bundle === 'nope') {
         return send({ ok: false, outcome: 'refused', error: 'CORE-400: bundle "nope" is not a lane of project polyforge' }, 409);
       }
@@ -1123,6 +1126,60 @@ test('建工单回执无法读取时不停在「正在创建」，按结果未�
   await expect(dialog.getByRole('alert')).toHaveText('无法确认工单是否已创建，请刷新核对，勿重复提交。');
   await expect(dialog.getByRole('button', { name: '登记', exact: true })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: '关闭并刷新列表' })).toBeEnabled();
+});
+
+test('建工单进行中点 × 立即关闭：创建在后台完成，提示结果并刷新列表，不跳走也不假装已取消', async ({ page }, testInfo) => {
+  const gate = Promise.withResolvers<void>();
+  const { created } = await mock(page, { create: 'ok', createGates: [gate.promise] });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  const dialog = await openCreate(page);
+  await dialog.getByRole('textbox', { name: '标题' }).fill('检查发布说明');
+  await dialog.getByRole('textbox', { name: '目标' }).fill('核对升级章节。');
+  await dialog.getByRole('button', { name: '登记', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath('client-work-create-pending.png') });
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  gate.resolve();
+  await expect(page.locator('.desktop-toast')).toHaveText('已创建 #287');
+  await page.screenshot({ path: testInfo.outputPath('client-work-create-closed.png') });
+  // The list reads it; the detail stays on what was open.
+  await expect(list(page).getByRole('button', { name: /#287/ })).toBeVisible();
+  await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
+  expect(created).toHaveLength(1);
+});
+
+test('建工单进行中按 Esc 或「取消」关闭：被拒绝时用错误提示说明原因、不重新打开，创建成功时提示已创建', async ({ page }) => {
+  const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const { created } = await mock(page, { create: 'refused', createGates: gates.map(gate => gate.promise) });
+  await page.goto(url);
+  const dialog = await openCreate(page);
+  await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个设计问题');
+  await dialog.getByRole('textbox', { name: '目标' }).fill('记录待定的设计问题。');
+  await dialog.getByRole('combobox', { name: '工作流' }).selectOption('nope');
+  await dialog.getByRole('button', { name: '加入队列' }).click();
+  await expect(dialog.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  gates[0].resolve();
+  const refusal = page.getByRole('alert').filter({ hasText: '主机拒绝创建工单' });
+  await expect(refusal).toHaveText('主机拒绝创建工单：CORE-400: bundle "nope" is not a lane of project polyforge');
+  await expect(dialog).toHaveCount(0);
+
+  // Registering (no lane) goes through; 取消 closes it meanwhile all the same.
+  await openCreate(page);
+  await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个设计问题');
+  await dialog.getByRole('textbox', { name: '目标' }).fill('记录待定的设计问题。');
+  await dialog.getByRole('button', { name: '登记', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toBeHidden();
+  gates[1].resolve();
+  await expect(page.locator('.desktop-toast')).toHaveText('已创建 #287');
+  await expect(list(page).getByRole('button', { name: /#287/ })).toBeVisible();
+  expect(created).toHaveLength(2);
 });
 
 test('工单链接只执行一次：再进工单页不会重选，也不清掉此后设的筛选', async ({ page }) => {

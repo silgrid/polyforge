@@ -8,6 +8,6 @@ set -euo pipefail
 need_context
 
 run mkdir -p "$W/tmp"
-run_in "$W/source/workstation" "$L/installer-real-compose.log" \
+run_in "$P/workstation" "$L/installer-real-compose.log" \
   flock "$HEAVY_LOCK" env TMPDIR="$W/tmp" WORKSTATION_TEST_REAL_COMPOSE=1 bash ./test-install-workstation.sh
 dry || grep '^PASS' "$L/installer-real-compose.log"

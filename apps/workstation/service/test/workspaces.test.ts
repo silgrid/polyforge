@@ -111,6 +111,23 @@ test('a new folder is made 0750, registered 0600 and gets the unmapped first ini
   assert.equal((await (await f.start()).call('GET', '/api/workspaces')).body.hostRoot, null);
 });
 
+test('Cells whose execution pf keeps closed for want of a model source still read: the index lists every Cell and their mappings', async t => {
+  // owner 12-04: three Cells, two of them (polyforge, gmi-aihub) without a model-credential source (daemon.log).
+  const noSource = 'no model-credential source declared for this Cell';
+  const f = await fixture(t, { cells: [{ profile: 'default', state: 'serving' },
+    { profile: 'polyforge', state: 'serving', execution_disabled: noSource }, { profile: 'gmi-aihub', state: 'serving', execution_disabled: noSource }],
+    mappings: { polyforge: {}, 'gmi-aihub': {} } });
+  const { call } = await f.start();
+  const path = join(f.root, 'proj');
+  assert.equal((await addNew(call, path)).status, 200);
+  const index = await call('GET', '/api/workspaces');
+  assert.equal(index.status, 200, JSON.stringify(index.body));
+  assert.equal(index.body.unavailable, undefined);
+  assert.deepEqual(index.body.cells.map((cell: { profile: string; state: string; unreadable?: true }) => [cell.profile, cell.state, cell.unreadable ?? false]),
+    [['default', 'serving', false], ['polyforge', 'serving', false], ['gmi-aihub', 'serving', false]]);
+  assert.deepEqual(index.body.workspaces.map((row: { path: string }) => row.path), [path]);
+});
+
 test('a new folder is 0750 under the station\'s umask 077 too (mkdir\'s mode alone gives 0700 there)', async t => {
   const f = await fixture(t);
   const { call } = await f.start();

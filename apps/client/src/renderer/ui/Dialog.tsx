@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Button } from './Button.tsx';
 import { CloseIcon } from './icons.tsx';
@@ -91,6 +91,20 @@ export function Dialog({ title, onClose, footer, size = 'medium', children, labe
   </dialog>;
 }
 
+/**
+ * Owner 12-03: a dialog's ×, Esc and 取消 close it at any time, also while it works. A read it was doing is aborted; a
+ * write goes on, and once the dialog is gone it tells how the write ended in a toast, never a pretend 「已取消」.
+ * `current` turns true when the calling component unmounts (its dialog closed): the write's code reads it to choose.
+ */
+export function useClosed(): { readonly current: boolean } {
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => { closed.current = true; };
+  }, []);
+  return closed;
+}
+
 export type ConfirmDialogProps = {
   title: ReactNode;
   message: ReactNode;
@@ -100,18 +114,21 @@ export type ConfirmDialogProps = {
   /** Paints the confirm button red (kind danger); whether a feature uses it is that feature's call. */
   danger?: boolean;
   onConfirm: () => void;
-  /** Cancel, Esc and the close button. */
+  /**
+   * Cancel, Esc and the close button, also while busy (owner 12-03): the confirmed action goes on, and the caller tells
+   * how it ended in a toast once the dialog is gone.
+   */
   onCancel: () => void;
-  /** While the confirmed action runs: both buttons disabled, Esc and close ignored. */
+  /** While the confirmed action runs: the confirm button is disabled; cancel, Esc and close still close the dialog. */
   busy?: boolean;
 };
 
 /** A small dialog asking to confirm one action. Focus starts on cancel. */
 export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = '取消', danger, onConfirm, onCancel, busy }: ConfirmDialogProps) {
   const messageId = useId();
-  return <Dialog size="small" title={title} describedBy={messageId} onClose={() => { if (!busy) onCancel(); }}
+  return <Dialog size="small" title={title} describedBy={messageId} onClose={onCancel}
     footer={<>
-      <Button autoFocus disabled={busy} onClick={onCancel}>{cancelLabel}</Button>
+      <Button autoFocus onClick={onCancel}>{cancelLabel}</Button>
       <Button kind={danger ? 'danger' : 'primary'} disabled={busy} aria-busy={busy || undefined} onClick={onConfirm}>{confirmLabel}</Button>
     </>}>
     <div id={messageId} className="desktop-dialog-message">{message}</div>

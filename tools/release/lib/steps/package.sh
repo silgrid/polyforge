@@ -27,12 +27,12 @@ dry || : > "$L/package.log"
 for arch in "${ARCHES[@]}"; do
   digest=$(dryval "<W/pf-artifact/SHA256SUMS 里 $arch/pf 的 sha256>" pf_digest "$W/pf-artifact" "$arch")
   dry || [[ ${#digest} == 64 ]] || die "取不到 $arch/pf 的 sha256"
-  sign_bundle "$L/package.log" "$W/source/workstation/bundle/package.mjs" --version "$VERSION" --channel "$DIST_CHANNEL" \
+  sign_bundle "$L/package.log" "$P/workstation/bundle/package.mjs" --version "$VERSION" --channel "$DIST_CHANNEL" \
     --arch "$arch" --pf-artifact "$W/pf-artifact/$arch" --pf-sha256 "$digest" --web "$W/web" --out "$W/bundle" \
     --published "$PUBLISHED" --requires-base "$BUNDLE_REQUIRES_BASE" --stage0 "$STAGE0" --security "$SECURITY" --key-name "$DIST_KEY_NAME" --expect-key-id "$DEV_KEY_ID" \
-    --launcher "$W/source/workstation/launcher" || die "package.mjs $arch 失败（见 $L/package.log）"
+    --launcher "$P/workstation/launcher" || die "package.mjs $arch 失败（见 $L/package.log）"
   out=$W/bundle/$arch
-  check "$arch 的 Bundle 信封用公钥验签（kind bundle、频道、版本）" node "$W/source/workstation/channel/envelope.mjs" verify \
+  check "$arch 的 Bundle 信封用公钥验签（kind bundle、频道、版本）" node "$P/workstation/channel/envelope.mjs" verify \
     --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" --channel "$DIST_CHANNEL" "$out/manifest-$VERSION.json"
   check "$arch 的老格式 manifest 签名有效" manifest_verified "$PUBKEY" "$out/legacy"
   run mkdir -p "$W/release/$CHANNEL/$arch"

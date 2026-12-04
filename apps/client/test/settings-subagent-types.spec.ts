@@ -139,6 +139,64 @@ test('custom types: list with where the files live, invalid files with their err
   await section(page).screenshot({ path: test.info().outputPath('types.png') });
 });
 
+test('the type editor and the delete confirmation close on ×, 取消 or Esc while they save: the save finishes behind them and a toast says how it ended', async ({ page }) => {
+  const items: Item[] = [itemOf({ name: 'critic', description: 'Critiques', prompt: 'You critique.', model: 'inherit', piTools: ['read'] })];
+  const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(items) }));
+  await page.route('**/api/settings/subagents/types', async route => {
+    const input = route.request().postDataJSON();
+    const turn = gates.findIndex(gate => gate !== undefined);
+    await gates[turn].promise;
+    delete (gates as unknown[])[turn];
+    if (input.action === 'delete') return route.fulfill({ status: 409, json: { error: '类型 critic 正被一个运行中的子代理使用。' } });
+    if (input.previous) return route.fulfill({ status: 400, json: { error: '系统提示词不能为空。', fields: { prompt: '系统提示词不能为空。' } } });
+    items.push(itemOf(input.type));
+    await route.fulfill({ json: { ...snapshot(items), saved: input.type.name } });
+  });
+  await openHarness(page);
+  const toast = page.locator('.desktop-toast');
+
+  // A new type being saved goes on after ×: listed, and a toast says it was saved.
+  await types(page).getByRole('button', { name: '新建类型', exact: true }).click();
+  await editor(page).getByLabel('名称').fill('reviewer');
+  await editor(page).getByLabel('说明').fill('Reviews changes');
+  await editor(page).getByLabel('系统提示词').fill('You review code.');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await expect(editor(page).getByRole('button', { name: '取消' })).toBeEnabled();
+  await page.screenshot({ path: test.info().outputPath('type-editor-pending.png') });
+  await editor(page).getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  gates[0].resolve();
+  await expect(toast).toHaveText('类型 reviewer 已保存');
+  await expect(types(page).locator('[data-type="reviewer"]')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('type-editor-closed.png') });
+
+  // An edit the host refuses, closed with 取消 meanwhile: the reason comes as a toast.
+  await types(page).locator('[data-type="critic"]').getByRole('button', { name: '编辑', exact: true }).click();
+  await editor(page).getByLabel('名称').fill('critic2');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await editor(page).getByRole('button', { name: '取消' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  gates[1].resolve();
+  await expect(page.getByRole('alert').filter({ hasText: '保存类型 critic2 出错' })).toHaveText('保存类型 critic2 出错：系统提示词不能为空。');
+  await expect(editor(page)).toHaveCount(0);
+
+  // A delete the host refuses, closed with Esc meanwhile: a toast, and the confirmation does not come back.
+  await types(page).locator('[data-type="critic"]').getByRole('button', { name: '删除', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除类型 critic？' });
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(settings(page)).toBeVisible();
+  gates[2].resolve();
+  await expect(page.getByRole('alert').filter({ hasText: '删除类型 critic 出错' })).toHaveText('删除类型 critic 出错：类型 critic 正被一个运行中的子代理使用。');
+  await expect(confirm).toHaveCount(0);
+  await expect(types(page).locator('[data-type="critic"]')).toBeVisible();
+});
+
 test('read only (outdated host): types are listed without create, edit or delete', async ({ page }) => {
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(
     [itemOf({ name: 'scribe', description: 'Writes', piTools: ['read'], model: 'parent', prompt: 'x' })],

@@ -314,8 +314,8 @@ export async function readWorkflow(name: string, workspace: string, signal?: Abo
 }
 
 /** What deleting a workspace lane would strand (WFS §1.4): its unfinished work items; `expect` confirms this preview. */
-export async function deletePreview(name: string, workspace: string): Promise<DeletePreview> {
-  const row = await request(`${base}/${encodeURIComponent(name)}/delete${scoped(workspace)}`);
+export async function deletePreview(name: string, workspace: string, signal?: AbortSignal): Promise<DeletePreview> {
+  const row = await request(`${base}/${encodeURIComponent(name)}/delete${scoped(workspace)}`, { signal });
   if (typeof row.expect !== 'string') throw garbled();
   return { lane: text(row.lane) || name, workItems: workItems(row.workItems), queueIssues: strings(row.queueIssues), expect: row.expect };
 }
@@ -371,8 +371,8 @@ export async function patchDraft(id: string, input: { baseRev: number; path: str
   } });
 }
 
-export async function readPublishPreview(id: string): Promise<PublishPreview> {
-  return publishPreview(await request(`${at(id)}/publish`));
+export async function readPublishPreview(id: string, signal?: AbortSignal): Promise<PublishPreview> {
+  return publishPreview(await request(`${at(id)}/publish`, { signal }));
 }
 
 export const publishPreviewOf = publishPreview;
@@ -384,11 +384,4 @@ export async function publishDraft(id: string, preview: PublishPreview): Promise
   } });
   if (typeof row.lane !== 'string') throw garbled();
   return { lane: row.lane, version: count(row.version) };
-}
-
-/** The draft's workflow-author session, created on first use (the host returns the same one after that, WFS §5). */
-export async function startAuthorSession(id: string): Promise<string> {
-  const row = await request('/api/sessions', { method: 'POST', body: { kind: 'workflow-author', draftId: id } });
-  if (typeof row.sessionId !== 'string' || !row.sessionId) throw garbled();
-  return row.sessionId;
 }

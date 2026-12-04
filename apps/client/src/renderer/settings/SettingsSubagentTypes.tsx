@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Button, ConfirmDialog, Dialog, Field } from '../ui/index.ts';
+import { Button, ConfirmDialog, Dialog, Field, toast, useClosed } from '../ui/index.ts';
 import { useSettingsFeedback } from './feedback.tsx';
 import type { SettingsChoice } from './types.ts';
 import './subagent-types.css';
@@ -88,15 +88,24 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
   const { notify } = useSettingsFeedback();
   const [editing, setEditing] = useState<{ previous?: string; fields: TypeFields }>();
   const [deleting, setDeleting] = useState<{ name: string; busy?: boolean; error?: string }>();
+  // Whether the delete confirmation is still on screen: closing it never waits for the delete (owner 12-03).
+  const deletingShown = useRef(deleting);
+  deletingShown.current = deleting;
+  const closed = useClosed();
   const remove = async () => {
     if (!deleting || !save) return;
-    setDeleting({ ...deleting, busy: true });
+    const { name } = deleting;
+    const shown = () => !closed.current && deletingShown.current?.name === name;
+    setDeleting({ name, busy: true });
     try {
-      await save({ action: 'delete', name: deleting.name });
-      notify(`类型 ${deleting.name} 已删除`);
-      setDeleting(undefined);
+      await save({ action: 'delete', name });
+      notify(`类型 ${name} 已删除`);
+      if (shown()) setDeleting(undefined);
+      else toast(`类型 ${name} 已删除`);
     } catch (error) {
-      setDeleting({ name: deleting.name, error: error instanceof Error ? error.message : String(error) });
+      const message = error instanceof Error ? error.message : String(error);
+      if (shown()) setDeleting({ name, error: message });
+      else toast(`删除类型 ${name} 出错：${message}`, { tone: 'error' });
     }
   };
   return <div className="pf-subagent-types" data-testid="subagent-types">
@@ -143,7 +152,6 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
       onClose={() => setEditing(undefined)} save={async input => {
         await save(input);
         notify(`类型 ${(input.type as TypeFields).name} 已保存`);
-        setEditing(undefined);
       }} />}
     {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
       message={<>会删除文件 {deleting.name}.md，Pi 和 Claude Code 之后都不能再用这个类型。{deleting.error &&
@@ -152,10 +160,15 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
   </div>;
 }
 
+/**
+ * 新建 / 编辑 a type. ×, Esc and 取消 close it at any time (owner 12-03): a save under way goes on, and a toast says how
+ * it ended; a save that ends with the editor open closes it.
+ */
 function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
   initial: TypeFields; previous?: string; types: SubagentTypes; tierOptions: SettingsChoice[];
   onClose(): void; save(input: Record<string, unknown>): Promise<void>;
 }) {
+  const closed = useClosed();
   const [fields, setFields] = useState<TypeFields>(initial);
   const [claudeText, setClaudeText] = useState((initial.claudeTools ?? []).join(', '));
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -186,18 +199,27 @@ function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
       ...(forClaude && fields.claudeModel?.trim() ? { claudeModel: fields.claudeModel.trim() } : {}),
       ...(fields.isolation === 'worktree' ? { isolation: 'worktree' } : {}),
     };
+    const label = String(type.name) || previous || '';
     try {
       await save({ action: 'save', type, ...(previous ? { previous } : {}) });
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (closed.current) {
+        toast(`保存类型 ${label} 出错：${message}`, { tone: 'error' });
+        return;
+      }
       setErrors(error instanceof TypeRefusal ? error.fields : {});
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(message);
       setBusy(false);
+      return;
     }
+    if (closed.current) toast(`类型 ${label} 已保存`);
+    else onClose();
   };
-  return <Dialog size="large" title={previous ? `编辑类型 ${previous}` : '新建自定义类型'} onClose={() => { if (!busy) onClose(); }}
+  return <Dialog size="large" title={previous ? `编辑类型 ${previous}` : '新建自定义类型'} onClose={onClose}
     onSubmit={event => void submit(event)} className="pf-subagent-type-editor"
     footer={<>
-      <Button disabled={busy} onClick={onClose}>取消</Button>
+      <Button onClick={onClose}>取消</Button>
       <Button kind="primary" type="submit" disabled={busy} aria-busy={busy || undefined}>保存</Button>
     </>}>
     {failure && <p className="desktop-field-error" role="alert" data-testid="type-failure">{failure}</p>}

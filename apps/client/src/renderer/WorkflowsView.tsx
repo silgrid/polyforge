@@ -4,7 +4,7 @@ import { onHostNotice } from '../shared/page-stream.ts';
 import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { useClientState } from './client-state.ts';
 import { phoneShell } from './mobile-shell.ts';
-import { Button, ConfirmDialog, Dialog, EmptyState, ErrorDetail, Field, toast } from './ui/index.ts';
+import { Button, ConfirmDialog, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { createDraft, deletePreview, deletePreviewOf, deleteWorkflow, listWorkflows, stalePreview, WorkflowRefusal } from './workflow-client.ts';
 import type { DeletePreview, DraftRow, DraftSource, WorkflowList, WorkflowRow } from './workflow-client.ts';
 import { WorkflowDetail } from './workflow-detail.tsx';
@@ -63,6 +63,12 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const [selection, setSelection] = useState<Selection>();
   const [creating, setCreating] = useState<{ name: string; from: DraftSource }>();
   const [deleting, setDeleting] = useState<{ row: WorkflowRow; preview?: DeletePreview; busy?: true; error?: string; stale?: true }>();
+  // The delete confirmation on screen (closing it never waits, owner 12-03), and its preview read, aborted on close.
+  const deletingShown = useRef(deleting);
+  deletingShown.current = deleting;
+  const previewRead = useRef<AbortController>(undefined);
+  useEffect(() => () => previewRead.current?.abort(), []);
+  const closed = useClosed();
   const narrow = useNarrow();
   const label = useId();
   const page = useRef<HTMLElement>(null);
@@ -115,24 +121,38 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
 
   async function openDelete(row: WorkflowRow) {
     if (!workspace) return;
+    previewRead.current?.abort();
+    const controller = new AbortController();
+    previewRead.current = controller;
     setDeleting({ row, busy: true });
-    try { setDeleting({ row, preview: await deletePreview(row.name, workspace) }); }
-    catch (error) { setDeleting({ row, error: errorText(error) }); }
+    try {
+      const preview = await deletePreview(row.name, workspace, controller.signal);
+      if (!controller.signal.aborted) setDeleting({ row, preview });
+    } catch (error) { if (!controller.signal.aborted) setDeleting({ row, error: errorText(error) }); }
   }
 
+  function closeDelete() {
+    previewRead.current?.abort();
+    setDeleting(undefined);
+  }
+
+  /** The delete goes on when its confirmation closes meanwhile: then a toast says how it ended. */
   async function confirmDelete() {
     if (!deleting?.preview || !workspace) return;
     const { row, preview } = deleting;
+    const shown = () => !closed.current && deletingShown.current?.row === row;
     setDeleting({ row, preview, busy: true });
     try {
       await deleteWorkflow(row.name, workspace, preview.expect);
-      setDeleting(undefined);
-      setSelection(undefined);
+      if (shown()) setDeleting(undefined);
+      setSelection(current => current?.kind === 'lane' && current.source === 'workspace' && current.name === row.name ? undefined : current);
       toast(`已删除工作流 ${row.name}`);
       refresh();
     } catch (error) {
       const fresh = stalePreview(error);
-      if (fresh) setDeleting({ row, preview: deletePreviewOf(fresh), stale: true });
+      if (!shown()) {
+        toast(fresh ? `工作流 ${row.name} 或它的工单在确认期间变了，没有删除。` : `删除工作流 ${row.name} 出错：${errorText(error)}`, { tone: 'error' });
+      } else if (fresh) setDeleting({ row, preview: deletePreviewOf(fresh), stale: true });
       else setDeleting({ row, preview, error: errorText(error) });
     }
   }
@@ -172,7 +192,12 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
           : !workspace ? <p className="wf-muted" role="status">正在读取工作空间…</p>
             : editing ? <WorkflowEditor key={selection.id} draftId={selection.id} readOnly={narrow} renderChat={renderChat}
               onBack={() => { setSelection(undefined); refresh(); }}
-              onGone={() => { setSelection(undefined); refresh(); }}
+              onGone={() => {
+                // The draft may be gone after the owner left it (a discard that ended late): only its own selection goes.
+                const id = selection.id;
+                setSelection(current => current?.kind === 'draft' && current.id === id ? undefined : current);
+                refresh();
+              }}
               onPublished={name => { setSelection({ kind: 'lane', source: 'workspace', name }); refresh(); }} />
               : <>
                 <header className="work-page-head">
@@ -216,9 +241,16 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
               </>}
     </div>
     {creating && workspace && list && <CreateWorkflow workspace={workspace} list={list} initial={creating} taken={taken}
-      onClose={() => setCreating(undefined)} onCreated={id => { setCreating(undefined); setSelection({ kind: 'draft', id }); refresh(); }} />}
+      onClose={() => setCreating(undefined)} onCreated={(id, background) => {
+        // A draft made after its dialog closed is only listed: the page stays where the owner went.
+        if (!background) {
+          setCreating(undefined);
+          setSelection({ kind: 'draft', id });
+        }
+        refresh();
+      }} />}
     {deleting && <ConfirmDialog title={`删除工作流 ${deleting.row.name}`} danger confirmLabel="删除"
-      busy={Boolean(deleting.busy) || !deleting.preview} onCancel={() => setDeleting(undefined)} onConfirm={() => void confirmDelete()}
+      busy={Boolean(deleting.busy) || !deleting.preview} onCancel={closeDelete} onConfirm={() => void confirmDelete()}
       message={<>
         <p>从工作空间删除自定义工作流「{deleting.row.name}」？删除前的内容留在主机的历史里，可以复制回来。</p>
         {deleting.stale && <p className="wf-error" role="alert">工作流或它的工单在确认期间变了，请按下面的最新情况重新确认。</p>}
@@ -233,11 +265,15 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   </main>;
 }
 
-/** 新建自定义工作流: a name and where it starts — blank, or a copy of a built-in or workspace lane. */
+/**
+ * 新建自定义工作流: a name and where it starts — blank, or a copy of a built-in or workspace lane. Closing it while the
+ * draft is being made lets that write finish; a toast then says how it ended (`closed` in onCreated).
+ */
 function CreateWorkflow({ workspace, list, initial, taken, onClose, onCreated }: {
   workspace: string; list: WorkflowList; initial: { name: string; from: DraftSource }; taken: ReadonlySet<string>;
-  onClose: () => void; onCreated: (id: string) => void;
+  onClose: () => void; onCreated: (id: string, closed: boolean) => void;
 }) {
+  const closed = useClosed();
   const [name, setName] = useState(initial.name);
   const [from, setFrom] = useState(initial.from.source === 'blank' ? 'blank' : `${initial.from.source}:${initial.from.lane}`);
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string }>({});
@@ -252,16 +288,18 @@ function CreateWorkflow({ workspace, list, initial, taken, onClose, onCreated }:
     try {
       const draft = await createDraft({ workspace, name: value,
         from: source === 'builtin' || source === 'workspace' ? { source, lane } : { source: 'blank' } });
-      onCreated(draft.id);
+      if (closed.current) toast(`已新建草稿 ${value}`);
+      onCreated(draft.id, closed.current);
     } catch (error) {
       const code = error instanceof WorkflowRefusal ? error.code : undefined;
-      setState({ error: code === 'name-builtin' ? '与内置工作流同名。' : code === 'name-taken' ? '这个工作空间已有同名的自定义工作流。'
-        : `无法新建草稿：${errorText(error)}` });
+      const refusal = code === 'name-builtin' ? '与内置工作流同名。' : code === 'name-taken' ? '这个工作空间已有同名的自定义工作流。' : undefined;
+      if (closed.current) toast(refusal ? `没有新建草稿 ${value}：${refusal}` : `新建草稿 ${value} 出错：${errorText(error)}`, { tone: 'error' });
+      else setState({ error: refusal ?? `无法新建草稿：${errorText(error)}` });
     }
   }
-  return <Dialog title="新建自定义工作流" onClose={() => { if (!state.sending) onClose(); }}
+  return <Dialog title="新建自定义工作流" onClose={onClose}
     onSubmit={() => { if (value && !problem && !state.sending) void create(); }} footer={<>
-      <Button disabled={Boolean(state.sending)} onClick={onClose}>取消</Button>
+      <Button onClick={onClose}>取消</Button>
       <Button kind="primary" type="submit" disabled={!value || Boolean(problem) || Boolean(state.sending)}>{state.sending ? '正在新建…' : '新建草稿'}</Button>
     </>}>
     <Field label="名称" hint="工单的「工作流」里显示这个名字。" error={problem}>
