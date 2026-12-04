@@ -32,6 +32,7 @@
 /* A phone keeps 16px text in a field it focuses (no zoom on focus), as the other inputs do. */
 @media (max-width: 700px) {
   .file-code.file-editor { font-size: 16px; line-height: 22px; }
+  .file-editor .file-code-line-mark { top: calc(6px + var(--line) * 22px); height: 22px; }
 }
 
 /* The file view's edit controls (FileView.tsx): the unsaved mark, 保存 and its outcome, the conflict's choices. */

@@ -1,7 +1,8 @@
-import { useId, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { codeLanguageForPath, highlightLimits, useLiveHighlight, withinHighlightLimits } from './code-highlight.ts';
 import { indentSelection, indentUnit } from './file-edit.ts';
+import { scrollIntoContainer } from './file-ide-layout.ts';
 import type { Replacement } from './file-edit.ts';
 import './code-highlight.css';
 import './file-edit.css';
@@ -22,15 +23,21 @@ function replace(textarea: HTMLTextAreaElement, change: Replacement) {
   textarea.setSelectionRange(change.start, change.end);
 }
 
+const numbers = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index).join('\n');
+
 /**
  * The files panel's text editor (owner 12-04, 「像 VS Code 那样」「能编辑」): a transparent textarea over the highlighted
  * text in the same metrics (pi-web FileEditorOverlay), so caret and selection sit on the highlighted glyphs, beside a
  * line-number gutter. Lines do not wrap; the file view's body scrolls both ways and the textarea is as large as the
  * text, so it never scrolls by itself. Undo and redo are the browser's own (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z, Ctrl+Y). Tab and
  * Shift+Tab indent by the file's own step (indentUnit); Enter keeps the line's indentation; Esc then Tab leaves the
- * editor (and a second Esc reaches the panel). Saving is the file view's (Ctrl/⌘+S, 「保存」).
+ * editor (and a second Esc reaches the panel). Saving is the file view's (Ctrl/⌘+S, 「保存」). A `target` line
+ * (「在文件浏览器里打开」) is marked as the read-only view marks it — a band behind the text, its number bold — and
+ * scrolled to once per request.
  */
-export function FileEditor({ path, value, onChange }: { path: string; value: string; onChange: (text: string) => void }) {
+export function FileEditor({ path, value, onChange, target }: {
+  path: string; value: string; onChange: (text: string) => void; target?: { line: number; serial: number };
+}) {
   const language = codeLanguageForPath(path);
   const highlight = Boolean(language) && withinHighlightLimits(value);
   const nodes = useLiveHighlight(value, highlight ? language : undefined);
@@ -40,6 +47,11 @@ export function FileEditor({ path, value, onChange }: { path: string; value: str
   const escaped = useRef(false);
   const hint = useId();
   const name = path.split('/').pop() ?? path;
+  const mark = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (target && mark.current) scrollIntoContainer(mark.current, '.file-view-body');
+  }, [target?.serial]);
+  const line = target && target.line <= lines ? target.line : undefined;
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     const textarea = event.currentTarget;
@@ -74,11 +86,15 @@ export function FileEditor({ path, value, onChange }: { path: string; value: str
     {language && !highlight && <p className="file-view-note" role="status">
       文件超过 {highlightLimits.maxLines.toLocaleString()} 行或 {highlightLimits.maxChars / 10_000} 万字符，未做语法高亮。</p>}
     <div className="file-code file-editor">
-      <pre className="file-code-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, index) => index + 1).join('\n')}</pre>
+      <pre className="file-code-gutter" aria-hidden="true">{line ? <>
+        {line > 1 && `${numbers(1, line - 1)}\n`}<span data-current-line="">{line}</span>{line < lines && `\n${numbers(line + 1, lines)}`}
+      </> : numbers(1, lines)}</pre>
       <div className="file-editor-surface">
         {/* A last empty line shows as one: the textarea has a line after a final LF, a pre does not. */}
         <pre className="file-code-body code-highlight file-editor-layer" aria-hidden="true" data-language={language}
-          data-highlighted={nodes ? 'true' : undefined}><code>{nodes ?? value}{'\n'}</code></pre>
+          data-highlighted={nodes ? 'true' : undefined}>
+          {line && <span ref={mark} className="file-code-line-mark" aria-hidden="true" style={{ '--line': line - 1 } as CSSProperties} />}
+          <code>{nodes ?? value}{'\n'}</code></pre>
         <textarea className="file-editor-input" value={value} onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown}
           aria-label={`编辑 ${name}`} aria-describedby={hint} wrap="off" spellCheck={false} autoComplete="off" autoCorrect="off"
           autoCapitalize="off" rows={1} cols={1} />
