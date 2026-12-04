@@ -42,13 +42,31 @@ class ShellPolicyTest {
         assertNull(Bridge.parse("nope"))
         assertNull(Bridge.parse("x".repeat(5000)))
         assertEquals("""{"t":"reply","id":7,"value":true}""", Bridge.reply(7, true))
+        assertEquals(Bridge.Message.Retry, Bridge.parse("""{"t":"retry"}"""))
+        assertEquals("""{"t":"connection","down":true}""", Bridge.connection(true))
+    }
+
+    /** CONN-BAR: the shell's 「正在恢复连接」 reaches the page's one connection bar, each change once, a new document the current value. */
+    @Test fun theShellReportsItsConnectionToThePage() {
+        val posted = mutableListOf<String>()
+        val c = PageConnection { posted += it }
+        c.set(false)
+        assertTrue("no change, nothing posted", posted.isEmpty())
+        c.set(true); c.set(true)
+        assertEquals(listOf("""{"t":"connection","down":true}"""), posted)
+        c.hello() // a new document (a reload) learns the state it missed
+        assertEquals("""{"t":"connection","down":true}""", posted.last())
+        c.set(false)
+        assertEquals(listOf(true, true, false), posted.map { it.contains("true") })
+        assertEquals(false, c.down)
     }
 
     @Test fun shimDeclaresTheContract() {
         val js = Bridge.shim("0.3.0-dev.26\"</script>")
         assertTrue(js.contains("platform: 'android'"))
         assertTrue("version is a JSON string", js.contains("\"0.3.0-dev.26\\\"<\\/script>\""))
-        for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme)", "window.top !== window")) assertTrue(member, js.contains(member))
+        for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme)", "onConnection(listener)", "retryConnection()",
+            "m.t === 'connection'", "t: 'retry'", "window.top !== window")) assertTrue(member, js.contains(member))
         assertTrue("no credential crosses the bridge", !js.contains("credential") && !js.contains("cookie"))
     }
 

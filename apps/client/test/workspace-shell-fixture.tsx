@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { useClientState } from '../src/renderer/client-state.ts';
+import { ConnectionBar } from '../src/renderer/ConnectionBar.tsx';
 import { mergePreferences, terminalPreferences } from '../src/renderer/shell-preferences.ts';
 import { SettingsView } from '../src/renderer/SettingsView.tsx';
 import { call, workstationTransport } from '../src/renderer/transport.ts';
@@ -42,6 +43,8 @@ function Fixture() {
     </div>
     <SettingsView open={settings} onClose={() => setSettings(false)} initialPage="general" preferences={state}
       onChangePreferences={patch => store.update(mergePreferences(state, patch))} />
+    {/* As main.tsx mounts it: the page's one connection bar, which the terminals report to. */}
+    <ConnectionBar />
   </div>;
 }
 

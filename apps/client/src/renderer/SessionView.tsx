@@ -3,6 +3,8 @@ import type { CSSProperties, FormEvent } from 'react';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
 import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, Session, Transport } from '../shared/contract.ts';
+import { connectionLink } from '../shared/connection-status.ts';
+import type { ConnectionLink } from '../shared/connection-status.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
@@ -31,7 +33,7 @@ import { sessionPlace } from './session-place.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
 import { call } from './transport.ts';
-import { ErrorDetail, toast } from './ui/index.ts';
+import { toast } from './ui/index.ts';
 import './pull-refresh.css';
 import './session-view.css';
 
@@ -941,14 +943,30 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     }
   }
 
-  // The history refreshes by pulling past its top (wheel, trackpad or touch), as the session list does, or by a lost
-  // stream's 「重试」. Not while a message is being sent: an edit's view continues from before the message until the turn settles.
+  // The history refreshes by pulling past its top (wheel, trackpad or touch), as the session list does, or by the
+  // connection bar's 「立即重试」 for a lost stream. Not while a message is being sent: an edit's view continues from
+  // before the message until the turn settles.
   const canRefresh = !loading && !retrying && !refreshing && !paging && !sending;
   function refreshHistory() {
     setRefreshing(true);
     void refresh().finally(() => setRefreshing(false));
   }
   const historyPull = usePullRefresh(canRefresh, refreshHistory);
+  // A lost live connection (streamError, set while the pane's own retries run and after they ran out) is the page's
+  // connection bar's to say (ConnectionBar.tsx), not this pane's: the pane reports it as its `session` link, and the bar's
+  // 「立即重试」 runs the pane's refresh — also between its own tries — unless the history is busy otherwise.
+  const retryStream = useRef<() => void>(undefined);
+  retryStream.current = () => { if (!loading && !refreshing && !paging && !sending) refreshHistory(); };
+  const streamLink = useRef<ConnectionLink>(undefined);
+  useEffect(() => {
+    const link = connectionLink('session', () => retryStream.current?.());
+    streamLink.current = link;
+    return () => link.dispose();
+  }, []);
+  useEffect(() => {
+    if (streamError) streamLink.current?.down(streamError);
+    else streamLink.current?.up();
+  }, [streamError]);
 
   // Earlier history loads as the top comes near (pi-web: the sentinel's prefetch, 1.5 viewports ahead).
   useEffect(() => {
@@ -1184,9 +1202,6 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
         </div>}
         {error && <p className="session-notice" role="alert">{error}</p>}
         {sessionOptions.error && <p className="session-notice" role="alert">{sessionOptions.error}</p>}
-        {retrying && <p className="session-notice" role="status">连接已断开，正在重连…</p>}
-        {streamError && !retrying && <ErrorDetail className="session-notice" detail={streamError}>连接已断开。
-          <button type="button" className="session-link" disabled={!canRefresh} onClick={refreshHistory}>重试</button></ErrorDetail>}
         {forkPhase === 'submitting' && <p className="session-notice" role="status">正在创建新会话…</p>}
         {forkPhase === 'unknown' && <div className="session-notice session-notice-action" role="alert">{forkUnknownText}
           {onForgetFork && <button type="button" className="session-link" onClick={onForgetFork}>已核对</button>}</div>}

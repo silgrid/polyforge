@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import type { ITerminalOptions } from '@xterm/xterm';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from 'react';
+import { connectionLink } from '../shared/connection-status.ts';
 import { errorText } from '../shared/contract.ts';
 import type { Event, TerminalCommand, Transport } from '../shared/contract.ts';
 import { randomUuid } from '../shared/wire.ts';
@@ -38,7 +39,6 @@ const connectionTimeoutMs = 20_000;
 const reconnectMs = 5 * 60_000 + 15_000;
 const retryDelaysMs = [250, 1_000, 2_000, 4_000, 8_000];
 const retryMaxMs = 10_000;
-const reconnectingText = '与主机的连接已断开，正在重新连接…（终端在主机上继续运行，最多保留 5 分钟）';
 const goneText = '终端已结束：主机已重启，或断开超过 5 分钟。';
 const encoder = new TextEncoder();
 const statusLabel: Record<Status, string> = { connecting: '正在连接', reconnecting: '正在重新连接', ready: '运行中', exited: '已退出', error: '出错' };
@@ -106,7 +106,8 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
  * it; unmounting stops it. It stays mounted while its tab lives, hidden when another tab is shown. When the stream drops
  * (a network blip, a sleeping laptop) the host keeps the terminal running, and the run attaches it again on a new
  * stream, asking for the output after the bytes it has; mounted with the tab's `host` (a reloaded page), it attaches
- * that terminal from its first kept byte instead of starting one.
+ * that terminal from its first kept byte instead of starting one. While it tries again the page's connection bar says
+ * so (its `terminal` link, ConnectionBar.tsx), and the bar's 「立即重试」 attaches at once; the panel only marks the tab.
  */
 function TerminalRun({ tab, active, shown, preferences, transport, connection, onStatus, onHost, onRestart }: {
   tab: Tab; active: boolean; shown: boolean; preferences: TerminalPreferences; transport: Transport; connection: string;
@@ -186,11 +187,21 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
       ended = true;
     };
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
+    // Set while the run tries to attach its terminal again; the page's connection bar shows it, and its 「立即重试」
+    // starts the next attempt now instead of after the pause.
+    let reconnecting = false;
+    const link = connectionLink('terminal', () => {
+      if (!reconnecting || signal.aborted) return;
+      clearTimeout(readyTimer);
+      clearTimeout(retryTimer);
+      start();
+    });
     const finish = (next: 'exited' | 'error', message: string) => {
       if (signal.aborted) return;
       clearTimeout(readyTimer);
       clearTimeout(retryTimer);
       controller.abort();
+      link.dispose();
       close();
       terminal.options.disableStdin = true;
       setInputNotice('');
@@ -207,9 +218,11 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
         terminal.options.disableStdin = true;
         setInputNotice('');
       }
+      reconnecting = true;
+      link.down();
       if (!deadline) {
         deadline = Date.now() + reconnectMs;
-        report.current(run, 'reconnecting', reconnectingText);
+        report.current(run, 'reconnecting');
       }
       if (Date.now() >= deadline && ++late > 3) {
         ended = true;
@@ -289,6 +302,8 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
         deadline = 0;
         retries = 0;
         late = 0;
+        reconnecting = false;
+        link.up();
         terminal.options.disableStdin = false;
         enqueue({ type: 'resize', ...dimensions(terminal) });
         report.current(run, 'ready');
@@ -337,6 +352,7 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
       clearTimeout(readyTimer);
       clearTimeout(retryTimer);
       controller.abort();
+      link.dispose();
       close();
       unsubscribe();
       observer.disconnect();
@@ -398,7 +414,7 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
     {ended ? <div className="workspace-shell-controls">
       <span role="status">{tab.notice}</span>
       <button type="button" onClick={onRestart}>重新启动</button>
-    </div> : tab.status === 'reconnecting' ? <div className="workspace-shell-controls">
+    </div> : tab.status === 'reconnecting' && tab.notice ? <div className="workspace-shell-controls">
       <span role="status">{tab.notice}</span>
     </div> : <span className="shell-visually-hidden" role="status">{tab.status === 'ready' ? '已连接' : '正在连接…'}</span>}
     {inputNotice && <p className="workspace-shell-info" role="alert">{inputNotice}</p>}
