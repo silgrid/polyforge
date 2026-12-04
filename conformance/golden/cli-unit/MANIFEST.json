@@ -1,7 +1,7 @@
 {
   "recording": "cli-unit (PFTS plan-test R2)",
-  "commit": "efbb008cf39f355b9d9c4b71fe0e30b4ae7ca038",
-  "describe": "src/v0.3.0-dev.28-128-gefbb008c",
+  "commit": "e7e11ca7d30da50fc2dc8940550da1b37eb86f46",
+  "describe": "src/v0.3.0-dev.28-181-ge7e11ca7",
   "source_dirty_paths": 0,
   "go": "go1.26.11",
   "command": "PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/",

@@ -41,7 +41,8 @@ if (PF === '') {
 
   // The replay's own red-green against the pf under test: a recording this pf passes must fail once its
   // expected stdout is broken or one of its recorded requests is deleted — and, for what the extended
-  // recording (CREC) carries, once a run's tree, its working directory or a raw fake's exchange is broken.
+  // recording (CREC) carries, once a run's tree, its working directory, a raw fake's exchange or a recorded
+  // write is broken.
   describe('red-green on the pf under test', { timeout: 120_000 }, () => {
     const name = 'TestVerbFileShowWaitingAndDeps';
     const text = readFileSync(join(GOLDEN_DIR, `${name}.jsonl`), 'utf8');
@@ -100,6 +101,17 @@ if (PF === '') {
         what: 'a raw fake\'s recorded request deleted',
         fn: (ev) => (ev.kind !== 'run' && ev.run === 1 && ev.path === '/aihub/api/v1/projects/b1' ? null : ev),
         want: /unrecorded request: GET \/aihub\/api\/v1\/projects\/b1/,
+      },
+      {
+        name: 'TestW36ConfigWritesTheByLeaf',
+        what: 'the recorded write of a config set changed',
+        fn: (ev) => {
+          const after = ev.tree_after as Record<string, { c?: string }> | undefined;
+          const yaml = after?.['<tmp>/001/ws/.polyforge.yaml'];
+          if (ev.kind === 'run' && ev.run === 1 && yaml?.c !== undefined) yaml.c = yaml.c.replace('by: human', 'by: agent');
+          return ev;
+        },
+        want: /write <tmp>\/001\/ws\/\.polyforge\.yaml: content/,
       },
     ];
     for (const c of cases) {
