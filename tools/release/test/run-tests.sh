@@ -9,21 +9,20 @@ set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-# The release config (lib/config.sh) the tests run with: this machine's read-only sources and public values (product
-# root, pf checkout, public key, release data, origins) and fakes for everything a test must never reach (signing
-# key, VM, publishing key, mirror, state, scratch). Exported: every step and sub-test a case starts reads it too.
-real=$(bash -c '. "$1" && release_config_load && printf "%s\n" "$PF_RELEASE_PRODUCT_ROOT" "$PF_RELEASE_PF_REPO" \
+# The release config (lib/config.sh) the tests run with: this machine's read-only public values (public key, release
+# data, origins) and fakes for everything a test must never reach (signing key, VM, publishing key, mirror, state,
+# scratch); the product tree and the pf source are this checkout (lib/common.sh REPO). Exported: every step and
+# sub-test a case starts reads it too.
+real=$(bash -c '. "$1" && release_config_load && printf "%s\n" \
   "$PF_RELEASE_PUBLIC_KEY" "$PF_RELEASE_DATA_DIR" "$PF_RELEASE_LEGACY_ORIGIN" "$PF_RELEASE_DL_ORIGIN" "$PF_RELEASE_SITE_ORIGIN"' \
-  _ "$HERE/../lib/config.sh") || { echo '测试要本机发布配置里的产品根、公钥等只读值（见上面的错误）'; exit 1; }
+  _ "$HERE/../lib/config.sh") || { echo '测试要本机发布配置里的公钥等只读值（见上面的错误）'; exit 1; }
 mapfile -t real <<< "$real"
 cat > "$T/release.env" <<CFG
-PF_RELEASE_PRODUCT_ROOT=${real[0]}
-PF_RELEASE_PF_REPO=${real[1]}
-PF_RELEASE_PUBLIC_KEY=${real[2]}
-PF_RELEASE_DATA_DIR=${real[3]}
-PF_RELEASE_LEGACY_ORIGIN=${real[4]}
-PF_RELEASE_DL_ORIGIN=${real[5]}
-PF_RELEASE_SITE_ORIGIN=${real[6]}
+PF_RELEASE_PUBLIC_KEY=${real[0]}
+PF_RELEASE_DATA_DIR=${real[1]}
+PF_RELEASE_LEGACY_ORIGIN=${real[2]}
+PF_RELEASE_DL_ORIGIN=${real[3]}
+PF_RELEASE_SITE_ORIGIN=${real[4]}
 PF_RELEASE_SIGNING_KEY=$T/no-signing-key.pem
 PF_RELEASE_MIRROR=$T/no-mirror
 PF_RELEASE_STATE_DIR=$T/no-state

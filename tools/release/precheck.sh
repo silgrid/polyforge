@@ -17,7 +17,7 @@
 #                       host's network namespace when the host runs in one (BRIEF: browser tests inside unshare -n)
 # Usage: precheck.sh [--product-root DIR] [--client-out DIR] [--work DIR]
 #                    [--ui-host ORIGIN --ui-session ID --ui-version VERSION < password]
-#   --product-root  default the release config's PF_RELEASE_PRODUCT_ROOT
+#   --product-root  default this checkout's apps/ (lib/common.sh APPS)
 #   --work          default SCRATCH/sessions/<UTC>-286-precheck-<hex>
 set -uo pipefail
 # shellcheck source=lib/common.sh

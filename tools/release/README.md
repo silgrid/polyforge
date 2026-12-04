@@ -3,7 +3,7 @@
 把 Polyforge 开发版发布到自建分发频道（`https://dl.polyforge.silgrid.ai/channels/<频道>/`，主页 `https://polyforge.silgrid.ai`），并在 `/bundle/dev2` 冻结之前同时双发老格式（dev.22–25 的镜像从那里更新）。迁移版 M（0.3.0-dev.26）起的流程，见 `lanes/D26-dist/M-design.md` §6 R 行。顺序固定，每次都直接执行它，不再临场拼脚本。
 
 ```bash
-R=/root/code/aicoding/osp-ws/scratch/tasks/286-bundle-dev-channel/release
+R=$(git rev-parse --show-toplevel)/tools/release
 $R/dev-release.sh full   --version 0.3.0-dev.26 --channel dev --pf-from-git <ref> --until rehearse   # 全部构建、冒烟、演练，不发布
 $R/dev-release.sh full   --version 0.3.0-dev.26 --resume publish-legacy                                 # owner 批准后从发布续跑
 $R/dev-release.sh full   --version 0.3.0-dev.27 --channel dev --until rehearse                          # dev.27：镜像 + Bundle + 客户端一次发（第一次无种子发布）
@@ -20,7 +20,7 @@ $R/dev-release.sh site   --channel dev                                          
 - `--channel CH`：要发布的分发频道（现在只有 `dev`），**没有默认值**；记进 `W/release.env`，续跑不能换。
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
 - `--pf-artifact DIR`：沿用已有的 pf 制品。目录里要有 `SHA256SUMS`、`<arch>/pf`、`skills`、`workflows`、`BUILD-INFO`，脚本会先核对 sha。
-- `--pf-from-git REF`：在 `PF_REPO`（默认 G，`repos/polyforge-286-projects`）里用 `git archive` 导出 REF（只读，不动仓库），再执行 `make dev-build VERSION=v<版本>` 编译。
+- `--pf-from-git REF`：在 `PF_REPO`（默认 kit 所在的 checkout，`lib/common.sh` 的 `REPO`）里用 `git archive` 导出 REF（只读，不动仓库），再执行 `make dev-build VERSION=v<版本>` 编译。
 - 两个都不给：沿用上次发布的 pf，sha 必须与上次记录的一致。
 - 运行环境里的 `NODE_ENV` 一律清掉（`lib/common.sh`）：`NODE_ENV=production` 会让 `npm ci` 不装 devDependencies。
 
@@ -93,7 +93,7 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 
 ## 硬约束写在哪里
 
-- **凭据与本机环境不在 kit 里**（owner 12-03，kit 随 dev.29 进 monorepo）：私钥与公钥路径、VM 地址与发布账号及其密钥、root 密钥、镜像目录、发布数据目录、状态目录、scratch、产品根、pf 仓库、三个 origin 都在仓库外的发布配置里（见「发布配置」）；`test/run-tests.sh` 有一条检查 kit 代码里不再出现这些具体值。
+- **凭据与本机环境不在 kit 里**（owner 12-03，kit 随 dev.29 进 monorepo）：私钥与公钥路径、VM 地址与发布账号及其密钥、root 密钥、镜像目录、发布数据目录、状态目录、scratch、三个 origin 都在仓库外的发布配置里（见「发布配置」），产品根与 pf 源就是 kit 所在的 checkout（`lib/common.sh` 的 `REPO`、`APPS`）；`test/run-tests.sh` 有一条检查 kit 代码里不再出现这些具体值。
 - **私钥**：只有这些读者，都只经 stdin 或管道。
   - 签名：`sign_bundle`（lib/common.sh）把它作为 stdin 交给 package.mjs，不进 argv、环境、副本或日志；xtrace 打开时拒绝签名。
   - 安全门 gates 的门 1：`scan_with_key` 把 `DIST_KEY`（dev 即签名私钥）作为 stdin 交给 `lib/gates/secret-scan.py`，公钥由 openssl 从管道导出，`--expect-key-id` 核对是这一把；命中只输出类别、路径和匹配字节的 sha256 前 16 位。
@@ -147,7 +147,7 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 - **不覆盖**：不可变文件用 `link(2)` 放入，已存在即拒绝整次 promote；上线指针只能指向严格更新的版本（revert 除外）。
 - **破坏性操作都要 `--confirm`**：`promote --confirm <版本>`、`prune --confirm <删除清单 sha256>`、`revert --confirm <快照 sha256 | 版本>`、`purge-test --confirm test`。
 - **只发布 `DIST_CHANNEL`**：没有默认值；不设就拒绝。
-- **镜像目录是真源**：`/root/code/aicoding/osp-ws/scratch/tasks/286-bundle-dev-channel/mirror/`（tasks 目录，不受 sessions 14 天保留期影响）：`root/` 与 VM 的 `/srv/polyforge` 同布局、由同一个 pf-channel 写；`snapshots/<run>.json` 是每次发布前的 VM 快照（以后 `revert --snapshot` 的目标）。每次发布前后都核对 VM 与它一致。
+- **镜像目录是真源**：`$PF_RELEASE_MIRROR/`（tasks 目录，不受 sessions 14 天保留期影响）：`root/` 与 VM 的 `/srv/polyforge` 同布局、由同一个 pf-channel 写；`snapshots/<run>.json` 是每次发布前的 VM 快照（以后 `revert --snapshot` 的目标）。每次发布前后都核对 VM 与它一致。
 
 变量（lib/common.sh，值来自发布配置）：`VM_IP`、`DL_ORIGIN`、`SITE_ORIGIN`、`PUB_USER`（发布账号，强制命令）、`PUB_SSH_KEY`、`MIRROR`、`DIST_CHANNEL`/`DIST_KEY`/`DIST_PUBKEY`/`DIST_KEY_NAME`、`DIST_MAX_DISK_PCT`。
 
@@ -172,9 +172,9 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 - 位置：`$PF_RELEASE_CONFIG`，默认 `${XDG_CONFIG_HOME:-~/.config}/polyforge-release/release.env`。理由：按用户、在家目录，不在 workspace 和任何 checkout 里（kit 进 monorepo 后也不会被提交），是 XDG 给工具配置的位置；要多套配置时用 `PF_RELEASE_CONFIG` 指过去。
 - 模板：`config/release.env.example`（只有 `<…>` 占位符，照抄会报占位符错误）。`install -D -m 600 config/release.env.example ~/.config/polyforge-release/release.env`，再逐行填。
 - 格式：`KEY=value`，`#` 注释；值按字面（不展开 `$`、反引号；去一层引号；开头的 `~/` 换成 `$HOME/`）。未知键、重复键、缺必需键、占位符、路径不是绝对路径、origin 带路径、文件组或他人可写，都一次列出全部问题并停下。
-- 必需：`PF_RELEASE_SIGNING_KEY`、`PF_RELEASE_PUBLIC_KEY`、`PF_RELEASE_PRODUCT_ROOT`、`PF_RELEASE_PF_REPO`、`PF_RELEASE_DATA_DIR`（public/、Caddyfile、artifacts/、deps/）、`PF_RELEASE_MIRROR`、`PF_RELEASE_STATE_DIR`、`PF_RELEASE_SCRATCH`（sessions/、raw/）、`PF_RELEASE_LEGACY_ORIGIN`、`PF_RELEASE_DL_ORIGIN`、`PF_RELEASE_SITE_ORIGIN`、`PF_RELEASE_VM_HOST`、`PF_RELEASE_VM_PUB_USER`、`PF_RELEASE_VM_PUB_KEY`。可选：`PF_RELEASE_VM_ROOT_KEY`、`PF_RELEASE_VM_HOSTKEY`、`PF_RELEASE_VM_SSH_ALLOW_FROM`（只有 `vm/provision.sh` 用）、`PF_RELEASE_ANDROID_ENV`（android-smoke）。
+- 必需：`PF_RELEASE_SIGNING_KEY`、`PF_RELEASE_PUBLIC_KEY`、`PF_RELEASE_DATA_DIR`（public/、Caddyfile、artifacts/、deps/）、`PF_RELEASE_MIRROR`、`PF_RELEASE_STATE_DIR`、`PF_RELEASE_SCRATCH`（sessions/、raw/）、`PF_RELEASE_LEGACY_ORIGIN`、`PF_RELEASE_DL_ORIGIN`、`PF_RELEASE_SITE_ORIGIN`、`PF_RELEASE_VM_HOST`、`PF_RELEASE_VM_PUB_USER`、`PF_RELEASE_VM_PUB_KEY`。可选：`PF_RELEASE_VM_ROOT_KEY`、`PF_RELEASE_VM_HOSTKEY`、`PF_RELEASE_VM_SSH_ALLOW_FROM`（只有 `vm/provision.sh` 用）、`PF_RELEASE_ANDROID_ENV`（android-smoke）。
 - 原有的环境变量覆盖照旧优先：`RELEASE_STATE_DIR`、`RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_ARTIFACTS`、`RELEASE_RUN_LOCK`、`MIRROR`、`PUB_SSH_KEY`、`PF_REPO`、`DIST_*`。
-- 单元测试自己写一份配置（`$T/release.env`）：只从本机配置取只读的产品根、pf 仓库、公钥、发布数据目录和三个 origin，私钥、VM、发布账号、镜像目录、状态目录都是假的。
+- 单元测试自己写一份配置（`$T/release.env`）：只从本机配置取只读的公钥、发布数据目录和三个 origin，私钥、VM、发布账号、镜像目录、状态目录都是假的。
 
 ## 冻结前检查（precheck.sh，INTEG 用，RELFLOW C）
 
@@ -230,8 +230,8 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 **第一次使用**：dev.22 是手工发布的。它结束后，先把它登记为上次的 full 发布：
 
 ```bash
-D22=/root/code/aicoding/osp-ws/scratch/sessions/20261201T124332Z-286-dev22-04f6
-DEPS=/root/code/aicoding/osp-ws/scratch/tasks/286-bundle-dev-channel/deps
+D22=$PF_RELEASE_SCRATCH/sessions/20261201T124332Z-286-dev22-04f6
+DEPS=$PF_RELEASE_DATA_DIR/deps
 $R/lib/seed-state.sh --full --version 0.3.0-dev.22 --run $D22 --pf-artifact $DEPS/pf-artifact-v0.3.0-dev.14
 ```
 
@@ -260,7 +260,7 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 
 ## 外部依赖与已知风险
 
-- **deps/**（`/root/code/aicoding/osp-ws/scratch/tasks/286-bundle-dev-channel/deps/`，1.3G）：都是从原位置 `cp -a` 复制来的，sha256 已与原件逐文件核对，原件保留未删。包括：
+- **deps/**（`$PF_RELEASE_DATA_DIR/deps/`，1.3G）：都是从原位置 `cp -a` 复制来的，sha256 已与原件逐文件核对，原件保留未删。包括：
   - Playwright 浏览器、GTK 与 linux-libs、rcodesign、Kiri 运行时归档、certutil（trust-tools）；
   - `tailscale-e2e/`：pkgs.tailscale.com 的 1.104.7 镜像（`mirror/`：stable.json、distsign.pub(.sig)、amd64 tarball 及其 .sha256/.sig，2026-12-02 与线上逐字节相同）和 Headscale 0.29.8 的 linux/amd64 二进制（`headscale/`，sha256 与 GitHub 发布的 checksums.txt 一致，也钉在 e2e 里）；
   - dev.14 的 pf 制品（`pf-artifact-v0.3.0-dev.14`）；dev.14 的 channel-context 与运行时层源码（`source-dev14`）仍在 deps/（SHA256SUMS 覆盖），M 起脚本不再读。

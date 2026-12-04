@@ -10,7 +10,7 @@
 # required key, an invalid value or a group/world-writable file stop with every problem listed at once.
 # The values land in variables of the same names (PF_RELEASE_*); lib/common.sh maps them to the kit's names.
 
-RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY PF_RELEASE_PRODUCT_ROOT PF_RELEASE_PF_REPO
+RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY
   PF_RELEASE_DATA_DIR PF_RELEASE_MIRROR PF_RELEASE_STATE_DIR PF_RELEASE_SCRATCH PF_RELEASE_LEGACY_ORIGIN
   PF_RELEASE_DL_ORIGIN PF_RELEASE_SITE_ORIGIN PF_RELEASE_VM_HOST PF_RELEASE_VM_PUB_USER PF_RELEASE_VM_PUB_KEY)
 # Only some commands need these (vm/provision.sh; android-smoke): they check their own.

@@ -1,6 +1,6 @@
 # The kit's helper copies: dev.22's scripts at copy time (2026-12-01), generalized (versions, images, names and paths
 # are arguments). Re-sync with dev.22's final versions when its run ends if their sha256 changed:
-# dev.22 dir /root/code/aicoding/osp-ws/scratch/sessions/20261201T124332Z-286-dev22-04f6
+# dev.22 dir $PF_RELEASE_SCRATCH/sessions/20261201T124332Z-286-dev22-04f6
 # 4c948b0aa2120679c365f9270891ebf687f63fc42ab2ec14b875b722c5e3f8d0  smoke22.py  (re-synced 2026-12-01 by the dev.23 run: the kept
 #   session is written as files, not ensure_session; was 56fdd8f5…; the other eight were unchanged in dev.22's final run)
 # 9861e118091b13f7942e7acf189ad3bc70745285c3ed18ec8dfbd0c6162a83de  ui-check22.mjs

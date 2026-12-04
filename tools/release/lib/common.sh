@@ -23,9 +23,11 @@ KEY=$PF_RELEASE_SIGNING_KEY                      # signing key: only ever stdin 
 PUBKEY=$PF_RELEASE_PUBLIC_KEY
 PUBLIC=$CH/public                                # served by pf286-dev-bundle-http as /srv
 CADDYFILE=$CH/Caddyfile                          # bind-mounted (single file) into pf286-dev-bundle-http
-V=$PF_RELEASE_PRODUCT_ROOT                       # product root (read only): client/ + workstation/ + site/
-# pf source for --pf-from-git and migrate-e2e (read only): the Go checkout.
-PF_REPO=${PF_REPO:-$PF_RELEASE_PF_REPO}
+REPO=$(cd -- "$KIT/../.." && pwd -P)              # the checkout this kit lives in (its tools/release/)
+APPS=$REPO/apps                                  # that checkout's product tree
+V=$APPS                                          # product root (read only): client/ + workstation/ + site/ + android/ + ios/
+# pf source for --pf-from-git and migrate-e2e (read only): this checkout unless PF_REPO names another.
+PF_REPO=${PF_REPO:-$REPO}
 STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last-full.env, releases.tsv, scan-cache/
 SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
