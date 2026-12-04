@@ -199,7 +199,7 @@ async function regularFiles(base: string, dir: string): Promise<string[]> {
  * tree's sharedTestsDir; a name the set does not carry is the WFC-123 refusal (host.bundleNotInstalled, the text
  * Go's LaneMissingDetail answers over the same set).
  */
-async function stageLane(host: SceneHost, project: string, bundle: string): Promise<laneStage> {
+export async function stageLane(host: SceneHost, project: string, bundle: string): Promise<laneStage> {
   const set = host.laneSet(project);
   const { dir, source, ok } = set.resolve(bundle);
   if (!ok) throw host.bundleNotInstalled(project, bundle) ?? new Error(`lane ${bundle} is not in the lane set`);
@@ -218,7 +218,7 @@ async function stageLane(host: SceneHost, project: string, bundle: string): Prom
 }
 
 /** laneStage.writeTo lays the staged files out under a workflows dir, read-only (never edited in place). */
-async function writeTo(st: laneStage, workflowsDir: string): Promise<void> {
+export async function writeTo(st: laneStage, workflowsDir: string): Promise<void> {
   for (const [rel, raw] of st.files) {
     const p = path.join(workflowsDir, rel);
     await mkdirAll(path.dirname(p), 0o755);

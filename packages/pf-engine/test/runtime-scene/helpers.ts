@@ -175,12 +175,13 @@ export interface TestHost extends SceneHost {
 }
 
 /**
- * testHost: a SceneHost over r's workflowsDir; ws is the workspace project "proj" maps to (its user lanes under
- * .polyforge/workflows). The claim-time writes are recorded in calls, not performed.
+ * testHost: a SceneHost over r's workflowsDir; ws is the workspace project "proj" maps to, or a project → workspace
+ * map (the user lanes under <ws>/.polyforge/workflows). The claim-time writes are recorded in calls, not performed.
  */
-export function testHost(r: RuntimeCore, ws = ''): TestHost {
+export function testHost(r: RuntimeCore, ws: string | Record<string, string> = ''): TestHost {
   const calls: string[] = [];
-  const laneSet = (project: string): LaneSet => LaneSet.forWorkspace(r.cfg.workflowsDir ?? '', project === 'proj' ? ws : '');
+  const wsOf = (project: string): string => (typeof ws === 'string' ? (project === 'proj' ? ws : '') : (ws[project] ?? ''));
+  const laneSet = (project: string): LaneSet => LaneSet.forWorkspace(r.cfg.workflowsDir ?? '', wsOf(project));
   const readLane = async (project: string, bundle: string): Promise<Lane | null> => {
     if (bundle === '' || (r.cfg.workflowsDir ?? '') === '') return null;
     const { lane, error } = laneSet(project).load(bundle);
