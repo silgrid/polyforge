@@ -14,42 +14,58 @@ import type { JobQueue } from './modes.ts';
  */
 export class SubmitWaiter implements SubmitWait {
   readonly outcome: Promise<unknown>;
+  #deliver!: (outcome: unknown) => void;
+  #done = false;
+
   constructor() {
-    this.outcome = Promise.resolve(null);
-    throw new Error('unimplemented: SubmitWaiter');
+    this.outcome = new Promise((resolve) => {
+      this.#deliver = resolve;
+    });
   }
   /** Go settle: delivers err (null = claimed) unless an outcome was already delivered or the caller hung up */
   settle(err: unknown): void {
-    void err;
-    throw new Error('unimplemented: SubmitWaiter.settle');
+    if (this.#done) return;
+    this.#done = true;
+    this.#deliver(err ?? null);
   }
   /** Go abandon */
   abandon(): void {
-    throw new Error('unimplemented: SubmitWaiter.abandon');
+    this.#done = true;
   }
 }
 
 /** Go d.submitWaits: the waiters by work item. */
 export class SubmitWaits {
+  readonly #waits = new Map<string, SubmitWaiter>();
+
   /** Go armSubmitWait: registers wi's waiter before its entry is enqueued; null when one is already armed */
   arm(wi: string): SubmitWaiter | null {
-    void wi;
-    throw new Error('unimplemented: SubmitWaits.arm');
+    if (this.#waits.has(wi)) return null;
+    const w = new SubmitWaiter();
+    this.#waits.set(wi, w);
+    return w;
   }
   /** Go takeSubmitWait: removes and answers wi's waiter (null: nobody waits — a queued, replayed or auto entry) */
   take(wi: string): SubmitWaiter | null {
-    void wi;
-    throw new Error('unimplemented: SubmitWaits.take');
+    const w = this.#waits.get(wi) ?? null;
+    this.#waits.delete(wi);
+    return w;
   }
   /** Go dropSubmitWait: removes w if it is still wi's waiter; false = the dispatch already took it */
   drop(wi: string, w: SubmitWait): boolean {
-    void wi, w;
-    throw new Error('unimplemented: SubmitWaits.drop');
+    if (this.#waits.get(wi) !== w) return false;
+    this.#waits.delete(wi);
+    return true;
   }
 }
 
 /** E2's JobsQueue over one Cell's queue, waiters and dispatcher (dispatch is E6's d.dispatch, synchronous). */
 export function jobsQueueOf(q: JobQueue, waits: SubmitWaits, dispatch: () => void): JobsQueue {
-  void q, waits, dispatch;
-  throw new Error('unimplemented: jobsQueueOf');
+  return {
+    isPending: (wi) => q.isPending(wi),
+    enqueue: (e) => q.enqueue({ workItemID: e.workItemID, priority: e.priority, models: e.models, origin: e.origin }),
+    armSubmitWait: (wi) => waits.arm(wi),
+    dropSubmitWait: (wi, w) => waits.drop(wi, w),
+    dispatch,
+  };
 }
