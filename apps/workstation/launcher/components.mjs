@@ -121,12 +121,19 @@ export async function untilReady(test, alive, deadline) {
 
 /** The station's entry in a release (CONTRACT 附录 D: bundle/build-station.mjs builds it). */
 export const stationEntry = 'station/station.mjs';
+/** How long one start of the station may take to serve its pages and its pf socket. */
+export const stationReadyMs = 20_000;
+/** The delay before a committed release starts its station again after FAILURES failed starts in a row: 1 s, doubling, 60 s at most. */
+export const stationRetryMs = failures => Math.min(1000 * 2 ** Math.max(0, failures - 1), 60_000);
 
 /**
- * Starts `selected`'s station into `st` ({phase, pfVersion, web, task, identity}): bin/pf's version first (the one the
- * station's /status must report), the Web files projected into a private tree, then the station with the engine's
- * launch flags — the ones `pf supervise` gave the daemon (--config, --data-dir, --workflows-dir) — until its page, its
- * login and its pf socket answer, all from that one process, within 20 s.
+ * Starts `selected`'s station into `st` ({phase, pfVersion, web, task, identity, reason}): bin/pf's version first (the
+ * one the station's /status must report), the Web files projected into a private tree, then the station with the
+ * engine's launch flags — the ones `pf supervise` gave the daemon (--config, --data-dir, --workflows-dir) — until its
+ * page, its login and its pf socket answer, all from that one process, within stationReadyMs. A start that does not
+ * throws component-health-failed and leaves the verdict in st.reason: station-exited (the process ended),
+ * station-engine-down (the pages answer, the pf socket does not: the engine refused its start, F1, and the station
+ * serves on without it), or station-not-ready (anything else at the deadline).
  */
 export async function startStation(st, location, selected, origin) {
   const source = join(location.releases, selected.id);
@@ -141,7 +148,7 @@ export async function startStation(st, location, selected, origin) {
   st.phase = 'web-stage';
   st.web = await mkdtemp(join(tmpdir(), 'polyforge-web-'));
   await cp(join(source, 'web'), st.web, { recursive: true });
-  const deadline = performance.now() + 20_000;
+  const deadline = performance.now() + stationReadyMs;
   const station = { cwd: join(source, 'station'), env: { ...env, PF_STATION_PASSWORD: process.env.PF_STATION_PASSWORD,
     PF_STATION_HOST: internalHost, PF_STATION_PORT: String(stationPort), PF_STATION_WEB: st.web, PF_STATION_PF: pf } };
   if (selected.foster) {
@@ -149,8 +156,13 @@ export async function startStation(st, location, selected, origin) {
     st.phase = 'daemon-readiness';
     const daemon = child(pf, legacyDaemonArgs(location, source), { env: withMiseShims(env) });
     st.task = pairTask(daemon);
-    await untilReady(async () => statusReady(await engineRequest((await engineIdentity(location, st.task)).socket, '/status'), st.pfVersion),
-      () => !st.task.exited, deadline);
+    try {
+      await untilReady(async () => statusReady(await engineRequest((await engineIdentity(location, st.task)).socket, '/status'), st.pfVersion),
+        () => !st.task.exited, deadline);
+    } catch (error) {
+      st.reason = st.task.exited ? 'station-exited' : 'station-engine-down';
+      throw error;
+    }
     st.phase = 'station-readiness';
     st.task = pairTask(daemon, child(process.execPath, ['--disable-warning=ExperimentalWarning', join(source, 'station/src.ts')], station));
   } else {
@@ -158,15 +170,24 @@ export async function startStation(st, location, selected, origin) {
     st.task = child(process.execPath, ['--disable-warning=ExperimentalWarning', join(source, stationEntry),
       '--config', location.config, '--data-dir', location.data, '--workflows-dir', join(source, 'workflows')], station);
   }
-  await untilReady(async () => {
-    const auth = await stationRequest(origin, '/api/web-auth');
-    const web = await stationRequest(origin, '/app/', undefined, undefined, 'HEAD');
-    const engine = await engineIdentity(location, st.task);
-    const ready = auth.status === 200 && auth.data?.enabled === true && auth.data.authenticated === false && web.status === 200 &&
-      Number(web.headers['content-length']) > 0 && statusReady(await engineRequest(engine.socket, '/status'), st.pfVersion);
-    if (ready) st.identity = engine.identity;
-    return ready;
-  }, () => !st.task.exited, deadline);
+  // What the last look saw: the pages (login and /app/) and the engine (its pf socket's /status).
+  let pages = false;
+  try {
+    await untilReady(async () => {
+      pages = false;
+      const auth = await stationRequest(origin, '/api/web-auth');
+      const web = await stationRequest(origin, '/app/', undefined, undefined, 'HEAD');
+      pages = auth.status === 200 && auth.data?.enabled === true && auth.data.authenticated === false && web.status === 200 &&
+        Number(web.headers['content-length']) > 0;
+      const engine = await engineIdentity(location, st.task);
+      const ready = pages && statusReady(await engineRequest(engine.socket, '/status'), st.pfVersion);
+      if (ready) st.identity = engine.identity;
+      return ready;
+    }, () => !st.task.exited, deadline);
+  } catch (error) {
+    st.reason = st.task.exited ? 'station-exited' : pages ? 'station-engine-down' : 'station-not-ready';
+    throw error;
+  }
 }
 
 /**

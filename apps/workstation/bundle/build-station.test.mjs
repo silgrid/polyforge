@@ -3,11 +3,12 @@
 // import.meta.main stays an entry's, the version is bin/pf's, and anything the bundle could not serve fails the build.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildStation, STATION_ENTRIES } from './build-station.mjs';
 
 async function tree(t, files) {
@@ -33,6 +34,19 @@ test('a service module\'s import.meta.url names its station/ place, import.meta.
   assert.deepEqual(Object.keys(sizes), ['main.mjs']);
   const answer = JSON.parse(execFileSync(process.execPath, [join(out, 'main.mjs')], { encoding: 'utf8' }));
   assert.deepEqual(answer, { asset: pathToFileURL(join(out, 'assets/worker.py')).href, nested: false, main: true, version: 'v0.3.0-dev.29', commit: 'abc123' });
+});
+
+// The station's /status reports the version of pf-cli's kernel/version.ts (pf-station engine/status.ts imports it): the
+// build stamps that module, a workspace package, with bin/pf's own version and commit, as bin/pf's build stamps it.
+test('the stamp reaches pf-cli\'s kernel version module, the one the station\'s /status reads', { timeout: 60_000 }, async t => {
+  const kernel = fileURLToPath(new URL('../../../packages/pf-cli/src/kernel/version.ts', import.meta.url));
+  const status = readFileSync(fileURLToPath(new URL('../../../packages/pf-station/src/engine/status.ts', import.meta.url)), 'utf8');
+  assert.match(status, /import \{ version \} from '@polyforge\/pf-cli\/kernel';/);
+  const root = await tree(t, { 'svc/main.ts': `import { versionJSON } from ${JSON.stringify(kernel)};\nconsole.log(versionJSON());\n` });
+  const out = join(root, 'out');
+  await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123', root: join(root, 'svc'), entries: { 'main.mjs': 'main.ts' } });
+  const { version, commit } = JSON.parse(execFileSync(process.execPath, [join(out, 'main.mjs')], { encoding: 'utf8' }));
+  assert.deepEqual({ version, commit }, { version: 'v0.3.0-dev.29', commit: 'abc123' });
 });
 
 for (const [name, files, expected] of [
