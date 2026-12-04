@@ -684,6 +684,27 @@ async function run() {
     await preview.getByRole('button', { name: '插入草稿', exact: true }).click();
     await check(composer).toHaveValue(/@docs\/README\.md/);
     await composer.fill('');
+    // 「能编辑」: the source is edited in place and saved into the session's directory (files.ts PUT file-text).
+    const readme = join(project, 'docs', 'README.md');
+    await preview.getByRole('button', { name: '源码', exact: true }).click();
+    const editor = preview.getByRole('textbox', { name: '编辑 README.md', exact: true });
+    await editor.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('主机上保存的改动。');
+    await check(preview.getByRole('img', { name: '未保存' })).toBeVisible();
+    await page.keyboard.press('Control+s');
+    await check(preview.getByRole('img', { name: '未保存' })).toHaveCount(0);
+    assert.equal(await readFile(readme, 'utf8'), '# 主机验收\n\n这是会话工作区里的文件。\n主机上保存的改动。');
+    // Written elsewhere meanwhile: the next save is refused and 重新载入 shows the file as it is now.
+    await writeFile(readme, '# 别处的改动\n');
+    await page.keyboard.type('！');
+    await page.keyboard.press('Control+s');
+    const conflict = preview.getByRole('alert').filter({ hasText: '文件已在别处改动' });
+    await check(conflict).toBeVisible();
+    assert.equal(await readFile(readme, 'utf8'), '# 别处的改动\n');
+    await conflict.getByRole('button', { name: '重新载入', exact: true }).click();
+    await check(editor).toHaveValue('# 别处的改动\n');
+    console.log('PASS browser edits a session file in the files panel, saves it to the host, and refuses a stale save');
     await files.getByRole('button', { name: '关闭文件栏', exact: true }).click();
     console.log('PASS browser reads the session file tree, previews an authorized file, and inserts its reference');
 

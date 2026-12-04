@@ -28,6 +28,9 @@ import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useWorkstationConnections } from './settings/workstation-connections-client.ts';
 import type { SettingsEntry } from './SettingsView.tsx';
 import { SidebarResize } from './SidebarResize.tsx';
+import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
+import { OpenInFilesContext, openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from './open-in-files.ts';
+import type { FileReveal, OpenInFiles } from './open-in-files.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
@@ -244,6 +247,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [runningJobs, setRunningJobs] = useState<number>();
   const [jobsRevision, setJobsRevision] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
+  // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
+  const [fileReveal, setFileReveal] = useState<FileReveal>();
+  const revealSerial = useRef(0);
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
   const focusPanel = useRef<SidePanel>(undefined);
   const [showFilter, setShowFilter] = useState(false);
@@ -487,8 +493,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
-  const rightMax = clamp(280, viewport - leftWidth - 5 - 340, 720);
-  const rightWidth = rightSidebarWidth === undefined ? clamp(300, viewport * .27, 460) : clamp(280, rightSidebarWidth, rightMax);
+  const rightMax = rightSidebarMax(viewport, leftWidth);
+  const rightWidth = shownRightSidebarWidth(viewport, leftWidth, rightSidebarWidth);
   const shellStyle = { '--shell-rail-width': `${leftWidth}px`, '--shell-panel-width': `${rightWidth}px` } as CSSProperties;
   const workspaceState = connection && workspaceRead?.key === connection.key ? workspaceRead : undefined;
   const workspaceIndex = workspaceState?.index;
@@ -613,6 +619,37 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd]);
+  // 「在文件浏览器里打开」 (open-in-files.ts, lanes/D29/FILEIDE/interface.md): the page's one entry, the same function for
+  // the App's life (a link renderer may keep it); it reads the panes of the latest render.
+  const openInFilesPlace = useRef<{ connected: boolean; selected: number; panes: typeof panes; showFiles: () => void }>(undefined);
+  openInFilesPlace.current = {
+    connected: Boolean(connection), selected: layout.selected, panes, showFiles: () => { setMobileNav(false); setPanel('files'); },
+  };
+  const openInFiles = useCallback<OpenInFiles>(async request => {
+    // The session must be a pane's shown tab: the files panel follows the selected pane's session.
+    const find = () => {
+      const place = openInFilesPlace.current;
+      if (!place?.connected) return undefined;
+      for (const pane of place.panes) {
+        const row = pane.tabs.find(item => item.id === pane.active);
+        if (row?.id === request.sessionId) return { pane: pane.id, row };
+      }
+    };
+    // The phone apps offer no files panel (mobile-shell.ts).
+    if (phoneShell()) return { ok: false, reason: 'unavailable', message: `手机应用不提供文件栏，未能打开 ${request.path}。` };
+    const found = find();
+    const result = await resolveOpenInFiles(request, found && { id: found.row.id, cwd: found.row.cwd }, probeSessionPath);
+    if (!result.ok) return result;
+    // The pane may have moved on while the host answered.
+    const place = openInFilesPlace.current;
+    const now = find();
+    if (!place || !now) return openInFilesFailure('no-session', request.path);
+    if (now.pane !== place.selected) dispatchPanes({ type: 'select', pane: now.pane });
+    place.showFiles();
+    setFileReveal({ sessionId: request.sessionId, path: result.path, kind: result.kind, line: targetLine(request.line),
+      serial: ++revealSerial.current });
+    return result;
+  }, []);
   // A deleted workspace's session is read-only, as an archived one: nothing is quoted or referenced into it.
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const quoteTarget = connection && session && !readOnlySession && onConversationPage
@@ -639,7 +676,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     focusPanel.current = undefined;
     if (!which || panel !== which) return;
     document.getElementById('workstation-panels')
-      ?.querySelector<HTMLElement>(':scope > aside:not([hidden]) > header button[aria-label^="关闭"]:not(.side-tab-close)')
+      // The files panel's split keeps its header beside the tree (FileExplorer.tsx).
+      ?.querySelector<HTMLElement>(':scope > aside:not([hidden]) > header button[aria-label^="关闭"]:not(.side-tab-close), '
+        + ':scope > aside:not([hidden]) > .file-ide > .file-ide-main > header .side-tabs-collapse')
       ?.focus({ preventScroll: true });
   }, [panel]);
 
@@ -841,7 +880,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   function resizeSidebar(side: SidebarSide, width: number) {
-    const value = side === 'left' ? clamp(176, width, 340) : clamp(280, width, rightMax);
+    const value = side === 'left' ? clamp(176, width, 340) : clamp(rightSidebarMin, width, rightMax);
     clientStore.update(side === 'left' ? { leftSidebarWidth: value } : { rightSidebarWidth: value });
   }
 
@@ -1433,7 +1472,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         </button>
       </div>
     </header>
-    <div className="shell-main">
+    <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={viewport <= 700}
@@ -1510,7 +1549,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         </div>}
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
-        {panelOpen && <SidebarResize side="right" width={rightWidth} min={280} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
+        {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
         <JobsPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel}
@@ -1525,6 +1564,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           tabs={session && clientState.fileTabs[session.id]} onTabsChange={tabs => {
             if (session) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, session.id, tabs) });
           }}
+          // Above 1000px the panel is the width set here; below it is an overlay of its own width (app-shell.css).
+          viewport={viewport} width={viewport > 1000 ? rightWidth : undefined} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
+          treeHidden={clientState.fileTreeHidden} onTreeHiddenChange={value => clientStore.update({ fileTreeHidden: value })}
+          reveal={session && fileReveal?.sessionId === session.id ? fileReveal : undefined}
+          onRevealDone={serial => setFileReveal(current => current?.serial === serial ? undefined : current)}
           icon={Icon} onClose={closePanel} onInsert={reference => {
             if (!connection || !session) return;
             updateSessionComposer(connection.key, session.id, current => ({
@@ -1541,7 +1585,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
           transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)} />
       </div>
-    </div>
+    </div></OpenInFilesContext.Provider>
     {mobileNav && <button className="shell-nav-scrim" aria-label="关闭会话导航" onClick={closeMobileNav} />}
     <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
       onAddCell={connection && workstationSettings.onAddCell && (async input => {

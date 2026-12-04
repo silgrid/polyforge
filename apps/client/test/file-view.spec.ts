@@ -31,7 +31,8 @@ async function open(page: Page, name: string) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  // One column (the tree a tab): a right panel dragged to 389px, below the 520px split the default opens with.
+  expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await routeFiles(page, async ({ id, endpoint, path }) => {
     if (id !== 'seed-pi' || path === null) return;
     if (endpoint === 'files' && path === '') {

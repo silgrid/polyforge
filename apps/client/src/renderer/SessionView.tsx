@@ -9,6 +9,7 @@ import { randomUuid } from '../shared/wire.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
+import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
@@ -270,6 +271,8 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     remove: taskId => call(transport, 'removeSubagentWorktree', { key, id, taskId }),
   }), [transport, key, id]);
   const [error, setError] = useState('');
+  // A reply's file paths open in the files panel (FileLinks.tsx); a click's notice stays above the composer.
+  const fileLinks = useFileLinks(session);
   const [streamError, setStreamError] = useState('');
   // The turn in progress reported a run error: when it ends, its process stays open (as a stopped turn's does).
   const [turnFailed, setTurnFailed] = useState(false);
@@ -1174,11 +1177,13 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
               ? <p className="history-note">暂无文本消息</p>
               : <p className="session-empty-note">开启一段新对话。</p>)}
           <WorktreeActionsContext.Provider value={worktreeActions}>
+          <FileLinkProvider value={fileLinks.open}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
             runtimeModel={runtimeModel} working={working}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key} />
+          </FileLinkProvider>
           </WorktreeActionsContext.Provider>
         </div>
       </section>
@@ -1213,6 +1218,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
             <li key={index} title={item.text}>{item.label} · {item.text.split('\n')[0]}</li>)}</ol>}
         </div>}
         {error && <p className="session-notice" role="alert">{error}</p>}
+        {fileLinks.notice}
         {sessionOptions.error && <p className="session-notice" role="alert">{sessionOptions.error}</p>}
         {forkPhase === 'submitting' && <p className="session-notice" role="status">正在创建新会话…</p>}
         {forkPhase === 'unknown' && <div className="session-notice session-notice-action" role="alert">{forkUnknownText}
