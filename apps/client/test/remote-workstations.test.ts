@@ -10,6 +10,8 @@ import {
 } from '../src/main/remote-workstations.ts';
 import type { StoreFs } from '../src/main/remote-workstations.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { hostCa } from '../src/main/host-trust.ts';
+import { ipLeaf, otherRoot, root } from './host-trust-certs.ts';
 
 const { err } = WORKSTATION_COPY;
 const profile = () => mkdtemp(join(tmpdir(), 'remote-workstations-'));
@@ -105,6 +107,52 @@ test('updating keeps the id; a new address drops the install parameters; an empt
   assert.deepEqual(moved, { ok: true, record: { id: office.id, name: '总部', origin: 'https://office.example.com:9443' } });
   assert.deepEqual((await listed(dir)).workstations[0], { id: office.id, name: '总部', origin: 'https://office.example.com:9443' });
   assert.equal((await store.update('r-0000000000000000', { name: 'x' })).ok, false);
+});
+
+test('each host\'s proxy mode and an HTTPS host\'s CA are saved with it, read back at start, and checked', async () => {
+  const dir = await profile();
+  const store = new RemoteWorkstations(dir);
+  await store.load();
+  const ca = hostCa(root.pem)!.pem;
+  const network = { code: 'invalid', field: 'address', message: err.network };
+  // Added through its system proxy (no field), with the CA the SSH install read.
+  const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'k', install, ca });
+  assert.deepEqual(office, { id: office.id, name: '办公室', origin: 'https://office.example.com:8443', install, ca });
+  const lab = await added(store, { name: '实验室', origin: 'http://10.0.0.5:30141', key: 'k', proxy: 'direct' });
+  assert.deepEqual(lab, { id: lab.id, name: '实验室', origin: 'http://10.0.0.5:30141', proxy: 'direct' });
+  // A CA only on HTTPS, and only a CA certificate; a proxy mode only system or direct.
+  for (const input of [{ origin: 'http://10.0.0.6', ca }, { origin: 'https://10.0.0.6', ca: ipLeaf.pem }, { origin: 'https://10.0.0.6', ca: 'x' },
+    { origin: 'https://10.0.0.6', proxy: 'pac' }]) {
+    assert.deepEqual(await store.add({ name: '别处', key: 'k', ...input } as Parameters<RemoteWorkstations['add']>[0]), { ok: false, ...network });
+  }
+  // 直连 on and off: saved as the field, then none.
+  assert.deepEqual(await store.update(office.id, { proxy: 'direct' }), { ok: true, record: { ...office, proxy: 'direct' } });
+  assert.deepEqual((await listed(dir)).workstations[0], { ...office, proxy: 'direct' });
+  assert.deepEqual(await store.update(office.id, { proxy: 'system' }), { ok: true, record: office });
+  assert.deepEqual((await listed(dir)).workstations[0], office);
+  assert.deepEqual(await store.update(office.id, { proxy: 'auto' as 'direct' }), { ok: false, ...network });
+  // A CA read again replaces the saved one; a name or key change keeps both.
+  const other = hostCa(otherRoot.pem)!.pem;
+  assert.deepEqual(await store.update(office.id, { ca: other }), { ok: true, record: { ...office, ca: other } });
+  assert.deepEqual(await store.update(lab.id, { ca: other }), { ok: false, ...network });
+  assert.deepEqual(await store.update(lab.id, { name: '实验室 2', key: 'k2' }), { ok: true, record: { ...lab, name: '实验室 2' } });
+  // Read back at start as saved.
+  const again = new RemoteWorkstations(dir);
+  await again.load();
+  assert.deepEqual(again.list(), [{ ...office, ca: other }, { ...lab, name: '实验室 2' }]);
+  // A new address describes another host: its CA goes, as its install parameters do; the proxy mode stays.
+  await again.update(office.id, { proxy: 'direct' });
+  assert.deepEqual(await again.update(office.id, { origin: 'https://office.example.com:9443' }),
+    { ok: true, record: { id: office.id, name: '办公室', origin: 'https://office.example.com:9443', proxy: 'direct' } });
+  // A list a later or damaged app wrote with other values is not taken.
+  for (const row of [{ proxy: 'system' }, { proxy: 'pac' }, { ca: 'x' }, { ca: ipLeaf.pem }, { ca: hostCa(root.pem)!.pem.replace('\n', '\r\n') }]) {
+    const damaged = await profile();
+    await writeFile(join(damaged, REMOTE_LIST_FILE), JSON.stringify({ schema: 1, workstations: [{ ...office, ...row }] }), { mode: 0o600 });
+    const store2 = new RemoteWorkstations(damaged);
+    const loaded = await store2.load();
+    assert.ok(loaded.invalid, JSON.stringify(row));
+    assert.deepEqual(store2.list(), []);
+  }
 });
 
 test('removing writes the list first, then deletes the key; an unknown id changes nothing', async () => {

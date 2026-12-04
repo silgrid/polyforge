@@ -137,7 +137,7 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 1. 预检：root、Linux amd64、Docker 与 Compose v2、端口、磁盘、两个目录等，并显示容器用户（与 SSH 登录用户一致，第一期为 root）。服务器没有 Docker 时，用户确认后由应用用官方脚本安装。
 2. 安装：服务器下载安装包，应用以 `--key-stdin` 把密钥经 SSH 通道的 stdin 交给本安装器。对话框里填写的 CPU、内存上限作为 `--cpus`、`--memory` 传入，不填时按上一节的规则取值。勾选「同时启动内置 AIHub」（默认不勾）时传 `--aihub`。应用每次都把这台 Mac 的账户全名（取不到时用登录名）作为 `--aihub-owner` 传入，以后在设置里启动内置 AIHub 时也用它当管理员。
-3. 完成：应用实时显示安装日志，成功后自动添加并打开这台主机。内置 AIHub 没能启动时，主机照常添加但不自动打开：对话框停在「完成」，给出警告（不是错误）、中文原因和「可以稍后在 设置 → AIHub 中启动」，点「打开主机」再打开。
+3. 完成：应用实时显示安装日志，成功后自动添加并打开这台主机。HTTPS 主机先经同一个 SSH 会话取回 Caddy 内部 CA 的根证书，只在这台主机的页面里信任（见「HTTPS 与外层代理」）；对话框的协议默认是 HTTPS，HTTP 仍可选。内置 AIHub 没能启动时，主机照常添加但不自动打开：对话框停在「完成」，给出警告（不是错误）、中文原因和「可以稍后在 设置 → AIHub 中启动」，点「打开主机」再打开。
 
 应用按以下约定读取安装器的输出：
 
@@ -175,7 +175,9 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 ### HTTPS 与外层代理
 
-Caddy 用内部 CA 为 `--host` 签发证书，原样转发浏览器的 Host 和 Origin。客户端须信任该 CA，可从 Caddy 容器导出：
+Caddy 用内部 CA 为 `--host` 签发证书，原样转发浏览器的 Host 和 Origin。浏览器访问 IP 地址时不发 SNI（RFC 6066），而经 Docker 发布端口后连接的本端地址是容器的，所以 `Caddyfile.linux` 用 `default_sni` 把没有 SNI 的握手也交给 `--host` 的证书；dev.28 及更早的安装包没有这一行，以 IPv4 `--host` 装的 HTTPS 主机在浏览器和 Mac 应用里握手失败，用新安装包 `--upgrade` 一次即可。
+
+Mac 应用经 SSH 安装或连接 HTTPS 主机时，经同一个 SSH 会话读取这张根证书（`docker exec … cat`，不读私钥），只在这台主机的页面里信任由它签发、且与主机地址相符的证书：不写入系统钥匙串，其他主机和本机不受影响；设置 → 主机 →「重新取回证书」可再读一次（例如 Caddy 的 CA 卷被删、CA 换了新的）。浏览器或其他访问方式须自行信任该 CA，可从 Caddy 容器导出：
 
 ```bash
 project=pf-station-替换为安装输出的项目名
@@ -203,7 +205,8 @@ office.example.com {
 
 - Compose 项目名为 `pf-station-` 加 `--data-dir` 规范路径的 SHA-256 前 24 位。用同一个 `--data-dir` 重跑会复用项目和两个目录，只重建配置有变化的容器；移动或改名数据目录会得到新项目。安装器用目录锁拒绝并发安装。
 - 安装配置在 `<data-dir>/.pf-station/`（`0700`），包括 `compose.linux.yaml`、`Caddyfile.linux`、生成的 `install.override.yaml`（端口、两个目录的绑定、`PF_STATION_WORKSPACE_HOST`、`PF_STATION_STATE_HOST`、主机用户、内置 AIHub 的管理员、对外访问的默认主机名 `PF_STATION_MACHINE_NAME`、资源上限和 HTTPS 的 Caddy 镜像 ID）、`origin` 和 `host-image.json`，均为 `0600`，不含密钥；下载中的镜像在 `downloads/`。密钥经容器环境传入，能查看容器配置的用户可以读取它。
-- 安装器在 stage 0 报告健康（见「升级与回退」）后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行，最后一行是 `Resources:`。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑。从 HTTPS 改为 HTTP 时先移除 Caddy 容器，保留其 CA 卷。Compose 自己的健康检查仍是 `/api/web-auth`（回到上一个镜像时用它）。
+- 安装器在 stage 0 报告健康（见「升级与回退」）后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行，最后一行是 `Resources:`。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑。从 HTTPS 改为 HTTP 时先移除 Caddy 容器，保留其 CA 卷。
+- 从 HTTP 改为 HTTPS（或改回）：`--upgrade` 不能改协议。用同一个 `--data-dir`、`--workspace-dir`、`--host`、`--port`（用过 `--bind` 的也照给）和原密钥加 `--scheme https` 重跑一次安装（不带 `--upgrade`）。会话、工作空间、内置 AIHub、模型连接与凭据、主机密钥和登录 Cookie 都原样保留（dev.29 实测，改回 HTTP 也一样），变的只有主机地址：旧的 `http://` 地址不再可用，Mac 应用里经 SSH 重新连接这台主机（自动取回 CA），再删掉旧的 HTTP 条目。Caddy 的 CA 卷一直保留，以后升级或来回切换时 CA 不变。Compose 自己的健康检查仍是 `/api/web-auth`（回到上一个镜像时用它）。
 - 停机用 `docker stop`（`stop_grace_period` 为 90 秒），恢复时重跑安装命令。备份时保存两个目录（数据目录含密钥）和 Caddy 的 CA 卷；内置 AIHub 运行时按上文「内置 AIHub」的备份说明处理，不要直接复制运行中的数据库。
 
 ```bash
