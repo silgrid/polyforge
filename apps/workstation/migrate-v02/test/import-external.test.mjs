@@ -108,3 +108,15 @@ test('external: the package\'s own list of held work items (externalWorkItems, h
   assert.deepEqual(verbs(s).filter(v => v.startsWith('queue')), [], 'the export already asked the team AIHub');
   assert.ok(!out.notes.some(n => n.includes('逐张确认')));
 });
+
+test('external: a bare-metal pf export (pf on the machine itself, no workstation) is described as such: its team AIHub and pf version', t => {
+  const s = scene(t, { ...pkg, manifest: { ...pkg.manifest, source: { mode: 'external', project: 'teamproj', server: 'https://hub.example.com:38421',
+    serverHost: 'hub.example.com', pfVersion: '0.3.0-dev.28', workspace: '/root/code/ws', home: '/root', environment: 'bare-metal',
+    versions: { image: null, imageBaseLevel: null, imageStage0: null, imagePlatform: null, components: null, bundle: null } } } });
+  s.setPf(p => Object.assign(p, team()(s.ws)));
+  const { code, out } = run(s, 'inspect');
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.equal(out.source.environment, 'bare-metal');
+  assert.equal(out.origin, 'v0.2 裸机 pf 的导出，团队 AIHub（hub.example.com，项目 teamproj）；pf 0.3.0-dev.28');
+  assert.deepEqual(out.target.target, { profile: 'team', server: 'https://hub.example.com:38421', project: 'teamproj' });
+});

@@ -1,4 +1,4 @@
-// carries: apps/workstation/migrate-v02/export-v02.mjs, apps/workstation/migrate-v02/manifest.schema.json
+// carries: apps/workstation/migrate-v02/export-v02.mjs, apps/workstation/migrate-v02/manifest.schema.json, apps/workstation/migrate-v02/import-v02.mjs
 // export-v02.mjs on a bare-metal pf (pf and its daemon straight on the host: no workstation container, no station),
 // against a synthetic machine only (fake HOME, fake pf data dir in the Cell layout, fake pf): recognition, the
 // workspace and its binding from read-only pf, sessions filtered by workspace, the AIHub always external, credential
@@ -269,6 +269,7 @@ describe('round trip: a bare-metal package imported into a v0.3 workspace', () =
     const preview = await runImport(script, s, 'inspect');
     assert.equal(preview.code, 0, JSON.stringify(preview.out));
     assert.equal(preview.out.source.environment, 'bare-metal');
+    assert.equal(preview.out.origin, 'v0.2 裸机 pf 的导出，团队 AIHub（hub.example.test，项目 team）；pf v0.3.0-dev.28');
     assert.deepEqual(preview.out.target.target, { profile: 'team', server: TEAM_SERVER, project: 'team' });
     assert.deepEqual(preview.out.resume.map(x => [x.slug, x.mode]), [['team#7', 'end-session'], ['team#9', 'end-session']]);
 

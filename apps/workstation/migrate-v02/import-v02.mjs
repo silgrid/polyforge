@@ -453,8 +453,9 @@ export function normalizeManifest(doc, accepted = acceptedExporters()) {
 }
 
 /**
- * Where the package comes from, in words: a v0.2 workstation or a v0.3 host export (same contract), its AIHub, and the
- * versions it was exported at (manifest source.versions, MIG-EXP increment 4; a value the export could not read is 未知).
+ * Where the package comes from, in words: a v0.2 workstation, a v0.2 bare-metal pf or a v0.3 host export (same
+ * contract), its AIHub, and the versions it was exported at (manifest source.versions, MIG-EXP increment 4; a value the
+ * export could not read is 未知). A bare-metal pf runs no image, components or Bundle: its pf version only.
  */
 function originText(manifest) {
   const { environment, mode, pfVersion, serverHost, project } = manifest.source;
@@ -462,6 +463,7 @@ function originText(manifest) {
   const known = value => (value == null || value === '' ? '未知' : String(value));
   const v3 = environment === 'v0.3-host' || (!environment && /^0\.3/.test(pfVersion ?? ''));
   const hub = mode === 'local' ? '内置 AIHub' : `团队 AIHub（${serverHost ?? '?'}，项目 ${project ?? '?'}）`;
+  if (environment === 'bare-metal') return `v0.2 裸机 pf 的导出，${hub}；pf ${known(pfVersion)}`;
   let parts;
   if (v3) {
     const base = [v.imageBaseLevel != null && `基础层 ${v.imageBaseLevel}`, v.imageStage0 != null && `stage0 ${v.imageStage0}`, v.imagePlatform].filter(Boolean);
