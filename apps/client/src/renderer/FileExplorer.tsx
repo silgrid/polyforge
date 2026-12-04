@@ -205,12 +205,16 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const open = session ? tabs : noTabs;
   const opened = open.paths.includes(open.active) ? open.active : tree;
 
-  // The panel's own width decides the layout: the App's width setting does not apply to the overlay below 1000px.
+  // The panel's own width decides the layout: the App's width setting does not apply to the overlay below 1000px. A
+  // collapsed (hidden) panel keeps its last width, so it reopens in the layout it had.
   const [panelWidth, setPanelWidth] = useState(0);
   useLayoutEffect(() => {
     const node = aside.current;
     if (!node) return;
-    const measure = () => setPanelWidth(node.getBoundingClientRect().width);
+    const measure = () => {
+      const width = node.getBoundingClientRect().width;
+      if (width > 0) setPanelWidth(width);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);

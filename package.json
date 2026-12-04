@@ -26,7 +26,7 @@
     "test:station": "tools/test-station.sh",
     "test:browser": "tools/netns-run.sh npm run test:browser -w apps/client --",
     "test:e2e": "tools/netns-run.sh npm run test:e2e:workstation -w apps/client",
-    "build:pf": "echo 'build:pf: packages/pf-cli does not exist yet; nothing to build' >&2 && exit 1",
+    "build:pf": "npm run build -w @polyforge/pf-cli",
     "check": "npm run typecheck && npm run test:unit && npm run test:station && make aihub-check"
   },
   "devDependencies": {
