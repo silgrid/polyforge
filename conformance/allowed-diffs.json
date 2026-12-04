@@ -675,6 +675,26 @@
    "ts": "a `pf config set` overrides it",
    "why": "M5: `config reload` is gone",
    "affects": []
+  },
+  {
+   "id": "D2e-1",
+   "lane": "D2e",
+   "source": "lanes/D29/D2e/handoff.md (C7 handoff §6.3)",
+   "go": "a scenario whose project.steps.<step> has two switches failing to decode, or an outcome with several keys it does not allow, names either one (yaml.v3 hands Go a map: random order)",
+   "ts": "the first in document order, always",
+   "why": "Go itself is not deterministic there; TS picks one of Go's possible answers",
+   "affects": [
+    "test: packages/pf-engine/test/simulate/scenario-vectors.test.ts (no vector carries two such defects)"
+   ]
+  },
+  {
+   "id": "D2e-2",
+   "lane": "D2e",
+   "source": "lanes/D29/D2e/handoff.md",
+   "go": "a simulate run whose temporary capsule cannot be made or staged reports the OS error as Go's *PathError/*LinkError text (`the temporary capsule cannot be made: mkdirtemp …`, `the lane cannot be staged: open …`)",
+   "ts": "the same prefixes, Node's fs error text after them",
+   "why": "only a broken temporary directory reaches it; no golden or test records one",
+   "affects": []
   }
  ]
 }
