@@ -15,6 +15,8 @@ export const ReqOrigin: GoType<ReqOrigin> = go.struct('cli.SubmitOrigin', () => 
 
 /** Go (*reqOrigin).origin: every interactive submit is kind chat; a null origin carries no owner. */
 export function originOf(o: ReqOrigin | null | undefined): protocol.Origin {
-  void o;
-  throw new Error('unimplemented: originOf');
+  if (o === null || o === undefined) return { kind: OriginChat };
+  const out: protocol.Origin = { kind: OriginChat };
+  if (o.owner) out.owner = o.owner;
+  return out;
 }

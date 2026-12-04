@@ -2,10 +2,15 @@
 // (polyforge#286 dev.29 E2). Go: internal/polyforge/daemon/paramsview.go queuedOverrideView (:94), queuedLaneOf
 // (:122) and queuedOverlayOf (:139). The params view itself (paramsViewRoute, queuedParamsView, paramsRow) is E3's.
 
-import type { api, protocol } from '@polyforge/pf-core/contract';
-import type { capsule, workflow } from '@polyforge/pf-core';
+import { ERROR_CODES, protocol, type api } from '@polyforge/pf-core/contract';
+import type { capsule, config } from '@polyforge/pf-core';
+import { stepModelSourcesWithTier } from '@polyforge/pf-core/config';
+import { PfError } from '@polyforge/pf-core/errors';
+import type { Lane } from '@polyforge/pf-core/workflow';
+import { StepParamsClaimedBy, mergedStepOverrides, stepParamsOfAttrs, type PendingAspects } from '@polyforge/pf-engine/runtime/state';
+import { laneOf } from './daemon.ts';
 import type { JobsCell } from './deps.ts';
-import type { OverrideScene } from './overrides.ts';
+import { fillEffectiveRow, fillRow, pendingRecord, type OverrideScene } from './overrides.ts';
 
 /**
  * Go queuedLaneOf: a queued work item's lane from the Cell's lane set — the one resolution both queued faces share
@@ -17,9 +22,16 @@ export function queuedLaneOf(
   item: api.WorkItem,
   scene: OverrideScene,
   why: string,
-): workflow.Lane {
-  void cell, wi, item, scene, why;
-  throw new Error('unimplemented: queuedLaneOf');
+): Lane {
+  if (scene.bundle === '') throw new PfError(ERROR_CODES.ErrDaemonConflict, `${wi} names no bundle: ${why}, and the lane is the bundle it names`);
+  const lane = laneOf(cell, item.project, scene.bundle);
+  if (lane === null) {
+    throw new PfError(
+      ERROR_CODES.ErrDaemonConflict,
+      `the lane ${scene.bundle} of ${item.project} does not load on this daemon — ${why} (the step declarations); it loads on a machine whose lane set has it`,
+    );
+  }
+  return lane;
 }
 
 /**
@@ -27,9 +39,16 @@ export function queuedLaneOf(
  * one entry per kept param, by the face's own writer label.
  */
 export function queuedOverlayOf(attrs: Record<string, unknown> | null | undefined, by: string): capsule.StepOverrides {
-  void attrs, by;
-  throw new Error('unimplemented: queuedOverlayOf');
+  const steps: Record<string, capsule.StepOverride | null> = {};
+  for (const [step, params] of stepParamsOfAttrs(attrs) ?? []) {
+    const e: capsule.StepOverride = { params: {} };
+    for (const [name, entry] of params) Object.defineProperty(e.params!, name, { value: { value: entry.value, by }, enumerable: true, writable: true, configurable: true });
+    Object.defineProperty(steps, step, { value: e, enumerable: true, writable: true, configurable: true });
+  }
+  return { steps };
 }
+
+const noAspects: PendingAspects = { models: false, tier: false, skip: false, params: false };
 
 /**
  * Go queuedOverrideView: a queued work item's overlay view — its lane from the Cell's set, the step_params attrs
@@ -41,6 +60,25 @@ export async function queuedOverrideView(
   item: api.WorkItem,
   scene: OverrideScene,
 ): Promise<protocol.OverrideView> {
-  void cell, wi, item, scene;
-  throw new Error('unimplemented: queuedOverrideView');
+  const lane = queuedLaneOf(cell, wi, item, scene, 'its overlay is composed from its lane');
+  let cfg: config.WorkspaceConfig | null;
+  try {
+    cfg = await cell.rt.loadWorkspace(item.project);
+  } catch {
+    cfg = null;
+  }
+  // the queued overlay is its step_params attrs key (the params) merged with the Cell's pending record (the tier,
+  // polyforge#81), by the same time rule the claim applies
+  const { ov, applied } = mergedStepOverrides(queuedOverlayOf(item.attrs, StepParamsClaimedBy), pendingRecord(await cell.rt.pendingStepOverrides(wi)));
+  const sources = stepModelSourcesWithTier(lane, cfg, item.project, await cell.rt.manualModels(wi), ov, cell.rt.stepTiersCatalog());
+  const out: protocol.OverrideView = { work_item: wi, posture: scene.posture, steps: [] };
+  for (const s of lane.steps) {
+    const row: protocol.OverrideStepView = { id: s.id, skippable: s.skippable, can_override_models: false };
+    fillRow(row, ov.steps?.[s.id] ?? null);
+    const a = applied.get(s.id) ?? noAspects;
+    row.pending = a.models || a.tier || a.skip || a.params;
+    fillEffectiveRow(row, ov, a, sources);
+    out.steps!.push(row);
+  }
+  return out;
 }
