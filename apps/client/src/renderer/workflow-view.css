@@ -139,7 +139,7 @@
 .wf-revs ol { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .wf-revs small { margin-inline-start: 6px; color: var(--muted); }
 .wf-file-editor-head { display: flex; flex-wrap: wrap; gap: 6px; }
-.wf-file-editor select, .wf-file-editor input, .wf-file-editor textarea { min-height: 30px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px;
+.wf-file-editor select, .wf-file-editor input, .wf-file-editor textarea { min-height: calc(30px * var(--pf-ui-scale, 1)); padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px;
   background: var(--surface); color: var(--text); font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); }
 .wf-file-editor input { flex: 1 1 220px; }
 .wf-file-editor textarea { width: 100%; resize: vertical; }

@@ -107,7 +107,7 @@
   background: var(--sub);
 }
 .pane-overflow-nav .shell-button { width: 25px; min-height: 24px; }
-.pane-overflow-nav select { max-width: min(180px, 60%); padding: 1px 4px; min-height: 24px; border-color: var(--line); border-radius: 4px; background: var(--surface); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pane-overflow-nav select { max-width: min(180px, 60%); padding: 1px 4px; min-height: calc(24px * var(--pf-ui-scale, 1)); border-color: var(--line); border-radius: 4px; background: var(--surface); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pane-prev .shell-icon { transform: rotate(180deg); }
 
 /* The session picker's rows (design desktop-surfaces.css #modal .choice). */

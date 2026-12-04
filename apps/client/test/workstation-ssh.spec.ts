@@ -7,6 +7,7 @@ import { centre, regionAt } from './app-region.ts';
 import type { PrecheckResult, RemoteInstallEvent } from '../src/shared/client-app-bridge.ts';
 import { authorizedKeyCommand } from '../src/shared/workstation-install.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { screens } from './screens.ts';
 
 // 「添加远程主机」's SSH wizard and Settings → 主机's resource limits, against fake bridges in the page: the Mac app's
 // host list (polyforgeClient.workstations), its SSH install (polyforgeClient.remoteInstall) and, on this Mac's own host,
@@ -314,9 +315,9 @@ test('the wizard: the form with root and the app key, a first fingerprint, the p
   await expectNowhere(page, logs, generatedKey);
 });
 
-// The design's geometry, as a 高清屏 shows it: on a 普通屏 the larger 界面字号 outgrows the fixed 30px control heights.
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('新建 Docker 主机: protocol | host | port on one row, a typed port moves to its field, the access address follows, the key shows and hides', async ({ page, context }, info) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const add = await openAdd(page);

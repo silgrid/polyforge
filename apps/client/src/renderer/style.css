@@ -46,7 +46,9 @@
   background: var(--canvas);
 }
 /* Interface type (shell-preferences.ts applyDocumentPreferences): every px font size outside the conversation's text is
-   written calc(N * var(--pf-ui-scale, 1)), 界面字号 over its design size of 12. On a 普通屏 (screen-density.ts) small
+   written calc(N * var(--pf-ui-scale, 1)), 界面字号 over its design size of 12, and so are the fixed heights of the
+   form controls (inputs, selects, text areas, .desktop-button) outside the touch layouts, so a control keeps its text's
+   proportions and its neighbours' height. On a 普通屏 (screen-density.ts) small
    medium-weight Chinese text runs its strokes together (owner 12-04, a 2K screen at 1x), so there text of 13px and less
    takes the regular weight (--pf-ui-medium, written where its weight was 500–650), its bold titles semibold
    (--pf-ui-bold, where it was 700 or more), and nothing goes under 11px (--pf-ui-min-font, on sizes under 11px). */
