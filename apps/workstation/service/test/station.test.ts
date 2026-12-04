@@ -61,7 +61,8 @@ function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = fa
         async prompt(text, images = []) {
           calls.prompts.push(text);
           emit({ type: 'agent_start' });
-          message('user', images.length ? [...(text ? [{ type: 'text', text }] : []), ...images.map(() => ({ type: 'image' }))] : text);
+          // As the native adapters do: the host keeps each image with the history and the message carries its reference.
+          message('user', images.length ? [...(text ? [{ type: 'text', text }] : []), ...images.map(image => input.saveImage?.(image) ?? { type: 'image' })] : text);
           if (text === 'hold') return;
           if (text === 'ask') {
             emit({ type: 'extension_ui_request', id: 'native-again', method: 'confirm', title: 'Continue?', message: 'Proceed?' });
@@ -533,6 +534,33 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   }
   assert.deepEqual(await restarted.api.history(child.sessionId), childHistory);
   assert.equal((await restarted.api.list()).sessions.find(row => row.id === child.sessionId)?.title, '第一条');
+});
+
+test('history images: a fork keeps the pictures of the rows it copies, and its rows still match the native prompts', { timeout: 10_000 }, async t => {
+  const { config, root, state, workspace } = await setup(t);
+  const adapter = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  await seedClaude(t, root, id, workspace);
+  // The native transcript's image (claude-fork.jsonl), kept by the source session as the store keeps one.
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  const sha256 = createHash('sha256').update(gif).digest('hex');
+  await mkdir(join(state, 'sessions', id, 'images'), { mode: 0o700 });
+  await writeFile(join(state, 'sessions', id, 'images', `${sha256}.gif`), gif, { mode: 0o600 });
+  const reference = { type: 'image', sha256, mimeType: 'image/gif', size: gif.length, width: 1, height: 1 };
+  const rows = await seedHistory(state, id, claudeRows.map(([role, content]) =>
+    [role, JSON.stringify(content) === JSON.stringify([{ type: 'image' }]) ? [reference] : content]));
+  const child = await jsonOf(await fork(raw, id, cookie, rows[4]));
+  assert.equal(child.success, true);
+  const history = await api.history(child.sessionId);
+  // The source's own rows (a rebuilt prefix would keep only the marker), the picture with them.
+  assert.deepEqual(history.messages.map(row => [row.text, row.images]), [['第一问\n原样', undefined], ['第一答', undefined],
+    ['', [{ sha256, mimeType: 'image/gif', size: gif.length, width: 1, height: 1 }]], ['已查看', undefined]]);
+  const image = await raw(`/api/sessions/${child.sessionId}/images/${sha256}.gif`, { headers: { cookie } });
+  assert.equal(image.status, 200);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), gif);
 });
 
 test('Claude forks map history rows to native prompts and restore the active projected prefix', { timeout: 10_000 }, async t => {
@@ -1363,7 +1391,11 @@ test('image prompts accept a valid image alone and reject invalid or oversized i
     await events.until('agent_settled');
     assert.equal(pi.calls.starts.length, 1);
     assert.deepEqual(pi.calls.prompts, ['']);
-    assert.equal((await api.history(id)).messages[0]?.text, '[图片]');
+    // The history keeps the picture itself (history-images.ts): the page shows it, not a 「[图片]」 marker.
+    const [row] = (await api.history(id)).messages;
+    assert.equal(row?.text, '');
+    assert.deepEqual(row?.images, [{ sha256: createHash('sha256').update(Buffer.from(image.data, 'base64')).digest('hex'),
+      mimeType: 'image/png', size: Buffer.from(image.data, 'base64').length, width: 1, height: 1 }]);
   } finally { await events.close(); }
 });
 
@@ -2707,4 +2739,84 @@ test('deleting a running session whose runtime does not stop within 10 s is refu
   assert.equal(existsSync(join(state, 'sessions', session.id)), true);
   assert.equal((await api.list()).sessions.some(row => row.id === session.id), true);
   await events.close();
+});
+
+test('history images: a session serves its own images by name to a logged-in page, typed and long cached; a delete takes them along', { timeout: 10_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const pi = fakeAdapter({ exitOnClose: true });
+  const { api, raw } = await serve(t, config, pi.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const other = await api.create('pi', workspace);
+  // A 1×1 PNG and a 2×1 PNG.
+  const picture = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=' } as const;
+  const shot = { mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGM4wcDAwHACAAV/AZEUKhLIAAAAAElFTkSuQmCC' };
+  const bytes = (image: { data: string }) => Buffer.from(image.data, 'base64');
+  const sha = (image: { data: string }) => createHash('sha256').update(bytes(image)).digest('hex');
+  const events = await watch(api, id);
+  let toolEnd: Event = {};
+  try {
+    await events.until('connected');
+    await api.command(id, { type: 'prompt', message: 'hold', images: [picture] });
+    const sent = await events.until('message_end');
+    const [input] = pi.calls.starts;
+    // The live message carries the reference, never the bytes.
+    assert.ok(!JSON.stringify(sent).includes(picture.data));
+    const reference = input.saveImage!(shot);
+    input.onEvent({ type: 'tool_execution_start', toolCallId: 'read-1', toolName: 'read', args: { path: 'shot.png' } });
+    input.onEvent({ type: 'tool_execution_end', toolCallId: 'read-1', toolName: 'read', isError: false,
+      result: { content: [{ type: 'text', text: 'Read image file [image/png]' }, { type: 'image' }] },
+      images: [reference, { type: 'image', omitted: 'too-large' }, { type: 'image' }, { type: 'image', sha256: 'bad' }] });
+    toolEnd = await events.until('tool_execution_end');
+    input.onEvent({ type: 'agent_settled' });
+    await events.until('agent_settled');
+  } finally { await events.close(); }
+  const stored = { sha256: sha(shot), mimeType: 'image/png', size: bytes(shot).length, width: 2, height: 1 };
+  // Only the kept references and the reasons travel; a marker or a malformed one is dropped.
+  assert.deepEqual(toolEnd.images, [{ type: 'image', ...stored }, { type: 'image', omitted: 'too-large' }]);
+  const history = await api.history(id);
+  assert.deepEqual(history.messages[0].images, [{ sha256: sha(picture), mimeType: 'image/png', size: bytes(picture).length, width: 1, height: 1 }]);
+  assert.equal(history.messages[0].text, 'hold');
+  const tool = history.tools.find(row => row.ended);
+  assert.deepEqual(tool?.images, [stored, { omitted: 'too-large' }]);
+  assert.equal(tool?.result, 'Read image file [image/png]\n[图片]');
+
+  const url = `/api/sessions/${id}/images/${sha(shot)}.png`;
+  const response = await raw(url, { headers: { cookie } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'image/png');
+  assert.equal(response.headers.get('content-length'), String(bytes(shot).length));
+  assert.equal(response.headers.get('cache-control'), 'private, max-age=31536000, immutable');
+  assert.equal(response.headers.get('etag'), `"${sha(shot)}"`);
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes(shot));
+  const head = await raw(url, { method: 'HEAD', headers: { cookie } });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-length'), String(bytes(shot).length));
+  const unchanged = await raw(url, { headers: { cookie, 'if-none-match': `"${sha(shot)}"` } });
+  assert.equal(unchanged.status, 304);
+  assert.equal(unchanged.headers.get('etag'), `"${sha(shot)}"`);
+  // A page's <img> asks same-origin; another site's never reaches the file.
+  assert.equal((await raw(url, { headers: { cookie, 'sec-fetch-site': 'same-origin' } })).status, 200);
+  assert.equal((await raw(url, { headers: { cookie, 'sec-fetch-site': 'cross-site' } })).status, 403);
+  assert.equal((await raw(url)).status, 401);
+  assert.equal((await raw(url, { method: 'POST', headers: { cookie } })).status, 405);
+  // Only this session's own: another session, or an unknown one, has none of it.
+  assert.equal((await raw(`/api/sessions/${other.id}/images/${sha(shot)}.png`, { headers: { cookie } })).status, 404);
+  assert.equal((await raw(`/api/sessions/00000000-0000-4000-8000-000000000000/images/${sha(shot)}.png`, { headers: { cookie } })).status, 404);
+  assert.equal((await raw(`/api/sessions/${id}/images/${sha(shot)}.jpg`, { headers: { cookie } })).status, 404);
+  assert.equal((await raw(`/api/sessions/${id}/images/${'0'.repeat(64)}.png`, { headers: { cookie } })).status, 404);
+  for (const name of [`${sha(shot).toUpperCase()}.png`, `${sha(shot)}.svg`, `${sha(shot)}.png.tmp`, '..%2Fmeta.json', '%2e%2e%2fhistory.jsonl',
+    `..%2F..%2F${other.id}%2Fimages%2F${sha(shot)}.png`, 'meta.json', '']) {
+    assert.equal((await raw(`/api/sessions/${id}/images/${name}`, { headers: { cookie } })).status, 400, name);
+  }
+  // A link planted in the directory is not followed.
+  const planted = 'f'.repeat(64);
+  await symlink(join(state, 'sessions', id, 'meta.json'), join(state, 'sessions', id, 'images', `${planted}.png`));
+  assert.equal((await raw(`/api/sessions/${id}/images/${planted}.png`, { headers: { cookie } })).status, 404);
+
+  await api.deleteSessionWithHistory(id);
+  assert.equal(existsSync(join(state, 'sessions', id)), false);
+  assert.equal((await raw(url, { headers: { cookie } })).status, 404);
 });
