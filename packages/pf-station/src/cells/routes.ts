@@ -17,7 +17,7 @@ import { answerJSON, type RouteHandler, type RouteRequest } from '../routes/inde
 import type { CellsDeps } from './index.ts';
 import { applyProfile, verifyCellKey } from './lifecycle.ts';
 import { profilesResponse } from './profiles.ts';
-import { serveProxy } from './proxy.ts';
+import { serveProxy, sessionWriterStamp } from './proxy.ts';
 import { checkMappingProposal, reloadConfig } from './reload.ts';
 
 /** Go decodeBody's read bound (io.LimitReader 8 MiB). */
@@ -102,7 +102,7 @@ export function proxyRoute(deps: CellsDeps): RouteHandler {
         signal: req.signal,
       },
       profile,
-      deps.stampSessionWriter,
+      deps.stampSessionWriter === undefined ? sessionWriterStamp : deps.stampSessionWriter,
     );
   };
 }

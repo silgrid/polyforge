@@ -13,6 +13,7 @@ import { gotext } from '@polyforge/pf-core/config';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { LaneSet } from '@polyforge/pf-core/workflow';
+import { stampSessionWriter } from '../step/index.ts';
 import type { CellCore } from './core.ts';
 import { missingCredential } from './drain.ts';
 import { identityConflict, noteHubFailure, noteHubOK } from './heartbeat.ts';
@@ -28,6 +29,9 @@ export const WorkItemsCreatePath = ProxyPrefix + 'work-items';
  * throws PfError DAEMON-400 for a session memory create it cannot stamp. path is the decoded business path.
  */
 export type SessionWriterStamp = (core: CellCore, method: string, path: string, profile: string, body: Uint8Array) => Uint8Array | null;
+
+/** E1's stamp as the proxy calls it (the routed Cell's machine id and profile): registerCells' default. */
+export const sessionWriterStamp: SessionWriterStamp = (core, method, path, profile, body) => stampSessionWriter(core.machineID, method, path, profile, body);
 
 /** One proxied request (the route's view of it). */
 export interface ProxyRequest {

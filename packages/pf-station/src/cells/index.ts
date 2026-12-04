@@ -39,8 +39,11 @@ export * from './routes.ts';
 export interface CellsDeps {
   /** the Host's Cell registry (also the Router's CellResolver) */
   registry: CellRegistry;
-  /** E1's session-writer stamp of a proxied session memory create (null = none wired: forwarded unstamped) */
-  stampSessionWriter: SessionWriterStamp | null;
+  /**
+   * the session-writer stamp of a proxied session memory create: undefined = E1's (sessionWriterStamp, the
+   * production wiring); null = none (a test's unstamped relay)
+   */
+  stampSessionWriter?: SessionWriterStamp | null;
 }
 
 /** The Cell face's rows (uds-routes.json): five Host rows and two Cell rows. */

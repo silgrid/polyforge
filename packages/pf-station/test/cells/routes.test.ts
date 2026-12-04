@@ -184,3 +184,16 @@ test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POS
   assert.doesNotMatch(dec(applied.body), /k-new|k-old/, 'no answer carries a key');
   assert.equal(coreOf(def.cell).pendingKey, 'k-new');
 });
+
+test('the proxy stamps a session memory create with the routed Cell\'s writer by default (E1\'s writerstamp)', T, async (t) => {
+  const h = testHost(t);
+  const router = new Router({ cells: h.reg });
+  registerCells(router, { registry: h.reg }); // the production wiring: no stamp handed in
+  const res = await router.dispatch({ method: 'POST', path: '/aihub/api/v1/memories', headers: { 'content-type': 'application/json' }, body: Buffer.from('{"type":"session","writer_kind":"me"}') }, user(''));
+  assert.equal(res.status, 200, dec(res.body));
+  assert.equal(h.def.hub.forwards.length, 1);
+  assert.deepEqual(JSON.parse(h.def.hub.forwards[0]!.body), { type: 'session', writer_kind: 'session', writer_details: { cell: 'default', machine: 'm-default' } });
+  const broken = await router.dispatch({ method: 'POST', path: '/aihub/api/v1/memories', body: Buffer.from('[1]') }, user(''));
+  assert.equal(broken.status, 400, 'a body that cannot be stamped is refused, never forwarded');
+  assert.equal(h.def.hub.forwards.length, 1);
+});
