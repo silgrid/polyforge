@@ -1,6 +1,25 @@
 /* The files panel: a tab header (side-panel-tabs.css), then the tree or one file (file-view.css).
    Tree rows follow pi-web's FileExplorer: 24px, no gap, 14px per level with a 1px guide line per level. */
 .shell-sidepanel.shell-files-panel { display: flex; flex-direction: column; overflow: hidden; }
+/* Wide (file-ide-layout.ts): the tree's column with its own header and a drag handle on its edge, then the file tabs over
+   the open file, as an IDE. The tree's header has the tab header's height, so the two read as one bar. */
+.file-ide { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.file-ide-tree { position: relative; display: flex; flex: none; flex-direction: column; min-width: 0; min-height: 0;
+  border-inline-end: 1px solid var(--line); }
+.file-ide-tree-head { display: flex; flex: none; align-items: center; gap: 4px; height: var(--shell-tabs-height);
+  padding-inline: 10px 4px; border-bottom: 1px solid var(--line); background: var(--sub); user-select: none; }
+.file-ide-tree-title { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 550; }
+.file-ide-tree-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-ide-tree-title .file-type-icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.file-ide-tree-head .shell-icon-button, .side-tabs-actions .shell-icon-button { flex: none; }
+.file-ide-tree-head .shell-icon-button { width: 24px; min-height: 24px; }
+.file-ide-tree-head .shell-icon { width: 14px; height: 14px; }
+.file-ide-tree > .file-explorer-body { flex: 1; }
+/* The handle straddles the tree's border, as the right panel's does its own (app-shell.css .shell-resize-right). */
+.shell-resize.file-ide-divider { position: absolute; z-index: 2; inset: 0 -3px 0 auto; width: 6px; }
+.file-ide-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.file-ide-main > .file-explorer-panel > .shell-panel-empty .file-type-icon { width: 16px; height: 16px; }
+@media (pointer: coarse) { .file-ide-tree-head .shell-icon-button { width: 34px; min-height: 34px; } }
 .file-explorer-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .file-explorer-panel > .file-view { flex: 1; }
 .file-explorer-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px; }

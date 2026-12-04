@@ -400,6 +400,44 @@ test('preserves native Pi execution order, IDs and error flags while bounding re
   assert.deepEqual(events.slice(-2), [{ type: 'agent_settled', aborted: true }, { type: 'prompt_done', aborted: true }]);
 });
 
+test('a prompt\'s images and a tool result\'s go to the host to keep; the events carry their references, never the bytes', { timeout: 5_000 }, async t => {
+  const { events, input } = await fixture(t);
+  const image = { type: 'image', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=', mimeType: 'image/png' } as const;
+  const saved: unknown[] = [];
+  // The host's store (history-images.ts) answers a reference for what it keeps and the bare marker for what it cannot read.
+  const reference = (index: number) => ({ type: 'image', sha256: String(index).repeat(64), mimeType: 'image/png', size: 70 }) as const;
+  const saveImage = (raw: unknown) => {
+    saved.push(raw);
+    return (raw as { mimeType: string }).mimeType === 'image/png' ? reference(saved.length) : { type: 'image' } as const;
+  };
+  const runtime = await pi.start({ ...input, saveImage });
+  t.after(() => runtime.close());
+  await runtime.prompt('image sequence', [image]);
+  // The prompt's image once (its message_end), the read's two.
+  assert.deepEqual(saved, [{ mimeType: 'image/png', data: image.data }, { mimeType: 'image/png', data: image.data },
+    { mimeType: 'image/svg+xml', data: 'PHN2Zy8+' }]);
+  const users = events.filter(event => (event.message as { role?: string } | undefined)?.role === 'user');
+  assert.deepEqual(users.map(event => [event.type, (event.message as { content: unknown }).content]), [
+    ['message_start', [{ type: 'text', text: 'image sequence' }, { type: 'image' }]],
+    ['message_end', [{ type: 'text', text: 'image sequence' }, reference(1)]],
+  ]);
+  const end = events.find(event => event.type === 'tool_execution_end');
+  assert.deepEqual(end?.images, [reference(2)]);
+  assert.deepEqual(end?.result, { content: [{ type: 'text', text: 'Read image file [image/png]' }, { type: 'image' }, { type: 'image' }] });
+  assert.ok(!JSON.stringify(events).includes(image.data));
+
+  // Without the host's store (a runtime started on its own) the images stay markers, as before.
+  const plain = await fixture(t);
+  const bare = await pi.start(plain.input);
+  t.after(() => bare.close());
+  await bare.prompt('image sequence', [image]);
+  const bareEnd = plain.events.find(event => event.type === 'tool_execution_end');
+  assert.equal(bareEnd?.images, undefined);
+  assert.deepEqual(plain.events.find(event => event.type === 'message_end')?.message,
+    { role: 'user', content: [{ type: 'text', text: 'image sequence' }, { type: 'image' }] });
+  assert.ok(!JSON.stringify(plain.events).includes(image.data));
+});
+
 test('forwards an applied edit patch, builds a write patch and reports context usage after a settled run', { timeout: 5_000 }, async t => {
   const { events, input } = await fixture(t);
   const runtime = await pi.start(input);

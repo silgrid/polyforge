@@ -57,6 +57,9 @@ test('only known, valid saved values are taken', () => {
   // The removed general-conversation list is not read back; out-of-range or relative values keep their defaults.
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});
+  // The files panel's tree beside the file: its width and whether it is hidden.
+  assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
+  assert.deepEqual(decodeClientState({ fileTreeWidth: -1, fileTreeHidden: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
   // The client's theme defaults to and may be saved as 'system' (follow the OS); AIHub's page keeps light or dark.
   assert.equal(defaultClientState.theme, 'system');

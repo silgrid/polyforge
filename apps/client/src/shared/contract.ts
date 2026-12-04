@@ -69,7 +69,17 @@ export type BindingResult =
  * `timestamp` is the native message time in epoch milliseconds, absent when the harness reported none. A reply carries
  * the model that wrote it (`model`, and the `provider` it was served by), absent when unknown.
  */
-export type Message = { role: 'user' | 'assistant'; text: string; entryId?: string; timestamp?: number; model?: string; provider?: string };
+/**
+ * A picture of the history (workstation/service/history-images.ts): kept by the host under its sha256 — its type, size in
+ * bytes and pixel size when known — or left out over a limit, with the reason (`too-large`: over 5 MiB; `session-limit`:
+ * the session's 100 MiB are taken).
+ */
+export type HistoryImage = { sha256: string; mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; size: number; width?: number; height?: number }
+  | { omitted: 'too-large' | 'session-limit' };
+/** `images`: a message's pictures the host kept (its text then holds no 「[图片]」 for them). */
+export type Message = {
+  role: 'user' | 'assistant'; text: string; images?: HistoryImage[]; entryId?: string; timestamp?: number; model?: string; provider?: string;
+};
 /**
  * A history row that is neither prompt nor reply: background work (`background_task`) or a background sub-agent
  * (`subagent`) that ended and woke the agent. The round it opens has no prompt: it continues the turn before it, the
@@ -132,7 +142,8 @@ export type SubagentRun = {
   status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; tools: SubagentTool[]; result?: string;
   startedAt?: number; background?: true;
 };
-export type ToolDetail = { args?: ToolArgs; diff?: ToolDiff; agent?: SubagentRun; worktree?: SubagentWorktree };
+/** `images`: the pictures of the call's result the host kept. */
+export type ToolDetail = { args?: ToolArgs; diff?: ToolDiff; agent?: SubagentRun; worktree?: SubagentWorktree; images?: HistoryImage[] };
 export type HistoryTool = {
   entryId: string;
   key: string;
@@ -224,7 +235,8 @@ type ToolIdentity = { toolCallId: string; toolName: string; toolKey?: string };
 export type ToolEvent = { type: 'tool' } & ToolIdentity & (
   | { phase: 'start'; args?: ToolArgs; startedAt?: number }
   | { phase: 'update'; output: string | undefined }
-  | { phase: 'end'; output: string | undefined; isError: boolean | undefined; args?: ToolArgs; diff?: ToolDiff; worktree?: SubagentWorktree }
+  | { phase: 'end'; output: string | undefined; isError: boolean | undefined; args?: ToolArgs; diff?: ToolDiff; worktree?: SubagentWorktree;
+    images?: HistoryImage[] }
   // A sub-agent snapshot can arrive after its call ended, when the agent runs in the background.
   | { phase: 'agent'; agent: SubagentRun }
 );
