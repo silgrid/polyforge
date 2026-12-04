@@ -142,7 +142,7 @@ func TestPolyforgeOnlyRulesInAgentsMD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{"No backward-compatibility code.", "state the\n  condition under which it is deleted", "A new daemon or aihub entry point states whether a step agent\n  can reach it"} {
+	for _, w := range []string{"No backward-compatibility code.", "state the\n  condition under which it is deleted", "A new station or aihub entry point states whether a step agent\n  can reach it"} {
 		if !strings.Contains(string(agents), w) {
 			t.Errorf("AGENTS.md lacks %q", w)
 		}

@@ -1,0 +1,159 @@
+//go:build e6g7
+
+package test
+
+// g7_test.go.txt — the G7 rig of polyforge#286 dev.29 E6 (overlaid into ./test by run.sh; never committed there):
+// 8 work items whose fakepi steps hold for a while run at once on the engine under test while one client reads
+// GET /status at 50 rps; the engine's event-loop delay comes from the eld.mjs probe ENGINE_UNDER_TEST imports
+// (E6_ELD_OUT). The summary (ELD percentiles, /status latency percentiles, loadavg before/after) is logged and
+// written to $E6_G7_OUT.
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestE6G7ELD(t *testing.T) {
+	out := os.Getenv("E6_G7_OUT")
+	if out == "" {
+		t.Skip("E6_G7_OUT unset")
+	}
+	measure := 30 * time.Second
+	inst := newV1Install(t)
+	eld := filepath.Join(t.TempDir(), "eld.jsonl")
+	var wis []string
+	for i := 0; i < 8; i++ {
+		wis = append(wis, inst.newWI(t, fmt.Sprintf("g7: held step %d", i),
+			[]map[string]any{
+				{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 60000},
+				{"do": "envelope", "id": "review", "outcome": "completed"},
+			}, nil))
+	}
+	d := newV1Daemon(t, inst, optDaemonKeys("max_concurrent_jobs = 8"), optEnv("E6_ELD_OUT="+eld))
+	d.start()
+	for _, wi := range wis {
+		d.pf(t, "submit", wi)
+	}
+	waitUntil(t, 60*time.Second, "8 jobs never ran at once", func() bool {
+		n := 0
+		for _, j := range d.status(t).Jobs {
+			if j.Status == "running" {
+				n++
+			}
+		}
+		return n == 8
+	})
+	time.Sleep(2 * time.Second) // every fakepi is dispatched and holding
+	load0, _ := os.ReadFile("/proc/loadavg")
+	if err := os.WriteFile(eld+".start", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond) // the probe opened its cumulative histogram
+	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", d.sock)
+	}}, Timeout: 10 * time.Second}
+	var lat []float64
+	fails := 0
+	tick := time.NewTicker(20 * time.Millisecond)
+	end := time.Now().Add(measure)
+	done := make(chan float64, 4096)
+	inflight := 0
+	for time.Now().Before(end) {
+		<-tick.C
+		inflight++
+		go func() {
+			t0 := time.Now()
+			resp, err := client.Get("http://station/status")
+			if err != nil {
+				done <- -1
+				return
+			}
+			_, _ = bufio.NewReader(resp.Body).Discard(1 << 30)
+			resp.Body.Close()
+			if resp.StatusCode != 200 {
+				done <- -1
+				return
+			}
+			done <- float64(time.Since(t0).Microseconds()) / 1000
+		}()
+		for drained := false; !drained; {
+			select {
+			case v := <-done:
+				inflight--
+				if v < 0 {
+					fails++
+				} else {
+					lat = append(lat, v)
+				}
+			default:
+				drained = true
+			}
+		}
+	}
+	tick.Stop()
+	for ; inflight > 0; inflight-- {
+		if v := <-done; v < 0 {
+			fails++
+		} else {
+			lat = append(lat, v)
+		}
+	}
+	if err := os.WriteFile(eld+".stop", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	load1, _ := os.ReadFile("/proc/loadavg")
+	var total map[string]any
+	waitUntil(t, 10*time.Second, "the ELD probe never wrote its total", func() bool {
+		raw, _ := os.ReadFile(eld)
+		for _, line := range strings.Split(string(raw), "\n") {
+			var row map[string]any
+			if json.Unmarshal([]byte(line), &row) == nil && row["total"] != nil {
+				total = row["total"].(map[string]any)
+				return true
+			}
+		}
+		return false
+	})
+	running := 0
+	for _, j := range d.status(t).Jobs {
+		if j.Status == "running" {
+			running++
+		}
+	}
+	sort.Float64s(lat)
+	pct := func(p float64) float64 {
+		if len(lat) == 0 {
+			return 0
+		}
+		return lat[int(p*float64(len(lat)-1))]
+	}
+	sum := map[string]any{
+		"measure_s":       measure.Seconds(),
+		"status_requests": len(lat) + fails,
+		"status_failures": fails,
+		"status_rps":      float64(len(lat)+fails) / measure.Seconds(),
+		"status_ms":       map[string]float64{"p50": pct(0.5), "p99": pct(0.99), "max": pct(1)},
+		"eld_ms":          total,
+		"jobs_running":    running,
+		"loadavg_before":  strings.TrimSpace(string(load0)),
+		"loadavg_after":   strings.TrimSpace(string(load1)),
+	}
+	raw, _ := json.MarshalIndent(sum, "", "  ")
+	t.Logf("G7 summary:\n%s", raw)
+	if err := os.WriteFile(out, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if running != 8 {
+		t.Errorf("only %d of 8 jobs still running at the end of the measurement", running)
+	}
+}

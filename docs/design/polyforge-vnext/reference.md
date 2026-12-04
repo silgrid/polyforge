@@ -1,5 +1,13 @@
 # Polyforge reference — the current system
 
+> **dev.29 (polyforge#286, 2026-12-04)**: this page is derived from the Go pf of dev.28. dev.29 rewrote pf in
+> TypeScript (`packages/`): the execution engine runs inside the host's station, which the workstation launcher keeps
+> alive; step and task agents are identified by per-dispatch tokens (`PF_STEP_TOKEN` / `PF_TASK_TOKEN`), not by their
+> process tree; and the verbs, flags and routes the cut list removes are gone — `pf daemon [ensure]`, the tmux loop,
+> `pf supervise`, `pf components`, `pf ops shutdown|role|models|unclassified`, `pf cell`, the decision feed and the
+> others the dev.29 section of [upgrade.md](../../upgrade.md) lists. Where this page describes those, it is the dev.28
+> record; the live references are [docs/reference/](../../reference/commands.md).
+
 > What exists in this tree, derived from the code; every claim names its source file.
 > **The code is the authority**; where this file and the code disagree, fix this file. Decisions and
 > their rationale live in [v2-converge.md](v2-converge.md) (decision authority); the

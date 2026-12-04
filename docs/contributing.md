@@ -71,7 +71,8 @@ settled before it runs: `pf submit` refuses an execution ticket (one with a
 bundle) whose content lists no criterion under `## Acceptance` or `## 验收` (the
 driver reads both headings the same), and the session grills the acceptance in
 before submitting; `--allow-no-acceptance` submits it anyway, on the owner's
-explicit say-so. The daemon's auto-pull skips such a ticket too: it stays
+explicit say-so. The daemon's auto-pull (the daemon: the station's
+execution engine on a host) skips such a ticket too: it stays
 queued and `pf queue` marks it 需要交互：缺验收 until its acceptance is
 written in or it is submitted by hand. On the same lanes a pre-submit
 analysis rides (polyforge#27): `pf submit` also refuses an execution ticket
@@ -176,10 +177,10 @@ scope comes from the engine `workflows/_shared/scripts/verify-scope` (with
 its dependency-audit helper `audit-deps` beside it), which is part of the
 workflow: it travels in the lane snapshot every capsule carries
 (`$PF_SHARED_DIR/scripts/verify-scope`, where a step's scripts — `verify.py`
-among them — find it) and in the release checkout,
-`<data-dir>/release/current/workflows/_shared/scripts/verify-scope`
-(`<data-dir>` is `$POLYFORGE_DATA_DIR` when set, else
-`~/.local/share/polyforge`), where a hand run finds it. A
+among them — find it) and in the workflows dir the station names (the
+host Bundle's `workflows/`), as
+`<workflows-dir>/_shared/scripts/verify-scope`, where a hand run finds
+it. A
 snapshot's copy is read-only, never executable: run it as `python3 <path>` (the
 engine is a python3 program). This
 repository declares its specifics in `.polyforge/verify-scope.conf`; a
@@ -187,7 +188,7 @@ repository without that file gets the engine's conservative zero-config
 defaults. The report of a diff and the commands to run:
 
 ```sh
-<data-dir>/release/current/workflows/_shared/scripts/verify-scope [--base <rev>] [--full | --micro | --light] [--json] [--run] [--since <rev>]
+<workflows-dir>/_shared/scripts/verify-scope [--base <rev>] [--full | --micro | --light] [--json] [--run] [--since <rev>]
 ```
 
 **The light tier (develop).** The develop lane's
@@ -343,7 +344,8 @@ items that merged.
   `gofmt -l .` when pi-web/ joined the tree), the design-doc xref check
   `python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py` (python3 is
   required — without it the gate fails loudly, it is never skipped), the
-  darwin arm64/amd64 cross-builds, and the workflow step scripts' type check
+  two cross-architecture `go build` gates the conf still declares (left
+  from the retired native macOS `pf`), and the workflow step scripts' type check
   `cd workflows/_shared/scripts && python3 -m mypy --strict --python-version
   3.9 pfstep tests *.py` (pf CI's python-types job, the same
   command, so the light and full tiers catch a type error before a merge;

@@ -67,6 +67,8 @@ The one machine-level `[summarize]` table of `cli.toml` (`summarize.models`,
 read with `pf config list`) — the summarize lane's model candidates,
 narration language and interval: the config reference's
 [`[summarize]` section](reference/config.md#summarize--the-summarize-lane).
+dev.29 cut the summaries: the keys are still accepted and read, and
+nothing uses them.
 
 ### Memory policy
 
@@ -78,12 +80,14 @@ into the work item's wrap-summary memory, and the step agents' memory
 rules inside a step: the config reference's
 [`[memory_policy]` section](reference/config.md#memory_policy--the-wrap-summary-policy).
 A `.polyforge.yaml` still carrying `summarize:` or `memory_policy:` is
-refused whole; `pf config migrate` moves them.
+refused whole; dev.29 carries no config migration — move them with
+dev.28's before the host moves to dev.29.
 
 ### Workspace mapping
 
 The `[workspace."<path>"]` sections of `cli.toml` — the daemon's only
-workspace source (polyforge#113): the config reference's
+workspace source (polyforge#113; the daemon is the station's execution
+engine): the config reference's
 [`[workspace]` section](reference/config.md#workspacepath--the-repo-mapping).
 A named Cell maps its own workspaces in its own `cli-<profile>.toml`
 (the config reference's

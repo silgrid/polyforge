@@ -32,47 +32,95 @@ export interface MachineFaceState {
 
 /** Go roleFromLauncher. */
 export function roleFromLauncher(launcher: string): string {
-  void launcher;
-  throw new Error('unimplemented: roleFromLauncher');
+  return launcher === LauncherClaude || launcher === LauncherPiWeb ? MachineRoleInteractive : MachineRoleRunner;
 }
 
 /** Go initialFace: the persisted explicit choice (readChosenRole's answer), else the launcher's default. */
 export function initialFace(chosenRole: string, launcher: string): MachineFaceState {
-  void chosenRole, launcher;
-  throw new Error('unimplemented: initialFace');
+  const zero: MachineFaceState = {
+    available: false,
+    version: 0,
+    role: '',
+    desiredRole: '',
+    roleChosen: false,
+    forceNext: false,
+    multiMachine: false,
+    superseded: false,
+    supersededBy: '',
+    refused: '',
+    unavailableLog: false,
+    queryStarted: false,
+  };
+  if (chosenRole !== '') return { ...zero, desiredRole: chosenRole, roleChosen: true };
+  return { ...zero, desiredRole: roleFromLauncher(launcher) };
 }
+
+/** Go api.MachineFaceVersion. */
+export const MachineFaceVersion = 1;
 
 /** Go api.FullCapability(). */
 export function fullCapability(): api.CapabilityCard {
-  throw new Error('unimplemented: fullCapability');
+  return { methods: ['progress.query', 'artifact.read', 'message.deliver'], version: MachineFaceVersion };
 }
 
 /** Go faceHeartbeat: the role, capability and one-shot force the heartbeat carries. */
 export function faceHeartbeat(core: CellCore): { role: string; capability: api.CapabilityCard; force: boolean } {
-  void core;
-  throw new Error('unimplemented: faceHeartbeat');
+  const role = core.face.desiredRole === '' ? MachineRoleRunner : core.face.desiredRole;
+  const force = core.face.forceNext;
+  core.face.forceNext = false;
+  return { role, capability: fullCapability(), force };
 }
 
 /** Go applyHeartbeat: consumes the hub's coordination answer; starts the query face the first time it is available. */
 export function applyHeartbeat(core: CellCore, res: api.MachineHeartbeatResult | null): void {
-  void core, res;
-  throw new Error('unimplemented: applyHeartbeat');
+  if (res === null) return;
+  const face = core.face;
+  const v = Number(res.machine_face_version ?? 0);
+  if (v === 0) {
+    face.available = false;
+    if (!face.unavailableLog) {
+      face.unavailableLog = true;
+      core.ports.log('daemon: cross-machine face unavailable (the aihub heartbeat carries no machine_face_version); local execution continues');
+    }
+    return;
+  }
+  face.available = true;
+  face.version = v;
+  if ((res.role ?? '') !== '') face.role = res.role!;
+  const wasSuperseded = face.superseded;
+  face.multiMachine = res.multi_machine ?? false;
+  face.superseded = res.superseded ?? false;
+  face.supersededBy = res.superseded_by ?? '';
+  face.refused = res.interactive_refused ?? '';
+  if (face.superseded && face.role !== MachineRoleRunner) face.role = MachineRoleRunner;
+  if (face.superseded && !wasSuperseded) {
+    core.ports.log(`daemon: interactive role superseded by machine ${face.supersededBy}; query face and local execution continue, message face stops`);
+  }
+  if (!face.queryStarted) {
+    face.queryStarted = true;
+    core.ports.startQueries();
+  }
 }
 
-/** Go faceStatus: GET /status's machine_face block (keys in Go's map order: sorted). */
+/** Go faceStatus: GET /status's machine_face block (a Go map: gojson writes its keys sorted). */
 export function faceStatus(core: CellCore): Record<string, unknown> {
-  void core;
-  throw new Error('unimplemented: faceStatus');
+  const f = core.face;
+  return {
+    available: f.available,
+    role: f.role,
+    multi_machine: f.multiMachine,
+    superseded: f.superseded,
+    superseded_by: f.supersededBy,
+    interactive_refused: f.refused,
+  };
 }
 
 /** Go faceAvailable (E3 WatchCell.faceAvailable). */
 export function faceAvailable(core: CellCore): boolean {
-  void core;
-  throw new Error('unimplemented: faceAvailable');
+  return core.face.available;
 }
 
 /** Go faceRole. */
 export function faceRole(core: CellCore): string {
-  void core;
-  throw new Error('unimplemented: faceRole');
+  return core.face.role;
 }

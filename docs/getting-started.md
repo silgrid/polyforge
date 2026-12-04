@@ -6,7 +6,7 @@ host, bind a workspace to a project, and learn what a work item is and where
 it is created. The page explains; it does not walk a first work item
 through to the end — [the user guide](user-guide.md) does. It assumes an
 Apple silicon Mac and nothing else — the app carries the host image, the
-daemon, the built-in AIHub and the workflows. Every mechanism it touches
+station, the built-in AIHub and the workflows. Every mechanism it touches
 has one owner under `docs/`; this page links there and never restates it. A Chinese version of this page is
 [docs/zh/getting-started.md](zh/getting-started.md).
 
@@ -17,11 +17,11 @@ version quotes the exact labels.
 Where a command runs is always named: the install line runs **on your Mac**
 (Terminal.app); every `pf` command the linked pages teach runs **in the
 host's terminal** — the Shell tab of the host page's side panel, which runs
-inside the host as the host's account. You never install `pf` on the Mac itself for this path.
+inside the host as the host's account. You never install `pf` on the Mac itself.
 
 The words this page uses: a **host** is one machine that runs Polyforge for
-you — the daemon, the harnesses (Pi, Claude Code), the terminals and the
-workspaces. The **local host** is the one the Mac app runs on this Mac; a
+you — the station (its one resident process, which runs the work items),
+the harnesses (Pi, Claude Code), the terminals and the workspaces. The **local host** is the one the Mac app runs on this Mac; a
 **remote host** is a Linux server the app added. Each host may run its own
 **built-in AIHub**, a private AIHub whose projects, work items and memories
 stay on that host. A workspace is bound to an **AIHub project**: one project
@@ -38,9 +38,12 @@ on one AIHub (shown as "AIHub · project"). The full glossary is
   Linux arm64 servers are not verified as remote hosts.
 - **Windows is not verified**, and this page makes no Windows support
   promise.
-- **A host-installed `pf` without the app** — a machine joining a team's
-  AIHub from a shell, or a Mac running `pf` natively — stays supported:
-  [install](install.md) and [the macOS Quickstart](quickstart-macos.md).
+- **There is no host-installed `pf` any more** (dev.29): no install
+  one-liner and no `pf` running natively on a Mac — every host is the
+  local host or a Linux remote host the app adds, and `pf` runs inside
+  it. [Install](install.md) is the hosts' install and upgrade page; [the
+  macOS Quickstart](quickstart-macos.md) only records the native macOS path
+  it replaced.
 - **The v0.2.x single-container workstation image is retired**: no release
   from v0.3.0 on publishes it, and this page no longer teaches it. A machine
   still on a published v0.2.x image keeps running from it —
@@ -146,7 +149,7 @@ taught in full elsewhere. In short, execution needs a project whose
 repositories are registered (a project created in one click lists none
 yet), a model connection (step 2) and the host's GitHub login (Settings ›
 General › GitHub), and the work item has to be submitted before the
-host's daemon claims it — filing alone runs nothing.
+host's station claims it — filing alone runs nothing.
 
 [The user guide](user-guide.md#the-flow-of-a-work-item) walks the whole
 flow — filing, the acceptance a lane requires, submitting, watching,
@@ -183,5 +186,3 @@ and their steps are [concepts](concepts.md).
 - [The user guide](user-guide.md) — daily use: filing, submitting, watching,
   answering, closing.
 - [Commands](reference/commands.md) — every `pf` command shape.
-- [The install page](install.md) — the host-installed `pf` for a machine
-  joining an existing team without the app.

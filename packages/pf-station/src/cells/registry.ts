@@ -3,11 +3,16 @@
 // serializer Host.lifeMu. The Host's assembly, Run, start and shutdown are E6's: it fills the registry (install) and
 // hands in CellLifecycle for the runtime add/repair the lifecycle routes do.
 
-import type { CellConfig, Plan } from '@polyforge/pf-core/config';
-import type { cli } from '@polyforge/pf-core/contract';
+import { join } from 'node:path';
+import { DefaultProfile, cellFileName, conflicts, gotext, mappedWorkspaces, unknownProfileDetail, type CellConfig, type Plan } from '@polyforge/pf-core/config';
+import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
+import { PfError } from '@polyforge/pf-core/errors';
+import { cellDir } from '@polyforge/pf-core/layout';
 import type { Cell, CellResolver } from '../routes/index.ts';
 import type { CellCore } from './core.ts';
 import { AsyncLock } from './lock.ts';
+import { profileInfo } from './profiles.ts';
+import { cellPlan } from './reload.ts';
 
 /** Go cell: one registry entry. */
 export interface CellEntry {
@@ -55,65 +60,107 @@ export class CellRegistry implements CellResolver {
   /** Go Host.lifeMu: serializes the lifecycle operations (no reader takes it) */
   readonly lifeLock = new AsyncLock();
 
+  readonly #cells = new Map<string, CellEntry>();
+
   constructor(opts: CellRegistryOptions) {
-    void opts;
-    throw new Error('unimplemented: CellRegistry');
+    this.hostPath = opts.hostPath;
+    this.configDir = opts.configDir;
+    this.dataDir = opts.dataDir;
+    this.coreOf = opts.coreOf;
+    this.lifecycle = opts.lifecycle;
   }
 
   /** E0 CellResolver = Go routeTo: the serving Cell, else PfError DAEMON-404 (unknown profile / no live runtime). */
   resolve(profile: string): Cell {
-    void profile;
-    throw new Error('unimplemented: CellRegistry.resolve');
+    const e = this.#cells.get(profile);
+    if (e === undefined) throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, this.configDir));
+    if (e.cell === null) {
+      throw new PfError(
+        ERROR_CODES.ErrDaemonNotFound,
+        `Cell ${gotext.goQuote(profile)} has no live runtime: ${e.invalid} — nothing was sent to any other Cell`,
+      );
+    }
+    return e.cell;
   }
 
   /** Sets (adds or replaces) a profile's entry (E6 at assembly; the lifecycle at add/repair). */
   install(entry: CellEntry): void {
-    void entry;
-    throw new Error('unimplemented: CellRegistry.install');
+    this.#cells.set(entry.profile, entry);
   }
 
   /** Go h.cell(profile) (undefined = no entry). */
   entry(profile: string): CellEntry | undefined {
-    void profile;
-    throw new Error('unimplemented: CellRegistry.entry');
+    return this.#cells.get(profile);
   }
 
   /** Go sortedCells: default first, then by profile. */
   sorted(): CellEntry[] {
-    throw new Error('unimplemented: CellRegistry.sorted');
+    return [...this.#cells.values()].sort((a, b) => {
+      const da = a.profile === DefaultProfile;
+      const db = b.profile === DefaultProfile;
+      if (da !== db) return da ? -1 : 1;
+      return gotext.compareGo(a.profile, b.profile);
+    });
   }
 
   /** Go servingDaemons: the serving Cells in profile order. */
   serving(): Cell[] {
-    throw new Error('unimplemented: CellRegistry.serving');
+    const out: Cell[] = [];
+    for (const e of this.sorted()) if (e.cell !== null) out.push(e.cell);
+    return out;
   }
 
   /** Go machineIDs: every serving Cell's machine id. */
   machineIDs(): string[] {
-    throw new Error('unimplemented: CellRegistry.machineIDs');
+    return this.serving().map((c) => this.coreOf(c).machineID);
   }
 
   /** Go cellPath: the file a profile's keys live in. */
   cellPath(profile: string): string {
-    void profile;
-    throw new Error('unimplemented: CellRegistry.cellPath');
+    return join(this.configDir, cellFileName(profile));
   }
 
   /** Go cellDataDir: a Cell's state directory. */
   cellDataDir(profile: string): string {
-    void profile;
-    throw new Error('unimplemented: CellRegistry.cellDataDir');
+    return cellDir(this.dataDir, profile);
   }
 
-  /** Go mappingConflict: why profile's proposed mapping conflicts with another serving Cell's live one ("" = none). */
+  /**
+   * Go mappingConflict: why profile's proposed mapping conflicts with another serving Cell's live one ("" = none) —
+   * judged against what the other Cells run, not their files.
+   */
   mappingConflict(profile: string, proposed: Plan): string {
-    void profile, proposed;
-    throw new Error('unimplemented: CellRegistry.mappingConflict');
+    const others = this.sorted().filter((e) => e.profile !== profile && e.cell !== null);
+    others.sort((a, b) => gotext.compareGo(a.profile, b.profile));
+    const self = { profile, server: '', workspaces: mappedWorkspaces(proposed) };
+    const why: string[] = [];
+    for (const e of others) {
+      const party = { profile: e.profile, server: '', workspaces: mappedWorkspaces(cellPlan(this.coreOf(e.cell!))) };
+      const reason = conflicts(self, [party]).get(e.profile);
+      if (reason !== undefined && reason !== '') {
+        const prefix = 'conflicts with the default Cell: ';
+        why.push(`Cell ${e.profile}: ${reason.startsWith(prefix) ? reason.slice(prefix.length) : reason}`);
+      }
+    }
+    return why.join('; ');
   }
 
   /** Go profileRow: one entry's GET /profiles row (GET /status's cells block too). */
   profileRow(e: CellEntry): cli.ProfileInfo {
-    void e;
-    throw new Error('unimplemented: CellRegistry.profileRow');
+    if (e.cell === null) {
+      return {
+        profile: e.profile,
+        file: e.file,
+        state: e.removed ? 'removed' : 'invalid',
+        valid: false,
+        reason: e.invalid,
+        workspaces: [],
+        data_dir: this.cellDataDir(e.profile),
+        running: 0,
+        pending: 0,
+        pending_change: '',
+      };
+    }
+    return profileInfo(this.coreOf(e.cell), e.profile, e.file);
   }
 }

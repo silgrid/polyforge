@@ -54,12 +54,9 @@ func TestW294DoctorDocsTeachSVGGuidance(t *testing.T) {
 		}
 	}
 
-	commands := w294Read(t, filepath.Join("docs", "reference", "commands.md"))
-	for _, want := range []string{"`--fix-harness-prompts` appends the native-SVG diagram-guidance block", "warns as `legacy`"} {
-		if !strings.Contains(commands, want) {
-			t.Errorf("docs/reference/commands.md's doctor row lacks %q", want)
-		}
-	}
+	// dev.29 deferred the harness-prompt doctor rows and their
+	// `--fix-harness-prompts` (cut-list Y3, polyforge#286): the commands
+	// reference's doctor row no longer names them.
 }
 
 func TestW294OutputFormatSkillSVGRule(t *testing.T) {

@@ -1,0 +1,137 @@
+// heartbeat (polyforge#286 dev.29 E5): the Go liveness-loop tests reproduced against src/cells/heartbeat.ts. Go:
+// internal/polyforge/daemon/heartbeat_test.go. Go drove the loop through a real daemon Run (newTestDaemon); the TS
+// Cell face owns heartbeatLoop itself (E6's Run starts it), so the loop runs here on a test Cell over a scripted hub
+// with a short cadence, and an AbortSignal stands in for Shutdown.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { version } from '@polyforge/pf-cli/kernel';
+import { StateDone, StatePaused, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
+import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay } from '../../src/cells/index.ts';
+import { tempDir, testCell } from './harness.ts';
+import { setHeartbeatEvery, waitFor } from './helpers-b.ts';
+
+const T = { timeout: 20_000 };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test('Go TestLiveWIIDs: claiming/running/recovering/sealing are live, sorted; paused and done are not; never null', T, () => {
+  const jobs = [
+    { workItem: 'wi-sealing', project: 'p', state: StateSealing },
+    { workItem: 'wi-paused', project: 'p', state: StatePaused },
+    { workItem: 'wi-running', project: 'p', state: StateRunning },
+    { workItem: 'wi-done', project: 'p', state: StateDone },
+    { workItem: 'wi-recovering', project: 'p', state: StateRecovering },
+  ];
+  assert.deepEqual(liveWIIDs(jobs), ['wi-recovering', 'wi-running', 'wi-sealing']);
+  assert.deepEqual(liveWIIDs([{ workItem: 'wi-p', project: 'p', state: StatePaused }]), [], 'paused is not live');
+  assert.deepEqual(liveWIIDs([]), [], 'an empty runtime');
+});
+
+test('Go TestNextHeartbeatDelay: doubles per failure, capped at 16× base', T, () => {
+  const base = 60_000;
+  for (const [streak, want] of [
+    [1, 120_000],
+    [2, 240_000],
+    [3, 480_000],
+    [4, 960_000],
+    [5, 960_000],
+    [50, 960_000],
+  ] as const) {
+    assert.equal(nextHeartbeatDelay(base, streak), want, `streak ${streak}`);
+  }
+});
+
+/** A test Cell beating every 15 ms against the harness FakeHub; successes counted apart from attempts. */
+function beatingCell(t: Parameters<typeof tempDir>[0]) {
+  const tc = testCell({ dataDir: tempDir(t), machineID: 'm-test' });
+  setHeartbeatEvery(tc.core, 15);
+  let fail: Error | null = null;
+  let ok = 0;
+  tc.hub.heartbeatAnswer = async () => {
+    if (fail !== null) throw fail;
+    ok++;
+    return { registered: false, machine_id: 'm-test', operator_id: 'usr_1' };
+  };
+  const ac = new AbortController();
+  const loop = heartbeatLoop(tc.core, ac.signal);
+  t.after(async () => {
+    ac.abort();
+    await loop;
+  });
+  return {
+    ...tc,
+    ac,
+    loop,
+    attempts: () => tc.hub.beats.length,
+    successes: () => ok,
+    setFail: (e: Error | null) => {
+      fail = e;
+    },
+  };
+}
+
+test('Go TestHeartbeatLoopTicksPayloadAndStops: the loop beats at once and per cadence with the Cell\'s payload, and is dead after the stop', T, async (t) => {
+  const c = beatingCell(t);
+  await waitFor('first heartbeat ticks', 3_000, () => c.successes() >= 3);
+  const p = c.hub.beats[0]!;
+  assert.equal(p.machine_id, 'm-test');
+  assert.equal(p.runtime_version, version);
+  assert.equal(p.mode, 'interactive', 'the mode is the runtime\'s (CellPorts.heartbeatMode; Go d.modes answered "manual")');
+  assert.deepEqual(p.live_wi_ids, [], 'an idle Cell carries an empty live list, not null');
+  assert.equal(heartbeatSnapshot(c.core).last, 'ok');
+  assert.equal(heartbeatSnapshot(c.core).operator, 'usr_1');
+
+  c.ac.abort();
+  await c.loop; // the loop returns once stopped
+  await sleep(80); // Go: grace for an in-flight tick, then the count must be frozen
+  const frozen = c.attempts();
+  await sleep(60);
+  assert.equal(c.attempts(), frozen, 'heartbeat attempts after the stop');
+});
+
+test('Go TestHeartbeatDisabled: a cadence ≤ 0 never arms the loop — zero POSTs', T, async (t) => {
+  for (const every of [0, -1]) {
+    const tc = testCell({ dataDir: tempDir(t) });
+    setHeartbeatEvery(tc.core, every);
+    const ac = new AbortController();
+    const loop = heartbeatLoop(tc.core, ac.signal);
+    await sleep(150);
+    assert.equal(tc.hub.beats.length, 0, `cadence ${every}: the disabled heartbeat attempted POSTs`);
+    await loop; // returned at once, the signal never aborted
+    ac.abort();
+  }
+});
+
+test('Go TestHeartbeatFailureBackoffAndRecovery: a failing hub never kills the loop, attempts back off, the first success resets the cadence', T, async (t) => {
+  const c = beatingCell(t);
+  await waitFor('the immediate first heartbeat', 3_000, () => c.successes() >= 1);
+  c.setFail(new Error('aihub down'));
+  const base = c.successes();
+  // the loop's own log line closes each beat (the hub's counters move before the beat's bookkeeping is done)
+  const failed = () => c.rt.logs.filter((l) => l.startsWith('daemon: heartbeat failed'));
+  await waitFor('failed heartbeat attempts accumulate', 3_000, () => failed().length >= 3);
+  assert.equal(c.successes(), base, 'failures do not land in the success ledger');
+  assert.deepEqual(failed().slice(0, 3), [
+    'daemon: heartbeat failed (1 consecutive): aihub down; retry in 30ms',
+    'daemon: heartbeat failed (2 consecutive): aihub down; retry in 60ms',
+    'daemon: heartbeat failed (3 consecutive): aihub down; retry in 120ms',
+  ]);
+  assert.equal(heartbeatSnapshot(c.core).last, 'error: aihub down');
+  assert.equal(c.core.hb.degraded, 'aihub down', 'a transport failure degrades the Cell');
+
+  c.setFail(null);
+  const recovered = () => c.rt.logs.find((l) => l.startsWith('daemon: heartbeat recovered')) ?? '';
+  await waitFor('heartbeat recovers after the hub heals', 3_000, () => recovered() !== '');
+  assert.ok(c.successes() > base, 'the success ledger moved');
+  assert.match(recovered(), /^daemon: heartbeat recovered after \d+ failures$/);
+  assert.equal(heartbeatSnapshot(c.core).last, 'ok');
+  assert.equal(c.core.hb.degraded, '');
+  // the cadence is back to base: two more successes come within a few cadences
+  const after = c.successes();
+  await waitFor('the base cadence again', 1_000, () => c.successes() >= after + 2);
+});
+
+test('Go TestCappedBackoffNonPowerOfTwoCap: the clamp is exact for a cap that is not a power of two', T, () => {
+  [1, 2, 4, 8, 10, 10, 10].forEach((want, streak) => {
+    assert.equal(cappedBackoff(1_000, streak, 10), want * 1_000, `cappedBackoff(1s, ${streak}, 10)`);
+  });
+});

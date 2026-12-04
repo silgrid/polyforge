@@ -70,32 +70,33 @@ func TestW20DoctorCellsTextsContract(t *testing.T) {
 			[]string{"the machine-wide mapping check still runs"},
 		},
 		{
+			// dev.29 (polyforge#286): no host-installed pf — the install page
+			// and the macOS page no longer teach a daemon start at all
 			"docs/install.md",
-			[]string{
-				"`pf daemon ensure` still starts the daemon, which serves the reads and executes no work item",
-				"with or without a `[workspace]` mapping",
-			},
+			[]string{"Since 0.3.0-dev.29 there is no host-installed `pf` any more"},
 			[]string{"the daemon refuses to start", "does not start the daemon until at least one Cell"},
 		},
 		{
 			"docs/quickstart-macos.md",
-			[]string{"until a Cell has a mapping the daemon serves reads only"},
+			[]string{"removed the native macOS `pf`"},
 			[]string{"the daemon refuses", "does not start the daemon until at least one Cell"},
 		},
 		{
+			// dev.29 (polyforge#286): no `pf daemon` — the station runs and
+			// serves the reads of an all-unbound machine
 			"docs/user-guide.md",
-			[]string{"still start the daemon"},
+			[]string{"the station still serves the reads"},
 			[]string{"the daemon refuses to start without a real mapping", "starts the daemon only once at least one Cell"},
 		},
 		{
 			"docs/concepts.md",
-			[]string{"`pf daemon ensure` starts the daemon all the same"},
+			[]string{"the station runs all the same"},
 			[]string{"the daemon refuses to start without a real mapping", "only once at least one Cell carries a real mapping"},
 		},
 		{
 			"docs/reference/config.md",
 			[]string{
-				"a machine whose every Cell is unbound is legal too, and `pf daemon ensure` starts its daemon",
+				"a machine whose every Cell is unbound is legal too, and its station runs all the same",
 				// the memory-policy family is served from the routed Cell's
 				// own config, not "the loaded cli.toml snapshot"
 				"the serving Cell's loaded config",
