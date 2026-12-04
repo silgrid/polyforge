@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-panes.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css
+// carries: apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-panes.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/file-explorer.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { routeFiles } from './file-explorer-fixture.ts';
@@ -8,7 +8,8 @@ const panel = (page: Page, name: string) => page.getByRole('complementary', { na
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const height = (page: Page, selector: string) => page.locator(selector).first().evaluate(element => element.getBoundingClientRect().height);
 const headers = {
-  jobs: '.jobs-pane > header', files: '.shell-files-panel > header', messages: '.team-messages > header', shell: '.workspace-shell > header',
+  // The files panel opens in two columns at 1440 (owner 12-04): its tab header sits beside the tree's own header.
+  jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header', shell: '.workspace-shell > header',
 } as const;
 const labels = { jobs: '工单', files: '文件', messages: '团队消息', shell: 'Shell' } as const;
 
@@ -40,6 +41,10 @@ test('the session tab bar and every side panel header share one 32px height', as
     const [bar, head] = await Promise.all(['.pane-tabbar', headers[which]].map(selector =>
       page.locator(selector).first().evaluate(element => element.getBoundingClientRect().bottom)));
     expect(head, which).toBe(bar);
+    if (which !== 'files') continue;
+    // The tree's header beside the file tabs: the same height, on the same line.
+    expect(await height(page, '.file-ide-tree-head')).toBe(32);
+    expect(await page.locator('.file-ide-tree-head').evaluate(element => element.getBoundingClientRect().bottom)).toBe(bar);
   }
 });
 
@@ -52,6 +57,7 @@ test.describe('on a touch screen', () => {
     expect(await height(page, headers.jobs)).toBe(42);
     await tool(page, '文件').click();
     expect(await height(page, headers.files)).toBe(42);
+    expect(await height(page, '.file-ide-tree-head')).toBe(42);
   });
 });
 
@@ -70,7 +76,9 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
 
   await tool(page, '文件').click();
   await expect(jobs).toBeHidden();
-  await expect(panel(page, '文件').getByRole('tablist', { name: '文件标签' }).getByRole('tab')).toHaveText(['work']);
+  // Two columns at the default width: the tree beside a row of file tabs, none open yet.
+  await expect(panel(page, '文件').getByRole('navigation', { name: '项目文件树' })).toBeVisible();
+  await expect(panel(page, '文件').getByRole('tablist', { name: '文件标签' }).getByRole('tab')).toHaveCount(0);
 
   await tool(page, 'Shell').click();
   const shell = panel(page, 'Shell');
