@@ -78,8 +78,8 @@ func v1Root(t *testing.T) string {
 //
 // PFV1_PREBUILT_BINS=<dir> (test/e2e-parallel.sh) skips the build: the
 // two binaries are hard-linked (copied across filesystems) into this
-// run's own dir, so the bin sweep's exe-path match still sees only the
-// processes this test binary started. PF_UNDER_TEST and FAKEPI_BIN
+// run's own dir (the run's process sweep judges by environment marks, not
+// by executable: proc_hygiene_test.go). PF_UNDER_TEST and FAKEPI_BIN
 // (engine_host_test.go) replace one binary each; only a binary no switch
 // names is built.
 func v1Bins(t *testing.T) string {
@@ -145,11 +145,11 @@ func v1Bins(t *testing.T) string {
 }
 
 // placeUnderTest puts a given binary into the bin dir: a native (ELF)
-// binary is linked like a built one, so the bin sweep's exe-path match
-// sees it; anything else — a script or a node entry, which only the pf
-// switch may name (mayLink) — is symlinked, so its own relative imports
-// still resolve and the sweep matches it by its argv and the run marker
-// (proc_hygiene_test.go).
+// binary is linked like a built one; anything else — a script or a node
+// entry, which only the pf switch may name (mayLink) — is symlinked, so
+// its own relative imports still resolve. Either way <bin>/pf is the path
+// a step's PATH and fakepi resolve, and the run's sweep finds the
+// processes by their environment marks (proc_hygiene_test.go).
 func placeUnderTest(src, dst string, mayLink bool) error {
 	abs, err := filepath.Abs(src)
 	if err != nil {

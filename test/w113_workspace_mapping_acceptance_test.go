@@ -2164,6 +2164,7 @@ func TestW113LegacyConfigLocationDropped(t *testing.T) {
 // old-shape cli.toml (flat project key), install.sh never rewrites the
 // file (bytes identical) and prints the migration steps instead.
 func TestW113InstallOldShapeUntouched(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	ic := w113InstallPrep(t)
 	cfgPath := filepath.Join(ic.home, ".config", "polyforge", "cli.toml")
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
@@ -2209,6 +2210,7 @@ func TestW113InstallOldShapeUntouched(t *testing.T) {
 // executes nothing until a real one exists; the daemon itself starts on the
 // unbound machine (polyforge#286, owner ruling 2026-12-01).
 func TestW113InstallFreshTemplate(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	ic := w113InstallPrep(t)
 	t.Cleanup(func() { w113KillArgv(ic.home) })
 
@@ -2260,6 +2262,7 @@ func TestW113InstallFreshTemplate(t *testing.T) {
 // the mapping-bearing config is the only workspace source. The daemon
 // is torn down by the test.
 func TestW113InstallDaemonFlagSurface(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	ic := w113InstallPrep(t)
 	ws := filepath.Join(ic.home, "w113ws")
 	if err := os.MkdirAll(ws, 0o755); err != nil {

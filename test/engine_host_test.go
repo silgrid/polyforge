@@ -21,6 +21,16 @@ package test
 //	ENGINE_UNDER_TEST=<argv>  the engine command prefix the harness
 //	                          appends the engine flags to (the flag
 //	                          vocabulary below). Default `<bin>/pf daemon`.
+//	ENGINE_UNDER_TEST=ts [<argv>]
+//	                          the TS station (polyforge#286 dev.29,
+//	                          tsStationHost): `ts` alone runs this tree's
+//	                          dev entry, `node --conditions=source
+//	                          <root>/packages/pf-station/src/main.ts`; a
+//	                          tail after `ts` is that station's argv prefix
+//	                          instead (e.g. a bundled station). The node
+//	                          process itself is the station (no fork): it
+//	                          holds the listening socket, as v1ListensOn
+//	                          judges by pid.
 //	FAKEPI_BIN=<path>         a prebuilt fakepi; default built from
 //	                          ./test/fakepi (it must be linked, never
 //	                          symlinked: fakepi finds its pf beside itself).
@@ -62,6 +72,11 @@ import (
 
 // engineHost starts the engine under test and points pf CLIs at it.
 type engineHost interface {
+	// kind names the implementation: engineGo (the Go `pf daemon`) or
+	// engineTS (the TS station). Only the obsolete registry
+	// (obsolete_test.go) and the reports read it; every scenario drives
+	// both through the same three seams below.
+	kind() string
 	// command answers the (unstarted) engine process for one launch: pf
 	// is the pf under test, flags the engine flag vocabulary above.
 	command(pf string, flags []string) *exec.Cmd
@@ -75,11 +90,31 @@ type engineHost interface {
 	front(t *testing.T, hub, key, inner string) string
 }
 
-// underTest is the engine host of this run.
-var underTest engineHost = goDaemonHost{}
+// The engine kinds (engineHost.kind).
+const (
+	engineGo = "go"
+	engineTS = "ts"
+)
+
+// underTest is the engine host of this run (ENGINE_UNDER_TEST).
+var underTest = selectEngineHost(os.Getenv("ENGINE_UNDER_TEST"))
+
+// selectEngineHost answers the engine host a switch value names: `ts`
+// (optionally followed by the station's argv prefix) is the TS station,
+// anything else the Go engine (whose command reads the switch as its argv
+// prefix when it starts one).
+func selectEngineHost(v string) engineHost {
+	f := strings.Fields(v)
+	if len(f) == 0 || f[0] != engineTS {
+		return goDaemonHost{}
+	}
+	return tsStationHost{argv: f[1:]}
+}
 
 // goDaemonHost is the Go engine: `pf daemon` on a unix socket.
 type goDaemonHost struct{}
+
+func (goDaemonHost) kind() string { return engineGo }
 
 func (goDaemonHost) command(pf string, flags []string) *exec.Cmd {
 	argv := commandPrefix("ENGINE_UNDER_TEST", pf, "daemon")
@@ -92,6 +127,55 @@ func (goDaemonHost) cliEnv(endpoint string) []string {
 
 func (goDaemonHost) front(t *testing.T, hub, key, inner string) string {
 	return v1CellFront(t, hub, key, inner)
+}
+
+// tsStationHost is the TS station (polyforge#286 dev.29 E6, F20): one
+// node process serving the station's unix socket. Its dev entry takes the
+// engine flag vocabulary above unchanged (packages/pf-station/src/main.ts;
+// lanes/D29/E6/interface.md §2), the pf CLI addresses it by
+// PF_DAEMON_SOCKET, the UDS routes and their JSON are dev.28's (owner
+// 12-03: "CLI→引擎仍走工作站监听的 UDS、路由与 JSON 不变"), so cliEnv and
+// front are the Go host's. A step or task process is known by the
+// per-dispatch token it carries (PF_STEP_TOKEN / PF_TASK_TOKEN, sent as
+// Authorization: Bearer), never by its process tree: a scenario that needs
+// "a step" runs its probe inside a real dispatch (agentProbeEnv,
+// w53_task_write_verb_guard_repro_test.go).
+type tsStationHost struct {
+	argv []string // the station's argv prefix; empty = this tree's dev entry
+}
+
+func (tsStationHost) kind() string { return engineTS }
+
+func (h tsStationHost) command(_ string, flags []string) *exec.Cmd {
+	argv := h.argv
+	if len(argv) == 0 {
+		argv = tsStationDevEntry()
+	}
+	return exec.Command(argv[0], append(append([]string(nil), argv[1:]...), flags...)...)
+}
+
+func (tsStationHost) cliEnv(endpoint string) []string {
+	return []string{"PF_DAEMON_SOCKET=" + endpoint}
+}
+
+func (tsStationHost) front(t *testing.T, hub, key, inner string) string {
+	return v1CellFront(t, hub, key, inner)
+}
+
+// tsStationDevEntry answers this tree's station dev entry: node (from
+// PATH; "node" when absent, so the start fails loudly) with the source
+// export condition on packages/pf-station/src/main.ts. The tests run with
+// cwd = test/, so the module root is "..".
+func tsStationDevEntry() []string {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		node = "node"
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		root = ".."
+	}
+	return []string{node, "--conditions=source", filepath.Join(root, "packages", "pf-station", "src", "main.ts")}
 }
 
 // commandPrefix answers the argv prefix of a switchable command: the
