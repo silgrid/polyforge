@@ -103,7 +103,8 @@ export const probeSessionPath: PathProbe = async (sessionId, path) => {
   }
 };
 
-function failure(reason: OpenInFilesFailure, path: string, status?: number): OpenInFilesResult {
+/** A failure and its words (interface.md §3); `status` is the host's answer for `unavailable`, none when unreachable. */
+export function openInFilesFailure(reason: OpenInFilesFailure, path: string, status?: number): OpenInFilesResult {
   const message = {
     'no-session': `该会话没有在窗格中打开，无法在文件栏中显示 ${path}。`,
     outside: `${path} 不在会话目录内。`,
@@ -118,16 +119,16 @@ function failure(reason: OpenInFilesFailure, path: string, status?: number): Ope
 /** The checks before anything shows: the session, the path's place, then the host. */
 export async function resolveOpenInFiles(request: OpenInFilesRequest, session: { id: string; cwd: string } | undefined,
   probe: PathProbe): Promise<OpenInFilesResult> {
-  if (!session) return failure('no-session', request.path);
+  if (!session) return openInFilesFailure('no-session', request.path);
   const relative = sessionRelativePath(session.cwd, request.path);
-  if ('reason' in relative) return failure(relative.reason, request.path);
+  if ('reason' in relative) return openInFilesFailure(relative.reason, request.path);
   const found = await probe(session.id, relative.path);
   if ('kind' in found) return { ok: true, kind: found.kind, path: relative.path };
-  if ('network' in found) return failure('unavailable', request.path);
-  if (found.status === 404) return failure('missing', request.path);
-  if (found.status === 403) return failure('forbidden', request.path);
-  if (found.status === 400) return failure('invalid', request.path);
-  return failure('unavailable', request.path, found.status);
+  if ('network' in found) return openInFilesFailure('unavailable', request.path);
+  if (found.status === 404) return openInFilesFailure('missing', request.path);
+  if (found.status === 403) return openInFilesFailure('forbidden', request.path);
+  if (found.status === 400) return openInFilesFailure('invalid', request.path);
+  return openInFilesFailure('unavailable', request.path, found.status);
 }
 
 /** A target line, when the request names one. */

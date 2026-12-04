@@ -1,13 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentType, CSSProperties } from 'react';
+import type { ComponentType, CSSProperties, ReactNode, RefObject } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { maxFileTabs } from './client-state.ts';
 import type { FileTabs } from './client-state.ts';
 import { downloadSessionFile } from './file-download.ts';
+import { fileIdeLayout, scrollIntoContainer } from './file-ide-layout.ts';
 import { fileIcon } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
 import { FileView } from './FileView.tsx';
+import type { FileReveal } from './open-in-files.ts';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
+import { SidebarResize } from './SidebarResize.tsx';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import type { SidePanelTab } from './SidePanelTabs.tsx';
 import './file-explorer.css';
@@ -36,6 +39,12 @@ const fileIconPaths: Record<FileIconName | 'folder', string> = {
 function FileTypeIcon({ name }: { name: FileIconName | 'folder' }) {
   return <svg className="shell-icon file-type-icon" data-icon={name} viewBox="0 0 16 16" fill="none" stroke="currentColor"
     strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={fileIconPaths[name]} /></svg>;
+}
+
+/** 「隐藏文件树」/「显示文件树」: a panel with its left column, as an IDE's side bar button. */
+function TreeToggleIcon() {
+  return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round"
+    aria-hidden="true"><path d="M2 3h12v10H2zM6 3v10" /></svg>;
 }
 
 function DownloadIcon() {
@@ -87,7 +96,30 @@ type TreeProps = {
   /** The files being prepared for download (their buttons are busy) and a row's 「下载」. */
   downloading: ReadonlySet<string>;
   onDownload: (path: string) => void;
+  /** A row the entry (open-in-files.ts) asked to show: scrolled to once it is laid out, then cleared. */
+  reveal: RefObject<string | undefined>;
 };
+
+/** Scrolls the tree to the row the entry asked for once that row is laid out (its folder read, the tree tab shown). */
+function useRevealRow(path: string, reveal: RefObject<string | undefined>) {
+  const row = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (reveal.current !== path || !row.current?.getClientRects().length) return;
+    reveal.current = undefined;
+    scrollIntoContainer(row.current, '.file-explorer-body');
+  });
+  return row;
+}
+
+function FileRow({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: number }) {
+  const row = useRevealRow(entry.path, props.reveal);
+  return <li className="file-explorer-item"><button ref={row} type="button" className="shell-button file-explorer-row"
+    title={entry.path} style={indent(depth)} aria-current={props.activePath === entry.path ? 'true' : undefined} onClick={() => props.onOpen(entry.path)}>
+    <span className="file-explorer-twisty" /><FileTypeIcon name={fileIcon(entry.path)} /><span>{entry.name}</span>
+  </button><button type="button" className="shell-button shell-icon-button file-explorer-download" aria-label={`下载 ${entry.name}`}
+    title="下载" disabled={props.downloading.has(entry.path)} aria-busy={props.downloading.has(entry.path) || undefined}
+    onClick={() => props.onDownload(entry.path)}><DownloadIcon /></button></li>;
+}
 
 /** Each level indents by 14px with a margin (the hover tint moves with it) and draws one 1px guide line. */
 const indent = (depth: number) => ({ marginInlineStart: depth * 14 });
@@ -102,12 +134,7 @@ function Directory({ path, depth = 0, ...props }: TreeProps & { path: string; de
     {entries.length ? <ul className="file-explorer-list" role="list" style={{ '--depth': depth } as CSSProperties}>
       {entries.map(entry => entry.kind === 'directory'
         ? <Folder key={entry.path} entry={entry} depth={depth} {...props} />
-        : <li key={entry.path} className="file-explorer-item"><button type="button" className="shell-button file-explorer-row"
-          title={entry.path} style={indent(depth)} aria-current={props.activePath === entry.path ? 'true' : undefined} onClick={() => props.onOpen(entry.path)}>
-          <span className="file-explorer-twisty" /><FileTypeIcon name={fileIcon(entry.path)} /><span>{entry.name}</span>
-        </button><button type="button" className="shell-button shell-icon-button file-explorer-download" aria-label={`下载 ${entry.name}`}
-          title="下载" disabled={props.downloading.has(entry.path)} aria-busy={props.downloading.has(entry.path) || undefined}
-          onClick={() => props.onDownload(entry.path)}><DownloadIcon /></button></li>)}
+        : <FileRow key={entry.path} entry={entry} depth={depth} {...props} />)}
     </ul> : <p className="file-explorer-note" {...note}>此目录为空。</p>}
     {truncated && <p className="file-explorer-note" role="status" {...note}>目录列表已截断。</p>}
   </>;
@@ -117,8 +144,9 @@ function Folder({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: n
   const Icon = props.icon;
   const open = props.expanded.has(entry.path);
   const id = useId();
+  const row = useRevealRow(entry.path, props.reveal);
   return <li>
-    <button type="button" className="shell-button file-explorer-row" aria-expanded={open} aria-controls={id}
+    <button ref={row} type="button" className="shell-button file-explorer-row" aria-expanded={open} aria-controls={id}
       style={indent(depth)} title={entry.path} onClick={() => props.onToggle(entry.path, !open)}>
       <span className="file-explorer-twisty"><Icon name="chevron" /></span><FileTypeIcon name="folder" /><span>{entry.name}</span>
     </button>
@@ -136,14 +164,31 @@ function tabLabel(path: string, paths: readonly string[]) {
   return twin && parts.length > 1 ? `${name} · ${parts.at(-2)}` : name;
 }
 
+/** The folders above `path` ('a/b/c.ts' → 'a', 'a/b'), and `path` itself when it is a folder. */
+function foldersTo(path: string, kind: FileReveal['kind']) {
+  const parts = path ? path.split('/') : [];
+  return parts.slice(0, kind === 'directory' ? parts.length : -1).map((_, index) => parts.slice(0, index + 1).join('/'));
+}
+
 // The App keys this panel by connection, selected pane, session and directory, and keeps it mounted while the panel
 // is collapsed, so the open tab survives a reopen.
+//
+// Two layouts (file-ide-layout.ts), picked by the panel's measured width: wide, the tree on the left (its own header, a
+// draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow and on a phone, one
+// column where the tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
-  tabs = noTabs, onTabsChange }: {
+  tabs = noTabs, onTabsChange, viewport, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal, onRevealDone }: {
   session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
   /** The session's open file tabs (client state); undefined is none. */
   tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
+  /** The page's width: a phone-width page keeps one column. */
+  viewport: number;
+  /** The tree's dragged width beside the file, and whether it is hidden there (client state). */
+  treeWidth?: number; onTreeWidthChange: (width: number) => void;
+  treeHidden?: boolean; onTreeHiddenChange: (hidden: boolean) => void;
+  /** The entry's request for this session (open-in-files.ts); done once applied. */
+  reveal?: FileReveal; onRevealDone: (serial: number) => void;
 }) {
   const panelId = useId();
   const aside = useRef<HTMLElement>(null);
@@ -158,10 +203,26 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   // 「刷新文件」: the tree's open folders and the shown file are read again (a file the agent wrote meanwhile).
   const [revision, setRevision] = useState(0);
   const open = session ? tabs : noTabs;
-  const active = open.paths.includes(open.active) ? open.active : tree;
+  const opened = open.paths.includes(open.active) ? open.active : tree;
+
+  // The panel's own width decides the layout: the App's width setting does not apply to the overlay below 1000px.
+  const [panelWidth, setPanelWidth] = useState(0);
+  useLayoutEffect(() => {
+    const node = aside.current;
+    if (!node) return;
+    const measure = () => setPanelWidth(node.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const layout = session ? fileIdeLayout(panelWidth, viewport, treeWidth) : { split: false } as const;
 
   // The tree marks the file shown last, also while the tree itself is shown.
   const [lastFile, setLastFile] = useState<string>();
+  const lastOpen = lastFile && open.paths.includes(lastFile) ? lastFile : undefined;
+  // Beside the tree a file always shows when one is open: the tree's tab (one column) has no place there.
+  const active = !layout.split || opened !== tree ? opened : lastOpen ?? open.paths.at(-1) ?? tree;
   useEffect(() => {
     if (active === tree) return;
     viewed.current.set(active, ++viewSerial.current);
@@ -190,6 +251,28 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     onTabsChange({ paths: next, active: path });
   }
 
+  // 「在文件浏览器里打开」 (open-in-files.ts): unfold the tree to the path, open a file's tab, hand its line to the view,
+  // and scroll the tree to the row once it is laid out. Each request applies once, also when it mounted this panel.
+  const [target, setTarget] = useState<{ path: string; line: number; serial: number }>();
+  const revealRow = useRef<string>(undefined);
+  const [, setRevealed] = useState(0);
+  const applied = useRef<number>(undefined);
+  useEffect(() => {
+    if (!reveal || !session || applied.current === reveal.serial) return;
+    applied.current = reveal.serial;
+    const folders = foldersTo(reveal.path, reveal.kind).filter(path => !paths.includes(path));
+    if (folders.length) onExpandedChange([...paths, ...folders]);
+    if (reveal.kind === 'file') {
+      openFile(reveal.path);
+      setTarget(reveal.line ? { path: reveal.path, line: reveal.line, serial: reveal.serial } : undefined);
+    } else if (!layout.split) {
+      onTabsChange({ paths: open.paths, active: tree });
+    }
+    revealRow.current = reveal.path || undefined;
+    setRevealed(value => value + 1);
+    onRevealDone(reveal.serial);
+  });
+
   async function download(path: string) {
     if (!session || downloading.has(path)) return;
     const name = path.split('/').at(-1) ?? path;
@@ -214,33 +297,65 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     const index = open.paths.indexOf(path);
     const next = open.paths.filter(item => item !== path);
     viewed.current.delete(path);
-    onTabsChange({ paths: next, active: open.active === path ? next[index] ?? next[index - 1] ?? tree : active });
+    onTabsChange({ paths: next, active: active === path ? next[index] ?? next[index - 1] ?? tree : active });
   }
 
-  const sideTabs: SidePanelTab[] = [
+  const fileTabs: SidePanelTab[] = open.paths.map(path => {
+    const label = tabLabel(path, open.paths);
+    return { id: path, label, title: path, icon: <FileTypeIcon name={fileIcon(path)} />, closeLabel: `关闭 ${label}` };
+  });
+  const sideTabs: SidePanelTab[] = layout.split ? fileTabs : [
     { id: tree, label: session?.label ?? '文件', title: session?.cwd || '会话目录', icon: <FileTypeIcon name="folder" />, pinned: true },
-    ...open.paths.map(path => {
-      const label = tabLabel(path, open.paths);
-      return { id: path, label, title: path, icon: <FileTypeIcon name={fileIcon(path)} />, closeLabel: `关闭 ${label}` };
-    }),
+    ...fileTabs,
   ];
   const activeIndex = sideTabs.findIndex(tab => tab.id === active);
-  return <aside ref={aside} className="shell-sidepanel shell-files-panel" aria-label="文件" hidden={hidden}>
-    <SidePanelTabs label="文件标签" tabs={sideTabs} active={active} panelId={panelId} closeIcon={<Icon name="close" />}
-      onSelect={id => onTabsChange({ paths: open.paths, active: id })} onClose={closeFile}
-      actions={session && <button type="button" className="shell-button shell-icon-button" aria-label="刷新文件" title="刷新文件"
-        onClick={() => setRevision(value => value + 1)}><Icon name="refresh" /></button>}
-      collapseLabel="关闭文件栏" onCollapse={onClose} />
-    <div id={panelId} className="file-explorer-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, activeIndex)}>
-      <div className="file-explorer-body" hidden={active !== tree}>
-        {session ? <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} revision={revision} icon={Icon}
-          activePath={lastFile && open.paths.includes(lastFile) ? lastFile : undefined} onOpen={openFile} expanded={expanded} onToggle={toggle}
-          downloading={downloading} onDownload={path => void download(path)} /></nav>
-          : <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
+  const refresh = session && <button type="button" className="shell-button shell-icon-button" aria-label="刷新文件" title="刷新文件"
+    onClick={() => setRevision(value => value + 1)}><Icon name="refresh" /></button>;
+  const header = (actions: ReactNode) => <SidePanelTabs label="文件标签" tabs={sideTabs} active={active} panelId={panelId}
+    closeIcon={<Icon name="close" />} onSelect={id => onTabsChange({ paths: open.paths, active: id })} onClose={closeFile}
+    actions={actions} collapseLabel="关闭文件栏" onCollapse={onClose} />;
+  const treeNav = session && <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} revision={revision} icon={Icon}
+    activePath={active !== tree ? active : lastOpen} onOpen={openFile} expanded={expanded} onToggle={toggle}
+    downloading={downloading} onDownload={path => void download(path)} reveal={revealRow} /></nav>;
+  const fileView = session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision}
+    onInsert={onInsert} downloading={downloading.has(active)} onDownload={() => void download(active)}
+    target={target?.path === active ? target : undefined} />;
+  const panel = (content: ReactNode) => <div id={panelId} className="file-explorer-panel"
+    role={activeIndex >= 0 ? 'tabpanel' : undefined} aria-labelledby={activeIndex >= 0 ? sidePanelTabId(panelId, activeIndex) : undefined}>
+    {content}
+  </div>;
+
+  return <aside ref={aside} className="shell-sidepanel shell-files-panel" aria-label="文件" hidden={hidden}
+    data-layout={layout.split ? 'split' : undefined}>
+    {session && layout.split ? <div className="file-ide">
+      {!treeHidden && <section className="file-ide-tree" aria-label="文件树" style={{ width: layout.treeWidth }}>
+        <header className="file-ide-tree-head">
+          <span className="file-ide-tree-title" title={session.cwd || '会话目录'}><FileTypeIcon name="folder" /><span>{session.label}</span></span>
+          <button type="button" className="shell-button shell-icon-button" aria-label="隐藏文件树" title="隐藏文件树"
+            onClick={() => onTreeHiddenChange(true)}><TreeToggleIcon /></button>
+        </header>
+        <div className="file-explorer-body">{treeNav}</div>
+        <SidebarResize side="left" className="file-ide-divider" label="调整文件树宽度" width={layout.treeWidth} min={layout.treeMin}
+          max={layout.treeMax} onResize={width => onTreeWidthChange(Math.round(Math.max(layout.treeMin, Math.min(width, layout.treeMax))))} />
+      </section>}
+      <div className="file-ide-main">
+        {header(<>
+          {treeHidden && <button type="button" className="shell-button shell-icon-button" aria-label="显示文件树" title="显示文件树"
+            onClick={() => onTreeHiddenChange(false)}><TreeToggleIcon /></button>}
+          {refresh}
+        </>)}
+        {panel(fileView || <div className="shell-panel-empty"><FileTypeIcon name="file" />
+          <p>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</p></div>)}
       </div>
-      {session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision} onInsert={onInsert}
-        downloading={downloading.has(active)} onDownload={() => void download(active)} />}
-    </div>
+    </div> : <>
+      {header(refresh)}
+      {panel(<>
+        <div className="file-explorer-body" hidden={active !== tree}>
+          {treeNav || <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
+        </div>
+        {fileView}
+      </>)}
+    </>}
     {downloadNote?.failed && <div className="file-explorer-download-failure" role="alert">
       <span>{downloadNote.text}</span>
       <button type="button" className="shell-button shell-icon-button" aria-label="关闭提示" title="关闭提示"

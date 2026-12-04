@@ -1,6 +1,6 @@
 /* A side panel's tab header (SidePanelTabs): the session tab bar's look (session-panes.css .pane-tab) at the shared
    --shell-tabs-height, tabs 72–160px wide, the pinned tab sticky at the start, actions and collapse on the right. */
-.shell-sidepanel > .side-tabs-head { flex: none; align-items: stretch; gap: 0; padding-inline: 0 4px; user-select: none; }
+:is(.shell-sidepanel, .file-ide-main) > .side-tabs-head { flex: none; align-items: stretch; gap: 0; padding-inline: 0 4px; user-select: none; }
 .side-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .side-tabs::-webkit-scrollbar { display: none; }
 .side-tab {
