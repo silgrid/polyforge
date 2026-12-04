@@ -1,15 +1,15 @@
 // verbs/workflows — `pf workflows` (polyforge#286 dev.29 C7; Go:
 // internal/polyforge/cli/config_workflows.go cmdWorkflows): the listing,
-// validate, show, check; simulate answers "not in this build" until the
-// simulate engine (lane D2e) lands. Reach: the local operator and Pi Web
-// through `pf`; a step agent is refused like every management verb
+// validate, show, check, simulate (D2e: the simulate engine is
+// @polyforge/pf-engine/simulate, its module loaded only when the
+// subcommand runs). Reach: the local operator and Pi Web through `pf`; a step agent is refused like every management verb
 // (stepctx), and no station or aihub route is added.
 //
 // The ops F1 calls directly: workflowsValidate, workflowsShow,
 // workflowsCheck (each takes its resolved inputs and answers the document;
 // its descriptor encodes it as the CLI does).
 
-import { VerbMissingError, type CliContext, type FlagSet, type Verb } from '../../kernel/index.ts';
+import type { CliContext, FlagSet, Verb } from '../../kernel/index.ts';
 import { onlyFlags, stringFlag } from './common.ts';
 import { runWorkflowsCheck } from './check.ts';
 import { runWorkflows } from './list.ts';
@@ -66,8 +66,7 @@ export const workflowsVerb: Verb = {
         case 'check':
           return runWorkflowsCheck(cli, fs, args.slice(1));
         case 'simulate':
-          // the simulate engine is lane D2e's; until it lands the subcommand is not in this build
-          throw new VerbMissingError('workflows simulate');
+          return (await import('./simulate.ts')).runWorkflowsSimulate(cli, fs, args.slice(1));
       }
     }
     if (stringFlag(fs, 'workspace') !== '') throw new Error('workflows: --workspace belongs to `pf workflows validate`');
