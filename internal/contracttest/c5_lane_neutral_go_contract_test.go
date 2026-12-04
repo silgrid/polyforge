@@ -2,9 +2,10 @@ package test
 
 // c5_lane_neutral_go_contract_test.go (workflow contract 1): integrate is a
 // lane like any other, so the code that runs lanes and stores work items
-// names it nowhere. No non-test Go file under the daemon, the driver, the
-// runtime, the CLI, the daemon's aihub client, the step call ledger, the
-// pending writes, the workspace yaml, internal/common or internal/aihub
+// names it nowhere. No non-test source file of the station, its engine,
+// the CLI, the shared TS library (polyforge#286 dev.29: they replaced the
+// Go daemon, driver, runtime, CLI, aihub client, step call ledger,
+// pending writes and workspace yaml), internal/common or internal/aihub
 // mentions it: "integrat" in any case mix, in an identifier, a string
 // literal or a comment alike — a comment naming the lane is the first
 // step back to special-casing it. Test files are out of scope (a test may
@@ -31,14 +32,10 @@ import (
 
 // c5IntegratRoots are the trees scanned, relative to the repository root.
 var c5IntegratRoots = []string{
-	"internal/polyforge/daemon",
-	"internal/polyforge/driver",
-	"internal/polyforge/runtime",
-	"internal/polyforge/cli",
-	"internal/polyforge/aihubclient",
-	"internal/polyforge/stepcall",
-	"internal/polyforge/pendingwrites",
-	"internal/polyforge/workspace",
+	"packages/pf-station/src",
+	"packages/pf-engine/src",
+	"packages/pf-cli/src",
+	"packages/pf-core/src",
 	"internal/common",
 	"internal/aihub",
 }
@@ -52,14 +49,14 @@ type c5Allowed struct {
 // c5IntegratAllowed are the lines that may still mention the term, per
 // file (see the file comment).
 var c5IntegratAllowed = map[string][]c5Allowed{
-	"internal/polyforge/daemon/keyedfile.go": {
-		{`"integration-ticket-key: "`, "fileKeyed's ticket-key line: it is a data format already written into the content of existing tickets, and renaming it would make the next batch re-file duplicate fix tickets"},
+	"packages/pf-station/src/step/keyedfile.ts": {
+		{`'integration-ticket-key: '`, "fileKeyed's ticket-key line: it is a data format already written into the content of existing tickets, and renaming it would make the next batch re-file duplicate fix tickets"},
 	},
-	"internal/polyforge/workspace/workspace.go": {
+	"packages/pf-core/src/config/wsyaml.ts": {
 		{"IntegrateKey|IntegrateRemovedHint|`integrate:`", "the removed root `integrate:` section of .polyforge.yaml: refused whole with its rewrite hint, which names the section and how a batch is filed now"},
 	},
-	"internal/polyforge/runtime/epicchildren.go": {
-		{`const childWrapAttr = "integration"`, "the hub attrs key a wrapped child's landing record lives under: the snapshot copies the record verbatim, so the key is the record's data-format name (written by the merge step's wrap-attrs), never the lane's"},
+	"packages/pf-engine/src/runtime/scene/epicchildren.ts": {
+		{`const childWrapAttr = 'integration'`, "the hub attrs key a wrapped child's landing record lives under: the snapshot copies the record verbatim, so the key is the record's data-format name (written by the merge step's wrap-attrs), never the lane's"},
 	},
 }
 
@@ -81,7 +78,7 @@ func TestC5GoCodeNamesNoIntegrateLane(t *testing.T) {
 				}
 				return nil
 			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			if !(strings.HasSuffix(path, ".go") || strings.HasSuffix(path, ".ts")) || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, ".test.ts") {
 				return nil
 			}
 			scanned++
@@ -108,7 +105,7 @@ func TestC5GoCodeNamesNoIntegrateLane(t *testing.T) {
 			return nil
 		})
 		if err != nil || scanned == 0 {
-			t.Fatalf("the scanned tree %s: %d Go files, %v", r, scanned, err)
+			t.Fatalf("the scanned tree %s: %d source files, %v", r, scanned, err)
 		}
 	}
 	var stale []string
