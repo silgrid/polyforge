@@ -9,7 +9,8 @@
 // server's frozen flag definitions (internal/aihub/main.go DefineFlags and
 // SubcommandFlagSets, dev.28).
 
-import { realpathSync } from 'node:fs';
+import { accessSync, constants, realpathSync } from 'node:fs';
+import { errnoText } from '../transport/uds.ts';
 import { dirname, join } from 'node:path';
 import { FlagSet, type Writer } from './flag.ts';
 import type { Verb } from './command.ts';
@@ -161,9 +162,12 @@ export function forwardAihub(pfPath: string, args: readonly string[], env: NodeJ
   let bin: string;
   try {
     bin = aihubBinary(pfPath);
-    process.execve!(bin, [bin, ...args], env);
+    // execve aborts the process on failure (Node): check it can run first
+    accessSync(bin, constants.X_OK);
   } catch (e) {
-    return e as Error;
+    const err = e as NodeJS.ErrnoException;
+    return new Error(err.path ? `${err.path}: ${errnoText(err.code)}` : err.message, { cause: e });
   }
+  process.execve!(bin, [bin, ...args], env);
   return new Error('execve returned');
 }

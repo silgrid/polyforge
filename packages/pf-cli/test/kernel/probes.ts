@@ -9,7 +9,7 @@
 
 import { api } from '@polyforge/pf-core/contract';
 import { pathEscape } from '@polyforge/pf-core/aihub';
-import { commands, type Command, type Verb } from '../../src/kernel/index.ts';
+import { commands, VerbMissingError, type Command, type Verb } from '../../src/kernel/index.ts';
 import { finishAs, finishLine } from '../../src/render/index.ts';
 import { callEngine } from '../../src/transport/index.ts';
 
@@ -20,7 +20,7 @@ const cancel: Verb = {
     if (args.length !== 1) throw new Error('cancel: expected exactly one work item id');
     cli.bindRef(args[0]!);
     const raw = await (await cli.aihub()).cancelWorkItem(args[0]!);
-    finishAs(cli, raw, api.WorkItem, (wi) => cli.stdout.write(`cancelled ${wi.slug} (status ${wi.status})\n`));
+    finishAs(cli, raw, api.WorkItem, (wi) => cli.stdout.write(`cancelled ${wi.slug ?? ''} (status ${wi.status ?? ''})\n`));
   },
 };
 
@@ -48,10 +48,11 @@ const watch: Verb = {
     fs.bool('once', false, 'one snapshot');
   },
   async run(cli, fs, args) {
-    if (args.length !== 1 || !fs.changed('once')) throw new Error('probe watch: only `watch <wi> --once`');
+    if (args.length !== 1 || !fs.changed('once')) throw new VerbMissingError('watch');
     cli.bindRef(args[0]!);
     await callEngine(await cli.engine(), 'GET', `/jobs/${pathEscape(args[0]!)}/watch`, { query: 'after=0' });
-    throw new Error('probe watch: the snapshot renderer is C6’s');
+    // a 2xx snapshot: its renderer is C6's
+    throw new VerbMissingError('watch');
   },
 };
 

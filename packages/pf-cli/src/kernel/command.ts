@@ -11,6 +11,7 @@
 
 import type { CliContext } from './context.ts';
 import { goQuote, type FlagSet, type Writer } from './flag.ts';
+import { verbModules } from './verbs-index.ts';
 
 /** Help groups (Go: Command.Group), in print order; '' = dispatchable but not listed. */
 export type Group = 'data' | 'exec' | 'mgmt' | 'diag' | 'process' | '';
@@ -67,7 +68,10 @@ function moduleMissing(e: unknown, dir: string): boolean {
 async function loadVerb(dir: string, name: string): Promise<Verb> {
   let m: { verbs?: Record<string, Verb> };
   try {
-    m = (await import(`../verbs/${dir}/index.ts`)) as { verbs?: Record<string, Verb> };
+    const bundled = verbModules?.[dir];
+    // from source: the module by computed path (a variable keeps bundlers from resolving it)
+    const spec = '../verbs/' + dir + '/index.ts';
+    m = (await (bundled ? bundled() : import(spec))) as { verbs?: Record<string, Verb> };
   } catch (e) {
     if (moduleMissing(e, dir)) throw new VerbMissingError(name, { cause: e });
     throw e;
