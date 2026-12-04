@@ -23,7 +23,7 @@
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--sub);
-  font: 12px/1.6 "IBM Plex Mono", ui-monospace, monospace;
+  font: 12px/1.6 var(--pf-font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -129,7 +129,7 @@
   border-radius: 5px;
   background: var(--session-subtle);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--pf-font-mono);
   font-size: .92em;
 }
 
@@ -157,7 +157,7 @@
 
 .session-code-language {
   color: var(--muted);
-  font: 650 11px "IBM Plex Mono", ui-monospace, monospace;
+  font: 650 11px var(--pf-font-mono);
 }
 
 /* The head's buttons on its right: 复制, and a diagram's 「SVG」 and 源代码 / 预览 before it (markdown-diagram.css). */
@@ -197,7 +197,7 @@
   padding: 11px 13px;
   overflow: auto;
   background: var(--surface);
-  font: 12.5px/1.62 "IBM Plex Mono", ui-monospace, monospace;
+  font: 12.5px/1.62 var(--pf-font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

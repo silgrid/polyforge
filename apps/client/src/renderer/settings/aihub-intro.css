@@ -3,8 +3,8 @@
   display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--blue-bg);
 }
-.pf-aihub-intro h3 { margin: 2px 0 4px; font-size: 13px; }
-.pf-aihub-intro p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.pf-aihub-intro h3 { margin: 2px 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-aihub-intro p { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.55; }
 .pf-aihub-intro p + p { margin-top: 2px; color: var(--text); }
 .pf-aihub-intro .pf-settings-tile { background: var(--surface); }
 .pf-aihub-intro-actions { display: flex; flex: none; gap: 6px; align-items: center; align-self: center; }
