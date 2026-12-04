@@ -11,9 +11,9 @@
 //
 // Environments are Go-style `KEY=VALUE` lists (a later duplicate wins, as
 // os/exec reads them); the child process is started asynchronously
-// (node:child_process execFile), never synchronously.
+// (node:child_process spawn), never synchronously.
 
-import { execFile, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 
@@ -120,51 +120,53 @@ export class Cmd {
     }
     return new Promise<CmdResult>((resolve) => {
       let child: ChildProcess;
-      let onAbort: (() => void) | null = null;
-      let delay: NodeJS.Timeout | null = null;
-      const finish = (r: CmdResult): void => {
-        if (onAbort) this.signal?.removeEventListener('abort', onAbort);
-        if (delay) clearTimeout(delay);
-        resolve(r);
-      };
       try {
-        child = execFile(
-          file,
-          [...this.args],
-          {
-            cwd: this.dir === '' ? undefined : this.dir,
-            env: envObject(this.env),
-            encoding: 'buffer',
-            maxBuffer: Infinity,
-            detached: this.setpgid,
-          },
-          (error, stdout, stderr) => {
-            const out = stdout.toString('utf8');
-            const errText = stderr.toString('utf8');
-            if (!error) {
-              finish({ stdout: out, stderr: errText, err: null });
-              return;
-            }
-            const e = error as NodeJS.ErrnoException & { code?: number | string | null; signal?: NodeJS.Signals | null };
-            if (typeof e.code === 'number') {
-              finish({ stdout: out, stderr: errText, err: new ExitError(e.code, null, errText) });
-            } else if (e.signal) {
-              finish({ stdout: out, stderr: errText, err: new ExitError(-1, e.signal, errText) });
-            } else {
-              finish({ stdout: out, stderr: errText, err: startError(file, e) });
-            }
-          },
-        );
+        // spawn, not execFile: execFile drops `detached`, and a process
+        // group (Go's Setpgid) is what the group kill needs
+        child = spawn(file, [...this.args], {
+          cwd: this.dir === '' ? undefined : this.dir,
+          env: envObject(this.env),
+          detached: this.setpgid,
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
       } catch (err) {
-        finish({ stdout: '', stderr: '', err: startError(file, err) });
+        resolve({ stdout: '', stderr: '', err: startError(file, err) });
         return;
       }
+      const out: Buffer[] = [];
+      const errOut: Buffer[] = [];
+      child.stdout!.on('data', (b: Buffer) => out.push(b));
+      child.stderr!.on('data', (b: Buffer) => errOut.push(b));
+      child.stdout!.on('error', () => {});
+      child.stderr!.on('error', () => {});
+      child.stdin!.on('error', () => {});
+      let onAbort: (() => void) | null = null;
+      let delay: NodeJS.Timeout | null = null;
+      let spawnErr: Error | null = null;
+      let done = false;
+      const finish = (code: number | null, sig: NodeJS.Signals | null): void => {
+        if (done) return;
+        done = true;
+        if (onAbort) this.signal?.removeEventListener('abort', onAbort);
+        if (delay) clearTimeout(delay);
+        const stdout = Buffer.concat(out).toString('utf8');
+        const stderr = Buffer.concat(errOut).toString('utf8');
+        let err: Error | null = null;
+        if (spawnErr) err = startError(file, spawnErr);
+        else if (sig) err = new ExitError(-1, sig, stderr);
+        else if (code !== 0) err = new ExitError(code ?? -1, null, stderr);
+        resolve({ stdout, stderr, err });
+      };
+      child.on('error', (err) => {
+        spawnErr = err;
+        if (child.pid === undefined) finish(null, null);
+      });
+      child.on('close', (code, sig) => finish(code, sig));
       if (this.stdin !== null) {
-        child.stdin?.on('error', () => {});
-        child.stdin?.end(this.stdin);
+        child.stdin!.end(this.stdin);
       } else {
         // Go's nil Stdin reads /dev/null: an immediate end of input
-        child.stdin?.end();
+        child.stdin!.end();
       }
       if (this.signal) {
         onAbort = (): void => {
@@ -181,10 +183,12 @@ export class Cmd {
             delay = setTimeout(() => {
               child.stdout?.destroy();
               child.stderr?.destroy();
+              if (child.exitCode !== null || child.signalCode !== null) finish(child.exitCode, child.signalCode);
             }, this.waitDelayMs);
           }
         };
-        this.signal.addEventListener('abort', onAbort, { once: true });
+        if (this.signal.aborted) onAbort();
+        else this.signal.addEventListener('abort', onAbort, { once: true });
       }
     });
   }
