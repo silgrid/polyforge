@@ -343,8 +343,6 @@ type Operations = {
   renameWorkspace: [{ key: string; path: string; name: string }, WorkspaceIndex];
   /** 停用 (true) or 启用 (false): the registry only; pf's mappings and the folder stay. */
   setWorkspaceDisabled: [{ key: string; path: string; disabled: boolean }, WorkspaceIndex];
-  /** What deleting a workspace would do, and why it cannot now. */
-  workspaceDeletePlan: [{ key: string; path: string }, WorkspaceDeletePlan];
   /** Deletes a workspace for good: unmaps it in every Cell, removes its folder, keeps its sessions read-only. */
   deleteWorkspace: [{ key: string; path: string; confirmName: string; expect: Record<string, string> }, WorkspaceDeleted];
   initWorkspace: [{ key: string; path: string; profile: string | null }, InitResult];
@@ -374,6 +372,8 @@ export interface Transport {
   harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
   /** Chooses the host's npm registry (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
   setHarnessRegistry(key: string, signal: AbortSignal, registry: string): Promise<HarnessInstallations>;
+  /** What deleting a workspace would do, and why it cannot now: a read `signal` aborts (its dialog closed, owner 12-03). */
+  workspaceDeletePlan(key: string, signal: AbortSignal, path: string): Promise<WorkspaceDeletePlan>;
 }
 
 export const harnessLabel = (harness: Session['harness']) => harness === 'pi' ? 'Pi' : harness === 'claude' ? 'Claude Code' : '未知';

@@ -20,10 +20,8 @@ function fakeItem(name: string, total: number) {
   return item;
 }
 
-test('a host page downloads only its own host\'s session files and export kit, redirects included', () => {
+test('a host page downloads only its own host\'s session files, redirects included', () => {
   assert.equal(allowsHostDownload(origin, [download]), true);
-  // 「导入」's 「下载导出工具」 (settings/ImportV02.tsx, workstation/service/import-v02-upload.ts).
-  assert.equal(allowsHostDownload(origin, [`${origin}/api/import-v02/kit`]), true);
   assert.equal(allowsHostDownload(`${origin}/`, [`${origin}/api/sessions/x/file-download`]), true);
   assert.equal(allowsHostDownload('http://127.0.0.1:30141', ['http://127.0.0.1:30141/api/sessions/x/file-download?path=a']), true);
   for (const urls of [
@@ -32,11 +30,8 @@ test('a host page downloads only its own host\'s session files and export kit, r
     ['http://host.example.ts.net/api/sessions/x/file-download?path=a'],
     ['https://host.example.ts.net:8443/api/sessions/x/file-download?path=a'],
     ['https://user:pw@host.example.ts.net/api/sessions/x/file-download?path=a'],
-    ['https://other.example/api/import-v02/kit'],
-    [`${origin}/api/import-v02/kit/extra`],
-    [`${origin}/api/import-v02/kitx`],
-    [`${origin}/api/import-v02/uploads`],
-    [`${origin}/api/import-v02/kit`, 'https://other.example/api/import-v02/kit'],
+    // dev.28's 「导入」 dialog offered the export kit as a page download; the route is gone and so is the exception.
+    [`${origin}/api/import-v02/kit`],
     [`${origin}/api/sessions/x/file-preview?path=a`],
     [`${origin}/api/sessions/x/file-download/extra`],
     [`${origin}/api/sessions/x%2Fy/file-download`],

@@ -120,7 +120,10 @@ type Options = {
    * workflow-author session included — the fixture host makes it and, as the real host, leaves it out of its session list.
    */
   onlyWorkflows?: boolean;
+  /** The next request of each kind waits for its gate before the host answers (once); one the page aborted meanwhile gets no answer. */
+  hold?: Partial<Record<Held, Promise<void>>>;
 };
+type Held = 'create' | 'deletePreview' | 'delete' | 'publishPreview' | 'publish' | 'discard';
 
 async function fakeHost(page: Page, options: Options = {}) {
   const requests: string[] = [];
@@ -193,6 +196,14 @@ async function fakeHost(page: Page, options: Options = {}) {
     const { pathname, search, searchParams } = new URL(request.url());
     const method = request.method();
     const send = (json: unknown, status = 200) => route.fulfill({ json, status });
+    /** Waits for the test's gate of `kind`, once; true when the page aborted the request meanwhile. */
+    const held = async (kind: Held) => {
+      const gate = options.hold?.[kind];
+      if (!gate) return false;
+      delete options.hold![kind];
+      await gate;
+      return route.request().failure() !== null;
+    };
     if (options.onlyWorkflows && !/^\/api\/(workflows|workflow-drafts)(\/|$)/.test(pathname)) {
       if (pathname !== '/api/sessions' || method !== 'POST') return route.fallback();
       const body = request.postDataJSON() as Json;
@@ -226,11 +237,13 @@ async function fakeHost(page: Page, options: Options = {}) {
         skills: Object.fromEntries(lane.steps.flatMap(item => item.skill ? [[item.id, { name: (item.skill as Json).name, from: 'shared', text: '# build skill\n' }]] : [])) });
     }
     if (laneMatch && laneMatch[2] && method === 'GET') {
+      if (await held('deletePreview')) return;
       return send({ lane: laneMatch[1], workspace, dir: `${workspace}/.polyforge/workflows/${laneMatch[1]}`, contentHash: 'c0', version: 2, expect: 'e1',
         workItems: [{ id: 'wi_9', slug: 'polyforge#9', project: 'polyforge', profile: 'public', status: 'queued', goal: '整理笔记' }],
         queueIssues: ['lab · sandbox：AIHub 未运行，读不到它的工单。'] });
     }
     if (laneMatch && method === 'DELETE') {
+      if (await held('delete')) return;
       if (staleDelete) {
         staleDelete = false;
         return send({ error: '工作流或它的工单变了。', code: 'stale-preview', preview: { lane: laneMatch[1], workspace, dir: '', contentHash: 'c0', version: 2,
@@ -241,6 +254,7 @@ async function fakeHost(page: Page, options: Options = {}) {
       return send({ ok: true, lane: laneMatch[1], workspace, version: 3 });
     }
     if (pathname === '/api/workflow-drafts' && method === 'POST') {
+      if (await held('create')) return;
       const name = String(body.name);
       if (lanes[name]?.source === 'builtin') return send({ error: `${name} 与内置工作流同名。`, code: 'name-builtin' }, 409);
       const draft = newDraft(name, String(body.workspace), body.from as Json);
@@ -251,6 +265,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     if (draftMatch && !draft) return send({ error: '草稿不存在。', code: 'not-found' }, 404);
     if (draft && !draftMatch![2] && method === 'GET') return send(view(draft));
     if (draft && !draftMatch![2] && method === 'DELETE') {
+      if (await held('discard')) return;
       if (busyOnce) { busyOnce = false; return send({ error: '会话正在运行。', code: 'session-busy' }, 409); }
       drafts.delete(draft.id);
       return send({ ok: true, id: draft.id, sessions: draft.sessionId ? [draft.sessionId] : [] });
@@ -277,8 +292,12 @@ async function fakeHost(page: Page, options: Options = {}) {
       draft.rejected = null;
       return send({ ok: true, rev: { rev: previous.rev + 1 }, findings: [], review: [] });
     }
-    if (draft && draftMatch![2] === 'publish' && method === 'GET') return send(preview(draft));
+    if (draft && draftMatch![2] === 'publish' && method === 'GET') {
+      if (await held('publishPreview')) return;
+      return send(preview(draft));
+    }
     if (draft && draftMatch![2] === 'publish' && method === 'POST') {
+      if (await held('publish')) return;
       if (staleOnce) {
         staleOnce = false;
         return send({ error: '预览已过期。', code: 'stale-preview', preview: preview(draft, `review-${head(draft).rev}b`) }, 409);
@@ -640,6 +659,122 @@ test('a custom workflow is edited through a draft of it and deleted only after i
   await group(page, '自定义工作流').getByRole('button', { name: /^release/ }).click();
   await expect(detail(page).getByRole('alert')).toContainText('WFC-122');
   await expect(detail(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
+});
+
+const toastText = (page: Page) => page.locator('.desktop-toast');
+const aborted = (page: Page, method: string, path: RegExp) => page.waitForEvent('requestfailed', request =>
+  request.method() === method && path.test(new URL(request.url()).pathname) && request.failure()?.errorText === 'net::ERR_ABORTED');
+
+test('新建自定义工作流 and 删除工作流 close at any time: the delete preview read is aborted, a create or delete finishes behind them with a toast', async ({ page }, info) => {
+  const create = Promise.withResolvers<void>();
+  const remove = Promise.withResolvers<void>();
+  const { requests } = await fakeHost(page, { hold: { create: create.promise, deletePreview: new Promise(() => {}), delete: remove.promise } });
+  await page.goto(url);
+
+  // A draft being made goes on after × and is listed; the page does not jump into its editor.
+  await page.getByRole('button', { name: '新建自定义工作流' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建自定义工作流' });
+  await dialog.getByRole('textbox', { name: '名称' }).fill('later');
+  await dialog.getByRole('button', { name: '新建草稿' }).click();
+  await expect(dialog.getByRole('button', { name: '正在新建…' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('wf-create-pending.png') });
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  create.resolve();
+  await expect(toastText(page)).toHaveText('已新建草稿 later');
+  await expect(names(page, '草稿')).toHaveText(['later']);
+  await expect(editor(page)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('wf-create-closed.png') });
+
+  // The preview read under the confirmation is a read: Esc drops it.
+  await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+  await detail(page).getByRole('button', { name: '删除' }).click();
+  const confirm = page.getByRole('dialog', { name: '删除工作流 notes' });
+  await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeDisabled();
+  const previewDropped = aborted(page, 'GET', /^\/api\/workflows\/notes\/delete$/);
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await previewDropped;
+  await expect(confirm).toHaveCount(0);
+
+  // The delete itself is a write: 取消 closes the confirmation, the lane goes all the same and a toast says so.
+  await detail(page).getByRole('button', { name: '删除' }).click();
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeDisabled();
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(confirm).toBeHidden();
+  remove.resolve();
+  await expect(toastText(page)).toHaveText('已删除工作流 notes');
+  await expect(names(page, '自定义工作流')).toHaveText(['broken', 'release']);
+  await expect(confirm).toHaveCount(0);
+  expect(requests.filter(item => item.startsWith('DELETE /api/workflows/notes'))).toHaveLength(1);
+});
+
+test('发布审阅 and 放弃草稿 close at any time: the preview read is aborted, a publish finishes with a toast, a refused discard says why in a toast', async ({ page }) => {
+  const publish = Promise.withResolvers<void>();
+  const discard = Promise.withResolvers<void>();
+  await fakeHost(page, { busyOnce: true, hold: { publishPreview: new Promise(() => {}), publish: publish.promise, discard: discard.promise } });
+  await page.goto(url);
+  await page.getByRole('button', { name: '新建自定义工作流' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建自定义工作流' });
+  await dialog.getByRole('textbox', { name: '名称' }).fill('quick');
+  await dialog.getByRole('button', { name: '新建草稿' }).click();
+  await expect(editor(page).locator('.wf-editor-status')).toHaveText('✓ rev 1 已校验');
+
+  const review = page.getByRole('dialog', { name: '发布工作流 quick' });
+  await editor(page).getByRole('button', { name: '发布…' }).click();
+  await expect(review.getByRole('status')).toHaveText('正在重新校验并生成发布预览…');
+  const previewDropped = aborted(page, 'GET', /^\/api\/workflow-drafts\/[0-9a-z]+\/publish$/);
+  await review.getByRole('button', { name: '取消' }).click();
+  await expect(review).toBeHidden();
+  await previewDropped;
+
+  await editor(page).getByRole('button', { name: '发布…' }).click();
+  await review.getByText('我已审阅以上全部改动', { exact: false }).click();
+  await review.getByRole('button', { name: '发布 rev 1' }).click();
+  await expect(review.getByRole('button', { name: '正在发布…' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(review).toBeHidden();
+  publish.resolve();
+  await expect(toastText(page)).toHaveText('已发布 quick v1');
+  await expect(toastText(page)).toHaveCount(0, { timeout: 6_000 });
+
+  // The draft's discard is refused (its AI conversation runs): closed meanwhile, the reason comes as a toast and the
+  // confirmation stays closed.
+  await editor(page).getByRole('button', { name: '放弃草稿' }).click();
+  const confirm = page.getByRole('dialog', { name: '放弃草稿' });
+  await confirm.getByRole('button', { name: '放弃', exact: true }).click();
+  await expect(confirm.getByRole('button', { name: '放弃', exact: true })).toBeDisabled();
+  await confirm.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  discard.resolve();
+  await expect(page.getByRole('alert').filter({ hasText: '没有放弃草稿' })).toHaveText('没有放弃草稿：草稿的 AI 对话正在运行或等待答复，请先停止它。');
+  await expect(confirm).toHaveCount(0);
+  await expect(editor(page).getByRole('heading', { name: /^quick/ })).toBeVisible();
+});
+
+test('a discard that finishes after the owner left the editor leaves the page where the owner went', async ({ page }) => {
+  const discard = Promise.withResolvers<void>();
+  await fakeHost(page, { hold: { discard: discard.promise } });
+  await page.goto(url);
+  await page.getByRole('button', { name: '新建自定义工作流' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建自定义工作流' });
+  await dialog.getByRole('textbox', { name: '名称' }).fill('quick');
+  await dialog.getByRole('button', { name: '新建草稿' }).click();
+  await expect(editor(page).locator('.wf-editor-status')).toHaveText('✓ rev 1 已校验');
+  await editor(page).getByRole('button', { name: '放弃草稿' }).click();
+  const confirm = page.getByRole('dialog', { name: '放弃草稿' });
+  await confirm.getByRole('button', { name: '放弃', exact: true }).click();
+  await confirm.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+  await expect(title(page)).toHaveText('notes');
+  discard.resolve();
+  await expect(toastText(page)).toHaveText('已放弃草稿');
+  await expect(group(page, '草稿')).toContainText('没有草稿');
+  await expect(title(page)).toHaveText('notes');
 });
 
 test('on a phone the list and details are read-only, one column at a time, and a draft opens without editing', async ({ page }, info) => {

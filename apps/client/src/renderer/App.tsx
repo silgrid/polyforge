@@ -272,7 +272,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const stationMenu = useRef<HTMLDetailsElement>(null);
   const autoSignIn = useRef<() => void>(undefined);
   const filterInput = useRef<HTMLInputElement>(null);
-  const connectInFlight = useRef(false);
+  // The password sign-in under way (connectWorkstation); 主机设置's ×/Esc drops it (closeConnect).
+  const connectInFlight = useRef<symbol>(undefined);
 
   const clearConnection = useCallback(() => {
     ++request.current;
@@ -858,31 +859,61 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
   }
 
-  /** A browser's sign-in with the host password; the host that serves this page also keeps its UI state. */
+  /**
+   * A browser's sign-in with the host password; the host that serves this page also keeps its UI state. False when
+   * 主机设置 was closed meanwhile: closeConnect dropped the sign-in, and nothing of it is kept.
+   */
   async function connectWorkstation(secret: string) {
     if (connectInFlight.current || restoring) throw new Error('主机正在连接，请稍候。');
-    connectInFlight.current = true;
+    const attempt = Symbol('connect');
+    const dropped = () => connectInFlight.current !== attempt;
+    connectInFlight.current = attempt;
     setBusy(true);
     clearConnection();
     try {
       await call(transport, 'disconnect', null);
+      if (dropped()) return false;
       const result = await call(transport, 'connect', { address: origin, auth: 'cookie', password: secret });
+      if (dropped()) return false;
       await clientStore.load();
+      if (dropped()) return false;
       activateConnection(result);
+      return true;
+    } catch (error) {
+      if (dropped()) return false;
+      throw error;
     } finally {
-      connectInFlight.current = false;
-      setBusy(false);
+      if (!dropped()) {
+        connectInFlight.current = undefined;
+        setBusy(false);
+      }
     }
   }
 
   async function configure() {
     if (busy) return;
     setModalError('');
+    // A sign-in dropped by closeConnect leaves the field alone: it may hold what was typed into 主机设置 since.
+    let kept = true;
     try {
-      await connectWorkstation(password);
-      setDialog(undefined);
+      kept = await connectWorkstation(password);
+      if (kept) setDialog(undefined);
     } catch (error) { setModalError(errorText(error)); }
-    finally { setPassword(''); }
+    finally { if (kept) setPassword(''); }
+  }
+
+  /**
+   * 主机设置's ×, Esc: it closes at any time (owner 12-03). A sign-in under way only reads, so it stops with it: its
+   * requests abort, and a connection it made meanwhile closes.
+   */
+  function closeConnect() {
+    setPassword('');
+    setDialog(undefined);
+    if (!connectInFlight.current) return;
+    connectInFlight.current = undefined;
+    setBusy(false);
+    clientStore.detach();
+    void call(transport, 'disconnect', null).catch(() => undefined);
   }
 
   /** Settings → 主机's 「退出登录」: a refused sign-out throws, so Settings says why and the connection stays. */
@@ -1015,7 +1046,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       if (currentConnectionKey.current === key) toast(`会话删除失败：${errorText(error)}`, { tone: 'error' });
     } finally {
       setErasing(false);
-      setErasingSession(undefined);
+      // Its confirmation may have closed meanwhile (owner 12-03): another session's, opened since, stays.
+      setErasingSession(current => current?.id === row.id ? undefined : current);
     }
   }
 
@@ -1520,7 +1552,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         sessionDefaults.onRefreshSessionDefaults?.();
         managedConnections.refresh();
       } : undefined}
-      onClose={() => { if (!connectInFlight.current) setSettings(undefined); }} initialPage={settings}
+      onClose={() => setSettings(undefined)} initialPage={settings}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
@@ -1569,7 +1601,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
       } : undefined}
-      onWorkspaceDeletePlan={connection ? path => call(transport, 'workspaceDeletePlan', { key: connection.key, path }) : undefined}
+      onWorkspaceDeletePlan={connection ? (path, signal) => transport.workspaceDeletePlan(connection.key, signal, path) : undefined}
       onDeleteWorkspace={connection ? async input => {
         const result = await call(transport, 'deleteWorkspace', { key: connection.key, ...input });
         // The sessions now read as the deleted workspace's history.
@@ -1583,7 +1615,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           || connection?.claude === 'available' }}
       onOpenWorkstation={() => openSettings('workstation')} onManageConnections={() => openSettings('models')}
       onNewSession={canCreate ? () => newSession() : undefined} />
-    {dialog === 'connect' && <Dialog title="主机设置" onClose={() => { if (!busy) { setPassword(''); setDialog(undefined); } }}
+    {dialog === 'connect' && <Dialog title="主机设置" onClose={closeConnect}
       onSubmit={() => void configure()} footer={<Button kind="primary" type="submit" disabled={busy}>{busy ? '连接中…' : '连接'}</Button>}>
       <Field label="主机地址"><input name="address" readOnly value={origin} /></Field>
       <Field label="主机密码"><input name="password" type="password" autoComplete="current-password" required data-autofocus=""
@@ -1619,11 +1651,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       }} />}
     {dialog === 'workspace-disable' && connection && workspaceTarget && <WorkspaceDisable key="workspace-disable" transport={transport}
       connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
-      onDisabled={index => {
+      onDisabled={(index, closed) => {
         ++workspaceRequest.current;
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
-        setDialog(undefined);
+        // Finished after its confirmation closed: a dialog opened since stays.
+        if (!closed) setDialog(undefined);
       }} />}
     {erasingSession && connection && <ConfirmDialog title="删除会话" danger confirmLabel="删除" busy={erasing}
       onCancel={() => setErasingSession(undefined)} onConfirm={() => void eraseSession(erasingSession)}
