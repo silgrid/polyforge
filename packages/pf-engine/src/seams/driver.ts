@@ -14,13 +14,14 @@
 import type { GoRawJSON } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import type { Defaults, Granularity, Link } from '../supervise/index.ts';
+import type { Outcome as StateOutcome, Workflow as StateWorkflow } from '../driver/state/index.ts';
 
 // ---------------------------------------------------------------------------
 // Types other lanes own, declared only as far as these seams need them; each is replaced by an import of the
 // owner's export once that lane's freeze is merged (K0 interface.md §3 records it).
 
-/** driver.Workflow (workflow.go:22) — D2a `@polyforge/pf-engine/driver/state`. */
-export type Workflow = object;
+/** driver.Workflow (workflow.go:22) — D2a `@polyforge/pf-engine/driver/state` (F13). */
+export type Workflow = StateWorkflow;
 /** stepcall.Handoff (stepcall/ledger.go:107) — D3a `@polyforge/pf-engine/stepcall` (F9). */
 export type StepcallHandoff = object;
 /** pendingwrites.Sink (pendingwrites/pendingwrites.go:42) — D3a `@polyforge/pf-engine/pendingwrites` (F9). */
@@ -260,8 +261,8 @@ export interface StepOrderLine {
 // ---------------------------------------------------------------------------
 // result.go, intent.go
 
-/** The routed shape of an accepted hand-off (OutcomeCompleted, OutcomeGateFailed, OutcomeIncomplete). */
-export type Outcome = 'completed' | 'gate_failed' | 'incomplete';
+/** The routed shape of an accepted hand-off (D2a `driver/state`: OutcomeCompleted, OutcomeGateFailed, OutcomeIncomplete, OutcomeIntent). */
+export type Outcome = StateOutcome;
 
 /**
  * StepResult is one dispatch's accepted hand-off as the transitions route it: the identity and fence of the

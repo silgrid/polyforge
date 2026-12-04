@@ -49,6 +49,16 @@ export type ClientWorkstation = {
   current: boolean;
   status: WorkstationStatus;
   install?: WorkstationInstall;
+  /**
+   * A remote host: whether this Mac reaches it through its system proxy (the default) or directly; update() changes it
+   * and the host's page uses it at once. Absent for this Mac's host (always direct) and in a Mac app before dev.29.
+   */
+  proxy?: 'system' | 'direct';
+  /**
+   * An HTTPS host installed or connected over SSH: the SHA-256 fingerprint ('AB:CD:…') of its internal CA, which only
+   * this host's page trusts (RemoteInstall.fetchHostCa reads it again). Absent when none is saved.
+   */
+  ca?: { fingerprint: string };
 };
 
 export type WorkstationFailureCode =
@@ -71,8 +81,11 @@ export type WorkstationFailure = {
 export type WorkstationResult<T extends object = object> = ({ ok: true } & T) | WorkstationFailure;
 
 export type WorkstationDraft = { name: string; origin: string; key: string; install?: WorkstationInstall };
-/** An empty or missing key keeps the saved one: a generated key is shown only once. */
-export type WorkstationChange = { name?: string; origin?: string; key?: string };
+/**
+ * An empty or missing key keeps the saved one: a generated key is shown only once. `proxy` (a remote host's, see
+ * ClientWorkstation.proxy) needs no sign-in; a Mac app before dev.29 ignores it.
+ */
+export type WorkstationChange = { name?: string; origin?: string; key?: string; proxy?: 'system' | 'direct' };
 
 /** Present on each host page's main frame in a Mac app of this version; older apps and browsers have none. */
 export type ClientWorkstations = {
@@ -357,6 +370,13 @@ export type RemoteInstall = {
   imageUpgradeJob?(host: WorkstationId): Promise<ImageUpgradeJob | null>;
   /** Drops the host's ended job (its outcome); a running job stays. */
   dismissImageUpgrade?(host: WorkstationId): Promise<void>;
+  /**
+   * Reads the internal CA of the saved HTTPS host `host` again over SSH (the saved target, the app key): the root
+   * certificate of the Caddy front of the host's Compose project, found on the server by the host's address. It replaces
+   * the saved one; the host's page opens again in a partition that trusts it (when it changed), and nothing else trusts
+   * it. Refused for an HTTP host or one without a saved SSH target. Absent before dev.29.
+   */
+  fetchHostCa?(host: WorkstationId): Promise<SshResult<{ fingerprint: string }>>;
   /** Calls `listener` with each change of any host's job (null: dismissed); returns the unsubscribe function. */
   onImageUpgrade?(listener: (host: WorkstationId, job: ImageUpgradeJob | null) => void): () => void;
   /** Calls `listener` with every run's events; returns the unsubscribe function. */
@@ -477,6 +497,7 @@ export const CLIENT_REMOTE_INSTALL = {
   startImageUpgrade: 'client-remote-install:start-image-upgrade',
   imageUpgradeJob: 'client-remote-install:image-upgrade-job',
   dismissImageUpgrade: 'client-remote-install:dismiss-image-upgrade',
+  fetchHostCa: 'client-remote-install:fetch-host-ca',
   /** Main → page: RemoteInstallEvent, to the page that started the run only. */
   event: 'client-remote-install:event',
   /** Main → every host page that used this bridge: (host, ImageUpgradeJob | null) on each change of a job. */
