@@ -6,7 +6,7 @@ import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { declined, pfReason } from './pf-run.ts';
 import type { Pf, PfCall, PfResult } from './pf-run.ts';
-import { meOf } from './projects.ts';
+import { whoamiOf, whoamiUnsupported } from './projects.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const textMaxBytes = 4096; // internal/common/api/messaging.go
@@ -214,8 +214,11 @@ function createTeamCell(pf: Pf, profile: string) {
    * user_id — a Cell added in Settings has none, and where one is set and names someone else, the key's user is who
    * AIHub sends and lists as.
    */
-  async function readOwner(target: Target): Promise<string | undefined> {
-    return meOf(await run(target, { verb: 'whoami', profile }))?.id;
+  async function readOwner(target: Target): Promise<{ owner: string; reason?: undefined } | { owner?: undefined; reason: string }> {
+    const who = whoamiOf(await exec(target, { verb: 'whoami', profile }));
+    if ('me' in who) return { owner: who.me.id };
+    // An AIHub without whoami says so: the fix is an AIHub upgrade, not the station (no local user_id fallback).
+    return { reason: 'missing' in who ? whoamiUnsupported : identityUnavailable };
   }
 
   async function readContacts(target: Target, owner: string): Promise<Contact[] | undefined> {
@@ -246,9 +249,9 @@ function createTeamCell(pf: Pf, profile: string) {
   }
 
   async function listed(target: Target, id: string, verify: Verify) {
-    const owner = await readOwner(target);
+    const { owner, reason } = await readOwner(target);
     verify();
-    if (!owner) throw new HttpError(503, identityUnavailable);
+    if (!owner) throw new HttpError(503, reason ?? identityUnavailable);
     const conversations = await readConversations(target, owner);
     verify();
     if (!conversations) throw new HttpError(503, conversationsUnavailable);
@@ -315,9 +318,9 @@ function createTeamCell(pf: Pf, profile: string) {
 
   return {
     async list(target: Target, verify: Verify) {
-      const owner = await readOwner(target);
+      const { owner, reason } = await readOwner(target);
       verify();
-      if (!owner) return { owner: null, contacts: [], conversations: [], projects: [], unavailable: identityUnavailable };
+      if (!owner) return { owner: null, contacts: [], conversations: [], projects: [], unavailable: reason ?? identityUnavailable };
       const [contacts, rows, projects] = await Promise.all([
         readContacts(target, owner), readConversations(target, owner), readProjects(target, owner)]);
       verify();
@@ -392,9 +395,9 @@ function createTeamCell(pf: Pf, profile: string) {
       if (sends.has(key)) throw new HttpError(409, '此收件人已有发送请求正在处理。');
       sends.add(key);
       try {
-        const owner = await readOwner(target);
+        const { owner, reason } = await readOwner(target);
         verify();
-        if (!owner) throw new HttpError(503, identityUnavailable);
+        if (!owner) throw new HttpError(503, reason ?? identityUnavailable);
         let existing: Listed | undefined;
         let conversations: Listed[] | undefined;
         let call: PfCall;
@@ -456,9 +459,9 @@ function createTeamCell(pf: Pf, profile: string) {
 
     /** `pf msg group create`: the owner creates the group and is its first member. */
     async createGroup(target: Target, input: { name: string; members: string[] }, verify: Verify) {
-      const owner = await readOwner(target);
+      const { owner, reason } = await readOwner(target);
       verify();
-      if (!owner) throw new HttpError(503, identityUnavailable);
+      if (!owner) throw new HttpError(503, reason ?? identityUnavailable);
       if (input.members.includes(owner)) throw new HttpError(400, '群成员不需要包含自己。');
       const result = await exec(target, { verb: 'msg group create', profile, name: input.name, members: input.members }, sendTimeoutMs);
       verify();

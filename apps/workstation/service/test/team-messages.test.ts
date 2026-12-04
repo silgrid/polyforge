@@ -348,6 +348,22 @@ test('the owner is who the Cell\'s AIHub key answers for (whoami): a Cell added 
   assert.ok(!(await f.calls()).some(args => args[0] === 'config'), 'the local user_id is never read');
 });
 
+test('an AIHub without whoami says so, apart from an identity that cannot be read: its fix is an AIHub upgrade', async t => {
+  const f = await fixture(t);
+  const noWhoami = '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。';
+  // The router of an AIHub before polyforge#290 has no /api/v1/me: pf answers HTTP-404 "404 page not found".
+  await f.replies({ whoami: refuse('HTTP-404', '404 page not found') });
+  assert.equal((await f.raw(at(api))).body.unavailable, noWhoami);
+  for (const reply of [await f.raw(at(`${api}/${id}`)), await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' } }),
+    await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } })]) {
+    assert.deepEqual([reply.status, reply.body.error], [503, noWhoami]);
+  }
+  // Any other failure keeps the general reason; neither reads the local user_id instead.
+  await f.replies({ whoami: refuse('AUTH-401', 'the key is not valid') });
+  assert.equal((await f.raw(at(api))).body.unavailable, '无法核实团队消息账号。');
+  assert.ok((await f.calls()).every(args => args[0] === 'whoami'), 'nothing past the identity, no config read');
+});
+
 test('absent identity and invalid history fail closed, while partial list failure is explicit', async t => {
   const f = await fixture(t);
   await f.replies({ whoami: json({ display_name: 'no id', user_type: 'human' }) });

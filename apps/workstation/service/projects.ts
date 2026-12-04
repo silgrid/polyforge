@@ -123,6 +123,19 @@ function serverAddress(value: unknown): string | undefined {
   } catch { /* not an address */ }
 }
 
+/**
+ * Why the user a Cell's key answers for cannot be told: its AIHub has no whoami route (the router's own `404 page not
+ * found`, pf's HTTP-404) — an AIHub before polyforge#290. The projects and team-messages pages both say so.
+ */
+export const whoamiUnsupported = '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。';
+
+/** `pf whoami`'s answer, as every page reads it: the key's user, `missing` for an AIHub without the route, else unreadable. */
+export function whoamiOf(result: PfResult): { me: ProjectsMe } | { missing: true } | { unreadable: true } {
+  const me = result.kind === 'json' ? meOf(result.value) : undefined;
+  if (me) return { me };
+  return result.kind === 'refused' && result.code === 'HTTP-404' ? { missing: true } : { unreadable: true };
+}
+
 /** Who a Cell's AIHub key answers for (`pf whoami`): the user, or undefined for an answer of another shape. */
 export function meOf(value: unknown): ProjectsMe | undefined {
   const doc = record(value);
@@ -452,10 +465,11 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
 
   async function whoami(profile: string): Promise<{ me?: ProjectsMe; issue?: ProjectsIssue }> {
     const result = await run({ verb: 'whoami', profile });
-    if (result.kind === 'json') {
-      const me = meOf(result.value);
-      return me ? { me } : { issue: { reason: 'unavailable', error: '无法识别此 AIHub 返回的账号信息。' } };
-    }
+    const who = whoamiOf(result);
+    if ('me' in who) return { me: who.me };
+    if (result.kind === 'json') return { issue: { reason: 'unavailable', error: '无法识别此 AIHub 返回的账号信息。' } };
+    // An AIHub without whoami: still read (its rows read-only, like an old AIHub), with the reason that names it.
+    if ('missing' in who) return { issue: { reason: 'unsupported', error: whoamiUnsupported, code: result.code, detail: pfReason(result) } };
     if (unsupportedAnswer(result)) return { issue: { reason: 'unsupported', error: projectsText.unsupported, ...(result.kind === 'refused' ? { code: result.code, detail: pfReason(result) } : {}) } };
     return { issue: issueOf('whoami', result) };
   }

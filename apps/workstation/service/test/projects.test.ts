@@ -100,9 +100,10 @@ test('lists each Cell\'s projects with my role, member count and rights; pf runs
     createBlock: '此 AIHub 当前未运行，无法读取项目。', issue: { reason: 'inactive', error: '此 AIHub 当前未运行，无法读取项目。' } });
 
   // An AIHub without project management: no /api/v1/me, and a member's list is refused (before polyforge#290).
-  // Transition: deleted with projects.ts's old-AIHub reading at the v0.3.0 release.
+  // Transition: deleted with projects.ts's old-AIHub reading at the v0.3.0 release. Its reason names the missing
+  // whoami, as the team-messages page words it (projects.ts whoamiUnsupported).
   assert.equal(legacy.issue.reason, 'unsupported');
-  assert.equal(legacy.issue.error, 'AIHub 版本过旧，不支持项目管理。');
+  assert.equal(legacy.issue.error, '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。');
   assert.equal(legacy.issue.code, 'HTTP-404');
   assert.equal(legacy.canCreate, false);
   assert.equal(legacy.projects, undefined);
