@@ -53,6 +53,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         fun pageDocument(gen: Int)
         /** The page's script runs: it registered the back button, the first thing the host page does (main.tsx). */
         fun pageScript()
+        /** CONN-BAR: 「立即重试」 on the page's connection bar: check the way to the host now. */
+        fun retryConnection()
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
         fun openExternal(url: String)
         fun renderGoneTooOften()
@@ -151,6 +153,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                     }
                 }
                 is Bridge.Message.Theme -> events.theme(m.value)
+                Bridge.Message.Retry -> events.retryConnection()
                 null -> Unit
             }
         }
@@ -201,6 +204,9 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         view.loadUrl("about:blank")
         view.clearHistory()
     }
+
+    /** A message to the current document's bridge (CONN-BAR's connection state); dropped while no document has one. */
+    fun post(message: String) { pageProxy?.postMessage(message) }
 
     /**
      * The back button (AS3 §1): the page's onBack answers within 300 ms whether it closed something. No answer, no
