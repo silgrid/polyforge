@@ -6,6 +6,10 @@
 // Per run, in order: restore the recorded config files, set the env the way runPf did (testenv.Main's
 // environment, clearEnv, a fresh HOME and XDG_CONFIG_HOME, then the recorded env), serve the run's recorded
 // requests on the socket the run names, run `<pf> <argv>` with an empty stdin, compare exit/stdout/stderr.
+// A run of the extended recording (dev.29 CREC: it carries a tree) starts instead from exactly its recorded
+// tree (tree.ts: the test-built dirs synced to it, whatever an earlier run left), its recorded environ and
+// working directory, and each recorded socket — every one the tree holds, too — gets its own engine; after it,
+// the trees are read back and checked against the recorded tree after the run (the run's own writes).
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +17,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { compareStream } from './compare.ts';
 import { FakeEngine } from './engine.ts';
-import type { GoldenTest, ReqRec, RunRec } from './golden.ts';
+import type { GoldenTest, ReqRec, RunRec, TreeEntry } from './golden.ts';
+import { applyAfterDelta, applyTreeDelta, checkWrites, syncTree, treeSockets } from './tree.ts';
 import { fill, norm, stampsIn, type Layout } from './normalize.ts';
 
 /** How the replay runs. */
@@ -29,9 +34,10 @@ export interface ReplayOptions {
   /** Keep the base dir (debugging). */
   keep?: boolean;
   /**
-   * How a run's recorded config files are put back. The recorder took them after the run, so for a run
-   * that writes one they are its result, not its input: "chain" writes a file only when an earlier run of
-   * the same (sub)test has not already left it, "post" always overwrites with the recorded copy.
+   * How a run's recorded config files are put back (a recording without a tree; a run with one starts from
+   * exactly its recorded tree). The recorder took them after the run, so for a run that writes one they
+   * are its result, not its input: "chain" writes a file only when an earlier run of the same (sub)test has
+   * not already left it, "post" always overwrites with the recorded copy.
    */
   restore?: 'chain' | 'post';
   /** Where the base dir goes (default /tmp when present: unix socket paths stay short). */
@@ -151,7 +157,10 @@ export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestF
       now,
     };
     const pf = resolvePf(opt.pf, opt.hostPath);
+    const tree = new Map<string, TreeEntry>();
     for (const run of g.runs) {
+      // every run's delta folds in, a skipped run's too: the next run's tree builds on it
+      applyTreeDelta(tree, run);
       const skip = facts.skipRuns?.get(run.run) ?? facts.skipRule?.(run);
       let k = subIndex.get(run.test);
       if (k === undefined) {
@@ -160,11 +169,12 @@ export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestF
       }
       const L: Layout = { ...L0, nnnRoot: join(T, `s${k}`) };
       if (skip === undefined || skip.exec) {
-        const r = await replayRun(run, g.requests.get(run.run) ?? [], L, cwd, pf, opt, lastNNN);
+        const r = await replayRun(run, g.requests.get(run.run) ?? [], L, cwd, pf, opt, lastNNN, tree);
         runs.push(skip === undefined ? r : { ...r, status: 'skipped', problems: [], reason: skip.why });
       } else {
         runs.push({ run: run.run, test: run.test, argv: run.argv, status: 'skipped', problems: [], reason: skip.why });
       }
+      applyAfterDelta(tree, run);
     }
   } finally {
     if (!opt.keep) rmSync(base, { recursive: true, force: true });
@@ -186,24 +196,8 @@ function nnnsIn(values: Iterable<string>): number[] {
   return out;
 }
 
-async function replayRun(
-  run: RunRec,
-  reqs: readonly ReqRec[],
-  L: Layout,
-  cwd: string,
-  pf: string,
-  opt: ReplayOptions,
-  lastNNN: Map<string, number>,
-): Promise<RunResult> {
-  const t0 = Date.now();
-  const problems: string[] = [];
-  const recordedInputs = [...run.argv, ...Object.values(run.env), ...Object.keys(run.files), ...Object.values(run.files), ...reqs.map((r) => r.response)];
-  // runPf's own t.TempDirs come after the test's: clearEnv's HOME, then (unless the env names one) the
-  // default XDG_CONFIG_HOME. Their numbers follow the highest the (sub)test has used so far.
-  const prior = Math.max(lastNNN.get(run.test) ?? 0, ...nnnsIn(recordedInputs));
-  const homeN = prior + 1;
-  let next = homeN;
-  const nnn = (n: number) => `<tmp>/${String(n).padStart(3, '0')}`;
+/** testenv.Main's process environment, as the replay lays it out (H is its process home). */
+function processEnv(L: Layout, opt: ReplayOptions): Record<string, string> {
   const env: Record<string, string> = {
     PATH: opt.hostPath,
     XDG_DATA_HOME: join(L.procHome, '.local', 'share'),
@@ -217,26 +211,95 @@ async function replayRun(
     GIT_CONFIG_NOSYSTEM: '1',
   };
   if (process.env.TZ !== undefined) env.TZ = process.env.TZ;
-  for (const k of CLEARED) env[k] = '';
-  env.HOME = fill(nnn(homeN), L);
-  if (!Object.hasOwn(run.env, 'XDG_CONFIG_HOME')) env.XDG_CONFIG_HOME = fill(nnn(++next), L);
-  for (const [k, v] of Object.entries(run.env)) env[k] = fill(v, L);
-  lastNNN.set(run.test, Math.max(prior, next));
+  return env;
+}
 
-  // every t.TempDir the run names existed; HOME and the default XDG_CONFIG_HOME are fresh and empty
-  for (const n of new Set([...nnnsIn(recordedInputs), homeN, next])) mkdirSync(fill(nnn(n), L), { recursive: true, mode: 0o700 });
-  for (const [p, content] of Object.entries(run.files)) {
-    const path = fill(p, L);
-    if ((opt.restore ?? 'chain') === 'chain' && existsSync(path)) continue;
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileSync(path, fill(content, L), { mode: 0o600 });
+async function replayRun(
+  run: RunRec,
+  reqs: readonly ReqRec[],
+  L: Layout,
+  cwd: string,
+  pf: string,
+  opt: ReplayOptions,
+  lastNNN: Map<string, number>,
+  tree: ReadonlyMap<string, TreeEntry>,
+): Promise<RunResult> {
+  const t0 = Date.now();
+  const problems: string[] = [];
+  const extended = run.tree !== undefined;
+  const treeText: string[] = [];
+  for (const e of tree.values()) if (e.c !== undefined) treeText.push(e.c);
+  const recordedInputs = [
+    ...run.argv,
+    ...Object.values(run.env),
+    ...Object.values(run.environ ?? {}),
+    ...Object.keys(run.files),
+    ...Object.values(run.files),
+    ...treeText,
+    ...reqs.map((r) => r.response),
+  ];
+  let env: Record<string, string>;
+  let runCwd = cwd;
+  const made: string[] = [];
+  if (extended) {
+    // the recorded tree, environ and working directory are the run's starting point, exactly
+    syncTree(tree, L);
+    env = processEnv(L, opt);
+    for (const [k, v] of Object.entries(run.environ ?? {})) env[k] = fill(v, L);
+    if (run.cwd !== undefined && run.cwd !== RECORDED_CWD) {
+      runCwd = fill(run.cwd, L);
+      // a dir only the CLI's cwd seam named (the recording has none): the replay makes it to run in
+      if (!existsSync(runCwd)) made.push(run.cwd);
+      mkdirSync(runCwd, { recursive: true, mode: 0o700 });
+    }
+  } else {
+    // runPf's own t.TempDirs come after the test's: clearEnv's HOME, then (unless the env names one) the
+    // default XDG_CONFIG_HOME. Their numbers follow the highest the (sub)test has used so far.
+    const prior = Math.max(lastNNN.get(run.test) ?? 0, ...nnnsIn(recordedInputs));
+    const homeN = prior + 1;
+    let next = homeN;
+    const nnn = (n: number) => `<tmp>/${String(n).padStart(3, '0')}`;
+    env = processEnv(L, opt);
+    for (const k of CLEARED) env[k] = '';
+    env.HOME = fill(nnn(homeN), L);
+    if (!Object.hasOwn(run.env, 'XDG_CONFIG_HOME')) env.XDG_CONFIG_HOME = fill(nnn(++next), L);
+    for (const [k, v] of Object.entries(run.env)) env[k] = fill(v, L);
+    lastNNN.set(run.test, Math.max(prior, next));
+
+    // every t.TempDir the run names existed; HOME and the default XDG_CONFIG_HOME are fresh and empty
+    for (const n of new Set([...nnnsIn(recordedInputs), homeN, next])) mkdirSync(fill(nnn(n), L), { recursive: true, mode: 0o700 });
+    for (const [p, content] of Object.entries(run.files)) {
+      const path = fill(p, L);
+      if ((opt.restore ?? 'chain') === 'chain' && existsSync(path)) continue;
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, fill(content, L), { mode: 0o600 });
+    }
   }
 
   const keep = stampsIn(recordedInputs);
   const normalize = (s: string) => norm(s.split(cwd).join(RECORDED_CWD), L, keep);
   const fillCwd = (s: string) => fill(s, L).split(fill(RECORDED_CWD, L)).join(cwd);
-  const engine = new FakeEngine(reqs, { fill: fillCwd, norm: normalize });
-  if (reqs.length > 0) {
+  const io = { fill: fillCwd, norm: normalize };
+  const engines: FakeEngine[] = [];
+  if (extended && reqs.every((r) => r.socket !== undefined)) {
+    // one engine per recorded socket: the run's requests to it, and every socket of the tree (a fake that
+    // was listening; the run must not call it unrecorded)
+    const bySock = new Map<string, ReqRec[]>();
+    for (const s of treeSockets(tree)) bySock.set(fill(s, L), []);
+    for (const r of reqs) {
+      const path = fill(r.socket as string, L);
+      bySock.set(path, [...(bySock.get(path) ?? []), r]);
+    }
+    for (const [path, list] of bySock) {
+      const engine = new FakeEngine(list, io);
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      rmSync(path, { force: true });
+      await engine.listen(path);
+      engines.push(engine);
+    }
+  } else if (reqs.length > 0) {
+    const engine = new FakeEngine(reqs, io);
+    engines.push(engine);
     const socks = new Set<string>();
     for (const v of [...run.argv, ...Object.values(run.env), ...Object.values(run.files)]) for (const m of v.matchAll(SOCK_RE)) socks.add(m[0]);
     if (socks.size !== 1) {
@@ -251,15 +314,20 @@ async function replayRun(
   }
   let out: Exec;
   try {
-    out = await execPf(pf, run.argv.map((a) => fillCwd(a)), env, cwd, opt.runTimeoutMs);
+    out = await execPf(pf, run.argv.map((a) => fillCwd(a)), env, runCwd, opt.runTimeoutMs);
   } finally {
-    await engine.close();
+    await Promise.all(engines.map((e) => e.close()));
   }
-  problems.push(...engine.problems);
+  for (const e of engines) problems.push(...e.problems);
   if (out.timedOut) problems.push(`timed out after ${opt.runTimeoutMs} ms (killed)`);
   if (out.signal) problems.push(`killed by ${out.signal}`);
   if (out.error) problems.push(`spawn: ${out.error}`);
   if (out.exit !== run.exit) problems.push(`exit: want ${run.exit}, got ${out.exit}`);
+  if (extended && run.tree_after !== undefined) {
+    const after = new Map(tree);
+    applyAfterDelta(after, run);
+    problems.push(...checkWrites(after, L, keep, made));
+  }
   const so = compareStream('stdout', run.stdout, normalize(out.stdout));
   if (so) problems.push(so);
   const se = compareStream('stderr', run.stderr, normalize(out.stderr));

@@ -1,28 +1,23 @@
-// known.ts — what the replay knows ahead about runs it cannot replay (polyforge#286 dev.29 CR).
-// Each entry names why: the recording (record_test.go) keeps argv, the env map runPf got, the config files
-// under XDG_CONFIG_HOME/HOME and plain-path operands, and the exchanges with newFakeDaemon/cellFront — a run
-// that also depended on anything else cannot be reproduced from it. Rules cover what the recording itself
-// shows; the table names the rest, found by replaying the Go pf the recording came from
-// (lanes/D29/CR/handoff.md). A run lands here for the recording's gap, never for the pf under test.
+// known.ts — what the replay knows ahead about runs it cannot replay (polyforge#286 dev.29 CR, CREC).
+// Each entry names why: the recording (record_test.go) keeps argv, the environment the run saw, its working
+// directory, the trees the test built (t.TempDirs, registered /tmp dirs, the process home) and the exchanges
+// with every fake socket — a run that also depended on anything else cannot be reproduced from it. Rules cover
+// what the recording itself shows; the table names the rest, found by replaying the Go pf the recording came
+// from (lanes/D29/CR/handoff.md, lanes/D29/CREC/handoff.md). A run lands here for the recording's gap, never
+// for the pf under test.
 
 import type { RunRec } from './golden.ts';
 import type { Skip, TestFacts } from './replay.ts';
 
 /** Why a run cannot be replayed, by kind. */
 export const WHY = {
-  host: 'host-dependent: a full `pf doctor` report carries the host disk usage, the setup tools on PATH and other machine facts (and the doctor tests read test-built capsules, git trees and data dirs the recording lacks)',
+  host: 'host-dependent: a full `pf doctor` report carries the host disk usage, the setup tools on PATH and other machine facts',
   dispatch: 'cmd/pf/main.go intercepts argv[0] daemon/aihub/supervise before cli.Run; the recording drove cli.Run in-process',
   utf8: 'argv is not valid UTF-8; the recording keeps U+FFFD in its place',
-  atFile: 'an @file operand: its content is not in the recording (files keeps only operands that name a file by plain path)',
-  lanes: 'test-built lane tree (workflow.yaml dirs, scenarios) and workspace .polyforge.yaml under a t.TempDir: not in the recording',
-  workspace: 'test-built workspace tree (CLAUDE.md/AGENTS.md, scratch/, .polyforge/ entries) under a t.TempDir: not in the recording',
-  rawFake: 'a raw net.Listen fake (not newFakeDaemon/cellFront) answered the run: its exchanges are not in the recording',
-  cwd: 'the run depends on its working directory (t.Chdir / the osGetwd seam): not in the recording',
+  atFile: 'an @file operand: its content is not in a recording without a tree (files keeps only operands that name a file by plain path)',
   clock: 'the output is relative to the wall clock (an age or duration)',
-  postState: 'the run writes a config file: the recording keeps the post-run copy, so the pre-run state is unknown',
   seam: 'package-variable seams set in-process (workstation image paths): no env or file equivalent',
-  lock: 'the test process holds a flock (daemon.lock) for the run: not reproducible from the recording',
-  symlink: 'a symlink under HOME (release/current) the test made: the recording keeps regular files only',
+  lock: 'the test process holds a flock (the Host lock) for the run: not reproducible from the recording',
 } as const;
 
 /** Reasons the recording itself shows (no table entry needed). A skipped run still runs for the state it
@@ -32,7 +27,7 @@ export function ruleFor(run: RunRec): Skip | undefined {
   const verb = run.argv[0];
   if (verb === 'daemon' || verb === 'aihub' || verb === 'supervise') return { why: WHY.dispatch, exec: false };
   if (run.argv.some((a) => a.includes('\uFFFD'))) return { why: WHY.utf8, exec: true };
-  if (run.argv.some((a) => /^@(?:<tmp>|\/)/.test(a))) return { why: WHY.atFile, exec: true };
+  if (run.tree === undefined && run.argv.some((a) => /^@(?:<tmp>|\/)/.test(a))) return { why: WHY.atFile, exec: true };
   return undefined;
 }
 
@@ -59,102 +54,10 @@ export const KNOWN: Record<string, Known> = {
   TestComponentsVerbCheckAnswersCurrentAndLatest: all(WHY.seam),
   TestComponentsVerbRollbackSwapsBackThroughTheFace: all(WHY.seam),
   TestComponentsVerbUpgradeThroughTheFace: all(WHY.seam),
-  // config_workflows
-  TestWorkflowsReadDegradesOneBrokenBundle: all(WHY.lanes),
-  TestWorkflowsReadListsBundlesAndSteps: all(WHY.lanes),
-  TestWorkflowsReadListsLaneFacts: all(WHY.lanes),
-  TestWorkflowsReadReportsWriteGate: runs(WHY.lanes, 1),
-  TestWorkflowsUsageGlobalJSONBeforeVerb: runs(WHY.lanes, 2),
-  // config_workspace
-  TestConfigWorkspaceReadsDeclaredChainsMemoryPolicy: all(WHY.lanes),
-  TestConfigWorkspaceRefusesLegacySections: all(WHY.lanes),
-  TestConfigWorkspaceReportsDeclaredEmptyList: all(WHY.lanes),
-  TestConfigWorkspaceReportsOnlyDeclaredValues: all(WHY.lanes),
-  TestConfigWorkspaceUnreachableReportsIncomplete: all(WHY.lanes),
-  // doctor_repos, doctor_workspace
-  TestRepoClonesWarnOnlyNotInHarness: runs(WHY.symlink, 2),
-  TestDoctorMemoryPolicyWarnsUntilInit: runs(WHY.workspace, 2),
-  TestDoctorNotesLayoutOutdatedWarns: runs(WHY.workspace, 2),
-  TestDoctorWorkspaceAgentsNotes: runs(WHY.workspace, 2, 5),
-  TestDoctorWorkspaceLayoutCleanPasses: runs(WHY.workspace, 1),
-  TestDoctorWorkspaceNotesWithoutLayoutWarns: runs(WHY.workspace, 2),
-  TestInitVerb: runs(WHY.workspace, 1, 2, 3),
-  // file_create_acceptance_carrier, file_create_infer
-  TestFileCreateAcceptanceCarrierAdvisory: runs(WHY.lanes, 1, 2),
-  TestFileCreateAcceptanceCarrierJSONOutputUnchanged: all(WHY.lanes),
-  TestFileCreateInferenceMultiProjectAsksForFlag: all(WHY.cwd),
-  TestFileCreateInferenceNestedWorkspacesAskForFlag: all(WHY.cwd),
-  TestFileCreateInferenceSingleProject: all(WHY.cwd),
-  // pf27_queue_analysis, pf27_submit_analysis, submit_acceptance
-  TestPF27QueueAnalysisMarkFollowsTheLaneAcceptance: all(WHY.lanes),
-  TestPF27SubmitAnalysisCheck: runs(WHY.lanes, 7),
-  TestW460SubmitAcceptanceCheck: runs(WHY.lanes, 7),
-  // verbs_config, verbs_task, verbs_workflow
-  TestStepsCandidateRefusedByLoader: all(WHY.lanes),
-  TestStepsChainUnsetFallsBack: runs(WHY.lanes, 2),
-  TestStepsChainWriteRefusesStaleSha: all(WHY.lanes),
-  TestStepsWriteRefusesAStaleKey: runs(WHY.lanes, 1, 2),
+  // verbs_task
   TestTaskListAndShowRender: runs(WHY.clock, 1),
-  TestQueueListsWorkItemsOnMissingLanes: runs(WHY.lanes, 1, 2),
-  TestW433ValidateJudgesTheWorkspaceLaneSet: all(WHY.lanes),
-  TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot: runs(WHY.lanes, 4),
-  TestWorkflowValidateJudgesLanes: runs(WHY.lanes, 1, 2, 3, 4),
-  // w17_routed_placement, w18_routed_reads
-  TestW17AcceptanceCarrierAdvisoryOnTheNamedCell: all(WHY.rawFake),
-  TestW17DefaultOnlyProjectRefusedOnTheRoutedCell: runs(WHY.rawFake, 4),
-  TestW17FileCreatePlacesThroughTheRoutedCell: all(WHY.rawFake),
-  TestW17RecallRememberPlaceThroughTheRoutedCell: all(WHY.rawFake),
-  TestW18InitWritesTheRoutedCellsPolicyFile: { runs: { 1: WHY.postState, 3: WHY.rawFake } },
-  TestW18MsgContactsReadTheRoutedCellsMapping: all(WHY.rawFake),
-  TestW18QueueMergesTheRoutedCellsMapping: all(WHY.rawFake),
-  TestW18SubmitAcceptanceCheckReadsTheRoutedMapping: all(WHY.rawFake),
-  TestW18ValidateJudgesTheRoutedCellsLaneSet: all(WHY.rawFake),
-  TestW18WorkflowsListsTheRoutedCellsMapping: runs(WHY.rawFake, 1, 2, 3, 4),
-  // w286_*
-  TestW286CheckModelsAndProtectedStops: all(WHY.lanes),
-  TestW286ScenarioPathsAreAbsolute: all(WHY.lanes),
-  TestW286ShowAnUnreadableLaneFile: runs(WHY.lanes, 1, 2, 3, 4),
-  TestW286ShowFileKindsAreOneLevel: all(WHY.lanes),
-  TestW286ValidateJudgesADraftMirrorAsAUserLane: all(WHY.lanes),
-  TestW286WorkflowsCheckPassesTheNotesLane: all(WHY.lanes),
-  TestW286WorkflowsCheckRules: all(WHY.lanes),
-  TestW286WorkflowsCheckSymlinkAndRefusals: runs(WHY.lanes, 1, 2),
-  TestW286WorkflowsEffectiveChainsReadTheHostCatalog: all(WHY.lanes),
-  TestW286WorkflowsShowBuiltinMirrorAndRefusals: runs(WHY.lanes, 1, 3, 4, 5),
-  TestW286WorkflowsShowUserLane: all(WHY.lanes),
-  TestW286WorkflowsSimulateRefusals: runs(WHY.lanes, 3, 4),
-  TestW286WorkflowsSimulateRunsScenarios: all(WHY.lanes),
-  // w291_shared_workspace, w350_migrate_lock, w350_resolver
-  TestW291ConfigSetNotesAnUnmappedStepProject: all(WHY.lanes),
-  TestW291ContactsAndTasksListEveryCell: all(WHY.rawFake),
-  TestW291CwdReadsAnswerTheUnion: all(WHY.rawFake),
-  TestW291InitWritesEveryCellsFile: runs(WHY.postState, 1),
-  TestW291QueueListsEveryCellOfTheDirectory: all(WHY.rawFake),
-  TestW350MigrateHoldsTheHostLock: all(WHY.lock),
-  TestW291ConfigScopeInSharedDirectory: runs(WHY.rawFake, 1, 2, 3, 4),
-  TestW291DiskIndexAmbiguity: all(WHY.rawFake),
-  TestW291InferenceBindsTheOnlyProject: all(WHY.rawFake),
-  TestW291SessionRoleRequestReachesEveryCell: all(WHY.rawFake),
-  TestW291SharedCwdRoutesByProject: all(WHY.rawFake),
-  TestW291SharedCwdWithoutProjectIsRefused: all(WHY.rawFake),
-  TestW350UnreadableIndexFailsBusinessClosed: runs(WHY.rawFake, 1, 2, 3),
-  // w36_by_key, w433_lane_set_wiring, w516_lane_acceptance
-  TestW36ConfigWritesTheByLeaf: runs(WHY.lanes, 1, 2, 3, 4),
-  TestW433ConfigSetJudgesTheWorkspaceLaneSet: all(WHY.lanes),
-  TestW516FileCreateCarrierHintFollowsTheLaneAcceptance: all(WHY.lanes),
-  TestW516QueueFollowsTheLaneAcceptance: all(WHY.lanes),
-  TestW516SubmitFollowsTheLaneAcceptance: runs(WHY.lanes, 1),
-  // w521_*, w72_file_create_analysis, w78_params
-  TestW521ConfigWorkspaceReportsSkip: all(WHY.lanes),
-  TestW521ConfigSetSkip: runs(WHY.lanes, 1, 2, 3, 4, 5, 6),
-  TestW521WorkflowsReportSkippableAndSkip: all(WHY.lanes),
-  TestW72FileCreateAnalysisNoticeJSON: all(WHY.lanes),
-  TestW72FileCreateAnalysisNoticeOnDaemonDown: all(WHY.lanes),
-  TestW72FileCreateEnqueuesAnalysis: all(WHY.lanes),
-  TestW72FileCreateSkipsAnalysisWhenExempt: runs(WHY.lanes, 1, 2),
-  TestW78ConfigSetStepParam: runs(WHY.lanes, 1, 2, 3, 4, 5),
-  TestW78ConfigWorkflowsParams: all(WHY.lanes),
-  TestW78ConfigWorkspaceParams: all(WHY.lanes),
+  // w350_migrate_lock: runs 1-2 under the held lock, 3-4 after its release
+  TestW350MigrateHoldsTheHostLock: runs(WHY.lock, 1, 2),
 };
 
 /** The verb and its first operand, past the global flags. */
