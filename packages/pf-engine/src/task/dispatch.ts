@@ -14,7 +14,6 @@
 //
 // Not ported: the read-only tool profile (ReadOnlyClaudeTools/ReadOnlyPiTools, RunSpec.ReadOnlyTools — §9.1 E-4).
 
-import type { ChildProcess } from 'node:child_process';
 import { access, constants, realpath, stat } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { protocol } from '@polyforge/pf-core/contract';
@@ -130,13 +129,6 @@ async function isExecutable(p: string): Promise<boolean> {
   return access(p, constants.X_OK).then(() => true, () => false);
 }
 
-/** The detached derivation primitive the runner starts a harness with (D1c startHarness's shape; no journal, no TMPDIR). */
-export type StartHarness = <F extends Stdio>(
-  cmd: HarnessCmd,
-  p: Record<string, never>,
-  attach: (child: ChildProcess) => F,
-) => Promise<Derivation<F>>;
-
 /** Go ExecRunner's fields: what the station wires (E6) — the binaries, the step agent dir, its identity and the token issuer. */
 export interface ExecRunnerOptions {
   /** --pi-bin; "" = `pi` on the station's PATH */
@@ -161,8 +153,6 @@ export interface ExecRunnerOptions {
   nodeCompileCacheDir?: string;
   /** the station's environment stepEnv filters (default process.env) */
   baseEnv?: (() => Readonly<Record<string, string | undefined>>) | null;
-  /** the derivation primitive (default D1c startHarness) */
-  start?: StartHarness | null;
 }
 
 const noResult = (): RunResult => ({ report: '', tokens: 0, tokenCapped: false });
@@ -312,9 +302,9 @@ export class ExecRunner implements Runner {
         kill();
       }
     };
-    const start = o.start ?? (startHarness as StartHarness);
     try {
-      d = await start(cmd, {}, (child) => attachOnce(child, spec.prompt, onLine));
+      // D1c's detached derivation (setsid, three pipes); no capsule TMPDIR and no spawn journal for a task
+      d = await startHarness(cmd, {}, (child) => attachOnce(child, spec.prompt, onLine));
     } catch (err) {
       revoke();
       return { result: noResult(), err: startError(cmd.bin, err) };

@@ -58,7 +58,6 @@ export {
   TaskClaudeTools,
   TaskPiTools,
   resolveBin,
-  type StartHarness,
   type ExecRunnerOptions,
   ExecRunner,
 } from './dispatch.ts';
