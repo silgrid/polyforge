@@ -32,7 +32,8 @@ import {
   type RelayTaken,
 } from '../state/index.ts';
 import { ownerWait } from './ask.ts';
-import { errText, hasCause } from './internal.ts';
+import { WrappedError } from '@polyforge/pf-core/errors';
+import { errText, hasCause, wrapText } from './internal.ts';
 import { endedAwaitingOwner } from './wake.ts';
 
 /**
@@ -134,11 +135,13 @@ export function isParked(err: unknown): boolean {
  * error (the zero ack before the record, `ack.at` set once the line was recorded; the station answers the latter
  * "accepted" with the refusal as its note). `message` is Go's err.Error(); `cause` the wrapped error.
  */
-export class OwnerMessageError extends Error {
+export class OwnerMessageError extends WrappedError {
   readonly ack: protocol.OwnerMessageAck;
 
+  /** A WrappedError (K0's %w: asError and every isX helper reach options.cause) whose message is exactly message. */
   constructor(message: string, ack: protocol.OwnerMessageAck, options?: ErrorOptions) {
-    super(message, options);
+    super('', options?.cause);
+    this.message = message;
     this.name = 'OwnerMessageError';
     this.ack = ack;
   }
@@ -150,22 +153,17 @@ export class OwnerMessageError extends Error {
  */
 export function validateOwnerMessage(text: string): void {
   if (gotext.trimSpace(text) === '') {
-    throw new Error(`driver: ${ErrInvalidOwnerMessage.message}: an owner message needs text`, { cause: ErrInvalidOwnerMessage });
+    throw wrapText(`driver: ${ErrInvalidOwnerMessage.message}: an owner message needs text`, ErrInvalidOwnerMessage);
   }
   const n = gotext.goLen(text);
   if (n > capsule.MaxOwnerMessageBytes) {
-    throw new Error(`driver: ${ErrInvalidOwnerMessage.message}: an owner message is at most ${capsule.MaxOwnerMessageBytes} bytes (got ${n})`, {
-      cause: ErrInvalidOwnerMessage,
-    });
+    throw wrapText(`driver: ${ErrInvalidOwnerMessage.message}: an owner message is at most ${capsule.MaxOwnerMessageBytes} bytes (got ${n})`, ErrInvalidOwnerMessage);
   }
 }
 
 /** The refusal of the daemon's reserved automatic-reply identity as a normal answer's author. */
 function reservedIdentity(by: string): Error {
-  return new Error(
-    `driver: ${ErrInvalidOwnerMessage.message}: ${gotext.goQuote(by)} is the daemon's reserved automatic-reply identity; a normal answer may not record it`,
-    { cause: ErrInvalidOwnerMessage },
-  );
+  return wrapText(`driver: ${ErrInvalidOwnerMessage.message}: ${gotext.goQuote(by)} is the daemon's reserved automatic-reply identity; a normal answer may not record it`, ErrInvalidOwnerMessage);
 }
 
 /**
@@ -187,7 +185,7 @@ export async function ownerMessageLine(
   try {
     lines = await capsule.readAsks(capsuleDir);
   } catch (err) {
-    throw new Error(`driver: the ask record is unreadable: ${errText(err)}`, { cause: err });
+    throw new WrappedError(`driver: the ask record is unreadable: `, err);
   }
   const line: capsule.AskLine = { at, step, spawn: n, kind: capsule.AskKindMessage, text, by };
   const open = capsule.openAsk(lines, step, n);
@@ -211,7 +209,7 @@ export async function recordOwnerMessage(
   try {
     await capsule.appendAsk(capsuleDir, line);
   } catch (err) {
-    throw new Error(`driver: the owner message was not recorded (nothing delivered): ${errText(err)}`, { cause: err });
+    throw new WrappedError(`driver: the owner message was not recorded (nothing delivered): `, err);
   }
   return line;
 }

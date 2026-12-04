@@ -21,7 +21,7 @@ import { asError, WrappedError } from '@polyforge/pf-core/errors';
 import type { driver } from '../../seams/index.ts';
 import type { ExecCommitted } from '../../supervise/index.ts';
 import { setStep, stepOf, type DriverCore } from './core.ts';
-import { handoffView, parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, wakeLoopLocked, capsuleIDFor } from './driver.ts';
+import { parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, wakeLoopLocked, capsuleIDFor } from './driver.ts';
 import { pendingAdvance } from './candidates.ts';
 import { applyEpicResumeLocked } from './epicguard.ts';
 import { stepBlockedReason } from './handoff.ts';
@@ -903,9 +903,8 @@ export function nextAttemptSeq(st: capsule.Step): number {
  * first line only, capped at 200 runes.
  */
 export function eventReason(h: driver.StepcallHandoff | null): string {
-  const v = handoffView(h);
-  if (v === null) return '';
-  let line = secretpat.mask(config.gotext.trimSpace(v.reason ?? ''));
+  if (h === null) return '';
+  let line = secretpat.mask(config.gotext.trimSpace(h.reason ?? ''));
   const i = line.indexOf('\n');
   if (i >= 0) line = config.gotext.trimSpace(line.slice(0, i));
   const r = [...line];

@@ -1,6 +1,8 @@
 // internal.ts — small Go-runtime equivalents the interaction files share (polyforge#286 dev.29 D2d). Not part of
 // the module's face: index.ts does not export this file.
 
+import { WrappedError } from '@polyforge/pf-core/errors';
+
 /** Go's `%v` of an error value: its Error() text, `<nil>` for none. */
 export function errText(err: unknown): string {
   if (err === null || err === undefined) return '<nil>';
@@ -63,3 +65,13 @@ export function hasCause(err: unknown, target: Error): boolean {
   return false;
 }
 
+
+/**
+ * Go's fmt.Errorf with %w inside the text: a WrappedError (K0's %w, so errors.As/asError and every isX helper reach
+ * the cause) whose message is exactly text.
+ */
+export function wrapText(text: string, cause: unknown): WrappedError {
+  const e = new WrappedError('', cause);
+  e.message = text;
+  return e;
+}
