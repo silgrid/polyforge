@@ -283,13 +283,23 @@ v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸�
 - dev.28 之前在「设置 → AIHub」新增的团队 AIHub 没有声明模型凭据来源，工单不能执行（`pf submit` 报 `DAEMON-409 … no model-credential source declared`）：照提示 `pf --profile <名字> config set model.source shared-default` 后重启主机。dev.28 起新增的自动声明 `shared-default`。
 - 续跑的工单需要主机有 git 身份（`git config --global user.name/user.email`），和普通工单一样。
 
-端到端验证（真实的 v0.2.4 工作站镜像、Pi Web、Pi、Claude、pf 与 AIHub，v0.3 由本树打包的 Bundle 经 stage 1 启动；模型是本机替身，步骤 agent 是 G 的 fake harness，不连外网）：
+端到端验证（真实的 v0.2.4 工作站镜像、Pi Web、Pi、Claude、pf 与 AIHub，v0.3 由本树打包的 Bundle 经 stage 1 启动，「数据迁移」经 SSH 从运行中的 v0.2.4 容器取包；模型是本机替身，步骤 agent 是 G 的 fake harness，不连外网）：
 
 ```bash
 sudo workstation/migrate-v02/e2e/run.sh --g-repo <polyforge 检出> [--only kit,local,external,v03] [--work <目录>]
 ```
 
-内置、外部两种模式各走一遍验收 ①–④（导出 → Pi Web 下载 → 「⋯ → 导入」 → 续聊、文件、recall、续跑 → 撤销 → 重导），再走一遍 v0.3 → v0.3。需要 root、Docker（含 compose）、Node 24、Go、`unshare`，以及本机的 `pi` 与 `claude`；Docker 资源都以 `MIGE_PREFIX`（默认 `pf-migrate-e2e-`）开头，结束时删除（`--keep` 保留）。报告在 `<work>/report.txt`，`KNOWN` 行是迁移之外、按产品提示绕过的缺陷。
+内置、外部两种模式各走一遍验收 ①–④（导出 → Pi Web 下载核对 → 「数据迁移」取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导），再走一遍 v0.3 → v0.3。v0.3 主机跑在网络/挂载/pid 命名空间里，旧机器是命名空间里起的本机 sshd（root 登录，家目录换成一次性目录，不碰真实的 `~/.ssh`）。需要 root、Docker（含 compose）、Node 24、Go、`unshare`、`sshd`（openssh-server），以及本机的 `pi` 与 `claude`；`--work` 要放在 Docker 守护进程看得到的同一路径下（v0.2.4 容器挂载它）。Docker 资源都以 `MIGE_PREFIX`（默认 `pf-migrate-e2e-`）开头，结束时删除（`--keep` 保留）。报告在 `<work>/report.txt`，`KNOWN` 行是迁移之外、按产品提示绕过的缺陷。
+
+传输本身（两台容器「机器」之间，对本树的 station；断点续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）：
+
+```bash
+sudo workstation/migrate-v02/e2e/migx/run.sh [--only cross|machine] [--prefix <前缀>]
+```
+
+镜像由 `migx/images/build.sh` 构建（没有才建，需要联网装 apt 包）；容器在 `--internal` 网络上，Docker-in-Docker 机器的 `/var/lib/docker` 挂命名卷。需要 root、Docker（能跑 `--privileged`）、Node 24 和本机的 `pi`。
+
+页面本身（本树构建的页面在 Chromium 里对本树的 station 走完「数据迁移」五步：本主机所在的机器、一行命令装钥匙、机器本身的目录、传输、导入并打开对话；网络/挂载/pid 命名空间里跑，不碰 Docker）：`sudo workstation/migrate-v02/e2e/migx/browser.sh [--output <证据目录>]`，需要 root、Node 24、`sshd`、`pi` 和 Playwright 的 Chromium。
 
 ## 本地验证
 
