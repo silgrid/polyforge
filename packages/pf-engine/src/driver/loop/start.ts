@@ -20,8 +20,16 @@ const errNoDriver = new Error(
   'driver: no driver runs this work item: its lane snapshot targets another workflow contract version (blocked, kind contract)',
 );
 
-/** Each handle's finisher (start's own): records run()'s outcome and settles exit(). */
+/** Each handle's finisher: records run()'s outcome and settles exit(). */
 const finishers = new WeakMap<Handle, (err: unknown) => void>();
+
+/**
+ * finishHandle records run()'s outcome on h (null = it resolved) and settles its exit — start's own step, exported
+ * for this lane's tests only (the module entry does not re-export it). Go: `h.err = …; close(h.done)`.
+ */
+export function finishHandle(h: Handle, err: unknown): void {
+  finishers.get(h)!(err);
+}
 
 /** Whether err is the cancellation (Go: errors.Is(err, context.Canceled)): an AbortError on its cause chain. */
 function isCanceled(err: unknown): boolean {
@@ -177,7 +185,7 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
       throw new WrappedError('driver: contract block: ', err);
     }
     const h = new Handle(null, () => undefined, started);
-    finishers.get(h)!(null);
+    finishHandle(h, null);
     return h;
   }
   let adapter: StepSpawnAdapter;
@@ -241,7 +249,6 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
   const stop = new AbortController();
   const dsignal = AbortSignal.any([signal, stop.signal]);
   const h = new Handle(drv, () => stop.abort(), started);
-  const finish = finishers.get(h)!;
   void (async () => {
     let err: unknown = null;
     try {
@@ -251,7 +258,7 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
     }
     // a returned run writes nothing more — the runtime may hand the capsule to another writer now (a relaunch)
     await stopWrites(drv);
-    finish(err);
+    finishHandle(h, err);
     if (err !== null) process.stderr.write(`driver: ${wiID}: Run: ${err instanceof Error ? err.message : String(err)}\n`);
   })();
   return h;
