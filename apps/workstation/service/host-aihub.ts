@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { count, readCellConfig } from './cells.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
+import type { Pf } from './pf-run.ts';
 import { askSupervisor, bundleBootstrap, bundleSupervised, hostRoute, stationLauncher } from './supervisor.ts';
 
 // The host's built-in AIHub (polyforge#286 P1): `pf aihub` run by the Bundle bootstrap's supervisor as its third
@@ -222,8 +223,8 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
   answerWait = answerWaitMs, env = process.env }: {
   /** The station's state directory (PF_STATION_STATE), the bootstrap's too: components/control.sock, aihub/state.json. */
   state: string;
-  /** The trusted pf binary and where it runs: `pf --profile default config list` tells the default Cell's identity. */
-  pf: string;
+  /** The station's pf and where it runs: `pf --profile default config list` tells the default Cell's identity. */
+  pf: Pf;
   cwd: string;
   /** PF_STATION_STATE_HOST: where the state directory lives on the machine that runs the container; null unknown. */
   stateHost?: string | null;

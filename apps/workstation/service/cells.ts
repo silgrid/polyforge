@@ -2,39 +2,40 @@ import { isIP } from 'node:net';
 import { profileName } from './data-scope.ts';
 import { record } from './http.ts';
 import type { Data } from './http.ts';
-import { runPf } from './pf-run.ts';
-import type { PfResult } from './pf-run.ts';
+import type { Pf, PfCall, PfResult } from './pf-run.ts';
 import type { CellState } from './workspace-index.ts';
 
 // pf's Cell registry (`pf --json cell list`) and one Cell's configuration (`pf --profile <cell> --json config list`)
 // as the settings, projects, workspaces and built-in AIHub faces read them. Opening Settings asks each of them at
-// once: a read asked for while the same one runs shares it, so the page starts one pf process per read instead of one
+// once: a read asked for while the same one runs shares it, so the page makes one pf call per read instead of one
 // per route. A read that starts after it ended runs anew, and a `fresh` one (the check before a write) never shares an
 // older one: it starts its own, which later readers share.
 
 const cellStates: ReadonlySet<string> = new Set<CellState>(['serving', 'degraded', 'invalid', 'removed', 'pending']);
 /** The time limit of a shared read: pf answers both from its own files and the daemon on this machine. */
 export const registryTimeoutMs = 10_000;
-const reads = new Map<string, Promise<PfResult>>();
+const reads = new WeakMap<Pf, Map<string, Promise<PfResult>>>();
 
-function shared(pf: string, cwd: string, args: readonly string[], fresh: boolean): Promise<PfResult> {
-  const key = JSON.stringify([pf, cwd, args]);
-  const running = fresh ? undefined : reads.get(key);
+function shared(pf: Pf, cwd: string, call: PfCall, fresh: boolean): Promise<PfResult> {
+  const mine = reads.get(pf) ?? new Map<string, Promise<PfResult>>();
+  reads.set(pf, mine);
+  const key = JSON.stringify([cwd, call]);
+  const running = fresh ? undefined : mine.get(key);
   if (running) return running;
-  const read = runPf(pf, args, { cwd, timeoutMs: registryTimeoutMs });
-  reads.set(key, read);
-  void read.finally(() => { if (reads.get(key) === read) reads.delete(key); });
+  const read = pf.call(call, { cwd, timeoutMs: registryTimeoutMs });
+  mine.set(key, read);
+  void read.finally(() => { if (mine.get(key) === read) mine.delete(key); });
   return read;
 }
 
 /** `pf --json cell list` in `cwd`. */
-export function readRegistry(pf: string, cwd: string, fresh = false): Promise<PfResult> {
-  return shared(pf, cwd, ['--json', 'cell', 'list'], fresh);
+export function readRegistry(pf: Pf, cwd: string, fresh = false): Promise<PfResult> {
+  return shared(pf, cwd, { verb: 'cell list' }, fresh);
 }
 
 /** `pf --profile <cell> --json config list` in `cwd`. */
-export function readCellConfig(pf: string, cwd: string, profile: string, fresh = false): Promise<PfResult> {
-  return shared(pf, cwd, ['--profile', profile, '--json', 'config', 'list'], fresh);
+export function readCellConfig(pf: Pf, cwd: string, profile: string, fresh = false): Promise<PfResult> {
+  return shared(pf, cwd, { verb: 'config list', profile }, fresh);
 }
 
 /** A count pf reports: a non-negative safe integer. */

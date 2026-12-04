@@ -6,7 +6,7 @@ import { managedPiProvider, piEfforts } from './harness-options.ts';
 import type { Catalog } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import { runPf } from './pf-run.ts';
+import type { Pf } from './pf-run.ts';
 import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from './pi-extensions/subagents/settings.ts';
 import type { SubagentModel } from './pi-extensions/subagents/settings.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
@@ -111,9 +111,9 @@ export function piValues(row: Data | undefined): PiSubagentValues {
 }
 
 /** The `[step_tiers]` of the host's pf config by tier id; undefined when pf cannot be read. */
-async function readTiers(pf: string | undefined, cwd: string): Promise<Map<string, string[]> | undefined> {
+async function readTiers(pf: Pf | undefined, cwd: string): Promise<Map<string, string[]> | undefined> {
   if (!pf) return;
-  const result = await runPf(pf, ['--json', 'config', 'list', '--host'], { cwd, timeoutMs: pfTimeoutMs }).catch(() => undefined);
+  const result = await pf.call({ verb: 'config list', host: true }, { cwd, timeoutMs: pfTimeoutMs }).catch(() => undefined);
   const items = result?.kind === 'json' ? record(result.value)?.items : undefined;
   if (!Array.isArray(items)) return;
   const tiers = new Map<string, string[]>();
@@ -168,11 +168,11 @@ function publishedModel(effective: Effective): SubagentModel | null {
 
 /**
  * `dataRoot`: the Pi extensions' data root (`~/.pi/agent/polyforge`); none when the station must not write under HOME
- * (an outdated Mac app or image, station-preflight.ts): nothing is published and changes are refused. `pf`: the pf
- * binary whose host config holds the tiers; `catalog`: Pi's model catalog (named connections).
+ * (an outdated Mac app or image, station-preflight.ts): nothing is published and changes are refused. `pf`: the
+ * station's pf, whose Host config holds the tiers; `catalog`: Pi's model catalog (named connections).
  */
 export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, claudeCatalog }: {
-  state: string; dataRoot?: string; pf?: string; cwd: string; catalog: () => Promise<Catalog | null>;
+  state: string; dataRoot?: string; pf?: Pf; cwd: string; catalog: () => Promise<Catalog | null>;
   /** Claude Code's model catalog, read only when its subagent model is a tier. */
   claudeCatalog?: () => Promise<Catalog | null>;
 }) {

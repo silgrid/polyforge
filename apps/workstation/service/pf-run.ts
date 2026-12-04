@@ -51,7 +51,7 @@ export function pfReason(result: PfRefusal): string {
 export type PfRepo = { name: string; url: string; description?: string };
 
 /** Which steps a transcript page reads (`pf watch <wi> --transcript …`); absent values are not sent. */
-export type PfTranscriptSelection = { step?: string; round?: number; spawn?: number; after?: number; limit?: number };
+export type PfTranscriptSelection = { step?: string; round?: string; spawn?: string; after?: string; limit?: string };
 
 /** One override write (`pf override <wi> --step=<s> …`): exactly one action. */
 export type PfOverrideAction = { skip: true } | { unskip: true } | { clearModels: true } | { models: string };
@@ -168,7 +168,7 @@ export function pfArgv(call: PfCall): string[] {
     case 'watch transcript': {
       const s = call.selection;
       return [...cell(call.profile), 'watch', call.wi, '--transcript', ...(s.step !== undefined ? ['--step', s.step] : []),
-        ...(['round', 'spawn', 'after', 'limit'] as const).flatMap(key => s[key] !== undefined ? [`--${key}`, String(s[key])] : [])];
+        ...(['round', 'spawn', 'after', 'limit'] as const).flatMap(key => s[key] !== undefined ? [`--${key}`, s[key]] : [])];
     }
     case 'ops status': return [...cell(call.profile), 'ops', 'status'];
     case 'task list': return [...cell(call.profile), 'task', 'list'];
@@ -267,6 +267,14 @@ export function createPf(execute: PfExecutor): Pf {
       }
     },
   };
+}
+
+/** The refusal of every call while no engine runs in this process (an embedding without one: tests, tools). */
+export const engineDown: PfResult = { kind: 'refused', code: 'DAEMON-410', detail: 'the station engine is not running', exit: 1 };
+
+/** A Pf whose every call answers `answer` (default engineDown) and touches nothing. */
+export function offlinePf(answer: PfResult = engineDown): Pf {
+  return createPf(async () => answer);
 }
 
 /** Aborts when the response's connection closes before the answer was sent (the client gave up or timed out). */

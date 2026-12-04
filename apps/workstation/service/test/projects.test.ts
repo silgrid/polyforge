@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/projects.ts apps/workstation/service/pf-run.ts
+// carries: apps/workstation/service/projects.ts apps/workstation/service/pf-run.ts apps/workstation/service/test/pf-fixture.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createProjectsRoute } from '../projects.ts';
+import { fixturePf, offlinePf } from './pf-fixture.ts';
 import { serveRoute } from './data-routes.ts';
 
 const origin = new URL('https://station.test');
@@ -47,7 +48,7 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   await chmod(bin, 0o700);
   const stateFile = join(tools, 'hub.json');
   await writeFile(stateFile, JSON.stringify(world));
-  const served = await serveRoute(t, createProjectsRoute({ pf: bin, cwd: root }));
+  const served = await serveRoute(t, createProjectsRoute({ pf: fixturePf(bin), cwd: root }));
   const calls = async (): Promise<Call[]> => {
     const text = await readFile(join(tools, 'calls.jsonl'), 'utf8').catch(() => '');
     return text.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
@@ -350,15 +351,15 @@ test('one project write per Cell at a time; a login that ends during a write lea
   assert.ok(members.some((row: any) => row.user_id === 'usr_wang'), 'pf wrote it; only the answer was lost');
 });
 
-test('an unreadable Cell list or a missing pf answers an empty list with the reason', async t => {
+test('an unreadable Cell list or a station whose engine is not running answers an empty list with the reason', async t => {
   const f = await fixture(t, { cells: [], hubs: {} });
   await f.change(world => { world.faults = { 'cell-list': { stderr: 'boom', exit: 2 } }; });
   assert.deepEqual((await f.get(api)).body, { cells: [], unavailable: '无法读取 AIHub 列表（boom）' });
-  await rm(f.bin);
-  const missing = await f.get(api);
-  assert.deepEqual(missing.body, { cells: [], unavailable: '无法读取 AIHub 列表（主机未找到 pf。）' });
-  const write = await f.post({ action: 'create', profile: 'public', name: 'demo' });
-  assert.deepEqual([write.status, write.body.error, write.body.outcome], [503, '主机未找到 pf。', 'refused']);
+  const down = await serveRoute(t, createProjectsRoute({ pf: offlinePf(), cwd: f.root }));
+  const listed = await down.raw(api);
+  assert.deepEqual(listed.body, { cells: [], unavailable: '无法读取 AIHub 列表（the station engine is not running）' });
+  const write = await down.raw(api, { method: 'POST', body: { action: 'create', profile: 'public', name: 'demo' }, headers: { origin: 'https://station.test' } });
+  assert.deepEqual([write.status, write.body.code, write.body.outcome], [503, 'DAEMON-410', 'refused']);
 });
 
 // 仓库 (the project's task-repo inventory, AIHub projects.repos): read with `pf projects get`, changed with

@@ -17,6 +17,8 @@ import type { Catalog } from '../harness-options.ts';
 import { createPiExtensions } from '../pi-extensions.ts';
 import { createSubagentSettings, resolvePiModel } from '../subagent-settings.ts';
 import { createStation } from '../station.ts';
+import { fixturePf, offlinePf } from './pf-fixture.ts';
+import type { Pf } from '../pf-run.ts';
 
 const noop = () => {};
 // The settings fixture pf reads its CLI config under XDG_CONFIG_HOME (as pf-run.ts passes it on).
@@ -39,8 +41,8 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), pf);
   await chmod(pf, 0o700);
   let catalogReads = 0;
-  const create = (options: { dataRoot?: string | null; pf?: string; models?: Catalog | null } = {}) => createSubagentSettings({
-    state, cwd, pf: options.pf ?? pf, dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
+  const create = (options: { dataRoot?: string | null; pf?: Pf; models?: Catalog | null } = {}) => createSubagentSettings({
+    state, cwd, pf: options.pf ?? fixturePf(pf), dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
     catalog: async () => { catalogReads++; return options.models === undefined ? catalog : options.models; },
   });
   const tiers = (value: Record<string, string[]>) => writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: value }));
@@ -119,8 +121,8 @@ test('a tier resolves to its first Pi model the catalog lists; an unusable tier 
   assert.equal((await published()).subagents.model, null);
   // A tier the host does not have is refused.
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:missing' }, noop), { status: 409 });
-  // Without a readable pf: the tiers cannot be listed, the choice falls back.
-  const noPf = create({ pf: '/nonexistent/pf' });
+  // Without a readable pf (no engine runs): the tiers cannot be listed, the choice falls back.
+  const noPf = create({ pf: offlinePf() });
   const read = await noPf.read(noop);
   assert.equal(read.harnesses.pi.model.tiersIssue, '无法读取能力档。');
   assert.match((read.harnesses.pi.model.effective as any).reason, /无法读取能力档/);
@@ -189,8 +191,8 @@ test('the station serves /api/settings/subagents behind the session login', asyn
   const home = process.env.HOME;
   process.env.HOME = join(root, 'home');
   const pi: Adapter = { start: async () => assert.fail('no session starts'), available: async () => true, catalog: async () => catalog };
-  const station = createStation(readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
-    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), { pi, claude });
+  const station = createStation({ ...readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
+    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: fixturePf(pf) }, { pi, claude });
   t.after(async () => {
     await station.close();
     if (home === undefined) delete process.env.HOME;

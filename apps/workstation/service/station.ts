@@ -57,6 +57,7 @@ import { createWorkflows } from './workflows.ts';
 import { matchWorkspace } from './workspace-index.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
+import { offlinePf } from './pf-run.ts';
 
 const maintenanceLeaseMs = 60_000;
 // Refusals a client shows as is (a work item answer, the dispatch settings).
@@ -79,9 +80,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
   // The host's built-in AIHub (host-aihub.ts): its status, start and stop through the Bundle supervisor, and the
   // default Cell's identity and state the project and workspace routes share.
-  const aihub = createHostAihub({ state, pf: config.pf, cwd: workspace, stateHost: config.stateHost,
+  // The station's pf (pf-direct.ts): every pf call below runs in this process.
+  const pf = config.pfCalls ?? offlinePf();
+  const aihub = createHostAihub({ state, pf, cwd: workspace, stateHost: config.stateHost,
     bootstrap: config.bootstrap, onChanged: () => workspaces.invalidate() });
-  const workspaces = createWorkspaces({ pf: config.pf, root: workspace, state, host: config.workspaceHost, builtin: aihub.defaultCell, activity: {
+  const workspaces = createWorkspaces({ pf, root: workspace, state, host: config.workspaceHost, builtin: aihub.defaultCell, activity: {
     busy: path => {
       const lines = [...store.sessions.values()].filter(session => inside(session.cwd, path)).flatMap(session => {
         const host = hosts.get(session.id);
@@ -95,10 +98,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path)).length,
   } });
   // The data routes read pf for the (workspace, Cell, project) pairs the workspace registry allows.
-  const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(config.pf, workspaces.scope),
-    createTeamMessagesRoute(config.pf, workspaces.scope), createWorkItemsRoute(config.pf, workspaces.scope),
+  const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(pf, workspaces.scope),
+    createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope),
     // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs.
-    createProjectsRoute({ pf: config.pf, cwd: workspace, builtin: aihub.defaultCell })];
+    createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and Claude logins end at once.
@@ -148,7 +151,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   });
   // 设置 → Harness → 子代理 (subagent-settings.ts): published where the Pi extensions read it, unless nothing may be
   // written under HOME (stationIssue, below).
-  const subagentSettings = createSubagentSettings({ state, cwd: workspace, pf: config.pf,
+  const subagentSettings = createSubagentSettings({ state, cwd: workspace, pf,
     dataRoot: config.stationIssue ? undefined : polyforgeDataRoot(homedir()),
     catalog: async () => await adapters.pi.catalog?.(workspace) ?? null,
     claudeCatalog: async () => await adapters.claude.catalog?.(workspace) ?? null });
@@ -160,7 +163,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const { stationIssue } = config;
   const home = homedir();
   const sessionSkills = config.skill && !stationIssue ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
-  const settings = createSettingsService({ bin: config.pf, cwd: workspace, state, bootstrap: config.bootstrap,
+  const settings = createSettingsService({ pf, bin: config.pf, cwd: workspace, state, bootstrap: config.bootstrap,
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames, stationIssue,
     skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
   const store = new SessionStore(state);
@@ -177,7 +180,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // 主机页「工作流」(workflows.ts): lanes, drafts, publish; a draft's workflow-author session is a Pi session with only
   // the wf_* tools, created by POST /api/sessions and left out of the session list.
   const authorSessions = (draftId: string) => [...store.sessions.values()].filter(session => session.kind === 'workflow-author' && session.draftId === draftId);
-  const workflows = createWorkflows({ state, pf: config.pf, extension: config.workflowAuthorExtension,
+  const workflows = createWorkflows({ state, pf, extension: config.workflowAuthorExtension,
     registered: () => workspaces.registered(), scope: workspaces.scope,
     broadcast: frame => events.broadcast(frame), sessions: {
       of: draftId => authorSessions(draftId).map(session => session.id),

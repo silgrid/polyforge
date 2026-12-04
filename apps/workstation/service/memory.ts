@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { pairOutOfScope, profileName, projectName, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
 import { HttpError, json, record } from './http.ts';
-import { runPf } from './pf-run.ts';
+import type { Pf, PfCall } from './pf-run.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // Keep the source fields and body cap aligned with pi-web/lib/polyforge-memory*.ts.
@@ -69,10 +69,10 @@ function capBody(content: string): string {
   return content.slice(0, end);
 }
 
-/** pfBin is the absolute path config.ts checked at start. */
-export function createMemoryReader(pfBin: string) {
-  async function read(scope: MemoryScope, args: string[]): Promise<JsonObject | undefined> {
-    const result = await runPf(pfBin, ['--profile', scope.profile, '--json', ...args], { cwd: scope.cwd, timeoutMs: readTimeoutMs });
+/** pf is the station's pf (pf-run.ts). */
+export function createMemoryReader(pf: Pf) {
+  async function read(scope: MemoryScope, call: PfCall): Promise<JsonObject | undefined> {
+    const result = await pf.call(call, { cwd: scope.cwd, timeoutMs: readTimeoutMs });
     return result.kind === 'json' ? record(result.value) : undefined;
   }
 
@@ -92,12 +92,8 @@ export function createMemoryReader(pfBin: string) {
 
       const project = scope.project;
       const limit = query === undefined ? browseLimit : searchLimit;
-      const args = ['recall', '--project', project, '--limit', String(limit)];
-      if (query === undefined) args.push('--sort', 'updated');
-      if (after !== undefined) args.push('--after', after);
-      if (query !== undefined) args.push(query);
-
-      const raw = await read(scope, args);
+      const raw = await read(scope, { verb: 'recall', profile: scope.profile, project, limit,
+        ...(query === undefined ? { sort: 'updated' as const } : { query }), ...(after !== undefined ? { after } : {}) });
       if (!raw || !Array.isArray(raw.items)) return { ok: false, reason: 'unavailable' };
       const items: MemoryHit[] = [];
       for (const entry of raw.items.slice(0, limit)) {
@@ -115,11 +111,11 @@ export function createMemoryReader(pfBin: string) {
       // `memory show` takes only an ID. Resolve the authorized project name to
       // its ID before allowing the detail's metadata or body to leave the reader.
       const pinned = { profile: scope.profile, project: scope.project, cwd: scope.cwd };
-      const project = await read(pinned, ['projects', 'get', pinned.project]);
+      const project = await read(pinned, { verb: 'projects get', profile: pinned.profile, project: pinned.project });
       if (!project || project.name !== pinned.project || !token(project.id, 128, projectId)) {
         return { ok: false, reason: 'unavailable' };
       }
-      const raw = await read(pinned, ['memory', 'show', id]);
+      const raw = await read(pinned, { verb: 'memory show', profile: pinned.profile, id });
       if (!raw || raw.id !== id || raw.project_id !== project.id || typeof raw.content !== 'string') {
         return { ok: false, reason: 'unavailable' };
       }
@@ -137,7 +133,7 @@ const memoryRoute = /^\/api\/memory(?:\/(mem_[A-Za-z0-9]{1,124}))?$/;
  * memories. The Pair must belong to the request's scope (one workspace, or
  * every registered one); pf reads it with --profile in that workspace.
  */
-export function createMemoryRoute(pf: string, scope: WorkspaceScope): RouteHandler {
+export function createMemoryRoute(pf: Pf, scope: WorkspaceScope): RouteHandler {
   const reader = createMemoryReader(pf);
   return async (req, res, url, { verify }) => {
     const route = memoryRoute.exec(url.pathname);

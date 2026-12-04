@@ -18,7 +18,7 @@ import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
 import { verbs as workflowsVerbs } from '@polyforge/pf-cli/verbs/workflows';
 import type { Identity } from '@polyforge/pf-station/routes';
 import { createPf, pfArgv, pfOutcome, pfStdin } from './pf-run.ts';
-import type { Pf, PfCall, PfResult } from './pf-run.ts';
+import type { Pf, PfCall, PfResult, PfTranscriptSelection } from './pf-run.ts';
 
 // The station's pf in its own process (polyforge#286 dev.29 F1, plan-arch §4.2–4.3): each PfCall runs the pf library's
 // op — the same function `pf` runs — with the station's engine as its transport. The engine requests go to the Router
@@ -114,13 +114,15 @@ function localConfig(): Config {
 }
 
 /** A transcript flag out of its range: the DAEMON-400 `pf watch` refuses before any request (verbs_watch transcriptFlagsValid). */
-function transcriptRange(selection: Extract<PfCall, { verb: 'watch transcript' }>['selection']): void {
+function transcriptRange(selection: PfTranscriptSelection): void {
   if (selection.spawn !== undefined && (selection.step !== undefined || selection.round !== undefined)) {
     throw new PfError('DAEMON-400', "watch: --spawn selects one dispatch; --step/--round select a step's round — not both");
   }
-  for (const [name, min, max] of [['round', 1, 2 ** 31], ['spawn', 1, 2 ** 31], ['after', 0, 2 ** 62], ['limit', 1, 1000]] as const) {
-    const value = selection[name];
-    if (value !== undefined && (value < min || value > max)) throw new PfError('DAEMON-400', `watch: --${name} ${value} is out of range [${min}, ${max}]`);
+  for (const [name, min, max] of [['round', 1n, 1n << 31n], ['spawn', 1n, 1n << 31n], ['after', 0n, 1n << 62n], ['limit', 1n, 1000n]] as const) {
+    const text = selection[name];
+    if (text === undefined) continue;
+    const value = BigInt(text);
+    if (value < min || value > max) throw new PfError('DAEMON-400', `watch: --${name} ${value} is out of range [${min}, ${max}]`);
   }
 }
 
@@ -304,7 +306,8 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
           cli.bindRef(call.wi);
           const s = call.selection;
           emit(await watchTranscript(await context(), {
-            wi: call.wi, step: s.step ?? '', round: s.round ?? 0, spawn: s.spawn ?? 0, after: s.after ?? 0, limit: s.limit ?? 200, maxChars: 4000,
+            wi: call.wi, step: s.step ?? '', round: BigInt(s.round ?? 0), spawn: BigInt(s.spawn ?? 0), after: BigInt(s.after ?? 0),
+            limit: Number(s.limit ?? 200), maxChars: 4000,
           }));
           return 0;
         }

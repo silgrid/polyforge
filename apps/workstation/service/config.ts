@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import type { Pf } from './pf-run.ts';
 
 export type Config = {
   password: string;
@@ -16,8 +17,13 @@ export type Config = {
    */
   remoteHttp?: boolean;
   web?: string;
-  /** The trusted pf binary every pf call runs (always with an explicit --profile where a Cell is meant). */
+  /** The Bundle's pf (`<release>/bin/pf`, PF_STATION_PF): which installed Bundle this station is (settings-service.ts). */
   pf: string;
+  /**
+   * The station's pf: every pf call of the service, in this process against its engine (pf-direct.ts; src.ts sets it).
+   * Without one (an embedding that runs no engine) every call answers that the engine is not running.
+   */
+  pfCalls?: Pf;
   /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
   skill?: string;
   /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */

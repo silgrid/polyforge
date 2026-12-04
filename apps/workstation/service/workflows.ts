@@ -5,7 +5,8 @@ import { dirname, isAbsolute, join } from 'node:path';
 import type { Adapter, HostToolsLaunch } from './adapters/types.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
-import { pfReason, runPf } from './pf-run.ts';
+import { pfReason } from './pf-run.ts';
+import type { Pf, PfCall } from './pf-run.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // 主机页「工作流」(lanes/D26-dist/WF/design.md; contract: lanes/D26-dist/WFS/interface.md). Built-in lanes are read
@@ -306,7 +307,8 @@ function formatFinding(item: Finding): string {
 export function createWorkflows({ state, pf, registered, scope, broadcast, sessions, extension }: {
   /** The station's data directory: everything of this module lives under <state>/workflows/. */
   state: string;
-  pf: string;
+  /** The station's pf (pf-run.ts). */
+  pf: Pf;
   /** The registered workspaces; undefined while the registry is damaged. */
   registered: () => readonly { path: string }[] | undefined;
   /** The workspace's (Cell, project) pairs, for the unfinished work items on a lane. */
@@ -336,14 +338,13 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   }
 
   /** One pf document: on exit 1 the document pf still printed (validate, check and simulate report failures so). */
-  async function pfDoc(args: string[], cwd: string, timeoutMs = judgeTimeoutMs): Promise<{ doc?: Data; reason: string }> {
-    const result = await runPf(pf, ['--json', ...args], { cwd, timeoutMs });
+  async function pfDoc(call: PfCall, cwd: string, timeoutMs = judgeTimeoutMs): Promise<{ doc?: Data; reason: string }> {
+    const result = await pf.call(call, { cwd, timeoutMs });
     if (result.kind === 'json') {
       const doc = record(result.value);
       return doc ? { doc, reason: '' } : { reason: 'pf 的输出不是 JSON 对象。' };
     }
-    if (result.kind === 'refused') return { doc: result.exit === 1 ? record(result.value) : undefined, reason: pfReason(result) || 'pf 未能完成。' };
-    return { reason: '主机未找到 pf。' };
+    return { doc: result.exit === 1 ? record(result.value) : undefined, reason: pfReason(result) || 'pf 未能完成。' };
   }
 
   function workspaceOf(url: URL): string {
@@ -367,7 +368,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
 
   /** The lane set pf judges for a workspace: each built-in and user lane's directory and verdict. */
   async function laneSet(ws: string) {
-    const { doc, reason } = await pfDoc(['workflows', 'validate', '--workspace', ws], ws);
+    const { doc, reason } = await pfDoc({ verb: 'workflows validate', workspace: ws }, ws);
     if (!doc || !Array.isArray(doc.lanes)) return { reason };
     const builtin = new Map<string, Data>();
     const user = new Map<string, Data>();
@@ -417,12 +418,12 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
 
   /** validate (any WFC refuses), then the authoring check (any error refuses). Throws 503 when pf gives no report. */
   async function judge(laneDir: string, ws: string): Promise<Judgment> {
-    const validated = await pfDoc(['workflows', 'validate', laneDir], ws);
+    const validated = await pfDoc({ verb: 'workflows validate', lane: laneDir }, ws);
     const lane = Array.isArray(validated.doc?.lanes) ? record(validated.doc.lanes[0]) : undefined;
     if (!lane || typeof lane.ok !== 'boolean' || (lane.errors !== null && !Array.isArray(lane.errors))) throw unavailable(validated.reason);
     const errors = (Array.isArray(lane.errors) ? lane.errors : []).flatMap(raw => finding(raw, laneDir, 'error', 'load') ?? []);
     if (!lane.ok || errors.length) return { ok: false, findings: errors.length ? errors : [{ code: 'WFC-100', file: '', message: 'pf 判定该 lane 不可加载。', severity: 'error', rule: 'load' }], review: [] };
-    const checked = await pfDoc(['workflows', 'check', laneDir, '--cwd', ws], ws);
+    const checked = await pfDoc({ verb: 'workflows check', lane: laneDir, cwd: ws }, ws);
     const report = Array.isArray(checked.doc?.lanes) ? record(checked.doc.lanes[0]) : undefined;
     if (!report || (report.errors !== null && !Array.isArray(report.errors))) throw unavailable(checked.reason);
     const findings = (Array.isArray(report.errors) ? report.errors : []).flatMap(raw => finding(raw, laneDir) ?? []);
@@ -431,7 +432,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   }
 
   async function showOf(laneDir: string, ws: string): Promise<Data | null> {
-    const { doc } = await pfDoc(['workflows', 'show', laneDir, '--cwd', ws], ws);
+    const { doc } = await pfDoc({ verb: 'workflows show', lane: laneDir, cwd: ws }, ws);
     return doc && typeof doc.name === 'string' && Array.isArray(doc.steps) ? doc : null;
   }
 
@@ -555,14 +556,15 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       if (!Number.isSafeInteger(rev) || !(await revNumbers(draft)).includes(rev as number)) throw notFound('草稿版本不存在。');
       const laneDir = revLane(draft, rev as number);
       const files = await revFiles(draft, rev as number);
-      const args = ['workflows', 'simulate', laneDir];
+      let scenario: string | undefined;
       if (input.scenario !== undefined) {
         if (typeof input.scenario !== 'string' || kindOf(input.scenario) !== 'test' || !files.has(input.scenario)) throw badRequest('场景须为该版本里的 tests/<名>.yaml。');
-        args.push('--scenario', join(laneDir, input.scenario));
-      } else if ([...files.keys()].some(path => kindOf(path) === 'test')) args.push('--scenario', join(laneDir, 'tests'));
-      if (input.auto !== false) args.push('--auto');
-      if (args.length === 3) throw badRequest('该版本没有测试场景；请开启自动场景或先写 tests/<名>.yaml。');
-      const { doc, reason } = await pfDoc(args, draft.workspace, simulateTimeoutMs);
+        scenario = join(laneDir, input.scenario);
+      } else if ([...files.keys()].some(path => kindOf(path) === 'test')) scenario = join(laneDir, 'tests');
+      const auto = input.auto !== false;
+      if (!scenario && !auto) throw badRequest('该版本没有测试场景；请开启自动场景或先写 tests/<名>.yaml。');
+      const { doc, reason } = await pfDoc({ verb: 'workflows simulate', lane: laneDir, ...(scenario ? { scenario } : {}), auto }, draft.workspace,
+        simulateTimeoutMs);
       const at = Date.now();
       if (!doc || !Array.isArray(doc.scenarios)) return { ok: false, rev: rev as number, at, simulate: null, error: reason || 'pf 没有给出模拟结果。' };
       await writeFile(join(revDir(draft, rev as number), 'simulate.json'), JSON.stringify({ at, doc }));
@@ -621,12 +623,12 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       const rows: WorkItemRef[] = [];
       let after = '';
       for (let page = 0; page < queuePages; page++) {
-        const result = await runPf(pf, ['--profile', pair.profile, '--json', 'queue', '--project', pair.project, '--summary', '--status', status,
-          '--limit', '100', ...(after ? ['--after', after] : [])], { cwd: ws, timeoutMs: queueTimeoutMs });
+        const result = await pf.call({ verb: 'queue', profile: pair.profile, project: pair.project, status, limit: 100, ...(after ? { after } : {}) },
+          { cwd: ws, timeoutMs: queueTimeoutMs });
         const doc = result.kind === 'json' ? record(result.value) : undefined;
         const items = doc?.items === null ? [] : doc?.items;
         if (!Array.isArray(items)) {
-          return { rows, issue: `${pair.profile} · ${pair.project}：${result.kind === 'refused' ? pfReason(result) || '无法读取工单队列。' : result.kind === 'missing' ? '主机未找到 pf。' : '无法读取工单队列。'}` };
+          return { rows, issue: `${pair.profile} · ${pair.project}：${result.kind === 'refused' ? pfReason(result) || '无法读取工单队列。' : '无法读取工单队列。'}` };
         }
         for (const raw of items) {
           const item = record(raw);
@@ -645,7 +647,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   // ---- reads ----
 
   async function list(ws: string) {
-    const [listing, set] = await Promise.all([pfDoc(['workflows', '--cwd', ws], ws), laneSet(ws)]);
+    const [listing, set] = await Promise.all([pfDoc({ verb: 'workflows', cwd: ws }, ws), laneSet(ws)]);
     const issues: string[] = [];
     const facts = new Map<string, { description: string; steps: number; stepIds: string[] }>();
     if (listing.doc?.daemon_reachable === true && Array.isArray(listing.doc.bundles)) {
@@ -709,11 +711,11 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
 
   async function detail(ws: string, lane: string) {
     if (!lanePattern.test(lane)) throw notFound('工作流不存在。');
-    const result = await runPf(pf, ['--json', 'workflows', 'show', lane, '--cwd', ws], { cwd: ws, timeoutMs: judgeTimeoutMs });
+    const result = await pf.call({ verb: 'workflows show', lane, cwd: ws }, { cwd: ws, timeoutMs: judgeTimeoutMs });
     if (result.kind === 'refused' && result.exit === 1 && result.value === undefined) throw notFound(pfReason(result) || '工作流不存在。');
     const show = result.kind === 'json' ? record(result.value) : undefined;
     if (!show || show.name !== lane || typeof show.dir !== 'string' || !Array.isArray(show.steps) || !Array.isArray(show.files)) {
-      throw new HttpError(502, `无法读取工作流：${result.kind === 'refused' ? pfReason(result) : result.kind === 'missing' ? '主机未找到 pf。' : 'pf 的输出无法识别。'}`);
+      throw new HttpError(502, `无法读取工作流：${result.kind === 'refused' ? pfReason(result) : 'pf 的输出无法识别。'}`);
     }
     const dir = show.dir;
     const shared = typeof show.shared === 'string' ? show.shared : '';

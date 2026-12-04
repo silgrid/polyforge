@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/team-messages.ts apps/workstation/service/data-scope.ts
+// carries: apps/workstation/service/team-messages.ts apps/workstation/service/data-scope.ts apps/workstation/service/test/pf-fixture.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createTeamMessagesRoute } from '../team-messages.ts';
 import type { Pair } from '../workspace-index.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 const api = '/api/team-messages';
 const groupsApi = '/api/team-groups';
@@ -83,7 +84,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   await chmod(bin, 0o700);
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
-  const served = await serveRoute(t, createTeamMessagesRoute(bin, scope));
+  const served = await serveRoute(t, createTeamMessagesRoute(fixturePf(bin), scope));
   /** Every pf call: an explicit --profile and --json, no leaked credential. */
   const allCalls = async () => {
     const log = await readFile(join(root, 'calls.jsonl'), 'utf8').catch((error: NodeJS.ErrnoException) => {

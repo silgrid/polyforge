@@ -20,6 +20,7 @@ import type { Catalog } from '../harness-options.ts';
 import { HttpError } from '../http.ts';
 import { createStation } from '../station.ts';
 import { createSubagentSettings } from '../subagent-settings.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-subagent-types-config-'));
@@ -40,7 +41,7 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   await chmod(pf, 0o700);
   // strong: a Pi and a Claude candidate; cheap: only a Pi model the catalog does not list.
   await writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: { strong: ['pi:fixture/swift:high', 'claude:opus:high'], cheap: ['pi:fixture/gone'] } }));
-  const service = createSubagentSettings({ state, cwd, pf, dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
+  const service = createSubagentSettings({ state, cwd, pf: fixturePf(pf), dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
   const file = (name: string) => readFile(join(dataRoot, 'agents', `${name}.md`), 'utf8');
   const published = async () => JSON.parse(await readFile(join(dataRoot, 'settings.json'), 'utf8'));
   const compiled = async () => JSON.parse(await readFile(claudeAgentsFile(dataRoot), 'utf8'));
@@ -194,8 +195,8 @@ test('the station serves POST /api/settings/subagents/types behind the session l
   const home = process.env.HOME;
   process.env.HOME = join(root, 'home');
   const pi: Adapter = { start: async () => assert.fail('no session starts'), available: async () => true, catalog: async () => catalog };
-  const station = createStation(readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
-    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), { pi, claude });
+  const station = createStation({ ...readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
+    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: fixturePf(pf) }, { pi, claude });
   t.after(async () => {
     await station.close();
     if (home === undefined) delete process.env.HOME;
