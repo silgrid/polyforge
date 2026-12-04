@@ -18,14 +18,21 @@ pf [--json] [--config PATH] [--server URL] [--api-key KEY] [--socket PATH]
 
 Global flags come before the verb; `pf --version` prints the build
 version (`pf --json version` adds the protocol `capabilities` list:
-`cells-v1`, `config-host-cell-v1`, `cell-lifecycle-v1`,
-`cell-migration-v1`, `cell-rotate-key-v1` — local, answerable with the daemon down; a
-development-channel build — `tools/install.sh --dev`, polyforge#136 —
-adds `commit`, the source commit the build was cut from, as one more
-field of the same machine line, omitted on a release build whose tag
-already names the commit).
+`cells-v1`, `config-host-cell-v1` — local, answerable with the station
+down; a build stamped with its source commit — the development builds,
+polyforge#136 — adds `commit` as one more field of the same machine line,
+omitted on a release build whose tag already names the commit).
 
-**Profile resolution.** One daemon (the Host) serves several Cells, one
+**`pf` and the station (dev.29, polyforge#286).** `pf` is the command line
+only: a single-file program the host's Node runs. Everything that executes —
+claims, step dispatches, task agents, the Cells — runs in the host's
+station, the one resident process the workstation launcher keeps alive;
+`pf` talks to it over the local socket (`daemon.sock`, `PF_DAEMON_SOCKET`).
+The socket's name, the `DAEMON-*` error codes and the `[daemon]` config
+table keep dev.28's name for that engine, and so does this page when it
+says "the daemon". There is no verb to start, stop or supervise it.
+
+**Profile resolution.** One station (the Host) serves several Cells, one
 per AIHub identity domain ([config: Host and
 Cells](config.md#host-and-cells--clitoml-and-cli-profiletoml)). Every
 Cell-scoped command resolves its Cell deterministically, first hit wins:
@@ -39,7 +46,7 @@ mapping](config.md#workspacepath--the-repo-mapping)); there the project
 the command names picks the Cell — the one mapping that project in this
 directory, else the one candidate mapping it in any workspace. The
 project comes from `--project` (`file create`, `recall`, `remember`,
-`queue`, `task spawn`, `profile`), from a work-item reference
+`queue`), from a work-item reference
 `<project>#<seq>` or `<project>-<seq>` (`submit`, `answer`, `pause`,
 `resume`, `wrap`, `cancel`, `file show|edit|comment|dep|analysis`,
 `watch <wi> --once` and `--transcript`, `override`, `params`), from
@@ -52,53 +59,52 @@ names none. Without a usable project the command is refused locally
 `… and project "x" picks none of them, so …`). A few verbs answer over
 every candidate Cell there instead: `queue` without `--project`,
 `msg contacts` and `task list` (a leading CELL column, `cell` on each
-`--json` row), `workflows --cwd` and `config workspace --cwd` (the union
-of the projects plus `project_cells`) and `workflows validate` (the
+`--json` row), `workflows --cwd` (the union of the projects plus
+`project_cells`) and `workflows validate` (the
 directory's one lane set, `cells` in its `--json` report). The
 management verbs (`users`, `api-keys`, `machines`, `projects`, `backup`,
-`ops role`, `memory show|redact`, `task show|cancel`) need `--profile` there —
-except the session-start request `ops role interactive --if-unset`,
-which asks every candidate Cell (one line, and one `cells` entry of
-`--json`, per Cell; a Cell's refusal fails the command naming it);
-the Host-level verbs (`ops status|shutdown|drain|unclassified`,
-`watch decisions`, `cell`, `doctor`) are unaffected. A program that
-runs `pf` by argv passes `--profile` or `--project` / a slug and never
-relies on the cwd in such a directory. No prompt, skill or model ever infers a profile. The Host's
+`memory show|redact`, `task show|cancel`) need `--profile` there;
+the Host-level verbs (`ops status|drain`, `doctor`) are unaffected. A
+program that runs `pf` by argv passes `--profile` or `--project` / a slug
+and never relies on the cwd in such a directory. No prompt, skill or
+model ever infers a profile. The Host's
 effective index is the only source of the cwd step — no file on disk is
 consulted, so a removed or edited `cli-<profile>.toml` never demotes a
 command to `default` or another Cell. When that index cannot be read, a
 business command fails `DAEMON-410` naming the effective workspace index
-(nothing is sent; run `pf daemon ensure`, or name the Cell with
-`--profile`). `pf profile` prints the resolution and its source (`flag`,
-`env`, `cwd`, `default`; `disk` when no Host answers and the cwd matched
-the on-disk files — the local fallback of `pf profile`/`pf config` only,
-business never routes from it); `pf profile --project P` answers the
-Cell a command naming project `P` would reach (the same hint). It is refused inside a step or task. The CLI stamps the resolved Cell as the `X-PF-Profile`
+(nothing is sent; start the station — the workstation launcher runs it —
+or name the Cell with `--profile`). `pf config` alone falls back to the
+on-disk files when no Host answers (source `disk`); business never routes
+from them. The CLI stamps the resolved Cell as the `X-PF-Profile`
 header on every Cell-scoped daemon request; an unknown profile fails
-explicitly (`DAEMON-404` naming the profile and its expected
-`cli-<profile>.toml`) and nothing is sent to any other Cell. Inside a step
-or task the CLI sends no header and refuses `--profile` (`DAEMON-403`): the
-daemon routes an agent to the Cell that owns its work item or task. `pf help` prints the registry; `pf help <verb>` one verb's usage
+explicitly and nothing is sent to any other Cell: `pf: DAEMON-404: unknown
+profile "<p>": no Cell is configured under that name — expected
+<config dir>/cli-<p>.toml (add the Cell in the workstation's settings,
+which writes that file)`. Inside a step or task the CLI sends no header and
+refuses `--profile` (`DAEMON-403`): the station routes an agent to the
+Cell that owns its work item or task, by the agent's token. `pf help`
+prints the registry; `pf help <verb>` one verb's usage
 line; `pf help extensions` the one-line index of the
 [extension points](../extending.md). Exit codes: 0 success; 1
 client-class (4xx, transport, local validation, and a sub-action's
 flag/argument mistake); 2 server-class (5xx), an unknown verb, or a flag
 error caught by the global / verb-level flag parse.
 
-**Data plane through the daemon.** Every AIHub business verb — `file`,
+**Data plane through the station.** Every AIHub business verb — `file`,
 `queue`, `cancel`, `recall`, `remember`, `memory`, `msg`, `users`,
 `api-keys`, `machines`, `projects`, `backup`, and the aihub reads other verbs
-make — goes to the local daemon, which forwards it through the resolved
+make — goes to the local station, which forwards it through the resolved
 Cell's effective connection (`ANY /aihub/{path...}`); the CLI holds no Hub
-credential path and never dials a Hub. With the daemon down such a verb
+credential path and never dials a Hub. With the station down such a verb
 fails explicitly (`DAEMON-410`, nothing sent); an unreachable Cell Hub is
 `DAEMON-503` naming the Cell. `--server` and `--api-key` are refused on
 every verb with the Cell-configuration route named, and so are `PF_SERVER`
-and `PF_API_KEY` on every verb but the local repair verbs (`config`, `profile`, `doctor`, `init`, `migrate`, `version`): those run to their normal result under an
+and `PF_API_KEY` on every verb but the local repair verbs (`config`,
+`doctor`, `init`, `version`): those run to their normal result under an
 inherited variable, print one stderr line naming it (never its value) and
-never dial it. Local commands — `pf config`, `pf init`, `pf profile`,
-`pf doctor` (its Hub-dependent checks are skipped), `pf migrate`,
-`pf version` — keep working with the daemon down.
+never dial it. Local commands — `pf config`, `pf init`,
+`pf doctor` (its Hub-dependent checks are skipped), `pf version` — keep
+working with the station down.
 
 **`--project` on a bound and an unbound Cell.** On a Cell whose file maps
 a workspace, the placement verbs (`file create`, `recall`, `remember`)
@@ -113,32 +119,28 @@ mapping is configured in <file>), so no project is implied: pass
 --project P (AIHub decides whether you may use it), or bind a workspace
 with pf config set '[workspace."<path>"]' projects=...`.
 
-**Work references across Cells.** The decision feed is Host-wide: `pf
-watch decisions` lists the human decisions of every Cell, and each entry
-names its `profile`, so equal work-item literals of two Cells never share
-one. A follow-up on one work item (`pf answer <wi>`, `pf watch <wi>
---once`) resolves its Cell like every Cell-scoped command: `--profile`,
-else `PF_PROFILE`, else the cwd's mapped Cell, else `default` — in a
-directory several Cells map, the Cell mapping the reference's project
-(`<project>#<seq>`; a `wi_…` id there is refused `DAEMON-400`).
+**Work references across Cells.** A follow-up on one work item (`pf
+answer <wi>`, `pf watch <wi> --once`) resolves its Cell like every
+Cell-scoped command: `--profile`, else `PF_PROFILE`, else the cwd's mapped
+Cell, else `default` — in a directory several Cells map, the Cell mapping
+the reference's project (`<project>#<seq>`; a `wi_…` id there is refused
+`DAEMON-400`). What needs the owner across every Cell is `pf ops status`
+(each job row names its `profile`, a `needs_input` job its question)
+followed by `pf watch <wi> --once` on the one at hand; dev.29 removed the
+Host-wide decision feed (cut-list D1).
 
 **Host-scope commands.** `pf ops status`, `pf ops max` and `pf ops auto`
 address the Host aggregate (the Host ceiling, every Cell's jobs and one
 block per Cell; the aggregate's `tasks` counts — running, completed and the
-terminal states — sum every Cell with a running daemon, so the Tasks badge
+terminal states — sum every Cell with a running engine, so the Tasks badge
 and re-read trigger cover all of them); `PF_PROFILE` and the cwd never change their scope — only
-an explicit `--profile NAME` targets one Cell. `pf ops shutdown` is always
-Host-level: it stops every Cell and refuses `--profile`; so is `pf ops
-drain --upgrade [--force]` (polyforge#160): it sets the Host-wide upgrade
-drain — new work is refused on every Cell until the daemon restarts —
-and takes no `--profile`; a settled `pf pause` (`pause_settled` on its
-`pf ops status --json` row) does not keep the Host busy (polyforge#286); a
-pause whose `session-end(paused)` failed settles only after a daemon
-restart (`pf ops shutdown`, then `pf daemon ensure`), else drain with
-`--force`. `pf ops
-unclassified` is always Host-level too: it lists the last 7 days'
-fallback-classified error texts of every Cell, deduplicated with counts,
-and refuses `--profile`.
+an explicit `--profile NAME` targets one Cell. `pf ops drain --upgrade
+[--force]` (polyforge#160) is always Host-level: it sets the Host-wide
+upgrade drain — new work is refused on every Cell until the station
+restarts — and takes no `--profile`; a settled `pf pause` (`pause_settled`
+on its `pf ops status --json` row) does not keep the Host busy
+(polyforge#286); a pause whose `session-end(paused)` failed settles only
+after a station restart, else drain with `--force`.
 
 ## The verb index
 
@@ -146,11 +148,11 @@ One row per group, exactly as `pf help` prints it:
 
 | `pf help` group | Verbs |
 | --- | --- |
-| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `analyze`, `contacts`) |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `decisions` — the machine's decision feed —, `dismiss`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `models`, `auto`, `max`, `role` — the interactive/runner machine role, `--force` takes interactive over —, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits, automatic claims and task spawns are refused `DAEMON-409` while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the daemon restart —, `shutdown`, and `end-session` — aihub-direct, admin/maintainer), `task` (`spawn`, `list`, `show`, `cancel`), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
-| Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `cell` (the Host's Cells: `list`, `add`, `update`, `repair`, `rotate-key`, `remove`, `cleanup`; owner-only, below), `config` (the one `cli.toml` writer and the daemon reload entry), `workflows` (the read-only workflow face, below) |
-| Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-chat-state` deletes the retired chat-subscription files the `retired chat state` row lists (`chats.json`, `chat-subs.json`, `chat-status/` and `migration/chat-subs.json.pre-migration` in the data dir, and the runtime dir's `chat-*` and `session-*.chat` files); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it); `--fix-harness-prompts` appends the native-SVG diagram-guidance block to each installed harness's existing context file that lacks that block — legacy mermaid-only guidance, which the `harness diagram guidance` row warns as `legacy`, included and left as it is — append-only and idempotent, never creating a file; it appends the concise-output guidance block too (the `harness concise guidance` row); `--fix-install-layout` links `~/.claude/skills/polyforge` to the machine's current skill (`<data-dir>/release/current/skills/polyforge` on a host, `/components/current/skills/polyforge` in the workstation image, polyforge#175) when the `claude install layout` row finds it missing or linked elsewhere — only that entry, idempotent, a no-op on a correct link (the workstation's link to the station skill of the Bundle release this pf runs from, `<release>/station/skills/polyforge` beside `<release>/bin/pf`, is a correct link: the row passes it and the fix leaves it; the `pi package` and `pi install layout` rows pass the same station skill linked at `<pi agent dir>/skills/polyforge` — a v0.3 host's workstation form, which registers no pi package in pi's `settings.json` — and warn on a dangling link, a link to another release's skill, or neither form); a copied directory or a missing release is left to the layout's installer (`tools/install.sh` on a host; in the image the row's fix names the components volume, never `tools/install.sh`), and it never installs `pf` or a release), `version` (the verb form of `pf --version`), `profile` (the resolved Cell and its source; `--project P` is the project hint the cwd step uses in a directory several Cells map), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
-| Process | `daemon` (run the work machine; `pf daemon ensure` starts it), `supervise` (run the container process supervisor — the workstation container's entry point, below), `aihub` (run the aihub server on the service host, and its local store subcommands — `pf aihub init` the initialization entry, `pf aihub migrate` the embedded schema migrations, `pf aihub snapshot` and `pf aihub restore`, below; `main.go` intercepts `pf aihub`, this verb serves `pf help aihub` only) |
+| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
+| Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the workstation's settings), `workflows` (the read-only workflow face, below) |
+| Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
+| Process | `aihub` (run the aihub server, and its local store subcommands — `pf aihub init` the initialization entry, `pf aihub migrate` the embedded schema migrations, `pf aihub snapshot` and `pf aihub restore`, below; `pf aihub …` is handed whole to the Go AIHub binary beside `pf` in the Bundle, `station/aihub/aihub`, before any CLI dispatch — this verb serves `pf help aihub` only) |
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
 
@@ -460,12 +462,8 @@ group as in a direct conversation. `pf msg ack <conversation>
 [--seq N]` advances only the caller's read cursor — without `--seq` it reads
 the newest sequence first, a repeated/backward ack is a no-op, and `0`/
 negative or past-the-newest is `CORE-400`. `pf msg show <id>` reads one
-message; `pf msg analyze <id>` asks the local daemon for the explicit,
-read-only analysis of one message: it runs as one task in the task lane
-(fixed 5 min / 100000-token budget, read-only tools, visible in `pf task
-list`) and the call blocks until it ends, answering a structured result —
-`type`, `summary`, `suggested_actions`, optional `reply_draft`, `model`,
-`duration` and the `task_id` (`pf task show <task_id>` reads the task); this one call has its own 6m30s client bound (every other verb keeps 120 s), outlasting the daemon's 6-minute wait. `pf msg prompt <id>` is built the same way (same task lane, project choice, read-only tools, budget and client bound) and asks the local daemon to restate one message as a self-contained execution prompt for another agent, from the message, at most the 10 most recent earlier messages of its conversation, its replied-to message and its anchored work item; it answers exactly `prompt`, `task_id`, `model` and `duration`, and a task that ends without a usable report is `DAEMON-500` naming the state and the task id, with no prompt text. `pf msg contacts` lists the people the caller can message: the
+message (dev.29 removed the task-lane analyze and prompt actions, cut-list
+D2: the session reads the message itself). `pf msg contacts` lists the people the caller can message: the
 union, deduplicated by user id (first display name wins, mapping
 declaration order), of the aihub project member face
 (`GET /api/v1/projects/{id}/members`: human co-members other than the
@@ -500,9 +498,8 @@ fallback for it: groups need the AIHub upgraded.
 
 `pf machines rekey <machine> [--public-key <base64>|--key-file <path>]`
 (admin only) rebinds a machine's Ed25519 public key; without a source it
-reads the local `<data-dir>/machine-key` seed. `pf ops role interactive
---force` is the operator's explicit interactive supersession move (`pf machines
-list` now shows ROLE and LAUNCHER).
+reads the local `<data-dir>/machine-key` seed (`pf machines list` shows ROLE
+and LAUNCHER).
 
 `pf backup` writes a consistent snapshot of the database (`VACUUM INTO`)
 under the server's data dir `backups/`, on the same disk. Memories live
@@ -590,8 +587,8 @@ without an email is `CORE-400`, a `--user-type machine` user needs none),
 and `pf api-keys create --user <id> [--name N]` mints that user's api key
 — its plaintext (`plain` in the answer) is shown exactly once; hand it to
 the user over a private channel. The user enters it, with the AIHub
-address, as a new AIHub connection on its host (`pf cell add <profile>
---server URL`, the key on stdin). A user cannot mint a key of its own
+address, as a new AIHub connection on its host (a Cell added in the
+workstation's settings). A user cannot mint a key of its own
 (`POST /api/v1/api-keys` is admin-only).
 
 `pf projects members list <id-or-name>` reads the project (`GET
@@ -672,38 +669,37 @@ The shapes are the verbs' own fragments.
 ## `pf task` — one-shot task agents (the re-established #40)
 
 ```
-pf task spawn --project <p> [--max-duration D] [--max-tokens N] "<prompt>"
 pf task list [--json]
 pf task show <id> [--json]
 pf task cancel <id>
 pf task analysis-write --content <text|@file|->   (a running analysis task only)
 ```
 
-A task is ONE fresh harness agent started from a free-text prompt (no session
-reuse, no resume, no retry). `spawn` prints the task id (`task_` + 16 hex)
-at once; the task runs in the background, so poll `pf task show <id>`
-(`--json` re-emits the daemon's route document unchanged: the metadata plus
-the report). The `--json` documents of `task list` and `task show` carry
+A task is ONE fresh harness agent started from a prompt (no session
+reuse, no resume, no retry), id `task_` + 16 hex. dev.29 starts tasks only
+for the station's own analysis requests — the pre-submit analysis
+(polyforge#72, `pf submit` above) and its redo (polyforge#233); the
+user-started errand is gone (cut-list D10: a session runs an errand on its
+own sub-agents). A task runs in the background; `pf task show <id>`
+(`--json` re-emits the station's route document unchanged: the metadata plus
+the report) reads it. The `--json` documents of `task list` and `task show` carry
 durations as integer **nanoseconds** in `max_duration_ns` and
 `wall_consumed_ns`; the field name states the unit, while the human output
 keeps Go durations (`20m0s`). Each `task list --json` row carries
 `prompt_summary` — the prompt's first non-empty line, at most 120 code points
 (empty for an empty prompt) — and no full prompt or report; `task show`
 carries both. Each row also carries `reporter` and
-`report_tail`: `reporter` is the display name of the
-spawning caller's self-asserted user id (`PF_USER_ID`, else `cli.toml`
-`user_id` — the same trust as a work item's `origin.owner`, not an
-authenticated identity) as a human member of the task's project, resolved
-once at spawn and stored as a snapshot (a later rename or an aihub outage
-does not change it; `list` never asks aihub), else `machine`; `report_tail`
+`report_tail`: `reporter` is the display-name snapshot a dev.28
+user-started task stored for its caller as a human member of the task's
+project, else `machine` — every task dev.29 starts reads `machine`, and
+`list` never asks aihub; `report_tail`
 is the report's last non-empty line, trimmed, at most 200 code points (a
 longer line is `…` followed by its last 199), `""` while the task runs or for
 an empty report — never the error text and not masked. The text table keeps
 its four columns; in a directory several Cells map, `task list` without
 `--profile` lists every candidate Cell's tasks under a leading CELL
 column (CELL/ID/PROJECT/STATE/AGE) and each `--json` task carries `cell`,
-`spawn` picks its Cell by `--project`, and `show`/`cancel` need
-`--profile`. A **running** task's `task list --json` row and its
+and `show`/`cancel` need `--profile`. A **running** task's `task list --json` row and its
 `task show --json` document also carry `context` (polyforge#230): `tokens`
 — the conversation's fill, counted from the attempt's own stream with the
 same transcript fold the step lane's `context` uses (a pi `message_end`'s
@@ -713,7 +709,7 @@ reply's usage plus the chars/4 estimate of what follows it) —, `model`,
 `as_of` (the record's time) and, only when the harness reported that model's
 window (claude's `result.modelUsage`; a pi stream reports none), `window` and
 `percent`. The fields are numbers, the model id and a timestamp: no
-transcript text. The daemon clears `context` at the terminal transition (a
+transcript text. The station clears `context` at the terminal transition (a
 finished task never carries it) and at a candidate switch until the next
 attempt reports its own; it is never persisted. The human `pf task show`
 text output is unchanged — `context` is a `--json` field. It is not
@@ -721,7 +717,7 @@ text output is unchanged — `context` is a `--json` field. It is not
 `context` is the fill of the current conversation.
 
 - **Trust: the same as a session agent's.** A task agent runs with the
-  daemon user's own filesystem and network reach — there is no OS-level
+  station user's own filesystem and network reach — there is no OS-level
   sandbox, no read-only mount, no masked home (owner ruling 2026-10-26; the
   platform-level non-root design that would cover every agent class is).
   The harness runs in the selected project's workspace
@@ -743,13 +739,13 @@ text output is unchanged — `context` is a `--json` field. It is not
   AGENTS.md plugin off, no cross-session messaging inbox), so the tools it
   has are exactly that allowlist.
 - **The one capability gate is the write-verb guard.** The task process is
-  spawned with `PF_TASK_ID` and `PF_DAEMON_ID`, and — for every task that
-  may write — with `PF_SCRATCH_DIR` and `PF_SCRATCH_RAW_DIR`: the daemon
-  creates `scratch/tasks/<task id>/` and the task's own raw batch
-  `scratch/raw/<UTC time>-<task id>-<unique suffix>/` before the dispatch
-  (a read-only errand runs without them and creates nothing), so the daemon refuses it
-  `DAEMON-403` on EVERY mutating request to its Unix socket (spawning or
-  cancelling a task, `/step/call`, job lifecycle, shutdown included) and
+  spawned with `PF_TASK_ID`, `PF_DAEMON_ID`, its own token `PF_TASK_TOKEN`
+  (`pftk_…`, `pf` sends it as `Authorization: Bearer`), `PF_SCRATCH_DIR` and
+  `PF_SCRATCH_RAW_DIR`: the station creates `scratch/tasks/<task id>/` and
+  the task's own raw batch `scratch/raw/<UTC time>-<task id>-<unique
+  suffix>/` before the dispatch. By the token the station refuses it
+  `DAEMON-403` on EVERY mutating request to its socket (cancelling a task,
+  `/step/call`, job lifecycle included) and
   `pf` refuses it every write verb locally before any config read or network
   call. The one exception is `pf task analysis-write` from a running analysis
   task: `POST /task/analysis-write` replaces only its own ticket's `## 分析`
@@ -761,20 +757,15 @@ text output is unchanged — `context` is a `--json` field. It is not
   locally. That local refusal is an **accident guard, not a boundary** —
   `HOME` is inherited, so `cli.toml` (and its `api_key`) stays readable
   under it, and a task process that reads the operator's config or speaks to
-  aihub directly is outside what this lane claims. Like the step guard, the
-  daemon keys on the process tree and environment, so `setsid` plus
-  `env -i` leaves it: it stops a model's ordinary mistakes, not a determined
-  attacker.
-- **Selectors.** `--project` takes a mapped project NAME; a filesystem path
-  is refused, naming the selector.
+  aihub directly is outside what this lane claims. Like the step guard, it
+  keys on what the process carries — its token and `PF_TASK_ID` — so a
+  process started with `env -i` leaves it: it stops a model's ordinary
+  mistakes, not a determined attacker.
 - **Models.** `steps.<project>.task.models` (the only key under `task`), else
   `steps.<project>.default.models`, else the Host `[step_tiers]` catalog's
-  `default` row (polyforge#286), else the spawn is refused naming those keys.
-  There is no `--models`, `--wait` or `--type`; each is refused.
-- **Budgets.** Wall clock 40m (ceiling 60m) and 1000000 tokens (the
-  ceiling — a spawn can only lower the token budget),
-  hard-killed on crossing; a larger `--max-duration`/`--max-tokens` is refused
-  naming the ceiling. No yaml key changes them. The token budget counts
+  `default` row (polyforge#286), else the task is refused naming those keys.
+- **Budgets.** Wall clock 40m and 1000000 tokens by default,
+  hard-killed on crossing. No yaml key changes them. The token budget counts
   **fresh tokens** per model call — uncached input, cache creation/write and
   output. Context the harness re-sends and the provider serves from its prompt
   cache (a cache read) was already paid for once and is not charged again, so
@@ -789,35 +780,26 @@ text output is unchanged — `context` is a `--json` field. It is not
   daemon's supervision windows as thresholds. A candidate judged stuck is
   killed and the next candidate runs inside the remaining budget; each ended
   candidate is an `attempts` entry (`candidate`, `cause`, `evidence`) in
-  `task show --json`, one `stuck: <candidate> (<cause>): <evidence>` line in
-  the human `task show`, and is named in the decision feed's task summary.
+  `task show --json` and one `stuck: <candidate> (<cause>): <evidence>` line in
+  the human `task show`.
 - **States.** `running`, then exactly one of `completed`, `capped` (a budget was
   hit; the partial report is kept and marked `truncated`), `failed` (every
-  candidate errored) or `interrupted` (`cancel` or a daemon restart; never
+  candidate errored) or `interrupted` (`cancel` or a station restart; never
   resumed).
-- **Limit.** At most `max_concurrent_tasks` one-off tasks run per Host
-  (`[daemon]`, default 2, live on reload — every Cell's spawns share it);
-  a spawn beyond it is refused `DAEMON-409`, never queued. The analysis
-  tasks the daemon schedules itself (polyforge#72, `pf submit` above) share
-  the same limit but are queued instead: the daemon persists the request and
-  dispatches it when a slot frees, and re-queues an analysis a restart
-  interrupted at most twice. Tasks take no
-  `max_concurrent_jobs` slot (polyforge#74). A Cell whose execution is disabled
-  (`execution_disabled` on `pf cell list`) refuses every spawn `DAEMON-409`
-  `execution is disabled on this Cell: <reason>`: no record, slot or run.
+- **Limit.** At most `max_concurrent_tasks` tasks run per Host
+  (`[daemon]`, default 2, live on reload — every Cell's tasks share it).
+  An analysis request beyond it — or on a Cell whose execution is disabled,
+  or whose connection rotation is pending — is queued: the station persists
+  the request and dispatches it when it can, and re-queues an analysis a
+  restart interrupted at most twice. Tasks take no
+  `max_concurrent_jobs` slot (polyforge#74).
 - **Reports** live only on the machine (`<data-dir>/task-reports/`): the newest
-  50 and the last 7 days. Nothing is sent to aihub or memory. A finished task
-  records one entry in the daemon's decision feed (`completed`, or `failed` /
-  `capped` / `interrupted`, which count as needing the owner) carrying the
-  report's tail; pi-web's Polyforge panel shows it and `pf watch decisions`
-  lists it. That attention ends on its own once the ticket no longer needs
-  it: the entry names the ticket a daemon-scheduled analysis served and
-  resolves when the ticket's analysis rerun completes, the ticket ends
-  (wrapped, canceled, failed, or gone), its analysis section carries
-  confirmed content, or the entry passes three days — written `resolved`,
-  never `dismissed`.
-- Inside a task, `pf recall`, `pf memory show` and `pf watch <wi> --once`
-  work; every other `pf` verb is refused with `DAEMON-403`. The refusal is an
+  50 and the last 7 days. Nothing is sent to aihub or memory, and a
+  finished task is read through `pf task list|show` (dev.29 records no
+  decision-feed entry for it, cut-list D1).
+- Inside a task, `pf recall`, `pf memory show`, `pf watch <wi> --once` and,
+  for a running analysis task, `pf task analysis-write` work; every other
+  `pf` verb is refused with `DAEMON-403`. The refusal is an
   accident guard, not a boundary: no aihub key is placed in the spawn env and
   `pf` clears it in task mode, but the shared `HOME` keeps `cli.toml` (and
   its `api_key`) readable.
@@ -1132,8 +1114,10 @@ Inside a workflow step only: the step's one way to
 reach the daemon, and through it aihub. Outside a step (no `PF_WI_ID` +
 `PF_DAEMON_ID`) it refuses with exit 1 before any request. Every
 subcommand that sends is one `POST /step/call` to the daemon
-([uds-routes.md](uds-routes.md)), which resolves the calling step from its
-process tree, refuses any other caller `DAEMON-403`, and appends the call
+([uds-routes.md](uds-routes.md)) carrying the dispatch's token
+(`PF_STEP_TOKEN` as `Authorization: Bearer`); the station resolves the
+calling step from that token, refuses any other caller `DAEMON-403`, and
+appends the call
 to the capsule's call ledger `runtime-state/step-calls.jsonl` **before** it
 runs it, then what it came to (ok, refused or failed). The statuses, the
 reactions, the hub verbs and the ledger are the [workflow
@@ -1316,8 +1300,8 @@ of range (the CLI refuses these, and a selection flag without
 `--transcript`, before asking); `CORE-404` — no capsule of the work item on
 this machine, or the work item is unknown at aihub and holds no job here;
 `DAEMON-403` — the caller is a step process. A step agent cannot read it
-(refused by its process tree, like `--artifact`); any other local peer —
-a human session, the workstation, a task agent — can.
+(refused by its token, like `--artifact`); any other caller — a human
+session, the workstation, a task agent — can.
 
 ## `pf answer` — speak to the current step's agent
 
@@ -1425,12 +1409,11 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   your words answered it: the agent reads them in its next turn and goes
   on, asks again (`pf step ask`), or hands off what you asked for — a
   cancel, a waiver or a send-back, citing your message (`--per-owner`).
-  The decision feed's `awaiting_owner` entry resolves when the step hands
-  off or a new ask supersedes it — not on your message. `pf watch <wi> --once` lists
+  `pf watch <wi> --once` lists
   `owner_message` and `delivered` among the events.
 - **Reach.** The daemon's `POST /jobs/{wi}/answer`
-  (docs/reference/uds-routes.md): the owner's `pf` and Pi Web's job
-  card; a step or task process is refused `DAEMON-403`.
+  (docs/reference/uds-routes.md): the owner's `pf` and the workstation's
+  job card; a step or task token is refused `DAEMON-403`.
 
 ## The commands a step runs — the workflow's scripts
 
@@ -1446,8 +1429,7 @@ the step environment they read, the result file, the shared library
 `pfstep`, the container labels — are the
 [workflow contract's Scripts section](workflow-contract.md#scripts), and
 each script's `--help` is its full reference. pf has no step command of its
-own and answers to no `pf-<name>`: `tools/install.sh` removes the
-`pf-<name> -> pf` links an earlier install laid beside it.
+own and answers to no `pf-<name>`.
 
 Every script takes `--json --out <path>`: the result file (schema
 `pf-step-result/1`) is written atomically and the same JSON printed on
@@ -1972,12 +1954,15 @@ beside `--out`, else the capsule's next `runtime-state/fast-checks/<n>`
 (`default` → `cli.toml`, a named Cell → `cli-<profile>.toml`, where a
 Host-only key is refused); `--host` (anywhere after `config`) selects the
 Host scope — `cli.toml`'s Host-only keys — and is refused together with
-`--profile`; `--config PATH` addresses that one file only. `reload` re-reads
-the resolved Cell's file (`pf --profile NAME config reload`) or, with
-`--host`, the Host keys. A changed connection drains: the reload reports a
+`--profile`; `--config PATH` addresses that one file only. Every write asks
+the running station to apply the file right after it lands (`POST
+/config/reload`; dev.29 has no separate `reload` subcommand, cut-list M5 — the
+workstation's settings write through the same path). A changed connection
+drains: the reload reports a
 same-identity `api_key` rotation `pending-drain` (the Cell refuses new
-submits, automatic claims and `pf task spawn` `DAEMON-409` naming the pending
-connection rotation — nothing is queued — until idle: no job record, nothing
+submits and automatic claims `DAEMON-409` naming the pending
+connection rotation — nothing is queued; an analysis request waits queued —
+until idle: no job record, nothing
 queued and no running one-off task; held work blocks the switch, and no
 admission can race it; then it switches by itself — `GET /profiles` shows
 `draining`), and refuses a changed `server` or another user's key
@@ -1987,8 +1972,10 @@ Cell keeps its effective key until the Host restarts, then holds none and
 refuses AIHub business naming the missing key (a named Cell's file without
 one is invalid); a same-user key set later is `applied` at once. The verbs:
 `get <key>` (effective value + source `flag|env|file|default`),
-`set <key> <value>`, `unset <key>`, `list`, `workspace`, `validate` (no
-write), `reload` (apply a hand edit) and `migrate`. A key is a flat name
+`set <key> <value>`, `unset <key>`, `list` and `validate` (no
+write); dev.29 dropped `workspace` (TS-SPLIT §9.1 K-2: `pf workflows --cwd`
+is the read of a workspace's chains), `reload` (M5) and `migrate`
+(cut-list D6), each now an unknown subcommand. A key is a flat name
 (`server`, `claude_bin`, …), a `[daemon]` key (`max_concurrent_jobs`, …), a
 `[summarize]` key (`summarize.models|language|interval_sec` — flat and
 machine-level, refusing `--workspace`/`--cwd`), a step_tiers catalog tier
@@ -2004,8 +1991,8 @@ on `GET /status` / `GET /profiles`, stderr notes it), refused `DAEMON-409`
 naming the work while the Cell holds any (a job record of any state, a
 queued or claiming submit, a running task) — and the next section opens it
 with no restart ([config](config.md#workspacepath--the-repo-mapping)).
-Every Cell of the machine may be unbound: `pf daemon ensure` starts the
-daemon all the same and it serves every Cell's reads. A
+Every Cell of the machine may be unbound: the station runs all the same
+and it serves every Cell's reads. A
 `set` that maps a project another section of the Cell already maps is
 refused `project "<p>" is already mapped to workspace <dir> in this Cell`,
 nothing written: moving a project is two writes, unmap then map.
@@ -2013,15 +2000,17 @@ nothing written: moving a project is two writes, unmap then map.
 per-path memory_policy blocks and the `[step_tiers]` catalog; `get` refuses
 them pointing at it. Writes preserve every
 other byte, are crash-atomic, keep the mode (a new file is `0600`) and
-pass the same validator the loader, daemon and doctor use; a refused
-write leaves the file untouched. `api_key` is write-only: stdin only,
+pass the same validator the loader, station and doctor use, and serialize
+with every other writer of the file (the station's own included) on a lock
+directory beside it (`<file>.wlock`, removed when the write ends); a
+refused write leaves the file untouched. `api_key` is write-only: stdin only,
 never argv, never emitted.
 
 In a directory several Cells map, a `steps.<project>.…` or
 `memory_policy.<project>.…` key selects the Cell mapping that project;
 `memory_policy.default.…`, a `[workspace]` section, a flat key and
-`list`/`reload` need `--profile` (or `--host` for a Host-only key), else
-`DAEMON-400`; `validate` and `workspace --cwd` are unaffected. A `set` of a `steps.<project>` key no Cell maps
+`list` need `--profile` (or `--host` for a Host-only key), else
+`DAEMON-400`; `validate` is unaffected. A `set` of a `steps.<project>` key no Cell maps
 in that directory is written with a stderr note that it governs nothing.
 A `set` or `unset` of a `[workspace."<path>"]` section — in any Cell's
 file — is judged against the other Cells' files on disk before it is
@@ -2030,12 +2019,12 @@ Cells map a project, or a workspace strictly inside another Cell's) is
 refused `DAEMON-409`, exit 1, and the file is untouched —
 `config: the [workspace] mapping of <file> (Cell <profile>) would conflict with another Cell — Cell <other>: <reason>; nothing was written: …`;
 a conflict already on disk does not block a write that keeps it or
-removes part of it. A `reload` of any Cell's file whose new mapping
-would conflict with another serving Cell's live mapping (a hand edit,
-say) is refused `DAEMON-409` and applies nothing:
+removes part of it. The station's reload of any Cell's file whose new
+mapping would conflict with another serving Cell's live mapping (a hand
+edit, say) is refused `DAEMON-409` and applies nothing:
 `config reload: the [workspace] mapping conflicts with a serving Cell — Cell <profile>: <reason>; nothing was applied: …`.
 
-The running daemon applies live keys on the write (`max_concurrent_jobs`,
+The running station applies live keys on the write (`max_concurrent_jobs`,
 `cell_max_concurrent_jobs`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`,
 `ask_auto_reply_enabled`, `ask_auto_reply_timeout`, `summarize.*`,
 the `[step_tiers]` catalog — reported `applied` as one `[step_tiers]`
@@ -2046,17 +2035,12 @@ mapping addition at the next claim (a removal/re-route with an in-flight
 job is refused and the work items are listed) and reports `server`,
 `api_key`, `daemon_socket`, `harness_root`, `operator_agent_dir` and
 `python` as pending restart. `pf ops status` shows what is pending or overridden by
-an explicit daemon flag. The exact keys, classes and outputs are on the
+an explicit flag of the engine's launch. The exact keys, classes and outputs are on the
 [config page](config.md); the reload route and its refused caller class
 are on the [UDS routes page](uds-routes.md).
 
-`pf config workspace --cwd <dir>` reads the mapped workspace's yaml, its
-declared step candidates with each entry's `source`/`class` (and its `skip` when the file declares one, and its `params` when the file sets any — each name to its value) and the
-`default` and `task` rows of every mapped project (one JSON document, no
-`summarize` and no `memory_policy`; a yaml still carrying either retired
-section errors with the file, the line and `pf config migrate`; see the
-[config page](config.md)). `set`/`unset` also accept `--expect-hash`,
-`--expect-state` and, for the workspace `.polyforge.yaml` keys —
+`set`/`unset` also accept `--expect-hash` and, for the workspace
+`.polyforge.yaml` keys —
 `steps.<project>.<step-id>.models` and `steps.<project>.<step-id>.skip`
 (`true|false`, refused for a step no lane of the workspace declares
 `skippable`; class `next-claim`: fixed when a work item is first claimed)
@@ -2064,110 +2048,23 @@ and `steps.<project>.<step-id>.params.<name>` (a value of one line of at
 most 256 bytes, refused when no lane of the workspace's lane set declares
 the param on the step; class `live`: composed at every dispatch)
 — and the memory_policy keys,
-`--workspace`/`--cwd`; the CAS comparison runs inside the writer flock, and
-a step-key write needs the running daemon and the workflows dir it names
+`--workspace`/`--cwd`; the CAS comparison runs under the writer lock, and
+a step-key write needs the running station and the workflows dir it names
 (`CORE-501` otherwise; see the [config page](config.md)).
 
-`pf config migrate` (no argument, no daemon) moves every mapped
-workspace's retired `.polyforge.yaml` `summarize:` / `memory_policy:`
-sections into cli.toml — values verbatim, cli.toml first, then the yaml
-sections removed byte-preservingly — leaving a `<file>.bak-<UTC timestamp>`
-backup beside each file it changes. It refuses with an itemized error and
-no write when the values disagree (between workspaces, against an existing
-`[summarize]`, or a path's existing memory_policy block) or a section is
-invalid (exit 1); an interrupted run converges on the next one; with
-nothing to move it prints `nothing to migrate` and exits 0 having changed no
-byte. There is no reverse command (rollback: [upgrade.md](../upgrade.md)).
-
-## `pf cell` — the Host's Cells (owner-only)
-
-One daemon (the Host) serves one Cell per AIHub profile. `pf cell list`
-shows them (`GET /profiles`); `pf cell add <profile> --server URL
-[--model-source shared-default|DIR] [--workspace PATH --projects a,b]`
-writes `cli-<profile>.toml` (the api key on stdin only — `--api-key` is
-refused) and asks the Host to add it — a `--workspace` that would conflict
-with another Cell's mapping on disk (a project that Cell maps in the same
-directory, or a workspace strictly inside another Cell's) is refused
-`DAEMON-409` before the file exists, as a `pf config set` of the section
-is; `pf cell update|repair <profile>`
-re-applies a Cell's file after `pf --profile <profile> config set …` or a
-hand edit (as does `pf --profile <profile> config reload`); `pf cell
-rotate-key <profile>` replaces the Cell's api key — read from stdin only
-(`--api-key` is refused; a tty prompts with echo off), it is verified by
-the Host against the Cell's AIHub identity before anything is written
-(one heartbeat with it, `POST /profiles/{profile}/verify-key`): a key the
-Hub does not verify or another Hub user's is refused `DAEMON-409`, no
-daemon to verify with `DAEMON-410`, an unknown Cell `DAEMON-404`, an empty
-stdin exits 1 — each leaving the file's old key in place; a verified key
-lands atomically in the Cell's file (`cli.toml` for `default`) and the
-Host applies the file like `pf cell update` (a same-identity rotation is
-`pending-drain` and switches by itself once the Cell is idle; a Cell that
-held no key takes it at once, `applied`). `--json` answers `{profile,
-path, hub_user, status, detail?, outcomes}` — `status` is the api key's
-reload outcome, `unchanged` when the Cell already holds that key, or
-`saved` when no daemon answered the apply — and never the key; `pf cell remove
-<profile>` stops the Cell — refused while it holds work, never `default` —
-deletes its file and keeps its state directory; `pf cell cleanup <profile>`
-prints what a permanent cleanup of a removed Cell would delete (its state
-directory and the Host decision feed's entries naming it) and exits 1
-changing nothing, and with `--confirm
-<profile>` deletes them for good (never `default`, never a still-configured
-Cell; no page control exists). No change restarts the
-Host. A profile never changes its AIHub in place: a restore over another
-server is refused with the new-profile route. Every `pf cell` verb is
-refused inside a step or task (`DAEMON-403`); the shapes are the
-[routing skill's fragment](../../skills/polyforge/verbs/cell.md).
-
-## `pf migrate cell-layout` — the one-time per-Cell data layout (owner-only)
-
-Local, owner-only and refused inside a step or task; `--apply`,
-`--rollback` and `--restore-backup DIR --confirm` take the data dir's root
-`daemon.lock` before their first check and hold it until their last byte
-is written — they refuse while a daemon holds it or answers on the socket,
-and a Host start meanwhile is refused on the same lock before it reads or
-writes any Cell state (it names the lock and the running migration). `pf migrate cell-layout [--data-dir DIR]` prints
-the plan — every item that would be copied from the pre-Cell root into
-`cells/default/` (source, destination, size), the `layout-version` write
-and every failed check — and writes nothing (nothing to move: exit 0, no byte
-changed). `--apply` copies through a temporary dir, verifies each copy's
-content hash, publishes it by rename (a partial earlier copy is replaced),
-records the manifest under `migration/` and writes `layout-version` last; a
-re-run of an interrupted apply converges. Once `layout-version` is
-`cells-v1` the layout is complete: the plan is empty and `--apply` prints
-that the data dir is already on the cell layout and exits 0 without
-reading or writing any Cell state — nothing written after the migration is
-ever replaced or deleted. `cells/default/migration-accepted-work` without a
-`layout-version` is refused (exit 1, nothing changed): that state is
-repaired forward, never re-planned from the pre-migration copy.
-`--rollback` restores the pre-migration copy (removes `layout-version` and
-`cells/default`) only when that return is
-byte-exact: it is refused once `cells/default/migration-accepted-work`
-exists — the Host stamps it when it first serves the migrated data dir,
-before any Cell restores a job, queues a submit or records a task there —
-and refused, naming each blocker and changing
-nothing, while any `cells/<profile>` other than `default` exists, an entry
-of `cells/default` is no migrated member (e.g. `effective-connection.json`),
-or a migrated member differs from its root copy. (A retired
-`chat-subs.json` is left as it is; `pf doctor --prune-chat-state` removes
-it.) After that window,
-`--restore-backup DIR` lists the data-loss scope (every live item a restore
-replaces — the work recorded since the backup) and exits 1 changing
-nothing; with `--confirm` it moves those items aside under
-`migration/replaced-<n>/` (never deleted) and copies the backup in. The
-plan fails (and `--apply` writes nothing) when the copies would not fit the
-file system, naming the bytes needed and free; an `--apply` killed midway
-leaves no `layout-version`, and the re-run rebuilds the staging dir and
-replaces only partial copies. `pf doctor`'s `daemon supervision` row warns
-on a pre-Cell data dir (naming this verb) and on a pre-migration copy kept
-after the window closed. `--json` prints the manifest. The daemon refuses a pre-Cell data dir naming this verb; see the
-[upgrade note](../upgrade.md) and the
-[routing skill's fragment](../../skills/polyforge/verbs/migrate.md).
+**Cells.** A Cell is added, repaired, given a new key and removed in the
+workstation's settings, which write its `cli-<profile>.toml` through the
+same writer and validator and have the Host apply it (`POST /profiles`;
+a key is verified against the Cell's AIHub identity first, `POST
+/profiles/{profile}/verify-key` — [UDS routes](uds-routes.md)). dev.29 has
+no `cell` verb (cut-list O1): the api key never passes through a command
+line or a model. `pf ops status` shows each Cell's state.
 
 ## `pf workflows` — the installed lanes, read-only; `validate`
 
 `pf workflows [--cwd <dir>]` prints one JSON document (with or without
 `--json`) read fresh from the installed bundle files on every call: the
-daemon-reported `workflows_dir`, `daemon_reachable`, `reason`, and per
+station-reported `workflows_dir`, `daemon_reachable`, `reason`, and per
 bundle (sorted; `_shared` is no bundle) its `source` (`builtin`; with
 `--cwd`, the workspace's own user lanes are listed too, `workspace`), its
 `description`, `max_rewinds` (the lane's rewind budget) and `resume_reset`
@@ -2203,16 +2100,15 @@ those); `defaults.effective.<project>` is the bundle's
 project-level fallback and `task.<project>` the task lane's list (both
 end on the catalog's `default` row when the yaml names no list).
 `write_capable` / `write_reason` state whether a step-key write can land
-now (the running daemon answers and names its workflows dir, which the
+now (the running station answers and names its workflows dir, which the
 written step id is checked against). Every degradation is a
-field and the verb exits 0: an unreachable daemon answers
+field and the verb exits 0: an unreachable station answers
 `daemon_reachable: false`, a reason and no bundles; an invalid
 `.polyforge.yaml` keeps the bundles and puts the loader's refusal in
 `reason`. Without `--profile` over a directory several Cells map,
 `projects` is the union of every such Cell's projects there and
-`project_cells` maps each project to its Cell
-(`pf config workspace --cwd <dir>` answers the same way). The step-key grammar is the [config page](config.md)'s. It is a
-management verb: a step agent is refused, and it adds no daemon route.
+`project_cells` maps each project to its Cell. The step-key grammar is the [config page](config.md)'s. It is a
+management verb: a step agent is refused, and it adds no station route.
 
 ### `pf workflows validate` — judge lanes against the workflow contract
 
@@ -2226,8 +2122,10 @@ directory it judges the lane set of the workspace — `--workspace`, else the
 mapped workspace holding the working directory, through the `[workspace]`
 mapping of the Cell the invocation routes to (cli.toml for the default
 Cell, `cli-<profile>.toml` for a named one; none: the built-in lanes
-alone): the built-in lanes the daemon runs work items on (its workflows
-dir; the installed release's when the daemon does not answer) and the
+alone): the built-in lanes the station runs work items on (the workflows
+dir it names; a station that does not answer or names none is refused `no
+lane set — the station does not answer or names no workflows dir; start the
+station (the workstation launcher runs it)`, TS-SPLIT §9.1 C-4) and the
 workspace's user lanes (`.polyforge/workflows/<lane>/`, [User
 lanes](workflow-contract.md#user-lanes); a user lane named like a built-in
 one is `WFC-122`). A lane directory inside a workspace's
@@ -2365,65 +2263,6 @@ chapter](../bundles.md#checking-and-simulating-a-custom-lane)'s. It adds
 no daemon or aihub route; a step agent is refused it like every management
 verb.
 
-## `pf supervise` — the container process supervisor (polyforge#160)
-
-`pf supervise` is the workstation container's entry point (the local
-run image, epic #84): the image's PID 1 (catatonit) runs it as its
-direct child, and it starts and watches the machine's three long-running
-processes as its own children — the daemon, Pi Web and, with
-`--with-aihub`, the aihub server. It exists because a container has no
-tmux and no systemd: `catatonit` forwards a stop signal only to its
-direct child, so `pf supervise` is what forwards it to every child.
-
-- **The children**: the daemon runs the canonical launch argv
-  (`--config`, `-data-dir`, `-workflows-dir`; the socket and the machine
-  id resolve inside the daemon exactly as `pf daemon ensure`'s own
-  launch would), with the same environment allow-list `pf daemon ensure`
-  launches it under — plus the marker
-  `POLYFORGE_SUPERVISOR=container:pf-supervise`, the one fact that tells
-  `pf daemon ensure` (a successful no-op: nothing to start — the
-  supervisor owns the daemon) and `pf doctor` (the supervision row
-  passes) that this is the container supervision. Pi Web runs
-  `npm run start:lan` in its checkout (a container must bind 0.0.0.0 to
-  be reachable; no checkout → Pi Web is not started, a line says so);
-  the aihub server runs `pf aihub`. Logs: `<data-dir>/daemon.log`,
-  `pi-web.log`, `aihub.log`. Inside the workstation image
-  (polyforge#175) the daemon and the aihub server launch the components
-  volume's current pf (`/components/current/bin/pf`, a literal path —
-  exec resolves the current symlink afresh at every start, so an
-  upgrade that switches current is live at the next relaunch), Pi Web
-  runs with `PF_BIN` pinned to it, and the `--workflows-dir` /
-  `--pi-web-dir` defaults sit under the same current root
-  (`/components/current/workflows`, `/components/current/pi-web`; a
-  host's `<data-dir>/release/current`).
-- **The watch**: a child that dies on it — a crash, a `kill -9` — is
-  restarted with a growing delay (5s, doubling per consecutive failure,
-  capped at 60s, reset after a run that lasted 60s).
-- **The end**: the daemon exiting 0 or 78 is NOT restarted; the run
-  stops the other children and exits with that code, so the container
-  stops with it (the 78 reason is in `<data-dir>/daemon.log`). The
-  daemon exiting 75 (the restart-for-an-upgrade, polyforge#175: an
-  upgrade switched the components volume's current — the trigger itself
-  is #92's upgrade orchestration, the daemon package aliasing the same
-  constant) is relaunched AT ONCE from the same current-resolved argv,
-  with no failure backoff — the run never ends on it, the failure count
-  neither grows nor resets, and a start that then cannot run (a missing
-  current) backs off like any failure.
-- **A stop** (SIGTERM/SIGINT, what `docker stop`/`podman stop` sends): the
-  signal is forwarded ONCE to every child (a second daemon signal would
-  hard-abort its shutdown and lose the checkpoint), and the daemon gets
-  the `--grace` (default 60s, floor 45s) to finish its shutdown — its
-  WIP pushes and its runtime drain share one 30s deadline — before anything still running is
-  SIGKILLed. The outer container's stop timeout must be that grace plus
-  a margin. Exit status: the daemon's own when it ended the run (0/78, or 1 when
-  its shutdown's runtime drain ran out of that deadline);
-  0 when a forwarded stop finished inside the grace; 1 when the grace
-  ran out; 2 usage.
-
-On a host nothing changes: the daemon's supervision stays the tmux loop
-(`pf daemon ensure`), and running `pf supervise` there is not what any
-documented flow does.
-
 ## `pf aihub init` — the local initialization entry
 
 A subcommand of `pf aihub` (not a CLI verb of its own): it opens the
@@ -2538,33 +2377,24 @@ then finds the restored `D` locked). An opener that finds `D` gone with
 `aihub-restore-interrupted` and creates nothing at `D` (it never starts on
 a new empty store there); the same `pf aihub restore` command finishes it.
 
-## The daemon (`pf daemon`)
+## The station's engine — what the daemon became (dev.29)
 
-`pf daemon` runs the local work machine (runtime, driver and supervisor
-behind the UDS face). `pf help daemon` lists every flag, rendered from
-the flag set the daemon parses — that help text is the flag authority;
-this section carries the behavior around them.
+The execution engine — runtime, driver and supervisor behind the local
+socket, what dev.28 ran as its own Go daemon process — runs inside the
+host's station since dev.29 (polyforge#286). The workstation launcher
+starts the station and restarts it when it dies; no other supervisor
+exists, and no `pf` verb starts, stops or supervises the engine. Its
+launch flags (the Flag column of the [config page's `[daemon]`
+table](config.md)) are a tests/dev vocabulary; production reads the
+`[daemon]` table. This section carries the behavior around them.
 
-**Exit status 78** means the daemon refused to start for a reason only
-an operator can fix — configuration, the recorded daemon id, the
-workspace mapping or a workspace directory, unreadable on-disk state, or
-a failed restart reconciliation. The `pf daemon ensure` supervision loop
-then STOPS (it logs `the daemon refused to start (exit 78 …); the loop
-ends`) instead of restarting into the same failure every 5s; any other
-non-zero exit is still restarted after 5s. To recover: read
-`<data-dir>/daemon.log`, fix the cause, then run `pf daemon ensure`
-(the next harness session start also runs it).
-
-**In the container (`pf supervise`)** none of this tmux machinery runs:
-the workstation container's entry point is `pf supervise` (above), which
-starts the daemon as its own child and restarts a crash itself. Under
-that supervision `pf daemon ensure` is a successful no-op that starts
-nothing (its start gate still runs — a machine with no Cell to serve, no
-`api_key` in `cli.toml` and no valid named Cell, is refused; the no-op
-skips only the starting), and `pf doctor`'s supervision row passes on the
-daemon's `POLYFORGE_SUPERVISOR=container:pf-supervise` marker. A shell
-opened with `docker exec` carries no marker and keeps the host
-behavior.
+**A refusal to start** that only an operator can fix — configuration, the
+recorded daemon id, the workspace mapping or a workspace directory,
+unreadable on-disk state, a failed restart reconciliation — ends the
+engine with exit status 78 and names the cause in the station's log; fix
+the cause and the engine starts with the station again. A data dir with
+the pre-Cell layout is such a refusal: dev.29 carries no migration of it
+([upgrade.md](../upgrade.md)).
 
 **Git on the work machine.** The daemon's git calls that talk to aihub
 with the session credential — the capsule chain push, the capsule clone
@@ -2581,37 +2411,32 @@ every inherited `GIT_*` variable stripped. So `http.proxy`,
 `GIT_SSL_CAINFO` is stripped too, an aihub behind an internal CA needs
 that CA in the system trust store. The capsule commit itself still
 reads the global config, so `user.name` / `user.email` must be set for
-the daemon user; task-repo git (inside `repos/<name>`) also still uses
+the station's user; task-repo git (inside `repos/<name>`) also still uses
 the global config.
 
-**The daemon's environment** is an explicit allow-list (defined once,
-in `internal/polyforge/supervisor/env.go`): `pf daemon ensure` launches
-it with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`,
-`TZ`, `TMPDIR`, `PWD` (exported by the loop's shell itself), the proxy
+**A step's environment** is an explicit allow-list of the station's own
+environment (defined once, `daemonEnvNames` in
+`packages/pf-engine/src/runtime/proc/env.ts`): `PATH`, `HOME`, `USER`,
+`LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `PWD`, the proxy
 variables (`http_proxy`, `https_proxy`, `no_proxy`, `all_proxy`, upper
 and lower case), `SSL_CERT_FILE`, `SSL_CERT_DIR`, `npm_config_registry`,
 the XDG base dirs, the Go toolchain variables (`GOPATH`, `GOROOT`,
 `GOPROXY`, `GOPRIVATE`,
 `GONOSUMDB`, `GONOPROXY`, `GOFLAGS`, `GOTOOLCHAIN`, `GO111MODULE`,
-`GOCACHE`, `GOMODCACHE`), the task-repo Git low-speed thresholds
-(`GIT_HTTP_LOW_SPEED_LIMIT`, `GIT_HTTP_LOW_SPEED_TIME`), the docker
-client's own routing variables (`DOCKER_HOST`, `DOCKER_CONTEXT`,
+`GOCACHE`, `GOMODCACHE`, `GOCOVERDIR`), the task-repo Git low-speed
+thresholds (`GIT_HTTP_LOW_SPEED_LIMIT`, `GIT_HTTP_LOW_SPEED_TIME`), the
+docker client's own routing variables (`DOCKER_HOST`, `DOCKER_CONTEXT`,
 `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`): wherever a
 docker client runs — a step command's own docker calls, and the
 verification container's engine when the daemon selected the docker
 backend (`[daemon] container_engine`; the rootful podman backend needs
 none of them) — it reaches the same engine the operator's shell, and
-`pf doctor`, do), `POLYFORGE_DATA_DIR`, `GOCOVERDIR` and the
-`POLYFORGE_SUPERVISOR` marker, with the values of the shell that ran
-ensure (the tmux server's environment — whatever shell first started it
-— never reaches the daemon: the loop runs `env -i <allow-list> sh -c
-<loop>`). Nothing else gets through: no `ANTHROPIC_*`, no `PF_*`, no
-stale API key. A proxy or CA the daemon needs must therefore be set
-where ensure runs (the harness session, or the install.sh shell).
-`PF_USER_ID` and `PF_DAEMON_SOCKET` in that shell do steer ensure's own
-config load (which socket it probes), but are not passed to the daemon: it
-reads `cli.toml` and the `cli-<profile>.toml` files next to it
-(`--config`). Step
+`pf doctor`, do), and `BUILDAH_ISOLATION`; then the step's own `PF_*`
+names ([workflow contract](workflow-contract.md#environment)) and its
+token. Nothing else gets through: no `ANTHROPIC_*`, no other `PF_*` or
+`POLYFORGE_*`, no stale API key, never the station's own secrets. A proxy
+or CA a step needs must therefore be in the station's environment.
+Step
 agents see only this environment: claude steps additionally drop every
 inherited `ANTHROPIC_*` and `CLAUDE_CONFIG_DIR` (they run on the
 operator's `~/.claude`: their credential and endpoint come only from its
@@ -2629,26 +2454,15 @@ tiers catalog` row warns when a user-written candidate (a workspace yaml
 sits outside it — while a pi candidate's admission stays the Cell's
 `step-agent/models.json` hard check (`pf override --models` answers
 `DAEMON-400` for a model it does not declare, catalog or no catalog;
-claude candidates are not file-checked). `GET /status` reports the daemon's environment variable
-names (never values), and `pf doctor`'s `daemon env` row warns when a
-running daemon carries `ANTHROPIC_*` or another credential-looking
-name, or when the pi step agent's `models.json` references a variable
-off the list — restart it clean with `pf ops shutdown`, wait,
-`pf daemon ensure`.
+claude candidates are not file-checked).
 
 **Production knobs** come from the `cli.toml` `[daemon]` table: the
-[config reference](config.md) owns every key. The only environment
-variable the daemon reads besides the `PF_*` CLI ones is
-`POLYFORGE_DATA_DIR` (the `--data-dir` default; ensure reads it too) —
-and an ensure-started daemon sees no `PF_*` at all (its environment is
-the allow-list above). The retired `POLYFORGE_MACHINE_ID`,
-`POLYFORGE_DISPLAY_NAME`, `POLYFORGE_HARNESS_ROOT`,
-`POLYFORGE_OPERATOR_AGENT_DIR` and `POLYFORGE_RECALL_TOPK` fallbacks
-are gone; a value in the environment is ignored. Because harness state
-must never move silently (polyforge#171), the daemon warns at boot when
-one of the two harness variables is set to a value differing from what
-it resolved (stderr, a `retired_env_ignored` event, `env_warnings` in
-`GET /status`), and `pf doctor`'s `retired env` row warns too.
+[config reference](config.md) owns every key. The engine reads
+`POLYFORGE_DATA_DIR` (the `--data-dir` default) and `PF_DAEMON_SOCKET`
+(the socket default) from the station's environment; the retired
+`POLYFORGE_MACHINE_ID`, `POLYFORGE_DISPLAY_NAME`, `POLYFORGE_HARNESS_ROOT`,
+`POLYFORGE_OPERATOR_AGENT_DIR` and `POLYFORGE_RECALL_TOPK` fallbacks are
+gone; a value in the environment is ignored.
 
 **Integration:** an integration batch is a work item on the `integrate`
 lane, filed by a person like any work item — `pf file create --bundle
@@ -2677,9 +2491,12 @@ agent clears it on the owner's word, citing the reply (`--per-owner`);
 nothing outside a batch clears one. A batch is followed like any work item
 (`pf watch <batch> --once`).
 
-**Model health:** `pf ops models` reads the daemon's read-only `GET /models` profile — one row per model+effort × step over the events-retention window (dispatches, successes, model deaths, rate, mean wall time from event timestamps, non-model deaths and the most recent death cause) — and states the rolling window above the table; `--json` re-emits the route document unchanged. It is advisory telemetry only: no dispatch is reordered, pinned, skipped or blocked, and the thresholds are compiled constants with no config key. `pf ops status` carries the same summary (current warnings, or an explicit no-warnings line, pointing at `pf ops models`), and `pf doctor`'s `model health` row warns at most without moving `ok` or the exit code.
+**Model health** — dev.28's read-only model profile and its warnings — is
+deferred in dev.29 (cut-list Y1): no command reads it and `pf ops status`
+carries no model-health summary. It was advisory telemetry only; no
+dispatch ever depended on it.
 
-**Job cap:** `pf ops max N` applies at once and lasts until the daemon
+**Job cap:** `pf ops max N` applies at once and lasts until the station
 restarts; every start takes the configured cap (an explicit
 `--max-concurrent-jobs`, else the `[daemon]` table, else 4). A reload
 that **changes** `max_concurrent_jobs` also overrides a temporary
@@ -2689,7 +2506,7 @@ temporary value in force. The cap is never persisted; `pf ops max` and
 
 **A Hub failure degrades only its Cell:** an unreachable Hub or a refused
 credential marks that Cell `degraded` (the reason on `pf ops status`'s
-`cells[]` and `pf cell list`), stops its automatic claims and answers its
+`cells[]`), stops its automatic claims and answers its
 business commands with an explicit error (`DAEMON-503`, or the Hub's own
 `401`) — never an empty result; a side-effecting request whose outcome is
 unknown is reported so and never resent. Running work keeps the existing
@@ -2701,19 +2518,17 @@ every Cell's running work-item jobs and claims in flight; a Cell's optional
 `cell_max_concurrent_jobs` lowers its own share — a
 reload applies a changed value at once, clamped to the Host ceiling, and
 unset falls back to it (while a connection rotation
-is pending, a spawn is refused `DAEMON-409` and a running task keeps the Cell
+is pending, an analysis request waits queued and a running task keeps the Cell
 from switching) (a Host-wide `pf ops max`
 never lifts a Cell above it). When several Cells have startable work they
 start round-robin in profile order — no weights, no preemption; a Cell
 with nothing queued holds no slot; a lowered ceiling only stops new starts
 and kills nothing; a paused job (waiting for a human, no live process)
-holds no slot. One-off tasks (`pf task spawn`) take NO job slot here
+holds no slot. One-off tasks (`pf task`) take NO job slot here
 (polyforge#74): `max_concurrent_jobs` and `cell_max_concurrent_jobs`
 bound work-item jobs only, and every Cell's tasks share their own Host
 bound — `[daemon] max_concurrent_tasks` (default 2, live on reload) —
-which the manager enforces alone (`DAEMON-409`, nothing queued);
-summarize-lane calls take none of it either (the lane runs at most one
-call per work item at a time, spaced by its interval): the Host aggregate of `pf ops status` (`GET /status`)
+beyond which an analysis request waits queued: the Host aggregate of `pf ops status` (`GET /status`)
 reports `queue.max_concurrent` (the Host ceiling), `queue.running`/
 `queue.pending` summed over Cells, `background_model_calls: {bound,
 running}`, and per Cell (`cells[]`) its `cell_max_concurrent_jobs`
@@ -2726,8 +2541,7 @@ contract](workflow-contract.md#the-daemons-reactions)); the bounds below
 detect them.
 
 **Supervision bounds** are Go duration strings (e.g. `700ms`, `5m`); a
-flag omitted or passed `0` keeps the default, and every flag's meaning
-is in `pf help daemon`. Each bound's verdict names the failure it
+flag omitted or passed `0` keeps the default. Each bound's verdict names the failure it
 detects: X (`--silence-window`, test/dev-only) ends a dispatch as
 `harness_silent` when no real work signal arrives after it, or
 `model_hung` when no model output arrives while waiting for the model
@@ -2780,14 +2594,12 @@ gateway's `no available accounts`, and the upstream model reporting an
 error after output had started (the output so far is partial). Every
 `step_failed` event records which rule judged its text
 (`classified_by`: `builtin`, `added` or `fallback` — no rule named it) and
-the raw text under `error_text`; `pf ops unclassified` lists the fallback
-texts of the last 7 days, deduplicated with counts, aggregated across
-every Cell of the Host (the daemon route serves a human session only — a
-step or task agent's process tree is refused `DAEMON-403`);
-`tool_hung` resumes the same session once with Y doubled (a
+the raw text under `error_text` (dev.29 defers the list of fallback texts,
+cut-list Y2; the events keep both fields, so a rollback's dev.28 rebuilds
+it); `tool_hung` resumes the same session once with Y doubled (a
 second timeout parks); any other exit (`exit_other`, `exit_host_class`,
 `harness_silent`) resumes once, and the second in a row parks. A
-restarted daemon serves only what is left of a backoff, and `pf ops
+restarted station serves only what is left of a backoff, and `pf ops
 status` shows it as `retry in 45s: <cause>` (whole minutes from a
 minute on). In production only T
 (`--step-timeout`) and N (`--stall-window`) are settable, through the
@@ -2795,7 +2607,7 @@ minute on). In production only T
 running values are observable as `supervision.{step_timeout,stall_window}`
 in `pf ops status --json`, so a live reload of either key is visible
 without a restart. A tick that arrives far later than its cadence declares
-the supervisor's own pause (a host or daemon freeze): the span it did not
+the supervisor's own pause (a host or station freeze): the span it did not
 watch is not charged to the step — neither to the running dispatch's
 bounds nor to the step's cumulative runtime the next dispatch inherits
 under T — and is recorded as one `supervisor_paused` event. The
@@ -2860,20 +2672,3 @@ and [skills/polyforge/verbs/remember.md](../../skills/polyforge/verbs/remember.m
   reads through `/task/memories`, while `pf memory redact` and `pf
   remember` are refused `DAEMON-403` before any request; and the daemon's
   `/aihub` proxy refuses an agent process on its own.
-
-## `pf components` — 工作站容器内组件更新
-
-`pf components check` 查询当前与渠道最新版；`pf components status` 读取卷上的
-upgrade-status.json。执行 `pf components upgrade --version V`，可追加
-`--force` 或 `--seed-dir D`（完整本地版本目录）。省略版本时取渠道最新版。
-`pf components rollback` 回到 previous（previous 声明的 dataLayout 与数据目录
-的 layout-version 不一致时拒绝并提示原因），也支持 `--force`；
-`pf components cancel` 请求取消等待并重启 daemon 清排空；记录为 running/waiting
-但事务锁无持有者（编排已中断）时，把记录改写为失败并重启 daemon 以清除排空；
-活事务在排空等待之外（running 阶段）取消会被如实拒绝且不做任何更改。
-所有操作是 Host 级，不传 --profile；宿主模式拒绝，使用 tools/install.sh。
-
-排空拒收新作业（DAEMON-409），等待现有作业结束后继续；下载和 staging
-在切换前完成校验。退出码 75 表示为更新重启，supervise 即刻重新拉起 daemon；
-普通成功退出 0、配置拒绝 78 的含义不变。POST /ops/restart 仅宿主操作者可用，
-step/task 进程树不可访问。失败原因与目标版本保存在 upgrade-status.json。
