@@ -158,9 +158,51 @@ export const KNOWN: Record<string, Known> = {
   TestW78ConfigWorkspaceParams: all(WHY.lanes),
 };
 
-/** The facts for one test. */
-export function factsFor(name: string): TestFacts {
-  const facts: TestFacts = { skipRule: ruleFor };
+/** The verb and its first operand, past the global flags. */
+function verbOf(argv: readonly string[]): [string, string] {
+  let i = 0;
+  while (i < argv.length && (argv[i] as string).startsWith('-')) i += ['--profile', '--server', '--config', '--socket'].includes(argv[i] as string) ? 2 : 1;
+  return [argv[i] ?? '', argv[i + 1] ?? ''];
+}
+
+const CUT_VERBS: Record<string, string> = {
+  profile: 'O1 (cell/profile lose their CLI shell)',
+  cell: 'O1 (cell/profile lose their CLI shell; `cell rotate-key` hangs on O-a)',
+  migrate: 'D6 (old-format migration)',
+  components: '§1.5 (daemon/supervise/components/migrate deleted)',
+  daemon: '§1.5 (daemon/supervise/components/migrate deleted)',
+  supervise: '§1.5 (daemon/supervise/components/migrate deleted)',
+};
+
+/**
+ * Runs of what dev.29 deletes (PFTS cut-list), not applicable to the TS pf: off for the Go pf, on for the TS
+ * pf (run.ts --cut; replay.test.ts by default). Best effort — the T lane owns the allowed-difference list.
+ */
+export function cutFor(run: RunRec): Skip | undefined {
+  const [verb, sub] = verbOf(run.argv);
+  const cut = (what: string): Skip => ({ why: `not in the TS pf: cut-list ${what}`, exec: true });
+  if (Object.hasOwn(CUT_VERBS, verb)) return cut(CUT_VERBS[verb] as string);
+  if (verb === 'help' && Object.hasOwn(CUT_VERBS, sub)) return cut(CUT_VERBS[sub] as string);
+  if ((verb === 'help' && sub === '') || verb === '') return cut('§1.5 (the verb list loses the deleted verbs)');
+  if (verb === 'config' && (sub === 'migrate' || sub === 'reload')) return cut('D6/M5 (config migrate, config reload)');
+  if (verb === 'watch' && (sub === 'decisions' || sub === 'dismiss')) return cut('D1 (decision stream)');
+  if (verb === 'watch' && run.argv.some((a) => a.startsWith('--demand'))) return cut('D4 (summarize, --demand)');
+  if (verb === 'ops' && (sub === 'role' || sub === 'shutdown')) return cut('D3/R2 (ops role, ops shutdown)');
+  if (verb === 'ops' && (sub === 'models' || sub === 'unclassified')) return cut('Y1/Y2 (ops models, ops unclassified: deferred)');
+  if (verb === 'task' && sub === 'spawn') return cut('D10 (task spawn)');
+  if (verb === 'msg' && (sub === 'analyze' || sub === 'prompt')) return cut('D2 (msg analyze/prompt)');
+  if (verb === 'submit' && run.argv.some((a) => a.startsWith('--adopt-capsule'))) return cut('D5 (v0.2 adopt)');
+  if (verb === 'doctor') {
+    if (run.argv.some((a) => a === '--harness' || a.startsWith('--prune-chat-state'))) return cut('D7 (doctor legacy rows: claude statusline, pi package, chat leftovers)');
+    if (run.argv.some((a) => a.startsWith('--fix-harness-prompts'))) return cut('Y3 (prompt hygiene rows)');
+    if (run.argv.some((a) => a.startsWith('--fix-install-layout'))) return cut('§2 (doctor_layout deleted with components/supervisor)');
+  }
+  return undefined;
+}
+
+/** The facts for one test; cut = also skip what the TS pf no longer has (cutFor). */
+export function factsFor(name: string, cut = false): TestFacts {
+  const facts: TestFacts = { skipRule: cut ? (run) => ruleFor(run) ?? cutFor(run) : ruleFor };
   const k = KNOWN[name];
   if (k?.test) facts.unreplayable = k.test;
   if (k?.runs) facts.skipRuns = new Map(Object.entries(k.runs).map(([n, why]) => [Number(n), { why, exec: true }]));

@@ -1,7 +1,7 @@
 // run.ts — the cli-unit replay's command line (polyforge#286 dev.29 CR, plan-test R2 → G1).
 //
 //   node packages/pf-cli/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--group G[,G...]] [--match RE] [--report FILE]
-//        [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--all] [--keep] [--verbose]
+//        [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--cut] [--all] [--keep] [--verbose]
 //
 // <command> is a shell command the recorded argv is appended to (`sh -c '<command> "$@"'`), e.g. a Go pf
 // binary or `node --conditions=source packages/pf-cli/bin/pf.ts`; a bare first word is resolved on PATH.
@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { describeFailure, replaySuite, SelectionError, type SuiteOptions } from './suite.ts';
 
 const USAGE = `usage: node packages/pf-cli/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--group G[,G...]] [--match RE]
-       [--report FILE] [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--all] [--keep] [--verbose]`;
+       [--report FILE] [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--cut] [--all] [--keep] [--verbose]`;
 
 function parse(argv: string[]): (SuiteOptions & { report?: string; verbose?: boolean }) | string {
   const o: SuiteOptions & { report?: string; verbose?: boolean } = { pf: '', runTimeoutMs: 30_000 };
@@ -55,6 +55,9 @@ function parse(argv: string[]): (SuiteOptions & { report?: string; verbose?: boo
         o.restore = v;
         break;
       }
+      case '--cut':
+        o.cut = true;
+        break;
       case '--all':
         o.all = true;
         break;
