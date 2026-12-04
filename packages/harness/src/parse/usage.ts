@@ -11,38 +11,181 @@
 //
 // Tokens are numbers (Go int64; exact up to 2^53).
 
+import { goFits, goShapeFits, goTrimSpace, type GoKind, type GoShape } from './gojson.ts';
+
+const harnessPi = 'pi';
+const harnessClaude = 'claude';
+
+type Obj = Record<string, unknown>;
+const num = (value: unknown): number => typeof value === 'number' ? value : 0;
+const str = (value: unknown): string => typeof value === 'string' ? value : '';
+
 /** Go SupportsUsage: whether a harness reports token usage on its streamed output (pi and claude do). */
 export function supportsUsage(h: string): boolean {
-  void h;
-  throw new Error('unimplemented: supportsUsage');
+  return h === harnessPi || h === harnessClaude;
 }
+
+// Go piUsage: pi reports the per-call components; the fresh part is uncached input, output and newly written cache.
+const piUsageShape: GoShape = { input: 'int', output: 'int', cacheRead: 'int', cacheWrite: 'int' };
+const piFresh = (u: Obj): number => num(u.input) + num(u.output) + num(u.cacheWrite);
+
+// Go claudeUsage: cache_creation is fresh work; cache_read is the re-sent prefix of earlier calls.
+const claudeUsageShape: GoShape = {
+  input_tokens: 'int', output_tokens: 'int', cache_creation_input_tokens: 'int', cache_read_input_tokens: 'int',
+};
+const claudeFresh = (u: Obj): number => num(u.input_tokens) + num(u.output_tokens) + num(u.cache_creation_input_tokens);
+
+const piTaskRecordShape: GoShape = {
+  type: 'string', usage: { struct: piUsageShape }, assistantMessageEvent: { struct: { type: 'string', delta: 'string' } },
+  message: 'raw',
+};
+const claudeTaskRecordShape: GoShape = { type: 'string', usage: { struct: claudeUsageShape }, message: 'raw', result: 'string' };
+const claudeMessageShape: GoShape = { id: 'string', role: 'string', content: 'raw', usage: { struct: claudeUsageShape } };
+const textBlocks: GoKind = { slice: { struct: { type: 'string', text: 'string' } } };
+
+const isObject = (value: unknown): value is Obj => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Go StreamParser: one harness stdout record at a time; one runner owns one parser. */
 export class StreamParser {
+  readonly #harness: string;
+  #total = 0; // flushed turns (pi) / accumulated messages (claude)
+  #turnMax = 0; // pi's current message's largest fresh per-call count
+  #claudeUsage = false; // an assistant usage was seen (the result aggregate is then skipped)
+  readonly #claudeSeen = new Set<string>(); // claude assistant message ids whose usage was already counted
+  readonly #claudeAssistant: string[] = []; // assistant message texts, in order
+  #claudeResult = ''; // the final result text (authoritative when non-empty)
+  readonly #piTurns: string[] = [];
+  #piDeltas = ''; // fallback when no message_end text arrives
+
   constructor(harness: string) {
-    void harness;
-    throw new Error('unimplemented: StreamParser');
+    this.#harness = harness;
   }
 
   /** The usage seen so far (pi includes the unflushed turn). */
   tokens(): number {
-    throw new Error('unimplemented: StreamParser.tokens');
+    return this.#harness === harnessPi ? this.#total + this.#turnMax : this.#total;
   }
 
   /** The captured assistant text so far. */
   text(): string {
-    throw new Error('unimplemented: StreamParser.text');
+    if (this.#harness === harnessPi) {
+      if (this.#piTurns.length > 0) return goTrimSpace(this.#piTurns.join('\n\n'));
+      return goTrimSpace(this.#piDeltas);
+    }
+    if (goTrimSpace(this.#claudeResult) !== '') return goTrimSpace(this.#claudeResult);
+    return goTrimSpace(this.#claudeAssistant.join('\n\n'));
   }
 
   /** Consumes one JSONL record (a malformed one is ignored). */
   feed(line: string): void {
-    void line;
-    throw new Error('unimplemented: StreamParser.feed');
+    const text = goTrimSpace(line);
+    if (text === '' || text[0] !== '{') return;
+    let rec: unknown;
+    try { rec = JSON.parse(text); } catch { return; }
+    if (this.#harness === harnessPi) this.#feedPi(rec);
+    else this.#feedClaude(rec);
+  }
+
+  #feedPi(value: unknown): void {
+    if (!isObject(value) || !goShapeFits(value, piTaskRecordShape)) return;
+    switch (value.type) {
+      case 'turn_start':
+        this.#flushPiTurn();
+        break;
+      case 'message_update': {
+        if (isObject(value.usage)) {
+          const n = piFresh(value.usage);
+          if (n > this.#turnMax) this.#turnMax = n;
+        }
+        const event = isObject(value.assistantMessageEvent) ? value.assistantMessageEvent : {};
+        if (event.type === 'text_delta') this.#piDeltas += str(event.delta);
+        break;
+      }
+      case 'message_end': {
+        const text = messageText(value.message);
+        if (text !== undefined) this.#piTurns.push(text);
+        // the finished call's own usage is authoritative: it replaces an in-flight message_update value
+        // (polyforge#230 AC5)
+        const usage = piAssistantUsage(value.message);
+        if (usage !== undefined) this.#turnMax = piFresh(usage);
+        this.#flushPiTurn();
+        break;
+      }
+      case 'turn_end': case 'agent_end':
+        this.#flushPiTurn();
+        break;
+    }
+  }
+
+  #flushPiTurn(): void {
+    this.#total += this.#turnMax;
+    this.#turnMax = 0;
+  }
+
+  #feedClaude(value: unknown): void {
+    if (!isObject(value) || !goShapeFits(value, claudeTaskRecordShape)) return;
+    switch (value.type) {
+      case 'assistant': {
+        if (!Object.hasOwn(value, 'message')) return;
+        const msg = value.message;
+        if (!goShapeFits(msg, claudeMessageShape)) return;
+        const m = isObject(msg) ? msg : {};
+        // One API message is emitted as several content-block records, each repeating the SAME usage; count it once
+        // per message id (polyforge#40 code review).
+        const id = str(m.id);
+        if (isObject(m.usage) && (id === '' || !this.#claudeSeen.has(id))) {
+          this.#total += claudeFresh(m.usage);
+          this.#claudeUsage = true;
+          if (id !== '') this.#claudeSeen.add(id);
+        }
+        const text = contentText(m, 'content');
+        if (text !== undefined && goTrimSpace(text) !== '') this.#claudeAssistant.push(text);
+        return;
+      }
+      case 'result':
+        if (str(value.result) !== '') this.#claudeResult = str(value.result);
+        if (isObject(value.usage) && !this.#claudeUsage) {
+          this.#total += claudeFresh(value.usage);
+          this.#claudeUsage = true;
+        }
+    }
   }
 }
 
 /** Go NewStreamParser. */
 export function newStreamParser(harness: string): StreamParser {
-  void harness;
-  throw new Error('unimplemented: newStreamParser');
+  return new StreamParser(harness);
+}
+
+// Go piAssistantUsage: a finished assistant message's usage when it is a valid call record — an assistant message
+// whose call did not end aborted or in error.
+function piAssistantUsage(message: unknown): Obj | undefined {
+  if (message === undefined) return undefined;
+  if (!goShapeFits(message, { role: 'string', stopReason: 'string', usage: { struct: piUsageShape } })) return undefined;
+  const m = isObject(message) ? message : {};
+  if (m.role !== 'assistant' || !isObject(m.usage)) return undefined;
+  if (m.stopReason === 'aborted' || m.stopReason === 'error') return undefined;
+  return m.usage;
+}
+
+// Go messageText: the concatenated text blocks of an assistant message object; undefined when it carries none.
+function messageText(message: unknown): string | undefined {
+  if (message === undefined) return undefined;
+  if (!goShapeFits(message, { role: 'string', content: 'raw' })) return undefined;
+  const m = isObject(message) ? message : {};
+  if (m.role !== 'assistant') return undefined;
+  return contentText(m, 'content');
+}
+
+// Go contentText: the text blocks of a content array (or a plain string content); undefined when there are none.
+function contentText(holder: Obj, key: string): string | undefined {
+  if (!Object.hasOwn(holder, key)) return undefined;
+  const content = holder[key];
+  if (typeof content === 'string') return content;
+  if (!goFits(content, textBlocks) || !Array.isArray(content)) return undefined;
+  const texts: string[] = [];
+  for (const block of content) {
+    if (isObject(block) && block.type === 'text' && str(block.text) !== '') texts.push(str(block.text));
+  }
+  return texts.length > 0 ? texts.join('\n') : undefined;
 }
