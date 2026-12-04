@@ -17,7 +17,7 @@ npm run package:linux
 xvfb-run -a npm run test:desktop
 ```
 
-在仓库里，`client/` 是根 `package.json` 的 npm workspace：`npm ci` 按仓库根的 `package-lock.json` 把依赖装进根 `node_modules`，仓库根的 `npm run typecheck`、`npm run test:unit` 等同时覆盖 client 和 service。`client/package-lock.json` 留给发布工具包在快照的 `client/` 里单独安装（`tools/release/lib/steps/deps.sh`），`tools/client-lock-sync.test.mjs` 保证它与根锁文件解析出的版本一致；发布工具包改为在仓库根 `npm ci` 后删除。
+在仓库里，`client/` 是根 `package.json` 的 npm workspace：`npm ci` 按仓库根的 `package-lock.json` 把依赖装进根 `node_modules`，仓库根的 `npm run typecheck`、`npm run test:unit` 等同时覆盖 client 和 service。
 
 `npm test` 包含类型检查、协议单元测试和 Playwright 同源测试。`test/mac-dmg.test.ts` 在 Linux 上设了 `PF_DMG_TOOLS`（见下文「macOS Apple Silicon」）才真正生成并读回 DMG，没设时跳过这两项。`npm run build:web` 生成工作站发布目录 `out/web/`。`npm run package:linux` 在 `release/` 生成 `polyforge-client_0.3.0_amd64.deb`。桌面冒烟测试需要 OpenSSL、GTK 及 Electron 运行库，使用本地 HTTPS 测试服务验证桌面加载和刷新。`out/web/` 由 Bundle 打包器放进工作站 Bundle 的 `web/`（见 [Bundle 说明](../workstation/bundle/README.md)），工作站安装见 [安装说明](../workstation/README.md)。真机（Mac、Android、iPhone）怎么收包、安装、逐项检查和回传诊断，见 [真机测试](../TESTING-real-devices.md)。
 
@@ -172,7 +172,7 @@ SHA 和签名通过后，用 Finder 解压同一份已校验的下载件，再�
 - 每个主机页面只有一条长连接：页面事件流（`GET /api/stream`）。会话窗格的订阅（同时最多 4 个）和 Shell 终端都是这条流上的通道，用短请求打开、关闭和输入，所以 HTTP/1.1 下也不会占满浏览器对同一主机的 6 条连接；同一主机开多个页面（浏览器标签）时各有各的流。流断开时，每个窗格按下面的恢复流程重新订阅，新订阅共用重新建立的一条流；终端不随旧流结束：主机让它继续运行最多 5 分钟，页面在新流上把它接回来（见下方 Shell）。
 - 主机里有进程因超出内存上限被系统结束时（主机发 `host-memory` 帧，见 workstation/service/README.md「Event stream」），开着事件流的窗口各弹一次提示：「主机内存不足，系统结束了一个进程（可能是正在运行的会话）。可在 设置 → 主机 → 资源上限 调高内存。」（句子在 `WORKSTATION_COPY.resources.oom`）同一次结束只提示一次；没开会话订阅或终端的窗口收不到。
 - 打开空闲历史不会启动 Agent。发送前等待订阅的 `connected`。断线后执行有界重连，恢复时检查 lease、重读历史，并读取仍在运行的会话快照。会话和草稿保持原位。超出重试预算后，在消息列表顶部继续下拉即刷新历史（与会话列表同一手势和细指示，没有刷新按钮）。发送回执丢失时，先下拉刷新并核对历史，再决定是否手动重发。
-- 每条消息下方的操作同 Pi Web：用户消息为「复制 · 从此处编辑 · 新会话 · 时间」，回复为「复制 · 时间」（时间只在一轮最后一条回复下），按钮在悬停或聚焦时出现，触屏常显。「新会话」从这条消息之前分出独立会话，在同一窗格新开标签（`fork`，按历史行 id）。「从此处编辑」把消息原文放进输入框，发送后在同一会话内从这条消息之前继续（`prompt` 带 `editOf`）：Pi 由主机在原生会话树里换到新分支，Claude 以 `--resume-session-at` 截断续写，被替换的轮次留在原生记录的旧分支上；Claude 的首条消息和压缩前的消息无法这样编辑，主机拒绝并提示改用「新会话」。输入框上方的状态行只保留「空闲/运行中」和「总结」。会话宽度为「适度」或「窄」时，输入框上方的分隔线、提示、信息行和输入框与消息列同宽、居中。
+- 每条消息下方的操作同 Pi Web：用户消息为「复制 · 从此处编辑 · 新会话 · 时间」，回复为「复制 · 时间」（时间只在一轮最后一条回复下），按钮在悬停或键盘聚焦时出现；手机没有悬停，点按这条消息显示，再点一次或点别处收起，按钮隐藏时点按落在消息上而不触发按钮，键盘聚焦仍显示，时间常显。「新会话」从这条消息之前分出独立会话，在同一窗格新开标签（`fork`，按历史行 id）。「从此处编辑」把消息原文放进输入框，发送后在同一会话内从这条消息之前继续（`prompt` 带 `editOf`）：Pi 由主机在原生会话树里换到新分支，Claude 以 `--resume-session-at` 截断续写，被替换的轮次留在原生记录的旧分支上；Claude 的首条消息和压缩前的消息无法这样编辑，主机拒绝并提示改用「新会话」。输入框上方的状态行只保留「空闲/运行中」和「总结」。会话宽度为「适度」或「窄」时，输入框上方的分隔线、提示、信息行和输入框与消息列同宽、居中。
 - 在设置里保存 Harness 相关设置（连接、模型、默认值、启用停用、Effort 档、Harness 安装与登录）后，所有打开的会话立即重读 Harness、模型与 Effort 选项（主机同时丢弃各会话 30 秒的目录缓存）；关闭设置时再同步一次。
 - 设置 → Harness 的「安装状态」：进入 Harness 页、窗口或设置弹框重新获得焦点时自动重读安装状态（`GET /api/harnesses`；首次读取之后的重读不再显示「正在检查」）；「检查安装状态」只在未装好（未安装、安装失败、不是主机安装的）时出现，装好后靠「更新」，安装中自动轮询并显示「正在安装… 已用 N 秒」（主机给的 `startedAt`）。安装或更新失败时，状态下面是主机给的一行原因（`error`），旁边「复制详情」复制原因和主机给的 `detail`（失败的步骤、错误、npm 输出末尾，已脱敏）。「更新」（未装好时是「初始化」）左边的「npm 源」下拉是主机共用的安装源，Pi 和 Claude Code 两页显示同一个，选了立即保存，安装或更新进行中不可改，当前地址在它的悬停提示里：npmmirror（默认）、官方 registry.npmjs.org 或自定义 https 地址（选「自定义地址…」后地址框出现在安装状态行下面，Enter 保存，× 或 Esc 取消；页面先查 https，主机再规范化并保存，保存后下拉显示「自定义：<主机名>」；拒绝时显示主机的原因）。
 - 设置 → Harness → Pi 的「安装状态」在 Pi 就绪时多一行扩展状态（`GET /api/harnesses` 的 `piExtensions`，随安装状态一起重读），三种：「子代理、后台任务 · 已启用」（主机自检通过）；「子代理、后台任务 · 尚未检测」（主机在这个 Pi 安装上还没启动过原生会话，悬停提示说明会在第一个 Pi 会话时检测）；「子代理、后台任务 · 降级：<原因>」（自检失败或启动时降级，红字，过长时截断，完整内容在悬停提示里）。主机没给状态时不显示这一行。

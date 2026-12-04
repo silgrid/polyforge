@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # dev-release.sh: one Polyforge dev release, always the same steps in the same order (README.md): the distribution
-# channel (DL_ORIGIN of the release config, --channel) and, until it is frozen, the old-format double to /bundle/dev2. Each step is lib/steps/<step>.sh, run with this run's context in its environment, its output in
-# L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run continues with --resume <step>.
+# channel (DL_ORIGIN of the release config, --channel) and, until it is frozen, the old-format double to /bundle/dev2.
+# A release ships one commit: the HEAD of the checkout this kit lives in, run in a clean, detached release worktree
+# (README: 发布 worktree); source, pf and page all come from it. Each step is lib/steps/<step>.sh, run with this run's
+# context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run
+# continues with --resume <step>.
 #
-# Usage: dev-release.sh bundle|app|image|full --version 0.3.0-dev.N --channel dev [--pf-artifact DIR | --pf-from-git REF]
-#                       [--security] [--resume STEP] [--until STEP] [--keep-going] [--dry-run]
-#        dev-release.sh site --channel dev [--resume STEP] [--until STEP] [--dry-run]
+# Usage: dev-release.sh bundle|app|image|full --version 0.3.0-dev.N --channel dev [--commit SHA] [--security]
+#                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
+#        dev-release.sh site --channel dev [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
 #   bundle  frequent: page, host service, launcher or pf changed: core verification, signed Bundles (arm64, amd64),
 #           smoked against the images hosts run (old-format path, the M image, the last seedless image), the channel
 #           (and /bundle/dev2 while not frozen). Never ships a client app or an APK.
@@ -19,10 +22,11 @@
 #           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
 #           --dry-run prints the diff. Nothing changed: stops after stage.
 #   --channel CH        the distribution channel to publish (dev; no default)
-#   --pf-artifact DIR   reuse a pf artifact (DIR/SHA256SUMS, DIR/<arch>/pf, skills, workflows, BUILD-INFO), sha checked
-#   --pf-from-git REF   build pf from REF of PF_REPO (make dev-build, stamped v<version>)
-#                       neither: the last release's pf artifact, its sha checked against the recorded one
-#   --resume STEP       continue the newest run of this version from STEP (every earlier step must have ended 0)
+#   --commit SHA        the commit this release must be: HEAD must be it (preflight, freeze); default: whatever HEAD is
+#   --resume STEP       continue the newest run of this version from STEP (every earlier step must have ended 0); past
+#                       the freeze HEAD must still be the frozen commit, or differ from it only in tools/release/**
+#   --only CHECK,...    with --resume verify: run only these verify checks again (VERIFY_ITEMS, build-web), keep this
+#                       run's last result of every other one; verify passes when all are 0
 #   --until STEP        stop after STEP (e.g. rehearse: everything built, checked and rehearsed, nothing published;
 #                       the owner approves, then --resume publish-legacy)
 #   --keep-going        a failed smoke (keep_going_step: migrate-e2e, smoke-*, ssh-e2e, drill, android-smoke) is
@@ -31,7 +35,7 @@
 #   --dry-run           print every step's commands and arguments; nothing runs, nothing is written
 #   --security          the envelopes this run signs say security: true (the host's image check offers the update)
 # Env: RUN_DIR (with --resume: that run instead of the newest), PF_RELEASE_CONFIG (the release config, lib/config.sh;
-#      default ~/.config/polyforge-release/release.env), overrides PF_REPO, RELEASE_STATE_DIR.
+#      default ~/.config/polyforge-release/release.env), overrides RELEASE_STATE_DIR, RELEASE_GATE_RECORDS.
 # Context variables are consumed by name (env_write, export of CONTEXT_VARS), not read here.
 # shellcheck disable=SC2034
 set -uo pipefail
@@ -39,7 +43,7 @@ set -uo pipefail
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 
 usage() {
-  sed -n '6,34p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '9,38p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 [[ $- != *x* ]] || die '不要在 xtrace（bash -x）下运行：签名命令行不得进日志'
@@ -47,14 +51,13 @@ usage() {
 MODE=${1:-}
 [[ $MODE == bundle || $MODE == app || $MODE == image || $MODE == full || $MODE == site ]] || usage
 shift
-VERSION='' PF_KIND=last PF_ARG='' RESUME='' UNTIL='' DRY=0 pf_given=0 cli_channel='' SECURITY=false KEEP_GOING=0
+VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY=''
 while (( $# )); do
   case $1 in
     --version) VERSION=${2:-}; shift 2 ;;
-    --pf-artifact) (( pf_given++ == 0 )) || die '--pf-artifact 与 --pf-from-git 只能给一个'
-                   PF_KIND=artifact PF_ARG=${2:-}; shift 2 ;;
-    --pf-from-git) (( pf_given++ == 0 )) || die '--pf-artifact 与 --pf-from-git 只能给一个'
-                   PF_KIND=git PF_ARG=${2:-}; shift 2 ;;
+    --pf-artifact|--pf-from-git) die "$1 已删除：pf 从发布提交编译（W/source.tar，make dev-build），见 README" ;;
+    --commit) cli_commit=${2:-}; shift 2 ;;
+    --only) VERIFY_ONLY=${2:-}; shift 2 ;;
     --resume) RESUME=${2:-}; shift 2 ;;
     --until) UNTIL=${2:-}; shift 2 ;;
     --channel) cli_channel=${2:-}; shift 2 ;;
@@ -66,17 +69,28 @@ while (( $# )); do
   esac
 done
 if [[ $MODE == site ]]; then   # the run is named after the live index; site files carry no version
-  (( pf_given == 0 )) || die 'site 不用 pf 输入'
   [[ -n $RESUME || $cli_channel == dev || $cli_channel == test ]] || die "--channel 必须给出（dev；得到 '${cli_channel}'）"
-  live=$(live_index_version "$MIRROR/root" "${cli_channel:-dev}") || die '读不到镜像目录里线上 index 的版本'
+  live=$(live_index_version "$MIRROR_ROOT" "${cli_channel:-dev}") || die '读不到镜像目录里线上 index 的版本'
   [[ -z $VERSION || $VERSION == "$live" ]] || die "site 的 --version 只能是线上 index 的版本 $live（得到 $VERSION）"
   VERSION=$live
   [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "线上 index 的版本不合规：$VERSION"
 else
   version_in_line "$VERSION" || die "--version 必须是 $LINE-dev.N（得到 '${VERSION}'）"
 fi
-[[ $PF_KIND != artifact ]] || { [[ -d $PF_ARG ]] || die "--pf-artifact 目录不存在：$PF_ARG"; PF_ARG=$(cd -- "$PF_ARG" && pwd -P); }
-[[ $PF_KIND != git || -n $PF_ARG ]] || die '--pf-from-git 需要一个 git ref'
+# The commit: this checkout's HEAD; --commit names the one it must be (resolved to a full sha).
+head=$(release_head) || die "$REPO 不是 git checkout：发布工具只发布它所在 checkout 的提交"
+WANT_COMMIT=''
+if [[ -n $cli_commit ]]; then
+  WANT_COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$cli_commit^{commit}") || die "--commit：本 checkout 里没有提交 $cli_commit"
+  [[ $WANT_COMMIT == "$head" ]] || die "--commit $cli_commit 是 $WANT_COMMIT，但 HEAD 是 $head：把发布 worktree 移到它上面（README：发布 worktree）"
+fi
+if [[ -n $VERIFY_ONLY ]]; then
+  [[ $RESUME == verify ]] || die '--only 只与 --resume verify 一起用（只重跑 verify 的失败子项）'
+  IFS=, read -r -a only <<< "$VERIFY_ONLY"
+  for c in "${only[@]}"; do
+    [[ " ${VERIFY_ITEMS[*]} build-web " == *" $c "* ]] || die "--only：未知的 verify 子项 $c（可选：${VERIFY_ITEMS[*]} build-web）"
+  done
+fi
 TAG=$(version_tag "$VERSION")
 v=${VERSION//./-}
 [[ $MODE != site ]] || TAG=site-${v,,}   # site runs: <UTC>-286-site-0-3-0-dev-26-<hex>, never found by bundle/full --resume
@@ -91,13 +105,23 @@ fi
 if [[ -n $RESUME ]]; then
   W=${RUN_DIR:-$(find_run "$SESSIONS" "$TAG")} || true
   [[ -n ${W:-} && -f $W/release.env ]] || die "找不到 $VERSION 的运行目录（$SESSIONS/*-286-$TAG-????），可用 RUN_DIR 指定"
-  cli_mode=$MODE cli_version=$VERSION cli_pf_kind=$PF_KIND cli_pf_arg=$PF_ARG
+  cli_mode=$MODE cli_version=$VERSION cli_want=$WANT_COMMIT
   env_load "$W/release.env"
   [[ $MODE == "$cli_mode" && $VERSION == "$cli_version" ]] || die "运行目录 $W 是 $MODE $VERSION，与命令行不符"
   [[ -z $cli_channel || $cli_channel == "$DIST_CHANNEL" ]] || die "续跑沿用该运行的频道 $DIST_CHANNEL，不能换成 $cli_channel"
-  (( pf_given == 0 )) || [[ $cli_pf_kind == "$PF_KIND" && $cli_pf_arg == "$PF_ARG" ]] ||
-    die "续跑沿用该运行的 pf 输入（$PF_KIND ${PF_ARG}），不能换"
+  WANT_COMMIT=${cli_want:-$WANT_COMMIT}   # a resume may name the commit it expects; else the run's own --commit
   resume_check "$W/steps.tsv" "$RESUME" "${PLAN[@]}" || exit 1
+  # Past the freeze (site: the stage) the run goes on with what it froze: HEAD must still be that commit, or differ from
+  # it in the kit only (R fixed mid-release: committed, the release worktree moved; plan-repo §3 10).
+  freezer=freeze past=0
+  [[ $MODE != site ]] || freezer=stage
+  for s in "${PLAN[@]}"; do [[ $s == "$RESUME" ]] && break; [[ $s != "$freezer" ]] || past=1; done
+  if (( past )) && [[ -f $W/source-commit.txt ]]; then
+    frozen=$(head -n 1 "$W/source-commit.txt")
+    why=$(resume_source_ok "$frozen" "$head") || die "不能从 $RESUME 续跑：$why；从 $freezer 重跑：--resume $freezer"
+    [[ $frozen == "$head" ]] || say "注意：HEAD $head ≠ 冻结的 $frozen，差异只在 tools/release/**：续跑用新的发布工具，快照仍是 $frozen"
+    if ! dry; then why=$(checkout_clean) || die "不能续跑：$why"; fi
+  fi
   start=$RESUME
 else
   [[ $cli_channel == dev || ( $MODE == site && $cli_channel == test ) ]] || die "--channel 必须给出（dev；得到 '${cli_channel}'）"
@@ -121,13 +145,15 @@ else
 fi
 DIST_KEY_NAME=$DIST_CHANNEL
 SMOKE_KEEP_GOING=$KEEP_GOING   # this invocation's choice (not the run's: a resume passes --keep-going again)
-export DRY DIST_KEY_NAME SMOKE_KEEP_GOING "${CONTEXT_VARS[@]}"
+# VERIFY_ONLY (--only) is this invocation's too: the verify step reruns only those checks.
+export DRY DIST_KEY_NAME SMOKE_KEEP_GOING VERIFY_ONLY "${CONTEXT_VARS[@]}"
 
 if [[ $MODE == site ]]; then
   say "Polyforge 只发主页：频道 $DIST_CHANNEL（线上 index $VERSION）→ $SITE_ORIGIN（不签名、不读私钥、不动信封和 index）"
 else
   say "Polyforge 开发版发布：$MODE $VERSION → 频道 $DIST_CHANNEL（$DL_ORIGIN）$( [[ -n $DEV2_FROZEN ]] || printf '，老格式双发 /bundle/%s' "$CHANNEL")"
 fi
+say "提交：$head$( [[ -z $WANT_COMMIT ]] || printf '（= --commit）')；$REPO"
 say "W=$W"
 say "L=$L"
 dry && say '（dry-run：只打印命令和参数，不执行、不写任何文件）'
@@ -138,8 +164,8 @@ site_handoff() {   # site_handoff STATUS
   [[ $run != - && -f $MIRROR/snapshots/$run.json ]] && snap=$MIRROR/snapshots/$run.json
   {
     printf '# 只发主页 %s（%s）\n\n' "$DIST_CHANNEL" "$1"
-    printf '| 项 | 值 |\n|---|---|\n| 频道 | %s（线上 index %s） |\n| run | %s |\n| W | %s |\n| L | %s |\n| 快照（发布前的 VM） | %s |\n\n' \
-      "$DIST_CHANNEL" "$VERSION" "$run" "$W" "$L" "$snap"
+    printf '| 项 | 值 |\n|---|---|\n| 频道 | %s（线上 index %s） |\n| 提交 | %s |\n| run | %s |\n| W | %s |\n| L | %s |\n| 快照（发布前的 VM） | %s |\n\n' \
+      "$DIST_CHANNEL" "$VERSION" "$(cat "$W/source-commit.txt" 2> /dev/null || echo -)" "$run" "$W" "$L" "$snap"
     if [[ -f $cw/plan.json ]]; then
       printf '## 主页文件\n\n'
       jq -r '.site as $s | (.pointers | to_entries[] | "- 上传 `\(.key)` \(.value)"), ($s.unchanged[] | "- 未变 `site/\(.)`"),
@@ -157,7 +183,7 @@ site_handoff() {   # site_handoff STATUS
 . @KIT@/lib/common.sh
 snap=@SNAP@
 pub_ssh revert @CH@ --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
-pfc_at "$MIRROR/root" revert @CH@ --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
+pfc_at "$MIRROR_ROOT" revert @CH@ --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
 ```
 EOF
     fi

@@ -34,7 +34,8 @@ echo "dl enabled: $DL_ENABLED"
 echo "kit helpers (compare with the sha256 the VM prints below):"
 (cd "$here/files" && sha256sum pf-channel pf-channel-ssh)
 
-stage=/root/pf-provision
+vm_root_home=/root   # root's home on the VM (the VM's path, not this machine's): provisioning stages its files there
+stage=$vm_root_home/pf-provision
 "${ssh_root[@]}" "rm -rf $stage && mkdir -p $stage/site"
 tar -C "$here/files" -cf - . | "${ssh_root[@]}" "tar -C $stage -xf -"
 tar -C "$here/site" -cf - . | "${ssh_root[@]}" "tar -C $stage/site -xf -"
