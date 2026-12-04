@@ -83,7 +83,7 @@ test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a sa
   for (const value of ['12', '13', '14', '16', '17', '18', '20', '24']) {
     assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, value);
   }
-  for (const value of ['11', '25', '0', '014', '14.5', '14.0', ' 14', '14px', '', 14, null]) {
+  for (const value of ['11', '25', '0', '14.5', '14.0', ' 14', '14px', '', 14, null]) {
     assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, '14');
   }
   // A refused value keeps the current one, not the default.

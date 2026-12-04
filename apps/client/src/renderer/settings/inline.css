@@ -51,7 +51,7 @@
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input[aria-invalid='true'] { border-color: var(--red); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline[aria-busy='true'] .pf-inline-input { color: var(--muted); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-select { min-width: 0; max-width: 100%; }
-/* InlineRange: the slider and its value in px, which keeps one width so the slider does not move as it changes. */
+/* InlineRange: the slider, its value in px (one width, so the slider does not move as it changes) and ↺. */
 :is(.pf-settings, .pf-inline-scope) .pf-inline-range {
   width: clamp(120px, 30vw, 200px);
   min-height: 24px;
@@ -75,7 +75,7 @@
 }
 .pf-inline-saved { display: inline-flex; color: var(--green); animation: pf-inline-fade 1.6s ease-in forwards; }
 .pf-inline-saved .pf-settings-icon { width: 14px; height: 14px; stroke-width: 1.6; }
-:is(.pf-settings, .pf-inline-scope) .pf-inline-revert {
+:is(.pf-settings, .pf-inline-scope) :is(.pf-inline-revert, .pf-inline-range-reset) {
   display: inline-grid;
   place-items: center;
   width: 20px;
@@ -87,8 +87,13 @@
   color: var(--muted);
   cursor: pointer;
 }
-:is(.pf-settings, .pf-inline-scope) .pf-inline-revert:hover { background: var(--hover); color: var(--text); }
+:is(.pf-settings, .pf-inline-scope) :is(.pf-inline-revert, .pf-inline-range-reset):not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+:is(.pf-settings, .pf-inline-scope) .pf-inline-range-reset:disabled { opacity: .4; cursor: default; }
 .pf-inline-revert .pf-settings-icon { width: 12px; height: 12px; }
+.pf-inline-range-reset .pf-settings-icon { width: 14px; height: 14px; }
 .pf-inline-group-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px 10px; min-height: 20px; }
 .pf-inline-group-foot .pf-inline-error { flex: 1 1 100%; text-align: end; }
 .pf-inline-error { margin: 2px 0 0; }

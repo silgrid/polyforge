@@ -19,10 +19,11 @@ export type SettingsWorkstation = {
 export type SettingsPreferences = {
   /** `system` follows the operating system's light or dark setting. */
   theme?: ThemeChoice;
-  chatFontSize?: '14' | '16' | '18' | '20';
+  /** Whole px (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */
+  chatFontSize?: `${number}`;
   chatContentWidth?: 'narrow' | 'moderate' | 'tiled';
   chatSendKey?: 'enter' | 'modifier';
-  /** Whole px in 10 px steps (../shell-preferences.ts paneWidthRange), kept as its digits as the presets were. */
+  /** Whole px in 10 px steps (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */
   paneMinWidth?: `${number}`;
   compact?: boolean;
   /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor and its font. */

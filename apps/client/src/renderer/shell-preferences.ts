@@ -12,8 +12,15 @@ export type ShellPreferences = Required<Pick<SettingsPreferences, 'chatFontSize'
 /** Lines each terminal keeps above its screen, and the font sizes it takes. */
 export const scrollbackRange = { min: 1_000, max: 100_000 } as const;
 export const terminalFontSizes = { min: 11, max: 20 } as const;
-/** 窗格最小宽度's slider: the narrowest and widest of the presets it replaced, in pi-web's 10 px steps. */
-export const paneWidthRange = { min: 280, max: 640, step: 10 } as const;
+/**
+ * The preferences set with a slider in 设置 → 常规 (InlineRange), kept as their digits: whole px from min in steps.
+ * 对话字号 is pi-web's (12–24, step 1); 窗格最小宽度 spans the presets it replaced, in pi-web's 10 px steps.
+ */
+export const rangePreferences = {
+  chatFontSize: { min: 12, max: 24, step: 1 },
+  paneMinWidth: { min: 280, max: 640, step: 10 },
+} as const;
+export type RangePreference = keyof typeof rangePreferences;
 const maxFontStack = 200;
 
 /** The preset fonts: a name and its font stack. A font the machine lacks falls back to its monospace face. */
@@ -34,7 +41,6 @@ export const defaultPreferences: ShellPreferences = {
 };
 
 const choices = {
-  chatFontSize: ['14', '16', '18', '20'],
   chatContentWidth: ['narrow', 'moderate', 'tiled'],
   chatSendKey: ['enter', 'modifier'],
   terminalCursorStyle: ['block', 'bar', 'underline'],
@@ -89,8 +95,11 @@ export function mergePreferences(current: ShellPreferences, patch: unknown): She
   if (typeof values.terminalCursorBlink === 'boolean') next.terminalCursorBlink = values.terminalCursorBlink;
   if (within(values.terminalScrollback, scrollbackRange)) next.terminalScrollback = values.terminalScrollback;
   if (within(values.terminalFontSize, terminalFontSizes)) next.terminalFontSize = values.terminalFontSize;
-  const paneWidth = typeof values.paneMinWidth === 'string' && /^\d+$/.test(values.paneMinWidth) ? Number(values.paneMinWidth) : undefined;
-  if (within(paneWidth, paneWidthRange) && (paneWidth - paneWidthRange.min) % paneWidthRange.step === 0) next.paneMinWidth = `${paneWidth}`;
+  for (const [key, range] of Object.entries(rangePreferences) as [RangePreference, typeof rangePreferences[RangePreference]][]) {
+    const raw = values[key];
+    const value = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : undefined;
+    if (within(value, range) && (value - range.min) % range.step === 0) next[key] = `${value}`;
+  }
   const custom = values.terminalFontCustom;
   if (typeof custom === 'string' && (custom === '' || !fontStackProblem(custom))) next.terminalFontCustom = custom.trim();
   return next;

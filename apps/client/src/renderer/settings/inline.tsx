@@ -495,20 +495,24 @@ export function InlineSelect({ value, options, onChange, placeholder = '未配�
 }
 
 /**
- * A slider that applies as it moves, as pi-web's 设置 sliders do; its value shows beside it in px. Arrow keys step it,
- * Home and End go to its ends. No onChange or no value disables it.
+ * A slider that applies as it moves, as pi-web's 设置 sliders do: its value shows beside it in px, and ↺ puts it back to
+ * reset, its default (off while it is there). Arrow keys step it, Home and End go to its ends. No onChange or no value
+ * disables it.
  */
-export function InlineRange({ value, min, max, step, onChange, ...row }: InstantRow & {
-  value?: number; min: number; max: number; step: number; onChange?: (value: number) => InstantWork;
+export function InlineRange({ value, min, max, step, reset, onChange, ...row }: InstantRow & {
+  value?: number; min: number; max: number; step: number; reset: number; onChange?: (value: number) => InstantWork;
 }) {
   const instant = useInstant(value, onChange && ((next?: number) => onChange(next ?? min)));
   const id = useId();
   const shown = instant.value ?? min;
+  const off = row.disabled || !instant.enabled || instant.value === undefined;
   return <InstantShell {...row} phase={instant.phase} error={instant.error}>
     <input id={id} className="pf-inline-range" type="range" min={min} max={max} step={step} value={shown}
-      aria-label={row.label} aria-valuetext={`${shown} px`} disabled={row.disabled || !instant.enabled || instant.value === undefined}
+      aria-label={row.label} aria-valuetext={`${shown} px`} disabled={off}
       onChange={event => instant.change(Number(event.target.value))} />
     <output className="pf-inline-range-value" htmlFor={id}>{instant.value === undefined ? '—' : `${shown} px`}</output>
+    <button type="button" className="pf-inline-range-reset" aria-label={`重置${row.label}`} title={`恢复默认 ${reset} px`}
+      disabled={off || shown === reset} onClick={() => instant.change(reset)}><Icon name="reset" /></button>
   </InstantShell>;
 }
 
