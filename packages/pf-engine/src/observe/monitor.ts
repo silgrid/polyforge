@@ -544,12 +544,11 @@ export class Monitor {
     this.link.release(f.spawnN - 1); // fence every older ordinal
     const tr = this.link.tracker(f.spawnN);
     tr.begin(f);
-    const harnessName = f.harness === '' ? harness.Pi : f.harness; // Go harness.Of
     const d: DispatchState = {
       spawnN: f.spawnN,
       step: f.step,
       startedAt: f.startedAt,
-      candidate: f.model ? harness.candidateString({ harness: harnessName, model: f.model, effort: f.effort ?? '' }) : '',
+      candidate: f.model ? harness.candidateString({ harness: harness.of(f.harness), model: f.model, effort: f.effort ?? '' }) : '',
       tracker: tr,
       verdicted: false,
       awaiting: false,

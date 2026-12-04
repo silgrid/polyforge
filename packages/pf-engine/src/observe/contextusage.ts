@@ -32,7 +32,7 @@ export class ContextSource {
    * dispatch's live transcript is located on demand.
    */
   constructor(capsuleDir: string, f: StepStarted, locate: LocateLive | null) {
-    const h = (f.harness === '' ? harness.Pi : f.harness) === harness.Claude ? harness.Claude : harness.Pi; // Go harness.Of
+    const h = harness.of(f.harness) === harness.Claude ? harness.Claude : harness.Pi;
     this.#capsuleDir = capsuleDir;
     this.#spawnAt = f.startedAt;
     this.#harness = f.harness;
