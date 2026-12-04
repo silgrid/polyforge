@@ -29,7 +29,7 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 		},
 		filepath.Join("docs", "reference", "uds-routes.md"): {
 			"`/analysis/redo`",
-			"step and task processes refused",
+			"step and task tokens refused",
 		},
 		filepath.Join("docs", "reference", "workflow-contract.md"): {
 			"pf file analysis redo",

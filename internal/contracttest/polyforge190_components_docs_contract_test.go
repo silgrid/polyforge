@@ -1,4 +1,4 @@
-// carries: docs/upgrade.md, docs/reference/commands.md, docs/workstation.md
+// carries: docs/upgrade.md, docs/workstation.md
 //
 // polyforge#286 dev.29 deletes `pf components` (the launcher switches the
 // Bundle), so the routing skill's components fragment is gone and not
@@ -13,11 +13,13 @@ import (
 )
 
 func TestComponentsUpgradeDocs(t *testing.T) {
+	// dev.29 removed `pf components` (plan-arch §4.2, polyforge#286): the
+	// commands reference no longer carries its section; the v0.2.x image
+	// page (docs/workstation.md) keeps the record.
 	root := filepath.Join("..", "..")
 	checks := map[string][]string{
-		"docs/reference/commands.md": {"pf components upgrade --version V", "upgrade-status.json", "退出码 75"},
-		"docs/upgrade.md":            {"polyforge#190", "SHA256SUMS", "harness", "Podman", "previous"},
-		"docs/workstation.md":        {"pf components", "upgrade-status.json"},
+		"docs/upgrade.md":     {"polyforge#190", "SHA256SUMS", "harness", "Podman", "previous"},
+		"docs/workstation.md": {"pf components", "upgrade-status.json"},
 	}
 	for file, words := range checks {
 		body, err := os.ReadFile(filepath.Join(root, file))

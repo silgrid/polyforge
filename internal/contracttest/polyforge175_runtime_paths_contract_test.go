@@ -23,28 +23,14 @@ import (
 )
 
 func TestPF175RuntimePathsContract(t *testing.T) {
-	// the commands reference's supervise section: the same facts
+	// dev.29 removed `pf supervise`, `pf components` and the doctor's
+	// install-layout fix (plan-arch §4.2, cut-list D7; polyforge#286): the
+	// commands reference no longer carries their sections or rows — the
+	// v0.2.x image's facts stay on docs/workstation.md, its record.
 	commands := pf101Read(t, "docs/reference/commands.md")
-	for _, want := range []string{
-		"exiting 75 (the restart-for-an-upgrade",
-		"no failure backoff",
-		"/components/current/bin/pf",
-		"/components/current/workflows",
-		"/components/current/pi-web",
-	} {
-		if !strings.Contains(commands, want) {
-			t.Errorf("docs/reference/commands.md lacks %q", want)
-		}
-	}
-
-	// the commands reference's doctor row: --fix-install-layout's
-	// image-side behavior (review r1#4)
-	for _, want := range []string{
-		"in the image the row's fix names the components volume, never `tools/install.sh`",
-		"/components/current/skills/polyforge",
-	} {
-		if !strings.Contains(commands, want) {
-			t.Errorf("docs/reference/commands.md lacks %q (the doctor --fix-install-layout image side)", want)
+	for _, gone := range []string{"## `pf supervise`", "## `pf components`", "--fix-install-layout"} {
+		if strings.Contains(commands, gone) {
+			t.Errorf("docs/reference/commands.md still carries %q, which dev.29 removed", gone)
 		}
 	}
 
