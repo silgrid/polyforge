@@ -11,6 +11,7 @@ import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import type { Data } from '../http.ts';
 import { authorBridge, authorTools, createWorkflows } from '../workflows.ts';
 import { serveRoute, stubScope } from './data-routes.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 const origin = 'https://station.test';
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -56,7 +57,7 @@ async function fixture(t: TestContext, options: { queue?: Record<string, unknown
   const frames: Data[] = [];
   const sessions = { list: new Map<string, string>(), busy: new Set<string>(), dropped: [] as string[] };
   const { scope } = stubScope([{ workspace: ws, profile: 'cell-a', project: 'app' }], [ws]);
-  const workflows = createWorkflows({ state, pf: bin, extension: 'extension' in options ? options.extension : extension,
+  const workflows = createWorkflows({ state, pf: fixturePf(bin), extension: 'extension' in options ? options.extension : extension,
     registered: () => [{ path: ws, name: 'ws' }], scope,
     broadcast: frame => frames.push(frame),
     sessions: {

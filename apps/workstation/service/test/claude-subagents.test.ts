@@ -15,6 +15,7 @@ import { claudeSubagentArgs, claudeSubagentsFile, readClaudeSubagents } from '..
 import { claudeCandidate, resolveClaudeModel } from '../claude-subagent-settings.ts';
 import type { Catalog } from '../harness-options.ts';
 import { createSubagentSettings } from '../subagent-settings.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-claude-subagents-config-'));
@@ -38,7 +39,7 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   await chmod(pf, 0o700);
   const reads = { pi: 0, claude: 0 };
   const create = (options: { dataRoot?: string | null; models?: Catalog | null } = {}) => createSubagentSettings({
-    state, cwd, pf, dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
+    state, cwd, pf: fixturePf(pf), dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
     catalog: async () => { reads.pi++; return null; },
     claudeCatalog: async () => { reads.claude++; return options.models === undefined ? claudeCatalog : options.models; },
   });

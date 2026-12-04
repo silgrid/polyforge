@@ -12,6 +12,7 @@ import { HttpError, json, readJson } from '../../workstation/service/http.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from '../../workstation/service/model-connections.ts';
 import { createHarnesses } from '../../workstation/service/harnesses.ts';
 import { createSettingsService } from '../../workstation/service/settings-service.ts';
+import { offlinePf } from '../../workstation/service/pf-run.ts';
 
 const route = '/api/settings/connections';
 const probeRoute = '/api/settings/connections/models';
@@ -63,8 +64,8 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
     await writeFile(claudeBin, '#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("2.1.326"); else process.exit(7);\n', { mode: 0o700 });
     // Created once the server listens: the gateway is on the fixture's own loopback origin.
     let connections: ReturnType<typeof createModelConnections> | undefined;
-    // No pf or Pi probe: the settings read only projects auth.json, like a workstation without a daemon.
-    const settings = createSettingsService({ bin: join(root, 'absent-pf'), cwd: root, selectPi: () => undefined });
+    // No engine and no Pi probe: the settings read only projects auth.json, like a workstation without a running engine.
+    const settings = createSettingsService({ pf: offlinePf(), bin: join(root, 'absent-pf'), cwd: root, selectPi: () => undefined });
     const frontend = vite = await createVite({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true, ws: false, watch: null } });
     server = createServer(async (req, res) => {
       const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
