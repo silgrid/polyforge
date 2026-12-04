@@ -206,7 +206,7 @@ test('TestRunContextCancelDuringDispatch', { timeout: 20_000 }, async () => {
   }
 });
 
-test('TestRunStaleResultFenceRejected', { timeout: 20_000, todo: 'D2d interact/handoff.ts:270 wraps with Error({cause}); D2a isStaleFence follows WrappedError only (K0 %w convention) — reported to D2d' }, async () => {
+test('TestRunStaleResultFenceRejected', { timeout: 20_000 }, async () => {
   const env = await runEnv([spec('a')], (c) => void (c.link = null));
   try {
     env.sp.script = [{ res: { spawnN: 99, handoff: handoffOf(StatusDone) } }];
