@@ -18,8 +18,8 @@ export const SEC = 1_000;
 export const MIN = 60 * SEC;
 export const HOUR = 60 * MIN;
 
-/** The repository's Go supervise testdata (the R11 assets). */
-export const testdata = new URL('../../../../internal/polyforge/supervise/testdata/', import.meta.url);
+/** dev.28's Go supervise testdata (the R11 assets), kept under conformance/corpus/dev28/go-testdata. */
+export const testdata = new URL('../../../../conformance/corpus/dev28/go-testdata/supervise/testdata/', import.meta.url);
 
 export function unix(s: number): Date {
   return new Date(s * 1000);

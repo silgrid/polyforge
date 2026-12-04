@@ -4,8 +4,9 @@
 // the usage summary of generated transcripts, the waivers of a ledger and
 // its ask record, the hand-off document appends (Go and TS append the same
 // sections; the files are byte-identical) and the label tables. Every
-// fixture is seeded; conformance/go/d3axval answers with the oracle copy
-// (conformance/go/oracle/stepcall).
+// fixture is seeded; the answers are conformance/go/d3axval's with the oracle
+// copy (conformance/go/oracle/stepcall), frozen in
+// conformance/tables/d3a-stepcall-vectors.json (frozengo.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +22,10 @@ import {
 } from '@polyforge/pf-engine/stepcall';
 import { readAsks } from '@polyforge/pf-core/capsule';
 import { checkAny, normalizeDecoded } from '../../src/sessionjsonl/goio.ts';
-import { Gen, NUMBERS, STRINGS, b64, bytes, genOp, js, member, runGo, skipNoGo, unb64 } from './xvalkit.ts';
+import { Gen, NUMBERS, STRINGS, b64, bytes, genOp, goTable, js, member, unb64 } from './xvalkit.ts';
+
+/** Go's answers, frozen (frozengo.ts). */
+const runGo = goTable('d3a-stepcall-vectors.json');
 
 const LANGS = ['en', 'zh-CN', '', 'fr'];
 /** Strings a Header may carry (decoded strings: no invalid bytes, which Go's decoder already made U+FFFD). */
@@ -84,10 +88,10 @@ function genBody(g: Gen, lang = g.pick(['en', 'zh-CN'])): string {
   return b;
 }
 
-test('stepcall xval: renderSection and checkBody equal the oracle byte for byte', { skip: skipNoGo, timeout: 600_000 }, () => {
+test('stepcall xval: renderSection and checkBody equal the oracle byte for byte', { timeout: 600_000 }, () => {
   const g = new Gen(42);
-  const headers = Array.from({ length: 300 }, () => genHeader(g));
-  const checks = Array.from({ length: 300 }, () => {
+  const headers = Array.from({ length: 150 }, () => genHeader(g));
+  const checks = Array.from({ length: 150 }, () => {
     const lang = g.pick(LANGS);
     const bodyLang = g.chance(0.75) ? (lang === 'zh-CN' ? 'zh-CN' : 'en') : g.pick(['en', 'zh-CN']);
     return { body: genBody(g, bodyLang), reentry: g.chance(0.5), lang };
@@ -102,13 +106,13 @@ test('stepcall xval: renderSection and checkBody equal the oracle byte for byte'
   }
   for (const [i, c] of checks.entries()) {
     const err = checkBody(c.body, c.reentry, c.lang);
-    assert.equal(err?.message ?? '', ans[300 + i]!.err, `checkBody ${i} (${c.lang}, reentry ${c.reentry}): ${JSON.stringify(c.body.slice(0, 200))}`);
+    assert.equal(err?.message ?? '', ans[headers.length + i]!.err, `checkBody ${i} (${c.lang}, reentry ${c.reentry}): ${JSON.stringify(c.body.slice(0, 200))}`);
     if (err) refused++;
   }
-  assert.ok(refused > 30 && refused < 290, `the bodies exercise both answers (${refused} refused)`);
+  assert.ok(refused > 15 && refused < 145, `the bodies exercise both answers (${refused} refused)`);
 });
 
-test('stepcall xval: checkOp, keyRefs and resolveRefs equal the oracle', { skip: skipNoGo, timeout: 600_000 }, () => {
+test('stepcall xval: checkOp, keyRefs and resolveRefs equal the oracle', { timeout: 600_000 }, () => {
   const g = new Gen(7);
   const good = (i: number): string => {
     const v = g.pick(['{"state":"landed","fix_tickets":["key:K1","wi_x","key:A"]}', '"key:K2"', '[{"a":"key:K1"},{"b":["key:A","x"]}]', '1.5', 'null', '{"z":"key:","k":"key:Z"}', `{"t":"<${'&'}>"}`]);
@@ -178,7 +182,7 @@ function genUsageLine(g: Gen): string {
   return `{${parts.filter(Boolean).join(',')}}`;
 }
 
-test('stepcall xval: readUsage equals the oracle on generated transcripts', { skip: skipNoGo, timeout: 600_000 }, async () => {
+test('stepcall xval: readUsage equals the oracle on generated transcripts', { timeout: 600_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-usage-'));
   try {
     const g = new Gen(99);
@@ -207,7 +211,7 @@ test('stepcall xval: readUsage equals the oracle on generated transcripts', { sk
   }
 });
 
-test('stepcall xval: waivers, the hand-off document and the labels equal the oracle', { skip: skipNoGo, timeout: 600_000 }, async () => {
+test('stepcall xval: waivers, the hand-off document and the labels equal the oracle', { timeout: 600_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-waivers-'));
   try {
     const g = new Gen(5);

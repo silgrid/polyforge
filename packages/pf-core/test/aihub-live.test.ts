@@ -1,6 +1,6 @@
 // The live AIHub comparison (polyforge#286 dev.29 B3 acceptance): two real
-// Go AIHubs (`pf aihub`, each on its own fresh temporary data directory,
-// 127.0.0.1 only), one call list — reads and writes, the signed machine face
+// Go AIHubs (the AIHub server binary, cmd/aihub, each on its own fresh
+// temporary data directory, 127.0.0.1 only), one call list — reads and writes, the signed machine face
 // included — run through the frozen Go client (conformance/go/aihubcall/
 // runner) against the first and through the TS client against the second;
 // the two result lists must match once what a store generates (ids, stamps,
@@ -11,7 +11,7 @@
 // Opt-in (it builds two Go binaries): PF_CORE_LIVE_AIHUB=1. Run it inside a
 // network namespace:
 //   unshare -n sh -c 'ip link set lo up && PF_CORE_LIVE_AIHUB=1 exec node --test test/aihub-live.test.ts'
-// PF_CORE_LIVE_AIHUB_BIN=<dir> uses prebuilt <dir>/pf and <dir>/runner.
+// PF_CORE_LIVE_AIHUB_BIN=<dir> uses prebuilt <dir>/aihub and <dir>/runner.
 // It never touches any AIHub but the two it starts and stops.
 
 import { test } from 'node:test';
@@ -146,11 +146,11 @@ interface Hub {
   proc: ChildProcess;
 }
 
-async function startHub(pf: string, root: string, name: string): Promise<Hub> {
+async function startHub(aihub: string, root: string, name: string): Promise<Hub> {
   const dir = join(root, name);
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  const proc = spawn(pf, ['aihub', '--data-dir', dir, '--listen', `127.0.0.1:${port}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const proc = spawn(aihub, ['--data-dir', dir, '--listen', `127.0.0.1:${port}`], { stdio: ['ignore', 'ignore', 'pipe'] });
   let log = '';
   proc.stderr!.on('data', (d) => (log += d));
   const keyPath = join(dir, 'bootstrap-admin.key');
@@ -205,7 +205,7 @@ function normalize(results: Result[], dataDir: string): string[] {
   });
 }
 
-test('live AIHub: the TS client and the frozen Go client get the same results from the same Go AIHub', { skip: !LIVE && 'PF_CORE_LIVE_AIHUB=1 runs it (builds pf and the Go runner)', timeout: 300_000 }, async () => {
+test('live AIHub: the TS client and the frozen Go client get the same results from the same Go AIHub', { skip: !LIVE && 'PF_CORE_LIVE_AIHUB=1 runs it (builds aihub and the Go runner)', timeout: 300_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'pf-core-live-aihub-'));
   const hubs: Hub[] = [];
   try {
@@ -213,12 +213,12 @@ test('live AIHub: the TS client and the frozen Go client get the same results fr
     if (!bin) {
       bin = join(root, 'bin');
       const env = { ...process.env, GOWORK: 'off', GOFLAGS: '-mod=readonly', GOPROXY: 'off' };
-      await run('go', ['build', '-o', join(bin, 'pf'), './cmd/pf'], { cwd: repoRoot, env });
+      await run('go', ['build', '-o', join(bin, 'aihub'), './cmd/aihub'], { cwd: repoRoot, env });
       await run('go', ['build', '-o', join(bin, 'runner'), './conformance/go/aihubcall/runner'], { cwd: repoRoot, env });
     }
-    const goHub = await startHub(join(bin, 'pf'), root, 'hub-go');
+    const goHub = await startHub(join(bin, 'aihub'), root, 'hub-go');
     hubs.push(goHub);
-    const tsHub = await startHub(join(bin, 'pf'), root, 'hub-ts');
+    const tsHub = await startHub(join(bin, 'aihub'), root, 'hub-ts');
     hubs.push(tsHub);
 
     // the Go client against the first hub

@@ -17,7 +17,7 @@ the one concept this page assumes; every term a newcomer meets is
 defined on the [concepts page](concepts.md).
 
 The aihub server's only HTML face is the **web console** on
-`/web/…` — read-only except for its one write route (below) — a React single-page app embedded in the server (`pf aihub`):
+`/web/…` — read-only except for its one write route (below) — a React single-page app embedded in the server (`aihub`):
 work items, memories, machines and project-scoped
 search, all behind HTTP Basic authentication (an api key as the
 password). Everything else the server answers is the JSON API or the
@@ -78,7 +78,8 @@ the AIHub stays Go:
 | `internal/aihub/git` | aihub git surface: per-work-item bare-repo lifecycle, the git-http-backend smart-protocol proxy, session-secret auth (only the work item's live session secret pushes) and the pre-receive hook enforcing the capsule-chain invariants. |
 | `internal/aihub/memory` | Core-side memory store: memories kept in the database (`memories.content`), FTS5-trigram full-text search, and the one-time content migration from the former `memory.md` files. |
 | `internal/aihub/server` | The AIHub HTTP face: business endpoints, the admin face, the signed cross-machine machine face (inbox, query answer, progress/artifact relay) and the messaging API (`/messages/ack` moves the caller's read cursor, `/messages/delivered` the caller's delivery cursor), the read-only project member face (`GET /projects/{id}/members`: the caller's human co-members as id + display name only, gated by the project read — member or global admin, api-key scope applied; a step agent holds no aihub key and the daemon forwards no such route), the `/git/{wi}.git/...` proxy mount, and the web console on `/web/…` — the server's only HTML face, read-only except for its one write route `POST /web/api/projects/{name}/restore` (Basic auth, the `X-PF-Console-Write: 1` header, the project read gate, then a global admin or a project maintainer): an embedded React SPA behind HTTP Basic auth with its private JSON face on `/web/api/…` (a step or task agent holds no aihub key and the daemon proxies no `/web/` route, so neither can reach it); Bearer API key auth on everything else, typed `api.Error` envelope. |
-| `cmd/pf`, `internal/polyforge/*` | The Go pf of the releases before dev.29 (with the Go-only `internal/common/protocol` and `internal/common/spawn`): in the tree only until a later lane deletes it; no host runs it. |
+| `cmd/aihub` | The AIHub binary's entry: it hands its whole argv to `aihub.Main`. The shared server's image runs it as `/aihub`; a host's Bundle carries it as `station/aihub/aihub`. |
+| `internal/common/crashpoint` | The deterministic kill -9 of the crash tests (`PF_CRASH_AT`), at the AIHub store entries' named points. |
 
 What ships: the host Bundle — `bin/pf`, the station and the Go AIHub
 binary (`station/aihub/aihub`) the launcher runs as the built-in AIHub —

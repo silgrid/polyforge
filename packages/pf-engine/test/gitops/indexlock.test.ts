@@ -12,16 +12,18 @@
 //     removes it whatever its age, and the next publish commits.
 //
 // The kill is real: a `git commit` whose pre-commit hook sleeps holds
-// index.lock; its whole process group gets SIGKILL. The chain the TS side
-// publishes after the crash is then read and continued by Go (d3bgitxval).
+// index.lock; its whole process group gets SIGKILL. The chain published
+// after the crash is then read and continued. (Go read and continued it
+// through conformance/go/d3bgitxval until the Go pf was deleted; a TS-written
+// chain git state is not frozen, so the continuation is the TS side's.)
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn } from 'node:child_process';
-import { goOnPath, goOpts, mkBare, mkCapsule, runGo, setIdentity, testOpts, writeDirty, mustRun, bareRefSHA } from './helpers.ts';
-import { clearIndexLocks, commitPush, type Opts } from '../../src/gitops/index.ts';
+import { mkBare, mkCapsule, setIdentity, testOpts, writeDirty, mustRun, bareRefSHA } from './helpers.ts';
+import { clearIndexLocks, commitPush, head, type Opts } from '../../src/gitops/index.ts';
 
 /** Go's staleLockAge (gitops.go:1570). */
 const staleLockAgeMs = 10 * 60 * 1000;
@@ -82,7 +84,7 @@ test('G3: a stale index.lock left by kill -9 is aged out and the chain publishes
   assert.equal(bareRefSHA(bare, 'refs/heads/main').sha, r.sha);
 });
 
-test('G3: after the reap clearIndexLocks removes a fresh index.lock and Go continues the chain', { timeout: 120_000, skip: !goOnPath && 'go is not on PATH' }, async (t) => {
+test('G3: after the reap clearIndexLocks removes a fresh index.lock and the chain continues', { timeout: 120_000 }, async (t) => {
   setIdentity(t);
   const { o, bare, base } = testOpts(t, 'wi_g3_reap');
   mkBare(bare, false);
@@ -98,15 +100,12 @@ test('G3: after the reap clearIndexLocks removes a fresh index.lock and Go conti
   assert.equal(r.err, null);
   assert.equal(r.pushed, true);
 
-  // Go reads the chain TS published after the crash and continues it
+  // the chain published after the crash reads back and continues
   writeDirty(o, 'execution.json', '{"v":3}\n');
-  const [goHead, goNext] = runGo([
-    { op: 'head', opts: goOpts(o) },
-    { op: 'commitpush', opts: goOpts(o), message: 'observe: v3' },
-  ]);
-  assert.equal(goHead!.sha, r.sha);
-  assert.equal(goNext!.err ?? '', '');
-  assert.equal(goNext!.pushed, true);
+  assert.equal(await head(o), r.sha);
+  const next = await commitPush(null, o, 'observe: v3');
+  assert.equal(next.err, null);
+  assert.equal(next.pushed, true);
   assert.equal(mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD~1').trim(), r.sha);
-  assert.equal(bareRefSHA(bare, 'refs/heads/main').sha, goNext!.sha);
+  assert.equal(bareRefSHA(bare, 'refs/heads/main').sha, next.sha);
 });

@@ -16,7 +16,7 @@ package test
 // file compiles and vets against the tree as it stands today.
 //
 // The atomicity scenario arms the repo's existing crashpoint mechanism
-// (PF_CRASH_AT, internal/polyforge/crashpoint) with the two points the plan
+// (PF_CRASH_AT, internal/common/crashpoint) with the two points the plan
 // pins for the config writer: config.before-rename / config.after-rename.
 
 import (
@@ -1111,25 +1111,15 @@ func TestW3ConfigWriteWithoutDaemonReportsNextStart(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// R17 — install.sh and the docs write through / name pf config.
+// R17 — the docs name pf config (the installer half left with
+// tools/install.sh, polyforge#286 dev.29).
 // ---------------------------------------------------------------------------
 
-// TestW3InstallAndDocsThroughPFConfig pins R17: tools/install.sh lands its
-// first-install config through `pf config` (the heredoc writer is gone) and
-// the docs/init skill name `pf config` as the one recommended way while the
-// old "edit the table, then restart" instruction is deleted.
-func TestW3InstallAndDocsThroughPFConfig(t *testing.T) {
+// TestW3DocsNamePFConfig pins R17's docs half: the docs/init skill name
+// `pf config` as the one recommended way while the old "edit the table,
+// then restart" instruction is deleted.
+func TestW3DocsNamePFConfig(t *testing.T) {
 	root := v1Root(t)
-	install, err := os.ReadFile(filepath.Join(root, "tools", "install.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(install), "config set") {
-		t.Fatalf("tools/install.sh does not write its config through `pf config set`")
-	}
-	if strings.Contains(string(install), "CFGEOF") {
-		t.Fatalf("tools/install.sh still carries the ad-hoc heredoc config writer")
-	}
 
 	for _, rel := range []string{"docs/reference/config.md", "skills/polyforge/verbs/init.md"} {
 		raw, err := os.ReadFile(filepath.Join(root, rel))

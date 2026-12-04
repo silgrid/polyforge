@@ -1,6 +1,7 @@
 // golden.test.ts — the watch face against Go's own answers (polyforge#286 dev.29 E3). conformance/tables/e3-golden/
 // holds a sealed blocked capsule, its aihub record and the dev.28 daemon's raw answers to nine GETs over the four
-// watch rows (written by conformance/go/e3xval/run.sh --write; `run.sh` re-checks them against Go). The TS station
+// watch rows — frozen goldens: the Go oracle that wrote them (conformance/go/e3xval, a98f1aaf) is deleted with the Go
+// pf (polyforge#286 dev.29 GS), so they cannot be regenerated, only kept. The TS station
 // gets the same Cell — the capsule under the mapped workspace, the record at aihub, no job, an observe lane with no
 // events, no machine face — and must answer every request byte for byte: `pf watch --once --json` prints the watch
 // body verbatim, so this is the `watch --once` golden.

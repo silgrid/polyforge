@@ -23,27 +23,24 @@ committed to a git revision chain, so any interruption is recoverable —
 a crash behaves exactly like a shutdown, and the run resumes where it
 stopped.
 
-The system splits in two roles, both served by the one `pf` binary: a
-server (**aihub**, run as `pf aihub` on the service host) that stores the
-work items, the projects, the memories and the git revision chain, and
-the work machine (`pf` CLI plus `pf daemon`) that executes the work on
-your own machine.
+The system splits in two roles: a server (**aihub**, the `aihub` binary —
+a team's shared one runs as a container on a service host, and every host
+carries a built-in one) that stores the work items, the projects, the
+memories and the git revision chain, and the **host** (the Mac app's local
+host or a Linux server it adds) whose station runs the execution engine
+and the `pf` CLI that drives it.
 
 ## Web workbench
 
 Polyforge's recommended web UI is **Pi Web** (its own npm package
 `@silgrid/pi-web`, developed in this repository under [`pi-web/`](pi-web/)
-and released with the same tag as `pf`): a local browser UI for the pi
+and released with the same tag as the AIHub image): a local browser UI for the pi
 coding agent with a Polyforge panel — work items, jobs and their step
 graphs, project memory and messages. It is optional; `pf` works from any
 harness without it. It ships only as part of the GitHub Release (the
-`silgrid-pi-web-<tag>.tgz` asset, the same release as `pf`) and is installed
-by the installer's `--with-pi-web`, not from npm — see
+`silgrid-pi-web-<tag>.tgz` asset), not from npm, and runs as a long-lived
+service through its own `pi-web/deploy-piweb.sh` — see
 [install: the web workbench](docs/install.md#optional-the-web-workbench-pi-web).
-That installer step is the host path; the workstation image is the other
-path (retired; published v0.2.x images only), where Pi Web is a versioned
-component the first boot populates and an in-place upgrade moves — see
-[the workstation page](docs/workstation.md).
 
 ## Core concepts
 
@@ -72,9 +69,10 @@ through the app's wizard —
 [getting started](docs/getting-started.md) walks it from zero to a workspace
 bound to an AIHub project and explains work items.
 
-Already running a team's aihub on a host? The
-[host installation](docs/install.md) is one line, and the
-[user guide](docs/user-guide.md) takes you from there to competent daily use.
+Already running a team's aihub? A host joins it from the app's settings —
+[install](docs/install.md) covers hosts, upgrades and the shared AIHub —
+and the [user guide](docs/user-guide.md) takes you from there to competent
+daily use.
 
 ## What you get
 
@@ -83,10 +81,9 @@ The three pillars, in features:
 **Coordination** — the work runs accurately and recovers:
 
 - **Durable, resumable runs** — every step's work lives in a capsule
-  committed to the git revision chain; tmux keeps the daemon alive on a
-  host (inside the workstation container, `pf supervise` does), a
-  crash behaves exactly like a shutdown, and the run resumes where it
-  stopped.
+  committed to the git revision chain; the host's launcher keeps the
+  station and its engine alive, a crash behaves exactly like a shutdown,
+  and the run resumes where it stopped.
 - **Tiered verification** — a lane's verification step runs the tier it
   declares (develop: the light tier, in the daemon); the integration
   lane's full gate runs over what landed. An e2e suite declares what it

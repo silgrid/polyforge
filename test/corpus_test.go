@@ -192,6 +192,12 @@ func corpusCommitted(t *testing.T) map[string][]byte {
 			return err
 		}
 		if e.IsDir() {
+			// go-testdata/ is not this corpus: it holds the dev.28 Go
+			// packages' own testdata the TS unit tests read (moved there
+			// when the Go pf was deleted, polyforge#286 dev.29 GS)
+			if p == filepath.Join(root, "go-testdata") {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		raw, err := os.ReadFile(p)

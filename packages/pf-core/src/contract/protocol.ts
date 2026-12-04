@@ -1,7 +1,8 @@
 // protocol.ts — @polyforge/pf-core/contract's `protocol`: the generated wire types (gen/protocol.ts) plus the
 // common/protocol string constants the runtime and the observer speak (polyforge#286 dev.29 CDEDUP: one copy for
 // D1d's runtime/core and D3d's observe). Go: internal/common/protocol/protocol.go:61-106. Pinned against Go by
-// conformance/tables/cdedup-protocol-consts.json (conformance/go/cdedupxval; test/contract-protocol-consts.test.ts).
+// conformance/tables/cdedup-protocol-consts.json (frozen from conformance/go/cdedupxval, deleted with the Go pf;
+// test/contract-protocol-consts.test.ts).
 
 export * from './gen/protocol.ts';
 

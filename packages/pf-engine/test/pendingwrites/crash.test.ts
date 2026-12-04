@@ -1,7 +1,8 @@
 // The ledger's crash windows (polyforge#286 dev.29 D3a; G3's precondition):
 // a station stand-in (crashchild.ts) is SIGKILLed by pf-core's
 // crashpoint.at at each window the ledger's order leaves, and the state it
-// leaves is read back — by TS and by the Go oracle (they must agree):
+// leaves is read back — by TS and by the Go oracle (they must agree; the
+// oracle's answers are frozen in conformance/tables/d3a-crash-vectors.json):
 //
 //   - after the call line, before the call runs: the dispatch has no
 //     hand-off (handoffOf null, endedWith ""): the station re-dispatches, and
@@ -25,9 +26,14 @@ import {
   ExecDone, HubAttrs, HubFile, KindCall, KindExec, KindResult, Line, OutcomeOK, append, endedWith, executions, handoffOf, read, writesUnfinished,
 } from '@polyforge/pf-engine/stepcall';
 import { execute } from '@polyforge/pf-engine/pendingwrites';
-import { runGo, skipNoGo, unb64 } from '../stepcall/xvalkit.ts';
+import { goTable, unb64 } from '../stepcall/xvalkit.ts';
+
+/** Go's answers, frozen (frozengo.ts). */
+const runGo = goTable('d3a-crash-vectors.json');
 
 const child = fileURLToPath(new URL('./crashchild.ts', import.meta.url));
+/** crashchild's pinned clock: the ledgers the frozen Go answers read are the same bytes every run. */
+const opts = { now: () => new Date(Date.UTC(2026, 11, 4, 12)) };
 const T = { timeout: 120_000 };
 
 function crash(mode: string, dir: string, hubFile: string, point: string): void {
@@ -48,7 +54,6 @@ function tempDir(): string {
 
 /** The Go oracle reads the same post-crash ledger as TS does. */
 async function goAgrees(dir: string, step: string, spawn: string, round: string): Promise<void> {
-  if (skipNoGo) return;
   const lines = await read(dir);
   const [r, q] = runGo([
     { op: 'ledger_read', dir },
@@ -84,7 +89,7 @@ test('crash after the accepted result line: the hand-off stands (K2)', T, async 
 test('crash between a hub write and its exec line: the replay makes one ticket and one exec line each', T, async () => {
   const dir = tempDir();
   const hubFile = join(dir, 'hub.json');
-  const call = await append(dir, { kind: KindCall, step: 'close', round: 2, spawn: 1, verb: 'hub.batch' });
+  const call = await append(dir, { kind: KindCall, step: 'close', round: 2, spawn: 1, verb: 'hub.batch' }, opts);
   await append(dir, {
     kind: KindResult, step: 'close', round: 2, spawn: 1, verb: 'hub.batch', call: call.seq, outcome: OutcomeOK,
     pending: [
@@ -92,7 +97,7 @@ test('crash between a hub write and its exec line: the replay makes one ticket a
       { id: '1.2', verb: HubFile, key: 'K2', project: 'proj', lane: 'develop', goal: 'g', content: 'c' },
       { id: '1.3', verb: HubAttrs, target: 'key:K2', name: 'note', value: new GoRawJSON('{"of":"key:K1"}') },
     ],
-  });
+  }, opts);
   crash('write', dir, hubFile, 'd3a.write:K2'); // K1 made and recorded, K2 made, its exec line lost
   let lines = await read(dir);
   assert.deepEqual([...executions(lines).keys()], ['1.1']);
@@ -109,7 +114,7 @@ test('crash between a hub write and its exec line: the replay makes one ticket a
     async attrs(_s, op) {
       calls.push(`attrs:${op.target}:${op.value?.text}`);
     },
-  });
+  }, opts);
   assert.deepEqual(calls, ['file:K2', 'attrs:proj#11:{"of":"proj#10"}']);
   assert.deepEqual(out.map((o) => [o.op, o.ref, o.replayed]), [['1.1', 'proj#10', true], ['1.2', 'proj#11', false], ['1.3', '', false]]);
   lines = await read(dir);

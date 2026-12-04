@@ -1,4 +1,4 @@
-// carries: internal/common/harness/concise.go, internal/polyforge/driver/spawn.go, internal/polyforge/task/manager.go, internal/polyforge/daemon/analysis_queue.go, internal/polyforge/cli/doctor_concise_prompts.go
+// carries: internal/common/harness/concise.go, packages/pf-core/src/harness/concise.ts, packages/pf-engine/src/driver/prompt/spawn.ts, packages/pf-engine/src/task/manager.ts, packages/pf-station/src/analysis/analysis_queue.ts
 
 package test
 
@@ -132,18 +132,18 @@ func pf101WalkGo(t *testing.T, p string, d fs.DirEntry, err error, heading strin
 }
 
 // TestPF101ConciseRuleReferencedByEveryPromptSite: every rendering site
-// composes the prompt from the one source — the driver's step-prompt
-// assembly, the task manager's dispatched prompt and the daemon's
-// ticket-analysis prompt reference harness.ConciseRule, and the
-// doctor's concise row appends harness.ConciseGuidanceBlock — no site
-// keeps a copy of its own.
+// composes the prompt from the one source — since polyforge#286 dev.29
+// the TS engine's step-prompt assembly, its task manager's dispatched
+// prompt and the station's ticket-analysis prompt reference pf-core's
+// conciseRule (the TS twin of harness.ConciseRule; the doctor's concise
+// row went with `--fix-harness-prompts`, cut-list Y3) — no site keeps a
+// copy of its own.
 func TestPF101ConciseRuleReferencedByEveryPromptSite(t *testing.T) {
 	root := v1Root(t)
 	for rel, want := range map[string]string{
-		filepath.Join("internal", "polyforge", "driver", "spawn.go"):               "harness.ConciseRule()",
-		filepath.Join("internal", "polyforge", "task", "manager.go"):               "harness.ConciseRule()",
-		filepath.Join("internal", "polyforge", "daemon", "analysis_queue.go"):      "harness.ConciseRule()",
-		filepath.Join("internal", "polyforge", "cli", "doctor_concise_prompts.go"): "harness.ConciseGuidanceBlock()",
+		filepath.Join("packages", "pf-engine", "src", "driver", "prompt", "spawn.ts"):   "harness.conciseRule()",
+		filepath.Join("packages", "pf-engine", "src", "task", "manager.ts"):             "conciseRule()",
+		filepath.Join("packages", "pf-station", "src", "analysis", "analysis_queue.ts"): "conciseRule()",
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {

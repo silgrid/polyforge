@@ -5,9 +5,10 @@ package test
 // (every daemon block is a non-terminal state `pf resume` releases). This test
 // holds pi-web's KNOWN_BLOCKED_KINDS (pi-web/lib/polyforge-decisions-pure.ts)
 // equal to the kinds the daemon's watch snapshot can carry — the literals
-// `watchBlocked` (internal/polyforge/daemon/watchsnap.go) assigns, and the
-// driver's `BlockerKind*` constants it names — so a kind added on the Go side
-// fails here until the panel knows it.
+// `watchBlocked` (packages/pf-station/src/watch/watchsnap.ts; the Go
+// daemon's watchsnap.go until polyforge#286 dev.29) assigns, and the
+// driver's `BlockerKind*` constants (packages/pf-engine/src) it names — so
+// a kind added on the station side fails here until the panel knows it.
 
 import (
 	"os"
@@ -39,43 +40,43 @@ func sameSet(t *testing.T, what string, got, want map[string]bool) {
 
 func TestW415BlockedKindsMatchTheDaemon(t *testing.T) {
 	root := e2e344Root(t)
-	snap := e2e344Read(t, root, "internal/polyforge/daemon/watchsnap.go")
-	body := regexp.MustCompile(`(?s)func watchBlocked\(.*?\n\}`).FindString(snap)
+	const snapFile = "packages/pf-station/src/watch/watchsnap.ts"
+	snap := e2e344Read(t, root, snapFile)
+	body := regexp.MustCompile(`(?s)export function watchBlocked\(.*?\n\}`).FindString(snap)
 	if body == "" {
-		t.Fatal("watchBlocked not found in internal/polyforge/daemon/watchsnap.go")
+		t.Fatal("watchBlocked not found in " + snapFile)
 	}
 
-	// The driver's BlockerKind* constants, by name.
+	// The driver's BlockerKind* constants, by name (the engine's sources).
 	constants := map[string]string{}
-	driverDir := filepath.Join(root, "internal/polyforge/driver")
-	entries, err := os.ReadDir(driverDir)
-	if err != nil {
-		t.Fatalf("read the driver: %v", err)
-	}
-	constPattern := regexp.MustCompile(`\b(BlockerKind\w+)\s*(?:string\s*)?=\s*"([^"]+)"`)
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+	constPattern := regexp.MustCompile(`\bexport const (BlockerKind\w+)\s*=\s*'([^']+)'`)
+	err := filepath.WalkDir(filepath.Join(root, "packages", "pf-engine", "src"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".ts") || strings.HasSuffix(p, ".test.ts") {
+			return err
 		}
-		for _, m := range constPattern.FindAllStringSubmatch(e2e344Read(t, root, filepath.Join("internal/polyforge/driver", name)), -1) {
+		rel, _ := filepath.Rel(root, p)
+		for _, m := range constPattern.FindAllStringSubmatch(e2e344Read(t, root, rel), -1) {
 			constants[m[1]] = m[2]
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("read the engine: %v", err)
 	}
 	if len(constants) == 0 {
 		t.Fatal("no driver BlockerKind* constant found — the pattern no longer matches")
 	}
 
-	// Every kind watchBlocked can assign: `kind := "x"`, `kind = "x"`,
-	// `Kind: "x"` literals and every driver.BlockerKind* it names.
+	// Every kind watchBlocked can assign: `kind: 'x'` literals and every
+	// BlockerKind* it names.
 	daemon := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?:\bkind\s*:?=\s*|\bKind:\s*)"([^"]+)"`).FindAllStringSubmatch(body, -1) {
+	for _, m := range regexp.MustCompile(`\bkind:\s*'([^']+)'`).FindAllStringSubmatch(body, -1) {
 		daemon[m[1]] = true
 	}
-	for _, m := range regexp.MustCompile(`driver\.(BlockerKind\w+)`).FindAllStringSubmatch(body, -1) {
+	for _, m := range regexp.MustCompile(`\bkind:\s*(BlockerKind\w+)`).FindAllStringSubmatch(body, -1) {
 		value, ok := constants[m[1]]
 		if !ok {
-			t.Fatalf("watchBlocked names driver.%s, which the driver does not define as a string constant", m[1])
+			t.Fatalf("watchBlocked names %s, which the engine does not define as a string constant", m[1])
 		}
 		daemon[value] = true
 	}

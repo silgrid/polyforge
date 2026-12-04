@@ -25,12 +25,16 @@ package test
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/silgrid/polyforge/internal/polyforge/runtime/stepagentassets"
 )
+
+// stepAgentAssets is the station's step agent resource tree (the Go pf's
+// stepagentassets embed until polyforge#286 dev.29).
+const stepAgentAssets = "packages/pf-engine/stepagentassets"
 
 func proofDocFlat(t *testing.T, rel string) string {
 	t.Helper()
@@ -40,7 +44,7 @@ func proofDocFlat(t *testing.T, rel string) string {
 // embeddedDigest is one embedded resource's sha256.
 func embeddedDigest(t *testing.T, rel string) string {
 	t.Helper()
-	raw, err := stepagentassets.FS.ReadFile(rel)
+	raw, err := os.ReadFile(filepath.Join(v1Root(t), filepath.FromSlash(stepAgentAssets), filepath.FromSlash(rel)))
 	if err != nil {
 		t.Fatalf("the embedded %s: %v", rel, err)
 	}
@@ -50,7 +54,7 @@ func embeddedDigest(t *testing.T, rel string) string {
 
 func TestPiSubagentProofDocs(t *testing.T) {
 	// SOURCE.md: fixed upstream, the real digests, the license, the fork.
-	source := proofDocFlat(t, "internal/polyforge/runtime/stepagentassets/extensions/subagent/SOURCE.md")
+	source := proofDocFlat(t, stepAgentAssets+"/extensions/subagent/SOURCE.md")
 	for _, want := range []string{
 		"@earendil-works/pi-coding-agent",
 		"1.4.0",

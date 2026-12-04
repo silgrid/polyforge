@@ -1,8 +1,7 @@
 #!/bin/sh
-# package-pi-web.sh — the ONE Pi Web packaging path, shared by the formal
-# release (.polyforge/release.sh) and the installer's development channel
-# (tools/install.sh --dev --with-pi-web, polyforge#136): only one
-# implementation, so the two channels cannot drift.
+# package-pi-web.sh — the ONE Pi Web packaging path of the formal release
+# (.polyforge/release.sh), kept as its own script so its recipe stays in one
+# place.
 #
 # Usage (from the repository root, whose history carries <commit>):
 #   tools/package-pi-web.sh <commit> <tag> <out-dir>
@@ -18,9 +17,8 @@
 # carry <tag without v> — a pack that lost the version refuses.
 #
 # This script publishes NOTHING — the caller owns its channel: the
-# release publishes the tarball with the release's assets, the dev
-# channel installs it locally. It writes one tarball into <out-dir> and
-# touches nothing else.
+# release publishes the tarball with the release's assets. It writes one
+# tarball into <out-dir> and touches nothing else.
 set -eu
 
 [ $# -eq 3 ] || { echo "usage: tools/package-pi-web.sh <commit> <tag> <out-dir>" >&2; exit 2; }

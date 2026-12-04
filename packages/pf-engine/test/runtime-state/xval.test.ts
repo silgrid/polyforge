@@ -1,7 +1,8 @@
 // xval.test.ts — gate G4 for the Cell's runtime files (polyforge#286 dev.29
 // D1a): runtime-state.json, claiming.json and manual-models.json, both
 // directions, against the Go runtime's own writers and readers
-// (conformance/go/d1astatexval):
+// (conformance/go/d1astatexval; its answers and the files it wrote are
+// frozen in conformance/tables/d1a-runtime-state-vectors.json):
 //
 //   - Go writes → TS reads → TS writes: the TS bytes equal Go's file;
 //   - TS writes → Go reads: Go's List/ManualModels answers equal the TS
@@ -21,13 +22,10 @@ import {
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 
 type JobInfo = seams.JobInfo;
-import { goRun, goSkip } from './goxval.ts';
+import { goRun } from './goxval.ts';
 import { seedRecords, seedText } from './fixtures.ts';
 import { fakeHub } from './hub.ts';
 import { tmp } from './tmp.ts';
-
-const skip = goSkip || false;
-
 
 function core(dataDir: string): RuntimeCore {
   return newRuntimeCore({ dataDir }, fakeHub());
@@ -62,7 +60,7 @@ function tsJob(wi: string, state: string, more: Partial<JobCore> = {}): JobCore 
 const STATES = ['running', 'paused', 'sealing', 'recovering', 'end_pending', 'paused_closing'];
 
 for (const name of STATES) {
-  test(`Go writes runtime-state.json (${name}) → TS reads and rewrites it byte for byte`, { timeout: 120_000, skip }, async () => {
+  test(`Go writes runtime-state.json (${name}) → TS reads and rewrites it byte for byte`, { timeout: 120_000 }, async () => {
     const dir = tmp();
     writeFileSync(join(dir, 'runtime-state.json'), seedText([name]));
     assert.equal(goRun({ op: 'restart', data_dir: dir })['persist_err'], '');
@@ -78,7 +76,7 @@ for (const name of STATES) {
   });
 }
 
-test('Go writes runtime-state.json with every state at once → TS rewrites it byte for byte, Go order kept', { timeout: 120_000, skip }, async () => {
+test('Go writes runtime-state.json with every state at once → TS rewrites it byte for byte, Go order kept', { timeout: 120_000 }, async () => {
   const dir = tmp();
   writeFileSync(join(dir, 'runtime-state.json'), seedText(STATES));
   const ans = goRun({ op: 'restart', data_dir: dir });
@@ -94,7 +92,7 @@ test('Go writes runtime-state.json with every state at once → TS rewrites it b
   assert.deepEqual([...r.jobs.values()].map((j) => view(info(j))).sort(byWI), [...ans['jobs']].sort(byWI));
 });
 
-test('TS writes runtime-state.json (every persisted state) → Go reads the same jobs and rewrites the same bytes', { timeout: 120_000, skip }, async () => {
+test('TS writes runtime-state.json (every persisted state) → Go reads the same jobs and rewrites the same bytes', { timeout: 120_000 }, async () => {
   const r = core(tmp());
   const jobs = [
     tsJob('wi_t_run', StateRunning, { slug: 'proj#1', agentPID: 31337, agentStartedAt: '4242', origin: { kind: 'auto' }, acceptedAtRelaunch: 5, lastRelaunchRecovery: true, recoverFails: 1 }),
@@ -120,7 +118,7 @@ test('TS writes runtime-state.json (every persisted state) → Go reads the same
   if (expected.length === 1) assert.equal(goBytes, tsBytes);
 });
 
-test('TS writes one job per state → Go rewrites each file byte for byte', { timeout: 120_000, skip }, async () => {
+test('TS writes one job per state → Go rewrites each file byte for byte', { timeout: 120_000 }, async () => {
   const states: Array<[string, Partial<JobCore>]> = [
     [StateRunning, { agentPID: 1, agentStartedAt: '2' }],
     [StatePaused, { stopReason: 'blocked', cleanPause: true, endNote: 'n' }],
@@ -138,7 +136,7 @@ test('TS writes one job per state → Go rewrites each file byte for byte', { ti
   }
 });
 
-test('an unparsable runtime-state.json is refused by both sides; a missing one is an empty first boot', { timeout: 120_000, skip }, async () => {
+test('an unparsable runtime-state.json is refused by both sides; a missing one is an empty first boot', { timeout: 120_000 }, async () => {
   const dir = tmp();
   writeFileSync(join(dir, 'runtime-state.json'), '{"version":1,"jobs":[');
   const ans = goRun({ op: 'restart', data_dir: dir });
@@ -152,7 +150,7 @@ test('an unparsable runtime-state.json is refused by both sides; a missing one i
   assert.deepEqual(goRun({ op: 'restart', data_dir: tmp() })['jobs'], []);
 });
 
-test('claiming.json: Go journals a lost claim → TS reads it and rewrites it byte for byte', { timeout: 120_000, skip }, async () => {
+test('claiming.json: Go journals a lost claim → TS reads it and rewrites it byte for byte', { timeout: 120_000 }, async () => {
   const base = tmp();
   const data = join(base, 'data');
   const ans = goRun({ op: 'claim', data_dir: data, wi: 'wi_lost', project: 'proj', workspace: join(base, 'ws'), models: ['pi:a', 'claude:<b>&c'], claim_answer: 'lost' });
@@ -169,7 +167,7 @@ test('claiming.json: Go journals a lost claim → TS reads it and rewrites it by
   assert.equal(readFileSync(join(r2.cfg.dataDir!, 'claiming.json'), 'utf8'), goBytes);
 });
 
-test('claiming.json: TS journals → Go seeds the CLAIMING placeholders, clears the settled entry and rewrites the rest as TS writes it', { timeout: 120_000, skip }, async () => {
+test('claiming.json: TS journals → Go seeds the CLAIMING placeholders, clears the settled entry and rewrites the rest as TS writes it', { timeout: 120_000 }, async () => {
   const r = core(tmp());
   const settled = tsJob('wi_settled', StateRunning);
   r.jobs.set(settled.wi, settled);
@@ -195,7 +193,7 @@ test('claiming.json: TS journals → Go seeds the CLAIMING placeholders, clears 
   assert.equal(readFileSync(join(r2.cfg.dataDir!, 'claiming.json'), 'utf8'), goBytes);
 });
 
-test('claiming.json: an unparsable journal is quarantined, both sides alike', { timeout: 120_000, skip }, async () => {
+test('claiming.json: an unparsable journal is quarantined, both sides alike', { timeout: 120_000 }, async () => {
   for (const text of ['{"version":2', '{"version":2}', 'null']) {
     const goDir = tmp();
     writeFileSync(join(goDir, 'claiming.json'), text);
@@ -211,7 +209,7 @@ test('claiming.json: an unparsable journal is quarantined, both sides alike', { 
   }
 });
 
-test('manual-models.json: Go records a submit list → TS reads it and rewrites it byte for byte', { timeout: 120_000, skip }, async () => {
+test('manual-models.json: Go records a submit list → TS reads it and rewrites it byte for byte', { timeout: 120_000 }, async () => {
   const base = tmp();
   const data = join(base, 'data');
   const ans = goRun({ op: 'claim', data_dir: data, wi: 'wi_mm', project: 'proj', workspace: join(base, 'ws'), models: ['pi:a', 'claude:b<c>&d'], claim_answer: 'ok' });
@@ -226,7 +224,7 @@ test('manual-models.json: Go records a submit list → TS reads it and rewrites 
   assert.equal(readFileSync(join(r2.cfg.dataDir!, 'manual-models.json'), 'utf8'), goBytes);
 });
 
-test('manual-models.json: TS records lists → Go reads them', { timeout: 120_000, skip }, async () => {
+test('manual-models.json: TS records lists → Go reads them', { timeout: 120_000 }, async () => {
   const r = core(tmp());
   await saveManualModels(r, 'wi_b', ['claude:x']);
   await saveManualModels(r, 'wi_a', ['pi:y', 'pi:<z>']);

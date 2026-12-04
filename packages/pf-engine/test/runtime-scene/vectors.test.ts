@@ -1,12 +1,11 @@
 // Gate G4 (polyforge#286 dev.29 D1f): the capsule tree a materialization leaves is Go's, entry for entry — path,
 // kind, permission bits, size and sha256 (the three timestamped JSON files as text with the stamps blanked) — and
-// so is every error text. The pinned cases come from internal/polyforge/runtime/d1f_vectors_test.go
-// (conformance/tables/d1f-materialize.json); the built-in lanes of this checkout are cross-checked live against a
-// fresh `go test` run of the same file.
+// so is every error text. The pinned cases come from dev.28's internal/polyforge/runtime/d1f_vectors_test.go
+// (conformance/tables/d1f-materialize.json); the built-in lanes as they stood when the Go pf was deleted, and Go's
+// trees for them, are frozen in conformance/tables/d1f-builtin-lanes.json.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
@@ -214,37 +213,19 @@ test('G4: the pinned materialization vectors (d1f-materialize.json) replay byte 
   }
 });
 
-// The checkout's built-in lanes (workflows/), each materialized fresh and over its own pre-claim stage, by Go
-// (a fresh `go test` run of d1f_vectors_test.go) and by TS: the two trees and errors must be equal.
-test('G4: the built-in lanes of this checkout materialize as Go materializes them', { timeout: 300_000 }, async (t) => {
-  const wf = path.join(repoRoot, 'workflows');
-  const lanes = fs.readdirSync(wf, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && !e.name.startsWith('_') && e.name !== 'epic' && fs.existsSync(path.join(wf, e.name, 'workflow.yaml')))
-    .map((e) => e.name).sort();
-  assert.ok(lanes.length >= 3, `built-in lanes found: ${lanes.join(', ')}`);
-  const item = (wi: string): Partial<api.WorkItem> => ({ id: wi, slug: 'proj#3', seq: 3, project: 'proj', goal: 'g', status: 'queued', priority: 'normal' });
-  const cases: VCase[] = [];
-  for (const lane of lanes) {
-    for (const prestage of [false, true]) {
-      const wi = `wi_${lane.replace(/[^a-z0-9]/g, '')}${prestage ? 'p' : 'f'}`;
-      cases.push({ name: `${lane}-${prestage ? 'prestaged' : 'fresh'}`, op: 'materialize', builtin_dir: wf, wi, project: 'proj', bundle: lane, item: item(wi), prestage });
-    }
-    cases.push({ name: `${lane}-stage`, op: 'stage', builtin_dir: wf, wi: 'wi_stage', project: 'proj', bundle: lane });
-  }
-  const dir = tempDir(t);
-  const spec = path.join(dir, 'spec.json');
-  const out = path.join(dir, 'out.json');
-  fs.writeFileSync(spec, JSON.stringify(cases));
-  const go = spawnSync('go', ['test', '-count=1', '-run', '^TestD1FMaterializeVectors$', './internal/polyforge/runtime/'], {
-    cwd: repoRoot, encoding: 'utf8', env: { ...process.env, GOWORK: 'off', PF_D1F_XVAL_SPEC: spec, PF_D1F_XVAL_OUT: out },
-    timeout: 280_000,
-  });
-  assert.equal(go.status, 0, `go test: ${go.stdout}${go.stderr}`);
-  const goCases = JSON.parse(fs.readFileSync(out, 'utf8')) as VCase[];
-  assert.equal(goCases.length, cases.length);
-  for (const gc of goCases) {
+// The built-in lanes (workflows/) as they stood at the freeze, each materialized fresh, over its own pre-claim stage,
+// and staged, by Go (a `go test` run of d1f_vectors_test.go, frozen with the files its stages took) and by TS over
+// the same files: the two trees and errors must be equal.
+test('G4: the frozen built-in lanes materialize as Go materialized them', { timeout: 300_000 }, async (t) => {
+  const table = JSON.parse(fs.readFileSync(path.join(repoRoot, 'conformance', 'tables', 'd1f-builtin-lanes.json'), 'utf8')) as {
+    builtin: Record<string, VFile>;
+    cases: VCase[];
+  };
+  const lanes = new Set(table.cases.map((c) => c.bundle));
+  assert.ok(lanes.size >= 3, `built-in lanes frozen: ${[...lanes].join(', ')}`);
+  for (const gc of table.cases) {
     await t.test(gc.name, { timeout: 60_000 }, async (st) => {
-      const got = await runCase(st, { ...gc, result: undefined });
+      const got = await runCase(st, { ...gc, builtin: table.builtin, result: undefined });
       assert.ok(gc.result!.tree.length > 0 || gc.op === 'stage', `${gc.name}: Go materialized a tree`);
       assert.deepStrictEqual(got, gc.result);
     });

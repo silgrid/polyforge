@@ -1,0 +1,46 @@
+{
+ "source": "conformance/go/d3bgitxval",
+ "frozen_from": "266a068da95d05a4c3186ee7889e1402c43407be",
+ "method": "packages/pf-engine/test/gitops/xval.test.ts's scenario with every step on the Go side (GGG: clone, publish v1, v2 and a clean tree, head, the task carrier restored; dates and identity pinned) ran through conformance/go/d3bgitxval (GOWORK=off; internal/polyforge/gitops) and its snapshot (per-step answers, the hub's refs, object set and shallow roots, the capsule tree and chain, info/exclude, the oversize manifest) was recorded; TTT is compared with it",
+ "ggg": {
+  "answers": [
+   {
+    "clone": ""
+   },
+   {
+    "v1": {
+     "sha": "49a2b70453a32585baa31bede3b5e73a87e1b1b0",
+     "pushed": true,
+     "err": ""
+    }
+   },
+   {
+    "v2": {
+     "sha": "5606ad69708a0f40c393dadabab5e91f2bedd9ae",
+     "pushed": true,
+     "err": ""
+    }
+   },
+   {
+    "clean": {
+     "sha": "5606ad69708a0f40c393dadabab5e91f2bedd9ae",
+     "pushed": true,
+     "err": ""
+    }
+   },
+   {
+    "head": "5606ad69708a0f40c393dadabab5e91f2bedd9ae"
+   },
+   {
+    "carrier": "5f56e38553bb832124a897a85c0b6ea9ed99e82d"
+   }
+  ],
+  "hubRefs": "refs/heads/main 5606ad69708a0f40c393dadabab5e91f2bedd9ae\nrefs/pf-task/demo 5f56e38553bb832124a897a85c0b6ea9ed99e82d\n",
+  "hubObjects": "\n1eb5891c0a98c912bdf0e2aa2c0839503556ac0c tree 73\n2557d85696ab8135c5e955d71bd1a5825f69de2a tree 42\n34eb989ce47290a211c4bf84a3c9d42ae5f94949 commit 155\n49a2b70453a32585baa31bede3b5e73a87e1b1b0 commit 172\n5606ad69708a0f40c393dadabab5e91f2bedd9ae commit 220\n59cae28ac9eead4921c3aa9909e0ef5272399c37 blob 8\n5dd7e73ec3a500c8b44bd88636a7f643e887fd4b tree 114\n5f56e38553bb832124a897a85c0b6ea9ed99e82d commit 210\n60969fe0615940eebed8fcd18226e039dedcef40 blob 52\n971df834aad2c46dba00d879adc1b5733821a40b tree 41\n98176a023c5e9d2868f1ce7993deaac9344a72ca tree 114\naaa96ced2d9a1c8e72c56b253a0e2fe78393feb7 tree 37\nb77fd56a02bc63ef2f42ca7d133e3266d47a61cf blob 20\nbb368f48dd623c3ff382a0cb5603d786088ee9ee tree 73\nc12348c705e0279055a5d4257ca34ac8b570ac69 blob 10\nc33108ec5a3d67734642a2504349b1db4371a7bd blob 240\nc7581b1c2593224698a77d034d9e1ced3da93643 tree 79\nce013625030ba8dba906f756967f9e9ca394464a blob 6\nd908ae007e12e4d761af88c4597995a1f350d15b commit 208\nda81108d393f8d9890c2be5c3c1ad68dce5e41ee tree 42\ndf40d9676aa7f91cc56d0ca74fc31864b25c9169 blob 8\nf5acaa7b64d88b636697f0eeffe9b2b94c9a9861 blob 11",
+  "hubShallow": "34eb989ce47290a211c4bf84a3c9d42ae5f94949\n",
+  "capsuleTree": "100644 blob 60969fe0615940eebed8fcd18226e039dedcef40      52\t.gitignore\n100644 blob c12348c705e0279055a5d4257ca34ac8b570ac69      10\tartifacts/handoff.md\n100644 blob c33108ec5a3d67734642a2504349b1db4371a7bd     240\tartifacts/oversize.json\n100644 blob df40d9676aa7f91cc56d0ca74fc31864b25c9169       8\truntime-state/execution.json\n",
+  "capsuleLog": "5606ad69708a0f40c393dadabab5e91f2bedd9ae 49a2b70453a32585baa31bede3b5e73a87e1b1b0 pf-test pf-test@invalid 1796342400 +0000 1796342400 +0000 observe: execution v2\n49a2b70453a32585baa31bede3b5e73a87e1b1b0  pf-test pf-test@invalid 1796342400 +0000 1796342400 +0000 observe: execution v1\n",
+  "infoExclude": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n.*.tmp\n# pf-oversize:begin (daemon-owned: files over the capsule chain's blob limit, rebuilt before every commit)\n/artifacts/trace.bin\n# pf-oversize:end\n",
+  "manifest": "{\n  \"limit\": 16777216,\n  \"files\": [\n    {\n      \"path\": \"artifacts/trace.bin\",\n      \"size\": 16777217,\n      \"sha256\": \"a74b58f88fb5aec9422f46d00a6c017940900dae979637dbe171e1170772b4c9\",\n      \"modified\": \"2025-12-04T00:00:00Z\"\n    }\n  ]\n}\n"
+ }
+}

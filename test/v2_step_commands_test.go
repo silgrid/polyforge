@@ -3,11 +3,8 @@ package test
 // v2_step_commands_test.go: the retired step commands as a machine may
 // still have them — symlinks to pf an earlier tools/install.sh laid beside
 // it (pf-verify, pf-run, pf-sync, pf-merge, pf-revert, pf-facts,
-// pf-integrate and pf-gate, now the workflow's scripts). The pf binary
-// built from this tree has no argv[0] dispatch: a link of any name is pf
-// itself. The installer links none and removes the retired links that
-// point at pf, leaving any other file of those names alone, on a hermetic
-// machine (the w174 harness), idempotently.
+// pf-integrate and pf-gate, now the workflow's scripts). The pf under test
+// has no argv[0] dispatch: a link of any name is pf itself.
 //
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestV2StepCommands' -count=1
 
@@ -19,7 +16,7 @@ import (
 	"testing"
 )
 
-// v2PfBinDir puts the pf under test (v1Bins: built from cmd/pf unless
+// v2PfBinDir puts the pf under test (v1Bins: this tree's TS pf unless
 // PF_UNDER_TEST names one) into a fresh bin dir and links the retired step
 // commands (and a stranger) beside it, as an earlier tools/install.sh laid
 // them out.
@@ -85,71 +82,5 @@ func TestV2StepCommandsDispatchByArgv0(t *testing.T) {
 	// and pf itself is untouched
 	if out, _, code := v2RunLink(t, bin, "pf", capsule, nil, "--version"); code != 0 || strings.TrimSpace(out) == "" {
 		t.Fatalf("pf --version: exit %d, %q", code, out)
-	}
-}
-
-func TestV2StepCommandsInstallLinks(t *testing.T) {
-	skipObsoleteUnderTS(t)
-	in := w174NewInstall(t)
-	in.release(t, "v0.0.1-v2sc")
-	binDir := filepath.Dir(in.bin)
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// an earlier install's links: relative `pf-<name> -> pf`, and one
-	// absolute to the binary's path; beside them the user's own files of
-	// two retired names (a regular file, a link to another program) and a
-	// stranger's link
-	retired := []string{"pf-verify", "pf-run", "pf-sync", "pf-facts", "pf-integrate"}
-	for _, name := range retired {
-		if err := os.Symlink("pf", filepath.Join(binDir, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(in.bin, filepath.Join(binDir, "pf-revert")); err != nil {
-		t.Fatal(err)
-	}
-	retired = append(retired, "pf-revert")
-	if err := os.WriteFile(filepath.Join(binDir, "pf-merge"), []byte("#!/bin/sh\necho mine\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("/usr/bin/true", filepath.Join(binDir, "pf-gate")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("/usr/bin/true", filepath.Join(binDir, "pf-stranger")); err != nil {
-		t.Fatal(err)
-	}
-	out, code := in.run(t)
-	if code != 0 {
-		t.Fatalf("install.sh: exit %d\n%s", code, out)
-	}
-	// every step command is a workflow script now: the installer links
-	// none, and removes each retired link that points at pf
-	for _, name := range retired {
-		if _, err := os.Lstat(filepath.Join(binDir, name)); !os.IsNotExist(err) {
-			t.Fatalf("the retired link %s is still there after the install: %v", name, err)
-		}
-		if !strings.Contains(out, "   removed the retired link "+name+" -> ") {
-			t.Fatalf("the installer did not report removing %s:\n%s", name, out)
-		}
-	}
-	// the user's own files are left alone
-	if raw, err := os.ReadFile(filepath.Join(binDir, "pf-merge")); err != nil || string(raw) != "#!/bin/sh\necho mine\n" {
-		t.Fatalf("the user's own pf-merge was touched: %v %q", err, raw)
-	}
-	for _, name := range []string{"pf-gate", "pf-stranger"} {
-		if target, err := os.Readlink(filepath.Join(binDir, name)); err != nil || target != "/usr/bin/true" {
-			t.Fatalf("%s, a link to another program, was touched: %v %q", name, err, target)
-		}
-		if strings.Contains(out, "removed the retired link "+name+" ") {
-			t.Fatalf("the installer reported removing %s:\n%s", name, out)
-		}
-	}
-	// a second run changes nothing
-	if out, code = in.run(t); code != 0 || strings.Contains(out, "removed the retired link") {
-		t.Fatalf("second install.sh: exit %d\n%s", code, out)
-	}
-	if _, err := os.Stat(filepath.Join(binDir, "pf-merge")); err != nil {
-		t.Fatalf("the second run touched the user's pf-merge: %v", err)
 	}
 }

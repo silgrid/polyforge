@@ -12,13 +12,13 @@ import {
   jobFromRecord, jobRecord, loadState, newRuntimeCore, persist, persistLog, persistSeams, record, transition,
   type JobCore,
 } from '../../src/runtime/state/index.ts';
-import { goRun, goSkip } from './goxval.ts';
+import { goRun } from './goxval.ts';
 import { seedText } from './fixtures.ts';
 import { fakeHub } from './hub.ts';
 import { tmp } from './tmp.ts';
 
 
-test('a Go-written runtime-state.json with a paused record is read and written back byte for byte', { timeout: 120_000, skip: goSkip || false }, async () => {
+test('a Go-written runtime-state.json with a paused record is read and written back byte for byte', { timeout: 120_000 }, async () => {
   const goDir = tmp();
   writeFileSync(join(goDir, 'runtime-state.json'), seedText(['paused']));
   const ans = goRun({ op: 'restart', data_dir: goDir });

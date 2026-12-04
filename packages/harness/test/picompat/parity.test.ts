@@ -1,30 +1,23 @@
-// Parity of the merged self-check with Go's piEmbeddedResourceDigest (conformance/go/hx2xval) on the same trees — the
+// Parity of the merged self-check with Go's piEmbeddedResourceDigest (conformance/go/hx2xval's answers, frozen in
+// conformance/tables/hx2-frame-vectors.json before the Go pf was deleted) on the same trees — the
 // step agent's embedded resources included (polyforge#286 dev.29 HX2, cut-list M3). The side-by-side case against V's
 // own self-check went with V's copy (F3): the workstation's createPiExtensions is now this module over the Bundle's
 // set, and V's own suite (apps/workstation/service/test/pi-extensions.test.ts) holds it to V's behaviour.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { extensionTreeDigest } from '@polyforge/harness/picompat';
+import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
 import { repoRoot } from '../frame/helpers.ts';
 
 const T = { timeout: 120_000 };
 
-let tool: string | undefined;
+const frozen = frozenGo('hx2-frame-vectors.json');
+
 function hx2xval(args: string[]): string {
-  if (!tool) {
-    const dir = spawnSync('mktemp', ['-d', '/tmp/hx2xval-XXXXXX'], { encoding: 'utf8' }).stdout.trim();
-    tool = `${dir}/hx2xval`;
-    const built = spawnSync('go', ['build', '-o', tool, './conformance/go/hx2xval'], { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, GOWORK: 'off' } });
-    assert.equal(built.status, 0, `go build hx2xval: ${built.stderr}`);
-    process.once('exit', () => spawnSync('rm', ['-rf', dir]));
-  }
-  const r = spawnSync(tool, args, { encoding: 'utf8' });
-  assert.equal(r.status, 0, `hx2xval ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout.trim();
+  return frozen({ argv: args }) as string;
 }
 
 test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm, and the Go pf\'s embedded step resources (Go TestEmbeddedResourceDigest)', T, async t => {
@@ -48,7 +41,7 @@ test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm, a
   const step = join(dir, 'step');
   for (const file of embedded.files) {
     await mkdir(dirname(join(step, file)), { recursive: true });
-    await copyFile(join(repoRoot, 'internal/polyforge/runtime/stepagentassets', file), join(step, file));
+    await copyFile(join(repoRoot, 'packages/pf-engine/stepagentassets', file), join(step, file));
   }
   assert.equal(await extensionTreeDigest(step), embedded.digest);
   await assert.rejects(extensionTreeDigest(join(dir, 'absent')), { code: 'ENOENT' });

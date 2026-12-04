@@ -25,7 +25,7 @@
 // Neither test asserts a cause or a fix shape; they assert only what the WI
 // says must hold after the fix.
 
-import { bareRefSHA, goOnPath, mkBare, mkHub, mkTaskCapsule, mustRun, run, setIdentity, taskOpts } from './helpers.ts';
+import { bareRefSHA, mkBare, mkHub, mkTaskCapsule, mustRun, run, setIdentity, taskOpts } from './helpers.ts';
 import { w39Origin } from './w39-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +34,6 @@ import * as path from 'node:path';
 import { DirRepos } from '@polyforge/pf-core/capsule';
 import { commitPush, fetchTaskRef, taskRefName, type Opts } from '../../src/gitops/index.ts';
 
-const noGo = !goOnPath && 'go is not on PATH (the hub is aihub\'s own Manager, conformance/go/d3bgitxval)';
 
 /**
  * w39DeployedCarrierCap is the carrier blob cap of the aihub the WI reports
@@ -74,7 +73,7 @@ async function fetchTaskRefResult(o: Opts, dir: string, name: string): Promise<{
 // the WI's head. Observed pre-fix: the hook refuses the whole push because
 // the upstream-only asset is part of the history being carried, so
 // refs/pf-task/skypilot never exists and nothing of the WI's work is durable.
-test('TestW39UpstreamOversizeAssetBlocksCarrierPush', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestW39UpstreamOversizeAssetBlocksCarrierPush', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_w39_oversize');
 

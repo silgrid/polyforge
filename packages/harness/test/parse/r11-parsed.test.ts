@@ -1,7 +1,8 @@
 // r11-parsed.test.ts — Go: internal/polyforge/supervise/parsed_export_test.go (polyforge#286 dev.29 HX1, gate G1/R11).
 //
-// Every harness stream under Go supervise's testdata goes through the TS translators line by line; the signals of
-// each line and of the process exit (code 0) must equal the ones Go wrote to <stream>.parsed.json. The real pi session
+// Every harness stream under Go supervise's testdata (dev.28's, kept in conformance/corpus/dev28/go-testdata) goes
+// through the TS translators line by line; the signals of each line and of the process exit (code 0) must equal the
+// ones Go wrote to <stream>.parsed.json. The real pi session
 // stream goes through the session-storage mapping (Go replay_test.go replaySignal) the same way. The same signals also
 // feed D3c's Tracker (merged), whose countable facts after the stream must equal the files' `tracker` object.
 

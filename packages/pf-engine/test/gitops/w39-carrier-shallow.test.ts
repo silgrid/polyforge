@@ -14,7 +14,7 @@
 // ancestry check, default-branch merges and review's merge-base diff depend
 // on it.
 
-import { bareRefSHA, goOnPath, mkBare, mkHub, mkTaskCapsule, mustRun, run, setIdentity, taskOpts, tempDir } from './helpers.ts';
+import { bareRefSHA, mkBare, mkHub, mkTaskCapsule, mustRun, run, setIdentity, taskOpts, tempDir } from './helpers.ts';
 import { w39MoveUpstream, w39Origin } from './w39-helpers.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +23,6 @@ import * as path from 'node:path';
 import { DirRepos } from '@polyforge/pf-core/capsule';
 import { commitPush, fetchTaskRef, taskRefName, type Opts } from '../../src/gitops/index.ts';
 
-const noGo = !goOnPath && 'go is not on PATH (the hub is aihub\'s own Manager, conformance/go/d3bgitxval)';
 
 /** w39ShallowAssetBlob answers the blob of the upstream-only asset the origin's history holds (added, then deleted by the next upstream commit). */
 function w39ShallowAssetBlob(origin: string, p: string): string {
@@ -130,7 +129,7 @@ test('TestCarrierShallowKeepsOwnCommitsDropsUpstream', { timeout: 120_000 }, asy
 // pushes face the production hook with a carrier cap below the upstream-only
 // asset, so a cut that missed a merge parent would fail the push. Both must
 // land without the asset and restore into a non-shallow clone.
-test('TestCarrierShallowMergesMovedUpstream', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestCarrierShallowMergesMovedUpstream', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_shallow_merge');
 
@@ -184,7 +183,7 @@ test('TestCarrierShallowMergesMovedUpstream', { timeout: 300_000, skip: noGo }, 
 // root, and the hub refused the update as non-fast-forward, so the carrier
 // stayed at Wn and a re-claim lost every post-deliver commit. A further
 // commit F on top of M must land too.
-test('TestCarrierShallowDeliveredMergeLands', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestCarrierShallowDeliveredMergeLands', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_shallow_deliver');
 

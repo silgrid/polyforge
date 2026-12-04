@@ -1,9 +1,9 @@
 // The adopt tests' rig (polyforge#286 dev.29 D1f): the Go-made export of a capsule chain, a runtime over its lane
 // set with the adopting ticket queued at the hub and its empty hub repo, and adopt_test.go's assertAdopted plus the
-// byte-for-byte comparison with Go's graft. Shared by adopt.test.ts and crash.test.ts.
+// byte-for-byte comparison with Go's graft. Shared by adopt.test.ts and crash.test.ts. The export is dev.28's
+// TestD1FExportChain output, frozen in conformance/tables/d1f-adopt-export.json (frozengo.ts).
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -12,8 +12,9 @@ import { asPfError } from '@polyforge/pf-core/errors';
 import { ExecutionJSON } from '@polyforge/pf-core/capsule';
 import type { RuntimeCore } from '../../src/runtime/state/index.ts';
 import {
-  FakeHub, git, gitOK, hubRef, makeHubRepo, newJob, newRuntime, repoRoot, tempDir, testHost, workItem, type TestHost,
+  FakeHub, git, gitOK, hubRef, makeHubRepo, newJob, newRuntime, tempDir, testHost, workItem, type TestHost,
 } from './helpers.ts';
+import { frozenGo } from '../frozengo.ts';
 
 export interface Export {
   bundle: string;
@@ -33,14 +34,11 @@ export interface Export {
 
 let exported: Promise<Export> | null = null;
 
-/** The Go-made export (once per run). */
+/** The Go-made export, laid once per run from the frozen table. */
 export function goExport(): Promise<Export> {
   exported ??= (async () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'd1f-export-'));
-    const r = spawnSync('go', ['test', '-count=1', '-run', '^TestD1FExportChain$', './internal/polyforge/runtime/'], {
-      cwd: repoRoot, encoding: 'utf8', env: { ...process.env, GOWORK: 'off', PF_D1F_EXPORT_OUT: out }, timeout: 280_000,
-    });
-    if (r.status !== 0) throw new Error(`go test TestD1FExportChain: ${r.stdout}${r.stderr}`);
+    frozenGo('d1f-adopt-export.json')({ run: 'TestD1FExportChain', out });
     return JSON.parse(fs.readFileSync(path.join(out, 'meta.json'), 'utf8')) as Export;
   })();
   return exported;

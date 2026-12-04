@@ -1,16 +1,19 @@
 package test
 
-// carries: .polyforge/capsule-gc.conf, internal/polyforge/capsulegc, internal/polyforge/cli/doctor_rebuildables.go
+// carries: .polyforge/capsule-gc.conf, packages/pf-cli/src/verbs/doctor/capsulegc.ts, packages/pf-cli/src/verbs/doctor/rebuildables.ts
 
 // pf127_capsule_gc_contract_test.go (polyforge#127, AC5): the
 // rebuildable-artifacts cleanup is project-neutral. The cleanup's own
-// sources — the capsulegc package and the doctor row that drives it —
+// sources — the capsulegc module and the doctor row that drives it (the
+// TS pf's since polyforge#286 dev.29) —
 // name no project component and no concrete rebuildable path: the
 // declaration (.polyforge/capsule-gc.conf, one rebuild_dir= line per
 // repository-root-relative directory) is the only place a concrete
 // directory is named, and this repository's own declaration is the
-// owner-approved first batch, parsed by the shipped parser — one fact,
-// one place. A hit is red wherever it appears in the sources: code,
+// owner-approved first batch — one fact, one place (the shipped parser,
+// capsulegc.ts parseDeclaration, is pf-cli's test/verbs-doctor
+// rebuildables.test.ts's to pin; here the declaration's rebuild_dir=
+// lines are read as that format states them). A hit is red wherever it appears in the sources: code,
 // comment or docstring alike. A test fixture may carry a concrete path
 // (the filing analysis's own exception), so the scan covers the
 // sources, not the test files.
@@ -20,9 +23,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/silgrid/polyforge/internal/polyforge/capsulegc"
 )
+
+// pf127ConfPath is the declaration's repository path.
+const pf127ConfPath = ".polyforge/capsule-gc.conf"
 
 // pf127Banned are the components and concrete rebuildable paths the
 // cleanup's sources may never name: the components of the Q8 ruling
@@ -33,8 +37,8 @@ var pf127Banned = []string{"pi-web", "webui", ".next", "node_modules"}
 
 // pf127Sources are the cleanup's own source files, repo-relative.
 var pf127Sources = []string{
-	"internal/polyforge/capsulegc/capsulegc.go",
-	"internal/polyforge/cli/doctor_rebuildables.go",
+	"packages/pf-cli/src/verbs/doctor/capsulegc.ts",
+	"packages/pf-cli/src/verbs/doctor/rebuildables.ts",
 }
 
 // pf127FirstBatch is the owner-approved first batch of this
@@ -68,13 +72,21 @@ func TestPf127CapsuleGcDeclarationAndNeutrality(t *testing.T) {
 	})
 
 	t.Run("the repository's own declaration is the owner-approved first batch", func(t *testing.T) {
-		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(capsulegc.ConfPath)))
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(pf127ConfPath)))
 		if err != nil {
-			t.Fatalf("this repository declares no %s (AC5: the list lives in the repository's own declaration): %v", capsulegc.ConfPath, err)
+			t.Fatalf("this repository declares no %s (AC5: the list lives in the repository's own declaration): %v", pf127ConfPath, err)
 		}
-		dirs, err := capsulegc.ParseDeclaration(raw)
-		if err != nil {
-			t.Fatalf("%s does not parse by the shipped parser: %v", capsulegc.ConfPath, err)
+		var dirs []string
+		for _, line := range strings.Split(string(raw), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			dir, ok := strings.CutPrefix(line, "rebuild_dir=")
+			if !ok {
+				t.Fatalf("%s carries a line that is not a rebuild_dir= declaration: %q", pf127ConfPath, line)
+			}
+			dirs = append(dirs, dir)
 		}
 		if len(dirs) != len(pf127FirstBatch) || dirs[0] != pf127FirstBatch[0] || dirs[1] != pf127FirstBatch[1] {
 			t.Fatalf("the declaration = %v, want the owner-approved first batch %v in file order", dirs, pf127FirstBatch)

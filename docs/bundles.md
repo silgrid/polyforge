@@ -3,7 +3,7 @@
 The bundle-authoring chapter: what a workflow bundle is, the format of
 its files, and a worked custom-bundle example whose every file
 is the real format — the acceptance test
-(`internal/polyforge/driver/docs_example_test.go`) runs this page's
+(`internal/common/workflow/docs_example_test.go`) runs this page's
 example through the Go lane loader (`internal/common/workflow`), so the
 documented example cannot drift from the actual format. What a bundle IS (the concept) is
 defined on the [concepts page](concepts.md); the model-candidate

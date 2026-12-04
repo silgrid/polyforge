@@ -58,7 +58,7 @@ import (
 	deploysql "github.com/silgrid/polyforge/deploy/sql"
 	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 )
 
 // schemaFile is the store's recorded schema set, beside aihub.db.
@@ -311,7 +311,7 @@ func refuseStepEnv(entry string) error {
 	return nil
 }
 
-// The kill -9 points of the store entries (internal/polyforge/crashpoint:
+// The kill -9 points of the store entries (internal/common/crashpoint:
 // PF_CRASH_AT names one, the process SIGKILLs itself there), so the
 // crash tests assert the real on-disk remains each step can leave.
 const (

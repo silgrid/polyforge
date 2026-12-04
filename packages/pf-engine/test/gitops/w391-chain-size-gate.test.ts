@@ -7,7 +7,7 @@
 // and the event kind are spelled as literals on purpose: they are the
 // contract the agents and the watch face read.
 
-import { goOnPath, mkHub, mkTaskCapsule, mustRun, setIdentity, taskOpts } from './helpers.ts';
+import { mkHub, mkTaskCapsule, mustRun, setIdentity, taskOpts } from './helpers.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -18,7 +18,6 @@ import { commitPush, isPermanentPushRejection, optsEnv, OversizeRefusal, pushFai
 import { infoExcludePath } from '../../src/gitops/oversize.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
-const noGo = !goOnPath && 'go is not on PATH (the hub is aihub\'s own Manager, conformance/go/d3bgitxval)';
 
 /**
  * gitArgsProbe is the Go test package's probe: when set, it observes every
@@ -110,7 +109,7 @@ function w391Digest(b: Buffer): string {
 // AC1 (+AC4): a file over the limit written under artifacts/ stays out of
 // the chain, the push lands, and the manifest and one event name it; a file
 // exactly at the limit and every small file beside it are in the chain.
-test('TestW391OversizeFileStaysOutAndThePushLands', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestW391OversizeFileStaysOutAndThePushLands', { timeout: 300_000 }, async (t) => {
   const { o, kinds, bodies } = await w391Hub(t, 'wi_w391_gate');
   const big = Buffer.alloc(MaxBlobBytes + 1, 7);
   w391Write(o, 'artifacts/ci-42412860259/trace.zip', big);
@@ -156,7 +155,7 @@ test('TestW391OversizeFileStaysOutAndThePushLands', { timeout: 300_000, skip: no
 // AC1 (tracked) + AC4: a tracked file whose new version is over the limit
 // leaves the chain (the commit records its removal) and returns once it is
 // back under the limit.
-test('TestW391TrackedFileGrowsOutAndComesBack', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestW391TrackedFileGrowsOutAndComesBack', { timeout: 300_000 }, async (t) => {
   const { o, kinds } = await w391Hub(t, 'wi_w391_tracked');
   w391Write(o, 'artifacts/run.log', 'small\n');
   {
@@ -200,7 +199,7 @@ test('TestW391TrackedFileGrowsOutAndComesBack', { timeout: 300_000, skip: noGo }
 // The guard's second half: a file that grows over the limit between the
 // working-tree pass and `git add -A` (a download still being written) is
 // caught on the staged tree, so the commit never holds it.
-test('TestW391FileGrowingDuringTheAddIsCaught', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestW391FileGrowingDuringTheAddIsCaught', { timeout: 300_000 }, async (t) => {
   const { o, kinds } = await w391Hub(t, 'wi_w391_race');
   w391Write(o, 'artifacts/download.part', 'partial\n');
   const big = Buffer.alloc(MaxBlobBytes + 1, 3);
@@ -232,7 +231,7 @@ test('TestW391FileGrowingDuringTheAddIsCaught', { timeout: 300_000, skip: noGo }
 // .gitignore — what claim and resume write — and from the next commit on
 // nothing under the downloads directory is in the chain, whatever its size;
 // the files stay on disk.
-test('TestW391DownloadsDirLeavesTheChain', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestW391DownloadsDirLeavesTheChain', { timeout: 300_000 }, async (t) => {
   const { o, kinds } = await w391Hub(t, 'wi_w391_downloads');
   w391Write(o, '.gitignore', '/repos/\n/artifacts/release-*/\n');
   w391Write(o, 'artifacts/downloads/old.txt', 'an old download\n');
@@ -275,7 +274,7 @@ function asOversizeRefusal(err: unknown): OversizeRefusal | null {
 // `git commit` in the capsule root bypasses the guard; a blob from before the
 // guard is the same shape) answers an error that names the path, the commit
 // that records it and the unpushed range.
-test('TestW391SizeRefusalNamesPathAndRange', { timeout: 300_000, skip: noGo }, async (t) => {
+test('TestW391SizeRefusalNamesPathAndRange', { timeout: 300_000 }, async (t) => {
   const { o } = await w391Hub(t, 'wi_w391_refusal');
   w391Write(o, 'artifacts/a.md', 'a\n');
   {
@@ -332,7 +331,7 @@ test('TestW391SizeRefusalNamesPathAndRange', { timeout: 300_000, skip: noGo }, a
 // later commit. Both shapes are covered for a tracked file grown over the
 // limit (the working-tree pass) and for one that grows during `git add -A`
 // (the staged-tree pass).
-test('TestW391PathspecMagicNamesStayLiteral', { timeout: 600_000, skip: noGo }, async (t) => {
+test('TestW391PathspecMagicNamesStayLiteral', { timeout: 600_000 }, async (t) => {
   for (const c of [
     { name: 'colon', big: ':big', sibling: 'big' },
     { name: 'glob', big: 'artifacts/s[1].png', sibling: 'artifacts/s1.png' },

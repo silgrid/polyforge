@@ -104,7 +104,7 @@ The per-version history, the server-side schema changes included, is
 
 A team's shared AIHub server is the Go AIHub image a formal release
 publishes (`ghcr.io/silgrid/polyforge-aihub:<tag>`, linux/amd64, entrypoint
-`pf aihub`), deployed on its service host with
+`/aihub`, the one binary `cmd/aihub` builds), deployed on its service host with
 `.polyforge/deploy.sh <version> --confirm <version>` —
 [release](reference/release.md). A host connects to it from Settings ›
 Polyforge › AIHub › **Add AIHub** with the server address and a personal API

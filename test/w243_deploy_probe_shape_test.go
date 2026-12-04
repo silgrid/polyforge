@@ -20,7 +20,6 @@ import (
 func TestW243DualLayoutContainerDeploys(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.0")
 	d.setRunningLayout("dual")
-	d.legacy["v2.2.0"] = true
 	d.tagLegacy("v2.2.0")              // its deploy/Dockerfile copies the binary named aihub
 	d.release("v2.2.0", false, "", "") // no GHCR image: the rollback image is the running image, reused (the dual layout answers through /aihub)
 	d.release("v2.3.0", true, digNew, digNew)
@@ -97,8 +96,9 @@ func TestW243ProbeReadFailureCarriesRawOutput(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestW243OldAihubLayoutPreflight: a pure pre-consolidation running container
-// (only /aihub) is read through the fallback and preflight completes.
+// TestW243OldAihubLayoutPreflight: a running container with only /aihub (a
+// pre-consolidation image, or one from dev.29 on) is read through the
+// /aihub attempt after the /pf one and preflight completes.
 func TestW243OldAihubLayoutPreflight(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("aihub")

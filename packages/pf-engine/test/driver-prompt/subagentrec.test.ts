@@ -1,8 +1,9 @@
 // The pi subagent recorder (polyforge#286 dev.29 D2b): ports of internal/polyforge/driver/subagentrec_test.go (9) and
 // subagent_producer_test.go (2). The recorder's feed only queues; every check awaits rec.flush() first (Go's Feed
 // wrote inline). The producer tests drive the REAL embedded subagent extension
-// (internal/polyforge/runtime/stepagentassets/extensions/subagent) through the delivered fake child base
-// (runtime/testdata/pi_child_harness.mjs) under node, with the installed pi's packages — as Go does.
+// (packages/pf-engine/stepagentassets/extensions/subagent) through the delivered fake child base
+// (dev.28's runtime/testdata/pi_child_harness.mjs, kept under conformance/corpus/dev28/go-testdata) under node, with
+// the installed pi's packages — as Go does.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -294,11 +295,11 @@ async function producerProject(t: Cleanup): Promise<{ root: string; node: string
     await symlink(target, join(nm, name));
   }
   await symlink(join(pkg, 'node_modules', 'typebox'), join(root, 'node_modules', 'typebox'));
-  const ext = join(repoRoot, 'internal', 'polyforge', 'runtime', 'stepagentassets', 'extensions', 'subagent');
+  const ext = join(repoRoot, 'packages', 'pf-engine', 'stepagentassets', 'extensions', 'subagent');
   for (const rel of ['index.ts', 'agents.ts']) await writeFile(join(root, rel), await readFile(join(ext, rel)));
   await mkdir(join(root, 'agentdir', 'agents'), { recursive: true });
   await writeFile(join(root, 'agentdir', 'agents', 'worker.md'), '---\nname: worker\ndescription: test worker\n---\ntest worker body\n');
-  await writeFile(join(root, 'harness.mjs'), await readFile(join(repoRoot, 'internal', 'polyforge', 'runtime', 'testdata', 'pi_child_harness.mjs')));
+  await writeFile(join(root, 'harness.mjs'), await readFile(join(repoRoot, 'conformance', 'corpus', 'dev28', 'go-testdata', 'runtime', 'testdata', 'pi_child_harness.mjs')));
   await mkdir(join(root, 'bin'));
   await writeFile(join(root, 'bin', 'pi'), `#!/bin/sh\nexec "${process.execPath}" "${join(root, 'harness.mjs')}" "$@"\n`, { mode: 0o755 });
   return { root, node: process.execPath };

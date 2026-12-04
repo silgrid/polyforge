@@ -18,6 +18,8 @@ import { KindCall, KindResult, OutcomeOK, StatusDone, VerbHandoff, append, type 
 import { execute } from '@polyforge/pf-engine/pendingwrites';
 
 const [mode, dir, hubFile] = process.argv.slice(2) as [string, string, string];
+// a pinned clock: the ledger a crash leaves is the same bytes every run (the frozen Go answers read it)
+const opts = { now: () => new Date(Date.UTC(2026, 11, 4, 12)) };
 
 function hub(): Record<string, string> {
   try {
@@ -43,18 +45,18 @@ const sink = {
 
 switch (mode) {
   case 'call': {
-    await append(dir, { kind: KindCall, step: 'build', round: 1, spawn: 1, verb: VerbHandoff, args: undefined });
+    await append(dir, { kind: KindCall, step: 'build', round: 1, spawn: 1, verb: VerbHandoff, args: undefined }, opts);
     at('d3a.call');
     break;
   }
   case 'result': {
-    const call = await append(dir, { kind: KindCall, step: 'build', round: 1, spawn: 1, verb: VerbHandoff });
-    await append(dir, { kind: KindResult, step: 'build', round: 1, spawn: 1, verb: VerbHandoff, call: call.seq, outcome: OutcomeOK, handoff: { status: StatusDone } });
+    const call = await append(dir, { kind: KindCall, step: 'build', round: 1, spawn: 1, verb: VerbHandoff }, opts);
+    await append(dir, { kind: KindResult, step: 'build', round: 1, spawn: 1, verb: VerbHandoff, call: call.seq, outcome: OutcomeOK, handoff: { status: StatusDone } }, opts);
     at('d3a.result');
     break;
   }
   case 'write':
-    await execute(null, dir, 'close', 2, sink);
+    await execute(null, dir, 'close', 2, sink, opts);
     break;
 }
 process.stdout.write('survived\n');

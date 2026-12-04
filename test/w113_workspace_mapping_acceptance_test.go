@@ -34,9 +34,6 @@ package test
 // convention.
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -49,7 +46,6 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/internal/common/workflow/workflowtest"
 )
 
 // ---------------------------------------------------------------------------
@@ -69,16 +65,6 @@ func w113EnvProjectTok() string { return w113Tok("PF_", "PROJECT") }
 
 // w113EnvWorkspaceTok is the retired daemon workspace env mirror.
 func w113EnvWorkspaceTok() string { return w113Tok("POLYFORGE_", "WORKSPACE") }
-
-// w113FlagWorkspaceTok is the retired daemon workspace flag, either
-// dash spelling (the single-dash form is a substring of the double-dash
-// one, so one needle catches both).
-func w113FlagWorkspaceTok() string { return w113Tok("-", "work", "space") }
-
-// w113FlagProjectTok is the retired daemon project flag, either dash
-// spelling (the single-dash form is a substring of the double-dash one,
-// so one needle catches both).
-func w113FlagProjectTok() string { return w113Tok("-", "proj", "ect") }
 
 // ---------------------------------------------------------------------------
 // Config fixtures: the cli.toml shapes the spec pins.
@@ -611,267 +597,6 @@ func w113JSONDocOf(s string) string {
 // ---------------------------------------------------------------------------
 // /proc argv scanning (the installer-launched daemon).
 // ---------------------------------------------------------------------------
-
-// w113ProcArgv lists live processes whose argv contains match and the
-// literal element "daemon" (self excluded).
-func w113ProcArgv(match string) [][]string {
-	var out [][]string
-	ents, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
-	self := os.Getpid()
-	for _, e := range ents {
-		pid, perr := strconv.Atoi(e.Name())
-		if perr != nil || pid == self {
-			continue
-		}
-		raw, rerr := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
-		if rerr != nil {
-			continue
-		}
-		argv := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
-		if !contains(argv, "daemon") {
-			continue
-		}
-		if strings.Contains(strings.Join(argv, " "), match) {
-			out = append(out, argv)
-		}
-	}
-	return out
-}
-
-// w113KillArgv SIGKILLs every live daemon process matching match
-// (installer hygiene: a launched daemon never outlives the scenario).
-func w113KillArgv(match string) {
-	ents, err := os.ReadDir("/proc")
-	if err != nil {
-		return
-	}
-	self := os.Getpid()
-	for _, e := range ents {
-		pid, perr := strconv.Atoi(e.Name())
-		if perr != nil || pid == self {
-			continue
-		}
-		raw, rerr := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
-		if rerr != nil {
-			continue
-		}
-		argv := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
-		if !contains(argv, "daemon") {
-			continue
-		}
-		if strings.Contains(strings.Join(argv, " "), match) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
-	}
-}
-
-// w113FindDaemonArgv polls /proc until a daemon process matching match
-// appears (the installer's nohup launch), returning its argv.
-func w113FindDaemonArgv(t *testing.T, match string, bound time.Duration) []string {
-	t.Helper()
-	var found []string
-	waitUntil(t, bound, "no daemon process matching "+match+" ever appeared", func() bool {
-		got := w113ProcArgv(match)
-		if len(got) > 0 {
-			found = got[0]
-			return true
-		}
-		return false
-	})
-	return found
-}
-
-// ---------------------------------------------------------------------------
-// Hermetic tools/install.sh runs: stubbed gh/pi on PATH, the real built
-// pf served as the release download, a scratch HOME with the package
-// checkout stub the installer expects.
-// ---------------------------------------------------------------------------
-
-// w113InstallCtx is one hermetic installer fixture.
-type w113InstallCtx struct {
-	stubBin string // gh/pi stubs (put FIRST on PATH)
-	home    string // scratch HOME (config, package checkout, daemon data)
-	rel     string // the fake release dir the stub gh serves
-	tmuxDir string // private tmux server (polyforge#174: install.sh starts the daemon loop in tmux)
-}
-
-// w113InstallPrep builds the hermetic installer fixture: a stub bin dir
-// (gh serving a local fake release with a correct SHA256SUMS, pi a
-// no-op), a scratch HOME carrying the pre-created package checkout
-// (package.json + skills/polyforge/SKILL.md + workflows/), and the
-// /usr/local/bin write gate with pf-binary snapshot/restore.
-func w113InstallPrep(t *testing.T) *w113InstallCtx {
-	t.Helper()
-	bins := v1Bins(t)
-	// the fake release dir must exist before w113CopyFile writes into it
-	// (the baseline run's fixture defect — repaired per its verdict)
-	relDir := filepath.Join(t.TempDir(), "rel")
-	if err := os.MkdirAll(relDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ic := &w113InstallCtx{
-		rel:     relDir,
-		home:    t.TempDir(),
-		tmuxDir: t.TempDir(),
-	}
-	t.Cleanup(func() {
-		kill := exec.Command("tmux", "kill-server")
-		kill.Env = []string{"PATH=" + os.Getenv("PATH"), "TMUX_TMPDIR=" + ic.tmuxDir}
-		_ = kill.Run()
-	})
-	pfBin := filepath.Join(ic.rel, "pf-linux-amd64")
-	if err := w113CopyFile(filepath.Join(bins, "pf"), pfBin); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(pfBin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(raw)
-	sums := fmt.Sprintf("%s  pf-linux-amd64\n", hex.EncodeToString(sum[:]))
-	if err := os.WriteFile(filepath.Join(ic.rel, "SHA256SUMS"), []byte(sums), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// the stub bin dir must exist before the gh stub is written into it
-	// (same fixture class as the rel dir — repaired together)
-	ic.stubBin = filepath.Join(t.TempDir(), "stubbin")
-	if err := os.MkdirAll(ic.stubBin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gh := "#!/bin/sh\n" +
-		"# w113 stub gh: serves the local fake release and the release-tag\n" +
-		"# checkout (hermetic installer run; the checkout is the pre-created\n" +
-		"# package tree, W113_CO).\n" +
-		"case \"$1\" in\n" +
-		"repo)\n" +
-		"  case \"$2\" in\n" +
-		"  clone)\n" +
-		"    # gh repo clone <repo> <dir> …: the dir is $4\n" +
-		"    if [ -n \"$4\" ] && [ -n \"$W113_CO\" ]; then\n" +
-		"      mkdir -p \"$4\"\n" +
-		"      cp -R \"$W113_CO/\". \"$4/\" 2>/dev/null\n" +
-		"    fi\n" +
-		"    ;;\n" +
-		"  esac\n" +
-		"  ;;\n" +
-		"release)\n" +
-		"  case \"$2\" in\n" +
-		"  list) echo '[{\"tagName\":\"v0.0.0-w113\"}]' ;;\n" +
-		"  download)\n" +
-		"    dir=; prev=\n" +
-		"    for a in \"$@\"; do\n" +
-		"      if [ \"$prev\" = \"--dir\" ]; then dir=$a; fi\n" +
-		"      prev=$a\n" +
-		"    done\n" +
-		"    if [ -n \"$dir\" ] && [ -n \"$W113_REL\" ]; then\n" +
-		"      cp \"$W113_REL/pf-linux-amd64\" \"$dir/\" 2>/dev/null\n" +
-		"      cp \"$W113_REL/SHA256SUMS\" \"$dir/\" 2>/dev/null\n" +
-		"    fi\n" +
-		"    ;;\n" +
-		"  esac\n" +
-		"  ;;\n" +
-		"esac\n" +
-		"exit 0\n"
-	if err := os.WriteFile(filepath.Join(ic.stubBin, "gh"), []byte(gh), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	pi := "#!/bin/sh\n# w113 stub pi: no-op (the package checkout is pre-created).\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(ic.stubBin, "pi"), []byte(pi), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	// The scratch HOME with the pre-created package checkout.
-	pkg := filepath.Join(ic.home, ".pi", "agent", "git", "github.com", "silgrid", "polyforge")
-	pkgJSON := "{\n  \"keywords\": [\"pi-package\"],\n  \"pi\": {\"skills\": [\"./skills/polyforge\"]}\n}\n"
-	files := map[string]string{
-		filepath.Join(pkg, "package.json"):                    pkgJSON,
-		filepath.Join(pkg, "skills", "polyforge", "SKILL.md"): "# polyforge routing skill (w113 stub)\n",
-		// the SessionStart hook the installer chmods (step 3's harness
-		// settings); a release checkout carries it
-		filepath.Join(pkg, "skills", "polyforge", "hooks", "claude-session-start.sh"): "#!/bin/sh\nexit 0\n",
-	}
-	for dir, content := range files {
-		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(dir, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// the checkout's lane is a real, contract-valid one: the installer
-	// hands the daemon the release's workflows, and the daemon loads
-	// every installed lane at start — a "# stub workflow" is a release
-	// defect it refuses to start on
-	workflowtest.WriteLane(t, filepath.Join(pkg, "workflows"), "develop",
-		"steps:\n  - { id: build }\n  - { id: review }\n  - { id: sync }\n  - { id: verification }\n  - { id: publish }\n  - { id: merge }\n")
-
-	// The /usr/local/bin write gate (the installer hard-codes it), with
-	// snapshot/restore of any pre-existing pf binary. Opt-in only: the
-	// restore runs in t.Cleanup, so a test process killed mid-run (a
-	// -timeout panic, a stopped CI job) leaves the test build installed
-	// as the host's real pf. Never touch a host binary by default.
-	if os.Getenv("POLYFORGE_TEST_SYSTEM_INSTALL") != "1" {
-		t.Skip("installer scenarios write the host's /usr/local/bin/pf; set POLYFORGE_TEST_SYSTEM_INSTALL=1 to run them on a disposable host")
-	}
-	probe := "/usr/local/bin/.w113probe"
-	if err := os.WriteFile(probe, []byte("x"), 0o644); err != nil {
-		t.Skipf("installer scenarios need write access to /usr/local/bin: %v", err)
-	}
-	_ = os.Remove(probe)
-	binPath := "/usr/local/bin/pf"
-	prev, hadErr := os.ReadFile(binPath)
-	had := hadErr == nil
-	t.Cleanup(func() {
-		if had {
-			_ = os.WriteFile(binPath, prev, 0o755)
-		} else {
-			_ = os.Remove(binPath)
-		}
-	})
-	return ic
-}
-
-// w113RunInstall runs tools/install.sh once hermetically and returns
-// (combined output, exit code).
-func w113RunInstall(t *testing.T, ic *w113InstallCtx) (string, int) {
-	t.Helper()
-	script := filepath.Join(v1Root(t), "tools", "install.sh")
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", script, "w113key", "127.0.0.1")
-	cmd.Env = []string{
-		"PATH=" + ic.stubBin + ":" + os.Getenv("PATH"),
-		"HOME=" + ic.home,
-		"W113_REL=" + ic.rel,
-		"W113_CO=" + filepath.Join(ic.home, ".pi", "agent", "git", "github.com", "silgrid", "polyforge"),
-		// never the operator's tmux server (TMUX is not passed either)
-		"TMUX_TMPDIR=" + ic.tmuxDir,
-	}
-	var out strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("install.sh: %v (output %q)", err, out.String())
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), code
-}
-
-// w113CopyFile copies src to dst (mode 0755).
-func w113CopyFile(src, dst string) error {
-	raw, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(dst, raw, 0o755)
-}
 
 // ---------------------------------------------------------------------------
 // S01 — Mapping loads for CLI and daemon: ~ expanded, absolute keys.
@@ -2162,151 +1887,6 @@ func TestW113LegacyConfigLocationDropped(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// S30 — install.sh leaves an old-shape config untouched.
-// ---------------------------------------------------------------------------
-
-// TestW113InstallOldShapeUntouched pins criterion #22: with an existing
-// old-shape cli.toml (flat project key), install.sh never rewrites the
-// file (bytes identical) and prints the migration steps instead.
-func TestW113InstallOldShapeUntouched(t *testing.T) {
-	skipObsoleteUnderTS(t)
-	ic := w113InstallPrep(t)
-	cfgPath := filepath.Join(ic.home, ".config", "polyforge", "cli.toml")
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	oldShape := "server = \"http://127.0.0.1:8080\"\n" +
-		"api_key = \"w113key\"\n" +
-		"daemon_socket = \"" + filepath.Join(ic.home, ".local", "share", "polyforge", "daemon.sock") + "\"\n" +
-		"project = \"e2e\"\n"
-	if err := os.WriteFile(cfgPath, []byte(oldShape), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { w113KillArgv(ic.home) })
-
-	out, code := w113RunInstall(t, ic)
-	if code != 0 {
-		t.Fatalf("install.sh (existing old-shape config): exit %d (output %q)", code, out)
-	}
-	after, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatalf("config disappeared under install.sh: %v", err)
-	}
-	if string(before) != string(after) {
-		t.Fatalf("install.sh rewrote the operator's old-shape config:\nbefore:\n%s\nafter:\n%s", before, after)
-	}
-	if !strings.Contains(out, "workspace") && !strings.Contains(out, "mapping") {
-		t.Fatalf("install.sh printed no migration steps for the old-shape config (output %q)", out)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S31 — fresh install writes flat connection keys only (no fabricated mapping).
-// ---------------------------------------------------------------------------
-
-// TestW113InstallFreshTemplate pins criterion #23 (owner ruling on
-// review finding 9): a fresh install writes cli.toml through `pf config` with
-// the flat connection keys and NO [workspace] section at all — the installer
-// never knows or fabricates a mapping, it only tells the operator the daemon
-// executes nothing until a real one exists; the daemon itself starts on the
-// unbound machine (polyforge#286, owner ruling 2026-12-01).
-func TestW113InstallFreshTemplate(t *testing.T) {
-	skipObsoleteUnderTS(t)
-	ic := w113InstallPrep(t)
-	t.Cleanup(func() { w113KillArgv(ic.home) })
-
-	out, code := w113RunInstall(t, ic)
-	if code != 0 {
-		t.Fatalf("install.sh (fresh): exit %d (output %q)", code, out)
-	}
-	cfgPath := filepath.Join(ic.home, ".config", "polyforge", "cli.toml")
-	raw, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatalf("fresh install wrote no config: %v", err)
-	}
-	cfgText := string(raw)
-	if !strings.Contains(cfgText, "api_key") {
-		t.Fatalf("the fresh config carries no flat connection keys (config %q)", cfgText)
-	}
-	commented, uncommented := false, false
-	for _, line := range strings.Split(cfgText, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "[workspace") {
-			uncommented = true
-		}
-		if strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "[workspace") {
-			commented = true
-		}
-	}
-	if uncommented {
-		t.Fatalf("the fresh install fabricated a real (uncommented) mapping (config %q)", cfgText)
-	}
-	if commented {
-		t.Fatalf("the fresh install still carries the retired commented [workspace] template (config %q)", cfgText)
-	}
-	combined := out + "\n" + cfgText
-	if !strings.Contains(combined, "daemon") || !strings.Contains(combined, "[workspace] mapping") {
-		t.Fatalf("the fresh install does not tell the operator the daemon executes nothing until a real mapping exists (output %q, config %q)", out, cfgText)
-	}
-	// polyforge#286 (owner ruling 2026-12-01): the unbound machine's daemon
-	// is started all the same — it serves reads, executes nothing
-	w113FindDaemonArgv(t, ic.home, 15*time.Second)
-}
-
-// ---------------------------------------------------------------------------
-// S32 — install.sh's daemon invocation uses the new flag surface.
-// ---------------------------------------------------------------------------
-
-// TestW113InstallDaemonFlagSurface pins criterion #24: when the
-// installer launches the daemon, its real argv (read from
-// /proc/<pid>/cmdline) carries NEITHER a workspace NOR a project flag —
-// the mapping-bearing config is the only workspace source. The daemon
-// is torn down by the test.
-func TestW113InstallDaemonFlagSurface(t *testing.T) {
-	skipObsoleteUnderTS(t)
-	ic := w113InstallPrep(t)
-	ws := filepath.Join(ic.home, "w113ws")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cfgPath := filepath.Join(ic.home, ".config", "polyforge", "cli.toml")
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	w113ConfigFile(t, cfgPath, "http://127.0.0.1:8080", "w113key",
-		filepath.Join(ic.home, ".local", "share", "polyforge", "daemon.sock"),
-		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	before, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { w113KillArgv(ic.home) })
-
-	out, code := w113RunInstall(t, ic)
-	if code != 0 {
-		t.Fatalf("install.sh (real mapping present): exit %d (output %q)", code, out)
-	}
-	// The mapping-bearing config was not rewritten either.
-	after, err := os.ReadFile(cfgPath)
-	if err != nil || string(before) != string(after) {
-		t.Fatalf("install.sh rewrote the mapping-bearing config (err %v)", err)
-	}
-
-	argv := w113FindDaemonArgv(t, ic.home, 15*time.Second)
-	joined := strings.Join(argv, " ")
-	if strings.Contains(joined, w113FlagWorkspaceTok()) {
-		t.Fatalf("the installer-launched daemon still carries the retired workspace flag (argv %v)", argv)
-	}
-	if strings.Contains(joined, w113FlagProjectTok()) {
-		t.Fatalf("the installer-launched daemon still carries the retired project flag (argv %v)", argv)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // S33 — the vNext design docs describe the mapping as the current
 // contract.
 // ---------------------------------------------------------------------------
@@ -2367,70 +1947,42 @@ func TestW113SkillsTeachMappingContract(t *testing.T) {
 // S35 — `pf help daemon` teaches the new contract.
 // ---------------------------------------------------------------------------
 
-// TestW113HelpDaemonTeachesNewContract pins criterion #26's help face:
-// `pf help daemon` documents --config and the mapping requirement
-// (mentions workspace) and no longer lists the retired workspace flag,
-// project flag, or either retired env variable.
-func TestW113HelpDaemonTeachesNewContract(t *testing.T) {
-	skipCutUnderTS(t)
-	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
-	out, code := w113Pf(t, inst, w113Env{}, "help", "daemon")
-	if code != 0 {
-		t.Fatalf("pf help daemon: exit %d (output %q)", code, out)
-	}
-	if !strings.Contains(out, "--config") {
-		t.Fatalf("pf help daemon does not document --config (output %q)", out)
-	}
-	if !strings.Contains(out, "workspace") {
-		t.Fatalf("pf help daemon does not mention the workspace mapping requirement (output %q)", out)
-	}
-	for _, tok := range []string{
-		w113FlagWorkspaceTok(),
-		w113FlagProjectTok(),
-		w113EnvWorkspaceTok(),
-		w113EnvProjectTok(),
-	} {
-		if strings.Contains(out, tok) {
-			t.Fatalf("pf help daemon still lists the retired surface token %q (output %q)", tok, out)
-		}
-	}
-}
-
 // ---------------------------------------------------------------------------
 // S36 — greppable floor: daemon sources carry no retired env tokens.
 // ---------------------------------------------------------------------------
 
 // TestW113DaemonSourcesNoRetiredEnvTokens pins the zero-compat source
 // posture: neither retired env variable appears contiguously in the
-// daemon's Go source bytes — the refusal copy names them at runtime
-// only (assembled from fragments, the #103/#106 greppable-floor
-// convention).
+// daemon's source bytes — since polyforge#286 dev.29 the station's and
+// its engine's TS sources — the refusal copy names them at runtime only
+// (assembled from fragments, the #103/#106 greppable-floor convention).
 func TestW113DaemonSourcesNoRetiredEnvTokens(t *testing.T) {
 	root := v1Root(t)
-	dir := filepath.Join(root, "internal", "polyforge", "daemon")
 	tokens := []string{w113EnvProjectTok(), w113EnvWorkspaceTok()}
 	var hits []string
-	err := filepath.WalkDir(dir, func(path string, de os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if de.IsDir() || !strings.HasSuffix(path, ".go") {
-			return nil
-		}
-		raw, rerr := os.ReadFile(path)
-		if rerr != nil {
-			return rerr
-		}
-		for _, tok := range tokens {
-			if strings.Contains(string(raw), tok) {
-				rel, _ := filepath.Rel(root, path)
-				hits = append(hits, rel+": "+tok)
+	for _, dir := range []string{filepath.Join(root, "packages", "pf-station", "src"), filepath.Join(root, "packages", "pf-engine", "src")} {
+		err := filepath.WalkDir(dir, func(path string, de os.DirEntry, err error) error {
+			if err != nil {
+				return err
 			}
+			if de.IsDir() || !strings.HasSuffix(path, ".ts") {
+				return nil
+			}
+			raw, rerr := os.ReadFile(path)
+			if rerr != nil {
+				return rerr
+			}
+			for _, tok := range tokens {
+				if strings.Contains(string(raw), tok) {
+					rel, _ := filepath.Rel(root, path)
+					hits = append(hits, rel+": "+tok)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk daemon sources: %v", err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk daemon sources: %v", err)
 	}
 	if len(hits) > 0 {
 		t.Fatalf("retired env tokens still present in daemon sources (%d hits):\n%s",

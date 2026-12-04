@@ -8,7 +8,8 @@
 //   - written by both in turn over one directory (each side continues the other's seq after a reopen);
 //   - read by both from hand-made files (torn, foreign, zero-seq, case-folded, CRLF and very long lines).
 //
-// Every read answer is compared as json.Marshal bytes of the []protocol.EventEntry.
+// Every read answer is compared as json.Marshal bytes of the []protocol.EventEntry. Go's answers are frozen in
+// conformance/tables/d3d-events-vectors.json (recorded before the Go pf was deleted; frozengo.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +22,7 @@ import { newEventLog, eventsFileName } from '../../src/observe/events.ts';
 import { PfError } from '@polyforge/pf-core/errors';
 import { OversizeRefusal } from '../../src/gitops/index.ts';
 import { FakeClock, newTickDrivenMonitor, writeExec } from './fake.ts';
-import { Gen, runGo, skipNoGo } from './xvalkit.ts';
+import { Gen, runGo } from './xvalkit.ts';
 
 const TIMEOUT = { timeout: 120_000 };
 
@@ -70,8 +71,11 @@ function seeded(seed: number, n: number, kinds: readonly string[]): Ent[] {
   return out;
 }
 
+/** The TS writer's clock: pinned, so the files Go reads back are the same bytes every run (the frozen answers). */
+const tsNow = () => new Date(Date.UTC(2026, 11, 4, 12, 0, 0, 120));
+
 async function tsAppend(dir: string, entries: readonly Ent[]): Promise<void> {
-  const l = await newEventLog(dir);
+  const l = await newEventLog(dir, tsNow);
   for (const e of entries) await l.append(e.wi, e.kind, e.body === undefined ? undefined : JSON.parse(e.body));
   l.close();
 }
@@ -131,7 +135,7 @@ function tmp(t: { after: (fn: () => void) => void }): string {
   return d;
 }
 
-test('the kind vocabulary is the oracle\'s, less the two cut kinds (TS-SPLIT §9.1 E-3)', { ...TIMEOUT, skip: skipNoGo }, () => {
+test('the kind vocabulary is the oracle\'s, less the two cut kinds (TS-SPLIT §9.1 E-3)', TIMEOUT, () => {
   const [a] = runGo([{ op: 'kinds' }]);
   const oracle = new Set<string>(a!.kinds);
   const ts = new Set(
@@ -144,7 +148,7 @@ test('the kind vocabulary is the oracle\'s, less the two cut kinds (TS-SPLIT §9
   assert.deepEqual([...oracle].filter((k) => !ts.has(k)).sort(), ['model_unhealthy', 'retired_env_ignored']);
 });
 
-test('Go writes events/, TS reads it: every entry, cursor and last seq agree', { ...TIMEOUT, skip: skipNoGo }, async (t) => {
+test('Go writes events/, TS reads it: every entry, cursor and last seq agree', TIMEOUT, async (t) => {
   const [k] = runGo([{ op: 'kinds' }]);
   const kinds = [...(k!.kinds as string[]), ...DRIVER_KINDS];
   const dir = tmp(t);
@@ -163,7 +167,7 @@ test('Go writes events/, TS reads it: every entry, cursor and last seq agree', {
   l.close();
 });
 
-test('TS appends, Go reads: the files are byte-identical to Go\'s but for `at`', { ...TIMEOUT, skip: skipNoGo }, async (t) => {
+test('TS appends, Go reads: the files are byte-identical to Go\'s but for `at`', TIMEOUT, async (t) => {
   const [k] = runGo([{ op: 'kinds' }]);
   const kinds = [...(k!.kinds as string[]), ...DRIVER_KINDS];
   const goDir = tmp(t);
@@ -181,7 +185,7 @@ test('TS appends, Go reads: the files are byte-identical to Go\'s but for `at`',
   }
 });
 
-test('Go and TS append in turn over one directory: each continues the other\'s seq', { ...TIMEOUT, skip: skipNoGo }, async (t) => {
+test('Go and TS append in turn over one directory: each continues the other\'s seq', TIMEOUT, async (t) => {
   const dir = tmp(t);
   const kinds = ['job_started', 'published', 'step_started'];
   const a = seeded(0xd3d3, 40, kinds);
@@ -200,7 +204,7 @@ test('Go and TS append in turn over one directory: each continues the other\'s s
   l.close();
 });
 
-test('hand-made files: torn, foreign and odd lines are read the same by both', { ...TIMEOUT, skip: skipNoGo }, async (t) => {
+test('hand-made files: torn, foreign and odd lines are read the same by both', TIMEOUT, async (t) => {
   const dir = tmp(t);
   const ev = join(dir, observe.EventsDir);
   mkdirSync(ev, { recursive: true });
@@ -246,7 +250,7 @@ test('hand-made files: torn, foreign and odd lines are read the same by both', {
 
 // The monitor's push_failed body for a size refusal is Go's byte for byte: the map's keys sorted, the refused
 // blobs in RefusedBlob's struct field order (Go encodes the typed slice), the refusal's error text.
-test('the push_failed body of a size refusal is Go\'s bytes', { ...TIMEOUT, skip: skipNoGo }, async (t) => {
+test('the push_failed body of a size refusal is Go\'s bytes', TIMEOUT, async (t) => {
   const cases = [
     {
       limit: 16777216,

@@ -12,7 +12,7 @@ const opts = { timeout: 10_000 };
 // Go fixtureLines: the non-empty lines of one task testdata stream (bytes.TrimSpace decides emptiness; the line itself
 // goes in untrimmed).
 function fixtureLines(name: string): string[] {
-  return readFileSync(`${repoRoot}internal/polyforge/task/testdata/${name}`, 'utf8').split('\n').filter(line => line.trim() !== '');
+  return readFileSync(`${repoRoot}conformance/corpus/dev28/go-testdata/task/testdata/${name}`, 'utf8').split('\n').filter(line => line.trim() !== '');
 }
 
 test('TestStreamParserPiChargesFreshTokensOnly', opts, () => {

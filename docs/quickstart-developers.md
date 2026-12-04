@@ -19,15 +19,17 @@ Prerequisites: a Go toolchain, and a host
 AIHub runs on. The build commands run from the repo root; everything local
 lands under `/tmp/pf-quickstart` (substitute your own paths).
 
-**1. Build pf** — the Go build in this repository, the binary the shared
-AIHub server runs as `pf aihub` (a host's own `pf` is the CLI its Bundle
-ships):
+**1. Build aihub** — the Go build in this repository, the one binary of
+the AIHub server (`cmd/aihub`; a host's own `pf` is the CLI its Bundle
+ships, and its `pf aihub` hands its arguments to the same binary). The
+console is embedded, so its frontend is built first:
 
 ```
-go build -o bin/pf ./cmd/pf
+make webui-build
+go build -o bin/aihub ./cmd/aihub
 ```
 
-**2. Start aihub (`pf aihub`) on a scratch data dir and port.** On first start over an
+**2. Start aihub on a scratch data dir and port.** On first start over an
 empty data dir, aihub seeds a bootstrap admin (`usr_root`) and writes its
 API key to `<data-dir>/bootstrap-admin.key` (mode 0600; the log names the
 file, never the key). Copy the key, then delete the file — the key is not
@@ -35,7 +37,7 @@ stored anywhere else:
 
 ```
 mkdir -p /tmp/pf-quickstart/aihub-data
-bin/pf aihub --data-dir /tmp/pf-quickstart/aihub-data --listen 127.0.0.1:18420 \
+bin/aihub --data-dir /tmp/pf-quickstart/aihub-data --listen 127.0.0.1:18420 \
   > /tmp/pf-quickstart/aihub.log 2>&1 &
 cat /tmp/pf-quickstart/aihub-data/bootstrap-admin.key
 ```

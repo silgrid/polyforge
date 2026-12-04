@@ -1,4 +1,4 @@
-// crashpoint (polyforge#286 dev.29 K0 F2; Go: internal/polyforge/crashpoint): PF_CRASH_AT is read once at start;
+// crashpoint (polyforge#286 dev.29 K0 F2; Go: internal/common/crashpoint): PF_CRASH_AT is read once at start;
 // at(point) SIGKILLs the process when it names that point and does nothing otherwise.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
