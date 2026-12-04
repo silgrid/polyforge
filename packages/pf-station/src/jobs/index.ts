@@ -107,6 +107,12 @@ export const JOBS_ROUTES = Object.freeze([
 
 /** Attaches the eight job rows (JOBS_ROUTES) at the Cell layer. */
 export function registerJobs(router: Pick<Router, 'registerRoute'>, deps: JobsDeps): void {
-  void router, deps, answerRoute, claimRoute, adoptRoute, resumePausedRoute, pauseRoute, wrapRoute, overrideViewRoute, overrideWriteRoute;
-  throw new Error('unimplemented: registerJobs');
+  router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', answerRoute(deps));
+  router.registerRoute('POST', '/jobs/{wi}/claim', 'cell', claimRoute(deps));
+  router.registerRoute('POST', '/jobs/{wi}/adopt', 'cell', adoptRoute(deps));
+  router.registerRoute('POST', '/jobs/{wi}/resume-paused', 'cell', resumePausedRoute(deps));
+  router.registerRoute('POST', '/jobs/{wi}/pause', 'cell', pauseRoute(deps));
+  router.registerRoute('POST', '/jobs/{wi}/wrap', 'cell', wrapRoute(deps));
+  router.registerRoute('GET', '/jobs/{wi}/overrides', 'cell', overrideViewRoute(deps));
+  router.registerRoute('POST', '/jobs/{wi}/overrides', 'cell', overrideWriteRoute(deps));
 }

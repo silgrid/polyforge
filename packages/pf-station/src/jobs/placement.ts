@@ -3,7 +3,11 @@
 // and the capsule landing path the claim itself resolves — and warns on every repo clone missing from the mapped
 // workspace, still accepting. Warn-only throughout: a hub read that fails skips that part of the check.
 
-import type { api } from '@polyforge/pf-core/contract';
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { compareKeys, type api } from '@polyforge/pf-core/contract';
+import { pathEscape } from '@polyforge/pf-core/aihub';
+import { CapsulesDir, repoCloneDir } from '@polyforge/pf-core/layout';
 import type { JobsCell, JobsEngine } from './deps.ts';
 
 /** Go submitPlacement: one submit's placement and missing-clone context. */
@@ -21,17 +25,68 @@ export interface SubmitPlacement {
  * will clone whose clone is missing; null for an unmapped project (no placement exists to state).
  */
 export async function placementFor(cell: JobsCell, probe: api.WorkItem, engine: JobsEngine): Promise<SubmitPlacement | null> {
-  void cell, probe, engine;
-  throw new Error('unimplemented: placementFor');
+  let ws: string;
+  try {
+    const plan = cell.plan();
+    if (plan === null) return null;
+    ws = plan.workspaceFor(probe.project);
+  } catch {
+    return null;
+  }
+  const p: SubmitPlacement = { machineID: cell.machineID, capsulePath: join(ws, CapsulesDir, engine.pathName(probe.slug, probe.id)), missingRepos: null };
+  for (const name of (await claimRepoNames(cell, probe.id, probe.project)) ?? []) {
+    if (!(await isRepoClone(repoCloneDir(ws, name)))) (p.missingRepos ??= []).push(name);
+  }
+  p.missingRepos?.sort(compareKeys);
+  return p;
+}
+
+/** workspace.IsRepoClone, read without blocking the station: dir's .git is a directory (a clone) or a file (a worktree). */
+async function isRepoClone(dir: string): Promise<boolean> {
+  try {
+    const fi = await lstat(join(dir, '.git'));
+    return fi.isDirectory() || fi.isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The non-empty names of a JSON list of {name} objects (a repo_inventory or a project's repos). */
+function namesOf(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const r of list) {
+    const name = typeof r === 'object' && r !== null ? (r as { name?: unknown }).name : undefined;
+    if (typeof name === 'string' && name !== '') out.push(name);
+  }
+  return out;
+}
+
+/** One GET's JSON body through the Cell's client (null when the read failed). */
+async function getJSON(cell: Pick<JobsCell, 'hub'>, path: string): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await cell.hub.doRaw('GET', path);
+    if (raw === null || raw.length === 0) return {};
+    const v = JSON.parse(raw.toString('utf8')) as unknown;
+    return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return null;
+  }
 }
 
 /**
  * Go claimRepoNames: the repo names the claim will clone — the work item's frozen repo_inventory when it declares
  * one, else every repo of its project; null when either read fails (the check is silently skipped).
  */
-export async function claimRepoNames(cell: JobsCell, wi: string, project: string): Promise<string[] | null> {
-  void cell, wi, project;
-  throw new Error('unimplemented: claimRepoNames');
+export async function claimRepoNames(cell: Pick<JobsCell, 'hub'>, wi: string, project: string): Promise<string[] | null> {
+  const view = await getJSON(cell, '/api/v1/work-items/' + pathEscape(wi));
+  if (view === null) return null;
+  const inventory = namesOf(view['repo_inventory']);
+  if (inventory.length > 0) return inventory;
+  const proj = await getJSON(cell, '/api/v1/projects/' + pathEscape(project));
+  if (proj === null) return null;
+  const names = namesOf(proj['repos']);
+  return names.length > 0 ? names : null;
 }
 
 /**
@@ -39,6 +94,17 @@ export async function claimRepoNames(cell: JobsCell, wi: string, project: string
  * clone of wi's claim; nothing blocked, a failed read skips it silently. log defaults to process.stderr.write.
  */
 export async function warnMissingClones(cell: JobsCell, wi: string, engine: JobsEngine, log?: (line: string) => void): Promise<void> {
-  void cell, wi, engine, log;
-  throw new Error('unimplemented: warnMissingClones');
+  let probe: api.WorkItem;
+  try {
+    probe = await cell.hub.getWorkItem(wi);
+  } catch {
+    return;
+  }
+  if (!probe || probe.id === '') return;
+  const p = await placementFor(cell, probe, engine);
+  if (p !== null && p.missingRepos !== null && p.missingRepos.length > 0) {
+    (log ?? ((l: string) => void process.stderr.write(l)))(
+      `daemon: auto claim ${wi}: no local clone under .repo/ for repo(s) ${p.missingRepos.join(', ')} — the claim clones fresh\n`,
+    );
+  }
 }
