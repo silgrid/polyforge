@@ -47,10 +47,11 @@ test('in the Android app the history\'s pictures open on a tap across the width 
       .locator('.session-message-text')).toHaveText('旧主机记下的图\n[图片]');
     const sent = thread.getByRole('list', { name: '消息图片' }).getByRole('button', { name: '放大查看：消息图片 1', exact: true });
     await expect.poll(() => sent.locator('img').evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(800);
-    // The thumbnail stays inside the screen.
+    // The thumbnail stays inside the screen, its trigger as wide as the picture (no box beside it).
     const thumb = (await sent.boundingBox())!;
     expect(thumb.x).toBeGreaterThanOrEqual(0);
     expect(thumb.x + thumb.width).toBeLessThanOrEqual(viewport.width);
+    expect(thumb.width).toBeCloseTo((await sent.locator('img').boundingBox())!.width, 0);
     await shoot(page, 'mobile-history');
     await sent.tap();
     const dialog = page.getByRole('dialog', { name: '图片预览：消息图片 1' });

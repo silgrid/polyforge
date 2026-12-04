@@ -107,6 +107,8 @@ test('a tool result\'s picture shows in its card and zooms; an older row keeps i
   await card.locator('summary').click();
   const trigger = card.getByRole('list', { name: '工具结果图片' }).getByRole('button', { name: '放大查看：工具结果图片 1', exact: true });
   await expectLoaded(trigger, 600);
+  expect((await trigger.boundingBox())!.width).toBeCloseTo((await trigger.locator('img').boundingBox())!.width, 0);
+  await trigger.scrollIntoViewIfNeeded();
   await shoot(page, 'desktop-tool');
   const dialog = await zoom(page, trigger, '工具结果图片 1', { width: 600, height: 400 });
   await shoot(page, 'desktop-tool-zoom');
