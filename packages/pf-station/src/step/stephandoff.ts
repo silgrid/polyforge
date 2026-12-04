@@ -21,6 +21,7 @@ import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerJSON } from '../routes/index.ts';
 import { decodeArgs } from './args.ts';
 import { stepRound, type StepCall } from './stepcall.ts';
+import type { StepCell } from './types.ts';
 
 /** Go sort.Strings order: UTF-8 bytes. */
 function byteCompare(a: string, b: string): number {
@@ -404,7 +405,7 @@ async function stamp(
     evidence,
     language: await capsule.dispatchLanguage(j.capsuleDir, j.step, j.attempt),
   };
-  h.usage = await handoffUsage(sc, j.capsuleDir, j.step, j.attempt);
+  h.usage = await handoffUsage(sc.cell.locateTranscript, j.capsuleDir, j.step, j.attempt);
   const l = stepcall.labelsOf(h.language ?? '');
   if (st !== null) {
     h.startedAt = st.step_started_at ?? '';
@@ -463,7 +464,12 @@ function roundToSecond(ns: bigint): bigint {
  * Go handoffUsage: the current dispatch's transcript and its persisted subagent sidecars. The header states
  * inclusion explicitly even when the sidecar directory is empty.
  */
-async function handoffUsage(sc: StepCall, capsuleDir: string, step: string, spawn: number): Promise<stepcall.UsageSummary> {
+export async function handoffUsage(
+  locate: StepCell['locateTranscript'],
+  capsuleDir: string,
+  step: string,
+  spawn: number,
+): Promise<stepcall.UsageSummary> {
   let entries: capsule.SpawnJournalEntry[] = [];
   try {
     entries = await capsule.readSpawnJournal(capsuleDir);
@@ -472,8 +478,7 @@ async function handoffUsage(sc: StepCall, capsuleDir: string, step: string, spaw
   }
   let current: capsule.SpawnJournalEntry = {};
   for (const e of entries) if ((e.step_id ?? '') === step && BigInt(e.spawn_n ?? 0) === BigInt(spawn)) current = e;
-  const locate = sc.cell.locateTranscript ?? null;
-  if (locate === null) return stepcall.readUsage(null, false);
+  if (locate == null) return stepcall.readUsage(null, false);
   const live = await locate(capsuleDir, entries);
   if (live === '') return stepcall.readUsage(null, false);
   const paths = [live];
