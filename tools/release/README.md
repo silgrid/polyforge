@@ -1,11 +1,11 @@
 # 开发版发布脚本 dev-release.sh
 
-把 Polyforge 开发版发布到自建分发频道（`https://dl.polyforge.silgrid.ai/channels/<频道>/`，主页 `https://polyforge.silgrid.ai`），并在 `/bundle/dev2` 冻结之前同时双发老格式（dev.22–25 的镜像从那里更新）。迁移版 M（0.3.0-dev.26）起的流程，见 `lanes/D26-dist/M-design.md` §6 R 行。顺序固定，每次都直接执行它，不再临场拼脚本。
+把 Polyforge 开发版发布到自建分发频道（`https://dl.polyforge.silgrid.ai/channels/<频道>/`，主页 `https://polyforge.silgrid.ai`），并在 `/bundle/dev2` 冻结之前同时双发老格式（dev.22–25 的镜像从那里更新）；dev.29 起 dev2 冻结在 0.3.0-dev.28（`DEV2_FROZEN`），不再双发。迁移版 M（0.3.0-dev.26）起的流程，见 `lanes/D26-dist/M-design.md` §6 R 行。顺序固定，每次都直接执行它，不再临场拼脚本。
 
 ```bash
 R=<发布 worktree>/tools/release                                                                         # 见「发布 worktree」：发布的就是它的 HEAD
 $R/dev-release.sh full   --version 0.3.0-dev.26 --channel dev --commit <sha> --until rehearse         # 全部构建、冒烟、演练，不发布
-$R/dev-release.sh full   --version 0.3.0-dev.26 --resume publish-legacy                                 # owner 批准后从发布续跑
+$R/dev-release.sh full   --version 0.3.0-dev.29 --resume publish-vm                                     # owner 批准后从发布续跑（dev2 未冻结时是 publish-legacy）
 $R/dev-release.sh bundle --version 0.3.0-dev.29 --resume verify --only test-browser,test-local         # verify 只重跑失败的子项
 $R/dev-release.sh full   --version 0.3.0-dev.27 --channel dev --until rehearse                          # dev.27：镜像 + Bundle + 客户端一次发（第一次无种子发布）
 $R/dev-release.sh bundle --version 0.3.0-dev.28 --channel dev                                          # 只动了页面、主机服务、launcher 或 pf
@@ -48,7 +48,7 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 
 | 类型 | 何时 | 发布什么（`stage_kinds`） | 冒烟 |
 |---|---|---|---|
-| `bundle` | 频繁：页面、主机服务、launcher、pf | 两个架构的 Bundle 信封（+ 未冻结时的 `/bundle/dev2`）。**从不发客户端或 APK** | 老格式路径 `smoke-amd64`；`smoke-bundle`：M 镜像（dev.26，`common.sh` 的 `M_*`）主机在线升级到本次真实信封、现有无种子镜像空卷首启直接装本版本（本地频道副本）；`knob-audit` |
+| `bundle` | 频繁：页面、主机服务、launcher、pf | 两个架构的 Bundle 信封（+ 未冻结时的 `/bundle/dev2`）。**从不发客户端或 APK** | `smoke-bundle`：M 镜像（dev.26，`common.sh` 的 `M_*`）主机在线升级到本次真实信封、现有无种子镜像空卷首启直接装本版本（本地频道副本）；`knob-audit`；dev2 未冻结时还有老格式路径 `smoke-amd64` |
 | `app` | Mac 应用或安卓 App 有改动 | mac-app（打包在上次镜像发布的镜像存档 `artifacts/image/<v>/arm64` 上，base.json 的 version 改为本版本）、android-apk（有 pin 时，且必须带源码存档） | mac 的检查、`android-smoke`（主机用频道上线 Bundle 的 station/web）、`knob-audit` |
 | `image` | 很少：升 level、修 stage 0、安全更新（`--security`） | base、deps（caddy）、installer、key、mac-app。Bundle 只打包作冒烟输入，不上频道 | 镜像门禁（8 道）、smoke-local、ssh-e2e、drill、smoke-bundle、knob-audit |
 | `full` | 三样一起（dev.27） | 全部 | 全部 |
@@ -57,17 +57,17 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 
 ## 流程（full）
 
-`preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-amd64 smoke-arm64 smoke-bundle android-smoke knob-audit stage gates rehearse publish-legacy publish-vm prune-vm docker-restore secret-scan handoff`
+`preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff`
 
-bundle：`preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-amd64 smoke-bundle knob-audit stage gates rehearse publish-legacy publish-vm prune-vm docker-restore secret-scan handoff`。
+bundle：`preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff`。
 
 app：`preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff`。
 
 image：`preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff`。
 
-`DEV2_FROZEN`（`lib/common.sh`）设上之后 bundle 与 full 去掉 `publish-legacy`。
+以上是 dev2 冻结后（`DEV2_FROZEN=0.3.0-dev.28`，`lib/common.sh`，dev.29 起）的计划：bundle 与 full 没有 `publish-legacy`，bundle 没有 `smoke-amd64`，full 没有 `smoke-amd64 smoke-arm64`（老格式冒烟的最后一跳是本版本的 `W/release/dev2`，冻结后不会发布；dev.29 的 Bundle 是 TS pf 的，dev.22–25 的运行时跑不了它）。preflight 改判 `/bundle/dev2` 两个架构仍是 `DEV2_FROZEN`。`DEV2_FROZEN` 为空（冻结前）时 bundle 在 migrate-e2e 后有 `smoke-amd64`、full 在 drill 后有 `smoke-amd64 smoke-arm64`，两者在 rehearse 后有 `publish-legacy`。这些过渡代码（publish-legacy、smoke.sh、package.mjs 的 `legacy/` 与各处 `DEV2_FROZEN` 分支）在 dev.30 删除。
 
-所有验证（含全部冒烟、stage、安全门 gates 与 rehearse）都排在第一个发布步骤 `publish-legacy` 之前；任何一项失败，运行就停下，频道、VM、镜像目录和 `/bundle/dev2` 都不会变。
+所有验证（含全部冒烟、stage、安全门 gates 与 rehearse）都排在第一个发布步骤（`publish-vm`；dev2 未冻结时是 `publish-legacy`）之前；任何一项失败，运行就停下，频道、VM、镜像目录和 `/bundle/dev2` 都不会变。
 
 每一步都在看门狗下运行（`run_watched`，lib/common.sh；RELFLOW D）：工作超过 `step_limits` 的超时（约为 dev.27 该步最长耗时的 3 倍以上）退出 124，停滞阈值内日志不长、`L/steps/<NN>-<步>.log.progress` 不变、步骤的进程也不读不写（`/proc/<pid>/io` 的 rchar + wchar）退出 125；等 `HEAVY_LOCK` 的时间（会话里还没有子进程的 `flock`）既不算停滞也不计入超时。停下时整个会话先 SIGTERM、10 秒后 SIGKILL，日志末尾有「看门狗」行和当时的进程，dev-release.sh 打印原因和续跑命令。
 
@@ -77,7 +77,7 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 
 | 步骤 | 模式 | 内容 | 主要产物、日志 |
 |---|---|---|---|
-| preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。`/bundle/dev` 仍是 0.3.0-dev.13；`/bundle/dev2` 未冻结且本版本更新；本版本新于频道（镜像目录）的全部上线系列；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | `W/channel-before/<arch>/` |
+| preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。`/bundle/dev` 仍是 0.3.0-dev.13；`/bundle/dev2` 两个架构仍是 `DEV2_FROZEN`（未冻结时：判未冻结）且本版本更新；本版本新于频道（镜像目录）的全部上线系列；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | `W/channel-before/<arch>/` |
 | baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
 | freeze | 两种 | 再查发布 worktree（干净、detached、HEAD = `--commit`），把整个提交 `git archive` 成 `W/source.tar` 并解到 `W/source`，记 `W/source-commit.txt`，算指纹（略过 node_modules、out、.cache、test-results、.build、.swiftpm 与 `apps/client/release`；文件与符号链接数必须等于提交的条目数）；与上次发布的提交（`LAST_COMMIT`）`git diff --name-status -M`。 | `W/source-commit.txt`、`W/source.tar`、`W/source-files.sha256`、`W/source-changes-vs-last.txt` |
 | deps | 两种 | `W/source` 根目录 `npm ci --include=dev --ignore-scripts`（workspaces 的唯一锁文件），client 的 `node_modules/electron` 链到根的 electron（`test/desktop-smoke.mjs` 从 client 目录找它），再单独装 Electron 二进制（`snapshot_deps`）。 | `L/deps-*.log` |
@@ -94,7 +94,7 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 | smoke-local | image、full | 先 `msmoke.py prepare` 建本地测试频道（一次性密钥，V 的四个组件 ZIP 与本版本逐字节相同）。安装包解开后从包里跑 V 的 `smoke-local.sh`：http、https、http-remote、aihub（必须 `AIHub: running`），镜像是 amd64 镜像加一份指向本地频道的 `channel.json`（`msmoke.py local-channel`：宿主网络的 Caddy 绑在 `LOCAL_CHANNEL_SUBNET` 网络的网关上，任何容器都能到），无种子镜像首启从它装 V，每个模式都核对 Bundle status 的 `running.version` = 本版本（不接受首启拿线上频道的版本，INTEG2）；`lib/smoke/msmoke.py`：同一测试频道上的 upgrade（空卷首启装 V 再升 V.1）、rollback-broken、legacy-adopt（起点 `LEGACY_*` dev.25，经频道候选接管）、revert；对外访问 Headscale e2e（测试频道、测试镜像）。 | `L/smoke-local-*.log`、`smoke-local-exit-codes.tsv` |
 | ssh-e2e | image、full | DinD 真装主机（镜像按 ID 预载，安装包经 HTTPS + sha256 提供）与自动安装 Docker。镜像同 smoke-local 用本地频道（`PFXsshchan:test`，DinD 里的容器经宿主地址取 V），安装包是同一 `package-installer.sh` 对这个镜像打的测试包（与发布安装包只差 `image.json` 的 base，步骤里核对）；`real.ts` 核对装好的主机跑的 Bundle = 本版本（`EXPECT_BUNDLE`）；再以 HTTPS（添加对话框的默认）装第二台（Caddy 镜像由 `W/caddy` 的存档预载）：经同一 SSH 取回 Caddy 内部 CA，登录只信任这张 CA、按 IP 不发 SNI，直接连接时再取一次。需要先跑过 smoke-local（`W/testchan`）。 | `L/ssh-e2e-*.log` |
 | drill | image、full | arm64（QEMU）：msmoke prepare、legacy-adopt（`LEGACY_*` dev.25 卷经本地测试频道被接管）、revert（在线与离线，之后 dev.25 镜像照常启动）。 | `L/drill-*.log` |
-| smoke-amd64 / smoke-arm64 | 两种 / full | dev.22–25 镜像经本地临时频道在线升级到本版本的老格式（`W/release/dev2`）：起点是上次 full 的镜像，上次 full 已是 M 时改用最后一个老镜像（`common.sh` 的 `LEGACY_*`，dev.25），前面按需加 dev2 发布前版本一跳。最后用同一卷换一个**不挂测试 channel.json**（镜像自带的老服务器地址）、带 Linux 安装器目录变量的容器：`GET /api/host/image` 必须报旧版镜像（`kind: 'legacy'`、种子版本），`GET /api/host/image/check` 必须给出迁移（`reasons: ['legacy']`），页面 设置 → 主机 必须显示「旧版镜像（…）」且检查后「有新镜像可用」（`lib/smoke/legacy-image-check.mjs`，dev.27 起替代横幅检查，过渡代码，随旧镜像退役删除）。M 起的镜像经分发频道的冒烟见 smoke-bundle。 |
+| smoke-amd64 / smoke-arm64 | 两种 / full（dev2 冻结前） | dev.22–25 镜像经本地临时频道在线升级到本版本的老格式（`W/release/dev2`）：起点是上次 full 的镜像，上次 full 已是 M 时改用最后一个老镜像（`common.sh` 的 `LEGACY_*`，dev.25），前面按需加 dev2 发布前版本一跳。最后用同一卷换一个**不挂测试 channel.json**（镜像自带的老服务器地址）、带 Linux 安装器目录变量的容器：`GET /api/host/image` 必须报旧版镜像（`kind: 'legacy'`、种子版本），`GET /api/host/image/check` 必须给出迁移（`reasons: ['legacy']`），页面 设置 → 主机 必须显示「旧版镜像（…）」且检查后「有新镜像可用」（`lib/smoke/legacy-image-check.mjs`，dev.27 起替代横幅检查，过渡代码，随旧镜像退役删除）。M 起的镜像经分发频道的冒烟见 smoke-bundle。 |
 | migrate-e2e | bundle、image、full | 快照的 `workstation/migrate-v02/e2e/run.sh`：本次 pf 制品与页面打一份临时签名的 Bundle 经 stage 1 起主机（网络/挂载/pid 命名空间），v0.2.4 工作站镜像（tag v0.2.4 构建，`PFXmige-v024:local`）内置与外部 AIHub 两种模式各一遍：「数据迁移」① 下载导出工具 → Pi Web 上传 → 导出 → Pi Web 下载核对 sha256 → 本版本主机「数据迁移」经 SSH（命名空间里的本机 sshd 当旧机器，执行一行命令装临时钥匙）从运行中的 v0.2.4 容器取包 → 导入 → 续聊（真实 Pi/Claude + 本机模型替身）、文件、recall、续跑（fake harness）→ 撤销 → 重导（包已就位，不再传输）；再 v0.3 → v0.3（手动输入包路径）。然后快照的 `migrate-v02/e2e/migx/run.sh`：两台容器「机器」之间的传输，对快照的 station（kill -9 与断网 15 s 后续传、取消、登录后拒钥、IPv6、DinD 同机直写与命名卷退回；镜像、容器、网络、卷都以 `PFXmigx-` 开头），最后 `migx/browser.sh`：本次的页面（`W/web`）在 Chromium 里对快照的 station 走完「数据迁移」五步（网络/挂载/pid 命名空间）。FAIL 停发布，KNOWN（迁移之外的已知缺陷）写进 handoff | `W/migrate-e2e/report.txt`、`L/migrate-e2e.log`、`L/migx-e2e.log`、`L/migx-browser.log`、`W/migx-browser/` |
 | smoke-bundle | bundle、image、full | 本次 amd64 真实签名信封与 ZIP（不重签）放进本地分发频道副本，dev 公钥的 channel.json 挂到镜像上：`msmoke.py channel-upgrade` ① M 镜像（dev.26，有种子）首启跑种子 → `check` 看到本版本 → `upgrade` 提交、页面报本版本、数据在；② 现有无种子镜像（image/full 用本次的，其余用上次镜像发布的）空卷首启直接下载、验签、运行本版本。 | `L/smoke-bundle-{m,seedless}.log` | `L/smoke-<arch>.log`、`W/smoke-shots/<arch>/legacy-image.png` |
 | android-smoke | app、full | 本版本有 APK（`artifacts/android/<版本>/android.json`）才跑，否则直接 0。源码：`android-src.tar.gz`（`android-pin.sh` 第 4 个参数存档），否则 `ANDROID_SMOKE_SRC`，否则冻结提交的 `apps/android` → `W/android-src`；离线构建 arm64 `debug` 与 x86_64 `redroid`；`android-smoke.py same-source`：重建的 arm64 APK 必须就是发布 APK（逐字节，或只有签名块不同），x86_64 构建的 versionName/versionCode/证书必须与发布 APK 相同。然后起**全新** Redroid（`pf286-smoke-redroid-<tag>`：自己的网络与 /data 卷，结束即删），用本次 Bundle 的 station 与 web 组件当主机（app 计划没有 Bundle：用镜像目录里验过签的频道上线 Bundle），两遍（各自全新安装、全新主机状态）：x86_64 构建（原生），再跑发布文件本身（钉住的 Redroid 镜像有 arm64 原生桥 libnb.so，经二进制翻译，不等于真 arm64 手机；设备没有 arm64-v8a 时 WARN 跳过）。每遍：冷启动、主机列表、手动填写 → 明文确认 → 主机页面经壳加载（已登录、`data-shell=android`、应用外壳渲染、无致命启动标记）、壳存了凭据；主机撤销设备 → 冷启动时壳提示「已被主机移除」、删掉 `cred-*`、列表标「已被移除」；logcat 无崩溃/ANR、无主机密钥。预算 10 分钟（`ANDROID_SMOKE_BUDGET`，实测约 95 s）。 | `W/android-smoke/out/{result.json,shots/<遍>/,logcat-*.txt,station-*.log,ui-*.xml}`、`L/android-smoke*.log` |
@@ -119,7 +119,7 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 - **/bundle/dev**：preflight、publish-legacy 前后都会断言它是 0.3.0-dev.13（文件、签名、在线）。
 - **不同号覆盖**：preflight 要求新版本严格大于 dev2 两个架构的当前版本。publish-legacy 会再判断一次：目标已是同版本时，字节相同才跳过（续跑场景），字节不同则拒绝。镜像 tag 也一样；分发频道由 pf-channel 保证（不可变文件 link(2) 放入、ledger 不可覆盖）。
 - **在用容器**：只清理 `pf286-devN-` 前缀的资源，`cleanup_prefix` 拒绝其他前缀；不再重启 pf286-dev-bundle-http。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
-- **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在 publish-legacy 之前，失败即停；handoff 会写明频道与 /bundle/dev2 都没动。
+- **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在第一个发布步骤（publish-vm；dev2 冻结前是 publish-legacy）之前，失败即停；handoff 会写明频道与 /bundle/dev2 都没动。
 - **测试频道不用正式密钥**：msmoke.py、对外访问 e2e 的测试频道用运行内生成的一次性 Ed25519 密钥（`W/testchan/secrets`，步骤结束即删）；dev 私钥不签任何测试包或坏包。
 - **Docker 基线**：每个冒烟步骤开始和退出时都会清理自己的前缀；docker-restore 在全部发布之后对比基线。
 - **测试不接管道**：每项输出都写进独立日志，只看退出码。重任务都在 `flock /tmp/pf286-release-heavy.lock` 下跑，整次发布还持有 `/tmp/pf286-dev-release.lock`。
