@@ -11,8 +11,10 @@ import { capsule } from '@polyforge/pf-core';
 import { marshal } from '@polyforge/pf-core/contract';
 import type { driver } from '../../src/seams/index.ts';
 import { append } from '../../src/stepcall/index.ts';
-import { newDriver, resumeCurrent, run } from '../../src/driver/loop/index.ts';
-import { StatusBlocked, type DriverCore } from '../../src/driver/state/index.ts';
+import { claimRepos, newDriver, resumeCurrent, run } from '../../src/driver/loop/index.ts';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { StatusBlocked, Workflow, type DriverCore, type StepSpec } from '../../src/driver/state/index.ts';
 import {
   EvAutoAnswered,
   EvAwaitingOwner,
@@ -32,8 +34,10 @@ import { confirmedUser } from '../../src/driver/prompt/index.ts';
 import { DispositionQueued, DispositionStarted } from '../../src/spawn/index.ts';
 import { Link } from '../../src/supervise/index.ts';
 import { workflow } from '@polyforge/pf-core';
-import { EventLog, OwnerWaits, asks, autoReplies, needs, readExec, rfc, seedAutoAnswerCapsule, spec, tempDir, testLane, waitUntil } from './helpers.ts';
-import { FakeSpawner, done, piUserMessage, type FakeEntry } from './runkit.ts';
+import { EventLog, FixedClock, OwnerWaits, asks, gateSpec, autoReplies, needs, readExec, rfc, seedAutoAnswerCapsule, spec, tempDir, testLane, waitUntil } from './helpers.ts';
+import { FakeSpawner, done, gateFAIL, piUserMessage, type FakeEntry } from './runkit.ts';
+
+const execFileP = promisify(execFile);
 
 const gate = needs('D2c');
 
@@ -526,4 +530,114 @@ test('TestRelaySendFailureWhileAwaitingResumesAtOnce', { timeout: 30_000, skip: 
   await waitUntil('the step to complete', () => stepDone(log, 'fix'));
   ac.abort();
   await running;
+});
+
+// ---------------------------------------------------------------------------
+// autoanswer_protected_driver_test.go, handoff_test.go
+
+test('TestAutoAnswerProtectedStopDrivesBehavior', { timeout: 60_000, skip: gate }, async (t) => {
+  const step = 'collect';
+  const base = '2026-11-23T00:00:00Z';
+  const cases: [name: string, s: StepSpec, verifiable: boolean, answered: boolean][] = [
+    ['protected_stop non-gate step', { id: step, protectedStop: true }, true, false],
+    ['an undeclared non-gate step is answered', { id: step }, true, true],
+    ['an unverifiable lane keeps every stop', { id: step }, false, false],
+  ];
+  for (const [name, s, verifiable, answered] of cases) {
+    await t.test(name, async (t) => {
+      const dir = await tempDir(t);
+      const ask = await seedAutoAnswerCapsule(dir, step, 1, base, true);
+      const clock = new FixedClock(base);
+      let checks = 0;
+      const d = await newDriver({
+        wi: { id: 'wi_run', capsuleDir: dir, bundleName: 'b' },
+        execPath: join(dir, capsule.ExecutionJSON),
+        workflow: new Workflow({ name: 'develop', maxRewinds: 4, steps: [s] }),
+        spawner: new FakeSpawner([{ hold: true }, { hold: true }]),
+        log: new EventLog().logger,
+        link: new Link('wi_run'),
+        limits: { askWarmWindowMs: 150 },
+        askPollMs: 5,
+        ownerWait: new OwnerWaits().set,
+        now: clock.now,
+        laneVerifiable: () => verifiable,
+        autoAnswerChecked: () => void checks++,
+      });
+      const ac = new AbortController();
+      const running = run(d, ac.signal).catch(() => undefined);
+      clock.advance(60 * 60_000);
+      if (answered) {
+        await waitUntil('the automatic reply', async () => autoReplies(await asks(dir), ask.at!).length === 1);
+      } else {
+        const n0 = checks;
+        await waitUntil('the due checks', () => checks >= n0 + 5);
+      }
+      ac.abort();
+      await running;
+      assert.equal(autoReplies(await asks(dir), ask.at!).length, answered ? 1 : 0);
+    });
+  }
+});
+
+/** Go: handoffEnv over newDriver — wi_ho, the zh-CN agent language, the work item's document. */
+async function runHandoffEnv(t: Parameters<typeof tempDir>[0], max: number, sp: FakeSpawner, ...steps: StepSpec[]) {
+  const dir = await tempDir(t);
+  const p = join(dir, capsule.WorkItemJSON);
+  await mkdir(dirname(p), { recursive: true });
+  await writeFile(p, '{"id":"wi_ho","slug":"demo-7","project":"proj","goal":"make the demo green","content":"## Acceptance\\n- AC1\\n"}');
+  const log = new EventLog();
+  const d = await newDriver({
+    wi: { id: 'wi_ho', capsuleDir: dir, bundleName: 'b' },
+    execPath: join(dir, capsule.ExecutionJSON),
+    workflow: testLane(max, ...steps),
+    spawner: sp,
+    log: log.logger,
+    language: () => 'zh-CN',
+    sleep: async () => {},
+  });
+  return { d, dir, log };
+}
+
+test('TestHandoffWaiveOnTheLastStepRerunsIt', { timeout: 30_000, skip: gate }, async (t) => {
+  const at = '2026-11-11T09:30:00.000000001Z';
+  const sp = new FakeSpawner([done(), { res: { handoff: { status: 'waive', per_owner: at } } }, done()]);
+  const { d, dir } = await runHandoffEnv(t, 0, sp, spec('build'), { ...gateSpec('check', 'build'), waivable: true });
+  await capsule.appendAsk(dir, { at, step: 'check', spawn: 1, kind: capsule.AskKindMessage, text: 'merge anyway', by: 'owner' });
+  await run(d, AbortSignal.timeout(20_000));
+  const s2 = sp.spawnAt(2);
+  assert.equal(sp.spawns.length, 3);
+  assert.deepEqual([s2.stepID, s2.resume ?? false, s2.fresh ?? false], ['check', false, true], 'the waived last step runs again in place, in a new conversation');
+  const x = await readExec(join(dir, capsule.ExecutionJSON));
+  assert.deepEqual([x.workflow_status, (x.rewind_stats?.rewinds ?? []).length, Number(x.steps?.check?.round)], ['completed', 0, 2], 'its re-run completes the lane, nothing rewound, its round closed');
+});
+
+test('TestHandoffRoundStartCommitsAreRecorded', { timeout: 30_000, skip: gate }, async (t) => {
+  const sp = new FakeSpawner([]);
+  const { d, dir } = await runHandoffEnv(t, 4, sp, spec('build'), gateSpec('check', 'build'));
+  const repo = join(dir, capsule.DirRepos, 'app');
+  await mkdir(repo, { recursive: true });
+  const gitc = async (...args: string[]): Promise<string> =>
+    (await execFileP('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])).stdout.trim();
+  await gitc('init', '-q');
+  await gitc('commit', '-q', '--allow-empty', '-m', 'c1');
+  const c1 = await gitc('rev-parse', 'HEAD');
+  await writeFile(join(dir, capsule.CapsuleJSON), marshal(capsule.Identity, { work_item_id: 'wi_ho', bundle_name: 'b', repos: { app: c1 } }));
+  d.claimRepos = await claimRepos(dir);
+  let c2 = '';
+  sp.script = [
+    {
+      res: { handoff: { status: 'done' } },
+      act: async () => {
+        await gitc('commit', '-q', '--allow-empty', '-m', 'c2');
+        c2 = await gitc('rev-parse', 'HEAD');
+      },
+    },
+    gateFAIL(),
+    done(),
+    done(),
+  ];
+  await run(d, AbortSignal.timeout(20_000));
+  const x = await readExec(join(dir, capsule.ExecutionJSON));
+  assert.deepEqual([Number(x.steps?.build?.start_heads?.round), x.steps?.build?.start_heads?.heads?.app], [2, c2], "build's second round starts at c2");
+  assert.deepEqual([Number(x.steps?.check?.start_heads?.round), x.steps?.check?.start_heads?.heads?.app], [2, c2], "check's round 2 start");
 });
