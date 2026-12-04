@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # preflight: everything this run relies on, checked before anything is built or published.
+#  - the release worktree: this kit's checkout (common.sh REPO) clean (no change, no untracked file), HEAD detached
+#    (README: 发布 worktree), HEAD = --commit when given: the commit the freeze archives (plan-repo §3 10, §4);
 #  - tools; xtrace off; the signing key a regular 0600 file (its mode only: the key is not read here); the public key's
 #    key id under the channel's name is DEV_KEY_ID (the keyId every host image's channel.json carries, M-design §3.3);
 #  - /bundle/dev still DEV_FROZEN (files, signatures, online); /bundle/dev2 not frozen yet (DEV2_FROZEN empty: this
@@ -9,9 +11,9 @@
 #    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
 #  - full: Caddy pinned consistently (CADDY_IMAGE's local ID = CADDY_IMAGE_ID, its repo digest = CADDY_SOURCE's, the
 #    archived file's record = both; compose.linux.yaml names no digest of its own any more), base image B archived or
-#    buildable, the snapshot's channel/envelope.mjs, site/build.mjs, kiri/base;
+#    buildable, the checkout's channel/envelope.mjs, site/build.mjs, kiri/base;
 #  - the last release / last full release recorded in the state (the smoke's start image);
-#  - the pf input; the external fixtures (Playwright browsers, GTK libraries, certutil; full: rcodesign, Kiri runtime);
+#  - the external fixtures (Playwright browsers, GTK libraries, certutil; full: rcodesign, Kiri runtime);
 #  - full: none of this version's image tags exists yet;
 #  - W/channel-before/<arch>: a verified copy of what /bundle/dev2 serves now (the smoke's intermediate hop).
 # A dry run evaluates the local, read-only checks (no network, no Docker) and prints what a real run would find.
@@ -42,7 +44,7 @@ key_is_dev() {
 deps_intact() {
   exists_all "$DEPS/SHA256SUMS" "$DEPS/SYMLINKS.txt" "$PLAYWRIGHT_BROWSERS_PATH" "${DESKTOP_LIBS%%:*}" "${DESKTOP_LIBS#*:}" \
     "$RCODESIGN" "$DMG_TOOLS/dmg" "$DMG_TOOLS/hfsplus" "$DMG_TOOLS/mkfs.hfsplus" "$KIRI_RUNTIME_ARCHIVE" "$CERTUTIL" \
-    "$DEPS_PF_DEV14/SHA256SUMS" "$TS_E2E_MIRROR/stable.json" \
+    "$TS_E2E_MIRROR/stable.json" \
     "$TS_E2E_HEADSCALE" || return 1
   (cd "$DEPS" && sha256sum --quiet -c SHA256SUMS) || { echo "$DEPS 的 sha256 核对失败"; return 1; }
   cmp -s "$DEPS/SYMLINKS.txt" <(cd "$DEPS" && find . -type l -printf 'symlink %p -> %l\n' | LC_ALL=C sort) ||
@@ -56,37 +58,14 @@ state_full() {
     [[ -n ${!image:-} && ${!id:-} == sha256:* ]] || { echo "last-full.env 缺 $image/$id"; return 1; }
   done
 }
-pf_input() {
-  case $PF_KIND in
-    artifact|last)
-      local dir=$PF_ARG arch
-      [[ $PF_KIND == artifact ]] || dir=${LAST_PF_DIR:-}
-      [[ -n $dir && -f $dir/SHA256SUMS ]] || { echo "pf 制品目录无 SHA256SUMS：${dir:-（未记录上次的 pf，请给 --pf-artifact 或 --pf-from-git）}"; return 1; }
-      (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || { echo "$dir 的 sha 核对失败"; return 1; }
-      for arch in "${ARCHES[@]}"; do
-        grep -q " $arch/pf\$" "$dir/SHA256SUMS" || { echo "SHA256SUMS 缺 $arch/pf"; return 1; }
-        [[ -s $dir/$arch/skills/polyforge/SKILL.md && -d $dir/$arch/workflows ]] || { echo "$dir/$arch 缺 skills 或 workflows"; return 1; }
-        if [[ $PF_KIND == last ]]; then
-          local want=LAST_PF_SHA_$arch
-          [[ $(grep " $arch/pf\$" "$dir/SHA256SUMS" | cut -d ' ' -f1) == "${!want:-}" ]] || { echo "$arch/pf 与上次记录的 sha 不同"; return 1; }
-        fi
-      done
-      if ! grep -q '^version=v' "$dir/BUILD-INFO" || ! grep -q '^commit=' "$dir/BUILD-INFO"; then
-        echo "$dir/BUILD-INFO 缺 version= 或 commit="; return 1
-      fi ;;
-    git)
-      git -C "$PF_REPO" rev-parse --verify --quiet "$PF_ARG^{commit}" > /dev/null || { echo "$PF_REPO 里没有 $PF_ARG"; return 1; }
-      git -C "$PF_REPO" cat-file -e "$PF_ARG:Makefile" || { echo "$PF_ARG 没有 Makefile"; return 1; } ;;
-  esac
-}
 dev2_open() {   # /bundle/dev2 is not frozen: this release goes there too (and the plan has publish-legacy)
   [[ -z $DEV2_FROZEN ]] || { echo "DEV2_FROZEN=$DEV2_FROZEN：dev2 已冻结，计划不含 publish-legacy"; return 1; }
 }
 # mirror_newer: VERSION is newer than every live pointer and the index of DIST_CHANNEL in the mirror (stage refuses too).
 mirror_newer() {
   local v
-  [[ -d $MIRROR/root ]] || { echo "没有镜像目录 $MIRROR/root"; return 1; }
-  for v in $(node "$STAGE_MJS" retain --root "$MIRROR/root" --channel "$DIST_CHANNEL" | jq -r '.live[]'); do
+  [[ -d $MIRROR_ROOT ]] || { echo "没有镜像目录 $MIRROR_ROOT"; return 1; }
+  for v in $(node "$STAGE_MJS" retain --root "$MIRROR_ROOT" --channel "$DIST_CHANNEL" | jq -r '.live[]'); do
     node -e 'import(process.argv[1]).then(m => process.exit(m.versionCmp(process.argv[2], process.argv[3]) > 0 ? 0 : 1))' \
       "$STAGE_MJS" "$VERSION" "$v" || { echo "频道 $DIST_CHANNEL 已有上线版本 $v，不比它新"; return 1; }
   done
@@ -108,7 +87,7 @@ vm_ready() {   # read only: status of the VM against the kit and the mirror (pub
   local tmp h
   tmp=$(mktemp -d)
   pub_ssh status --json --verify > "$tmp/vm.json" || { rm -rf "$tmp"; echo "取不到 VM 状态（$PUB_USER）"; return 1; }
-  pfc_at "$MIRROR/root" status --json --verify > "$tmp/mirror.json"
+  pfc_at "$MIRROR_ROOT" status --json --verify > "$tmp/mirror.json"
   for h in pf-channel pf-channel-ssh; do
     [[ $(jq -r --arg h "$h" '.helpers[$h]' "$tmp/vm.json") == "$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)" ]] ||
       { rm -rf "$tmp"; echo "VM 上的 $h 与 kit 不同"; return 1; }
@@ -145,7 +124,7 @@ caddy_static() {   # without Docker: the record (if any) and compose.linux.yaml 
     [[ $(jq -r .imageId "$record") == "$CADDY_IMAGE_ID" && $(jq -r .source "$record") == "$CADDY_SOURCE" ]] ||
       { echo "$record 与钉值不同"; return 1; }
   fi
-  if grep -Eo 'sha256:[0-9a-f]{64}' "$V/workstation/compose.linux.yaml" | grep -vxF "sha256:${CADDY_SOURCE##*@sha256:}" | grep -q .; then
+  if grep -Eo 'sha256:[0-9a-f]{64}' "$APPS/workstation/compose.linux.yaml" | grep -vxF "sha256:${CADDY_SOURCE##*@sha256:}" | grep -q .; then
     echo "compose.linux.yaml 写着别的 caddy digest"; return 1
   fi
 }
@@ -195,25 +174,30 @@ images_recorded() {
 }
 
 say "运行 $MODE $VERSION（$TAG，Docker 前缀 $PFX，频道 ${DIST_CHANNEL:-?}），W=$W"
+head=$(release_head 2> /dev/null || echo '?')
+say "发布提交：$REPO 的 HEAD $head（$(git -C "$REPO" log -1 --format=%s 2> /dev/null || echo '?')）"
+verdict '发布 worktree 干净（没有改动、没有未跟踪文件）' checkout_clean
+verdict 'HEAD 是 detached（专用发布 worktree，README：发布 worktree）' checkout_detached
+[[ -z $WANT_COMMIT ]] || verdict "HEAD = --commit $WANT_COMMIT" head_is "$WANT_COMMIT"
 verdict '工具齐全' has_tools jq openssl node npm flock rsync unzip curl python3 sha256sum git tar xvfb-run docker unshare ip ssh zstd
-[[ $MODE == bundle ]] || verdict '工具齐全（full）' has_tools go make
+! in_plan "$MODE" pf || verdict '工具齐全（pf 从提交编译）' has_tools go make
 verdict 'xtrace 关闭' test "${-//[^x]/}" = ''
 verdict '签名私钥是 0600 普通文件（只看权限，不读内容）' key_safe
 verdict '公钥可读' test -r "$PUBKEY"
 verdict "分发频道已给出（--channel）：${DIST_CHANNEL:-无}" dist_check "$DIST_CHANNEL" "$DIST_KEY_NAME" "$DIST_PUBKEY"
 verdict "公钥的 key id 是 $DEV_KEY_ID（镜像 channel.json 的 keyId）" key_is_dev
 verdict "版本 $VERSION 属于 $LINE 线" version_in_line "$VERSION"
-verdict "产品根 V 有 client/、workstation/、site/" exists_all "$V/client/package.json" "$V/workstation/bundle/package.mjs" \
-  "$V/workstation/launcher/supervise.mjs" "$V/workstation/boot/bootloader.mjs" "$V/workstation/channel/envelope.mjs" \
-  "$V/site/build.mjs" "$V/workstation/kiri/base/Containerfile" "$V/workstation/kiri/export-base.mjs"
-verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil、dev.14 pf 制品、对外访问 e2e 的 Tailscale 镜像与 Headscale）" deps_intact
+verdict "提交的产品树（apps/）有 client/、workstation/、site/ 与根锁文件" exists_all "$REPO/package-lock.json" "$APPS/client/package.json" \
+  "$APPS/workstation/bundle/package.mjs" "$APPS/workstation/launcher/supervise.mjs" "$APPS/workstation/boot/bootloader.mjs" \
+  "$APPS/workstation/channel/envelope.mjs" "$APPS/site/build.mjs" "$APPS/workstation/kiri/base/Containerfile" \
+  "$APPS/workstation/kiri/export-base.mjs"
+verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil、对外访问 e2e 的 Tailscale 镜像与 Headscale）" deps_intact
 [[ $MODE == bundle ]] || verdict 'full 夹具：DinD Dockerfile' exists_all "$LIB/smoke/ssh/dind/Dockerfile"
 verdict "/bundle/dev 仍是 $DEV_FROZEN（文件、签名）" assert_dev_frozen "$PUBLIC" "$PUBKEY"
 verdict "/bundle/$CHANNEL 未冻结（DEV2_FROZEN 为空）：本版本双发老格式" dev2_open
 verdict "版本 $VERSION 新于 /bundle/$CHANNEL 当前版本（文件）" assert_newer_than_channel "$PUBLIC" "$VERSION"
-verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR/root）" mirror_newer
+verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 verdict '上次 full 发布的状态（冒烟起点镜像）' state_full
-verdict "pf 输入（$PF_KIND ${PF_ARG:-${LAST_PF_DIR:-}}）" pf_input
 verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL（level-1 主机照常收到）" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
 [[ $MODE != app ]] || verdict '上次镜像发布的 Mac 镜像存档（app 用它打包）' mac_archive_ok
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok

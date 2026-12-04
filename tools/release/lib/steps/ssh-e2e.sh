@@ -36,7 +36,7 @@ dry || trap '"${msmoke[@]}" local-channel-down --work "$W/testchan" --prefix "$l
 run_to "$L/ssh-e2e-local-channel.log" "${msmoke[@]}" local-channel --work "$W/testchan" --prefix "$lchan" --subnet "$LOCAL_CHANNEL_SUBNET"
 run_to "$L/ssh-e2e-image-save.log" docker save -o "$base" "$lchan:test"
 run_to "$L/ssh-e2e-image-zstd.log" zstd -q -T0 --rm "$base" -o "$base.zst"
-run_in "$W/source/workstation" "$L/ssh-e2e-package.log" env SOURCE_DATE_EPOCH=0 bash ./package-installer.sh "v$VERSION" "$W/ssh-pkg/out" \
+run_in "$P/workstation" "$L/ssh-e2e-package.log" env SOURCE_DATE_EPOCH=0 bash ./package-installer.sh "v$VERSION" "$W/ssh-pkg/out" \
   --base "$base.zst" --caddy "$caddy" --caddy-source "$CADDY_SOURCE" --channel "$W/channel-config/channel.json"
 note '核对：测试安装包与发布安装包只差 image.json 的 base（脚本、compose、channel.json、caddy 相同）'
 if ! dry; then
@@ -49,10 +49,10 @@ if ! dry; then
     die '测试安装包的 caddy 与发布安装包不同'
   rm -rf "$W/ssh-pkg/real" "$W/ssh-pkg/test" "$base.zst"
 fi
-run_in "$W" "$L/ssh-e2e-real.log" flock "$HEAVY_LOCK" env SRC="$W/source/client" PKG="$W/ssh-pkg/out/$archive" \
+run_in "$W" "$L/ssh-e2e-real.log" flock "$HEAVY_LOCK" env SRC="$P/client" PKG="$W/ssh-pkg/out/$archive" \
   TAG="v$VERSION" IMAGE="$lchan:test" EXPECT_BUNDLE="$VERSION" PREFIX="${PFX}sshd" DIND_IMAGE="$DIND_IMAGE" \
   "${node_ts[@]}" "$LIB/smoke/ssh/real.ts"
 run_to "$L/ssh-e2e-local-channel-down.log" "${msmoke[@]}" local-channel-down --work "$W/testchan" --prefix "$lchan"
-run_in "$W" "$L/ssh-e2e-docker-install.log" flock "$HEAVY_LOCK" env SRC="$W/source/client" PREFIX="${PFX}sshd" \
+run_in "$W" "$L/ssh-e2e-docker-install.log" flock "$HEAVY_LOCK" env SRC="$P/client" PREFIX="${PFX}sshd" \
   SSHD_IMAGE="$SSHD_IMAGE" "${node_ts[@]}" "$LIB/smoke/ssh/docker-install.ts"
 dry || grep -h '^PASS' "$L/ssh-e2e-real.log" "$L/ssh-e2e-docker-install.log" || true

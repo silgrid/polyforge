@@ -7,14 +7,14 @@ Kit for the Polyforge distribution channel VM (plan-distribution v1 §9, v2 §4)
 |---|---|
 | Machine | Alibaba Cloud Hong Kong lightweight server, 2 vCPU / 1 GiB / 30 GiB, 200 Mbps peak, unmetered traffic, BGP (non-China-optimised) |
 | OS | Ubuntu 24.04 |
-| IP | 47.79.76.6 (host key ED25519 `SHA256:HAEd5mQFwtEYq5OD8rkLlQdi1xqHzl8H+kSycSgZG4k`) |
+| IP | `<PF_RELEASE_VM_HOST>` (host key ED25519 `<PF_RELEASE_VM_HOSTKEY>`; both values live in the release config, `lib/config.sh`) |
 | Names | `polyforge.silgrid.ai` (home page), `dl.polyforge.silgrid.ai` (downloads); Cloudflare DNS-only (grey) |
 
 ## Owner steps (console)
 
 1. Cloud account and Cloudflare account: MFA on. Cloud Assistant can run root commands from the console, so the cloud account is root on this VM.
-2. Lightweight-server firewall: TCP 80, 443 from `0.0.0.0/0`; TCP 22 from `34.84.200.247/32` (dev machine) only.
-3. Root login with the dev machine key (`~/.ssh/id_rsa.pub`) — used for provisioning only.
+2. Lightweight-server firewall: TCP 80, 443 from `0.0.0.0/0`; TCP 22 from `<PF_RELEASE_VM_SSH_ALLOW_FROM>/32` (the release machine) only.
+3. Root login with the release machine's key (the public half of `<PF_RELEASE_VM_ROOT_KEY>`) — used for provisioning only.
 4. Cloudflare DNS (all DNS-only, TTL Auto):
    - `A polyforge` → VM IP
    - `A dl.polyforge` → VM IP
@@ -37,12 +37,12 @@ kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST
 
 - 1 GiB swap, `vm.swappiness=10`;
 - Caddy from the official apt repo, held; `rsync python3 ufw chrony unattended-upgrades`;
-- `pfpub`: locked password, no sudo, key `~/.ssh/pf-channel-pub` restricted to
-  `from=34.84.200.247,restrict,command=/usr/local/bin/pf-channel-ssh`;
+- the publishing account `<PF_RELEASE_VM_PUB_USER>`: locked password, no sudo, the key `<PF_RELEASE_VM_PUB_KEY>` (its `.pub`)
+  restricted to `from=<PF_RELEASE_VM_SSH_ALLOW_FROM>,restrict,command=/usr/local/bin/pf-channel-ssh`;
 - channel tooling: `/usr/local/bin/pf-channel` and `/usr/local/bin/pf-channel-ssh` (root-owned 0755, the kit's bytes:
   provision compares the installed sha256 with `files/`), `/usr/bin/rrsync` (from the rsync package);
-- `/srv/polyforge/{site,dl,dl/channels,pointers,latest}` owned by `pfpub`, read-only for Caddy; `incoming/` 0700; published files 0444;
-- `/srv/polyforge/ledger.tsv` created once (header line) and made append-only with `chattr +a`: pfpub can only append,
+- `/srv/polyforge/{site,dl,dl/channels,pointers,latest}` owned by the publishing account, read-only for Caddy; `incoming/` 0700; published files 0444;
+- `/srv/polyforge/ledger.tsv` created once (header line) and made append-only with `chattr +a`: the publishing account can only append,
   not truncate, rewrite or delete it; only root can lift the flag;
 - the placeholder `site/index.html` only when the site has none (a site published through pf-channel is never overwritten);
 - Caddyfile (`files/Caddyfile.tmpl`, unchanged by S1): HSTS, nosniff, no `Server` header, GET/HEAD only, dotfiles 404,
@@ -140,7 +140,7 @@ Caddyfile has no `latest.dmg`, so the home page's DMG button would get 404).
   No key, no signing, no signature check on the VM (the dev machine and vm-check verify the pointer's signature).
 - Caddy (`files/dl-block.caddy`, snippet `latest`): a `file` matcher on the alias plus
   `redir … {file./srv/polyforge/latest/<ch>/<series>} 302`. The `{file.*}` placeholder is read on every request, so
-  publishing never reloads Caddy and pfpub needs no sudo; the forced command only gained `refresh-aliases`.
+  publishing never reloads Caddy and the publishing account needs no sudo; the forced command only gained `refresh-aliases`.
 - vm-check: per channel and series, the alias answers `302 <dl>/channels/<ch>/<series>/<file>` with no-cache where
   `<file>` comes from the pointer verified with the public key; the file's bytes on the VM (`status --json --verify`)
   have the pointer's sha256; its https Content-Length is the pointer's size; the VM's alias file agrees. No pointer → 404.
