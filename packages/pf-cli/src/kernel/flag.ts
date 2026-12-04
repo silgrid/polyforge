@@ -8,6 +8,10 @@
 // PrintDefaults' exact layout. parseCommandArgs is cli.go's interleaving
 // of flags and positionals.
 
+import { formatGoDuration, goQuote, parseBool, parseGoDuration, parseInt } from './gostd.ts';
+
+export { formatGoDuration, goQuote, parseGoDuration } from './gostd.ts';
+
 /** The set's output sink (Go: io.Writer). */
 export interface Writer {
   write(chunk: string | Uint8Array): unknown;
@@ -49,79 +53,302 @@ export interface Ref<T> {
   readonly value: T;
 }
 
+const errParse = 'parse error';
+const errRange = 'value out of range';
+
+class BoolValue implements Value, Ref<boolean> {
+  value: boolean;
+  constructor(v: boolean) {
+    this.value = v;
+  }
+  string(): string {
+    return this.value ? 'true' : 'false';
+  }
+  set(s: string): void {
+    const v = parseBool(s);
+    this.value = v ?? false;
+    if (v === null) throw new Error(errParse);
+  }
+  isBoolFlag(): boolean {
+    return true;
+  }
+}
+
+class StringValue implements Value, Ref<string> {
+  value: string;
+  constructor(v: string) {
+    this.value = v;
+  }
+  string(): string {
+    return this.value;
+  }
+  set(s: string): void {
+    this.value = s;
+  }
+}
+
+class IntValue implements Value, Ref<number> {
+  #v: bigint;
+  constructor(v: number) {
+    this.#v = BigInt(Math.trunc(v));
+  }
+  get value(): number {
+    return Number(this.#v);
+  }
+  string(): string {
+    return this.#v.toString();
+  }
+  set(s: string): void {
+    const r = parseInt(s, 0, 64);
+    this.#v = r.v;
+    if (r.err === 'syntax') throw new Error(errParse);
+    if (r.err === 'range') throw new Error(errRange);
+  }
+}
+
+class DurationValue implements Value, Ref<number> {
+  #ns: bigint;
+  constructor(ms: number) {
+    this.#ns = BigInt(Math.round(ms * 1e6));
+  }
+  get value(): number {
+    return Number(this.#ns) / 1e6;
+  }
+  string(): string {
+    return formatGoDuration(this.#ns);
+  }
+  set(s: string): void {
+    const ns = parseGoDuration(s);
+    this.#ns = ns ?? 0n;
+    if (ns === null) throw new Error(errParse);
+  }
+}
+
+/** the zero value's String() per kind (Go's isZeroValue) */
+const ZERO: Record<Exclude<FlagKind, 'value'>, string> = { bool: 'false', string: '', int: '0', int64: '0', duration: '0s' };
+
+/** A parse failure: the message Go's Parse returns (already written to the set's output with the usage). */
+export class FlagError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FlagError';
+  }
+}
+
 /** flag.FlagSet with ContinueOnError. */
 export class FlagSet {
   readonly name: string;
   output: Writer;
   /** Go: FlagSet.Usage; null = the default ("Usage of <name>:" + PrintDefaults) */
   usage: (() => void) | null = null;
+  readonly #formal = new Map<string, Flag>();
+  readonly #actual = new Map<string, Flag>();
+  #args: string[] = [];
 
   constructor(name: string, output: Writer) {
     this.name = name;
     this.output = output;
   }
 
+  #define(value: Value, name: string, usage: string, kind: FlagKind, zeroString?: string): void {
+    if (this.#formal.has(name)) throw new Error(`${this.name} flag redefined: ${name}`);
+    if (name.startsWith('-')) throw new Error(`flag ${JSON.stringify(name)} begins with -`);
+    if (name.includes('=')) throw new Error(`flag ${JSON.stringify(name)} contains =`);
+    this.#formal.set(name, { name, usage, value, defValue: value.string(), kind, zeroString });
+  }
+
   bool(name: string, value: boolean, usage: string): Ref<boolean> {
-    throw new Error('unimplemented: FlagSet.bool');
+    const v = new BoolValue(value);
+    this.#define(v, name, usage, 'bool');
+    return v;
   }
   string(name: string, value: string, usage: string): Ref<string> {
-    throw new Error('unimplemented: FlagSet.string');
+    const v = new StringValue(value);
+    this.#define(v, name, usage, 'string');
+    return v;
   }
   /** Go's Int: strconv.ParseInt(s, 0, 64) (0x/0o/0b prefixes, underscores) */
   int(name: string, value: number, usage: string): Ref<number> {
-    throw new Error('unimplemented: FlagSet.int');
+    const v = new IntValue(value);
+    this.#define(v, name, usage, 'int');
+    return v;
   }
   /** Go's Int64 (as a number: values beyond 2^53 lose precision) */
   int64(name: string, value: number, usage: string): Ref<number> {
-    throw new Error('unimplemented: FlagSet.int64');
+    const v = new IntValue(value);
+    this.#define(v, name, usage, 'int64');
+    return v;
   }
   /** Go's Duration (time.ParseDuration); the value in milliseconds, the default given in milliseconds */
   duration(name: string, valueMs: number, usage: string): Ref<number> {
-    throw new Error('unimplemented: FlagSet.duration');
+    const v = new DurationValue(valueMs);
+    this.#define(v, name, usage, 'duration');
+    return v;
   }
   /** Go's Var: a custom Value; zeroString = String() of the type's zero value (PrintDefaults' "(default …)" test) */
   var(value: Value, name: string, usage: string, zeroString?: string): void {
-    throw new Error('unimplemented: FlagSet.var');
+    this.#define(value, name, usage, 'value', zeroString);
   }
 
-  /** Go's Parse: consumes flags up to the first positional (or "--"); an error has already been written with the usage. */
+  /** writes the message and the usage, answers the error (Go's failf) */
+  #fail(msg: string): FlagError {
+    this.output.write(msg + '\n');
+    this.printUsage();
+    return new FlagError(msg);
+  }
+
+  /** Go's parseOne: true when a flag was consumed. */
+  #parseOne(): boolean {
+    if (this.#args.length === 0) return false;
+    const s = this.#args[0]!;
+    if (s.length < 2 || s[0] !== '-') return false;
+    let minuses = 1;
+    if (s[1] === '-') {
+      minuses++;
+      if (s.length === 2) {
+        this.#args = this.#args.slice(1);
+        return false;
+      }
+    }
+    let name = s.slice(minuses);
+    if (name.length === 0 || name[0] === '-' || name[0] === '=') throw this.#fail(`bad flag syntax: ${s}`);
+    this.#args = this.#args.slice(1);
+    let hasValue = false;
+    let value = '';
+    const eq = name.indexOf('=', 1);
+    if (eq > 0) {
+      value = name.slice(eq + 1);
+      hasValue = true;
+      name = name.slice(0, eq);
+    }
+    const flag = this.#formal.get(name);
+    if (!flag) {
+      if (name === 'help' || name === 'h') {
+        this.printUsage();
+        throw new FlagHelpError();
+      }
+      throw this.#fail(`flag provided but not defined: -${name}`);
+    }
+    if (flag.value.isBoolFlag?.()) {
+      if (hasValue) {
+        try {
+          flag.value.set(value);
+        } catch (e) {
+          throw this.#fail(`invalid boolean value ${goQuote(value)} for -${name}: ${(e as Error).message}`);
+        }
+      } else {
+        try {
+          flag.value.set('true');
+        } catch (e) {
+          throw this.#fail(`invalid boolean flag ${name}: ${(e as Error).message}`);
+        }
+      }
+    } else {
+      if (!hasValue && this.#args.length > 0) {
+        hasValue = true;
+        value = this.#args[0]!;
+        this.#args = this.#args.slice(1);
+      }
+      if (!hasValue) throw this.#fail(`flag needs an argument: -${name}`);
+      try {
+        flag.value.set(value);
+      } catch (e) {
+        throw this.#fail(`invalid value ${goQuote(value)} for flag -${name}: ${(e as Error).message}`);
+      }
+    }
+    this.#actual.set(name, flag);
+    return true;
+  }
+
+  /** Go's Parse: consumes flags up to the first positional (or "--"); throws FlagError/FlagHelpError after writing the error and the usage. */
   parse(args: readonly string[]): void {
-    throw new Error('unimplemented: FlagSet.parse');
+    this.#args = [...args];
+    while (this.#parseOne()) {
+      // each round consumed one flag
+    }
   }
   /** the arguments left after parse */
   args(): string[] {
-    throw new Error('unimplemented: FlagSet.args');
+    return [...this.#args];
   }
   lookup(name: string): Flag | undefined {
-    throw new Error('unimplemented: FlagSet.lookup');
+    return this.#formal.get(name);
   }
   /** every defined flag, sorted by name */
   visitAll(fn: (f: Flag) => void): void {
-    throw new Error('unimplemented: FlagSet.visitAll');
+    for (const k of [...this.#formal.keys()].sort(cmp)) fn(this.#formal.get(k)!);
   }
   /** every flag set on the command line, sorted by name */
   visit(fn: (f: Flag) => void): void {
-    throw new Error('unimplemented: FlagSet.visit');
+    for (const k of [...this.#actual.keys()].sort(cmp)) fn(this.#actual.get(k)!);
   }
   /** cli.go flagChanged: the flag was set on the command line */
   changed(name: string): boolean {
-    throw new Error('unimplemented: FlagSet.changed');
+    return this.#actual.has(name);
   }
   hasFlags(): boolean {
-    throw new Error('unimplemented: FlagSet.hasFlags');
+    return this.#formal.size > 0;
   }
   printDefaults(): void {
-    throw new Error('unimplemented: FlagSet.printDefaults');
+    this.visitAll((flag) => {
+      let b = `  -${flag.name}`;
+      const { name, usage } = unquoteUsage(flag);
+      if (name.length > 0) b += ' ' + name;
+      if (Buffer.byteLength(b) <= 4) b += '\t';
+      else b += '\n    \t';
+      b += usage.replaceAll('\n', '\n    \t');
+      const zero = flag.kind === 'value' ? (flag.zeroString ?? '') : ZERO[flag.kind];
+      if (flag.defValue !== zero) {
+        b += flag.kind === 'string' ? ` (default ${goQuote(flag.defValue)})` : ` (default ${flag.defValue})`;
+      }
+      this.output.write(b + '\n');
+    });
   }
   /** the usage: this.usage, else "Usage of <name>:\n" + printDefaults */
   printUsage(): void {
-    throw new Error('unimplemented: FlagSet.printUsage');
+    if (this.usage) {
+      this.usage();
+      return;
+    }
+    this.output.write(this.name === '' ? 'Usage:\n' : `Usage of ${this.name}:\n`);
+    this.printDefaults();
   }
 }
 
+/** Go's sort.Strings order (byte-wise; flag names are ASCII). */
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /** Go's flag.UnquoteUsage: the back-quoted name (or the type name) and the usage without the quotes. */
 export function unquoteUsage(f: Flag): { name: string; usage: string } {
-  throw new Error('unimplemented: unquoteUsage');
+  const usage = f.usage;
+  const i = usage.indexOf('`');
+  if (i >= 0) {
+    const j = usage.indexOf('`', i + 1);
+    if (j >= 0) {
+      const name = usage.slice(i + 1, j);
+      return { name, usage: usage.slice(0, i) + name + usage.slice(j + 1) };
+    }
+  }
+  let name = 'value';
+  switch (f.kind) {
+    case 'bool':
+      name = '';
+      break;
+    case 'duration':
+      name = 'duration';
+      break;
+    case 'int':
+    case 'int64':
+      name = 'int';
+      break;
+    case 'string':
+      name = 'string';
+      break;
+    case 'value':
+      if (f.value.isBoolFlag?.()) name = '';
+      break;
+  }
+  return { name, usage };
 }
 
 /**
@@ -131,7 +358,24 @@ export function unquoteUsage(f: Flag): { name: string; usage: string } {
  * printed the error and usage) — the caller exits 2.
  */
 export function parseCommandArgs(fs: FlagSet, args: readonly string[]): string[] {
-  throw new Error('unimplemented: parseCommandArgs');
+  if (!fs.hasFlags()) {
+    fs.parse(args);
+    return fs.args();
+  }
+  const pos: string[] = [];
+  let rest = [...args];
+  for (;;) {
+    const before = rest.length;
+    fs.parse(rest);
+    const left = fs.args();
+    if (left.length === 0) return pos;
+    if (left.length === before) {
+      pos.push(left[0]!);
+      rest = left.slice(1);
+    } else {
+      rest = left;
+    }
+  }
 }
 
 /** cli.go optString: a string flag that records whether it was given (PATCH semantics). */
@@ -169,6 +413,8 @@ export class KVList implements Value {
     return this.items.map((kv) => kv.key + '=' + kv.value).join(',');
   }
   set(s: string): void {
-    throw new Error('unimplemented: KVList.set');
+    const eq = s.indexOf('=');
+    if (eq <= 0) throw new Error(`expected key=value, got ${goQuote(s)}`);
+    this.items.push({ key: s.slice(0, eq), value: s.slice(eq + 1) });
   }
 }

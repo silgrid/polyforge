@@ -25,7 +25,7 @@ func fakeProfilesHost(t *testing.T, idx []cellcfg.IndexEntry) string {
 	mux.HandleFunc("GET /profiles", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(ProfilesResponse{Index: idx})
 	})
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: recordingHandler(t, sock, asFront, mux)}
 	go srv.Serve(lst)
 	t.Cleanup(func() { srv.Close() })
 	return sock
@@ -38,6 +38,7 @@ func shortTempDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(d) })
+	recDir(t, d)
 	return d
 }
 
