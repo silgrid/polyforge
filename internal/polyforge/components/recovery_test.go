@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 )
 
 // TestInstallCrashMatrix: one child per crash point, then the same

@@ -25,7 +25,7 @@ import (
 	"syscall"
 
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 )
 
 // The sentinel errors a caller matches on. Every one of them leaves

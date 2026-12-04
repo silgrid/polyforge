@@ -53,7 +53,7 @@ import (
 
 	deploysql "github.com/silgrid/polyforge/deploy/sql"
 	"github.com/silgrid/polyforge/internal/aihub/core"
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 )
 
 // testColumnProbe answers 1 until users carries the column t_note.

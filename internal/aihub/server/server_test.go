@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/aihub/git"
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/machinesign"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
 )
 
 type srvEnv struct {

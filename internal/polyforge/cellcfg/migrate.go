@@ -30,7 +30,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 )
 
 // MigrationItem is one manifest row.

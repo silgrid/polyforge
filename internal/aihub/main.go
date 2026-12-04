@@ -1,13 +1,13 @@
 // Package aihub is the v1 server assembly behind `pf aihub`:
 // single-active, SQLite-backed, one HTTP port for the business face, the
-// admin face and the git proxy. cmd/pf/main.go intercepts `pf aihub`
-// before the CLI dispatch and calls Main, exactly as it does for
-// `pf daemon` (internal/polyforge/daemon.Main).
+// admin face and the git proxy. Its one binary is cmd/aihub, which calls
+// Main with its whole argv; on a host `pf aihub <args>` hands <args> to
+// that binary (the Bundle's station/aihub/aihub) unchanged.
 //
 // Entry-point reach: Main is the service host's server entry, run by a
 // human operator (or the deployed container's entrypoint). It holds no
 // aihub client credential and adds no path by which a step agent reaches
-// aihub; a step agent still reaches memory only through its daemon. Its
+// aihub; a step agent still reaches memory only through its station. Its
 // local store subcommands — init, migrate, snapshot, restore — refuse a
 // step or task environment, hold service.lock and open no listener
 // (init.go, migrate.go, snapshot.go).

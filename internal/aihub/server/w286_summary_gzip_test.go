@@ -19,8 +19,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
 )
 
 // w286CreateWI creates one work item in alpha over HTTP and answers its id.

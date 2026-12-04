@@ -17,7 +17,7 @@ import (
 	"syscall"
 
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 	"github.com/silgrid/polyforge/internal/polyforge/workspace"
 )
 

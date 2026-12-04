@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/internal/common/capsule"
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 	"github.com/silgrid/polyforge/internal/polyforge/supervise"
 )
 

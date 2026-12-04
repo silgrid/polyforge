@@ -16,7 +16,7 @@ package test
 // file compiles and vets against the tree as it stands today.
 //
 // The atomicity scenario arms the repo's existing crashpoint mechanism
-// (PF_CRASH_AT, internal/polyforge/crashpoint) with the two points the plan
+// (PF_CRASH_AT, internal/common/crashpoint) with the two points the plan
 // pins for the config writer: config.before-rename / config.after-rename.
 
 import (
