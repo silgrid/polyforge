@@ -20,30 +20,60 @@ export interface SlotCell {
   readonly q: JobQueue;
 }
 
+/** Go's string order (byte-wise over UTF-8, as sort.Strings and `<` on Go strings). */
+function byteCompare(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
 /** Go hostSlots: the Host's ceiling over every Cell's execution slots. */
 export class HostSlots {
+  #max: number;
+  /** the profile of the Cell that started work last (the round-robin cursor) */
+  #last = '';
+  readonly #cells: () => readonly SlotCell[];
+
   /** max is the Host ceiling; cells answers the serving Cells (Go h.servingDaemons). */
   constructor(max: number, cells: () => readonly SlotCell[]) {
-    void max, cells;
+    this.#max = max;
+    this.#cells = cells;
   }
   /** Go Max */
   max(): number {
-    throw new Error('unimplemented: HostSlots.max');
+    return this.#max;
   }
   /** Go SetMax: running work is never stopped */
   setMax(n: number): void {
-    void n;
-    throw new Error('unimplemented: HostSlots.setMax');
+    this.#max = n;
   }
   /** Go take: d's next queue entry if the Host ceiling and the round-robin turn admit it (null = not now) */
   take(d: SlotCell): QEntry | null {
-    void d;
-    throw new Error('unimplemented: HostSlots.take');
+    const cells = this.#cells();
+    // Go busyLocked: every Cell's running jobs and claims in flight; one-off tasks hold none (polyforge#74)
+    let busy = 0;
+    for (const c of cells) busy += c.q.busy();
+    const startable: string[] = [];
+    for (const c of cells) {
+      // a Cell whose execution plane is closed keeps its queue but takes no turn: its turn would starve every other
+      if (c.executionDisabled() === '' && c.q.startable() && !cellFull(c)) startable.push(c.profile());
+    }
+    startable.sort(byteCompare);
+    if (busy >= this.#max || cellFull(d)) return null;
+    const turn = nextTurn(startable, this.#last);
+    if (turn !== '' && turn !== d.profile()) return null;
+    const e = d.q.take();
+    if (e !== null) this.#last = d.profile();
+    return e;
   }
+}
+
+/** Go cellFullLocked: d's own ceiling (the Host's, lowered by cell_max_concurrent_jobs) is taken by its jobs. */
+function cellFull(d: SlotCell): boolean {
+  return d.q.busy() >= d.q.maxConcurrent();
 }
 
 /** Go nextTurn: the first startable profile after last (wrapping); startable is sorted; "" = nobody can start. */
 export function nextTurn(startable: readonly string[], last: string): string {
-  void startable, last;
-  throw new Error('unimplemented: nextTurn');
+  if (startable.length === 0) return '';
+  for (const p of startable) if (byteCompare(p, last) > 0) return p;
+  return startable[0]!;
 }
