@@ -11,11 +11,10 @@ import { normalizeModels } from '@polyforge/pf-core/config';
 import { protocol } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { Verb } from '../../kernel/command.ts';
-import { goQuote, type FlagSet, type Writer } from '../../kernel/flag.ts';
+import { type FlagSet, goQuote, padRunes, type Writer } from '../../kernel/flag.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { finishOrRaw } from '../../render/index.ts';
 import { overrideView, overrideWrite } from './daemon.ts';
-import { padRunes } from './shared.ts';
 
 /** One `pf override` call: the view (no action) or exactly one action on one step. */
 export interface OverrideInput {

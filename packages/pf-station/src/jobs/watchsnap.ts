@@ -8,7 +8,10 @@ import { Execution, ExecutionJSON } from '@polyforge/pf-core/capsule';
 import type { capsule } from '@polyforge/pf-core';
 import type { JobsCell } from './deps.ts';
 
-/** Go readExecutionFile: one execution.json parsed; null when absent or torn. */
+/**
+ * Go readExecutionFile: one execution.json parsed; null when absent, unreadable or torn. The one copy: the step
+ * face (step/lanegraph.ts readCapsuleExecution) reads through it too (CDEDUP).
+ */
 export async function readExecutionFile(path: string): Promise<capsule.Execution | null> {
   let raw: string;
   try {

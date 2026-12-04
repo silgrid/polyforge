@@ -32,6 +32,7 @@ import {
 } from '@polyforge/pf-core/capsule';
 import { gotext } from '@polyforge/pf-core/config';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import {
   GoPathError,
@@ -68,7 +69,7 @@ import { ExitedError, type FinalLookRun } from './supervision.ts';
 
 /** An Error whose message is prefix + err's (Go's fmt.Errorf("…%w", err)), err as its cause. */
 function wrap(prefix: string, err: unknown): Error {
-  return new Error(prefix + (err instanceof Error ? err.message : String(err)), { cause: err });
+  return new WrappedError(prefix, err);
 }
 
 /** A Go string's text: a byte string decoded (invalid UTF-8 as U+FFFD), a string as is. */

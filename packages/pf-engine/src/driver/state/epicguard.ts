@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
 import { decode } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import type { DriverCore } from './core.ts';
 import { applyOwnerRewindLocked, ownerRewindTargets } from './ownerrewind.ts';
 import { clipRunes, type AppliedInfo, type TransitionRequest } from './transition.ts';
@@ -42,12 +43,12 @@ export async function readEpicChildren(capsuleDir: string): Promise<capsule.Epic
     raw = await readFile(epicChildrenPath(capsuleDir), 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new Error("the epic's children snapshot is unreadable: " + errText(e), { cause: e });
+    throw new WrappedError("the epic's children snapshot is unreadable: ", e);
   }
   try {
     return decode(capsule.EpicChildren, raw);
   } catch (e) {
-    throw new Error("the epic's children snapshot does not parse: " + errText(e), { cause: e });
+    throw new WrappedError("the epic's children snapshot does not parse: ", e);
   }
 }
 
@@ -107,13 +108,13 @@ export async function epicResumePending(d: DriverCore): Promise<capsule.EpicResu
     raw = await readFile(epicResumePath(d.wi.capsuleDir), 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new Error("the epic's resume marker is unreadable: " + errText(e), { cause: e });
+    throw new WrappedError("the epic's resume marker is unreadable: ", e);
   }
   let marker: capsule.EpicResume;
   try {
     marker = decode(capsule.EpicResume, raw);
   } catch (e) {
-    throw new Error("the epic's resume marker does not parse: " + errText(e), { cause: e });
+    throw new WrappedError("the epic's resume marker does not parse: ", e);
   }
   if ((marker.reset_from ?? '') === '') throw new Error("the epic's resume marker names no step to reset from");
   return marker;

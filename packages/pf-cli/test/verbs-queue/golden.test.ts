@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replaySuite } from '../replay/suite.ts';
-import type { RunResult } from '../replay/replay.ts';
+import { acceptedBy, allowedGolden } from '../replay/allowed.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, '..', '..');
@@ -43,14 +43,6 @@ export function verbOf(argv: readonly string[]): string {
   return '';
 }
 
-/** A1: the only difference is DAEMON-410's remedy text (station instead of `pf daemon ensure`). */
-function allowedA1(r: RunResult): boolean {
-  return r.problems.length > 0 && r.problems.every((p) =>
-    (/^std(err|out) line \d+: first difference at offset \d+: want "… nothing was sent — start or repair the daemon with `pf daemon ensure`/.test(p) ||
-      /^std(err|out) line \d+: first difference at offset \d+: want "…[^"]*start it with `pf daemon ensure`/.test(p)) &&
-    /got "…[^"]*(start or repair the station|start the station) \(the workstation launcher runs it\)/.test(p));
-}
-
 const dir = mkdtempSync(join(tmpdir(), 'c2-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -58,14 +50,14 @@ test('G1: every replayed run of queue/cancel/recall/remember/memory matches the 
   const bin = join(dir, 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
-  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, cut: true, runTimeoutMs: 30_000, jobs: 6 });
-  const counts = { runs: 0, pass: 0, allowedA1: 0, skipped: 0, fail: 0 };
-  const perTest: Record<string, { runs: number; pass: number; a1: number; skipped: number; fail: number; others: number; othersPass: number }> = {};
+  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, golden: allowedGolden(dir).dir, cut: true, runTimeoutMs: 30_000, jobs: 6 });
+  const counts = { runs: 0, pass: 0, allowed: 0, skipped: 0, fail: 0 };
+  const perTest: Record<string, { runs: number; pass: number; allowed: number; skipped: number; fail: number; others: number; othersPass: number }> = {};
   const fails: string[] = [];
   for (const t of rep.tests) {
     for (const r of t.runs) {
       const mine = C2_VERBS.has(verbOf(r.argv));
-      const row = (perTest[t.name] ??= { runs: 0, pass: 0, a1: 0, skipped: 0, fail: 0, others: 0, othersPass: 0 });
+      const row = (perTest[t.name] ??= { runs: 0, pass: 0, allowed: 0, skipped: 0, fail: 0, others: 0, othersPass: 0 });
       if (!mine) {
         row.others++;
         if (r.status === 'pass') row.othersPass++;
@@ -79,9 +71,9 @@ test('G1: every replayed run of queue/cancel/recall/remember/memory matches the 
       } else if (r.status === 'skipped') {
         counts.skipped++;
         row.skipped++;
-      } else if (allowedA1(r)) {
-        counts.allowedA1++;
-        row.a1++;
+      } else if (acceptedBy(t.name, r.run, r.problems) !== null) {
+        counts.allowed++;
+        row.allowed++;
       } else {
         counts.fail++;
         row.fail++;

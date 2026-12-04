@@ -203,6 +203,8 @@ describe('rules', () => {
     assert.match(cutFor(run(['--profile', 'alpha', 'ops', 'role', 'interactive']))?.why ?? '', /D3/);
     assert.match(cutFor(run(['task', 'spawn', '--project', 'p']))?.why ?? '', /D10/);
     assert.equal(cutFor(run(['task', 'list'])), undefined);
+    // owner 12-03: v0.2 adopt stays — `submit --adopt-capsule` is replayed like any submit
+    assert.equal(cutFor(run(['submit', 'wi_x', '--adopt-capsule', '/tmp/c'])), undefined);
   });
 });
 

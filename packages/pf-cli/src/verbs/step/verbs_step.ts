@@ -1,8 +1,7 @@
 // verbs_step.ts — `pf step`: a workflow step's one entry point into the
 // station (polyforge#286 dev.29 C6; Go: internal/polyforge/cli/
-// verbs_step.go, plus the step's private copies of memoryShowWith,
-// memoryWriterLine, memoryJSONWithContent and recallTypeFilter from
-// verbs_aihub.go). Every subcommand is one POST /step/call:
+// verbs_step.go; recallTypeFilter and memoryShowWith are src/shared/
+// memory.ts). Every subcommand is one POST /step/call:
 //
 //	pf step handoff --status <done|fail|blocked|cancel|waive|rewind> --body @file
 //	                [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<one line>"]
@@ -22,15 +21,16 @@
 
 import { readFileSync } from 'node:fs';
 import { isAbsolute, posix } from 'node:path';
-import { compact, compareKeys, decode, go, GoRawJSON, quote, api, type GoType } from '@polyforge/pf-core/contract';
+import { compact, decode, go, GoRawJSON, api, type GoType } from '@polyforge/pf-core/contract';
 import { gotext } from '@polyforge/pf-core/config';
 import { check as stepmemCheck } from '@polyforge/pf-core/stepmem';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { FlagSet, goQuote, parseCommandArgs, StringList } from '../../kernel/flag.ts';
+import { goQuote, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
-import { finishAs, itemList, memoryAuthor, MemorySearchHit, orDash, out, renderMemories } from '../../render/index.ts';
+import { finishAs, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
+import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
 import { callEngine, errnoText, goTrimSpace } from '../../transport/index.ts';
 
 /**
@@ -40,11 +40,6 @@ import { callEngine, errnoText, goTrimSpace } from '../../transport/index.ts';
  * equal to the capsule's.
  */
 export const MaxAskBytes = 8 * 1024;
-
-/** cli.go subFlags: one sub-action's flag set, its errors and usage on stderr. */
-function subFlags(cli: CliContext, name: string): FlagSet {
-  return new FlagSet('pf ' + name, cli.stderr);
-}
 
 /** The /step/call op: one call to the station (Go: ctx.stepCall), the answer's body as is. */
 export async function stepCall(engine: EngineTransport, verb: string, args: unknown): Promise<RawJSON> {
@@ -85,7 +80,7 @@ export const step: Verb = {
         return stepRecall(cli, rest);
       case 'memory':
         if (rest.length === 0 || rest[0] !== 'show') throw new Error('step memory: expected show <id>');
-        return stepMemoryShow(cli, rest.slice(1));
+        return memoryShowWith(cli, 'step memory show', rest.slice(1), (id) => stepReadMemory(cli, id));
       case 'remember':
         return stepRemember(cli, rest);
       case 'lock-check':
@@ -206,22 +201,6 @@ export function askText(cli: Pick<CliContext, 'stdin'>, args: readonly string[])
 
 // ---- recall ----------------------------------------------------------------
 
-/**
- * recallTypeFilter (verbs_aihub.go): a plain value, a trailing ".*"
- * prefix, or "*" (no filter); any other "*" placement is refused.
- */
-export function recallTypeFilter(memType: string): string {
-  const bad = (): Error => new Error(`recall: --type must be a plain value (e.g. experience.debug), a trailing .* prefix (e.g. experience.*), or * for all types; got ${goQuote(memType)}`);
-  if (memType === '' || memType === '*') return '';
-  if (memType.endsWith('.*')) {
-    const prefix = memType.slice(0, -2);
-    if (prefix !== '' && !prefix.includes('*')) return memType;
-    throw bad();
-  }
-  if (memType.includes('*')) throw bad();
-  return memType;
-}
-
 const HitList = itemList(MemorySearchHit);
 
 async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
@@ -247,39 +226,10 @@ async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
 
 // ---- memory show (Go memoryShowWith over the step's read) --------------------
 
-/** defaultMemoryShowCap: the human-mode body cap, 256 KiB. */
-const defaultMemoryShowCap = 262144;
-
-/** memoryMetaView: the human header's decode of the memory metadata. */
-interface MemoryMetaView {
-  id?: string;
-  type?: string;
-  title?: string;
-  owner_user_id?: string;
-  owner_display_name?: string;
-  writer_kind?: string | null;
-  writer_details?: unknown;
-  visibility?: string;
-  updated_at?: string;
-  content_len?: number | bigint;
-}
-const MemoryMetaView: GoType<MemoryMetaView> = go.struct('cli.memoryMetaView', () => [
-  go.field('id', go.string),
-  go.field('type', go.string),
-  go.field('title', go.string),
-  go.field('owner_user_id', go.string),
-  go.field('owner_display_name', go.string),
-  go.field('writer_kind', go.ptr(go.string)),
-  go.field('writer_details', go.raw),
-  go.field('visibility', go.string),
-  go.field('updated_at', go.string),
-  go.field('content_len', go.int),
-]);
-
 const StepMemoryDoc: GoType<{ meta?: unknown; content?: string }> = go.struct('cli.stepMemoryDoc', () => [go.field('meta', go.raw), go.field('content', go.string)]);
 
 /** ctx.stepReadMemory: one memory of the step's project through its call — the metadata's raw JSON and the body. */
-async function stepReadMemory(cli: CliContext, id: string): Promise<{ meta: GoRawJSON; body: Buffer }> {
+async function stepReadMemory(cli: CliContext, id: string): Promise<{ meta: Buffer; body: Buffer }> {
   const raw = await call(cli, 'memory.show', { id });
   let doc: { meta?: unknown; content?: string } | undefined;
   try {
@@ -288,76 +238,7 @@ async function stepReadMemory(cli: CliContext, id: string): Promise<{ meta: GoRa
     doc = undefined;
   }
   if (!doc || !(doc.meta instanceof GoRawJSON) || doc.meta.text.length === 0) throw new Error('step memory show: the daemon\'s answer is unreadable');
-  return { meta: doc.meta, body: Buffer.from(doc.content ?? '', 'utf8') };
-}
-
-/** memoryWriterLine: "kind (k=v, …)" with the valued details, keys sorted; "-" when no kind. */
-export function memoryWriterLine(kind: string | null | undefined, details: unknown): string {
-  if (kind === null || kind === undefined) return '-';
-  let d: Record<string, unknown> | null;
-  try {
-    d = decode(go.map(go.raw), details instanceof GoRawJSON ? details.text : '') as Record<string, unknown> | null;
-  } catch {
-    return kind;
-  }
-  if (d === null) return kind;
-  const parts: string[] = [];
-  for (const k of Object.keys(d).sort(compareKeys)) {
-    const text = (d[k] as GoRawJSON).text;
-    let v: unknown;
-    try {
-      v = decode(go.any, text);
-    } catch {
-      parts.push(k + '=' + text);
-      continue;
-    }
-    if (v === null || v === '') continue;
-    parts.push(k + '=' + (typeof v === 'string' ? v : text));
-  }
-  return parts.length === 0 ? kind : `${kind} (${parts.join(', ')})`;
-}
-
-/** memoryJSONWithContent: the server's metadata bytes with one added top-level "content" member. */
-export function memoryJSONWithContent(meta: GoRawJSON, content: Buffer): string {
-  const s = meta.text.replace(/[ \t\r\n]+$/, '');
-  if (s.endsWith('}')) return s.slice(0, -1) + ',"content":' + quote(gotext.decodeGoString(content)) + '}';
-  throw new Error('memory show: metadata is not a JSON object (unexpected server response)');
-}
-
-async function stepMemoryShow(cli: CliContext, args: string[]): Promise<void> {
-  const name = 'step memory show';
-  const f = subFlags(cli, name);
-  const maxBytes = f.int('max-bytes', defaultMemoryShowCap, 'human-mode body cap in bytes (default 262144; 0 = unlimited)');
-  const rest = parseCommandArgs(f, args);
-  if (rest.length !== 1) throw new Error(`${name}: expected exactly one memory id`);
-  const capBytes = maxBytes.value;
-  if (capBytes < 0) throw new Error(`${name}: --max-bytes must be >= 0 (0 = unlimited)`);
-  const { meta: metaRaw, body } = await stepReadMemory(cli, rest[0]!);
-  let meta: MemoryMetaView;
-  try {
-    meta = decode(MemoryMetaView, metaRaw.text) ?? {};
-  } catch (e) {
-    throw new Error(`memory show: metadata decode: ${(e as Error).message}`, { cause: e });
-  }
-  if (cli.json) {
-    out(cli, memoryJSONWithContent(metaRaw, body));
-    return;
-  }
-  const w = cli.stdout;
-  w.write(`id: ${meta.id ?? ''}\n`);
-  w.write(`type: ${meta.type ?? ''}\n`);
-  w.write(`title: ${orDash(meta.title ?? '')}\n`);
-  w.write(`author: ${memoryAuthor(meta.owner_display_name ?? '', meta.owner_user_id ?? '')}\n`);
-  w.write(`writer: ${memoryWriterLine(meta.writer_kind, meta.writer_details)}\n`);
-  w.write(`visibility: ${meta.visibility ?? ''}\n`);
-  w.write(`updated: ${meta.updated_at ?? ''}\n`);
-  w.write(`content_len: ${meta.content_len ?? 0}\n`);
-  w.write('\n');
-  const truncated = capBytes > 0 && body.length > capBytes;
-  const shown = truncated ? body.subarray(0, capBytes) : body;
-  w.write(shown);
-  if (shown.length === 0 || shown[shown.length - 1] !== 0x0a) w.write('\n');
-  if (truncated) w.write(`[truncated: showed ${capBytes} of ${body.length} bytes — use --max-bytes 0 for the full body]\n`);
+  return { meta: Buffer.from(doc.meta.text, 'utf8'), body: Buffer.from(doc.content ?? '', 'utf8') };
 }
 
 // ---- remember --------------------------------------------------------------

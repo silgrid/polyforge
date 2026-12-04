@@ -121,7 +121,7 @@ test('TestLandingCheckRefusesAfterLoss', T, async (t) => {
     await l.drained();
   });
   hub.renewErr = new Error('the token does not match the lease holder');
-  await assert.rejects(l.check(never, 'wi_1', 'o/app'), /^Error: the landing lock of wi_1 was lost \(renewing o\/app\): the token does not match the lease holder$/);
+  await assert.rejects(l.check(never, 'wi_1', 'o/app'), /^WrappedError: the landing lock of wi_1 was lost \(renewing o\/app\): the token does not match the lease holder$/);
   assert.ok(hold.err() !== null);
   hub.renewErr = null; // a late success never revives the void cycle
   await assert.rejects(l.check(never, 'wi_1', 'o/app'), /was lost/);
@@ -254,7 +254,7 @@ test('hold: a failed acquire releases what the cycle already holds; an abort wit
   const hub = new FakeLeaseHub();
   hub.refuse.add('o/zzz');
   const [l, journalPath] = manager(t, hub);
-  await assert.rejects(l.hold(never, 'wi_1', landingCapsule(t), ['o/app', 'o/zzz'], null), /^Error: the landing lock of o\/zzz\/epic\/7: the hub is unreachable$/);
+  await assert.rejects(l.hold(never, 'wi_1', landingCapsule(t), ['o/app', 'o/zzz'], null), /^WrappedError: the landing lock of o\/zzz\/epic\/7: the hub is unreachable$/);
   assert.deepEqual(hub.releases.map((r) => [r.request_id.slice(0, 3), r.token ?? '']), [['lr_', ''], ['lr_', 'tok-o/app']]);
   assert.deepEqual(await new LeaseJournal(journalPath).entries(), []);
   // an aborted wait withdraws its queued request by id

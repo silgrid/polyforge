@@ -189,6 +189,6 @@ test('opsConfig / drain / wrap / pause / resume-paused bodies (Go struct shapes)
   assert.deepEqual(e.seen.map((s) => s.body), ['{"auto":false}', '{"max":3}', '{"upgrade":true,"force":false}', '{"reason":"wrap"}', '', '{}']);
   assert.equal(e.seen[4]!.headers['Content-Type'], undefined);
   assert.equal(res.outcome, 'attached');
-  await assert.rejects(d.resumePaused(e, 'w', 'u'), /^Error: decode the resume-paused answer: /);
+  await assert.rejects(d.resumePaused(e, 'w', 'u'), /^WrappedError: decode the resume-paused answer: /);
   assert.equal(e.seen[6]!.body, '{"origin":{"owner":"u"}}');
 });

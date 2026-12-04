@@ -20,9 +20,10 @@ import type { CliContext } from '../../kernel/context.ts';
 import { goQuote } from '../../kernel/flag.ts';
 import { checkExpectation, expectsAbsent, type ConfigExpectation } from './cas.ts';
 import { put, readErrorText, sha256Hex } from './common.ts';
-import type { ConfigScope } from './scope.ts';
+import { configDaemon, type ConfigScope } from './scope.ts';
 import { loadConfigView } from './view.ts';
-import { readDaemonFacts, stepsWritable } from './facts.ts';
+import { dirProjects } from '../../shared/mapping.ts';
+import { readDaemonFacts, stepsWritable } from '../../shared/lanes.ts';
 
 /** The refusal of a yaml created without the caller saying it is absent. */
 const absentYAML = 'the workspace yaml is absent; creating it needs --expect-hash absent';
@@ -36,7 +37,7 @@ export async function runWorkspaceWrite(cli: CliContext, sc: ConfigScope, set: b
   if (sk === null) throw new Error(`config: unknown workspace key ${goQuote(key)} (steps.<project>.<step-id>.models|skip|by, or steps.<project>.<step-id>.params.<name>)`);
   const ws = resolveWorkspaceTarget(cli, sc, key, wsFlag, cwdFlag);
   // the station gate comes before anything reads or touches the file: a written step id is checked against its workflows
-  const facts = await readDaemonFacts(cli, sc.host ? '' : sc.profile);
+  const facts = await readDaemonFacts(configDaemon(cli, sc));
   const gate = stepsWritable(facts);
   if (!gate.ok) throw new PfError(ERROR_CODES.ErrCoreUnsupported, `config ${set ? 'set' : 'unset'} ${key}: ${gate.reason}`);
   const workflowsDir = facts.workflowsDir;
@@ -121,27 +122,6 @@ function warnUnmappedStepProject(cli: CliContext, ws: string, project: string): 
   }
   if (dirProjects(set).get(resolvePath(ws))?.includes(project)) return;
   put(cli.stderr, `note: project ${goQuote(project)} is mapped in ${ws} by no Cell of this Host — the steps.${project} keys govern nothing until a Cell maps it there (a [workspace.${goQuote(ws)}] projects entry)\n`);
-}
-
-/**
- * Go dirProjects: per mapped workspace directory (symlinks resolved), every
- * project some Cell of the set maps there — the Host file's and every
- * valid named Cell's.
- */
-export function dirProjects(set: HostSet): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  const add = (m: { workspaces(): string[]; projectsOf(ws: string): string[] | null } | null) => {
-    if (m === null) return;
-    for (const ws of m.workspaces()) {
-      const dir = resolvePath(ws);
-      const have = out.get(dir) ?? [];
-      for (const p of m.projectsOf(ws) ?? []) if (!have.includes(p)) have.push(p);
-      out.set(dir, have);
-    }
-  };
-  add(set.host.mapping);
-  for (const c of set.cells) if (c.invalid === '' && c.cfg !== null) add(c.cfg.mapping);
-  return out;
 }
 
 /** Go resolveWorkspaceTarget: --workspace <mapped path> or --cwd <dir inside one> of the scope's file. */

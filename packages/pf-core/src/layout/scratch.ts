@@ -19,12 +19,13 @@
 // check and rmSync (which never follows symlinks); os.Root closes it.
 
 import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { containsAny, decodeGoString, encodeGoString, goQuote } from '../config/go/text.ts';
 import { errnoCode, isNotExist, pathError, pathErrorText } from '../config/go/oserr.ts';
-import { evalSymlinks, fsPath, join, mkdir, mkdirAll, readDir } from '../atomicfile/goos.ts';
+import { evalSymlinks, fsPath, join, mkdirAllAsync, mkdirAsync, readDir } from '../atomicfile/goos.ts';
 import {
-  RawMaxAge, ScratchDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, SessionsMaxAge, TasksMaxAge, ensureScratch,
+  RawMaxAge, ScratchDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, SessionsMaxAge, TasksMaxAge, ensureScratchAsync,
 } from './workspace.ts';
 
 /** Go's zero time.Time (0001-01-01T00:00:00Z) as Unix nanoseconds. */
@@ -287,22 +288,23 @@ function randSuffix(): string {
  * categories are created as needed (ensureScratch); a scratch, a category
  * or a task dir that exists as anything but a plain directory is refused.
  * taskID must be one safe path segment (no separator, no "." or "..").
+ * Async (fs/promises): the engine calls it, where sync fs is not allowed.
  */
-export function taskScratch(ws: string, taskID: string, nowNs: bigint): { taskDir: string; rawDir: string } {
+export async function taskScratch(ws: string, taskID: string, nowNs: bigint): Promise<{ taskDir: string; rawDir: string }> {
   if (taskID === '' || taskID === '.' || taskID === '..' || containsAny(taskID, '/\\')) {
     throw new Error(`task scratch: ${goQuote(taskID)} is not one safe path segment`);
   }
-  const { dir } = ensureScratch(ws);
+  const { dir } = await ensureScratchAsync(ws);
   const taskDir = join(dir, ScratchTasksDir, taskID);
   let st: fs.BigIntStats | undefined;
   try {
-    st = fs.lstatSync(fsPath(taskDir), { bigint: true });
+    st = await fsp.lstat(fsPath(taskDir), { bigint: true });
   } catch (err) {
     if (!isNotExist(err)) throw pathError('lstat', taskDir, err);
   }
   if (st !== undefined && !st.isDirectory()) throw new Error(`${taskDir} exists and is not a plain directory (a symlink or a file)`);
-  mkdirAll(taskDir, 0o755);
+  await mkdirAllAsync(taskDir, 0o755);
   const rawDir = join(dir, ScratchRawDir, rawBatchName(taskID, nowNs, randSuffix()));
-  mkdir(rawDir, 0o755);
+  await mkdirAsync(rawDir, 0o755);
   return { taskDir, rawDir };
 }

@@ -21,6 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { write, writeHooked, readMode } from '../atomicfile/index.ts';
 import * as crashpoint from '../crashpoint/index.ts';
+import { WrappedError } from '../errors/index.ts';
 import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny } from './go/text.ts';
 import { isNotExist, readFileError } from './go/oserr.ts';
 import { parseSectionHeader, parseTableHeader, stripTOMLComment, arrayClosed, isBareName, StepTiersSection } from './toml.ts';
@@ -651,7 +652,7 @@ function serialized<T>(path: string, fn: () => T | Promise<T>, scope: string): P
       });
     } catch (err) {
       if (entered) throw err;
-      throw new Error(`${scope}: lock ${path}: ${(err as Error).message}`, { cause: err });
+      throw new WrappedError(`${scope}: lock ${path}: `, err);
     }
   };
   const prev = chains.get(path) ?? Promise.resolve();

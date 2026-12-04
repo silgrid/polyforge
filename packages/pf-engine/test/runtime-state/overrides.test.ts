@@ -385,7 +385,7 @@ test('TestPendingOverrideTornRecordFailsClaim', T, async () => {
   const torn = '{"wi_ov18": {"release": {"models": ["pi:ov/torn"';
   mkdirSync(join(pendingOverridesPath(r), '..'), { recursive: true });
   writeFileSync(pendingOverridesPath(r), torn);
-  await assert.rejects(writePendingStepOverrides(r, sceneJob('wi_ov18', StateRunning), null, pushOK), /^Error: reading the recorded step overrides of wi_ov18: the pending step-override record does not parse/);
+  await assert.rejects(writePendingStepOverrides(r, sceneJob('wi_ov18', StateRunning), null, pushOK), /^WrappedError: reading the recorded step overrides of wi_ov18: the pending step-override record does not parse/);
   assert.equal(readFileSync(pendingOverridesPath(r), 'utf8'), torn);
 });
 
