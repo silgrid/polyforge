@@ -212,8 +212,11 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
     try {
       h = await startEngine(r, signal ?? r.signal, j, interruptedCause);
     } catch (err) {
-      if (err === errEngineStopped) {
-        await persistLog(r, j.wi); // the record stays RECOVERING for the next start
+      // W72: a start the shutdown cut short (errEngineStopped, or a starter that answered the aborted signal) is no
+      // recovery failure — it neither spends the ledger nor bounded-fails a work item behind the shutdown; the
+      // record stays RECOVERING for the next start
+      if (err === errEngineStopped || stopped(r, signal)) {
+        await persistLog(r, j.wi);
         return;
       }
       logf(`runtime: ${j.wi}: engine relaunch failed: ${errText(err)}`);
