@@ -55,6 +55,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -317,9 +318,76 @@ func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error)
 		return nil, fmt.Errorf("GET /status?harnesses=1: undecodable: %v (%s)", err, body)
 	}
 	if st.Harnesses == nil {
+		if h, ok := underTest.(tsStationHost); ok && len(h.argv) == 0 {
+			return nil, fmt.Errorf("%w (%s)", errAwaitsReleaseEntry, body)
+		}
 		return nil, fmt.Errorf("GET /status?harnesses=1: no harness facts (%s)", body)
 	}
 	return st.Harnesses, nil
+}
+
+// errAwaitsReleaseEntry: the TS station's dev entry injects no harness
+// list (lanes/D29/E6 F20: the release entry, the workstation service,
+// injects it), so a harness read against `ENGINE_UNDER_TEST=ts` has
+// nothing to judge. Main-session ruling 12-04: such a case is not a
+// failure under the dev entry; it is listed apart ("等发布入口") and rerun
+// against the released station entry. skipAwaitsReleaseEntry is the one
+// place that turns it into a skip, under the awaitsReleaseEntrySkip prefix
+// a report greps for.
+var errAwaitsReleaseEntry = errors.New("GET /status?harnesses=1: the TS station's dev entry injects no harness list (awaits the release entry)")
+
+// awaitsReleaseEntrySkip prefixes the skip of a case that waits for the
+// released station entry.
+const awaitsReleaseEntrySkip = "AWAITS-RELEASE-ENTRY: "
+
+// skipAwaitsReleaseEntry skips t when err is errAwaitsReleaseEntry.
+func skipAwaitsReleaseEntry(t *testing.T, err error) {
+	t.Helper()
+	if errors.Is(err, errAwaitsReleaseEntry) {
+		t.Skip(awaitsReleaseEntrySkip + err.Error())
+	}
+}
+
+// engineReload asks the engine at endpoint to re-read its config — POST
+// /config/reload, with X-PF-Profile naming a Cell other than the default
+// one (the Host applies that Cell's file: adds an absent Cell, repairs an
+// invalid one, reloads a serving one). It is the station interface the
+// deleted `pf [--profile P] config reload` drove (polyforge#286 dev.29:
+// cut-list M5 drops the verb, the route stays; allowed difference
+// A-C4-5). It answers the HTTP status and the body; a transport failure
+// is status 0 with the error as the body.
+func engineReload(endpoint, profile string) (int, string) {
+	client := &http.Client{Timeout: 120 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", endpoint)
+		},
+	}}
+	req, err := http.NewRequest(http.MethodPost, "http://daemon/config/reload", strings.NewReader("{}"))
+	if err != nil {
+		return 0, err.Error()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if profile != "" && profile != "default" {
+		req.Header.Set("X-PF-Profile", profile)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, strings.TrimSpace(string(body))
+}
+
+// engineReloadOK is engineReload that fails t unless the engine answered 200.
+func engineReloadOK(t *testing.T, endpoint, profile string) string {
+	t.Helper()
+	code, body := engineReload(endpoint, profile)
+	if code != http.StatusOK {
+		t.Fatalf("POST /config/reload (profile %q) on %s: HTTP %d: %s", profile, endpoint, code, body)
+	}
+	return body
 }
 
 // engineWatch answers one work item's watch snapshot document (`pf --json

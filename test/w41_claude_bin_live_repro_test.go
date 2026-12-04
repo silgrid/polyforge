@@ -49,6 +49,7 @@ func w41FakeClaude(t *testing.T, dir, name string) string {
 func w41StatusClaudeBin(t *testing.T, sock string) string {
 	t.Helper()
 	hs, err := engineHarnesses(sock)
+	skipAwaitsReleaseEntry(t, err)
 	if err != nil {
 		t.Fatalf("harness facts on %s: %v", sock, err)
 	}
