@@ -194,6 +194,36 @@ test('a cancelled prompt fails the waiting requests and asks no more until the u
   assert.deepEqual(renewal.snapshot(), { declined: false });
 });
 
+test('cancelling the prompt while it signs in aborts the sign-in (owner 12-03): the waiting requests fail as cancelled, even if the host answers after', async () => {
+  const signals: AbortSignal[] = [];
+  const answers: PromiseWithResolvers<void>[] = [];
+  const renewal = loginRenewal({ app: () => undefined, now: () => 0, signIn: (_key, signal) => {
+    signals.push(signal);
+    const answer = Promise.withResolvers<void>();
+    answers.push(answer);
+    return answer.promise;
+  } });
+  const waiting = renewal.renew();
+  const submitted = renewal.submit('right');
+  assert.deepEqual(renewal.snapshot().prompt, { busy: true });
+  renewal.cancel();
+  assert.equal(signals[0].aborted, true);
+  assert.deepEqual(renewal.snapshot(), { declined: true });
+  await assert.rejects(waiting, { message: renewalText.declined });
+  // The host's late answer changes nothing: no renewal, no error put back on a prompt that is gone.
+  answers[0].resolve();
+  await submitted;
+  assert.deepEqual(renewal.snapshot(), { declined: true });
+  await assert.rejects(renewal.renew(), { message: renewalText.declined });
+  // The next sign-in from 「重新登录」 is a fresh one.
+  renewal.reopen();
+  const again = renewal.submit('right');
+  assert.equal(signals[1].aborted, false);
+  answers[1].resolve();
+  await again;
+  assert.deepEqual(renewal.snapshot(), { declined: false });
+});
+
 test('in the iPhone app the shell signs in again the same way (bridge reauth, platform ios): one call, no prompt, a refusal kept a minute', async () => {
   const asked: number[] = [];
   let answer = true;

@@ -96,7 +96,8 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
     {confirming && <ConfirmDialog title={`删除连接 ${name}？`} danger busy={removing} confirmLabel="删除"
       message={harness === 'pi' ? '从 Pi 的 models.json 删除此连接和它的模型。新会话默认值、能力档或工作流步骤仍用到其中的模型时，主机会拒绝删除。'
         : '从 Claude Code 的 settings.json 删除此网关；之后 Claude Code 用本机登录。'}
-      onConfirm={remove} onCancel={() => { if (!removing) setConfirming(false); }} />}
+      // Closing never waits for the delete (owner 12-03): its outcome shows on this card either way.
+      onConfirm={remove} onCancel={() => setConfirming(false)} />}
   </section>;
 }
 

@@ -194,6 +194,77 @@ test('deleting a workspace needs its typed name and no blocker; its sessions sta
   await expect(gone.getByRole('button', { name: /^Pi 历史/ })).toBeVisible();
 });
 
+test('删除工作空间 and 停用 close on ×, 取消 or Esc while they write: the write finishes behind them and a toast says how it ended', async ({ page }, info) => {
+  await start(page, { list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
+    { path: '/fixture/alpha', name: 'alpha', bindings: [] },
+    { path: '/fixture/beta', name: 'beta', bindings: [] },
+  ] });
+  /** Holds the next request `match` picks until `release`, then lets the fixture answer it (or answers `refusal`). */
+  async function hold(match: (url: URL, method: string) => boolean, refusal?: { status: number; json: unknown }) {
+    const gate = Promise.withResolvers<void>();
+    const seen = Promise.withResolvers<void>();
+    let used = false;
+    await page.route(url => url.pathname.startsWith('/api/workspaces'), async route => {
+      if (used || !match(new URL(route.request().url()), route.request().method())) return route.fallback();
+      used = true;
+      seen.resolve();
+      await gate.promise;
+      await (refusal ? route.fulfill(refusal) : route.fallback());
+    });
+    return { seen: seen.promise, release: () => gate.resolve() };
+  }
+  const toast = page.locator('.desktop-toast');
+
+  // The delete goes on after ×: the workspace leaves the list, and a toast says so.
+  await openWorkspaceSettings(page);
+  await workspaceList(page).getByRole('button', { name: /^work/ }).click();
+  await detail(page).getByRole('button', { name: '删除…', exact: true }).click();
+  const remove = page.getByRole('dialog', { name: '删除工作空间' });
+  await remove.getByRole('textbox', { name: '输入工作空间名称「work」以确认' }).fill('work');
+  const deleting = await hold((url, method) => url.pathname === '/api/workspaces/delete' && method === 'POST');
+  await remove.getByRole('button', { name: '永久删除', exact: true }).click();
+  await deleting.seen;
+  await expect(remove.getByRole('button', { name: '正在删除…' })).toBeDisabled();
+  await expect(remove.getByRole('button', { name: '取消' })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('workspace-delete-pending.png') });
+  await remove.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(remove).toHaveCount(0);
+  deleting.release();
+  await expect(toast).toHaveText('已删除工作空间 work');
+  await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('workspace-delete-closed.png') });
+
+  // A delete the host refuses, closed with 取消 meanwhile: the reason comes as a toast.
+  await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
+  await detail(page).getByRole('button', { name: '删除…', exact: true }).click();
+  await remove.getByRole('textbox', { name: '输入工作空间名称「alpha」以确认' }).fill('alpha');
+  const refused = await hold((url, method) => url.pathname === '/api/workspaces/delete' && method === 'POST',
+    { status: 409, json: { error: '工作空间 alpha 有运行中的会话。' } });
+  await remove.getByRole('button', { name: '永久删除', exact: true }).click();
+  await refused.seen;
+  await remove.getByRole('button', { name: '取消' }).click();
+  await expect(remove).toHaveCount(0);
+  refused.release();
+  await expect(page.getByRole('alert').filter({ hasText: '删除工作空间 alpha 出错' })).toContainText('工作空间 alpha 有运行中的会话。');
+  await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+
+  // 停用 refused, closed with Esc meanwhile: a toast, and the workspace stays in the sidebar.
+  const disabling = await hold((url, method) => url.pathname === '/api/workspaces' && method === 'PATCH',
+    { status: 409, json: { error: '工作空间 beta 正在初始化。' } });
+  await workspaceMenu(page, 'beta', '停用');
+  const confirm = page.getByRole('dialog', { name: '停用工作空间' });
+  await confirm.getByRole('button', { name: '停用', exact: true }).click();
+  await disabling.seen;
+  await expect(confirm.getByRole('button', { name: '正在停用…' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  disabling.release();
+  await expect(page.getByRole('alert').filter({ hasText: '停用工作空间 beta 出错' })).toContainText('工作空间 beta 正在初始化。');
+  await expect(group(page, '/fixture/beta')).toBeVisible();
+});
+
 test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, so it can be retried', async ({ page }) => {
   await start(page, { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },

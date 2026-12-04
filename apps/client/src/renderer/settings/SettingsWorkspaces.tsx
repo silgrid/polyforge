@@ -10,7 +10,7 @@ import { takenProjects } from '../../shared/workspaces.ts';
 import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
 import { aihubName, mappedProjects } from '../aihub-label.ts';
 import { hostLocation, InitResults, RevealInFinder, takenText, topFolder } from '../WorkspaceAdd.tsx';
-import { Dialog, ErrorDetail, Field } from '../ui/index.ts';
+import { Dialog, ErrorDetail, Field, toast, useClosed } from '../ui/index.ts';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
 import type { HostAihub } from './aihub-client.ts';
 import { writeProject } from './projects-client.ts';
@@ -364,7 +364,8 @@ function ProjectChecks({ names, descriptions, listed, taken, bound, onSave }: {
 
 /**
  * Deleting a workspace for good, behind its typed name: the plan (what goes, what stays, why it cannot now) is read
- * when it opens and again on 「重新检查」; the workstation checks it all once more before any write.
+ * when it opens and again on 「重新检查」; the workstation checks it all once more before any write. ×, Esc and 取消 close
+ * it at any time (owner 12-03): a delete under way goes on, and a toast says how it ended.
  */
 function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
   props: SettingsViewProps; index: WorkspaceIndex; workspace: Workspace; onClose: () => void; onDeleted: () => void;
@@ -373,6 +374,7 @@ function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
   const [plan, setPlan] = useState<WorkspaceDeletePlan | { error: string }>();
   const [typed, setTyped] = useState('');
   const action = useSettingsAction();
+  const closed = useClosed();
   const read = useRef(0);
   function check() {
     if (!onWorkspaceDeletePlan) return;
@@ -385,14 +387,21 @@ function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
   const ready = plan && 'blockers' in plan && !plan.blockers.length;
   const canDelete = Boolean(ready && typed === workspace.name && !action.pending && onDeleteWorkspace);
   const unbinding = plan && 'bindings' in plan ? mappedProjects(index.cells, plan.bindings) : [];
-  return <Dialog title="删除工作空间" size="small" onClose={() => { if (!action.pending) onClose(); }} onSubmit={() => {
+  return <Dialog title="删除工作空间" size="small" onClose={onClose} onSubmit={() => {
     if (!canDelete || !plan || !('expect' in plan)) return;
     void action.run(async () => {
-      await onDeleteWorkspace!({ path: workspace.path, confirmName: typed, expect: plan.expect });
+      try {
+        await onDeleteWorkspace!({ path: workspace.path, confirmName: typed, expect: plan.expect });
+      } catch (failure) {
+        if (!closed.current) throw failure;
+        toast(`删除工作空间 ${workspace.name} 出错：${errorText(failure)}`, { tone: 'error' });
+        return;
+      }
+      if (closed.current) toast(`已删除工作空间 ${workspace.name}`);
       onDeleted();
     });
   }} footer={<>
-    <Button disabled={action.pending} onClick={onClose}>取消</Button>
+    <Button onClick={onClose}>取消</Button>
     <Button kind="danger" type="submit" disabled={!canDelete}>{action.pending ? '正在删除…' : '永久删除'}</Button>
   </>}>
     <p>永久删除工作空间 <strong>{workspace.name}</strong>？删除后无法恢复（Mac 上没有废纸篓）。需要保留文件，请先在「设置 → 主机」导出数据。</p>

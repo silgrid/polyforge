@@ -14,9 +14,9 @@ export function LoginRenewal({ renewal }: { renewal: Renewal }) {
   // The key never outlives its prompt.
   useEffect(() => { if (!prompt) setKey(''); }, [prompt]);
   if (prompt) {
-    return <Dialog size="small" title={renewalText.title} onClose={() => { if (!prompt.busy) renewal.cancel(); }}
+    return <Dialog size="small" title={renewalText.title} onClose={() => renewal.cancel()}
       onSubmit={() => void renewal.submit(key)} footer={<>
-        <Button disabled={prompt.busy} onClick={() => renewal.cancel()}>稍后</Button>
+        <Button onClick={() => renewal.cancel()}>稍后</Button>
         <Button kind="primary" type="submit" disabled={prompt.busy || !key} aria-busy={prompt.busy || undefined}>
           {prompt.busy ? '登录中…' : '登录'}</Button>
       </>}>
