@@ -44,7 +44,7 @@ func w350BrokenHost(t *testing.T) (string, *atomic.Int32) {
 		t.Fatal(err)
 	}
 	var other atomic.Int32
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: recordingHandler(t, sock, asFront, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/profiles" {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"code":"DAEMON-500","detail":"index unreadable"}`))
@@ -52,7 +52,7 @@ func w350BrokenHost(t *testing.T) (string, *atomic.Int32) {
 		}
 		other.Add(1)
 		_, _ = w.Write([]byte(`{}`))
-	})}
+	}))}
 	go srv.Serve(lst)
 	t.Cleanup(func() { srv.Close() })
 	return sock, &other
@@ -126,7 +126,7 @@ func w291Host(t *testing.T, idx []cellcfg.IndexEntry) (string, func() []w291Requ
 	}
 	var mu sync.Mutex
 	var got []w291Request
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: recordingHandler(t, sock, asFront, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/profiles" {
 			_ = json.NewEncoder(w).Encode(ProfilesResponse{Index: idx})
 			return
@@ -135,7 +135,7 @@ func w291Host(t *testing.T, idx []cellcfg.IndexEntry) (string, func() []w291Requ
 		got = append(got, w291Request{r.Method, r.URL.Path, r.Header.Get("X-PF-Profile")})
 		mu.Unlock()
 		_, _ = w.Write([]byte(`{}`))
-	})}
+	}))}
 	go srv.Serve(lst)
 	t.Cleanup(func() { srv.Close() })
 	return sock, func() []w291Request {
