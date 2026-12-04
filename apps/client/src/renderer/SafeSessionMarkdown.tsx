@@ -5,6 +5,8 @@ import type { Components, Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { copyText } from './clipboard.ts';
+import { FileLinkButton, useFileLinkOpen } from './FileLinks.tsx';
+import { fileLinkFromCode, fileLinkFromHref } from './file-link.ts';
 import { useHighlightedCode } from './code-highlight.ts';
 import { sessionFileDownloadUrl } from './file-download.ts';
 import { ImageZoom } from './ImageZoom.tsx';
@@ -18,11 +20,16 @@ import './session-markdown.css';
 const MAX_MARKDOWN_CHARS = 100_000;
 const remarkPlugins = [remarkGfm];
 
+const webLink = (url: string) => /^https?:\/\//i.test(url);
+
 const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
   // An image's source only as markdownImage takes it: a data image, or a picture in the session's directory.
   if (key === 'src') return markdownImage(url) ? url : undefined;
-  // Only absolute web links. Relative paths could navigate the workstation app.
-  if (key !== 'href' || !/^https?:\/\//i.test(url) || /[\s\\]/.test(url)) return undefined;
+  if (key !== 'href') return undefined;
+  // A file's path is kept for MarkdownLink, which opens it in the files panel and never navigates to it: as a link's
+  // href a relative path would navigate the workstation app.
+  if (!webLink(url)) return fileLinkFromHref(url) ? url : undefined;
+  if (/[\s\\]/.test(url)) return undefined;
   try {
     const parsed = new URL(url);
     if (!parsed.username && !parsed.password) return parsed.href;
@@ -59,6 +66,27 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 }
 
 /**
+ * A reply's link: a web address opens in a new tab; a file's path (file-link.ts) opens in the files panel when the reply is
+ * a session's (FileLinks.tsx), else it stays text, as any other href does.
+ */
+function MarkdownLink({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) {
+  const open = useFileLinkOpen();
+  const inner = <InsideLink.Provider value>{children}</InsideLink.Provider>;
+  if (href && webLink(href)) return <a href={href} title={title} target="_blank" rel="noopener noreferrer">{inner}</a>;
+  const target = href && open ? fileLinkFromHref(href) : undefined;
+  return target && open ? <FileLinkButton target={target} open={open}>{inner}</FileLinkButton> : <>{children}</>;
+}
+
+/** Inline code (a fence is CodeBlock's): a file's path in a session's reply opens in the files panel (file-link.ts). */
+function InlineCode({ children }: { children?: ReactNode }) {
+  const open = useFileLinkOpen();
+  const insideLink = useContext(InsideLink);
+  const code = <code>{children}</code>;
+  const target = open && !insideLink && typeof children === 'string' ? fileLinkFromCode(children) : undefined;
+  return target && open ? <FileLinkButton target={target} open={open}>{code}</FileLinkButton> : code;
+}
+
+/**
  * A fenced block as a card: its language and 复制 over the code, coloured by the language (code-highlight.ts); plain until
  * the grammar loads, and while the reply streams. A diagram's card (MarkdownDiagram.tsx) puts `actions` in the head
  * before 复制 and `note` over the code.
@@ -91,10 +119,8 @@ function CodeBlock({ code, language, highlight, actions, note }: {
 
 function markdownComponents(highlight: boolean): Components {
   return {
-    a({ href, title, children }) {
-      return href ? <a href={href} title={title} target="_blank" rel="noopener noreferrer">
-        <InsideLink.Provider value>{children}</InsideLink.Provider></a> : <>{children}</>;
-    },
+    a: MarkdownLink,
+    code: InlineCode,
     img({ src, alt }) {
       return <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />;
     },
