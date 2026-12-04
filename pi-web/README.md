@@ -41,7 +41,7 @@ Upstream releases are taken by the prefix-diff procedure in [docs/upstream-track
 
 > **⚠️ Exposure warning.** `pi-web` binds `127.0.0.1` only by default. `pi-web -H 0.0.0.0` / `npm run start:lan` expose the app **without authentication** unless `PI_WEB_PASSWORD` is set: anyone who can reach the port can read and write files, open a terminal, and drive the agent. `deploy-piweb.sh` defaults to `0.0.0.0`, but it now refuses a non-loopback bind unless both `PIWEB_PORT` and `PI_WEB_PASSWORD` are set, so it cannot start a passwordless service. Set `PI_WEB_PASSWORD` (or keep the loopback bind / front it with a trusted edge) before exposing the port.
 
-Pi Web requires Node.js 22.19.0 or newer (check your version with `node --version`). It ships only as part of a Polyforge GitHub Release — the `silgrid-pi-web-<tag>.tgz` asset next to `pf`, with its `SHA256SUMS` line — and is installed by the Polyforge installer with `--with-pi-web`, not from npm: see [install: the web workbench](https://github.com/silgrid/polyforge/blob/main/docs/install.md#optional-the-web-workbench-pi-web). Then start it:
+Pi Web requires Node.js 22.19.0 or newer (check your version with `node --version`). It ships only as part of a Polyforge GitHub Release — the `silgrid-pi-web-<tag>.tgz` asset next to `pf`, with its `SHA256SUMS` line — and is installed from that release (`deploy-piweb.sh`, below), not from npm: see [install: the web workbench](https://github.com/silgrid/polyforge/blob/main/docs/install.md#optional-the-web-workbench-pi-web). Then start it:
 
 ```bash
 pi-web
@@ -51,7 +51,7 @@ The CLI opens a browser after the server is ready. If it does not, open [http://
 
 If no model provider is configured yet, open the **Models** panel to sign in or add an API key.
 
-After installing the tarball, the installer runs the package's install check, which confirms the package's install scripts took effect: npm can skip install scripts and still exit 0 (e.g. npm 11 under `ignore-scripts` or an explicit `allowScripts` denial; at default settings it runs unreviewed scripts with a notice), so the check runs the postinstall steps itself, starts one terminal through `node-pty` (rebuilding it with its install scripts allowed when it cannot), and exits non-zero naming the step that failed. To run it again by hand:
+After installing the tarball, `deploy-piweb.sh` runs the package's install check, which confirms the package's install scripts took effect: npm can skip install scripts and still exit 0 (e.g. npm 11 under `ignore-scripts` or an explicit `allowScripts` denial; at default settings it runs unreviewed scripts with a notice), so the check runs the postinstall steps itself, starts one terminal through `node-pty` (rebuilding it with its install scripts allowed when it cannot), and exits non-zero naming the step that failed. To run it again by hand:
 
 ```bash
 node "$(npm root -g)/@silgrid/pi-web/bin/pi-web-install-check.js"

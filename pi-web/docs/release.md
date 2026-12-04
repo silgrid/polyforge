@@ -49,17 +49,16 @@ once).
   `bin/pi-web-release-channel.json`: the Polyforge repository's GitHub
   Releases (the tarball and `SHA256SUMS` are downloaded, the checksum is
   verified, then `npm install -g` installs the tarball).
-- `tools/install.sh --with-pi-web` installs Pi Web from the same release as
-  `pf`, then runs the install check the package ships, which confirms the
-  install scripts' effects even when npm skipped the scripts (e.g. npm 11
-  under `ignore-scripts` or an explicit `allowScripts` denial) and otherwise exits non-zero naming the step. Pi
-  Web ships only as part of the GitHub Release, so this is the install path;
-  it is not installed from the npm registry. The check can be run again by
-  hand: `node "$(npm root -g)/@silgrid/pi-web/bin/pi-web-install-check.js"`.
 - `deploy-piweb.sh` installs a release for the container-autostart service
   (`PIWEB_INSTALL_REPO`, default `silgrid/polyforge`; `PIWEB_INSTALL_VERSION`
-  pins one tag, else the latest release); the repository's
+  pins one tag, else the latest release), then runs the install check the
+  package ships, which confirms the install scripts' effects even when npm
+  skipped the scripts (e.g. npm 11 under `ignore-scripts` or an explicit
+  `allowScripts` denial) and otherwise exits non-zero naming the step; the
+  repository's
   `.polyforge/deploy.sh <version> --confirm <version> --component pi-web`
-  drives it.
+  drives it. Pi Web ships only as part of the GitHub Release; it is not
+  installed from the npm registry. The check can be run again by hand:
+  `node "$(npm root -g)/@silgrid/pi-web/bin/pi-web-install-check.js"`.
 
 Nothing in this repository publishes to the npm registry.

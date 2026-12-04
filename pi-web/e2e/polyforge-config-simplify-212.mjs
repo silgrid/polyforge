@@ -136,8 +136,8 @@ const h = createHarness({
 });
 const { openPage } = h;
 // the page is master-detail — the Host pane holds the machine
-// status and the Host-level cards (package switch, Jobs card stream, history,
-// install), the default Cell's pane the configuration cards and the workflow
+// status and the Host-level cards (package switch, Jobs card stream,
+// history), the default Cell's pane the configuration cards and the workflow
 // card. A list entry selects its pane; the page opens on the Host.
 async function selectPane(dialog, pane) {
   const entry = pane === "host" ? "[data-pf-host-entry]" : `[data-pf-cell-entry="${pane.slice("cell:".length)}"]`;
@@ -336,7 +336,6 @@ try {
           ["package switch", dialog.getByText("Polyforge package (global)", { exact: true }).first()],
           ["Jobs card stream", dialog.getByText("Jobs card stream", { exact: true }).first()],
           ["history", dialog.getByText(/^Recent panel writes/).first()],
-          ["install command", dialog.getByText("Install / upgrade command", { exact: true }).first()],
         ]],
         ["default Cell pane", "cell:default", [
           ["cli.toml", dialog.getByText("cli.toml", { exact: true }).first()],
@@ -399,7 +398,7 @@ try {
     } finally { await absent.context.close(); }
   });
 
-  await check("S212-6 read-out blocks are collapsed with counts and the install command is visible when pf is absent", async () => {
+  await check("S212-6 read-out blocks are collapsed with counts", async () => {
     const healthy = await openPage({ pane: "host" });
     try {
       // the declared-candidates read-out is gone (the workflow card carries the steps).
@@ -410,22 +409,9 @@ try {
       const history = healthy.dialog.locator('section[aria-label="Recent panel writes"]').first();
       const historyCount = (await history.locator(".polyforge-config-candidate-count").first().innerText()).trim();
       assert.match(historyCount, /^\D*1\D*$/, `the history title's own count does not state its 1 entry: ${historyCount}`);
-      assert.equal(await healthy.dialog.getByText(/tools\/install\.sh/).first().isVisible().catch(() => false), false,
-        "the install command is visible although detection is healthy");
       await expandAll(healthy.dialog);
       assert.ok(await healthy.dialog.locator(".polyforge-config-history-row:visible").count() > 0, "expanding history reveals no entries");
-      assert.ok(await healthy.dialog.getByText(/tools\/install\.sh/).first().isVisible(), "expanding the install block reveals no command");
     } finally { await healthy.context.close(); }
-
-    // the page opens on the Host pane, so pf's absence and its
-    // remedy are on screen without selecting anything.
-    const absent = await openPage({ detect: ABSENT_DETECT, pane: "host" });
-    try {
-      assert.ok(await absent.dialog.getByText(/tools\/install\.sh/).first().isVisible(),
-        "the install command is not visible without an extra disclosure when pf is absent");
-      const copy = absent.dialog.getByRole("button", { name: "Copy install command", exact: true }).first();
-      assert.ok(await copy.isVisible(), "the install copy control is not visible when pf is absent");
-    } finally { await absent.context.close(); }
   });
 
   await check("S212-7 each region's open state survives a reload", async () => {

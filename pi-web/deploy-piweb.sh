@@ -99,7 +99,7 @@
 #
 # Usage: ./deploy-piweb.sh
 #        (or: pi-web-deploy, once Pi Web is installed from a Polyforge
-#        GitHub Release by the pf installer's --with-pi-web)
+#        GitHub Release)
 # Env:
 #   PIWEB_TMUX_SESSION  tmux session name (default: piweb)
 #   PIWEB_PORT          port passed to pi-web (required for a non-loopback
@@ -940,9 +940,8 @@ fi
 # ---------------------------------------------------------------------------
 
 # The definition lives in bin/pi-web-served.js next to this script (the
-# deploy's own copy, so a pinned package that predates it deploys too),
-# shared with tools/install.sh --with-pi-web: `served
-# <session>` finds the launcher (the first process of the session's 'piweb'
+# deploy's own copy, so a pinned package that predates it deploys too):
+# `served <session>` finds the launcher (the first process of the session's 'piweb'
 # window with an absolute pi-web script token) and prints
 # "<version>|<package dir>|<launcher pid>" of the package directory its
 # Next.js server child works in, "unknown|<dir> (deleted)|<pid>"

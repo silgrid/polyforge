@@ -6,8 +6,8 @@
 // pre-release base and below the 0.2.4 release, while 0.2.3 and every
 // 2.20.x build stay below. The line cutover (v0.2 and every later minor of
 // major 0 above v2.20.x — the next release is v0.3.0) is the repository's
-// existing product convention, pinned here so the install card and the
-// step-tier gate share one comparator.
+// existing product convention, pinned here so the step-tier gate and every
+// other floor share one comparator.
 import "#test-env";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -51,7 +51,6 @@ test("every later minor of major 0 is on the unified line: v0.3.x ranks above v0
   assert.ok(s("v0.3.0-dev.14", "v2.22.0") > 0, "and above every other major-2 floor");
   assert.ok(s("v0.10.0", "v0.3.0") > 0, "the minor compares by number inside the line");
   assert.ok(s("v0.1.9", "v2.20.22") < 0, "v0.1.x still ranks below v2.20.x");
-  assert.equal(m.comparePolyforgeVersionOrder("v0.3.0-dev.14", "v0.2.4"), "ahead");
 });
 
 /** Every pf floor constant the code defines (`export const *_PF_VERSION =
@@ -88,22 +87,6 @@ test("a v0.3.0 pf — dev build or release — is below none of the floors the c
       assert.equal(m.isPolyforgeVersionBelowMinimum(version, floor.value), false, `${version} is not below ${floor.name} (${floor.value}, ${floor.file})`);
       assert.equal(m.isPolyforgeVersionBelowMinimum(version, floor.value, true), false, `${version} is not below ${floor.name} when unknown counts as below`);
     }
-  }
-});
-
-test("the order helper: ahead / behind / equal, null when either side is unparseable", () => {
-  assert.equal(m.comparePolyforgeVersionOrder("v0.2.4-dev.49", "v0.2.3"), "ahead");
-  assert.equal(m.comparePolyforgeVersionOrder("v0.2.3", "v0.2.4-dev.49"), "behind");
-  assert.equal(m.comparePolyforgeVersionOrder("v0.2.4", "v0.2.4+meta"), "equal");
-  assert.equal(m.comparePolyforgeVersionOrder("oops", "v0.2.4"), null);
-});
-
-test("a pre-release is a version token with a pre-release suffix", () => {
-  for (const version of ["v0.2.4-dev.0", "0.2.4-dev.49", "v0.2.4-rc.1", "2.20.21-e2e"]) {
-    assert.equal(m.isPolyforgePrerelease(version), true, version);
-  }
-  for (const version of ["v0.2.4", "0.2.4+build.9", "not-a-version"]) {
-    assert.equal(m.isPolyforgePrerelease(version), false, version);
   }
 });
 

@@ -356,10 +356,9 @@ try {
   });
 
   // served == installed is judged by the working directory of
-  // the launcher's server (bin/pi-web-served.js, shared by deploy-piweb.sh and
-  // tools/install.sh), so a pi-web that kept running while npm replaced its
-  // package directory reads as stale, although its launcher's path resolves
-  // to the new tree.
+  // the launcher's server (bin/pi-web-served.js, the deploy's helper), so a
+  // pi-web that kept running while npm replaced its package directory reads
+  // as stale, although its launcher's path resolves to the new tree.
   await scenario("already stale: a pi-web whose package directory npm replaced under it is not served == installed (shared helper)", async () => {
     const base = join(scratch, "already-stale");
     const prefix = join(base, "prefix");

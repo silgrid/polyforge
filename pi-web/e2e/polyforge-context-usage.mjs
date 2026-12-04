@@ -121,7 +121,7 @@ setOps(jobsWith(A_FIRST));
 
 // The panel's polyforge routes before this change: a request to any other
 // polyforge path is a new route.
-const EXISTING_ROUTES = new Set(["answer", "cards", "cells", "config", "decisions", "detect", "install", "memory", "messages",
+const EXISTING_ROUTES = new Set(["answer", "cards", "cells", "config", "decisions", "detect", "memory", "messages",
   "progress", "projects", "status", "tasks", "users", "watch", "work-items", "workflows"]);
 const STATUS = "/api/polyforge/status";
 const CARDS = "/api/polyforge/cards";

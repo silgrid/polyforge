@@ -21,11 +21,11 @@ const memoryStorage = (initial = {}) => {
 };
 const throwing = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); } };
 
-test("the key, the seven regions and the all-closed default are the documented ones", () => {
+test("the key, the six regions and the all-closed default are the documented ones", () => {
   assert.equal(KEY, "pi-web:polyforge-config-disclosure");
   // the workflow card's region joins; the summarize and
   // candidates cards (and their regions) are gone.
-  assert.deepEqual([...lib.POLYFORGE_DISCLOSURE_REGIONS], ["detect", "cliToml", "daemon", "workspace", "history", "install", "workflow"]);
+  assert.deepEqual([...lib.POLYFORGE_DISCLOSURE_REGIONS], ["detect", "cliToml", "daemon", "workspace", "history", "workflow"]);
   assert.deepEqual(Object.keys(DEFAULT).sort(), [...lib.POLYFORGE_DISCLOSURE_REGIONS].sort());
   assert.ok(Object.values(DEFAULT).every((open) => open === false), "every region defaults to closed");
 });
@@ -34,7 +34,7 @@ test("missing, corrupt, non-object and wrong-typed values read as the defaults",
   for (const raw of [null, undefined, "", "{", "null", "[]", "[true]", "42", "\"open\"", 7, {}]) {
     assert.deepEqual(lib.parsePolyforgeDisclosure(raw), DEFAULT, String(raw));
   }
-  assert.deepEqual(lib.parsePolyforgeDisclosure(JSON.stringify({ detect: "true", history: 1, install: null })), DEFAULT);
+  assert.deepEqual(lib.parsePolyforgeDisclosure(JSON.stringify({ detect: "true", history: 1, workflow: null })), DEFAULT);
 });
 
 test("a partial object merges the defaults and unknown regions are ignored", () => {
@@ -81,8 +81,8 @@ test("with storage blocked a toggle still flips the region, announces it and rea
   // Once storage keeps a write it is the truth again (another tab's write shows).
   const storage = memoryStorage();
   withWindow(storage, () => {
-    lib.writePolyforgeDisclosureRegion("install", true);
-    assert.equal(JSON.parse(storage.data.get(KEY)).install, true);
+    lib.writePolyforgeDisclosureRegion("workspace", true);
+    assert.equal(JSON.parse(storage.data.get(KEY)).workspace, true);
     storage.setItem(KEY, JSON.stringify({ workflow: true }));
     assert.deepEqual(lib.readPolyforgeDisclosure(), { ...DEFAULT, workflow: true });
   });
