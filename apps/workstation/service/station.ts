@@ -11,7 +11,7 @@ import { createClientState, maxClientStateRequestBytes } from './client-state.ts
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, sessionFileDownload } from './files.ts';
+import { readSessionFiles, sessionFileDownload, sessionFileText } from './files.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
 import { createHarnesses } from './harnesses.ts';
@@ -189,6 +189,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text) }).handle);
   const migrations = createMigrations({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }); routes.push(migrations.handle);
   routes.push(sessionFileDownload(workspace, id => store.sessions.get(id))); // 文件栏「下载」(files.ts)
+  // 文件栏「保存」(files.ts): a deleted workspace's sessions are read-only history.
+  routes.push(sessionFileText(workspace, id => store.sessions.get(id), cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
   const forks = new Set<Promise<Session>>();
@@ -784,7 +786,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const session = store.sessions.get(filesRoute[1]);
       if (!session) throw new HttpError(404, 'Session not found.');
       const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image';
-      const result = await readSessionFiles(workspace, session.cwd, url.search, route);
+      const result = await readSessionFiles(workspace, session.cwd, url.search, route, Boolean(workspaces.deletedAt(session.cwd)));
       authorizeRequest(token);
       return json(res, 200, result);
     }
