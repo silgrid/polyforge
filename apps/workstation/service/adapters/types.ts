@@ -1,4 +1,5 @@
 import type { Catalog, Picks, RuntimeOptions } from '../harness-options.ts';
+import type { HistoryImage, RawImage } from '../history-images.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import type { PiExtensionStatus } from '../pi-extensions.ts';
 
@@ -13,6 +14,12 @@ export interface RuntimeInput {
   authorizePermissionApplication?(): void;
   /** Pi only: the session's whole tool set is one extension's, its calls answered by the host (workflows.ts). */
   hosted?: HostToolsLaunch;
+  /**
+   * Keeps an image of a user message or a tool result (base64 `data` and its `mimeType`) with the session's history
+   * (history-images.ts) and answers what the event carries in its place: its reference, or why it was left out. A runtime
+   * puts no image's bytes in an event; without this it reports the bare marker `{type: 'image'}`.
+   */
+  saveImage?(image: RawImage): HistoryImage;
   onEvent(event: Record<string, unknown>): void;
   onExit(error?: Error): void;
 }
