@@ -211,8 +211,45 @@ export async function appendLedgerHandoff(capDir: string, step: string, spawn: n
   });
 }
 
+/** Writes a file at an absolute path, its directories created (Go tests' writeCapsuleFile over an absolute path). */
+export async function writeAt(path: string, content: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, content);
+}
+
 export async function readText(path: string): Promise<string> {
   return readFile(path, 'utf8');
 }
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------------------
+// The shipped lanes (shared_steps_test.go): workflows/<lane> beside workflows/_shared.
+
+/** The repository's shipped workflows tree. */
+export const shippedWorkflowsDir = join(repoRoot, 'workflows');
+
+/** Go: shippedBundleDirs — every workflows/ child with a workflow.yaml (_shared is not one). */
+export async function shippedBundleDirs(): Promise<string[]> {
+  const { readdir, stat } = await import('node:fs/promises');
+  const out: string[] = [];
+  for (const name of (await readdir(shippedWorkflowsDir)).sort()) {
+    try {
+      await stat(join(shippedWorkflowsDir, name, 'workflow.yaml'));
+      out.push(join(shippedWorkflowsDir, name));
+    } catch {
+      // not a lane
+    }
+  }
+  return out;
+}
+
+/** Go: capsuleWithShippedBundle — a capsule carrying the shipped bundle and the whole shared tree. */
+export async function capsuleWithShippedBundle(t: Cleanup, bundle: string): Promise<string> {
+  const { cp } = await import('node:fs/promises');
+  const capDir = await tempDir(t);
+  for (const tree of [bundle, '_shared']) {
+    await cp(join(shippedWorkflowsDir, tree), join(capDir, 'workflows', tree), { recursive: true });
+  }
+  return capDir;
+}
