@@ -2374,7 +2374,7 @@ test('记忆正文按 Markdown 显示：标题、列表、表格、代码、链�
   // A ```svg fence is a picture (SafeSessionMarkdown's diagrams), its source one click away.
   const diagram = body.locator('.session-diagram');
   await expect(diagram.locator('.svg-picture-host svg text')).toHaveText('流程图');
-  await expect(diagram.getByRole('button', { name: '查看源码' })).toBeVisible();
+  await expect(diagram.getByRole('button', { name: '源代码', exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined();
   await page.screenshot({ path: testInfo.outputPath('client-memory-markdown-1440x980.png') });
   // The reference still carries the memory's original text.
