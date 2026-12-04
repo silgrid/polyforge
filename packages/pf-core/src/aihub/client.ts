@@ -33,6 +33,7 @@ import { createGunzip } from 'node:zlib';
 import { randomBytes, type KeyObject } from 'node:crypto';
 import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
 import { goDecodeUTF8 } from '../capsule/gotext.ts';
+import { PfError } from '../errors/index.ts';
 import { HEADER_MACHINE_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP, sign } from '../machinesign/index.ts';
 import {
   canonicalHeaderKey,
@@ -61,23 +62,10 @@ const LIST_CHILDREN_LIMIT = 1000;
 const MAX_REDIRECTS = 10;
 
 /** A typed refusal: the server's api.Error envelope, or the status-synthesized HTTP-<status>. */
-export class AihubError extends Error {
-  readonly code: string;
-  readonly detail: string;
-  /** the envelope's extra, as written (json.RawMessage); undefined when absent */
-  readonly extra: GoRawJSON | undefined;
+export class AihubError extends PfError {
   constructor(code: string, detail: string, extra?: GoRawJSON) {
-    super(code === '' ? detail : `${code}: ${detail}`);
+    super(code, detail, extra);
     this.name = 'AihubError';
-    this.code = code;
-    this.detail = detail;
-    this.extra = extra;
-  }
-  toAPIError(): api.Error {
-    const e: api.Error = { code: this.code };
-    if (this.detail) e.detail = this.detail;
-    if (this.extra !== undefined) e.extra = this.extra;
-    return e;
   }
 }
 

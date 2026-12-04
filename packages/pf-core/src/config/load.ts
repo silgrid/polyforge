@@ -9,6 +9,7 @@
 import { closeSync, lstatSync, mkdirSync, openSync, rmSync, statSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { ERROR_CODES } from '../contract/gen/errors.ts';
+import { PfError, WrappedError, asError } from '../errors/index.ts';
 import { fsPath, goQuote, readGoText, trimSpace } from './go/text.ts';
 import { base as basename, dir as dirname, isAbs, join } from './go/filepath.ts';
 import { isNotExist, pathError, readFileError } from './go/oserr.ts';
@@ -48,14 +49,10 @@ export interface Config {
 }
 
 /** A typed refusal carrying an api.Error (code + detail); message = Go's api.Error.Error(). */
-export class ApiError extends Error {
-  readonly code: string;
-  readonly detail: string;
+export class ApiError extends PfError {
   constructor(code: string, detail: string) {
-    super(code === '' ? detail : code + ': ' + detail);
+    super(code, detail);
     this.name = 'ApiError';
-    this.code = code;
-    this.detail = detail;
   }
 }
 
@@ -160,28 +157,10 @@ function applyConfigText(cfg: Config, path: string, text: string): void {
   cfg.memoryPolicy = parsePolicyTables(path, p.policy, p.sections, plan);
 }
 
-/** A wrapped error that keeps the typed cause reachable (Go's %w). */
-export class WrappedError extends Error {
-  readonly cause: unknown;
-  constructor(prefix: string, cause: unknown) {
-    super(prefix + (cause instanceof Error ? cause.message : String(cause)));
-    this.name = 'WrappedError';
-    this.cause = cause;
-  }
-}
+export { WrappedError, asError };
 
 function wrapError(prefix: string, err: unknown): WrappedError {
   return new WrappedError(prefix, err);
-}
-
-/** errors.As over WrappedError chains. */
-export function asError<T extends Error>(err: unknown, cls: abstract new (...args: never[]) => T): T | null {
-  let e: unknown = err;
-  while (e !== undefined && e !== null) {
-    if (e instanceof cls) return e;
-    e = e instanceof WrappedError ? e.cause : undefined;
-  }
-  return null;
 }
 
 /** ValidateWorkspaceRoot: the workspace exists, is a directory, and capsules/ is creatable and writable. */
