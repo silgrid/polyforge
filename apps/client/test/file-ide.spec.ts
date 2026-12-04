@@ -135,6 +135,8 @@ test.beforeEach(async ({ page }) => {
   writeFileSync(join(work, 'src', 'app', 'util.ts'), 'export const util = 1;\n');
   writeFileSync(join(work, 'docs', 'guide.md'), '# 指南\n\n第一段。\n\n## 第二节\n\n第二段。\n');
   writeFileSync(join(work, 'notes.txt'), Array.from({ length: 80 }, (_, index) => `第 ${index + 1} 行笔记`).join('\n'));
+  // Read-only text (FILEEDIT: mixed line breaks are not edited), shown and marked as plain text.
+  writeFileSync(join(work, 'mixed.log'), `第 1 行日志\r\n${Array.from({ length: 79 }, (_, index) => `第 ${index + 2} 行日志`).join('\n')}`);
   writeFileSync(join(work, 'README.md'), '# 说明\n');
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
@@ -307,13 +309,17 @@ test('the entry opens a file, unfolds the tree to it, shows its tab and marks th
   await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('60');
   await shoot(page, 'after-1440-open-in-files-line');
 
-  // Markdown with a line shows its source; plain text marks the line itself.
+  // Markdown with a line shows its source; editable text marks it in the editor (FILEEDIT), read-only text itself.
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs/guide.md', line: 5 })).toEqual({ ok: true, kind: 'file', path: 'docs/guide.md' });
   await expect(tab(page, 'guide.md')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page).getByRole('button', { name: '源码', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('5');
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: './notes.txt', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
-  await expect(fileView(page).locator('mark.file-text-line')).toHaveText('第 70 行笔记');
+  await expect(fileView(page).getByRole('textbox', { name: '编辑 notes.txt', exact: true })).toBeVisible();
+  await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('70');
+  await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
+  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'mixed.log', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'mixed.log' });
+  await expect(fileView(page).locator('mark.file-text-line')).toHaveText('第 70 行日志');
   await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
   // A line past the end is said, not marked.
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app/util.ts', line: 9 })).toEqual({ ok: true, kind: 'file', path: 'src/app/util.ts' });
@@ -395,7 +401,8 @@ test.describe('phone 390', () => {
     expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'notes.txt', line: 40 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
     await expect(explorer(page)).toBeVisible();
     await expect(tab(page, 'notes.txt')).toHaveAttribute('aria-selected', 'true');
-    await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
+    // Editable: the editor marks the line (FILEEDIT).
+    await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
     await shoot(page, 'after-390-phone-open-in-files');
   });
 });

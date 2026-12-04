@@ -1,18 +1,20 @@
-import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, open, opendir, realpath, type FileHandle } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants, type Stats } from 'node:fs';
+import { access, lstat, open, opendir, realpath, rename, unlink, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { ImageAttachment } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
-import { HttpError } from './http.ts';
+import { HttpError, json } from './http.ts';
 import { matchesMime } from './images.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
 const maxEntries = 200;
 const maxScannedEntries = 1_000;
 const maxPreviewBytes = 256 * 1024;
+/** The editor's cap: a file it edits came whole in one preview, and a save writes at most as much. */
+const maxEditBytes = maxPreviewBytes;
 const maxImageBytes = 5 * 1024 * 1024;
 const maxPathBytes = 4_096;
 const maxPathDepth = 64;
@@ -20,6 +22,7 @@ const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_
 // Linux O_PATH is not exposed by Node. It pins an inode without opening it for I/O.
 const pathFlags = 0o10000000 | constants.O_NOFOLLOW;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const textVersion = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const imageTypes = new Map<string, ImageAttachment['mimeType']>([
   ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.gif', 'image/gif'], ['.webp', 'image/webp'],
 ]);
@@ -125,9 +128,39 @@ async function readBytes(file: FileHandle, length: number): Promise<Buffer> {
   return buffer.subarray(0, read);
 }
 
-async function readFile(directory: FileHandle, leaf: string, location: string, path: string, image: boolean) {
+/**
+ * The panel's text: UTF-8 without control characters other than tab, LF and CR, or undefined. With `cut` (bytes cut at
+ * a cap) a final partial code point is omitted without inserting U+FFFD.
+ */
+function textOf(bytes: Buffer, cut = false): string | undefined {
+  let text: string;
+  try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes, { stream: cut }); }
+  catch { return undefined; }
+  return /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(text) ? undefined : text;
+}
+
+/**
+ * Whether writeSessionText can put a new file in this one's place as it is: it has one name (a rename would leave
+ * another name on the old text), this process may write it and its directory, and the new file can take its owner
+ * and group (root, or a user who owns it and is in its group).
+ */
+async function replaceable(directory: FileHandle, pinned: FileHandle, stats: Stats): Promise<boolean> {
+  if (stats.nlink !== 1) return false;
+  const uid = process.getuid!();
+  if (uid !== 0 && (stats.uid !== uid || ![process.getgid!(), ...process.getgroups!()].includes(stats.gid))) return false;
+  try {
+    await access(fdPath(pinned), constants.W_OK);
+    await access(fdPath(directory), constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readFile(directory: FileHandle, leaf: string, location: string, path: string, image: boolean, readOnly: boolean) {
   await using pinned = await open(`${fdPath(directory)}/${leaf}`, pathFlags);
-  if (!(await pinned.stat()).isFile()) throw notFound();
+  const stats = await pinned.stat();
+  if (!stats.isFile()) throw notFound();
   await checkEntry(pinned, location);
   await using file = await open(fdPath(pinned), constants.O_RDONLY);
   const { size } = await file.stat();
@@ -143,16 +176,12 @@ async function readFile(directory: FileHandle, leaf: string, location: string, p
   const bytes = await readBytes(file, maxPreviewBytes + 1);
   await checkEntry(pinned, location);
   const truncated = bytes.length > maxPreviewBytes;
-  let text: string;
-  try {
-    // With a byte cap, omit a final partial code point without inserting U+FFFD.
-    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
-      .decode(bytes.subarray(0, maxPreviewBytes), { stream: truncated });
-  } catch {
-    throw new HttpError(415, 'Preview requires UTF-8 text.', { size });
-  }
-  if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(text)) throw new HttpError(415, 'Preview requires UTF-8 text.', { size });
-  return { path, text, truncated, size };
+  const text = textOf(bytes.subarray(0, maxPreviewBytes), truncated);
+  if (text === undefined) throw new HttpError(415, 'Preview requires UTF-8 text.', { size });
+  if (truncated) return { path, text, truncated, size };
+  // The whole file is in hand: the editor saves against this version (writeSessionText).
+  return { path, text, truncated, size, version: textVersion(bytes),
+    writable: !readOnly && await replaceable(directory, pinned, stats) };
 }
 
 
@@ -187,12 +216,13 @@ async function inSessionDirectory<T>(workspace: string, cwd: string, segments: s
   }
 }
 
-export async function readSessionFiles(workspace: string, cwd: string, query: string, route: Route) {
+/** `readOnly`: the session is history (its workspace was deleted), so a preview never offers to edit. */
+export async function readSessionFiles(workspace: string, cwd: string, query: string, route: Route, readOnly = false) {
   const path = requestPath(query, route !== 'files');
   const segments = path ? path.split('/') : [];
   const leaf = route !== 'files' ? segments.pop()! : undefined;
   return inSessionDirectory(workspace, cwd, segments, async (directory, location, recheck) => {
-    const result = leaf ? await readFile(directory, leaf, join(location, leaf), path, route === 'file-image') :
+    const result = leaf ? await readFile(directory, leaf, join(location, leaf), path, route === 'file-image', readOnly) :
       await listDirectory(directory, path, segments.length);
     await recheck();
     return result;
@@ -379,5 +409,116 @@ export function sessionFileDownload(workspace: string, session: (id: string) => 
     if (!found) throw new HttpError(404, 'Session not found.');
     await sendSessionFile(workspace, found.cwd, req, res, url, verify);
     return true;
+  };
+}
+
+function changedSince(): HttpError {
+  return new HttpError(412, 'Session file changed since it was read.');
+}
+
+/**
+ * The files panel's 「保存」: replaces one existing regular file under the session's working directory, found as the
+ * previews find theirs, with `text`. The file must be what the editor had whole — UTF-8 text within maxEditBytes — and,
+ * unless `match` is `*`, still have the version it read (412 otherwise; checked again just before the swap). The new
+ * text goes to a new file beside it (mode, owner and group copied, synced) that is renamed over it, so a reader sees
+ * the old text or the new, never a part; a file the host cannot replace as it is answers 403 (replaceable).
+ */
+async function writeSessionText(workspace: string, cwd: string, query: string, match: string, text: Buffer, verify: () => void) {
+  const path = requestPath(query, true);
+  const segments = path.split('/');
+  const leaf = segments.pop()!;
+  return inSessionDirectory(workspace, cwd, segments, async (directory, location, recheck) => {
+    const named = join(location, leaf);
+    await using pinned = await open(`${fdPath(directory)}/${leaf}`, pathFlags);
+    const stats = await pinned.stat();
+    if (!stats.isFile()) throw notFound();
+    await checkEntry(pinned, named);
+    await using file = await open(fdPath(pinned), constants.O_RDONLY);
+    const unchanged = async () => {
+      const bytes = await readBytes(file, maxEditBytes + 1);
+      if (bytes.length > maxEditBytes) throw new HttpError(413, 'Editing is limited to 256 KiB.');
+      if (textOf(bytes) === undefined) throw new HttpError(415, 'Editing requires UTF-8 text.');
+      if (match !== '*' && textVersion(bytes) !== match) throw changedSince();
+    };
+    await unchanged();
+    if (!await replaceable(directory, pinned, stats)) throw new HttpError(403, 'The workstation cannot replace this file as it is.');
+    const temporary = `${fdPath(directory)}/.pf-edit-${randomUUID()}.tmp`;
+    verify();
+    const created = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    try {
+      try {
+        await created.writeFile(text);
+        await created.chown(stats.uid, stats.gid);
+        // After chown, which clears set-user-ID and set-group-ID bits.
+        await created.chmod(stats.mode & 0o7777);
+        await created.sync();
+      } finally {
+        await created.close();
+      }
+      await checkEntry(pinned, named);
+      await unchanged();
+      await recheck();
+      verify();
+      await rename(temporary, `${fdPath(directory)}/${leaf}`);
+    } catch (error) {
+      // The name is this save's own (a random UUID): removing it cannot remove anyone else's file.
+      await unlink(temporary).catch(() => undefined);
+      // inSessionDirectory answers a vanished path (404) and a refused one (403); anything else failed the write.
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (error instanceof HttpError || ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM'].includes(code)) throw error;
+      throw new HttpError(500, 'Could not write the session file.');
+    }
+    // The rename itself survives a crash once the directory is synced.
+    await directory.sync().catch(() => undefined);
+    return { path, version: textVersion(text), size: text.length };
+  });
+}
+
+/** The body of a request, refused with 413 past `limit` bytes. */
+async function readBody(req: IncomingMessage, limit: number, message: string): Promise<Buffer> {
+  if (Number(req.headers['content-length']) > limit) throw new HttpError(413, message);
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, message);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+/**
+ * PUT /api/sessions/<id>/file-text?path=<relative path>: the files panel's 「保存」 (writeSessionText). The body is the
+ * new text (`text/plain`, UTF-8), `If-Match` the quoted version the preview named, or `*` (「仍然覆盖」). `readOnly`
+ * names why a session's files may not change (its workspace was deleted), 409.
+ */
+export function sessionFileText(workspace: string, session: (id: string) => { cwd: string } | undefined,
+  readOnly: (cwd: string) => string | undefined): RouteHandler {
+  return async (req, res, url, { verify }) => {
+    const route = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-text$/.exec(url.pathname);
+    if (!route) return false;
+    try {
+      if (req.method !== 'PUT') throw new HttpError(405, 'Method not allowed.');
+      const found = session(route[1]);
+      if (!found) throw new HttpError(404, 'Session not found.');
+      const refusal = readOnly(found.cwd);
+      if (refusal) throw new HttpError(409, refusal);
+      const [type, ...parameters] = (req.headers['content-type'] ?? '').split(';').map(part => part.trim().toLowerCase());
+      if (type !== 'text/plain' || parameters.some(parameter => parameter.startsWith('charset=') && parameter !== 'charset=utf-8')) {
+        throw new HttpError(415, 'Expected text/plain in UTF-8.');
+      }
+      const precondition = req.headers['if-match'];
+      if (precondition === undefined) throw new HttpError(428, 'Expected If-Match: the version from the file preview, or *.');
+      const match = precondition === '*' ? '*' : /^"([0-9a-f]{64})"$/.exec(precondition)?.[1];
+      if (!match) throw new HttpError(400, 'Expected If-Match: the version from the file preview, or *.');
+      const text = await readBody(req, maxEditBytes, 'Editing is limited to 256 KiB.');
+      if (textOf(text) === undefined) throw new HttpError(415, 'The new text must be UTF-8 without control characters.');
+      verify();
+      json(res, 200, await writeSessionText(workspace, found.cwd, url.search, match, text, verify));
+      return true;
+    } catch (error) {
+      if (!req.complete && !res.destroyed) res.setHeader('connection', 'close');
+      throw error;
+    }
   };
 }

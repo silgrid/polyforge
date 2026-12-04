@@ -1,6 +1,7 @@
 // carries: apps/workstation/service/*.ts apps/client/src/shared/pi-web.ts apps/client/src/shared/wire.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import fsSync, { constants, existsSync } from 'node:fs';
 import fs, { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -1157,8 +1158,11 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   const file = await preview(child);
   assert.equal(file.status, 200);
   assert.equal(file.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await file.json(), { path: child, text: '\uFEFF你好\r\nhello\t!', truncated: false, size: 18 });
-  assert.deepEqual(await (await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false, size: 0 });
+  // A whole file names its version (sha256 of its bytes) and whether the host may replace it (test/file-edit.test.ts).
+  assert.deepEqual(await file.json(), { path: child, text: '\uFEFF你好\r\nhello\t!', truncated: false, size: 18,
+    version: createHash('sha256').update('\uFEFF你好\r\nhello\t!').digest('hex'), writable: true });
+  assert.deepEqual(await (await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false, size: 0,
+    version: createHash('sha256').update('').digest('hex'), writable: true });
   for (const path of ['empty.txt', 'directory-link', 'directory-link/private.txt', 'missing']) {
     assert.equal((await list(path)).status, 404, path);
   }
@@ -1240,7 +1244,8 @@ test('session files bound directory scans, listing size and UTF-8 preview bytes'
   assert.equal(busyPage.entries.length, 200);
   assert.equal(busyPage.truncated, true);
   assert.deepEqual(await (await get('files', 'filtered')).json(), { path: 'filtered', entries: [], truncated: true });
-  assert.deepEqual(await (await get('file-preview', 'exact.txt')).json(), { path: 'exact.txt', text: exact, truncated: false, size: maxBytes });
+  assert.deepEqual(await (await get('file-preview', 'exact.txt')).json(), { path: 'exact.txt', text: exact, truncated: false, size: maxBytes,
+    version: createHash('sha256').update(exact).digest('hex'), writable: true });
   assert.deepEqual(await (await get('file-preview', 'over.txt')).json(),
     { path: 'over.txt', text: 'a'.repeat(maxBytes), truncated: true, size: maxBytes + 1 });
   assert.deepEqual(await (await get('file-preview', 'large.txt')).json(),
