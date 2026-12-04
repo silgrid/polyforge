@@ -389,3 +389,20 @@ test('autoAnswer writes nothing for a work item whose content cannot be read', {
   const { d } = await askEnv(t, dir, 150, { now: clock.now });
   assert.equal(await autoAnswer(d, ask), false, 'no trustworthy confirm_plan fact: no automatic reply');
 });
+
+test('TestProtectedStopLanesDeclare', { timeout: 20_000 }, async () => {
+  // Go's first half loads a probe lane through the lane loader (pf-core workflow.load, B1's tests); the half that
+  // keeps the shipped lanes' human stops human is here, through the driver's own workflow loader.
+  const { loadWorkflow } = await import('../../src/driver/state/index.ts');
+  const root = new URL('../../../../workflows/', import.meta.url).pathname;
+  const want: Record<string, string[]> = {
+    develop: ['publish', 'merge'],
+    epic: ['publish', 'merge'],
+    micro: ['publish', 'merge'],
+    integrate: ['collect', 'revert'],
+  };
+  for (const [lane, steps] of Object.entries(want)) {
+    const wf = await loadWorkflow(root + lane);
+    for (const step of steps) assert.ok(wf.protectedStop(step), `${lane} step ${step} does not declare protected_stop`);
+  }
+});
