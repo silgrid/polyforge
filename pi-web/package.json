@@ -81,7 +81,11 @@
     "patch-package": "^8.0.1"
   },
   "overrides": {
-    "undici": "8.12.3"
+    "undici": "8.12.3",
+    "cross-spawn": "7.1.2",
+    "@earendil-works/pi-coding-agent": {
+      "minimatch": "11.0.10"
+    }
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.2",

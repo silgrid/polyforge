@@ -9,8 +9,8 @@
 // The data-dir layout half of Go's cellcfg (layout-version, cells/<p>/) is
 // src/layout/datadir.ts; the one-time cell-layout migration (migrate.go) is
 // cut in dev.29 (cut-list D6) and the data-dir flock (hostlock.go) is
-// the station's data-dir guard <data-dir>/station.lock (pf-station
-// src/engine/datalock.ts, on R1's holder record in writelock.ts).
+// the station's own: flock(1) on <data-dir>/daemon.lock (pf-station
+// src/engine/datalock.ts).
 
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { compareGo, decodeGoString, fsPath, goLen, goQuote, goToLower, trimSpace } from './go/text.ts';
