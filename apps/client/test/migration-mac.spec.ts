@@ -23,6 +23,8 @@ const localContainer = 'd0c4e7'.padEnd(64, '0');
 
 const panel = (page: Page) => page.getByRole('main', { name: '数据迁移' });
 const step = (page: Page, name: string) => panel(page).getByRole('region', { name });
+/** The page as shown never says 工作站, 客户端, 宿主机 or Cell (design §8; the release's bundle check refuses a page that does). */
+const plainWords = async (page: Page) => expect(await panel(page).textContent()).not.toMatch(/工作站|客户端|宿主机|Cell/);
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __fakeCalls: Call[] }).__fakeCalls);
 const named = async (page: Page, name: string) => (await calls(page)).filter(call => call[0] === name).map(call => call.slice(1));
 type Request = { host: string; method: string; path: string; body: unknown };
@@ -162,6 +164,7 @@ test('the Mac app moves a package to another host through the relay only: the sa
   await importStep.getByRole('button', { name: copy.import.run, exact: true }).click();
   await expect(importStep).toContainText(copy.import.opened('办公室 Linux', '导入 v0.2 数据 · 1a2b3c4d'));
   await shoot(page, 'mac-1440-02-relay-imported');
+  await plainWords(page);
   await importStep.getByRole('button', { name: copy.import.open, exact: true }).click();
   await expect.poll(() => named(page, 'open')).toEqual([[office.id]]);
 
@@ -199,6 +202,7 @@ test('the history merges this host and every reachable one, newest first, and na
   await expect(history.getByRole('listitem').nth(1)).toContainText(copy.history.row('fixture-host', 'work'));
   await expect(history).toContainText(copy.history.unreachable('实验室'));
   await shoot(page, 'mac-1440-03-history');
+  await plainWords(page);
   // Each host listed once: this one directly, the others through the relay.
   const listed = (await named(page, 'relay')).filter(([, request]) => (request as { path: string }).path === '/api/migrations').map(([host]) => host);
   expect(new Set(listed)).toEqual(new Set([office.id, lab.id]));

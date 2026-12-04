@@ -21,7 +21,6 @@ export const MIGRATION_COPY = {
   title: '数据迁移',
   intro: '把 v0.2 旧环境里的数据搬到这里：先在旧环境导出数据包，再选目标和来源，传完后导入。',
   restart: '新的迁移',
-  blocked: `请先登录${TERM.host}。`,
   history: {
     toggle: '历史',
     heading: '迁移历史',
@@ -49,14 +48,11 @@ export const MIGRATION_COPY = {
     guide: '在旧环境里让 AI 安装它并执行「导出 skill」，记下它给出的数据包路径。',
     done: '我已导出，下一步',
     missing: `目标${TERM.host}没有导出工具，请先升级它。`,
-    failed: (reason: string) => `没有下载导出工具：${reason}`,
   },
   target: {
     host: TERM.host,
     workspace: '工作空间',
     current: `本${TERM.host}`,
-    online: '在线',
-    offline: '连不上',
     option: (name: string, online: boolean) => `${name}（${online ? '在线' : '连不上'}）`,
     free: (size: string) => `可用空间 ${size}`,
     webOnly: `迁到别的${TERM.host}，请在 Mac 应用里操作，或打开那台${TERM.host}的页面。`,
@@ -100,9 +96,6 @@ export const MIGRATION_COPY = {
     notPackage: '这个文件不是导出的数据包（读不到 manifest.json）。',
     container: '容器',
     machineDir: '机器本身的目录',
-    running: '运行中',
-    stopped: '已停止',
-    candidate: '像旧环境',
     containerOption: (name: string, running: boolean, candidate: boolean) =>
       `${name}（${running ? '运行中' : '已停止'}${candidate ? '，像旧环境' : ''}）`,
     engine: 'Docker 引擎',

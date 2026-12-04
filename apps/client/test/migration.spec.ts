@@ -28,6 +28,8 @@ async function requests(page: Page): Promise<Request[]> {
   return (await (await page.request.get('/__fixture/migrations')).json()).requests;
 }
 const control = (page: Page, data: Record<string, unknown>) => page.request.post('/__fixture/migrations', { data });
+/** The page as shown never says 工作站, 客户端, 宿主机 or Cell (design §8; the release's bundle check refuses a page that does). */
+const plainWords = async (page: Page) => expect(await panel(page).textContent()).not.toMatch(/工作站|客户端|宿主机|Cell/);
 
 async function shoot(page: Page, name: string) {
   if (!shots) return;
@@ -133,6 +135,7 @@ test.describe('desktop 1440', () => {
     const title = '导入 v0.2 数据 · 1a2b3c4d';
     await expect(importStep(page)).toContainText(copy.import.opened('fixture-host', title));
     await shoot(page, 'web-1440-05-imported');
+    await plainWords(page);
     await importStep(page).getByRole('button', { name: copy.import.open, exact: true }).click();
     await expect(panel(page)).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('会话');
@@ -260,6 +263,7 @@ test.describe('desktop 1280', () => {
     await expect(packages).toContainText('50.0 MB');
     await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeEnabled();
     await shoot(page, 'web-1280-02-errors');
+    await plainWords(page);
   });
 
   test('a stopped container lists nothing and takes a typed path; a container without a package says none was found', async ({ page }) => {
@@ -313,6 +317,7 @@ test.describe('desktop 1280', () => {
     await expect(transferStep(page).getByRole('button', { name: copy.transfer.cancel })).toHaveCount(0);
     await expect(importStep(page)).toContainText(copy.import.waiting);
     await shoot(page, 'web-1280-04-canceled');
+    await plainWords(page);
     const cancels = (await requests(page)).filter(row => row.path.endsWith('/cancel'));
     expect(cancels).toHaveLength(1);
   });
@@ -351,6 +356,7 @@ test.describe('phone 390', () => {
     await importStep(page).getByRole('button', { name: copy.import.run, exact: true }).click();
     await expect(importStep(page).getByRole('button', { name: copy.import.open, exact: true })).toBeVisible();
     await shoot(page, 'phone-390-03-imported');
+    await plainWords(page);
     expect(await panel(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
   });
 });

@@ -333,7 +333,9 @@ function createProjectsHub(options = {}, aihub, created) {
 // start, import, cancel, retry); `advance` the bytes a transfer gains per read of its job (default a third of the
 // package; 0 holds it), after which it is verified at the next read and becomes importable. POST /__fixture/migrations
 // `{ host?, id?, patch?, refuse?, advance? }` merges `patch` into a job (the newest without `id`), as the host's own
-// progress would; GET answers every host's jobs and the requests the routes took.
+// progress would; GET answers every host's jobs and the requests the routes took. GET /api/migrations also names the
+// host's workspaces (`workspaces: [{ path, name }]`): the panel's ask of MIGX-SVC, not yet in its frozen interface.md
+// (lanes/D29/MIGX-UI/handoff.md); without it a host other than the page's has no workspace to pick.
 const migrationPackage = '/workspace/pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz';
 const migrationSha = '1a2b3c4d'.repeat(8);
 function migrationSource(options = {}) {
