@@ -181,6 +181,7 @@ export class CellEngine implements Cell {
     this.verifyQ = host.admission;
     this.#slotCell = { profile: () => this.profile, executionDisabled: () => this.executionDisabled(), q: this.q };
     this.stepCell = this.#makeStepCell();
+    this.jobsCell = this.#makeJobsCell();
     this.rtCfg = {
       machineID: cfg.machineID,
       daemonSocket: cfg.socketPath,
@@ -396,7 +397,9 @@ export class CellEngine implements Cell {
   }
 
   /** The services E2's job routes, E3's watch face and E7 read (one object per Cell, as Go's one Daemon). */
-  readonly jobsCell: WatchCell = ((): WatchCell => {
+  readonly jobsCell: WatchCell;
+
+  #makeJobsCell(): WatchCell {
     const self = this;
     return {
       get rt() {
@@ -428,7 +431,7 @@ export class CellEngine implements Cell {
       faceAvailable: () => faceAvailableOf(this.core),
       locateTranscript: (capsuleDir, entries) => liveTranscript(stepAgentSessionsDir(this.rtCfg), claudeConfigDir(), capsuleDir, entries),
     } as WatchCell;
-  })();
+  }
 
   /** E1's step face services. */
   readonly stepCell: StepCell;
@@ -475,7 +478,8 @@ export class CellEngine implements Cell {
         setMaxConcurrent: (n) => this.q.setMaxConcurrent(n),
       },
       runningSlots: () => this.occupiedSlots().size,
-      runningTasks: () => this.tasks?.cfg.slots?.running() ?? 0,
+      // Go d.tasks.Summarize().Running, read synchronously: this Cell's admitted tasks not yet done
+      runningTasks: () => this.analysis.tasksHeld(),
       tasksHeld: () => this.analysis.tasksHeld(),
       heartbeatMode: () => this.modes.heartbeatMode(),
       hostSlots: { max: () => host.hostSlots.max(), setMax: (n) => host.hostSlots.setMax(n), setTaskMax: (n) => host.taskSlots.setMax(n) },
