@@ -16,16 +16,18 @@
 
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, config } from '@polyforge/pf-core';
 import { ERROR_CODES, GO_ZERO_TIME, decode, marshal, protocol, type api } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
-import { goQuote } from '@polyforge/pf-core/yaml';
 import { timeline } from '@polyforge/pf-engine/sessionjsonl';
 import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
 import { parseInt64, pidAlive, queryGet, queryValues, stepDispatchLive, wireInt } from './util.ts';
+
+/** Go strconv.Quote (fmt %q), on Go's own Unicode tables. */
+const goQuote = config.gotext.goQuote;
 
 // The transcript page bounds (Go internal/common/protocol/transcript.go:15-18): entries per page (limit) and the cut
 // of each text or tool input (max_chars, code points).
