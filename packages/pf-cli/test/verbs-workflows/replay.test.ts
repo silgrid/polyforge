@@ -22,10 +22,11 @@ const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dir = mkdtempSync(join(tmpdir(), 'c7-replay-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-/** The Go test files whose goldens run `pf workflows` (CR groups.json). */
+/** The Go test files whose goldens run `pf workflows` (CR groups.json): the brief's gate groups, then the others found by argv. */
 export const GROUPS = [
   'verbs_workflow', 'w286_workflows_show', 'w286_workflows_check', 'w286_workflows_host_catalog', 'w433_lane_set_wiring',
   'w521_workflows_skip', 'w286_validate_mirror', 'w286_workflows_simulate', 'config_workflows',
+  'w286_review_fixes', 'w18_routed_reads', 'w291_shared_workspace', 'w36_by_key', 'w516_lane_acceptance', 'w521_skip_key', 'w78_params',
 ];
 
 /** The global flags that take a value (cli.go Run). */
@@ -37,13 +38,24 @@ export function verbOf(argv: readonly string[]): { verb: string; sub: string } {
   while (i < argv.length && argv[i]!.startsWith('-')) i += valued.has(argv[i]!) ? 2 : 1;
   const verb = argv[i] ?? '';
   if (verb !== 'workflows') return { verb, sub: '' };
-  const next = argv.slice(i + 1).find((a) => !a.startsWith('-')) ?? '';
+  // the first positional after the verb (the workflows flags --cwd, --workspace, --scenarios, --scenario take a value)
+  let next = '';
+  for (let j = i + 1; j < argv.length; j++) {
+    const a = argv[j]!;
+    if (!a.startsWith('-')) {
+      next = a;
+      break;
+    }
+    if (!a.includes('=') && /^--?(cwd|workspace|scenarios|scenario)$/.test(a)) j++;
+  }
   return { verb, sub: ['validate', 'show', 'check', 'simulate'].includes(next) ? next : 'list' };
 }
 
 test('verbOf: the verb after the global flags', () => {
   assert.deepEqual(verbOf(['--json', 'workflows', 'show', 'x']), { verb: 'workflows', sub: 'show' });
   assert.deepEqual(verbOf(['--config', 'c.toml', 'workflows', '--cwd', 'd']), { verb: 'workflows', sub: 'list' });
+  assert.deepEqual(verbOf(['--profile', 'alpha', 'workflows', 'validate']), { verb: 'workflows', sub: 'validate' });
+  assert.deepEqual(verbOf(['workflows', '--cwd', 'show', 'check']), { verb: 'workflows', sub: 'check' });
   assert.deepEqual(verbOf(['--json', 'queue']), { verb: 'queue', sub: '' });
 });
 
@@ -72,5 +84,5 @@ test('G1 replay: every listing/validate/show/check run passes; other lanes\' ver
   }
   if (process.env.PF_C7_REPLAY_REPORT) writeFileSync(process.env.PF_C7_REPLAY_REPORT, JSON.stringify(counts, null, 2) + '\n');
   assert.equal(fails.length, 0, fails.slice(0, 6).join('\n\n'));
-  assert.ok(counts.workflowsPass >= 74, JSON.stringify(counts));
+  assert.ok(counts.workflowsPass >= 100, JSON.stringify(counts));
 });
