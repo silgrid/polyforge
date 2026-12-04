@@ -284,3 +284,28 @@ test('TestStartRecordsItsOrigin', { timeout: 20_000 }, async () => {
     await rig.cleanup();
   }
 });
+
+// capsule_name_test.go
+
+test('TestNewClaimCapsuleNamedBySlugAndFoundAfterRestart', { timeout: 20_000 }, async () => {
+  // partial: the restart half (the restored record found under the same capsule dir) is restart.go's (D1e)
+  const hub = new FakeHub();
+  const wi = 'wi_n140';
+  hub.items.set(wi, workItem(wi, { slug: 'proj#140', seq: 140 }));
+  const rig = await newTestRuntime({ gitRemoteBase: '/hub/git/' }, hub);
+  try {
+    await start(rig.r, null, wi, {});
+    const want = join(rig.ws, 'capsules', 'proj-140');
+    const ji = jobInfo(rig.r, wi)!;
+    assert.equal(ji.capsuleDir, want);
+    assert.equal(ji.slug, 'proj#140');
+    assert.ok(!ji.capsuleDir.includes('#'));
+    assert.ok(ji.git.gitDir.endsWith(wi + '.git') && ji.git.remoteURL === '/hub/git/' + wi + '.git', `${ji.git.gitDir} ${ji.git.remoteURL}`);
+    const recs = (await loadState(rig.r.statePath)).jobs ?? [];
+    assert.equal(recs.length, 1);
+    assert.equal(recs[0]!.capsule_dir, want);
+    assert.equal(recs[0]!.slug, 'proj#140');
+  } finally {
+    await rig.cleanup();
+  }
+});

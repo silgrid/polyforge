@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  busy, call, close, drain, errAbandoned, errStopped, idle, noteAlias, post, runtimeFacade, start, stop,
-  FinishWrapped,
+  busy, call, close, drain, errAbandoned, errStopped, idle, isClaimDeferred, noteAlias, post, retry, runtimeFacade, start,
+  stop, FinishWrapped,
 } from '@polyforge/pf-engine/runtime/core';
 import { StateClaiming, StateRunning, jobOf, loadState, persist } from '@polyforge/pf-engine/runtime/state';
 import { Gate, installOldAgent, newTestRuntime, pending, seedJob, sleep, waitFor, within } from './helpers.ts';
@@ -260,6 +260,56 @@ test('Stop and a start of a held work item meet in one queue (a second close fin
     await first;
     await assert.rejects(second, /no active job/);
     assert.equal(hub.endCount(), 1);
+  } finally {
+    await rig.cleanup();
+  }
+});
+
+test('retry: the backoff doubles from base to max, the attempt runs as a turn of the queue, and the shutdown ends the chain (W72)', { timeout: 20_000 }, async () => {
+  const rig = await newTestRuntime({ endRetryBaseMs: 10, endRetryMaxMs: 25 });
+  const { r } = rig;
+  try {
+    const j = await seedJob(rig, 'wi_retry');
+    const runs: number[] = [];
+    rig.lc.reconcile = async (wi) => {
+      runs.push(Date.now());
+      assert.equal(busy(r, wi), true, 'the retried attempt runs on the work item\'s queue');
+      if (runs.length < 3) retry(r, j);
+    };
+    retry(r, j);
+    assert.equal(j.retryPending, true);
+    assert.equal(j.retryInMs, 10);
+    await waitFor(() => runs.length === 3, 5_000, 'three attempts');
+    assert.deepEqual([j.retryN, j.retryInMs], [3, 25], 'base 10, then 20, then capped at 25');
+    assert.equal(j.retryPending, false);
+    // a retry on a timer when the shutdown lands never runs: no new turn after it
+    retry(r, j);
+    close(r);
+    await sleep(60);
+    assert.equal(runs.length, 3);
+    // and a retry asked for after the shutdown schedules nothing
+    retry(r, j);
+    assert.equal(j.retryN, 4);
+  } finally {
+    await rig.cleanup();
+  }
+});
+
+test('W72: once the shutdown began every entry refuses new work — start, stop, call, post, the OB loop', { timeout: 20_000 }, async () => {
+  const rig = await newTestRuntime();
+  const { r, hub } = rig;
+  try {
+    await start(r, null, 'wi_w72', {});
+    close(r);
+    await assert.rejects(start(r, null, 'wi_w72_new', {}), (err) => isClaimDeferred(err));
+    await assert.rejects(stop(r, null, 'wi_w72', FinishWrapped), (err) => err === errStopped);
+    await assert.rejects(call(r, null, 'wi_w72', async () => {}), (err) => err === errStopped);
+    assert.equal(post(r, 'wi_w72', () => {}), false);
+    assert.equal(hub.claimCount(), 1);
+    assert.equal(hub.endCount(), 0);
+    assert.equal(jobOf(r, 'wi_w72')?.state, StateRunning, 'nothing changed the running record');
+    await drain(r, null);
+    assert.equal(idle(r), true);
   } finally {
     await rig.cleanup();
   }
