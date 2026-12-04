@@ -30,6 +30,8 @@ type step struct {
 	Entry json.RawMessage `json:"entry,omitempty"`
 	WI    string          `json:"wi,omitempty"`
 	Auto  bool            `json:"auto,omitempty"`
+	// origin_identity: the remotes to normalize
+	Inputs []string `json:"inputs,omitempty"`
 }
 
 type request struct {
@@ -44,6 +46,7 @@ type result struct {
 	Entries []daemon.E4XEntry `json:"entries,omitempty"`
 	Entry   *daemon.E4XEntry  `json:"entry,omitempty"`
 	Auto    bool              `json:"auto"`
+	Outputs []string          `json:"outputs,omitempty"`
 }
 
 func errText(err error) string {
@@ -95,6 +98,10 @@ func main() {
 			r.Err = errText(daemon.E4XPersistState(d))
 		case "load_state":
 			r.Err = errText(daemon.E4XLoadState(d))
+		case "origin_identity":
+			for _, in := range s.Inputs {
+				r.Outputs = append(r.Outputs, daemon.E4XOriginIdentity(in))
+			}
 		default:
 			fmt.Fprintln(os.Stderr, "e4xval: unknown op", s.Op)
 			os.Exit(2)

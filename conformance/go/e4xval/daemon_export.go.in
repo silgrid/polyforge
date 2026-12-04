@@ -28,16 +28,17 @@ func E4XDaemon(dataDir string, maxConc int) *Daemon {
 	return d
 }
 
-func E4XSetAuto(d *Daemon, on bool) error       { return d.modes.SetAuto(on) }
-func E4XAuto(d *Daemon) bool                    { return d.modes.Auto() }
-func E4XEnqueue(d *Daemon, e qEntry) error      { return d.q.Enqueue(e) }
-func E4XTake(d *Daemon) *qEntry                 { return d.q.Take() }
-func E4XSettle(d *Daemon, wi string) error      { return d.q.Settle(wi) }
-func E4XPurgeAuto(d *Daemon) ([]qEntry, error)  { return d.q.PurgeOrigin(runtime.OriginAuto) }
-func E4XReplay(d *Daemon)                       { d.replaySubmitQueue() }
-func E4XLoadQueue(d *Daemon) []qEntry           { return d.loadPersistedQueue() }
-func E4XPersistState(d *Daemon) error           { return d.persistDaemonState() }
-func E4XLoadState(d *Daemon) error              { return d.loadDaemonState() }
+func E4XSetAuto(d *Daemon, on bool) error      { return d.modes.SetAuto(on) }
+func E4XAuto(d *Daemon) bool                   { return d.modes.Auto() }
+func E4XEnqueue(d *Daemon, e qEntry) error     { return d.q.Enqueue(e) }
+func E4XTake(d *Daemon) *qEntry                { return d.q.Take() }
+func E4XSettle(d *Daemon, wi string) error     { return d.q.Settle(wi) }
+func E4XPurgeAuto(d *Daemon) ([]qEntry, error) { return d.q.PurgeOrigin(runtime.OriginAuto) }
+func E4XReplay(d *Daemon)                      { d.replaySubmitQueue() }
+func E4XLoadQueue(d *Daemon) []qEntry          { return d.loadPersistedQueue() }
+func E4XPersistState(d *Daemon) error          { return d.persistDaemonState() }
+func E4XLoadState(d *Daemon) error             { return d.loadDaemonState() }
+func E4XOriginIdentity(raw string) string      { return originIdentity(raw) }
 func E4XPending(d *Daemon) []qEntry {
 	d.q.mu.Lock()
 	defer d.q.mu.Unlock()
