@@ -1,14 +1,15 @@
 // render.ts — the human and --json faces of queue, recall and memory
 // (polyforge#286 dev.29 C2; Go: internal/polyforge/cli/render.go WIView
 // marks, wiRow, renderWITable, queueSummaryRow, memoryPage; verbs_aihub.go
-// memoryWriterLine, memoryJSONWithContent, the memory show header;
-// internal/polyforge/watcher/render.go LeaseProjectionLine).
+// memoryWriterLine, memoryJSONWithContent, the memory show header). The
+// landing-lock and waiting-for cells are C1's (verbs/file render.ts).
 
 import { api, cli, decode, go, quote, type GoType } from '@polyforge/pf-core/contract';
 import { contentFactsOf, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import type { Writer } from '../../kernel/flag.ts';
 import { goTrimSpace } from '../../kernel/gostd.ts';
 import { memoryAuthor, MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
+import { leaseProjectionLine, waitingText } from '../file/index.ts';
 import { LaneMissing } from './lanes.ts';
 
 /** cli.WIView: one rendered work-item row (the wire work item, the session fields and pf queue's own marks). */
@@ -46,37 +47,6 @@ export function markNeedsInteraction(items: WIView[], laneOf: (project: string, 
       if (b.via === waitingViaChild && (b.status === 'failed' || b.status === 'canceled')) it.child_failed = true;
     }
   }
-}
-
-/** watcher.LeaseProjectionLine: the landing-lock cell ("" = nothing to say). */
-export function leaseProjectionLine(l: api.LeaseProjection | null | undefined): string {
-  if (l === null || l === undefined) return '';
-  switch (l.state) {
-    case 'unavailable':
-      return '锁状态不可用（读取不到锁快照）';
-    case 'stale':
-      if ((l.keys ?? []).length === 0) return '';
-      return '等待合入锁 ' + landingPositions(l) + '（陈旧）';
-    case 'waiting':
-      if ((l.keys ?? []).length === 0) return '';
-      return '等待合入锁 ' + landingPositions(l);
-  }
-  return '';
-}
-
-/** watcher.landingPositions: the 1-based queue positions, "#3" or "#1,#3"; "#?" when none is known. */
-function landingPositions(l: api.LeaseProjection): string {
-  const out: string[] = [];
-  for (const k of l.keys ?? []) {
-    if ((k.position ?? 0) < 1) continue;
-    out.push('#' + String(k.position));
-  }
-  return out.length === 0 ? '#?' : out.join(',');
-}
-
-/** waitingText: "polyforge#3 (running), polyforge#5 (child, failed)". */
-function waitingText(list: readonly api.WaitingBlocker[]): string {
-  return list.map((b) => (b.via === waitingViaChild ? `${b.slug ?? ''} (child, ${b.status ?? ''})` : `${b.slug ?? ''} (${b.status ?? ''})`)).join(', ');
 }
 
 /** wiRow: SLUG PROJECT STATUS SESSION PRIORITY BUNDLE GOAL. */

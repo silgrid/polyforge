@@ -21,7 +21,8 @@ import {
   cancel, decodeMemoryMeta, memoryRedact, pageCursor, queue, queueFilter, queueItems, readMemory, recall, recallCheck,
   recallProjectRequired, redactRefusal, remember, rememberCheck, rememberProjectRequired, type QueueInput,
 } from './ops.ts';
-import { checkPlacementProject, projectRequired, unboundProjectRequired } from './placement.ts';
+import { checkPlacementProject, unboundProjectRequired } from '../file/index.ts';
+import { projectRequired } from './placement.ts';
 import {
   defaultMemoryShowCap, markNeedsInteraction, MemoryPage, memoryJSONWithContent, QueueDoc, QueueSummaryDoc, renderMemoryPage,
   renderMemoryShow, renderWITable, summaryRow, type WIView,
@@ -30,12 +31,12 @@ import {
 // the ops (F1 calls queue, recall and memoryShow directly)
 export { cancel, decodeMemoryMeta, memoryRedact, memoryShow, queue, queueItems, readMemory, recall, remember } from './ops.ts';
 export type { MemoryShown, QueueInput, RecallInput, RememberInput } from './ops.ts';
-// pieces other verbs port from the same Go code (file create's placement rules, the workflows faces'
-// lane facts, `pf step recall`/`pf step memory show`'s rendering): one copy, importable once merged
-export { checkPlacementProject, projectRequired, unboundProjectRequired } from './placement.ts';
+// pieces other verbs port from the same Go code (the queue marks' lane facts, `pf step recall`/`pf step
+// memory show`'s rendering): one copy, importable once merged
+export { projectRequired } from './placement.ts';
 export { laneResolver, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, LaneMissing, type DaemonFacts, type FactsReader } from './lanes.ts';
 export {
-  leaseProjectionLine, markNeedsInteraction, memoryJSONWithContent, memoryWriterLine, MemoryMetaView, renderMemoryPage, renderMemoryShow,
+  markNeedsInteraction, memoryJSONWithContent, memoryWriterLine, MemoryMetaView, renderMemoryPage, renderMemoryShow,
   renderWITable, type WIView,
 } from './render.ts';
 
