@@ -67,7 +67,7 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
       if (st !== undefined) {
         line += ' (' + clean(st.status ?? '');
         const age = ageSince(st.started_at ?? '', now);
-        if (age !== null) line += ', running ' + formatAge(age);
+        if (age !== null) line += ', running ' + formatAgeNs(age);
         line += ')';
       }
       b += `step:       ${line}\n`;
