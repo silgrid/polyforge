@@ -96,31 +96,43 @@ function req(method: string, path: string, headers: Record<string, string> = {},
 
 async function withStation(fn: (s: StationServer, tokens: TokenRegistry) => Promise<void>): Promise<void> {
   const { dir, sock } = await tempSocket();
-  const tokens = new TokenRegistry();
-  const s = await listenStation({ socket: sock, router: router(), tokens });
   try {
-    await fn(s, tokens);
+    const tokens = new TokenRegistry();
+    const s = await listenStation({ socket: sock, router: router(), tokens });
+    try {
+      await fn(s, tokens);
+    } finally {
+      await s.close();
+    }
   } finally {
-    await s.close();
     await rm(dir, { recursive: true, force: true });
   }
 }
 
 test('the socket is born 0600 and close removes it', T, async () => {
   const { dir } = await tempSocket();
-  await writeFile(join(dir, 'before'), '', { mode: 0o666 });
-  const s = await listenStation({ socket: join(dir, 'nested', 'daemon.sock'), router: router(), tokens: new TokenRegistry() });
-  const st = await stat(s.socket);
-  assert.ok(st.isSocket());
-  assert.equal(st.mode & 0o777, 0o600);
-  // the parent is made before the umask narrows (Go MkdirAll 0755), and the umask is the process's own again after
-  const before = (await stat(join(dir, 'before'))).mode & 0o777;
-  assert.equal((await stat(join(dir, 'nested'))).mode & 0o777, 0o755 & (before | 0o111));
-  await writeFile(join(dir, 'after'), '', { mode: 0o666 });
-  assert.equal((await stat(join(dir, 'after'))).mode & 0o777, before);
-  await s.close();
-  await assert.rejects(lstat(s.socket), { code: 'ENOENT' });
-  await rm(dir, { recursive: true, force: true });
+  try {
+    await writeFile(join(dir, 'before'), '', { mode: 0o666 });
+    const s = await listenStation({ socket: join(dir, 'nested', 'daemon.sock'), router: router(), tokens: new TokenRegistry() });
+    let closed = false;
+    try {
+      const st = await stat(s.socket);
+      assert.ok(st.isSocket());
+      assert.equal(st.mode & 0o777, 0o600);
+      // the parent is made before the umask narrows (Go MkdirAll 0755), and the umask is the process's own again after
+      const before = (await stat(join(dir, 'before'))).mode & 0o777;
+      assert.equal((await stat(join(dir, 'nested'))).mode & 0o777, 0o755 & (before | 0o111));
+      await writeFile(join(dir, 'after'), '', { mode: 0o666 });
+      assert.equal((await stat(join(dir, 'after'))).mode & 0o777, before);
+      await s.close();
+      closed = true;
+      await assert.rejects(lstat(s.socket), { code: 'ENOENT' });
+    } finally {
+      if (!closed) await s.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('a second station on a live socket refuses to start; the first keeps serving', T, async () => {
@@ -160,10 +172,13 @@ test('a kill -9 leaves a stale socket; the next start removes it and serves (G3,
 
 test('a file at the socket path that is not a socket is left alone and the start refused', T, async () => {
   const { dir, sock } = await tempSocket();
-  await writeFile(sock, 'keep me');
-  await assert.rejects(listenStation({ socket: sock, router: router(), tokens: new TokenRegistry() }), new RegExp(`${sock} exists and is not a socket`));
-  assert.equal(await readFile(sock, 'utf8'), 'keep me');
-  await rm(dir, { recursive: true, force: true });
+  try {
+    await writeFile(sock, 'keep me');
+    await assert.rejects(listenStation({ socket: sock, router: router(), tokens: new TokenRegistry() }), new RegExp(`${sock} exists and is not a socket`));
+    assert.equal(await readFile(sock, 'utf8'), 'keep me');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('a client that half-closes after its request still gets a slow answer (A1 S1)', T, async () => {
