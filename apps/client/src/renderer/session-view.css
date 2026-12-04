@@ -857,6 +857,39 @@
   padding-left: 18px;
 }
 
+/* Several files match a reply's file link (FileLinks.tsx): one button per file, then 取消. */
+.session-file-choices {
+  display: grid;
+  gap: 4px;
+}
+
+.session-file-choices > p {
+  margin: 0;
+}
+
+.session-notice.session-file-choices ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-view .session-file-choice {
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 6px;
+  color: var(--text);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.session-file-choices > .session-link {
+  justify-self: start;
+}
+
 .session-view .history-note {
   color: var(--muted);
   font-size: 12px;
