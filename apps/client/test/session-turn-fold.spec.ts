@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/model-label.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-tools.css
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { fontSize, fontWeight, screens } from './screens.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
 // does; the turn in progress stays flat. Tool cards carry the design's header band, turns sit 25px apart, and running
@@ -276,9 +277,9 @@ test('background work lists as a task with its reported start; after a reload th
   await expect(list).toHaveCount(0);
 });
 
-// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('a turn\'s head shows its model and a reply by another model names it where it switched; without one only the harness', async ({ page }) => {
     await routeHistory(page, () => [
       ['u1', user('第一问', 0)],
@@ -305,7 +306,7 @@ test.describe('on a 高清屏', () => {
       return [style.fontSize, style.fontWeight];
     });
     // One small line: the model in the head's own 11px (pi-web's model label).
-    expect(name).toEqual(['11px', '400']);
+    expect(name).toEqual([fontSize(screen, 11), fontWeight(screen, 400, 11)]);
   });
 });
 
