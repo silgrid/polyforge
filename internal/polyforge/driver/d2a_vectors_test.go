@@ -512,10 +512,8 @@ func d2aScenarios() []d2aScenario {
 		msg := d2aMsg("b", 2, "please redo", "alice")
 		noMsg := d2aIntentOp("b", 3, IntentRewind, "a", "go back", nil, "intent")
 		noMsg.Req.WallMs = 700
-		long := make([]byte, 0, 2100)
-		for len(long) < 2100 {
-			long = append(long, "长文"...)
-		}
+		// astral runes: a rune count and a UTF-16 count differ (clipRunes cuts runes)
+		long := strings.Repeat("😀长", 1001)
 		all = append(all, d2aScenario{Name: "intents", Workflow: d2aWorkflow{Steps: d2aSteps("a", "b", "c")}, Ops: []d2aOp{
 			d2aInit(), d2aStart("a", 1, "pi:m1"), d2aDone("a", 1, 0), d2aStart("b", 2, "pi:m1"),
 			d2aIntentOp("b", 2, IntentRetry, "b", "redo it", msg, "intent"),
@@ -666,6 +664,39 @@ func d2aScenarios() []d2aScenario {
 	all = append(all, d2aScenario{Name: "persist", Workflow: d2aWorkflow{Steps: d2aSteps("a", "b")}, Ops: []d2aOp{
 		d2aInit(), d2aStart("a", 1, ""), {Op: "break_persist"}, d2aDone("a", 1, 0), d2aDone("a", 1, 0), d2aStart("b", 2, ""), d2aStart("b", 3, ""),
 	}})
+
+	// gate-target: a rewind whose target is itself a gate resets its
+	// candidate (a gate never resumes); a non-gate target keeps it.
+	all = append(all, d2aScenario{Name: "gate-target", Workflow: d2aWorkflow{Steps: []d2aStep{{ID: "a"}, {ID: "g1", Gate: true, OnFail: "a"}, {ID: "g2", Gate: true, OnFail: "g1"}}}, Ops: []d2aOp{
+		d2aInit(), d2aStart("a", 1, "pi:m1"), d2aDone("a", 1, 0), d2aStart("g1", 2, "pi:g"), d2aDone("g1", 2, 0),
+		d2aStart("g2", 3, "pi:h"), d2aFail("g2", 3, "again", &d2aHandoff{Reason: strings.Repeat("😀", 250)}),
+		d2aStart("g1", 4, "pi:g"), d2aFail("g1", 4, "no", nil), d2aStart("a", 5, "pi:m1"),
+	}})
+
+	// slow-model: S3 — a second slow-model blame since the timeout ledger's
+	// reset is archived as the long task it is; a switch the death decided
+	// is the anchor (a later list change is a config change, not a death's).
+	all = append(all, d2aScenario{Name: "slow-model", Workflow: d2aWorkflow{Steps: []d2aStep{{ID: "a", WallMinutes: 40}}}, Ops: []d2aOp{
+		d2aInit(), {Op: "cands", Cands: map[string][]string{"a": {"pi:m1", "pi:m2", "pi:m3"}}},
+		d2aStart("a", 1, "pi:m1"), d2aFailed("a", 1, FailStepTimeoutSlowModel, "slow", 1000),
+		d2aStart("a", 2, "pi:m2"), d2aFailed("a", 2, FailStepTimeoutSlowModel, "slow again", 1000),
+		d2aStart("a", 3, "pi:m2"), d2aFailed("a", 3, FailModelError, "boom", 0),
+		{Op: "cands", Cands: map[string][]string{"a": {"pi:m0", "pi:m3", "pi:m4"}}},
+		d2aStart("a", 4, "pi:m4"), d2aFailed("a", 4, FailModelHung, "hung", 0),
+		d2aStart("a", 5, "pi:m4"),
+	}})
+
+	// parked-elsewhere: an open ask of another dispatch never settles the
+	// current one (the interruption archives).
+	{
+		i := d2aKind("interrupted", "", 1)
+		i.Req.Reason = FailDriverRelaunch
+		all = append(all, d2aScenario{Name: "parked-elsewhere", Workflow: d2aWorkflow{Steps: d2aSteps("a")}, Ops: []d2aOp{
+			d2aInit(), d2aStart("a", 1, "pi:m1"),
+			{Op: "parked", Parked: &capsule.AskLine{At: "2026-09-20T08:00:05Z", Step: "a", Spawn: 9, Kind: capsule.AskKindAsk, Text: "?"}}, i,
+			{Op: "parked", Parked: &capsule.AskLine{At: "2026-09-20T08:00:06Z", Step: "b", Spawn: 1, Kind: capsule.AskKindAsk, Text: "?"}}, i,
+		}})
+	}
 
 	return all
 }
