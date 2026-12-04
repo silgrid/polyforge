@@ -41,7 +41,14 @@ def client_build_checks(out_dir, package_json):
     # 「检查主机更新…」 (update-workstation) also for a remote host's page that subscribed (the preload's onHostUpdateRequest).
     for needle in ('BaseWindow(', 'WebContentsView(', '检查主机更新…', '"update-workstation"', 'CLIENT_HOST_UPDATE'):
         need(needle in main, f'main has {needle!r}')
-    need('BrowserWindow' not in main, "main has no 'BrowserWindow'")
+    # No app window is a BrowserWindow. The one BrowserWindow the app lets Electron make is dev.29 IMGZOOM's 「打开原图」:
+    # a page's blob image opened through window.open with overrideBrowserWindowOptions, scriptless (javascript: false)
+    # and locked by lockImageWindow on did-create-window — so the word may appear there and nowhere else.
+    need(main.count('BrowserWindow') == main.count('overrideBrowserWindowOptions') <= 1,
+         "main names BrowserWindow only in the image window's overrideBrowserWindowOptions")
+    if 'overrideBrowserWindowOptions' in main:
+        for needle in ('javascript: false', 'lockImageWindow', 'did-create-window'):
+            need(needle in main, f'image window: main has {needle!r}')
     need('onHostUpdateRequest' in open(f'{out_dir}/preload/local-workstation.js', encoding='utf8').read(),
          'preload/local-workstation.js has onHostUpdateRequest')
     # dev.24 (D24-brand): the traffic lights centred in the 48px brand row: x 12, y (48 - 16) / 2 = 16.
