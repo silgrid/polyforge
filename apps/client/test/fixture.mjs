@@ -47,11 +47,12 @@ function fixtureWorkspaces(options = {}) {
 const insideOf = (path, parent) => path === parent || path.startsWith(`${parent}/`);
 
 // 设置 → Polyforge → 项目 (workstation/service/projects.ts): each Cell's AIHub as the host answers it after pf's
-// `whoami`, `projects list|get|create`, `projects members add|set-role|remove` and `users search`. AIHub's rules hold:
-// an admin or the project's maintainer manages members, only humans are searched, a human with an unscoped key creates
-// and becomes maintainer, and no write leaves a project that had a maintainer without one. `reset({ projects })`
-// takes `{ users, cells }`; a cell is `{ profile, state, server, me, old?, scope?, projects: [{ name, description?,
-// status?, members: [[userId, role]] }] }`, `old` an AIHub without project management.
+// `whoami`, `projects list|get|create|patch --repos`, `projects members add|set-role|remove` and `users search`. AIHub's
+// rules hold: an admin or the project's maintainer manages members and repos, only humans are searched, a human with an
+// unscoped key creates and becomes maintainer, and no write leaves a project that had a maintainer without one.
+// `reset({ projects })` takes `{ users, cells }`; a cell is `{ profile, state, server, me, old?, scope?, projects: [{ name,
+// description?, status?, members: [[userId, role]], repos?: [{ name, url, description? }] }] }`, `old` an AIHub without
+// project management.
 const projectUsers = [
   { id: 'usr_me', name: '张三', type: 'human', admin: false }, { id: 'usr_li', name: '李四', type: 'human' },
   { id: 'usr_li2', name: '李四', type: 'human' }, { id: 'usr_wang', name: '王五', type: 'human' },
@@ -59,12 +60,26 @@ const projectUsers = [
   { id: 'usr_root', name: '管理员', type: 'human', admin: true },
 ];
 const projectCells = [{ profile: 'default', state: 'serving', server: 'https://hub.example.test', me: 'usr_me', projects: [
-  { name: 'polyforge', description: '主仓库', members: [['usr_me', 'maintainer'], ['usr_li', 'writer'], ['usr_bot', 'writer']] },
-  { name: 'workbench', members: [['usr_wang', 'maintainer'], ['usr_me', 'writer'], ['usr_zhao', 'viewer']] },
+  { name: 'polyforge', description: '主仓库', members: [['usr_me', 'maintainer'], ['usr_li', 'writer'], ['usr_bot', 'writer']],
+    repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git' }] },
+  { name: 'workbench', members: [['usr_wang', 'maintainer'], ['usr_me', 'writer'], ['usr_zhao', 'viewer']],
+    repos: [{ name: 'workbench', url: 'git@git.example.test:team/workbench.git' }] },
 ] }];
 const projectText = {
   unsupported: 'AIHub 版本过旧，不支持项目管理。', lastMaintainer: '项目至少要保留一名维护者。',
   manage: '只有项目维护者或管理员能管理成员。', inactive: '此 AIHub 当前未运行，无法读取项目。',
+  manageRepos: '只有项目维护者或管理员能管理仓库。', repoDescription: '此项目有仓库带说明，经 pf 修改会丢失说明，暂不能在此修改仓库。',
+};
+// The host's input rules for a repo (projects.ts): a name that is one safe directory and git ref segment, an address pf's
+// `--repos name=url,…` carries as it is and that holds no credentials.
+const repoName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const repoNameProblem = name => typeof name === 'string' && repoName.test(name) && !name.includes('..') && !name.endsWith('.lock') ? undefined
+  : '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。';
+const repoUrlProblem = url => {
+  if (typeof url !== 'string' || !url.trim()) return '请填写仓库地址。';
+  const text = url.trim();
+  if (text.length > 2048 || /[\s,\x00-\x1f\x7f-\x9f]/.test(text) || text.startsWith('-')) return '仓库地址不能含空白、逗号或控制字符，不能以 - 开头，最多 2048 个字符。';
+  if (/^https?:\/\/[^/]*@/i.test(text) || /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(text)) return '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。';
 };
 
 // The host's built-in AIHub (workstation/service/host-aihub.ts, GET/POST /api/host/aihub). `reset({ aihub })` takes
@@ -200,7 +215,7 @@ function createRemote(options) {
 function createProjectsHub(options = {}, aihub, created) {
   const users = structuredClone(options.users ?? projectUsers);
   const cells = structuredClone(options.cells ?? projectCells).map(cell => ({ ...cell, projects: (cell.projects ?? []).map(project => ({
-    id: `prj_${project.name}`, description: '', status: 'active', ...project,
+    id: `prj_${project.name}`, description: '', status: 'active', repos: [], ...project,
     members: project.members.map(([id, role]) => ({ id, role })) })) }));
   let failure; // the next write's refusal, set through /__fixture/projects
   const send = (response, value, status = 200) => {
@@ -222,7 +237,9 @@ function createProjectsHub(options = {}, aihub, created) {
   const unsupported = { reason: 'unsupported', error: projectText.unsupported, code: 'HTTP-404', detail: 'HTTP-404: 404 page not found' };
   const detail = (cell, project) => ({ profile: cell.profile, project: row(cell, project), members: project.members.map(member => ({
     id: member.id, displayName: cell.old ? member.id : user(member.id)?.name ?? member.id, kind: cell.old ? 'unknown' : user(member.id)?.type ?? 'human',
-    role: member.role, me: !cell.old && member.id === cell.me })), ...(cell.old ? { issue: unsupported } : {}) });
+    role: member.role, me: !cell.old && member.id === cell.me })), repos: structuredClone(project.repos),
+    ...(project.repos.some(repo => repo.description) ? { reposBlock: projectText.repoDescription } : {}),
+    ...(cell.old ? { issue: unsupported } : {}) });
   const refuse = (response, status, error, extra = {}) => send(response, { error, ...extra, ok: false, outcome: 'refused' }, status);
 
   function list() {
@@ -288,13 +305,14 @@ function createProjectsHub(options = {}, aihub, created) {
         return refuse(response, 409, '项目名已被占用，请换一个名称。', { code: 'CORE-409', detail: `CORE-409: project ${input.name} already exists` });
       }
       const project = { id: `prj_${input.name}`, name: input.name, description: input.description ?? '', status: 'active',
-        members: [{ id: cell.me, role: 'maintainer' }] };
+        members: [{ id: cell.me, role: 'maintainer' }], repos: [] };
       cell.projects.push(project);
       if (cell.builtin) created?.(cell.profile, project.name);
       return send(response, { ok: true, detail: detail(cell, project) });
     }
     const project = visible(cell).find(item => item.name === input.project);
     if (!project) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
+    if (input.action?.startsWith('repo-')) return repoWrite(response, cell, project, input);
     if (!manages(cell, project)) return refuse(response, 403, projectText.manage, { code: 'AUTH-403', detail: 'AUTH-403: managing members needs the project maintainer role or admin' });
     if (!user(input.user)) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
     const members = structuredClone(project.members);
@@ -314,11 +332,34 @@ function createProjectsHub(options = {}, aihub, created) {
     return send(response, { ok: true, detail: detail(cell, project) });
   }
 
-  /** Changes AIHub behind the page's back: `{ profile, project, members }` replaces a project's members; `{ fail }` refuses the next write. */
+  /** A repo change as the host makes it: its input rules, then pf's read of the list and the whole list written back. */
+  function repoWrite(response, cell, project, input) {
+    const field = input.action === 'repo-add' && repoNameProblem(input.name) ? 'name'
+      : input.action !== 'repo-remove' && repoUrlProblem(input.url) ? 'url' : undefined;
+    if (field) return refuse(response, 400, field === 'name' ? repoNameProblem(input.name) : repoUrlProblem(input.url), { field });
+    if (!manages(cell, project)) return refuse(response, 403, projectText.manageRepos, { code: 'AUTH-403', detail: 'AUTH-403: project patch requires admin or project maintainer' });
+    if (project.repos.some(repo => repo.description)) return refuse(response, 409, projectText.repoDescription);
+    const has = project.repos.find(repo => repo.name === input.name);
+    if (input.action === 'repo-add' && has) return refuse(response, 409, `此项目已有名为「${input.name}」的仓库。`, { field: 'name' });
+    if (input.action !== 'repo-add' && !has) return refuse(response, 409, `仓库「${input.name}」已不在此项目中，请刷新后重试。`);
+    if (input.action !== 'repo-add' && has.url !== input.was) return refuse(response, 409, `仓库「${input.name}」的地址已被他人修改，请刷新后重试。`);
+    const url = input.url?.trim();
+    if (input.action === 'repo-add') project.repos.push({ name: input.name, url });
+    else if (input.action === 'repo-edit') project.repos = project.repos.map(repo => repo.name === input.name ? { name: repo.name, url } : repo);
+    else if (input.action === 'repo-remove') project.repos = project.repos.filter(repo => repo.name !== input.name);
+    else return refuse(response, 400, '不支持的项目操作。');
+    return send(response, { ok: true, detail: detail(cell, project) });
+  }
+
+  /**
+   * Changes AIHub behind the page's back: `{ profile, project, members }` replaces a project's members, `{ profile, project,
+   * repos }` its repos; `{ fail }` refuses the next write.
+   */
   function mutate(input) {
     if (input.fail) failure = input.fail;
     const project = cells.find(cell => cell.profile === input.profile)?.projects.find(item => item.name === input.project);
     if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
+    if (project && input.repos) project.repos = structuredClone(input.repos);
   }
   return { route, mutate };
 }

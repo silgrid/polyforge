@@ -13,8 +13,8 @@ import java.time.Instant
  *   a probe through the node succeeded.
  * - Network callbacks are debounced; a settled burst is judged by the default network before and after: another Network
  *   or interface = a real change (stale proxy tunnels closed). Either way a quiet probe through the node decides; only a
- *   failed probe starts the recovery flow (the slim 「正在恢复连接…」 bar), and only repeated failures show the error
- *   state with 「重试」.
+ *   failed probe starts the recovery flow (Bar: the page's connection bar, CONN-BAR, or the loading screen's note), and
+ *   only repeated failures show the error state with 「重试」.
  * - Every trigger and decision lands in a ring buffer for 「复制诊断」.
  */
 class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
@@ -248,6 +248,19 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
         note("retry (user)")
         state = State.Recovering(0, s.pageBroken, false)
         return listOf(Action.HideError, Action.Bar(true), Action.Probe(++gen, cfg.recoveryProbeMs, 0, waitNode = true))
+    }
+
+    /**
+     * CONN-BAR: 「立即重试」 on the page's connection bar. During a recovery: probe now (the earlier probe goes stale);
+     * on the error state: its 「重试」; with no network at all, or nothing being recovered: nothing.
+     */
+    fun retryNow(): List<Action> = when (val s = state) {
+        is State.Failed -> retry()
+        is State.Recovering -> if (s.noNetwork) emptyList() else {
+            note("retry now (page)")
+            listOf(Action.Probe(++gen, cfg.recoveryProbeMs, 0, waitNode = true))
+        }
+        else -> emptyList()
     }
 
     /** A new page load by the user: the Activity opens the host again; the watch starts over. */

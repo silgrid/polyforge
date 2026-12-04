@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compareKeys, decode, go, marshalIndent, type GoType } from '../contract/index.ts';
-import { atomicWrite } from './atomic.ts';
+import { writeAsync as atomicWrite } from '../atomicfile/index.ts';
 
 /** The capsule-relative path of the step-overlay record (absent = no overlay). */
 export const StepOverridesJSON = 'runtime-state/step-overrides.json';

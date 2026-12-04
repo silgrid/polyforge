@@ -83,7 +83,9 @@
 .pane-switcher .pane-menu-popover .shell-button { min-height: 44px; justify-content: space-between; overflow-wrap: anywhere; }
 .pane-switcher .pane-menu-popover [aria-current] { background: var(--blue-bg); color: var(--blue); }
 
-.pane-divider { position: relative; width: 100%; height: 100%; background: var(--sub); touch-action: none; user-select: none; }
+/* The panes' own background (.conversation-pane, .session-view) with one line in the middle: a --sub fill ran on from
+   the first pane's turn rail, which looked wider than the last pane's (owner 2026-12-04). */
+.pane-divider { position: relative; width: 100%; height: 100%; background: var(--surface); touch-action: none; user-select: none; }
 .pane-divider::after { position: absolute; content: ''; background: var(--line); pointer-events: none; }
 .pane-divider[data-axis='columns'] { cursor: col-resize; }
 .pane-divider[data-axis='columns']::after { inset: 0 4px 0 5px; }

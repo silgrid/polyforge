@@ -1,0 +1,6 @@
+// @polyforge/pf-engine/runtime/state — the runtime's on-disk state
+// (polyforge#286 dev.29 D1a): the shared RuntimeCore/JobCore field tables
+// (F7), runtime-state.json and the Cell's and capsule's runtime files.
+
+export * from './core.ts';
+export * from './state.ts';

@@ -1,0 +1,22 @@
+{
+  "name": "@polyforge/pf-engine",
+  "version": "0.0.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "The TS pf's execution engine: the driver, the runtime, the step ledger, capsule git, supervision and observation, joined by the seams under src/seams (polyforge#286 dev.29)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    "./*": {
+      "source": "./src/*/index.ts",
+      "default": "./dist/*.mjs"
+    }
+  },
+  "scripts": {
+    "test": "npm run test:unit",
+    "test:unit": "node --conditions=source --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -1,12 +1,14 @@
 // carries: apps/client/src/renderer/MarkdownDiagram.tsx, apps/client/src/renderer/svg-sanitize.ts, apps/client/src/renderer/mermaid-render.ts, apps/client/src/renderer/elk-unsupported.ts, apps/client/src/renderer/markdown-diagram.css, apps/client/src/renderer/SafeSessionMarkdown.tsx
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 
-// A settled reply's ```svg and ```mermaid fences are pictures: sanitised, inline, in the theme's colours, with 查看源码.
+// A settled reply's ```svg and ```mermaid fences are pictures: sanitised, inline, in the theme's colours, in a card like
+// the code card (pi-web's PreviewFrame): a head with the language, then 「SVG」 (the picture as a file) and 源代码 / 预览.
 
 const fence = (language: string, code: string) => ['```' + language, code, '```'].join('\n');
 
-/** Opens the Pi history session with one assistant reply. */
+/** Opens the Pi history session with one assistant reply (on a phone through the session navigation). */
 async function reply(page: Page, text: string) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: [{ role: 'user', content: '画图' }, { role: 'assistant', content: text }], entryIds: ['u', 'a'], hasMore: false,
@@ -16,9 +18,66 @@ async function reply(page: Page, text: string) {
   const settings = page.getByRole('dialog', { name: '主机设置' });
   await settings.getByLabel('主机密码').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
-  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  const session = page.getByRole('button', { name: 'Pi 历史 Pi', exact: true });
+  const navigation = page.getByRole('button', { name: '会话导航', exact: true });
+  await expect(session.or(navigation).first()).toBeVisible();
+  if (!(await session.isVisible())) await navigation.click();
+  await session.click();
   return page.getByRole('region', { name: '会话历史' }).locator('.session-markdown');
 }
+
+const download = (card: Locator) => card.getByRole('button', { name: '下载文件 (SVG)', exact: true });
+
+/** The card's one head, the first thing in it: the language on the left, the buttons on the right. */
+async function cardHead(card: Locator, language: string) {
+  const head = card.locator('.session-code-head');
+  await expect(head).toHaveCount(1);
+  await expect(head.locator('.session-code-language')).toHaveText(language);
+  const [cardBox, headBox, name] = await Promise.all([card.boundingBox(), head.boundingBox(), head.locator('.session-code-language').boundingBox()]);
+  expect(Math.abs(headBox!.y - cardBox!.y)).toBeLessThanOrEqual(1.5);
+  expect(name!.x - headBox!.x).toBeLessThan(16);
+  const buttons = head.getByRole('button');
+  const last = (await buttons.last().boundingBox())!;
+  expect(headBox!.x + headBox!.width - (last.x + last.width)).toBeLessThan(16);
+  expect((await buttons.first().boundingBox())!.x).toBeGreaterThan(name!.x + name!.width);
+  return head;
+}
+
+/**
+ * A picture's card: its head over the picture with 「SVG」 and 源代码; 源代码 shows the code under the same head (预览 and
+ * 复制 in it, the head where it was), 预览 the picture again.
+ */
+async function checkCard(card: Locator, language: 'svg' | 'mermaid', code: string) {
+  const name = language === 'svg' ? 'SVG' : 'Mermaid';
+  const head = await cardHead(card, language);
+  const picture = card.getByRole('img');
+  await expect(picture).toHaveCount(1);
+  expect((await head.boundingBox())!.y + (await head.boundingBox())!.height).toBeLessThanOrEqual((await picture.boundingBox())!.y);
+  await expect(head.getByRole('button')).toHaveText(['SVG', '源代码']);
+  await expect(download(head)).toHaveAttribute('title', '下载文件 (SVG)');
+  const toggle = head.getByRole('button', { name: '源代码', exact: true });
+  await expect(toggle).toHaveAttribute('title', `显示 ${name} 源码`);
+  await expect(toggle).toBeEnabled();
+  const before = (await head.boundingBox())!;
+
+  await toggle.click();
+  await expect(picture).toHaveCount(0);
+  await cardHead(card, language);
+  await expect(head.getByRole('button')).toHaveText(['预览', '复制']);
+  await expect(head.getByRole('button', { name: '预览', exact: true })).toHaveAttribute('title', `预览 ${name} ${language === 'svg' ? '图片' : '图表'}`);
+  await expect(card.locator('pre')).toHaveText(`${code}\n`);
+  const after = (await head.boundingBox())!;
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(0.5);
+
+  await head.getByRole('button', { name: '预览', exact: true }).click();
+  await expect(picture).toHaveCount(1);
+  await expect(head.getByRole('button')).toHaveText(['SVG', '源代码']);
+}
+
+const emit = async (request: APIRequestContext, event: object) =>
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event } })).ok()).toBe(true);
 
 /** The theme's text colour, as the page resolves --text. */
 const textColour = (page: Page) => page.evaluate(() => {
@@ -127,7 +186,7 @@ test('an SVG without colours of its own draws in the theme\'s text colour, light
   expect(scripts.filter(path => /mermaid/.test(path))).toEqual([]);
 });
 
-test('查看源码 swaps the picture for its code card and back; a wide picture shrinks, then scrolls sideways', async ({ page }) => {
+test('源代码 in the card\'s head swaps the picture for its code under the same head and back; a wide picture shrinks, then scrolls sideways', async ({ page }) => {
   const small = '<svg viewBox="0 0 120 30"><text x="4" y="20">小图</text></svg>';
   const wide = '<svg width="2400" height="200"><rect width="2400" height="200" fill="#ddd"/><text x="10" y="100">宽图</text></svg>';
   const markdown = await reply(page, [fence('svg', small), '', fence('SVG', wide)].join('\n'));
@@ -135,12 +194,10 @@ test('查看源码 swaps the picture for its code card and back; a wide picture 
   await expect(diagrams).toHaveCount(2);
   const first = diagrams.first();
   await expect(first.getByRole('img', { name: 'SVG 图' }).locator('text')).toHaveText('小图');
-  await first.getByRole('button', { name: '查看源码', exact: true }).click();
-  await expect(first.getByRole('img')).toHaveCount(0);
-  await expect(first.locator('.session-code-language')).toHaveText('svg');
-  await expect(first.locator('pre')).toHaveText(`${small}\n`);
-  await first.getByRole('button', { name: '查看图', exact: true }).click();
+  await checkCard(first, 'svg', small);
   await expect(first.getByRole('img', { name: 'SVG 图' }).locator('text')).toHaveText('小图');
+  // The head names the diagram's language however the fence spells it.
+  await cardHead(diagrams.last(), 'svg');
 
   // The small one keeps its own width; the wide one is held to 60% of it and the box around it scrolls.
   const host = diagrams.last().getByRole('img', { name: 'SVG 图' });
@@ -160,7 +217,7 @@ test('查看源码 swaps the picture for its code card and back; a wide picture 
   expect(await first.getByRole('img').evaluate(node => node.shadowRoot!.querySelector('svg')!.getBoundingClientRect().width)).toBe(120);
 });
 
-test('an SVG over 200 KB or not well-formed stays a code card under one line of reason', async ({ page }) => {
+test('an SVG over 200 KB or not well-formed stays a code card: its head, one line of reason, the code', async ({ page }) => {
   // 70,000 three-byte characters: within the reply's Markdown limit, over the picture's.
   const huge = `<svg viewBox="0 0 10 10"><text>${'图'.repeat(70_000)}</text></svg>`;
   const broken = '<svg viewBox="0 0 10 10"><rect width="10" height="10"></svg>';
@@ -171,7 +228,15 @@ test('an SVG over 200 KB or not well-formed stays a code card under one line of 
   await expect(markdown.getByRole('img')).toHaveCount(0);
   await expect(markdown.locator('.session-code')).toHaveCount(2);
   await expect(diagrams.last().locator('pre')).toHaveText(`${broken}\n`);
-  await expect(markdown.getByRole('button', { name: '查看源码' })).toHaveCount(0);
+  // One card: the head (its language and 复制), the reason under it, then the code; no picture to switch to or save.
+  const head = await cardHead(diagrams.last(), 'svg');
+  await expect(head.getByRole('button')).toHaveText(['复制']);
+  const [headBox, reason, code] = await Promise.all([head.boundingBox(), diagrams.last().getByRole('status').boundingBox(),
+    diagrams.last().locator('pre').boundingBox()]);
+  expect(reason!.y).toBeGreaterThanOrEqual(headBox!.y + headBox!.height);
+  expect(code!.y).toBeGreaterThanOrEqual(reason!.y + reason!.height);
+  await expect(markdown.getByRole('button', { name: '源代码' })).toHaveCount(0);
+  await expect(download(markdown)).toHaveCount(0);
 });
 
 test('a mermaid fence becomes a picture in the theme\'s colours; a broken one stays code with mermaid\'s reason', async ({ page }) => {
@@ -189,10 +254,9 @@ test('a mermaid fence becomes a picture in the theme\'s colours; a broken one st
   const failure = diagrams.last();
   await expect(failure.getByRole('status')).toContainText('mermaid 渲染失败：');
   await expect(failure.locator('pre')).toHaveText('graph TD\n  A -->\n');
+  await expect((await cardHead(failure, 'mermaid')).getByRole('button')).toHaveText(['复制']);
 
-  await diagrams.first().getByRole('button', { name: '查看源码', exact: true }).click();
-  await expect(diagrams.first().locator('.session-code-language')).toHaveText('mermaid');
-  await diagrams.first().getByRole('button', { name: '查看图', exact: true }).click();
+  await checkCard(diagrams.first(), 'mermaid', flow);
 
   // mermaid draws its own colours: a theme change redraws it in the dark theme's.
   await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
@@ -215,6 +279,118 @@ test('elkjs is not shipped: a diagram asking for the ELK layout stays code with 
   await expect(diagrams.last().getByRole('img').locator('text').filter({ hasText: '丁' })).toHaveCount(1, { timeout: 15_000 });
   expect(scripts.length).toBeGreaterThan(0);
   expect(scripts.filter(text => text.includes('org.eclipse.elk'))).toEqual([]);
+});
+
+test('「SVG」 saves the picture as shown: image.svg for an svg fence, mermaid-diagram.svg for a mermaid one', async ({ page }) => {
+  const svg = '<svg viewBox="0 0 120 30" onload="window.__svgRan = 1"><style>.mark { fill: #16644b; }</style>'
+    + '<script>window.__svgRan = 2</script><text class="mark" x="4" y="20" style="font-size: 12px">下载图</text></svg>';
+  const flow = 'graph LR\n  A[甲] --> B[乙]';
+  const markdown = await reply(page, [fence('svg', svg), '', fence('mermaid', flow)].join('\n'));
+  const diagrams = markdown.locator('.session-diagram');
+  await expect(diagrams.first().getByRole('img').locator('text')).toHaveText('下载图');
+  const saved = async (card: Locator) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), download(card).click()]);
+    return { name: file.suggestedFilename(), text: readFileSync(await file.path(), 'utf8') };
+  };
+  /** Whether the text is an SVG document a browser opens as an image, and what it says. */
+  const read = (text: string) => page.evaluate(source => {
+    const document = new DOMParser().parseFromString(source, 'image/svg+xml');
+    return { wellFormed: !document.getElementsByTagName('parsererror').length && document.documentElement.localName === 'svg'
+      && document.documentElement.namespaceURI === 'http://www.w3.org/2000/svg', text: document.documentElement.textContent };
+  }, text);
+
+  const picture = await saved(diagrams.first());
+  expect(picture.name).toBe('image.svg');
+  const file = await read(picture.text);
+  expect(file.wellFormed).toBe(true);
+  expect(file.text).toContain('下载图');
+  // The picture as the page shows it: its rules and style attribute kept, its script and event attributes not.
+  expect(picture.text).toMatch(/<style>\.mark \{ fill: [^}]+\}<\/style>/);
+  expect(picture.text).toContain('style="font-size: 12px;"');
+  expect(picture.text).not.toContain('__svgRan');
+  expect(await page.evaluate(() => (window as Window & { __svgRan?: number }).__svgRan)).toBeUndefined();
+
+  await expect(diagrams.last().getByRole('img').locator('text').filter({ hasText: '乙' })).toHaveCount(1, { timeout: 15_000 });
+  const chart = await saved(diagrams.last());
+  expect(chart.name).toBe('mermaid-diagram.svg');
+  const drawn = await read(chart.text);
+  expect(drawn.wellFormed).toBe(true);
+  expect(drawn.text).toContain('乙');
+  // mermaid's own sheet goes with it, so the file draws in the colours it has on the page.
+  expect(chart.text).toContain('<style>');
+});
+
+test('while the reply streams a diagram fence is its code, 预览 disabled until the reply ends', async ({ page, request }) => {
+  await reply(page, '先看结构。');
+  await page.getByLabel('消息', { exact: true }).fill('画一张图');
+  await page.getByLabel('消息', { exact: true }).press('Enter');
+  const streaming = page.locator('article[data-streaming]');
+  await expect(streaming).toContainText('流式');
+  const svg = '<svg viewBox="0 0 120 30"><text x="4" y="20">流式图</text></svg>';
+  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: `\n\n${fence('svg', svg)}\n` } });
+  const card = streaming.locator('.session-diagram');
+  const head = await cardHead(card, 'svg');
+  await expect(head.getByRole('button')).toHaveText(['预览', '复制']);
+  const toggle = head.getByRole('button', { name: '预览', exact: true });
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveAttribute('title', '流式输出完成后可预览');
+  await expect(card.getByRole('img')).toHaveCount(0);
+  await expect(card.locator('pre')).toHaveText(`${svg}\n`);
+
+  const text = `流式\n\n${fence('svg', svg)}\n`;
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', reply: { role: 'assistant', content: [{ type: 'text', text }] } } })).ok()).toBe(true);
+  await expect(streaming).toHaveCount(0);
+  const settled = page.getByRole('region', { name: '会话历史' }).locator('.session-diagram').last();
+  await expect(settled.getByRole('img', { name: 'SVG 图' }).locator('text')).toHaveText('流式图');
+  await expect(settled.getByRole('button', { name: '源代码', exact: true })).toBeEnabled();
+});
+
+const cardSvg = '<svg viewBox="0 0 420 120"><rect x="10" y="20" width="120" height="60" rx="8" fill="none" stroke="currentColor"/>'
+  + '<text x="70" y="55" text-anchor="middle">AIHub</text><path d="M130 50 H 280" stroke="currentColor"/>'
+  + '<rect x="290" y="20" width="120" height="60" rx="8" fill="none" stroke="currentColor"/><text x="350" y="55" text-anchor="middle">主机</text></svg>';
+const cards = ['结构如下：', '', fence('svg', cardSvg), '', '流程：', '', fence('mermaid', 'graph LR\n  A[提交] --> B[集成分支] --> C[可发版]'), '', '坏的：', '', fence('mermaid', 'graph TD\n  A -->')].join('\n');
+
+/** Both pictures' cards checked at the page's width, with screenshots of the pictures, of the code and of a failure. */
+async function checkWidth(page: Page, shot: (name: string) => string) {
+  const markdown = await reply(page, cards);
+  const diagrams = markdown.locator('.session-diagram');
+  await expect(markdown.getByRole('img')).toHaveCount(2, { timeout: 15_000 });
+  const thread = page.getByRole('region', { name: '会话历史' });
+  await page.mouse.move(1, 1);
+  await thread.screenshot({ path: shot('pictures') });
+  for (const [index, language] of [[0, 'svg'], [1, 'mermaid']] as const) {
+    const card = diagrams.nth(index);
+    const head = await cardHead(card, language);
+    // Inside the column, the head on one line with its buttons the size of the code card's 复制, on a phone too.
+    expect((await card.boundingBox())!.width).toBeLessThanOrEqual((await markdown.boundingBox())!.width + 0.5);
+    expect((await head.boundingBox())!.height).toBeLessThan(40);
+    const copy = (await markdown.locator('.session-diagram').last().getByRole('button', { name: '复制' }).boundingBox())!;
+    for (const box of await Promise.all((await head.getByRole('button').all()).map(button => button.boundingBox()))) {
+      expect(Math.abs(box!.height - copy.height)).toBeLessThanOrEqual(0.5);
+    }
+  }
+  await checkCard(diagrams.first(), 'svg', cardSvg);
+  await diagrams.first().getByRole('button', { name: '源代码', exact: true }).click();
+  await page.mouse.move(1, 1);
+  await thread.screenshot({ path: shot('source') });
+  await diagrams.first().getByRole('button', { name: '预览', exact: true }).click();
+  await cardHead(diagrams.last(), 'mermaid');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+}
+
+test('desktop 1280: the head over each picture, the code under the same head', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await checkWidth(page, name => info.outputPath(`diagram-head-1280-${name}.png`));
+});
+
+test.describe('phone 390', () => {
+  test.use({
+    viewport: { width: 390, height: 1400 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+    userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
+  });
+  test('phone 390: the head over each picture, the code under the same head', async ({ page }, info) => {
+    await checkWidth(page, name => info.outputPath(`diagram-head-390-${name}.png`));
+  });
 });
 
 test('a reply\'s pictures as they show in the session, light and dark', async ({ page }, testInfo) => {

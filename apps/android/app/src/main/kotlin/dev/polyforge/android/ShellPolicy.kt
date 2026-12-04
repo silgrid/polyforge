@@ -84,7 +84,9 @@ object QrImage {
 /**
  * window.polyforgeClient on the active host's page (plan §2.3, AS3 §1, R401): a document-start script injected only
  * for the active host's origin, talking to the shell through the `polyforgeAndroid` web message listener (same origin
- * rule). No credential ever crosses it: `reauth` only answers true or false.
+ * rule). No credential ever crosses it: `reauth` only answers true or false. CONN-BAR: the shell's recovery of the way
+ * to the host reaches the page's one connection bar (`onConnection`, the last value replayed to a new listener), and
+ * the bar's 「立即重试」 comes back as `retryConnection`.
  */
 object Bridge {
     const val OBJECT = "polyforgeAndroid"
@@ -94,7 +96,7 @@ object Bridge {
   if (window.top !== window || window.polyforgeClient) return;
   const port = window.$OBJECT;
   if (!port) return;
-  let seq = 0, back = null;
+  let seq = 0, back = null, connection = null, down;
   const pending = new Map();
   const send = (m) => port.postMessage(JSON.stringify(m));
   port.onmessage = (event) => {
@@ -107,6 +109,9 @@ object Bridge {
       let handled = false;
       try { handled = back ? back() === true : false; } catch (e) { handled = false; }
       send({ t: 'back', id: m.id, handled });
+    } else if (m.t === 'connection') {
+      down = m.down === true;
+      if (connection) { try { connection(down); } catch (e) {} }
     }
   };
   const call = (method) => new Promise((resolve) => { const id = ++seq; pending.set(id, resolve); send({ t: 'call', id, method }); });
@@ -123,6 +128,12 @@ object Bridge {
       if (theme !== 'system' && theme !== 'light' && theme !== 'dark') throw new TypeError('Invalid theme source.');
       send({ t: 'theme', value: theme });
     },
+    onConnection(listener) {
+      connection = listener;
+      if (down !== undefined) { try { listener(down); } catch (e) {} }
+      return () => { if (connection === listener) connection = null; };
+    },
+    retryConnection() { send({ t: 'retry' }); },
   });
   send({ t: 'hello' });
 })();
@@ -134,6 +145,8 @@ object Bridge {
         data class Back(val id: Int, val handled: Boolean) : Message()
         data class Call(val id: Int, val method: String) : Message()
         data class Theme(val value: String) : Message()
+        /** The page's connection bar: 「立即重试」. */
+        object Retry : Message()
     }
 
     /** A message from the page; null for anything malformed or unknown. */
@@ -146,10 +159,28 @@ object Bridge {
             "back" -> if (o.has("id")) Message.Back(o.optInt("id"), o.optBoolean("handled")) else null
             "call" -> o.optString("method").takeIf { it == "reauth" }?.let { Message.Call(o.optInt("id"), it) }
             "theme" -> o.optString("value").takeIf { it in setOf("system", "light", "dark") }?.let { Message.Theme(it) }
+            "retry" -> Message.Retry
             else -> null
         }
     }
 
     fun reply(id: Int, value: Boolean) = JSONObject().put("t", "reply").put("id", id).put("value", value).toString()
     fun backRequest(id: Int) = JSONObject().put("t", "back").put("id", id).toString()
+    fun connection(down: Boolean) = """{"t":"connection","down":$down}"""
+}
+
+/**
+ * CONN-BAR: the shell recovering the way to the host (ConnectionWatch's recovery, a 503 wait), as the page's connection
+ * bar hears it: each change once, and a new document (hello) the current value. `post` sends to the page's bridge.
+ */
+class PageConnection(private val post: (String) -> Unit) {
+    var down = false; private set
+
+    fun set(value: Boolean) {
+        if (value == down) return
+        down = value
+        post(Bridge.connection(value))
+    }
+
+    fun hello() = post(Bridge.connection(down))
 }

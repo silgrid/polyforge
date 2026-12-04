@@ -418,6 +418,16 @@ export type ClientAppBridge = {
    * without it gets the page's host key prompt.
    */
   reauth?(): Promise<boolean>;
+  /**
+   * Android: the app's own recovery of the way to the host (its Tailscale node, a host answering 503 while it
+   * reconnects) as the page's one connection bar shows it (ConnectionBar.tsx, the `shell` source). `listener` hears
+   * `true` while the app is recovering and `false` once it is through; registering calls it at once with the last value
+   * the app sent. One listener at a time; returns the unsubscribe function. While no page is loaded the app shows this on
+   * its own loading screen instead.
+   */
+  onConnection?(listener: (down: boolean) => void): () => void;
+  /** Android: the bar's 「立即重试」 — the app checks the way to the host now instead of waiting for its next try. */
+  retryConnection?(): void;
   /** The data migration panel's main-process half (Mac app, dev.29 and later); absent in browsers, phone apps and older Mac apps. */
   migration?: ClientMigration;
 };

@@ -56,10 +56,12 @@ import java.io.File
  * go through the embedded Tailscale node in the 「内置」 mode (EmbeddedTs): the node must be Running (login, device
  * approval handled here) before a page or a device login goes out. AND4: the page is never reloaded to reconnect; the
  * ConnectionWatch (Reconnect.kt) decides from debounced network callbacks, node restarts and main-frame failures whether
- * to probe, close stale tunnels, show the slim 「正在恢复连接…」 bar or (only after repeated failures) the error state.
- * A host answering 503 remote-reconnecting is retried under the same bar (UnavailableRetry). ANDLOAD: from the tap to the
- * page's first screen a native loading screen (PageLoad: steps, seconds waited, bytes) covers the WebView; it ends on the
- * page's boot marker, or with the reason, 「重试」 and 「返回主机列表」 (fatal marker, stalled link, 10 min).
+ * to probe, close stale tunnels, report a recovery or (only after repeated failures) show the error state. A host
+ * answering 503 remote-reconnecting is retried as a recovery too (UnavailableRetry). CONN-BAR: a loaded page shows a
+ * recovery in its own connection bar (reported through the bridge, PageConnection; its 「立即重试」 probes now), the
+ * loading screen while no page is loaded. ANDLOAD: from the tap to the page's first screen a native loading screen
+ * (PageLoad: steps, seconds waited, bytes) covers the WebView; it ends on the page's boot marker, or with the reason,
+ * 「重试」 and 「返回主机列表」 (fatal marker, stalled link, 10 min).
  */
 class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     // internal (not private): the redroid build's TestHooks drive these; owner builds have no caller.
@@ -79,6 +81,8 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private var settleJob: Job? = null
     private var barFromWatch = false
     private var barFrom503 = false
+    /** CONN-BAR: the recovery as the page's connection bar hears it (each change, and each new document's hello). */
+    private val pageConnection = PageConnection { shell?.post(it) }
     private val unavailable = UnavailableRetry(System::currentTimeMillis)
     private var unavailableJob: Job? = null
     /** ANDLOAD: opening the shown host's page, and the job that polls it while it loads. */
@@ -173,7 +177,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                     val web = shell
                     if (web != null) {
                         Column(Modifier.fillMaxSize()) {
-                            if (m.screen == Screen.Web) { ReconnectBar(m); WebBanner(m) }
+                            if (m.screen == Screen.Web) WebBanner(m)
                             AndroidView(factory = { web.container }, modifier = Modifier.fillMaxSize(),
                                 update = { it.visibility = if (m.screen == Screen.Web) View.VISIBLE else View.INVISIBLE })
                         }
@@ -310,7 +314,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     /**
      * A device login that waits out the host's 503 remote-reconnecting (Retry-After, ≤ 60 s in total) instead of showing
-     * its sentence; `waiting` runs before each wait (the screen says 「正在恢复连接…」).
+     * its sentence; `waiting` runs before each wait (a recovery: the loading screen or the page's connection bar says so).
      */
     private suspend fun loginRetrying(hostId: String, waiting: () -> Unit): DeviceAuth.Outcome {
         val r = UnavailableRetry(System::currentTimeMillis)
@@ -413,7 +417,11 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         run(watch.setActive(on, TsNode.current))
     }
 
-    private fun bar() { m.reconnecting = barFromWatch || barFrom503 }
+    /** A recovery runs: the loading screen says so while no page is loaded, the page's connection bar once one is. */
+    private fun bar() {
+        m.reconnecting = barFromWatch || barFrom503
+        pageConnection.set(m.reconnecting)
+    }
 
     /** Executes the watch's actions (main thread). */
     private fun run(actions: List<ConnectionWatch.Action>) {
@@ -635,7 +643,15 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun pageNavigation(gen: Int) { pageLoad.navigation(gen); followLoad() }
 
-    override fun pageDocument(gen: Int) { pageLoad.document(gen) }
+    override fun pageDocument(gen: Int) {
+        pageLoad.document(gen)
+        pageConnection.hello()
+    }
+
+    override fun retryConnection() {
+        watch.note("retry now (page's connection bar)")
+        run(watch.retryNow())
+    }
 
     override fun pageScript() { pageLoad.script() }
 

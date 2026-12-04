@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
-import { GroupField, GroupSelect, InlineAdd, InlineSelect, useInlineGroup } from './inline.tsx';
-import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
-import type { ProjectDetail, ProjectMemberRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite } from './projects-client.ts';
+import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';
+import { ProjectsError, readProject, readProjects, repoNameProblem, repoUrlProblem, searchUsers, writeProject } from './projects-client.ts';
+import type {
+  ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite,
+} from './projects-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import { newProjectName } from './aihub-first-use.ts';
 import type { SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import './settings-projects.css';
 
-// 设置 → Polyforge → 项目 (polyforge#286): each AIHub's projects I can see on the left, one project's members on the
-// right. AIHub decides every permission; the page offers what the host derived (canManage, canCreate) and shows a
-// refusal in the host's words. Every change is made in place (inline.tsx); removing a member asks first.
+// 设置 → Polyforge → 项目 (polyforge#286): each AIHub's projects I can see on the left, one project's members and repos
+// on the right. AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
+// and shows a refusal in the host's words. Every change is made in place (inline.tsx); removing a member or a repo asks
+// first.
 
 const roleText: Record<ProjectRole, string> = { maintainer: '维护者', writer: '可写', viewer: '只读' };
 const roleOptions = (['maintainer', 'writer', 'viewer'] as const).map(value => ({ value, label: roleText[value] }));
@@ -111,8 +114,12 @@ export function SettingsProjects({ props, aihub }: { props: SettingsViewProps; a
   const blocked = !connected ? '未连接主机。' : list.loading && !list.data ? '正在读取项目…' : undefined;
   const selectedCell = shown && cells.find(cell => cell.profile === shown.profile);
   return <>
-    <PageHead title="项目" description="各 AIHub 上你可见的项目与成员。"
-      actions={connected && <Button icon={<Icon name="refresh" />} disabled={list.loading} onClick={() => void loadList()}>刷新</Button>} />
+    <PageHead title="项目" description="各 AIHub 上你可见的项目，及其成员与仓库。"
+      actions={connected && <Button icon={<Icon name="refresh" />} disabled={list.loading} onClick={() => {
+        // The open project is read again too: a refusal that asks for a refresh (a repo re-pointed elsewhere) means it.
+        void loadList();
+        if (shown) void loadDetail(shown);
+      }}>刷新</Button>} />
     {blocked && <p className="pf-settings-muted" role="status">{blocked}</p>}
     {list.error && <div className="pf-settings-read-state">
       <ErrorDetail className="pf-settings-error" detail={list.error.detail}>{list.error.message}</ErrorDetail>
@@ -226,7 +233,75 @@ function ProjectPanel({ cell, read, onRetry, onWrite }: {
       </InlineAdd>}
       <p className="pf-settings-muted">成员变动最多两分钟后同步到团队消息的联系人。</p>
     </section>
+    <RepoSection data={data} role={role} onWrite={onWrite} />
   </>;
+}
+
+/**
+ * 仓库: the project's task-repo inventory (AIHub projects.repos), cloned into each claimed work item as repos/<name>. A
+ * manager adds one, changes an address in place and deletes one after a confirmation; a list pf cannot write back as it
+ * is (reposBlock) and a non-manager read it only.
+ */
+function RepoSection({ data, role, onWrite }: { data: ProjectDetail; role: string; onWrite: (input: ProjectWrite) => Promise<void> }) {
+  const { project, repos, reposBlock, issue } = data;
+  const editable = project.canManage && !reposBlock;
+  const target = { profile: data.profile, project: project.name };
+  // A host refusal about one field (a name the project has) shows under that field of the group.
+  async function write(input: ProjectWrite) {
+    try { await onWrite(input); } catch (failure) {
+      throw failure instanceof ProjectsError && failure.field ? new InlineRefusal(failure.message, failure.field) : failure;
+    }
+  }
+  const note = !project.canManage
+    ? !issue && (project.myRole ? `你在此项目是「${role}」成员，只能查看仓库。` : '你不能管理此项目的仓库。')
+    : reposBlock;
+  return <section className="pf-settings-group" aria-label="仓库">
+    <SectionHead title={`仓库（${repos.length}）`} />
+    {note && <p className="pf-settings-muted" role="note">{note}</p>}
+    <ul className="pf-projects-repos" aria-label="仓库列表">
+      {/* Two repos of one name (AIHub checks nothing) leave the list read-only (reposBlock); the index tells them apart. */}
+      {repos.map((repo, index) => <RepoRow key={repos.findIndex(row => row.name === repo.name) === index ? repo.name : `${repo.name}#${index}`}
+        repo={repo} editable={editable}
+        onEdit={url => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, url })}
+        onRemove={() => write({ action: 'repo-remove', ...target, name: repo.name, was: repo.url })} />)}
+    </ul>
+    {repos.length === 0 && <Empty>暂无仓库</Empty>}
+    {editable && <InlineAdd label="添加仓库" groupLabel={`添加仓库到 ${project.name}`} hint="Enter 添加 · Esc 取消"
+      values={{ name: '', url: '' }} onSave={draft => write({ action: 'repo-add', ...target, name: draft.name, url: draft.url })}>
+      <GroupField name="name" label="仓库名" mono maxLength={64} placeholder="例如 my-repo" validate={repoNameProblem} />
+      <GroupField name="url" label="地址" mono maxLength={2048} placeholder="例如 https://github.com/org/repo.git" validate={repoUrlProblem} />
+    </InlineAdd>}
+    <p className="pf-settings-muted">认领工单的主机用自己的 git 凭据，把这些仓库克隆到工单目录下的 <code>{'repos/<仓库名>'}</code>。</p>
+  </section>;
+}
+
+function RepoRow({ repo, editable, onEdit, onRemove }: {
+  repo: ProjectRepoRow; editable: boolean; onEdit: (url: string) => Promise<void>; onRemove: () => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const action = useSettingsAction();
+  return <li className="pf-projects-repo" aria-label={repo.name}>
+    <div className="pf-projects-repo-line">
+      <code className="pf-projects-repo-name">{repo.name}</code>
+      {editable
+        ? <InlineField className="pf-projects-repo-url" layout="bare" label={`${repo.name} 的地址`} mono maxLength={2048} value={repo.url}
+          validate={repoUrlProblem} onSave={onEdit} />
+        : <code className="pf-projects-repo-url">{repo.url}</code>}
+      {editable && <Button size="small" disabled={action.pending}
+        onClick={() => { action.clearError(); setConfirming(true); }}>{action.pending ? '正在删除…' : '删除'}</Button>}
+    </div>
+    {repo.description && <p className="pf-settings-muted pf-projects-repo-note">{repo.description}</p>}
+    {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
+    {confirming && <ConfirmDialog title={`从项目删除仓库 ${repo.name}？`} confirmLabel="确认删除" danger
+      onCancel={() => setConfirming(false)} onConfirm={() => {
+        setConfirming(false);
+        void action.run(onRemove);
+      }} message={<ul className="pf-projects-confirm">
+        <li>认领工单时不再克隆 <code>{repo.name}</code>（<code>{repo.url}</code>）。</li>
+        <li>已登记此仓库的排队工单将无法认领，直到重新添加同名仓库。</li>
+        <li>远端仓库本身不受影响。</li>
+      </ul>} />}
+  </li>;
 }
 
 function MemberRow({ member, canManage, last, onRole, onRemove }: {

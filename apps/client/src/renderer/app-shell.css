@@ -79,9 +79,8 @@
   letter-spacing: -.02em;
   cursor: default;
 }
-.shell-brand-mark, .shell-empty-icon { display: grid; place-items: center; flex: none; background: var(--nav-active); }
-.shell-brand-mark { width: 25px; height: 25px; border-radius: 5px; }
-.shell-brand-mark .shell-icon { width: 18px; height: 18px; }
+/* The app icon (App.tsx): it draws its own rounded square. */
+.shell-brand-mark { display: block; flex: none; width: 25px; height: 25px; }
 .shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0; }
 /* Connected, the mark and name open the host's version popover; the bar around it stays a title-bar drag region. */
 .shell-brand-button {
@@ -308,7 +307,7 @@
 .shell-conversations[data-page-open='true'] { visibility: hidden; }
 .shell-center-page { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; }
 .shell-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: auto; padding: min(15vh, 128px) 20px 28px; text-align: center; }
-.shell-empty-icon { width: 36px; height: 36px; border-radius: 6px; color: var(--muted); }
+.shell-empty-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 6px; color: var(--muted); background: var(--nav-active); }
 .shell-empty-icon .shell-icon { width: 19px; height: 19px; }
 .shell-empty h1 { font-size: 18px; font-weight: 650; }
 .shell-empty p { color: var(--muted); font-size: 13px; line-height: 1.55; }
