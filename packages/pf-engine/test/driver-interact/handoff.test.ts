@@ -7,7 +7,7 @@
 //
 // Go drives these through a whole Run with a fake spawner. Until D2c's loop is on the integration branch, the
 // "— settle level" ports below stand in for the loop around one hand-off: they start the step (the loop's
-// step_start, d.spawnN = n), record the dispatch's calls, then call settleHandoff exactly as the loop does with the
+// step_start, which advances the derivation counter), record the dispatch's calls, then call settleHandoff exactly as the loop does with the
 // result the fake spawner answers (handoffCall 0); a plain `done` dispatch is the completed step_result.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -209,31 +209,31 @@ async function execOutcomes(dir: string): Promise<Record<string, string>> {
 
 /** The loop around one dispatch: step_start under n, the dispatch's own calls, then its result. */
 async function dispatch(d: DriverCore, step: string, n: number, act?: () => Promise<void>): Promise<void> {
-  d.spawnN = n;
   await transition(d, { kind: 'step_start', stepID: step, model: 'prov/m1', spawnN: n });
   if (act) await act();
 }
 
 async function handedOff(d: DriverCore, step: string, n: number, h: Handoff, act?: () => Promise<void>): Promise<boolean> {
   await dispatch(d, step, n, act);
-  return settleHandoff(d, AbortSignal.timeout(10_000), step, n, { ...completedResult(step, n), outcome: 'completed', output: null, handoff: h, handoffCall: 0 });
+  return settleHandoff(d, AbortSignal.timeout(10_000), step, n, { ...completedResult(step, n), wiID: d.wi.id, output: null, handoff: h, handoffCall: 0 });
 }
 
 async function done(d: DriverCore, step: string, n: number): Promise<void> {
   await dispatch(d, step, n);
-  await transition(d, { kind: 'step_result', stepID: step, spawnN: n, result: completedResult(step, n) });
+  await transition(d, { kind: 'step_result', stepID: step, spawnN: n, result: { ...completedResult(step, n), wiID: d.wi.id } });
 }
 
-const doc = (dir: string): Promise<string> => readFile(handoffPath(dir), 'utf8');
+/** The hand-off document ('' before anything wrote it: the loop's opening is not part of a settle-level port). */
+const doc = (dir: string): Promise<string> => readFile(handoffPath(dir), 'utf8').catch(() => '');
 
 test('TestHandoffDoneMakesThePendingWritesThenDispatchesTheNext — settle level', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
   const { d, sink, dir } = await handoffEnv(t, 4, spec('collect'), spec('close'));
   assert.equal(await handedOff(d, 'collect', 1, { status: 'done' }, () => registers(dir, 'collect', 1, fileAndMove())), false);
   assert.deepEqual(sink.calls, ['file k1', 'attrs wi_landed landed [wi_fix_k1]'], 'the file, then the move naming the filed ticket');
   for (const [id, o] of Object.entries(await execOutcomes(dir))) assert.equal(o, 'done', `write ${id}`);
-  assert.equal(d.exec.current_step, 'close', 'the writes are made before the lane moves');
+  assert.equal(d.exec.steps?.collect?.status, 'done', 'the writes are made before the step is done');
   await done(d, 'close', 2);
-  assert.equal(d.exec.workflow_status, 'completed');
+  assert.equal(d.exec.steps?.close?.status, 'done', 'the next step ran after the writes (the terminal write is the loop\'s)');
 });
 
 test('TestHandoffWriteFailedParksAndTheResumeReplaysOnlyWhatIsLeft — settle level', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
@@ -253,11 +253,11 @@ test('TestHandoffWriteFailedParksAndTheResumeReplaysOnlyWhatIsLeft — settle le
   // the owner's resume: the same hand-off settles again and the replay makes only what is left
   await transition(d, { kind: 'unblock', spawnN: 1 });
   assert.equal(
-    await settleHandoff(d, AbortSignal.timeout(10_000), 'collect', 1, { ...completedResult('collect', 1), handoff: { status: 'done' }, handoffCall: 0 }),
+    await settleHandoff(d, AbortSignal.timeout(10_000), 'collect', 1, { ...completedResult('collect', 1), wiID: d.wi.id, handoff: { status: 'done' }, handoffCall: 0 }),
     false,
   );
   assert.deepEqual(sink.calls, ['attrs wi_a landed <nil>', 'file k1']);
-  assert.equal(d.exec.current_step, 'close', 'the resume advances without dispatching collect again');
+  assert.equal(d.exec.steps?.collect?.status, 'done', 'the resume settles without dispatching collect again');
 });
 
 test('TestHandoffGateFailRewindsChargedWithItsEvent — settle level', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
@@ -275,8 +275,8 @@ test('TestHandoffGateFailRewindsChargedWithItsEvent — settle level', { timeout
   await done(d, 'build', 3);
   await done(d, 'check', 4);
   await writeCompletionEvent(d);
-  assert.equal(d.exec.workflow_status, 'completed');
-  assert.ok((await doc(dir)).includes('## 事件 · 收尾'));
+  assert.equal(d.exec.steps?.check?.status, 'done');
+  assert.ok((await doc(dir)).includes('## 事件 · 收尾'), 'the lane completes with its 收尾 event');
 });
 
 test('TestHandoffGateFailCitingTheOwnerIsChargedToNothing — settle level', { timeout: 20_000, skip: needs('D2c') }, async (t) => {

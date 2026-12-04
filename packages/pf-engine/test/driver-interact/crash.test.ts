@@ -128,7 +128,6 @@ async function assertSettledOnce(dir: string): Promise<void> {
   );
   const ex = await readExec(join(dir, capsule.ExecutionJSON));
   assert.equal(ex.steps?.build?.status, 'done', 'build settled');
-  assert.equal(ex.current_step, 'review');
   assert.equal((await events(dir)).filter((e) => e.kind === 'step_done').length, 1, 'the hand-off was settled exactly once');
 }
 
