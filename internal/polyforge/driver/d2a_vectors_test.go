@@ -718,3 +718,26 @@ func TestD2aVectors(t *testing.T) {
 		t.Fatalf("%s is stale against the Go driver: run %s", d2aVecPath, d2aRegen)
 	}
 }
+
+// TestD2aTreeHashProbe answers capsuleTreeHash for the capsule roots the TS
+// treehash test built (PF_D2A_TREEHASH_ROOTS, one per line) into the file
+// PF_D2A_TREEHASH_OUT, one `<hash>` or `ERR` line per root: the TS hash of
+// the same tree must be Go's (a hash one implementation archived is what the
+// other's fast path compares against). Without the variables it skips.
+func TestD2aTreeHashProbe(t *testing.T) {
+	roots, out := os.Getenv("PF_D2A_TREEHASH_ROOTS"), os.Getenv("PF_D2A_TREEHASH_OUT")
+	if roots == "" || out == "" {
+		t.Skip("PF_D2A_TREEHASH_ROOTS / PF_D2A_TREEHASH_OUT not set (driven by packages/pf-engine/test/driver-state/treehash.test.ts)")
+	}
+	var b strings.Builder
+	for _, root := range strings.Split(strings.TrimSpace(roots), "\n") {
+		h, err := capsuleTreeHash(root)
+		if err != nil {
+			h = "ERR"
+		}
+		b.WriteString(h + "\n")
+	}
+	if err := os.WriteFile(out, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

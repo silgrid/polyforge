@@ -2,9 +2,11 @@
 // a temp capsule with a programmatic workflow, a counting event log and a 1 s clock), the vector scenarios' decoding,
 // and the New the station's D2c builds (here only its loads: skips, execution.json, the spawn seed).
 
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, workflow } from '@polyforge/pf-core';
 import { GoRawJSON, go, marshal } from '@polyforge/pf-core/contract';
 import type { driver } from '../../src/seams/index.ts';
 import {
@@ -337,4 +339,23 @@ export function completedResult(stepID: string, n: number, output = '{}'): StepR
 /** A routed result of the given outcome (the rest zero). */
 export function result(stepID: string, n: number, outcome: StepResult['outcome'], extra: Partial<StepResult> = {}): StepResult {
   return { ...completedResult(stepID, n), outcome, ...extra };
+}
+
+/** workflowtest.WriteLane: header + front, every missing definition filled, then contract-valid. */
+export function writeLane(root: string, name: string, front: string): string {
+  const dir = join(root, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, workflow.WorkflowFile), `contract: ${workflow.ContractVersion}\nname: ${name}\ndescription: test lane ${name}\n` + front);
+  const { lane, errors } = workflow.load(dir);
+  for (const e of errors) {
+    if (e.code !== workflow.CodeDefinitionMissing) continue;
+    const id = e.file.slice(e.file.lastIndexOf('/') + 1).replace(/\.md$/, '');
+    const vars = [...(lane?.step(id)?.vars?.keys() ?? [])].sort();
+    let body = `---\nname: ${id}\ndescription: test definition ${id}\n---\n\nRun ${id}.\n`;
+    for (const v of vars) body += `{{${v}}}\n`;
+    mkdirSync(dirname(e.file), { recursive: true });
+    writeFileSync(e.file, body);
+  }
+  assert.deepEqual(workflow.load(dir).errors, [], `workflowtest: lane ${dir} is not contract-valid`);
+  return dir;
 }
