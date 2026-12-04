@@ -93,8 +93,9 @@ function own(name: string, group: Group, summary: string, noConfigLoad: boolean,
 
 /**
  * The verb table, Go's order (cli.go commands) less the verbs dev.29
- * deletes (cut-list: profile, migrate, daemon, supervise, components; cell — O1 + O-a, its ops stay in verbs/config).
- * Summaries are Go's, byte for byte.
+ * deletes (cut-list: profile, migrate, daemon, supervise, components). `cell` keeps only its read-only `list`
+ * (O1 + O-a; #286 release: the migration scripts read it), its lifecycle ops stay in verbs/config for the station.
+ * Summaries are Go's, byte for byte, but where an allowed difference rewords them (CDEDUP-5, A-C4-6).
  */
 export const commands: readonly Command[] = [
   row('file', GroupData, 'file', 'Create, edit, show or comment on a work item; manage its dependencies'),
@@ -121,6 +122,7 @@ export const commands: readonly Command[] = [
   row('machines', GroupMgmt, 'admin', 'Machine identity/liveness face (M3, admin only; rekey is admin-only)'),
   row('projects', GroupMgmt, 'admin', 'Project and membership management (M3), plus the hard delete'),
   row('backup', GroupMgmt, 'admin', 'Write a database snapshot on the server (M4, admin only; every memory, no git repos)'),
+  row('cell', GroupMgmt, 'config', "Cells of this Host (one per AIHub profile): list — read-only; the workstation's settings add, change and remove them", true),
   row('doctor', GroupDiag, 'doctor', "Check this daemon's health: config, workspace mapping and layout, connectivity, harness setup", true),
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
   row('init', GroupDiag, 'config', "Give a workspace its local layout: scratch/, the layout section of AGENTS.md (else CLAUDE.md), the default memory_policy block in the routed Cell's config file", true),

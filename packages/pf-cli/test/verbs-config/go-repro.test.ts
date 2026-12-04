@@ -3,8 +3,9 @@
 // level). The goldens of the others replay in golden.test.ts. Not ported, with why:
 //   TestCheckExpectationAcceptsUnchangedSnapshot, TestCheckExpectationWorkspaceKeyDiff,
 //   TestWireNullFileSHA256DrivesAbsentAndStale — --expect-state (TS-SPLIT §9.1 K-3);
-//   TestCellRefusedInStepAndTaskMode, TestCellCleanupRefusesDefaultAndBadArgs — `pf cell` has no CLI verb
-//   (O1/O-a; `pf cell …` is an unknown command, below) and cleanup is not one of the four ops.
+//   TestCellCleanupRefusesDefaultAndBadArgs — `pf cell`'s one CLI action is the read-only `list` (O1/O-a;
+//   #286 release: the migration scripts read it, below) and cleanup is not one of the four ops.
+// TestCellRefusedInStepAndTaskMode is ported over `pf cell list` (the lifecycle actions have no CLI).
 // The --expect-state wire-null cases are kept as their --expect-hash absent equivalents (the same creation
 // and refusal paths).
 
@@ -217,13 +218,83 @@ function opCtx(env: Record<string, string>, sock: string): OpContext {
   };
 }
 
-test('`pf cell …` is an unknown command (O1/O-a: the ops stay, the CLI verb is gone)', T, async () => {
-  const { env } = cellScope();
-  for (const argv of [['cell', 'list'], ['cell', 'rotate-key', 'default']]) {
-    assert.deepEqual(await runPf(argv, env, { stdin: 'k\n' }), { code: 2, stdout: '', stderr: 'pf: unknown command "cell" (see `pf help`)\n' });
+/** A GET /profiles answer as the station sends it (cli.ProfilesResponse): a serving default, an invalid, unbound alpha. */
+function profilesBody(dir: string): string {
+  return JSON.stringify({
+    dir,
+    profiles: [
+      { profile: 'default', file: join(dir, 'cli.toml'), state: 'serving', valid: true, server: 'http://hub-d:1', workspaces: null, running: 0, pending: 0, pending_change: '' },
+      { profile: 'alpha', file: join(dir, 'cli-alpha.toml'), state: 'invalid', valid: false, reason: 'bad server', server: 'http://hub-a:1', workspaces: null, execution_disabled: 'unbound', running: 0, pending: 0, pending_change: '' },
+    ],
+    index: [],
+  });
+}
+
+test('`pf cell list`: the Host\'s Cell registry, read-only (Go cellList: GET /profiles on the Host face; the migration scripts read it)', T, async () => {
+  const { env, dir } = cellScope();
+  const body = profilesBody(dir);
+  const st = await fakeStation((req, res) => {
+    if (req.method === 'GET' && req.path === '/profiles') return json(res, 200, body);
+    json(res, 404, '{"code":"DAEMON-404","detail":"no such route"}');
+  });
+  const live = { ...env, PF_DAEMON_SOCKET: st.sock };
+  // --json: the station's answer as is, one line (Go finishAs → emit)
+  const asJSON = await runPf(['--json', 'cell', 'list'], live);
+  assert.deepEqual(asJSON, { code: 0, stdout: body + '\n', stderr: '' });
+  // the human form: Go's "%-16s %-9s %s" line per Cell, its reason and closed execution plane appended
+  const human = await runPf(['cell', 'list'], live);
+  assert.deepEqual(human, {
+    code: 0, stderr: '',
+    stdout: 'default          serving   http://hub-d:1\nalpha            invalid   http://hub-a:1  (bad server)  [execution disabled: unbound]\n',
+  });
+  // --profile does not route it: the registry is the Host's (no X-PF-Profile on the request)
+  assert.equal((await runPf(['--profile', 'alpha', '--json', 'cell', 'list'], live)).code, 0);
+  assert.deepEqual(st.seen.map((s) => `${s.method} ${s.path} ${String(s.headers['x-pf-profile'] ?? '')}`), ['GET /profiles ', 'GET /profiles ', 'GET /profiles ']);
+  // no station answers: the transport failure (Go: the d.do error), exit 1, nothing on stdout — no registry from the files
+  const down = await runPf(['--json', 'cell', 'list'], env);
+  assert.equal(down.code, 1, down.stderr);
+  assert.equal(down.stdout, '');
+  assert.ok(down.stderr.startsWith('pf: Get "http://daemon/profiles": dial unix ') && down.stderr.includes('none.sock'), down.stderr);
+  // an api key never reaches any output (the Cell files carry kd and ka)
+  for (const r of [asJSON, human, down]) assert.ok(!/"k[da]"|\bk[da]\b/.test(r.stdout + r.stderr), r.stdout + r.stderr);
+});
+
+test('`pf cell` keeps only `list`: the lifecycle actions have no CLI (O-a) — refused locally, nothing written or sent', T, async () => {
+  const { env, dir } = cellScope();
+  const st = await fakeStation((_req, res) => json(res, 200, '{"outcomes":[]}'));
+  const live = { ...env, PF_DAEMON_SOCKET: st.sock };
+  const before = readFileSync(join(dir, 'cli-alpha.toml'), 'utf8');
+  for (const action of ['add', 'update', 'repair', 'rotate-key', 'remove', 'cleanup']) {
+    const r = await runPf(['cell', action, 'alpha'], live, { stdin: 'k-new\n' });
+    assert.deepEqual(r, {
+      code: 1, stdout: '',
+      stderr: `pf: cell: unknown action "${action}" (only list: Cells are added, changed and removed in the workstation's settings)\n`,
+    }, action);
   }
+  // `cell add … --server` is a connection override now that no action takes --server
+  const add = await runPf(['cell', 'add', 'gamma', '--server', 'http://hub-g:1'], live, { stdin: 'k-new\n' });
+  assert.ok(add.code === 1 && add.stderr.startsWith('pf: --server refused:'), add.stderr);
+  assert.deepEqual(await runPf(['cell'], live), { code: 1, stdout: '', stderr: 'pf: cell: expected list (see `pf help cell`)\n' });
+  assert.deepEqual(st.seen, [], 'a refused action sends nothing');
+  assert.equal(existsSync(join(dir, 'cli-gamma.toml')), false);
+  assert.equal(readFileSync(join(dir, 'cli-alpha.toml'), 'utf8'), before);
+  // the usage: one cell row, list only
   const help = await runPf(['help'], env);
-  assert.ok(!/^ {2}cell /m.test(help.stdout), help.stdout);
+  assert.match(help.stdout, /^ {2}cell {11}Cells of this Host \(one per AIHub profile\): list — read-only; the workstation's settings add, change and remove them\n/m);
+  assert.deepEqual(await runPf(['help', 'cell'], env), {
+    code: 0, stderr: '',
+    stdout: "usage: pf cell list\n\nCells of this Host (one per AIHub profile): list — read-only; the workstation's settings add, change and remove them\n",
+  });
+});
+
+test('TestCellRefusedInStepAndTaskMode (over `cell list`: refused DAEMON-403 before anything is sent)', T, async () => {
+  const { env } = cellScope();
+  const st = await fakeStation((_req, res) => json(res, 200, '{"profiles":[]}'));
+  for (const marker of ['PF_WI_ID', 'PF_TASK_ID']) {
+    const r = await runPf(['--json', 'cell', 'list'], { ...env, PF_DAEMON_SOCKET: st.sock, [marker]: 'x', PF_DAEMON_ID: 'm-x' });
+    assert.ok(r.code !== 0 && r.stderr.includes('DAEMON-403') && r.stdout === '', `${marker}: exit ${r.code} ${r.stderr}`);
+  }
+  assert.deepEqual(st.seen, []);
 });
 
 test('TestCellAddWritesTheFileAndRefusesArgvKeys (op level: the argv-key refusal was the CLI shell)', T, async () => {
