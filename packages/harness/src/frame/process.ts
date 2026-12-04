@@ -15,8 +15,10 @@
 //     with what the dead process left in its pipe (a descendant merely holding a pipe open costs nothing), then
 //     onExit runs, done() turns true and exited settles.
 
+import { constants } from 'node:os';
 import type { Readable, Writable } from 'node:stream';
 import type { ExitInfo } from '@polyforge/pf-engine/spawn';
+import { LineReader, MaxLineBytes } from './lines.ts';
 
 /** Go stdoutDrainBound: how long the exit report waits, after the reap, for the stdout reader to catch up. */
 export const StdoutDrainMs = 5000;
@@ -62,6 +64,8 @@ export interface StdioOptions {
   onExit?: ((info: ExitInfo) => void) | null;
   /** Diagnostics (an overlong line, a refused fire-and-forget command, a sink that threw); default: process.stderr. */
   log?: (text: string) => void;
+  /** Called after an overlong stdout line was dropped (V fails its session on one). */
+  onOverlong?: (() => void) | null;
 }
 
 /** The harness-neutral face of an attached process. */
@@ -89,19 +93,276 @@ export interface Stdio {
   exitInfo(): ExitInfo;
 }
 
+// Go's syscall signal table on Linux (zerrors_linux_amd64.go): number → String().
+const goSignals = [
+  '', 'hangup', 'interrupt', 'quit', 'illegal instruction', 'trace/breakpoint trap', 'aborted', 'bus error',
+  'floating point exception', 'killed', 'user defined signal 1', 'segmentation fault', 'user defined signal 2',
+  'broken pipe', 'alarm clock', 'terminated', 'stack fault', 'child exited', 'continued', 'stopped (signal)', 'stopped',
+  'stopped (tty input)', 'stopped (tty output)', 'urgent I/O condition', 'CPU time limit exceeded',
+  'file size limit exceeded', 'virtual timer expired', 'profiling timer expired', 'window changed', 'I/O possible',
+  'power failure', 'bad system call',
+];
+
 /**
  * Go's syscall.Signal(n).String() on Linux for a node signal name ("SIGKILL" → "killed"); "" for null, "signal N"
  * for a number without a name in Go's table.
  */
 export function goSignalName(signal: NodeJS.Signals | string | null): string {
-  void signal;
-  throw new Error('unimplemented: goSignalName');
+  if (signal === null || signal === '') return '';
+  const n = (constants.signals as Record<string, number | undefined>)[signal] ?? (/^\d+$/.test(signal) ? Number(signal) : undefined);
+  if (n === undefined) return signal;
+  return goSignals[n] || `signal ${n}`;
+}
+
+// Go's unicode.IsSpace set (strings.TrimSpace; unlike String.prototype.trim it keeps U+FEFF).
+const goSpace = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+const goTrim = new RegExp(`^[${goSpace}]+|[${goSpace}]+$`, 'g');
+const goBlank = new RegExp(`^[${goSpace}]*$`);
+
+/** The poll interval of a catch-up. */
+const quietMs = 20;
+
+/** One pipe's catch-up state (Go pipeReader): chunks seen, and whether a read after the reap found the pipe empty. */
+interface Pipe {
+  seq: number;
+  caught: boolean;
+  wake: (() => void) | null;
+}
+
+function newPipe(present: boolean): Pipe {
+  return { seq: 0, caught: !present, wake: null };
+}
+
+function markCaught(p: Pipe): void {
+  p.caught = true;
+  const wake = p.wake;
+  p.wake = null;
+  wake?.();
+}
+
+/**
+ * Waits for p to catch up, from the reap: resolves true once it did, false once boundMs passed first. A pipe that
+ * has not caught up by then is still watched, so a later exitInfo() sees a late catch-up (Go: the reader keeps going).
+ *
+ * Go declares the catch-up at the first read after the reap that finds the pipe empty. Node reads a pipe in the
+ * event loop's poll phase whenever it is readable, so the equivalent is a poll phase after the reap that delivered
+ * nothing: each probe waits quietMs (a timer), then compares in the check phase (setImmediate), which runs right
+ * after the poll phase of the same loop turn — never before it, however late a busy loop runs the timer.
+ */
+function catchUp(p: Pipe, boundMs: number): Promise<boolean> {
+  if (p.caught) return Promise.resolve(true);
+  return new Promise(resolve => {
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    const bound = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      timer?.unref();
+      resolve(false);
+    }, boundMs);
+    p.wake = () => {
+      clearTimeout(timer);
+      clearTimeout(bound);
+      if (!settled) {
+        settled = true;
+        resolve(true);
+      }
+    };
+    const probe = () => {
+      const before = p.seq;
+      timer = setTimeout(() => setImmediate(() => {
+        if (p.caught) return;
+        if (p.seq === before) markCaught(p);
+        else probe();
+      }), quietMs);
+      if (settled) timer.unref();
+    };
+    probe();
+  });
+}
+
+function asBuffer(chunk: unknown): Buffer {
+  if (Buffer.isBuffer(chunk)) return chunk;
+  if (typeof chunk === 'string') return Buffer.from(chunk, 'utf8');
+  const u = chunk as Uint8Array;
+  return Buffer.from(u.buffer, u.byteOffset, u.byteLength);
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /** Attaches the harness-neutral frames to proc; every complete non-blank stdout line goes to onLine. */
 export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void, o: StdioOptions = {}): Stdio {
-  void proc;
-  void onLine;
-  void o;
-  throw new Error('unimplemented: attachStdio');
+  const log = o.log ?? ((text: string) => void process.stderr.write(text + '\n'));
+  const maxLine = o.maxLineBytes ?? MaxLineBytes;
+  const keepHead = o.stderrKeep === 'head';
+  const stderrMax = o.stderrBytes ?? StderrTailBytes;
+  const mirror = o.stderrMirror ?? null;
+  const pid = proc.pid ?? 0;
+
+  // stdin: the command channel
+  const stdin = proc.stdin;
+  let closed = stdin === null;
+  let broken: Error | null = null;
+  stdin?.on('error', err => {
+    broken ??= err;
+  });
+
+  function writeLine(text: string): Promise<void> {
+    if (closed || stdin === null) return Promise.reject(new Error('runtime: agent stdio closed'));
+    if (broken !== null || stdin.destroyed || !stdin.writable) {
+      return Promise.reject(new Error(`runtime: agent not accepting commands: ${errorText(broken ?? 'stdin is not writable')}`));
+    }
+    return new Promise((resolve, reject) => {
+      stdin.write(text + '\n', err => (err ? reject(new Error(`runtime: agent not accepting commands: ${errorText(err)}`)) : resolve()));
+    });
+  }
+
+  function closeInput(): void {
+    if (closed) return;
+    closed = true;
+    stdin?.end();
+  }
+
+  // stdout: bounded lines, in order
+  const out = newPipe(proc.stdout !== null);
+  const lines = new LineReader(maxLine);
+  const deliver = (line: string) => {
+    if (goBlank.test(line)) return;
+    try {
+      onLine(line);
+    } catch (err) {
+      log(`harness: a stdout record's consumer failed: ${errorText(err)}`);
+    }
+  };
+  const overlong = (before: number) => {
+    for (let n = before; n < lines.overlong; n++) {
+      log(`runtime: stdout line over ${maxLine} bytes dropped: runtime: stdout line exceeded the bounded reader limit`);
+      try {
+        o.onOverlong?.();
+      } catch (err) {
+        log(`harness: the overlong-line consumer failed: ${errorText(err)}`);
+      }
+    }
+  };
+  if (proc.stdout !== null) {
+    const stdout = proc.stdout;
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      const before = lines.overlong;
+      const rest = lines.end();
+      if (rest !== null) deliver(rest);
+      overlong(before);
+      markCaught(out);
+    };
+    stdout.on('data', (chunk: unknown) => {
+      out.seq++;
+      const before = lines.overlong;
+      for (const line of lines.push(asBuffer(chunk))) deliver(line);
+      overlong(before);
+    });
+    stdout.on('end', end);
+    stdout.on('close', end);
+    stdout.on('error', err => {
+      log(`runtime: harness stdout read failed: ${errorText(err)}`);
+      end();
+    });
+  }
+
+  // stderr: a bounded copy, mirrored on request
+  const errPipe = newPipe(proc.stderr !== null);
+  let kept = Buffer.alloc(0);
+  if (proc.stderr !== null) {
+    const stderr = proc.stderr;
+    stderr.on('data', (chunk: unknown) => {
+      errPipe.seq++;
+      const b = asBuffer(chunk);
+      if (keepHead) {
+        if (kept.length < stderrMax) kept = Buffer.concat([kept, b.subarray(0, stderrMax - kept.length)]);
+      } else {
+        kept = Buffer.concat([kept, b]);
+        if (kept.length > stderrMax) kept = Buffer.from(kept.subarray(kept.length - stderrMax));
+      }
+      mirror?.write(b);
+    });
+    const end = () => markCaught(errPipe);
+    stderr.on('end', end);
+    stderr.on('close', end);
+    stderr.on('error', err => {
+      log(`runtime: harness stderr read failed: ${errorText(err)}`);
+      end();
+    });
+  }
+
+  // exit: the reap, both catch-ups, then the report
+  let reaped = false;
+  let done = false;
+  let code: number | null = null;
+  let signal: NodeJS.Signals | null = null;
+  const { promise: exited, resolve: resolveExited } = Promise.withResolvers<ExitInfo>();
+
+  function info(): ExitInfo {
+    if (!done) return { code: -1, signal: '', stderrTail: '', stderrIncomplete: false, stdoutIncomplete: false };
+    return report();
+  }
+
+  // The exit as it stands now: the stderr bytes kept and both catch-ups re-read (Go exitInfo).
+  function report(): ExitInfo {
+    return {
+      code: code ?? -1,
+      signal: goSignalName(signal),
+      stderrTail: kept.toString('utf8').replace(goTrim, ''),
+      stderrIncomplete: !errPipe.caught,
+      stdoutIncomplete: !out.caught,
+    };
+  }
+
+  function reap(c: number | null, s: NodeJS.Signals | null): void {
+    if (reaped) return;
+    reaped = true;
+    code = c;
+    signal = s;
+    const status = c !== null ? `exit status ${c}` : `signal: ${goSignalName(s)}`;
+    const outBound = o.stdoutDrainMs ?? StdoutDrainMs;
+    const errBound = o.stderrDrainMs ?? StderrDrainMs;
+    void Promise.all([catchUp(out, outBound), catchUp(errPipe, errBound)]).then(([outOK, errOK]) => {
+      if (!outOK) {
+        log(`runtime: harness ${pid} exited (${status}) but its stdout reader had not caught up ${outBound}ms later: the exit's last stdout records may be missing`);
+      }
+      if (!errOK) {
+        log(`runtime: harness ${pid} exited (${status}) but its stderr copy had not caught up ${errBound}ms later: the exit's stderr tail may be incomplete`);
+      }
+      const announced = report();
+      try {
+        o.onExit?.(announced);
+      } catch (err) {
+        log(`harness: the exit consumer failed: ${errorText(err)}`);
+      }
+      done = true;
+      resolveExited(announced);
+    });
+  }
+
+  if (proc.exitCode !== null || proc.signalCode !== null) reap(proc.exitCode, proc.signalCode);
+  proc.once('exit', (c, s) => reap(c, s));
+  proc.once('error', err => {
+    // A spawn that failed (no pid) never emits 'exit'; any other error (a failed kill) is not an exit.
+    if (proc.pid !== undefined) return;
+    log(`runtime: harness start failed: ${errorText(err)}`);
+    closed = true;
+    reap(null, null);
+  });
+
+  return {
+    pid: () => pid,
+    writeLine,
+    closeInput,
+    inputClosed: () => closed || broken !== null,
+    exited,
+    done: () => done,
+    exitInfo: info,
+  };
 }
