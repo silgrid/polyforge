@@ -9,9 +9,10 @@
 // byte it writes comes from the runtime's own writers and every value it
 // answers from the runtime's own readers:
 //
-//   - restart: New → Close → Restart → List → ManualModels → Persist. The
-//     actors are refused (Close first), so nothing reconciles: Restart's
-//     loadState/jobFromRecord read runtime-state.json and claiming.json
+//   - restart: New → Close → Restart → List → ManualModels →
+//     PendingStepOverrides → Persist. The actors are refused (Close
+//     first), so nothing reconciles: Restart's loadState/jobFromRecord
+//     read runtime-state.json and claiming.json
 //     (a settled journal entry is cleared — Go rewrites claiming.json),
 //     and Persist's record/MarshalIndent/atomicfile write
 //     runtime-state.json back;
@@ -55,7 +56,8 @@ type request struct {
 	Models      []string `json:"models"`
 	ClaimAnswer string   `json:"claim_answer"` // "lost" | "ok"
 	// restart
-	ManualFor []string `json:"manual_for"`
+	ManualFor  []string `json:"manual_for"`
+	PendingFor []string `json:"pending_for"`
 	// override
 	Changes []overrideChange `json:"changes"`
 	// merge
@@ -200,8 +202,12 @@ func run(req request) (map[string]any, error) {
 		for _, wi := range req.ManualFor {
 			manual[wi] = r.ManualModels(wi)
 		}
+		pending := map[string]map[string]*capsule.StepOverride{}
+		for _, wi := range req.PendingFor {
+			pending[wi] = r.PendingStepOverrides(wi)
+		}
 		perr := r.Persist()
-		return map[string]any{"jobs": jobs, "manual": manual, "persist_err": errText(perr)}, nil
+		return map[string]any{"jobs": jobs, "manual": manual, "pending": pending, "persist_err": errText(perr)}, nil
 	case "claim":
 		if err := os.MkdirAll(req.Workspace, 0o755); err != nil {
 			return nil, err

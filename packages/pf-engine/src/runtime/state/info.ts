@@ -80,6 +80,22 @@ export function jobOf(r: RuntimeCore, wi: string): JobCore | null {
   return r.jobs.get(wi) ?? null;
 }
 
+/**
+ * Runtime.Resolve (runtime.go:675): a live job key (canonical by
+ * construction) or a registered alias to the canonical work-item id; ""
+ * when the form is unknown here. Here with the read face; D1d imports it.
+ */
+export function resolve(r: RuntimeCore, id: string): string {
+  if (id === '') return '';
+  if (r.jobs.has(id)) return id;
+  return r.aliases.get(id) ?? '';
+}
+
+/** Runtime.CanonicalID (runtime.go:688): resolve, else the spelling itself. */
+export function canonicalID(r: RuntimeCore, wi: string): string {
+  return resolve(r, wi) || wi;
+}
+
 /** Runtime.resolveJob: the job behind any id form — the canonical key first, then the alias table. */
 export function resolveJob(r: RuntimeCore, wi: string): JobCore | null {
   const j = jobOf(r, wi);
