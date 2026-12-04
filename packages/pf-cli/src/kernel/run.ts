@@ -6,7 +6,7 @@
 // server-class failure (a 5xx answer), an unknown verb, and a parse error
 // of the global or the verb's own flag set.
 
-import { defaultDaemonSocket, defaultServer, loadConfig, Plan, zeroDaemonSettings, type Config } from '@polyforge/pf-core/config';
+import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings, type Config } from '@polyforge/pf-core/config';
 import { envelopeLine } from '@polyforge/pf-core/contract';
 import { asPfError } from '@polyforge/pf-core/errors';
 import { CliContext, type Reader } from './context.ts';
@@ -30,8 +30,17 @@ export interface RunOptions {
   commands?: readonly Command[];
 }
 
-/** cli.go Run: argv without the program name → the exit code. */
-export async function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): Promise<number> {
+/**
+ * cli.go Run: argv without the program name → the exit code. Every path the
+ * invocation derives (cli.toml, the data dir, the default daemon socket, a
+ * workspace key's ~) comes from io.env, never from the hosting process's
+ * environment (pf-core withEnv; an in-process run reads only what it is given).
+ */
+export function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): Promise<number> {
+  return withEnv(io.env, () => runIn(argv, io, opts));
+}
+
+async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Promise<number> {
   const table = opts.commands ?? commands;
   const { stdout, stderr, env } = io;
   const gfs = new FlagSet('pf', stderr);
@@ -212,5 +221,5 @@ function refuseConnectionOverride(cmd: Command, server: string, apiKey: string, 
   if (!localRepairVerbs.includes(cmd.name)) named.push(...inheritedConnectionEnv(env));
   if (named.length === 0) return null;
   const list = named.join(', ');
-  return new Error(`${list} refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell instead (\`pf [--profile NAME] config set server <url>\`, \`printf %s "$KEY" | pf [--profile NAME] config set api_key\`, or \`pf cell add\`), unset ${list}, and retry; nothing was sent`);
+  return new Error(`${list} refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell instead (\`pf [--profile NAME] config set server <url>\` and \`printf %s "$KEY" | pf [--profile NAME] config set api_key\`, or add the Cell in the workstation's settings), unset ${list}, and retry; nothing was sent`);
 }

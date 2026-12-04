@@ -213,7 +213,7 @@ test('TestNewKeepsPersistedAutoAcrossRestart', T, async (t) => {
   assert.equal(second.auto(), true);
   // an unparsable file refuses the start
   writeFileSync(join(dir, daemonStateFile), '{"auto":');
-  await assert.rejects(loadDaemonState({ dataDir: dir, modes: new ModeCtl() }), /^Error: daemon: daemon-state\.json unparsable: /);
+  await assert.rejects(loadDaemonState({ dataDir: dir, modes: new ModeCtl() }), /^WrappedError: daemon: daemon-state\.json unparsable: /);
 });
 
 // ---- the queue -----------------------------------------------------------------------------------------------------

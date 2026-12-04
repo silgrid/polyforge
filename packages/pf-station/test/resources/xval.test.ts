@@ -209,7 +209,7 @@ test('G4 daemon-state.json: the same bytes both ways, and each reads the other',
   assert.deepEqual(goRun(b, [{ op: 'load_state' }])[0], { op: 'load_state', auto: true });
   writeFileSync(join(b, daemonStateFile), '{"auto":"yes"}');
   assert.match(goRun(b, [{ op: 'load_state' }])[0]!.err ?? '', /^daemon: daemon-state\.json unparsable: /);
-  await assert.rejects(loadDaemonState({ dataDir: b, modes: new ModeCtl() }), /^Error: daemon: daemon-state\.json unparsable: /);
+  await assert.rejects(loadDaemonState({ dataDir: b, modes: new ModeCtl() }), /^WrappedError: daemon: daemon-state\.json unparsable: /);
 });
 
 test('G4 originIdentity answers what Go\'s answers', { ...T, skip: goSkip }, () => {

@@ -16,7 +16,7 @@ import { confirmAnalysisSection } from '@polyforge/pf-core/workflow';
 import { goTrimSpace } from '../../kernel/gostd.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
-import { displayName } from './render.ts';
+import { displayName } from '../../shared/wi.ts';
 
 /** The work-item states that end a work item (api.StatusWrapped, StatusFailed, StatusCanceled). */
 const terminal = new Set(['wrapped', 'failed', 'canceled']);

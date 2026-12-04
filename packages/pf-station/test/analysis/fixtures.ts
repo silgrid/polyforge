@@ -1,0 +1,727 @@
+// fixtures.ts — the analysis face tests' world (polyforge#286 dev.29 E7; Go: internal/polyforge/daemon
+// w72_analysis_queue_test.go w72World/w72Hub/w72Runner). One Cell: a data dir, a mapped workspace for project "proj",
+// a workflows dir with the develop lane (acceptance required), the analysis face over a fake AIHub (a real
+// AihubClient over a fake transport: the tickets, the content CAS, the comments, the memory reads) and a task manager
+// running the gate runner. The station's router (E0) carries the face's rows: requests go through registerAnalysis
+// and the guard exactly as the socket face hands them over.
+
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-core/aihub';
+import { LaneSet, ContractVersion, load, type Lane } from '@polyforge/pf-core/workflow';
+import { formatTime } from '@polyforge/pf-core/contract';
+import { PfError } from '@polyforge/pf-core/errors';
+import {
+  ErrClosed,
+  ErrLimit,
+  ErrNotFound,
+  ErrNotRunning,
+  ErrorCancelled,
+  Manager,
+  Slots,
+  Store,
+  StuckError,
+  type Runner,
+  type RunOutcome,
+  type RunSpec,
+  type SpawnSpec,
+  type Task,
+} from '@polyforge/pf-engine/task';
+import { parseCandidate } from '@polyforge/pf-core/harness';
+import type { Claims } from '@polyforge/pf-engine/token';
+import type { Defaults } from '@polyforge/pf-engine/supervise';
+import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import { DEFAULT_PROFILE, Router, type Identity } from '../../src/routes/index.ts';
+import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';
+
+export const T = { timeout: 60_000 };
+
+/** Go w72Stamp: the updated_at a fresh fake ticket answers. */
+export const w72Stamp = '2026-11-16T00:00:00Z';
+
+/** One fake ticket. */
+export interface Ticket {
+  id: string;
+  slug: string;
+  project: string;
+  status: string;
+  bundle: string | null;
+  content: string | null;
+  updatedAt: string;
+  repoInventory?: string[];
+}
+
+/** One exchange the fake AIHub saw. */
+export interface HubCall {
+  method: string;
+  path: string;
+  body: string;
+}
+
+/** A failure the fake AIHub answers for a ticket read: an envelope, or a transport throw. */
+export type HubFail = { status: number; code: string; detail: string } | { transport: string };
+
+/** The fake AIHub (Go w72Hub over fakeHub): tickets with content and the content CAS, comments, memory reads. */
+export class Hub {
+  readonly tickets = new Map<string, Ticket>();
+  readonly comments = new Map<string, string[]>();
+  readonly reads = new Map<string, number>();
+  readonly fail = new Map<string, HubFail>();
+  readonly calls: HubCall[] = [];
+  /** Go staleOnce: the FIRST content PATCH of this id answers CONTENT_STALE and injects an owner edit elsewhere */
+  staleOnce = '';
+  /** every content PATCH of these ids answers a conflict without changing the ticket (pf233ConflictHub) */
+  readonly conflictAlways = new Set<string>();
+  /** a ticket read of this id waits for the promise (pf233SlowHub) */
+  readonly gate = new Map<string, Promise<void>>();
+  /** project → its repos (GET /api/v1/projects/{p}) */
+  readonly projectRepos = new Map<string, string[]>();
+  /** the memory search answer */
+  memAnswer = '{"items":[]}';
+  #stampN = 0;
+  readonly client: AihubClient;
+
+  constructor() {
+    this.client = new AihubClient('http://aihub.test', 'hub-key', {
+      transport: { send: (x: HubExchange) => this.#send(x) },
+    });
+  }
+
+  /** Go w72Ticket: one queued execution ticket on the develop lane with the given body. */
+  ticket(id: string, body: string, over: Partial<Ticket> = {}): Ticket {
+    const t: Ticket = { id, slug: id, project: 'proj', status: 'queued', bundle: 'develop', content: body, updatedAt: w72Stamp, ...over };
+    this.tickets.set(id, t);
+    return t;
+  }
+
+  content(id: string): string {
+    return this.tickets.get(id)?.content ?? '';
+  }
+
+  commentsOf(id: string): string[] {
+    return [...(this.comments.get(id) ?? [])];
+  }
+
+  readsOf(id: string): number {
+    return this.reads.get(id) ?? 0;
+  }
+
+  /** A stamp no previous read has seen (Go w72FreshStamp). */
+  freshStamp(): string {
+    this.#stampN++;
+    return `2026-11-17T00:00:${String(this.#stampN % 60).padStart(2, '0')}.${String(this.#stampN).padStart(6, '0')}Z`;
+  }
+
+  async #send(x: HubExchange): Promise<HubAnswer> {
+    const path = Buffer.from(x.requestURI, 'latin1').toString('utf8');
+    const body = x.body?.toString('utf8') ?? '';
+    this.calls.push({ method: x.method, path, body });
+    const json = (status: number, text: string): HubAnswer => ({ status, headers: { 'content-type': ['application/json'] }, body: Buffer.from(text) });
+    const env = (status: number, code: string, detail: string) => json(status, JSON.stringify({ code, detail }));
+    const [p, query] = path.split('?') as [string, string | undefined];
+    let m: RegExpMatchArray | null;
+    if ((m = /^\/api\/v1\/work-items\/([^/]+)\/comments$/.exec(p)) && x.method === 'POST') {
+      const id = decodeURIComponent(m[1]!);
+      const req = JSON.parse(body) as { body?: string };
+      if (!req.body || req.body.trim() === '') return env(400, 'CORE-400', 'comment body required');
+      this.comments.set(id, [...(this.comments.get(id) ?? []), req.body]);
+      return json(201, '{}');
+    }
+    if ((m = /^\/api\/v1\/work-items\/([^/]+)$/.exec(p))) {
+      const id = decodeURIComponent(m[1]!);
+      if (x.method === 'GET') {
+        this.reads.set(id, this.readsOf(id) + 1);
+        const g = this.gate.get(id);
+        if (g !== undefined) await g;
+        const f = this.fail.get(id);
+        if (f !== undefined) {
+          if ('transport' in f) throw new Error(f.transport);
+          return env(f.status, f.code, f.detail);
+        }
+        const t = this.tickets.get(id);
+        if (t === undefined) return env(404, 'CORE-404', 'work item not found');
+        return json(200, ticketJSON(t));
+      }
+      if (x.method === 'PATCH') {
+        const t = this.tickets.get(id);
+        if (t === undefined) return env(404, 'CORE-404', 'work item not found');
+        if (this.conflictAlways.has(id)) return env(409, 'CORE-409', 'the ticket changed since it was read');
+        if (this.staleOnce === id) {
+          this.staleOnce = '';
+          t.content = (t.content ?? '').replace('the body before the write', 'owner edited while the task ran');
+          t.updatedAt = this.freshStamp();
+          return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
+        }
+        const req = JSON.parse(body) as { content?: string; expected_updated_at?: string };
+        if (req.expected_updated_at && req.expected_updated_at !== t.updatedAt) {
+          return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
+        }
+        if (req.content !== undefined) {
+          t.content = req.content;
+          t.updatedAt = this.freshStamp();
+        }
+        return json(200, ticketJSON(t));
+      }
+    }
+    if ((m = /^\/api\/v1\/projects\/([^/]+)$/.exec(p))) {
+      const name = decodeURIComponent(m[1]!);
+      return json(200, JSON.stringify({ id: 'prj_' + name, name, repos: (this.projectRepos.get(name) ?? []).map((n) => ({ name: n })) }));
+    }
+    if (p === '/api/v1/memories/search') {
+      void query;
+      return json(200, this.memAnswer);
+    }
+    if ((m = /^\/api\/v1\/memories\/([^/]+)$/.exec(p))) {
+      const id = decodeURIComponent(m[1]!);
+      if (query === 'format=content') return { status: 200, headers: { 'content-type': ['text/plain'] }, body: Buffer.from('content of ' + id) };
+      return json(200, JSON.stringify({ id, project_id: id.startsWith('mem_other') ? 'prj_other' : 'prj_proj', type: 'fact.x' }));
+    }
+    return env(404, 'CORE-404', 'no route ' + x.method + ' ' + p);
+  }
+}
+
+function ticketJSON(t: Ticket): string {
+  return JSON.stringify({
+    id: t.id,
+    slug: t.slug,
+    seq: 1,
+    project_id: 'prj_' + t.project,
+    project: t.project,
+    goal: 'the goal',
+    content: t.content,
+    parent_id: null,
+    status: t.status,
+    priority: 'normal',
+    milestone: null,
+    labels: null,
+    attrs: null,
+    reporter: 'usr_1',
+    assignee: null,
+    waiting_on: null,
+    bundle_name: t.bundle,
+    created_at: '2026-11-16T00:00:00Z',
+    updated_at: t.updatedAt,
+    closed_at: null,
+    repo_inventory: t.repoInventory?.map((n) => ({ name: n })),
+  });
+}
+
+/** One persisted queue entry as a test reads it. */
+export interface QueueEntryView {
+  work_item_id: string;
+  redo_request_id?: string;
+  retries: number;
+  enqueued_at: string;
+}
+
+/** Go readW72Queue / pf233QueueEntriesFrom: the queue file's entries under dataDir ([] when there is none). */
+export function readQueue(dataDir: string): QueueEntryView[] {
+  let raw: string;
+  try {
+    raw = readFileSync(join(dataDir, 'analysis-queue.json'), 'utf8');
+  } catch {
+    return [];
+  }
+  return (JSON.parse(raw) as { entries: QueueEntryView[] | null }).entries ?? [];
+}
+
+/** Go workflowtest.WriteLane: workflow.yaml with the contract header and a minimal definition per step, loaded clean. */
+export function writeLane(workflowsDir: string, name: string, front: string): string {
+  const dir = join(workflowsDir, name);
+  mkdirSync(join(dir, 'steps'), { recursive: true });
+  writeFileSync(join(dir, 'workflow.yaml'), `contract: ${ContractVersion}\nname: ${name}\ndescription: test lane ${name}\n` + front);
+  for (const s of load(dir).lane?.steps ?? []) {
+    writeFileSync(join(dir, 'steps', s.id + '.md'), `---\nname: ${s.id}\ndescription: test definition ${s.id}\n---\n\nRun ${s.id}.\n`);
+  }
+  const { errors } = load(dir);
+  if (errors.length > 0) throw new Error(`lane fixture ${name}: ${JSON.stringify(errors)}`);
+  return dir;
+}
+
+/** Go w72Runner: every run waits on one gate (or the run's signal); records the task ids in run order. */
+export class GateRunner implements Runner {
+  readonly calls: string[] = [];
+  readonly specs: RunSpec[] = [];
+  fail = false;
+  capped = false;
+  #open!: () => void;
+  #gate: Promise<void>;
+  /** a custom run (w72StuckRunner); undefined = the gate run */
+  custom: ((signal: AbortSignal, spec: RunSpec, n: number) => Promise<RunOutcome>) | undefined;
+
+  constructor() {
+    this.#gate = new Promise((r) => (this.#open = r));
+  }
+
+  release(): void {
+    this.#open();
+  }
+
+  specOf(id: string): RunSpec | undefined {
+    return this.specs.find((s) => s.taskID === id);
+  }
+
+  async run(signal: AbortSignal, spec: RunSpec, progress?: ((tokens: number) => void) | null): Promise<RunOutcome> {
+    this.calls.push(spec.taskID);
+    this.specs.push(spec);
+    if (this.custom !== undefined) return this.custom(signal, spec, this.specs.length);
+    const aborted = new Promise<'abort'>((r) => {
+      if (signal.aborted) r('abort');
+      signal.addEventListener('abort', () => r('abort'), { once: true });
+    });
+    if ((await Promise.race([this.#gate.then(() => 'open' as const), aborted])) === 'abort') {
+      return { result: { report: '', tokens: 0, tokenCapped: false }, err: signal.reason instanceof Error ? signal.reason : new Error('aborted') };
+    }
+    if (this.fail) return { result: { report: '', tokens: 0, tokenCapped: false }, err: new Error('the model exploded') };
+    if (this.capped) return { result: { report: 'half a draft', tokens: 5, tokenCapped: true }, err: null };
+    progress?.(5);
+    return { result: { report: 'draft of ' + spec.taskID, tokens: 5, tokenCapped: false }, err: null };
+  }
+}
+
+/** The task bound the fake manager shares with the face (E8 Slots' surface). */
+export class FakeSlots {
+  #max = 2;
+  #running = 0;
+  setMax(n: number): void {
+    this.#max = n <= 0 ? 2 : n;
+  }
+  max(): number {
+    return this.#max;
+  }
+  running(): number {
+    return this.#running;
+  }
+  acquire(): boolean {
+    if (this.#running >= this.#max) return false;
+    this.#running++;
+    return true;
+  }
+  release(): void {
+    this.#running--;
+  }
+}
+
+/** What a manager the world builds gets: the face's hooks, the bound, the runner, the clock. */
+export interface ManagerParts {
+  hooks: TaskHooks;
+  slots: FakeSlots;
+  runner: Runner;
+  dataDir: string;
+  /** the project's task candidates (Go TaskModels) */
+  candidates: (project: string) => string[];
+  /** called at the admission point (the slot taken, before the record exists) with the spec's analysis_of */
+  onAdmitted?: (wi: string) => void;
+  /** awaited after the record exists and its run started, before spawn answers (a race seam) */
+  afterCreate?: (t: Task) => Promise<void>;
+}
+
+let idN = 0;
+function testTaskID(): string {
+  idN++;
+  return 'task_' + (Date.now() % 0xffffffff).toString(16).padStart(8, '0') + idN.toString(16).padStart(8, '0');
+}
+
+/**
+ * A stand-in of E8's Manager with the same F21 semantics (spawn → admit, the bound, a running record, the candidates in
+ * order, one terminal state, then release → done → onTerminal; close() the linearization point), kept for the two
+ * race-seam tests only: afterCreate holds a spawn's answer back while the test interleaves a shutdown or a request.
+ * Every other test runs on E8's Manager over the real task-reports Store (DEFAULT_MANAGER).
+ */
+export class FakeManager implements AnalysisTasks {
+  readonly #p: ManagerParts;
+  readonly #live = new Map<string, { t: Task; ac: AbortController; user: boolean }>();
+  readonly #store = new Map<string, Task>();
+  readonly #runs = new Set<Promise<void>>();
+  #closed = false;
+  /** every spawn the manager admitted, in order (the W72 audit) */
+  readonly admitted: Array<{ id: string; wi: string; afterClose: boolean }> = [];
+
+  constructor(p: ManagerParts) {
+    this.#p = p;
+  }
+
+  async spawn(spec: SpawnSpec): Promise<Task> {
+    if (this.#closed) throw new ErrClosed();
+    const cands = this.#p.candidates(spec.project);
+    if (cands.length === 0) throw new Error(`task spawn refused: no task models for project ${spec.project}: declare steps.${spec.project}.task.models or steps.${spec.project}.default.models`);
+    const dir = await this.#p.hooks.workDir(spec.project);
+    if (this.#closed) throw new ErrClosed();
+    await this.#p.hooks.admit();
+    if (this.#closed) {
+      this.#p.hooks.done();
+      throw new ErrClosed();
+    }
+    if (!this.#p.slots.acquire()) {
+      this.#p.hooks.done();
+      throw new ErrLimit(this.#p.slots.running(), this.#p.slots.max());
+    }
+    this.#p.onAdmitted?.(spec.analysis_of ?? '');
+    const now = formatTime(new Date());
+    const t: Task = {
+      id: testTaskID(),
+      spec: { ...spec, candidates: cands, max_duration_ns: 40 * 60e9, max_tokens: 1_000_000 },
+      state: 'running',
+      created_at: now,
+      started_at: now,
+      wall_consumed_ns: 0,
+      tokens_consumed: 0,
+    };
+    const e = { t, ac: new AbortController(), user: false };
+    this.#live.set(t.id, e);
+    this.admitted.push({ id: t.id, wi: spec.analysis_of ?? '', afterClose: this.#closed });
+    const run = this.#run(e, dir);
+    this.#runs.add(run);
+    void run.finally(() => this.#runs.delete(run));
+    await this.#p.afterCreate?.(structuredClone(t));
+    return structuredClone(t);
+  }
+
+  async #run(e: { t: Task; ac: AbortController; user: boolean }, dir: string): Promise<void> {
+    await Promise.resolve();
+    const t = e.t;
+    let report = '';
+    let completed = false;
+    let capped = false;
+    let lastErr: Error | null = null;
+    const attempts: NonNullable<Task['attempts']> = [];
+    const cands = t.spec.candidates ?? [];
+    for (let i = 0; i < cands.length; i++) {
+      if (e.ac.signal.aborted) break;
+      const pf = await this.#p.hooks.promptFor(structuredClone(t));
+      const out = await this.#p.runner.run(e.ac.signal, {
+        candidate: parseCandidate(cands[i]!),
+        prompt: pf !== '' ? pf : (t.spec.prompt ?? ''),
+        maxTokens: t.spec.max_tokens,
+        workDir: dir,
+        taskID: t.id,
+        workItem: t.spec.analysis_of ?? '',
+        attempt: i + 1,
+        scratchTaskDir: '',
+        scratchRawDir: '',
+        limits: {} as RunSpec['limits'],
+      });
+      report = out.result.report;
+      if (out.err instanceof StuckError) {
+        attempts.push({ candidate: cands[i], cause: out.err.stuckCause, evidence: out.err.evidence });
+        continue;
+      }
+      if (out.err !== null) {
+        lastErr = out.err;
+        break;
+      }
+      if (out.result.tokenCapped) capped = true;
+      else completed = true;
+      break;
+    }
+    const final: Task = { ...t, report, ended_at: formatTime(new Date()) };
+    if (attempts.length > 0) final.attempts = attempts;
+    if (completed) final.state = 'completed';
+    else if (e.user) {
+      final.state = 'interrupted';
+      final.error = ErrorCancelled;
+    } else if (capped) {
+      final.state = 'capped';
+      final.truncated = true;
+    } else if (e.ac.signal.aborted) {
+      final.state = 'interrupted';
+      final.error = 'the daemon stopped while the task ran';
+    } else {
+      final.state = 'failed';
+      final.error = lastErr?.message ?? 'no model candidate could complete the task';
+    }
+    this.#store.set(final.id, final);
+    this.#p.slots.release();
+    this.#p.hooks.done();
+    this.#live.delete(final.id);
+    await this.#p.hooks.onTerminal(structuredClone(final));
+  }
+
+  /** a finished record in the store (Go store.Save in a test) */
+  async seed(t: Task): Promise<void> {
+    this.#store.set(t.id, structuredClone(t));
+  }
+
+  async list(): Promise<Task[]> {
+    const all = new Map<string, Task>(this.#store);
+    for (const [id, e] of this.#live) all.set(id, e.t);
+    return [...all.values()].map((t) => structuredClone(t)).reverse();
+  }
+
+  async show(id: string): Promise<Task> {
+    const t = this.#live.get(id)?.t ?? this.#store.get(id);
+    if (t === undefined) throw new ErrNotFound();
+    return structuredClone(t);
+  }
+
+  async cancel(id: string): Promise<void> {
+    const e = this.#live.get(id);
+    if (e === undefined) {
+      if (this.#store.has(id)) throw new ErrNotRunning();
+      throw new ErrNotFound();
+    }
+    e.user = true;
+    e.ac.abort(new Error(ErrorCancelled));
+  }
+
+  async close(): Promise<void> {
+    this.#closed = true;
+    for (const e of this.#live.values()) e.ac.abort(new Error('the station stopped'));
+    while (this.#runs.size > 0) await Promise.allSettled([...this.#runs]);
+  }
+}
+
+/** World options. */
+export interface WorldOptions {
+  /** the data dir (a restart world shares one) */
+  dataDir?: string;
+  /** the workspace of project proj (shared across a restart) */
+  ws?: string;
+  /** the workflows dir (shared across a restart) */
+  wf?: string;
+  hub?: Hub;
+  runner?: GateRunner;
+  drainIntervalMs?: number;
+  execDisabled?: string;
+  componentsTimeoutMs?: number;
+  /** the project's task candidates (default pi:w72/m) */
+  candidates?: string[];
+  catalog?: Record<string, string[]>;
+  /**
+   * the task manager: E8's Manager over the real Store with the admission probe ('real'), the production assembly
+   * newTaskManager builds ('production'), or the stand-in (a race seam, 'fake')
+   */
+  manager?: 'real' | 'production' | 'fake';
+  /** the manager's live supervision windows (Config.limits) */
+  limits?: Defaults;
+}
+
+/** The manager a World builds unless it names one (E7_MANAGER=fake|real overrides). */
+export const DEFAULT_MANAGER: 'real' | 'production' | 'fake' = (process.env.E7_MANAGER as 'real' | 'production' | 'fake' | undefined) ?? 'real';
+
+/** One Cell's analysis face over the fake hub and a task manager (Go w72World / w72RestartWorld). */
+export class World {
+  readonly root: string;
+  dataDir!: string;
+  ws!: string;
+  wf!: string;
+  hub!: Hub;
+  runner!: GateRunner;
+  slots!: FakeSlots | Slots;
+  face!: AnalysisFace;
+  tasks!: AnalysisTasks;
+  /** the stand-in manager (null with E8's) */
+  fake!: FakeManager | null;
+  router!: Router;
+  readonly logs: string[] = [];
+  shuttingDown = false;
+  execDisabled!: string;
+  drain: Error | null = null;
+  readonly jobs = new Set<string>();
+  catalog!: Record<string, string[]> | null;
+  candidates!: string[];
+  /** the manager's admission probe (W72) */
+  onAdmitted: ((wi: string) => void) | null = null;
+  /** the manager's race seam: awaited between a spawn's record and its answer */
+  afterCreate: ((t: Task) => Promise<void>) | null = null;
+
+  constructor(opts: WorldOptions = {}) {
+    this.root = mkdtempSync(join(tmpdir(), 'pf-e7-'));
+    try {
+      this.#build(opts);
+    } catch (err) {
+      rmSync(this.root, { recursive: true, force: true });
+      throw err;
+    }
+  }
+
+  #build(opts: WorldOptions): void {
+    this.dataDir = opts.dataDir ?? join(this.root, 'data');
+    this.ws = opts.ws ?? join(this.root, 'ws');
+    this.wf = opts.wf ?? join(this.root, 'wf');
+    mkdirSync(this.dataDir, { recursive: true });
+    mkdirSync(this.ws, { recursive: true });
+    if (opts.wf === undefined) writeLane(this.wf, 'develop', 'steps:\n  - { id: build }\n');
+    this.hub = opts.hub ?? new Hub();
+    this.runner = opts.runner ?? new GateRunner();
+    this.execDisabled = opts.execDisabled ?? '';
+    this.catalog = opts.catalog ?? null;
+    this.candidates = opts.candidates ?? ['pi:w72/m'];
+    const self = this;
+    const kind = opts.manager ?? DEFAULT_MANAGER;
+    if (kind !== 'fake') {
+      const slots = new Slots();
+      slots.setMax(2);
+      this.slots = slots;
+    } else {
+      this.slots = new FakeSlots();
+    }
+    this.face = new AnalysisFace({
+      hub: this.hub.client,
+      dataDir: this.dataDir,
+      workflowsDir: this.wf,
+      drainIntervalMs: opts.drainIntervalMs ?? 50,
+      slots: this.slots as unknown as Slots,
+      shuttingDown: () => self.shuttingDown,
+      execDisabledRefusal: () => (self.execDisabled === '' ? null : new PfError('DAEMON-409', 'execution is disabled on this machine: ' + self.execDisabled)),
+      drainRefusal: () => self.drain,
+      workspaceFor: (project) => {
+        if (project !== 'proj') throw new Error(`no [workspace] maps project ${project}`);
+        return self.ws;
+      },
+      laneOf: (project, bundle) => laneOf(self.wf, project === 'proj' ? self.ws : '', bundle),
+      claimRepoNames: async (wi, project) => {
+        const t = self.hub.tickets.get(wi);
+        if (t?.repoInventory !== undefined && t.repoInventory.length > 0) return [...t.repoInventory];
+        return self.hub.projectRepos.get(project) ?? [];
+      },
+      stepTiersCatalog: () => self.catalog,
+      jobHeld: (wi) => self.jobs.has(wi),
+      log: (line) => self.logs.push(line),
+      componentsTimeoutMs: opts.componentsTimeoutMs ?? null,
+    });
+    const hooks = this.face.taskHooks();
+    const resolve = async (project: string): Promise<string[]> => {
+      if (self.candidates.length === 0) throw new PfError('', `task spawn refused: no task models for project ${project}`);
+      return [...self.candidates];
+    };
+    if (kind === 'production') {
+      this.fake = null;
+      this.tasks = newTaskManager(this.face, {
+        store: new Store(this.dataDir),
+        runner: this.runner,
+        resolve,
+        limits: opts.limits === undefined ? null : () => opts.limits!,
+      });
+    } else if (kind === 'real') {
+      this.fake = null;
+      this.tasks = new Manager({
+        store: new Store(this.dataDir),
+        runner: this.runner,
+        resolve,
+        ...hooks,
+        // the admission point, observed (W72)
+        admit: async () => {
+          await hooks.admit();
+          self.onAdmitted?.('');
+        },
+        slots: this.slots as Slots,
+        limits: opts.limits === undefined ? null : () => opts.limits!,
+      });
+    } else {
+      this.fake = new FakeManager({ hooks, slots: this.slots as FakeSlots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi), afterCreate: async (t) => self.afterCreate?.(t) });
+      this.tasks = this.fake;
+    }
+    if (kind !== 'production') this.face.bindTasks(this.tasks);
+    this.router = new Router({ cells: { resolve: (profile) => ({ profile }) } });
+    registerAnalysis(this.router, { face: () => this.face });
+  }
+
+  /** the face's first load (Go New's analysisQ.load) */
+  async start(): Promise<this> {
+    await this.face.load();
+    return this;
+  }
+
+  /** One request through the router as the identity (default: the user face). */
+  async req(method: string, path: string, body = '', identity: Identity = { kind: 'user', profile: '' }): Promise<{ code: number; body: string; json: any }> {
+    const res: EngineResponse = await this.router.dispatch({ method, path, body: body === '' ? null : Buffer.from(body) }, identity);
+    const text = Buffer.from(res.body).toString('utf8');
+    let json: unknown = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+    return { code: res.status, body: text, json };
+  }
+
+  /** Go w72Enqueue. */
+  async enqueue(wi: string): Promise<{ state: string; task_id?: string; detail?: string }> {
+    const r = await this.req('POST', '/analysis/enqueue', JSON.stringify({ work_item_id: wi, project: 'proj' }));
+    if (r.code !== 200) throw new Error(`enqueue ${wi} = ${r.code} ${r.body}`);
+    return r.json;
+  }
+
+  /** Go readW72Queue: the persisted queue file's work item ids (null file = none). */
+  queueIDs(): string[] {
+    return this.queueEntries().map((e) => e.work_item_id);
+  }
+
+  queueEntries(): QueueEntryView[] {
+    return readQueue(this.dataDir);
+  }
+
+  /** A task token's identity for task id (claims.step = the task id, claims.wi = the work item it serves). */
+  taskIdentity(taskID: string, wi = ''): Identity {
+    const claims: Claims = { cell: DEFAULT_PROFILE, wi, step: taskID, round: 0, spawnN: 1, kind: 'task' };
+    return { kind: 'task', claims };
+  }
+
+  stepIdentity(wi: string): Identity {
+    const claims: Claims = { cell: DEFAULT_PROFILE, wi, step: 'build', round: 0, spawnN: 1, kind: 'step' };
+    return { kind: 'step', claims };
+  }
+
+  /** Go w72ProbeWrite: one draft write as the task (its token). */
+  async probeWrite(taskID: string, content: string, wi?: string): Promise<{ code: number; body: string }> {
+    const tk = await this.tasks.show(taskID).catch(() => null);
+    return this.req('POST', '/task/analysis-write', JSON.stringify({ content }), this.taskIdentity(taskID, wi ?? tk?.spec.analysis_of ?? ''));
+  }
+
+  /** A finished record in the store (Go store.Save in a test). */
+  async seed(t: Task): Promise<void> {
+    if (this.fake !== null) await this.fake.seed(t);
+    else await new Store(this.dataDir).save(t);
+  }
+
+  /** Go w72FillSlots: n running filler tasks (POST /task/spawn is cut: the manager is called directly). */
+  async fill(n: number): Promise<void> {
+    for (let i = 0; i < n; i++) await this.tasks.spawn({ project: 'proj', prompt: 'filler' });
+  }
+
+  /** Go w72AnalysisTask: one scheduled analysis, running (its runner call started). */
+  async analysisTask(wi: string, body = '## 背景\n\nthe body before the write\n\n## Acceptance\n\n- AC1 x — carried by build\n'): Promise<string> {
+    this.hub.ticket(wi, body);
+    const res = await this.enqueue(wi);
+    if (res.state !== 'scheduled') throw new Error(`the analysis must schedule at once: ${JSON.stringify(res)}`);
+    await waitFor('the analysis task running', () => this.runner.calls.includes(res.task_id!));
+    return res.task_id!;
+  }
+
+  /** The tasks bound to wi (analysis_of). */
+  async tasksOf(wi: string): Promise<Task[]> {
+    return (await this.tasks.list()).filter((t) => t.spec.analysis_of === wi);
+  }
+
+  async close(): Promise<void> {
+    this.shuttingDown = true;
+    await this.face.close();
+  }
+
+  /** stop and remove the world's own directories */
+  async dispose(): Promise<void> {
+    await this.close();
+    this.runner.release();
+    rmSync(this.root, { recursive: true, force: true });
+  }
+}
+
+/** Go d.laneOf over the test's workflows dir. */
+export function laneOf(wf: string, ws: string, bundle: string): Lane | null {
+  const { lane, error } = LaneSet.forWorkspace(wf, ws).load(bundle);
+  return error === null ? lane : null;
+}
+
+/** Polls cond until it holds (bounded, Go waitFor/w72WaitFor). */
+export async function waitFor(what: string, cond: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    if (await cond()) return;
+    if (Date.now() > deadline) throw new Error('timed out waiting for: ' + what);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

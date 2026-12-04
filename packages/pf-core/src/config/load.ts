@@ -17,7 +17,8 @@ import {
   DefaultProfile, HostFileName, cellFileName, clashKey, clashReasons, conflicts, discover, normalizeServer,
   profileOfFile, workspaceClashes, type Clash, type IndexEntry, type Party, type WorkspaceProjects,
 } from './cellcfg.ts';
-import { AmbiguityError, Plan, type Entry } from './mapping.ts';
+import { AmbiguityError, Plan, userHomeDir, type Entry } from './mapping.ts';
+import { configEnv, type Env } from './env.ts';
 import { parseDaemonTable, zeroDaemonSettings, type DaemonSettings } from './daemon.ts';
 import {
   checkFileRole, parseModelTable, parsePolicyTables, parseStepTiersTable, parseSummarizeTable, type MemoryPolicyFamily,
@@ -63,28 +64,23 @@ function emptyConfig(server: string, daemonSocket: string): Config {
   };
 }
 
-/** os.UserHomeDir on Unix ("" when $HOME is unset). */
-function homeDir(): string {
-  return process.env.HOME ?? '';
-}
-
-/** DataDir: $POLYFORGE_DATA_DIR, else <home>/.local/share/polyforge. */
-export function dataDir(home: string): string {
-  const d = process.env.POLYFORGE_DATA_DIR ?? '';
+/** DataDir: $POLYFORGE_DATA_DIR, else <home>/.local/share/polyforge (env: configEnv()). */
+export function dataDir(home: string, env: Env = configEnv()): string {
+  const d = env.POLYFORGE_DATA_DIR ?? '';
   if (d !== '') return d;
   return join(home, '.local', 'share', 'polyforge');
 }
 
 /** The daemon socket when nothing names one: daemon.sock in DataDir. */
-export function defaultDaemonSocket(): string {
-  return join(dataDir(homeDir()), 'daemon.sock');
+export function defaultDaemonSocket(env: Env = configEnv()): string {
+  return join(dataDir(userHomeDir(env), env), 'daemon.sock');
 }
 
-/** DefaultConfigPath: $XDG_CONFIG_HOME (absolute only) or ~/.config, then polyforge/cli.toml. */
-export function defaultConfigPath(): string {
-  let base = process.env.XDG_CONFIG_HOME ?? '';
+/** DefaultConfigPath: $XDG_CONFIG_HOME (absolute only) or ~/.config, then polyforge/cli.toml (env: configEnv()). */
+export function defaultConfigPath(env: Env = configEnv()): string {
+  let base = env.XDG_CONFIG_HOME ?? '';
   if (!isAbs(base)) {
-    const home = homeDir();
+    const home = userHomeDir(env);
     if (home === '') return 'polyforge/cli.toml';
     base = join(home, '.config');
   }
@@ -109,9 +105,10 @@ export function loadFileConfig(path: string): Config {
 /** LoadConfig: LoadFileConfig plus the PF_DAEMON_SOCKET / PF_USER_ID overlays. */
 export function loadConfig(path: string): Config {
   const cfg = loadFileConfig(path);
-  const sock = process.env.PF_DAEMON_SOCKET ?? '';
+  const env = configEnv();
+  const sock = env.PF_DAEMON_SOCKET ?? '';
   if (sock !== '') cfg.daemonSocket = sock;
-  const user = process.env.PF_USER_ID ?? '';
+  const user = env.PF_USER_ID ?? '';
   if (user !== '') cfg.userID = user;
   return cfg;
 }

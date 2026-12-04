@@ -1,78 +1,14 @@
 // render.ts — the work-item faces `pf file` prints (polyforge#286 dev.29 C1;
 // Go: internal/polyforge/cli/render.go renderWIDetail, renderDeps,
-// renderComment, depsView, waitingText/waitingSplit, and
-// internal/polyforge/watcher/render.go LeaseProjectionLine/LeaseKeysText).
+// renderComment, depsView; the landing-lock and waiting-for cells are
+// src/shared/wi.ts).
 // A decoded field the body left out is undefined here where Go has its zero
 // value; every reader below treats the two alike.
 
 import { api, cli, go, type GoType } from '@polyforge/pf-core/contract';
 import type { Writer } from '../../kernel/flag.ts';
 import { nullable, orDash } from '../../render/index.ts';
-
-/** api.DisplayName: the slug, else the id. */
-export function displayName(slug: string | undefined | null, id: string | undefined | null): string {
-  return slug ? slug : (id ?? '');
-}
-
-/** api.LeaseProjection.State values (internal/common/api/landing_lock.go). */
-export const LeaseWaiting = 'waiting';
-export const LeaseStale = 'stale';
-export const LeaseUnavailable = 'unavailable';
-
-/** watcher.LeaseProjectionLine: the landing-lock wait of a projection ("" = nothing to show). */
-export function leaseProjectionLine(l: api.LeaseProjection | null | undefined): string {
-  if (!l) return '';
-  switch (l.state) {
-    case LeaseUnavailable:
-      return '锁状态不可用（读取不到锁快照）';
-    case LeaseStale:
-      if (!l.keys || l.keys.length === 0) return '';
-      return '等待合入锁 ' + landingPositions(l) + '（陈旧）';
-    case LeaseWaiting:
-      if (!l.keys || l.keys.length === 0) return '';
-      return '等待合入锁 ' + landingPositions(l);
-  }
-  return '';
-}
-
-/** watcher.landingPositions: "#3", "#1,#3", "#?" when no key holds a position. */
-function landingPositions(l: api.LeaseProjection): string {
-  const out: string[] = [];
-  for (const k of l.keys ?? []) {
-    const pos = k.position ?? 0;
-    if (pos < 1) continue;
-    out.push('#' + String(pos));
-  }
-  return out.length === 0 ? '#?' : out.join(',');
-}
-
-/** watcher.LeaseKeysText: "repo (branch)" per key, comma separated ("" = none). */
-export function leaseKeysText(l: api.LeaseProjection | null | undefined): string {
-  if (!l || !l.keys || l.keys.length === 0) return '';
-  return l.keys
-    .map((k) => {
-      let line = k.repo ?? '';
-      if (k.branch) line += ' (' + k.branch + ')';
-      return line;
-    })
-    .join(', ');
-}
-
-/** waiting_for's via for a child of a bundle-bound parent (render.go waitingViaChild). */
-export const waitingViaChild = 'child';
-
-/** render.go waitingText: "polyforge#3 (running), polyforge#5 (child, failed)". */
-export function waitingText(list: readonly api.WaitingBlocker[]): string {
-  return list.map((b) => (b.via === waitingViaChild ? `${b.slug ?? ''} (child, ${b.status ?? ''})` : `${b.slug ?? ''} (${b.status ?? ''})`)).join(', ');
-}
-
-/** render.go waitingSplit: the slugs of the `blocks` blockers and of the children, each in list order. */
-export function waitingSplit(list: readonly api.WaitingBlocker[]): { edges: string[]; children: string[] } {
-  const edges: string[] = [];
-  const children: string[] = [];
-  for (const b of list) (b.via === waitingViaChild ? children : edges).push(b.slug ?? '');
-  return { edges, children };
-}
+import { leaseKeysText, leaseProjectionLine, waitingSplit, waitingText } from '../../shared/wi.ts';
 
 /** One edge of the dependency view (render.go depEdge). */
 export interface DepEdge {

@@ -3,13 +3,12 @@
 // params, ops and task, replayed (CR's test/replay, cut-list applied) against
 // a bin/pf built from this tree.
 //
-// Every run of a C5 verb (or `pf help <C5 verb>`) must pass, or differ only by
-// A1 — DAEMON-410's remedy names the station instead of the deleted
-// `pf daemon ensure` (C0 interface.md §2). A run of another lane's verb is
-// reported, never judged here (its lane's own G1 judges it).
+// Every run of a C5 verb (or `pf help <C5 verb>`) must pass over the recording
+// with conformance/allowed-diffs.json applied (A1 — DAEMON-410's remedy names
+// the station — among them), or be accepted by that list. A run of another
+// lane's verb is reported, never judged here (its lane's own G1 judges it).
 //
-// `submit --adopt-capsule` stays (owner 12-03): known.ts cutFor still cuts it
-// as D5, so this suite replays those runs anyway.
+// `submit --adopt-capsule` stays (owner 12-03) and is replayed like any submit.
 //
 // PF_C5_GOLDEN_REPORT=<file> writes the counts per test; PF_C5_GROUPS=a,b narrows
 // the groups (the floor on passing runs then does not apply).
@@ -21,9 +20,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cutFor, factsFor, ruleFor } from '../replay/known.ts';
+import { acceptedBy, allowedGolden } from '../replay/allowed.ts';
+import { factsFor } from '../replay/known.ts';
 import { replaySuite } from '../replay/suite.ts';
-import type { RunRec } from '../replay/golden.ts';
 import type { TestFacts } from '../replay/replay.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -60,42 +59,27 @@ export function isC5(argv: readonly string[]): boolean {
   return C5_VERBS.has(v.startsWith('help:') ? v.slice(5) : v);
 }
 
-/** known.ts with the cut-list applied, but `submit --adopt-capsule` kept (owner 12-03). */
+/** known.ts with the cut-list applied. */
 function facts(name: string): TestFacts {
-  const f = factsFor(name, false);
-  f.skipRule = (run: RunRec) => {
-    const rule = ruleFor(run);
-    if (rule) return rule;
-    if (verbOf(run.argv) === 'submit' && run.argv.some((a) => a.startsWith('--adopt-capsule'))) return undefined;
-    return cutFor(run);
-  };
-  return f;
+  return factsFor(name, true);
 }
 
-/** A1 (C0 interface.md §2): the only difference is DAEMON-410's remedy wording. */
-export function onlyA1(problems: readonly string[]): boolean {
-  return problems.length > 0 && problems.every((p) =>
-    /^std(err|out) line \d+: first difference at offset \d+: want "…[^"]*(nothing was sent — start or repair the daemon with `pf daemon ensure`|start it with `pf daemon ensure`)/.test(p) &&
-    /got "…[^"]*(start or repair the station|start the station) \(the workstation launcher runs it\)/.test(p));
-}
-
-/** otherLane: runs of another lane's verb (otherLanePass of them pass already: kernel-answered, or the verb landed). */
-export interface Counts { runs: number; pass: number; allowedA1: number; skipped: number; otherLane: number; otherLanePass: number; fail: number }
+export interface Counts { runs: number; pass: number; allowed: number; skipped: number; otherLane: number; otherLanePass: number; fail: number }
 
 const dir = mkdtempSync(join(tmpdir(), 'c5-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-test('G1: every replayed C5 run passes, or differs only by A1', { timeout: 600_000 }, async () => {
+test('G1: every replayed C5 run passes, or differs only by a registered difference', { timeout: 600_000 }, async () => {
   const bin = join(dir, 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
   const narrowed = (process.env.PF_C5_GROUPS ?? '').split(',').map((g) => g.trim()).filter(Boolean);
-  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, groups: narrowed.length > 0 ? narrowed : GROUPS, facts, runTimeoutMs: 30_000, jobs: 4 });
-  const counts: Counts = { runs: 0, pass: 0, allowedA1: 0, skipped: 0, otherLane: 0, otherLanePass: 0, fail: 0 };
+  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, golden: allowedGolden(dir).dir, groups: narrowed.length > 0 ? narrowed : GROUPS, facts, runTimeoutMs: 30_000, jobs: 4 });
+  const counts: Counts = { runs: 0, pass: 0, allowed: 0, skipped: 0, otherLane: 0, otherLanePass: 0, fail: 0 };
   const perTest: Record<string, Counts> = {};
   const fails: string[] = [];
   for (const t of rep.tests) {
-    const c: Counts = (perTest[t.name] = { runs: 0, pass: 0, allowedA1: 0, skipped: 0, otherLane: 0, otherLanePass: 0, fail: 0 });
+    const c: Counts = (perTest[t.name] = { runs: 0, pass: 0, allowed: 0, skipped: 0, otherLane: 0, otherLanePass: 0, fail: 0 });
     for (const r of t.runs) {
       const bump = (k: keyof Counts): void => {
         counts[k]++;
@@ -108,7 +92,7 @@ test('G1: every replayed C5 run passes, or differs only by A1', { timeout: 600_0
         if (r.status === 'pass') bump('otherLanePass');
       }
       else if (r.status === 'pass') bump('pass');
-      else if (onlyA1(r.problems)) bump('allowedA1');
+      else if (acceptedBy(t.name, r.run, r.problems) !== null) bump('allowed');
       else {
         bump('fail');
         fails.push(`${r.test} run ${r.run} ${JSON.stringify(r.argv)}:\n  ${r.problems.join('\n  ')}`);

@@ -15,16 +15,16 @@ import { dirname, join } from 'node:path';
 import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import {
-  cellFileName, ConfigLines, DefaultProfile, editConfigFile, gotext, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
+  cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, gotext, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
   unknownProfileDetail, validName, validNamedProfile, withConfigWriter, writeConfigAtomic,
 } from '@polyforge/pf-core/config';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
-import { defaultConfigPathFor, readErrorText } from './common.ts';
+import { readErrorText } from './common.ts';
 
 /** The directory the Cell files live in: the Host file's (Go: filepath.Dir(DefaultConfigPath())). */
 function cellDir(ctx: OpContext): string {
-  return dirname(defaultConfigPathFor(ctx.env));
+  return dirname(defaultConfigPath(ctx.env));
 }
 
 /** A station request; null = no station answered (the exchange failed); a typed refusal throws. */
@@ -101,7 +101,7 @@ export const cellAdd: Op<CellAddInput, CellAddResult> = async (ctx, input) => {
     try {
       writeConfigAtomic(path, text);
     } catch (err) {
-      throw new Error(`cell add: write ${path}: ${(err as Error).message}`, { cause: err });
+      throw new WrappedError(`cell add: write ${path}: `, err);
     }
   });
   return { path, applied: await hostCall(ctx, 'POST', '/profiles', { profile }) };
@@ -193,7 +193,7 @@ export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx
   try {
     rr = decode(cli.ConfigReloadResponse, applied.toString('utf8'));
   } catch (err) {
-    throw new Error(`cell rotate-key: the verified api key was written to ${path}, but the Host's apply answer is unreadable: ${(err as Error).message}`, { cause: err });
+    throw new WrappedError(`cell rotate-key: the verified api key was written to ${path}, but the Host's apply answer is unreadable: `, err);
   }
   if (rr.outcomes !== null) res.outcomes = rr.outcomes;
   for (const o of rr.outcomes ?? []) {
@@ -234,7 +234,7 @@ export const cellRemove: Op<CellRemoveInput, CellRemoveResult> = async (ctx, inp
       rmSync(gotext.fsPath(path));
     } catch (err) {
       if ((err as { code?: string }).code === 'ENOENT') return;
-      throw new Error(`cell remove: the Cell stopped but its file ${path} could not be removed: ${(err as Error).message}`, { cause: err });
+      throw new WrappedError(`cell remove: the Cell stopped but its file ${path} could not be removed: `, err);
     }
   });
   return { path, raw };

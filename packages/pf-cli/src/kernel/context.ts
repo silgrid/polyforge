@@ -18,7 +18,7 @@ import {
   loadFileConfig, matchCwd, unknownProfileDetail, validName, type Config, type CwdCandidate, type IndexEntry, type Plan,
 } from '@polyforge/pf-core/config';
 import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
-import { asPfError, PfError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { callEngine, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
 import type { Writer } from './flag.ts';
 import type { EngineTransport, OpContext, OpIdentity } from './op.ts';
@@ -246,7 +246,7 @@ export class CliContext {
         try {
           out = decode(cli.ProfilesResponse, raw.toString('utf8'));
         } catch (e) {
-          throw new Error(`GET /profiles: unreadable answer: ${(e as Error).message}`, { cause: e });
+          throw new WrappedError('GET /profiles: unreadable answer: ', e);
         }
         read.rows = (out?.index ?? []).map((r) => ({ profile: r.profile ?? '', workspace: r.workspace ?? '', projects: r.projects ?? [] }));
       } catch (e) {

@@ -10,7 +10,7 @@
 
 import { formatGoDuration, goQuote, parseBool, parseGoDuration, parseInt } from './gostd.ts';
 
-export { formatGoDuration, goQuote, parseGoDuration } from './gostd.ts';
+export { formatGoDuration, goList, goQuote, padRunes, parseGoDuration } from './gostd.ts';
 
 /** The set's output sink (Go: io.Writer). */
 export interface Writer {
@@ -349,6 +349,11 @@ export function unquoteUsage(f: Flag): { name: string; usage: string } {
       break;
   }
   return { name, usage };
+}
+
+/** cli.go subFlags: the flag set "pf <name>" of one sub-action, its errors and usage on the invocation's stderr. */
+export function subFlags(cli: { readonly stderr: Writer }, name: string): FlagSet {
+  return new FlagSet('pf ' + name, cli.stderr);
 }
 
 /**

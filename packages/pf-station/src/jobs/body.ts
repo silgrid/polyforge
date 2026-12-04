@@ -31,7 +31,11 @@ export function decodeStrict<T>(t: GoType<T>, body: Uint8Array): T {
   return decodeChecked(t, text, true, 'decode: ');
 }
 
-function decodeChecked<T>(t: GoType<T>, text: string, strict: boolean, prefix: string): T {
+/**
+ * The one checked decode under decodeBody, decodeStrict and the step call's decodeArgs (E1, CDEDUP): text into t,
+ * strict = DisallowUnknownFields; a syntax error, unknown key or wrong-kind value is a PfError DAEMON-400 prefix + text.
+ */
+export function decodeChecked<T>(t: GoType<T>, text: string, strict: boolean, prefix: string): T {
   let parsed: unknown;
   try {
     parsed = parseOrdered(text);

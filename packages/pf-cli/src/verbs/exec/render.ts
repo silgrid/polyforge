@@ -10,7 +10,8 @@
 import type { cli, protocol } from '@polyforge/pf-core/contract';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable } from '../../render/index.ts';
-import { displayName, fixed1, sortStrings } from './shared.ts';
+import { displayName } from '../../shared/wi.ts';
+import { fixed1, sortStrings } from './shared.ts';
 
 /** verbs_daemon.go onOff. */
 export function onOff(b: boolean | undefined): string {

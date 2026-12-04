@@ -12,14 +12,15 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { go, GoTyped, marshal } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, WrappedError } from '@polyforge/pf-core/errors';
 import { DefaultProfile, gotext, HostSet, initMemoryPolicy } from '@polyforge/pf-core/config';
 import { init as initLayout, ScratchDir, type InitResult } from '@polyforge/pf-core/layout';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { goQuote } from '../../kernel/flag.ts';
 import { out } from '../../render/index.ts';
-import { configDaemon, configReload } from './config.ts';
+import { configReload } from './config.ts';
+import { configDaemon } from './scope.ts';
 import { scopePath, selectConfigScope } from './scope.ts';
 import { put } from './common.ts';
 
@@ -87,7 +88,7 @@ export const initVerb: Verb = {
     try {
       scope = (await selectConfigScope(cli, args)).scope;
     } catch (err) {
-      throw prefixed('init: ', err);
+      throw new WrappedError('init: ', err);
     }
     const res = layout(abs);
     const cfgPath = scopePath(cli, scope);
@@ -95,7 +96,7 @@ export const initVerb: Verb = {
     try {
       policy = await initMemoryPolicy(cfgPath, abs);
     } catch (err) {
-      throw prefixed('init: ', err);
+      throw new WrappedError('init: ', err);
     }
     let hint = '';
     if (policy === 'unmapped') {
@@ -125,13 +126,8 @@ function layout(abs: string): InitResult {
   try {
     return initLayout(abs);
   } catch (err) {
-    throw prefixed('init: ', err);
+    throw new WrappedError('init: ', err);
   }
-}
-
-/** Go's fmt.Errorf("<prefix>%w", err): the message prefixed, a typed refusal still reachable. */
-function prefixed(prefix: string, err: unknown): Error {
-  return new Error(prefix + (err as Error).message, { cause: err });
 }
 
 /** Go initTargets: every Cell of the set — the default Cell first, then the valid named Cells in profile order — whose mapping carries ws. */
@@ -156,7 +152,7 @@ async function initCells(cli: CliContext, res: InitResult, ws: string, targets: 
     try {
       t.memory_policy = await initMemoryPolicy(t.path, ws);
     } catch (err) {
-      throw prefixed(`init: Cell ${t.profile}: `, err);
+      throw new WrappedError(`init: Cell ${t.profile}: `, err);
     }
     if (t.memory_policy !== 'inserted') continue;
     summary = 'inserted';

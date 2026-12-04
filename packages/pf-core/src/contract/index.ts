@@ -5,9 +5,9 @@
 // the Go-style JSON encoder. Regenerate gen/ with
 // `node packages/pf-core/scripts/gen-contract.ts`.
 
-export * as api from './gen/api.ts';
+export * as api from './api.ts';
 export * as cli from './gen/cli.ts';
-export * as protocol from './gen/protocol.ts';
+export * as protocol from './protocol.ts';
 export * from './gen/errors.ts';
 export * from './gen/crashpoints.ts';
 export * from './gen/routes.ts';

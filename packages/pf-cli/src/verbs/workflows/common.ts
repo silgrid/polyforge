@@ -2,8 +2,9 @@
 // dev.29 C7; Go: internal/polyforge/cli verbs_workflow.go loadLaneDir,
 // notAUserLane, userLaneWorkspace, laneReports, laneSetRoot,
 // builtinLanesRoot; verbs_workflow_show.go onlyFlags, laneFiles,
-// laneFileKind; config_workflows.go readDaemonFacts, stepsWritable,
-// cwdWorkspace; verbs_config.go emitJSON).
+// laneFileKind; config_workflows.go cwdWorkspace; verbs_config.go
+// emitJSON). The station's facts (readDaemonFacts, stepsWritable) are
+// src/shared/lanes.ts.
 //
 // Cut (TS-SPLIT plan §9 C-4, adopted 12-04): builtinLanesRoot no longer
 // falls back on <data>/release/current/workflows — only tools/install.sh
@@ -19,7 +20,7 @@ import {
   type ContractError, type SetLane,
 } from '@polyforge/pf-core/workflow';
 import type { CliContext, FlagSet } from '../../kernel/index.ts';
-import { callEngine } from '../../transport/index.ts';
+import { readHostFacts } from '../../shared/lanes.ts';
 
 /** An error carrying its cause (Go's fmt.Errorf with %w): a typed refusal inside stays the one rendered. */
 export class Wrapped extends Error {
@@ -137,47 +138,11 @@ export function nonNil<T>(list: readonly T[] | null | undefined): T[] {
   return list ? [...list] : [];
 }
 
-// ---- the station's facts ------------------------------------------------------
-
-/** daemonFacts: the part of one GET /status read the workflow faces use. */
-export interface DaemonFacts {
-  reachable: boolean;
-  workflowsDir: string;
-}
-
-/** readDaemonFacts: the station's status, read once on the Host socket (a failed read answers reachable=false). */
-export async function readDaemonFacts(cli: CliContext): Promise<DaemonFacts> {
-  let raw: Buffer;
-  try {
-    raw = await callEngine(cli.engineFor('', cli.hostSocket()), 'GET', '/status');
-  } catch {
-    return { reachable: false, workflowsDir: '' };
-  }
-  let dir = '';
-  try {
-    const v = JSON.parse(raw.toString('utf8')) as unknown;
-    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-      const w = (v as Record<string, unknown>)['workflows_dir'];
-      if (typeof w === 'string') dir = w;
-    }
-  } catch {
-    // an unreadable answer names no workflows dir
-  }
-  return { reachable: true, workflowsDir: dir };
-}
-
-/** stepsWritable: a steps.* write needs the running station and its workflows dir; reason names why not. */
-export function stepsWritable(f: DaemonFacts): { ok: boolean; reason: string } {
-  if (!f.reachable) return { ok: false, reason: 'the daemon is not reachable, so the step keys cannot be checked against its installed workflows; start the station (the workstation launcher runs it) and retry' };
-  if (f.workflowsDir === '') return { ok: false, reason: 'the daemon reports no workflows dir, so the step keys cannot be checked' };
-  return { ok: true, reason: '' };
-}
-
 // ---- the lane set roots -------------------------------------------------------
 
 /** builtinLanesRoot: the built-in lanes root the station cli routes to runs (its workflows dir). */
 export async function builtinLanesRoot(cli: CliContext): Promise<string> {
-  const f = await readDaemonFacts(cli);
+  const f = await readHostFacts(cli);
   if (f.reachable && f.workflowsDir !== '') return f.workflowsDir;
   throw new Error('no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)');
 }
