@@ -230,7 +230,8 @@ export type ToolEvent = { type: 'tool' } & ToolIdentity & (
 );
 export type Event =
   | ToolEvent
-  | { type: 'connected'; running: boolean }
+  /** `resumed`: the watch caught up with what it missed while its connection was down; the view keeps what it shows. */
+  | { type: 'connected'; running: boolean; resumed?: true }
   | { type: 'dialog'; dialog: Dialog; attempted?: true }
   | { type: 'dialog-closed'; id: string }
   | { type: 'compaction-end'; aborted: boolean }
@@ -301,7 +302,12 @@ type Operations = {
   harnessOptions: [{ key: string; id: string; catalog?: boolean }, HarnessOptions];
   configureHarness: [{ key: string; id: string; change: HarnessPicks }, HarnessOptions];
   /** `editOf`: 「从此处编辑」, the history row id of the user message the session continues from before. */
-  send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string }, void];
+  /**
+   * `requestId`: the send's request ID (the host runs one request ID once); `retry`: the send went before and its outcome
+   * is unknown, so it goes again with the same request ID without the state check (the host answers it as the first time).
+   */
+  send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string;
+    requestId?: string; retry?: true }, void];
   stop: [{ key: string; id: string }, 'requested' | 'idle'];
   /** A background task's log (`BackgroundTask.detail: 'output'`): its tail, or the bytes just before `before`. */
   backgroundOutput: [{ key: string; id: string; taskId: string; before?: number }, BackgroundOutput];
@@ -323,7 +329,8 @@ type Operations = {
   removeSubagentWorktree: [{ key: string; id: string; taskId: string }, SubagentWorktreeState];
   resume: [{ key: string; id: string; watch: string }, void];
   answer: [{ key: string; id: string; watch: string; requestId: string; answer: Answer }, void];
-  watch: [{ key: string; id: string; watch: string }, void];
+  /** `resume`: the same token again after its watch was lost, to catch up from the last event it saw (README「Event stream」). */
+  watch: [{ key: string; id: string; watch: string; resume?: true }, void];
   unwatch: [{ key: string; watch: string }, void];
   /**
    * Starts a terminal in HOME, or in session `id`'s directory; its events arrive as packets on channel `terminal`.
@@ -353,11 +360,16 @@ export type Action = keyof Operations;
 export type Input<A extends Action> = Operations[A][0];
 export type Output<A extends Action> = Operations[A][1];
 /**
- * `refused`: the workstation refused the write and wrote nothing; `outcomeUnknown`: it may have taken effect;
- * `unavailable`: the request never got the host service's answer (HostUnavailable).
+ * `refused`: the workstation refused the write and wrote nothing; `outcomeUnknown`: it may have taken effect (`answerLost`:
+ * because its answer never came, AnswerLost); `unavailable`: the request never got the host service's answer (HostUnavailable).
  */
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcomeUnknown?: true; refused?: true; unavailable?: true };
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcomeUnknown?: true; answerLost?: true; refused?: true; unavailable?: true };
 export class CommandOutcomeUnknown extends Error {}
+/**
+ * A write whose answer never came (no connection, a proxy that could not reach the host, a timeout): it may have run. Sent
+ * again with the same request ID, the host runs it at most once and answers as it did the first time.
+ */
+export class AnswerLost extends CommandOutcomeUnknown {}
 /** A write the workstation refused (`outcome: 'refused'`): nothing was written; the message is its reason. */
 export class WriteRefused extends Error {}
 /**

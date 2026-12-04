@@ -1,3 +1,4 @@
+import { retryConnections } from './connection-status.ts';
 import { errorText } from './contract.ts';
 import type { Event } from './contract.ts';
 import { validId } from './pi-web.ts';
@@ -5,16 +6,28 @@ import type { PiWeb } from './pi-web.ts';
 import { record, sse } from './wire.ts';
 
 export type ChannelListener = {
-  /** One event of the channel; a throw ends the channel with the error's text. */
-  event(value: unknown): void;
+  /** One event of the channel (`seq`: a session event's place in its journal); a throw ends the channel with the error's text. */
+  event(value: unknown, seq?: number): void;
   /** The channel ended without the page closing it: the stream closed, or the host ended the channel. */
   lost(text: string): void;
 };
 
 const closedText = '事件流已关闭。可刷新历史并重新连接会话。';
-const openTimeoutMs = 25_000;
-// The host sends a heartbeat every 15 s.
-const idleTimeoutMs = 75_000;
+export const openTimeoutMs = 25_000;
+/** Three of the host's heartbeats (every 10 s, workstation/service/event-stream.ts heartbeatMs) without a frame: dropped. */
+export const idleTimeoutMs = 30_000;
+
+/** What the stream's owner hears: its first frame came (`opened`); it ended (`lost`: by itself, with channels still on it). */
+export type StreamHooks = { opened(): void; ended(lost?: string): void };
+
+// A change of the system's network (Wi-Fi to cellular, say) reconnects every link that is down at once.
+let networkWatched = false;
+function watchNetwork() {
+  if (networkWatched) return;
+  networkWatched = true;
+  const connection = (globalThis.navigator as { connection?: EventTarget } | undefined)?.connection;
+  connection?.addEventListener?.('change', () => retryConnections());
+}
 
 type HostNoticeListener = (frame: Record<string, unknown>) => void;
 const hostNotices = new Set<HostNoticeListener>();
@@ -41,12 +54,13 @@ export class PageStream {
   private readonly id = Promise.withResolvers<string>();
   private ended = false;
   private readonly api: PiWeb;
-  private readonly onEnd: () => void;
+  private readonly hooks: StreamHooks;
 
-  constructor(api: PiWeb, onEnd: () => void) {
+  constructor(api: PiWeb, hooks: StreamHooks) {
     this.api = api;
-    this.onEnd = onEnd;
+    this.hooks = hooks;
     this.id.promise.catch(() => undefined);
+    watchNetwork();
     void this.read();
   }
 
@@ -99,7 +113,7 @@ export class PageStream {
   /** Ends the stream without telling its channels (a disconnect or a host switch). */
   end() {
     this.channels.clear();
-    this.finish(closedText);
+    this.finish(closedText, false);
   }
 
   private async read() {
@@ -117,6 +131,7 @@ export class PageStream {
         if (frame.type === 'stream') {
           if (!validId(frame.id)) throw new Error('主机未返回有效的事件流标识。');
           this.id.resolve(frame.id);
+          this.hooks.opened();
           continue;
         }
         if (frame.channel === undefined && frame.type !== 'heartbeat') {
@@ -132,7 +147,7 @@ export class PageStream {
           listener.lost(closedText);
           continue;
         }
-        try { listener.event(frame.event); } catch (error) {
+        try { listener.event(frame.event, Number.isSafeInteger(frame.seq) ? frame.seq as number : undefined); } catch (error) {
           if (this.channels.get(channel) !== listener) continue;
           this.close(channel);
           listener.lost(errorText(error));
@@ -142,16 +157,16 @@ export class PageStream {
       text = timedOut ? '等待主机事件超时。' : errorText(error);
     } finally {
       clearTimeout(timer);
-      this.finish(text);
+      this.finish(text, true);
     }
   }
 
-  private finish(text: string) {
+  private finish(text: string, unexpected: boolean) {
     if (this.ended) return;
     this.ended = true;
     this.id.reject(new Error(text));
     this.controller.abort();
-    this.onEnd();
+    this.hooks.ended(unexpected && this.channels.size ? text : undefined);
     const listeners = [...this.channels.values()];
     this.channels.clear();
     for (const listener of listeners) listener.lost(text);
