@@ -71,7 +71,7 @@ test('the relay table: every route of A.1 the page may send, with its timeout; a
     // Outside /api/migrations, the dev.28 import routes included.
     ['GET', '/api/import-v02/kit'], ['POST', '/api/import-v02/uploads'], ['GET', '/api/workstation'], ['GET', '/api/web-auth'],
     // The kit is binary (saveKit); pumped is the main process's own (the pump).
-    ['GET', '/api/migrations/kit'], ['POST', `/api/migrations/${id}/pumped`],
+    ['GET', '/api/migrations/kit'], ['GET', `/api/migrations/${id}/kit`], ['POST', `/api/migrations/${id}/pumped`],
     // Look-alikes and escapes.
     ['GET', '/api/migrationsX'], ['GET', '/api/migrations/'], ['GET', `/api/migrations/${id}/`], ['GET', `/api/migrations/${id.toUpperCase()}`],
     ['GET', `/api/migrations/${id}0`], ['GET', '/api/migrations/../web-auth'], ['GET', `/api/migrations/${id}/../../web-auth`],
