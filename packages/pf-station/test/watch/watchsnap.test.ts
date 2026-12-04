@@ -35,6 +35,8 @@ import {
   watchProgress,
   watchSnapshot,
 } from '../../src/watch/watchsnap.ts';
+import { capsuleDirOf, safeArtifactPath } from '../../src/watch/query.ts';
+import { readFile } from 'node:fs/promises';
 import { T, fakeCell, fakeHub, fakeLeaseSnaps, fakeRT, jobInfo, json, station, tempDir, testFns, workItem } from './fixtures.ts';
 
 // ---------------------------------------------------------------------------
@@ -488,7 +490,6 @@ test('TestStatusAndWatchCarryContextUsage', T, async () => {
 // w262_slim_capsule_test.go, w509_integration_faces_gone_test.go, w371_verify_queue_test.go
 
 test('TestW262SlimmedCapsuleStillAnswersWatchAndArtifacts', T, async (t) => {
-  // The watch half (the artifact half is the artifact face's: progresslookup.go/query.go).
   const wi = 'wi_slim';
   const slug = 'proj#7';
   const ws = await tempDir(t);
@@ -503,6 +504,16 @@ test('TestW262SlimmedCapsuleStillAnswersWatchAndArtifacts', T, async (t) => {
   const snap = await watchGet(cell, wi);
   assert.ok(snap.hub_status === 'wrapped' && snap.slug === slug, `watch snapshot: hub status ${snap.hub_status} slug ${snap.slug}`);
   assert.equal(snap.execution, undefined, 'a capsule without runtime-state/ reports no execution');
+
+  const res = await station(cell).get(`/jobs/${wi}/artifact?path=${encodeURIComponent('plan.md')}`);
+  assert.equal(res.status, 200, JSON.stringify(json(res)));
+  const ans = json(res) as api.ArtifactAnswer;
+  assert.ok(ans.pointer === true && ans.status === 'wrapped' && ans.slug === slug && ans.path === 'plan.md', `artifact answer: ${JSON.stringify(ans)}, want the wrapped work item's pointer`);
+
+  const item = await cell.hub.getWorkItem(wi);
+  assert.equal(capsuleDirOf(ctxOf(cell), wi, item), dir);
+  const target = await safeArtifactPath(dir, 'plan.md');
+  assert.equal(await readFile(target, 'utf8'), '# plan\n', 'the artifact content is the file the slim kept');
 });
 
 test('TestW509WatchSnapshotHasNoIntegrationFace', T, async () => {

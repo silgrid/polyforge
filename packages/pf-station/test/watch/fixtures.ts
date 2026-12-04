@@ -2,12 +2,11 @@
 // plain tables, a RuntimeFacade over a job list, an AIHub client over a record map, and a station Router with the
 // watch rows registered.
 //
-// TRANSITIONAL (deleted once E2's jobs implementation and D2d's driver/interact are merged): testFns replaces the
-// still-stubbed package functions of WatchFns — E2's resolveWI/readExecutionFile/loadExecution and D2d's
-// blocked-reason readers, E2's override-scene readers — with straight ports of their Go (daemon.go:1316,
-// watchsnap.go:336/:453, overrides.go:77-170/:300-318, paramsview.go:139, driver/handoff.go:59/:79/:164/:168).
-// queuedLaneOf is not ported: a test of a queued work item hands in its lane. After those merges, testFns answers
-// watchFunctions unchanged.
+// TRANSITIONAL (deleted once E2's jobs implementation is merged): testFns replaces E2's still-stubbed functions of
+// WatchFns — resolveWI, readExecutionFile, loadExecution and the override-scene readers — with straight ports of their
+// Go (daemon.go:1316, watchsnap.go:336/:453, overrides.go:77-170/:300-318, paramsview.go:139). queuedLaneOf is not
+// ported: a test of a queued work item hands in its lane. D1d's pathName and D2d's blocked-reason readers are the
+// real ones (merged). After E2's merge, testFns answers watchFunctions unchanged.
 
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -178,14 +177,6 @@ const portedFns: Partial<WatchFns> = {
     }
     return ov;
   },
-  stepBlocked: (r) => r.startsWith('step blocked: '),
-  stepBlockedParts(r) {
-    const rest = r.startsWith('step blocked: ') ? r.slice('step blocked: '.length) : r;
-    const i = rest.lastIndexOf(' — evidence: ');
-    return i >= 0 ? [rest.slice(0, i), rest.slice(i + ' — evidence: '.length)] : [rest, ''];
-  },
-  writeFailedBlocked: (r) => r.startsWith('write failed: '),
-  cleanupFailedBlocked: (r) => r.startsWith('cleanup failed: '),
 };
 
 /** watchFunctions with the stubbed ones replaced by the ports above, then by over. */
