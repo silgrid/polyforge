@@ -11,6 +11,11 @@
 // The temp dirs differ from run to run: every path under the OS temp dir is recorded as ⟦T<n>⟧ (its top-level dir
 // under the temp dir, numbered in the order the request names them), in the request, in the answer and inside the
 // files, and the repository root as ⟦REPO⟧. Strings and file bodies over 64 KiB are stored gzip+base64.
+//
+// A table may narrow what a call is taken to see (Options.scope: the entries the tool reads) and name the values a
+// live writer mints afresh each run (Options.volatile: session secrets, clock stamps). Each distinct volatile value
+// found in the request and the in-scope files is recorded as ⟦V<n>⟧ in order of appearance, so the answer the tool
+// gave for a value is the answer for the value this run minted in its place.
 
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -116,9 +121,17 @@ function swapBytes(b: Buffer, pairs: [string, string][], back: boolean): Buffer 
 
 const modeOf = (st: fs.Stats): string => (st.mode & 0o7777).toString(8).padStart(4, '0');
 
-/** Every entry under the call's temp roots, keyed by its placeholder path. */
-function snapshot(roots: string[], pairs: [string, string][]): Map<string, string> {
-  const out = new Map<string, string>();
+/** What a table takes a call to see. */
+export interface Options {
+  /** The placeholder paths (⟦T0⟧/…) of the entries the tool reads; default every entry under the temp roots. */
+  scope?: RegExp;
+  /** The values a live writer mints afresh each run. */
+  volatile?: RegExp[];
+}
+
+/** The in-scope entries under the call's temp roots: [real path, stat], in path order. */
+function entries(roots: string[], pairs: [string, string][], scope: RegExp | undefined): [string, fs.Stats][] {
+  const out: [string, fs.Stats][] = [];
   const visit = (p: string): void => {
     let st: fs.Stats;
     try {
@@ -126,17 +139,40 @@ function snapshot(roots: string[], pairs: [string, string][]): Map<string, strin
     } catch {
       return;
     }
-    const key = swapString(p, pairs, false);
-    if (st.isSymbolicLink()) out.set(key, 'l:' + swapString(fs.readlinkSync(p), pairs, false));
-    else if (st.isDirectory()) {
-      out.set(key, 'd' + modeOf(st));
-      for (const name of fs.readdirSync(p).sort()) visit(path.join(p, name));
-    } else if (st.isFile()) {
-      out.set(key, modeOf(st) + ':' + createHash('sha256').update(swapBytes(fs.readFileSync(p), pairs, false)).digest('hex'));
-    } else out.set(key, 'x' + modeOf(st));
+    if (!scope || scope.test(swapString(p, pairs, false))) out.push([p, st]);
+    if (st.isDirectory() && !st.isSymbolicLink()) for (const name of fs.readdirSync(p).sort()) visit(path.join(p, name));
   };
   for (const r of roots) visit(r);
   return out;
+}
+
+/** Every in-scope entry, keyed by its placeholder path. */
+function snapshot(found: [string, fs.Stats][], pairs: [string, string][]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [p, st] of found) {
+    const key = swapString(p, pairs, false);
+    if (st.isSymbolicLink()) out.set(key, 'l:' + swapString(fs.readlinkSync(p), pairs, false));
+    else if (st.isDirectory()) out.set(key, 'd' + modeOf(st));
+    else if (st.isFile()) out.set(key, modeOf(st) + ':' + createHash('sha256').update(swapBytes(fs.readFileSync(p), pairs, false)).digest('hex'));
+    else out.set(key, 'x' + modeOf(st));
+  }
+  return out;
+}
+
+/** One call's frame: the placeholders, the request as recorded and what the call sees. */
+function frame(req: unknown, opts: Options): { pairs: [string, string][]; request: unknown; reads: Map<string, string> } {
+  const roots = tempRoots(req);
+  let pairs = placeholders(roots);
+  const found = entries(roots, pairs, opts.scope);
+  if (opts.volatile?.length) {
+    const texts = [JSON.stringify(req), ...found.filter(([, st]) => st.isFile()).map(([p]) => fs.readFileSync(p).toString('latin1'))];
+    const seen: string[] = [];
+    for (const re of opts.volatile) {
+      for (const t of texts) for (const m of t.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'))) if (!seen.includes(m[0])) seen.push(m[0]);
+    }
+    pairs = [...pairs, ...seen.map((v, i): [string, string] => [v, `⟦V${i}⟧`])].sort((a, b) => b[0].length - a[0].length);
+  }
+  return { pairs, request: swap(JSON.parse(JSON.stringify(req)), pairs, false), reads: snapshot(found, pairs) };
 }
 
 function keyOf(request: unknown, reads: Record<string, string> | Map<string, string>): string {
@@ -188,13 +224,10 @@ function load(name: string): { table: Table; byKey: Map<string, Call> } {
  * the tool gave for it, laying the files the tool wrote. A request (or a temp-dir state) the table does not hold
  * throws.
  */
-export function frozenGo(name: string): (req: unknown) => any {
+export function frozenGo(name: string, opts: Options = {}): (req: unknown) => any {
   return (req: unknown) => {
     const { table, byKey } = load(name);
-    const roots = tempRoots(req);
-    const pairs = placeholders(roots);
-    const request = swap(JSON.parse(JSON.stringify(req)), pairs, false);
-    const reads = snapshot(roots, pairs);
+    const { pairs, request, reads } = frame(req, opts);
     const call = byKey.get(keyOf(request, reads));
     if (!call) {
       const text = JSON.stringify(request);

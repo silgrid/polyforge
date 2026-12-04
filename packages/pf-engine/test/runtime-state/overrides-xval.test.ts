@@ -14,16 +14,17 @@ import {
   applyStepOverrideTurn, mergedStepOverrides, newRuntimeCore, pendingOverridesFile, pendingStepOverrides, readPendingOverrides,
   stepParamsOfAttrs, writePendingOverrides, type OverrideChange, type RuntimeCore,
 } from '../../src/runtime/state/index.ts';
-import { goRun, goSkip } from './goxval.ts';
+import { goRun } from './goxval.ts';
 import { fakeHub } from './hub.ts';
 import { tmp } from './tmp.ts';
-
-const skip = goSkip || false;
-
 
 function core(dataDir: string): RuntimeCore {
   return newRuntimeCore({ dataDir }, fakeHub());
 }
+
+/** The TS side's clock: a ticking pinned one, so the record Go reads back is the same bytes every run. */
+let tick = 0;
+const tsNow = () => new Date(Date.UTC(2026, 11, 4, 12) + tick++);
 
 const noPush = async () => {
   throw new Error('no push expected for a work item no job holds');
@@ -73,7 +74,7 @@ function untimed(v: unknown): unknown {
   return JSON.parse(JSON.stringify(v ?? null), (k, x) => (typeof k === 'string' && (k === 'at' || k.endsWith('_at')) && typeof x === 'string' ? 'T' : x));
 }
 
-test('pending-step-overrides.json: Go records every kind of change → TS reads it and rewrites it byte for byte', { timeout: 120_000, skip }, async () => {
+test('pending-step-overrides.json: Go records every kind of change → TS reads it and rewrites it byte for byte', { timeout: 120_000 }, async () => {
   const dir = tmp();
   const sealed = sealedScene();
   const ans = goRun({ op: 'override', data_dir: dir, changes: changes(sealed).map(([wi, ch]) => wire(wi, ch)) });
@@ -92,14 +93,14 @@ test('pending-step-overrides.json: Go records every kind of change → TS reads 
   }
 });
 
-test('pending overlay: TS and Go answer every change alike, and Go reads the record TS writes', { timeout: 120_000, skip }, async () => {
+test('pending overlay: TS and Go answer every change alike, and Go reads the record TS writes', { timeout: 120_000 }, async () => {
   const sealed = sealedScene();
   const seq = changes(sealed);
   const ans = goRun({ op: 'override', data_dir: tmp(), changes: seq.map(([wi, ch]) => wire(wi, ch)) });
   const r = core(tmp());
   for (let i = 0; i < seq.length; i++) {
     const [wi, ch] = seq[i]!;
-    const out = await applyStepOverrideTurn(r, wi, ch, null, noPush);
+    const out = await applyStepOverrideTurn(r, wi, ch, null, noPush, tsNow);
     const go = ans['outcomes'][i];
     assert.deepEqual(
       { posture: out.posture, changed: out.changed, published: out.published, note: out.note, entry: untimed(out.entry && JSON.parse(marshal(StepOverride, out.entry))) },
@@ -118,7 +119,7 @@ test('pending overlay: TS and Go answer every change alike, and Go reads the rec
   });
 });
 
-test('pending overlay: a torn record refuses the write on both sides and stays as it was', { timeout: 120_000, skip }, async () => {
+test('pending overlay: a torn record refuses the write on both sides and stays as it was', { timeout: 120_000 }, async () => {
   for (const text of ['{"wi_a":', 'null', '[]']) {
     const goDir = tmp();
     writeFileSync(join(goDir, 'pending-step-overrides.json'), text);
@@ -157,7 +158,7 @@ const mergeCases: Array<{ overlay: Record<string, unknown>; pending: Record<stri
   { overlay: { steps: { build: null } }, pending: { build: { models: ['pi:x'], models_at: T0, skip: false, skip_at: T0 } } },
 ];
 
-test('MergedStepOverrides: TS merges every vector as Go does, marking the same aspects', { timeout: 120_000, skip }, async () => {
+test('MergedStepOverrides: TS merges every vector as Go does, marking the same aspects', { timeout: 120_000 }, async () => {
   const ans = goRun({ op: 'merge', merges: mergeCases });
   for (let i = 0; i < mergeCases.length; i++) {
     const c = mergeCases[i]!;
@@ -170,7 +171,7 @@ test('MergedStepOverrides: TS merges every vector as Go does, marking the same a
   }
 });
 
-test('StepParamsOfAttrs: TS keeps and drops exactly what Go does', { timeout: 120_000, skip }, () => {
+test('StepParamsOfAttrs: TS keeps and drops exactly what Go does', { timeout: 120_000 }, () => {
   const attrs: Array<Record<string, unknown>> = [
     {},
     { step_params: 'x' },
@@ -187,7 +188,7 @@ test('StepParamsOfAttrs: TS keeps and drops exactly what Go does', { timeout: 12
   }
 });
 
-test('pending overlay: the claim merge of a TS-written pending record over a TS-written overlay equals Go\'s', { timeout: 120_000, skip }, async () => {
+test('pending overlay: the claim merge of a TS-written pending record over a TS-written overlay equals Go\'s', { timeout: 120_000 }, async () => {
   const cap = tmp();
   await writeStepOverrides(cap, { steps: { build: { models: ['pi:cap'], models_by: 'c', models_at: T1 } } });
   const ov = JSON.parse(readFileSync(join(cap, 'runtime-state', 'step-overrides.json'), 'utf8'));
