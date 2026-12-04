@@ -42,7 +42,7 @@ import { ERROR_CODES, decode } from '@polyforge/pf-core/contract';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from '@polyforge/pf-core/capsule';
 import { byteCompare } from '../taskrepo/taskrepo.ts';
-import { cEnv, ctxError, environ, errText, exitCode, isDeadline, wrapError, type GitResult } from './exec.ts';
+import { cEnv, ctxError, environ, errText, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import { diagnoseOversize, guardStagedTree, leaveOutOversize, announceOversize, infoExcludePath } from './oversize.ts';
 
@@ -150,6 +150,24 @@ export function laneCancelled(o: Opts): boolean {
 /** ended names why an expired o.signal ended, for the lane's failure details. */
 export function ended(o: Opts): string {
   return o.signal && isDeadline(o.signal) ? 'deadline exceeded' : 'cancelled';
+}
+
+/**
+ * bound is Go's o.bound applied to a call that runs under signal: the call
+ * also ends at o.signal's DEADLINE (an abort whose reason is a
+ * TimeoutError), never at its cancellation — Go's bound reads only
+ * o.Ctx.Deadline().
+ */
+function bound(o: Opts, signal: AbortSignal | null): AbortSignal | null {
+  const os_ = o.signal;
+  if (!os_) return signal;
+  const deadline = new AbortController();
+  const fire = (): void => {
+    if (isDeadline(os_)) deadline.abort(os_.reason);
+  };
+  if (os_.aborted) fire();
+  else os_.addEventListener('abort', fire, { once: true });
+  return signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
 }
 
 /** Go's Opts.Env: the inherited environ + the external git-dir binding (GIT_DIR, GIT_WORK_TREE). */
@@ -1087,14 +1105,15 @@ export async function fetchCarrierRef(signal: AbortSignal | null, o: Opts, dir: 
       const env = await hubEnv(o, false, cred.additions);
       // ls-remote --exit-code answers 2 when no ref matches: the
       // language-independent "no carrier yet" signal.
-      const ls = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, dir, 'ls-remote', '--exit-code', o.remoteURL, ref);
+      const bounded = bound(o, signal);
+      const ls = await seams.gitTimedCtx(bounded, seams.chainRemoteTimeoutMs, env, dir, 'ls-remote', '--exit-code', o.remoteURL, ref);
       if (ls.err) {
         if (exitCode(ls.err) === 2) return '';
         throw ls.err;
       }
       // The carrier is rooted at a shallow boundary: --update-shallow lets
       // the fetch record it.
-      const f = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, dir, 'fetch', '--quiet', '--no-tags', '--update-shallow', o.remoteURL, ref);
+      const f = await seams.gitTimedCtx(bounded, seams.chainRemoteTimeoutMs, env, dir, 'fetch', '--quiet', '--no-tags', '--update-shallow', o.remoteURL, ref);
       if (f.err) throw f.err;
       const r = await seams.git(env, dir, 'rev-parse', 'FETCH_HEAD');
       if (r.err) throw r.err;
@@ -1142,7 +1161,7 @@ export async function clone(signal: AbortSignal | null, o: Opts): Promise<void> 
     const cred = await credentialEnv(o);
     try {
       const env = await hubEnv(o, false, cred.additions);
-      const r = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, '', 'clone', '--separate-git-dir=' + o.gitDir, o.remoteURL, o.capsuleDir);
+      const r = await runGitCtx(signal, seams.chainRemoteTimeoutMs, env, '', 'clone', '--separate-git-dir=' + o.gitDir, o.remoteURL, o.capsuleDir);
       if (r.err) throw r.err;
       const s = await seams.git(optsEnv(o), o.capsuleDir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
       if (s.err) throw new Error(`git symbolic-ref: ${s.err.message}`, { cause: s.err });
@@ -1180,7 +1199,7 @@ export async function adoptCommit(signal: AbortSignal | null, o: Opts, sha: stri
     } catch (err) {
       throw wrapError(`gitops: fetching ${sha} from ${src}: `, asError(err));
     }
-    const f = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, o.capsuleDir, 'fetch', '--no-tags', '--quiet', src, sha);
+    const f = await runGitCtx(signal, seams.chainRemoteTimeoutMs, env, o.capsuleDir, 'fetch', '--no-tags', '--quiet', src, sha);
     if (f.err) throw wrapError(`gitops: fetching ${sha} from ${src}: `, f.err);
     const r = await seams.git(env, o.capsuleDir, 'reset', '--quiet', '--hard', sha);
     if (r.err) throw wrapError(`gitops: moving the chain to ${sha}: `, r.err);

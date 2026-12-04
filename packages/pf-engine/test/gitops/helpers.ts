@@ -54,12 +54,31 @@ const isolatedTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf'));
   });
 }
 
+/**
+ * cleanup is t.Cleanup: fn runs after the test, the last registered first
+ * (node:test runs t.after hooks in registration order; Go's Cleanup is LIFO,
+ * which a variable set twice in one test needs to end at its original value).
+ */
+const cleanups = new WeakMap<TestContext, (() => void)[]>();
+export function cleanup(t: TestContext, fn: () => void): void {
+  let stack = cleanups.get(t);
+  if (!stack) {
+    const s: (() => void)[] = [];
+    cleanups.set(t, s);
+    stack = s;
+    t.after(() => {
+      while (s.length > 0) s.pop()!();
+    });
+  }
+  stack.push(fn);
+}
+
 /** setEnv is t.Setenv: sets k for the test and restores it after. */
 export function setEnv(t: TestContext, k: string, v: string): void {
   const had = Object.hasOwn(process.env, k);
   const old = process.env[k];
   process.env[k] = v;
-  t.after(() => {
+  cleanup(t, () => {
     if (had) process.env[k] = old;
     else delete process.env[k];
   });
@@ -70,7 +89,7 @@ export function unsetEnv(t: TestContext, k: string): void {
   const had = Object.hasOwn(process.env, k);
   const old = process.env[k];
   delete process.env[k];
-  t.after(() => {
+  cleanup(t, () => {
     if (had) process.env[k] = old;
   });
 }
@@ -78,7 +97,7 @@ export function unsetEnv(t: TestContext, k: string): void {
 /** tempDir is t.TempDir: a fresh directory removed after the test. */
 export function tempDir(t: TestContext): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gitops-test-'));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  cleanup(t, () => fs.rmSync(d, { recursive: true, force: true }));
   return d;
 }
 
