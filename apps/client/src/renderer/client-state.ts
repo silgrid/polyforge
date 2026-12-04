@@ -31,6 +31,9 @@ export type ClientState = ShellPreferences & {
   leftSidebarWidth?: number;
   rightSidebarWidth?: number;
   contactsWidth?: number;
+  /** The files panel's tree width when it shows beside the file (FileExplorer.tsx), and whether the tree is hidden there. */
+  fileTreeWidth?: number;
+  fileTreeHidden?: boolean;
   /** The side panel each center page shows; unset follows the page's default. */
   conversationPanel?: SidePanelChoice;
   memoryPanel?: SidePanelChoice;
@@ -74,7 +77,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   }
   if (saved.theme === 'system' || saved.theme === 'light' || saved.theme === 'dark') result.theme = saved.theme;
   if (saved.aihubTheme === 'light' || saved.aihubTheme === 'dark') result.aihubTheme = saved.aihubTheme;
-  for (const key of ['leftSidebarWidth', 'rightSidebarWidth', 'contactsWidth'] as const) {
+  for (const key of ['leftSidebarWidth', 'rightSidebarWidth', 'contactsWidth', 'fileTreeWidth'] as const) {
     const value = saved[key];
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;
   }
@@ -86,6 +89,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   const rules = strings(saved.sessionHideRules);
   if (rules) result.sessionHideRules = hideRules(rules);
   if (typeof saved.showFilteredSessions === 'boolean') result.showFilteredSessions = saved.showFilteredSessions;
+  if (typeof saved.fileTreeHidden === 'boolean') result.fileTreeHidden = saved.fileTreeHidden;
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;
   const trees = object(saved.fileTrees);

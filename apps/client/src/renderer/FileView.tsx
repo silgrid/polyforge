@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { codeLanguageForPath, highlightLimits, lineCount, useHighlightedCode, withinHighlightLimits } from './code-highlight.ts';
 import type { CodeLanguage } from './code-highlight.ts';
+import { scrollIntoContainer } from './file-ide-layout.ts';
 import { fileKind, formatBytes, formatJson } from './file-types.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { PictureFailure, PictureView, useSvgPicture } from './MarkdownDiagram.tsx';
@@ -41,20 +43,61 @@ async function readFile(sessionId: string, path: string, image: boolean, signal:
   return { kind: 'error', message: '主机返回了无效的文件数据。' };
 }
 
-/** Source with line numbers, highlighted when the grammar is known and the code within highlightLimits. */
-function CodeBlock({ code, language }: { code: string; language?: CodeLanguage }) {
+/** A line to scroll to and mark (open-in-files.ts); a new `serial` scrolls to it again. */
+type LineTarget = { line: number; serial: number };
+
+/** Scrolls the file to its marked line once per request: not again on a 「刷新文件」 read. */
+function useScrollToMark(mark: RefObject<HTMLElement | null>, serial: number | undefined) {
+  useLayoutEffect(() => {
+    if (serial !== undefined && mark.current) scrollIntoContainer(mark.current, '.file-view-body');
+  }, [mark, serial]);
+}
+
+const numbers = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index).join('\n');
+
+/**
+ * Source with line numbers, highlighted when the grammar is known and the code within highlightLimits. A target line is
+ * marked by a band behind its text (lines are 18px, the highlighted nodes stay whole) and a bold number.
+ */
+function CodeBlock({ code, language, target }: { code: string; language?: CodeLanguage; target?: LineTarget }) {
   const highlight = Boolean(language) && withinHighlightLimits(code);
   const nodes = useHighlightedCode(code, highlight ? language : undefined);
   const lines = lineCount(code);
+  const mark = useRef<HTMLSpanElement>(null);
+  useScrollToMark(mark, target?.serial);
   return <>
     {language && !highlight && <p className="file-view-note" role="status">
       文件超过 {highlightLimits.maxLines.toLocaleString()} 行或 {highlightLimits.maxChars / 10_000} 万字符，未做语法高亮。</p>}
     <div className="file-code" tabIndex={0}>
-      <pre className="file-code-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, index) => index + 1).join('\n')}</pre>
+      <pre className="file-code-gutter" aria-hidden="true">{target ? <>
+        {target.line > 1 && `${numbers(1, target.line - 1)}\n`}<span data-current-line="">{target.line}</span>
+        {target.line < lines && `\n${numbers(target.line + 1, lines)}`}
+      </> : numbers(1, lines)}</pre>
       <pre className="file-code-body code-highlight" data-language={language} data-highlighted={nodes ? 'true' : undefined}>
+        {target && <span ref={mark} className="file-code-line-mark" aria-hidden="true"
+          style={{ '--line': target.line - 1 } as CSSProperties} />}
         <code>{nodes ?? code}</code></pre>
     </div>
   </>;
+}
+
+/** Where line `line` (1-based) starts and ends in `text`. */
+function lineRange(text: string, line: number): [number, number] {
+  let start = 0;
+  for (let index = 1; index < line; index++) start = text.indexOf('\n', start) + 1;
+  const end = text.indexOf('\n', start);
+  return [start, end < 0 ? text.length : end];
+}
+
+/** Other text, wrapped; a target line is a <mark> across the column. */
+function PlainText({ text, target }: { text: string; target?: LineTarget }) {
+  const mark = useRef<HTMLElement>(null);
+  useScrollToMark(mark, target?.serial);
+  if (!target) return <pre className="file-view-text" tabIndex={0}>{text}</pre>;
+  const [start, end] = lineRange(text, target.line);
+  return <pre className="file-view-text" tabIndex={0}>
+    {text.slice(0, start)}<mark ref={mark} className="file-text-line">{text.slice(start, end)}</mark>{text.slice(end)}
+  </pre>;
 }
 
 function ImageView({ name, mime, data, size }: { name: string; mime: string; data: string; size: number }) {
@@ -89,7 +132,9 @@ function SvgFile({ name, text, size, language }: { name: string; text: string; s
 
 type Mode = 'preview' | 'source';
 
-function TextView({ path, text, truncated, size, mode }: { path: string; text: string; truncated: boolean; size: number; mode: Mode }) {
+function TextView({ path, text, truncated, size, mode, target }: {
+  path: string; text: string; truncated: boolean; size: number; mode: Mode; target?: LineTarget;
+}) {
   const kind = fileKind(path);
   const name = path.split('/').pop() ?? path;
   // A cut-off document is shown as source: rendering half a Markdown or JSON file would mislead.
@@ -106,22 +151,31 @@ function TextView({ path, text, truncated, size, mode }: { path: string; text: s
     </>;
     return <CodeBlock code={formatted} language="json" />;
   }
-  if (language) return <CodeBlock code={text} language={language} />;
-  return <pre className="file-view-text" tabIndex={0}>{text}</pre>;
+  // A line past what shows is said, not marked.
+  const lines = lineCount(text);
+  const shown = target && target.line <= lines ? target : undefined;
+  const note = target && !shown && <p className="file-view-note" role="status">{truncated
+    ? `第 ${target.line} 行不在已显示的前 ${previewCap} 内。` : `第 ${target.line} 行超出文件范围（共 ${lines} 行）。`}</p>;
+  if (language) return <>{note}<CodeBlock code={text} language={language} target={shown} /></>;
+  return <>{note}<PlainText text={text} target={shown} /></>;
 }
 
 /**
  * A file tab's content: a 28px bar (path, 预览/源码, 下载, 插入草稿) over the file rendered by its type. A new `revision`
  * reads the file again; the last read stays meanwhile. 「下载」 is the panel's (FileExplorer.tsx), as on the file's row.
  */
-export function FileView({ sessionId, path, revision, onInsert, downloading = false, onDownload }: {
+export function FileView({ sessionId, path, revision, onInsert, downloading = false, onDownload, target }: {
   sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
   /** The file's download is being prepared. */
   downloading?: boolean; onDownload: () => void;
+  /** A line to scroll to and mark (「在文件浏览器里打开」, open-in-files.ts). */
+  target?: LineTarget;
 }) {
   const kind = fileKind(path);
   const [loaded, setLoaded] = useState<Loaded>();
-  const [mode, setMode] = useState<Mode>('preview');
+  // A target line shows in the source, where the file's lines are: Markdown, JSON and SVG render otherwise.
+  const [mode, setMode] = useState<Mode>(target ? 'source' : 'preview');
+  useEffect(() => { if (target) setMode('source'); }, [target?.serial]);
   const [inserted, setInserted] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -159,7 +213,7 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
         : loaded.text === '' ? <p className="file-view-note">此文件为空。</p>
         : <>
           {loaded.truncated && <p className="file-view-note" role="status">已显示前 {previewCap}，共 {formatBytes(loaded.size)}。</p>}
-          <TextView path={path} text={loaded.text} truncated={loaded.truncated} size={loaded.size} mode={mode} />
+          <TextView path={path} text={loaded.text} truncated={loaded.truncated} size={loaded.size} mode={mode} target={target} />
         </>}
     </div>
     <span className="shell-visually-hidden" role="status">{inserted > 0 && <span key={inserted}>已插入草稿。</span>}</span>

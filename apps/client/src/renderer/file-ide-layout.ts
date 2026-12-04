@@ -22,3 +22,16 @@ export function fileIdeLayout(panelWidth: number, viewport: number, savedTreeWid
   const treeWidth = clamp(fileTreeMin, savedTreeWidth ?? clamp(fileTreeMin, panelWidth * .3, treeDefaultMax), treeMax);
   return { split: true, treeWidth, treeMin: fileTreeMin, treeMax };
 }
+
+/**
+ * Scrolls the nearest `selector` ancestor (a scroll container) so `element` shows, centred when it was out of sight; only
+ * that container moves, never the page around it.
+ */
+export function scrollIntoContainer(element: Element, selector: string): void {
+  const container = element.closest<HTMLElement>(selector);
+  if (!container) return;
+  const box = element.getBoundingClientRect();
+  const frame = container.getBoundingClientRect();
+  if (box.top >= frame.top && box.bottom <= frame.bottom) return;
+  container.scrollTop += box.top - frame.top - (frame.height - box.height) / 2;
+}
