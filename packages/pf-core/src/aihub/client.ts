@@ -33,6 +33,7 @@ import { createGunzip } from 'node:zlib';
 import { randomBytes, type KeyObject } from 'node:crypto';
 import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
 import { goDecodeUTF8 } from '../capsule/gotext.ts';
+import { PfError } from '../errors/index.ts';
 import { HEADER_MACHINE_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP, sign } from '../machinesign/index.ts';
 import {
   canonicalHeaderKey,
@@ -61,23 +62,10 @@ const LIST_CHILDREN_LIMIT = 1000;
 const MAX_REDIRECTS = 10;
 
 /** A typed refusal: the server's api.Error envelope, or the status-synthesized HTTP-<status>. */
-export class AihubError extends Error {
-  readonly code: string;
-  readonly detail: string;
-  /** the envelope's extra, as written (json.RawMessage); undefined when absent */
-  readonly extra: GoRawJSON | undefined;
+export class AihubError extends PfError {
   constructor(code: string, detail: string, extra?: GoRawJSON) {
-    super(code === '' ? detail : `${code}: ${detail}`);
+    super(code, detail, extra);
     this.name = 'AihubError';
-    this.code = code;
-    this.detail = detail;
-    this.extra = extra;
-  }
-  toAPIError(): api.Error {
-    const e: api.Error = { code: this.code };
-    if (this.detail) e.detail = this.detail;
-    if (this.extra !== undefined) e.extra = this.extra;
-    return e;
   }
 }
 
@@ -106,6 +94,48 @@ export interface ClientOptions {
   now?: () => number;
   /** the lease nonce source (tests pin it); default 16 random bytes in hex */
   nonce?: () => string;
+  /**
+   * the exchange's carrier (Go: http.Client.Transport); default: TCP/TLS by
+   * node:http/node:https, imported on the first call (bin/pf never loads
+   * node:http — the CLI plugs its station-socket transport in here)
+   */
+  transport?: HubTransport;
+}
+
+/**
+ * One HTTP exchange as net/http's Transport writes it: the client has
+ * already decided every header (Host first, Content-Length, its own
+ * Accept-Encoding) and the request URI; a transport only carries the bytes
+ * and reads the answer.
+ */
+export interface HubExchange {
+  method: string;
+  /** "http" | "https" */
+  scheme: string;
+  /** the URL's host name and port ("" = the scheme's default): where a TCP transport dials */
+  hostname: string;
+  port: string;
+  /** the request line's target (a binary string: UTF-8 bytes as latin1) */
+  requestURI: string;
+  /** the header lines in write order, flat [name, value, name, value, …] (binary strings); Host first */
+  headers: string[];
+  body: Buffer | null;
+  /** the client added Accept-Encoding: gzip itself: a gzip answer is decoded transparently (Go's DisableCompression=false) */
+  gzip: boolean;
+  /** the client timeout and the caller's abort, combined */
+  signal: AbortSignal;
+}
+
+/** The answer of one exchange: status, headers (lower-cased names), and the body content-decoded and cut at MAX_ANSWER_BYTES. */
+export interface HubAnswer {
+  status: number;
+  headers: Record<string, string[]>;
+  body: Buffer;
+}
+
+/** The pluggable carrier of an AihubClient's exchanges (Go: http.RoundTripper). A rejection is a transport failure (its cause kept). */
+export interface HubTransport {
+  send(x: HubExchange): Promise<HubAnswer>;
 }
 
 export interface CallOptions {
