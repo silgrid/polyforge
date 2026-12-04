@@ -157,6 +157,8 @@ export function remove(root: string, rel: string): void {
     if (e instanceof Error && !('code' in e)) throw e;
     throw new PathError('openat', root, e);
   }
+  // os.Root refuses a name that leaves the root: an absolute path or a ".." component
+  if (rel.startsWith('/') || rel.split('/').includes('..')) throw new Error(`openat ${rel}: path escapes from parent`);
   let cur = root;
   for (const c of rel.split('/')) {
     cur = join(cur, c);
