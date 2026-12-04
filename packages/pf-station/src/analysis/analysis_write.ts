@@ -1,0 +1,103 @@
+// analysis_write.ts — the narrow write path, the ONE write a task agent may make (polyforge#286 dev.29 E7; Go:
+// internal/polyforge/daemon/analysis_write.go, polyforge#72 u8 — AC3/AC4). POST /task/analysis-write takes the
+// running analysis task's CURRENT DRAFT and replaces its ticket's `## 分析` section with it (ruling 1/10: the task
+// writes as it analyzes, a stop keeps what is written). The binding: the caller's task token names the task
+// (claims.step = the task id, kind task — Go's PF_TASK_ID process-tree read is gone with the token), the task is
+// running on THIS Cell, and its record names the ticket (spec.analysis_of) — the request never names a ticket, so a
+// task cannot write another one or another section; a token whose claims.wi names another work item than the
+// record's is refused too. A section someone else already wrote (no auto-analysis marker) is refused with the
+// ticket untouched (AC4); the write carries the AIHub content CAS and retries a stale version, re-reading and
+// re-replacing only its section, so an owner edit elsewhere survives. The unconfirmed marker (ruling 9) rides the
+// head of every write.
+//
+// Reach: a task token only. The guard (E0) refuses a step token (step wording) before this handler; the handler
+// refuses the user face and every task that is not a running analysis task of this Cell (DAEMON-403).
+
+import { gotext } from '@polyforge/pf-core/config';
+import { ERROR_CODES, go, type GoType, type api } from '@polyforge/pf-core/contract';
+import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, replaceAnalysisSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
+import { StateRunning, type Task } from '@polyforge/pf-engine/task';
+import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import { TASK_ANALYSIS_WRITE_PATH } from '../guard/index.ts';
+import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
+import { answerState, contentOf } from './analysis_queue.ts';
+import { decodeBody } from './body.ts';
+import type { AnalysisFace } from './face.ts';
+
+/** Go taskAnalysisWritePath. */
+export const taskAnalysisWritePath = TASK_ANALYSIS_WRITE_PATH;
+
+/** Go analysisWriteAttempts: the CAS retry bound (a third refusal is answered; the task retries on its next draft). */
+export const analysisWriteAttempts = 3;
+
+const WriteRequest: GoType<{ content?: string }> = go.struct('', () => [go.field('content', go.string)]);
+
+/** Go taskAnalysisWriteRoute. */
+export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+  const id = req.identity;
+  if (id.kind !== 'task') {
+    return answerError(ERROR_CODES.ErrDaemonForbidden, 'POST /task/analysis-write serves task agents only — the caller is no task process of this daemon');
+  }
+  const taskID = id.claims.step;
+  const refused = (): EngineResponse =>
+    answerError(ERROR_CODES.ErrDaemonForbidden, 'task ' + taskID + ' is not a running analysis task of this daemon — analysis-write serves a running analysis task, and only its own ticket');
+  let tk: Task;
+  try {
+    tk = await face.boundTasks().show(taskID);
+  } catch {
+    return refused();
+  }
+  const wi = tk.spec.analysis_of ?? '';
+  if (tk.state !== StateRunning || wi === '') return refused();
+  if (id.claims.wi !== '' && id.claims.wi !== wi) return refused();
+  const decoded = decodeBody(WriteRequest, req.body);
+  if ('answer' in decoded) return decoded.answer;
+  const content = decoded.v.content ?? '';
+  if (gotext.trimSpace(content) === '') {
+    return answerError(ERROR_CODES.ErrDaemonBadInput, "analysis-write: the draft content is required (the CLI's --content takes text, @file or -)");
+  }
+  const { line, found } = sectionEndingLine(content);
+  if (found) {
+    return answerError(
+      ERROR_CODES.ErrDaemonBadInput,
+      'analysis-write: the draft line ' + gotext.goQuote(line) + ' would end the `## 分析` section — use ### or deeper headings, and no line (a code-block comment included) may start with "# " or "## "; the ticket is unchanged',
+    );
+  }
+  try {
+    await writeAnalysisSection(face, tk.id, wi, content);
+  } catch (err) {
+    return answerErrorOf(err);
+  }
+  return answerState({ state: 'written' });
+}
+
+/**
+ * Go writeAnalysisSection: replaces wi's analysis section with the task's stamped draft. The refusal that keeps
+ * someone else's section is judged on every (re-)read; a CORE-409 (content stale) answer re-reads and re-replaces
+ * only the section, so concurrent edits elsewhere survive.
+ */
+export async function writeAnalysisSection(face: AnalysisFace, taskID: string, wi: string, draft: string): Promise<void> {
+  const marker = autoAnalysisMarker(taskID);
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < analysisWriteAttempts; attempt++) {
+    const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
+    const content = contentOf(item);
+    if (hasAnalysis(content) && !analysisUnconfirmed(content)) {
+      throw new PfError(
+        ERROR_CODES.ErrDaemonConflict,
+        'the analysis section of ' + wi + " was already written by someone else (it carries no auto-analysis marker): the task's write is refused and the ticket is unchanged",
+      );
+    }
+    const { doc } = replaceAnalysisSection(content, marker + '\n\n' + draft);
+    try {
+      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { content: doc, expected_updated_at: item.updated_at });
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (asPfError(err)?.code !== ERROR_CODES.ErrCoreConflict) throw err;
+      // stale: another writer moved the ticket between the read and the write — re-read, re-replace, try again
+    }
+  }
+  throw lastErr;
+}
