@@ -337,8 +337,8 @@ test('spawn_equiv TestSpawnPromptFailureCarriesStderr (pi): a harness dead at st
 });
 
 test('spawn_equiv TestStepTMPDIRProductionSpawn (pi half): TMPDIR is the capsule own, created before the birth', T, async (t) => {
-  setEnv(t, { TMPDIR: join(await tempDir(t), 'inherited') });
   const capsule = await tempDir(t);
+  setEnv(t, { TMPDIR: join(await tempDir(t), 'inherited') });
   const report = join(capsule, 'tmp-report');
   const bin = await standIn(capsule, `printf '%s|%s|%s\\n' "$TMPDIR" "$(test -d "$TMPDIR" && echo true || echo false)" "$(test -w "$TMPDIR" && echo true || echo false)" > '${report}'\ncat >/dev/null\n`);
   const h = await pi({ piBin: bin }).spawn(new AbortController().signal, { workItemID: 'wi-tmp', capsuleDir: capsule, initialPrompt: 'p' });

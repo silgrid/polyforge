@@ -67,6 +67,8 @@ export async function nodeStandIn(dir: string, script: string, name = 'harness')
 }
 
 let built: { dir: string; bin: string } | undefined;
+/** The HOME this test process started with: the Go build cache lives under it, whatever a test points HOME at. */
+const startHome = process.env.HOME;
 
 /** The Go fakepi binary (test/fakepi; built once per test process, removed at exit). */
 export function fakepiBin(): string {
@@ -74,7 +76,7 @@ export function fakepiBin(): string {
   const dir = spawnSync('mktemp', ['-d', join(tmpdir(), 'D1c-fakepi-XXXXXX')], { encoding: 'utf8' }).stdout.trim();
   const bin = join(dir, 'fakepi');
   const r = spawnSync('go', ['build', '-o', bin, './test/fakepi'], {
-    cwd: repoRoot, encoding: 'utf8', env: { ...process.env, GOWORK: 'off' },
+    cwd: repoRoot, encoding: 'utf8', env: { ...process.env, HOME: startHome, GOWORK: 'off' },
   });
   if (r.status !== 0) throw new Error(`go build test/fakepi: ${r.stderr}`);
   built = { dir, bin };
