@@ -136,11 +136,18 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-theme-options { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 14px; padding: 0 0 8px; min-width: 0; border: 0; }
 .pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0; }
 .pf-settings-theme-options > .pf-inline-error { flex: 1 0 100%; }
-.pf-settings-theme-options label { display: grid; width: min(136px, 30%); gap: 6px; color: var(--muted); font-size: 12px; }
+/* Four swatches share a row, a phone's too: a quarter of the row less its share of the three gaps. The column may be
+   narrower than the swatch's content-sized minimum (its aspect ratio over its content's height): on a phone the swatch
+   keeps its width and grows taller instead of spilling past the row. */
+.pf-settings-theme-options label {
+  display: grid; grid-template-columns: minmax(0, 1fr); width: min(136px, calc(25% - 10.5px)); gap: 6px; color: var(--muted);
+  font-size: 12px;
+}
 .pf-settings-theme-options input:checked ~ span { color: var(--blue); }
 .pf-settings-theme-options input:checked + .pf-settings-theme-swatch { border-color: var(--blue); }
 .pf-settings-theme-options input:focus-visible + .pf-settings-theme-swatch { outline: 2px solid var(--blue); outline-offset: 2px; }
 .pf-settings-theme-swatch { --swatch-bg: #edeff3; --swatch-window: #fff; --swatch-detail: #c8d0db; --swatch-accent: #9cbcf2; }
+.pf-settings-theme-swatch[data-swatch='mist'] { --swatch-bg: #d7e4df; --swatch-window: #f4f8f7; --swatch-detail: #afc4ba; --swatch-accent: #9abab4; }
 .pf-settings-theme-swatch[data-swatch='dark'] { --swatch-bg: #25282e; --swatch-window: #353941; --swatch-detail: #747d8b; --swatch-accent: #7b9ed8; }
 /* 跟随系统: the light swatch with its lower right half dark. */
 .pf-settings-theme-swatch[data-swatch='system'] { background: linear-gradient(135deg, #edeff3 50%, #25282e 50%); }

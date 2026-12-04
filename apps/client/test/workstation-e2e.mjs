@@ -310,6 +310,24 @@ async function verifyExchange(page, { prompt, reply }) {
 }
 
 /**
+ * An image-only prompt as the history shows it (history-images.ts): the picture the workstation kept, read from its image
+ * route, which zooms on a click and closes on Esc; then the reply.
+ */
+async function verifyImageExchange(page, reply) {
+  const picture = page.getByRole('region', { name: '会话历史' }).getByRole('list', { name: '消息图片', exact: true })
+    .getByRole('button', { name: '放大查看：消息图片 1', exact: true });
+  await check(picture).toBeVisible();
+  await expect.poll(() => picture.locator('img').evaluate(image => image.naturalWidth), { timeout }).toBe(1);
+  await picture.click();
+  const zoom = page.getByRole('dialog', { name: '图片预览：消息图片 1', exact: true });
+  await check(zoom).toBeVisible();
+  await page.keyboard.press('Escape');
+  await check(zoom).toBeHidden();
+  await transcript(page, 'assistant', reply);
+  await check(page.getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
+}
+
+/**
  * A new session opens as a tab from its workspace's sidebar 「+」 (Pi first); another Harness is chosen in the composer's
  * Harness chip before the first message, which moves the tab to a session of that Harness and deletes the left one.
  */
@@ -654,9 +672,9 @@ async function run() {
     const sent = await postResponse(page, `/api/agent/${claudeId}`, 'prompt', () => page.getByRole('button', { name: '发送', exact: true }).click());
     assert.equal(sent.status(), 200);
     assert.deepEqual(sent.request().postDataJSON(), { type: 'prompt', message: '', images: [{ type: 'image', mimeType: 'image/png', data: png }] });
-    await verifyExchange(page, { prompt: '[图片]', reply: '你好，received 1 image(s)' });
+    await verifyImageExchange(page, '你好，received 1 image(s)');
     await check(pendingAttachments).toHaveCount(0);
-    console.log('PASS browser sends an image-only prompt through the workstation to Claude');
+    console.log('PASS browser sends an image-only prompt through the workstation to Claude; the history shows the picture and zooms it');
 
     const uploaded = page.waitForResponse(response => /^\/api\/sessions\/[^/]+\/uploads$/.test(new URL(response.url()).pathname) &&
       response.request().method() === 'POST');
@@ -684,6 +702,27 @@ async function run() {
     await preview.getByRole('button', { name: '插入草稿', exact: true }).click();
     await check(composer).toHaveValue(/@docs\/README\.md/);
     await composer.fill('');
+    // 「能编辑」: the source is edited in place and saved into the session's directory (files.ts PUT file-text).
+    const readme = join(project, 'docs', 'README.md');
+    await preview.getByRole('button', { name: '源码', exact: true }).click();
+    const editor = preview.getByRole('textbox', { name: '编辑 README.md', exact: true });
+    await editor.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('主机上保存的改动。');
+    await check(preview.getByRole('img', { name: '未保存' })).toBeVisible();
+    await page.keyboard.press('Control+s');
+    await check(preview.getByRole('img', { name: '未保存' })).toHaveCount(0);
+    assert.equal(await readFile(readme, 'utf8'), '# 主机验收\n\n这是会话工作区里的文件。\n主机上保存的改动。');
+    // Written elsewhere meanwhile: the next save is refused and 重新载入 shows the file as it is now.
+    await writeFile(readme, '# 别处的改动\n');
+    await page.keyboard.type('！');
+    await page.keyboard.press('Control+s');
+    const conflict = preview.getByRole('alert').filter({ hasText: '文件已在别处改动' });
+    await check(conflict).toBeVisible();
+    assert.equal(await readFile(readme, 'utf8'), '# 别处的改动\n');
+    await conflict.getByRole('button', { name: '重新载入', exact: true }).click();
+    await check(editor).toHaveValue('# 别处的改动\n');
+    console.log('PASS browser edits a session file in the files panel, saves it to the host, and refuses a stale save');
     await files.getByRole('button', { name: '关闭文件栏', exact: true }).click();
     console.log('PASS browser reads the session file tree, previews an authorized file, and inserts its reference');
 
@@ -968,8 +1007,8 @@ async function run() {
     await check(restoredTools.getByText('已完成', { exact: true }).first()).toBeVisible();
     await check(restoredTools.getByText('失败', { exact: true }).first()).toBeVisible();
     await check(restoredTools.getByText('结果未知', { exact: true }).first()).toBeVisible();
-    await verifyExchange(page, { prompt: '[图片]', reply: '你好，received 1 image(s)' });
-    console.log('PASS tool history and the image placeholder survive workstation restart');
+    await verifyImageExchange(page, '你好，received 1 image(s)');
+    console.log('PASS tool history and the sent picture survive workstation restart');
 
     await sendOpeningStream(page, claudeId, 'recall');
     await verifyExchange(page, { prompt: 'recall', reply: `你好，remembered ${exchanges[1].prompt}` });

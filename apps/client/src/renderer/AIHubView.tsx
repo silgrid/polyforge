@@ -4,7 +4,7 @@ import type { ListFailure } from '../shared/contract.ts';
 import { jobDetail, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import { useClientState } from './client-state.ts';
-import type { Theme } from './client-state.ts';
+import type { Scheme } from './client-state.ts';
 import { MemoryView } from './MemoryView.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { FailureReason } from './ReadFailure.tsx';
@@ -323,7 +323,7 @@ export function AIHubView() {
   const [menu, setMenu] = useState(false);
   const [expired, setExpired] = useState(false);
   const [{ aihubTheme: theme }, clientStore] = useClientState();
-  const setTheme = (value: Theme) => clientStore.update({ aihubTheme: value });
+  const setTheme = (value: Scheme) => clientStore.update({ aihubTheme: value });
   // Hidden until the session check, and for a signed-in page the saved theme, are known.
   const [stateSettled, setStateSettled] = useState(false);
   const main = useRef<HTMLElement>(null);

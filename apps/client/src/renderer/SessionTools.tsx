@@ -1,6 +1,7 @@
 import { Fragment, memo, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { History, HistoryNotice, Message, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
+import type { History, HistoryImage, HistoryNotice, Message, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
+import { HistoryImages } from './HistoryImages.tsx';
 import type { ModelRef } from '../shared/harness-options.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
@@ -19,6 +20,8 @@ type ToolRun = {
   agent?: SubagentRun;
   /** An isolated Pi sub-agent's worktree, named by the call's end (SubagentWorktree.tsx). */
   worktree?: SubagentWorktree;
+  /** The pictures of its result the host kept (history-images.ts). */
+  images?: HistoryImage[];
   /** When this page saw the call start (epoch ms); unknown for one picked up after a reconnect. */
   startedAt?: number;
   /** Where the call's first report came among this page's live messages and calls (SessionView's arrival count). */
@@ -92,6 +95,7 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
     run = {
       ...run, ended: true, status, result, partial: result === undefined ? run.partial : undefined,
       args: run.args ?? action.args, diff: run.diff ?? action.diff, worktree: run.worktree ?? action.worktree,
+      images: run.images ?? action.images,
     };
   }
   return { ...state, current: new Map(state.current).set(id, run) };
@@ -210,9 +214,10 @@ function ToolArguments({ args, omit = [] }: { args: ToolArgs; omit?: readonly st
 
 function ResultBlock({ run }: { run: ToolRun }) {
   const output = run.result ?? run.partial;
-  if (!output) return <p>{run.result === '' ? '结果为空。' : '暂无输出。'}</p>;
+  const images = run.images?.length ? <HistoryImages images={run.images} kind="工具结果图片" /> : null;
+  if (!output) return <>{!images && <p>{run.result === '' ? '结果为空。' : '暂无输出。'}</p>}{images}</>;
   const label = run.result === undefined ? '最近进度' : '工具结果';
-  return <><p>{label}</p><ToolOutput output={output} label={label} /></>;
+  return <><p>{label}</p><ToolOutput output={output} label={label} />{images}</>;
 }
 
 function PlanCard({ run, items, open }: { run: ToolRun; items: PlanItem[]; open: boolean }) {

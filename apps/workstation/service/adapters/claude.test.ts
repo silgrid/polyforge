@@ -10,7 +10,7 @@ import { test, type TestContext } from 'node:test';
 import { agentEvent } from '../../../client/src/shared/wire.ts';
 import { claude } from './fixtures/claude-adapter.ts';
 import { DeliveryRefused } from './types.ts';
-import type { Runtime } from './types.ts';
+import type { Runtime, RuntimeInput } from './types.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import { projectNotice } from '../store.ts';
 
@@ -59,10 +59,11 @@ async function environment(t: TestContext, replay = '', permission = '') {
   await copyFile(fixture, executable);
   await chmod(executable, 0o700);
   const id = randomUUID();
-  async function launch(permissionProfile?: PermissionProfile) {
+  async function launch(permissionProfile?: PermissionProfile, saveImage?: RuntimeInput['saveImage']) {
     const events: Frame[] = [];
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id, cwd, stateDir, permissionProfile, onEvent: event => events.push(event), onExit });
+    const runtime = await claude.start({ id, cwd, stateDir, permissionProfile, onEvent: event => events.push(event), onExit,
+      ...(saveImage ? { saveImage } : {}) });
     children.push({ runtime, exit });
     const event = async (type: string, from = 0) => {
       const deadline = Date.now() + 3000;
@@ -227,6 +228,40 @@ test('one stream-json process per live session, with native history loaded by --
   assert.equal(launches[2].resumedHistory[0].message.content, '密语\nblue');
   assert.equal(launches[2].resumedHistory[2].message.content, 'second');
   assert.deepEqual(records.filter(row => row.kind === 'stdin').map(row => row.pid), [launches[1].pid, launches[1].pid, launches[2].pid]);
+});
+
+test('a prompt\'s images and a tool result\'s go to the host to keep; the events carry their references, never the bytes', testOptions, async t => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=';
+  const previous = process.env.PF_STATION_CLAUDE_FIXTURE_IMAGE;
+  process.env.PF_STATION_CLAUDE_FIXTURE_IMAGE = png;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PF_STATION_CLAUDE_FIXTURE_IMAGE;
+    else process.env.PF_STATION_CLAUDE_FIXTURE_IMAGE = previous;
+  });
+  const h = await environment(t);
+  const saved: unknown[] = [];
+  const reference = (index: number) => ({ type: 'image', sha256: String(index).repeat(64), mimeType: 'image/gif', size: 43 }) as const;
+  const s = await h.launch(undefined, raw => {
+    saved.push(raw);
+    return reference(saved.length);
+  });
+  await s.runtime.prompt('看图', [tinyGif]);
+  await s.event('agent_settled');
+  // The native frame keeps the bytes; the history's message the reference.
+  assert.deepEqual(turns(await h.records()).at(-1)?.message.content, [{ type: 'text', text: '看图' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/gif', data: tinyGif.data } }]);
+  assert.deepEqual((await s.event('message_end')).message.content, [{ type: 'text', text: '看图' }, reference(1)]);
+  assert.deepEqual(saved, [{ mimeType: 'image/gif', data: tinyGif.data }]);
+
+  const from = s.events.length;
+  await s.runtime.prompt('image tool');
+  await s.event('agent_settled', from);
+  const end = await s.event('tool_execution_end', from);
+  assert.deepEqual(saved.slice(1), [{ mimeType: 'image/png', data: png }]);
+  assert.deepEqual(end.images, [reference(2)]);
+  assert.deepEqual(end.result, { content: [{ type: 'text', text: '[图片]' }, { type: 'text', text: '[图片]' }] });
+  assert.ok(!JSON.stringify(s.events).includes(png) && !JSON.stringify(s.events).includes(tinyGif.data));
+  await s.close();
 });
 
 test('sends images to Claude and keeps only image markers in workstation messages', testOptions, async t => {
