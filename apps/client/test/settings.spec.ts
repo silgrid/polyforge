@@ -2149,3 +2149,41 @@ test('a preference changed before the host\'s saved state was read says it was n
   await expect(dialog.getByRole('status', { name: '已保存' })).toHaveCount(0);
   expect(patches).toEqual([]);
 });
+
+// SETFIX C4/K25: the read state atop a page (its error and 「重试」) is that page's own read; another area's failure stays
+// on its own page.
+test('a read failure shows atop only the pages that read it', async ({ page }) => {
+  await page.route(`${origin}/api/settings/connections`, route => route.fulfill({ status: 503, json: { error: '模型连接读取暂不可用。' } }));
+  await signIn(page);
+  await openSettings(page);
+  const dialog = settings(page);
+  // The page's top read state (a section's own read state shares its look).
+  const readState = dialog.locator('.pf-settings-content > .pf-settings-read-state');
+  for (const name of ['主机', 'GitHub', '对外访问', '开发环境']) {
+    await generalSection(page, name).click();
+    await expect(dialog.getByRole('heading', { name: '常规', exact: true })).toBeVisible();
+    await expect(readState, name).toHaveCount(0);
+    // (The Harness page stays mounted, hidden, with its own copy of the reason.)
+    await expect(dialog.getByText('模型连接读取暂不可用。').filter({ visible: true }), name).toHaveCount(0);
+  }
+  await category(page, '能力档').click();
+  await expect(readState).toHaveCount(0);
+  await category(page, 'Harness').click();
+  await expect(readState.getByRole('alert')).toHaveText('模型连接读取暂不可用。');
+  await expect(readState.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+
+  // The host's settings read is the 主机 and 能力档 pages' own; GitHub reads nothing of it.
+  await page.unroute(`${origin}/api/settings/connections`);
+  rejectReads = true;
+  await readState.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
+  await category(page, '常规').click();
+  await generalSection(page, '主机').click();
+  await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
+  await category(page, '能力档').click();
+  await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
+  await category(page, '常规').click();
+  await generalSection(page, 'GitHub').click();
+  await expect(dialog.getByRole('heading', { name: '常规', exact: true })).toBeVisible();
+  await expect(readState).toHaveCount(0);
+});

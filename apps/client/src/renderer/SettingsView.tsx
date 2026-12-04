@@ -63,6 +63,10 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   const clientScope = page === 'general' && general === 'onboarding';
   const teamScope = page === 'polyforge' && polyTab === 'projects';
   const workstationName = workstation ? (workstation.local && workstation.name !== '本机' ? `本机 · ${workstation.name}` : workstation.name) : '未连接';
+  // The read state atop a page is that page's own read (SETFIX C4): Harness reads the host's settings, its session
+  // defaults and model connections; 主机 and 能力档 the host's settings; the rest read their own data in place.
+  const pageRead = page === 'models' ? { loading: props.settingsLoading, error: props.settingsError }
+    : page === 'tiers' || (page === 'general' && general === 'workstation') ? props.polyforgeSettingsRead : undefined;
   const generalScope = general === 'appearance' || general === 'preferences' ? '保存在当前主机上，打开这台主机的各设备共用。'
     : general === 'onboarding' ? '作用于所有主机。'
     // The Mac app keeps its hosts' names, addresses and keys (remote-workstations.ts); a browser's sign-out is its own.
@@ -116,11 +120,10 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
         <p className="pf-settings-scope"><Icon name={clientScope ? 'settings' : teamScope ? 'grid' : 'computer'} />
           {clientScope ? '所有主机' : teamScope ? 'AIHub / 团队共享' : `主机 / ${workstationName}`}</p>
         {props.issues?.station && <p className="pf-settings-error pf-settings-station-issue" role="note">{props.issues.station}</p>}
-        {(props.settingsLoading || props.settingsError) && !(page === 'general' && (clientScope || general === 'appearance' ||
-          general === 'preferences')) && page !== 'polyforge' && <div className="pf-settings-read-state">
-          {props.settingsLoading && <p className="pf-settings-muted" role="status">正在读取主机设置…</p>}
-          {props.settingsError && <p className="pf-settings-error" role="alert">{props.settingsError}</p>}
-          {props.settingsError && props.onRefreshSettings && <Button onClick={() => void props.onRefreshSettings?.()}>重试</Button>}
+        {pageRead && (pageRead.loading || pageRead.error) && <div className="pf-settings-read-state">
+          {pageRead.loading && <p className="pf-settings-muted" role="status">正在读取主机设置…</p>}
+          {pageRead.error && <p className="pf-settings-error" role="alert">{pageRead.error}</p>}
+          {pageRead.error && props.onRefreshSettings && <Button onClick={() => void props.onRefreshSettings?.()}>重试</Button>}
         </div>}
         <SettingsFeedbackContext value={feedback}>
         <section className="pf-settings-harness-page" aria-label="Harness 设置" hidden={page !== 'models'} key={`${workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}`}>
