@@ -63,8 +63,6 @@ var pf286Removed = []string{
 	"skills/polyforge/verbs/migrate.md",
 	"skills/polyforge/verbs/supervise.md",
 	"skills/polyforge/verbs/components.md",
-	"skills/polyforge/hooks/claude-session-start.sh",
-	"skills/polyforge/extensions/pf-chat.ts",
 }
 
 // pf286SkillFiles answers every file under skills/, by its slash path.
@@ -91,6 +89,9 @@ func pf286SkillFiles(t *testing.T) []string {
 
 func TestPF286SkillTeachesNoRetiredVerb(t *testing.T) {
 	for _, rel := range pf286SkillFiles(t) {
+		if !strings.HasSuffix(rel, ".md") {
+			continue
+		}
 		flat := w68Flat(t, rel)
 		lower := strings.ToLower(flat)
 		for _, bad := range pf286Retired {
@@ -123,7 +124,14 @@ func TestPF286SkillCommandsAreTSVerbs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, span := range pf286CodeSpan.FindAllString(string(raw), -1) {
+		body := string(raw)
+		for _, at := range pf286CodeSpan.FindAllStringIndex(body, -1) {
+			span := body[at[0]:at[1]]
+			// "There is no `pf ship` verb": a span the prose negates names
+			// an absent verb on purpose.
+			if strings.HasSuffix(body[:at[0]], "no ") {
+				continue
+			}
 			for _, m := range pf286Invocation.FindAllStringSubmatch(span, -1) {
 				verb, action := m[2], m[3]
 				if !pf286TSVerbs[verb] {

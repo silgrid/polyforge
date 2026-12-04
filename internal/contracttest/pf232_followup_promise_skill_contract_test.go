@@ -6,10 +6,11 @@ package test
 // text contract. The routing skill gains one session rule: when a session
 // promises the owner to do something once work finishes, it chooses one of
 // two and says which — start the host's own background monitor (which wakes
-// the session on completion or a decision-feed terminal, and may only run a
+// the session on completion or a terminal, and may only run a
 // mechanical action the owner already approved for that exact case), or tell
-// the owner the result lands in Pi Web's Polyforge panel decision feed and
-// promise no session-side follow-up. A one-shot sub-agent must never start a
+// the owner where the result shows and promise no session-side follow-up
+// (polyforge#286 dev.29 deletes the decision feed, cut-list D1: the result
+// shows in the workstation's work item view). A one-shot sub-agent must never start a
 // monitor; the rule fires only on a promise. The "Human decisions" section
 // stops claiming there is no watcher to start, and file.md, submit.md and
 // watch.md point at the same rule from the places a promise is made.
@@ -114,8 +115,7 @@ func TestPF232FollowupPromiseSkillContract(t *testing.T) {
 	for _, want := range []string{
 		"one-shot sub-agent",
 		"never start a monitor",
-		"Pi Web's Polyforge panel decision feed",
-		"`pf watch decisions`",
+		"the workstation's work item view",
 		"no session-side follow-up promise",
 	} {
 		if !strings.Contains(rules, want) {

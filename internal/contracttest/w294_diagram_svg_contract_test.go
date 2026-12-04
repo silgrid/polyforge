@@ -31,26 +31,14 @@ func w294Read(t *testing.T, rel string) string {
 }
 
 func TestW294DoctorDocsTeachSVGGuidance(t *testing.T) {
+	// polyforge#286 dev.29 defers the `harness diagram guidance` row and
+	// `--fix-harness-prompts` (cut-list Y3), so the TS doctor's page carries
+	// neither the row nor its block; the output-format skill keeps the rule
+	// (TestW294OutputFormatSkillSVGRule).
 	doctor := w294Read(t, filepath.Join("skills", "polyforge", "verbs", "doctor.md"))
-	for _, want := range []string{
-		"<!-- polyforge:diagram-guidance:svg:begin -->", // pass rule + rollback anchor
-		"<!-- polyforge:diagram-guidance:svg:end -->",
-		"A file passes only when it carries the SVG block",
-		"is reported `legacy`, a `warn`, never a pass",             // legacy-warn rule
-		"`<!-- polyforge:diagram-guidance:begin -->`",              // the legacy marker named
-		"SVG-first with mermaid as history",                        // the block's stance
-		"`pass` / `legacy` / `missing` / `no file` / `unreadable`", // the row vocabulary
-		"never rewrites or removes a byte already there",           // append-only
-		"To roll back, delete only the SVG block",                  // rollback line
-		"## 输出规范：图形优先（原生 SVG）",                                     // the block heading
-	} {
-		if !strings.Contains(doctor, want) {
-			t.Errorf("verbs/doctor.md lacks %q", want)
-		}
-	}
-	for _, gone := range []string{"mermaid first", "prefer mermaid", "with `mermaid` or `svg` in the file"} {
+	for _, gone := range []string{"`harness diagram guidance`", "<!-- polyforge:diagram-guidance:svg:begin -->", "--fix-harness-prompts"} {
 		if strings.Contains(doctor, gone) {
-			t.Errorf("verbs/doctor.md still carries the expired mermaid-first wording %q", gone)
+			t.Errorf("verbs/doctor.md still carries %q, which the TS doctor deferred", gone)
 		}
 	}
 

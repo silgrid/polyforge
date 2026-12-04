@@ -76,8 +76,10 @@ func TestPF27PreSubmitAnalysisSkillContract(t *testing.T) {
 		"`pf task analysis-write`",
 		"`pf file analysis confirm`",
 		"分析待确认",
-		// the session-errand fallback and the waiver stay named
-		"`pf task spawn`",
+		// the session-errand fallback (the session's own sub-agent since
+		// polyforge#286 dev.29 deleted `pf task spawn`, cut-list D10) and the
+		// waiver stay named
+		"a read-only sub-agent of the session",
 		"`pf file edit`",
 		// the 7-item report format, defined here and here only
 		"7 items, defined here and here only",

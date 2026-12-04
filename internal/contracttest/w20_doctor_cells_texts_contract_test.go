@@ -48,7 +48,9 @@ func TestW20DoctorCellsTextsContract(t *testing.T) {
 				// the mapping row's per-Cell unbound verdict
 				"execution plane is closed",
 				"a machine whose every Cell is unbound",
-				"`pf daemon ensure` still starts its daemon",
+				// polyforge#286 dev.29: no `pf daemon ensure`, the
+				// workstation launcher runs the station
+				"the station still starts",
 				// the retention row's per-Cell git root
 				"cells/<profile>/git",
 			},
@@ -104,7 +106,7 @@ func TestW20DoctorCellsTextsContract(t *testing.T) {
 		},
 		{
 			"skills/polyforge/verbs/init.md",
-			[]string{"`pf daemon ensure` starts the daemon all the same"},
+			[]string{"the station starts its daemon all the same"},
 			[]string{"the daemon refuses to start until a real one exists", "starts the daemon only once at least one Cell"},
 		},
 		{

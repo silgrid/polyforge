@@ -100,7 +100,7 @@ it" of an existing work item → `verbs/submit.md`.
    `pf file create` the daemon schedules an analysis task that writes the
    ticket's `## 分析` section itself, and the owner confirms the draft
    (`pf file analysis confirm <id>`); when the create said 未安排分析, a
-   read-only `pf task spawn` errand whose report the session writes in; or
+   read-only errand in the session's own sub-agent whose report the session writes in; or
    the owner's dated 「免分析」 — and the acceptance and analysis checks of
    `verbs/submit.md` (the analysis check there owns the 7-item report
    format, the boundary against grilling and the pre-submit confirmation
@@ -132,5 +132,5 @@ takes that path.
 Routing failures are the verbs' own: create (`verbs/file.md`) and submit
 (`verbs/submit.md`). A refusal — a bundle-less ticket refused, a project
 not in the mapping, the daemon down — is never a reason to hand-execute
-instead: fix the routing (bind the bundle, add the mapping, `pf daemon
-ensure`) or ask the owner.
+instead: fix the routing (bind the bundle, add the mapping, have the owner
+start the station) or ask the owner.

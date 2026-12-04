@@ -1,4 +1,4 @@
-// carries: docs/reference/uds-routes.md, docs/concepts.md, docs/reference/commands.md, skills/polyforge/verbs/watch.md, skills/polyforge/verbs/task.md
+// carries: docs/reference/uds-routes.md, docs/concepts.md, docs/reference/commands.md
 
 package test
 
@@ -13,8 +13,10 @@ package test
 // without the unconfirmed marker), or the entry passing three days of
 // age (every Cell's alike, no aihub read) — always written resolved,
 // never dismissed. The uds-routes reference also names the `wi` an
-// analysis task's entry carries; the commands reference and the two
-// skill fragments state the same end in their own words.
+// analysis task's entry carries; the commands reference states the same
+// end in its own words. polyforge#286 dev.29 deletes the decision feed
+// (cut-list D1), so the routing skill's watch and task fragments no longer
+// describe it and are not pinned here.
 
 import (
 	"os"
@@ -37,8 +39,6 @@ func TestPF106DecisionFeedDocsNameTaskAutoResolve(t *testing.T) {
 	udsRoutes := flat(filepath.Join("docs", "reference", "uds-routes.md"))
 	concepts := flat(filepath.Join("docs", "concepts.md"))
 	commands := flat(filepath.Join("docs", "reference", "commands.md"))
-	watchMD := flat(filepath.Join("skills", "polyforge", "verbs", "watch.md"))
-	taskMD := flat(filepath.Join("skills", "polyforge", "verbs", "task.md"))
 
 	for _, tc := range []struct {
 		what, doc string
@@ -75,24 +75,6 @@ func TestPF106DecisionFeedDocsNameTaskAutoResolve(t *testing.T) {
 				"That attention ends on its own",
 				"three days",
 				"written `resolved`, never `dismissed`",
-			},
-		},
-		{
-			what: "the watch verb's auto-resolve rules",
-			doc:  watchMD,
-			pins: []string{
-				"a later terminal of the same ticket",
-				"three days",
-				"never `dismissed`",
-			},
-		},
-		{
-			what: "the task verb's presentation section",
-			doc:  taskMD,
-			pins: []string{
-				"a later terminal of the ticket",
-				"three days",
-				"`resolved`, never `dismissed`",
 			},
 		},
 	} {

@@ -1005,10 +1005,12 @@ func w079Doc(t *testing.T, parts ...string) string {
 
 // TestW079InitFragmentPointerAndWorkspaceInit: verbs/init.md carries the
 // machine-level POINTER and the workspace-level init content (scan,
-// selective sync, the [workspace] mapping, the models yaml).
+// selective sync, the [workspace] mapping, the models yaml). polyforge#286
+// dev.29 drops the bare-metal installer: the pointer names the Mac app's
+// mainline page (docs/getting-started.md) and the host's Bundle.
 func TestW079InitFragmentPointerAndWorkspaceInit(t *testing.T) {
 	text := w079Doc(t, "skills", "polyforge", "verbs", "init.md")
-	for _, tok := range []string{"docs/install.md", "install.sh", ".polyforge.yaml", "[workspace", "scan", "sync", "models:"} {
+	for _, tok := range []string{"docs/getting-started.md", "Bundle", ".polyforge.yaml", "[workspace", "scan", "sync", "models:"} {
 		if !strings.Contains(strings.ToLower(text), strings.ToLower(tok)) {
 			t.Fatalf("verbs/init.md does not carry %q", tok)
 		}

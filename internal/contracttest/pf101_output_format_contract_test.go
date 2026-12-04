@@ -16,9 +16,10 @@ package test
 //     such mechanism exists; the attention grades stay, the wake claim
 //     goes;
 //   - "the skill loads again at the next session start": there is no
-//     auto-reload; what persists across sessions and compaction is the
-//     context-file rule (pf doctor --fix-harness-prompts keeps it
-//     there);
+//     auto-reload; what persists across sessions and compaction is what
+//     the harness context file carries (polyforge#286 dev.29: the doctor's
+//     prompt-hygiene rows and `--fix-harness-prompts` are deferred, cut-list
+//     Y3, so the skill no longer names that flag);
 //   - the envelope face is a `pf step ask` question card (the retired
 //     v1 needs_input is gone);
 //   - the retired summarize lane is gone from the panel face; the
@@ -49,9 +50,9 @@ func TestPF101OutputFormatSkillContract(t *testing.T) {
 		"the persistent short rule sets the floor, this skill carries the details", // the division
 		"the short output-discipline rule",                                         // what the step/task prompts and context files carry
 		"Surface it immediately",                                                   // the decision line's demand, without the wake claim
-		"`pf doctor --fix-harness-prompts`",                                        // what persists across sessions and compaction
-		"`pf step ask`",                                                            // the envelope face's subject
-		"Pi Web caps a panel summary",                                              // the panel face's 200-character fact
+		"what the harness context file carries, not a reload of this skill",        // what persists across sessions and compaction
+		"`pf step ask`",               // the envelope face's subject
+		"Pi Web caps a panel summary", // the panel face's 200-character fact
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("the skill must carry %q", want)

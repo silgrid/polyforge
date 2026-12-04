@@ -1,38 +1,29 @@
-# init — machine install (pointer) and workspace initialization
+# init — machine setup (pointer) and workspace initialization
 
 Two levels, never mixed:
 
-- **The Polyforge Mac app** is the newcomer mainline — `docs/getting-started.md`:
-  the app's local host with its built-in AIHub, Linux remote hosts added by
-  the app's wizard. A host the app runs is set up from the app, not from this
-  fragment; a machine with no app — one that joins an existing team from a
-  shell — takes the `tools/install.sh` path below.
-- **Machine install** is `tools/install.sh`. This fragment is a POINTER,
-  not a parallel procedure: the docs' install page (`docs/install.md`,
-  "Install (team machines — read this first)") carries the one-liner and
-  the credential prerequisites, the script itself owns every step. The one thing the
-  script defers to the operator is reproduced below (adding the workspace's
-  projects with `pf config`).
+- **Machine setup** is a host's: the Polyforge Mac app is the newcomer
+  mainline — `docs/getting-started.md`: the app's local host with its
+  built-in AIHub, Linux remote hosts added by the app's wizard. A host is
+  set up from the app, not from this fragment; its Bundle carries `pf`,
+  this skill and the workflows, and the workstation launcher runs its
+  station. The one thing left to the operator is reproduced below (adding
+  the workspace's projects with `pf config`).
 - **Workspace init** is the agent-driven flow that maps a workspace's
   projects on this machine (and gives it a cli.toml memory policy block,
   plus optionally `.polyforge.yaml` model candidates) — this fragment's core, and the part a polyforge
   session performs with the operator.
 
-## Machine install — the pointer
+## Machine setup — the pointer
 
-Install and upgrade are the same command, `tools/install.sh`: the
-`docs/install.md` page ("Install (team machines — read this first)")
-carries the one-liner, the prerequisites and what an upgrade does
-(busy-job refusal, `PF_INSTALL_FORCE=1`); this fragment does not repeat
-them. The one step
-the script leaves to the operator: add the workspace mapping with
-`pf config set '[workspace."<path>"]' projects=a,b,c` (the installer writes
-only the flat connection keys through `pf config` and never fabricates a
-mapping; until a Cell has a real one every Cell is unbound — `pf daemon
-ensure` starts the daemon all the same, it serves reads and executes no
-work item, and it takes the mapping without a restart) — then run
-`pf doctor`.
-`tools/install.sh` itself never learns about workspaces.
+Setting up and upgrading a host belong to the Mac app and the host's
+Bundle (`docs/getting-started.md`); this fragment does not repeat them.
+The one step left to the operator: add the workspace mapping with
+`pf config set '[workspace."<path>"]' projects=a,b,c` (machine setup
+never fabricates a mapping; until a Cell has a real one every Cell is
+unbound — the station starts its daemon all the same, it serves reads and
+executes no work item, and it takes the mapping without a restart) — then
+run `pf doctor`. Machine setup itself never learns about workspaces.
 
 ## Workspace init — the flow this fragment owns
 
@@ -56,9 +47,7 @@ the user saying "init workspace".
    the next claim, no restart needed.
 4. **Optionally write `.polyforge.yaml`** at the workspace root to pin
    model candidates per project. The "Model candidates" subsection of
-   docs/extending.md (release checkout:
-   `~/.local/share/polyforge/release/current/docs/extending.md`)
-   routes to the one authority for its closed schema, the
+   docs/extending.md routes to the one authority for its closed schema, the
    `<harness>:<model>[:<effort>]` candidate syntax and the precedence —
    docs/reference/config.md's `steps:` section — read it before writing. The
    shape:
@@ -96,7 +85,7 @@ the user saying "init workspace".
    A path without a block means the built-in default (never a refusal);
    a malformed block refuses the cli.toml load with the file and line
    named. A `.polyforge.yaml` that still carries a `memory_policy:` (or
-   `summarize:`) section is refused whole — `pf config migrate` moves it.
+   `summarize:`) section is refused whole, as an unknown top-level key.
 
 5. **Lay out the workspace**: `pf init <workspace-root>` (default: the
    current directory) creates `scratch/` with its fixed categories —
@@ -149,10 +138,11 @@ cat <workspace>/.polyforge.yaml   # the model pins the daemon reads
 and, for each repository the workspace maps, whether its light verification
 gets a narrowed selection (the workflow's scoped-gates readiness check; the
 doctor verb's fragment, "Scoped-gates readiness", says what it reads and
-its exit codes):
+its exit codes), run under the workflows dir the daemon runs its lanes
+from (the `workflows_dir` that `pf workflows` prints):
 
 ```
-python3 "${POLYFORGE_DATA_DIR:-$HOME/.local/share/polyforge}/release/current/workflows/_shared/scripts/scope_ready.py" --repo <workspace>/.repo/<repo>
+python3 "<workflows_dir>/_shared/scripts/scope_ready.py" --repo <workspace>/.repo/<repo>
 ```
 
 The daemon-side check is a claim: the next submitted WI in this workspace
@@ -160,9 +150,8 @@ dispatches under the yaml's model candidates for its project.
 
 ## Non-goals
 
-- No machine-setup steps here: binary, config skeleton and skills all
-  come from `tools/install.sh` (the pointer above is the whole machine
-  story).
+- No machine-setup steps here: binary, skills and workflows all come with
+  the host's Bundle (the pointer above is the whole machine story).
 - No workflow execution: this fragment is setup only — running work items
   routes to the submit verb's fragment.
 - No daemon-placement change: placement keeps reading the cli.toml

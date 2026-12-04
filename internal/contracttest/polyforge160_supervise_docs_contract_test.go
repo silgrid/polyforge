@@ -1,4 +1,4 @@
-// carries: docs/reference/commands.md, docs/reference/uds-routes.md, docs/install.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/ops.md, skills/polyforge/verbs/supervise.md, docs/upgrade.md, internal/polyforge/supervisor/supervise.go, internal/polyforge/daemon/upgradedrain.go
+// carries: docs/reference/commands.md, docs/reference/uds-routes.md, docs/install.md, skills/polyforge/verbs/ops.md, docs/upgrade.md, internal/polyforge/supervisor/supervise.go, internal/polyforge/daemon/upgradedrain.go
 
 package test
 
@@ -10,6 +10,10 @@ package test
 // drain action, the UDS route table names POST /ops/drain, and
 // docs/upgrade.md's appended section is listed in the byte-identity
 // pin's comment (the pin itself is TestW254UpgradeByteIdentical's bar).
+// polyforge#286 dev.29 deletes `pf supervise` and `pf daemon` (the
+// workstation launcher keeps the station running), so the routing skill's
+// supervise fragment and the doctor's container-supervision row are gone
+// and only the ops fragment's drain is pinned here.
 
 import (
 	"strings"
@@ -40,18 +44,6 @@ func TestPF160SuperviseDocsContract(t *testing.T) {
 		}
 	}
 
-	// the doctor verb doc: the container pass row and the tmux exemption
-	doctor := pf160Read(t, "skills/polyforge/verbs/doctor.md")
-	for _, want := range []string{
-		"the container supervision marker in its environment (`POLYFORGE_SUPERVISOR=container:…`, what `pf supervise` sets)",
-		"tmux is NOT required — `pf supervise` watches the daemon and the container image carries no tmux",
-		"inside that container `pf daemon ensure` is a successful no-op that starts nothing",
-	} {
-		if !strings.Contains(doctor, want) {
-			t.Errorf("skills/polyforge/verbs/doctor.md lacks %q", want)
-		}
-	}
-
 	// the ops verb doc: the drain action, its success and its refusal
 	ops := pf160Read(t, "skills/polyforge/verbs/ops.md")
 	for _, want := range []string{
@@ -61,17 +53,6 @@ func TestPF160SuperviseDocsContract(t *testing.T) {
 	} {
 		if !strings.Contains(ops, want) {
 			t.Errorf("skills/polyforge/verbs/ops.md lacks %q", want)
-		}
-	}
-
-	// the supervise verb doc exists and points the operator at the flows
-	supervise := pf160Read(t, "skills/polyforge/verbs/supervise.md")
-	for _, want := range []string{
-		"the container process supervisor (the image's entry point)",
-		"`pf daemon ensure` is a successful no-op under this supervision",
-	} {
-		if !strings.Contains(supervise, want) {
-			t.Errorf("skills/polyforge/verbs/supervise.md lacks %q", want)
 		}
 	}
 

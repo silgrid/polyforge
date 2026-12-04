@@ -153,8 +153,9 @@ checks the mapping).
 Transport: like every data-plane verb this one goes through the local daemon
 to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
 the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
-`PF_API_KEY` are refused, and with the daemon down it fails with
-`DAEMON-410` (`pf daemon ensure`, then retry once).
+`PF_API_KEY` are refused, and with the station down it fails with
+`DAEMON-410` (tell the owner to start the station — the workstation
+launcher runs it).
 
 Reach: a human session only. Inside a workflow step `pf remember` is
 refused `DAEMON-403` (the step's one write is `pf step remember`, above);

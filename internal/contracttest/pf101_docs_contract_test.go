@@ -62,21 +62,19 @@ func TestPF101DocsSyncContract(t *testing.T) {
 		}
 	}
 
-	// the doctor verb doc: the new row, the claude target resolution and
-	// the section — and the opening summary's enumeration and flag
-	// sentence name both blocks (review r1#1: the intro was left on the
-	// diagram-only wording)
+	// the doctor verb doc: polyforge#286 dev.29 defers the prompt-hygiene
+	// rows and their fix flag (cut-list Y3: the host's session skills belong
+	// to the workstation), so the TS doctor's page names neither guidance row
+	// nor `--fix-harness-prompts`
 	doctor := pf101Read(t, filepath.Join("skills", "polyforge", "verbs", "doctor.md"))
-	for _, want := range []string{
+	for _, gone := range []string{
 		"`harness concise guidance`",
-		"`~/.claude/CLAUDE.md`, else `~/.claude/AGENTS.md`",
+		"`harness diagram guidance`",
+		"--fix-harness-prompts",
 		"<!-- polyforge:concise-guidance:begin -->",
-		"carries the native-SVG diagram guidance block and the concise-output guidance block", // the intro's check enumeration
-		"appends the SVG diagram-guidance block and the concise-output guidance block to the existing context files the `harness diagram guidance` and `harness concise guidance` rows report", // the intro's flag sentence
-		"their rows are config-dependent", // the --harness refusal note names both rows
 	} {
-		if !strings.Contains(doctor, want) {
-			t.Errorf("skills/polyforge/verbs/doctor.md lacks %q", want)
+		if strings.Contains(doctor, gone) {
+			t.Errorf("skills/polyforge/verbs/doctor.md still carries %q, which the TS doctor deferred", gone)
 		}
 	}
 
