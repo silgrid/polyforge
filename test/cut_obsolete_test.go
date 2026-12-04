@@ -142,7 +142,10 @@ func skipCutUnderTS(t *testing.T) {
 // this package whose first statement is skipCutUnderTS(t), names its cut
 // and where its kept assertions went, cites only allowed-difference ids
 // conformance/allowed-diffs.json has, and is not one of plan-test's twelve;
-// no other test calls skipCutUnderTS.
+// no other test calls skipCutUnderTS. A test that keeps running but takes a
+// per-implementation shape names its difference in a comment, "allowed
+// difference <id>" (or "allowed differences <id>, <id>"): every id so named
+// in this package must be registered too.
 func TestCutObsoleteRegistryHolds(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(v1Root(t), "conformance", "allowed-diffs.json"))
 	if err != nil {
@@ -165,11 +168,21 @@ func TestCutObsoleteRegistryHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\) \{\n\s*(.*)\n`)
+	mention := regexp.MustCompile(`allowed[ -]differences?\s+((?:[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)(?:,\s*(?:and\s+)?[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)*)`)
+	idTok := regexp.MustCompile(`[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*`)
 	declared, callers := map[string]bool{}, map[string]bool{}
+	var bad []string
 	for _, f := range files {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
+		}
+		for _, m := range mention.FindAllStringSubmatch(string(src), -1) {
+			for _, id := range idTok.FindAllString(m[1], -1) {
+				if strings.ContainsAny(id, "0123456789") && !known[id] {
+					bad = append(bad, f+": names allowed difference "+id+", which is not in conformance/allowed-diffs.json")
+				}
+			}
 		}
 		for _, m := range head.FindAllStringSubmatch(string(src), -1) {
 			declared[m[1]] = true
@@ -178,7 +191,6 @@ func TestCutObsoleteRegistryHolds(t *testing.T) {
 			}
 		}
 	}
-	var bad []string
 	for name, c := range cutObsoleteUnderTS {
 		switch {
 		case !declared[name]:
