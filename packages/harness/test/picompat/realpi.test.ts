@@ -23,7 +23,7 @@ test('the installed Pi loads the Bundle extensions (handshakes) and the step age
   for (const file of ['agents/worker.md', 'extensions/guard/index.ts', 'extensions/guard/rules.ts', 'extensions/subagent/SOURCE.md',
     'extensions/subagent/agents.ts', 'extensions/subagent/index.ts']) {
     await mkdir(dirname(join(dir, file)), { recursive: true });
-    await copyFile(join(repoRoot, 'internal/polyforge/runtime/stepagentassets', file), join(dir, file));
+    await copyFile(join(repoRoot, 'packages/pf-engine/stepagentassets', file), join(dir, file));
   }
   const step = createPiSelfCheck({ set: { root: dir, extensions: [
     { id: 'subagent', entry: 'extensions/subagent/index.ts', tools: ['subagent'], handshake: false },

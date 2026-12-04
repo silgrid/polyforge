@@ -120,7 +120,7 @@ SOFTWARE.
   `polyforge.subagent-notification` 唤醒（通知写完整 `agentId`）；每会话最多 4 个（示例的 `MAX_CONCURRENCY`）；
 - 前台进度的 `details` 改为主机 `subagentProjection` 能校验的形状，并控制在 6 KiB 内。
 
-pf 的 `internal/polyforge/runtime/stepagentassets/extensions/subagent/` 是同一示例的另一份 fork，
+pf 的 `packages/pf-engine/stepagentassets/extensions/subagent/` 是同一示例的另一份 fork，
 本目录只参考了它的停止逻辑，不共用文件。
 
 许可证：上游以 **MIT** 发布：包的 `package.json` 声明 `"license": "MIT"`、

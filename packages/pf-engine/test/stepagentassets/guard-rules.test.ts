@@ -1,4 +1,4 @@
-// carries: internal/polyforge/runtime/stepagentassets/extensions/guard/rules*
+// carries: packages/pf-engine/stepagentassets/extensions/guard/rules*
 //
 // rules.test.ts: checkBashCommand's verdicts over the ticket's case table
 // (polyforge#214 AC1) and the syntax-check plan/interpretation pure
@@ -21,7 +21,7 @@ import {
 	testRunner,
 	type RootProjection,
 	type SyntaxCheckPlan,
-} from "./rules.ts";
+} from "../../stepagentassets/extensions/guard/rules.ts";
 
 // ---------------------------------------------------------------- bash rules
 

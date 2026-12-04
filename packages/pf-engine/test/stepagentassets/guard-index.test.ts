@@ -1,4 +1,4 @@
-// carries: internal/polyforge/runtime/stepagentassets/extensions/guard/index*
+// carries: packages/pf-engine/stepagentassets/extensions/guard/index*
 //
 // index.test.ts: the extension's handlers over a fake pi object — the
 // tool_result notes for a file just written or edited (AC2), the bash
@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createStepGuard } from "./index.ts";
+import { createStepGuard } from "../../stepagentassets/extensions/guard/index.ts";
 
 interface Handlers {
 	[name: string]: ((event: unknown, ctx: unknown) => Promise<unknown> | unknown) | undefined;
@@ -208,7 +208,7 @@ test("tool_call ignores other tools and clean commands", async () => {
 
 // The real shared engine, so the handler is driven through the production
 // path: verify-scope's schema-1 projection over a temporary git fixture.
-const sharedDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../../workflows/_shared");
+const sharedDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../workflows/_shared");
 
 interface Fixture {
 	conf?: string;

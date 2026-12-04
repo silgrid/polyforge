@@ -48,7 +48,7 @@ test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm, a
   const step = join(dir, 'step');
   for (const file of embedded.files) {
     await mkdir(dirname(join(step, file)), { recursive: true });
-    await copyFile(join(repoRoot, 'internal/polyforge/runtime/stepagentassets', file), join(step, file));
+    await copyFile(join(repoRoot, 'packages/pf-engine/stepagentassets', file), join(step, file));
   }
   assert.equal(await extensionTreeDigest(step), embedded.digest);
   await assert.rejects(extensionTreeDigest(join(dir, 'absent')), { code: 'ENOENT' });
