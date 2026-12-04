@@ -12,7 +12,8 @@
 //   corrupt=O      flip the byte at absolute file offset O in every response
 //   status=C:N     the first N requests get status C (e.g. 503:2); later ones are served normally
 //   redirect       302 to the same file without options
-// Every request appends one JSON line to the log: {path, range, status, http, bytes, conn}.
+// Every request appends one JSON line to the log when its response closes: {path, range, status, http, bytes, conn, alpn,
+// peak, start, end}, start and end in ms of this server's clock (performance.now()): the request's arrival and close.
 import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import https from 'node:https';
 import { join } from 'node:path';
@@ -38,8 +39,8 @@ function once(key, limit) {
 const server = https.createServer({ cert: readFileSync(values.cert), key: readFileSync(values.key),
   ALPNCallback: ({ protocols }) => { offered.push(protocols.join(' ')); return protocols.includes('http/1.1') ? 'http/1.1' : undefined; } }, (req, res) => {
   const record = { path: req.url, range: req.headers.range ?? null, http: req.httpVersion, conn: req.socket.pfId, status: 0, bytes: 0,
-    alpn: req.socket.alpnProtocol || null };
-  const done = () => { appendFileSync(values.log, `${JSON.stringify({ ...record, peak })}\n`); };
+    alpn: req.socket.alpnProtocol || null, start: Math.round(performance.now()) };
+  const done = () => { appendFileSync(values.log, `${JSON.stringify({ ...record, peak, end: Math.round(performance.now()) })}\n`); };
   res.on('close', done);
   const match = /^\/([^/]+)\/((?:[A-Za-z0-9._+-]+\/)*[A-Za-z0-9._+-]+)$/.exec(req.url);
   if (req.url === '/stats') {
