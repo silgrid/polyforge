@@ -132,6 +132,9 @@
 
 /* Settings → 主机: the resource limits row (this Mac's edited in place, a remote host's read only). */
 .pf-settings-host-resources { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+.pf-settings-host-network { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+.pf-settings-host-network h4 { margin: 0; color: var(--dim); font-size: 12px; font-weight: 600; }
+.pf-settings-host-network-ca { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-settings-host-resources h4 { margin: 0; color: var(--dim); font-size: 12px; font-weight: 600; }
 .pf-settings-host-resources-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-settings-host-resources p { margin: 0; }

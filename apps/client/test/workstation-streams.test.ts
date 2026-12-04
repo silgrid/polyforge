@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import type { EventPacket } from '../src/shared/contract.ts';
+import { connectionSnapshot, retryConnections } from '../src/shared/connection-status.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
@@ -46,7 +47,11 @@ function fixture() {
     open: 200,
     /** A short request's answer; undefined is `{ok: true}`. */
     reply: (_post: Post): Response | Promise<Response> | undefined => undefined,
+    /** A session command's answer; undefined is `{success: true}`. */
+    command: (): Response | Promise<Response> | undefined => undefined,
   };
+  // Each session command's Idempotency-Key, in order.
+  const keys: (string | null)[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     assert.ok([address, 'https://other.example'].includes(url.origin));
@@ -76,7 +81,8 @@ function fixture() {
     assert.equal(init.method, 'POST');
     if (endpoint === 'lease') return Response.json({ success: true, ...await mock.status(id) });
     commands.push({ id, body: JSON.parse(String(init.body)) });
-    return Response.json({ success: true });
+    keys.push(new Headers(init.headers).get('idempotency-key'));
+    return await mock.command() ?? Response.json({ success: true });
   };
   const ws = new Workstation(origin => new PiWeb(origin, false, fetchImpl), packet => packets.push(packet));
   async function connect(origin = address) {
@@ -86,7 +92,7 @@ function fixture() {
   }
   const watches = () => posts.filter(post => post.action === 'watch').map(post => [post.body.channel, post.body.session]);
   const closes = () => posts.filter(post => post.action === 'close').map(post => post.body.channel);
-  return { ws, connect, streams, posts, watches, closes, packets, commands, leases, mock };
+  return { ws, connect, streams, posts, watches, closes, packets, commands, keys, leases, mock };
 }
 
 /** Lets the stream's reads and the short requests run. */
@@ -409,4 +415,120 @@ test('switch and disconnect end the stream and reject stale actions', async t =>
   await settle();
   assert.deepEqual(packets, []);
   assert.deepEqual(commands, []);
+});
+
+const epoch = '6f1c2b0e-8d4a-4c3e-9b1f-2a7d5e6c8b90';
+const journaled = (sessionId: string, seq: number, resumed = false, isStreaming = true) =>
+  ({ type: 'connected', sessionId, isStreaming, epoch, seq, resumed });
+const streamDown = () => connectionSnapshot().sources.includes('stream');
+
+test('a stream that ends under its channels takes the stream link down; its retry opens one at once; the first frame brings it up', async t => {
+  const { ws, connect, streams } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  await ws.call('watch', { key, id: 'pi-a', watch: 'pi-view' });
+  await settle();
+  streams[0].emit('pi-view', connected('pi-a'));
+  await settle();
+  assert.equal(streamDown(), false);
+  streams[0].fail();
+  await settle();
+  assert.equal(streamDown(), true);
+  assert.equal(connectionSnapshot().detail, 'fixture stream failed');
+  retryConnections();
+  await settle();
+  assert.equal(streams.length, 2, 'opened at once, not after a backoff');
+  assert.equal(streamDown(), false);
+  // The page closing its stream is not a drop.
+  await ws.call('watch', { key, id: 'pi-a', watch: 'pi-view-2' });
+  await settle();
+  ws.close();
+  await settle();
+  assert.equal(connectionSnapshot().down, false);
+});
+
+test('a host without a journal (no epoch) makes a watch that cannot catch up: its connected says nothing of it', async t => {
+  const { ws, connect, streams, packets, posts } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id), { type: 'agent_start' });
+  await settle();
+  assert.deepEqual(packets[0], { watch: view.watch, event: { type: 'connected', running: true } });
+  streams[0].fail();
+  await settle();
+  await ws.call('watch', { ...view, resume: true });
+  await settle();
+  assert.deepEqual(posts.at(-1)?.body, { channel: view.watch, session: view.id });
+});
+
+test('a dropped watch resumes from the last seq it saw: the host sends only what it missed, and its open input request stays answerable', async t => {
+  const { ws, connect, streams, posts, packets, leases } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].write({ channel: view.watch, event: journaled(view.id, 4) }, { channel: view.watch, seq: 5, event: { type: 'agent_start' } },
+    { channel: view.watch, seq: 6, event: nativeRequest });
+  await settle();
+  streams[0].fail();
+  await settle();
+  assert.deepEqual(packets.at(-1), { watch: view.watch, event: { type: 'lost', text: 'fixture stream failed' } });
+
+  assert.deepEqual(await ws.call('watch', { ...view, resume: true }), watched);
+  await settle();
+  assert.deepEqual(posts.at(-1)?.body, { channel: view.watch, session: view.id, epoch, since: 6 });
+  streams[1].write({ channel: view.watch, event: journaled(view.id, 7, true) },
+    { channel: view.watch, seq: 7, event: { type: 'queue_update', steeringCount: 1, followUpCount: 0 } });
+  await settle();
+  const events = packets.filter(packet => packet.watch === view.watch).map(({ event }) => event);
+  // The open input request comes again after the catch-up's `connected`: the view cleared it while the watch was lost.
+  assert.deepEqual(events.map(event => event.type), ['connected', 'started', 'dialog', 'lost', 'connected', 'dialog', 'queue']);
+  assert.deepEqual(events[0], { type: 'connected', running: true, resumable: true });
+  assert.deepEqual(events[4], { type: 'connected', running: true, resumed: true, resumable: true });
+  assert.deepEqual(events[5], events[2]);
+  leases.set(view.id, awaiting);
+  assert.deepEqual(await ws.call('answer', { ...view, ...answer }), watched);
+
+  // The next drop resumes from the newest seq; a resume the host cannot serve is a new watch without the old requests.
+  streams[1].fail();
+  await settle();
+  await ws.call('watch', { ...view, resume: true });
+  await settle();
+  assert.deepEqual(posts.at(-1)?.body, { channel: view.watch, session: view.id, epoch, since: 7 });
+  streams[2].write({ channel: view.watch, event: { ...journaled(view.id, 40), epoch: '00000000-0000-4000-8000-000000000000' } });
+  await settle();
+  assert.deepEqual(packets.at(-1), { watch: view.watch, event: { type: 'connected', running: true, resumable: true } });
+  // A watch that does not ask to resume, or a token never seen, starts fresh.
+  await ws.call('unwatch', { key, watch: view.watch });
+  await ws.call('watch', { ...view, watch: 'fresh', resume: true });
+  await settle();
+  assert.deepEqual(posts.at(-1)?.body, { channel: 'fresh', session: view.id });
+});
+
+test('a send carries its request ID; a resend of an unknown outcome skips the state check and keeps the ID; a lost answer says so', async t => {
+  const { ws, connect, streams, keys, commands, leases, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id, false));
+  await settle();
+  assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1' }), watched);
+  // The first send ran: the session runs now, and a plain send of it would be refused.
+  leases.set(view.id, running);
+  rejected(await ws.call('send', { ...view, text: 'first', requestId: 'req-1' }), /状态已变化/);
+  assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1', retry: true }), watched);
+  assert.deepEqual(keys, ['req-1', 'req-1']);
+  assert.equal(commands.length, 2);
+  rejected(await ws.call('send', { ...view, text: 'first', retry: true }), /请求标识/);
+  rejected(await ws.call('send', { ...view, text: 'first', requestId: 'bad id!' }), /请求标识/);
+  mock.command = () => { throw new TypeError('fetch failed'); };
+  leases.set(view.id, idle);
+  const lost = await ws.call('send', { ...view, text: 'second', requestId: 'req-2' });
+  assert.ok(!lost.ok && lost.outcomeUnknown && lost.answerLost, JSON.stringify(lost));
 });

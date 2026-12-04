@@ -391,10 +391,13 @@ test('idle history without SSE recovers after an API outage and retains its unse
   await request.post('/__fixture/outage', { data: { offline: true } });
   await page.clock.fastForward(32_500);
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
-  await expect(send).toBeDisabled();
+  // Offline, a message would wait in the send queue (connection-offline.spec.ts); this draft is not sent.
+  await expect(send).toBeEnabled();
   // Initial lease, failed idle poll, and three failed recovery probes.
   await expect.poll(leases, { timeout: 7_000 }).toBeGreaterThanOrEqual(5);
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
+  // The recovery's failed reads are the outage's: the bar says so, the session's own notices stay empty.
+  await expect(page.locator('.session-notices [role="alert"]')).toHaveCount(0);
   await request.post('/__fixture/outage', { data: { offline: false, id: 'seed-pi', missedText: '恢复后读到的历史' } });
   await expect(page.getByText('恢复后读到的历史', { exact: true })).toHaveCount(1, { timeout: 8_000 });
   // The reply read back is now the turn's last reply, so it is the final answer; the earlier reply folds into the

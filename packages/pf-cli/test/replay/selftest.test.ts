@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -14,6 +14,8 @@ import { parseGolden, type ReqRec } from './golden.ts';
 import { cutFor, ruleFor } from './known.ts';
 import { fill, norm, type Layout } from './normalize.ts';
 import { replayTest } from './replay.ts';
+import { applyTreeDelta, syncTree, treeSockets } from './tree.ts';
+import type { TreeEntry } from './golden.ts';
 
 const T = { timeout: 30_000 };
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -193,6 +195,7 @@ describe('rules', () => {
     assert.match(ruleFor(run(['--json', 'doctor'], '{"checks":[{"name":"disk watermark"}]}'))?.why ?? '', /host-dependent/);
     assert.equal(ruleFor(run(['daemon']))?.exec, false);
     assert.match(ruleFor(run(['step', 'remember', '@<tmp>/002/body.md']))?.why ?? '', /@file/);
+    assert.equal(ruleFor({ ...run(['step', 'remember', '@<tmp>/002/body.md']), tree: { '<tmp>/002/body.md': { t: 'f', m: 420, c: 'x' } } }), undefined);
     assert.equal(ruleFor(run(['--json', 'queue'])), undefined);
   });
 
@@ -247,5 +250,129 @@ describe('a whole replay against fake-pf', () => {
     const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good.replace('world', 'WORLD'))), opt, { skipRuns: new Map([[1, { why: 'because', exec: true }]]) });
     assert.equal(r.status, 'pass');
     assert.deepEqual(r.runs.map((x) => [x.status, x.reason]), [['skipped', 'because'], ['pass', undefined]]);
+  });
+});
+
+/**
+ * A two-run recording in the extended format (record_test.go: environ, cwd, tree as a delta, socket) that
+ * `fake-pf tree` can satisfy: run 2 changes the lane file and drops the symlink; neither run had out.txt.
+ */
+function treeGolden(mut: (lines: Record<string, unknown>[]) => void = () => {}): string {
+  const sock = '/tmp/pfp-<n>/h.sock';
+  const environ = { HOME: '<tmp>/002', XDG_CONFIG_HOME: '', PF_DAEMON_SOCKET: sock, PF_PROFILE: 'alpha', PATH: '<PATH>', TMPDIR: '<tmp>' };
+  const profiles = (run: number, seq: number) => ({
+    kind: 'daemon', test: 'TestTree', run, seq, socket: sock, method: 'GET', path: '/profiles', headers: {}, body: '', status: 200, response_headers: {}, response: '{"index":[]}',
+  });
+  const out = (yaml: string, link: string) => `cwd <tmp>/001/ws\nyaml ${yaml}\nlink ${link}\nout absent\nprofile alpha\nprofiles 200 {"index":[]}\n`;
+  const lines: Record<string, unknown>[] = [
+    profiles(1, 1),
+    {
+      kind: 'run', test: 'TestTree', run: 1, seq: 2, argv: ['tree'], stdin: '', env: {}, files: {}, environ, cwd: '<tmp>/001/ws',
+      tree: {
+        '<tmp>/001': { t: 'd', m: 493 },
+        '<tmp>/001/ws': { t: 'd', m: 493 },
+        '<tmp>/001/ws/lanes/a/workflow.yaml': { t: 'f', m: 420, c: 'steps: []\n' },
+        '<tmp>/001/ws/cur': { t: 'l', to: 'lanes/a' },
+        '<tmp>/002': { t: 'd', m: 448 },
+        '/tmp/pfp-<n>': { t: 'd', m: 448 },
+        '/tmp/pfp-<n>/h.sock': { t: 's' },
+      },
+      tree_after: { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'x' } },
+      exit: 0, stdout: out('steps: []', 'lanes/a'), stderr: '',
+    },
+    profiles(2, 3),
+    {
+      kind: 'run', test: 'TestTree', run: 2, seq: 4, argv: ['tree'], stdin: '', env: {}, files: {}, environ, cwd: '<tmp>/001/ws',
+      tree: { '<tmp>/001/ws/lanes/a/workflow.yaml': { t: 'f', m: 420, c: 'steps: [x]\n' } }, tree_gone: ['<tmp>/001/ws/cur', '<tmp>/001/ws/out.txt'],
+      tree_after: { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'x' } },
+      exit: 0, stdout: out('steps: [x]', '-'), stderr: '',
+    },
+  ];
+  mut(lines);
+  return lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
+}
+
+describe('a replay of the extended recording (tree, cwd, environ, socket)', () => {
+  const pf = `'${process.execPath}' '${join(HERE, 'fixtures', 'fake-pf.ts')}'`;
+  const opt = { pf, repo: '/nonexistent-repo', hostPath: process.env.PATH ?? '', runTimeoutMs: 20_000 };
+  const replay = (text: string) => replayTest(parseGolden('TestTree', 'mem', text), opt);
+  const problems = (r: Awaited<ReturnType<typeof replay>>) => r.runs.flatMap((x) => x.problems).join('\n');
+
+  test('each run starts from its recorded tree, cwd and environ, served on its recorded socket', T, async () => {
+    const r = await replay(treeGolden());
+    assert.equal(r.status, 'pass', problems(r));
+    assert.deepEqual(r.runs.map((x) => x.status), ['pass', 'pass']);
+  });
+
+  test('a broken tree entry turns the run red', T, async () => {
+    const r = await replay(treeGolden((l) => ((l[1]?.tree as Record<string, object>)['<tmp>/001/ws/lanes/a/workflow.yaml'] = { t: 'f', m: 420, c: 'steps: [y]\n' })));
+    assert.equal(r.status, 'fail');
+    assert.match(problems(r), /stdout line 2/);
+  });
+
+  test('a broken cwd turns the run red', T, async () => {
+    const r = await replay(treeGolden((l) => ((l[3] as { cwd: string }).cwd = '<tmp>/001')));
+    assert.equal(r.status, 'fail');
+    assert.equal(r.runs[0]?.status, 'pass');
+    assert.match(r.runs[1]?.problems.join('\n') ?? '', /stdout|exit/);
+  });
+
+  test('a request recorded on another socket turns the run red', T, async () => {
+    const r = await replay(treeGolden((l) => ((l[0] as { socket: string }).socket = '/tmp/pfp-<n>/other.sock')));
+    assert.equal(r.status, 'fail');
+    assert.match(r.runs[0]?.problems.join('\n') ?? '', /unrecorded request: GET \/profiles/);
+    assert.match(r.runs[0]?.problems.join('\n') ?? '', /never made: GET \/profiles/);
+  });
+
+  test('a write the recorded run did not make, or made otherwise, turns the run red', T, async () => {
+    const other = await replay(treeGolden((l) => ((l[1] as { tree_after: Record<string, object> }).tree_after = { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'y' } })));
+    assert.equal(other.status, 'fail');
+    assert.match(other.runs[0]?.problems.join('\n') ?? '', /write <tmp>\/001\/ws\/out\.txt: .*want "y", got "x"/);
+    const none = await replay(treeGolden((l) => delete (l[1] as { tree_after?: object }).tree_after));
+    assert.equal(none.status, 'pass', 'a recording without tree_after checks no writes');
+    const unmade = await replay(treeGolden((l) => ((l[1] as { tree_after: object }).tree_after = {})));
+    assert.match(unmade.runs[0]?.problems.join('\n') ?? '', /write <tmp>\/001\/ws\/out\.txt: the recorded run left none/);
+  });
+
+  test('a broken environ turns the run red', T, async () => {
+    const r = await replay(treeGolden((l) => ((l[1] as { environ: Record<string, string> }).environ = { ...(l[1] as { environ: Record<string, string> }).environ, PF_PROFILE: 'beta' })));
+    assert.equal(r.status, 'fail');
+    assert.match(r.runs[0]?.problems.join('\n') ?? '', /stdout line 5/);
+  });
+});
+
+describe('tree', () => {
+  test('a run\'s tree is synced exactly: its entries written, what else lies under its roots removed', T, () => {
+    const root = mkdtempSync(join(tmpdir(), 'cr-tree-'));
+    try {
+      const L = { ...layout(root), makeRandDir: (p: string) => { const d = join(root, `X-${p}`); mkdirSync(d, { recursive: true }); return d; } };
+      mkdirSync(join(root, 'T', 's0', '001', 'stale'), { recursive: true });
+      writeFileSync(join(root, 'T', 's0', '001', 'left.txt'), 'an earlier run left me');
+      const tree = new Map<string, TreeEntry>();
+      applyTreeDelta(tree, {
+        tree: {
+          '<tmp>/001': { t: 'd', m: 0o755 },
+          '<tmp>/001/AGENTS.md': { t: 'f', m: 0o600, c: '.repo/<lt>repo>/ <lt>lt> at <tmp>/001\n' },
+          '<tmp>/001/bin': { t: 'f', m: 0o755, b64: '/wAB' },
+          '<tmp>/001/cur': { t: 'l', to: 'bin' },
+          '/tmp/pfp-<n>/h.sock': { t: 's' },
+          '/tmp/tmux-<n>/default': { t: 's' },
+        },
+      });
+      syncTree(tree, L);
+      const d = join(root, 'T', 's0', '001');
+      assert.equal(readFileSync(join(d, 'AGENTS.md'), 'utf8'), `.repo/<repo>/ <lt> at ${d}\n`);
+      assert.equal(statSync(join(d, 'AGENTS.md')).mode & 0o777, 0o600);
+      assert.deepEqual([...readFileSync(join(d, 'bin'))], [0xff, 0x00, 0x01]);
+      assert.equal(readlinkSync(join(d, 'cur')), 'bin');
+      assert.ok(!existsSync(join(d, 'left.txt')) && !existsSync(join(d, 'stale')));
+      assert.deepEqual(treeSockets(tree), ['/tmp/pfp-<n>/h.sock']);
+      applyTreeDelta(tree, { tree: { '<tmp>/001/cur': { t: 'l', to: 'AGENTS.md' } }, tree_gone: ['<tmp>/001/bin'] });
+      syncTree(tree, L);
+      assert.equal(readlinkSync(join(d, 'cur')), 'AGENTS.md');
+      assert.ok(!existsSync(join(d, 'bin')));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

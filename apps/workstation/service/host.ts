@@ -26,7 +26,15 @@ const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_e
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
 type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
-type Listener = (event: Data) => void;
+/** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
+type Listener = (event: Data, seq?: number) => void;
+/**
+ * The newest session events a page whose connection dropped can catch up from (event-stream.ts, a watch's `since`):
+ * at most this many, and at most this many characters of their JSON; the oldest go first. A page that missed more reads
+ * the history again.
+ */
+export const journalEvents = 2000;
+export const journalBytes = 2 * 1024 * 1024;
 
 const claudePermissionScope = '按需确认沿用 Claude 原生规则。';
 const queuePreviewItems = 20;
@@ -47,6 +55,11 @@ export class SessionHost {
   private forkLock?: { changed: boolean };
   private closed = false;
   private readonly listeners = new Set<Listener>();
+  /** Names this host's journal: a seq of another epoch (a restarted service, a host made again) means nothing here. */
+  readonly epoch = randomUUID();
+  private seq = 0;
+  private readonly journal: { seq: number; event: Data; size: number }[] = [];
+  private journalSize = 0;
   private readonly dialogs = new Map<string, Dialog>();
   // The runtime's background work still running, by task id. It lives no longer than the runtime that runs it.
   private readonly background = new Map<string, BackgroundTask>();
@@ -238,8 +251,24 @@ export class SessionHost {
     return this.optionsSnapshot();
   }
 
-  subscribe(listener: Listener): () => void {
+  /** The seq of the newest event published; 0 before the first. */
+  get head(): number { return this.seq; }
+
+  /** The events after `since` of journal `epoch`, when every one of them is still kept; undefined when not. */
+  missed(epoch: string, since: number): { seq: number; event: Data }[] | undefined {
+    if (epoch !== this.epoch || since > this.seq) return;
+    const oldest = this.journal[0]?.seq ?? this.seq + 1;
+    if (since < oldest - 1) return;
+    return this.journal.slice(since - oldest + 1).map(({ seq, event }) => ({ seq, event }));
+  }
+
+  /**
+   * `snapshot`: the listener first gets the session's state (usage, queue, open input requests, running sub-agents and
+   * background work); a watch that caught up from the journal already has it.
+   */
+  subscribe(listener: Listener, snapshot = true): () => void {
     this.listeners.add(listener);
+    if (!snapshot) return () => this.listeners.delete(listener);
     const { contextUsage: usage, usageStats: stats } = this.session;
     if (usage || stats) listener({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
     const queue = this.turn?.queue;
@@ -696,7 +725,14 @@ export class SessionHost {
   }
 
   private publish(event: Data): void {
-    for (const listener of this.listeners) listener(event);
+    const seq = ++this.seq;
+    const size = JSON.stringify(event).length;
+    this.journal.push({ seq, event, size });
+    this.journalSize += size;
+    while (this.journal.length > journalEvents || (this.journalSize > journalBytes && this.journal.length > 1)) {
+      this.journalSize -= this.journal.shift()!.size;
+    }
+    for (const listener of this.listeners) listener(event, seq);
   }
 
   private openDialog(event: Data): void {
