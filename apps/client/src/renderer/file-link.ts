@@ -142,8 +142,15 @@ export type FileLinkDeps = {
   searching?: () => void;
 };
 
-const notFound = (path: string, truncated = false) =>
-  `工作空间里找不到 ${path}${truncated ? '（文件太多，只查找了一部分）' : ''}。`;
+/**
+ * A miss, said as such. `above`: the path read from the workspace root, outside the session directory — the files panel
+ * reads only the session directory (open-in-files.ts), so that reading is named rather than looked up.
+ */
+const notFound = (path: string, truncated = false, above?: string) => {
+  const cut = truncated ? '（文件太多，只查找了一部分）' : '';
+  return above ? `会话目录里找不到 ${path}${cut}；工作空间根下的 ${above} 在会话目录之外，文件栏只能打开会话目录里的文件。`
+    : `工作空间里找不到 ${path}${cut}。`;
+};
 
 /**
  * What a click on a file link does. An absolute path opens only inside the session directory. A relative one is tried
@@ -175,20 +182,30 @@ export async function resolveFileLink(place: FileLinkPlace, target: FileLinkTarg
 
   const tried = new Set<string>();
   const below = place.root !== place.cwd && 'path' in sessionRelativePath(place.root, place.cwd);
-  for (const candidate of below ? [path, `${place.root.replace(/\/$/, '')}/${path}`] : [path]) {
+  const fromRoot = below ? `${place.root.replace(/\/$/, '')}/${path}` : undefined;
+  // The workspace root's reading when it lies outside the session directory, for the miss's words.
+  let above: string | undefined;
+  for (const candidate of fromRoot ? [path, fromRoot] : [path]) {
     const relative = sessionRelativePath(place.cwd, candidate);
-    if ('reason' in relative || tried.has(relative.path)) continue;
+    if ('reason' in relative) {
+      const normal = sessionRelativePath('/', candidate);
+      if (candidate === fromRoot && relative.reason === 'outside' && 'path' in sessionRelativePath(place.root, candidate) && 'path' in normal) {
+        above = `/${normal.path}`;
+      }
+      continue;
+    }
+    if (tried.has(relative.path)) continue;
     tried.add(relative.path);
     const outcome = await attempt(relative.path);
     if (outcome) return outcome;
   }
 
   const suffix = searchSuffix(path);
-  if (!suffix) return { kind: 'message', text: notFound(path) };
+  if (!suffix) return { kind: 'message', text: notFound(path, false, above) };
   deps.searching?.();
   const found = await deps.search(place.sessionId, suffix);
   if ('error' in found) return { kind: 'message', text: `无法在工作空间里查找 ${path}：${found.error}` };
-  if (!found.matches.length) return { kind: 'message', text: notFound(path, found.truncated) };
+  if (!found.matches.length) return { kind: 'message', text: notFound(path, found.truncated, above) };
   if (found.matches.length > 1) return { kind: 'choose', matches: found.matches, truncated: found.truncated };
-  return await attempt(found.matches[0]) ?? { kind: 'message', text: notFound(path) };
+  return await attempt(found.matches[0]) ?? { kind: 'message', text: notFound(path, false, above) };
 }

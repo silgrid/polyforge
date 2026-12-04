@@ -193,6 +193,28 @@ test('a path not where it says opens its one match, offers several, and says a m
   await expect(explorer(page).getByRole('tab')).toHaveCount(tabsBefore);
 });
 
+test('in the phone apps, which have no files panel, a reply\'s paths stay text', async ({ page }) => {
+  // The Android app's bridge (mobile-shell.ts): the page runs in the app's WebView.
+  await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
+    value: Object.freeze({ platform: 'android', version: '0.1.0-test' }) }));
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: [{ role: 'user', content: '源码从哪读起？' }, { role: 'assistant', content: reply }], entryIds: ['u', 'a'], hasMore: false,
+  } } }));
+  await page.goto(origin);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  const navigation = page.getByRole('button', { name: '会话导航', exact: true });
+  if (await navigation.isVisible()) await navigation.click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(thread(page).locator('code', { hasText: 'indexer/traits.rs' })).toBeVisible();
+  await expect(thread(page).getByRole('button', { name: /在文件浏览器中打开/ })).toHaveCount(0);
+  // The Markdown file link is its text, as before.
+  await expect(thread(page).locator('p', { hasText: '另见' })).toContainText('另见 说明文档、网页、missing_file.rs 与 系统文件。');
+  await expect(thread(page).getByRole('link', { name: '网页', exact: true })).toHaveAttribute('href', 'https://example.com/docs');
+});
+
 test.describe('phone 390', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

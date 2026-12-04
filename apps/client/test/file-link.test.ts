@@ -130,6 +130,13 @@ test('a relative path the session directory lacks is tried from the workspace ro
   assert.equal(unique.busy(), 1);
   assert.deepEqual(unique.opened.at(-1), { sessionId: 's1', path: 'lib/kv_router/indexer/traits.rs', line: 40 });
 
+  // From the workspace root the path lies outside the session directory, which the files panel cannot open: said so.
+  const above = host([]);
+  assert.deepEqual(await resolveFileLink(nested, { path: 'docs/plan.md' }, above.deps), { kind: 'message',
+    text: '会话目录里找不到 docs/plan.md；工作空间根下的 /w/docs/plan.md 在会话目录之外，文件栏只能打开会话目录里的文件。' });
+  assert.deepEqual(above.opened.map(request => request.path), ['docs/plan.md']);
+  assert.deepEqual(above.searched, ['docs/plan.md']);
+
   // A path that climbs out of the session directory is searched by what follows its ../ names.
   const climbing = host(['lib/indexer/traits.rs']);
   assert.deepEqual(await resolveFileLink(place, { path: '../../indexer/traits.rs' }, climbing.deps),
