@@ -56,12 +56,12 @@ type op struct {
 	Step     string            `json:"step"`
 	Spawn    int64             `json:"spawn,string"`
 	Round    int64             `json:"round,string"`
-	Header   json.RawMessage   `json:"header"`
-	Body     string            `json:"body"` // base64 (a Go string's bytes)
+	Header   string            `json:"header"` // base64 of a Header's JSON (Go field names, case-folded)
+	Body     string            `json:"body"`   // base64 (a Go string's bytes)
 	Reentry  bool              `json:"reentry"`
 	Lang     string            `json:"lang"`
-	Section  string            `json:"section"` // base64
-	WriteOp  json.RawMessage   `json:"write_op"`
+	Section  string            `json:"section"`  // base64
+	WriteOp  string            `json:"write_op"` // base64 of one Op's JSON
 	Refs     map[string]string `json:"refs"`
 	Paths    []string          `json:"paths"`
 	Includes bool              `json:"includes"`
@@ -248,7 +248,7 @@ func run(o op) map[string]any {
 		return map[string]any{"waivers": marshal(ws), "err": errText(err)}
 	case "render":
 		var h stepcall.Header
-		if err := json.Unmarshal(o.Header, &h); err != nil {
+		if err := json.Unmarshal(b64(o.Header), &h); err != nil {
 			return map[string]any{"err": err.Error()}
 		}
 		return map[string]any{"section": base64.StdEncoding.EncodeToString([]byte(stepcall.RenderSection(h, string(b64(o.Body)))))}
@@ -258,7 +258,7 @@ func run(o op) map[string]any {
 		return map[string]any{"err": errText(stepcall.AppendHandoff(o.Dir, string(b64(o.Section))))}
 	case "check_op", "key_refs", "resolve_refs":
 		var w stepcall.Op
-		if err := json.Unmarshal(o.WriteOp, &w); err != nil {
+		if err := json.Unmarshal(b64(o.WriteOp), &w); err != nil {
 			return map[string]any{"decode": err.Error()}
 		}
 		switch o.Op {

@@ -139,3 +139,55 @@ export const NUMBERS: readonly string[] = ['0', '-0', '1', '1.5', '1e21', '1E+2'
 export function js(s: string): string {
   return JSON.stringify(s);
 }
+
+// ---- ledger shapes ----------------------------------------------------------
+
+export const STEPS = ['build', 'review', 'close', '', '步骤'];
+export const INTS = ['0', '1', '2', '3', '1', '2', '9007199254740993', '-1'];
+export const RAWS = [
+  '{"status":"done","body":"<b>x</b> & y"}',
+  ' [ 1 , 2 ,3 ] ',
+  '"str"',
+  'null',
+  '{ "a" : 1e21 , "b":"\\u2028" }',
+  '{"k":"key:K1","n":[{"x":"key:K2"}]}',
+  '0',
+  'true',
+  `{"bad":"${INVALID.ff}"}`,
+  '{"z":1,"a":2}',
+  '""',
+];
+
+export function member(k: string, raw: string): string {
+  return js(k) + ':' + raw;
+}
+
+export function genHandoff(g: Gen): string {
+  if (g.chance(0.1)) return 'null';
+  const m = [member('status', js(g.pick(['done', 'fail', 'blocked', 'cancel', 'waive', 'rewind', '', 'done'])))];
+  if (g.chance(0.4)) m.push(member('to', js(g.pick(STEPS))));
+  if (g.chance(0.4)) m.push(member('per_owner', js(g.pick(['2026-11-11T10:00:00Z', 't1', '', g.pick(STRINGS)]))));
+  if (g.chance(0.4)) m.push(member('reason', js(g.pick(STRINGS))));
+  if (g.chance(0.4)) m.push(member('evidence', g.chance(0.2) ? 'null' : `[${[js(g.pick(STRINGS)), g.chance(0.2) ? 'null' : js('artifacts/x.json')].join(',')}]`));
+  if (g.chance(0.4)) m.push(member('heads', g.chance(0.2) ? 'null' : `{${member('app', js('abc'))},${member(g.pick(STRINGS), g.chance(0.2) ? 'null' : js('def'))}}`));
+  if (g.chance(0.3)) m.push(member('candidate', js(g.pick(STRINGS))));
+  if (g.chance(0.3)) m.push(member('started_at', js('2026-12-04T09:00:00Z')));
+  return `{${m.join(',')}}`;
+}
+
+export function genOp(g: Gen, id: string): string {
+  const m = [member('verb', js(g.pick(['file', 'attrs', 'wrap-attrs', 'attrs', 'get', ''])))];
+  if (g.chance(0.9)) m.push(member('id', js(id)));
+  for (const k of ['key', 'project', 'lane', 'goal', 'content', 'priority', 'target', 'per_owner', 'name']) {
+    if (g.chance(0.35)) m.push(member(k, js(k === 'target' ? g.pick(['key:K1', 'key:K2', 'wi_a', g.pick(STRINGS)]) : k === 'key' ? g.pick(['K1', 'K2', g.pick(STRINGS)]) : g.pick(STRINGS))));
+  }
+  if (g.chance(0.3)) m.push(member('labels', g.chance(0.2) ? 'null' : `[${js(g.pick(STRINGS))},${js('a')}]`));
+  if (g.chance(0.4)) {
+    const vals = [js(g.pick(STRINGS)), g.pick(NUMBERS), 'true', 'null', `[${g.pick(NUMBERS)},${js('key:K1')}]`, `{"n":${g.pick(NUMBERS)}}`];
+    m.push(member('if', g.chance(0.15) ? 'null' : `{${member('integration.state', g.pick(vals))},${member(g.pick(STRINGS), g.pick(vals))}}`));
+  }
+  if (g.chance(0.25)) m.push(member('owner_message', g.chance(0.2) ? 'null' : `{${member('words', js(g.pick(STRINGS)))},${member('by', js('u_owner'))},${member('at', js('t1'))}}`));
+  if (g.chance(0.5)) m.push(member('value', g.pick(RAWS)));
+  return `{${m.join(',')}}`;
+}
+
