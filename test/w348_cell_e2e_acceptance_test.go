@@ -454,7 +454,7 @@ func w348DaemonPIDs(t *testing.T, dataDir string) []int {
 		if err != nil {
 			continue
 		}
-		if w348IsDaemonArgv(strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00"), dataDir) {
+		if w348IsDaemonArgv(underTest, strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00"), dataDir) {
 			out = append(out, pid)
 		}
 	}
@@ -462,13 +462,12 @@ func w348DaemonPIDs(t *testing.T, dataDir string) []int {
 	return out
 }
 
-// w348IsDaemonArgv reports whether argv is a pf daemon started with dataDir.
-func w348IsDaemonArgv(argv []string, dataDir string) bool {
-	isDaemon, hasDir := false, false
+// w348IsDaemonArgv reports whether argv is an engine of host's kind (a Go
+// `pf daemon`, the TS station) started with dataDir.
+func w348IsDaemonArgv(host engineHost, argv []string, dataDir string) bool {
+	isDaemon, hasDir := host.isEngineArgv(argv), false
 	for i, a := range argv {
 		switch {
-		case a == "daemon":
-			isDaemon = true
 		case (a == "--data-dir" || a == "-data-dir") && i+1 < len(argv) && argv[i+1] == dataDir:
 			hasDir = true
 		case a == "--data-dir="+dataDir || a == "-data-dir="+dataDir:
@@ -2629,8 +2628,24 @@ func TestW348DaemonArgvMatchesOnlyTheDaemon(t *testing.T) {
 		{[]string{"/bin/sh", "-c", "while :; do /bin/pf daemon --data-dir " + dir + "; done"}, false},
 		{[]string{"/bin/pf", "daemon", "--data-dir", dir + "-other"}, false},
 	} {
-		if got := w348IsDaemonArgv(c.argv, dir); got != c.want {
-			t.Errorf("w348IsDaemonArgv(%q) = %v, want %v", c.argv, got, c.want)
+		if got := w348IsDaemonArgv(goDaemonHost{}, c.argv, dir); got != c.want {
+			t.Errorf("w348IsDaemonArgv(go, %q) = %v, want %v", c.argv, got, c.want)
+		}
+	}
+	// the TS station: its entry, not a `daemon` word
+	ts := tsStationHost{argv: []string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts"}}
+	for _, c := range []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts", "--data-dir", dir}, true},
+		{[]string{"/usr/bin/node", "/repo/packages/pf-station/src/main.ts", "--data-dir=" + dir}, true},
+		{[]string{"/bin/pf", "daemon", "--data-dir", dir}, false},
+		{[]string{"docker", "ps", "--filter", "label=pf.verify.daemon=" + dir}, false},
+		{[]string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts", "--data-dir", dir + "-other"}, false},
+	} {
+		if got := w348IsDaemonArgv(ts, c.argv, dir); got != c.want {
+			t.Errorf("w348IsDaemonArgv(ts, %q) = %v, want %v", c.argv, got, c.want)
 		}
 	}
 }

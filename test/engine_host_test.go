@@ -84,6 +84,10 @@ type engineHost interface {
 	// cliEnv answers the env entries that address a pf CLI at the engine
 	// listening at endpoint (the --socket value of its launch).
 	cliEnv(endpoint string) []string
+	// isEngineArgv reports whether a live process's argv is an engine of
+	// this host's kind (the Go `pf daemon` subcommand, the TS station's
+	// entry) — the scenarios that count engine processes per data dir.
+	isEngineArgv(argv []string) bool
 	// front serves the data-plane stand-in v1BusinessEnv uses: an endpoint
 	// a pf CLI can be addressed at (cliEnv) that forwards /aihub/<path> to
 	// hub with key as the credential and relays everything else to the
@@ -117,6 +121,15 @@ type goDaemonHost struct{}
 
 func (goDaemonHost) kind() string { return engineGo }
 
+func (goDaemonHost) isEngineArgv(argv []string) bool {
+	for _, a := range argv {
+		if a == "daemon" {
+			return true
+		}
+	}
+	return false
+}
+
 func (goDaemonHost) command(pf string, flags []string) *exec.Cmd {
 	argv := commandPrefix("ENGINE_UNDER_TEST", pf, "daemon")
 	return exec.Command(argv[0], append(argv[1:], flags...)...)
@@ -146,6 +159,22 @@ type tsStationHost struct {
 }
 
 func (tsStationHost) kind() string { return engineTS }
+
+// isEngineArgv: the station's entry (the last element of its argv
+// prefix: main.ts for the dev entry) is one of argv's first elements.
+func (h tsStationHost) isEngineArgv(argv []string) bool {
+	prefix := h.argv
+	if len(prefix) == 0 {
+		prefix = tsStationDevEntry()
+	}
+	entry := prefix[len(prefix)-1]
+	for i := 0; i < len(argv) && i < len(prefix)+1; i++ {
+		if argv[i] == entry {
+			return true
+		}
+	}
+	return false
+}
 
 func (h tsStationHost) command(_ string, flags []string) *exec.Cmd {
 	argv := h.argv
