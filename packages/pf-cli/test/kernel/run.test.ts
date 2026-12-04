@@ -1,0 +1,71 @@
+// run.test.ts — the kernel's own red/green slices (TS-SPLIT §4 C0): with
+// the station socket missing a business call answers the DAEMON-410
+// envelope (station wording, interface.md §2); inside a step every
+// non-step verb is refused before any wire call; a task's verbs, --profile
+// in a step, the version face.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { envelopeLine } from '@polyforge/pf-core/contract';
+import { versionJSON } from '../../src/kernel/index.ts';
+import { probeTable } from './probes.ts';
+import { runPf } from './helpers.ts';
+
+const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
+const stepRefused = (verb: string) =>
+  `pf ${verb} refused inside a workflow step: step agents hold no aihub access — a step's one entry is \`pf step\` (\`pf step recall\`, \`pf step memory show\`, \`pf step remember\`, \`pf step hub\`), which the daemon mediates (step mode: PF_WI_ID=wi_st and PF_DAEMON_ID=m-test are set — unset both if this is not a workflow step)`;
+
+test('run: the station socket missing → the DAEMON-410 envelope under --json, exit 1, nothing sent', { timeout: 10_000 }, async () => {
+  const r = await runPf(['--json', 'pause', 'wi_x'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }, { table: probeTable });
+  assert.equal(r.code, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(
+    r.stderr,
+    envelopeLine({
+      code: 'DAEMON-410',
+      detail: `the Host's effective workspace index could not be read (GET /profiles: Get "http://daemon/profiles": dial unix /nonexistent/polyforge.sock: connect: no such file or directory), so this command's Cell is unknown and nothing was sent — start or repair the station (the workstation launcher runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it`,
+    }),
+  );
+  // --profile skips the index: the /aihub proxy's own dial failure is the DAEMON-410
+  const p = await runPf(['--profile', 'alpha', 'cancel', 'wi_x'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }, { table: probeTable });
+  assert.equal(p.code, 1);
+  assert.equal(p.stderr, "pf: DAEMON-410: the daemon does not answer (dial unix /nonexistent/polyforge.sock: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the workstation launcher runs it); local commands (pf config, pf doctor, pf init) work without it\n");
+});
+
+test('run: inside a step every data/management verb, doctor, and --profile are refused before any wire call', { timeout: 10_000 }, async () => {
+  for (const argv of [['recall', '--project', 'polyforge', 'x'], ['file', 'create', '--goal', 'g'], ['users', 'list'], ['doctor'], ['config', 'get', 'server']]) {
+    const r = await runPf(argv, STEP);
+    assert.deepEqual(r, { code: 1, stdout: '', stderr: `pf: DAEMON-403: ${stepRefused(argv[0]!)}\n` }, argv.join(' '));
+  }
+  const j = await runPf(['--json', 'queue'], STEP);
+  assert.deepEqual(j, { code: 1, stdout: '', stderr: envelopeLine({ code: 'DAEMON-403', detail: stepRefused('queue') }) });
+  const p = await runPf(['--profile', 'alpha', 'version'], STEP);
+  assert.deepEqual(p, { code: 1, stdout: '', stderr: 'pf: DAEMON-403: --profile alpha refused inside a workflow step or task: an agent acts only within its owning Cell, which the daemon resolves from its own records\n' });
+  // one marker alone is not a step
+  const one = await runPf(['users', 'list'], { PF_WI_ID: 'wi_st', PF_DAEMON_ID: '' });
+  assert.notEqual(one.stderr.includes('refused inside a workflow step'), true);
+});
+
+test('run: a task agent runs its reads and `task analysis-write` only', { timeout: 10_000 }, async () => {
+  const env = { PF_TASK_ID: 'task_1', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
+  const r = await runPf(['file', 'show', 'wi_x'], env);
+  assert.deepEqual(r, {
+    code: 1,
+    stdout: '',
+    stderr: 'pf: DAEMON-403: pf file show wi_x refused inside a task agent: a task reads memories (`pf recall`, `pf memory show`), watch snapshots (`pf watch <wi> --once`) and, for a running analysis task, writes its own draft (`pf task analysis-write`) only (PF_TASK_ID=task_1 is set — unset it if this is not a task)\n',
+  });
+  const v = await runPf(['version'], env);
+  assert.deepEqual(v, { code: 0, stdout: 'dev\n', stderr: '' });
+});
+
+test('run: the version face (--version, version, --json, arity)', { timeout: 10_000 }, async () => {
+  assert.deepEqual(await runPf(['--version'], {}), { code: 0, stdout: 'dev\n', stderr: '' });
+  assert.deepEqual(await runPf(['--json', '--version'], {}), { code: 0, stdout: versionJSON() + '\n', stderr: '' });
+  assert.deepEqual(await runPf(['--json', 'version'], {}), { code: 0, stdout: '{"version":"dev","capabilities":["cells-v1","config-host-cell-v1","cell-lifecycle-v1","cell-migration-v1","cell-rotate-key-v1"]}\n', stderr: '' });
+  assert.deepEqual(await runPf(['version', 'x', 'y'], {}), { code: 1, stdout: '', stderr: 'pf: version: unexpected arguments [x y]\n' });
+});
+
+test('run: a verb whose lane has not landed answers exit 2, naming the verb', { timeout: 10_000 }, async () => {
+  const r = await runPf(['queue'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' });
+  assert.deepEqual(r, { code: 2, stdout: '', stderr: 'pf: queue: not in this build of the TS pf yet\n' });
+});

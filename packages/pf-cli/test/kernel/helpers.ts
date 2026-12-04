@@ -17,3 +17,29 @@ export class Sink {
     return Buffer.concat(this.chunks).toString('utf8');
   }
 }
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { run, type Command } from '../../src/kernel/index.ts';
+
+/** One in-process pf run (Go's runPf): env is the whole environment (process.env is swapped for the run — pf-core's config reads it). */
+export async function runPf(argv: string[], env: Record<string, string>, opts: { table?: readonly Command[]; stdin?: string; cwd?: string } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+  const home = mkdtempSync(join(tmpdir(), 'c0-home-'));
+  const xdg = mkdtempSync(join(tmpdir(), 'c0-xdg-'));
+  const full: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: home, XDG_CONFIG_HOME: xdg, ...env };
+  const saved = { ...process.env };
+  for (const k of Object.keys(process.env)) delete process.env[k];
+  Object.assign(process.env, full);
+  const out = new Sink();
+  const err = new Sink();
+  const input = Buffer.from(opts.stdin ?? '');
+  try {
+    const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? process.cwd() }, { commands: opts.table });
+    return { code, stdout: out.text(), stderr: err.text() };
+  } finally {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, saved);
+    rmSync(home, { recursive: true, force: true });
+    rmSync(xdg, { recursive: true, force: true });
+  }
+}

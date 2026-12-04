@@ -11,7 +11,9 @@ import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/pf-core
 import { api, decode, go, GoRawJSON, marshal } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
-import { goQuote } from '../kernel/gostd.ts';
+import { goQuote, goTrimSpace } from '../kernel/gostd.ts';
+
+export { goTrimSpace } from '../kernel/gostd.ts';
 import { DialError, udsExchange } from './uds.ts';
 
 export { DialError, ExchangeAbortedError, errnoText, udsExchange, type UdsAnswer, type UdsExchange } from './uds.ts';
@@ -123,11 +125,6 @@ export async function callEngine(engine: EngineTransport, method: string, path: 
   if (res.status < 200 || res.status > 299) throw parseWireError(res.status, res.body);
   const b = res.body;
   return Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength);
-}
-
-/** Go strings.TrimSpace (unicode.IsSpace; U+FEFF is not a space). */
-export function goTrimSpace(s: string): string {
-  return s.replace(/^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g, '');
 }
 
 /** Go parseWireError: the api.Error envelope of a non-2xx body, else HTTP-<status> with the trimmed body. */

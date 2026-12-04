@@ -284,3 +284,9 @@ export function formatGoDuration(ns: bigint): string {
   }
   return neg ? '-' + s : s;
 }
+
+/** Go strings.TrimSpace (unicode.IsSpace; U+FEFF is not a space). */
+export function goTrimSpace(s: string): string {
+  return s.replace(/^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g, '');
+}
+
