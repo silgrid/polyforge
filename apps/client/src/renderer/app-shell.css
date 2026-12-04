@@ -43,7 +43,7 @@
   border-radius: 4px;
   background: transparent;
   color: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   text-align: start;
 }
 /* As style.css's button hover: a selected or pressed row keeps its own look under the pointer. */
@@ -73,7 +73,7 @@
   margin: 0 -8px 6px;
   padding-inline: 12px;
   border-bottom: 1px solid var(--line);
-  font-size: 16px;
+  font-size: calc(16px * var(--pf-ui-scale, 1));
   font-weight: 740;
   line-height: 1.2;
   letter-spacing: -.02em;
@@ -81,7 +81,7 @@
 }
 /* The app icon (App.tsx): it draws its own rounded square. */
 .shell-brand-mark { display: block; flex: none; width: 25px; height: 25px; }
-.shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0; }
+.shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; letter-spacing: 0; }
 /* Connected, the mark and name open the host's version popover; the bar around it stays a title-bar drag region. */
 .shell-brand-button {
   display: flex;
@@ -103,15 +103,15 @@
 .shell-rail-links { display: grid; gap: 2px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .shell-rail-links .shell-button, .shell-rail-footer { color: var(--muted); }
 /* The design's navigation weight (index.html .nav-btn 550): the links, the session rows and the footer. */
-.shell-rail-links .shell-button, .shell-session-row, .shell-rail-footer .shell-button { font-weight: 550; }
+.shell-rail-links .shell-button, .shell-session-row, .shell-rail-footer .shell-button { font-weight: var(--pf-ui-medium, 550); }
 .shell-rail-links .shell-button[aria-current='page'] { color: var(--text); background: var(--nav-active); }
-.shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: 12px; font-weight: 700; min-height: 20px; }
+.shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); min-height: 20px; }
 .shell-projects-heading .shell-icon-button { min-height: 20px; }
 /* 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): 12px/700 muted, each folds its groups with a
    chevron, and both start at the rail's edge so their chevrons and names line up. */
 .shell-section-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; }
 .shell-section-toggle .shell-icon { width: 13px; height: 13px; }
-.shell-section-toggle, .shell-general-group > .shell-directory-head > .shell-directory-toggle { font-size: 12px; font-weight: 700; color: var(--muted); }
+.shell-section-toggle, .shell-general-group > .shell-directory-head > .shell-directory-toggle { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); color: var(--muted); }
 .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 0; }
 .shell-projects-heading:hover .shell-filter-toggle:enabled { opacity: 1; }
 .shell-filter {
@@ -125,7 +125,7 @@
   color: var(--muted);
 }
 .shell-filter:focus-within { border-color: var(--blue); }
-.shell-filter input { width: 100%; min-width: 0; padding: 4px 2px; border: 0; background: transparent; font-size: 12px; }
+.shell-filter input { width: 100%; min-width: 0; padding: 4px 2px; border: 0; background: transparent; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .shell-filter input::placeholder { color: var(--muted); }
 .shell-filter input:focus-visible { outline: 0; }
 .shell-session-list { flex: 1; overflow: auto; padding-block-start: 2px; overscroll-behavior: contain; }
@@ -133,12 +133,12 @@
 /* A group header: its chevron (a workspace adds a folder), a name in the rows' weight (design 550) told apart by its colour,
    folder and second line, and its count and 「+」 on the right; the 「+」 is the rightmost control of every group. */
 .shell-directory-head { position: relative; display: flex; align-items: center; gap: 1px; }
-.shell-directory-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; color: var(--muted); font-weight: 550; }
+.shell-directory-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; color: var(--muted); font-weight: var(--pf-ui-medium, 550); }
 .shell-directory-toggle:is([data-current='true'], [aria-expanded='true']) { color: var(--text); }
 .shell-directory-toggle .shell-icon { width: 13px; height: 13px; }
 /* A plain number in the header's weight and colour (design sidebar.css); 16px keeps the ⋯ swap below at 28px. */
 .shell-group-count { flex: none; margin-inline-start: auto; min-width: 16px;
-  font-size: 10px; font-weight: inherit; color: inherit; line-height: 16px; text-align: end; font-variant-numeric: tabular-nums; }
+  font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: inherit; color: inherit; line-height: 16px; text-align: end; font-variant-numeric: tabular-nums; }
 .shell-directory-toggle span, .shell-session-title, .shell-station-menu summary span, .shell-crumbs span {
   min-width: 0;
   overflow: hidden;
@@ -158,7 +158,7 @@
 .shell-session-row[aria-current] { color: var(--text); }
 .shell-session-text { display: grid; flex: 1; min-width: 0; gap: 1px; line-height: 1.3; }
 /* The time line keeps the old harness label's type: 10px in the row's weight (design 550). */
-.shell-session-meta { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.shell-session-meta { overflow: hidden; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
 /* The status slot (pi-web's RunningSessionIndicator / UnreadSessionIndicator): the icon, a spinner, amber, a green dot. */
 .shell-session-status { display: grid; place-items: center; flex: none; width: 12px; height: 12px; margin-top: 2px; }
 .shell-session-status .shell-icon { width: 12px; height: 12px; }
@@ -183,16 +183,16 @@
 .shell-session-rename { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 2px 2px 2px 6px; }
 .shell-session-rename > .shell-session-status { margin-top: 0; }
 .shell-session-rename > .pf-inline { flex: 1; min-width: 0; }
-.shell-session-rename .pf-inline-input { min-height: 28px; padding: 3px 6px; font-size: 12px; }
-.shell-session-rename .pf-inline-error { font-size: 11px; }
-.shell-session-restore { flex: none; min-height: 24px; padding: 2px 7px; color: var(--blue); font-size: 11px; }
-.shell-list-note { padding: 8px 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.shell-session-rename .pf-inline-input { min-height: 28px; padding: 3px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.shell-session-rename .pf-inline-error { font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.shell-session-restore { flex: none; min-height: 24px; padding: 2px 7px; color: var(--blue); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.shell-list-note { padding: 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .shell-list-note[role='alert'], .shell-station-issue { color: var(--red); }
-.shell-group-empty { padding-block: 4px; font-size: 11px; }
+.shell-group-empty { padding-block: 4px; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 /* Workspace groups: name over its Cell·project labels, a menu, and the uninitialized directories below the general group. */
 .shell-workspace .shell-directory-toggle { padding-block: 3px; }
 .shell-workspace-label { display: grid; flex: 1; min-width: 0; line-height: 1.2; text-align: start; }
-.shell-directory-toggle .shell-workspace-tags { margin: 0; color: var(--muted); font-size: 10px; font-weight: 400;
+.shell-directory-toggle .shell-workspace-tags { margin: 0; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: 400;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-group-menu { position: relative; flex: none; }
 .shell-group-menu summary { list-style: none; }
@@ -218,7 +218,7 @@
 .shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
 .shell-group-popover .shell-button[data-danger]:not(:disabled) { color: var(--red); }
 .shell-group-popover .shell-button:disabled { color: var(--muted); opacity: .6; }
-.shell-menu-note { max-width: 190px; margin: 2px 0 0; padding: 4px 7px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.shell-menu-note { max-width: 190px; margin: 2px 0 0; padding: 4px 7px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-directory-section { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
 /* 已删除的工作空间: each read-only session row has its own delete button, shown on hover or focus. */
 .shell-deleted-row { display: flex; align-items: center; min-width: 0; }
@@ -226,8 +226,8 @@
 .shell-deleted-row > .shell-icon-button { flex: none; opacity: 0; }
 .shell-deleted-row:is(:hover, :focus-within) > .shell-icon-button { opacity: 1; }
 @media (any-pointer: coarse) { .shell-deleted-row > .shell-icon-button { opacity: 1; } }
-.shell-section-heading { margin: 0; padding: 4px 6px 2px; color: var(--muted); font-size: 11px; font-weight: 650; }
-.shell-filter-note { display: grid; gap: 2px; margin-top: 7px; padding: 5px 6px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.shell-section-heading { margin: 0; padding: 4px 6px 2px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
+.shell-filter-note { display: grid; gap: 2px; margin-top: 7px; padding: 5px 6px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-filter-note label { display: flex; align-items: center; gap: 5px; }
 .shell-filter-note input { margin: 0; }
 .shell-inline-action { display: inline-flex; min-height: 0; margin-inline-start: 4px; padding: 0 4px; color: var(--blue); text-decoration: underline; }
@@ -237,13 +237,13 @@
   .app-shell[data-compact] .shell-directory-rows { gap: 0; }
 }
 /* 已归档 (pi-web's archive footer and view): a count under the list opens it in the list's place, 返回 closes it. */
-.shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0; color: var(--muted); font-size: 11px; }
+.shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-archive-toggle .shell-icon { width: 12px; height: 12px; }
 .shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
 .shell-archive-head .shell-section-heading { margin-inline-start: auto; }
 .shell-archive-group { margin-top: 6px; }
 .shell-rail-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
-.shell-footer-destination { display: flex; align-items: center; gap: 7px; padding-inline: 6px; font-size: 12px; color: inherit; text-decoration: none; }
+.shell-footer-destination { display: flex; align-items: center; gap: 7px; padding-inline: 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: inherit; text-decoration: none; }
 
 .shell-topbar {
   grid-column: 3;
@@ -278,7 +278,7 @@
   border-radius: var(--desktop-menu-radius);
   background: var(--surface);
   box-shadow: var(--desktop-menu-shadow);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .shell-station-popover { inset-inline-start: 0; }
 .shell-station-popover .shell-button { width: 100%; padding-inline: 7px; }
@@ -286,10 +286,10 @@
 .shell-station-option[aria-current] { color: var(--blue); background: var(--blue-bg); }
 .shell-station-option > span { flex: 1; min-width: 0; }
 .shell-station-option :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-station-option strong { font-weight: 500; }
-.shell-station-option small { color: var(--muted); font-size: 11px; }
+.shell-station-option strong { font-weight: var(--pf-ui-medium, 500); }
+.shell-station-option small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-station-footer:not(:first-child) { border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; }
-.shell-crumbs { display: flex; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); }
+.shell-crumbs { display: flex; gap: 6px; min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .shell-crumbs [aria-current] { flex: none; color: var(--text); }
 .shell-top-tools { display: flex; align-items: center; flex: none; gap: 4px; margin-inline-start: auto; }
 .shell-top-tools .shell-icon { width: 16px; height: 16px; }
@@ -298,7 +298,7 @@
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
 .shell-side-tool:has(.shell-tool-count) { position: relative; }
 .shell-tool-count { position: absolute; inset: -4px -4px auto auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 7px;
-  background: var(--blue-bg); color: var(--blue); font-size: 9px; font-weight: 600; line-height: 14px; text-align: center; }
+  background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium, 600); line-height: 14px; text-align: center; }
 .shell-mobile-nav, .shell-nav-scrim { display: none; }
 
 .shell-main { grid-column: 3; grid-row: 2; display: flex; position: relative; min-width: 0; min-height: 0; background: var(--surface); }
@@ -309,8 +309,8 @@
 .shell-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: auto; padding: min(15vh, 128px) 20px 28px; text-align: center; }
 .shell-empty-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 6px; color: var(--muted); background: var(--nav-active); }
 .shell-empty-icon .shell-icon { width: 19px; height: 19px; }
-.shell-empty h1 { font-size: 18px; font-weight: 650; }
-.shell-empty p { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.shell-empty h1 { font-size: calc(18px * var(--pf-ui-scale, 1)); font-weight: 650; }
+.shell-empty p { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.55; }
 .shell-empty .pane-empty-choose { margin-top: 4px; }
 
 .shell-panel-slot { position: relative; flex: 0 0 var(--shell-panel-width); min-width: 0; }
@@ -319,8 +319,8 @@
 /* The files panel's split (file-ide.css in file-explorer.css) puts its tab header beside the tree. */
 :is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: 1px solid var(--line); background: var(--sub); }
 .shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; }
-.shell-sidepanel > header h2 { font-size: 13px; font-weight: 500; }
-.shell-panel-empty { display: flex; gap: 9px; align-items: center; padding: 10px; color: var(--muted); font-size: 13px; }
+.shell-sidepanel > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.shell-panel-empty { display: flex; gap: 9px; align-items: center; padding: 10px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .shell-shell-panel { background: #171c24; color: #dce0e6; }
 .shell-shell-panel > header { color: var(--text); }
 

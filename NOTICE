@@ -60,3 +60,10 @@ Third-party material outside pi-web/
   (http://www.apache.org/licenses/LICENSE-2.0), Copyright (c) 2011-2019
   Canonical Ltd; yaml.v3's NOTICE reads: "Copyright 2011-2016 Canonical
   Ltd. Licensed under the Apache License, Version 2.0".
+
+- apps/client/src/renderer/fonts/noto-sans-mono/ holds Noto Sans Mono 2.014
+  (https://github.com/notofonts/latin-greek-cyrillic), the seven WOFF2
+  subsets pi-web ships through next/font, bundled with the client's page as
+  its code font. Copyright 2022 The Noto Project Authors. It is licensed
+  under the SIL Open Font License, Version 1.1; the license is reproduced
+  in that directory's OFL.txt (https://openfontlicense.org).

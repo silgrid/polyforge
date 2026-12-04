@@ -35,6 +35,7 @@ import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
 import { applyDocumentPreferences, mergePreferences, terminalPreferences } from './shell-preferences.ts';
+import { useHighDpi } from './screen-density.ts';
 import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
 import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
@@ -231,10 +232,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [settings, setSettings] = useState<SettingsEntry>();
   const [onboarding, setOnboarding] = useState(false);
   const [clientState, clientStore] = useClientState();
-  const { theme, chatFontSize, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
+  const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
+  const highDpi = useHighDpi();
   const shownTheme = useDocumentTheme(theme);
   const shownLight = themeScheme(shownTheme) === 'light';
-  const preferences = { chatFontSize, chatContentWidth, chatSendKey, paneMinWidth, compact, ...terminalPreferences(clientState) };
+  const preferences = {
+    chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, ...terminalPreferences(clientState),
+  };
   // A workstation page stays hidden until its saved state is known, instead of showing the default theme first.
   const [stateSettled, setStateSettled] = useState(false);
   // The client app colours its window (and its next start) by the saved choice, once that is known.
@@ -445,8 +449,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }, []);
 
   useLayoutEffect(() => {
-    applyDocumentPreferences(preferences);
-  }, [chatFontSize, chatContentWidth]); // eslint-disable-line react-hooks/exhaustive-deps
+    applyDocumentPreferences(preferences, highDpi);
+  }, [chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, highDpi, chatContentWidth]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // The untouched first pane has nothing to remember, so opening the page writes nothing.
