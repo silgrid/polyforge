@@ -9,7 +9,8 @@ import { gotext } from '@polyforge/pf-core/config';
 import { command, env as taskrepoEnv } from '../../taskrepo/index.ts';
 import { currentSpawnN, fact, readWorkItemDoc, repoDir } from '../loop/index.ts';
 import { TransBlocked, emit, now, transition, type DriverCore } from '../state/index.ts';
-import { errText } from './internal.ts';
+import { WrappedError } from '@polyforge/pf-core/errors';
+import { errText, wrapText } from './internal.ts';
 import { goCleanPath, goHostname, goParseURL } from './gourl.ts';
 import { inLeaseInterval } from './landing.ts';
 
@@ -95,7 +96,7 @@ export async function awaitAdmission(d: DriverCore, signal: AbortSignal, stepID:
     return () => t.release();
   }
   t.release();
-  throw new Error(`driver: step ${stepID} left the verification queue: ${errText(signal.reason)}`, { cause: signal.reason });
+  throw new WrappedError(`driver: step ${stepID} left the verification queue: `, signal.reason);
 }
 
 /** Go: priority — the work item's priority (work-item.json; "" = normal or unreadable). */
@@ -124,7 +125,7 @@ export async function takeMergeLocks(d: DriverCore, signal: AbortSignal, keys: r
       held.push(await forge.lockRepo(signal, k));
     } catch (err) {
       release();
-      throw new Error(`taking the merge lock of ${k}: ${errText(err)}`, { cause: err });
+      throw new WrappedError(`taking the merge lock of ${k}: `, err);
     }
   }
   return release;
@@ -150,7 +151,7 @@ export async function acquireStepResources(d: DriverCore, signal: AbortSignal, s
     try {
       keys = await mergeLockKeys(signal, forge.commandEnv(), dirs);
     } catch (kerr) {
-      throw new Error(`the step declares the merge lock: ${errText(kerr)}`, { cause: kerr });
+      throw new WrappedError(`the step declares the merge lock: `, kerr);
     }
     req.mergeKeys = keys;
   }
@@ -172,7 +173,7 @@ export async function blockOnResources(d: DriverCore, stepID: string, cause: unk
   try {
     await transition(d, { kind: TransBlocked, stepID, reason, spawnN: currentSpawnN(d) });
   } catch (terr) {
-    throw new Error(`driver: resource park write failed: ${errText(terr)}`, { cause: terr });
+    throw new WrappedError(`driver: resource park write failed: `, terr);
   }
   await emit(d, 'blocked', { step: stepID, reason, report: false });
   return false;
@@ -186,7 +187,7 @@ export async function originURL(signal: AbortSignal, env: string[] | null, dir: 
   const bound = AbortSignal.any([signal, AbortSignal.timeout(originURLTimeout)]);
   const r = await command(bound, taskrepoEnv(env), dir, 'remote', 'get-url', 'origin').run();
   if (r.err !== null) {
-    throw new Error(`git remote get-url origin: ${r.err.message}: ${r.stderr.trim()}`, { cause: r.err });
+    throw wrapText(`git remote get-url origin: ${r.err.message}: ${r.stderr.trim()}`, r.err);
   }
   return r.stdout;
 }
