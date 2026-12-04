@@ -30,25 +30,18 @@ func pf101Read(t *testing.T, rel string) string {
 }
 
 func TestPF101DocsSyncContract(t *testing.T) {
-	// the commands reference: the fix appends both blocks, the row is
-	// named, and the task prompt's structure names the rule between the
-	// list and # Task (review r1#2: the sentence was left on the
-	// list-then-Task shape)
+	// the commands reference: the task prompt's structure names the rule
+	// between the list and # Task (review r1#2: the sentence was left on
+	// the list-then-Task shape). dev.29 deferred the harness-prompt doctor
+	// rows and their `--fix-harness-prompts` (cut-list Y3, polyforge#286),
+	// so the doctor row and the user guide no longer name the blocks.
 	commands := pf101Read(t, filepath.Join("docs", "reference", "commands.md"))
 	for _, want := range []string{
-		"`--fix-harness-prompts` appends the native-SVG diagram-guidance block",
-		"it appends the concise-output guidance block too (the `harness concise guidance` row)",
 		"then the concise output-discipline rule (`harness.ConciseRule`, the same bytes every step dispatch carries), then `# Task` and the task's prompt",
 	} {
 		if !strings.Contains(commands, want) {
 			t.Errorf("docs/reference/commands.md's doctor row lacks %q", want)
 		}
-	}
-
-	// the user guide: both guidance blocks named in the doctor paragraph
-	guide := pf101Read(t, filepath.Join("docs", "user-guide.md"))
-	if !strings.Contains(guide, "retired chat-subscription state and diagram and concise-output guidance") {
-		t.Errorf("docs/user-guide.md's doctor paragraph must name both guidance blocks")
 	}
 
 	// the workflow contract: the rule rides part 2, unchangeable by a lane
