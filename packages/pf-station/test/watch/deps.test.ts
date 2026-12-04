@@ -7,13 +7,16 @@ import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import type { Observe } from '@polyforge/pf-engine/observe';
 import { Router, STATION_ROUTES, type Cell } from '../../src/routes/index.ts';
-import { WATCH_ROUTES, registerWatch, type WatchFace, type WatchObserve } from '../../src/watch/index.ts';
+import type { LeaseSnapCache } from '../../src/resources/index.ts';
+import { WATCH_ROUTES, registerWatch, type LeaseSnaps, type WatchFace, type WatchObserve } from '../../src/watch/index.ts';
 import { T, fakeCell, station, stepIdentity, taskIdentity, user } from './fixtures.ts';
 
-// D3d's Observe is the Cell's WatchObserve, pf-core's AihubClient its WatchFace (E6 binds them as they are).
+// D3d's Observe is the Cell's WatchObserve, pf-core's AihubClient its WatchFace, E4's LeaseSnapCache its LeaseSnaps
+// (E6 binds them as they are).
 const observeIsWatchObserve = (o: Observe): WatchObserve => o;
 const clientIsWatchFace = (c: AihubClient): WatchFace => c;
-void observeIsWatchObserve, clientIsWatchFace;
+const cacheIsLeaseSnaps = (c: LeaseSnapCache): LeaseSnaps => c;
+void observeIsWatchObserve, clientIsWatchFace, cacheIsLeaseSnaps;
 
 const GO_HANDLERS: Record<string, string> = {
   '/jobs/{wi}/watch': 'd.watchSnapshotRoute',
