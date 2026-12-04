@@ -33,7 +33,7 @@ import type { Claims } from '@polyforge/pf-engine/token';
 import type { Defaults } from '@polyforge/pf-engine/supervise';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { DEFAULT_PROFILE, Router, type Identity } from '../../src/routes/index.ts';
-import { AnalysisFace, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';
+import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';
 
 export const T = { timeout: 60_000 };
 
@@ -488,14 +488,17 @@ export interface WorldOptions {
   /** the project's task candidates (default pi:w72/m) */
   candidates?: string[];
   catalog?: Record<string, string[]>;
-  /** the task manager: E8's Manager over the real Store (default), or the stand-in (a race seam) */
-  manager?: 'real' | 'fake';
+  /**
+   * the task manager: E8's Manager over the real Store with the admission probe ('real'), the production assembly
+   * newTaskManager builds ('production'), or the stand-in (a race seam, 'fake')
+   */
+  manager?: 'real' | 'production' | 'fake';
   /** the manager's live supervision windows (Config.limits) */
   limits?: Defaults;
 }
 
 /** The manager a World builds unless it names one (E7_MANAGER=fake|real overrides). */
-export const DEFAULT_MANAGER: 'real' | 'fake' = (process.env.E7_MANAGER as 'real' | 'fake' | undefined) ?? 'fake';
+export const DEFAULT_MANAGER: 'real' | 'production' | 'fake' = (process.env.E7_MANAGER as 'real' | 'production' | 'fake' | undefined) ?? 'fake';
 
 /** One Cell's analysis face over the fake hub and a task manager (Go w72World / w72RestartWorld). */
 export class World {
@@ -538,7 +541,7 @@ export class World {
     this.candidates = opts.candidates ?? ['pi:w72/m'];
     const self = this;
     const kind = opts.manager ?? DEFAULT_MANAGER;
-    if (kind === 'real') {
+    if (kind !== 'fake') {
       const slots = new Slots();
       slots.setMax(2);
       this.slots = slots;
@@ -570,15 +573,24 @@ export class World {
       componentsTimeoutMs: opts.componentsTimeoutMs ?? null,
     });
     const hooks = this.face.taskHooks();
-    if (kind === 'real') {
+    const resolve = async (project: string): Promise<string[]> => {
+      if (self.candidates.length === 0) throw new PfError('', `task spawn refused: no task models for project ${project}`);
+      return [...self.candidates];
+    };
+    if (kind === 'production') {
+      this.fake = null;
+      this.tasks = newTaskManager(this.face, {
+        store: new Store(this.dataDir),
+        runner: this.runner,
+        resolve,
+        limits: opts.limits === undefined ? null : () => opts.limits!,
+      });
+    } else if (kind === 'real') {
       this.fake = null;
       this.tasks = new Manager({
         store: new Store(this.dataDir),
         runner: this.runner,
-        resolve: async (project) => {
-          if (self.candidates.length === 0) throw new PfError('', `task spawn refused: no task models for project ${project}`);
-          return [...self.candidates];
-        },
+        resolve,
         ...hooks,
         // the admission point, observed (W72)
         admit: async () => {
@@ -592,7 +604,7 @@ export class World {
       this.fake = new FakeManager({ hooks, slots: this.slots as FakeSlots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi), afterCreate: async (t) => self.afterCreate?.(t) });
       this.tasks = this.fake;
     }
-    this.face.bindTasks(this.tasks);
+    if (kind !== 'production') this.face.bindTasks(this.tasks);
     this.router = new Router({ cells: { resolve: (profile) => ({ profile }) } });
     registerAnalysis(this.router, { face: () => this.face });
   }
