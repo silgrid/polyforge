@@ -1,0 +1,71 @@
+// replay.test.ts — the cli-unit replay under node --test (polyforge#286 dev.29 CR → G1). Runs only with
+// PF_UNDER_TEST set to the pf command to replay against (run.ts --pf takes the same), e.g.
+//   PF_UNDER_TEST=/tmp/cr-bin/pf-go node --test packages/pf-cli/test/replay/replay.test.ts
+// One test per recorded Go test; an unreplayable one is skipped with its reason. What dev.29 deletes
+// (cut-list) is skipped too unless CR_REPLAY_NO_CUT=1 (the Go pf still has it). CR_REPLAY_GROUPS=verbs,...
+// narrows to Go test files (groups.json); node's --test-name-pattern narrows further.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, test } from 'node:test';
+import { parseGolden, loadGoldenDir } from './golden.ts';
+import { factsFor } from './known.ts';
+import { replayTest, type ReplayOptions } from './replay.ts';
+import { describeFailure, GOLDEN_DIR, REPO_ROOT, selectTests } from './suite.ts';
+
+const PF = process.env.PF_UNDER_TEST ?? '';
+const TIMEOUT = { timeout: 180_000 };
+
+if (PF === '') {
+  test('cli-unit replay', { skip: 'PF_UNDER_TEST is unset (the pf command to replay against)', timeout: 1_000 }, () => {});
+} else {
+  const cut = process.env.CR_REPLAY_NO_CUT !== '1';
+  const groups = (process.env.CR_REPLAY_GROUPS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const opt: ReplayOptions = { pf: PF, repo: REPO_ROOT, hostPath: process.env.PATH ?? '', runTimeoutMs: 30_000 };
+  const golden = selectTests(loadGoldenDir(GOLDEN_DIR), { groups });
+
+  describe(`cli-unit replay against ${PF}`, { concurrency: 8, timeout: 1_800_000 }, () => {
+    for (const g of golden) {
+      test(g.name, TIMEOUT, async (t) => {
+        const r = await replayTest(g, opt, factsFor(g.name, cut));
+        for (const n of r.notes) t.diagnostic(n);
+        if (r.status === 'unreplayable') {
+          t.skip(r.reason);
+          return;
+        }
+        assert.equal(r.status, 'pass', describeFailure(r));
+      });
+    }
+  });
+
+  // The replay's own red-green against the pf under test: a recording this pf passes must fail once its
+  // expected stdout is broken or one of its recorded requests is deleted.
+  describe('red-green on the pf under test', { timeout: 120_000 }, () => {
+    const name = 'TestVerbFileShowWaitingAndDeps';
+    const text = readFileSync(join(GOLDEN_DIR, `${name}.jsonl`), 'utf8');
+    const replay = (body: string) => replayTest(parseGolden(name, 'mem', body), opt, factsFor(name, cut));
+
+    test(`${name} as recorded`, TIMEOUT, async (t) => {
+      const r = await replay(text);
+      if (r.status !== 'pass') t.skip(`this pf does not pass ${name} yet: ${describeFailure(r)}`);
+    });
+
+    test(`${name} with a broken expected stdout fails`, TIMEOUT, async (t) => {
+      if ((await replay(text)).status !== 'pass') return t.skip(`needs a pf that passes ${name}`);
+      const broken = text.replace('"stdout":"\\npf-42 (wi_abc)', '"stdout":"\\npf-43 (wi_abc)');
+      assert.notEqual(broken, text);
+      assert.equal((await replay(broken)).status, 'fail');
+    });
+
+    test(`${name} with a deleted recorded request fails`, TIMEOUT, async (t) => {
+      if ((await replay(text)).status !== 'pass') return t.skip(`needs a pf that passes ${name}`);
+      const lines = text.split('\n').filter((l) => !l.includes('/dependencies"'));
+      assert.ok(lines.length < text.split('\n').length);
+      const r = await replay(lines.join('\n'));
+      assert.equal(r.status, 'fail');
+      assert.match(r.runs.flatMap((x) => x.problems).join('\n'), /unrecorded request: GET \/aihub\/api\/v1\/work-items\/pf-42\/dependencies/);
+    });
+  });
+}
+
