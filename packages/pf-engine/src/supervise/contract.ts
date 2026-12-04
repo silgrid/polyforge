@@ -205,20 +205,46 @@ export function verdictKind(v: Verdict): string {
  * them (an abandoned Promise.race loser can never swallow a wake-up).
  */
 export class WakeUp {
+  #pending = false;
+  readonly #waiters = new Set<(woken: boolean) => void>();
+
   /** Go: `select { case ch <- struct{}{}: default: }`. */
   notify(): void {
-    throw new Error('unimplemented: WakeUp.notify');
+    if (this.#waiters.size === 0) {
+      this.#pending = true;
+      return;
+    }
+    const waiters = [...this.#waiters];
+    this.#waiters.clear();
+    for (const w of waiters) w(true);
   }
 
   /** Go: `<-ch` (or `select { case <-ch: case <-ctx.Done(): }`). */
   wait(signal?: AbortSignal): Promise<boolean> {
-    void signal;
-    throw new Error('unimplemented: WakeUp.wait');
+    if (this.#pending) {
+      this.#pending = false;
+      return Promise.resolve(true);
+    }
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const onAbort = (): void => {
+        this.#waiters.delete(wake);
+        resolve(false);
+      };
+      const wake = (woken: boolean): void => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(woken);
+      };
+      this.#waiters.add(wake);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   /** Go: `select { case <-ch: return true; default: return false }`. */
   tryWait(): boolean {
-    throw new Error('unimplemented: WakeUp.tryWait');
+    const was = this.#pending;
+    this.#pending = false;
+    return was;
   }
 }
 
@@ -231,31 +257,45 @@ export class WakeUp {
  * undefined (pop answers undefined for an empty queue).
  */
 export class Queue<T> {
+  #items: T[] = [];
+  #head = 0;
+  readonly #notify = new WakeUp();
+
   /** Go: Push. */
   push(v: T): void {
-    void v;
-    throw new Error('unimplemented: Queue.push');
+    this.#items.push(v);
+    this.#notify.notify(); // a wake-up already pending is enough: the consumer drains everything
   }
 
   /** Go: `<-q.Notify()`; resolves true when items may be waiting, false when signal aborted first. */
   notified(signal?: AbortSignal): Promise<boolean> {
-    void signal;
-    throw new Error('unimplemented: Queue.notified');
+    return this.#notify.wait(signal);
   }
 
   /** Go: `select { case <-q.Notify(): true; default: false }`. */
   tryNotified(): boolean {
-    throw new Error('unimplemented: Queue.tryNotified');
+    return this.#notify.tryWait();
   }
 
   /** Go: Drain — every queued item, in order. */
   drain(): T[] {
-    throw new Error('unimplemented: Queue.drain');
+    const out = this.#head === 0 ? this.#items : this.#items.slice(this.#head);
+    this.#items = [];
+    this.#head = 0;
+    return out;
   }
 
   /** Go: Pop — the oldest queued item; undefined = Go's ok=false. */
   pop(): T | undefined {
-    throw new Error('unimplemented: Queue.pop');
+    if (this.#head >= this.#items.length) return undefined;
+    const v = this.#items[this.#head]!;
+    this.#items[this.#head] = undefined as T; // release the reference, as Go zeroes the slot
+    this.#head++;
+    if (this.#head === this.#items.length) {
+      this.#items = [];
+      this.#head = 0;
+    }
+    return v;
   }
 }
 
@@ -272,6 +312,9 @@ export class Link {
   /** The clock (tests); null = the real clock. Read at every call, like Go's Link.Now. */
   now: (() => Date) | null = null;
 
+  #trackers = new Map<number, Tracker>();
+  #endedMax = 0;
+
   constructor(wi: string) {
     this.wi = wi;
     this.facts = new Queue<Fact>();
@@ -280,19 +323,17 @@ export class Link {
 
   /** Go: Clock — the link's current time (the injectable clock). */
   clock(): Date {
-    throw new Error('unimplemented: Link.clock');
+    return this.now !== null ? this.now() : new Date();
   }
 
   /** Go: Fact — sends one driver fact (never blocks). */
   fact(f: Fact): void {
-    void f;
-    throw new Error('unimplemented: Link.fact');
+    this.facts.push(f);
   }
 
   /** Go: Verdict — sends one supervisor verdict (never blocks). */
   verdict(v: Verdict): void {
-    void v;
-    throw new Error('unimplemented: Link.verdict');
+    this.verdicts.push(v);
   }
 
   /**
@@ -301,19 +342,35 @@ export class Link {
    * records of a dead spawn never resurrect it.
    */
   tracker(spawnN: number): Tracker {
-    void spawnN;
-    throw new Error('unimplemented: Link.tracker');
+    const clock = (): Date => this.clock();
+    if (spawnN <= this.#endedMax) return new Tracker(spawnN, clock); // detached: nobody judges it
+    let t = this.#trackers.get(spawnN);
+    if (t === undefined) {
+      t = new Tracker(spawnN, clock);
+      this.#trackers.set(spawnN, t);
+    }
+    return t;
   }
 
-  /** Go: Reset — a new driver epoch: fence and trackers dropped, stale verdicts discarded, facts kept. */
+  /**
+   * Go: Reset — a new driver epoch on the link: the dispatch fence and every
+   * tracker of the previous driver are dropped (a re-claimed capsule may
+   * restart its spawn ordinals) and stale verdicts are discarded. Facts are
+   * kept: the supervisor consumes them in order and a newer step_started
+   * replaces any dispatch an old driver left open.
+   */
   reset(): void {
-    throw new Error('unimplemented: Link.reset');
+    this.#trackers = new Map();
+    this.#endedMax = 0;
+    this.verdicts.drain();
   }
 
   /** Go: Release — drops the dispatch's tracker (step_ended) and fences off every older ordinal. */
   release(spawnN: number): void {
-    void spawnN;
-    throw new Error('unimplemented: Link.release');
+    for (const n of [...this.#trackers.keys()]) {
+      if (n <= spawnN) this.#trackers.delete(n);
+    }
+    if (spawnN > this.#endedMax) this.#endedMax = spawnN;
   }
 }
 
@@ -323,8 +380,15 @@ export class Registry {
   now: (() => Date) | null = null;
 
   /** Go: Link — the work item's link, created on first use. */
+  readonly #links = new Map<string, Link>();
+
   link(wi: string): Link {
-    void wi;
-    throw new Error('unimplemented: Registry.link');
+    let l = this.#links.get(wi);
+    if (l === undefined) {
+      l = new Link(wi);
+      l.now = this.now;
+      this.#links.set(wi, l);
+    }
+    return l;
   }
 }
