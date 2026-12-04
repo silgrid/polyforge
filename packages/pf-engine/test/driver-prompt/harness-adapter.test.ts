@@ -1,7 +1,7 @@
 // The adapter across harnesses (polyforge#286 dev.29 D2b): ports of internal/polyforge/driver/harness_test.go. The
 // three adapter tests are ported whole; the four that drive the Driver's dispatch preparation and failure decision
-// (prepareDispatch, decideFailureLocked, the composition's candidate check) are D2c's and stay with that lane — each
-// keeps a skipped placeholder under its Go name so the reproduction count stays honest.
+// (prepareDispatch, decideFailureLocked, the composition's candidate check) are ported under their Go names in
+// test/driver-loop/harness.test.ts (D2c).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,13 +13,6 @@ import type { driver } from '../../src/seams/index.ts';
 import { spawnEnv, tempDir, writeAt, writeCapsuleFile } from './helpers.ts';
 
 const bg = (): AbortSignal => new AbortController().signal;
-const d2c = 'drives the Driver (prepareDispatch / decideFailureLocked / the composition check): lane D2c';
-
-test('TestCandidatePrefixPicksHarness', { skip: d2c }, () => {});
-test('TestCandidateEffortReachesDispatch', { skip: d2c }, () => {});
-test('TestSwitchCrossesHarnesses', { skip: d2c }, () => {});
-test('TestComposeRefusesUnprefixedCandidates', { skip: d2c }, () => {});
-
 test('TestAdapterClaudeSessionAndResume', { timeout: 20_000 }, async (t) => {
   const cfgDir = await tempDir(t);
   const { ad, sp, capDir } = await spawnEnv(t);

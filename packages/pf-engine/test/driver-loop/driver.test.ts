@@ -1,12 +1,13 @@
 // The Run loop (polyforge#286 dev.29 D2c): ports of internal/polyforge/driver/driver_test.go by name — sequencing,
 // the terminal and crashed-start loads, gate rewind and terminate, the incomplete park and the owner resume, the
-// cancellation, the stale fence, the interrupted archive's tree hash and the fast-path inputs.
+// cancellation, the stale fence, the interrupted archive's tree hash and the fast-path inputs. D2e adds
+// TestLoadWorkflowFromBundle: the lane loaded from the bundle and the driver built over the default bundle path.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, config, workflow } from '@polyforge/pf-core';
 import {
   CauseGateFailRewind,
   CauseInfraFailure,
@@ -14,6 +15,7 @@ import {
   FailDaemonRestart,
   FailExitModel,
   isStaleFence,
+  loadWorkflow,
   skeletonExecution,
   StatusBlocked,
   StatusCompleted,
@@ -23,6 +25,7 @@ import {
 } from '../../src/driver/state/index.ts';
 import { StatusDone } from '../../src/stepcall/index.ts';
 import { newDriver, prepareDispatch, resumeCurrent, run, snapshot, spawnN } from '../../src/driver/loop/driver.ts';
+import { writeLane } from '../driver-state/helpers.ts';
 import { done, EventLog, FakeSpawner, gateFAIL, gateSpec, handoffOf, incomplete, runEnv, spec, testLane, waitUntil } from './helpers.ts';
 
 const bg = (): AbortSignal => AbortSignal.timeout(15_000);
@@ -281,5 +284,50 @@ test('TestPrepareDispatchCarriesTreeHashAndTrigger', { timeout: 20_000 }, async 
     );
   } finally {
     await cleanup();
+  }
+});
+
+test('TestLoadWorkflowFromBundle', { timeout: 20_000 }, async () => {
+  const front = `max_rewinds: 3
+defaults:
+  model_candidates: [pi:prov/a, pi:prov/b]
+steps:
+  - id: spec
+  - id: code
+    model_candidates: [pi:prov/c]
+  - id: check
+    gate: true
+    on_fail:
+      target: code
+`;
+  const [root, cleanRoot] = await tmp();
+  const [caps, cleanCaps] = await tmp();
+  try {
+    const wf = await loadWorkflow(writeLane(root, 'mybundle', front));
+    assert.equal(wf.maxRewinds, 3, 'budget (workflow contract 3)');
+    assert.deepEqual(
+      wf.steps.map((s) => s.id),
+      ['spec', 'code', 'check'],
+      'order is the declaration order',
+    );
+    assert.equal(wf.steps[2]!.onFail?.target, 'code', 'on_fail target');
+
+    // The driver built over the bundle directory resolves paths by default and picks candidates on dispatch.
+    const sp = new FakeSpawner([done(), done(), done()]);
+    writeLane(join(caps, capsule.DirWorkflows), 'mybundle', front);
+    // the bundle's lists reach the dispatch through the claim-time composition, exactly as the runtime builds them
+    const lane = workflow.loadStrict(join(caps, capsule.DirWorkflows, 'mybundle'));
+    const d = await newDriver({
+      wi: { id: 'wi_l', capsuleDir: caps, bundleName: 'mybundle' },
+      spawner: sp,
+      compose: async () => config.composeCandidates(lane, null, 'p', null),
+    });
+    await run(d, bg());
+    assert.equal(sp.spawns[0]!.model, 'prov/a', 'the first dispatch uses candidate 1 of the defaults chain');
+    assert.equal(sp.spawns[1]!.model, 'prov/c', 'the step-level chain wins');
+    assert.equal(sp.spawns[2]!.model, 'prov/a', 'the defaults chain for the gate');
+  } finally {
+    await cleanRoot();
+    await cleanCaps();
   }
 });
