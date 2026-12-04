@@ -39,13 +39,12 @@
 # What it does: promote an already-released version onto the aihub docker
 # service. The release (release.sh) publishes the aihub image to the GHCR
 # package ghcr.io/silgrid/polyforge-aihub:<tag> plus the release assets
-# (the aihub binary aihub-linux-amd64, aihub-image.digest, the pi-web
-# tarball, SHA256SUMS covering those three and release-manifest.json; the
-# image is built from that binary and its entrypoint runs `/aihub`; a
-# v0.2.x release published pf binaries instead and its image runs
-# `pf aihub`). The aihub deployer consumes the digest file; its checksum
-# check verifies exactly that (the binary is the image's own, the tarball
-# the pi-web component's). This
+# (aihub-image.digest, the pi-web tarball, SHA256SUMS covering those two
+# and release-manifest.json; the image is built from cmd/aihub and its
+# entrypoint runs `/aihub`; a v0.2.x release also published pf binaries and
+# its image runs `pf aihub`). The aihub deployer consumes the digest file;
+# its checksum check verifies exactly that (the tarball is the pi-web
+# component's). This
 # script runs on the DEPLOYER machine (which holds the GitHub / GHCR
 # credentials), pulls that image, verifies it, and ships it to the server with
 # `docker save | ssh docker load`: the server never holds GitHub credentials
@@ -1455,8 +1454,9 @@ fetch_release() {
   if [ "$need" = 1 ] && [ ! -s "$fd/$ASSET_DIGEST" ]; then
     die "release $ft has no asset $ASSET_DIGEST - it was not published with a GHCR image; nothing to deploy"
   fi
-  # SHA256SUMS covers every payload asset (the binaries and the pi-web
-  # tarball the deployer does not consume); verify exactly the digest file.
+  # SHA256SUMS covers every payload asset (the pi-web tarball, and a
+  # v0.2.x release's pf binaries, the deployer does not consume); verify
+  # exactly the digest file.
   if [ -s "$fd/$ASSET_DIGEST" ]; then
     grep -E "[[:space:]]$ASSET_DIGEST\$" "$fd/SHA256SUMS" >"$fd/SHA256SUMS.deploy" \
       || die "release $ft: $ASSET_DIGEST is not covered by SHA256SUMS"
