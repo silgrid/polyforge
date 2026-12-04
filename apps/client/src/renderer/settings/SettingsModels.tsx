@@ -237,7 +237,7 @@ export function SettingsModels({ props, active, claudePanel }: {
   const removeConnection = saved(onRemoveConnection, () => '连接已删除');
   const setProviderKey = saved(onSetProviderKey, input => `${providerLabel(input.provider)} API Key 已保存`);
   return <>
-    <PageHead title="Harness" />
+    <PageHead title="Harness" description="安装、登录与模型写在此主机上 Pi / Claude Code 自己的配置里，不经 Polyforge 直接使用它们时也生效。" />
     <div className="pf-settings-split pf-settings-harness-split">
       <nav className="pf-settings-harness-list" aria-label="Harness 列表">
         {harnesses.map(id => {

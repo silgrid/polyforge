@@ -38,7 +38,7 @@ const generalSection = (page: Page, name: string) =>
 const versionTrigger = (page: Page) => settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' });
 const versionPanel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
 const versionNumber = (page: Page) => versionPanel(page).locator('.pf-version-number strong');
-const polyTab = (page: Page, name: 'AIHub' | '工作空间') =>
+const polyTab = (page: Page, name: 'AIHub' | '项目' | '工作空间') =>
   settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name, exact: true });
 /** The Profile a Cell's details show (its first key-value pair). */
 const cellProfile = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情' }).locator('dl').first().getByRole('definition').first();
@@ -2072,4 +2072,141 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await expect(cellProfile(page)).toHaveText('team-dev');
   await expect(details.getByRole('region', { name: '移除 AIHub' })).toHaveCount(0);
   await expect(dialog.getByText('已移除 AIHub team-dev。')).toHaveCount(0);
+});
+
+// SETFIX C1 (polyforge#286): the scope atop a page names where its changes are written, the page's own description what
+// of it is written elsewhere.
+test('each page\'s scope says where its changes are written', async ({ page }) => {
+  await signIn(page);
+  await openSettings(page);
+  const dialog = settings(page);
+  const scope = dialog.locator('.pf-settings-scope');
+  const general = dialog.getByRole('heading', { name: '常规', exact: true }).locator('xpath=..');
+  // 外观 and 使用偏好 are the shown host's client state: another host has its own, every device on this one shares it.
+  for (const name of ['外观', '使用偏好']) {
+    await generalSection(page, name).click();
+    await expect(scope).toHaveText(/^主机 \/ /);
+    await expect(general.getByRole('paragraph')).toHaveText('保存在当前主机上，打开这台主机的各设备共用。');
+  }
+  // 主机 in a browser: 「退出登录」 signs this browser out, the rest is the host's.
+  await generalSection(page, '主机').click();
+  await expect(general.getByRole('paragraph')).toHaveText('「退出登录」只退出此浏览器，其余作用于当前主机。');
+  await generalSection(page, 'GitHub').click();
+  await expect(general.getByRole('paragraph')).toHaveText('仅作用于当前主机。');
+  // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
+  await category(page, 'Harness').click();
+  await expect(scope).toHaveText(/^主机 \/ /);
+  await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true }).locator('xpath=..').getByRole('paragraph'))
+    .toHaveText('安装、登录与模型写在此主机上 Pi / Claude Code 自己的配置里，不经 Polyforge 直接使用它们时也生效。');
+  // Polyforge → 项目 is AIHub's, shared by the team; AIHub and 工作空间 are this host's.
+  await category(page, 'Polyforge').click();
+  await expect(scope).toHaveText(/^主机 \/ /);
+  await polyTab(page, '项目').click();
+  await expect(scope).toHaveText('AIHub / 团队共享');
+  await polyTab(page, '工作空间').click();
+  await expect(scope).toHaveText(/^主机 \/ /);
+});
+
+// SETFIX C3: a preference's ✓ means the host stored it. One the host did not store says why under it, with no ✓.
+test('a preference the host did not store says why under it and shows no check', async ({ page }) => {
+  let reply = 503;
+  await page.route(`${origin}/api/client-state`, async route => {
+    if (route.request().method() !== 'PATCH' || reply === 200) return route.continue();
+    await route.fulfill({ status: reply, json: { error: 'Refused by the fixture.' } });
+  });
+  await signIn(page);
+  await openSettings(page);
+  await generalSection(page, '使用偏好').click();
+  const dialog = settings(page);
+  const compact = dialog.getByRole('switch', { name: /^紧凑列表/ });
+  const saved = dialog.getByRole('status', { name: '已保存' });
+  const reason = dialog.getByRole('alert');
+  await compact.click();
+  await expect(reason).toHaveText('未能保存到主机（HTTP 503），下次改动时会再试。');
+  await expect(saved).toHaveCount(0);
+  reply = 413;
+  await compact.click();
+  await expect(reason).toHaveText('主机拒绝保存（HTTP 413），改动只在此页面生效。');
+  await expect(saved).toHaveCount(0);
+  reply = 200;
+  await compact.click();
+  await expect(saved).toBeVisible();
+  await expect(reason).toHaveCount(0);
+});
+
+test('a preference changed before the host\'s saved state was read says it was not stored', async ({ page }) => {
+  await page.route(`${origin}/api/client-state`, route => route.request().method() === 'GET'
+    ? route.fulfill({ status: 503, json: { error: 'Unavailable.' } }) : route.continue());
+  const patches: unknown[] = [];
+  page.on('request', sent => {
+    if (sent.method() === 'PATCH' && new URL(sent.url()).pathname === '/api/client-state') patches.push(sent.postDataJSON());
+  });
+  await signIn(page);
+  await openSettings(page);
+  const dialog = settings(page);
+  await dialog.getByRole('group', { name: /^主题/ }).getByText('深色', { exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('未保存到主机：还没读到主机上的界面设置，改动只在此页面生效。');
+  await expect(dialog.getByRole('status', { name: '已保存' })).toHaveCount(0);
+  expect(patches).toEqual([]);
+});
+
+// SETFIX C4/K25: the read state atop a page (its error and 「重试」) is that page's own read; another area's failure stays
+// on its own page.
+test('a read failure shows atop only the pages that read it', async ({ page }) => {
+  await page.route(`${origin}/api/settings/connections`, route => route.fulfill({ status: 503, json: { error: '模型连接读取暂不可用。' } }));
+  await signIn(page);
+  await openSettings(page);
+  const dialog = settings(page);
+  // The page's top read state (a section's own read state shares its look).
+  const readState = dialog.locator('.pf-settings-content > .pf-settings-read-state');
+  for (const name of ['主机', 'GitHub', '对外访问', '开发环境']) {
+    await generalSection(page, name).click();
+    await expect(dialog.getByRole('heading', { name: '常规', exact: true })).toBeVisible();
+    await expect(readState, name).toHaveCount(0);
+    // (The Harness page stays mounted, hidden, with its own copy of the reason.)
+    await expect(dialog.getByText('模型连接读取暂不可用。').filter({ visible: true }), name).toHaveCount(0);
+  }
+  await category(page, '能力档').click();
+  await expect(readState).toHaveCount(0);
+  await category(page, 'Harness').click();
+  await expect(readState.getByRole('alert')).toHaveText('模型连接读取暂不可用。');
+  await expect(readState.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+
+  // The host's settings read is the 主机 and 能力档 pages' own; GitHub reads nothing of it.
+  await page.unroute(`${origin}/api/settings/connections`);
+  rejectReads = true;
+  await readState.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
+  await category(page, '常规').click();
+  await generalSection(page, '主机').click();
+  await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
+  await category(page, '能力档').click();
+  await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
+  await category(page, '常规').click();
+  await generalSection(page, 'GitHub').click();
+  await expect(dialog.getByRole('heading', { name: '常规', exact: true })).toBeVisible();
+  await expect(readState).toHaveCount(0);
+});
+
+// SETFIX C16: the host's 「pf 执行引擎未运行」 sentence (F2) shows once above the Polyforge tabs, so 项目 has it too.
+test('the engine-down sentence shows once above the Polyforge tabs, on every tab', async ({ page }) => {
+  const engine = 'pf 执行引擎未运行：工作空间 /gone 不存在。在设置里修正配置后，它会自动重新启动。';
+  await page.route(`${origin}/api/settings`, async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    await route.fulfill({ response, json: { ...snapshot, issues: { ...snapshot.issues, engine } } });
+  });
+  await signIn(page);
+  await openSettings(page);
+  await category(page, 'Polyforge').click();
+  const dialog = settings(page);
+  const tabs = dialog.getByRole('navigation', { name: 'Polyforge 配置' });
+  for (const name of ['AIHub', '项目', '工作空间'] as const) {
+    await polyTab(page, name).click();
+    const notice = dialog.getByText(engine, { exact: true });
+    await expect(notice, name).toHaveCount(1);
+    await expect(notice, name).toHaveAttribute('role', 'alert');
+    const [above, below] = [await notice.boundingBox(), await tabs.boundingBox()];
+    expect(above!.y + above!.height, name).toBeLessThanOrEqual(below!.y);
+  }
 });

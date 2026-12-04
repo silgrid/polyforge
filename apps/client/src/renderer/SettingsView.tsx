@@ -12,6 +12,7 @@ import type { PolyforgeTab } from './settings/SettingsPolyforge.tsx';
 import { SettingsShell } from './settings/SettingsShell.tsx';
 import { SettingsTiers } from './settings/SettingsTiers.tsx';
 import { SettingsWorkstations } from './settings/SettingsWorkstations.tsx';
+import { workstationsBridge } from './client-workstations.ts';
 import type { SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './settings/types.ts';
 import { hideRules, maxRecentDays, recentDays } from './session-filter.ts';
 import { defaultPreferences, rangePreferences, uiFontSizeKey } from './shell-preferences.ts';
@@ -56,11 +57,22 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   const navigated = useRef(false);
   const [message, setMessage] = useState('');
   const feedback = useMemo<SettingsFeedback>(() => ({ notify: setMessage }), []);
-  // 主机, GitHub and 对外访问 act on the shown host only (each host signs in to GitHub and Tailscale on its own).
-  const stationScope = page === 'general' && (general === 'workstation' || general === 'github' || general === 'remote' ||
-    general === 'environment');
-  const clientScope = page === 'general' && !stationScope;
+  // Where a page's changes are written (SETFIX C1). Most act on the shown host; 外观 and 使用偏好 are its client state
+  // (client-state.ts: another host keeps its own, every device on this one shares it); Polyforge → 项目 is AIHub's, shared
+  // by the team (workstation/service/projects.ts); 入门与演示 writes nothing.
+  const clientScope = page === 'general' && general === 'onboarding';
+  const teamScope = page === 'polyforge' && polyTab === 'projects';
   const workstationName = workstation ? (workstation.local && workstation.name !== '本机' ? `本机 · ${workstation.name}` : workstation.name) : '未连接';
+  // The read state atop a page is that page's own read (SETFIX C4): Harness reads the host's settings, its session
+  // defaults and model connections; 主机 and 能力档 the host's settings; the rest read their own data in place.
+  const pageRead = page === 'models' ? { loading: props.settingsLoading, error: props.settingsError }
+    : page === 'tiers' || (page === 'general' && general === 'workstation') ? props.polyforgeSettingsRead : undefined;
+  const generalScope = general === 'appearance' || general === 'preferences' ? '保存在当前主机上，打开这台主机的各设备共用。'
+    : general === 'onboarding' ? '作用于所有主机。'
+    // The Mac app keeps its hosts' names, addresses and keys (remote-workstations.ts); a browser's sign-out is its own.
+    : general === 'workstation' && workstationsBridge() ? '名称、地址、密钥与主机列表只记在这台 Mac 上，其余作用于当前主机。'
+    : general === 'workstation' && props.onSignOut ? '「退出登录」只退出此浏览器，其余作用于当前主机。'
+    : '仅作用于当前主机。';
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -105,13 +117,13 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
           onClick={() => navigate(id)}><Icon name={glyph} />{label}</button>)}
       </nav>
       <div className="pf-settings-content" ref={scroll}>
-        <p className="pf-settings-scope"><Icon name={clientScope ? 'settings' : 'computer'} />
-          {clientScope ? '所有主机' : `主机 / ${workstationName}`}</p>
+        <p className="pf-settings-scope"><Icon name={clientScope ? 'settings' : teamScope ? 'grid' : 'computer'} />
+          {clientScope ? '所有主机' : teamScope ? 'AIHub / 团队共享' : `主机 / ${workstationName}`}</p>
         {props.issues?.station && <p className="pf-settings-error pf-settings-station-issue" role="note">{props.issues.station}</p>}
-        {(props.settingsLoading || props.settingsError) && !clientScope && page !== 'polyforge' && <div className="pf-settings-read-state">
-          {props.settingsLoading && <p className="pf-settings-muted" role="status">正在读取主机设置…</p>}
-          {props.settingsError && <p className="pf-settings-error" role="alert">{props.settingsError}</p>}
-          {props.settingsError && props.onRefreshSettings && <Button onClick={() => void props.onRefreshSettings?.()}>重试</Button>}
+        {pageRead && (pageRead.loading || pageRead.error) && <div className="pf-settings-read-state">
+          {pageRead.loading && <p className="pf-settings-muted" role="status">正在读取主机设置…</p>}
+          {pageRead.error && <p className="pf-settings-error" role="alert">{pageRead.error}</p>}
+          {pageRead.error && props.onRefreshSettings && <Button onClick={() => void props.onRefreshSettings?.()}>重试</Button>}
         </div>}
         <SettingsFeedbackContext value={feedback}>
         <section className="pf-settings-harness-page" aria-label="Harness 设置" hidden={page !== 'models'} key={`${workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}`}>
@@ -119,7 +131,7 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
             active={page === 'models' && shown} hidden={!shown} enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />} />
         </section>
         {page === 'general' && <section aria-label="常规设置">
-          <PageHead title="常规" description={stationScope ? '仅作用于当前主机。' : '作用于所有主机。'} />
+          <PageHead title="常规" description={generalScope} />
           <div className="pf-settings-split pf-settings-general">
             <nav aria-label="常规分类">
               {generalSections.map(([id, label, glyph]) => <button key={id} type="button" className="pf-settings-list-row"
@@ -152,7 +164,7 @@ const daysProblem = (value: string) =>
   /^\d+$/.test(value) && recentDays(Number(value)) !== undefined ? undefined : `请填写 0–${maxRecentDays} 的整数天数。`;
 
 /** The sidebar's session filter, each value saved in place (see ../session-filter.ts). */
-function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: (patch: Partial<SettingsSessionFilter>) => void }) {
+function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: SettingsViewProps['onChangeSessionFilter'] }) {
   return <>
     <InlineField label="隐藏规则" multiline mono value={filter.hideRules.join('\n')} placeholder="例如 Execute the pinned skill entry"
       description="每行一个关键词（Shift+Enter 换行），名称或首条消息含该词的会话不在侧栏列出（不分大小写）。"

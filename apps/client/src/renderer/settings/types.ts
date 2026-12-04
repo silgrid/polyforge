@@ -217,7 +217,7 @@ export type SettingsViewProps = {
   /** Removes a Cell through pf cell remove (never default): the Host stops it and pf deletes its file. */
   onRemoveCell?: SettingsAction<{ id: string }>;
   sessionFilter?: SettingsSessionFilter;
-  onChangeSessionFilter?: (patch: Partial<SettingsSessionFilter>) => void;
+  onChangeSessionFilter?: SettingsAction<Partial<SettingsSessionFilter>>;
   /** Registered workspaces and their Cell projects (GET /api/workspaces); App owns the reads and writes. */
   workspaces?: WorkspaceIndex;
   workspacesRead?: { loading: boolean; error?: string };

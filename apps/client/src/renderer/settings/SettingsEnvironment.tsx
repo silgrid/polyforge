@@ -231,6 +231,24 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
     }
   }
 
+  /**
+   * 下载源 applies on change (InlineRadio): a refusal throws, so the choice goes back to the host's value and the reason
+   * shows under it, and no check claims it saved.
+   */
+  async function setMirror(mirror: Mirror) {
+    if (busy.current) throw new EnvironmentError('另一项操作仍在进行，请稍后再试。');
+    busy.current = true;
+    setPending('mirror');
+    setFailure(undefined);
+    try {
+      const next = await call({ action: 'mirror', mirror });
+      if (alive.current) accept(next);
+    } finally {
+      busy.current = false;
+      if (alive.current) setPending(undefined);
+    }
+  }
+
   const running = job?.state === 'running';
   const locked = !enabled || !status?.available || running || Boolean(pending);
   const since = performance.now() - at;
@@ -264,7 +282,7 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
     {status && <>
       {status.available && <InlineRadio label="下载源" className="pf-settings-row" value={status.mirror} options={mirrorChoices}
         disabled={!enabled || Boolean(pending)}
-        onChange={value => run({ action: 'mirror', mirror: value as Mirror })}
+        onChange={value => setMirror(value as Mirror)}
         description={status.mirror === 'china' ? '国内镜像：Node.js 用 npmmirror，Go 用中科大（USTC），Python 用 npmmirror 的 python-build-standalone，Rust 用 rsproxy.cn；Java 没有国内镜像。'
           : '官方源：nodejs.org、dl.google.com、GitHub（Python、Java）、static.rust-lang.org。'} />}
       {status.toolsError && <p className="pf-settings-error" role="alert">{status.toolsError}</p>}

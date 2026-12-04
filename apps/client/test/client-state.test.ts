@@ -22,6 +22,7 @@ function workstation(saved: Record<string, unknown> = {}) {
     }
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     sent.push({ method, body, keepalive: init.keepalive });
+    if (replies.write === 0) throw new TypeError('network down');
     if (replies.write !== 200) return Response.json({ error: 'no' }, { status: replies.write });
     for (const [key, value] of Object.entries(body)) {
       if (value === null) delete saved[key];
@@ -130,6 +131,39 @@ test('a failed save is sent again with the newest values; a refused value is dro
   store.update({ chatSendKey: 'modifier' });
   await store.flush();
   assert.deepEqual(station.patches().at(-1), { chatSendKey: 'modifier' });
+});
+
+// C3 (polyforge#286 SETFIX): 设置's ✓ follows the host's answer. A save goes out at once and settles with it; one the host
+// did not store says why, and one it may store later stays pending for the next save or load.
+test('a save settles with the host\'s answer: stored, refused, not reached, or not sent before the saved state is known', async () => {
+  const station = workstation();
+  const store = new ClientStateStore(station.request);
+  await assert.rejects(store.save({ theme: 'dark' }), /未保存到主机：还没读到主机上的界面设置/);
+  assert.deepEqual(station.patches(), [], 'nothing is sent before the saved state is known');
+  assert.equal(store.snapshot().theme, 'dark', 'the page still shows the change');
+
+  assert.equal(await store.load(), true);
+  await store.flush();
+  await store.save({ compact: true });
+  assert.deepEqual(station.patches().at(-1), { compact: true }, 'sent at once, not after the pause');
+  assert.deepEqual(station.saved(), { theme: 'dark', compact: true });
+
+  station.replies.write = 503;
+  await assert.rejects(store.save({ chatSendKey: 'modifier' }), /未能保存到主机（HTTP 503），下次改动时会再试。/);
+  station.replies.write = 0;
+  await assert.rejects(store.save({ chatFontSize: '18' }), /未能连到主机保存，下次改动时会再试。/);
+  station.replies.write = 200;
+  await store.save({ chatContentWidth: 'narrow' });
+  assert.deepEqual(station.patches().at(-1), { chatSendKey: 'modifier', chatFontSize: '18', chatContentWidth: 'narrow' },
+    'what the host did not store goes out again with the next save');
+
+  station.replies.write = 413;
+  await assert.rejects(store.save({ paneMinWidth: '520' }), /主机拒绝保存（HTTP 413），改动只在此页面生效。/);
+  station.replies.write = 400;
+  await assert.rejects(store.save({ paneMinWidth: '540' }), /主机拒绝保存（HTTP 400），改动只在此页面生效。/);
+  station.replies.write = 200;
+  await store.save({ compact: false });
+  assert.deepEqual(station.patches().at(-1), { compact: false }, 'a refused value is not sent again');
 });
 
 test('detaching saves what is pending and stops saving until the next load', async () => {
