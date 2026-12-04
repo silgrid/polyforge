@@ -69,16 +69,20 @@ test('a streaming reply shows its tokens and rate beside the model, keeps its ra
   expect(await page.evaluate(() => Date.now())).toBe(at + 1_200);
   await expect(tps(page)).toHaveText(shown(100, 0.9));
   await expect(tps(page)).toHaveAttribute('data-tier', 'fast');
+  await expect(tps(page)).toHaveAttribute('title', '估算速率：快（≥50 Token/秒）');
   // Nothing more streams: the rate falls through pi-web's four colours.
   await page.clock.runFor(1_200);
   await expect(tps(page)).toHaveText(shown(100, 2.1));
   await expect(tps(page)).toHaveAttribute('data-tier', 'good');
+  await expect(tps(page)).toHaveAttribute('title', '估算速率：较快（30–50 Token/秒）');
   await page.clock.runFor(2_100);
   await expect(tps(page)).toHaveText(shown(100, 4.2));
   await expect(tps(page)).toHaveAttribute('data-tier', 'fair');
+  await expect(tps(page)).toHaveAttribute('title', '估算速率：一般（15–30 Token/秒）');
   await page.clock.runFor(3_000);
   await expect(tps(page)).toHaveText(shown(100, 7.2));
   await expect(tps(page)).toHaveAttribute('data-tier', 'slow');
+  await expect(tps(page)).toHaveAttribute('title', '估算速率：慢（<15 Token/秒）');
 
   // To another session and back: the view is new, the reply is not. The host's live snapshot brings its text so far, and
   // the rate goes on from the reply's first tick rather than starting over.
@@ -142,6 +146,60 @@ test('a Claude reply shows the same', async ({ page }) => {
   await expect(tps(page)).toHaveText(shown(20, 0.9));
   await release(page.request, 'seed-claude');
   await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
+});
+
+/** Each rate colour of the page's theme, as the badge draws it: its text and its fill, `[r, g, b]`. */
+const tierColours = (page: Page) => page.evaluate(() => {
+  const box = document.createElement('div');
+  document.body.append(box);
+  const parse = (value: string) => value.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
+  const colours = Object.fromEntries(['fast', 'good', 'fair', 'slow'].map(tier => {
+    const badge = document.createElement('span');
+    badge.className = 'session-stream-tps';
+    badge.dataset.tier = tier;
+    box.append(badge);
+    const style = getComputedStyle(badge);
+    return [tier, { text: parse(style.color), fill: parse(style.backgroundColor) }];
+  }));
+  box.remove();
+  return colours;
+});
+const distance = (a: number[], b: number[]) => Math.hypot(...a.map((value, index) => value - b[index]));
+const luminance = (rgb: number[]) => {
+  const [r, g, b] = rgb.map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: number[], b: number[]) => {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+};
+
+test('the four rate colours tell apart at a glance and read clearly in each theme', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, 'Pi 历史 Pi');
+  await page.clock.resume();
+  const themes = [['light', () => page.emulateMedia({ colorScheme: 'light' })], ['dark', () => page.emulateMedia({ colorScheme: 'dark' })],
+    ['mist', async () => {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await pickTheme(page, '雾青');
+      await settingsDialog(page).press('Escape');
+    }]] as const;
+  for (const [theme, apply] of themes) {
+    await apply();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const colours = await tierColours(page);
+    const tiers = Object.keys(colours);
+    for (const tier of tiers) {
+      expect(contrast(colours[tier].text, colours[tier].fill), `${theme} ${tier} contrast`).toBeGreaterThanOrEqual(4.5);
+    }
+    // Two tiers differ clearly in their text or their fill (RGB distance; 雾青's accent is a teal close to its green).
+    for (const [index, a] of tiers.entries()) {
+      for (const b of tiers.slice(index + 1)) {
+        const apart = Math.max(distance(colours[a].text, colours[b].text), distance(colours[a].fill, colours[b].fill));
+        expect(apart, `${theme} ${a}/${b}`).toBeGreaterThanOrEqual(48);
+      }
+    }
+  }
 });
 
 test.describe('stream rate shots', () => {

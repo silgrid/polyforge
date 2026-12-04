@@ -8,7 +8,7 @@ import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import { fileKind, previewSessionFile, sentAttachments } from './session-upload.ts';
 import { TokenEstimate, rateTier, streamRateKey, streamRateStart, streamTokensPerSecond } from './stream-token-rate.ts';
-import type { StreamRateStart } from './stream-token-rate.ts';
+import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
 import type { FilePreview, SentAttachment } from './session-upload.ts';
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -98,6 +98,12 @@ export function StreamingMessage({ reply, sessionId, onError, onGrow }: {
   return <MessageRow value={value} sessionId={sessionId} streaming onError={onError} />;
 }
 
+/** What each rate colour stands for, in the badge's title. */
+const tierTitle: Record<RateTier, string> = {
+  fast: '估算速率：快（≥50 Token/秒）', good: '估算速率：较快（30–50 Token/秒）',
+  fair: '估算速率：一般（15–30 Token/秒）', slow: '估算速率：慢（<15 Token/秒）',
+};
+
 /**
  * The streaming reply's estimated output tokens and, once it has streamed for half a second, its tokens per second, beside
  * the head's model while it streams (pi-web MessageView.tsx:740-825). The rate's start is kept per reply
@@ -137,9 +143,11 @@ export function StreamRate({ reply }: { reply: StreamedReply }) {
   }, [reply]);
   const shown = Math.round(tokens);
   if (shown <= 0) return null;
+  const tier = rate === null ? null : rateTier(rate);
   return <span className="session-stream-rate" title="流式输出期间的估算 Token 数">
     <span className="session-stream-tokens"><SessionIcon name="output" /><span className="session-sr-only">估算输出 Token </span>{shown}</span>
-    {rate !== null && <span className="session-stream-tps" data-tier={rateTier(rate)}>{rate.toFixed(1)} t/s</span>}
+    {rate !== null && tier !== null
+      && <span className="session-stream-tps" data-tier={tier} title={tierTitle[tier]}>{rate.toFixed(1)} t/s</span>}
   </span>;
 }
 

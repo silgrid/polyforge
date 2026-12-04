@@ -195,7 +195,8 @@
 
 /* While the turn's reply streams: its estimated output tokens and tokens per second beside the model (pi-web
    MessageView), in numbers of one width so the line holds still as they change. pi-web's four rate colours are the
-   theme's: from 50 t/s blue, from 30 green, from 15 amber, below red. */
+   theme's: from 50 t/s blue, from 30 green, from 15 amber, below red. The fastest fills its badge with the accent: 雾青's
+   accent is a teal close to its green, and the fill tells the two apart in every theme. */
 .session-stream-rate {
   display: flex;
   flex: none;
@@ -230,7 +231,7 @@
   text-align: center;
 }
 
-.session-stream-tps[data-tier='fast'] { --stream-rate: var(--blue); --stream-rate-bg: var(--blue-bg); }
+.session-stream-tps[data-tier='fast'] { --stream-rate: var(--surface); --stream-rate-bg: var(--blue); }
 .session-stream-tps[data-tier='good'] { --stream-rate: var(--green); --stream-rate-bg: var(--green-bg); }
 .session-stream-tps[data-tier='fair'] { --stream-rate: var(--amber); --stream-rate-bg: var(--amber-bg); }
 .session-stream-tps[data-tier='slow'] { --stream-rate: var(--red); --stream-rate-bg: var(--red-bg); }
