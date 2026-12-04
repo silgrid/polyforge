@@ -8,11 +8,12 @@
 .migration-card { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .migration-card[data-done] h2::after { content: ' ✓'; color: var(--green); }
 .migration-card h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.migration-card > button { justify-self: start; }
 .migration-muted { color: var(--muted); font-size: 12px; }
 .migration-error { color: var(--red); font-size: 12px; overflow-wrap: anywhere; }
 .migration-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; min-width: 0; }
 .migration-row > .desktop-field { flex: 1 1 220px; }
-.migration-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.migration-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: start; gap: 10px; }
 .migration-ssh { display: grid; grid-template-columns: minmax(0, 2fr) minmax(64px, 0.6fr) minmax(0, 1fr) auto; align-items: end; gap: 8px 10px; }
 .migration-kit { font-size: 12px; overflow-wrap: anywhere; }
 .migration-page code { padding: 1px 5px; border-radius: 4px; background: var(--sub); font-size: 12px; overflow-wrap: anywhere; word-break: break-all; }
