@@ -57,7 +57,7 @@ test('TaskListRowCarriesReporterAndReportTail: stored reporter (machine when emp
       seed('task_00000000000000b4', 'capped', 'head\n' + long, '', ''),
       seed('task_00000000000000b5', 'completed', 'intro\n```json\n', '', ''),
     ]) {
-      await w.tasks.seed(t);
+      await w.seed(t);
     }
     const r = await w.req('GET', '/task/list');
     assert.equal(r.code, 200, r.body);

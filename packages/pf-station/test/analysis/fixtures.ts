@@ -18,16 +18,19 @@ import {
   ErrNotFound,
   ErrNotRunning,
   ErrorCancelled,
+  Manager,
+  Slots,
+  Store,
   StuckError,
   type Runner,
   type RunOutcome,
   type RunSpec,
-  type Slots,
   type SpawnSpec,
   type Task,
 } from '@polyforge/pf-engine/task';
 import { parseCandidate } from '@polyforge/pf-core/harness';
 import type { Claims } from '@polyforge/pf-engine/token';
+import type { Defaults } from '@polyforge/pf-engine/supervise';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { DEFAULT_PROFILE, Router, type Identity } from '../../src/routes/index.ts';
 import { AnalysisFace, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';
@@ -485,7 +488,14 @@ export interface WorldOptions {
   /** the project's task candidates (default pi:w72/m) */
   candidates?: string[];
   catalog?: Record<string, string[]>;
+  /** the task manager: E8's Manager over the real Store (default), or the stand-in (a race seam) */
+  manager?: 'real' | 'fake';
+  /** the manager's live supervision windows (Config.limits) */
+  limits?: Defaults;
 }
+
+/** The manager a World builds unless it names one (E7_MANAGER=fake|real overrides). */
+export const DEFAULT_MANAGER: 'real' | 'fake' = (process.env.E7_MANAGER as 'real' | 'fake' | undefined) ?? 'fake';
 
 /** One Cell's analysis face over the fake hub and a task manager (Go w72World / w72RestartWorld). */
 export class World {
@@ -495,9 +505,11 @@ export class World {
   readonly wf: string;
   readonly hub: Hub;
   readonly runner: GateRunner;
-  readonly slots = new FakeSlots();
+  readonly slots: FakeSlots | Slots;
   readonly face: AnalysisFace;
-  readonly tasks: FakeManager;
+  readonly tasks: AnalysisTasks;
+  /** the stand-in manager (null with E8's) */
+  readonly fake: FakeManager | null;
   readonly router: Router;
   readonly logs: string[] = [];
   shuttingDown = false;
@@ -525,6 +537,14 @@ export class World {
     this.catalog = opts.catalog ?? null;
     this.candidates = opts.candidates ?? ['pi:w72/m'];
     const self = this;
+    const kind = opts.manager ?? DEFAULT_MANAGER;
+    if (kind === 'real') {
+      const slots = new Slots();
+      slots.setMax(2);
+      this.slots = slots;
+    } else {
+      this.slots = new FakeSlots();
+    }
     this.face = new AnalysisFace({
       hub: this.hub.client,
       dataDir: this.dataDir,
@@ -549,7 +569,29 @@ export class World {
       log: (line) => self.logs.push(line),
       componentsTimeoutMs: opts.componentsTimeoutMs ?? null,
     });
-    this.tasks = new FakeManager({ hooks: this.face.taskHooks(), slots: this.slots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi), afterCreate: async (t) => self.afterCreate?.(t) });
+    const hooks = this.face.taskHooks();
+    if (kind === 'real') {
+      this.fake = null;
+      this.tasks = new Manager({
+        store: new Store(this.dataDir),
+        runner: this.runner,
+        resolve: async (project) => {
+          if (self.candidates.length === 0) throw new PfError('', `task spawn refused: no task models for project ${project}`);
+          return [...self.candidates];
+        },
+        ...hooks,
+        // the admission point, observed (W72)
+        admit: async () => {
+          await hooks.admit();
+          self.onAdmitted?.('');
+        },
+        slots: this.slots as Slots,
+        limits: opts.limits === undefined ? null : () => opts.limits!,
+      });
+    } else {
+      this.fake = new FakeManager({ hooks, slots: this.slots as FakeSlots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi), afterCreate: async (t) => self.afterCreate?.(t) });
+      this.tasks = this.fake;
+    }
     this.face.bindTasks(this.tasks);
     this.router = new Router({ cells: { resolve: (profile) => ({ profile }) } });
     registerAnalysis(this.router, { face: () => this.face });
@@ -605,6 +647,12 @@ export class World {
   async probeWrite(taskID: string, content: string, wi?: string): Promise<{ code: number; body: string }> {
     const tk = await this.tasks.show(taskID).catch(() => null);
     return this.req('POST', '/task/analysis-write', JSON.stringify({ content }), this.taskIdentity(taskID, wi ?? tk?.spec.analysis_of ?? ''));
+  }
+
+  /** A finished record in the store (Go store.Save in a test). */
+  async seed(t: Task): Promise<void> {
+    if (this.fake !== null) await this.fake.seed(t);
+    else await new Store(this.dataDir).save(t);
   }
 
   /** Go w72FillSlots: n running filler tasks (POST /task/spawn is cut: the manager is called directly). */

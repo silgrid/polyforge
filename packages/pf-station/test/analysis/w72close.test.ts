@@ -29,14 +29,15 @@ function prng(seed: number): () => number {
   };
 }
 
-/** Every file of dir with its bytes, size and mtime. */
-function snapshot(dir: string): string {
-  return readdirSync(dir)
+/** Every entry under dir (recursively) with its bytes, size and mtime. */
+function snapshot(dir: string, rel = ''): string {
+  return readdirSync(join(dir, rel))
     .sort()
     .map((n) => {
-      const st = statSync(join(dir, n), { bigint: true });
-      const body = st.isFile() ? readFileSync(join(dir, n), 'utf8') : '<dir>';
-      return `${n} ${st.size} ${st.mtimeNs} ${body}`;
+      const p = join(rel, n);
+      const st = statSync(join(dir, p), { bigint: true });
+      const body = st.isFile() ? readFileSync(join(dir, p), 'utf8') : '<dir>\n' + snapshot(dir, p);
+      return `${p} ${st.size} ${st.mtimeNs} ${body}`;
     })
     .join('\n');
 }
@@ -92,7 +93,7 @@ test(`W72: ${ROUNDS} rounds of enqueue / tick / freed slots raced against the sh
           await w.face.close();
           closed = true;
           after = snapshot(w.dataDir);
-          const watcher = watch(w.dataDir, (ev, name) => events.push(`${ev} ${name}`));
+          const watcher = watch(w.dataDir, { recursive: true }, (ev, name) => events.push(`${ev} ${name}`));
           for (let i = 0; i < 3; i++) {
             late.push(
               (async () => {

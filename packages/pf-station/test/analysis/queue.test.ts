@@ -420,7 +420,8 @@ test('the queue file keeps Go\'s shape (version 1, indented entries) and a corru
 });
 
 test('a shutdown that interrupts a spawn the walk is still waiting for keeps its re-queue (the walk drops by identity)', T, async () => {
-  const w = await new World().start();
+  // the stand-in manager's seam holds the spawn's answer back until the interrupted task's hooks ran
+  const w = await new World({ manager: 'fake' }).start();
   try {
     await w.fill(2);
     w.hub.ticket('wi_race', '## 背景\n\nx\n');
