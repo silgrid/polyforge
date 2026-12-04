@@ -5,7 +5,8 @@
   /* The message column: the transcript's inline padding inside the chat width (pi-web's 16px); the dock below uses the
      same column. The chat width is the whole session by default (owner 2026-12-03: no narrower reading width). */
   --session-gutter: 16px;
-  --session-rail-width: 13px;
+  /* The turn rail at the right edge, 70% of its former 13 px (16 px on a phone, below) (owner 2026-12-04). */
+  --session-rail-width: 9.1px;
   /* The session reads as pi-web (owner 2026-12-03): its prompt block in the mist theme's light teal (pine's in dark),
      and its tool card tones (pi-web ToolCallCard.tsx toolCallCardTone). */
   --session-user-bg: #e0efeb;
@@ -1615,7 +1616,7 @@
 
 @media (max-width: 700px) {
   .session-view {
-    --session-rail-width: 16px;
+    --session-rail-width: 11.2px;
   }
 
   .session-turn-rail button {
