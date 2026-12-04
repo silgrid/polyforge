@@ -536,6 +536,33 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   assert.equal((await restarted.api.list()).sessions.find(row => row.id === child.sessionId)?.title, '第一条');
 });
 
+test('history images: a fork keeps the pictures of the rows it copies, and its rows still match the native prompts', { timeout: 10_000 }, async t => {
+  const { config, root, state, workspace } = await setup(t);
+  const adapter = fakeAdapter();
+  const { api, raw } = await serve(t, config, adapter.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('claude', workspace);
+  await seedClaude(t, root, id, workspace);
+  // The native transcript's image (claude-fork.jsonl), kept by the source session as the store keeps one.
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  const sha256 = createHash('sha256').update(gif).digest('hex');
+  await mkdir(join(state, 'sessions', id, 'images'), { mode: 0o700 });
+  await writeFile(join(state, 'sessions', id, 'images', `${sha256}.gif`), gif, { mode: 0o600 });
+  const reference = { type: 'image', sha256, mimeType: 'image/gif', size: gif.length, width: 1, height: 1 };
+  const rows = await seedHistory(state, id, claudeRows.map(([role, content]) =>
+    [role, JSON.stringify(content) === JSON.stringify([{ type: 'image' }]) ? [reference] : content]));
+  const child = await jsonOf(await fork(raw, id, cookie, rows[4]));
+  assert.equal(child.success, true);
+  const history = await api.history(child.sessionId);
+  // The source's own rows (a rebuilt prefix would keep only the marker), the picture with them.
+  assert.deepEqual(history.messages.map(row => [row.text, row.images]), [['第一问\n原样', undefined], ['第一答', undefined],
+    ['', [{ sha256, mimeType: 'image/gif', size: gif.length, width: 1, height: 1 }]], ['已查看', undefined]]);
+  const image = await raw(`/api/sessions/${child.sessionId}/images/${sha256}.gif`, { headers: { cookie } });
+  assert.equal(image.status, 200);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), gif);
+});
+
 test('Claude forks map history rows to native prompts and restore the active projected prefix', { timeout: 10_000 }, async t => {
   const { config, root, state, workspace } = await setup(t);
   const adapter = fakeAdapter();
