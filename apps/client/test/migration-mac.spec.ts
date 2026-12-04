@@ -4,7 +4,8 @@
 // page and answered by the fixture as that host: /__fixture/relay/<id>/api/migrations…), never by the page itself. A
 // saved host logs in by itself (connectSaved), the kit is saved through the app (saveKit), the history merges every
 // reachable host and names the ones it cannot reach, 「打开对话」 of another host switches the window to it, and the
-// Mac's own Docker containers go to this Mac's host only, the app pumping the bytes (pumpLocal). Desktop 1440.
+// Mac's own Docker containers go to this Mac's host only, the app pumping the bytes (pumpLocal), again through 「继续」
+// after the app quit. Desktop 1440.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -42,10 +43,11 @@ async function shoot(page: Page, name: string) {
  * The Mac app's bridges in the page: the host list, the saved SSH targets and CLIENT_MIGRATION. relay answers through
  * the fixture as the named host (`unreachable` ids answer as the main process does when it cannot reach one);
  * connectSaved creates the job and logs in with the app key; the local Docker calls answer one engine, one container
- * and one package; every call is recorded in window.__fakeCalls.
+ * and one package (`noSha`: without the .sha256 beside it); `slowCreate` hosts take a new job but the main process gives
+ * up waiting (timeout); every call is recorded in window.__fakeCalls.
  */
-async function fakeApp(page: Page, rows: Row[], unreachable: string[] = []) {
-  await page.addInitScript(({ rows, targets, unreachable, packageName, localContainer }) => {
+async function fakeApp(page: Page, rows: Row[], unreachable: string[] = [], { noSha = false, slowCreate = [] as string[] } = {}) {
+  await page.addInitScript(({ rows, targets, unreachable, packageName, localContainer, noSha, slowCreate }) => {
     const win = window as unknown as Record<string, unknown>;
     const calls: unknown[][] = [];
     win.__fakeCalls = calls;
@@ -55,6 +57,7 @@ async function fakeApp(page: Page, rows: Row[], unreachable: string[] = []) {
       if (unreachable.includes(hostId)) return { ok: false, code: 'unreachable' };
       const response = await fetch(`/__fixture/relay/${hostId}${request.path}`, { method: request.method,
         ...(request.body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(request.body) }) });
+      if (slowCreate.includes(hostId) && request.method === 'POST' && request.path === '/api/migrations') return { ok: false, code: 'timeout' };
       return { ok: true, status: response.status, body: await response.json() };
     };
     const ownRequest = async (method: string, path: string, body?: unknown) => {
@@ -102,19 +105,21 @@ async function fakeApp(page: Page, rows: Row[], unreachable: string[] = []) {
         },
         localPackages: async (input: unknown) => {
           record('localPackages', input);
-          return { ok: true, packages: [{ path: `/workspace/${packageName}`, size: 1_288_490_188, mtime: 1_764_810_123_000, sha256: '1a2b3c4d'.repeat(8) }] };
+          return { ok: true, packages: [{ path: `/workspace/${packageName}`, size: 1_288_490_188, mtime: 1_764_810_123_000,
+            ...(noSha ? {} : { sha256: '1a2b3c4d'.repeat(8) }) }] };
         },
         pumpLocal: async (input: unknown) => { record('pumpLocal', input); return { ok: true }; },
         // As the main process: stop the pump, then the cancel on this Mac's host, its answer as relay's.
         cancelLocal: async (jobId: string) => { record('cancelLocal', jobId); return ownRequest('POST', `/api/migrations/${jobId}/cancel`); },
       },
     };
-  }, { rows, targets: { [office.id]: officeTarget }, unreachable, packageName, localContainer });
+  }, { rows, targets: { [office.id]: officeTarget }, unreachable, packageName, localContainer, noSha, slowCreate });
 }
 
-async function openSignedIn(page: Page, rows: Row[], migrations: Record<string, unknown>, unreachable: string[] = []) {
+async function openSignedIn(page: Page, rows: Row[], migrations: Record<string, unknown>, unreachable: string[] = [],
+  options: Parameters<typeof fakeApp>[3] = {}) {
   expect((await page.request.post('/__fixture/reset', { data: { migrations } })).ok()).toBe(true);
-  await fakeApp(page, rows, unreachable);
+  await fakeApp(page, rows, unreachable, options);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
@@ -231,4 +236,74 @@ test('this Mac\'s own Docker: the app lists the old container and its package, t
   expect(await named(page, 'cancelLocal')).toEqual([[(pump[0] as { jobId: string }).jobId]]);
   // The cancel went once, from the main process (its own request here), not a second time from the page.
   expect((await requests(page)).filter(row => row.path.endsWith('/cancel'))).toHaveLength(1);
+});
+
+test('a pump the app no longer runs (it quit) goes on with 「继续」: the page finds the engine by the job\'s container', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { migrations: { advance: 0 } } })).ok()).toBe(true);
+  await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } });
+  const made = await page.request.post('/api/migrations', { headers: { cookie: 'pi_web_session=fixture.token' }, data: { workspace: '/fixture/work',
+    source: { kind: 'mac-local', engine: 'docker-desktop', container: localContainer, path: `/workspace/${packageName}`, size: 1_288_490_188,
+      sha256: '1a2b3c4d'.repeat(8) } } });
+  expect(made.ok()).toBe(true);
+  const { job } = await made.json() as { job: { id: string } };
+  expect((await page.request.post('/__fixture/migrations', { data: { patch: { status: 'waiting-pump' } } })).ok()).toBe(true);
+  await fakeApp(page, [local, office]);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: copy.title, exact: true }).click();
+  // The page picks the waiting job up by itself; this page never started its pump.
+  const transfer = step(page, copy.steps.transfer);
+  await expect(transfer).toContainText(copy.transfer.waitingPump);
+  await transfer.getByRole('button', { name: copy.transfer.resume, exact: true }).click();
+  await expect.poll(() => named(page, 'pumpLocal')).toEqual([[{ jobId: job.id, engine: 'docker-desktop', container: localContainer,
+    path: `/workspace/${packageName}` }]]);
+  expect(await named(page, 'localContainers')).toEqual([['docker-desktop']]);
+});
+
+test('this Mac\'s Docker, as the service takes it: a package without its .sha256 cannot go, one already in place is not pumped, a failed job pumps again after 「重新传输」', async ({ page }) => {
+  await openSignedIn(page, [local, office], { advance: 0 }, [], { noSha: true });
+  const source = step(page, copy.steps.source);
+  await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  await expect(source.getByRole('group', { name: copy.source.packages }).getByRole('alert')).toHaveText(copy.source.noSha);
+  await expect(source.getByRole('button', { name: copy.source.start, exact: true })).toBeDisabled();
+  expect((await requests(page)).filter(row => row.method === 'POST')).toEqual([]);
+
+  // With its .sha256: the job, its pump; the host fails it; 「重新传输」 starts the pump again.
+  await openSignedIn(page, [local, office], { advance: 0 });
+  await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await source.getByRole('button', { name: copy.source.start, exact: true }).click();
+  const transfer = step(page, copy.steps.transfer);
+  await expect(transfer).toContainText(copy.transfer.macLocal);
+  await expect.poll(async () => (await named(page, 'pumpLocal')).length).toBe(1);
+  await page.request.post('/__fixture/migrations', { data: { patch: { status: 'failed', error: { code: 'docker-failed', message: '本机 Docker 停了。' } } } });
+  await transfer.getByRole('button', { name: copy.transfer.retry, exact: true }).click();
+  await expect(transfer).toContainText(copy.transfer.macLocal);
+  await expect.poll(async () => (await named(page, 'pumpLocal')).length).toBe(2);
+
+  // A package the host already holds: the job is importable at once and nothing is pumped.
+  await openSignedIn(page, [local, office], { advance: 0, placed: true });
+  await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await source.getByRole('button', { name: copy.source.start, exact: true }).click();
+  await expect(step(page, copy.steps.import).getByRole('button', { name: copy.import.run, exact: true })).toBeVisible();
+  expect(await named(page, 'pumpLocal')).toEqual([]);
+});
+
+test('a new job the main process gave up waiting for (the host hashing a package in place) is found on that host and goes on', async ({ page }) => {
+  // The page is the office host's; this Mac's own host is another target, reached through the relay.
+  const mac: Row = { ...local, current: false };
+  const shown: Row = { ...office, current: true };
+  await openSignedIn(page, [shown, mac], { advance: 0, hosts: { local: { name: '本机', workspaces: [{ path: '/workspace/home', name: 'home', free: 1e12 }] } } },
+    [], { slowCreate: ['local'] });
+  await step(page, copy.steps.target).getByLabel(copy.target.host, { exact: true }).selectOption({ label: copy.target.option('本机', true) });
+  await expect(step(page, copy.steps.target).getByLabel(copy.target.workspace, { exact: true }).locator('option')).toHaveText(['home']);
+  const source = step(page, copy.steps.source);
+  await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await source.getByRole('button', { name: copy.source.start, exact: true }).click();
+  await expect(step(page, copy.steps.transfer)).toContainText(copy.transfer.macLocal);
+  const made = (await requests(page)).filter(row => row.host === 'local' && row.method === 'POST');
+  expect(made.map(row => row.path)).toEqual(['/api/migrations']);
+  const [pump] = await named(page, 'pumpLocal');
+  expect(pump).toEqual([{ jobId: expect.stringMatching(/^[0-9a-f]{16}$/), engine: 'docker-desktop', container: localContainer, path: `/workspace/${packageName}` }]);
+  await expect(source.getByRole('alert')).toHaveCount(0);
 });

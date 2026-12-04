@@ -11,6 +11,9 @@ import type { Page } from '@playwright/test';
 import { MIGRATION_COPY as copy } from '../src/shared/migration-copy.ts';
 
 const shots = process.env.PF_MIGX_SHOTS;
+// The service's own sentences for a refused login (workstation/service/migrations.ts `copy`).
+const notInstalled = '那台机器还没有装上临时钥匙。请在那台机器上执行那一行命令，再点继续。';
+const keyRejected = '那台机器拒绝了临时钥匙（可能已过期或被删除），请重新登录。';
 const packagePath = '/workspace/pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz';
 const packageName = 'pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz';
 
@@ -302,7 +305,11 @@ test.describe('desktop 1280', () => {
     await expect(line.getByRole('alert').first()).toHaveText(copy.transfer.needsAuth);
     await line.getByRole('button', { name: copy.transfer.relogin, exact: true }).click();
     await expect(sourceStep(page).getByRole('radio', { name: copy.source.password })).toBeVisible();
+    // A new key to install, and the host key to confirm again (the job was given none).
     await sourceStep(page).getByRole('radio', { name: copy.source.oneLiner }).check();
+    await expect(sourceStep(page).locator('.migration-oneliner code')).toContainText('FixtureKeyAgain');
+    await expect(sourceStep(page).getByRole('button', { name: copy.source.executed, exact: true })).toBeDisabled();
+    await sourceStep(page).getByRole('checkbox').check();
     await sourceStep(page).getByRole('button', { name: copy.source.executed, exact: true }).click();
     await expect(sourceStep(page)).toContainText(copy.source.signedIn('root@127.0.0.1'));
     // The host moves the job on by itself (here: to the Mac app's pump); a page that opens again picks it up.
@@ -320,6 +327,47 @@ test.describe('desktop 1280', () => {
     await plainWords(page);
     const cancels = (await requests(page)).filter(row => row.path.endsWith('/cancel'));
     expect(cancels).toHaveLength(1);
+  });
+
+  test('after the login the source answers for itself: its refused key asks for a new login (never the host\'s own key), its address when it cannot be reached', async ({ page }) => {
+    await start(page, { source: { installed: false } });
+    await openPanel(page);
+    // An IPv6 address goes without its brackets.
+    await sourceStep(page).getByLabel(copy.source.label).selectOption({ label: copy.source.other });
+    await sourceStep(page).getByLabel(copy.source.address).fill('[fd00::5]');
+    await sourceStep(page).getByRole('button', { name: copy.source.connect, exact: true }).click();
+    await sourceStep(page).getByRole('checkbox').check();
+    // 「已执行，继续」 before the command ran: the host's own sentence, not the password's.
+    await sourceStep(page).getByRole('radio', { name: copy.source.oneLiner }).check();
+    await sourceStep(page).getByRole('button', { name: copy.source.executed, exact: true }).click();
+    await expect(sourceStep(page).getByRole('alert')).toHaveText(notInstalled);
+    // The source refuses the key when the containers are listed: the job needs a new login, the host's key is not asked for.
+    await control(page, { refuse: { containers: { status: 409, code: 'auth-failed', error: keyRejected } } });
+    await sourceStep(page).getByRole('radio', { name: copy.source.password }).check();
+    await sourceStep(page).getByLabel(copy.source.passwordField, { exact: true }).fill('old-secret');
+    await sourceStep(page).getByRole('button', { name: copy.source.signIn, exact: true }).click();
+    await expect(transferStep(page)).toContainText(copy.transfer.needsAuth);
+    await expect(sourceStep(page)).not.toContainText(copy.source.signedIn('root@fd00::5'));
+    await expect(page.getByLabel('主机密码')).toHaveCount(0);
+    // A new login; the source cannot be reached when the packages are searched: its address says which machine.
+    await control(page, { refuse: { packages: { status: 502, code: 'unreachable', error: '目标主机连不上 fd00::5:22。请确认它能访问那台机器。（No route to host）' } } });
+    await transferStep(page).getByRole('button', { name: copy.transfer.relogin, exact: true }).click();
+    await sourceStep(page).getByRole('checkbox').check();
+    await sourceStep(page).getByLabel(copy.source.passwordField, { exact: true }).fill('old-secret');
+    await sourceStep(page).getByRole('button', { name: copy.source.signIn, exact: true }).click();
+    await expect(sourceStep(page).getByRole('group', { name: copy.source.packages }).getByRole('alert')).toHaveText(copy.source.unreachable('fd00::5', 22));
+    // The typed path is found; the source refuses the key at the start: again a new login.
+    await sourceStep(page).getByLabel(copy.source.path).fill(packagePath);
+    await sourceStep(page).getByRole('button', { name: copy.source.check, exact: true }).click();
+    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+    await control(page, { refuse: { start: { status: 409, code: 'auth-failed', error: keyRejected } } });
+    await sourceStep(page).getByRole('button', { name: copy.source.start, exact: true }).click();
+    await expect(sourceStep(page).getByRole('alert')).toHaveText(keyRejected);
+    await expect(transferStep(page)).toContainText(copy.transfer.needsAuth);
+    await expect(transferStep(page).getByRole('button', { name: copy.transfer.relogin, exact: true })).toBeVisible();
+    const created = (await requests(page)).find(row => row.method === 'POST' && row.path === '/api/migrations');
+    expect(created?.body).toEqual({ workspace: '/fixture/work', source: { kind: 'ssh', host: 'fd00::5', port: 22, user: 'root', label: 'root@fd00::5' } });
+    await plainWords(page);
   });
 
   test('a cancel that could not reach the source says the temporary key stays until it expires; an import without a Harness says so', async ({ page }) => {

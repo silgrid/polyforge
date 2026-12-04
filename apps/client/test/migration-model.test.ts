@@ -6,7 +6,7 @@ import test from 'node:test';
 import { bridgeError, MigrationError, relayAnswer, settleBridge } from '../src/renderer/migration/migration-api.ts';
 import type { JobView } from '../src/renderer/migration/migration-api.ts';
 import {
-  bytes, duration, failureText, mergeHistory, moving, removable, stage, transferLine,
+  bytes, duration, failureText, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
 } from '../src/renderer/migration/migration-model.ts';
 import { MIGRATION_COPY as copy } from '../src/shared/migration-copy.ts';
 
@@ -39,6 +39,18 @@ test('a job\'s step, its polling and its removal follow its status', () => {
     'needs-auth'].filter(status => moving(status as JobView['status'])), ['transferring', 'reconnecting', 'waiting-pump', 'verifying']);
   assert.deepEqual(['login', 'ready', 'transferring', 'reconnecting', 'waiting-pump', 'verifying', 'importable', 'imported', 'canceled', 'failed',
     'needs-auth'].filter(status => removable(status as JobView['status'])), ['importable', 'imported', 'canceled', 'failed', 'needs-auth']);
+  // The Mac app moves bytes only for a job that waits for them (MIGX-MAC/interface.md §3 pumpLocal), never one already in place.
+  assert.deepEqual(['login', 'ready', 'transferring', 'reconnecting', 'waiting-pump', 'verifying', 'importable', 'imported', 'canceled', 'failed',
+    'needs-auth'].filter(status => pumpable(status as JobView['status'])), ['transferring', 'reconnecting', 'waiting-pump']);
+});
+
+test('an SSH source goes as the host takes it: an IPv6 address without brackets, a label within 255', () => {
+  assert.equal(sourceAddress(' [fd00::5] '), 'fd00::5');
+  assert.equal(sourceAddress('[::1]'), '::1');
+  assert.equal(sourceAddress(' 10.0.0.5 '), '10.0.0.5');
+  assert.equal(sourceAddress('old.example.com'), 'old.example.com');
+  assert.equal(sshLabel('root', '10.0.0.5'), 'root@10.0.0.5');
+  assert.equal(sshLabel('deploy', 'a'.repeat(253)).length, 255);
 });
 
 test('the transfer line says how the bytes travel and what went wrong', () => {
@@ -71,6 +83,11 @@ test('a refusal reads as the design\'s sentence for its code, else the host\'s o
     new MigrationError(status, typeof body.error === 'string' ? body.error : 'raw', code, body);
   const at = { name: 'gpu-01', address: '10.0.0.5', port: 22 };
   assert.equal(failureText(failure(401, 'auth-failed'), at), copy.source.passwordWrong);
+  // The host words a refused login per route (a wrong password, a key not installed yet, a key refused, a changed host key).
+  const notInstalled = '那台机器还没有装上临时钥匙。请在那台机器上执行那一行命令，再点继续。';
+  assert.equal(failureText(failure(401, 'auth-failed', { error: notInstalled }), at), notInstalled);
+  const keyRejected = '那台机器拒绝了临时钥匙（可能已过期或被删除），请重新登录。';
+  assert.equal(failureText(failure(409, 'auth-failed', { error: keyRejected }), at), keyRejected);
   assert.equal(failureText(failure(502, 'unreachable'), at), copy.source.unreachable('10.0.0.5', 22));
   assert.equal(failureText(failure(403, 'docker-denied'), at), copy.source.dockerDenied);
   assert.equal(failureText(failure(404, 'docker-absent'), at), copy.source.dockerAbsent);

@@ -450,10 +450,31 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     }, at);
   }
 
+  /**
+   * What pumpLocal needs for a mac-local job: the pump this page started, else (the app quit since) the engine that runs
+   * the job's container, or this Mac's own files when it has none (design §6 「继续」).
+   */
+  async function pumpOf(one: JobView): Promise<Pump> {
+    if (pump?.jobId === one.id) return pump;
+    const { container: id, path } = one.source;
+    if (!bridge || !path) throw new MigrationError(0, copy.failure.state, 'state');
+    if (!id) return { jobId: one.id, engine: 'mac', path };
+    const listed = await settleBridge(() => bridge.localEngines());
+    if (!listed.ok) throw bridgeError(listed, station);
+    if (!listed.engines.length) throw new MigrationError(0, copy.source.noEngine, 'engine-missing');
+    for (const { id: engineId } of listed.engines) {
+      const found = await settleBridge(() => bridge.localContainers(engineId));
+      if (found.ok && found.containers.some(row => row.id === id)) return { jobId: one.id, engine: engineId, container: id, path };
+    }
+    throw new MigrationError(0, copy.failure.containerMissing, 'container-missing');
+  }
+
   function resumePump() {
-    if (!bridge || !job || !activeTarget || pump?.jobId !== job.id) return;
-    const started = pump;
+    if (!bridge || !job || !activeTarget) return;
+    const one = job;
     void run('resume', 'transfer', async () => {
+      const started = await pumpOf(one);
+      setPump(started);
       const pumped = await settleBridge(() => bridge.pumpLocal(started));
       if (!pumped.ok) throw bridgeError(pumped, activeTarget.name);
     });
@@ -697,7 +718,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
         {!ended(job.status) && <Button disabled={Boolean(busy)} onClick={cancel}>{busy === 'cancel' ? copy.transfer.canceling : copy.transfer.cancel}</Button>}
         {job.status === 'failed' && <Button kind="primary" disabled={Boolean(busy)} onClick={retry}>{copy.transfer.retry}</Button>}
         {job.status === 'needs-auth' && <Button kind="primary" disabled={Boolean(busy)} onClick={retry}>{copy.transfer.relogin}</Button>}
-        {job.status === 'waiting-pump' && bridge && pump?.jobId === job.id &&
+        {job.status === 'waiting-pump' && bridge && job.source.kind === 'mac-local' && activeTarget?.local &&
           <Button kind="primary" disabled={Boolean(busy)} onClick={resumePump}>{copy.transfer.resume}</Button>}
       </div>}
       {failureAt('transfer')}
