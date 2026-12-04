@@ -27,7 +27,7 @@ export type ProjectsList = { cells: ProjectsCell[]; unavailable?: string };
 export type ProjectRepoRow = { name: string; url: string; description?: string };
 export type ProjectDetail = {
   profile: string; project: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[];
-  /** Why a manager cannot change the repos here (pf could not write the list back as it is). */
+  /** Why a manager cannot change the repos here (pf would not write the list back as it is). */
   reposBlock?: string;
   issue?: ProjectsIssue;
 };
@@ -36,9 +36,11 @@ export type ProjectWrite =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
   | { action: 'member-remove'; profile: string; project: string; user: string }
-  | { action: 'repo-add'; profile: string; project: string; name: string; url: string }
-  // `was`: the address the page showed; the host refuses the change when another client re-pointed the repo since.
+  | { action: 'repo-add'; profile: string; project: string; name: string; url: string; description?: string }
+  // `was`: the address the page showed; the host refuses the change when another client re-pointed the repo since. A
+  // description change names the description the page showed too ('' for none): `description: ''` clears it.
   | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; url: string }
+  | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; description: string; wasDescription: string }
   | { action: 'repo-remove'; profile: string; project: string; name: string; was: string };
 
 // The host's input rules for a repo (projects.ts), checked here first so the page says what is wrong before sending.
@@ -53,17 +55,21 @@ export function repoNameProblem(name: string): string | undefined {
 export function repoUrlProblem(url: string): string | undefined {
   const text = url.trim();
   if (!text) return '请填写仓库地址。';
-  if (text.length > 2048 || /[\s,\x00-\x1f\x7f-\x9f]/.test(text) || text.startsWith('-')) {
-    return '仓库地址不能含空白、逗号或控制字符，不能以 - 开头，最多 2048 个字符。';
+  if (text.length > 2048 || /[\s\x00-\x1f\x7f-\x9f]/.test(text) || text.startsWith('-')) {
+    return '仓库地址不能含空白或控制字符，不能以 - 开头，最多 2048 个字符。';
   }
   if (/^https?:\/\/[^/]*@/i.test(text) || /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(text)) {
     return '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。';
   }
 }
 
+export function repoDescriptionProblem(description: string): string | undefined {
+  if (description.trim().length > 500 || /[\x00-\x1f\x7f-\x9f]/.test(description)) return '仓库说明最多 500 个字符，不能换行或含控制字符。';
+}
+
 /**
  * A refusal in the host's words; pf's own text rides along as `detail` for the 「详情」 fold (ui.tsx useSettingsAction),
- * and `field` names the request field it is about (a repo's `name` or `url`).
+ * and `field` names the request field it is about (a repo's `name`, `url` or `description`).
  */
 export class ProjectsError extends Error {
   readonly detail?: string;
