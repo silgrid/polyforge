@@ -67,13 +67,14 @@
       ],
       "category": "Development",
       "maintainer": "Polyforge contributors <support@silgrid.dev>",
-      "icon": "assets/icon.png",
+      "icon": "assets/linux",
       "syncDesktopName": true
     },
     "mac": {
       "target": [
         "zip"
       ],
+      "icon": "assets/icon.icns",
       "identity": null,
       "notarize": false
     }

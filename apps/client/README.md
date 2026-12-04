@@ -21,6 +21,8 @@ xvfb-run -a npm run test:desktop
 
 `npm test` 包含类型检查、协议单元测试和 Playwright 同源测试。`test/mac-dmg.test.ts` 在 Linux 上设了 `PF_DMG_TOOLS`（见下文「macOS Apple Silicon」）才真正生成并读回 DMG，没设时跳过这两项。`npm run build:web` 生成工作站发布目录 `out/web/`。`npm run package:linux` 在 `release/` 生成 `polyforge-client_0.3.0_amd64.deb`。桌面冒烟测试需要 OpenSSL、GTK 及 Electron 运行库，使用本地 HTTPS 测试服务验证桌面加载和刷新。`out/web/` 由 Bundle 打包器放进工作站 Bundle 的 `web/`（见 [Bundle 说明](../workstation/bundle/README.md)），工作站安装见 [安装说明](../workstation/README.md)。真机（Mac、Android、iPhone）怎么收包、安装、逐项检查和回传诊断，见 [真机测试](../TESTING-real-devices.md)。
 
+应用图标的唯一来源是 `../brand/` 的两张母版（owner 2026-12-04：`icon-master.svg`，32 px 及以下用只有竖线和圆环的 `icon-small.svg`）。Mac 的 `assets/icon.icns`、Linux 的 `assets/linux/`、主机页面的 `src/renderer/pwa/`（清单图标、apple-touch、标签页图标）、Mac 启动页的内联图标，以及 Android、iPhone 和主页的图标，都由 `../brand/generate.mjs` 生成（仓库根运行 `env -u NODE_ENV node apps/brand/generate.mjs`，只用已装的 Playwright Chromium），生成物随提交；改图标只改母版、重跑脚本。侧栏品牌处的 25 px 图标引用 `apps/client` 内的生成副本 `src/renderer/pwa/favicon.svg`（与 `icon-small.svg` 逐字节相同；不跨目录引用 `../brand/`，发布的桌面冒烟只复制 `apps/client` 构建）。`test/brand-icon.test.ts` 核对文本类生成物与母版一致。
+
 ### 失败证据
 
 测试失败时，证据统一放在固定位置，不必为了看现场再重跑一次。测试通过时这些文件都不保留。
@@ -242,7 +244,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 - 文件：最左是固定的文件树标签，显示会话目录名，提示里是完整路径；后面是打开的文件。
   - 文件树：行高 24px（紧凑列表 22px），行间无间隙。每级缩进 14px，每级有一条参考线。图标按类型分为文件夹、文件、Markdown、代码、JSON、图片、配置，都是单色线框。树从会话目录的内容开始，会话目录本身始终展开。header 的「刷新文件」重读已展开的目录和当前打开的文件（读到前保留原内容）；面板收起再打开不会自动重读。目录读不到时用中文说明（目录不存在、无权读取、主机暂时无法读取），与文件视图一致。
   - 文件标签：点文件会打开它的标签并切过去；已经打开的文件只切换。同名文件在标签上补上一级目录（`README.md · docs`）。标签可用 ×、鼠标中键或 Delete 关闭。每个会话最多 10 个文件标签，打开第 11 个时，自动关闭最久没看的那个（当前标签不会被关），并用读屏提示告知。每个会话的已打开文件和当前标签存在 client-state 的 `fileTabs` 里，刷新后恢复；内容在标签显示时重新读取。换会话就换成那个会话的标签。
-  - 下载：文件行末尾有下载按钮（桌面在指针移上或键盘聚焦时出现，触屏和窄屏一直显示，窄屏 36×36），打开的文件工具条上有「下载」，任何大小、任何类型的文件都能下载，目录没有这个按钮。`file-download.ts` 先带登录续期读 1 个字节（`Range: bytes=0-0`），主机拒绝就在面板底部用中文说明（文件不存在或已被移走、无权读取、文件正在被改动、主机暂时无法读取、无法连接主机），可关闭；通过后用隐藏的链接交给浏览器下载，进度、暂停和断点续传（按字节范围）都是浏览器的，手机浏览器和主屏幕网页应用相同。Mac 应用里由主进程接管（`src/main/host-downloads.ts`）：只放行本主机页面对本主机 `file-download` 路由的下载（重定向链上每一跳都要符合），其余下载照旧一律拒绝；弹系统保存面板、默认位置是「下载」文件夹，下载中窗口（Dock 图标）显示进度，完成后 Dock 的「下载」堆栈跳一下，中断时弹窗说明。接口见[主机服务说明](../workstation/service/README.md)的 Session files 一节。
+  - 下载：文件行末尾有下载按钮（桌面在指针移上或键盘聚焦时出现，触屏和窄屏一直显示，窄屏 36×36），打开的文件工具条上有「下载」，任何大小、任何类型的文件都能下载，目录没有这个按钮。`file-download.ts` 先带登录续期读 1 个字节（`Range: bytes=0-0`），主机拒绝就在面板底部用中文说明（文件不存在或已被移走、无权读取、文件正在被改动、主机暂时无法读取、无法连接主机），可关闭；通过后用隐藏的链接交给浏览器下载，进度、暂停和断点续传（按字节范围）都是浏览器的，手机浏览器和主屏幕网页应用相同。Mac 应用里由主进程接管（`src/main/host-downloads.ts`）：只放行本主机页面对本主机 `file-download` 路由的下载（重定向链上每一跳都要符合），以及页面自己生成的文件（会话里 svg / mermaid 图标题栏的「SVG」，与页面同源的 `blob:` 地址），其余下载照旧一律拒绝；弹系统保存面板、默认位置是「下载」文件夹，下载中窗口（Dock 图标）显示进度，完成后 Dock 的「下载」堆栈跳一下，中断时弹窗说明。接口见[主机服务说明](../workstation/service/README.md)的 Session files 一节。
   - 文件视图顶部有一条 28px 工具条：相对路径、「预览 / 源码」（JSON 为「格式化 / 原文」，只对 Markdown、JSON、SVG 出现）、「下载」和「插入草稿」（在草稿末尾加 `@路径`）。按扩展名决定怎么显示：
     - Markdown：用会话消息同一个渲染器（react-markdown + remark-gfm），不渲染原始 HTML，图片显示为文字。
     - 代码（ts/tsx/js/jsx/json/sh/py/go/css/yaml/md/diff/toml/rs/sql/html/xml 等）：带行号，不自动换行。语法高亮用 `refractor`（Prism 语法）。高亮模块 `code-highlight.ts` 按需加载：refractor 核心和每种语法各是一个单独的 chunk，打开第一个代码文件时才下载。token 颜色在 `code-highlight.css` 里，用主题变量写成，浅色和深色都适用。会话消息里的代码块也可以复用这个模块。

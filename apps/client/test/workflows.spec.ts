@@ -823,7 +823,7 @@ test.describe('in the whole page', () => {
     await page.getByLabel('主机密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-    await expect(rail(page).locator('.shell-rail-links').getByRole('button')).toHaveText(['工单', '记忆', '工作流']);
+    await expect(rail(page).locator('.shell-rail-links').getByRole('button')).toHaveText(['工单', '记忆', '工作流', '数据迁移']);
     const nav = rail(page).getByRole('button', { name: '工作流', exact: true });
     await nav.click();
     await expect(nav).toHaveAttribute('aria-current', 'page');

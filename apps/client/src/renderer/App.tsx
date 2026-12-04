@@ -38,8 +38,10 @@ import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd, WorkspaceDisable, WorkspaceInit, WorkspaceRename } from './WorkspaceAdd.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
-import { exportWorkspace, ImportV02Dialog } from './settings/ImportV02.tsx';
-import type { StartedSession } from './settings/ImportV02.tsx';
+import { exportWorkspace } from './migration/migration-api.ts';
+import type { StartedSession } from './migration/migration-api.ts';
+import { MigrationPanel } from './migration/MigrationPanel.tsx';
+import { MIGRATION_COPY } from '../shared/migration-copy.ts';
 import type { SessionActivity } from './SessionRows.tsx';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
@@ -51,6 +53,10 @@ import { phoneShell, useBackLayer } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
 import './pull-refresh.css';
 import './app-shell.css';
+// The app icon at 25 px: the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
+// through the tab icon, its byte copy apps/brand/generate.mjs writes inside the client (the release's desktop smoke
+// builds a copy of apps/client alone); inlined by Vite as a data: URL (index.html's img-src allows it).
+import brandMark from './pwa/favicon.svg';
 
 // When the page last asked the Mac app to sign it in again by itself; a login that fails at once stops the loop.
 const autoSignInKey = 'polyforge.signInAgain';
@@ -62,7 +68,7 @@ const listPollMs = 5_000;
  */
 const workspaceRetryMs = [1_000, 2_000, 4_000];
 
-type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows';
+type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'migration';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'workspace-rename' | 'workspace-disable' | 'workspace-init';
 /** The workspace index of one connection; `index` stays while a reread runs or fails. */
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
@@ -72,7 +78,8 @@ const workspaceKey = (path: string) => `w:${path}`;
 const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
 // The workstation keeps each page's side panel choice under its own key.
-const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel' } as const satisfies
+const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
+  migration: 'migrationPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
@@ -81,7 +88,6 @@ const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件',
 const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal' } as const;
 
 const icons = {
-  brand: 'M8 1.6 14 5v6l-6 3.4L2 11V5L8 1.6ZM2 5l6 3.5L14 5M8 8.5v5.9M5 3.3l6 3.5',
   station: 'M2 2.8h12v8.1H2zM8 11v2.2m-3 0h6',
   jobs: 'M4 5v6m2-2.7c3.2 0 5-1.7 5-3.3M4 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm7-9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
   folder: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8z',
@@ -107,6 +113,8 @@ const icons = {
   archive: 'M2 3h12v3H2zM3 6v7h10V6M6.5 8.5h3',
   // Two steps and the one after them: a lane's DAG.
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
+  // Two boxes and the arrow between them: 数据迁移.
+  migrate: 'M1.8 3.2h4.4v4.4H1.8zM9.8 8.4h4.4v4.4H9.8zM4 9.6v1.2c0 .8.6 1.4 1.4 1.4h2.4m-1.4-1.6L8 12.2l-1.6 1.6',
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -186,8 +194,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }>();
   const [teamUnread, setTeamUnread] = useState(0);
   const [created, setCreated] = useState<Session[]>([]);
-  // The workspace whose 「导入」 dialog is open (the sidebar workspace menu).
-  const [importTarget, setImportTarget] = useState<Workspace>();
+  // 「⋯ → 导入」 of a workspace: the 数据迁移 page opens on this host and it (`serial` makes each choice count).
+  const [migrationPreset, setMigrationPreset] = useState<{ workspace: string; serial: number }>();
   const createInFlight = useRef<symbol>(undefined);
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState('');
@@ -263,7 +271,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   // Each center page remembers its own side panel; an unset page uses its default (see `panel`).
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: linkedPanel ?? clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
-    workflows: clientState.workflowsPanel,
+    workflows: clientState.workflowsPanel, migration: clientState.migrationPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
   const conversations = useRef<HTMLDivElement>(null);
@@ -466,11 +474,15 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const memoryOpen = centerPage === 'memory';
   const workItemsOpen = centerPage === 'work-items';
   const workflowsOpen = centerPage === 'workflows';
+  const migrationOpen = centerPage === 'migration';
+  // The 数据迁移 page stays mounted once opened (hidden elsewhere): what it was choosing survives a look at a conversation.
+  const [migrationMounted, setMigrationMounted] = useState(false);
+  useEffect(() => { if (migrationOpen) setMigrationMounted(true); }, [migrationOpen]);
   const conversationPanel = drawers.conversation ?? (viewport > 1000 ? 'jobs' : 'closed');
   // Until the memory page gets its own choice it keeps a wide non-jobs panel from the conversation page.
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
-      : workItemsOpen ? drawers['work-items'] ?? 'closed' : drawers.workflows ?? 'closed';
+      : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed' : drawers.migration ?? 'closed';
   const panel = phoneShell() ? phonePanel : savedPanel;
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
@@ -821,6 +833,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setCenterPage('workflows');
   }
 
+  /** 数据迁移; `workspace`: 「⋯ → 导入」 of that workspace, a new migration into it on this host. */
+  function showMigration(workspace?: string) {
+    setMobileNav(false);
+    if (workspace) setMigrationPreset(current => ({ workspace, serial: (current?.serial ?? 0) + 1 }));
+    setCenterPage('migration');
+  }
+
   function resizeSidebar(side: SidebarSide, width: number) {
     const value = side === 'left' ? clamp(176, width, 340) : clamp(280, width, rightMax);
     clientStore.update(side === 'left' ? { leftSidebarWidth: value } : { rightSidebarWidth: value });
@@ -838,10 +857,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (place.workspace) setWorkspacesExpanded(true);
   }
 
-  /** A session the host started for the workspace menu's 「导入」/「导出」: listed at once and opened in the selected pane. */
+  /** A session the host started for 「导出」 or 数据迁移's 「导入」: listed at once (as listed, when it is) and opened in the selected pane. */
   function openStarted(session: StartedSession, workspace: string) {
     if (!connection) return;
-    const row: Session = { ...session, archived: false, workspace, general: false };
+    const row: Session = sessionsById.get(session.id) ?? { ...session, archived: false, workspace, general: false };
     setCreated(current => [row, ...current.filter(item => item.id !== row.id)]);
     openSession(row);
     void refresh(connection.key);
@@ -1237,9 +1256,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
           onOpenImage={() => openSettings('workstation', undefined, 'image')} trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
-            children: <><span className="shell-brand-mark"><Icon name="brand" /></span>
+            children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
               <div>Polyforge{workstationSettings.bundleVersion && <small>{workstationSettings.bundleVersion}</small>}</div></> }} />
-        : <><span className="shell-brand-mark"><Icon name="brand" /></span><div>Polyforge</div></>}</div>
+        : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}</div>
       <div className="shell-rail-links">
         <button className="shell-button" aria-label="工单入口" aria-current={workItemsOpen ? 'page' : undefined}
           onClick={showWorkItems}><Icon name="jobs" />工单</button>
@@ -1247,6 +1266,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           onClick={showMemory}><Icon name="folder" />记忆</button>
         <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
           onClick={showWorkflows}><Icon name="flow" />工作流</button>
+        <button className="shell-button shell-migration-nav" aria-current={migrationOpen ? 'page' : undefined}
+          onClick={() => showMigration()}><Icon name="migrate" />{MIGRATION_COPY.title}</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1300,7 +1321,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                   { label: '配置项目', run: () => configureWorkspace(path) },
                   { label: '重新初始化', run: () => openWorkspaceDialog('workspace-init', workspace) },
                   { label: '停用', run: () => openWorkspaceDialog('workspace-disable', workspace) },
-                  { label: '导入', run: () => { setMobileNav(false); setImportTarget(workspace); } },
+                  { label: '导入', run: () => showMigration(path) },
                   { label: '导出', run: () => void exportFrom(workspace) },
                 ]} />}
                 <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
@@ -1391,7 +1412,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         disabled={restoring} icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', row.id)} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
-        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : '会话'}</span>
+        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
       </nav>
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>
@@ -1480,6 +1501,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
               sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models')}
               onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
+        </div>}
+        {(migrationOpen || migrationMounted) && <div className="shell-center-page" hidden={!migrationOpen}>
+          <MigrationPanel key={connection?.key ?? 'migration:disconnected'} hosts={hosts} station={station} localStation={localStation}
+            origin={origin} workspaces={registered.filter(item => !item.disabled)} hostRoot={workspaceIndex?.hostRoot ?? null}
+            preset={migrationPreset} visible={migrationOpen} blocked={dataBlocked}
+            onOpenSession={started => openStarted(started, started.cwd)} />
         </div>}
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
@@ -1637,8 +1664,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         }) : <p className="muted">暂无会话</p>}
       </div>
     </Dialog>}
-    {importTarget && connection && <ImportV02Dialog key={importTarget.path} workspace={importTarget} onClose={() => setImportTarget(undefined)}
-      onOpened={session => openStarted(session, importTarget.path)} />}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
       root={root} initialPath={addPath} onAdded={workspace => void addedWorkspace(workspace.path)} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-rename' && connection && workspaceTarget && <WorkspaceRename key="workspace-rename" transport={transport}

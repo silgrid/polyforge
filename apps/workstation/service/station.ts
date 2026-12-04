@@ -28,6 +28,7 @@ import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
 import { createImportV02Upload } from './import-v02-upload.ts';
 import { createMemoryRoute } from './memory.ts';
+import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import { harnessUpdateBlock, isPermissionProfile, needsAttestation } from './permissions.ts';
@@ -185,8 +186,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     } });
   routes.push(workflows.handle);
   const authorAdapter = workflows.adapter(adapters.pi);
-  // The sidebar workspace menu's 「导入」/「导出」 (import-v02-upload.ts): the v0.2 package upload, the export kit, the conversations.
-  routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }).handle);
+  // The sidebar workspace menu's 「导出」 (import-v02-upload.ts) and 数据迁移 (migrations.ts: /api/migrations, its jobs, the export kit).
+  routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text) }).handle);
+  const migrations = createMigrations({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }); routes.push(migrations.handle);
   routes.push(sessionFileDownload(workspace, id => store.sessions.get(id))); // 文件栏「下载」(files.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
@@ -941,6 +943,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     hostMemory.stop();
     events.close();
     for (const host of hosts.values()) host.close();
+    await migrations.close(); // transfers stop, their state stays; the next start resumes them
     await new Promise<void>(resolve => {
       server.close(() => resolve());
       server.closeAllConnections();

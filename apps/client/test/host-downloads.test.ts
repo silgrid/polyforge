@@ -20,10 +20,13 @@ function fakeItem(name: string, total: number) {
   return item;
 }
 
-test('a host page downloads only its own host\'s session files, redirects included', () => {
+test('a host page downloads only its own host\'s session files and the pictures it made itself, redirects included', () => {
   assert.equal(allowsHostDownload(origin, [download]), true);
   assert.equal(allowsHostDownload(`${origin}/`, [`${origin}/api/sessions/x/file-download`]), true);
   assert.equal(allowsHostDownload('http://127.0.0.1:30141', ['http://127.0.0.1:30141/api/sessions/x/file-download?path=a']), true);
+  // A session diagram's 「SVG」 (renderer/MarkdownDiagram.tsx): a blob: the page made, so of the page's own origin.
+  assert.equal(allowsHostDownload(origin, ['blob:https://host.example.ts.net/0b5e1c2a-7d1f-4f43-9a51-1d2c3b4a5f60']), true);
+  assert.equal(allowsHostDownload('http://127.0.0.1:30141', ['blob:http://127.0.0.1:30141/1234']), true);
   for (const urls of [
     [],
     ['https://other.example/api/sessions/x/file-download?path=a'],
@@ -37,7 +40,12 @@ test('a host page downloads only its own host\'s session files, redirects includ
     [`${origin}/api/sessions/x%2Fy/file-download`],
     [`${origin}/app/evil.exe`],
     ['data:application/octet-stream,boom'],
-    ['blob:https://host.example.ts.net/1234'],
+    // A blob of another origin, of an opaque one (a sandboxed frame), or of the host's name on another scheme or port.
+    ['blob:https://other.example/1234'],
+    ['blob:null/1234'],
+    ['blob:http://host.example.ts.net/1234'],
+    ['blob:https://host.example.ts.net:8443/1234'],
+    ['blob:https://host.example.ts.net/1234', 'https://other.example/payload.bin'],
     ['not a url'],
     // Allowed at first, redirected elsewhere.
     [download, 'https://other.example/payload.bin'],

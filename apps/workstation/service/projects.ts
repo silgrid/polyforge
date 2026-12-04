@@ -7,11 +7,17 @@ import { declined, pfMissing, pfReason, runPf } from './pf-run.ts';
 import type { PfRefusal, PfResult } from './pf-run.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
-// 设置 → Polyforge → 项目 (polyforge#286): the AIHub projects and members each of the host's Cells can see, read and
-// changed through pf only (`whoami`, `projects list|get|create`, `projects members add|set-role|remove`, `users
-// search`), every call naming its Cell with --profile. Unlike the data routes this face is per Cell, not per
-// workspace: a project needs no workspace mapping to be managed. AIHub decides every permission; the host only
-// derives what the page may offer (canManage, canCreate) from `whoami` and the member rows, and words pf's refusals.
+// 设置 → Polyforge → 项目 (polyforge#286): the AIHub projects, members and repos each of the host's Cells can see, read
+// and changed through pf only (`whoami`, `projects list|get|create`, `projects members add|set-role|remove`, `projects
+// patch --repos`, `users search`), every call naming its Cell with --profile. Unlike the data routes this face is per
+// Cell, not per workspace: a project needs no workspace mapping to be managed. AIHub decides every permission; the host
+// only derives what the page may offer (canManage, canCreate) from `whoami` and the member rows, and words pf's refusals.
+//
+// A project's repos are its task-repo inventory (AIHub projects.repos: name, url, description): a claim clones each into
+// the work item's capsule as repos/<name>. `pf projects patch <p> --repos name=url,…` replaces the whole list and has no
+// spelling for a description, so a repo change reads the list afresh, changes one entry and writes every entry back; a
+// list pf cannot write back as it is (a description, a comma) is shown read-only with the reason. An edit or a removal
+// names the address the page showed (`was`): one another client re-pointed since is refused for a refresh, not overwritten.
 
 const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
@@ -24,6 +30,9 @@ const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const descriptionChars = 500;
 const searchChars = 64;
+// A new repo's name is its capsule directory (repos/<name>) and a git ref segment (refs/pf-task/<name>).
+const repoNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const repoUrlChars = 2048;
 
 export type ProjectRole = 'viewer' | 'writer' | 'maintainer';
 /** The calling key's user on one AIHub (`pf whoami`); `projectScope` is the project id a scoped key is limited to. */
@@ -52,7 +61,13 @@ export type ProjectsCell = {
   canCreate: boolean; createBlock?: string;
   projects?: ProjectRow[]; issue?: ProjectsIssue;
 };
-export type ProjectDetail = { profile: string; project: ProjectRow; members: ProjectMemberRow[]; issue?: ProjectsIssue };
+export type ProjectRepoRow = { name: string; url: string; description?: string };
+export type ProjectDetail = {
+  profile: string; project: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[];
+  /** Why the repos cannot be changed here even by a manager: pf could not write the list back as AIHub holds it. */
+  reposBlock?: string;
+  issue?: ProjectsIssue;
+};
 
 const projectsText = {
   lastMaintainer: '项目至少要保留一名维护者。',
@@ -67,6 +82,14 @@ const projectsText = {
   builtinStopped: '内置 AIHub 已停止，启动后可管理项目。',
   builtinStarting: '内置 AIHub 正在启动，就绪后可管理项目。',
   builtinFailed: '内置 AIHub 出现故障，请在「AIHub」标签查看原因。',
+  repoDescription: '此项目有仓库带说明，经 pf 修改会丢失说明，暂不能在此修改仓库。',
+  repoUnwritable: '此项目有仓库的名称或地址含逗号、等号或首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
+  repoUnreadable: '无法识别此项目的仓库列表，暂不能在此修改仓库。',
+  repoTwins: '此项目有同名的仓库，经 pf 修改会一并改动，暂不能在此修改仓库。',
+  repoName: '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。',
+  repoUrlMissing: '请填写仓库地址。',
+  repoUrl: '仓库地址不能含空白、逗号或控制字符，不能以 - 开头，最多 2048 个字符。',
+  repoUrlSecret: '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。',
 } as const;
 
 /** The built-in AIHub's states in which pf cannot reach it, and what the 项目 tab says then. */
@@ -75,7 +98,8 @@ const builtinDown: Partial<Record<AihubState, string>> = {
   starting: projectsText.builtinStarting, failed: projectsText.builtinFailed,
 };
 
-type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove';
+type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove'
+  | 'repo-add' | 'repo-edit' | 'repo-remove';
 type Verify = () => void;
 
 function line(value: unknown, max = 256): string | undefined {
@@ -127,7 +151,38 @@ function canManage(me: ProjectsMe | undefined, projectId: string, myRole: Projec
   return (me.admin && (!me.projectScope || me.projectScope === projectId)) || myRole === 'maintainer';
 }
 
-function projectOf(value: unknown, me: ProjectsMe | undefined): { row: ProjectRow; members: ProjectMemberRow[] } | undefined {
+/** pf's `--repos` carries a name and an address only, split at commas and at the name's first `=`, each trimmed (cli.go parseRepoRefs). */
+function writable(repo: ProjectRepoRow): boolean {
+  return Boolean(repo.name && repo.url) && !/[,=]/.test(repo.name) && !repo.url.includes(',') &&
+    repo.name === repo.name.trim() && repo.url === repo.url.trim();
+}
+
+/** A project's repos as AIHub holds them, and why pf could not write them back unchanged (undefined: it can). */
+function reposOf(value: unknown): { repos: ProjectRepoRow[]; block?: string } {
+  if (!Array.isArray(value)) return { repos: [], block: projectsText.repoUnreadable };
+  const repos: ProjectRepoRow[] = [];
+  let unreadable = false;
+  let described = false;
+  for (const raw of value) {
+    const { name, url, description } = record(raw) ?? {};
+    if (typeof name !== 'string' || typeof url !== 'string' || (description !== undefined && typeof description !== 'string') ||
+      [name, url].some(text => text.length > 4096 || controls.test(text))) {
+      unreadable = true;
+      continue;
+    }
+    // A description of blanks still holds something a write would drop; it shows on one line.
+    if (description) described = true;
+    const note = description ? description.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, 2000) : '';
+    repos.push({ name, url, ...(note ? { description: note } : {}) });
+  }
+  const twins = new Set(repos.map(repo => repo.name)).size < repos.length;
+  const block = unreadable ? projectsText.repoUnreadable : described ? projectsText.repoDescription
+    : twins ? projectsText.repoTwins : repos.every(writable) ? undefined : projectsText.repoUnwritable;
+  return { repos, ...(block ? { block } : {}) };
+}
+
+function projectOf(value: unknown, me: ProjectsMe | undefined):
+  { row: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; reposBlock?: string } | undefined {
   const doc = record(value);
   const id = line(doc?.id, 128);
   const name = doc?.name;
@@ -135,12 +190,13 @@ function projectOf(value: unknown, me: ProjectsMe | undefined): { row: ProjectRo
   const members = membersOf(doc?.members, me) ?? [];
   const myRole = members.find(member => member.me)?.role ?? null;
   const description = line(doc?.description, 2000);
+  const { repos, block } = reposOf(doc?.repos);
   return {
     row: {
       id, name, status: doc?.status === 'deactivated' ? 'deactivated' : 'active',
       ...(description ? { description } : {}), myRole, memberCount: members.length, canManage: canManage(me, id, myRole),
     },
-    members,
+    members, repos, ...(block ? { reposBlock: block } : {}),
   };
 }
 
@@ -185,6 +241,13 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
       break;
     case 'whoami':
       break;
+    case 'repo-add':
+    case 'repo-edit':
+    case 'repo-remove':
+      if (code === 'AUTH-403') return '只有项目维护者或管理员能管理仓库。';
+      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
+      if (code === 'CORE-400') return '仓库信息不符合 AIHub 的要求。';
+      break;
     default:
       if (code === 'AUTH-403') return '只有项目维护者或管理员能管理成员。';
       if (code === 'CORE-404') return '项目或用户不存在，请刷新后重试。';
@@ -200,7 +263,7 @@ const statusOf: Record<string, number> = { 'AUTH-401': 502, 'AUTH-403': 403, 'CO
  * time limit, unreadable output).
  */
 function failure(action: Action, result: Exclude<PfResult, { kind: 'json' }>): HttpError {
-  const write = action === 'create' || action.startsWith('member-');
+  const write = action === 'create' || action.startsWith('member-') || action.startsWith('repo-');
   const outcome = (value: 'refused' | 'unknown') => write ? { ok: false, outcome: value } : {};
   if (result.kind === 'missing') return new HttpError(503, pfMissing, outcome('refused'));
   const detail = pfReason(result);
@@ -230,13 +293,57 @@ function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
   return a.name.localeCompare(b.name);
 }
 
+/** `was`: the address the page showed for the repo an edit or a removal names. */
+type RepoWrite =
+  | { action: 'repo-add'; profile: string; project: string; name: string; url: string }
+  | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; url: string }
+  | { action: 'repo-remove'; profile: string; project: string; name: string; was: string };
 type WriteInput =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
-  | { action: 'member-remove'; profile: string; project: string; user: string };
+  | { action: 'member-remove'; profile: string; project: string; user: string }
+  | RepoWrite;
 
-function refusedInput(message: string): HttpError {
-  return new HttpError(400, message, { ok: false, outcome: 'refused' });
+const isRepoWrite = (input: WriteInput): input is RepoWrite => input.action.startsWith('repo-');
+
+/** `field`: the request field the refusal is about, so the page shows it under that field. */
+function refusedInput(message: string, field?: 'name' | 'url'): HttpError {
+  return new HttpError(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
+}
+
+function newRepoName(value: unknown): value is string {
+  return typeof value === 'string' && repoNamePattern.test(value) && !value.includes('..') && !value.endsWith('.lock');
+}
+
+/** A repo address the claiming host can clone and pf's `--repos` carries as it is; credentials stay out of AIHub. */
+function repoUrl(value: unknown): string {
+  const url = typeof value === 'string' ? value.trim() : '';
+  if (!url) throw refusedInput(projectsText.repoUrlMissing, 'url');
+  if (url.length > repoUrlChars || /[\s,]/.test(url) || controls.test(url) || url.startsWith('-')) throw refusedInput(projectsText.repoUrl, 'url');
+  if (/^https?:\/\/[^/]*@/i.test(url) || /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(url)) throw refusedInput(projectsText.repoUrlSecret, 'url');
+  return url;
+}
+
+function repoInput(input: Data, action: RepoWrite['action'], profile: string, keys: string): RepoWrite {
+  const expected = { 'repo-add': 'action,name,profile,project,url', 'repo-edit': 'action,name,profile,project,url,was',
+    'repo-remove': 'action,name,profile,project,was' }[action];
+  if (keys !== expected) {
+    throw refusedInput('仓库操作的请求无效。');
+  }
+  const { project, name } = input;
+  if (!isProject(project)) throw refusedInput('项目名称无效。');
+  if (action === 'repo-add') {
+    if (!newRepoName(name)) throw refusedInput(projectsText.repoName, 'name');
+    return { action, profile, project, name, url: repoUrl(input.url) };
+  }
+  // An existing repo is named, with the address the page showed, as AIHub holds it; the fresh read decides whether it is
+  // there and unchanged.
+  const held = (value: unknown): value is string => typeof value === 'string' && value.length <= 4096 && !controls.test(value);
+  if (!held(name) || !name) throw refusedInput('仓库名称无效。', 'name');
+  if (!held(input.was)) throw refusedInput('仓库操作的请求无效。');
+  const was = input.was;
+  if (action === 'repo-remove') return { action, profile, project, name, was };
+  return { action, profile, project, name, was, url: repoUrl(input.url) };
 }
 
 /** pf could not start, or AIHub or pf declined (exit 1): the write changed nothing. */
@@ -265,6 +372,7 @@ function writeInput(input: Data): WriteInput {
     const description = typeof raw === 'string' ? raw.trim() : '';
     return { action, profile, name, ...(description ? { description } : {}) };
   }
+  if (action === 'repo-add' || action === 'repo-edit' || action === 'repo-remove') return repoInput(input, action, profile, keys);
   if (action !== 'member-add' && action !== 'member-role' && action !== 'member-remove') throw refusedInput('不支持的项目操作。');
   const expected = action === 'member-remove' ? 'action,profile,project,user' : 'action,profile,project,role,user';
   if (keys !== expected) throw refusedInput('成员操作的请求无效。');
@@ -276,7 +384,7 @@ function writeInput(input: Data): WriteInput {
   return { action, profile, project, user, role };
 }
 
-function writeArgs(input: WriteInput): string[] {
+function writeArgs(input: Exclude<WriteInput, RepoWrite>): string[] {
   switch (input.action) {
     case 'create':
       return ['projects', 'create', `--name=${input.name}`, ...(input.description ? [`--description=${input.description}`] : [])];
@@ -379,7 +487,7 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
     if (!parsed) return;
     const unsupported = who.issue?.reason === 'unsupported';
     return { profile, project: unsupported ? { ...parsed.row, canManage: false } : parsed.row, members: parsed.members,
-      ...(who.issue ? { issue: who.issue } : {}) };
+      repos: parsed.repos, ...(parsed.reposBlock ? { reposBlock: parsed.reposBlock } : {}), ...(who.issue ? { issue: who.issue } : {}) };
   }
 
   async function detail(profile: string, project: string, verify: Verify): Promise<ProjectDetail> {
@@ -408,13 +516,38 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
     return { users, total };
   }
 
+  /**
+   * The `projects patch --repos` that makes one repo change: the list as AIHub holds it now (another client's change
+   * since the page read it stays), with the one entry added, re-pointed or removed. Every refusal here precedes the write.
+   */
+  async function repoArgs(input: RepoWrite, verify: Verify): Promise<string[]> {
+    const read = await run(input.profile, ['projects', 'get', input.project]);
+    verify();
+    if (read.kind !== 'json') throw failure('detail', read);
+    const doc = record(read.value);
+    if (doc?.name !== input.project) throw new HttpError(502, '无法识别此 AIHub 返回的项目。');
+    const { repos, block } = reposOf(doc.repos);
+    if (block) throw new HttpError(409, block);
+    const listed = repos.find(repo => repo.name === input.name);
+    if (input.action === 'repo-add' && listed) throw new HttpError(409, `此项目已有名为「${input.name}」的仓库。`, { field: 'name' });
+    if (input.action !== 'repo-add' && !listed) throw new HttpError(409, `仓库「${input.name}」已不在此项目中，请刷新后重试。`);
+    if (input.action !== 'repo-add' && listed?.url !== input.was) {
+      throw new HttpError(409, `仓库「${input.name}」的地址已被他人修改，请刷新后重试。`);
+    }
+    const next = input.action === 'repo-add' ? [...repos, { name: input.name, url: input.url }]
+      : input.action === 'repo-edit' ? repos.map(repo => repo.name === input.name ? { name: repo.name, url: input.url } : repo)
+      : repos.filter(repo => repo.name !== input.name);
+    return ['projects', 'patch', input.project, `--repos=${next.map(repo => `${repo.name}=${repo.url}`).join(',')}`];
+  }
+
   async function write(input: WriteInput, verify: Verify): Promise<Data> {
     if (writing.has(input.profile)) throw new HttpError(409, projectsText.busy, { ok: false, outcome: 'refused' });
     writing.add(input.profile);
     try {
       verify();
+      const args = isRepoWrite(input) ? await repoArgs(input, verify) : writeArgs(input);
       // whoami runs beside the write: it changes nothing, and the answer derives the page's rights from it.
-      const [result, who] = await Promise.all([run(input.profile, writeArgs(input), writeTimeoutMs), whoami(input.profile)]);
+      const [result, who] = await Promise.all([run(input.profile, args, writeTimeoutMs), whoami(input.profile)]);
       try { verify(); } catch (error) {
         if (!(error instanceof HttpError)) throw error;
         throw new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: wroteNothing(result) ? 'refused' : 'unknown' });
