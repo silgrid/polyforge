@@ -1,4 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { Message } from '../shared/contract.ts';
 import { copyText } from './clipboard.ts';
@@ -9,6 +10,8 @@ import type { FilePreview, SentAttachment } from './session-upload.ts';
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const copiedMs = 1_500;
+/** What a tap on a message presses itself, rather than showing or hiding the message's actions. */
+const pressable = 'a, button, input, textarea, select, summary, label, [role="button"]';
 
 /** The streamed reply's text blocks by content index. */
 export type Blocks = Record<number, string>;
@@ -124,9 +127,27 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   const time = value.timestamp !== undefined && (!assistant || final) && !streaming
     ? <time dateTime={new Date(value.timestamp).toISOString()}>{messageTime.format(value.timestamp)}</time> : null;
   const canCopy = !streaming && Boolean(value.text.trim());
-  return <article className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
+  // A phone has no hover (owner 2026-12-04): a tap on the message shows its actions, as hovering it does on a desktop
+  // (session-view.css), and a second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.
+  const [shown, setShown] = useState(false);
+  const row = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!shown) return;
+    const away = (event: PointerEvent) => {
+      if (!(event.target instanceof Node && row.current?.contains(event.target))) setShown(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [shown]);
+  const tap = (event: MouseEvent<HTMLElement>) => {
+    if (!(canCopy || edit || fork) || !matchMedia('(hover: none)').matches) return;
+    if (event.target instanceof Element && event.target.closest(pressable)) return;
+    setShown(on => !on);
+  };
+  return <article ref={row} className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
     data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit === 'editing' || undefined}
-    data-intermediate={assistant && !final || undefined} tabIndex={targetId ? -1 : undefined}>
+    data-intermediate={assistant && !final || undefined} data-actions-shown={shown || undefined} tabIndex={targetId ? -1 : undefined}
+    onClick={tap}>
     {(assistant || sent?.text) && <div className="session-message-body">
       {!assistant && <h2 className="session-sr-only">你</h2>}
       {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
