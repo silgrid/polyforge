@@ -1,10 +1,11 @@
 // carries: apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Session } from '../src/shared/contract.ts';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
 import { decodeClientState } from '../src/renderer/client-state.ts';
-import { defaultPreferences, fontStackProblem, mergePreferences, scrollbackProblem, terminalFontFamily } from '../src/renderer/shell-preferences.ts';
+import { defaultPreferences, fontStackProblem, mergePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '../src/renderer/shell-preferences.ts';
 
 const row = (id: string): Session => ({ id, title: id, cwd: '/work', harness: 'pi', archived: false, workspace: null, general: false });
 const rows = (...ids: string[]) => new Map(ids.map(id => [id, row(id)]));
@@ -88,6 +89,29 @@ test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a sa
   }
   // A refused value keeps the current one, not the default.
   assert.equal(mergePreferences({ ...defaultPreferences, chatFontSize: '17' }, { chatFontSize: '25' }).chatFontSize, '17');
+});
+
+test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 12 by default; its scale follows the screen', () => {
+  for (const key of ['uiFontSizeStandard', 'uiFontSizeHighDpi'] as const) {
+    assert.equal(defaultPreferences[key], '12');
+    for (const value of ['11', '12', '15', '18']) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], value);
+    for (const value of ['10', '19', '15.5', ' 15', '', 15, null]) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], '12');
+  }
+  const both = mergePreferences(defaultPreferences, { uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
+  assert.deepEqual([both.uiFontSizeStandard, both.uiFontSizeHighDpi], ['15', '11']);
+  assert.deepEqual([uiScale(both, false), uiScale(both, true), uiScale(defaultPreferences, false), uiScale(defaultPreferences, true)],
+    [1.25, 11 / 12, 1, 1]);
+});
+
+// 界面字号 reaches every interface text through --pf-ui-scale; the conversation's text has 对话字号 instead.
+test('every px font size in the renderer styles follows --pf-ui-scale, except the conversation text\'s', () => {
+  const root = new URL('../src/renderer/', import.meta.url);
+  const conversation = new Set(['session-markdown.css', 'markdown-diagram.css']);
+  const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css') && !conversation.has(name));
+  assert.ok(sheets.length > 40);
+  const fixed = sheets.flatMap(name => readFileSync(new URL(name, root), 'utf8').split('\n')
+    .flatMap((line, index) => !line.includes('var(--pf-chat-font-size') && /font(-size)?:[^;]*?(?<![\w.])\d+(\.\d+)?px(?! \* var\(--pf-ui-scale, 1\)\))/.test(line) ? [`${name}:${index + 1}`] : []));
+  assert.deepEqual(fixed, []);
 });
 
 test('terminal preferences: 10 000 lines, a blinking block and 13 px by default; only values in range are kept', () => {

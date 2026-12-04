@@ -330,6 +330,76 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('640');
 });
 
+// 设置 → 外观 → 界面字号 (owner 12-04): the sidebar title's size, 11–18 px, 12 by default; the rest of the interface text
+// follows in proportion, the conversation text does not. A 高清屏 (devicePixelRatio ≥ 1.5) and a 普通屏 each keep their own.
+test('the UI font size scales the interface text but not the conversation, and each kind of screen keeps its own', async ({ page, browser, baseURL }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const size = (locator: Locator) => locator.evaluate(element => getComputedStyle(element).fontSize);
+  const title = (at: Page) => rail(at).locator('.shell-session-title').first();
+  const meta = rail(page).locator('.shell-session-meta').first();
+  const body = (at: Page) => at.locator('.conversation-pane .session-message[data-role="assistant"] .session-message-body').first();
+  await expect.poll(() => size(title(page))).toBe('12px');
+  await expect.poll(() => size(meta)).toBe('10px');
+  await expect.poll(() => size(body(page))).toBe('14px');
+
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const slider = settings.getByRole('slider', { name: '界面字号' });
+  const reset = settings.getByRole('button', { name: '重置界面字号', exact: true });
+  await expect(slider).toHaveValue('12');
+  await expect(slider).toHaveAttribute('min', '11');
+  await expect(slider).toHaveAttribute('max', '18');
+  await expect(slider).toHaveAttribute('step', '1');
+  await expect(settings.getByText('当前为普通屏')).toBeVisible();
+  await expect(reset).toBeDisabled();
+  await slider.focus();
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveValue('15');
+  await expect.poll(() => size(title(page))).toBe('15px');
+  await expect.poll(() => size(meta)).toBe('12.5px');
+  await expect.poll(() => size(body(page))).toBe('14px');
+  await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15' });
+  expect((await savedState(page)).uiFontSizeHighDpi).toBeUndefined();
+
+  // The window moving to a 高清屏 and back: the value kept for each kind of screen applies at once.
+  const cdp = await page.context().newCDPSession(page);
+  const screen = (deviceScaleFactor: number) =>
+    cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 980, deviceScaleFactor, mobile: false });
+  await screen(2);
+  await expect(settings.getByText('当前为高清屏')).toBeVisible();
+  await expect(slider).toHaveValue('12');
+  await expect.poll(() => size(title(page))).toBe('12px');
+  await slider.press('Home');
+  await expect(slider).toHaveValue('11');
+  await expect.poll(() => size(title(page))).toBe('11px');
+  await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
+  await screen(1);
+  await expect(settings.getByText('当前为普通屏')).toBeVisible();
+  await expect(slider).toHaveValue('15');
+  await expect.poll(() => size(title(page))).toBe('15px');
+
+  // A browser on a 高清屏 (device scale 2) and one on a 普通屏 (1) each get their own value back from the host.
+  for (const [deviceScaleFactor, expected] of [[2, '11px'], [1, '15px']] as const) {
+    const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 }, deviceScaleFactor });
+    try {
+      const next = await context.newPage();
+      await next.goto('/');
+      await signIn(next, true);
+      await expect.poll(() => size(title(next))).toBe(expected);
+      await expect.poll(() => size(body(next))).toBe('14px');
+    } finally {
+      await context.close();
+    }
+  }
+
+  await reset.click();
+  await expect(slider).toHaveValue('12');
+  await expect(reset).toBeDisabled();
+  await expect.poll(() => size(title(page))).toBe('12px');
+  await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '12', uiFontSizeHighDpi: '11' });
+});
+
 test('a fresh browser profile gets the preferences, panels and panes back from the workstation after signing in', async ({ page, browser, baseURL }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
