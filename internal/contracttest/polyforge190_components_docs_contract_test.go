@@ -1,4 +1,4 @@
-// carries: docs/upgrade.md, docs/reference/commands.md, docs/workstation.md, skills/polyforge/verbs/components.md, skills/polyforge/verbs/ops.md
+// carries: docs/upgrade.md, docs/workstation.md, skills/polyforge/verbs/components.md, skills/polyforge/verbs/ops.md
 package test
 
 import (
@@ -9,9 +9,11 @@ import (
 )
 
 func TestComponentsUpgradeDocs(t *testing.T) {
+	// dev.29 removed `pf components` (plan-arch §4.2, polyforge#286): the
+	// commands reference no longer carries its section; the v0.2.x image
+	// page (docs/workstation.md) keeps the record.
 	root := filepath.Join("..", "..")
 	checks := map[string][]string{
-		"docs/reference/commands.md":           {"pf components upgrade --version V", "upgrade-status.json", "退出码 75"},
 		"skills/polyforge/verbs/components.md": {"check", "status", "upgrade", "rollback", "cancel", "DAEMON-409"},
 		"docs/upgrade.md":                      {"polyforge#190", "SHA256SUMS", "harness", "Podman", "previous"},
 		"docs/workstation.md":                  {"pf components", "upgrade-status.json"},

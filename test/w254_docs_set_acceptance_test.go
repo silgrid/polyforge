@@ -400,11 +400,13 @@ func TestW254ArchitectureOverview(t *testing.T) {
 	}
 }
 
-// TestW254QuickstartsMovedIntact: both Quickstart guides — the developer
-// from-zero smoke run and the macOS single-machine run — live complete
-// under docs/ (no content deleted; the pinned markers are the survival
-// evidence, the full intactness is review's diff judgment), and README
-// keeps pointers to both.
+// TestW254QuickstartsMovedIntact: both Quickstart pages live under docs/
+// and README keeps pointers to both — the developer from-source run (its
+// pinned markers are the survival evidence, the full intactness is
+// review's diff judgment), and the macOS page, which since dev.29
+// (polyforge#286: the native macOS pf and the host-installed pf removed)
+// records the removed single-machine path and routes a Mac user to the
+// Mac app.
 func TestW254QuickstartsMovedIntact(t *testing.T) {
 	dev := w254Norm(w254Page(t, "docs/quickstart-developers.md"))
 	var missing []string
@@ -424,18 +426,17 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 	mac := w254Norm(w254Page(t, "docs/quickstart-macos.md"))
 	missing = nil
 	for _, marker := range []string{
-		"pf-darwin-arm64 aihub --data-dir",
-		"xattr -c",
-		"codesign -f -s -",
-		"tmux new-session -d -s aihub",
-		"Killed: 9",
+		"Host installation (macOS)",
+		"removed the native macOS `pf` and every host-installed `pf`",
+		"](getting-started.md)",
+		"linux/arm64 container",
 	} {
 		if !strings.Contains(mac, marker) {
 			missing = append(missing, marker)
 		}
 	}
 	if len(missing) > 0 {
-		t.Fatalf("docs/quickstart-macos.md is the moved macOS single-machine Quickstart — no content may be deleted in the move — but it never carries: %s", strings.Join(missing, ", "))
+		t.Fatalf("docs/quickstart-macos.md records the removed native macOS path and routes a Mac user to the Mac app — but it never carries: %s", strings.Join(missing, ", "))
 	}
 	readme := w254Norm(w254Read(t, "README.md"))
 	for _, p := range []string{"docs/quickstart-developers.md", "docs/quickstart-macos.md"} {
@@ -524,13 +525,14 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.3.0 section appended with pf aihub restore never leaving the data dir open to a new empty store (polyforge#286 review G-3: restore's two renames D -> Q, D.restore -> D run under a swap lock, an exclusive flock on D's parent held for those syscalls only, which every opener of the store takes while it finds or creates D; an opener finding D gone with D.restore present, a restore killed between the renames, is refused aihub-restore-interrupted and creates nothing, the same restore command finishes; no SQL, no config change, rollback needs nothing)
 // - the v0.3.0 section appended with pf first-boot removed (polyforge#286, owner ruling 2026-12-02: the verb, its command-reference section and its skill verb page deleted — nothing in v0.3.0 called it, a published v0.2.x image boots with its own base pf; pf supervise, pf components and pf aihub init unchanged)
 // - the v0.3.0 section appended with the upgrade drain letting a settled pause through (polyforge#286, GATE28: POST /ops/drain counts a paused job whose pause close finished — SessionEnd(paused) landed or the hub's verify confirmed it after a restart, no close pending or parked, no resume attaching — as idle, marked pause_settled on GET /status; any other job still 409; the connection rotation's safe-idle wait unchanged; in-memory marker, no state.json field, no SQL, rollback needs nothing; a pause whose session-end(paused) failed settles only after a daemon restart — restart or --force, REVIEW-G)
+// - the v0.3.0 section appended with the TS pf (polyforge#286, dev.29: the execution engine runs in the station the launcher keeps alive — pf daemon/ensure, pf supervise, pf components, tmux, exit 75 and daemon.lock gone, the same daemon.sock now 0600; pf a single-file JS CLI, pf aihub handed to the Bundle's Go AIHub binary; step/task identity by the in-memory PF_STEP_TOKEN/PF_TASK_TOKEN, a dead token refused DAEMON-403 never falling back; removed: pf cell, pf profile, config reload/migrate/workspace, --expect-state, migrate cell-layout, ops role/shutdown/models/unclassified, task spawn, msg analyze/prompt, the decision feed, watch --demand and summarize, the listed doctor rows and flags, adopt kept; the Pi extension self-check replacing the #227 probe, no pi_flag; config writers on a <file>.wlock directory; no host-installed pf; before upgrading cells-v1 and no root summarize:/memory_policy: in a yaml; pause or drain, upgrade the Bundle, pf resume; rollback needs nothing)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
 // landing page.
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "e84551862de2befeb1e8c785a2c2f4b5e0e2e343c515b7b9ba19066ccf573639" {
+	if got := hex.EncodeToString(sum[:]); got != "a4c0f7aa3a4983fa954c91d6fa3d94f2d347bc3a2b021ce4bb996c3a06890e15" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section
