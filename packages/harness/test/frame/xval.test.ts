@@ -1,27 +1,20 @@
-// Go ↔ TS cross-checks of the frame layer (polyforge#286 dev.29 HX2): conformance/go/hx2xval links the Go
-// runtime's own unexported readBoundedLine and claudeUserMessage, so these compare against the code the Go pf runs,
-// not a copy. Built once per run with GOWORK=off.
+// Go ↔ TS cross-checks of the frame layer (polyforge#286 dev.29 HX2): conformance/go/hx2xval linked the Go
+// runtime's own unexported readBoundedLine and claudeUserMessage, so these compare against the code the Go pf ran,
+// not a copy. Its answers are frozen in conformance/tables/hx2-frame-vectors.json (recorded before the Go pf was
+// deleted; pf-engine's test/frozengo.ts).
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { constants } from 'node:os';
 import { test } from 'node:test';
 import { attachPi, claudeUserMessage, goSignalName, LineReader } from '@polyforge/harness/frame';
-import { node, repoRoot, until } from './helpers.ts';
+import { frozenGo } from '../../../pf-engine/test/frozengo.ts';
+import { node, until } from './helpers.ts';
 
 const T = { timeout: 120_000 };
 
-let tool: string | undefined;
+const hx2xval = frozenGo('hx2-frame-vectors.json');
+
 function xval(args: string[], input: string | Buffer = ''): string {
-  if (!tool) {
-    const dir = spawnSync('mktemp', ['-d', '/tmp/hx2xval-XXXXXX'], { encoding: 'utf8' }).stdout.trim();
-    tool = `${dir}/hx2xval`;
-    const built = spawnSync('go', ['build', '-o', tool, './conformance/go/hx2xval'], { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, GOWORK: 'off' } });
-    assert.equal(built.status, 0, `go build hx2xval: ${built.stderr}`);
-    process.once('exit', () => spawnSync('rm', ['-rf', dir]));
-  }
-  const r = spawnSync(tool, args, { input, encoding: 'utf8', maxBuffer: 64 << 20 });
-  assert.equal(r.status, 0, `hx2xval ${args.join(' ')}: ${r.stderr}`);
-  return r.stdout;
+  return hx2xval({ argv: args, input: input.toString() }) as string;
 }
 
 test('the line reader equals Go readBoundedLine on random streams (bound, CRs, overlong, the unfinished last line)', T, () => {
