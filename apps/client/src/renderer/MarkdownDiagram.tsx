@@ -7,9 +7,12 @@ import './markdown-diagram.css';
 
 export type DiagramLanguage = 'svg' | 'mermaid';
 
-/** A picture ready to mount, or why there is none (one line, with the full message when there is more). */
+/**
+ * A picture ready to mount and to save as an SVG file, or why there is none (one line, with the full message when there
+ * is more).
+ */
 export type Picture =
-  | { mount: (host: HTMLElement) => void; title?: string }
+  | { mount: (host: HTMLElement) => void; title?: string; file: () => string }
   | { failure: string; detail?: string };
 
 const loadSanitizer = () => import('./svg-sanitize.ts');
@@ -30,7 +33,7 @@ function oneLine(error: unknown) {
 }
 
 function ready(sanitizer: typeof import('./svg-sanitize.ts'), picture: SvgPicture): Picture {
-  return { mount: host => sanitizer.mountSvg(host, picture), title: picture.title };
+  return { mount: host => sanitizer.mountSvg(host, picture), title: picture.title, file: () => sanitizer.svgFile(picture) };
 }
 
 async function svgPicture(code: string): Promise<Picture> {
@@ -123,27 +126,82 @@ export function PictureFailure({ picture, className }: { picture: Extract<Pictur
   return <p className={className} role="status" title={picture.detail}>{picture.failure}</p>;
 }
 
+/** The fence's code card (SafeSessionMarkdown's CodeBlock): `actions` in its head before 复制, `note` over its code. */
+export type SourceCard = (parts: { actions?: ReactNode; note?: ReactNode }) => ReactNode;
+
+// pi-web's names for a saved picture (components/SvgBlock.tsx, MermaidBlock.tsx downloadMermaidSvg) and its words.
+const files: Record<DiagramLanguage, string> = { svg: 'image.svg', mermaid: 'mermaid-diagram.svg' };
+const toggleTitles: Record<DiagramLanguage, { source: string; picture: string }> = {
+  svg: { source: '显示 SVG 源码', picture: '预览 SVG 图片' },
+  mermaid: { source: '显示 Mermaid 源码', picture: '预览 Mermaid 图表' },
+};
+
+// How long a saved picture's blob: URL stays valid; its download (the Mac app's save panel too) has the data by then.
+const blobLifetimeMs = 60_000;
+
+/** Hands an SVG file to the browser's downloads; the Mac app saves it through its save panel (main/host-downloads.ts). */
+function saveSvg(markup: string, name: string) {
+  const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.hidden = true;
+  document.body.append(link);
+  try { link.click(); }
+  finally { link.remove(); }
+  setTimeout(() => URL.revokeObjectURL(url), blobLifetimeMs);
+}
+
+/** 源代码 while the picture shows, 预览 while the code does (pi-web's PreviewToggleButton); off while the reply streams. */
+function PreviewToggle({ language, picture, streaming = false, onToggle }: {
+  language: DiagramLanguage; picture: boolean; streaming?: boolean; onToggle?: () => void;
+}) {
+  const titles = toggleTitles[language];
+  return <button type="button" className="session-code-action" data-active={picture || undefined} disabled={streaming}
+    title={streaming ? '流式输出完成后可预览' : picture ? titles.source : titles.picture} onClick={onToggle}>
+    {picture ? '源代码' : '预览'}</button>;
+}
+
 /**
- * A settled ```svg or ```mermaid fence as a picture with 查看源码 under it. `source` is the fence's code card: shown on
- * 查看源码, and under a one-line reason when no picture can be made.
+ * A ```svg or ```mermaid fence as pi-web shows one: a card whose head has the language, then 「SVG」 (the picture as a
+ * file, once there is one) and 源代码, the picture under it. 源代码 shows the fence's code card (`source`) with 预览 in
+ * its head instead; a fence with no picture is that card with a one-line reason over its code. While the reply streams
+ * it is the code card, 预览 off.
  */
-export function MarkdownDiagram({ code, language, source }: { code: string; language: DiagramLanguage; source: ReactNode }) {
+export function MarkdownDiagram({ code, language, streaming = false, source }: {
+  code: string; language: DiagramLanguage; streaming?: boolean; source: SourceCard;
+}) {
+  if (!streaming) return <DiagramCard code={code} language={language} source={source} />;
+  return <div className="session-diagram" data-language={language}>
+    {source({ actions: <PreviewToggle language={language} picture={false} streaming /> })}
+  </div>;
+}
+
+function DiagramCard({ code, language, source }: { code: string; language: DiagramLanguage; source: SourceCard }) {
   const root = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [showSource, setShowSource] = useState(false);
   const picture = usePicture(code, language, useDarkScope(root, language === 'mermaid'), frame);
   const name = language === 'svg' ? 'SVG' : 'mermaid';
-  return <div ref={root} className="session-diagram" data-language={language}>
-    {picture && 'failure' in picture ? <>
-      <PictureFailure picture={picture} className="session-diagram-note" />
-      {source}
-    </> : <>
-      {showSource ? source : <div ref={frame} className="session-diagram-frame">
+  const toggle = <PreviewToggle language={language} picture={!showSource} onToggle={() => setShowSource(shown => !shown)} />;
+  let card: ReactNode;
+  if (picture && 'failure' in picture) card = source({ note: <PictureFailure picture={picture} className="session-diagram-note" /> });
+  else if (showSource) card = source({ actions: toggle });
+  else {
+    card = <div className="session-code">
+      <div className="session-code-head">
+        <span className="session-code-language">{language}</span>
+        <span className="session-code-actions">
+          {picture && <button type="button" className="session-code-action" title="下载文件 (SVG)" aria-label="下载文件 (SVG)"
+            onClick={() => saveSvg(picture.file(), files[language])}>SVG</button>}
+          {toggle}
+        </span>
+      </div>
+      <div ref={frame} className="session-diagram-frame">
         {picture ? <PictureView picture={picture} label={`${name} 图`} />
           : <p className="session-diagram-pending" role="status">正在渲染 {name} 图…</p>}
-      </div>}
-      <button type="button" className="session-diagram-toggle" onClick={() => setShowSource(shown => !shown)}>
-        {showSource ? '查看图' : '查看源码'}</button>
-    </>}
-  </div>;
+      </div>
+    </div>;
+  }
+  return <div ref={root} className="session-diagram" data-language={language}>{card}</div>;
 }

@@ -1,7 +1,8 @@
 // The host pages' downloads (Electron's will-download on their sessions, index.ts). A host page may download its own
 // host's session files — the files panel's 「下载」, GET /api/sessions/<id>/file-download (workstation/service/files.ts) —
-// and nothing else: every other download stays refused. An allowed one goes through the system's save panel, opened
-// in the Downloads folder, with the window's progress bar (the Dock icon on macOS) while it runs.
+// and a file it made itself — a session diagram's 「SVG」 (renderer/MarkdownDiagram.tsx), a blob: of the page's own
+// origin — and nothing else: every other download stays refused. An allowed one goes through the system's save panel,
+// opened in the Downloads folder, with the window's progress bar (the Dock icon on macOS) while it runs.
 import { join } from 'node:path';
 
 const hostDownloadPath = /^\/api\/sessions\/[A-Za-z0-9_-]{1,128}\/file-download$/;
@@ -13,6 +14,8 @@ export function allowsHostDownload(origin: string, urls: readonly string[]): boo
   return urls.length > 0 && urls.every(url => {
     try {
       const target = new URL(url);
+      // A blob: URL's origin is the page that made it (an opaque one, of a sandboxed frame, is "null").
+      if (target.protocol === 'blob:') return target.origin === host;
       return target.origin === host && !target.username && !target.password && hostDownloadPath.test(target.pathname);
     } catch { return false; }
   });

@@ -32,9 +32,12 @@ const copiedMs = 1_500;
 
 /**
  * A fenced block as a card: its language and 复制 over the code, coloured by the language (code-highlight.ts); plain until
- * the grammar loads, and while the reply streams.
+ * the grammar loads, and while the reply streams. A diagram's card (MarkdownDiagram.tsx) puts `actions` in the head
+ * before 复制 and `note` over the code.
  */
-function CodeBlock({ code, language, highlight }: { code: string; language?: string; highlight: boolean }) {
+function CodeBlock({ code, language, highlight, actions, note }: {
+  code: string; language?: string; highlight: boolean; actions?: ReactNode; note?: ReactNode;
+}) {
   const nodes = useHighlightedCode(code, highlight ? language : undefined);
   const [copy, setCopy] = useState<'copied' | 'failed'>();
   useEffect(() => {
@@ -45,11 +48,15 @@ function CodeBlock({ code, language, highlight }: { code: string; language?: str
   return <div className="session-code">
     <div className="session-code-head">
       <span className="session-code-language">{language || '文本'}</span>
-      <button type="button" className="session-code-copy" title="复制代码" data-copied={copy === 'copied' || undefined}
-        onClick={() => copyText(code.replace(/\n$/, '')).then(() => setCopy('copied'), () => setCopy('failed'))}>
-        <SessionIcon name={copy === 'copied' ? 'check' : 'copy'} />{copy === 'copied' ? '已复制' : copy === 'failed' ? '复制失败' : '复制'}
-      </button>
+      <span className="session-code-actions">
+        {actions}
+        <button type="button" className="session-code-action" title="复制代码" data-copied={copy === 'copied' || undefined}
+          onClick={() => copyText(code.replace(/\n$/, '')).then(() => setCopy('copied'), () => setCopy('failed'))}>
+          <SessionIcon name={copy === 'copied' ? 'check' : 'copy'} />{copy === 'copied' ? '已复制' : copy === 'failed' ? '复制失败' : '复制'}
+        </button>
+      </span>
     </div>
+    {note}
     <pre tabIndex={0} className="code-highlight" data-language={language}><code>{nodes ?? code}</code></pre>
   </div>;
 }
@@ -68,11 +75,11 @@ function markdownComponents(highlight: boolean): Components {
       const classes = code.properties.className;
       const language = (Array.isArray(classes) ? classes : []).map(String).find(name => name.startsWith('language-'))?.slice(9);
       const text = nodeText(code);
-      const block = <CodeBlock code={text} language={language} highlight={highlight} />;
       // A settled reply's ```svg and ```mermaid fences are pictures; while it streams they stay code.
       const diagram = language?.toLowerCase();
-      if (!highlight || (diagram !== 'svg' && diagram !== 'mermaid')) return block;
-      return <MarkdownDiagram code={text} language={diagram} source={block} />;
+      if (diagram !== 'svg' && diagram !== 'mermaid') return <CodeBlock code={text} language={language} highlight={highlight} />;
+      return <MarkdownDiagram code={text} language={diagram} streaming={!highlight} source={({ actions, note }) =>
+        <CodeBlock code={text} language={diagram} highlight={highlight} actions={actions} note={note} />} />;
     },
     table({ children }) {
       return (

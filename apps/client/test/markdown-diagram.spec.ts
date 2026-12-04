@@ -361,11 +361,12 @@ async function checkWidth(page: Page, shot: (name: string) => string) {
   for (const [index, language] of [[0, 'svg'], [1, 'mermaid']] as const) {
     const card = diagrams.nth(index);
     const head = await cardHead(card, language);
-    // Inside the column; on a phone the head's buttons stay big enough to tap and on one line with the language.
+    // Inside the column, the head on one line with its buttons the size of the code card's 复制, on a phone too.
     expect((await card.boundingBox())!.width).toBeLessThanOrEqual((await markdown.boundingBox())!.width + 0.5);
     expect((await head.boundingBox())!.height).toBeLessThan(40);
+    const copy = (await markdown.locator('.session-diagram').last().getByRole('button', { name: '复制' }).boundingBox())!;
     for (const box of await Promise.all((await head.getByRole('button').all()).map(button => button.boundingBox()))) {
-      expect(box!.height).toBeGreaterThanOrEqual(20);
+      expect(Math.abs(box!.height - copy.height)).toBeLessThanOrEqual(0.5);
     }
   }
   await checkCard(diagrams.first(), 'svg', cardSvg);

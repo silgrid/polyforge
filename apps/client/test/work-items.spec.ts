@@ -2366,7 +2366,8 @@ test('记忆正文按 Markdown 显示：标题、列表、表格、代码、链�
   await expect(body.getByRole('listitem')).toHaveText(['先核对升级章节', '再发布']);
   await expect(body.locator('strong')).toHaveText('升级章节');
   await expect(body.getByRole('table')).toContainText('dev.23');
-  await expect(body.locator('.session-code')).toContainText('pf version');
+  // The bash fence's card; the ```svg fence's picture is in a card of the same look (MarkdownDiagram.tsx).
+  await expect(body.locator('.session-code').first()).toContainText('pf version');
   await expect(body.getByRole('link', { name: '说明' })).toHaveAttribute('href', 'https://example.com/doc');
   await expect(body.getByRole('link', { name: '本地' })).toHaveCount(0);
   await expect(body.locator('img, b')).toHaveCount(0);
