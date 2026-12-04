@@ -99,6 +99,7 @@ function Cells({ props, id, select, aihub }: { props: SettingsViewProps; id?: st
       {workstation?.connected && !read?.loading && onRefreshSettings && read?.status !== 401 &&
         <Button onClick={() => void onRefreshSettings()}>{read?.error ? '重试' : '刷新 AIHub 列表'}</Button>}
     </div>}
+    {props.issues?.engine && <p className="pf-settings-error" role="alert">{props.issues.engine}</p>}
     {props.issues?.cells && <p className="pf-settings-muted">{props.issues.cells}</p>}
     <FailureReason failure={props.failures?.cells} />
     {props.issues?.skill && <p className="pf-settings-muted" role="note">{props.issues.skill}</p>}
@@ -209,6 +210,7 @@ const executionReasons: Record<NonNullable<SettingsCell['executionDisabledReason
   'no-workspace': '没有映射工作空间',
   'no-model-source': '未声明模型凭据来源',
   'model-source-unusable': '声明的模型凭据来源不可用',
+  'engine-down': 'pf 执行引擎未运行',
 };
 
 /** 「工单执行」: whether pf lets the Cell run work items, and why not when the host knows (settings-service.ts). */
@@ -227,6 +229,9 @@ function ExecutionFix({ cell }: { cell: SettingsCell }) {
     return <p className="pf-settings-note" role="note">在侧栏工作空间的「⋯ → 配置项目」里选这个 AIHub 的项目，映射后即可执行工单，不用重启主机。</p>;
   }
   if (!cell.executionDisabledReason) return null;
+  if (cell.executionDisabledReason === 'engine-down') {
+    return <p className="pf-settings-note" role="note">按页面顶部的原因修正配置（例如在工作空间里解除指向已不存在目录的映射），pf 执行引擎会自动重新启动，不用重启主机。</p>;
+  }
   return <p className="pf-settings-note" role="note">在主机终端执行 <code>pf --profile {cell.id} config set model.source shared-default</code>，然后重启主机（Mac 本机：退出应用再打开；Linux：重启主机容器），这个 AIHub 就能执行工单。</p>;
 }
 

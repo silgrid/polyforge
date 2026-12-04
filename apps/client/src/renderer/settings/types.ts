@@ -106,7 +106,7 @@ export type SettingsCell = {
   draining?: boolean;
   executionDisabled?: boolean;
   /** Why pf keeps the execution plane closed, when the host knows the reason (settings-service.ts executionDisabledReason). */
-  executionDisabledReason?: 'no-workspace' | 'no-model-source' | 'model-source-unusable';
+  executionDisabledReason?: 'no-workspace' | 'no-model-source' | 'model-source-unusable' | 'engine-down';
   heartbeat?: string;
   /** Go durations set in the Cell file; null inherits pf's default; undefined is unknown. */
   stepTimeout?: string | null;
@@ -133,7 +133,8 @@ export type SettingsTier = { id: string; name: string; candidates?: readonly str
  * Why a settings area cannot be read; `station` is the workstation's failed start precondition (an outdated Mac app or
  * image).
  */
-export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station', string>>;
+/** `engine`: the host's sentence while its pf engine does not run (its reason, and that it restarts once the configuration is fixed). */
+export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station' | 'engine', string>>;
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };

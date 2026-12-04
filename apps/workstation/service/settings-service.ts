@@ -120,6 +120,8 @@ function sameDuration(a: string | null, b: string | null) {
  */
 function executionDisabledReason(value: unknown) {
   if (typeof value !== 'string') return;
+  // The station's own registry while its engine does not run (engine-state.ts localRegistry).
+  if (value.startsWith('pf 执行引擎')) return 'engine-down' as const;
   if (value.startsWith('no workspace configured')) return 'no-workspace' as const;
   if (value.startsWith('no model-credential source declared')) return 'no-model-source' as const;
   if (value.startsWith('the declared model-credential source ')) return 'model-source-unusable' as const;
@@ -387,7 +389,7 @@ async function installedBundle(state: string | undefined, bin: string) {
 
 /** Only the authenticated workstation operator can read these management projections. */
 export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalogClaude, piConnectionNames, state, skillIssue,
-  stationIssue, onCellsChanged, bootstrap = bundleBootstrap }: {
+  stationIssue, engineIssue, onCellsChanged, bootstrap = bundleBootstrap }: {
   /**
    * `pf`: the station's pf; `bin`: the Bundle's pf path, which tells the installed Bundle (installedBundle); `selectPi`:
    * the Pi to probe (harnesses.ts), undefined when there is none.
@@ -400,6 +402,8 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   skillIssue?: () => Promise<string | undefined>;
   /** The station's failed start precondition (an outdated Mac app or workstation image), shown as issues.station. */
   stationIssue?: string;
+  /** While the engine does not run, why (engine-state.ts), shown as issues.engine. */
+  engineIssue?: () => string | undefined;
   /** Called after pf added a Cell, replaced its token or removed it, so the workspace index reads pf's Cells again. */
   onCellsChanged?: () => void;
   /** The Bundle bootstrap whose `check` the update check runs; tests point it at a fake. */
@@ -477,6 +481,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     } : undefined;
     const issues = {
       station: stationIssue,
+      engine: engineIssue?.(),
       cells: cells ? undefined : '无法读取 AIHub 列表。',
       cellAdd: cellAdd.issue,
       tiers: tiers ? undefined : '无法读取能力档。',

@@ -5,8 +5,10 @@ import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
 import { withMiseShims } from './mise-shims.ts';
+import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
 import { createDirectPf } from './pf-direct.ts';
 import { pfEnv } from './pf-run.ts';
+import type { PfCall } from './pf-run.ts';
 import { createStation } from './station.ts';
 import { stationPreflight } from './station-preflight.ts';
 
@@ -14,8 +16,9 @@ import { stationPreflight } from './station-preflight.ts';
  * The station's engine in this process (polyforge#286 dev.29 F1, plan-arch §1): the launcher's flags (--config,
  * --data-dir, --workflows-dir, …: E6's launch vocabulary), its socket bound by start(). A start the engine refuses
  * (EngineRefusal: a configuration only the operator can fix) leaves the station serving its pages — the settings that
- * fix it among them — with every pf call answering why; an engine that stops on its own ends the station, which the
- * launcher restarts (crash equals shutdown).
+ * fix it among them — with every pf call answering why, and the engine is tried again after 30 s, doubling to 5 min,
+ * and 1 s after a configuration write (engine-state.ts; the launcher serves the pages degraded meanwhile). An engine
+ * that stops on its own ends the station, which the launcher restarts (crash equals shutdown).
  */
 async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
   // The engine's environment: the station's (its secrets already removed), mise's shims first on PATH so the steps it
@@ -78,18 +81,59 @@ async function main(): Promise<void> {
   // answers that the engine is not running.
   let engine: EngineHost | undefined;
   let down: string | undefined = launchIssue ?? 'starting';
-  config.pfCalls = createDirectPf({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
+  let failures = 0;
+  let retry: NodeJS.Timeout | undefined;
+  let attempting = false;
+  let stopping = false;
+  const direct = createDirectPf({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
+  // A configuration the pages wrote while the engine is down may be what kept it down: try again in a second.
+  config.pfCalls = {
+    async call(call, options) {
+      const result = await direct.call(call, options);
+      if (!engine && result.kind === 'json' && configWrite(call)) schedule(engineRetrySoonMs);
+      return result;
+    },
+  };
+  config.engineDown = () => engine ? undefined : engineDownText(down);
   let station: ReturnType<typeof createStation>;
   try { station = createStation(config, adapters, harnesses); }
   catch { throw new Error('Could not open workstation session state.'); }
   const { server, close } = station;
-  let stopping = false;
   // One stop: the engine first refuses new work and drains in its W72 order, the pages close beside it.
   const stop = async (cause: string) => {
     if (stopping) return;
     stopping = true;
+    clearTimeout(retry);
     await Promise.all([engine?.shutdown(cause), close()]);
   };
+  /** The engine's next start in MS (a sooner one replaces a later); none once it runs, while it starts, or stopping. */
+  function schedule(ms: number) {
+    if (!launch || engine || attempting || stopping) return;
+    clearTimeout(retry);
+    retry = setTimeout(() => void attempt(), ms);
+  }
+  async function attempt() {
+    if (!launch || engine || attempting || stopping) return;
+    attempting = true;
+    retry = undefined;
+    const started = await startEngine(launch, harnesses, code => {
+      engine = undefined;
+      down = `stopped with exit code ${code}`;
+      if (code !== 0) process.exitCode = code;
+      void stop('the engine stopped');
+    });
+    attempting = false;
+    if ('engine' in started) {
+      if (stopping) return void started.engine.shutdown('the station is stopping');
+      engine = started.engine;
+      down = undefined;
+      failures = 0;
+      return;
+    }
+    down = started.down;
+    failures += 1;
+    schedule(engineRetryMs(failures));
+  }
   server.once('error', () => {
     process.stderr.write('Could not listen on the configured workstation address.\n');
     process.exitCode = 1;
@@ -98,18 +142,12 @@ async function main(): Promise<void> {
   process.once('SIGINT', () => void stop('SIGINT'));
   process.once('SIGTERM', () => void stop('SIGTERM'));
   server.listen(config.port, config.host, () => process.stdout.write(`Workstation listening on ${config.host}:${config.port}\n`));
-  if (launch) {
-    const started = await startEngine(launch, harnesses, code => {
-      engine = undefined;
-      down = `stopped with exit code ${code}`;
-      if (code !== 0) process.exitCode = code;
-      void stop('the engine stopped');
-    });
-    if ('engine' in started) {
-      engine = started.engine;
-      down = undefined;
-    } else down = started.down;
-  }
+  await attempt();
+}
+
+/** A pf call that writes the Host or a Cell file (Settings' configuration edits, a workspace's init). */
+function configWrite(call: PfCall): boolean {
+  return call.verb === 'config set' || call.verb === 'config unset' || call.verb === 'init';
 }
 
 void main().catch(() => {
