@@ -1,9 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
+  truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { readPicks } from './harness-options.ts';
+import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
+import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
+import { matchesMime } from './images.ts';
 import type { Picks } from './harness-options.ts';
 import { isPermissionProfile } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
@@ -52,12 +56,12 @@ export const validTitle = (value: unknown): value is string =>
 export type SessionInitialOptions = Pick<Session, 'requested' | 'permissionProfile'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentProjection } & (
   | { ended?: undefined }
-  | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree }
+  | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }
 );
 /** An assistant message keeps the model that wrote it (`model`, and Pi's `provider`), so a mid-session switch reads per message. */
 export type MessageProjection = {
   role: 'user' | 'assistant';
-  content: ({ type: 'text'; text: string } | { type: 'image' })[];
+  content: ({ type: 'text'; text: string } | HistoryImage)[];
   model?: string;
   provider?: string;
 };
@@ -86,7 +90,8 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
   for (const input of blocks) {
     const block = record(input);
     if (block?.type === 'text' && typeof block.text === 'string' && block.text) content.push({ type: 'text', text: block.text });
-    if (block?.type === 'image') content.push({ type: 'image' });
+    // A kept image's reference or the reason it was left out (history-images.ts); a native block's bytes never.
+    if (block?.type === 'image') content.push(historyImage(block));
   }
   if (!content.length) return;
   if (message.role === 'user') return { role: 'user', content };
@@ -146,11 +151,20 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 const leftoverNames = [['trash', /^\.removed-[A-Za-z0-9]{6}$/], ['staging', /^\.new-[A-Za-z0-9]{6}$/]] as const;
 export const isHarness = (value: unknown): value is Harness => value === 'pi' || value === 'claude';
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+/** A message's content as the native transcripts (pi-fork.ts, claude-fork.ts) know it: an image by its marker alone. */
+const marked = (message: MessageProjection): MessageProjection =>
+  ({ ...message, content: message.content.map(block => block.type === 'image' ? { type: 'image' } : block) });
+/** The names of the kept images that history rows refer to. */
+const referencedImages = (rows: readonly Entry[]) => new Set(rows
+  .flatMap((row): readonly ({ type: string } | StoredImage)[] => 'message' in row ? row.message.content : row.tool.ended ? row.tool.images ?? [] : [])
+  .flatMap(block => 'sha256' in block ? [imageFile(block)] : []));
 
 export class SessionStore {
   readonly sessions = new Map<string, Session>();
   private readonly root: string;
   private readonly prepared = new Set<string>();
+  /** The bytes each session's kept images take, read from its directory at its first image (imagesUsed). */
+  private readonly imageUse = new Map<string, number>();
 
   constructor(state: string) {
     this.root = join(state, 'sessions');
@@ -225,7 +239,9 @@ export class SessionStore {
     catch (error) { discard(); throw error; }
     return {
       id: session.id, stateDir, discard,
-      publish: (history: Entry[] = []) => {
+      /** `imagesFrom`: the session whose rows `history` copies (a fork): the images they name are copied with them. */
+      publish: (history: Entry[] = [], imagesFrom?: string) => {
+        if (imagesFrom) this.copyImages(imagesFrom, staging, history);
         for (const row of history) {
           if (!('message' in row) || row.message.role !== 'user') continue;
           const text = row.message.content.find(block => block.type === 'text')?.text.trim();
@@ -274,6 +290,7 @@ export class SessionStore {
     renameSync(join(this.root, id), join(trash, id));
     this.sessions.delete(id);
     this.prepared.delete(id);
+    this.imageUse.delete(id);
     try { rmSync(trash, { recursive: true, force: true }); }
     catch { /* The next start removes the hidden leftover; the session is already gone. */ }
   }
@@ -325,6 +342,73 @@ export class SessionStore {
     catch (error) { this.prepared.delete(id); throw error; }
   }
 
+  /**
+   * Keeps image `input` (a runtime's base64 `data` and `mimeType`, history-images.ts RawImage) with session `id`'s history
+   * as `images/<sha256>.<ext>`, written once (a repeat is the same file) through a rename. Answers its reference; an image
+   * over maxHistoryImageBytes, or a new one past the session's maxSessionImageBytes, is left out with its reason. One that
+   * is not PNG, JPEG, GIF or WebP of those bytes, or that cannot be written (the session gone meanwhile, a full disk),
+   * stays the bare marker: a history row never fails over its picture.
+   */
+  saveImage(id: string, input: unknown): HistoryImage {
+    const { mimeType, data } = record(input) ?? {};
+    if (!isImageMime(mimeType) || typeof data !== 'string' || !data) return { type: 'image' };
+    if (data.length > 4 * Math.ceil(maxHistoryImageBytes / 3)) return { type: 'image', omitted: 'too-large' };
+    const bytes = Buffer.from(data, 'base64');
+    if (bytes.toString('base64') !== data || !matchesMime(bytes, mimeType)) return { type: 'image' };
+    if (bytes.length > maxHistoryImageBytes) return { type: 'image', omitted: 'too-large' };
+    const image: StoredImage = { type: 'image', sha256: createHash('sha256').update(bytes).digest('hex'), mimeType, size: bytes.length,
+      ...imageSize(bytes, mimeType) };
+    try {
+      if (!validId(id) || !this.sessions.has(id)) return { type: 'image' };
+      const dir = join(this.root, id, 'images');
+      const path = join(dir, imageFile(image));
+      if (existsSync(path)) return image;
+      const used = this.imagesUsed(id);
+      if (used + bytes.length > maxSessionImageBytes) return { type: 'image', omitted: 'session-limit' };
+      // Not recursive: a session directory removed meanwhile is not made again.
+      try { mkdirSync(dir, { mode: 0o700 }); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+      const tmp = join(dir, `.${randomUUID()}.tmp`);
+      try {
+        writeFileSync(tmp, bytes, { mode: 0o600, flag: 'wx' });
+        renameSync(tmp, path);
+      } catch (error) { rmSync(tmp, { force: true }); throw error; }
+      this.imageUse.set(id, used + bytes.length);
+      return image;
+    } catch { return { type: 'image' }; }
+  }
+
+  /** The path of session `id`'s kept image `name` (imageFile's form), whether or not it is there; undefined for no such session. */
+  imagePath(id: string, name: string): string | undefined {
+    if (!this.sessions.has(id) || !imageFileName.test(name)) return;
+    return join(this.root, id, 'images', name);
+  }
+
+  /** The bytes session `id`'s kept images take: counted once from its directory, then kept up to date by saveImage. */
+  private imagesUsed(id: string): number {
+    let used = this.imageUse.get(id);
+    if (used !== undefined) return used;
+    used = 0;
+    try {
+      for (const entry of readdirSync(join(this.root, id, 'images'), { withFileTypes: true })) {
+        if (entry.isFile() && imageFileName.test(entry.name)) used += statSync(join(this.root, id, 'images', entry.name)).size;
+      }
+    } catch (error) { if (!missing(error)) throw error; }
+    this.imageUse.set(id, used);
+    return used;
+  }
+
+  /** Copies the kept images `rows` name from session `from` into the staging directory `staging`; one already gone is skipped. */
+  private copyImages(from: string, staging: string, rows: readonly Entry[]): void {
+    const names = referencedImages(rows);
+    if (!names.size) return;
+    mkdirSync(join(staging, 'images'), { mode: 0o700 });
+    for (const name of names) {
+      try { copyFileSync(join(this.root, from, 'images', name), join(staging, 'images', name)); }
+      catch (error) { if (!missing(error)) throw error; }
+    }
+  }
+
   forkHistory(id: string, nativePrefix: MessageProjection[], isAnchor: (message: MessageProjection) => boolean): Entry[] {
     if (!nativePrefix.length) return [];
     const rows = this.historyRows(id);
@@ -334,12 +418,12 @@ export class SessionStore {
       if (!('message' in row) || row.message.role === 'notice') continue;
       if (index === nativePrefix.length) {
         // Copy raw rows so start and end keep their cursors, and an end beyond the cut stays out.
-        if (row.message.role === 'user' && isAnchor(row.message)) return rows.slice(0, at);
+        if (row.message.role === 'user' && isAnchor(marked(row.message))) return rows.slice(0, at);
         break;
       }
-      // The text decides; a row's model, which the native prefix does not carry, does not.
+      // The text decides; a row's model, which the native prefix does not carry, does not, nor where its images are kept.
       const native = nativePrefix[index];
-      if (row.message.role !== native.role || JSON.stringify(row.message.content) !== JSON.stringify(native.content)) break;
+      if (row.message.role !== native.role || JSON.stringify(marked(row.message).content) !== JSON.stringify(native.content)) break;
       index++;
     }
     // An abandoned branch or a missing projection cannot supply reliable tool previews.

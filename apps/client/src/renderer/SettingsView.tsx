@@ -166,7 +166,8 @@ function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter
 }
 const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '平铺']]);
 const shortcuts = choices([['enter', 'Enter'], ['modifier', 'Ctrl / ⌘ + Enter']]);
-const themeChoices = [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const;
+// 雾青 (pi-web's mist) after 浅色, as pi-web lists a light palette after its light theme.
+const themeChoices = [['system', '跟随系统'], ['light', '浅色'], ['mist', '雾青'], ['dark', '深色']] as const;
 type ThemeChoice = NonNullable<SettingsPreferences['theme']>;
 
 /** 主题 as swatches, applied on change; a refusal goes back to the saved theme and says why. */
