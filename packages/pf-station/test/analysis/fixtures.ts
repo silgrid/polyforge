@@ -503,24 +503,24 @@ export const DEFAULT_MANAGER: 'real' | 'production' | 'fake' = (process.env.E7_M
 /** One Cell's analysis face over the fake hub and a task manager (Go w72World / w72RestartWorld). */
 export class World {
   readonly root: string;
-  readonly dataDir: string;
-  readonly ws: string;
-  readonly wf: string;
-  readonly hub: Hub;
-  readonly runner: GateRunner;
-  readonly slots: FakeSlots | Slots;
-  readonly face: AnalysisFace;
-  readonly tasks: AnalysisTasks;
+  dataDir!: string;
+  ws!: string;
+  wf!: string;
+  hub!: Hub;
+  runner!: GateRunner;
+  slots!: FakeSlots | Slots;
+  face!: AnalysisFace;
+  tasks!: AnalysisTasks;
   /** the stand-in manager (null with E8's) */
-  readonly fake: FakeManager | null;
-  readonly router: Router;
+  fake!: FakeManager | null;
+  router!: Router;
   readonly logs: string[] = [];
   shuttingDown = false;
-  execDisabled: string;
+  execDisabled!: string;
   drain: Error | null = null;
   readonly jobs = new Set<string>();
-  catalog: Record<string, string[]> | null;
-  candidates: string[];
+  catalog!: Record<string, string[]> | null;
+  candidates!: string[];
   /** the manager's admission probe (W72) */
   onAdmitted: ((wi: string) => void) | null = null;
   /** the manager's race seam: awaited between a spawn's record and its answer */
@@ -528,6 +528,15 @@ export class World {
 
   constructor(opts: WorldOptions = {}) {
     this.root = mkdtempSync(join(tmpdir(), 'pf-e7-'));
+    try {
+      this.#build(opts);
+    } catch (err) {
+      rmSync(this.root, { recursive: true, force: true });
+      throw err;
+    }
+  }
+
+  #build(opts: WorldOptions): void {
     this.dataDir = opts.dataDir ?? join(this.root, 'data');
     this.ws = opts.ws ?? join(this.root, 'ws');
     this.wf = opts.wf ?? join(this.root, 'wf');
