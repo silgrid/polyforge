@@ -372,8 +372,11 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
     case 'prompt_done': return { type: 'settled', aborted: event.aborted === true };
     case 'message_start': {
       const source = record(event.message);
-      if (source.role === 'assistant') return { type: 'snapshot', blocks: textBlocks(source.content) };
-      return;
+      if (source.role !== 'assistant') return;
+      const { timestamp, provider, model } = source;
+      const reply = epochMs(timestamp)
+        ? { timestamp, ...(modelName(provider) ? { provider } : {}), ...(modelName(model) ? { model } : {}) } : undefined;
+      return { type: 'snapshot', blocks: textBlocks(source.content), ...(reply ? { reply } : {}) };
     }
     case 'message_end': {
       const result = message(event.message);

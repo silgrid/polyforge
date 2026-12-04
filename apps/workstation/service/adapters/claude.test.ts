@@ -90,8 +90,14 @@ function turns(records: Frame[]) {
 
 const testOptions = { timeout: 10_000 };
 
-// Claude messages carry the time the adapter observed them; the rest of the event is compared exactly.
+// Claude messages, and the stamp a reply starts with, carry the time the adapter observed them; the rest of the event is
+// compared exactly.
 function untimed(event: ReturnType<typeof agentEvent>) {
+  if (event?.type === 'snapshot' && event.reply) {
+    const { timestamp, ...reply } = event.reply;
+    assert.ok(Number.isSafeInteger(timestamp) && timestamp > 0);
+    return { ...event, reply };
+  }
   if (event?.type !== 'message') return event;
   const { timestamp, ...message } = event.message;
   assert.ok(Number.isSafeInteger(timestamp) && timestamp! > 0);
@@ -195,7 +201,8 @@ test('one stream-json process per live session, with native history loaded by --
   assert.deepEqual(fresh.events.map(event => untimed(agentEvent(event, h.id))).filter(Boolean), [
     { type: 'started' },
     { type: 'message', message: { role: 'user', text: '密语\nblue' } },
-    { type: 'snapshot', blocks: {} },
+    // The reply's stamp: when it started and who writes it (its tokens-per-second measurement, client stream-token-rate.ts).
+    { type: 'snapshot', blocks: {}, reply: { provider: 'claude', model: 'fixture-model' } },
     { type: 'delta', index: 2, text: '你好，' },
     { type: 'delta', index: 2, text: 'echo 密语\nblue' },
     // A reply carries the model that wrote it.
