@@ -21,9 +21,11 @@ test('a message keeps its kept images apart from its text; a marker or a referen
     { role: 'user', text: '', images: [{ omitted: 'too-large' }, { omitted: 'session-limit' }] });
   // A row of an older host, or one this page cannot read, keeps the marker in its text.
   for (const image of [{ type: 'image' }, { ...block, sha256: 'AB'.repeat(32) }, { ...block, mimeType: 'image/svg+xml' }, { ...block, size: 0 },
-    { ...block, width: 1.5 }, { type: 'image', omitted: 'other' }]) {
+    { type: 'image', omitted: 'other' }]) {
     assert.deepEqual(message({ role: 'user', content: [{ type: 'text', text: '看图' }, image] }), { role: 'user', text: '看图\n[图片]' }, JSON.stringify(image));
   }
+  // A pixel size it cannot read only leaves the size unknown.
+  assert.deepEqual(message({ role: 'user', content: [{ ...block, width: 1.5 }] })?.images, [{ sha256, mimeType: 'image/png', size: 70 }]);
   assert.deepEqual(agentEvent({ type: 'message_end', message: { role: 'user', content: [block], timestamp: 1_700_000_000_000 } }, 's'),
     { type: 'message', message: { role: 'user', text: '', images: [stored], timestamp: 1_700_000_000_000 } });
 });

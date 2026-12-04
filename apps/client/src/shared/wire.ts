@@ -1,4 +1,4 @@
-import type { BackgroundTask, ContextUsage, Dialog, HistoryNotice, HistoryTool, Message, Event, SubagentRun, ToolArgs, ToolDetail, ToolDiff } from './contract.ts';
+import type { BackgroundTask, ContextUsage, Dialog, HistoryImage, HistoryNotice, HistoryTool, Message, Event, SubagentRun, ToolArgs, ToolDetail, ToolDiff } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
 import type { SubagentWorktree, SubagentWorktreeState, UsageCategory, UsageStats, WorktreeChanges } from './contract.ts';
 
@@ -21,14 +21,38 @@ export function randomUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export function textBlocks(value: unknown): Record<number, string> {
+const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const pixels = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+/** A history image block as the host writes it (workstation/service/history-images.ts): kept, or left out with its reason. */
+export function historyImage(value: unknown): HistoryImage | undefined {
+  const { type, sha256, mimeType, size, width, height, omitted } = record(value);
+  if (type !== 'image') return;
+  if (typeof sha256 === 'string' && /^[0-9a-f]{64}$/.test(sha256) && typeof mimeType === 'string' && imageTypes.has(mimeType) && pixels(size)) {
+    return { sha256, mimeType: mimeType as Extract<HistoryImage, { sha256: string }>['mimeType'], size,
+      ...(pixels(width) && pixels(height) ? { width, height } : {}) };
+  }
+  if (omitted === 'too-large' || omitted === 'session-limit') return { omitted };
+}
+
+const historyImages = (value: unknown): HistoryImage[] =>
+  Array.isArray(value) ? value.flatMap(item => historyImage(item) ?? []).slice(0, 16) : [];
+
+/**
+ * A message's text blocks by content index; an image is 「[图片]」, unless `images` collects the pictures the host kept
+ * (and the reasons it left one out): those leave no text.
+ */
+export function textBlocks(value: unknown, images?: HistoryImage[]): Record<number, string> {
   if (typeof value === 'string') return { 0: value };
   const blocks: Record<number, string> = {};
   if (!Array.isArray(value)) return blocks;
   value.forEach((item, index) => {
     const block = record(item);
     if (block.type === 'text' && typeof block.text === 'string') blocks[index] = block.text;
-    if (block.type === 'image') blocks[index] = '[图片]';
+    if (block.type !== 'image') return;
+    const image = images && historyImage(block);
+    if (image) images.push(image);
+    else blocks[index] = '[图片]';
   });
   return blocks;
 }
@@ -36,11 +60,12 @@ export function textBlocks(value: unknown): Record<number, string> {
 export function message(value: unknown): Message | null {
   const source = record(value);
   if (source.role !== 'user' && source.role !== 'assistant') return null;
-  const text = Object.values(textBlocks(source.content)).join('\n');
-  if (!text) return null;
+  const images: HistoryImage[] = [];
+  const text = Object.values(textBlocks(source.content, images)).join('\n');
+  if (!text && !images.length) return null;
   const { timestamp, model, provider } = source;
   return {
-    role: source.role, text, ...(epochMs(timestamp) ? { timestamp } : {}),
+    role: source.role, text, ...(images.length ? { images } : {}), ...(epochMs(timestamp) ? { timestamp } : {}),
     // The model that wrote a reply, as the workstation keeps it per message.
     ...(source.role === 'assistant' && modelName(model) ? { model } : {}),
     ...(source.role === 'assistant' && modelName(provider) ? { provider } : {}),
@@ -225,7 +250,9 @@ function toolDetail(row: Record<string, unknown>): ToolDetail {
   const agent = subagent(row.agent);
   // A tool row's worktree names its agent: the card asks the host about it.
   const worktree = subagentWorktree(row.worktree);
-  return { ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(agent ? { agent } : {}), ...(worktree?.agentId ? { worktree } : {}) };
+  const images = historyImages(row.images);
+  return { ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(agent ? { agent } : {}), ...(worktree?.agentId ? { worktree } : {}),
+    ...(images.length ? { images } : {}) };
 }
 
 /** A background task's worktree, without the agent id (the task id is the agent's). */
@@ -325,7 +352,7 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       const { toolCallId, toolName, toolKey } = event;
       if (!validRequestId(toolCallId) || !validRequestId(toolName) || (toolKey !== undefined && !validToolKey(toolKey))) return;
       const tool = { type: 'tool' as const, toolCallId, toolName, ...(toolKey === undefined ? {} : { toolKey }) };
-      const { args, diff, agent, worktree } = toolDetail(event);
+      const { args, diff, agent, worktree, images } = toolDetail(event);
       if (event.type === 'subagent_update') return agent ? { ...tool, phase: 'agent', agent } : undefined;
       if (event.type === 'tool_execution_start') {
         return { ...tool, phase: 'start', ...(args ? { args } : {}), ...(epochMs(event.startedAt) ? { startedAt: event.startedAt } : {}) };
@@ -333,7 +360,7 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       if (event.type === 'tool_execution_update') return { ...tool, phase: 'update', output: toolOutput(event.partialResult) };
       return {
         ...tool, phase: 'end', output: toolOutput(event.result), isError: typeof event.isError === 'boolean' ? event.isError : undefined,
-        ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}),
+        ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}), ...(images ? { images } : {}),
       };
     }
     case 'background_task': {

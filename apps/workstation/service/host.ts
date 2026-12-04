@@ -4,6 +4,7 @@ import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './
 import { authorizedCwd } from './config.ts';
 import { catalogModel, sameModel, selection } from './harness-options.ts';
 import type { Catalog, Picks } from './harness-options.ts';
+import { toolImages } from './history-images.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import type { PermissionProfile } from './permissions.ts';
@@ -392,6 +393,7 @@ export class SessionHost {
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
         permissionProfile: this.session.permissionProfile, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),
+        saveImage: image => this.store.saveImage(this.session.id, image),
         onEvent: event => this.onEvent(slot, event),
         onExit: error => {
           const killed = killedExit.test(error?.message ?? '');
@@ -607,6 +609,7 @@ export class SessionHost {
     const published: Data = { ...event, toolKey, args, ...(event.type === 'tool_execution_start' ? { startedAt } : {}) };
     delete published.diff;
     delete published.worktree;
+    delete published.images;
     let saved = existing?.saved ?? tool;
     if (ended) {
       const isError = event.result != null && typeof event.isError === 'boolean' ? event.isError : undefined;
@@ -614,9 +617,12 @@ export class SessionHost {
       const diff = isError === false ? toolDiff(event.diff) : undefined;
       // An isolated Pi sub-agent's worktree, for the card's 「移除 worktree」 (pi-worktree.ts).
       const worktree = subagentWorktree(event.worktree);
-      saved = { ...tool, ended: true, isError, output: toolResultText(event.result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}) };
+      // The result's pictures the runtime kept through saveImage (history-images.ts): their references, or why one was left out.
+      const images = toolImages(event.images);
+      saved = { ...tool, ended: true, isError, output: toolResultText(event.result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}),
+        ...(images.length ? { images } : {}) };
       this.store.appendTool(this.session.id, saved);
-      Object.assign(published, { isError, diff }, worktree ? { worktree } : {});
+      Object.assign(published, { isError, diff }, worktree ? { worktree } : {}, images.length ? { images } : {});
     } else if (!existing) {
       this.store.appendTool(this.session.id, tool);
     }
