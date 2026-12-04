@@ -259,7 +259,9 @@ function RepoSection({ data, role, onWrite }: { data: ProjectDetail; role: strin
     <SectionHead title={`仓库（${repos.length}）`} />
     {note && <p className="pf-settings-muted" role="note">{note}</p>}
     <ul className="pf-projects-repos" aria-label="仓库列表">
-      {repos.map(repo => <RepoRow key={repo.name} repo={repo} editable={editable}
+      {/* Two repos of one name (AIHub checks nothing) leave the list read-only (reposBlock); the index tells them apart. */}
+      {repos.map((repo, index) => <RepoRow key={repos.findIndex(row => row.name === repo.name) === index ? repo.name : `${repo.name}#${index}`}
+        repo={repo} editable={editable}
         onEdit={url => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, url })}
         onRemove={() => write({ action: 'repo-remove', ...target, name: repo.name, was: repo.url })} />)}
     </ul>

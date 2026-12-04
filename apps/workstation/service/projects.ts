@@ -85,6 +85,7 @@ const projectsText = {
   repoDescription: '此项目有仓库带说明，经 pf 修改会丢失说明，暂不能在此修改仓库。',
   repoUnwritable: '此项目有仓库的名称或地址含逗号、等号或首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
   repoUnreadable: '无法识别此项目的仓库列表，暂不能在此修改仓库。',
+  repoTwins: '此项目有同名的仓库，经 pf 修改会一并改动，暂不能在此修改仓库。',
   repoName: '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。',
   repoUrlMissing: '请填写仓库地址。',
   repoUrl: '仓库地址不能含空白、逗号或控制字符，不能以 - 开头，最多 2048 个字符。',
@@ -174,8 +175,9 @@ function reposOf(value: unknown): { repos: ProjectRepoRow[]; block?: string } {
     const note = description ? description.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, 2000) : '';
     repos.push({ name, url, ...(note ? { description: note } : {}) });
   }
+  const twins = new Set(repos.map(repo => repo.name)).size < repos.length;
   const block = unreadable ? projectsText.repoUnreadable : described ? projectsText.repoDescription
-    : repos.every(writable) ? undefined : projectsText.repoUnwritable;
+    : twins ? projectsText.repoTwins : repos.every(writable) ? undefined : projectsText.repoUnwritable;
   return { repos, ...(block ? { block } : {}) };
 }
 

@@ -508,6 +508,13 @@ test('a repo list pf cannot write back as it is (a description, a comma) is read
   const odd = await f.get(`${api}/detail?profile=public&project=polyforge`);
   assert.equal(odd.body.reposBlock, '此项目有仓库的名称或地址含逗号、等号或首尾空白，pf 无法原样写回，暂不能在此修改仓库。');
   assert.equal((await f.post({ action: 'repo-remove', profile: 'public', project: 'polyforge', name: 'odd', was: 'https://h/a,b.git' })).status, 409);
+
+  // Two repos of one name (AIHub checks nothing): a write would change both.
+  await f.change(world => { world.hubs.public.projects[0].repos = [{ name: 'twin', url: 'https://h/a.git' }, { name: 'twin', url: 'https://h/b.git' }]; });
+  const twins = await f.get(`${api}/detail?profile=public&project=polyforge`);
+  assert.equal(twins.body.repos.length, 2);
+  assert.equal(twins.body.reposBlock, '此项目有同名的仓库，经 pf 修改会一并改动，暂不能在此修改仓库。');
+  assert.equal((await f.post({ action: 'repo-remove', profile: 'public', project: 'polyforge', name: 'twin', was: 'https://h/a.git' })).status, 409);
   assert.deepEqual(await repoPatches(f), []);
 });
 
