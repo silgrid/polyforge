@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gotext } from '@polyforge/pf-core/config';
 import { run } from '../../src/kernel/index.ts';
-import { Sink, repoRoot } from '../kernel/helpers.ts';
+import { Sink, repoRoot } from './helpers.ts';
 
 const goBin = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
 const made: string[] = [];
