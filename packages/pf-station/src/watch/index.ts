@@ -12,8 +12,12 @@
 //   - queryLoop: no local entry — it dials out on the Cell's signed machine face.
 // No route here hands out an AIHub credential: the relay and the hub reads run on the Cell's own client.
 
-import type { Router } from '../routes/index.ts';
+import type { Cell, Router } from '../routes/index.ts';
 import type { WatchDeps } from './deps.ts';
+import { paramsViewRoute } from './paramsview.ts';
+import { RemoteSnapCache, artifactRoute, remoteSnapCap, remoteSnapTTL } from './progresslookup.ts';
+import { transcriptRoute } from './transcript.ts';
+import { watchSnapshotRoute } from './watchsnap.ts';
 
 export {
   watchFunctions,
@@ -38,6 +42,16 @@ export const WATCH_ROUTES = Object.freeze([
 
 /** Attaches the four watch rows (WATCH_ROUTES) at the Cell layer. */
 export function registerWatch(router: Pick<Router, 'registerRoute'>, deps: WatchDeps): void {
-  void router, deps;
-  throw new Error('unimplemented: registerWatch');
+  // Go d.remoteSnaps: one relayed-snapshot cache per Cell (per Daemon)
+  const caches = new WeakMap<Cell, RemoteSnapCache>();
+  const now = deps.now ?? (() => new Date());
+  const snapsOf = (c: Cell): RemoteSnapCache => {
+    let s = caches.get(c);
+    if (s === undefined) caches.set(c, (s = new RemoteSnapCache(remoteSnapTTL, remoteSnapCap, now)));
+    return s;
+  };
+  router.registerRoute('GET', '/jobs/{wi}/watch', 'cell', watchSnapshotRoute(deps, snapsOf));
+  router.registerRoute('GET', '/jobs/{wi}/params', 'cell', paramsViewRoute(deps));
+  router.registerRoute('GET', '/jobs/{wi}/artifact', 'cell', artifactRoute(deps));
+  router.registerRoute('GET', '/jobs/{wi}/transcript', 'cell', transcriptRoute(deps));
 }
