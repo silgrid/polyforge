@@ -260,7 +260,7 @@ mkdir -p "$T/apps-ts/workstation/bundle" "$T/apps-go/workstation/bundle"
 no 'dev2_takes_bundle：TS pf 的 Bundle 而 dev2 未冻结 → 拒绝' bash -c '. "$1"; DEV2_FROZEN=; dev2_takes_bundle "$2"' _ "$LIB/common.sh" "$T/apps-ts"
 ok 'dev2_takes_bundle：dev2 已冻结 → 放行' bash -c '. "$1"; DEV2_FROZEN=0.3.0-dev.28; dev2_takes_bundle "$2"' _ "$LIB/common.sh" "$T/apps-ts"
 ok 'dev2_takes_bundle：Go pf 的产品树 → 放行' bash -c '. "$1"; DEV2_FROZEN=; dev2_takes_bundle "$2"' _ "$LIB/common.sh" "$T/apps-go"
-ok 'preflight：判 dev2_takes_bundle' grep -q 'dev2_takes_bundle "$APPS"' "$LIB/steps/preflight.sh"
+ok 'preflight：计划里有 publish-legacy 时才判 dev2_takes_bundle' grep -q '! in_plan "$MODE" publish-legacy || verdict .* dev2_takes_bundle "$APPS"' "$LIB/steps/preflight.sh"
 # A session Pi Web 0.1.14 started carries NODE_ENV=production (npm ci then skips devDependencies): the two entry points
 # drop it before their first command — a readlink that records its environment comes first on PATH.
 mkdir -p "$T/envbin"

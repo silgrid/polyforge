@@ -195,7 +195,7 @@ verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK
 [[ $MODE == bundle ]] || verdict 'full 夹具：DinD Dockerfile' exists_all "$LIB/smoke/ssh/dind/Dockerfile"
 verdict "/bundle/dev 仍是 $DEV_FROZEN（文件、签名）" assert_dev_frozen "$PUBLIC" "$PUBKEY"
 verdict "/bundle/$CHANNEL 未冻结（DEV2_FROZEN 为空）：本版本双发老格式" dev2_open
-verdict "本版本的 Bundle 还能给 /bundle/$CHANNEL 的老运行时（dev.22–25）" dev2_takes_bundle "$APPS"
+! in_plan "$MODE" publish-legacy || verdict "本版本的 Bundle 还能给 /bundle/$CHANNEL 的老运行时（dev.22–25）" dev2_takes_bundle "$APPS"
 verdict "版本 $VERSION 新于 /bundle/$CHANNEL 当前版本（文件）" assert_newer_than_channel "$PUBLIC" "$VERSION"
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 verdict '上次 full 发布的状态（冒烟起点镜像）' state_full
