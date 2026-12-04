@@ -1,7 +1,7 @@
 // Go↔TS cross-implementation test of the model-candidate composition
 // (polyforge#286 dev.29 B2), against frozen Go answers. The vectors in
 // conformance/tables/b2-compose-xval-vectors.json were frozen from
-// conformance/go/b2composexval at 2458dbef (the tool is deleted with the Go
+// conformance/go/b2composexval at 7b0efeb9 (the tool is deleted with the Go
 // pf): the Go pf's own exported API (workflow.Load, workspace.Load,
 // ComposeCandidatesWithTier, ComposeCandidates, StepModelSourcesWithTier,
 // ResolveSteps + Harnesses, ComposeStepParams(+WithOverlay),
@@ -12,8 +12,9 @@
 // write — which the table carries and this test writes into its temp dir.
 // TS answers every frozen operation over that tree, and every answer (lists,
 // nil-vs-empty, source labels, fallbacks, refusal texts) must equal Go's,
-// with the temp root read as <root>. The table's "method" says which
-// generated combinations were dropped to keep it under 3 MB.
+// with the temp root read as <root>. The table is deduplicated (its "method"
+// says how): an op's inputs and answer are indices into pools of distinct
+// values, resolved here before the comparison.
 
 import { tempDir } from './config-helpers.ts';
 import { test } from 'node:test';
@@ -145,7 +146,13 @@ function tsRun(o: Op): Answer {
 
 interface Table {
   tree: { path: string; type: 'dir' | 'file'; mode: string; text?: string }[];
-  groups: { name: string; generated: number; vectors: { op: Op; go: Answer }[] }[];
+  /** the pools an op's manual / overlay / catalog index */
+  inputs: { manuals: unknown[]; overlays: unknown[]; catalogs: unknown[] };
+  /** per compose answer field, the pool its index names */
+  parts: Obj<unknown[]>;
+  /** the distinct Go answers an op's go indexes */
+  answers: Answer[];
+  groups: { name: string; ops: { op: Op & Obj<unknown>; go: number }[] }[];
 }
 
 const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'b2-compose-xval-vectors.json'), 'utf8')) as Table;
@@ -158,6 +165,25 @@ for (const e of table.tree) {
   chmodSync(p, parseInt(e.mode, 8));
 }
 
+/** pool[i], refusing an index the pool does not hold. */
+function pick<T>(pool: T[], i: unknown, what: string): T {
+  assert.ok(Number.isInteger(i) && (i as number) >= 0 && (i as number) < pool.length, `${what} index ${String(i)} out of range`);
+  return pool[i as number]!;
+}
+
+const inputPools: [keyof Op, unknown[]][] = [['manual', table.inputs.manuals], ['overlay', table.inputs.overlays], ['catalog', table.inputs.catalogs]];
+const expandOp = (o: Op & Obj<unknown>): Op => {
+  const r: Obj<unknown> = { ...o };
+  for (const [k, pool] of inputPools) if (k in r) r[k] = pick(pool, r[k], k);
+  return r as unknown as Op;
+};
+const expandAnswer = (i: number): Answer => {
+  const a: Answer = { ...pick(table.answers, i, 'answer') };
+  for (const [k, pool] of Object.entries(table.parts)) if (k in a) a[k] = pick(pool, a[k], k);
+  return a;
+};
+const groups = table.groups.map(({ name, ops }) => ({ name, vectors: ops.map(({ op, go }) => ({ op: expandOp(op), go: expandAnswer(go) })) }));
+
 /** Every string in v, keys included, with from replaced by to; anything but a string, an array or a plain object is kept as it is. */
 function swap(v: unknown, from: string, to: string): unknown {
   if (typeof v === 'string') return v.replaceAll(from, to);
@@ -168,7 +194,7 @@ function swap(v: unknown, from: string, to: string): unknown {
   return v;
 }
 
-for (const { name, vectors } of table.groups) {
+for (const { name, vectors } of groups) {
   test(`Go↔TS (frozen Go answers): ${name} (${vectors.length} ops)`, { timeout: 120_000 }, () => {
     assert.ok(vectors.length > 0, 'an empty group');
     const bad: string[] = [];
@@ -180,7 +206,7 @@ for (const { name, vectors } of table.groups) {
   });
 }
 
-const goAnswers = table.groups.flatMap((g) => g.vectors.map((v) => v.go));
+const goAnswers = groups.flatMap((g) => g.vectors.map((v) => v.go));
 
 test('Go↔TS: the corpus reaches every level of the chain', { timeout: 120_000 }, () => {
   const composed = goAnswers.filter((a) => 'lists' in a);
