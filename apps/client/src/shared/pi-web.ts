@@ -1,4 +1,4 @@
-import { CommandOutcomeUnknown, WriteRefused } from './contract.ts';
+import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from './contract.ts';
 import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { harnessChange, parseHarnessOptions } from './harness-options.ts';
@@ -142,7 +142,7 @@ export class PiWeb {
     } catch (error) {
       if (signal.aborted) throw new Error('主机请求超时或已取消。');
       if (this.lifetime.signal.aborted) throw new Error('主机已断开。');
-      throw new Error('主机无响应，请检查地址、证书和代理；若已发送命令，先查看会话状态。', { cause: error });
+      throw new HostUnavailable('主机无响应，请检查地址、证书和代理；若已发送命令，先查看会话状态。', { cause: error });
     }
     const contentType = response.headers.get('content-type') ?? '';
     if (response.ok && contentType.startsWith(stream ? 'text/event-stream' : 'application/json')) return response;
@@ -160,6 +160,11 @@ export class PiWeb {
       throw new Error(`主机限制了认证尝试。${/^\d+$/.test(retry) ? `请在 ${retry} 秒后重试。` : '请稍后重试。'}`);
     }
     if (response.ok) throw new Error('主机返回了无法识别的内容。');
+    // The host service answers every failure as JSON with its reason (station.ts); a 502/503/504 without one is a proxy
+    // in front of it (Caddy, tailscale serve) that could not reach it: the host restarting, or the network.
+    if ((response.status === 502 || response.status === 503 || response.status === 504) && !string(result.error).trim()) {
+      throw new HostUnavailable(`主机服务暂时连不上（HTTP ${response.status}，网络波动或主机正在重启），请稍后重试。`);
+    }
     const detail = string(result.error).slice(0, 2000) || (response.status === 403 ? '请检查主机允许的 Host 与访问设置。' : '');
     throw new HttpError(`主机请求失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`, response.status, result);
   }
@@ -177,8 +182,10 @@ export class PiWeb {
     } finally { this.lifetime.signal.removeEventListener('abort', onClose); }
   }
 
-  private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000) {
-    const response = await this.request(path, method, body, () => AbortSignal.timeout(timeoutMs));
+  /** `signal` aborts it beside its timeout. */
+  private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000, signal?: AbortSignal) {
+    const response = await this.request(path, method, body,
+      () => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs));
     return record(await response.json());
   }
 
@@ -280,8 +287,8 @@ export class PiWeb {
   }
 
   // Workspaces (/api/workspaces…). A refusal shows the workstation's own text; for a pf failure that is pf's text.
-  private async workspaceJson(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000) {
-    try { return await this.json(path, method, body, timeoutMs); }
+  private async workspaceJson(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000, signal?: AbortSignal) {
+    try { return await this.json(path, method, body, timeoutMs, signal); }
     catch (error) { throw workspaceRefusal(error); }
   }
 
@@ -325,8 +332,8 @@ export class PiWeb {
     return workspaceIndex(await this.workspaceJson('/api/workspaces', 'PATCH', { path, disabled }));
   }
 
-  async workspaceDeletePlan(path: string): Promise<WorkspaceDeletePlan> {
-    return workspaceDeletePlan(await this.workspaceJson(`/api/workspaces/delete?${new URLSearchParams({ path })}`, 'GET', undefined, 65_000));
+  async workspaceDeletePlan(path: string, signal: AbortSignal): Promise<WorkspaceDeletePlan> {
+    return workspaceDeletePlan(await this.workspaceJson(`/api/workspaces/delete?${new URLSearchParams({ path })}`, 'GET', undefined, 65_000, signal));
   }
 
   /**
@@ -472,6 +479,25 @@ export class PiWeb {
     }
     // The list places a session by its cwd; until the next list the shell places it the same way.
     return { id: response.sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false };
+  }
+
+  /**
+   * The draft's workflow-author session (station.ts POST /api/sessions): the same one on every call, made on the first. A
+   * refusal (`outcome: 'refused'`: the draft or its workspace is gone, Pi is unavailable) made nothing.
+   */
+  async authorSession(draftId: string): Promise<Session> {
+    let response: Record<string, unknown>;
+    try {
+      response = await this.json('/api/sessions', 'POST', { kind: 'workflow-author', draftId });
+    } catch (error) {
+      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+      throw refusal ? new WriteRefused(refusal) : error;
+    }
+    if (response.success !== true || !validId(response.sessionId) || response.harness !== 'pi' || response.draftId !== draftId ||
+        typeof response.cwd !== 'string' || !response.cwd.trim()) {
+      throw new Error('主机未确认草稿的 AI 对话。');
+    }
+    return { id: response.sessionId, harness: 'pi', cwd: response.cwd, title: '工作流编辑对话', archived: false, workspace: null, general: false };
   }
 
   /**

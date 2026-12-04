@@ -1,4 +1,4 @@
-import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability, WriteRefused } from './contract.ts';
+import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, WriteRefused } from './contract.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
 import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
 import { PageStream, terminalEvent } from './page-stream.ts';
@@ -118,6 +118,14 @@ export class Workstation {
     return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
   }
 
+  /** The delete's plan on connection `key`: a read that `signal` aborts (its dialog closed). */
+  async workspaceDeletePlan(key: string, signal: AbortSignal, path: string) {
+    const state = this.active;
+    if (!state || state.key !== key) throw new Error('主机连接已切换。');
+    if (!validWorkspacePath(path)) throw new Error('工作空间路径无效。');
+    return state.api.workspaceDeletePlan(path, signal);
+  }
+
   /** A harness request on the connection `key`; its snapshot becomes the connection's. */
   private async harnessRead(key: string, signal: AbortSignal, send: (api: PiWeb) => Promise<HarnessInstallations>) {
     const state = this.active;
@@ -136,7 +144,7 @@ export class Workstation {
       return { ok: true as const, value: await this.perform(action, record(input)) };
     } catch (error) {
       return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcomeUnknown: true as const } : {}),
-        ...(error instanceof WriteRefused ? { refused: true as const } : {}) };
+        ...(error instanceof WriteRefused ? { refused: true as const } : {}), ...(error instanceof HostUnavailable ? { unavailable: true as const } : {}) };
     }
   }
 
@@ -223,6 +231,14 @@ export class Workstation {
       const cwd = required(input.cwd, 4096, '工作目录').trim();
       if (!cwd.startsWith('/') && !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd)) throw new Error('请输入主机上的绝对路径。');
       const session = await state.api.create(input.harness, cwd);
+      state.sessions.set(session.id, session);
+      return session;
+    }
+    if (action === 'authorSession') {
+      // The host leaves a draft's workflow-author session out of its list: its own answer makes it one of this connection's.
+      if (typeof input.draftId !== 'string' || !/^[0-9a-f]{16}$/.test(input.draftId)) throw new Error('草稿标识无效。');
+      const session = await state.api.authorSession(input.draftId);
+      if (this.active !== state) throw new Error('主机连接已切换。');
       state.sessions.set(session.id, session);
       return session;
     }
@@ -432,7 +448,6 @@ export class Workstation {
         if (typeof input.disabled !== 'boolean') throw new Error('停用状态无效。');
         return api.setWorkspaceDisabled(path(), input.disabled);
       }
-      case 'workspaceDeletePlan': return api.workspaceDeletePlan(path());
       case 'deleteWorkspace': {
         const { confirmName, expect } = input;
         const hashes = record(expect);

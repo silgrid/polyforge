@@ -4,7 +4,7 @@ import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import { randomUuid, record } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
-import { Button, ConfirmDialog, Dialog, ErrorDetail, Field } from './ui/index.ts';
+import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { fetchWithLogin } from './host-login.ts';
 import './team-messages.css';
 
@@ -239,10 +239,15 @@ function ContactsDivider({ width, min, max, resize }: { width: number; min: numb
     }} />;
 }
 
-/** 建群: a name and at least one member picked from the contacts. */
-function CreateGroup({ params, contacts, onClose, onCreated }: {
-  params: Params; contacts: Contact[]; onClose: (unknown: boolean) => void; onCreated: (conversation: Conversation) => void;
+/**
+ * 建群: a name and at least one member picked from the contacts. ×, Esc and 取消 close it at any time (owner 12-03); a
+ * create under way goes on, and a toast says how it ended (`closed` in onCreated; onUnknown when it may have made the group).
+ */
+function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
+  params: Params; contacts: Contact[]; onClose: (unknown: boolean) => void; onCreated: (conversation: Conversation, closed: boolean) => void;
+  onUnknown: () => void;
 }) {
+  const closed = useClosed();
   const [name, setName] = useState('');
   const [members, setMembers] = useState<string[]>([]);
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; unknown?: true }>({});
@@ -250,7 +255,11 @@ function CreateGroup({ params, contacts, onClose, onCreated }: {
   const valid = title !== '' && utf8.encode(title).byteLength <= groupNameLimitBytes && !/[\u0000-\u001f\u007f]/.test(title) &&
     members.length > 0 && members.length <= groupMemberLimit;
   const locked = Boolean(state.sending || state.unknown);
-  const close = () => { if (!state.sending) onClose(Boolean(state.unknown)); };
+  const close = () => onClose(Boolean(state.unknown));
+  const unknown = () => {
+    toast(`无法确认是否已建群「${title}」，请刷新核对，勿重复建群。`, { tone: 'error' });
+    onUnknown();
+  };
 
   async function create() {
     setState({ sending: true });
@@ -258,20 +267,25 @@ function CreateGroup({ params, contacts, onClose, onCreated }: {
       const { conversation } = await request(at(groupsEndpoint, params), new AbortController().signal,
         { method: 'POST', body: { name: title, members } });
       if (!isConversation(conversation) || conversation.kind !== 'group') {
-        setState({ error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', unknown: true });
+        if (closed.current) unknown();
+        else setState({ error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', unknown: true });
         return;
       }
-      onCreated(conversation);
+      if (closed.current) toast(`已建群「${conversation.name}」`);
+      onCreated(conversation, closed.current);
     } catch (error) {
-      setState(error instanceof CommandOutcomeUnknown
-        ? { error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', detail: errorText(error), unknown: true }
-        : { error: errorText(error) });
+      if (!closed.current) {
+        setState(error instanceof CommandOutcomeUnknown
+          ? { error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', detail: errorText(error), unknown: true }
+          : { error: errorText(error) });
+      } else if (error instanceof CommandOutcomeUnknown) unknown();
+      else toast(`建群「${title}」出错：${errorText(error)}`, { tone: 'error' });
     }
   }
 
   return <Dialog title="建群" className="team-messages-dialog" onClose={close} onSubmit={() => { if (valid && !locked) void create(); }}
     footer={<>
-      <Button disabled={Boolean(state.sending)} onClick={close}>{state.unknown ? '关闭并刷新' : '取消'}</Button>
+      <Button onClick={close}>{state.unknown ? '关闭并刷新' : '取消'}</Button>
       <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在建群…' : '建群'}</Button>
     </>}>
     <Field label="群名"><input aria-label="群名" required value={name} readOnly={locked} maxLength={groupNameLimitBytes}
@@ -331,6 +345,10 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
+  // Whether the removal's confirmation is still on screen: closing it never waits for the delete (owner 12-03).
+  const removalShown = useRef(removal);
+  removalShown.current = removal;
+  const closed = useClosed();
   const columns = useRef<HTMLDivElement>(null);
   const stream = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -428,7 +446,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
   function dropGroup(groupId: string, name: string, text = goneText(name)) {
     setListing(current => current && { ...current, conversations: current.conversations.filter(row => row.id !== groupId) });
     setSelected(current => current === (bindings.get(groupId) ?? threadKey(groupId)) ? undefined : current);
-    setRemoval(undefined);
+    setRemoval(current => current?.id === groupId ? undefined : current);
     setNotice(text);
   }
 
@@ -559,14 +577,17 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
       const { deleted } = await request(at(`${groupsEndpoint}/${encodeURIComponent(groupId)}`, params), new AbortController().signal,
         { method: 'DELETE' });
       if (deleted !== true) throw new CommandOutcomeUnknown('主机返回的删群回执不完整。');
+      if (closed.current || removalShown.current?.id !== groupId) toast(`已删除群「${row.name}」。`);
       dropGroup(groupId, row.name, `已删除群「${row.name}」。`);
     } catch (error) {
       if (error instanceof RequestFailure && error.status === 404) {
         dropGroup(groupId, row.name, `群「${row.name}」已被删除，已从列表移除。`);
         return;
       }
-      setRemoval({ id: groupId, phase: 'failed', ...error instanceof CommandOutcomeUnknown
-        ? { error: '无法确认是否已删群，请刷新核对。', detail: errorText(error) } : { error: errorText(error) } });
+      const failure = error instanceof CommandOutcomeUnknown
+        ? { error: '无法确认是否已删群，请刷新核对。', detail: errorText(error) } : { error: errorText(error) };
+      if (!closed.current && removalShown.current?.id === groupId) setRemoval({ id: groupId, phase: 'failed', ...failure });
+      else toast(`删除群「${row.name}」出错：${failure.error}`, { tone: 'error' });
     }
   }
 
@@ -663,10 +684,12 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
     {creating && listing && <CreateGroup params={params} contacts={contacts} onClose={unknown => {
       setCreating(false);
       if (unknown) reload();
-    }} onCreated={conversation => {
-      setCreating(false);
+    }} onUnknown={reload} onCreated={(conversation, background) => {
       setListing(current => current && !current.conversations.some(row => row.id === conversation.id)
         ? { ...current, conversations: [...current.conversations, conversation] } : current);
+      // Made after its dialog closed: listed, while the panel stays on what the owner opened since.
+      if (background) return;
+      setCreating(false);
       setNotice(undefined);
       focusAfterSelection.current = {};
       setSelected(threadKey(conversation.id));
