@@ -17,6 +17,18 @@
       "source": "./src/contract/index.ts",
       "default": "./dist/contract.mjs"
     },
+    "./config": {
+      "source": "./src/config/index.ts",
+      "default": "./dist/config.mjs"
+    },
+    "./layout": {
+      "source": "./src/layout/index.ts",
+      "default": "./dist/layout.mjs"
+    },
+    "./atomicfile": {
+      "source": "./src/atomicfile/index.ts",
+      "default": "./dist/atomicfile.mjs"
+    },
     "./workflow": {
       "source": "./src/workflow/index.ts",
       "default": "./dist/workflow.mjs"
@@ -29,7 +41,8 @@
   "scripts": {
     "gen:contract": "node scripts/gen-contract.ts",
     "check:contract": "node scripts/gen-contract.ts --check",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "npm run test:unit",
+    "test:unit": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "check:mutants": "node scripts/check-mutants.ts"
   }

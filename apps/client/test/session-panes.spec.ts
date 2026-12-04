@@ -208,3 +208,159 @@ test('the pane minimum width preference decides when desktop splits scroll', asy
   await expect(jump).toBeVisible();
   expect(await widths()).toEqual([380, 380, 380]);
 });
+
+// 设置 → 使用偏好 → 窗格最小宽度 is a slider as pi-web's (280–640 px, step 10): a saved preset ('380') reads as its number.
+for (const width of [1280, 1440]) {
+  test(`the pane minimum width slider drags and steps by keyboard, shows its px, and the saved value splits the panes (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '380' } } })).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    await open(page, 'Pi 历史');
+    await sidebar(page).getByRole('button', { name: '设置', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+    const slider = settings.getByRole('slider', { name: '窗格最小宽度' });
+    const shown = settings.locator('output[for]').filter({ hasText: /px$/ });
+    await expect(slider).toHaveValue('380');
+    await expect(slider).toHaveAttribute('min', '280');
+    await expect(slider).toHaveAttribute('max', '640');
+    await expect(slider).toHaveAttribute('step', '10');
+    await expect(shown).toHaveText('380 px');
+
+    // Dragging applies as it moves, before the button is released.
+    const box = (await slider.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * (100 / 360), y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, y, { steps: 8 });
+    const dragged = Number(await slider.inputValue());
+    expect(dragged).toBeGreaterThan(500);
+    expect(dragged % 10).toBe(0);
+    await expect(shown).toHaveText(`${dragged} px`);
+    await page.mouse.up();
+    await expect(slider).toHaveValue(String(dragged));
+
+    // The keyboard: arrows step 10 px, Home and End go to the ends.
+    await slider.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(shown).toHaveText(`${Math.min(640, dragged + 10)} px`);
+    await page.keyboard.press('Home');
+    await expect(slider).toHaveValue('280');
+    await expect(shown).toHaveText('280 px');
+    await page.keyboard.press('End');
+    await expect(shown).toHaveText('640 px');
+    for (let step = 0; step < 15; step += 1) await page.keyboard.press('ArrowLeft');
+    await expect(slider).toHaveValue('490');
+    await expect(shown).toHaveText('490 px');
+    await expect.poll(async () => (await (await page.request.get('/api/client-state')).json() as { state: Record<string, unknown> }).state.paneMinWidth)
+      .toBe('490');
+    await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+
+    // A width no preset had: three side-by-side panes keep 490 px each and the area scrolls.
+    const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+    await split(panes(page).first(), '左右分屏');
+    await split(selected(page), '左右分屏');
+    await expect(panes(page)).toHaveCount(3);
+    await expect(page.getByRole('combobox', { name: '跳到会话窗格' })).toBeVisible();
+    expect(await widths()).toEqual([490, 490, 490]);
+    await page.reload();
+    await expect(panes(page)).toHaveCount(3);
+    await expect.poll(widths).toEqual([490, 490, 490]);
+  });
+}
+
+/**
+ * How many screen pixels across the middle of each turn rail are the rail's own grey, the rail's and whatever touches
+ * it: the screenshot of that row decoded in the page (no image library), the run through the rail's centre counted.
+ */
+async function railGrey(page: Page) {
+  const rails = page.getByRole('navigation', { name: '会话轮次' });
+  await expect(rails).toHaveCount(2);
+  const runs: number[] = [];
+  for (const rail of await rails.all()) {
+    const box = (await rail.boundingBox())!;
+    const x = Math.max(0, Math.floor(box.x) - 24);
+    const clip = { x, y: Math.round(box.y + box.height / 2), width: Math.min(page.viewportSize()!.width - x, Math.ceil(box.width) + 48), height: 1 };
+    const png = (await page.screenshot({ clip, animations: 'disabled' })).toString('base64');
+    const grey = await rail.evaluate(node => getComputedStyle(node).backgroundColor);
+    runs.push(await page.evaluate(async ({ png, grey, centre }) => {
+      const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const row = context.getImageData(0, 0, bitmap.width, 1).data;
+      const [r, g, b] = grey.match(/\d+/g)!.map(Number);
+      const isGrey = (index: number) => index >= 0 && index < bitmap.width
+        && Math.abs(row[index * 4] - r) <= 1 && Math.abs(row[index * 4 + 1] - g) <= 1 && Math.abs(row[index * 4 + 2] - b) <= 1;
+      let start = Math.round(centre);
+      let end = start;
+      while (isGrey(start - 1)) start--;
+      while (isGrey(end + 1)) end++;
+      return isGrey(Math.round(centre)) ? end - start + 1 : 0;
+    }, { png, grey, centre: box.x + box.width / 2 - x }));
+  }
+  return runs;
+}
+
+test('a split\'s divider is the panes\' own background with its one line: the turn rails beside it show the same grey', async ({ page }, testInfo) => {
+  // Owner 2026-12-04: the first pane's turn rail ran on into the divider's grey, wider than the last pane's.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const left = panes(page).nth(0);
+  const right = panes(page).nth(1);
+  await open(page, 'Pi 历史');
+  await split(left, '左右分屏');
+  await open(page, 'Claude 历史');
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  const columns = page.getByRole('separator', { name: '调整窗格大小' });
+  await expect(columns).toHaveCount(1);
+  const colour = (locator: Locator, pseudo?: string) => locator.evaluate((node, pseudo) => getComputedStyle(node, pseudo).backgroundColor, pseudo);
+  const token = (name: string) => page.evaluate(name => {
+    const probe = document.createElement('span');
+    probe.style.background = `var(${name})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return value;
+  }, name);
+  const theme = async (scheme: 'light' | 'dark') => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(200);
+  };
+  for (const scheme of ['light', 'dark'] as const) {
+    await theme(scheme);
+    await page.screenshot({ path: testInfo.outputPath(`pane-divider-1280-${scheme}.png`) });
+    const edge = (await columns.boundingBox())!;
+    await page.screenshot({ path: testInfo.outputPath(`pane-divider-1280-${scheme}-zoom.png`),
+      clip: { x: edge.x - 60, y: edge.y + 40, width: 130, height: 160 } });
+  }
+  for (const scheme of ['light', 'dark'] as const) {
+    await theme(scheme);
+    const [first, last] = await railGrey(page);
+    expect(first).toBeGreaterThan(0);
+    expect(Math.abs(first - last), `${scheme}: first pane's rail ${first} px of grey, last pane's ${last} px`).toBeLessThanOrEqual(1);
+    const content = await colour(left.locator('.session-view'));
+    expect(await colour(right.locator('.session-view'))).toBe(content);
+    expect(await colour(columns)).toBe(content);
+    // Only the line in its middle stays, a pixel of the theme's line colour.
+    expect(await colour(columns, '::after')).toBe(await token('--line'));
+    expect(await columns.evaluate(node => getComputedStyle(node, '::after').width)).toBe('1px');
+  }
+  // Hover still turns the line blue; the handle keeps its width and cursor.
+  await columns.hover();
+  await expect.poll(() => colour(columns, '::after')).toBe(await token('--blue'));
+  expect((await columns.boundingBox())!.width).toBe(10);
+  expect(await columns.evaluate(node => getComputedStyle(node).cursor)).toBe('col-resize');
+
+  // A split into rows the same.
+  await split(right, '上下分屏');
+  const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
+  await expect(rows).toHaveCount(1);
+  expect(await colour(rows)).toBe(await colour(right.locator('.session-view')));
+  expect(await rows.evaluate(node => getComputedStyle(node, '::after').height)).toBe('1px');
+  expect((await rows.boundingBox())!.height).toBe(10);
+  await page.emulateMedia({ colorScheme: 'light' });
+});

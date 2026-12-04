@@ -1,8 +1,5 @@
 package dev.polyforge.android
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,7 +40,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +57,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.util.Locale
-import kotlinx.coroutines.delay
 
 /** What the shell shows; the WebView lives under every screen and is visible on Web only. */
 sealed class Screen {
@@ -118,7 +113,10 @@ class UiModel {
     var webError by mutableStateOf<String?>(null)
     var webErrorTitle by mutableStateOf("主机页面打不开")
     var webBanner by mutableStateOf<String?>(null)
-    /** AND4: the slim 「正在恢复连接…」 bar over a page that stays (recovery, 503 retry). */
+    /**
+     * AND4: a recovery runs (ConnectionWatch, 503 retry). The loading screen says so; a loaded page shows it in its own
+     * connection bar (CONN-BAR: MainActivity reports it through the bridge), the shell draws no bar over it.
+     */
     var reconnecting by mutableStateOf(false)
     /** Confirm / Manual screens: a pairing in flight, or why it failed. */
     var pairBusy by mutableStateOf(false)
@@ -719,25 +717,6 @@ private fun LoadStepRow(r: PageLoad.Row) {
         if (r.mark == PageLoad.Mark.DONE && ms != null && ms > 0) {
             Text(if (ms < 10_000) String.format(Locale.ROOT, "%.1f 秒", ms / 1000.0) else "${ms / 1000} 秒",
                 style = MaterialTheme.typography.bodySmall, color = p.muted)
-        }
-    }
-}
-
-/**
- * The slim, non-blocking 「正在恢复连接…」 bar (AND4): the page stays usable under it. Shown only after 600 ms so a quick
- * recovery does not flash.
- */
-@Composable
-fun ReconnectBar(m: UiModel) {
-    val p = LocalPf.current
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(m.reconnecting) { if (m.reconnecting) { delay(600); visible = true } else visible = false }
-    AnimatedVisibility(visible = visible && m.reconnecting, enter = expandVertically(), exit = shrinkVertically()) {
-        Row(Modifier.fillMaxWidth().height(30.dp).background(p.blueBg).padding(horizontal = PfSpace.page).semantics { contentDescription = "reconnect-bar" },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.5.dp, color = p.blue)
-            Spacer(Modifier.width(8.dp))
-            Text("正在恢复连接…", style = MaterialTheme.typography.labelMedium, color = p.blue)
         }
     }
 }

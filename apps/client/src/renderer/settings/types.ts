@@ -22,7 +22,8 @@ export type SettingsPreferences = {
   chatFontSize?: '14' | '16' | '18' | '20';
   chatContentWidth?: 'narrow' | 'moderate' | 'tiled';
   chatSendKey?: 'enter' | 'modifier';
-  paneMinWidth?: '280' | '320' | '380' | '440' | '640';
+  /** Whole px in 10 px steps (../shell-preferences.ts paneWidthRange), kept as its digits as the presets were. */
+  paneMinWidth?: `${number}`;
   compact?: boolean;
   /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor and its font. */
   terminalScrollback?: number;

@@ -236,7 +236,7 @@ test('general preferences persist and reach the conversation, the panes and the 
   await settings.getByLabel('会话宽度').selectOption('narrow');
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByLabel('发送快捷键').selectOption('modifier');
-  await settings.getByLabel('窗格最小宽度').selectOption('280');
+  await settings.getByRole('slider', { name: '窗格最小宽度' }).press('Home');
   await settings.getByRole('switch', { name: '紧凑列表' }).check();
   // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
   await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);

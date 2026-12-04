@@ -191,6 +191,22 @@ function baseSheet() {
   return base;
 }
 
+/**
+ * The picture as an SVG file (a diagram's 「SVG」): the sanitised markup with its cleaned style attributes and rules back
+ * in it, without the page's sizing and theme defaults.
+ */
+export function svgFile(picture: SvgPicture): string {
+  const svg = picture.template.cloneNode(true) as SVGSVGElement;
+  const elements = [svg, ...Array.from(svg.querySelectorAll('*'))];
+  for (const [index, declarations] of picture.styles) elements[index]?.setAttribute('style', declarations);
+  if (picture.sheet?.cssRules.length) {
+    const style = svg.ownerDocument.createElementNS(svgNamespace, 'style');
+    style.textContent = Array.from(picture.sheet.cssRules, rule => rule.cssText).join('\n');
+    svg.prepend(style);
+  }
+  return new XMLSerializer().serializeToString(svg);
+}
+
 /** Shows a picture in the host's shadow root, replacing what was there. */
 export function mountSvg(host: HTMLElement, picture: SvgPicture) {
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });

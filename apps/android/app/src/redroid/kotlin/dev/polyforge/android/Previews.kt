@@ -89,7 +89,8 @@ object Previews {
             "web-loading-start" -> { m.screen = Screen.Web; m.webHost = sample[0]; m.loading = loading(started = true) }
             "web-load-timeout" -> { m.screen = Screen.Web; m.webHost = sample[0]; failed(m, PageLoad.Config(), fatal = false) }
             "web-load-fatal" -> { m.screen = Screen.Web; m.webHost = sample[0]; failed(m, PageLoad.Config(), fatal = true) }
-            "web-reconnecting" -> { m.screen = Screen.Web; m.webHost = sample[0]; m.reconnecting = true }
+            // CONN-BAR: a loaded page shows a recovery in its own connection bar; the shell's own note is on the loading screen.
+            "web-reconnecting" -> { m.screen = Screen.Web; m.webHost = sample[0]; m.loading = loading(started = true); m.reconnecting = true }
             "web-error" -> { m.screen = Screen.Web; m.webHost = sample[0]; m.webErrorTitle = "连不上主机"; m.webError = ConnectionWatch.UNREACHABLE }
             "settings" -> { m.screen = Screen.Settings; m.keepAlive = false }
             "settings-keepalive" -> { m.screen = Screen.Settings; m.keepAlive = true; m.notificationsDenied = true }

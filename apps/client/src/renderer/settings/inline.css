@@ -51,6 +51,17 @@
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input[aria-invalid='true'] { border-color: var(--red); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline[aria-busy='true'] .pf-inline-input { color: var(--muted); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-select { min-width: 0; max-width: 100%; }
+/* InlineRange: the slider and its value in px, which keeps one width so the slider does not move as it changes. */
+:is(.pf-settings, .pf-inline-scope) .pf-inline-range {
+  width: clamp(120px, 30vw, 200px);
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--blue);
+}
+.pf-inline-range-value { min-width: 4.5em; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
 
 .pf-inline-status { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 20px; }
 .pf-inline-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }

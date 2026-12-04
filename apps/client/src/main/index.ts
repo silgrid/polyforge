@@ -32,6 +32,7 @@ import type { LocalUpdatePhase, LocalUpdateResult } from '../shared/local-workst
 import { confirmLocalUpdate, TERMINALS_PATH } from './local-terminals.ts';
 import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
+import { registerMigration } from './migration.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { authFailure, failureStatus, netRequest, probe, signIn } from './remote-auth.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
@@ -41,7 +42,7 @@ import {
   isThemeSource, WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_THEME_SOURCE, windowBackground, windowChrome, windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
-import { allowsAppNavigation, allowsPermission, isTailscaleLoginPage, workstationOrigin } from './workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, isPageBlob, isTailscaleLoginPage, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
   // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
@@ -70,6 +71,17 @@ const isolatedPreferences = {
   webSecurity: true,
   navigateOnDragDrop: false,
 };
+/**
+ * 「打开原图」 in a host page's image zoom (renderer/ImageZoom.tsx): the image the page holds, as a blob of its origin, in
+ * a window of its own that runs no script; that window opens and navigates nowhere (lockImageWindow).
+ */
+const imageWindow = { width: 1024, height: 768, title: '原图', autoHideMenuBar: true, webPreferences: { ...isolatedPreferences, javascript: false } };
+
+function lockImageWindow(window: Electron.BrowserWindow, url: string) {
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', event => { if (event.url !== url) event.preventDefault(); });
+  window.webContents.on('will-attach-webview', event => event.preventDefault());
+}
 const supportsLocal = app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64';
 const bundledLocal = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
 const localLauncherUrl = `${launcherUrl}${LOCAL_LAUNCHER_SEARCH}`;
@@ -465,11 +477,14 @@ function createHostView(id: WorkstationId, origin: string): HostView {
   };
 
   contents.setWindowOpenHandler(({ url }) => {
-    // The version popover links to the public release notes, 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问
-    // to Tailscale's login site and the old channel's notice to the home page; nothing else leaves the app.
+    // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
+    // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and the old channel's notice to
+    // the home page; nothing else leaves the app.
+    if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
     if (url === releasesUrl || url === githubDeviceUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
+  contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));
   contents.on('will-frame-navigate', event => {
     if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();
   });
@@ -1021,6 +1036,8 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost.
 const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), saved: () => remotes.list(), addHost, updateHost });
+// The data migration panel (migration.ts): B's /api/migrations through each host's own partition and login, the saved hosts' keys, the kit and the local pump.
+registerMigration({ ipc: ipcMain, app, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { id: host.id, shown: currentHost() === host }; }, net, partition: workstationSession, remote: id => remotes.get(id), readKey: id => remotes.readKey(id), signInRemote: (origin, name, key, reuse) => signInRemote(origin, name, key, reuse), local: bundledLocal ? { running: () => local.running, signIn: profile => signInLocal(local, profile, () => !quitting) } : undefined, userData, home: app.getPath('home'), dialog, window: () => stage?.window });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
   probeStale();
   return workstationRows(host.id);
@@ -1189,10 +1206,11 @@ void app.whenReady().then(() => {
   nativeTheme.themeSource = themeCache.initial;
   nativeTheme.on('updated', applyWindowBackground);
   app.on('session-created', profile => {
-    // A host page's own session files (the files panel's 「下载」) go to the save panel; nothing else downloads.
+    // A host page's own session files (the files panel's 「下载」) and the images it holds (the image zoom's 「下载」) go
+    // to the save panel; nothing else downloads.
     profile.on('will-download', (event, item, contents) => {
       const host = allHosts().find(view => view.contents === contents);
-      if (host && allowsHostDownload(host.origin, item.getURLChain())) hostDownloads.save(item);
+      if (host && allowsHostDownload(host.origin, item.getURLChain(), item.getMimeType())) hostDownloads.save(item);
       else event.preventDefault();
     });
   });
