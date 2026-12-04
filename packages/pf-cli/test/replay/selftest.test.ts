@@ -277,12 +277,14 @@ function treeGolden(mut: (lines: Record<string, unknown>[]) => void = () => {}):
         '/tmp/pfp-<n>': { t: 'd', m: 448 },
         '/tmp/pfp-<n>/h.sock': { t: 's' },
       },
+      tree_after: { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'x' } },
       exit: 0, stdout: out('steps: []', 'lanes/a'), stderr: '',
     },
     profiles(2, 3),
     {
       kind: 'run', test: 'TestTree', run: 2, seq: 4, argv: ['tree'], stdin: '', env: {}, files: {}, environ, cwd: '<tmp>/001/ws',
-      tree: { '<tmp>/001/ws/lanes/a/workflow.yaml': { t: 'f', m: 420, c: 'steps: [x]\n' } }, tree_gone: ['<tmp>/001/ws/cur'],
+      tree: { '<tmp>/001/ws/lanes/a/workflow.yaml': { t: 'f', m: 420, c: 'steps: [x]\n' } }, tree_gone: ['<tmp>/001/ws/cur', '<tmp>/001/ws/out.txt'],
+      tree_after: { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'x' } },
       exit: 0, stdout: out('steps: [x]', '-'), stderr: '',
     },
   ];
@@ -320,6 +322,16 @@ describe('a replay of the extended recording (tree, cwd, environ, socket)', () =
     assert.equal(r.status, 'fail');
     assert.match(r.runs[0]?.problems.join('\n') ?? '', /unrecorded request: GET \/profiles/);
     assert.match(r.runs[0]?.problems.join('\n') ?? '', /never made: GET \/profiles/);
+  });
+
+  test('a write the recorded run did not make, or made otherwise, turns the run red', T, async () => {
+    const other = await replay(treeGolden((l) => ((l[1] as { tree_after: Record<string, object> }).tree_after = { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'y' } })));
+    assert.equal(other.status, 'fail');
+    assert.match(other.runs[0]?.problems.join('\n') ?? '', /write <tmp>\/001\/ws\/out\.txt: .*want "y", got "x"/);
+    const none = await replay(treeGolden((l) => delete (l[1] as { tree_after?: object }).tree_after));
+    assert.equal(none.status, 'pass', 'a recording without tree_after checks no writes');
+    const unmade = await replay(treeGolden((l) => ((l[1] as { tree_after: object }).tree_after = {})));
+    assert.match(unmade.runs[0]?.problems.join('\n') ?? '', /write <tmp>\/001\/ws\/out\.txt: the recorded run left none/);
   });
 
   test('a broken environ turns the run red', T, async () => {

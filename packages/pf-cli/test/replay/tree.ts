@@ -4,13 +4,16 @@
 // the whole tree on a test's first run and a delta (tree + tree_gone) on each later one. The replay folds the
 // deltas up in run order and, before each run it executes, syncs the disk to that tree exactly: what an earlier
 // run left that the recording does not have goes, what it has is written back. Sockets are left to the engines.
+// The recording also carries what each run itself changed (tree_after): after a run, checkWrites reads the same
+// trees back and reports every entry that differs from the recorded tree after the run — the run's own writes.
 // A file's own placeholder spelling (an AGENTS.md naming `.repo/<repo>/`) is recorded escaped as <lt>repo>
 // (record_test.go recLiteral): the placeholders are filled first, then <lt> turns back into <.
 
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { compareStream } from './compare.ts';
 import type { RunRec, TreeEntry } from './golden.ts';
-import { fill, type Layout } from './normalize.ts';
+import { fill, norm, type Layout } from './normalize.ts';
 
 const PROC_HOME = '/tmp/pf-test-home-<n>';
 const RAND_ROOT = /^\/tmp\/[A-Za-z][A-Za-z_-]*-<n>(?=\/|$)/;
@@ -24,6 +27,109 @@ export function fillTreeText(s: string, L: Layout): string {
 export function applyTreeDelta(tree: Map<string, TreeEntry>, run: Pick<RunRec, 'tree' | 'tree_gone'>): void {
   for (const p of run.tree_gone ?? []) tree.delete(p);
   for (const [p, e] of Object.entries(run.tree ?? {})) tree.set(p, e);
+}
+
+/** Folds what one run itself changed (tree_after) into the tree. */
+export function applyAfterDelta(tree: Map<string, TreeEntry>, run: Pick<RunRec, 'tree_after' | 'tree_after_gone'>): void {
+  applyTreeDelta(tree, { tree: run.tree_after, tree_gone: run.tree_after_gone });
+}
+
+/** The recorder's escape of a file's own placeholder spellings (record_test.go recLiteral). */
+const LITERAL = /<(tmp|repo|PATH|port|now|sha256|n|lt)>/g;
+
+/** The roots a tree lives under, as the replay lays them out, with the subtrees the recorder skips. */
+function treeRoots(tree: ReadonlyMap<string, TreeEntry>, L: Layout): Map<string, string[]> {
+  const roots = new Map<string, string[]>();
+  for (const p of tree.keys()) {
+    const root = rootOf(p, L);
+    if (root !== undefined && !roots.has(root)) roots.set(root, root === L.procHome ? [join(root, '.cache'), join(root, '.config', 'go')] : []);
+  }
+  return roots;
+}
+
+/** The trees under the given roots read back the way the recorder records them (normalized path → entry). */
+function readTree(roots: ReadonlyMap<string, string[]>, L: Layout, keep: ReadonlySet<string>): Map<string, TreeEntry> {
+  const out = new Map<string, TreeEntry>();
+  const text = new TextDecoder('utf-8', { fatal: true });
+  const walk = (path: string, skip: readonly string[], top: boolean) => {
+    if (skip.includes(path)) return;
+    let st;
+    try {
+      st = lstatSync(path);
+    } catch {
+      return;
+    }
+    const at = norm(path, L, keep);
+    if (st.isSymbolicLink()) {
+      out.set(at, { t: 'l', to: norm(readlinkSync(path).replace(LITERAL, '<lt>$1>'), L, keep) });
+    } else if (st.isSocket()) {
+      out.set(at, { t: 's' });
+    } else if (st.isDirectory()) {
+      if (!top || at !== '<tmp>') out.set(at, { t: 'd', m: st.mode & 0o777 });
+      for (const name of readdirSync(path)) walk(join(path, name), skip, false);
+    } else if (st.isFile()) {
+      const raw = readFileSync(path);
+      let c: string | undefined;
+      try {
+        c = text.decode(raw);
+      } catch {
+        // not UTF-8
+      }
+      out.set(at, c !== undefined ? { t: 'f', m: st.mode & 0o777, c: norm(c.replace(LITERAL, '<lt>$1>'), L, keep) } : { t: 'f', m: st.mode & 0o777, b64: raw.toString('base64') });
+    }
+  };
+  for (const [root, skip] of roots) {
+    if (root === L.nnnRoot) {
+      // a t.TempDir's own dirs (<tmp>/<NNN>), not the (sub)test dir holding them
+      let names: string[] = [];
+      try {
+        names = readdirSync(root);
+      } catch {
+        // none
+      }
+      for (const n of names) walk(join(root, n), skip, false);
+    } else {
+      walk(root, skip, true);
+    }
+  }
+  return out;
+}
+
+/** How a recorded entry and a read-back entry differ (null = alike); sockets are the engines', not judged. */
+function entryDiff(want: TreeEntry, got: TreeEntry): string | null {
+  if (want.t !== got.t) return `want a ${want.t} entry, got a ${got.t}`;
+  if (want.t === 'l') return want.to === got.to ? null : `symlink target: want ${JSON.stringify(want.to)}, got ${JSON.stringify(got.to)}`;
+  if (want.m !== undefined && want.m !== got.m) return `mode: want ${want.m.toString(8)}, got ${(got.m ?? 0).toString(8)}`;
+  if (want.t !== 'f') return null;
+  if (want.c !== undefined && got.c !== undefined) return compareStream('content', want.c, got.c);
+  if (want.b64 !== undefined) return want.b64 === got.b64 ? null : 'content: the bytes differ';
+  return want.c === undefined && want.b64 === undefined ? null : 'content: want text, got bytes';
+}
+
+/**
+ * The run's writes checked: the trees read back after the run against the recorded tree after it (before +
+ * tree_after). A path either side has and the other lacks, or that differs, is a problem. made = dirs the
+ * replay itself made (a working directory only the CLI's cwd seam named): not the run's writes.
+ */
+export function checkWrites(after: ReadonlyMap<string, TreeEntry>, L: Layout, keep: ReadonlySet<string>, made: readonly string[] = []): string[] {
+  const got = readTree(treeRoots(after, L), L, keep);
+  // a dir holding a recorded entry existed, recorded or not; a dir the replay made is not a write
+  const holders = new Set<string>();
+  for (const p of [...after.keys(), ...made.map((m) => m + '/x')]) for (let d = dirname(p); d.includes('/') && !holders.has(d); d = dirname(d)) holders.add(d);
+  const problems: string[] = [];
+  for (const p of [...new Set([...after.keys(), ...got.keys()])].sort()) {
+    const w = after.get(p);
+    const g = got.get(p);
+    if (w?.t === 's' || g?.t === 's') continue;
+    if (w === undefined && g?.t === 'd' && holders.has(p)) continue;
+    if (w === undefined) problems.push(`write ${p}: the recorded run left none (got a ${g?.t} entry)`);
+    else if (g === undefined) problems.push(`write ${p}: missing (the recorded run left a ${w.t} entry)`);
+    else {
+      const d = entryDiff(w, g);
+      if (d) problems.push(`write ${p}: ${d}`);
+    }
+  }
+  return problems;
 }
 
 /** The tree's unix sockets a fake engine stands in for (named *.sock: the tests' fakes, not a tmux server). */

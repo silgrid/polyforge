@@ -8,7 +8,8 @@
 // requests on the socket the run names, run `<pf> <argv>` with an empty stdin, compare exit/stdout/stderr.
 // A run of the extended recording (dev.29 CREC: it carries a tree) starts instead from exactly its recorded
 // tree (tree.ts: the test-built dirs synced to it, whatever an earlier run left), its recorded environ and
-// working directory, and each recorded socket — every one the tree holds, too — gets its own engine.
+// working directory, and each recorded socket — every one the tree holds, too — gets its own engine; after it,
+// the trees are read back and checked against the recorded tree after the run (the run's own writes).
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { compareStream } from './compare.ts';
 import { FakeEngine } from './engine.ts';
 import type { GoldenTest, ReqRec, RunRec, TreeEntry } from './golden.ts';
-import { applyTreeDelta, syncTree, treeSockets } from './tree.ts';
+import { applyAfterDelta, applyTreeDelta, checkWrites, syncTree, treeSockets } from './tree.ts';
 import { fill, norm, stampsIn, type Layout } from './normalize.ts';
 
 /** How the replay runs. */
@@ -173,6 +174,7 @@ export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestF
       } else {
         runs.push({ run: run.run, test: run.test, argv: run.argv, status: 'skipped', problems: [], reason: skip.why });
       }
+      applyAfterDelta(tree, run);
     }
   } finally {
     if (!opt.keep) rmSync(base, { recursive: true, force: true });
@@ -238,6 +240,7 @@ async function replayRun(
   ];
   let env: Record<string, string>;
   let runCwd = cwd;
+  const made: string[] = [];
   if (extended) {
     // the recorded tree, environ and working directory are the run's starting point, exactly
     syncTree(tree, L);
@@ -245,6 +248,8 @@ async function replayRun(
     for (const [k, v] of Object.entries(run.environ ?? {})) env[k] = fill(v, L);
     if (run.cwd !== undefined && run.cwd !== RECORDED_CWD) {
       runCwd = fill(run.cwd, L);
+      // a dir only the CLI's cwd seam named (the recording has none): the replay makes it to run in
+      if (!existsSync(runCwd)) made.push(run.cwd);
       mkdirSync(runCwd, { recursive: true, mode: 0o700 });
     }
   } else {
@@ -318,6 +323,11 @@ async function replayRun(
   if (out.signal) problems.push(`killed by ${out.signal}`);
   if (out.error) problems.push(`spawn: ${out.error}`);
   if (out.exit !== run.exit) problems.push(`exit: want ${run.exit}, got ${out.exit}`);
+  if (extended && run.tree_after !== undefined) {
+    const after = new Map(tree);
+    applyAfterDelta(after, run);
+    problems.push(...checkWrites(after, L, keep, made));
+  }
   const so = compareStream('stdout', run.stdout, normalize(out.stdout));
   if (so) problems.push(so);
   const se = compareStream('stderr', run.stderr, normalize(out.stderr));

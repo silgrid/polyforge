@@ -18,7 +18,8 @@ package cli
 //	 "path", "headers", "body", "status", "response_headers", "response"}
 //	{"kind":"run", "test", "run", "seq", "argv", "stdin", "env", "files",
 //	 "exit", "stdout", "stderr",
-//	 "environ", "cwd", "cwd_os", "tree", "tree_gone", "tree_clash"}
+//	 "environ", "cwd", "cwd_os", "tree", "tree_gone", "tree_after",
+//	 "tree_after_gone", "tree_clash"}
 //
 // "run" numbers this test's runPf calls from 1 (0 = a request outside any
 // run, e.g. a test driving a client directly); a request line precedes its
@@ -40,12 +41,15 @@ package cli
 //     {"t":"d","m":<perm>} (dir), {"t":"f","m":<perm>,"c":<text>} (file;
 //     "b64" for bytes that are not UTF-8, only "size" past recFileMax),
 //     {"t":"l","to":<target>} (symlink) or {"t":"s"} (unix socket). The first
-//     run of a test carries the whole tree; each later one only the entries
-//     that differ from the previous run's tree, with "tree_gone" naming the
-//     paths it no longer has — a replayer folds them up in run order. A
+//     run of a test carries the whole tree; each later one only what the test
+//     changed since the previous run ended (entries that differ, "tree_gone"
+//     naming the paths it removed) — a replayer folds them up in run order. A
 //     file's (and a symlink target's) own text spelling a placeholder
 //     (<repo>, <tmp>, ... — see recLiteral) keeps it escaped as <lt>repo>, so
 //     a replayer fills the normalized values first, then turns <lt> into <.
+//   - "tree_after" / "tree_after_gone": what the run itself changed in those
+//     trees (the tree right after the run, as a delta from the one before
+//     it) — the run's writes a replayer can check.
 //   - "tree_clash": normalized paths two different real paths share (a
 //     parent test's <tmp>/<NNN> and a subtest's own, say): the replay cannot
 //     tell them apart.
@@ -292,7 +296,8 @@ func recDir(t *testing.T, dir string) {
 
 // recRunBegin opens t's next run (0 when not recording), taking what the
 // run starts from: its environment (recEnvKeys and env's keys), working
-// directory and directory trees (recPre).
+// directory and directory trees (recPre; the tree as what the test changed
+// since the previous run's recRunEnd took the tree after it).
 func recRunBegin(t *testing.T, env map[string]string) int {
 	if recordDir == "" {
 		return 0
@@ -337,8 +342,20 @@ func recRunEnd(t *testing.T, n int, args []string, env map[string]string, code i
 	}
 	top := recTop(t)
 	cliRec.Lock()
-	pre := cliRec.pre[top]
+	pre, before, dirs := cliRec.pre[top], cliRec.tree[top], append([]string(nil), cliRec.dirs[top]...)
 	delete(cliRec.pre, top)
+	cliRec.Unlock()
+	after, clash := recSnapshot(dirs)
+	set, gone := recDelta(before, after)
+	pre["tree_after"] = set
+	if len(gone) > 0 {
+		pre["tree_after_gone"] = gone
+	}
+	if len(clash) > 0 {
+		pre["tree_clash"] = recUnion(pre["tree_clash"], clash)
+	}
+	cliRec.Lock()
+	cliRec.tree[top] = after
 	cliRec.Unlock()
 	ev := map[string]any{"kind": "run", "run": n, "argv": normArgs, "stdin": "", "env": normEnv,
 		"files": files, "exit": code, "stdout": recNorm(stdout), "stderr": recNorm(stderr)}
@@ -360,7 +377,7 @@ var recEnvKeys = []string{"HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA
 	"PF_DAEMON_ID", "PF_TASK_ID", "PF_CAPSULE"}
 
 // recPre answers the facts a run starts from (environ, cwd, the tree as a
-// delta from prev, the clashes) and the whole tree, prev for the next run.
+// delta from prev, the clashes) and the whole tree.
 func recPre(env map[string]string, dirs []string, prev map[string]string) (map[string]any, map[string]string) {
 	pre := map[string]any{}
 	environ := map[string]string{}
@@ -384,19 +401,7 @@ func recPre(env map[string]string, dirs []string, prev map[string]string) (map[s
 		pre["cwd_os"] = recNorm(real)
 	}
 	tree, clash := recSnapshot(dirs)
-	set := map[string]json.RawMessage{}
-	for p, e := range tree {
-		if prev[p] != e {
-			set[p] = json.RawMessage(e)
-		}
-	}
-	gone := []string{}
-	for p := range prev {
-		if _, ok := tree[p]; !ok {
-			gone = append(gone, p)
-		}
-	}
-	sort.Strings(gone)
+	set, gone := recDelta(prev, tree)
 	pre["tree"] = set
 	if len(gone) > 0 {
 		pre["tree_gone"] = gone
@@ -405,6 +410,40 @@ func recPre(env map[string]string, dirs []string, prev map[string]string) (map[s
 		pre["tree_clash"] = clash
 	}
 	return pre, tree
+}
+
+// recDelta answers how tree to differs from tree from: the entries it
+// has that differ, and the paths it no longer has.
+func recDelta(from, to map[string]string) (map[string]json.RawMessage, []string) {
+	set := map[string]json.RawMessage{}
+	for p, e := range to {
+		if from[p] != e {
+			set[p] = json.RawMessage(e)
+		}
+	}
+	gone := []string{}
+	for p := range from {
+		if _, ok := to[p]; !ok {
+			gone = append(gone, p)
+		}
+	}
+	sort.Strings(gone)
+	return set, gone
+}
+
+// recUnion answers the sorted union of a recorded clash list and more.
+func recUnion(had any, more []string) []string {
+	seen := map[string]bool{}
+	list, _ := had.([]string)
+	for _, p := range append(list, more...) {
+		seen[p] = true
+	}
+	out := make([]string, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // recFileMax bounds a file whose content a tree carries (past it: its size).

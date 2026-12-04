@@ -59,10 +59,15 @@ export interface RunRec {
   cwd?: string;
   /** The process's own working directory, when the CLI's cwd seam answered another one (CREC). */
   cwd_os?: string;
-  /** The test-built trees before the run: the whole tree on a test's first run, then what changed (CREC). */
+  /** The test-built trees before the run: the whole tree on a test's first run, then what the test changed
+   * since the previous run ended (CREC). */
   tree?: Record<string, TreeEntry>;
-  /** Paths the tree no longer has since the previous run (CREC). */
+  /** Paths the test removed since the previous run ended (CREC). */
   tree_gone?: string[];
+  /** What the run itself changed in the trees: entries it made or changed (CREC). */
+  tree_after?: Record<string, TreeEntry>;
+  /** Paths the run itself removed (CREC). */
+  tree_after_gone?: string[];
   /** Normalized paths two real paths shared with different content (CREC): not reproducible. */
   tree_clash?: string[];
 }
