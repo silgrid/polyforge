@@ -8,8 +8,7 @@
 // `pf daemon ensure` (C0 interface.md §2). A run of another lane's verb is
 // reported, never judged here (its lane's own G1 judges it).
 //
-// `submit --adopt-capsule` stays (owner 12-03): known.ts cutFor still cuts it
-// as D5, so this suite replays those runs anyway.
+// `submit --adopt-capsule` stays (owner 12-03) and is replayed like any submit.
 //
 // PF_C5_GOLDEN_REPORT=<file> writes the counts per test; PF_C5_GROUPS=a,b narrows
 // the groups (the floor on passing runs then does not apply).
@@ -21,9 +20,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cutFor, factsFor, ruleFor } from '../replay/known.ts';
+import { factsFor } from '../replay/known.ts';
 import { replaySuite } from '../replay/suite.ts';
-import type { RunRec } from '../replay/golden.ts';
 import type { TestFacts } from '../replay/replay.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -60,16 +58,9 @@ export function isC5(argv: readonly string[]): boolean {
   return C5_VERBS.has(v.startsWith('help:') ? v.slice(5) : v);
 }
 
-/** known.ts with the cut-list applied, but `submit --adopt-capsule` kept (owner 12-03). */
+/** known.ts with the cut-list applied. */
 function facts(name: string): TestFacts {
-  const f = factsFor(name, false);
-  f.skipRule = (run: RunRec) => {
-    const rule = ruleFor(run);
-    if (rule) return rule;
-    if (verbOf(run.argv) === 'submit' && run.argv.some((a) => a.startsWith('--adopt-capsule'))) return undefined;
-    return cutFor(run);
-  };
-  return f;
+  return factsFor(name, true);
 }
 
 /** A1 (C0 interface.md §2): the only difference is DAEMON-410's remedy wording. */
