@@ -42,7 +42,10 @@ package cli
 //     {"t":"l","to":<target>} (symlink) or {"t":"s"} (unix socket). The first
 //     run of a test carries the whole tree; each later one only the entries
 //     that differ from the previous run's tree, with "tree_gone" naming the
-//     paths it no longer has — a replayer folds them up in run order.
+//     paths it no longer has — a replayer folds them up in run order. A
+//     file's (and a symlink target's) own text spelling a placeholder
+//     (<repo>, <tmp>, ... — see recLiteral) keeps it escaped as <lt>repo>, so
+//     a replayer fills the normalized values first, then turns <lt> into <.
 //   - "tree_clash": normalized paths two different real paths share (a
 //     parent test's <tmp>/<NNN> and a subtest's own, say): the replay cannot
 //     tell them apart.
@@ -489,6 +492,18 @@ func (w *recWalker) walk(root string, skip []string) {
 	})
 }
 
+// recLiteral matches a placeholder's spelling in a file's own text (an
+// AGENTS.md template naming `.repo/<repo>/`, say): recTreeText escapes its
+// "<" as "<lt>" — <lt> itself included — before normalizing, so a
+// replayer's fill cannot mistake it for a normalized value.
+var recLiteral = regexp.MustCompile(`<(tmp|repo|PATH|port|now|sha256|n|lt)>`)
+
+// recTreeText normalizes a tree's text (a file's content, a symlink's
+// target) with its own placeholder spellings escaped (recLiteral).
+func recTreeText(s string) string {
+	return recNorm(recLiteral.ReplaceAllString(s, "<lt>$1>"))
+}
+
 // recEntryOf answers p's tree entry (false = not a kind a tree carries).
 func recEntryOf(p string, d fs.DirEntry) (string, bool) {
 	fi, err := os.Lstat(p)
@@ -505,7 +520,7 @@ func recEntryOf(p string, d fs.DirEntry) (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		ev["t"], ev["to"] = "l", recNorm(to)
+		ev["t"], ev["to"] = "l", recTreeText(to)
 	case fi.Mode()&fs.ModeSocket != 0:
 		ev["t"] = "s"
 	case fi.Mode().IsRegular():
@@ -519,7 +534,7 @@ func recEntryOf(p string, d fs.DirEntry) (string, bool) {
 		case err != nil:
 			ev["size"] = fi.Size()
 		case utf8.Valid(raw):
-			ev["c"] = recNorm(string(raw))
+			ev["c"] = recTreeText(string(raw))
 		default:
 			ev["b64"] = base64.StdEncoding.EncodeToString(raw)
 		}
@@ -583,6 +598,7 @@ func TestRecPreCarriesTreeCwdAndEnviron(t *testing.T) {
 		}
 	}
 	write("lanes/a/workflow.yaml", "steps: []\n", 0o644)
+	write("AGENTS.md", "- `.repo/<repo>/` <lt> in "+root+"\n", 0o644)
 	write("bin/tool", "\xff\x00\x01", 0o755)
 	write("big", strings.Repeat("x", recFileMax+1), 0o600)
 	if err := os.Symlink("lanes/a", filepath.Join(root, "cur")); err != nil {
@@ -607,6 +623,7 @@ func TestRecPreCarriesTreeCwdAndEnviron(t *testing.T) {
 		"<tmp>/001/bin/tool":              `{"b64":"/wAB","m":493,"t":"f"}`,
 		"<tmp>/001/big":                   `{"m":384,"size":65537,"t":"f"}`,
 		"<tmp>/001/cur":                   `{"t":"l","to":"lanes/a"}`,
+		"<tmp>/001/AGENTS.md":             `{"c":"- ` + "`.repo/<lt>repo>/`" + ` <lt>lt> in <tmp>/001\n","m":420,"t":"f"}`,
 		"/tmp/pfp-<n>/x.toml":             `{"c":"x = 1\n","m":384,"t":"f"}`,
 	}
 	for p, e := range want {

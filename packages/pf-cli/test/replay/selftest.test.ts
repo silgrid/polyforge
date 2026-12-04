@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -14,6 +14,8 @@ import { parseGolden, type ReqRec } from './golden.ts';
 import { cutFor, ruleFor } from './known.ts';
 import { fill, norm, type Layout } from './normalize.ts';
 import { replayTest } from './replay.ts';
+import { applyTreeDelta, syncTree, treeSockets } from './tree.ts';
+import type { TreeEntry } from './golden.ts';
 
 const T = { timeout: 30_000 };
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -193,6 +195,7 @@ describe('rules', () => {
     assert.match(ruleFor(run(['--json', 'doctor'], '{"checks":[{"name":"disk watermark"}]}'))?.why ?? '', /host-dependent/);
     assert.equal(ruleFor(run(['daemon']))?.exec, false);
     assert.match(ruleFor(run(['step', 'remember', '@<tmp>/002/body.md']))?.why ?? '', /@file/);
+    assert.equal(ruleFor({ ...run(['step', 'remember', '@<tmp>/002/body.md']), tree: { '<tmp>/002/body.md': { t: 'f', m: 420, c: 'x' } } }), undefined);
     assert.equal(ruleFor(run(['--json', 'queue'])), undefined);
   });
 
@@ -323,5 +326,41 @@ describe('a replay of the extended recording (tree, cwd, environ, socket)', () =
     const r = await replay(treeGolden((l) => ((l[1] as { environ: Record<string, string> }).environ = { ...(l[1] as { environ: Record<string, string> }).environ, PF_PROFILE: 'beta' })));
     assert.equal(r.status, 'fail');
     assert.match(r.runs[0]?.problems.join('\n') ?? '', /stdout line 5/);
+  });
+});
+
+describe('tree', () => {
+  test('a run\'s tree is synced exactly: its entries written, what else lies under its roots removed', T, () => {
+    const root = mkdtempSync(join(tmpdir(), 'cr-tree-'));
+    try {
+      const L = { ...layout(root), makeRandDir: (p: string) => { const d = join(root, `X-${p}`); mkdirSync(d, { recursive: true }); return d; } };
+      mkdirSync(join(root, 'T', 's0', '001', 'stale'), { recursive: true });
+      writeFileSync(join(root, 'T', 's0', '001', 'left.txt'), 'an earlier run left me');
+      const tree = new Map<string, TreeEntry>();
+      applyTreeDelta(tree, {
+        tree: {
+          '<tmp>/001': { t: 'd', m: 0o755 },
+          '<tmp>/001/AGENTS.md': { t: 'f', m: 0o600, c: '.repo/<lt>repo>/ <lt>lt> at <tmp>/001\n' },
+          '<tmp>/001/bin': { t: 'f', m: 0o755, b64: '/wAB' },
+          '<tmp>/001/cur': { t: 'l', to: 'bin' },
+          '/tmp/pfp-<n>/h.sock': { t: 's' },
+          '/tmp/tmux-<n>/default': { t: 's' },
+        },
+      });
+      syncTree(tree, L);
+      const d = join(root, 'T', 's0', '001');
+      assert.equal(readFileSync(join(d, 'AGENTS.md'), 'utf8'), `.repo/<repo>/ <lt> at ${d}\n`);
+      assert.equal(statSync(join(d, 'AGENTS.md')).mode & 0o777, 0o600);
+      assert.deepEqual([...readFileSync(join(d, 'bin'))], [0xff, 0x00, 0x01]);
+      assert.equal(readlinkSync(join(d, 'cur')), 'bin');
+      assert.ok(!existsSync(join(d, 'left.txt')) && !existsSync(join(d, 'stale')));
+      assert.deepEqual(treeSockets(tree), ['/tmp/pfp-<n>/h.sock']);
+      applyTreeDelta(tree, { tree: { '<tmp>/001/cur': { t: 'l', to: 'AGENTS.md' } }, tree_gone: ['<tmp>/001/bin'] });
+      syncTree(tree, L);
+      assert.equal(readlinkSync(join(d, 'cur')), 'AGENTS.md');
+      assert.ok(!existsSync(join(d, 'bin')));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

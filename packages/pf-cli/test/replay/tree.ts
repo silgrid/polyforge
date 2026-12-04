@@ -4,6 +4,8 @@
 // the whole tree on a test's first run and a delta (tree + tree_gone) on each later one. The replay folds the
 // deltas up in run order and, before each run it executes, syncs the disk to that tree exactly: what an earlier
 // run left that the recording does not have goes, what it has is written back. Sockets are left to the engines.
+// A file's own placeholder spelling (an AGENTS.md naming `.repo/<repo>/`) is recorded escaped as <lt>repo>
+// (record_test.go recLiteral): the placeholders are filled first, then <lt> turns back into <.
 
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,6 +14,11 @@ import { fill, type Layout } from './normalize.ts';
 
 const PROC_HOME = '/tmp/pf-test-home-<n>';
 const RAND_ROOT = /^\/tmp\/[A-Za-z][A-Za-z_-]*-<n>(?=\/|$)/;
+
+/** A tree text with its placeholders filled and its own placeholder spellings unescaped. */
+export function fillTreeText(s: string, L: Layout): string {
+  return fill(s, L).replaceAll('<lt>', '<');
+}
 
 /** Folds one run's recorded delta into the tree (normalized path → entry). */
 export function applyTreeDelta(tree: Map<string, TreeEntry>, run: Pick<RunRec, 'tree' | 'tree_gone'>): void {
@@ -52,12 +59,12 @@ export function syncTree(tree: ReadonlyMap<string, TreeEntry>, L: Layout): void 
     }
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     if (e.t === 'f') {
-      const body = e.c !== undefined ? fill(e.c, L) : e.b64 !== undefined ? Buffer.from(e.b64, 'base64') : '';
+      const body = e.c !== undefined ? fillTreeText(e.c, L) : e.b64 !== undefined ? Buffer.from(e.b64, 'base64') : '';
       rmSync(path, { force: true });
       writeFileSync(path, body);
       chmodSync(path, e.m ?? 0o644);
     } else if (e.t === 'l') {
-      const to = fill(e.to ?? '', L);
+      const to = fillTreeText(e.to ?? '', L);
       let same = false;
       try {
         same = lstatSync(path).isSymbolicLink() && readlinkSync(path) === to;
