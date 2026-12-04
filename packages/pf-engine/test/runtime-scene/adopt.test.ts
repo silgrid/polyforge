@@ -372,7 +372,6 @@ test('TestAdoptAChainWithoutAnExecutionRecord', { timeout: 120_000 }, async (t) 
   assert.equal(info.workflow_status, '');
   assert.deepEqual(info.steps_done, []);
   const j = claimJob(g);
-  j.repos = [];
   await claimScene(g.r, g.host, j);
   assert.ok(!fs.existsSync(path.join(j.capsuleDir, ExecutionJSON)), 'no execution record the chain did not carry');
   assert.ok(gitOK(g.hubRepo, '--git-dir=' + g.hubRepo, 'merge-base', '--is-ancestor', info.head, hubRef(g.hubRepo, 'refs/heads/main')));
