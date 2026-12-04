@@ -220,11 +220,21 @@ func mentionsReuse(rep *CleanupReport) bool {
 func TestCleanupLayer4ReapsTermSpawnedDescendants(t *testing.T) {
 	wi := runMarker("wi_pf200_l4_late")
 	dir := t.TempDir()
-	// the late descendant: ignores TERM, dies only on KILL
+	// the late descendant: ignores TERM, dies only on KILL. It execs its
+	// sleep (an ignored signal stays ignored across exec) instead of
+	// looping over marked children: a loop's current sleep, born after
+	// the re-sweep's scan, outlived the KILL of its parent by up to one
+	// period and the second scan reported it as a survivor.
 	lateScript := filepath.Join(dir, "late.sh")
-	if err := os.WriteFile(lateScript, []byte("#!/bin/bash\ntrap '' TERM\nwhile :; do sleep 0.2; done\n"), 0o755); err != nil {
+	if err := os.WriteFile(lateScript, []byte("#!/bin/bash\ntrap '' TERM\nexec sleep 300\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// a red run must not leave the marked late child behind
+	t.Cleanup(func() {
+		for _, id := range scanEnvMarker(wi, "") {
+			_ = syscall.Kill(id.pid, syscall.SIGKILL)
+		}
+	})
 	// the parent: its TERM handler spawns the late child, and the parent
 	// itself IGNORES TERM until the sweep's KILL — so the child is
 	// deterministically alive before the parent dies (the first shape of
@@ -269,5 +279,10 @@ while :; do env -u PF_WI_ID -u PF_DAEMON_ID sleep 0.2; done`)
 	}
 	if !layerApplied(rep, "l4-env-marker") {
 		t.Fatalf("layer 4 must be applied: %+v", rep.Layers)
+	}
+	// the late child really existed after the first sweep: without it the
+	// assertions above hold vacuously
+	if !layerApplied(rep, "l4-late-resweep") {
+		t.Fatalf("the re-sweep must have found the TERM-spawned child: %+v", rep.Layers)
 	}
 }
