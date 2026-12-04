@@ -90,7 +90,9 @@ function check(t: GoType, v: unknown, ctx: Ctx): Error | null {
       return typeof v === 'boolean' ? null : typeError(kindWord(v), t, ctx);
     case 'int':
     case 'uint':
-    // an integer field's literal (1.5, 1e2, out of range) is judged by the decode below, in its own words
+      // a fraction is Go's "number <literal>"; an exponent or range defect is judged by the decode below
+      if (typeof v === 'number' && !Number.isInteger(v)) return typeError('number ' + String(v), t, ctx);
+      return typeof v === 'number' || typeof v === 'bigint' ? null : typeError(kindWord(v), t, ctx);
     case 'float':
       return typeof v === 'number' || typeof v === 'bigint' ? null : typeError(kindWord(v), t, ctx);
     case 'slice':

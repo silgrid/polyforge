@@ -14,9 +14,9 @@ import { cellStepEnv, commandEnv, commandPathNow, stepPathNow, type CellEnvSourc
 const T = { timeout: 30_000 };
 
 function source(over: Partial<CellEnvSource> = {}): CellEnvSource & { path: string } {
-  const s = {
+  const s: CellEnvSource & { path: string } = {
     path: '',
-    commandPath() {
+    commandPath(): string {
       return s.path;
     },
     pfDir: '/station/bin',
