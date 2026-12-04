@@ -3,6 +3,8 @@
 // before it writes — a project the AIHub already maps to another workspace is refused with that workspace's name — then
 // makes the folder, registers it, maps the projects and runs pf init there; a failed pf init keeps the registration and
 // offers a retry, pf's own text folded under 「详情」. Deleting a workspace for good is only in 设置 → 工作空间.
+// Every dialog here closes on ×, Esc and 取消 at any time (owner 12-03): a write it started (add, rename, 停用, pf init)
+// goes on, and once the dialog is gone a toast says how it ended.
 import { useEffect, useRef, useState } from 'react';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { ProjectCandidates, Transport, WorkspaceAdded } from '../shared/contract.ts';
@@ -89,6 +91,18 @@ async function initAgain({ transport, connectionKey }: Connected, path: string, 
   catch (error) { return { ok: false, profile, error: errorText(error) }; }
 }
 
+/** How a pf init of workspace `name` ended, for a toast once its dialog is gone. */
+function initText(name: string, cells: readonly CellRef[] | undefined, result: InitResult): string {
+  const hub = result.profile ? `（${aihubName(cells, result.profile)}）` : '';
+  return result.ok ? `工作空间 ${name}${hub}：${policyText[result.memoryPolicy]}` : `工作空间 ${name}${hub} 初始化失败：${result.error}`;
+}
+
+/** How an add ended, for a toast once its dialog is gone: what the result page would have shown, in one line. */
+function addedText({ workspace, init, bindingErrors }: WorkspaceAdded): string {
+  return `已添加工作空间 ${workspace.name}${init.some(result => !result.ok) ? '，部分初始化失败，可在它的菜单里「重新初始化」' : ''}${
+    bindingErrors?.length ? '，部分 AIHub 项目未关联，可在「设置 → 工作空间」里重新绑定' : ''}`;
+}
+
 /** Where a project is mapped already, in the owner's words. */
 export const takenText = (place: { path: string; name: string | null }) => `已绑定到工作空间 ${place.name ?? place.path}`;
 
@@ -171,7 +185,8 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
   root: string;
   /** A directory to add, e.g. one the sidebar lists under 未初始化目录: a first-level folder opens selected. */
   initialPath?: string;
-  onAdded: (workspace: WorkspaceAdded['workspace']) => void;
+  /** `closed`: the dialog closed before the add finished; a toast has said how it ended. */
+  onAdded: (workspace: WorkspaceAdded['workspace'], closed: boolean) => void;
   onClose: () => void;
 }) {
   const initialFolder = initialPath ? topFolder(root, initialPath) : undefined;
@@ -187,6 +202,7 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
   const [error, setError] = useState('');
   const [added, setAdded] = useState<WorkspaceAdded>();
   const request = useRef(0);
+  const closed = useClosed();
   const connected = { transport, connectionKey };
 
   /** Reads the index (host root, Cells, registered names) and the folders; a failure keeps what was read before. */
@@ -223,6 +239,7 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
       </section>}
       <InitResults results={added.init} cells={place.cells} onRetry={async at => {
         const result = await initAgain(connected, added.workspace.path, added.init[at].profile);
+        if (closed.current) toast(initText(added.workspace.name, place.cells, result), { tone: result.ok ? 'info' : 'error' });
         setAdded(current => current && { ...current, init: current.init.map((item, i) => i === at ? result : item) });
       }} />
     </Dialog>;
@@ -241,12 +258,19 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
     setError('');
     try {
       const result = await call(transport, 'addWorkspace', { key: connectionKey, name, create: mode === 'create', bindings });
+      if (closed.current) {
+        const partial = result.init.some(item => !item.ok) || Boolean(result.bindingErrors?.length);
+        toast(addedText(result), { tone: partial ? 'error' : 'info' });
+      }
       setAdded(result);
-      onAdded(result.workspace);
+      onAdded(result.workspace, closed.current);
     } catch (failure) {
-      setError(errorText(failure));
-      // The folder may have been made or registered: the lists are read again.
-      if (failure instanceof CommandOutcomeUnknown) void load();
+      if (closed.current) toast(`添加工作空间 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
+      else {
+        setError(errorText(failure));
+        // The folder may have been made or registered: the lists are read again.
+        if (failure instanceof CommandOutcomeUnknown) void load();
+      }
     } finally { setBusy(false); }
   }
 
@@ -256,7 +280,7 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
   }
 
   return <Dialog title={title} onClose={onClose} className="workspace-add" onSubmit={() => void submit()} footer={<>
-    <Button disabled={busy} onClick={onClose}>取消</Button>
+    <Button onClick={onClose}>取消</Button>
     <Button kind="primary" type="submit" disabled={!ready}>{busy ? '正在添加…' : '添加'}</Button>
   </>}>
     <div className="workspace-add-modes" role="group" aria-label="添加方式">
@@ -303,20 +327,28 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
 export function WorkspaceRename({ transport, connectionKey, place, workspace, onRenamed, onClose }: Connected & {
   place?: Place;
   workspace: { path: string; name: string };
-  onRenamed: (index: WorkspaceIndex) => void;
+  /** `closed`: the dialog closed before the rename finished; a toast has said so. */
+  onRenamed: (index: WorkspaceIndex, closed: boolean) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(workspace.name);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const closed = useClosed();
   return <Dialog title="重命名工作空间" onClose={onClose} onSubmit={() => {
-    if (pending || !name.trim() || name.trim() === workspace.name) return;
+    const next = name.trim();
+    if (pending || !next || next === workspace.name) return;
     setPending(true);
     setError('');
-    call(transport, 'renameWorkspace', { key: connectionKey, path: workspace.path, name: name.trim() })
-      .then(onRenamed, failure => setError(errorText(failure))).finally(() => setPending(false));
+    call(transport, 'renameWorkspace', { key: connectionKey, path: workspace.path, name: next }).then(index => {
+      if (closed.current) toast(`已将工作空间 ${workspace.name} 重命名为 ${next}`);
+      onRenamed(index, closed.current);
+    }, failure => {
+      if (closed.current) toast(`重命名工作空间 ${workspace.name} 出错：${errorText(failure)}`, { tone: 'error' });
+      else setError(errorText(failure));
+    }).finally(() => setPending(false));
   }} footer={<>
-    <Button disabled={pending} onClick={onClose}>取消</Button>
+    <Button onClick={onClose}>取消</Button>
     <Button kind="primary" type="submit" disabled={pending || !name.trim() || name.trim() === workspace.name}>{pending ? '正在保存…' : '保存'}</Button>
   </>}>
     <Field label="名称" hint={<>只改侧栏显示的名称；目录 <code>{place ? hostLocation(place, workspace.path) : workspace.path}</code> 不变。</>}>

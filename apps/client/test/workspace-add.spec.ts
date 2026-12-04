@@ -116,6 +116,84 @@ test('an existing folder: first-level folders only, read-only ones and ones hold
   await expect(dialog(page)).toHaveCount(0);
 });
 
+/**
+ * Holds the page's next `method` request to `pathname` at the browser until `release`; with `refusal` it then answers 409
+ * with that text, else it goes on to the fixture.
+ */
+async function holdNext(page: Page, method: string, pathname: string, refusal?: string) {
+  const gate = Promise.withResolvers<void>();
+  const seen = Promise.withResolvers<void>();
+  let used = false;
+  await page.route(url => url.pathname === pathname, async route => {
+    if (used || route.request().method() !== method) return route.fallback();
+    used = true;
+    seen.resolve();
+    await gate.promise;
+    await (refusal ? route.fulfill({ status: 409, json: { error: refusal } }) : route.fallback());
+  });
+  return { seen: seen.promise, release: () => gate.resolve() };
+}
+
+test('添加工作空间 closes on 取消, × or Esc while it adds or retries pf init (owner 12-03): the write goes on, a toast says how it ended, and the group open in the sidebar stays open', async ({ page }) => {
+  await reset(page, { initFailures: 2 });
+  await page.goto('/');
+  await signIn(page);
+  const work = rail(page).getByTitle('/fixture/work', { exact: true });
+  if (await work.getAttribute('aria-expanded') !== 'true') await work.click();
+  await expect(work).toHaveAttribute('aria-expanded', 'true');
+  const cancel = dialog(page).getByRole('button', { name: '取消', exact: true });
+  const adding = dialog(page).getByRole('button', { name: '正在添加…', exact: true });
+  const toastBox = page.locator('.desktop-toast');
+
+  // 取消 while the add runs: the dialog closes at once; the add finishes, its pf init failing, and says so.
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await nameField(page).fill('新项目');
+  let held = await holdNext(page, 'POST', '/api/workspaces');
+  await addButton(page).click();
+  await held.seen;
+  await expect(adding).toBeDisabled();
+  await expect(cancel).toBeEnabled();
+  await cancel.click();
+  await expect(dialog(page)).toHaveCount(0);
+  held.release();
+  await expect(toastBox).toHaveText('已添加工作空间 新项目，部分初始化失败，可在它的菜单里「重新初始化」');
+  const added = rail(page).getByTitle('/fixture/新项目', { exact: true });
+  await expect(added).toBeVisible();
+  // Listed, but the group open before stays open: the closed dialog moves nothing.
+  await expect(added).toHaveAttribute('aria-expanded', 'false');
+  await expect(work).toHaveAttribute('aria-expanded', 'true');
+
+  // × while the add runs: the host's refusal comes as a toast, nothing is listed.
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await mode(page, '选择已有文件夹').click();
+  await folders(page).getByRole('radio', { name: 'alpha', exact: true }).check();
+  held = await holdNext(page, 'POST', '/api/workspaces', '已有一项工作空间操作正在进行。');
+  await addButton(page).click();
+  await held.seen;
+  await expect(adding).toBeDisabled();
+  await expect(cancel).toBeEnabled();
+  await dialog(page).getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  held.release();
+  await expect(toastBox).toHaveText('添加工作空间 alpha 出错：已有一项工作空间操作正在进行。');
+  await expect(rail(page).getByTitle('/fixture/alpha', { exact: true })).toHaveCount(0);
+
+  // Esc while 重试初始化 runs on the result page: the retry finishes and says how.
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await mode(page, '选择已有文件夹').click();
+  await folders(page).getByRole('radio', { name: 'beta', exact: true }).check();
+  await addButton(page).click();
+  await expect(dialog(page).getByRole('status').first()).toHaveText('已添加工作空间 beta。 部分初始化失败，可重试。');
+  held = await holdNext(page, 'POST', '/api/workspaces/init');
+  await dialog(page).getByRole('button', { name: '重试初始化', exact: true }).click();
+  await held.seen;
+  await expect(dialog(page).getByRole('button', { name: '正在重试…', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  held.release();
+  await expect(toastBox).toHaveText('工作空间 beta：已初始化；配置项目后会补写记忆策略。');
+});
+
 test('linking AIHub projects: AIHub.项目 choices from each writable AIHub, a hint where none is listed, and what could not be linked', async ({ page }) => {
   await openAdd(page, {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'manual', state: 'degraded', configHash: 'sha-2' },

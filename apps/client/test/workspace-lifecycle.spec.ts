@@ -314,6 +314,77 @@ test('closing 删除工作空间 while its plan is read aborts the read; a 停�
   await expect(rename).toBeVisible();
 });
 
+test('重命名工作空间 closes on 取消, × or Esc while it saves (owner 12-03): the rename goes on, a toast says how it ended, and a dialog opened since stays', async ({ page }) => {
+  await start(page, { list: [
+    { path: '/fixture/work', name: 'work', bindings: [] },
+    { path: '/fixture/beta', name: 'beta', bindings: [] },
+  ] });
+  /** Holds the next rename at the browser until `release`; with `refusal` it then answers 409 with that text. */
+  const holdRename = async (refusal?: string) => {
+    const gate = Promise.withResolvers<void>();
+    const seen = Promise.withResolvers<void>();
+    let used = false;
+    await page.route(url => url.pathname === '/api/workspaces', async route => {
+      if (used || route.request().method() !== 'PATCH') return route.fallback();
+      used = true;
+      seen.resolve();
+      await gate.promise;
+      await (refusal ? route.fulfill({ status: 409, json: { error: refusal } }) : route.fallback());
+    });
+    return { seen: seen.promise, release: () => gate.resolve() };
+  };
+  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
+  const cancel = rename.getByRole('button', { name: '取消', exact: true });
+  const saving = rename.getByRole('button', { name: '正在保存…', exact: true });
+  const toastBox = page.locator('.desktop-toast');
+  const label = group(page, '/fixture/work').locator('.shell-workspace-label > span');
+
+  // 取消 while it saves: the dialog closes at once; the 停用 confirmation opened meanwhile outlives the rename's answer.
+  await workspaceMenu(page, 'work', '重命名');
+  await rename.getByLabel('名称').fill('Polyforge 主仓');
+  let held = await holdRename();
+  await rename.getByRole('button', { name: '保存', exact: true }).click();
+  await held.seen;
+  await expect(saving).toBeDisabled();
+  await expect(cancel).toBeEnabled();
+  await cancel.click();
+  await expect(rename).toHaveCount(0);
+  await workspaceMenu(page, 'beta', '停用');
+  const disable = page.getByRole('dialog', { name: '停用工作空间' });
+  await expect(disable).toBeVisible();
+  held.release();
+  await expect(toastBox).toHaveText('已将工作空间 work 重命名为 Polyforge 主仓');
+  await expect(label).toHaveText('Polyforge 主仓');
+  await expect(disable).toBeVisible();
+  await disable.getByRole('button', { name: '取消', exact: true }).click();
+
+  // × while it saves: the host's refusal comes as a toast; the name stays.
+  await workspaceMenu(page, 'Polyforge 主仓', '重命名');
+  await rename.getByLabel('名称').fill('主仓');
+  held = await holdRename('已有一项工作空间操作正在进行。');
+  await rename.getByRole('button', { name: '保存', exact: true }).click();
+  await held.seen;
+  await expect(cancel).toBeEnabled();
+  await rename.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(rename).toHaveCount(0);
+  held.release();
+  await expect(toastBox).toHaveText('重命名工作空间 Polyforge 主仓 出错：已有一项工作空间操作正在进行。');
+  await expect(label).toHaveText('Polyforge 主仓');
+
+  // Esc while it saves: the rename finishes, the sidebar follows.
+  await workspaceMenu(page, 'Polyforge 主仓', '重命名');
+  await rename.getByLabel('名称').fill('主仓');
+  held = await holdRename();
+  await rename.getByRole('button', { name: '保存', exact: true }).click();
+  await held.seen;
+  await expect(cancel).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(rename).toHaveCount(0);
+  held.release();
+  await expect(toastBox).toHaveText('已将工作空间 Polyforge 主仓 重命名为 主仓');
+  await expect(label).toHaveText('主仓');
+});
+
 test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, so it can be retried', async ({ page }) => {
   await start(page, { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
