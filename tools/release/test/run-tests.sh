@@ -1269,9 +1269,10 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
      $1 == *"ln -s ../../../node_modules/electron /w/source/apps/client/node_modules/electron"* &&
      $1 == *"(cd /w/source/apps/client && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
 PFD=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l bash "$LIB/steps/pf.sh" 2>&1)
-ok 'pf（dry-run）：从冻结的同一个 tar 解出源码，每架构 make dev-build，workflows 与 skills 取自同一 tar' bash -c '
+ok 'pf（dry-run）：从冻结的同一个 tar 解出源码，每架构 make dev-build，workflows 与两个 skill（polyforge、output-format）取自同一 tar' bash -c '
   [[ $1 == *"tar -x -C /w/pf-src -f /w/source.tar"* && $1 == *"make -C /w/pf-src dev-build VERSION=v0.3.0-dev.29 COMMIT=$2 OUT=/w/pf-artifact/amd64/pf"* &&
-     $1 == *"tar -x -C /w/pf-artifact/arm64 -f /w/source.tar workflows skills/polyforge"* && $1 != *PF_KIND* && $1 != *"git -C"* ]]' _ "$PFD" "$(release_head)"
+     $1 == *"tar -x -C /w/pf-artifact/arm64 -f /w/source.tar workflows skills/polyforge skills/output-format"* &&
+     $1 == *"arm64/skills/output-format/SKILL.md 就位"* && $1 != *PF_KIND* && $1 != *"git -C"* ]]' _ "$PFD" "$(release_head)"
 ok 'verify（dry-run）：不再复制 pi-web 夹具（整仓快照里本来就有），service 在 apps/ 下，先说明复用门禁记录' bash -c '
   [[ $1 != *"pi-web"* && $1 == *"(cd /w/source/apps/workstation/service && flock "* && $1 == *"INTEG 门禁记录"* && $1 == *"build:web -- --outDir /w/web"* ]]' _ "$VF"
 eq 'VERIFY_ITEMS：verify 的 14 项' 14 bash -c '. "$1"; echo "${#VERIFY_ITEMS[@]}"' _ "$LIB/common.sh"

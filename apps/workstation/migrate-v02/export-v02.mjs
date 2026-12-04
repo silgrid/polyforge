@@ -821,7 +821,7 @@ export function listScratch(ctx, excluded, outDir) {
 // The skills the station links from its Bundle (service/session-skills.ts bundledSkills): the new host brings its own,
 // and a copy in ~/.claude/skills or ~/.pi/agent/skills would be the operator's own entry there, which the station keeps
 // instead of linking its Bundle's (session-skills.ts SkillLink `kept`). The export kit installs as export-v02 too.
-export const BUNDLE_SKILLS = Object.freeze(['polyforge', 'import-v02', 'export-v02']);
+export const BUNDLE_SKILLS = Object.freeze(['polyforge', 'output-format', 'import-v02', 'export-v02']);
 const RULE_FILES = [['claude/AGENTS.md', 'claudeDir', 'AGENTS.md'], ['claude/CLAUDE.md', 'claudeDir', 'CLAUDE.md'], ['pi/AGENTS.md', 'piAgentDir', 'AGENTS.md']];
 
 /** Claude Code's project directory name for a cwd, as the host's session import writes it (service/import-v02-sessions.ts). */
