@@ -579,7 +579,10 @@ func extMarkerPids(t *testing.T, wi string) []int {
 // extSweepMarkerPids hard-sweeps every live process carrying
 // PF_WI_ID=<wi>: a failed earlier run of one of these tests leaves its
 // escapee sleeps behind (nothing in the failed run cleaned them), and the
-// next run's marker scan must not see them.
+// next run's marker scan must not see them. The scan and the sweep read
+// the WHOLE host's /proc, so the callers scope <wi> to this test process
+// (runMarker): with a constant marker, the same test running in another
+// process killed this run's fake pi and sibling, and counted its own.
 func extSweepMarkerPids(t *testing.T, wi string) {
 	t.Helper()
 	for range 2 {
@@ -597,7 +600,7 @@ func extSweepMarkerPids(t *testing.T, wi string) {
 // call marker survives.
 func TestPiSubagentLifecycleDescendants(t *testing.T) {
 	dir := extProject(t)
-	const wi = "wi-pf200-u2-descendants"
+	wi := runMarker("wi-pf200-u2-descendants")
 	const daemon = "dm-pf200-u2"
 	extSweepMarkerPids(t, wi)
 	t.Cleanup(func() { extSweepMarkerPids(t, wi) })
@@ -701,7 +704,7 @@ func extResultText(res extRunOut) string {
 // as a success, never silently.
 func TestPiSubagentLifecycleTimeout(t *testing.T) {
 	dir := extProject(t)
-	const wi = "wi-pf200-u3-timeout"
+	wi := runMarker("wi-pf200-u3-timeout")
 	const daemon = "dm-pf200-u3"
 	extSweepMarkerPids(t, wi)
 	t.Cleanup(func() { extSweepMarkerPids(t, wi) })

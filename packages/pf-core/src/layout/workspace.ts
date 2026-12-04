@@ -29,11 +29,12 @@
 // encodeGoString, so the human part's bytes survive a rewrite untouched.
 
 import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { decodeGoString, encodeGoString, goToLower } from '../config/go/text.ts';
 import { GoOSError, errnoCode, isNotExist, pathError, pathErrorText } from '../config/go/oserr.ts';
 import { go, type GoType } from '../contract/gotype.ts';
 import { ErrDirSync, write as atomicWrite } from '../atomicfile/index.ts';
-import { evalSymlinks, ext, fsPath, join, lstat, mkdir, readDir, readFile, sameFile, stat, type DirEntry } from '../atomicfile/goos.ts';
+import { evalSymlinks, ext, fsPath, join, lstat, mkdir, mkdirAsync, readDir, readFile, sameFile, stat, type DirEntry } from '../atomicfile/goos.ts';
 
 // The local layout's names.
 export const ScratchDir = 'scratch';
@@ -233,6 +234,38 @@ export function ensureScratch(root: string): { dir: string; created: boolean } {
   if (ensurePlainDir(dir)) created = true;
   for (const cat of [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir]) ensurePlainDir(join(dir, cat));
   return { dir, created };
+}
+
+/** ensureScratch on fs/promises (the engine side: no sync fs), the same steps and refusals. */
+export async function ensureScratchAsync(root: string): Promise<{ dir: string; created: boolean }> {
+  const dir = join(root, ScratchDir);
+  let created = false;
+  if (await ensurePlainDirAsync(dir)) created = true;
+  for (const cat of [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir]) await ensurePlainDirAsync(join(dir, cat));
+  return { dir, created };
+}
+
+/**
+ * ensurePlainDir on fs/promises. Unlike the sync twin it can interleave with a concurrent caller (two task spawns):
+ * one that made p between this lstat and this mkdir leaves a plain directory, which is accepted as the sync twin
+ * would have found it; anything else keeps the mkdir error.
+ */
+async function ensurePlainDirAsync(p: string): Promise<boolean> {
+  let st: fs.BigIntStats;
+  try {
+    st = await fsp.lstat(fsPath(p), { bigint: true });
+  } catch (err) {
+    if (!isNotExist(err)) throw pathError('lstat', p, err);
+    try {
+      await mkdirAsync(p, 0o755);
+    } catch (e) {
+      if ((await fsp.lstat(fsPath(p)).catch(() => undefined))?.isDirectory()) return false;
+      throw e;
+    }
+    return true;
+  }
+  if (!st.isDirectory()) throw new Error(`${p} exists and is not a plain directory (a symlink or a file)`);
+  return false;
 }
 
 /** A plain directory at p, made 0o755 when missing (true = made now); anything else there is refused. */

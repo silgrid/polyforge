@@ -15,6 +15,7 @@ import type { GoRawJSON } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import type { Defaults, Granularity, Link } from '../supervise/index.ts';
 import type { Outcome as StateOutcome, Workflow as StateWorkflow } from '../driver/state/index.ts';
+import type { Handoff as LedgerHandoff } from '../stepcall/index.ts';
 import type { Handle as LoopHandle, StartConfig as LoopStartConfig } from '../driver/loop/index.ts';
 
 // ---------------------------------------------------------------------------
@@ -23,8 +24,8 @@ import type { Handle as LoopHandle, StartConfig as LoopStartConfig } from '../dr
 
 /** driver.Workflow (workflow.go:22) — D2a `@polyforge/pf-engine/driver/state` (F13). */
 export type Workflow = StateWorkflow;
-/** stepcall.Handoff (stepcall/ledger.go:107) — D3a `@polyforge/pf-engine/stepcall` (F9). */
-export type StepcallHandoff = object;
+/** stepcall.Handoff (stepcall/ledger.go:107) — D3a `@polyforge/pf-engine/stepcall` (F9, merged). */
+export type StepcallHandoff = LedgerHandoff;
 /** pendingwrites.Sink (pendingwrites/pendingwrites.go:42) — D3a `@polyforge/pf-engine/pendingwrites` (F9). */
 export type PendingWritesSink = object;
 

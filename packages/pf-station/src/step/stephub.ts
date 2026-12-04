@@ -23,7 +23,7 @@ import { capsule } from '@polyforge/pf-core';
 import { pathEscape, GoValues, type AihubClient } from '@polyforge/pf-core/aihub';
 import { gotext } from '@polyforge/pf-core/config';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, asPfError } from '@polyforge/pf-core/errors';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
@@ -331,7 +331,7 @@ export function stepHubSink(hub: SinkHub | StepHub | null): Sink {
           try {
             req.if[path] = new GoRawJSON(marshal(go.any, v));
           } catch (e) {
-            throw new Error(`attrs: --if ${path}: ${(e as Error).message}`, { cause: e });
+            throw new WrappedError(`attrs: --if ${path}: `, e);
           }
         }
       }

@@ -45,9 +45,9 @@ export function loadConfigView(cli: CliContext, sc: ConfigScope): ConfigView {
   }
   const eff = parseConfigText(path, raw);
   // applyEnv, then the connection flags
-  const sock = process.env.PF_DAEMON_SOCKET ?? '';
+  const sock = cli.env.PF_DAEMON_SOCKET ?? '';
   if (sock !== '') eff.daemonSocket = sock;
-  const user = process.env.PF_USER_ID ?? '';
+  const user = cli.env.PF_USER_ID ?? '';
   if (user !== '') eff.userID = user;
   if (cli.flagSocket !== '') eff.daemonSocket = cli.flagSocket;
   if (cli.flagUser !== '') eff.userID = cli.flagUser;
@@ -65,7 +65,7 @@ export function loadConfigView(cli: CliContext, sc: ConfigScope): ConfigView {
 
 /** Go configView.flatValue: a flat key's effective value and source. */
 export function flatValue(cli: CliContext, v: ConfigView, key: string): [string, string] {
-  const env = (name: string): string => process.env[name] ?? '';
+  const env = (name: string): string => cli.env[name] ?? '';
   switch (key) {
     case 'daemon_socket':
       if (cli.flagSocket !== '') return [cli.flagSocket, 'flag'];
@@ -81,7 +81,7 @@ export function flatValue(cli: CliContext, v: ConfigView, key: string): [string,
     case 'server':
       return [defaultServer, 'default'];
     case 'daemon_socket':
-      return [defaultDaemonSocket(), 'default'];
+      return [defaultDaemonSocket(cli.env), 'default'];
   }
   return ['', 'default'];
 }

@@ -21,6 +21,7 @@ import { access, constants, stat } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { DirDownloads } from '@polyforge/pf-core/capsule';
 import { PfError } from '@polyforge/pf-core/errors';
+import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { siblingShared } from '@polyforge/pf-core/workflow';
 import {
   EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
@@ -33,7 +34,8 @@ import { daemonEnvAllowed } from './env.ts';
  * The PF_* names a step or task process may carry — closed, never a glob:
  * - docs/reference/workflow-contract.md "The step interface" → Environment and "Scripts":
  *   PF_WI_ID … PF_CONTAINER_ENGINE (PF_PARAM_<NAME> is EnvParamPrefix + the upper-cased name);
- * - the task agent's identity PF_TASK_ID (docs/reference/uds-routes.md:8, task/dispatch.go taskEnv);
+ * - the task agent's identity PF_TASK_ID (docs/reference/uds-routes.md:8, task/dispatch.go taskEnv) and its scratch
+ *   pair PF_SCRATCH_DIR / PF_SCRATCH_RAW_DIR (task/dispatch.go:247-252, polyforge#121; added by E8);
  * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4).
  * The names K0's spawn and token modules declare are taken from there.
  */
@@ -41,7 +43,7 @@ export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', EnvRound, EnvStep, EnvSpawn, EnvToolWindow,
   EnvCapsule, EnvLaneDir, EnvSharedDir, EnvPython,
   EnvCell, EnvCellServer, EnvDeployEnv, EnvCellTargets, EnvContainerEngine,
-  'PF_TASK_ID',
+  'PF_TASK_ID', EnvScratchDir, EnvScratchRawDir,
   EnvStepToken, EnvTaskToken,
 ]);
 

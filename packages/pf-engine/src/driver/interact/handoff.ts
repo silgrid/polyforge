@@ -64,13 +64,14 @@ import {
   type DriverCore,
   type Workflow,
 } from '../state/index.ts';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { errText } from './internal.ts';
 import { markLeaseReentry } from './landing.ts';
 import { ownerMessageAt } from './ownermsg.ts';
 
-/** The hand-off a routed result carries as D3a's stepcall.Handoff (the seam's StepResult.handoff is K0's `object`). */
+/** The hand-off a routed result carries (D3a's stepcall.Handoff; Go's zero Handoff when none). */
 function handoffOf(res: driver.StepResult): Handoff {
-  return (res.handoff ?? { status: '' }) as Handoff;
+  return res.handoff ?? { status: '' };
 }
 
 /**
@@ -249,9 +250,7 @@ export async function settleHandoff(
     try {
       dropped = await drop(d.wi.capsuleDir, stepID, round, 'the step round handed off ' + h.status);
     } catch (derr) {
-      throw new Error(`driver: step ${stepID}: the pending writes of round ${round} could not be dropped: ${errText(derr)}`, {
-        cause: derr,
-      });
+      throw new WrappedError(`driver: step ${stepID}: the pending writes of round ${round} could not be dropped: `, derr);
     }
     if (dropped.length > 0) await emit(d, 'writes_dropped', { step: stepID, round, status: h.status, ops: dropped });
   }
@@ -267,7 +266,7 @@ export async function settleHandoff(
       ownerMessage: msg,
     });
   } catch (err) {
-    throw new Error(`driver: step ${stepID} hand-off transition failed: ${errText(err)}`, { cause: err });
+    throw new WrappedError(`driver: step ${stepID} hand-off transition failed: `, err);
   }
   crashAt('driver.settled:' + stepID);
   await handoffEvents(d, stepID, res, before, snapshot(d));
@@ -303,7 +302,7 @@ export async function blockHandoff(d: DriverCore, stepID: string, n: number, rea
   try {
     await transition(d, { kind: TransBlocked, stepID, reason, spawnN: n });
   } catch (err) {
-    throw new Error(`driver: step ${stepID} hand-off park failed: ${errText(err)}`, { cause: err });
+    throw new WrappedError(`driver: step ${stepID} hand-off park failed: `, err);
   }
   // a blocked workflow re-enters the landing interval at its enter step when the owner's resume unblocks it (Q8)
   await markLeaseReentry(d);

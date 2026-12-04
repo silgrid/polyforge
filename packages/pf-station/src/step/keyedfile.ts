@@ -9,6 +9,7 @@
 
 import { gotext } from '@polyforge/pf-core/config';
 import { decode, go, type GoType } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 
 /**
@@ -49,7 +50,7 @@ export async function fileKeyed(
     try {
       items = await c.listWorkItems({ project, bundle, limit: 1000 });
     } catch (e) {
-      throw new Error(`looking up the ticket ${key} before filing it: ${(e as Error).message}`, { cause: e });
+      throw new WrappedError(`looking up the ticket ${key} before filing it: `, e);
     }
     for (const it of items ?? []) {
       if (it.content != null && it.content.includes(line)) return displayName(it.slug ?? '', it.id ?? '');

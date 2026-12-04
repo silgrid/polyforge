@@ -991,21 +991,29 @@ function whoami(ctx, profile) {
   return me;
 }
 
-/** Project repos of TARGET (name → url), or null when pf cannot tell. */
+/** Project repos of TARGET (name → {url, description}), or null when pf cannot tell. */
 function projectRepos(ctx, target) {
   const shown = ctx.pf(['projects', 'get', target.project], { profile: target.profile });
-  return shown.exit === 0 ? new Map(parseList(shown.json?.repos).filter(r => typeof r?.name === 'string').map(r => [r.name, r.url ?? ''])) : null;
+  return shown.exit === 0
+    ? new Map(parseList(shown.json?.repos).filter(r => typeof r?.name === 'string')
+      .map(r => [r.name, { url: r.url ?? '', description: typeof r.description === 'string' ? r.description : '' }]))
+    : null;
 }
+
+/** A word for sh: single-quoted, each ' written as '\''. */
+const shWord = s => `'${s.replaceAll("'", "'\\''")}'`;
 
 /**
  * The fix for repos a capsule needs that the target project lacks (MIG-G1 §1: else the claim answers DAEMON-507 and
- * the work item goes blocked): `pf projects patch --repos` replaces the whole list, so the command names the
- * project's current repos too; the missing ones take their v0.2 URL (userinfo dropped) when the package knows it.
+ * the work item goes blocked): `pf projects patch --repos-json` replaces the whole list, so the command names the
+ * project's current repos too, each with its description (`--repos` would drop them, and cannot spell a URL with a
+ * comma); the missing ones take their v0.2 URL (userinfo dropped) when the package knows it.
  */
 function repoFix(target, repos, missing, urls) {
-  const list = [...(repos ?? new Map())].map(([name, url]) => `${name}=${url}`);
+  const list = [...(repos ?? new Map())].map(([name, r]) => (r.description ? { name, url: r.url, description: r.description } : { name, url: r.url }));
   const add = missing.map(name => ({ name, url: urls?.[name] ?? null }));
-  const command = `pf --profile ${target.profile} projects patch ${target.project} --repos ${[...list, ...add.map(r => `${r.name}=${r.url ?? '<url>'}`)].join(',')}`;
+  const json = JSON.stringify([...list, ...add.map(r => ({ name: r.name, url: r.url ?? '<url>' }))]);
+  const command = `pf --profile ${target.profile} projects patch ${target.project} --repos-json ${shWord(json)}`;
   return { missing: add, command };
 }
 

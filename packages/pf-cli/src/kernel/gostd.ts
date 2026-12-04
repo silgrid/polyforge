@@ -290,3 +290,14 @@ export function goTrimSpace(s: string): string {
   return s.replace(/^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g, '');
 }
 
+
+/** fmt's %v of a []string: "[a b c]". */
+export function goList(xs: readonly string[]): string {
+  return '[' + xs.join(' ') + ']';
+}
+
+/** fmt's %-<width>s: s padded with spaces to width runes. */
+export function padRunes(s: string, width: number): string {
+  const n = [...s].length;
+  return n >= width ? s : s + ' '.repeat(width - n);
+}

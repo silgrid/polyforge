@@ -1,0 +1,39 @@
+{
+ "comment": "Go values of the common/protocol constants and api.SessionFingerprint that @polyforge/pf-core/contract carries (polyforge#286 dev.29 CDEDUP). Written by PF_WRITE_CDEDUP_CONSTS=1 GOWORK=off go test ./conformance/go/cdedupxval.",
+ "protocol": {
+  "FinishBlocked": "blocked",
+  "FinishFailed": "failed",
+  "FinishPaused": "paused",
+  "FinishSuperseded": "superseded",
+  "FinishWrapped": "wrapped",
+  "OBNeedsRecovery": "wi_needs_recovery",
+  "OBSuperseded": "wi_superseded",
+  "RTFinished": "wi_finished",
+  "RTRecovered": "wi_recovered",
+  "RTStarted": "wi_started",
+  "RecoverDeath": "agent_death",
+  "RecoverDriverStalled": "driver_stalled"
+ },
+ "fingerprints": [
+  {
+   "in": "",
+   "out": "e3b0c44298fc1c14"
+  },
+  {
+   "in": "s",
+   "out": "043a718774c572bd"
+  },
+  {
+   "in": "sess_0123456789abcdef",
+   "out": "3ee0c006eaf81984"
+  },
+  {
+   "in": "会话-ü",
+   "out": "e9b1f9d7c57f9b56"
+  },
+  {
+   "in": "a\u0000b",
+   "out": "59b271ae1bbcb1d3"
+  }
+ ]
+}

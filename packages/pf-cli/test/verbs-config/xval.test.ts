@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { gotext } from '@polyforge/pf-core/config';
 import { run } from '../../src/kernel/index.ts';
 import { Sink, repoRoot } from './helpers.ts';
+import { xvalText } from '../replay/allowed.ts';
 
 const goBin = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
 const made: string[] = [];
@@ -108,16 +109,8 @@ async function tsPf(args: string[], stdin: string, cwd: string): Promise<Ran> {
   }
 }
 
-/**
- * The registered allowed differences (handoff §4), applied to the Go side's text: the TS pf has no
- * --expect-state (TS-SPLIT §9.1 K-3) and no `config workspace|reload|migrate` subcommands (K-2, M5, D6).
- */
-export const GO_TEXT_ALLOWED: readonly (readonly [string, string])[] = [
-  ['(only --expect-hash, --expect-state, --workspace and --cwd)', '(only --expect-hash, --workspace and --cwd)'],
-  ['creating it needs --expect-hash absent (or an --expect-state whose file_sha256 is null)', 'creating it needs --expect-hash absent'],
-  ['(get, set, unset, list, workspace, validate, reload, migrate)', '(get, set, unset, list, validate)'],
-];
-const allowed = (x: string) => GO_TEXT_ALLOWED.reduce((t, [go, ts]) => t.split(go).join(ts), x);
+/** The registered allowed differences (conformance/allowed-diffs.json xval: A-C4-4, A-C4-5), applied to the Go side's text. */
+const allowed = xvalText;
 
 const read = (p: string) => {
   try {

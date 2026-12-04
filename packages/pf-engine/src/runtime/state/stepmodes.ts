@@ -13,6 +13,7 @@ import { DirWorkflows, StepModesJSON } from '@polyforge/pf-core/capsule';
 import { go, marshal } from '@polyforge/pf-core/contract';
 import { humanMergeSteps, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { lanePresent, load as loadLane } from '@polyforge/pf-core/workflow';
 import type { JobCore } from './core.ts';
 import { isNotExist } from './state.ts';
@@ -59,6 +60,6 @@ export async function writeStepModes(j: JobCore, loadWorkspace: LoadWorkspaceFn)
   try {
     await writeAsync(path, Buffer.from(marshal(go.map(go.string), modes) + '\n'), 0o644);
   } catch (err) {
-    throw new Error(`runtime: ${j.wi}: write ${StepModesJSON}: ${(err as Error).message}`, { cause: err });
+    throw new WrappedError(`runtime: ${j.wi}: write ${StepModesJSON}: `, err);
   }
 }

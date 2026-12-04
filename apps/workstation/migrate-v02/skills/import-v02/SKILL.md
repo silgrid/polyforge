@@ -42,7 +42,7 @@ description: Imports a migration package (pf-v02-export/1, from a v0.2 workstati
      - `target-required`：把 `target.candidates` 列给用户，问写进哪一个；
      - `server-mismatch`（external）：说明续跑需要绑定 v0.2 用的那个 AIHub 和项目，会话和文件照样可以导入。
    - 续跑能力，用 `resume`：每张工单一行，`resumable` 为 true 的说「能从步骤 X 接着做」，false 的照 `reason` 说为什么不能，null 的说「要到提交时才知道」。external 模式的候选要和用户逐张确认是不是 v0.2 工作站上暂停的那张。
-   - 缺仓库：`target.repoFix` 不为 null 时，说清缺哪些仓库（`repoFix.missing`），以及补法 `repoFix.command`。这条命令会整体替换项目的仓库清单（已含现有仓库），要项目维护者或管理员执行；`<url>` 处要用户提供地址。不补就续跑的话，领取会报 DAEMON-507、工单进 blocked，所以这些工单先导入为登记工单。
+   - 缺仓库：`target.repoFix` 不为 null 时，说清缺哪些仓库（`repoFix.missing`），以及补法 `repoFix.command`。这条命令用 `--repos-json` 整体替换项目的仓库清单（已含现有仓库及其说明），要项目维护者或管理员执行；`<url>` 处要用户提供地址。不补就续跑的话，领取会报 DAEMON-507、工单进 blocked，所以这些工单先导入为登记工单。
    - 本地记忆、用户级规则与 skill：`harness[]` 每个文件一行，`target` 是它在本机的落点（`~` 为当前用户的家目录；Claude 记忆放在**这个**工作空间对应的项目目录下）。按 `status` 讲：`new` 新放入；`same` 本机已有一模一样的，跳过；`v02` 本机已有不同的，保留本机的，导入的另存 `<落点>.v02`；`blocked` 落点或其上级是链接或非目录（例如主机自带 skill 的链接），不往里写，只把导入的那份放到 `v02-import/<包8>/harness/…` 供参考。这几类不用问用户，撤销时会删掉本次放入的文件和 `.v02`。
    - `notes` 照说，尤其是「撤销时导入的记忆会被永久删除」。
 3. **逐项问冲突**：`conflicts[]` 每一项报路径、现有大小 `existingSize`、包里的大小 `newSize`，问选哪个：

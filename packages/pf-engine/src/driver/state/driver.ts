@@ -6,8 +6,8 @@
 import { readFile } from 'node:fs/promises';
 import { capsule, config } from '@polyforge/pf-core';
 import { decode, go, type GoRawJSON } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import type { driver } from '../../seams/index.ts';
-import type { Handoff } from '../../stepcall/index.ts';
 import { hasStep, setStep, type DriverCore } from './core.ts';
 import { CauseGateFailRewind, CauseSupersededByRewind, StatusRunning, type GateVerdict } from './transition.ts';
 import type { StepResult } from './result.ts';
@@ -60,7 +60,7 @@ export function parseOutput(raw: GoRawJSON | null): Record<string, unknown> {
   try {
     out = decode(go.map(go.any), raw.text) as Record<string, unknown> | null;
   } catch (e) {
-    throw new Error('output is not a JSON object: ' + (e as Error).message, { cause: e });
+    throw new WrappedError('output is not a JSON object: ', e);
   }
   return out ?? {};
 }
@@ -70,19 +70,11 @@ export function parseOutput(raw: GoRawJSON | null): Record<string, unknown> {
  * rewind edge, the workflow fails on the gate) and whether the fail cites the owner.
  */
 export function verdictFor(d: DriverCore, stepID: string, res: StepResult): GateVerdict {
-  const h = handoffView(res.handoff);
+  const h = res.handoff;
   const v: GateVerdict = { gateStepID: stepID, targetStep: '', perOwner: h !== null && (h.per_owner ?? '') !== '', failReason: '' };
   const spec = d.workflow.step(stepID);
   if (spec?.onFail) v.targetStep = spec.onFail.target;
   return v;
-}
-
-/**
- * The hand-off a routed result carries as D3a's stepcall.Handoff (F9). The seam's StepResult.handoff is still K0's
- * placeholder type (driver.StepcallHandoff = object); every value in it is a stepcall Handoff.
- */
-export function handoffView(h: driver.StepcallHandoff | null | undefined): Handoff | null {
-  return (h ?? null) as Handoff | null;
 }
 
 /** Go: capsuleIDFor. */
@@ -119,7 +111,7 @@ export async function loadExecution(path: string, wi: driver.WIInfo, wf: Workflo
   try {
     exec = decode(capsule.Execution, raw);
   } catch (e) {
-    throw new Error('driver: execution.json unparsable: ' + (e as Error).message, { cause: e });
+    throw new WrappedError('driver: execution.json unparsable: ', e);
   }
   exec.steps ??= {};
   const removed: string[] = [];
