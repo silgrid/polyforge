@@ -281,7 +281,7 @@ export class Manager {
     let scratch: { taskDir: string; rawDir: string };
     const now = this.#now();
     try {
-      scratch = taskScratch(dir, id, BigInt(now.getTime()) * 1_000_000n);
+      scratch = await taskScratch(dir, id, BigInt(now.getTime()) * 1_000_000n);
     } catch (err) {
       release();
       throw err;
