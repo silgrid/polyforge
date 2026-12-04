@@ -16,6 +16,7 @@ package driver
 // and pinned by the same test without the switch.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"go/ast"
@@ -27,6 +28,7 @@ import (
 	"sort"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/silgrid/polyforge/internal/polyforge/supervise"
 )
@@ -176,5 +178,158 @@ func TestD2cClassifyVectors(t *testing.T) {
 	}
 	if string(pinned) != string(raw) {
 		t.Fatalf("%s is stale: regenerate with %s", d2cVecPath, d2cRegen)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Run vectors (plan-test G4 for the loop): whole Run passes over a scripted
+// spawner and a fixed clock — the dispatch order, Run's error, the event
+// kinds and execution.json's bytes afterwards. test/driver-loop/run.test.ts
+// replays every scenario through the TS loop.
+//
+// conformance/tables/d2c-run.json is written by
+// `PF_WRITE_D2C_VECTORS=1 GOWORK=off go test ./internal/polyforge/driver -run TestD2cRunVectors`.
+
+var d2cRunPath = filepath.Join("..", "..", "..", "conformance", "tables", "d2c-run.json")
+
+const d2cRunRegen = "PF_WRITE_D2C_VECTORS=1 GOWORK=off go test ./internal/polyforge/driver -run TestD2cRunVectors (from the repository root)"
+
+type d2cRunStep struct {
+	ID     string `json:"id"`
+	Gate   bool   `json:"gate,omitempty"`
+	OnFail string `json:"on_fail,omitempty"`
+}
+
+// d2cRunEntry is one scripted dispatch: a hand-off ("done", "fail",
+// "blocked") or an exit without one ("exit").
+type d2cRunEntry struct {
+	Kind      string `json:"kind"`
+	ExitCode  int    `json:"exit_code,omitempty"`
+	LastError string `json:"last_error,omitempty"`
+	TurnError bool   `json:"turn_error,omitempty"`
+}
+
+type d2cRunScenario struct {
+	Name       string        `json:"name"`
+	Steps      []d2cRunStep  `json:"steps"`
+	Script     []d2cRunEntry `json:"script"`
+	Dispatched []string      `json:"dispatched"`
+	RunError   string        `json:"run_error"`
+	Events     []string      `json:"events"`
+	Execution  string        `json:"execution"`
+}
+
+type d2cRunFile struct {
+	Note      string           `json:"note"`
+	Clock     string           `json:"clock"`
+	WI        string           `json:"wi"`
+	Scenarios []d2cRunScenario `json:"scenarios"`
+}
+
+const d2cRunClock = "2026-09-20T08:00:00Z"
+
+func d2cRunScenarios() []d2cRunScenario {
+	done := d2cRunEntry{Kind: "done"}
+	return []d2cRunScenario{
+		{Name: "one step", Steps: []d2cRunStep{{ID: "s"}}, Script: []d2cRunEntry{done}},
+		{Name: "three steps", Steps: []d2cRunStep{{ID: "a"}, {ID: "b"}, {ID: "c"}}, Script: []d2cRunEntry{done, done, done}},
+		{Name: "gate fail rewinds then passes", Steps: []d2cRunStep{{ID: "a"}, {ID: "check", Gate: true, OnFail: "a"}},
+			Script: []d2cRunEntry{done, {Kind: "fail"}, done, done}},
+		{Name: "gate fail without on_fail terminates", Steps: []d2cRunStep{{ID: "a"}, {ID: "check", Gate: true}},
+			Script: []d2cRunEntry{done, {Kind: "fail"}}},
+		{Name: "incomplete parks blocked", Steps: []d2cRunStep{{ID: "s"}}, Script: []d2cRunEntry{{Kind: "blocked"}}},
+		{Name: "other exit resumes once then passes", Steps: []d2cRunStep{{ID: "s"}},
+			Script: []d2cRunEntry{{Kind: "exit", ExitCode: 137}, done}},
+		{Name: "other exits block at two", Steps: []d2cRunStep{{ID: "s"}},
+			Script: []d2cRunEntry{{Kind: "exit", ExitCode: 137}, {Kind: "exit", ExitCode: 101}}},
+		{Name: "rate limit backs off and retries", Steps: []d2cRunStep{{ID: "s"}},
+			Script: []d2cRunEntry{{Kind: "exit", ExitCode: 1, LastError: "provider returned HTTP 429"}, done}},
+		{Name: "model error with no chain blocks", Steps: []d2cRunStep{{ID: "s"}},
+			Script: []d2cRunEntry{{Kind: "exit", ExitCode: 1, TurnError: true}}},
+	}
+}
+
+func d2cRunOne(t *testing.T, sc d2cRunScenario) d2cRunScenario {
+	t.Helper()
+	dir := t.TempDir()
+	execPath := filepath.Join(dir, "runtime-state", "execution.json")
+	var steps []StepSpec
+	for _, s := range sc.Steps {
+		spec := StepSpec{ID: s.ID, Gate: s.Gate}
+		if s.OnFail != "" {
+			spec.OnFail = &OnFail{Target: s.OnFail}
+		}
+		steps = append(steps, spec)
+	}
+	sp := &fakeSpawner{}
+	for _, e := range sc.Script {
+		switch e.Kind {
+		case "done":
+			sp.script = append(sp.script, done(""))
+		case "fail":
+			sp.script = append(sp.script, gateFAIL())
+		case "blocked":
+			sp.script = append(sp.script, incomplete())
+		case "exit":
+			sp.script = append(sp.script, fakeEntry{err: &ExitedError{ExitCode: e.ExitCode, LastError: e.LastError, TurnError: e.TurnError}})
+		default:
+			t.Fatalf("scenario %q: unknown entry kind %q", sc.Name, e.Kind)
+		}
+	}
+	clock, err := time.Parse(time.RFC3339Nano, d2cRunClock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &eventLog{}
+	d, err := New(Config{
+		WI:       WIInfo{ID: "wi_d2c", CapsuleDir: dir, BundleName: "b"},
+		ExecPath: execPath,
+		Workflow: testLane(4, steps...),
+		Spawner:  sp,
+		Log:      log,
+		Now:      func() time.Time { return clock },
+		Sleep:    func(context.Context, time.Duration) {},
+	})
+	if err != nil {
+		t.Fatalf("scenario %q: New: %v", sc.Name, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out := sc
+	if rerr := d.Run(ctx); rerr != nil {
+		out.RunError = rerr.Error()
+	}
+	out.Dispatched = sp.dispatched()
+	out.Events = log.kinds()
+	raw, err := os.ReadFile(execPath)
+	if err != nil {
+		t.Fatalf("scenario %q: %v", sc.Name, err)
+	}
+	out.Execution = string(raw)
+	return out
+}
+
+func TestD2cRunVectors(t *testing.T) {
+	file := d2cRunFile{Note: "generated by " + d2cRunRegen + "; do not edit", Clock: d2cRunClock, WI: "wi_d2c"}
+	for _, sc := range d2cRunScenarios() {
+		file.Scenarios = append(file.Scenarios, d2cRunOne(t, sc))
+	}
+	raw, err := json.MarshalIndent(file, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw, '\n')
+	if os.Getenv("PF_WRITE_D2C_VECTORS") == "1" {
+		if err := os.WriteFile(d2cRunPath, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	pinned, err := os.ReadFile(d2cRunPath)
+	if err != nil {
+		t.Fatalf("read the pinned vectors (regenerate: %s): %v", d2cRunRegen, err)
+	}
+	if string(pinned) != string(raw) {
+		t.Fatalf("%s is stale: regenerate with %s", d2cRunPath, d2cRunRegen)
 	}
 }
