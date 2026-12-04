@@ -17,6 +17,7 @@ import { MessageRow, StreamedReply, StreamingMessage } from './SessionMessage.ts
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
+import { HistoryImageSession } from './HistoryImages.tsx';
 import type { MessageLook } from './SessionTools.tsx';
 import { SessionRunningList } from './SessionRunningList.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
@@ -1178,11 +1179,13 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
               : <p className="session-empty-note">开启一段新对话。</p>)}
           <WorktreeActionsContext.Provider value={worktreeActions}>
           <FileLinkProvider value={fileLinks.open}>
+          <HistoryImageSession.Provider value={id}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
             runtimeModel={runtimeModel} working={working}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key} />
+          </HistoryImageSession.Provider>
           </FileLinkProvider>
           </WorktreeActionsContext.Provider>
         </div>

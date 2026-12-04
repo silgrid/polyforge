@@ -1,4 +1,6 @@
 import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
+import { appThemeSource } from './theme.ts';
+import type { ThemeChoice } from './theme.ts';
 
 type Bridge = Partial<ClientAppBridge>;
 const bridge = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeClient;
@@ -19,8 +21,11 @@ export function applyWindowChrome(root = document.documentElement) {
   if (typeof chrome.onFullScreenChange === 'function') chrome.onFullScreenChange(fullScreen => inset(fullScreen === true));
 }
 
-/** Tells the client app the page's theme choice, so its window background and native theme match; a browser has no app. */
-export function setAppThemeSource(theme: 'system' | 'light' | 'dark') {
+/**
+ * Tells the client app the page's theme choice, so its window background and native theme match; a browser has no app.
+ * The app knows schemes only: 雾青 goes as light.
+ */
+export function setAppThemeSource(choice: ThemeChoice) {
   const set = bridge()?.setThemeSource;
-  if (typeof set === 'function') set(theme);
+  if (typeof set === 'function') set(appThemeSource(choice));
 }

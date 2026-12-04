@@ -4,9 +4,18 @@
 // completion marker), the task-repo clones and their carrier/WIP restore, the epic's children snapshot, and the
 // v0.2 capsule-chain adoption. Go's `*Runtime`/`*job` methods are functions over RuntimeCore/JobCore
 // (@polyforge/pf-engine/runtime/state); what runtime.go and the D1a claim writes provide comes in as a SceneHost.
+// The frozen surface (F17, lanes/D29/D1f/interface.md) plus the test seams; the files' other exports are this
+// module's own.
 
-export * from './host.ts';
-export * from './scene.ts';
-export * from './materialize.ts';
-export * from './epicchildren.ts';
-export * from './adopt.ts';
+export type { SceneHost } from './host.ts';
+export {
+  dirExists, ensureWorkItemFile, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs, sceneSeams,
+  sealReadOnly, writeCapsuleGitignore,
+} from './scene.ts';
+export { RelMaterializeMarker, materializationComplete, stageCheckedLane } from './materialize.ts';
+export { reposSeams } from './repos.ts';
+export { epicChildrenProvider } from './epicchildren.ts';
+export {
+  AdoptChainNotEmpty, AdoptInfo, AdoptLaneMismatch, AdoptLaneUnfit, AdoptNotQueued, adoptRefusal, adoptSeams,
+  adoptStaged, sweepAdoptResidue, stageAdopt,
+} from './adopt.ts';

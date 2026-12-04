@@ -5,8 +5,8 @@ import type { Components, Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { copyText } from './clipboard.ts';
-import { FileLinkButton, useFileLinkOpen } from './FileLinks.tsx';
-import { fileLinkFromCode, fileLinkFromHref } from './file-link.ts';
+import { FileLinkButton, FileLinkIcon, useFileLinkOpen } from './FileLinks.tsx';
+import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl } from './file-link.ts';
 import { useHighlightedCode } from './code-highlight.ts';
 import { sessionFileDownloadUrl } from './file-download.ts';
 import { ImageZoom } from './ImageZoom.tsx';
@@ -66,13 +66,18 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 }
 
 /**
- * A reply's link: a web address opens in a new tab; a file's path (file-link.ts) opens in the files panel when the reply is
- * a session's (FileLinks.tsx), else it stays text, as any other href does.
+ * A reply's link: a web address opens in a new tab, followed in a session's reply by an icon that opens the workspace's
+ * copy when it points to a repository's source file (FileLinkIcon); a file's path (file-link.ts) opens in the files panel
+ * when the reply is a session's (FileLinks.tsx), else it stays text, as any other href does.
  */
 function MarkdownLink({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) {
   const open = useFileLinkOpen();
   const inner = <InsideLink.Provider value>{children}</InsideLink.Provider>;
-  if (href && webLink(href)) return <a href={href} title={title} target="_blank" rel="noopener noreferrer">{inner}</a>;
+  if (href && webLink(href)) {
+    const link = <a href={href} title={title} target="_blank" rel="noopener noreferrer">{inner}</a>;
+    const file = open ? fileLinkFromWebUrl(href) : undefined;
+    return file && open ? <>{link}<FileLinkIcon target={file} open={open} /></> : link;
+  }
   const target = href && open ? fileLinkFromHref(href) : undefined;
   return target && open ? <FileLinkButton target={target} open={open}>{inner}</FileLinkButton> : <>{children}</>;
 }

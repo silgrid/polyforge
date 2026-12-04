@@ -65,6 +65,8 @@ test('build: the version and commit are stamped (TestW136VersionJSONCommitField)
 test('build: a lane’s verb module is bundled and initialized only when its verb runs', { timeout: 60_000 }, () => {
   const copy = join(dir, 'pkg');
   cpSync(join(pkg, 'src'), join(copy, 'src'), { recursive: true });
+  // the copy carries no landed lane's verbs: only the fake queue module below, whatever has landed
+  rmSync(join(copy, 'src', 'verbs'), { recursive: true, force: true });
   cpSync(join(pkg, 'scripts'), join(copy, 'scripts'), { recursive: true });
   cpSync(join(pkg, 'package.json'), join(copy, 'package.json'));
   symlinkSync(join(pkg, '..', '..', 'node_modules'), join(dir, 'node_modules'));

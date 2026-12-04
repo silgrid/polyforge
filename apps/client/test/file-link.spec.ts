@@ -29,6 +29,8 @@ const reply = [
   '按这条线读源码：`indexer/traits.rs` 看 `apply_event`，→ `scheduling/selector/reference.rs:3` 看评分 → `routing_host.rs` 看派发。',
   '',
   '另见 [说明文档](docs/guide.md#L3)、[网页](https://example.com/docs)、`missing_file.rs` 与 [系统文件](/etc/hosts)。',
+  '',
+  '上游同一文件：[`indexer/traits.rs`](https://github.com/ai-dynamo/dynamo/blob/main/lib/kv_router/indexer/traits.rs#L7)。',
 ].join('\n');
 
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史', exact: true });
@@ -193,6 +195,26 @@ test('a path not where it says opens its one match, offers several, and says a m
   await expect(explorer(page).getByRole('tab')).toHaveCount(tabsBefore);
 });
 
+test('a web link to a repository file still opens the page; the icon after it opens the workspace\'s copy at its line', async ({ page }) => {
+  await openReply(page);
+  const upstream = thread(page).getByRole('link', { name: 'indexer/traits.rs', exact: true });
+  await expect(upstream).toHaveAttribute('href', 'https://github.com/ai-dynamo/dynamo/blob/main/lib/kv_router/indexer/traits.rs#L7');
+  await expect(upstream).toHaveAttribute('target', '_blank');
+  const icon = fileLink(page, 'lib/kv_router/indexer/traits.rs 第 7 行');
+  // Only that link has one: a link to a page (网页) has none.
+  await expect(thread(page).locator('.session-file-link-icon')).toHaveCount(1);
+  await expect(icon).toHaveAttribute('title', '在文件浏览器中打开 lib/kv_router/indexer/traits.rs 第 7 行');
+  // The icon sits right after the link, on its line.
+  const [linkBox, iconBox] = [await upstream.boundingBox(), await icon.boundingBox()];
+  expect(Math.abs(iconBox!.x - (linkBox!.x + linkBox!.width))).toBeLessThan(8);
+  expect(iconBox!.height).toBeLessThanOrEqual(22);
+  await shoot(page, 'uifix-1280-web-link-icon');
+  await icon.click();
+  await expect(tab(page, 'traits.rs')).toHaveAttribute('aria-selected', 'true');
+  await expect(fileView(page).locator('.file-view-path')).toHaveText('lib/kv_router/indexer/traits.rs');
+  await expect(currentLine(page)).toHaveText('7');
+});
+
 test('in the phone apps, which have no files panel, a reply\'s paths stay text', async ({ page }) => {
   // The Android app's bridge (mobile-shell.ts): the page runs in the app's WebView.
   await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
@@ -208,7 +230,10 @@ test('in the phone apps, which have no files panel, a reply\'s paths stay text',
   const navigation = page.getByRole('button', { name: '会话导航', exact: true });
   if (await navigation.isVisible()) await navigation.click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
-  await expect(thread(page).locator('code', { hasText: 'indexer/traits.rs' })).toBeVisible();
+  await expect(thread(page).locator('code', { hasText: 'indexer/traits.rs' }).first()).toBeVisible();
+  // No icon after a web link to a repository file either.
+  await expect(thread(page).getByRole('link', { name: 'indexer/traits.rs', exact: true })).toBeVisible();
+  await expect(thread(page).locator('.session-file-link-icon')).toHaveCount(0);
   await expect(thread(page).getByRole('button', { name: /在文件浏览器中打开/ })).toHaveCount(0);
   // The Markdown file link is its text, as before.
   await expect(thread(page).locator('p', { hasText: '另见' })).toContainText('另见 说明文档、网页、missing_file.rs 与 系统文件。');
