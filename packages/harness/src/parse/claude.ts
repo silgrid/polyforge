@@ -146,7 +146,7 @@ export function decodeClaude(line: string): ClaudeRecord | null {
   let value: unknown;
   try { value = JSON.parse(text); } catch { value = undefined; }
   const json = isObject(value);
-  const raw: Frame = json ? value : {};
+  const raw = obj(value);
   const message = obj(raw.message);
   const event = obj(raw.event);
   const delta = obj(event.delta);

@@ -92,7 +92,7 @@ export function decodePi(line: string): PiRecord | null {
   let value: unknown;
   try { value = JSON.parse(text); } catch { value = undefined; }
   const json = isObject(value);
-  const raw: Frame = json ? value : {};
+  const raw = obj(value);
   const event = obj(raw.assistantMessageEvent);
   return {
     raw, json,
