@@ -5,10 +5,11 @@
 // Runtime.Persist is state.ts's persist (one name in TS), Runtime.Info is
 // jobInfo (job.info is info).
 
-import type { protocol } from '@polyforge/pf-core/contract';
-import { Plan, missingTaskModelsError, summarizeLane as settingsLane, taskModels as wsTaskModels, type WorkspaceConfig } from '@polyforge/pf-core/config';
-import type { Opts as GitOpts } from '@polyforge/pf-engine/gitops';
-import { StatePaused, type AgentHandle, type JobCore, type JobState, type RuntimeCore } from './core.ts';
+import { Plan, missingTaskModelsError, taskModels as wsTaskModels, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import type { runtime as seams } from '@polyforge/pf-engine/seams';
+import { StatePaused, type JobCore, type RuntimeCore } from './core.ts';
+
+type JobInfo = seams.JobInfo;
 
 /** protocol.FinishWrapped / FinishFailed / FinishBlocked: the terminal close verdicts (common/protocol/protocol.go:93). */
 const FinishWrapped = 'wrapped';
@@ -25,34 +26,7 @@ export function isTerminalStopReason(reason: string): boolean {
   return reason === FinishWrapped || reason === FinishFailed || reason === FinishBlocked;
 }
 
-/** A point-in-time snapshot of one locally managed job (Go's JobInfo). */
-export interface JobInfo {
-  workItem: string;
-  project: string;
-  /** "<project>#<seq>"; "" on a pre-slug record */
-  slug: string;
-  sessionFingerprint: string;
-  state: JobState;
-  stopReason: string;
-  capsuleDir: string;
-  git: GitOpts;
-  /** the SECRET — in-process consumers only, never a log surface */
-  sessionID: string;
-  spawnN: number;
-  transcript: string;
-  bundleName: string;
-  /** the live supervised handle; null when the job holds none */
-  agent: AgentHandle | null;
-  agentPID: number;
-  agentStartedAt: string;
-  origin: protocol.Origin | null;
-  /** the live driver's step waits on the owner; never set without a live agent */
-  awaitingOwner: boolean;
-  /** a SETTLED operator pause still standing (PAUSED, clean_pause, no terminal close, no park) */
-  pauseSettled: boolean;
-}
-
-/** job.info. */
+/** job.info: the job's seams.JobInfo snapshot. */
 export function info(j: JobCore): JobInfo {
   return {
     workItem: j.wi,
@@ -136,15 +110,9 @@ export async function taskModels(
   r: RuntimeCore,
   project: string,
   loadWorkspace: (project: string) => Promise<WorkspaceConfig | null>,
-): Promise<{ list: string[]; from: string }> {
+): Promise<[models: string[], from: string]> {
   const wcfg = await loadWorkspace(project);
   const { list, from } = wsTaskModels(wcfg, project, r.cfg.stepTiers ? r.cfg.stepTiers() : null);
   if (list === null) throw missingTaskModelsError(project);
-  return { list, from };
-}
-
-/** Runtime.SummarizeLane: the [summarize] table's models (null = off), language and per-WI spacing, from the live snapshot. */
-export function summarizeLane(r: RuntimeCore): { models: string[] | null; language: string; intervalSec: number } {
-  // a nil *liveconfig.State answers the absent table's lane
-  return r.cfg.live ? r.cfg.live.getSummarize() : settingsLane(null);
+  return [list, from];
 }

@@ -13,3 +13,4 @@ export * from './stepmodes.ts';
 export * from './skipsteps.ts';
 export * from './memorypolicy.ts';
 export * from './recall.ts';
+export * from './targetbranch.ts';

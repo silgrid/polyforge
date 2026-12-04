@@ -27,32 +27,18 @@ import type { CancelIntent } from '@polyforge/pf-core/capsule';
 import type { LiveState, Plan } from '@polyforge/pf-core/config';
 import { Queue } from '@polyforge/pf-engine/supervise';
 import type { Opts as GitOpts } from '@polyforge/pf-engine/gitops';
+import type { runtime as seams } from '@polyforge/pf-engine/seams';
+
+type AgentHandle = seams.AgentHandle;
+type Spawner = seams.Spawner;
+type Aihub = seams.Aihub;
+type AgentStartFunc = seams.AgentStartFunc;
 
 // ---------------------------------------------------------------------------
-// Types other lanes own whose freeze is not merged yet. Each is declared
-// here only as far as this table needs it and is replaced by an import of
-// the owner's export once that freeze is merged (interface.md §5 records
-// it). Consumers import the owner's type, never these.
+// The one type another lane owns whose freeze is not merged yet: declared
+// here only as far as this table needs it, replaced by the owner's import
+// once merged (interface.md §5 records it). Consumers import the owner's.
 
-/** common/spawn.Handle — K0 `@polyforge/pf-engine/spawn` (F3). */
-export interface AgentHandle {
-  pid(): number;
-  startedAt(): string;
-  alive(): boolean;
-  done(): boolean;
-  terminate(boundMs: number): Promise<void>;
-}
-/** common/spawn.Spawner — K0 `@polyforge/pf-engine/spawn` (F3). */
-export interface Spawner {
-  spawn(signal: AbortSignal, p: unknown): Promise<AgentHandle>;
-}
-/** runtime.Aihub (runtime.go:46), the reads this lane makes — K0 `@polyforge/pf-engine/seams` (F3). */
-export interface Aihub {
-  getWorkItem(idOrSlug: string): Promise<api.WorkItem>;
-  writeAttrs(id: string, req: api.AttrsWriteRequest): Promise<api.WorkItem>;
-}
-/** runtime.AgentStartFunc (runtime.go:330) — K0 `@polyforge/pf-engine/seams` (F3). */
-export type AgentStartFunc = (signal: AbortSignal, input: unknown) => Promise<AgentHandle>;
 /** runtime.StepEnv (stepenv.go:44) — D1b `@polyforge/pf-engine/runtime/proc` (F8). */
 export type StepEnv = object;
 

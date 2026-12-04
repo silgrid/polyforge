@@ -31,11 +31,17 @@ import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { PfError } from '@polyforge/pf-core/errors';
 import { contractErrorText, load as loadLane, type ContractError } from '@polyforge/pf-core/workflow';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
+import type { runtime as seams } from '@polyforge/pf-engine/seams';
 import type { JobCore, RuntimeCore } from './core.ts';
 import { StatePaused, StateRunning } from './core.ts';
 import { canonicalID, jobOf } from './info.ts';
 import { loadManualModels } from './manualmodels.ts';
 import { isNotExist, nowStamp } from './state.ts';
+
+/** seams.OverrideChange (K0 F3): one overlay write as the station's route validated it. */
+export type OverrideChange = seams.OverrideChange;
+/** seams.OverrideOutcome (K0 F3): what the actor turn did. */
+export type OverrideOutcome = seams.OverrideOutcome;
 
 /** gitops.CommitPush as the overlay path calls it (injected; Go's pendingPublishFn). */
 export type CommitPushFn = (signal: AbortSignal | null, o: GitOpts, message: string) => Promise<CommitPushResult>;
@@ -105,37 +111,6 @@ export function stepParamsOfAttrs(attrs: Record<string, unknown> | null | undefi
     }
   }
   return out.size === 0 ? null : out;
-}
-
-/** One overlay write as the daemon's route validated it: exactly one action. */
-export interface OverrideChange {
-  step: string;
-  operator: string;
-  /** non-null = set the chain */
-  models?: string[] | null;
-  clearModels?: boolean;
-  /** non-null = set the switch */
-  skip?: boolean | null;
-  /** non-null = set one declared step param */
-  param?: protocol.OverrideParam | null;
-  clearParam?: string;
-  tier?: string;
-  clearTier?: boolean;
-  /** the sealed scene the route resolved for a work item held by no job (a clear reads its overlay) */
-  sealedDir?: string;
-}
-
-/** What the actor turn did. */
-export interface OverrideOutcome {
-  /** running, paused or blocked */
-  posture: string;
-  /** false when a clear found nothing (the idempotent success: nothing written, no event) */
-  changed: boolean;
-  /** the chain commit reached the server */
-  published: boolean;
-  /** why a change is unpublished (and anything else the caller should surface) */
-  note: string;
-  entry: StepOverride | null;
 }
 
 function outcome(posture: string, more: Partial<OverrideOutcome> = {}): OverrideOutcome {
@@ -219,21 +194,22 @@ export async function applyOverrideJob(
   commitPush: CommitPushFn,
   now?: () => Date,
 ): Promise<OverrideOutcome> {
+  const step = ch.step ?? '';
   const st = j.state;
   switch (st) {
     case StateRunning: {
       const ex = await capsuleExecution(j.capsuleDir);
-      if (stepLive(ex, ch.step) && !futureDispatchModelChange(ch)) {
+      if (stepLive(ex, step) && !futureDispatchModelChange(ch)) {
         throw conflict(
-          `step ${ch.step} has a live dispatch (its status is ${stepStatus(ex, ch.step)}): only a model chain or a tier is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item`,
+          `step ${step} has a live dispatch (its status is ${stepStatus(ex, step)}): only a model chain or a tier is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item`,
         );
       }
       return applyOverrideScene(r, signal, j, ch, OverridePostureRunning, commitPush, now);
     }
     case StatePaused: {
       const ex = await capsuleExecution(j.capsuleDir);
-      if (ch.skip === true && (ex.current_step ?? '') === ch.step) {
-        throw conflict(`step ${ch.step} has started (its status is ${stepStatus(ex, ch.step)}): the skip switch is for steps that never started`);
+      if (ch.skip === true && (ex.current_step ?? '') === step) {
+        throw conflict(`step ${step} has started (its status is ${stepStatus(ex, step)}): the skip switch is for steps that never started`);
       }
       return applyOverrideScene(r, signal, j, ch, OverridePosturePaused, commitPush, now);
     }
@@ -257,6 +233,7 @@ export async function applyOverrideScene(
   commitPush: CommitPushFn,
   now?: () => Date,
 ): Promise<OverrideOutcome> {
+  const step = ch.step ?? '';
   const { changed, entry } = await mutateOverlay(j.capsuleDir, ch, now);
   if (!changed) return outcome(posture, { entry });
   const out = outcome(posture, { changed: true, entry, published: true });
@@ -270,7 +247,7 @@ export async function applyOverrideScene(
   const pctx = signal ? AbortSignal.any([signal, bound]) : bound;
   let res: CommitPushResult;
   try {
-    res = await commitPush(pctx, j.git, 'step override: ' + ch.step);
+    res = await commitPush(pctx, j.git, 'step override: ' + step);
   } catch (err) {
     res = { sha: '', pushed: false, timings: { commitMs: 0, pushMs: 0 }, err: err as Error };
   }
@@ -303,6 +280,7 @@ export async function applyOverrideBlocked(r: RuntimeCore, wi: string, ch: Overr
  * param the sealed capsule carries (read before the lock).
  */
 export async function mutatePending(r: RuntimeCore, wi: string, ch: OverrideChange, now?: () => Date): Promise<{ changed: boolean; entry: StepOverride | null }> {
+  const step = ch.step ?? '';
   let sealed = false;
   if ((ch.clearModels || (ch.clearParam ?? '') !== '') && (ch.sealedDir ?? '') !== '') {
     let ov: StepOverrides;
@@ -311,7 +289,7 @@ export async function mutatePending(r: RuntimeCore, wi: string, ch: OverrideChan
     } catch (err) {
       throw conflict(`the sealed capsule's overlay record does not read: ${msg(err)}`);
     }
-    const e = ov.steps && Object.hasOwn(ov.steps, ch.step) ? ov.steps[ch.step] : null;
+    const e = ov.steps && Object.hasOwn(ov.steps, step) ? ov.steps[step] : null;
     if (e) {
       if (ch.clearModels) {
         sealed = e.models !== undefined && e.models !== null;
@@ -358,51 +336,53 @@ export function applyAspectAt(
   sealed: boolean,
   now?: () => Date,
 ): { changed: boolean; entry: StepOverride } {
-  let e = Object.hasOwn(entries, ch.step) ? entries[ch.step] : null;
+  const step = ch.step ?? '';
+  const operator = ch.operator ?? '';
+  let e = Object.hasOwn(entries, step) ? entries[step] : null;
   if (!e) {
     e = {};
-    setOwn(entries, ch.step, e);
+    setOwn(entries, step, e);
   }
   const at = nowStamp(now);
   if (ch.models !== undefined && ch.models !== null) {
     if (sameChain(e.models, ch.models)) return { changed: false, entry: e };
     e.models = ch.models.length === 0 ? null : [...ch.models];
-    e.models_by = ch.operator;
+    e.models_by = operator;
     e.models_at = at;
     e.models_cleared = false;
   } else if (ch.clearModels) {
     if ((e.models === undefined || e.models === null) && (!sealed || e.models_cleared)) return { changed: false, entry: e };
     e.models = null;
-    e.models_by = ch.operator;
+    e.models_by = operator;
     e.models_at = at;
     e.models_cleared = sealed;
   } else if (ch.tier) {
     if (e.tier === ch.tier && !e.tier_cleared) return { changed: false, entry: e };
     e.tier = ch.tier;
-    e.tier_by = ch.operator;
+    e.tier_by = operator;
     e.tier_at = at;
     e.tier_cleared = false;
   } else if (ch.clearTier) {
     if (!e.tier && (!sealed || e.tier_cleared)) return { changed: false, entry: e };
     e.tier = '';
-    e.tier_by = ch.operator;
+    e.tier_by = operator;
     e.tier_at = at;
     e.tier_cleared = pendingRecord;
   } else if (ch.skip !== undefined && ch.skip !== null) {
     if (e.skip !== undefined && e.skip !== null && e.skip === ch.skip) return { changed: false, entry: e };
     e.skip = ch.skip;
-    e.skip_by = ch.operator;
+    e.skip_by = operator;
     e.skip_at = at;
   } else if (ch.param) {
     const cur = e.params && Object.hasOwn(e.params, ch.param.name) ? e.params[ch.param.name] : null;
     if (cur && !cur.cleared && (cur.value ?? '') === ch.param.value) return { changed: false, entry: e };
     if (!e.params) e.params = {};
-    setOwn(e.params, ch.param.name, { value: ch.param.value, by: ch.operator, at });
+    setOwn(e.params, ch.param.name, { value: ch.param.value, by: operator, at });
   } else if ((ch.clearParam ?? '') !== '') {
     const p = e.params && Object.hasOwn(e.params, ch.clearParam!) ? e.params[ch.clearParam!] : null;
     if ((!p && !sealed) || (p && p.cleared)) return { changed: false, entry: e };
     if (!e.params) e.params = {};
-    setOwn<ParamOverride | null>(e.params, ch.clearParam!, { by: ch.operator, at, cleared: true });
+    setOwn<ParamOverride | null>(e.params, ch.clearParam!, { by: operator, at, cleared: true });
   }
   return { changed: true, entry: e };
 }
@@ -434,6 +414,8 @@ export async function mutateOverlay(capDir: string, ch: OverrideChange, now?: ()
  * and whether it reached the capsule chain.
  */
 export function tapOverride(r: RuntimeCore, wi: string, ch: OverrideChange, posture: string, published: boolean): void {
+  const step = ch.step ?? '';
+  const operator = ch.operator ?? '';
   let kind = EventOverrideSet;
   let aspect = '';
   let value = '';
@@ -456,10 +438,10 @@ export function tapOverride(r: RuntimeCore, wi: string, ch: OverrideChange, post
     [kind, aspect, param, value] = [EventOverrideClear, 'param', ch.clearParam!, 'cleared'];
   }
   const body: Record<string, unknown> = {
-    step: ch.step,
+    step,
     aspect,
     value,
-    operator: ch.operator,
+    operator: operator,
     posture,
     published,
     models: ch.models ?? null,
@@ -540,15 +522,25 @@ export function savePendingOverrides(r: RuntimeCore, wi: string, entries: Record
   });
 }
 
-/** Runtime.PendingStepOverrides: wi's pending entries (null when none or when the record does not read). */
-export function pendingStepOverrides(r: RuntimeCore, wi: string): Promise<Record<string, StepOverride | null> | null> {
+/**
+ * Runtime.PendingStepOverrides: wi's pending entries by step (null when
+ * none or when the record does not read). A null entry a hand-edited file
+ * carries is left out (the facade's Map holds entries; every Go reader
+ * skips a nil one).
+ */
+export function pendingStepOverrides(r: RuntimeCore, wi: string): Promise<Map<string, StepOverride> | null> {
   const id = canonicalID(r, wi) || wi;
   return r.pendingMu.run(async () => {
+    let rec: Record<string, StepOverride | null> | null;
     try {
-      return (await readPendingOverrides(r)).get(id) ?? null;
+      rec = (await readPendingOverrides(r)).get(id) ?? null;
     } catch {
       return null;
     }
+    if (!rec) return null;
+    const out = new Map<string, StepOverride>();
+    for (const [step, e] of Object.entries(rec)) if (e) out.set(step, e);
+    return out;
   });
 }
 

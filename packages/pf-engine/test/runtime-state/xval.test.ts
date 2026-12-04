@@ -17,8 +17,11 @@ import {
   StateClaiming, StateEndPending, StatePaused, StateRecovering, StateRunning, StateSealing,
   info, jobFromRecord, loadClaiming, loadManualModels, loadState, newRuntimeCore, noteClaiming, persist, readManualModelsFile,
   saveManualModels, writeClaiming, writeManualModelsFile,
-  type JobCore, type JobInfo, type RuntimeCore,
+  type JobCore, type RuntimeCore,
 } from '../../src/runtime/state/index.ts';
+import type { runtime as seams } from '@polyforge/pf-engine/seams';
+
+type JobInfo = seams.JobInfo;
 import { goRun, goSkip } from './goxval.ts';
 import { seedRecords, seedText } from './fixtures.ts';
 import { fakeHub } from './hub.ts';
