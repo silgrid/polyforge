@@ -13,8 +13,18 @@ import type { driver } from '../../src/seams/index.ts';
 import { append } from '../../src/stepcall/index.ts';
 import { newDriver, resumeCurrent, run } from '../../src/driver/loop/index.ts';
 import { StatusBlocked, type DriverCore } from '../../src/driver/state/index.ts';
-import { EvAutoAnswered, WakeCannotStart, autoAnswerReplyText, wakeOf } from '../../src/driver/interact/index.ts';
-import { EventLog, asks, autoReplies, needs, readExec, rfc, seedAutoAnswerCapsule, spec, tempDir, testLane, waitUntil } from './helpers.ts';
+import {
+  EvAutoAnswered,
+  EvAwaitingOwner,
+  WakeCannotStart,
+  autoAnswerReplyText,
+  dispositionResume,
+  ownerMessage,
+  wakeOf,
+} from '../../src/driver/interact/index.ts';
+import { Link } from '../../src/supervise/index.ts';
+import { workflow } from '@polyforge/pf-core';
+import { EventLog, OwnerWaits, asks, autoReplies, needs, readExec, rfc, seedAutoAnswerCapsule, spec, tempDir, testLane, waitUntil } from './helpers.ts';
 import { FakeSpawner, done } from './runkit.ts';
 
 const gate = needs('D2c');
@@ -156,4 +166,119 @@ test('TestAutoAnswerReplayRunsAtDriverStart', { timeout: 30_000, skip: gate }, a
   ac.abort();
   await running;
   assert.equal(autoReplies(await asks(dir), ask.at!).length, 1, 'the replay appended no reply');
+});
+
+// ---------------------------------------------------------------------------
+// ask_test.go, ask_resources_test.go
+
+/** Go: askEnv over newDriver — wi_run, lane [fix, review], a link, the warm window, a 5 ms ask poll. */
+async function runAskEnv(dir: string, sp: FakeSpawner, warmMs: number, extra: Partial<driver.Config> = {}) {
+  const log = new EventLog();
+  const ow = new OwnerWaits();
+  const link = new Link('wi_run');
+  const d = await newDriver({
+    wi: { id: 'wi_run', capsuleDir: dir, bundleName: 'b' },
+    execPath: join(dir, capsule.ExecutionJSON),
+    workflow: testLane(4, spec('fix'), spec('review')),
+    spawner: sp,
+    log: log.logger,
+    link,
+    limits: { askWarmWindowMs: warmMs },
+    askPollMs: 5,
+    ownerWait: ow.set,
+    ...extra,
+  });
+  return { d, log, ow, link };
+}
+
+/** Go: writeAsk — the agent's `pf ask` line, stamped now. */
+async function writeAsk(dir: string, step: string, spawn: number, text: string): Promise<capsule.AskLine> {
+  const l: capsule.AskLine = { at: rfc(Date.now()), step, spawn, kind: capsule.AskKindAsk, text };
+  await capsule.appendAsk(dir, l);
+  return l;
+}
+
+test('TestAskParksTheDispatchAwaitingOwnerThroughTheWarmWindow', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([{ hold: true }, done(), done()]);
+  const { d, log, ow, link } = await runAskEnv(dir, sp, 150);
+  const ac = new AbortController();
+  let returned: unknown = 'running';
+  const running = run(d, ac.signal).then(
+    () => (returned = null),
+    (e: unknown) => (returned = e),
+  );
+  await waitUntil('the dispatch to start', () => sp.spawns.length === 1);
+  const execPath = join(dir, capsule.ExecutionJSON);
+  const n = Number((await readExec(execPath)).steps?.fix?.dispatch);
+  assert.equal(n, 1, 'dispatch ordinal');
+  link.facts.drain();
+  const ask = await writeAsk(dir, 'fix', n, 'lean or compatible?');
+  await waitUntil('the awaiting_owner event', () => log.count(EvAwaitingOwner) === 1);
+  assert.deepEqual(log.of(EvAwaitingOwner)[0]!.body, { step: 'fix', spawn_n: n, ask_at: ask.at, question_id: ask.at, question: 'lean or compatible?' });
+  assert.equal(ow.last(), true, 'the slot is released');
+  let sawWait = false;
+  await waitUntil('the step_owner_wait fact', () => (sawWait ||= link.facts.drain().some((f) => f.kind === 'step_owner_wait')));
+  await waitUntil('the process to be ended', () => sp.runs[0]!.terminated());
+  await new Promise((r) => setTimeout(r, 60));
+  const x = await readExec(execPath);
+  const st = x.steps?.fix;
+  assert.deepEqual([st?.status, Number(st?.dispatch), (st?.attempts ?? []).length, st?.supervision?.failure_count ?? 0], ['in_progress', n, 0, 0], 'the step did not move');
+  assert.equal(x.workflow_status, 'running');
+  assert.deepEqual([log.count('step_failed'), log.count('step_dead'), log.count('step_started')], [0, 0, 1]);
+  assert.equal(sp.spawns.length, 1, 're-dispatched');
+  assert.equal(log.count(EvAwaitingOwner), 1, 'announced once in one life');
+  assert.equal(returned, 'running', 'Run returned while awaiting the owner');
+  ac.abort();
+  await running;
+  assert.ok(returned !== null, 'a cancelled park returns the cancellation');
+  assert.equal(capsule.openAsk(await asks(dir), 'fix', n)?.at, ask.at, 'the ask stays open');
+});
+
+test('TestAskReleasesTheDeclaredResourcesUntilTheReply', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([{ hold: true }, { hold: true, res: { handoff: { status: 'done' } } }, done()]);
+  const atEnter: number[] = [];
+  let held = 0;
+  const adm: driver.VerifyAdmission = {
+    enter: () => {
+      atEnter.push(sp.spawns.length);
+      held++;
+      let once = false;
+      return {
+        ready: () => Promise.resolve(),
+        state: () => [0, ''],
+        release: () => {
+          if (!once) held--;
+          once = true;
+        },
+      };
+    },
+  };
+  const { d, log } = await runAskEnv(dir, sp, 3_600_000, { admission: adm });
+  d.workflow.step('fix')!.resources = new workflow.Resources('heavy');
+  const ac = new AbortController();
+  const running = run(d, ac.signal).catch(() => undefined);
+  await waitUntil('the dispatch to start', () => sp.spawns.length === 1);
+  assert.deepEqual([atEnter, held], [[0], 1], 'the heavy slot is taken before the dispatch');
+  await writeAsk(dir, 'fix', 1, 'lean or compatible?');
+  await waitUntil('SYMPTOM: the idle process of a dispatch holding resources ends at its ask', () => sp.runs[0]!.terminated());
+  await waitUntil('the slot to be given back while the owner is asked', () => held === 0);
+  assert.equal(sp.spawns.length, 1, 're-dispatched before any reply');
+  const ack = await ownerMessage(d, AbortSignal.timeout(10_000), 'lean', 'usr_root');
+  assert.deepEqual([ack.kind, ack.disposition], [capsule.AskKindReply, dispositionResume], 'recorded and carried by the resume');
+  await waitUntil('the resume dispatch', () => sp.spawns.length === 2);
+  assert.deepEqual([atEnter, held], [[0, 1], 1], 'the slot is taken again before the resume that delivers the reply');
+  const sp2 = sp.spawnAt(1);
+  assert.equal(sp2.resume, true);
+  assert.deepEqual(
+    (sp2.ownerMessages ?? []).map((m) => m.at),
+    [ack.at],
+    'the resume carries the reply',
+  );
+  sp.runs[1]!.release();
+  await waitUntil('the step to complete', () => log.of('step_done').some((e) => e.body.step === 'fix'));
+  await waitUntil('the slot to be free after the dispatch', () => held === 0);
+  ac.abort();
+  await running;
 });

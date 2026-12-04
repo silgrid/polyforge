@@ -86,6 +86,15 @@ export class FakeRun implements driver.StepRun {
     };
   }
 
+  /** Go: close(run.rel) — a held wait goes on to its result. */
+  release(): void {
+    this.#rel.resolve();
+  }
+
+  terminated(): boolean {
+    return this.term;
+  }
+
   async terminate(_boundMs: number): Promise<void> {
     this.term = true;
     this.#rel.resolve();
