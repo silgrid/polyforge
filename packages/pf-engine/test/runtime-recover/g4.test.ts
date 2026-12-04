@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadState, type jobRecord } from '@polyforge/pf-engine/runtime/state';
 import { readHub, writeHub } from './testdata/filehub.ts';
-import { alive, assertExactlyOnce, journalOf, setup, station, teardown, type Scene } from './stationrig.ts';
+import { alive, assertExactlyOnce, journalOf, records, setup, station, teardown, type Scene } from './stationrig.ts';
 
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 const goSkip = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0 ? false : 'go is not on PATH';
@@ -82,7 +82,10 @@ async function goReadsAndRewrites(sc: Scene, edit?: (rec: jobRecord) => void): P
 async function killedRunning(sc: Scene, wi: string): Promise<void> {
   const r = await station(sc, 'start', [wi], {
     hold: join(sc.dir, 'hold-never'),
-    killWhen: async () => (await journalOf(sc, wi)).some((e) => e.step === 's1' && alive(e.pid)),
+    // the dispatch live under a durable RUNNING record (not inside the claim window: g3's K1 claim-window test)
+    killWhen: async () =>
+      (await records(sc)).some((x) => x.work_item_id === wi && x.state === 'running') &&
+      (await journalOf(sc, wi)).some((e) => e.step === 's1' && alive(e.pid)),
   });
   assert.equal(r.signal, 'SIGKILL');
 }

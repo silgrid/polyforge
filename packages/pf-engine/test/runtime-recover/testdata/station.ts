@@ -4,7 +4,8 @@
 // SIGKILL or PF_CRASH_AT and starts the next one over the same directory.
 //
 // argv: <dir> <action: start|restart|pause> <wi>...
-// env:  PF_CRASH_AT (once per process), D1E_HOLD (agents wait for this file before their hand-off)
+// env:  PF_CRASH_AT (once per process), D1E_HOLD (agents wait for this file before their hand-off),
+//       D1E_START_HOLD_MS (the engine start answers that long after its first dispatch is journaled)
 // dir:  daemon-id, behavior.json ({wi: "ok"|"block"}), hub.json, calls.log, data/, ws/, hub-git/
 // It logs "done <action>" to calls.log and exits 0 once every work item settled (paused for the pause action).
 
@@ -52,6 +53,7 @@ const engine = fakeDriver({
   hold: process.env['D1E_HOLD'] ?? '',
   behavior: (wi) => behavior[wi] ?? 'ok',
   delayMs: () => 50 + Math.floor(Math.random() * 200),
+  startHoldMs: Number(process.env['D1E_START_HOLD_MS'] ?? '0'),
   onExit: (wi) => {
     const j = jobOf(r, wi);
     if (j !== null) fromOB.push({ kind: OBNeedsRecovery, spawn_n: j.spawnN, work_item: wi, reason: 'agent process exited' });

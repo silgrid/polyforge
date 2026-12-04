@@ -52,6 +52,7 @@ export async function setup(wis: string[], behavior: Record<string, string> = {}
 export interface RunOpts {
   crashAt?: string;
   hold?: string;
+  startHoldMs?: number;
   /** SIGKILL the station once this answers true (polled every 20 ms) */
   killWhen?: () => Promise<boolean>;
   timeoutMs?: number;
@@ -74,6 +75,7 @@ export async function station(sc: Scene, action: string, wis: string[], o: RunOp
     TMPDIR: sc.dir,
     PF_CRASH_AT: o.crashAt ?? '',
     D1E_HOLD: o.hold ?? '',
+    D1E_START_HOLD_MS: String(o.startHoldMs ?? 0),
   };
   const proc = spawn(process.execPath, ['--conditions=source', stationScript, sc.dir, action, ...wis], {
     env,
@@ -166,6 +168,15 @@ export async function assertExactlyOnce(sc: Scene, terminal: Record<string, stri
 
 export async function journalOf(sc: Scene, wi: string): Promise<Array<{ step: string; spawn: number; pid: number }>> {
   return (await readSpawnJournal(capsuleOf(sc, wi)).catch(() => [])).map((e) => ({ step: e.step_id ?? '', spawn: Number(e.spawn_n ?? 0), pid: Number(e.pid ?? 0) }));
+}
+
+/** The persisted records of the scene's runtime-state.json ([] when none yet). */
+export async function records(sc: Scene): Promise<Array<{ work_item_id: string; state: string }>> {
+  try {
+    return ((await loadState(join(sc.dir, 'data', 'runtime-state.json'))).jobs ?? []).filter((x) => x !== null);
+  } catch {
+    return [];
+  }
 }
 
 export async function exists(p: string): Promise<boolean> {

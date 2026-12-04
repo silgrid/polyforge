@@ -18,7 +18,8 @@ import { loadState } from '@polyforge/pf-engine/runtime/state';
 import { readLedger } from './testdata/fakedriver.ts';
 import { readHub, writeHub } from './testdata/filehub.ts';
 import {
-  STEPS, alive, assertExactlyOnce, capsuleOf, exists, journalOf, liveAgents, setup, station, teardown, trailers,
+  STEPS, alive, assertExactlyOnce, capsuleOf, exists, journalOf, liveAgents, records, setup, station, teardown,
+  trailers,
 } from './stationrig.ts';
 
 // ---------------------------------------------------------------------------
@@ -33,6 +34,8 @@ test('G3 K1: kill -9 before the hand-off — the orphan is reaped, s1 re-dispatc
     const first = await station(sc, 'start', [wi], {
       hold,
       killWhen: async () => {
+        // the dispatch is live under a durable RUNNING record (the claim window is its own test below)
+        if (!(await records(sc)).some((x) => x.work_item_id === wi && x.state === 'running')) return false;
         const j = (await journalOf(sc, wi)).find((e) => e.step === 's1' && e.spawn === 1);
         if (j === undefined || !alive(j.pid)) return false;
         orphan = j.pid;
@@ -49,6 +52,38 @@ test('G3 K1: kill -9 before the hand-off — the orphan is reaped, s1 re-dispatc
     assert.equal(trailers(sc, wi)[0], `${wi}/s1/2`, 'step 1 committed from its spawn-2 re-dispatch');
     const s1 = (await readLedger(capsuleOf(sc, wi))).filter((l) => l.step === 's1');
     assert.deepEqual(s1.map((l) => `${l.kind}@${l.spawn_n}`), ['call@2', 'result@2'], 'the orphan never handed off');
+  } finally {
+    await teardown(sc);
+  }
+});
+
+test('G3 K1 (claim window): kill -9 between the engine start and the RUNNING persist — the claim replays into a fresh scene, the orphan is reaped, once', { timeout: 180_000 }, async () => {
+  const wi = 'wi_k1cw';
+  const sc = await setup([wi]);
+  try {
+    let orphan = 0;
+    const first = await station(sc, 'start', [wi], {
+      hold: join(sc.dir, 'hold-never'),
+      startHoldMs: 3_000,
+      killWhen: async () => {
+        if ((await records(sc)).length > 0) return false; // still inside the claim: only the claiming journal is durable
+        const j = (await journalOf(sc, wi)).find((e) => e.step === 's1' && e.spawn === 1);
+        if (j === undefined || !alive(j.pid)) return false;
+        orphan = j.pid;
+        return true;
+      },
+    });
+    assert.equal(first.signal, 'SIGKILL');
+    assert.deepEqual(await records(sc), [], 'no RUNNING record yet');
+    assert.ok(orphan > 0 && alive(orphan));
+    assert.equal((await station(sc, 'restart', [])).code, 0);
+    assert.equal(alive(orphan), false, 'the orphan was reaped (env-marker sweep: the placeholder names no capsule)');
+    await assertExactlyOnce(sc);
+    const claims = readHub(sc.dir).claims;
+    assert.equal(claims.length, 2, 'the journaled claim replayed');
+    assert.equal(claims[0], claims[1], 'under the same session');
+    const { readdir } = await import('node:fs/promises');
+    assert.ok((await readdir(join(sc.dir, 'ws', 'capsules'))).some((n) => n.startsWith(wi + '.quarantined.')), 'the half-started scene was moved aside');
   } finally {
     await teardown(sc);
   }
@@ -201,7 +236,9 @@ test('G3 quarantine.between: a release killed between the git-dir move and the w
     // a live work item whose station dies under it…
     const first = await station(sc, 'start', [wi], {
       hold: join(sc.dir, 'hold-never'),
-      killWhen: async () => (await journalOf(sc, wi)).some((e) => e.step === 's1' && alive(e.pid)),
+      killWhen: async () =>
+        (await records(sc)).some((x) => x.work_item_id === wi && x.state === 'running') &&
+        (await journalOf(sc, wi)).some((e) => e.step === 's1' && alive(e.pid)),
     });
     assert.equal(first.signal, 'SIGKILL');
     // …and another session takes it over at the hub while it is down

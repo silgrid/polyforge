@@ -36,6 +36,11 @@ export interface FakeDriverOpts {
   delayMs: () => number;
   /** the derivation ended by itself (the observe monitor's "agent process exited") */
   onExit: (wi: string) => void;
+  /**
+   * > 0: the start answers only this long after the derivation journaled its first dispatch — it widens the claim
+   * window between the engine start and the RUNNING record's persist (a crash there replays the claim)
+   */
+  startHoldMs: number;
   log: (line: string) => void;
 }
 
@@ -47,6 +52,7 @@ interface LedgerLine {
 
 class FakeRun implements seams.AgentHandle {
   readonly ac = new AbortController();
+  firstJournaled: () => void = () => {};
   #done = false;
   #ended = Promise.withResolvers<void>();
   readonly #startedAt = new Date().toISOString();
@@ -75,10 +81,12 @@ class FakeRun implements seams.AgentHandle {
 export function fakeDriver(o: FakeDriverOpts): seams.AgentStartFunc {
   return async (_signal, input) => {
     const h = new FakeRun();
+    const firstJournaled = Promise.withResolvers<void>();
+    h.firstJournaled = firstJournaled.resolve;
     void (async () => {
       let natural = false;
       try {
-        natural = await derivation(o, h.ac.signal, input);
+        natural = await derivation(o, h.ac.signal, input, () => h.firstJournaled());
       } catch (err) {
         o.log(`fakedriver ${input.wi}: ${(err as Error).stack ?? String(err)}`);
       } finally {
@@ -86,12 +94,16 @@ export function fakeDriver(o: FakeDriverOpts): seams.AgentStartFunc {
       }
       if (natural) o.onExit(input.wi ?? '');
     })();
+    if (o.startHoldMs > 0) {
+      await Promise.race([firstJournaled.promise, new Promise((r) => setTimeout(r, 5_000))]);
+      await new Promise((r) => setTimeout(r, o.startHoldMs));
+    }
     return h;
   };
 }
 
 /** One derivation; true when it ended by itself (completed or blocked), false when torn down. */
-async function derivation(o: FakeDriverOpts, signal: AbortSignal, input: seams.AgentStartInput): Promise<boolean> {
+async function derivation(o: FakeDriverOpts, signal: AbortSignal, input: seams.AgentStartInput, journaled: () => void): Promise<boolean> {
   const wi = input.wi ?? '';
   const cap = input.capsuleDir ?? '';
   const j = jobOf(o.runtime(), wi);
@@ -114,7 +126,7 @@ async function derivation(o: FakeDriverOpts, signal: AbortSignal, input: seams.A
       if (signal.aborted) return false;
       if (attempt >= 5) throw new Error(`${step}: five dispatches died without a hand-off`);
       const m = n++;
-      const got = await dispatch(o, signal, wi, cap, step, m);
+      const got = await dispatch(o, signal, wi, cap, step, m, journaled);
       if (got === 'aborted') return false;
       acc = got;
     }
@@ -141,7 +153,7 @@ async function derivation(o: FakeDriverOpts, signal: AbortSignal, input: seams.A
 
 /** One dispatch: m when its hand-off was accepted, null when the agent died without one, 'aborted' when torn down. */
 async function dispatch(
-  o: FakeDriverOpts, signal: AbortSignal, wi: string, cap: string, step: string, m: number,
+  o: FakeDriverOpts, signal: AbortSignal, wi: string, cap: string, step: string, m: number, journaled: () => void,
 ): Promise<number | null | 'aborted'> {
   const rs = join(cap, DirRuntimeState);
   await mkdir(join(cap, 'work'), { recursive: true });
@@ -176,6 +188,7 @@ async function dispatch(
     at: new Date().toISOString(), work_item: wi, step_id: step, spawn_token: `tok-${step}-${m}`, pid, started_at: startedAt,
     session_handle: '', spawn_n: m, resume: false, transcript: '', harness: 'pi',
   }) + '\n');
+  journaled();
   const killTree = async (): Promise<void> => {
     try {
       process.kill(-pid, 'SIGKILL');
