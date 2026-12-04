@@ -2187,3 +2187,26 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   await expect(dialog.getByRole('heading', { name: '常规', exact: true })).toBeVisible();
   await expect(readState).toHaveCount(0);
 });
+
+// SETFIX C16: the host's 「pf 执行引擎未运行」 sentence (F2) shows once above the Polyforge tabs, so 项目 has it too.
+test('the engine-down sentence shows once above the Polyforge tabs, on every tab', async ({ page }) => {
+  const engine = 'pf 执行引擎未运行：工作空间 /gone 不存在。在设置里修正配置后，它会自动重新启动。';
+  await page.route(`${origin}/api/settings`, async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    await route.fulfill({ response, json: { ...snapshot, issues: { ...snapshot.issues, engine } } });
+  });
+  await signIn(page);
+  await openSettings(page);
+  await category(page, 'Polyforge').click();
+  const dialog = settings(page);
+  const tabs = dialog.getByRole('navigation', { name: 'Polyforge 配置' });
+  for (const name of ['AIHub', '项目', '工作空间'] as const) {
+    await polyTab(page, name).click();
+    const notice = dialog.getByText(engine, { exact: true });
+    await expect(notice, name).toHaveCount(1);
+    await expect(notice, name).toHaveAttribute('role', 'alert');
+    const [above, below] = [await notice.boundingBox(), await tabs.boundingBox()];
+    expect(above!.y + above!.height, name).toBeLessThanOrEqual(below!.y);
+  }
+});
