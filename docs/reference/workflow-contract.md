@@ -593,8 +593,8 @@ for this work item, step, round and spawn): `pf step` sends it as
 `Authorization: Bearer`, and it is the step's identity to the daemon
 ([`pf step`](#pf-step)). It lives in the daemon's memory only — never on
 disk, in a log, an event or the capsule — and is revoked when the dispatch
-ends (its hand-off accepted, a seal, a pause, a wrap, a cancel, a newer
-spawn of the step); a daemon restart revokes every token, so an orphaned
+ends (its hand-off accepted, its process gone, a seal, a pause, a wrap, a
+cancel, a newer spawn of the step); a daemon restart revokes every token, so an orphaned
 step's call is refused and the restart reconciliation re-dispatches the
 step. A one-shot task agent is started the same way with `PF_TASK_ID` and
 its own token, `PF_TASK_TOKEN` (`pftk_…`). A step's own copy of any of them
