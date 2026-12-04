@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../src/kernel/index.ts';
+import { assertIsolated } from '../isolation.ts';
 
 /** A string sink (a Writer). */
 class Sink {
@@ -32,6 +33,7 @@ export async function runPf(argv: string[], env: Record<string, string>, opts: {
   const err = new Sink();
   const input = Buffer.from(opts.stdin ?? '');
   try {
+    assertIsolated(full, 'verbs-file/helpers.ts runPf');
     const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? process.cwd() });
     return { code, stdout: out.text(), stderr: err.text() };
   } finally {
