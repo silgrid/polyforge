@@ -418,6 +418,8 @@ export type ClientAppBridge = {
    * without it gets the page's host key prompt.
    */
   reauth?(): Promise<boolean>;
+  /** The data migration panel's main-process half (Mac app, dev.29 and later); absent in browsers, phone apps and older Mac apps. */
+  migration?: ClientMigration;
 };
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */
@@ -471,3 +473,109 @@ export const CLIENT_REMOTE_INSTALL = {
   imageUpgradeEvent: 'client-remote-install:image-upgrade',
   close: 'client-remote-install:close',
 } as const satisfies Record<Exclude<keyof RemoteInstall, 'onEvent' | 'onImageUpgrade'> | 'event' | 'imageUpgradeEvent', string>;
+
+// ---- Data migration (Mac app, dev.29; MIGX design §1.1, §2, §6, appendix A.3) ----
+// The panel lives in the shown host's page; a job belongs to its target host B. To a target other than its own host
+// the page goes through the main process, which forwards only B's /api/migrations routes with B's own login (B's
+// partition, signed in again once on a lost login). The main process also installs and removes B's one-time key on a
+// saved host with the app key, saves B's export kit, and moves a package from this Mac's Docker (or files) into this
+// Mac's host. Structured values only; a browser has none of this.
+
+export type MigrationMethod = 'GET' | 'POST' | 'DELETE';
+
+/** One request to B: `path` is '/api/migrations…' as the relay table allows, query included; `body` with POST only. */
+export type MigrationRequest = { method: MigrationMethod; path: string; body?: unknown };
+
+export type MigrationFailureCode =
+  // Reaching and signing in to the target host: remote-auth.ts authFailure's codes, its sentence in `message`.
+  | 'not-found' | 'unreachable' | 'timeout' | 'tls' | 'key-rejected' | 'rate-limited' | 'host-mismatch' | 'not-workstation'
+  // B answered an error to a step the main process ran (connectSaved, saveKit): `status` and B's error body.
+  | 'host-error'
+  // SSH to a saved source host with the app key (connectSaved, removeKey); `message` from the SSH install's copy.
+  | 'no-ssh-target' | 'ssh-host-unknown' | 'ssh-host-changed' | 'ssh-key-rejected' | 'ssh-unreachable' | 'ssh-timeout'
+  | 'ssh-failed'
+  // saveKit: the save panel was dismissed; the bytes do not match B's X-Kit-SHA256.
+  | 'cancelled' | 'kit-corrupt'
+  // This Mac's Docker and files (local*, pumpLocal, cancelLocal).
+  | 'no-local-host' | 'engine-missing' | 'container-missing' | 'container-stopped' | 'not-package' | 'docker-failed' | 'state';
+
+/** A failure comes back as a value; a refused sender or argument rejects the promise instead (REFUSED). */
+export type MigrationFailure = {
+  ok: false;
+  code: MigrationFailureCode;
+  /** The shared sentence for the target host's codes and the SSH codes; absent for the rest (the page's MIGRATION_COPY). */
+  message?: string;
+  /** 'host-error': B's HTTP status and its error body as is ({ error, ok:false, code }). */
+  status?: number;
+  body?: unknown;
+  /** connectSaved: the job B made before a later step failed; the page shows it (and may cancel or retry it). */
+  jobId?: string;
+  /** 'ssh-failed', 'docker-failed': the last stderr line. */
+  detail?: string;
+  /** 'rate-limited': seconds. */
+  retryAfter?: number;
+};
+export type MigrationResult<T extends object = object> = ({ ok: true } & T) | MigrationFailure;
+
+/** B's answer as is: its HTTP status and JSON body (A.1: { job }, { jobs }, { containers }, …, or { error, ok:false, code }). */
+export type MigrationRelayResult = MigrationResult<{ status: number; body: unknown }>;
+
+/**
+ * The engines on this Mac the main process probes, each a fixed socket under the user's home or /var/run:
+ * docker-desktop ~/.docker/run/docker.sock, docker /var/run/docker.sock, orbstack ~/.orbstack/run/docker.sock,
+ * colima ~/.colima/default/docker.sock. 'mac' is this Mac's own files (a bare-metal v0.2 pf): a typed path only.
+ */
+export type LocalEngineId = 'docker-desktop' | 'docker' | 'orbstack' | 'colima';
+export type LocalSourceKind = LocalEngineId | 'mac';
+/** An engine that answered; two sockets of one engine (a symlink) are listed once. */
+export type LocalEngine = { id: LocalEngineId; socket: string; version: string };
+/** `id`: the full 64-hex container id; `candidate`: looks like the old environment (compose service workstation*, or an image naming polyforge/workstation). */
+export type LocalContainer = { id: string; name: string; image: string; state: string; candidate: boolean };
+/** `mtime` in ms; `sha256` from the `.sha256` file beside it (a mac-local job needs it). */
+export type LocalPackage = { path: string; size: number; mtime: number; sha256?: string };
+
+/** window.polyforgeClient.migration in a Mac app of dev.29 or later. */
+export type ClientMigration = {
+  /** Forwards one request to `host`'s /api/migrations routes (relay table); GET from any host page, POST and DELETE from the shown one. */
+  relay(host: WorkstationId, request: MigrationRequest): Promise<MigrationRelayResult>;
+  /**
+   * A saved host as the source (shown page only): POST /api/migrations on `target` with the source's SSH target and the
+   * app's known_hosts line, B's one-time public key appended on `source` over SSH with the app key, then
+   * POST …/login { method:'installed', confirmHostKey:true }. `job` is B's JobView after the login.
+   */
+  connectSaved(input: { target: WorkstationId; source: WorkstationId; workspace: string }): Promise<MigrationResult<{ job: unknown }>>;
+  /** Removes job `jobId`'s key line (tag 'pf-migx:<jobId>:') from `source`'s authorized_keys over SSH (shown page only). */
+  removeKey(input: { source: WorkstationId; jobId: string }): Promise<MigrationResult>;
+  /** Downloads `host`'s GET /api/migrations/kit, asks where to save it and writes it (shown page only). */
+  saveKit(host: WorkstationId): Promise<MigrationResult<{ file: string; sha256: string }>>;
+  /** The engines that answer now (any host page). */
+  localEngines(): Promise<MigrationResult<{ engines: LocalEngine[] }>>;
+  /** docker ps -a of `engine` (any host page). */
+  localContainers(engine: LocalEngineId): Promise<MigrationResult<{ containers: LocalContainer[] }>>;
+  /**
+   * Packages in a running container (find under /workspace and /root, depth 6, 20 s), or the one at `path` (also in a
+   * stopped container, or on this Mac with engine 'mac'). Any host page.
+   */
+  localPackages(input: { engine: LocalSourceKind; container?: string; path?: string }): Promise<MigrationResult<{ packages: LocalPackage[] }>>;
+  /**
+   * Starts (or attaches to) moving mac-local job `jobId`'s package into this Mac's host, from the offset B reports, and
+   * on until B has it all, then POST …/pumped. Arguments must equal the job's source. Shown page only. Progress: the
+   * job's own (relay GET). The app resumes such jobs by itself when it starts.
+   */
+  pumpLocal(input: { jobId: string; engine: LocalSourceKind; container?: string; path: string }): Promise<MigrationResult>;
+  /** Stops the job's pump, then POST /api/migrations/<jobId>/cancel on this Mac's host; B's answer as relay's. Shown page only. */
+  cancelLocal(jobId: string): Promise<MigrationRelayResult>;
+};
+
+/** The migration channels, for the host preload and the main process only. */
+export const CLIENT_MIGRATION = {
+  relay: 'client-migration:relay',
+  connectSaved: 'client-migration:connect-saved',
+  removeKey: 'client-migration:remove-key',
+  saveKit: 'client-migration:save-kit',
+  localEngines: 'client-migration:local-engines',
+  localContainers: 'client-migration:local-containers',
+  localPackages: 'client-migration:local-packages',
+  pumpLocal: 'client-migration:pump-local',
+  cancelLocal: 'client-migration:cancel-local',
+} as const satisfies Record<keyof ClientMigration, string>;

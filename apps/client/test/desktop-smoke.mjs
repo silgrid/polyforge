@@ -434,10 +434,17 @@ try {
   assert.equal(otherWindowCalls[0], 'dark');
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
-  // The page bridge: the theme hook, the hosts, the SSH install and the menu's host update; client updates live in the
-  // app menu.
+  // The page bridge: the theme hook, the hosts, the SSH install, the menu's host update and the data migration; client
+  // updates live in the app menu.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
-    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest']);
+    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'migration']);
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.migration).sort()), ['cancelLocal', 'connectSaved',
+    'localContainers', 'localEngines', 'localPackages', 'pumpLocal', 'relay', 'removeKey', 'saveKit']);
+  // The migration relay answers through the main process: a host not saved is not found, a route outside
+  // /api/migrations is refused before anything is sent.
+  assert.equal((await remote.evaluate(() => window.polyforgeClient.migration.relay('r-00000000000000ff', { method: 'GET', path: '/api/migrations' }))).code, 'not-found');
+  assert.match(await remote.evaluate(() => window.polyforgeClient.migration.relay('r-00000000000000ff', { method: 'GET', path: '/api/web-auth' })
+    .then(() => 'sent', error => error.message)), /此页面无权管理主机/);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['cancel', 'close', 'connect',
     'connectExisting', 'dismissImageUpgrade', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onEvent',
     'onImageUpgrade', 'precheck', 'startExisting', 'startImageUpgrade', 'targets', 'updateResources']);

@@ -10,7 +10,7 @@ import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 const { fail } = WORKSTATION_COPY;
 const PROBE_TIMEOUT = 5_000;
 const LOGIN_TIMEOUT = 10_000;
-const maxBody = 64 * 1024;
+const defaultMaxBody = 64 * 1024;
 
 export type AuthRequest = (request: {
   method: 'GET' | 'POST' | 'DELETE';
@@ -43,9 +43,11 @@ export function networkErrorKind(message: string): AuthNetworkError['kind'] {
  * An AuthRequest to `${origin}${path}` through Electron's network stack in `profile`, the host's partition: the
  * system trust store as the page uses it, and the partition's cookies. `origin` makes Chromium send the Origin header
  * and count the request same-origin (Sec-Fetch-Site), which the host requires of a POST or DELETE. `signal` abandons
- * the request (the page's dialog closed): it is aborted at once and fails as unreachable.
+ * the request (the page's dialog closed): it is aborted at once and fails as unreachable. A body over `maxBody` bytes
+ * fails as unreachable too (64 KiB; the migration relay reads up to 1 MiB, main/migration.ts).
  */
-export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal): AuthRequest {
+export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal,
+  maxBody = defaultMaxBody): AuthRequest {
   return ({ method, body, credentials, timeout }) => new Promise((resolve, reject) => {
     let request: ClientRequest;
     let done = false;
