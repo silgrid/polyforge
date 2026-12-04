@@ -235,6 +235,67 @@ func dumpConfig(c cli.Config) map[string]any {
 	return m
 }
 
+// dumpWS answers a workspace yaml config with every map's keys quoted
+// (encoding/json then sorts them, so the answer is order-independent).
+func dumpWS(c *workspace.Config) any {
+	if c == nil {
+		return nil
+	}
+	lists := func(m map[string]map[string][]string) any {
+		if m == nil {
+			return nil
+		}
+		out := map[string]any{}
+		for p, keys := range m {
+			km := map[string]any{}
+			for k, l := range keys {
+				km[q(k)] = qs(l)
+			}
+			out[q(p)] = km
+		}
+		return out
+	}
+	var skip, by, params any
+	if c.Skip != nil {
+		m := map[string]any{}
+		for p, keys := range c.Skip {
+			km := map[string]any{}
+			for k, v := range keys {
+				km[q(k)] = v
+			}
+			m[q(p)] = km
+		}
+		skip = m
+	}
+	if c.By != nil {
+		m := map[string]any{}
+		for p, keys := range c.By {
+			km := map[string]any{}
+			for k, v := range keys {
+				km[q(k)] = q(v)
+			}
+			m[q(p)] = km
+		}
+		by = m
+	}
+	if c.Params != nil {
+		m := map[string]any{}
+		for p, keys := range c.Params {
+			km := map[string]any{}
+			for k, vals := range keys {
+				vm := map[string]any{}
+				for n, v := range vals {
+					vm[q(n)] = q(v)
+				}
+				km[q(k)] = vm
+			}
+			m[q(p)] = km
+		}
+		params = m
+	}
+	return map[string]any{"models": lists(c.Models), "skip": skip, "by": by, "params": params, "tiers": lists(c.Tiers), "project_keys": qs(c.ProjectKeys())}
+}
+
 func run(o op) any {
 	for k, v := range o.Env {
 		os.Setenv(k, v)
@@ -357,6 +418,21 @@ func run(o op) any {
 			return errAnswer(err)
 		}
 		return map[string]any{"ok": true, "mapping": dumpPlan(p), "projects": qs(p.Projects()), "match": q(p.MatchWorkspace(o.Cwd))}
+	case "wsyaml":
+		data, err := base64.StdEncoding.DecodeString(o.B64)
+		if err != nil {
+			return map[string]any{"ok": false, "error": q("bad b64")}
+		}
+		cfg, err := workspace.LoadBytes(data, o.Path)
+		if err != nil {
+			var we *workspace.Error
+			m := errAnswer(err)
+			if errors.As(err, &we) {
+				m["path"], m["reason"] = q(we.Path), q(we.Reason)
+			}
+			return m
+		}
+		return map[string]any{"ok": true, "config": dumpWS(cfg)}
 	case "memory_policy_for":
 		cfg, err := cli.LoadFileConfig(o.Path)
 		if err != nil {

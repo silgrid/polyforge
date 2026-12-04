@@ -27,6 +27,7 @@ import {
   memoryPolicyFor, normalizeServer, parseConfigText, renderCellFile, validateConfigForDaemon, type Config,
 } from '../src/config/index.ts';
 import { decodeGoString, encodeGoString, goQuote } from '../src/config/go/text.ts';
+import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '../src/config/wsyaml.ts';
 
 const goBin = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
 const env = {
@@ -522,4 +523,91 @@ test('cellcfg and mapping: normalize, match, conflicts and Build agree', { skip:
     const eff = memoryPolicyFor(loadFileConfig(path).memoryPolicy?.get(ws) ?? null, project);
     assert.deepEqual({ ok: true, record: qs(eff.record), skip: qs(eff.skip) }, goP, project);
   }
+});
+
+// ---------------------------------------------------------------------------
+// `.polyforge.yaml`: workspace.LoadBytes vs the TS loader over one corpus.
+
+function dumpWS(c: WorkspaceConfig | null): unknown {
+  if (c === null) return null;
+  const lists = (m: Map<string, Map<string, string[]>> | null) =>
+    m === null ? null : Object.fromEntries([...m].map(([p, ks]) => [q(p), Object.fromEntries([...ks].map(([k, l]) => [q(k), qs(l)]))]));
+  const leaves = <T>(m: Map<string, Map<string, T>> | null, f: (v: T) => unknown) =>
+    m === null ? null : Object.fromEntries([...m].map(([p, ks]) => [q(p), Object.fromEntries([...ks].map(([k, v]) => [q(k), f(v)]))]));
+  return {
+    models: lists(c.models), skip: leaves(c.skip, (v) => v), by: leaves(c.by, (v) => q(v)),
+    params: leaves(c.params, (vals) => Object.fromEntries([...vals].map(([n, v]) => [q(n), q(v)]))),
+    tiers: lists(c.tiers), project_keys: qs(projectKeys(c)),
+  };
+}
+
+function yamlCorpus(): Buffer[] {
+  const texts = [
+    '', '\n\n   \n', '# c\n', '---\n', 'steps:\n', '~\n', 'null\n', '[]\n', '42\n', '"x"\n', '{}\n', 'steps: {}\n', 'tiers: {}\n', 'tiers:\n',
+    'steps:\n  e2e:\n    default: { models: [pi:a, pi:b] }\n    code: { models: [pi:c] }\n    review: { models: [] }\n  other:\n    spec: { models: [pi:d] }\n',
+    'steps:\n  e2e:\n    code: [\n', 'projects:\n  e2e:\n    repos: []\n', 'summarize: { models: [pi:a] }\n', 'memory_policy:\n', 'summarize: [\n',
+    'steps:\n  e2e:\n    default: { models: [""] }\n', 'steps:\n  e2e:\n    code: { models: [pi:a, "  "] }\n', 'steps:\n  e2e:\n', 'steps:\n  e2e:\n    code:\n',
+    'steps: 42\n', 'steps: [a]\n', 'steps:\n  e2e: [a]\n', 'steps:\n  e2e:\n    code: a\n', 'steps:\n  e2e:\n    code: { models: [[pi:a]] }\n',
+    'steps:\n  e2e:\n    code: { models: [pi:a, ~] }\n', 'steps:\n  e2e:\n    code: { models: [pi:a, 42] }\n', 'steps:\n  e2e:\n    code: { models: [pi:a, " pi:a "] }\n',
+    'steps:\n  e2e:\n    code: { models: a }\n', 'steps:\n  e2e:\n    code: { models: [pi:a] }\n  e2e:\n    code: { models: [pi:b] }\n',
+    'steps:\n  e2e:\n    code: { models: [pi:a] }\nsteps:\n  x:\n    code: { models: [pi:b] }\n', 'models:\n  e2e:\n    default: [a]\n',
+    'steps:\n  e2e:\n    fix: { models: [pi:a], modles: [b] }\n', 'steps:\n  e2e:\n    fix: { harness: pi }\n', 'steps:\n  e2e:\n    fix: { models: [codex:gpt-6] }\n',
+    'steps:\n  e2e:\n    fix: { models: ["claude:"] }\n', 'steps:\n  e2e:\n    fix: { models: ["pi:x:high:low"] }\n', 'steps:\n  e2e:\n    fix: { models: ["claude:x:off"] }\n',
+    'steps:\n  e2e:\n    fix: {}\n', 'base: &b {}\n<<: *b\nsteps:\n  e2e:\n    fix: { models: [pi:a] }\n', 'steps:\n  base: &p\n    fix: { models: [pi:a] }\n  e2e:\n    <<: *p\n',
+    'steps:\n  e2e:\n    fix: { <<: { models: [pi:a] } }\n', 'steps:\n  e2e:\n    fix: { models: [pi:a] }\n---\nsteps: {}\n', 'steps:\n  ~:\n    fix: { models: [pi:a] }\n',
+    'steps:\n  e2e:\n    null: { models: [pi:a] }\n', 'steps:\n  e2e:\n    fix: { models: [&m pi:a, *m] }\n', 'steps:\n  e2e:\n    fix: { models: [!!binary aGk=] }\n',
+    'steps:\n  e2e:\n    code: { models: &c [pi:a, pi:b] }\n    fix: { models: *c }\n', 'steps:\n  [a]: x\n', 'steps:\n  ? [a]\n  : x\n',
+    'steps:\n  p:\n    merge: { by: human }\n    fix: { skip: true }\n', 'steps:\n  p: { merge: { by: human } }\n', 'steps:\n  p:\n    merge: { skip: true, by: human }\n',
+    'steps:\n  p:\n    merge: { by: lane }\n', 'steps:\n  p:\n    merge: { by: true }\n', 'steps:\n  p:\n    merge: { by: "" }\n', 'steps:\n  p:\n    default: { by: human }\n',
+    'steps:\n  p:\n    task: { skip: true }\n', 'steps:\n  p:\n    task: { params: { a: "1" } }\n', 'steps:\n  p:\n    fix: { skip: yes }\n', 'steps:\n  p:\n    fix: { skip: "true" }\n',
+    'steps:\n  p:\n    fix: { skip: True }\n', 'steps:\n  p:\n    fix: { skip: false }\n', 'steps:\n  p:\n    fix: { by: !!str human }\n',
+    'steps:\n  p:\n    fix: { params: { max_rounds: "3", note: "a b" } }\n', 'steps:\n  p:\n    fix: { params: {} }\n', 'steps:\n  p:\n    fix: { params: [a] }\n',
+    'steps:\n  p:\n    fix: { params: { Bad: "1" } }\n', 'steps:\n  p:\n    fix: { params: { a: 1 } }\n', 'steps:\n  p:\n    fix: { params: { a: "x\\ny" } }\n',
+    `steps:\n  p:\n    fix: { params: { a: "${'x'.repeat(5000)}" } }\n`, 'steps:\n  p:\n    fix: { attrs: {} }\n', 'integrate:\n  p:\n    auto: false\n', 'integrate: [p]\n',
+    'tiers:\n  p:\n    cheap: { models: [pi:c] }\n', 'tiers:\n  p:\n', 'tiers:\n  p: {}\n', 'tiers:\n  p: [a]\n', 'tiers:\n  p:\n    cheap: [a]\n', 'tiers:\n  p:\n    cheap: { model: [a] }\n',
+    'tiers:\n  p:\n    cheap: {}\n', 'tiers:\n  p:\n    cheap: { models: [] }\n', 'tiers: [a]\n', 'tiers:\n  p:\n    cheap: { models: [pi:a, pi:a] }\n',
+    'steps:\n  e2e:\n    review: { models: [claude:claude-opus-5-5, " pi : example-gateway/model-a", "pi:ollama/llama3:8b"] }\n',
+    'steps:\n\te2e:\n', 'steps:\n  "e2e": { "fix": { "models": ["pi:a"] } }\n', "steps:\n  'p q':\n    fix: { models: ['pi:a'] }\n", 'steps:\r\n  p:\r\n    fix: { models: [pi:a] }\r\n',
+    '{steps: {}}\nfoo:\n  default:\n    skip: [a]\n', 'steps:\n...\nfoo: {}\n', 'a: 1\n---\nb: 2\n', '%YAML 1.2\n---\nsteps:\n', '&a steps: x\n', '!!map {steps: {}}\n',
+    'steps:\n  p:\n    fix: { models: [pi:日本] }\n  日本:\n    fix: { models: [pi:a] }\n', 'steps:\n  p:\n    fix: { models: ["pi:\\u00e9"] }\n',
+  ];
+  return [...texts.map((t) => Buffer.from(t)), Buffer.from([0x73, 0x74, 0x65, 0x70, 0x73, 0x3a, 0x20, 0xff, 0x0a]), Buffer.from('﻿steps:\n')];
+}
+
+test('`.polyforge.yaml`: Go\'s workspace loader and the TS loader read one corpus alike', { skip: !goBin && 'go is not on PATH' }, () => {
+  const items = yamlCorpus();
+  const path = '/w/.polyforge.yaml';
+  const goAns = goRun(items.map((b) => ({ op: 'wsyaml', path, b64: b.toString('base64') })));
+  let failures = 0;
+  let cut = 0;
+  items.forEach((b, i) => {
+    const ts = tsAnswer(() => ({ ok: true, config: dumpWS(loadWorkspaceYAMLBytes(b, path)) }));
+    if (ts.ok === false) {
+      ts.types = [];
+      try {
+        loadWorkspaceYAMLBytes(b, path);
+      } catch (err) {
+        if (err instanceof WorkspaceError) {
+          ts.path = q(err.path);
+          ts.reason = q(err.reason);
+        }
+      }
+    }
+    const legacyRoot = /^(summarize|memory_policy):/m.test(b.toString('latin1')) && String(goAns[i]!.reason ?? '').includes('pf config migrate');
+    if (legacyRoot) {
+      // dev.29 cut D6 (legacy.go deleted): both refuse; Go names the deleted `pf config migrate`, TS the generic rule
+      cut++;
+      assert.equal(ts.ok, false);
+      assert.match(JSON.parse(String(ts.reason)) as string, /^unknown top-level key "(summarize|memory_policy)" \(only `steps` and `tiers`\)$/);
+      return;
+    }
+    try {
+      assert.deepEqual(ts, goAns[i]);
+    } catch {
+      failures++;
+      if (failures <= 8) console.log(`yaml case ${i} ${JSON.stringify(b.toString('latin1'))}\n  go: ${JSON.stringify(goAns[i])}\n  ts: ${JSON.stringify(ts)}`);
+    }
+  });
+  console.log(`yaml corpus: ${items.length} cases, ${failures} differ, ${cut} are the cut-D6 legacy-section refusals`);
+  assert.equal(failures, 0);
 });
