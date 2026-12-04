@@ -2,7 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';
-import { ProjectsError, readProject, readProjects, repoNameProblem, repoUrlProblem, searchUsers, writeProject } from './projects-client.ts';
+import {
+  ProjectsError, readProject, readProjects, repoDescriptionProblem, repoNameProblem, repoUrlProblem, searchUsers, writeProject,
+} from './projects-client.ts';
 import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite,
 } from './projects-client.ts';
@@ -239,8 +241,8 @@ function ProjectPanel({ cell, read, onRetry, onWrite }: {
 
 /**
  * 仓库: the project's task-repo inventory (AIHub projects.repos), cloned into each claimed work item as repos/<name>. A
- * manager adds one, changes an address in place and deletes one after a confirmation; a list pf cannot write back as it
- * is (reposBlock) and a non-manager read it only.
+ * manager adds one (with a description or not), changes an address or a description in place and deletes one after a
+ * confirmation; a list pf would not write back as it is (reposBlock) and a non-manager read it only.
  */
 function RepoSection({ data, role, onWrite }: { data: ProjectDetail; role: string; onWrite: (input: ProjectWrite) => Promise<void> }) {
   const { project, repos, reposBlock, issue } = data;
@@ -259,24 +261,29 @@ function RepoSection({ data, role, onWrite }: { data: ProjectDetail; role: strin
     <SectionHead title={`仓库（${repos.length}）`} />
     {note && <p className="pf-settings-muted" role="note">{note}</p>}
     <ul className="pf-projects-repos" aria-label="仓库列表">
-      {/* Two repos of one name (AIHub checks nothing) leave the list read-only (reposBlock); the index tells them apart. */}
+      {/* Two repos of one name (AIHub checks nothing): the host tells them apart by the address shown, the key by the index. */}
       {repos.map((repo, index) => <RepoRow key={repos.findIndex(row => row.name === repo.name) === index ? repo.name : `${repo.name}#${index}`}
         repo={repo} editable={editable}
         onEdit={url => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, url })}
+        onDescribe={description => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, description,
+          wasDescription: repo.description ?? '' })}
         onRemove={() => write({ action: 'repo-remove', ...target, name: repo.name, was: repo.url })} />)}
     </ul>
     {repos.length === 0 && <Empty>暂无仓库</Empty>}
     {editable && <InlineAdd label="添加仓库" groupLabel={`添加仓库到 ${project.name}`} hint="Enter 添加 · Esc 取消"
-      values={{ name: '', url: '' }} onSave={draft => write({ action: 'repo-add', ...target, name: draft.name, url: draft.url })}>
+      values={{ name: '', url: '', description: '' }} onSave={draft => write({ action: 'repo-add', ...target, name: draft.name,
+        url: draft.url, ...(draft.description ? { description: draft.description } : {}) })}>
       <GroupField name="name" label="仓库名" mono maxLength={64} placeholder="例如 my-repo" validate={repoNameProblem} />
       <GroupField name="url" label="地址" mono maxLength={2048} placeholder="例如 https://github.com/org/repo.git" validate={repoUrlProblem} />
+      <GroupField name="description" label="说明" maxLength={500} placeholder="可不填，例如 主干代码" validate={repoDescriptionProblem} />
     </InlineAdd>}
     <p className="pf-settings-muted">认领工单的主机用自己的 git 凭据，把这些仓库克隆到工单目录下的 <code>{'repos/<仓库名>'}</code>。</p>
   </section>;
 }
 
-function RepoRow({ repo, editable, onEdit, onRemove }: {
-  repo: ProjectRepoRow; editable: boolean; onEdit: (url: string) => Promise<void>; onRemove: () => Promise<void>;
+function RepoRow({ repo, editable, onEdit, onDescribe, onRemove }: {
+  repo: ProjectRepoRow; editable: boolean; onEdit: (url: string) => Promise<void>; onDescribe: (description: string) => Promise<void>;
+  onRemove: () => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
   const action = useSettingsAction();
@@ -290,7 +297,10 @@ function RepoRow({ repo, editable, onEdit, onRemove }: {
       {editable && <Button size="small" disabled={action.pending}
         onClick={() => { action.clearError(); setConfirming(true); }}>{action.pending ? '正在删除…' : '删除'}</Button>}
     </div>
-    {repo.description && <p className="pf-settings-muted pf-projects-repo-note">{repo.description}</p>}
+    {editable
+      ? <InlineField className="pf-projects-repo-note" layout="bare" label={`${repo.name} 的说明`} maxLength={500}
+        value={repo.description ?? ''} placeholder="添加说明" validate={repoDescriptionProblem} onSave={onDescribe} />
+      : repo.description && <p className="pf-settings-muted pf-projects-repo-note">{repo.description}</p>}
     {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
     {confirming && <ConfirmDialog title={`从项目删除仓库 ${repo.name}？`} confirmLabel="确认删除" danger
       onCancel={() => setConfirming(false)} onConfirm={() => {
