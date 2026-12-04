@@ -411,8 +411,8 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 	dev := w254Norm(w254Page(t, "docs/quickstart-developers.md"))
 	var missing []string
 	for _, marker := range []string{
-		"go build -o bin/pf ./cmd/pf",
-		"bin/pf aihub --data-dir",
+		"go build -o bin/aihub ./cmd/aihub",
+		"bin/aihub --data-dir",
 		"bootstrap-admin.key",
 		"/tmp/pf-quickstart",
 	} {
