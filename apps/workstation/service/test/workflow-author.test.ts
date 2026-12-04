@@ -99,7 +99,7 @@ async function hostedFixture(t: TestContext) {
   const input: RuntimeInput = { id: randomUUID(), cwd: join(dir, 'workspace'), stateDir, hosted, onEvent: event => events.push(event), onExit: exit.resolve };
   const launches = async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   const adapter = createPiAdapter(() => binary, { launch: async () => { throw new Error('no Bundle extension self-check for a hosted session'); },
-    startFailed: () => false, status: () => ({ state: 'enabled' }) });
+    startFailed: async () => false, status: async () => ({ state: 'enabled' }) });
   return { dir, adapter, input, hosted, calls, events, exit: exit.promise, launches };
 }
 

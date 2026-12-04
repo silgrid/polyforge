@@ -1,7 +1,7 @@
 import type { Catalog, Picks, RuntimeOptions } from '../harness-options.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
 import type { PermissionProfile } from '../permissions.ts';
-import type { PiExtensionStatus } from '../pi-extensions.ts';
+import type { PiExtensionStatus } from '@polyforge/harness/picompat';
 
 export interface RuntimeInput {
   id: string;
@@ -83,7 +83,7 @@ export type PermissionCapability = { profiles: readonly PermissionProfile[]; rea
 export interface Adapter {
   permissionCapability?(cwd: string, requested?: Picks, stateDir?: string): Promise<PermissionCapability>;
   /** Pi only: whether its native sessions load the Bundle's extensions (Settings shows it); undefined without a Pi. */
-  extensionStatus?(): PiExtensionStatus | undefined;
+  extensionStatus?(): Promise<PiExtensionStatus | undefined>;
   catalog?(cwd: string): Promise<Catalog | null>;
   available(): Promise<boolean>;
   start(input: RuntimeInput): Promise<Runtime>;

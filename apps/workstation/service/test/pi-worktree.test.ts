@@ -212,7 +212,7 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
   const state = join(dir, 'state');
   await mkdir(state);
   Object.assign(process.env, { HOME: home, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret' });
-  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: () => false, status: () => ({ state: 'pending' }) };
+  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
   const station = createStation({ password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
@@ -284,7 +284,7 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   const state = join(dir, 'state');
   await mkdir(state);
   Object.assign(process.env, { HOME: home, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret' });
-  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: () => false, status: () => ({ state: 'pending' }) };
+  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
   const station = createStation({ password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },

@@ -5,12 +5,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachPi, PiCommandError, type PiFrames } from '@polyforge/harness/frame';
 import type { PiRecord } from '@polyforge/harness/parse';
+import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness/picompat';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
 import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
-import { createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
-import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
+import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
+import type { PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
 import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing } from './pi-restricted.ts';
 import type { RestrictedPi } from './pi-restricted.ts';
@@ -626,7 +627,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       return binary ? restrictedPiCapability(binary, cwd, requested, stateDir)
         : Promise.resolve({ profiles: [], reason: restrictedPiMissing });
     },
-    extensionStatus() {
+    async extensionStatus() {
       const binary = select();
       return binary ? extensions.status(binary) : undefined;
     },
@@ -665,7 +666,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
           return await native(launch);
         } catch (error) {
           // Pi exits on an extension it cannot load: this installation goes without them, starting with this session.
-          if (!extensions.startFailed(binary, error)) throw error;
+          if (!await extensions.startFailed(binary, error)) throw error;
           return native();
         }
       }
