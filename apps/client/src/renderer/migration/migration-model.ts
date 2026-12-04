@@ -2,7 +2,7 @@
 // polls it, the ④ line for each status, a refusal's sentence by its code, and the history merged across hosts.
 import { MIGRATION_COPY as copy } from '../../shared/migration-copy.ts';
 import { MigrationError } from './migration-api.ts';
-import type { JobStatus, JobView, MacLocalSource } from './migration-api.ts';
+import type { JobStatus, MigrationJob, MacLocalSource } from './migration-api.ts';
 
 /** '805 MB', '1.2 GB': binary units, one decimal below 100. */
 export function bytes(value: number): string {
@@ -23,7 +23,7 @@ export function duration(seconds: number): string {
 }
 
 /** Where the panel shows a job: its login (③), choosing a container and package (③), its transfer (④), its import (⑤). */
-export function stage(job: JobView): 'login' | 'choose' | 'transfer' | 'import' {
+export function stage(job: MigrationJob): 'login' | 'choose' | 'transfer' | 'import' {
   if (job.status === 'login') return 'login';
   if (job.status === 'ready') return 'choose';
   if (job.status === 'importable' || job.status === 'imported') return 'import';
@@ -56,7 +56,7 @@ export function sshLabel(user: string, host: string): string {
  * hashes a package already in place, MIGX-SVC handoff U10): the newest of the host's jobs (listed newest first) with the
  * same workspace and source that moves or is ready to import.
  */
-export function madeJob(jobs: readonly JobView[], input: { workspace: string; source: MacLocalSource }): JobView | undefined {
+export function madeJob(jobs: readonly MigrationJob[], input: { workspace: string; source: MacLocalSource }): MigrationJob | undefined {
   const { container, path } = input.source;
   return jobs.find(row => row.source.kind === 'mac-local' && row.workspace.path === input.workspace && row.source.path === path
     && (row.source.container ?? '') === (container ?? '') && (pumpable(row.status) || row.status === 'verifying' || row.status === 'importable'));
@@ -68,7 +68,7 @@ export function removable(status: JobStatus): boolean {
 }
 
 /** The ④ line: how the bytes travel, or what happened to them. */
-export function transferLine(job: JobView): string {
+export function transferLine(job: MigrationJob): string {
   const progress = job.progress;
   switch (job.status) {
     case 'reconnecting':
@@ -122,7 +122,7 @@ export function failureText(error: unknown, at: FailureContext): string {
 }
 
 export type HistoryHost = { key: string; name: string };
-export type HistoryRead<H extends HistoryHost> = { host: H; jobs?: JobView[]; error?: string };
+export type HistoryRead<H extends HistoryHost> = { host: H; jobs?: MigrationJob[]; error?: string };
 
 /** Every host's jobs in one list, newest first, and the hosts that could not be read. */
 export function mergeHistory<H extends HistoryHost>(reads: readonly HistoryRead<H>[]) {

@@ -31,18 +31,18 @@
 .file-editor:focus-within .file-code-gutter { border-inline-end-color: var(--blue); color: var(--dim); }
 /* A phone keeps 16px text in a field it focuses (no zoom on focus), as the other inputs do. */
 @media (max-width: 700px) {
-  .file-code.file-editor { font-size: 16px; line-height: 22px; }
+  .file-code.file-editor { font-size: calc(16px * var(--pf-ui-scale, 1)); line-height: 22px; }
   .file-editor .file-code-line-mark { top: calc(6px + var(--line) * 22px); height: 22px; }
 }
 
 /* A file tab with unsaved edits (FileExplorer.tsx). */
-.file-tab-dirty { flex: none; margin-inline-start: 4px; color: var(--blue); font-size: 9px; line-height: 1; }
+.file-tab-dirty { flex: none; margin-inline-start: 4px; color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); line-height: 1; }
 
 /* The file view's edit controls (FileView.tsx): the unsaved mark, 保存 and its outcome, the conflict's choices. */
-.file-view-dirty { flex: none; color: var(--blue); font-size: 10px; line-height: 1; }
+.file-view-dirty { flex: none; color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); line-height: 1; }
 .file-view-saved { flex: none; color: var(--muted); }
 .file-view-save { flex: none; min-height: 22px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--blue); color: var(--surface);
-  font-size: 11px; font-weight: 600; }
+  font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
 .file-view-save:disabled { background: transparent; color: var(--muted); font-weight: 400; }
 .file-view-conflict {
   display: flex;
@@ -54,10 +54,10 @@
   border-bottom: 1px solid var(--line);
   background: var(--sub);
   color: var(--text);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .file-view-conflict > span:first-child { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .file-view-conflict-actions { display: flex; flex: none; gap: 6px; margin-inline-start: auto; }
 .file-view-conflict button { flex: none; min-height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px;
-  background: var(--surface); color: var(--blue); font-size: 12px; }
+  background: var(--surface); color: var(--blue); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .file-view-save-failure { flex: none; border-bottom: 1px solid var(--line); }

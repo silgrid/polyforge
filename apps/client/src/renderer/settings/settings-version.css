@@ -13,20 +13,20 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--desktop-menu-shadow);
-  font-size: 13px;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
   line-height: 1.5;
   overscroll-behavior: contain;
 }
 .pf-version-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--line); }
-.pf-version-head h2 { font-size: 13px; font-weight: 600; }
+.pf-version-head h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
 .pf-version-body { display: grid; justify-items: center; gap: 4px; padding: 16px 12px 10px; text-align: center; }
 .pf-version-number { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
-.pf-version-number strong { min-width: 0; font-size: 24px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.pf-version-number strong { min-width: 0; font-size: calc(24px * var(--pf-ui-scale, 1)); font-weight: 700; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .pf-version-latest { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--green); color: var(--surface); }
 .pf-version-latest .pf-settings-icon { width: 12px; height: 12px; stroke-width: 2; }
-.pf-version-line { color: var(--muted); font-size: 12px; }
+.pf-version-line { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-version-line[role='alert'] { color: var(--red); }
-.pf-version-blocked { margin: 0; color: var(--text); font-size: 12px; line-height: 1.5; text-align: start; overflow-wrap: anywhere; user-select: text; }
+.pf-version-blocked { margin: 0; color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; text-align: start; overflow-wrap: anywhere; user-select: text; }
 .pf-version-body > .desktop-button { min-width: 72px; margin-top: 6px; }
 /* :any-link outranks the settings' blue links (settings-view.css). */
 .pf-version .pf-version-releases:any-link {
@@ -36,20 +36,20 @@
   gap: 6px;
   margin: 0 12px 10px;
   color: var(--dim);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   text-decoration: none;
 }
 .pf-version .pf-version-releases:any-link:hover { color: var(--blue); }
 .pf-version-releases .pf-settings-icon { width: 14px; height: 14px; }
 .pf-version-rollback { border-top: 1px solid var(--line); }
-.pf-version-rollback > summary { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 12px; color: var(--dim); font-size: 12px; list-style: none; }
+.pf-version-rollback > summary { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 12px; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); list-style: none; }
 .pf-version-rollback > summary::-webkit-details-marker { display: none; }
 .pf-version-rollback > summary:hover { background: var(--hover); color: var(--text); }
 .pf-version-rollback > summary > span { flex: 1; }
 .pf-version-rollback > summary .pf-settings-icon { width: 14px; height: 14px; }
 .pf-version-rollback[open] > summary > .pf-settings-icon:last-child { transform: rotate(180deg); }
-.pf-version-rollback > p { padding: 0 12px; color: var(--muted); font-size: 12px; }
+.pf-version-rollback > p { padding: 0 12px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-version-rollback > p:last-child { padding-bottom: 10px; }
 /* Before an update closes running terminals: the count, then 取消 and 关闭终端并更新. */
 .pf-version-confirm { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
-.pf-version-confirm > p { flex-basis: 100%; color: var(--text); font-size: 12px; }
+.pf-version-confirm > p { flex-basis: 100%; color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); }

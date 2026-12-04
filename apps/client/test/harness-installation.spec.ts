@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/useHarnessSetup.ts, apps/client/src/renderer/transport.ts, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/ClaudeLogin.tsx, apps/client/src/shared/contract.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { screens } from './screens.ts';
 
 const harnessChip = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
 const harnessOption = (page: Page, name: 'pi' | 'Claude Code') => page.getByRole('option', { name: new RegExp(`^${name}`) });
@@ -213,139 +214,147 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   await expect(claude.getByRole('status')).toHaveText('已安装 · 2.0.0');
 });
 
-test('chooses the host\'s npm registry: npmmirror by default, the official one, or an https address of the owner\'s', async ({ page }) => {
-  await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' } } } });
-  await page.goto('/');
-  await signIn(page);
-  await openHarnessSettings(page);
-  const pi = installation(page, 'pi');
-  const choice = pi.getByRole('combobox', { name: 'npm 源', exact: true });
-  const update = pi.getByRole('button', { name: '更新', exact: true });
-  const posts = async () => (await trace(page)).filter(call => call.pathname === '/api/harnesses' && call.method === 'POST').length;
-  const inUse = (url: string) => new RegExp(`^当前：${url.replace(/[.?/]/g, '\\$&')}（主机共用`);
-  await expect(choice).toHaveValue('npmmirror');
-  await expect(choice.locator('option:checked')).toHaveText('npmmirror 国内镜像（默认）');
-  await expect(choice.locator('option')).toHaveText(['npmmirror 国内镜像（默认）', '官方 registry.npmjs.org', '自定义地址…']);
-  // The address in use is the select's tooltip and description, not a line of its own.
-  await expect(choice).toHaveAttribute('title', inUse('https://registry.npmmirror.com/'));
-  await expect(choice).toHaveAccessibleDescription(inUse('https://registry.npmmirror.com/'));
-  await expect(pi.getByText('当前：')).toHaveCount(0);
-  // It sits in the install line, left of 「更新」, about 8px apart and as tall as the button.
-  await expectLeftOf(choice, update);
-  // A choice saves at once: a spinner while the host has not answered, the check only once it has.
-  const saved = pi.locator('.pf-settings-npm-registry').getByRole('status', { name: '已保存' });
-  const answer = Promise.withResolvers<void>();
-  await page.route('**/api/harnesses', async route => {
-    if (route.request().method() === 'POST') await answer.promise;
-    await route.fallback();
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
+  test('chooses the host\'s npm registry: npmmirror by default, the official one, or an https address of the owner\'s', async ({ page }) => {
+    await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' } } } });
+    await page.goto('/');
+    await signIn(page);
+    await openHarnessSettings(page);
+    const pi = installation(page, 'pi');
+    const choice = pi.getByRole('combobox', { name: 'npm 源', exact: true });
+    const update = pi.getByRole('button', { name: '更新', exact: true });
+    const posts = async () => (await trace(page)).filter(call => call.pathname === '/api/harnesses' && call.method === 'POST').length;
+    const inUse = (url: string) => new RegExp(`^当前：${url.replace(/[.?/]/g, '\\$&')}（主机共用`);
+    await expect(choice).toHaveValue('npmmirror');
+    await expect(choice.locator('option:checked')).toHaveText('npmmirror 国内镜像（默认）');
+    await expect(choice.locator('option')).toHaveText(['npmmirror 国内镜像（默认）', '官方 registry.npmjs.org', '自定义地址…']);
+    // The address in use is the select's tooltip and description, not a line of its own.
+    await expect(choice).toHaveAttribute('title', inUse('https://registry.npmmirror.com/'));
+    await expect(choice).toHaveAccessibleDescription(inUse('https://registry.npmmirror.com/'));
+    await expect(pi.getByText('当前：')).toHaveCount(0);
+    // It sits in the install line, left of 「更新」, about 8px apart and as tall as the button.
+    await expectLeftOf(choice, update);
+    // A choice saves at once: a spinner while the host has not answered, the check only once it has.
+    const saved = pi.locator('.pf-settings-npm-registry').getByRole('status', { name: '已保存' });
+    const answer = Promise.withResolvers<void>();
+    await page.route('**/api/harnesses', async route => {
+      if (route.request().method() === 'POST') await answer.promise;
+      await route.fallback();
+    });
+    await choice.selectOption('npmjs');
+    await expect(pi.locator('.pf-settings-npm-registry').getByRole('status', { name: '正在保存' })).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(saved).toHaveCount(0);
+    answer.resolve();
+    await expect(saved).toBeVisible();
+    await page.unroute('**/api/harnesses');
+    await expect(choice).toHaveAttribute('title', inUse('https://registry.npmjs.org/'));
+    expect(await posts()).toBe(1);
+    // One choice for the host: Claude Code shows the same.
+    await harnessButton(page, 'Claude Code').click();
+    await expect(installation(page, 'claude').getByRole('combobox', { name: 'npm 源', exact: true })).toHaveValue('npmjs');
+    await harnessButton(page, 'Pi').click();
+
+    // A custom address must be https; the page says so before asking the host, and the host's normalized root is shown.
+    // 「自定义地址…」 opens its field under the install line: Enter saves it, a refusal stays under it in red. Picking it
+    // saves nothing yet, so no check shows.
+    const address = pi.getByLabel('自定义 npm 源地址', { exact: true });
+    await expect(saved).toHaveCount(0);
+    await expect(address).toHaveCount(0);
+    await choice.selectOption({ label: '自定义地址…' });
+    await page.waitForTimeout(300);
+    await expect(saved).toHaveCount(0);
+    await expect(address).toBeFocused();
+    await expect(address).toHaveValue('');
+    const [line, field] = [(await pi.locator('.pf-settings-harness-line').boundingBox())!, (await address.boundingBox())!];
+    expect(field.y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+    await address.fill('http://npm.example.test/');
+    await address.press('Enter');
+    await expect(pi.getByRole('alert')).toHaveText('请填写 https 开头的 npm 源地址（不含用户名和密码）。');
+    expect(await posts()).toBe(1);
+    // The host refuses credentials in it, with its reason.
+    await address.fill('https://user:pw@npm.example.test/');
+    await address.press('Enter');
+    await expect(pi.getByRole('alert')).toHaveText('请填写 https 开头的 npm 源地址（不含用户名和密码）。');
+    expect(await posts()).toBe(2);
+    await expect(choice).toHaveAttribute('title', inUse('https://registry.npmjs.org/'));
+    await address.fill('https://npm.example.test/repository/npm?x=1');
+    await address.press('Enter');
+    // Saved: the field closes and the select names the custom host, its whole address in the tooltip.
+    await expect(address).toHaveCount(0);
+    await expect(pi.getByRole('alert')).toHaveCount(0);
+    await expect(choice).toHaveValue('custom');
+    await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
+    await expect(choice).toHaveAttribute('title', inUse('https://npm.example.test/repository/npm/'));
+    // The choice is the host's: a new page reads it back.
+    await page.reload();
+    await openHarnessSettings(page);
+    await expect(choice).toHaveValue('custom');
+    await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
+    await expect(address).toHaveCount(0);
+    // 「自定义地址…」 again opens the saved address; Esc closes it (the settings stay open) with the saved choice back.
+    await choice.selectOption({ label: '自定义地址…' });
+    await expect(address).toHaveValue('https://npm.example.test/repository/npm/');
+    await address.press('Escape');
+    await expect(address).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible();
+    await expect(choice).toBeFocused();
+    await expect(choice).toHaveValue('custom');
+    // × closes it too, and so does the focus leaving it; nothing was sent.
+    await choice.selectOption({ label: '自定义地址…' });
+    await pi.getByRole('button', { name: '撤销「自定义 npm 源地址」的修改', exact: true }).click();
+    await expect(address).toHaveCount(0);
+    await choice.selectOption({ label: '自定义地址…' });
+    await expect(address).toBeFocused();
+    await update.focus();
+    await expect(address).toHaveCount(0);
+    await expect(choice).toHaveValue('custom');
+    expect(await posts()).toBe(3);
+    await choice.selectOption('npmmirror');
+    await expect(choice).toHaveAttribute('title', inUse('https://registry.npmmirror.com/'));
+    await expect(choice.locator('option')).toHaveText(['npmmirror 国内镜像（默认）', '官方 registry.npmjs.org', '自定义地址…']);
+
+    // An update running holds the registry, on both harness pages; it is chosen again once it ends.
+    await expect(saved).toHaveCount(0);
+    await update.click();
+    await expect(choice).toBeDisabled();
+    await harnessButton(page, 'Claude Code').click();
+    await expect(installation(page, 'claude').getByRole('combobox', { name: 'npm 源', exact: true })).toBeDisabled();
+    await harnessButton(page, 'Pi').click();
+    await finish(page, 'pi', undefined, '1.7.1');
+    await expect(pi.getByRole('status')).toHaveText('已安装 · 1.7.1');
+    await expect(choice).toBeEnabled();
+
+    // A narrow page wraps the actions under the status, the select still left of the button and nothing overflowing.
+    await page.setViewportSize({ width: 380, height: 740 });
+    await expectLeftOf(choice, update);
+    expect(await pi.evaluate(section => section.scrollWidth <= section.clientWidth)).toBe(true);
   });
-  await choice.selectOption('npmjs');
-  await expect(pi.locator('.pf-settings-npm-registry').getByRole('status', { name: '正在保存' })).toBeVisible();
-  await page.waitForTimeout(300);
-  await expect(saved).toHaveCount(0);
-  answer.resolve();
-  await expect(saved).toBeVisible();
-  await page.unroute('**/api/harnesses');
-  await expect(choice).toHaveAttribute('title', inUse('https://registry.npmjs.org/'));
-  expect(await posts()).toBe(1);
-  // One choice for the host: Claude Code shows the same.
-  await harnessButton(page, 'Claude Code').click();
-  await expect(installation(page, 'claude').getByRole('combobox', { name: 'npm 源', exact: true })).toHaveValue('npmjs');
-  await harnessButton(page, 'Pi').click();
-
-  // A custom address must be https; the page says so before asking the host, and the host's normalized root is shown.
-  // 「自定义地址…」 opens its field under the install line: Enter saves it, a refusal stays under it in red. Picking it
-  // saves nothing yet, so no check shows.
-  const address = pi.getByLabel('自定义 npm 源地址', { exact: true });
-  await expect(saved).toHaveCount(0);
-  await expect(address).toHaveCount(0);
-  await choice.selectOption({ label: '自定义地址…' });
-  await page.waitForTimeout(300);
-  await expect(saved).toHaveCount(0);
-  await expect(address).toBeFocused();
-  await expect(address).toHaveValue('');
-  const [line, field] = [(await pi.locator('.pf-settings-harness-line').boundingBox())!, (await address.boundingBox())!];
-  expect(field.y).toBeGreaterThanOrEqual(line.y + line.height - 1);
-  await address.fill('http://npm.example.test/');
-  await address.press('Enter');
-  await expect(pi.getByRole('alert')).toHaveText('请填写 https 开头的 npm 源地址（不含用户名和密码）。');
-  expect(await posts()).toBe(1);
-  // The host refuses credentials in it, with its reason.
-  await address.fill('https://user:pw@npm.example.test/');
-  await address.press('Enter');
-  await expect(pi.getByRole('alert')).toHaveText('请填写 https 开头的 npm 源地址（不含用户名和密码）。');
-  expect(await posts()).toBe(2);
-  await expect(choice).toHaveAttribute('title', inUse('https://registry.npmjs.org/'));
-  await address.fill('https://npm.example.test/repository/npm?x=1');
-  await address.press('Enter');
-  // Saved: the field closes and the select names the custom host, its whole address in the tooltip.
-  await expect(address).toHaveCount(0);
-  await expect(pi.getByRole('alert')).toHaveCount(0);
-  await expect(choice).toHaveValue('custom');
-  await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
-  await expect(choice).toHaveAttribute('title', inUse('https://npm.example.test/repository/npm/'));
-  // The choice is the host's: a new page reads it back.
-  await page.reload();
-  await openHarnessSettings(page);
-  await expect(choice).toHaveValue('custom');
-  await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
-  await expect(address).toHaveCount(0);
-  // 「自定义地址…」 again opens the saved address; Esc closes it (the settings stay open) with the saved choice back.
-  await choice.selectOption({ label: '自定义地址…' });
-  await expect(address).toHaveValue('https://npm.example.test/repository/npm/');
-  await address.press('Escape');
-  await expect(address).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible();
-  await expect(choice).toBeFocused();
-  await expect(choice).toHaveValue('custom');
-  // × closes it too, and so does the focus leaving it; nothing was sent.
-  await choice.selectOption({ label: '自定义地址…' });
-  await pi.getByRole('button', { name: '撤销「自定义 npm 源地址」的修改', exact: true }).click();
-  await expect(address).toHaveCount(0);
-  await choice.selectOption({ label: '自定义地址…' });
-  await expect(address).toBeFocused();
-  await update.focus();
-  await expect(address).toHaveCount(0);
-  await expect(choice).toHaveValue('custom');
-  expect(await posts()).toBe(3);
-  await choice.selectOption('npmmirror');
-  await expect(choice).toHaveAttribute('title', inUse('https://registry.npmmirror.com/'));
-  await expect(choice.locator('option')).toHaveText(['npmmirror 国内镜像（默认）', '官方 registry.npmjs.org', '自定义地址…']);
-
-  // An update running holds the registry, on both harness pages; it is chosen again once it ends.
-  await expect(saved).toHaveCount(0);
-  await update.click();
-  await expect(choice).toBeDisabled();
-  await harnessButton(page, 'Claude Code').click();
-  await expect(installation(page, 'claude').getByRole('combobox', { name: 'npm 源', exact: true })).toBeDisabled();
-  await harnessButton(page, 'Pi').click();
-  await finish(page, 'pi', undefined, '1.7.1');
-  await expect(pi.getByRole('status')).toHaveText('已安装 · 1.7.1');
-  await expect(choice).toBeEnabled();
-
-  // A narrow page wraps the actions under the status, the select still left of the button and nothing overflowing.
-  await page.setViewportSize({ width: 380, height: 740 });
-  await expectLeftOf(choice, update);
-  expect(await pi.evaluate(section => section.scrollWidth <= section.clientWidth)).toBe(true);
 });
 
-test('shows the npm registry left of 「初始化」 when the harness is not installed, held while it installs', async ({ page }) => {
-  await page.request.post('/__fixture/reset', { data: { harnesses: {} } });
-  await page.goto('/');
-  await signIn(page);
-  await openHarnessSettings(page);
-  const pi = installation(page, 'pi');
-  const choice = pi.getByRole('combobox', { name: 'npm 源', exact: true });
-  const initialize = pi.getByRole('button', { name: '初始化 Pi', exact: true });
-  await expect(pi.getByRole('status')).toHaveText('未安装');
-  await expectLeftOf(choice, initialize);
-  await expect(choice).toBeEnabled();
-  await initialize.click();
-  await expect(pi.getByRole('status')).toHaveText('安装中…');
-  await expect(choice).toBeDisabled();
-  await finish(page, 'pi');
-  await expect(pi.getByRole('status')).toHaveText(/^已安装 · /);
-  await expect(choice).toBeEnabled();
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
+  test('shows the npm registry left of 「初始化」 when the harness is not installed, held while it installs', async ({ page }) => {
+    await page.request.post('/__fixture/reset', { data: { harnesses: {} } });
+    await page.goto('/');
+    await signIn(page);
+    await openHarnessSettings(page);
+    const pi = installation(page, 'pi');
+    const choice = pi.getByRole('combobox', { name: 'npm 源', exact: true });
+    const initialize = pi.getByRole('button', { name: '初始化 Pi', exact: true });
+    await expect(pi.getByRole('status')).toHaveText('未安装');
+    await expectLeftOf(choice, initialize);
+    await expect(choice).toBeEnabled();
+    await initialize.click();
+    await expect(pi.getByRole('status')).toHaveText('安装中…');
+    await expect(choice).toBeDisabled();
+    await finish(page, 'pi');
+    await expect(pi.getByRole('status')).toHaveText(/^已安装 · /);
+    await expect(choice).toBeEnabled();
+  });
 });
 
 test('keeps session creation available when an update fails and the old version is still usable', async ({ page }) => {

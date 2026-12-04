@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # package: the snapshot's workstation/bundle/package.mjs (MPK, interface I3), once per arch, from W/web (the page), the
-# snapshot's service + launcher (station) and W/pf-artifact/<arch> (pf, skills, workflows):
+# snapshot's service (package.mjs builds the station bundle from it, CONTRACT 附录 D) + launcher and W/pf-artifact/<arch>
+# (pf, the AIHub whose digest it pins, skills, workflows):
 #   W/bundle/<arch>/manifest-<v>.json   the signed Bundle envelope (payload schema 2, requires.base, components[].tree);
 #                                       stage uploads it as is, never re-signed
 #   W/bundle/<arch>/payload-<v>.json    its signed bytes (requires.base BUNDLE_REQUIRES_BASE, stage0 STAGE0, security
@@ -25,10 +26,10 @@ check "PUBLISHED 是本次运行的 UTC 时间（$PUBLISHED）" bash -c '[[ $1 =
 run rm -rf "$W/bundle" "$W/release"
 dry || : > "$L/package.log"
 for arch in "${ARCHES[@]}"; do
-  digest=$(dryval "<W/pf-artifact/SHA256SUMS 里 $arch/pf 的 sha256>" pf_digest "$W/pf-artifact" "$arch")
-  dry || [[ ${#digest} == 64 ]] || die "取不到 $arch/pf 的 sha256"
+  digest=$(dryval "<W/pf-artifact/SHA256SUMS 里 $arch/aihub 的 sha256>" aihub_digest "$W/pf-artifact" "$arch")
+  dry || [[ ${#digest} == 64 ]] || die "取不到 $arch/aihub 的 sha256"
   sign_bundle "$L/package.log" "$P/workstation/bundle/package.mjs" --version "$VERSION" --channel "$DIST_CHANNEL" \
-    --arch "$arch" --pf-artifact "$W/pf-artifact/$arch" --pf-sha256 "$digest" --web "$W/web" --out "$W/bundle" \
+    --arch "$arch" --pf-artifact "$W/pf-artifact/$arch" --aihub-sha256 "$digest" --web "$W/web" --out "$W/bundle" \
     --published "$PUBLISHED" --requires-base "$BUNDLE_REQUIRES_BASE" --stage0 "$STAGE0" --security "$SECURITY" --key-name "$DIST_KEY_NAME" --expect-key-id "$DEV_KEY_ID" \
     --launcher "$P/workstation/launcher" || die "package.mjs $arch 失败（见 $L/package.log）"
   out=$W/bundle/$arch

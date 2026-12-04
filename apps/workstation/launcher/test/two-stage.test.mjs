@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { bootloader, channelKey, fixturePf, fixtureTree, launcherFiles, makeImage, publish, releaseTree, skipHub, writeFiles } from './fixtures.mjs';
+import { fixturePf28, fixtureTree28 } from './fixtures-dev28.mjs';
 import { commands, hubRun } from './hub-run.mjs';
 
 const owner = { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'Alice Example' };
@@ -226,9 +227,102 @@ for (const [point, offline] of [['restore-staged', false], ['restore-between', f
   });
 }
 
+// ---- G5 (polyforge#286 dev.29, plan-arch §5): a dev.28 release (fixtures-dev28.mjs: the Go-era pf and its daemon, the
+// station from station/src.ts, the dev.28 stage 1 byte for byte) and the dev.29 release this launcher ships, through
+// the real stage 0. dev.28's stage 1 stages, quiesces (a settled pause is idle) and snapshots; dev.29's starts the
+// station with its engine on the same data dir, Host file and socket; a failed trial, an online revert (dev.29's stage
+// 1 → dev.28's) and an offline one (dev.28's settle.mjs) leave the hub data as AHREV says (附录 C1). ----
+
+test('G5: a paused dev.28 host upgrades to dev.29 through the real stage 0 and the TS station resumes the paused record', { skip: skipHub }, async t => {
+  const paused = [{ id: 'wi-1', status: 'paused', pause_settled: true }];
+  const run = await hubRun(t, { ...real, from28: true, env: owner, plan: [
+    { do: 'start' }, { do: 'write', path: 'polyforge-data/fixture-jobs.json', value: JSON.stringify(paused) },
+    { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'procs' }, { do: 'engine', path: '/status' },
+    { do: 'read', path: 'polyforge-data/station-launch.json' },
+    { do: 'engine', path: '/jobs/wi-1/resume-paused', body: {} }, { do: 'engine', path: '/status' },
+    { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
+  ] });
+  const [upgrade, probe, procs, before, launch, , after, hub, stopped] = run.out;
+  assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+  // dev.28's stage 1 let the settled pause through its idle gate and drained its daemon before the switch.
+  assert.deepEqual(run.entries.filter(entry => entry.from === 'daemon'), [{ from: 'daemon', path: '/ops/drain', body: { upgrade: true, force: false } }]);
+  // dev.29: the station alone (no `pf supervise` daemon), on the data dir, Host file and socket dev.28's daemon used.
+  assert.equal(probe.station, 'new');
+  assert.deepEqual(Object.keys(procs.seen).sort(), ['hub', 'stage1', 'station'], JSON.stringify(procs.seen));
+  const { argv, socket } = JSON.parse(launch.value);
+  assert.deepEqual([argv.slice(0, 4), socket], [['--config', join(run.state, 'polyforge-config/polyforge/cli.toml'), '--data-dir',
+    join(run.state, 'polyforge-data')], join(run.state, 'polyforge-data/daemon.sock')]);
+  // The engine found dev.28's paused record and `pf resume` (resume-paused) runs it on under the TS station.
+  assert.deepEqual([before.answer.data.version, before.answer.data.jobs], ['v0.2.5', paused]);
+  assert.deepEqual(after.answer.data.jobs, [{ id: 'wi-1', status: 'running', resumed_by: 'new' }]);
+  // The hub: dev.28's pf issued the identity and snapshotted; dev.29's AIHub (through its pf) checked, migrated, serves.
+  assert.deepEqual(commands(run), ['init@v0.2.4', 'serve@v0.2.4', 'config@v0.2.4', 'config@v0.2.4', 'rotate@v0.2.4',
+    'snapshot@v0.2.4', 'check@v0.2.5', 'migrate@v0.2.5', 'serve@v0.2.5']);
+  assert.equal(hub.stdout.state, 'running');
+  assert.equal(await readFile(join(run.hub, 'data/aihub.db'), 'utf8'), 'store\nmigrated v0.3.1\n');
+  assert.deepEqual([stopped.exit, stopped.left], [0, 0]);
+  assert.deepEqual([run.selection.current.version, run.selection.previous.version], ['0.3.0-dev.3', '0.3.0-dev.2']);
+  await noTransition(run);
+});
+
+test('G5: a dev.29 candidate failing its trial rolls back to dev.28 through the real stage 0, whose pf restores the hub', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { ...real, from28: true, env: owner, nextHealthy: false, plan: [
+    { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'probe' }, { do: 'stop' },
+  ] });
+  const [upgrade, status, probe] = run.out;
+  assert.deepEqual(upgrade.stdout, { status: 'rolled-back', version: '0.3.0-dev.2', reason: 'component-health-failed' }, run.diagnostics);
+  assert.deepEqual(commands(run).slice(5), ['snapshot@v0.2.4', 'check@v0.2.5', 'migrate@v0.2.5', 'serve@v0.2.5',
+    'restore@v0.2.4', 'check@v0.2.4', 'serve@v0.2.4']);
+  assert.equal(await readFile(join(run.hub, 'data/aihub.db'), 'utf8'), 'store\n');
+  assert.deepEqual([status.stdout.state, probe.station], ['running', 'old']);
+  assert.match(run.diagnostics, /bootloader trial-rollback transition=\S+ reason=component-health-failed/);
+  assert.deepEqual([run.selection.current.version, run.selection.pending], ['0.3.0-dev.2', null]);
+  await noTransition(run);
+});
+
+// keep: dev.29 changes no hub schema (plan-arch §4.1: no deploy/sql of its own), dev.28's pf accepts the store and both
+// reverts keep what dev.29 wrote. restore: a newer schema (as a later Bundle may bring) is restored from the snapshot.
+for (const [kind, nextSchema] of [['keep', ['v0.3.0']], ['restore', ['v0.3.0', 'v0.3.1']]]) {
+  test(`G5: online and offline revert from dev.29 to dev.28 through the real stage 0 (${kind} the hub data)`, { skip: skipHub }, async t => {
+    const run = await hubRun(t, { ...real, from28: true, env: owner, nextSchema, plan: [
+      { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+      { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3\n', append: true },
+      { do: 'cli', args: ['revert', '--expect-current', '$current', '--to', '$previous'] }, { do: 'probe' },
+      { do: 'read', path: 'aihub/data/aihub.db' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+      { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3 again\n', append: true }, { do: 'stop' },
+      { do: 'cli', args: ['revert', '--expect-current', '$current', '--to', '$previous'] },
+      { do: 'cli', args: ['status'] }, { do: 'read', path: 'aihub/data/aihub.db' },
+    ] });
+    const [first, online, probe, afterOnline, second, , offline, status, afterOffline] = run.out;
+    assert.deepEqual(first.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+    assert.deepEqual([online.code, online.stdout.status, online.stdout.mode, online.stdout.current.version], [0, 'reverted', 'online', '0.3.0-dev.2'],
+      JSON.stringify(online));
+    // dev.29's stage 1 quiesced its engine (drain on the station's pf socket) before handing over to dev.28's.
+    assert.equal(run.entries.filter(entry => entry.engine === '/ops/drain').length, 1);
+    assert.equal(probe.station, 'old');
+    assert.deepEqual(second.stdout, { status: 'upgraded', version: '0.3.0-dev.3' });
+    assert.deepEqual([offline.code, offline.stdout.status, offline.stdout.mode, offline.stdout.current.version], [0, 'reverted', 'offline', '0.3.0-dev.2'],
+      JSON.stringify(offline));
+    assert.deepEqual([status.stdout.selection.current.version, status.stdout.selection.previous], ['0.3.0-dev.2', null]);
+    if (kind === 'keep') {
+      assert.equal(afterOnline.value, 'store\nwritten under dev.3\n');
+      assert.equal(afterOffline.value, 'store\nwritten under dev.3\nwritten under dev.3 again\n');
+      assert.match(run.diagnostics, /launcher aihub-kept/);
+      await assert.rejects(stat(join(run.hub, 'quarantine')), { code: 'ENOENT' });
+      assert.equal(commands(run).filter(item => item.startsWith('restore')).length, 0);
+    } else {
+      assert.equal(afterOnline.value, 'store\n');
+      assert.equal(afterOffline.value, 'store\n');
+      assert.deepEqual(commands(run).filter(item => item.startsWith('restore')), ['restore@v0.2.4', 'restore@v0.2.4']);
+      assert.equal((await readdir(join(run.hub, 'quarantine'))).length, 2);
+    }
+    await noTransition(run);
+  });
+}
+
 test('first boot of the seedless stage 0 on a dev.22–25 volume: the downloaded candidate\'s stage 1 fosters the legacy release, takes it and commits', { skip: skipHub }, async t => {
   const seedPf = fixturePf('v0.3.0-dev.26');
-  const run = await hubRun(t, { ...real, volume: { version: '0.3.0-dev.25', files: fixtureTree('old', fixturePf('v0.2.4')) },
+  const run = await hubRun(t, { ...real, volume: { version: '0.3.0-dev.25', files: fixtureTree28('old', fixturePf28('v0.2.4')) },
     seed: { version: '0.3.0-dev.26', files: await releaseTree('new', seedPf) }, plan: [
       { do: 'start', until: 'bootloader trial-' }, { do: 'wait-log', text: 'bootloader trial-commit', ms: 60_000 }, { do: 'probe' }, { do: 'stop' },
     ] });

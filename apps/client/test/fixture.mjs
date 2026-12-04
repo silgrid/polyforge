@@ -3,6 +3,7 @@ import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { LiveReply } from '../../workstation/service/live-reply.ts';
 
 const password = 'fixture-secret';
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
@@ -776,7 +777,13 @@ export function createFixture({ tls, assets } = {}) {
   // channel being { session } for a watch or { terminal } for a terminal. A session's events go to every channel watching it.
   const watchers = id => [...streams.values()].flatMap(page => [...page.channels]
     .filter(([, channel]) => channel.session === id).map(([name]) => ({ page, name })));
-  const emit = (id, value) => { for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value }); };
+  // `row.reply`: the reply streaming in the session, followed as the workstation's host follows it (live-reply.ts), so
+  // that a watch joining while it streams gets what the host sends one: its start, with the text so far.
+  const emit = (id, value) => {
+    const row = rows.get(id);
+    if (row && value && typeof value === 'object') row.reply = LiveReply.follow(row.reply, value);
+    for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
+  };
   let pageSerial = 0;
   function streamRoute(response, method, pathname, input) {
     // Every page's terminals, as the workstation counts them and closes them all before an update.
@@ -822,7 +829,7 @@ export function createFixture({ tls, assets } = {}) {
       page.channels.set(name, { session: row.id });
       send({ type: 'connected', sessionId: row.id, isStreaming: row.running });
       if (row.dialog) send(row.dialog);
-      if (row.running) send({ type: 'message_start', message: assistant('流式') });
+      if (row.running && row.reply) send(row.reply.start());
       return json(response, { ok: true }) ?? true;
     }
     // A fake terminal: a prompt naming its directory (HOME, `~`, without a session; else the session's), then its
@@ -1514,7 +1521,8 @@ export function createFixture({ tls, assets } = {}) {
           row.context.push(turn);
           emit(id, { type: 'agent_start' });
           emit(id, { type: 'message_end', message: turn });
-          emit(id, { type: 'message_start', message: { role: 'assistant', content: [] } });
+          // Pi stamps its reply when the request starts.
+          emit(id, { type: 'message_start', message: { role: 'assistant', content: [], timestamp: Date.now() } });
           emit(id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '流式' } });
           if (losePrompt) {
             losePrompt = false;

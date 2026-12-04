@@ -1,0 +1,514 @@
+[
+ {
+  "step": "prompt 你好 hello",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "你好 hello"
+    }
+   },
+   {
+    "type": "agent_end"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "prompt_done"
+   }
+  ]
+ },
+ {
+  "step": "prompt tool sequence",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "pi-read-1",
+    "toolName": "read",
+    "args": {
+     "path": "fixture-a.txt"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "pi-read-2",
+    "toolName": "read",
+    "args": {
+     "path": "fixture-b.txt"
+    }
+   },
+   {
+    "type": "tool_execution_update",
+    "toolCallId": "pi-read-1",
+    "toolName": "read",
+    "partialResult": {
+     "content": [
+      {
+       "type": "text",
+       "text": "🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"\n… [tool output truncated]"
+      }
+     ]
+    }
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "pi-read-2",
+    "toolName": "read",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "not found"
+      }
+     ]
+    },
+    "isError": true
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "pi-read-1",
+    "toolName": "read",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"🧰\n\"\n… [tool output truncated]"
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "pi-incomplete",
+    "toolName": "grep",
+    "args": {
+     "pattern": "fixture"
+    }
+   },
+   {
+    "type": "agent_end"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": true
+   },
+   {
+    "type": "prompt_done",
+    "aborted": true
+   }
+  ]
+ },
+ {
+  "step": "prompt edit sequence",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "pi-edit-1",
+    "toolName": "edit",
+    "args": {
+     "path": "notes.md",
+     "edits": [
+      {
+       "oldText": "old line",
+       "newText": "new line"
+      }
+     ]
+    }
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "pi-edit-1",
+    "toolName": "edit",
+    "isError": false,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Successfully replaced 1 block(s) in notes.md."
+      }
+     ],
+     "details": {
+      "diff": "display only",
+      "patch": "--- notes.md\n+++ notes.md\n@@ -1,2 +1,2 @@\n # Notes\n-old line\n+new line\n"
+     }
+    },
+    "diff": "--- notes.md\n+++ notes.md\n@@ -1,2 +1,2 @@\n # Notes\n-old line\n+new line\n"
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "pi-write-1",
+    "toolName": "write",
+    "args": {
+     "path": "new.md",
+     "content": "first\nsecond\n"
+    }
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "pi-write-1",
+    "toolName": "write",
+    "isError": false,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Wrote new.md"
+      }
+     ]
+    },
+    "diff": "@@\n+first\n+second"
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "pi-write-2",
+    "toolName": "write",
+    "args": {
+     "path": "denied.md",
+     "content": "never"
+    }
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "pi-write-2",
+    "toolName": "write",
+    "isError": true,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "EACCES"
+      }
+     ]
+    }
+   },
+   {
+    "type": "agent_end"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "prompt_done"
+   }
+  ]
+ },
+ {
+  "step": "prompt report usage",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "agent_end"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "prompt_done"
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 4321,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture/pi-standard",
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt settle normally before abort",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "agent_end"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "prompt_done"
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 4321,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture/pi-standard",
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt handled before native run",
+  "events": [
+   {
+    "type": "prompt_done"
+   },
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "agent_end"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 4321,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture/pi-standard",
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt refuse",
+  "events": [
+   {
+    "type": "prompt_error",
+    "errorMessage": "fixture prompt refused"
+   },
+   {
+    "type": "prompt_done"
+   }
+  ],
+  "result": {
+   "error": "Error: fixture prompt refused"
+  }
+ },
+ {
+  "step": "options",
+  "events": [],
+  "result": {
+   "model": {
+    "id": "pi-standard",
+    "provider": "fixture"
+   },
+   "effort": "medium",
+   "busy": false
+  }
+ },
+ {
+  "step": "configure pi-fast",
+  "events": []
+ },
+ {
+  "step": "options after configure",
+  "events": [],
+  "result": {
+   "model": {
+    "id": "pi-fast",
+    "provider": "fixture"
+   },
+   "effort": "off",
+   "busy": false,
+   "efforts": [
+    "off"
+   ]
+  }
+ },
+ {
+  "step": "configure an unknown model",
+  "events": [],
+  "result": {
+   "error": "Error: Model refused"
+  }
+ },
+ {
+  "step": "prompt browser-queue",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "browser-queue"
+    }
+   }
+  ]
+ },
+ {
+  "step": "deliver steer",
+  "events": [
+   {
+    "type": "queue_update",
+    "steering": [
+     "queued steer"
+    ],
+    "followUp": []
+   }
+  ]
+ },
+ {
+  "step": "deliver followUp",
+  "events": [
+   {
+    "type": "queue_update",
+    "steering": [
+     "queued steer"
+    ],
+    "followUp": [
+     "queued follow-up"
+    ]
+   }
+  ]
+ },
+ {
+  "step": "abort",
+  "events": [
+   {
+    "type": "queue_update",
+    "steering": [],
+    "followUp": []
+   },
+   {
+    "type": "agent_end"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": true
+   },
+   {
+    "type": "prompt_done",
+    "aborted": true
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 4321,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture/pi-fast",
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt hold before agent_start",
+  "events": []
+ },
+ {
+  "step": "deliver followUp (refused)",
+  "events": [
+   {
+    "type": "queue_update",
+    "steering": [
+     "steering"
+    ],
+    "followUp": []
+   }
+  ],
+  "result": {
+   "error": "Error: fixture follow-up refused"
+  }
+ },
+ {
+  "step": "steer answered",
+  "events": []
+ },
+ {
+  "step": "abort",
+  "events": [
+   {
+    "type": "queue_update",
+    "steering": [],
+    "followUp": []
+   },
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "agent_end"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": true
+   },
+   {
+    "type": "prompt_done",
+    "aborted": true
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 4321,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture/pi-fast",
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt malformed",
+  "events": [],
+  "result": {
+   "value": "rejected: Pi RPC returned an invalid JSONL record"
+  }
+ },
+ {
+  "step": "exit",
+  "events": [],
+  "result": {
+   "value": "Pi RPC returned an invalid JSONL record"
+  }
+ }
+]

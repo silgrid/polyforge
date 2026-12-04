@@ -75,7 +75,7 @@ ARCHES=(arm64 amd64)
 # Base image B (kiri/base/Containerfile; plan-v2 §6, M-design §6 R row): built once per level and reused by ID.
 # ARTIFACTS/base/L<level>/<arch>/{oci/ (OCI layout: the build context the host image is built FROM), base.json}.
 ARTIFACTS=${RELEASE_ARTIFACTS:-$CH/artifacts}
-BASE_LEVEL=2                                     # the level of B (O4: M = 1; dev.27 = 2, apt security refresh)
+BASE_LEVEL=3                                     # the level of B (O4: M = 1; dev.27 = 2, apt security refresh; dev.29 = 3, curl + govulncheck)
 BUNDLE_REQUIRES_BASE=1                           # requires.base of every Bundle: level-1 (dev.26) hosts still take them
 STAGE0=2                                         # the host image's stage 0 version (base.json stage0; boot/CONTRACT.md 附录 B)
 IMAGE_GATES=8                                    # test-in-image.sh --host's gates (images: all must pass, QEMU too)
@@ -223,7 +223,7 @@ step_title() {   # step_title STEP [MODE]
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
     verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
-    pf) echo 'pf 制品：从发布提交（W/source.tar）每架构 make dev-build，workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
+    pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）与每架构的 AIHub（W/source.tar 的 make dev-build），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
     package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security）+ dev2 老格式（私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、老格式 ≡ 组件、禁用文案、导出脚本登记' ;;
     migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板五步的浏览器 e2e（真 station）' ;;
@@ -755,7 +755,14 @@ need_context() {
 }
 
 # ---------------------------------------------------------------- snapshot and Docker helpers
-pf_digest() { grep " $2/pf\$" "$1/SHA256SUMS" | cut -d ' ' -f1; }   # pf_digest ARTIFACT_DIR ARCH: <arch>/pf's sha256
+# dev2_takes_bundle APPS: the product tree's Bundle can still go to /bundle/dev2. A dev.22–25 runtime runs a Bundle's
+# station/src.ts and `pf supervise` itself; a Bundle of the TS pf (APPS/workstation/bundle/build-station.mjs builds its
+# station.mjs; src.ts is a placeholder) would leave those hosts without a station (CONTRACT 附录 D6): freeze dev2 first.
+dev2_takes_bundle() {
+  [[ -n $DEV2_FROZEN || ! -e $1/workstation/bundle/build-station.mjs ]] ||
+    { echo "TS pf 的 Bundle（station.mjs）不能双发 /bundle/$CHANNEL：dev.22–25 的运行时执行 station/src.ts 与 pf supervise（CONTRACT 附录 D6），先冻结 dev2（DEV2_FROZEN）"; return 1; }
+}
+aihub_digest() { grep " $2/aihub\$" "$1/SHA256SUMS" | cut -d ' ' -f1; }   # aihub_digest ARTIFACT_DIR ARCH: <arch>/aihub's sha256
 prune_find_args() {   # the find(1) arguments (run from the snapshot's root) that skip PRUNE_NAMES and PRUNE_PATHS
   local first=1 name
   printf '%s\n' '('

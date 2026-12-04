@@ -1,15 +1,15 @@
 #!/bin/bash
 # Self-check of base image B, inside B.
-#   selfcheck.sh [--build] NODE_VERSION MISE_VERSION [ARCH]
+#   selfcheck.sh [--build] NODE_VERSION MISE_VERSION GOVULNCHECK_VERSION [ARCH]
 # The Containerfile runs it as root with --build (last RUN, no network); test-in-image.sh runs it again in a
 # container of the built image, as node and as root. ARCH is amd64 or arm64 (uname -m must match).
 # With --build, HOME must be empty (the first mount of an empty named volume copies the image's HOME into it),
-# so every tool that writes state (npm, mise) runs with a scratch HOME here.
+# so every tool that writes state (npm, mise, govulncheck) runs with a scratch HOME here.
 # Prints one `key=value` line per measured version on stdout; any failed check exits 1 with `selfcheck: FAIL …`.
 set -euo pipefail
 build=0
 if [[ ${1-} == --build ]]; then build=1; shift; fi
-node_version=${1:?NODE_VERSION} mise_version=${2:?MISE_VERSION} arch=${3-}
+node_version=${1:?NODE_VERSION} mise_version=${2:?MISE_VERSION} govulncheck_version=${3:?GOVULNCHECK_VERSION} arch=${4-}
 
 fail() { printf 'selfcheck: FAIL %s\n' "$*" >&2; exit 1; }
 check() { local what=$1; shift; "$@" > /dev/null 2>&1 || fail "$what"; }
@@ -55,7 +55,9 @@ for tool in node npm npx; do
 done
 [[ $(node --version) == "v$node_version" ]] || fail 'node on PATH'
 absent "$node/include" "$node/share" "$node/lib/node_modules/corepack" "$node/bin/corepack" /opt/yarn-*
-for tool in corepack yarn yarnpkg nodejs pf pi claude; do ! command -v "$tool" > /dev/null || fail "$tool on PATH"; done
+# go, gofmt: Go only builds govulncheck in a throwaway stage; a project's Go comes from mise.
+for tool in corepack yarn yarnpkg nodejs pf pi claude go gofmt; do ! command -v "$tool" > /dev/null || fail "$tool on PATH"; done
+absent /usr/local/go
 test -s "$node/LICENSE" || fail 'Node LICENSE'
 # harnesses.ts systemExecutable: npm's real path and every directory up to / are root's and not group/other
 # writable, else the station refuses to install harnesses with it.
@@ -86,13 +88,17 @@ printf 'python3=%s\n' "$(/usr/bin/python3 --version)"
 
 # --- other tools the product runs (file:line in README.md)
 for tool in /bin/bash /usr/bin/script /usr/bin/setpriv; do test -x "$tool" || fail "$tool"; done
-for tool in git ssh unzip flock setpriv tar gzip du awk find getent sha256sum install mv; do
+for tool in git ssh unzip curl flock setpriv tar gzip du awk find getent sha256sum install mv; do
   command -v "$tool" > /dev/null || fail "$tool missing"
 done
 test -s /etc/ssl/certs/ca-certificates.crt || fail 'CA bundle'
 # libatomic1: Node >= 26 installed through mise needs it (Containerfile, apt line).
 test -f "/usr/lib/$(uname -m)-linux-gnu/libatomic.so.1" || fail 'libatomic.so.1 (libatomic1)'
-printf 'git=%s\nssh=%s\nunzip=%s\n' "$(git --version)" "$(ssh -V 2>&1)" "$(unzip -v | head -n 1)"
+# curl (level 3): HTTPS through the system CA bundle, as the terminal's and the agents' shells use it.
+curl_out=$(curl --version) || fail 'curl --version'
+[[ $(head -n 1 <<< "$curl_out") == 'curl '* ]] || fail "curl --version: $curl_out"
+grep -q '^Protocols:.* https' <<< "$curl_out" || fail 'curl without https'
+printf 'git=%s\nssh=%s\nunzip=%s\ncurl=%s\n' "$(git --version)" "$(ssh -V 2>&1)" "$(unzip -v | head -n 1)" "$(head -n 1 <<< "$curl_out")"
 
 # --- mise, run with a scratch HOME and data directories so nothing lands in HOME
 [[ $(stat -c '%u:%g %a' /usr/local/bin/mise) == '0:0 755' ]] || fail 'mise owner/mode'
@@ -101,6 +107,17 @@ mise_out=$(HOME=$scratch MISE_CONFIG_DIR=$scratch/c MISE_DATA_DIR=$scratch/d MIS
   MISE_STATE_DIR=$scratch/s MISE_OFFLINE=1 /usr/local/bin/mise --version)
 [[ $mise_out == "$mise_version "* ]] || fail "mise --version: $mise_out"
 printf 'mise=%s\n' "$mise_out"
+
+# --- govulncheck (level 3): the dependency-audit gate's Go scanner, root's static binary of the pinned release.
+# Telemetry off through its mode file under a scratch config directory: golang.org/x/telemetry then neither writes
+# counters nor starts its sidecar process. Offline (--network=none) the database's date is left out, not an error.
+[[ $(stat -c '%u:%g %a' /usr/local/bin/govulncheck) == '0:0 755' ]] || fail 'govulncheck owner/mode'
+mkdir -p "$scratch/.config/go/telemetry"
+printf 'off\n' > "$scratch/.config/go/telemetry/mode"
+govulncheck_out=$(cd "$scratch" && HOME=$scratch XDG_CONFIG_HOME=$scratch/.config /usr/local/bin/govulncheck -version) ||
+  fail "govulncheck -version: $govulncheck_out"
+grep -qxF "Scanner: govulncheck@$govulncheck_version" <<< "$govulncheck_out" || fail "govulncheck -version: $govulncheck_out"
+printf 'govulncheck=%s\n' "$govulncheck_version"
 
 # --- no setuid/setgid surprises: exactly ubuntu:24.04's, plus openssh-client's ssh-keysign and ssh-agent (as today's
 # images); nothing world-writable. Root only: an unprivileged find skips what it cannot read.

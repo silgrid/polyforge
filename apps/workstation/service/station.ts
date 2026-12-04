@@ -540,7 +540,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const installing = requested && snapshot.harnesses.some(row => row.id === requested && row.state === 'installing');
       // The Pi extensions' state rides along: the Harness page reads this again on entering it and on focus, so its line
       // follows the first native Pi session without a page reload.
-      const piExtensions = nativeAdapters.pi.extensionStatus?.();
+      const piExtensions = await nativeAdapters.pi.extensionStatus?.();
       return json(res, installing ? 202 : 200, { ...snapshot, ...(piExtensions && { piExtensions }) });
     }
     const ctx = { token, verify: () => authorizeRequest(token), origin };

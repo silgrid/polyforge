@@ -4,13 +4,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bridgeError, MigrationError, relayAnswer, settleBridge } from '../src/renderer/migration/migration-api.ts';
-import type { JobView } from '../src/renderer/migration/migration-api.ts';
+import type { MigrationJob } from '../src/renderer/migration/migration-api.ts';
 import {
   bytes, duration, failureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
 } from '../src/renderer/migration/migration-model.ts';
 import { MIGRATION_COPY as copy } from '../src/shared/migration-copy.ts';
 
-const job = (patch: Partial<JobView> = {}): JobView => ({
+const job = (patch: Partial<MigrationJob> = {}): MigrationJob => ({
   id: '0123456789abcdef', createdAt: Date.parse('2026-12-04T01:02:03Z'), host: 'gpu-01', workspace: { path: '/workspace/work', name: 'work' },
   source: { kind: 'ssh', label: 'root@10.0.0.5', host: '10.0.0.5', port: 22, user: 'root' }, status: 'login', keyRemoved: false, ...patch,
 });
@@ -36,12 +36,12 @@ test('a job\'s step, its polling and its removal follow its status', () => {
   assert.equal(stage(job({ status: 'importable' })), 'import');
   assert.equal(stage(job({ status: 'imported' })), 'import');
   assert.deepEqual(['login', 'ready', 'transferring', 'reconnecting', 'waiting-pump', 'verifying', 'importable', 'imported', 'canceled', 'failed',
-    'needs-auth'].filter(status => moving(status as JobView['status'])), ['transferring', 'reconnecting', 'waiting-pump', 'verifying']);
+    'needs-auth'].filter(status => moving(status as MigrationJob['status'])), ['transferring', 'reconnecting', 'waiting-pump', 'verifying']);
   assert.deepEqual(['login', 'ready', 'transferring', 'reconnecting', 'waiting-pump', 'verifying', 'importable', 'imported', 'canceled', 'failed',
-    'needs-auth'].filter(status => removable(status as JobView['status'])), ['importable', 'imported', 'canceled', 'failed', 'needs-auth']);
+    'needs-auth'].filter(status => removable(status as MigrationJob['status'])), ['importable', 'imported', 'canceled', 'failed', 'needs-auth']);
   // The Mac app moves bytes only for a job that waits for them (MIGX-MAC/interface.md §3 pumpLocal), never one already in place.
   assert.deepEqual(['login', 'ready', 'transferring', 'reconnecting', 'waiting-pump', 'verifying', 'importable', 'imported', 'canceled', 'failed',
-    'needs-auth'].filter(status => pumpable(status as JobView['status'])), ['transferring', 'reconnecting', 'waiting-pump']);
+    'needs-auth'].filter(status => pumpable(status as MigrationJob['status'])), ['transferring', 'reconnecting', 'waiting-pump']);
 });
 
 test('an SSH source goes as the host takes it: an IPv6 address without brackets, a label within 255', () => {
@@ -111,7 +111,7 @@ test('a refusal reads as the design\'s sentence for its code, else the host\'s o
 test('a mac-local job the host made while the main process gave up waiting is found again by its source and workspace', () => {
   const input = { workspace: '/workspace/work', source: { kind: 'mac-local' as const, engine: 'docker-desktop' as const,
     container: 'c'.repeat(64), path: '/workspace/pf.tar.gz', size: 5, sha256: 'a'.repeat(64) } };
-  const local = (patch: Partial<JobView>) => job({ source: { kind: 'mac-local', label: 'c'.repeat(64), container: 'c'.repeat(64),
+  const local = (patch: Partial<MigrationJob>) => job({ source: { kind: 'mac-local', label: 'c'.repeat(64), container: 'c'.repeat(64),
     path: '/workspace/pf.tar.gz' }, status: 'transferring', ...patch });
   // Newest first, as the host lists them: the newest one that fits, whether it moves or the package was already in place.
   const jobs = [local({ id: 'aaaaaaaaaaaaaaa1', status: 'canceled' }), local({ id: 'aaaaaaaaaaaaaaa2' }), local({ id: 'aaaaaaaaaaaaaaa3' })];

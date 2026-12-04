@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/event-stream.ts apps/workstation/service/station.ts
+// carries: apps/workstation/service/event-stream.ts apps/workstation/service/station.ts apps/workstation/service/host.ts apps/workstation/service/live-reply.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,6 +16,11 @@ import { createStation } from '../station.ts';
 type Frame = { type?: string; id?: string; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true };
 const password = 'event-stream-fixture';
 
+// The turns held by `hold`, by session: the test speaks for their runtime.
+const held = new Map<string, (event: Record<string, unknown>) => void>();
+const delta = (text: string) => ({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } });
+const replyStart = { role: 'assistant', content: [], provider: 'zai', model: 'glm-5.3', timestamp: 1_764_900_000_000 };
+
 /** A runtime that answers each prompt with its own text and settles. */
 const adapter: Adapter = {
   available: async () => true,
@@ -24,6 +29,13 @@ const adapter: Adapter = {
       async prompt(text: string) {
         input.onEvent({ type: 'agent_start' });
         input.onEvent({ type: 'message_end', message: { role: 'user', content: text } });
+        // `hold`: a reply starts streaming, and the turn waits for the test.
+        if (text === 'hold') {
+          input.onEvent({ type: 'message_start', message: replyStart });
+          input.onEvent(delta('一'));
+          held.set(input.id, event => input.onEvent(event));
+          return;
+        }
         // `flood <n>`: n streamed updates before the turn settles.
         const flood = /^flood (\d+)$/.exec(text);
         for (let i = 0; i < Number(flood?.[1] ?? 0); i++) {
@@ -299,4 +311,45 @@ test(`a gap beyond the kept ${journalEvents} events (${journalBytes / 1024 / 102
   // The newest events are still kept: a watch at the head resumes with nothing missed.
   assert.equal((await second.request('watch', { channel: 'head', session: id, epoch, since: head })).status, 200);
   assert.equal((await second.next())?.event?.resumed, true);
+});
+
+test('a new watch of a reply under way gets it so far right after `connected`; a watch that catches up gets only what it missed', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const cookie = await f.login();
+  const id = await f.session(cookie);
+  const first = await f.page(cookie);
+  assert.equal((await first.request('watch', { channel: 'pane', session: id })).status, 200);
+  const epoch = (await first.next())!.event!.epoch as string;
+  await f.prompt(cookie, id, 'hold');
+  const seen = await first.read(frame => frame.event?.type === 'message_update');
+  const last = seen.at(-1)!.seq!;
+  // The page's connection drops while the reply streams on.
+  first.abort();
+  const emit = held.get(id)!;
+  emit(delta('二'));
+
+  const second = await f.page(cookie);
+  assert.equal((await second.request('watch', { channel: 'fresh', session: id })).status, 200);
+  const [hello, start] = await second.read(frame => frame.event?.type === 'message_start');
+  assert.equal(hello.event?.type, 'connected');
+  assert.equal(hello.event?.isStreaming, true);
+  // The reply's start as it was, its text so far as content; a replay, so no seq.
+  assert.deepEqual(start, { channel: 'fresh', event: { type: 'message_start', message: { ...replyStart, content: [{ type: 'text', text: '一二' }] } } });
+  assert.equal((await second.request('watch', { channel: 'resume', session: id, epoch, since: last })).status, 200);
+  const resumed = await second.read(frame => frame.channel === 'resume' && frame.event?.type === 'message_update');
+  assert.equal(resumed[0].event?.resumed, true);
+  assert.deepEqual(resumed.slice(1).map(frame => frame.event), [delta('二')]);
+  // Both go on alike; the reply's end is the end of it.
+  emit(delta('三'));
+  emit({ type: 'message_end', message: { ...replyStart, content: [{ type: 'text', text: '一二三' }] } });
+  emit({ type: 'agent_settled' });
+  const rest = await second.read(frame => frame.channel === 'resume' && frame.event?.type === 'agent_settled');
+  const tail = (channel: string) => rest.filter(frame => frame.channel === channel).map(frame => frame.event?.type);
+  assert.deepEqual(tail('fresh'), ['message_update', 'message_end', 'agent_settled']);
+  assert.deepEqual(tail('resume'), ['message_update', 'message_end', 'agent_settled']);
+  // A watch after the end replays no reply: all it got before the next watch's `connected` is its own.
+  assert.equal((await second.request('watch', { channel: 'after', session: id })).status, 200);
+  assert.equal((await second.request('watch', { channel: 'marker', session: id })).status, 200);
+  const after = await second.read(frame => frame.channel === 'marker');
+  assert.deepEqual(after.map(frame => [frame.channel, frame.event?.type]), [['after', 'connected'], ['marker', 'connected']]);
 });

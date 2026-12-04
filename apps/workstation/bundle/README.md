@@ -11,22 +11,25 @@ release 布局、`.release.json` 和树摘要 `pf-tree-v1` 以 `../boot/CONTRACT
 
 ### 输入与命令
 
-从 `apps/` 运行，需要 Node 24 和 Python 3.8+（标准库 `zipfile`）。先在 `client/` 运行 `npm ci --ignore-scripts --no-audit --no-fund` 和 `npm run build:web`，生成 `client/out/web/`。然后为每种架构准备一个 `pf-artifact/`：
+从 `apps/` 运行，需要 Node 24、Python 3.8+（标准库 `zipfile`）和仓库根的依赖（`npm ci`：station 用 esbuild 打包）。先在 `client/` 运行 `npm run build:web`，生成 `client/out/web/`。然后为每种架构准备一个 `pf-artifact/`：
 
 ```text
 pf-artifact/
-├── pf                  固定版本的 Linux ELF 二进制
-├── workflows/          构建该二进制的同一提交的 workflows/
+├── pf                  TS pf：`npm run build:pf` 打出的单文件 JS，首行 `#!/opt/polyforge/node/bin/node`（两种架构同一份字节）
+├── aihub               内置 AIHub：本架构的 Go 静态 ELF（`CGO_ENABLED=0 GOARCH=<arch> go build ./cmd/aihub`）
+├── workflows/          构建它们的同一提交的 workflows/
 └── skills/
     ├── polyforge/      同一提交的 skills/polyforge/（必须含 SKILL.md）
     └── output-format/  同一提交的 skills/output-format/（必须含 SKILL.md）
 ```
 
-`workflows/` 和两个 skill 可以用 `git archive <commit> workflows skills/polyforge skills/output-format | tar -x -C pf-artifact` 取得，目录里的其他文件不打包。打包器会核对实际写入的 `pf` 字节与 `--pf-sha256`，并检查 ELF 架构，所以一台机器可以给两种架构打包。
+`workflows/` 和两个 skill 可以用 `git archive <commit> workflows skills/polyforge skills/output-format | tar -x -C pf-artifact` 取得，目录里的其他文件不打包。打包器检查 `pf`：首行必须是上面的 shebang，并且通过 `node --check`（dev.28 及以前的 ELF `pf` 被拒）；再运行一次 `pf --json version`，取它的 version 和 commit 给 station 盖戳。`aihub` 核对实际写入的字节与 `--aihub-sha256`，并检查 ELF 架构，所以一台机器可以给两种架构打包（CONTRACT 附录 D1、D2）。
+
+station 由打包器当场构建（`build-station.mjs`，A1 H1）：esbuild 把 `service/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，把 `service/hub-key.ts` 打成 `station/hub-key.mjs`（launcher 绑定内置 AIHub 的 key 时 import 它，O-a）。两者都只依赖 `node:` 内置模块，Bundle 里没有 `node_modules`。也可以单独构建：`node workstation/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。
 
 ```sh
-node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch arm64 \
-  --pf-artifact /path/to/arm64/pf-artifact --pf-sha256 "$PF_ARM64_SHA256" --web client/out/web \
+node workstation/bundle/package.mjs --version 0.3.0-dev.29 --channel dev --arch arm64 \
+  --pf-artifact /path/to/arm64/pf-artifact --aihub-sha256 "$AIHUB_ARM64_SHA256" --web client/out/web \
   --out /path/to/staged/bundle --published 2026-12-20T03:00:00Z --requires-base 1 \
   --key-name dev --expect-key-id dev-1a312310322d2bf5 < /private/path/dev-ed25519.pem
 ```
@@ -83,8 +86,8 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 
 | 组件 | 成员 |
 |---|---|
-| `pf` | 只有 `bin/pf`，模式 0755 |
-| `station` | `service/package.json`；`service/*.ts`；`service/adapters/*.{ts,mjs,py}`（以上都不含 `*.test.ts`、`*.spec.ts`、`*.d.ts`）<br>`station/pi-extensions/`：`service/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`<br>`station/skills/polyforge/`、`station/skills/output-format/`：取自 pf 制品<br>`station/launcher/`：stage 1，规则见下<br>`station/migrate-v02/`、`station/skills/import-v02/`：v0.2 迁移工具，规则见下 |
+| `pf` | 只有 `bin/pf`（TS pf，单文件 JS），模式 0755 |
+| `station` | `station/station.mjs`、`station/hub-key.mjs`（`build-station.mjs` 的产物）；`station/aihub/aihub`（pf 制品的 `aihub`，模式 0755）；`station/package.json`（取自 `service/package.json`，`type: module` 给 Pi 扩展的 TypeScript 用）；`station/src.ts`（过渡占位，见下）；`service/adapters/*.{mjs,py}`（station 按路径交给 node 或 pi 加载的文件；只能 import `node:` 模块或彼此）<br>`station/pi-extensions/`：`service/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`<br>`station/skills/polyforge/`、`station/skills/output-format/`：取自 pf 制品<br>`station/launcher/`：stage 1，规则见下<br>`station/migrate-v02/`、`station/skills/import-v02/`：v0.2 迁移工具，规则见下 |
 | `web` | `web/index.html`；`web/assets/` 下的 Vite 资源（扩展名白名单） |
 | `workflows` | pf 制品的 `workflows/` 整棵树（至少有一个 `workflows/<lane>/workflow.yaml`） |
 
@@ -105,7 +108,11 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 
 pf 的 skill（polyforge、output-format）和两个 Pi 扩展只在 Bundle 里，镜像不带。工作站每次启动时，把 `station/skills/<名字>` 链接到 `~/.claude/skills/<名字>` 和 `~/.pi/agent/skills/<名字>`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示；新 Bundle 不再带某个 skill 时，工作站删掉自己为它建的链接，运维自己的不动。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随 Bundle 一起切换和回退。`station/package.json` 的 `type: module` 让 `station/src.ts` 按 ESM 加载。
 
-整份清单必须满足以下检查，否则打包失败（`checkEntries`）：顶层正好是这 4 个根目录，而且每个都不为空；`bin/` 下只有 `pf`；名字不重复；`bin/pf`、`station/src.ts`、`web/index.html` 和 3 个 launcher 入口都在。
+`service/*.ts` 不再单独进 Bundle：station 的代码都在 `station.mjs` 里。`station.mjs` 里每个 service 模块的 `import.meta.url` 仍指向它在 `station/` 下原来的位置（例如 `adapters/pi.ts` 找 `../pi-extensions/`），所以上面这些按路径打开的文件留在原处。
+
+`station/src.ts` 是过渡占位（`bundle/station-src.ts`）：dev.28 及以前的 stage 1 在安装下载前检查非空的 `station/src.ts`（`launcher/release.mjs` 的 verifyLayout），没有它，dev.28 主机就装不上 dev.29。dev.29 起的 stage 1 改查 `station/station.mjs`。删除条件：没有主机还在运行 dev.29 以前的 stage 1。
+
+整份清单必须满足以下检查，否则打包失败（`checkEntries`）：顶层正好是这 4 个根目录，而且每个都不为空；`bin/` 下只有 `pf`；名字不重复；`bin/pf`、`station/station.mjs`、`station/hub-key.mjs`、`station/src.ts`、`station/aihub/aihub`、`web/index.html` 和 3 个 launcher 入口都在。
 
 ### 老格式（`/bundle/dev2`，给 dev.22–25 镜像）
 
@@ -121,10 +128,13 @@ pf 的 skill（polyforge、output-format）和两个 Pi 扩展只在 Bundle 里�
 ### 测试
 
 ```sh
-node --test workstation/bundle/package.test.mjs
+node --test workstation/bundle/build-station.test.mjs workstation/bundle/package.test.mjs
 ```
 
-测试需要 `unzip` 和 `python3`，覆盖：
+测试需要 `unzip`、`python3` 和仓库根的依赖（esbuild；package 测试从解出的 Bundle 起一次 station，本地 HTTP，在网络命名空间里跑），覆盖：
+
+- `build-station.mjs`：service 模块的 `import.meta.url` 指向 `station/` 下的位置；`import.meta.main` 只在入口为真；版本戳；拒绝 service 以外的 `import.meta.url`、`import.meta.dirname`、计算出的动态 import、找不到的模块；真实 station 两个文件能单独加载。
+- `bin/pf` 必须是 TS pf：ELF、别的首行、`node --check` 不过、`--json version` 不答都拒绝，缺 `aihub` 也拒绝，什么都不写。
 
 - `boot/test/vectors/vectors.json` 的全部 tree、treeErrors、release、releaseErrors 向量（与参考实现一致）。
 - 双架构的信封用 `envelope.mjs` 验签。
@@ -136,7 +146,7 @@ node --test workstation/bundle/package.test.mjs
 - launcher 缺失、缺入口、多余文件、越界或 npm import、符号链接都被拒；多余根目录和 `bin/` 多余文件被拒。
 - 迁移工具：真实 `migrate-v02/` 逐字节进 `station/migrate-v02/` 与 `station/skills/import-v02/`，不带 `test/`、`e2e/`，两个脚本能从 Bundle 加载；缺必需文件、多余类型、越界或 npm import、符号链接都被拒。
 - 参数、私钥和 pf 制品校验。
-- 生产 ESM 导入（含两个 Pi 扩展和 launcher）。
+- 生产 ESM 导入（`hub-key.mjs`、两个 Pi 扩展和 launcher），以及 station 只靠解出的 Bundle 启动并应答（launcher 的启动参数）。
 - `workstation/launcher/` 存在时，用真实目录打包一次；不存在时跳过。
 
 ## 运行时（stage 1）
@@ -144,7 +154,7 @@ node --test workstation/bundle/package.test.mjs
 Bundle 的运行时（dev.22–25 镜像里的 `runtime.mjs`）在迁移版 M 拆成两级：
 
 - 镜像只保留 stage 0（`../boot/bootloader.mjs`，契约见 `../boot/CONTRACT.md`）；
-- 下载更新、内置 AIHub、tailscaled、daemon、工作站服务、控制套接字和回退清理，都由 Bundle 自带的 stage 1 负责，源码在 `../launcher/`，打包进 `station/launcher/`。
+- 下载更新、内置 AIHub、tailscaled、工作站服务（含执行引擎）、控制套接字和回退清理，都由 Bundle 自带的 stage 1 负责，源码在 `../launcher/`，打包进 `station/launcher/`。
 
 运行时的文档在 [`../launcher/README.md`](../launcher/README.md)，包括：
 

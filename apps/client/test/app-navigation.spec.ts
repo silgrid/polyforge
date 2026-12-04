@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectBrandMark } from './brand-mark.ts';
+import { fontSize, fontWeight, px, screens } from './screens.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -214,50 +215,199 @@ test('a reload reopens the last panes and tabs of this workstation and skips ses
   await expect(selected(page).getByRole('tab')).toHaveText(['未知会话']);
 });
 
-test('general preferences persist and reach the conversation, the panes and the navigation', async ({ page }) => {
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
+  test('general preferences persist and reach the conversation, the panes and the navigation', async ({ page }) => {
+    await signIn(page);
+    await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+    const root = page.locator('html');
+    const fontSize = () => root.evaluate(node => node.style.getPropertyValue('--pf-chat-font-size'));
+    const send = page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('button', { name: '发送', exact: true });
+    const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+    const row = rail(page).getByRole('button', { name: 'Pi 历史', exact: false });
+    await selected(page).locator('summary[aria-label="窗格布局"]').click();
+    await selected(page).getByRole('button', { name: '左右分屏', exact: true }).click();
+    await expect(jump).toBeVisible();
+    await expect(root).toHaveAttribute('data-chat-width', 'tiled');
+    expect(await fontSize()).toBe('14px');
+    await expect(send).toHaveAttribute('aria-keyshortcuts', 'Enter');
+    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(28);
+
+    await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    await settings.getByRole('slider', { name: '对话字号' }).fill('18');
+    await settings.getByLabel('会话宽度').selectOption('narrow');
+    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+    await settings.getByLabel('发送快捷键').selectOption('modifier');
+    await settings.getByRole('slider', { name: '窗格最小宽度' }).press('Home');
+    await settings.getByRole('switch', { name: '紧凑列表' }).check();
+    // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
+    await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['常规', 'Harness', '能力档', 'Polyforge']);
+    await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+
+    const expectApplied = async () => {
+      await expect(root).toHaveAttribute('data-chat-width', 'narrow');
+      expect(await fontSize()).toBe('18px');
+      await expect(send).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+      await expect(jump).toHaveCount(0);
+      await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
+      // Two lines since the time line under the title (D24): compact keeps them tight.
+      expect((await row.boundingBox())!.height).toBeLessThanOrEqual(32 * screen.scale);
+    };
+    await expectApplied();
+    await expect.poll(() => savedState(page)).toMatchObject({
+      chatFontSize: '18', chatContentWidth: 'narrow', chatSendKey: 'modifier', paneMinWidth: '280', compact: true,
+    });
+    await page.reload();
+    await expectApplied();
+  });
+});
+
+// 设置 → 外观 → 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 carries the same ↺ (back to 640).
+test('the chat font size slider steps by keyboard, sizes the conversation as it moves, persists, and resets to 14', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  const root = page.locator('html');
-  const fontSize = () => root.evaluate(node => node.style.getPropertyValue('--pf-chat-font-size'));
-  const send = page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('button', { name: '发送', exact: true });
-  const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
-  const row = rail(page).getByRole('button', { name: 'Pi 历史', exact: false });
-  await selected(page).locator('summary[aria-label="窗格布局"]').click();
-  await selected(page).getByRole('button', { name: '左右分屏', exact: true }).click();
-  await expect(jump).toBeVisible();
-  await expect(root).toHaveAttribute('data-chat-width', 'tiled');
-  expect(await fontSize()).toBe('14px');
-  await expect(send).toHaveAttribute('aria-keyshortcuts', 'Enter');
-  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(28);
+  const body = selected(page).locator('.session-message[data-role="assistant"] .session-message-body').first();
+  const bodySize = () => body.evaluate(element => getComputedStyle(element).fontSize);
+  await expect.poll(bodySize).toBe('14px');
+
+  const openSettings = () => rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  await openSettings();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const slider = settings.getByRole('slider', { name: '对话字号' });
+  const shown = slider.locator('xpath=following-sibling::output[1]');
+  const reset = settings.getByRole('button', { name: '重置对话字号', exact: true });
+  await expect(slider).toHaveValue('14');
+  await expect(slider).toHaveAttribute('min', '12');
+  await expect(slider).toHaveAttribute('max', '24');
+  await expect(slider).toHaveAttribute('step', '1');
+  await expect(slider).toHaveAttribute('aria-valuetext', '14 px');
+  await expect(shown).toHaveText('14 px');
+  await expect(reset).toBeDisabled();
+
+  // Home and End go to the ends, the arrows step 1 px; the conversation follows each step, the dialog still open.
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await expect(slider).toHaveValue('12');
+  await expect(shown).toHaveText('12 px');
+  await expect(slider).toHaveAttribute('aria-valuetext', '12 px');
+  await expect.poll(bodySize).toBe('12px');
+  const at12 = (await slider.boundingBox())!.x;
+  await page.keyboard.press('End');
+  await expect(shown).toHaveText('24 px');
+  await expect.poll(bodySize).toBe('24px');
+  expect((await slider.boundingBox())!.x).toBe(at12);
+  await page.keyboard.press('ArrowLeft');
+  await expect(slider).toHaveValue('23');
+  await expect(shown).toHaveText('23 px');
+  for (let step = 0; step < 7; step += 1) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveValue('17');
+  await expect.poll(bodySize).toBe('17px');
+  await expect(reset).toBeEnabled();
+  await expect.poll(async () => (await savedState(page)).chatFontSize).toBe('17');
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('style', /--pf-chat-font-size: 17px/);
+  await expect.poll(bodySize).toBe('17px');
+  await openSettings();
+  await expect(slider).toHaveValue('17');
+  await expect(shown).toHaveText('17 px');
+  await reset.click();
+  await expect(slider).toHaveValue('14');
+  await expect(shown).toHaveText('14 px');
+  await expect(reset).toBeDisabled();
+  await expect.poll(bodySize).toBe('14px');
+  await expect.poll(async () => (await savedState(page)).chatFontSize).toBe('14');
+
+  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  const width = settings.getByRole('slider', { name: '窗格最小宽度' });
+  const resetWidth = settings.getByRole('button', { name: '重置窗格最小宽度', exact: true });
+  await expect(width).toHaveValue('640');
+  await expect(resetWidth).toBeDisabled();
+  await width.press('Home');
+  await expect(width).toHaveValue('280');
+  await resetWidth.click();
+  await expect(width).toHaveValue('640');
+  await expect(resetWidth).toBeDisabled();
+  await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('640');
+});
+
+// 设置 → 外观 → 界面字号 (owner 12-04): the sidebar title's size, 11–18 px; the rest of the interface text follows in
+// proportion, the conversation text does not. A 高清屏 (devicePixelRatio ≥ 1.5) keeps the design (12 px, the rows' 550);
+// a 普通屏 starts at 13 px, takes the regular weight for small text and nothing under 11 px; each keeps its own value.
+test('the UI font size scales the interface text but not the conversation, and each kind of screen keeps its own', async ({ page, browser, baseURL }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const type = (locator: Locator) => locator.evaluate(element => `${getComputedStyle(element).fontSize} ${getComputedStyle(element).fontWeight}`);
+  const title = (at: Page) => rail(at).locator('.shell-session-title').first();
+  const meta = rail(page).locator('.shell-session-meta').first();
+  const body = (at: Page) => at.locator('.conversation-pane .session-message[data-role="assistant"] .session-message-body').first();
+  await expect.poll(() => type(title(page))).toBe('13px 400');
+  await expect.poll(() => type(meta)).toBe('11px 400');
+  await expect.poll(() => type(body(page))).toBe('14px 400');
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByLabel('对话字号').selectOption('18');
-  await settings.getByLabel('会话宽度').selectOption('narrow');
-  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-  await settings.getByLabel('发送快捷键').selectOption('modifier');
-  await settings.getByRole('slider', { name: '窗格最小宽度' }).press('Home');
-  await settings.getByRole('switch', { name: '紧凑列表' }).check();
-  // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
-  await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-  await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['常规', 'Harness', '能力档', 'Polyforge']);
-  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  const slider = settings.getByRole('slider', { name: '界面字号' });
+  const reset = settings.getByRole('button', { name: '重置界面字号', exact: true });
+  await expect(slider).toHaveValue('13');
+  await expect(slider).toHaveAttribute('min', '11');
+  await expect(slider).toHaveAttribute('max', '18');
+  await expect(slider).toHaveAttribute('step', '1');
+  await expect(settings.getByText('当前为普通屏', { exact: false })).toBeVisible();
+  await expect(reset).toBeDisabled();
+  await slider.focus();
+  for (let step = 0; step < 2; step += 1) await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveValue('15');
+  await expect.poll(() => type(title(page))).toBe('15px 400');
+  await expect.poll(() => type(meta)).toBe('12.5px 400');
+  await expect.poll(() => type(body(page))).toBe('14px 400');
+  await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15' });
+  expect((await savedState(page)).uiFontSizeHighDpi).toBeUndefined();
 
-  const expectApplied = async () => {
-    await expect(root).toHaveAttribute('data-chat-width', 'narrow');
-    expect(await fontSize()).toBe('18px');
-    await expect(send).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
-    await expect(jump).toHaveCount(0);
-    await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
-    // Two lines since the time line under the title (D24): compact keeps them tight.
-    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(32);
+  // The window moving to a 高清屏 and back: the value kept for each kind of screen applies at once. Chromium's emulated
+  // device scale alone does not re-evaluate media queries (a real move between screens does), so the move nudges the
+  // window's height by a pixel and back.
+  const cdp = await page.context().newCDPSession(page);
+  const screen = async (deviceScaleFactor: number) => {
+    for (const height of [979, 980]) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height, deviceScaleFactor, mobile: false });
   };
-  await expectApplied();
-  await expect.poll(() => savedState(page)).toMatchObject({
-    chatFontSize: '18', chatContentWidth: 'narrow', chatSendKey: 'modifier', paneMinWidth: '280', compact: true,
-  });
-  await page.reload();
-  await expectApplied();
+  await screen(2);
+  await expect(settings.getByText('当前为高清屏', { exact: false })).toBeVisible();
+  await expect(slider).toHaveValue('12');
+  await expect.poll(() => type(title(page))).toBe('12px 550');
+  await expect.poll(() => type(meta)).toBe('10px 550');
+  await slider.press('Home');
+  await expect(slider).toHaveValue('11');
+  await expect.poll(() => type(title(page))).toBe('11px 550');
+  await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
+  await screen(1);
+  await expect(settings.getByText('当前为普通屏', { exact: false })).toBeVisible();
+  await expect(slider).toHaveValue('15');
+  await expect.poll(() => type(title(page))).toBe('15px 400');
+
+  // A browser on a 高清屏 (device scale 2) and one on a 普通屏 (1) each get their own value back from the host.
+  for (const [deviceScaleFactor, expected] of [[2, '11px 550'], [1, '15px 400']] as const) {
+    const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 }, deviceScaleFactor });
+    try {
+      const next = await context.newPage();
+      await next.goto('/');
+      await signIn(next, true);
+      await expect.poll(() => type(title(next))).toBe(expected);
+      await expect.poll(() => type(body(next))).toBe('14px 400');
+    } finally {
+      await context.close();
+    }
+  }
+
+  await reset.click();
+  await expect(slider).toHaveValue('13');
+  await expect(reset).toBeDisabled();
+  await expect.poll(() => type(title(page))).toBe('13px 400');
+  await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '13', uiFontSizeHighDpi: '11' });
 });
 
 test('a fresh browser profile gets the preferences, panels and panes back from the workstation after signing in', async ({ page, browser, baseURL }) => {
@@ -268,7 +418,7 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByLabel('对话字号').selectOption('18');
+  await settings.getByRole('slider', { name: '对话字号' }).fill('18');
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByRole('switch', { name: '紧凑列表' }).check();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -937,35 +1087,39 @@ test('the brand shows the app icon beside the name, centred on it, signed out an
   }
 });
 
-test('the sidebar takes the design\'s type: 550 rows, 12px/700 section titles, a plain count and 10px harness labels', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }] } })).ok()).toBe(true);
-  await page.goto('/');
-  await signIn(page);
-  const type = (locator: Locator) => locator.evaluate(node => {
-    const style = getComputedStyle(node);
-    return { size: style.fontSize, weight: style.fontWeight, background: style.backgroundColor };
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
+  test('the sidebar takes the design\'s type: 550 rows, 12px/700 section titles, a plain count and 10px harness labels', async ({ page, request }) => {
+    expect((await request.post('/__fixture/reset', { data: { sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }] } })).ok()).toBe(true);
+    await page.goto('/');
+    await signIn(page);
+    const type = (locator: Locator) => locator.evaluate(node => {
+      const style = getComputedStyle(node);
+      return { size: style.fontSize, weight: style.fontWeight, background: style.backgroundColor };
+    });
+    const row = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
+    for (const item of [rail(page).getByRole('button', { name: '工单入口' }), row, rail(page).getByRole('button', { name: '设置', exact: true })]) {
+      expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 550, 12) });
+    }
+    // 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): both 12px/700 in the muted colour, each with
+    // its chevron, the two chevrons and the two names in one column.
+    const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
+    const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
+    for (const item of [spaces, general]) expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 700, 12) });
+    const color = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).color);
+    const workNav = rail(page).getByRole('button', { name: '工单入口' });
+    await expect(workNav).not.toHaveAttribute('aria-current', 'page');
+    expect(await color(spaces)).toBe(await color(workNav));
+    expect(await color(general)).toBe(await color(spaces));
+    const left = async (locator: Locator) => (await locator.boundingBox())!.x;
+    for (const part of ['svg', 'span']) {
+      expect(Math.abs(await left(spaces.locator(part)) - await left(general.locator(part)))).toBeLessThanOrEqual(1);
+    }
+    expect(await type(row.locator('small'))).toMatchObject({ size: fontSize(screen, 10), weight: fontWeight(screen, 550, 10) });
+    const head = project(page, '/fixture/work');
+    const count = head.locator('.shell-group-count');
+    expect(await type(count)).toEqual({ size: fontSize(screen, 10), weight: (await type(head)).weight, background: 'rgba(0, 0, 0, 0)' });
+    expect(await rail(page).evaluate(node => getComputedStyle(node).lineHeight)).toBe(px(screen, 21.7));
   });
-  const row = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
-  for (const item of [rail(page).getByRole('button', { name: '工单入口' }), row, rail(page).getByRole('button', { name: '设置', exact: true })]) {
-    expect(await type(item)).toMatchObject({ size: '12px', weight: '550' });
-  }
-  // 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): both 12px/700 in the muted colour, each with
-  // its chevron, the two chevrons and the two names in one column.
-  const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
-  const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
-  for (const item of [spaces, general]) expect(await type(item)).toMatchObject({ size: '12px', weight: '700' });
-  const color = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).color);
-  const workNav = rail(page).getByRole('button', { name: '工单入口' });
-  await expect(workNav).not.toHaveAttribute('aria-current', 'page');
-  expect(await color(spaces)).toBe(await color(workNav));
-  expect(await color(general)).toBe(await color(spaces));
-  const left = async (locator: Locator) => (await locator.boundingBox())!.x;
-  for (const part of ['svg', 'span']) {
-    expect(Math.abs(await left(spaces.locator(part)) - await left(general.locator(part)))).toBeLessThanOrEqual(1);
-  }
-  expect(await type(row.locator('small'))).toMatchObject({ size: '10px', weight: '550' });
-  const head = project(page, '/fixture/work');
-  const count = head.locator('.shell-group-count');
-  expect(await type(count)).toEqual({ size: '10px', weight: (await type(head)).weight, background: 'rgba(0, 0, 0, 0)' });
-  expect(await rail(page).evaluate(node => getComputedStyle(node).lineHeight)).toBe('21.7px');
 });

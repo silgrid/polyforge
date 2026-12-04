@@ -1,10 +1,11 @@
 // carries: apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Session } from '../src/shared/contract.ts';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
 import { decodeClientState } from '../src/renderer/client-state.ts';
-import { defaultPreferences, fontStackProblem, mergePreferences, scrollbackProblem, terminalFontFamily } from '../src/renderer/shell-preferences.ts';
+import { defaultPreferences, fontStackProblem, mergePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '../src/renderer/shell-preferences.ts';
 
 const row = (id: string): Session => ({ id, title: id, cwd: '/work', harness: 'pi', archived: false, workspace: null, general: false });
 const rows = (...ids: string[]) => new Map(ids.map(id => [id, row(id)]));
@@ -77,6 +78,57 @@ test('the pane minimum width keeps whole 10 px steps from 280 to 640; a saved pr
   for (const value of ['270', '650', '495', '490.0', ' 490', '', 490, null]) {
     assert.equal(mergePreferences(defaultPreferences, { paneMinWidth: value }).paneMinWidth, '640');
   }
+});
+
+test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a saved preset reads as it is', () => {
+  for (const value of ['12', '13', '14', '16', '17', '18', '20', '24']) {
+    assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, value);
+  }
+  for (const value of ['11', '25', '0', '14.5', '14.0', ' 14', '14px', '', 14, null]) {
+    assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, '14');
+  }
+  // A refused value keeps the current one, not the default.
+  assert.equal(mergePreferences({ ...defaultPreferences, chatFontSize: '17' }, { chatFontSize: '25' }).chatFontSize, '17');
+});
+
+// A 高清屏 keeps the design's 12; a 普通屏 starts one px larger (owner 12-04: small text blurred on a 1x screen).
+test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a 普通屏 and 12 on a 高清屏 by default', () => {
+  for (const [key, fallback] of [['uiFontSizeStandard', '13'], ['uiFontSizeHighDpi', '12']] as const) {
+    assert.equal(defaultPreferences[key], fallback);
+    for (const value of ['11', '12', '15', '18']) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], value);
+    for (const value of ['10', '19', '15.5', ' 15', '', 15, null]) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], fallback);
+  }
+  const both = mergePreferences(defaultPreferences, { uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
+  assert.deepEqual([both.uiFontSizeStandard, both.uiFontSizeHighDpi], ['15', '11']);
+  assert.deepEqual([uiScale(both, false), uiScale(both, true), uiScale(defaultPreferences, false), uiScale(defaultPreferences, true)],
+    [1.25, 11 / 12, 13 / 12, 1]);
+});
+
+// 界面字号 reaches every interface text through --pf-ui-scale; the conversation's text has 对话字号 instead.
+test('every px font size in the renderer styles follows --pf-ui-scale, except the conversation text\'s', () => {
+  const root = new URL('../src/renderer/', import.meta.url);
+  const conversation = new Set(['session-markdown.css', 'markdown-diagram.css']);
+  const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css') && !conversation.has(name));
+  assert.ok(sheets.length > 40);
+  const fixed = sheets.flatMap(name => readFileSync(new URL(name, root), 'utf8').replaceAll('var(--pf-ui-min-font, 0px)', '').split('\n')
+    .flatMap((line, index) => !line.includes('var(--pf-chat-font-size') && /(?<![\w-])font(-size)?:[^;]*?(?<![\w.])\d+(\.\d+)?px(?! \* var\(--pf-ui-scale, 1\)\))/.test(line) ? [`${name}:${index + 1}`] : []));
+  assert.deepEqual(fixed, []);
+});
+
+// Fonts as pi-web's (owner 12-04): the system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
+test('the styles take their fonts from style.css: the system font first, code from --pf-font-mono led by Noto Sans Mono', () => {
+  const root = new URL('../src/', import.meta.url);
+  const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css'));
+  const text = (name: string) => readFileSync(new URL(name, root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const ui = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
+  const mono = `'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace`;
+  assert.ok(text('renderer/style.css').includes(`--font: ${ui};`));
+  assert.ok(text('renderer/style.css').includes(`--pf-font-mono: ${mono};`));
+  assert.ok(text('launcher/style.css').includes(`--font: ${ui};`));
+  // Anywhere else a font stack of its own is a stray: Inter, Geist, IBM Plex Mono or a monospace list.
+  const strays = sheets.filter(name => !name.endsWith('style.css')).flatMap(name => text(name).split('\n')
+    .flatMap((line, index) => /\b(Inter|Geist|IBM Plex|SFMono|Menlo|Consolas|monospace)\b/.test(line) ? [`${name}:${index + 1}`] : []));
+  assert.deepEqual(strays, []);
 });
 
 test('terminal preferences: 10 000 lines, a blinking block and 13 px by default; only values in range are kept', () => {

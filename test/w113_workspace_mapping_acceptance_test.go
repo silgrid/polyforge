@@ -364,6 +364,7 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 	cmd.Dir = d.dataDir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		d.t.Fatal(err)
 	}
@@ -2164,6 +2165,7 @@ func TestW113LegacyConfigLocationDropped(t *testing.T) {
 // old-shape cli.toml (flat project key), install.sh never rewrites the
 // file (bytes identical) and prints the migration steps instead.
 func TestW113InstallOldShapeUntouched(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	ic := w113InstallPrep(t)
 	cfgPath := filepath.Join(ic.home, ".config", "polyforge", "cli.toml")
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
@@ -2209,6 +2211,7 @@ func TestW113InstallOldShapeUntouched(t *testing.T) {
 // executes nothing until a real one exists; the daemon itself starts on the
 // unbound machine (polyforge#286, owner ruling 2026-12-01).
 func TestW113InstallFreshTemplate(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	ic := w113InstallPrep(t)
 	t.Cleanup(func() { w113KillArgv(ic.home) })
 
@@ -2260,6 +2263,7 @@ func TestW113InstallFreshTemplate(t *testing.T) {
 // the mapping-bearing config is the only workspace source. The daemon
 // is torn down by the test.
 func TestW113InstallDaemonFlagSurface(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	ic := w113InstallPrep(t)
 	ws := filepath.Join(ic.home, "w113ws")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
@@ -2364,6 +2368,7 @@ func TestW113SkillsTeachMappingContract(t *testing.T) {
 // (mentions workspace) and no longer lists the retired workspace flag,
 // project flag, or either retired env variable.
 func TestW113HelpDaemonTeachesNewContract(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	out, code := w113Pf(t, inst, w113Env{}, "help", "daemon")
 	if code != 0 {

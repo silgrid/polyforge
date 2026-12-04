@@ -20,7 +20,7 @@ var auditToolOrder = []string{"npm", "govulncheck"}
 // installed (the govulncheck pin matches docs/install.md).
 var auditToolHints = map[string]string{
 	"npm":         "install Node.js with npm (macOS: brew install node  |  Linux: apt install nodejs npm)",
-	"govulncheck": "go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 (then put $(go env GOPATH)/bin on PATH)",
+	"govulncheck": "go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 (then put $(go env GOPATH)/bin on PATH)",
 }
 
 // auditToolsCheck reports the audit tools' presence on PATH, warn at most.

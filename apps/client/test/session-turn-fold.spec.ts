@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/model-label.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-tools.css
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { fontSize, fontWeight, screens } from './screens.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
 // does; the turn in progress stays flat. Tool cards carry the design's header band, turns sit 25px apart, and running
@@ -276,33 +277,37 @@ test('background work lists as a task with its reported start; after a reload th
   await expect(list).toHaveCount(0);
 });
 
-test('a turn\'s head shows its model and a reply by another model names it where it switched; without one only the harness', async ({ page }) => {
-  await routeHistory(page, () => [
-    ['u1', user('第一问', 0)],
-    ['a1', { role: 'assistant', content: 'glm 的回答', model: 'glm-5.3', provider: 'zai', timestamp: at(5) }],
-    ['u2', user('换模型', 10)],
-    ['a2', { role: 'assistant', content: '先看一下', model: 'kimi-k2', provider: 'moonshot', timestamp: at(11) }],
-    ['t', tool(50, 'read', { path: 'a.md' })],
-    ['a3', { role: 'assistant', content: 'Sonnet 的回答', model: 'claude-sonnet-4-5-20250929', provider: 'claude', timestamp: at(20) }],
-    ['u3', user('旧记录', 30)],
-    ['a4', reply('没有模型的回答', 31)],
-  ]);
-  await openPi(page);
-  // D23-L1: each turn has one head, with its first reply's model; a reply by another model names it where it switched.
-  const heads = thread(page).locator('.session-turn-head').getByRole('heading');
-  await expect(heads).toHaveText(['pi/glm-5.3', 'pi/kimi-k2', 'pi']);
-  await expect(heads.first().locator('.session-model-name')).toHaveAttribute('title', 'zai / glm-5.3');
-  await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
-  await fold(page).click();
-  await expect(message(page, '先看一下').locator('.session-model-switch')).toHaveCount(0);
-  await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
-  await expect(message(page, '没有模型的回答').locator('.session-model-switch')).toHaveCount(0);
-  const name = await heads.first().locator('.session-model-name').evaluate(node => {
-    const style = getComputedStyle(node);
-    return [style.fontSize, style.fontWeight];
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
+  test('a turn\'s head shows its model and a reply by another model names it where it switched; without one only the harness', async ({ page }) => {
+    await routeHistory(page, () => [
+      ['u1', user('第一问', 0)],
+      ['a1', { role: 'assistant', content: 'glm 的回答', model: 'glm-5.3', provider: 'zai', timestamp: at(5) }],
+      ['u2', user('换模型', 10)],
+      ['a2', { role: 'assistant', content: '先看一下', model: 'kimi-k2', provider: 'moonshot', timestamp: at(11) }],
+      ['t', tool(50, 'read', { path: 'a.md' })],
+      ['a3', { role: 'assistant', content: 'Sonnet 的回答', model: 'claude-sonnet-4-5-20250929', provider: 'claude', timestamp: at(20) }],
+      ['u3', user('旧记录', 30)],
+      ['a4', reply('没有模型的回答', 31)],
+    ]);
+    await openPi(page);
+    // D23-L1: each turn has one head, with its first reply's model; a reply by another model names it where it switched.
+    const heads = thread(page).locator('.session-turn-head').getByRole('heading');
+    await expect(heads).toHaveText(['pi/glm-5.3', 'pi/kimi-k2', 'pi']);
+    await expect(heads.first().locator('.session-model-name')).toHaveAttribute('title', 'zai / glm-5.3');
+    await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
+    await fold(page).click();
+    await expect(message(page, '先看一下').locator('.session-model-switch')).toHaveCount(0);
+    await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
+    await expect(message(page, '没有模型的回答').locator('.session-model-switch')).toHaveCount(0);
+    const name = await heads.first().locator('.session-model-name').evaluate(node => {
+      const style = getComputedStyle(node);
+      return [style.fontSize, style.fontWeight];
+    });
+    // One small line: the model in the head's own 11px (pi-web's model label).
+    expect(name).toEqual([fontSize(screen, 11), fontWeight(screen, 400, 11)]);
   });
-  // One small line: the model in the head's own 11px (pi-web's model label).
-  expect(name).toEqual(['11px', '400']);
 });
 
 test('a running turn with nothing streaming and no call running says it is at work', async ({ page, request }) => {

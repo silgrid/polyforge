@@ -78,8 +78,8 @@ func v1Root(t *testing.T) string {
 //
 // PFV1_PREBUILT_BINS=<dir> (test/e2e-parallel.sh) skips the build: the
 // two binaries are hard-linked (copied across filesystems) into this
-// run's own dir, so the bin sweep's exe-path match still sees only the
-// processes this test binary started. PF_UNDER_TEST and FAKEPI_BIN
+// run's own dir (the run's process sweep judges by environment marks, not
+// by executable: proc_hygiene_test.go). PF_UNDER_TEST and FAKEPI_BIN
 // (engine_host_test.go) replace one binary each; only a binary no switch
 // names is built.
 func v1Bins(t *testing.T) string {
@@ -145,11 +145,11 @@ func v1Bins(t *testing.T) string {
 }
 
 // placeUnderTest puts a given binary into the bin dir: a native (ELF)
-// binary is linked like a built one, so the bin sweep's exe-path match
-// sees it; anything else — a script or a node entry, which only the pf
-// switch may name (mayLink) — is symlinked, so its own relative imports
-// still resolve and the sweep matches it by its argv and the run marker
-// (proc_hygiene_test.go).
+// binary is linked like a built one; anything else — a script or a node
+// entry, which only the pf switch may name (mayLink) — is symlinked, so
+// its own relative imports still resolve. Either way <bin>/pf is the path
+// a step's PATH and fakepi resolve, and the run's sweep finds the
+// processes by their environment marks (proc_hygiene_test.go).
 func placeUnderTest(src, dst string, mayLink bool) error {
 	abs, err := filepath.Abs(src)
 	if err != nil {
@@ -993,6 +993,7 @@ func (d *v1Daemon) launch() {
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
 	d.launchedAt = time.Now()
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		d.t.Fatal(err)
 	}
@@ -2021,6 +2022,32 @@ func acceptedHandoff(t *testing.T, capDir, step string, spawn int) stepcall.Line
 		t.Fatalf("no accepted hand-off of %s dispatch %d on the call ledger", step, spawn)
 	}
 	return *l
+}
+
+// handedOffOnce asserts the G5 criterion for one step across an engine
+// crash (polyforge#286 PFTS plan-test §3 G5, judged by the Go engine's
+// reap-and-redispatch semantics, internal/polyforge/runtime/reap.go:1-16):
+// the step's call ledger carries exactly ONE accepted hand-off, and it is
+// the re-dispatch's (spawn). The pre-crash dispatch never hands off: on
+// the Go engine the restart reaps it before re-dispatching and the spawn
+// fence ignores any line it left; on the TS station its per-dispatch token
+// died with the station (tokens are never persisted), so any call it still
+// makes is refused DAEMON-403 — either way exactly one hand-off counts.
+// spawn <= 0 accepts the one hand-off from any dispatch.
+func handedOffOnce(t *testing.T, capDir, step string, spawn int) {
+	t.Helper()
+	var accepted []stepcall.Line
+	for _, l := range ledgerLines(t, capDir) {
+		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == step && l.Outcome == stepcall.OutcomeOK {
+			accepted = append(accepted, l)
+		}
+	}
+	if len(accepted) != 1 {
+		t.Fatalf("step %s carries %d accepted hand-offs across the crash, want exactly one (%+v)", step, len(accepted), accepted)
+	}
+	if spawn > 0 && accepted[0].Spawn != int64(spawn) {
+		t.Fatalf("step %s's one accepted hand-off is dispatch %d's, want the re-dispatch %d's", step, accepted[0].Spawn, spawn)
+	}
 }
 
 // waitSpawnCount polls the capsule's spawn journal until it carries n

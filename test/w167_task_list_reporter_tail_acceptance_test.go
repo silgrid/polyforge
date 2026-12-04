@@ -195,6 +195,7 @@ func w167CreateUser(t *testing.T, inst *v1Install, name, typ string) string {
 // S1: the spawn request takes the caller id from PF_USER_ID first and falls
 // back to cli.toml's user_id.
 func TestW167CallerIDSource(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	bob, _ := w11MintKey(t, inst, "w167-bob")
@@ -220,6 +221,7 @@ func TestW167CallerIDSource(t *testing.T) {
 // S2: a task spawned with a human member of the task's project reports that
 // member's display name.
 func TestW167HumanMemberReporter(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	carol, _ := w11MintKey(t, inst, "w167-carol")
@@ -238,6 +240,7 @@ func TestW167HumanMemberReporter(t *testing.T) {
 // project reads `machine`: no id, an unresolved id, another project's
 // member, a machine member, and a pre-field (legacy) record.
 func TestW167ReporterMachineFallbacks(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	machineID := w167CreateUser(t, inst, "w167-machine", "machine")
@@ -265,23 +268,59 @@ func TestW167ReporterMachineFallbacks(t *testing.T) {
 			t.Fatalf("%s: reporter = %q, want machine", tc.name, got)
 		}
 	}
+	fmt.Println("PASS W167-S3")
+}
 
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000001", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 legacy", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "legacy report",
-	})
+// S3 (legacy half, polyforge#286 dev.29 T0: split from
+// TestW167ReporterMachineFallbacks, whose spawned half goes with `pf task
+// spawn`, cut-list D10): a pre-field (legacy) stored record — no caller_id,
+// no reporter (corpus_test.go) — reads `machine`.
+func TestW167LegacyRecordReadsMachine(t *testing.T) {
+	r := w167Start(t)
+	seedCorpusTask(t, r.d, "task_1670000000000001")
 	legacy := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000001")
 	if got := w167String(t, legacy, "reporter"); got != "machine" {
 		t.Fatalf("legacy record: reporter = %q, want machine", got)
 	}
-	fmt.Println("PASS W167-S3")
+}
+
+// S4 (outage half, polyforge#286 dev.29 T0: the stored-record part of
+// TestW167ReporterSnapshotSurvivesRenameAndOutage without its spawn, cut-list
+// D10): with the AIHub down the station's task list still answers from its
+// own store, the row's stored reporter unchanged.
+func TestW167TaskListAnswersWithAihubDown(t *testing.T) {
+	r := w167Start(t)
+	seedCorpusTask(t, r.d, "task_1670000000000007")
+	before := w167String(t, w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000007"), "reporter")
+	r.d.inst.stopAihub()
+	row := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000007")
+	if got := w167String(t, row, "reporter"); got != before {
+		t.Fatalf("the stored reporter changed with the AIHub down: %q -> %q", before, got)
+	}
+}
+
+// S1 (source half, polyforge#286 dev.29 T0: the caller-id precedence
+// TestW167CallerIDSource pinned through `pf task spawn`, cut-list D10): an
+// exported PF_USER_ID wins over cli.toml's user_id, as every caller-id read.
+func TestW167CallerIDEnvWinsOverTheFile(t *testing.T) {
+	cfg := w167Config(t, "usr_w167_file")
+	out, code := w113Pf(t, nil, w113Env{home: t.TempDir(), config: cfg, noConn: true, json: true,
+		extra: []string{"PF_USER_ID=usr_w167_env"}}, "config", "get", "user_id")
+	if code != 0 {
+		t.Fatalf("pf --json config get user_id: exit %d (%q)", code, out)
+	}
+	var doc struct {
+		Value, Source string
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Value != "usr_w167_env" || doc.Source != "env" {
+		t.Fatalf("config get user_id = %+v (%v), want the env's usr_w167_env (source env): %q", doc, err, out)
+	}
 }
 
 // S4: reporter is a spawn-time snapshot. Renaming the member and taking
 // aihub down leave the existing row unchanged, and list still answers.
 func TestW167ReporterSnapshotSurvivesRenameAndOutage(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	w167SetMembers(t, inst, v1Project, alice)
@@ -311,6 +350,7 @@ func TestW167ReporterSnapshotSurvivesRenameAndOutage(t *testing.T) {
 
 // S5: an aihub outage at spawn does not fail the spawn; reporter = machine.
 func TestW167SpawnSucceedsWithAihubDown(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	w167SetMembers(t, inst, v1Project, alice)
@@ -328,6 +368,7 @@ func TestW167SpawnSucceedsWithAihubDown(t *testing.T) {
 // S6: the include-caller request resolves the daemon-key owner to their own
 // display name, while the member face's default still excludes the caller.
 func TestW167IncludeCallerResolvesDaemonOwner(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	bob, _ := w11MintKey(t, inst, "w167-bob")
@@ -365,12 +406,8 @@ func TestW167IncludeCallerResolvesDaemonOwner(t *testing.T) {
 // S7: a short last non-empty line is report_tail verbatim (trimmed).
 func TestW167ReportTailShortLine(t *testing.T) {
 	r := w167Start(t)
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000007", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 short tail", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "first line\n  the last short line  \n\n",
-	})
+	// Report "first line\n  the last short line  \n\n" (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000007")
 	row := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000007")
 	if got := w167String(t, row, "report_tail"); got != "the last short line" {
 		t.Fatalf("report_tail = %q, want %q", got, "the last short line")
@@ -381,15 +418,10 @@ func TestW167ReportTailShortLine(t *testing.T) {
 // S8: an over-long last line is `…` plus its last 199 code points.
 func TestW167ReportTailLongLine(t *testing.T) {
 	r := w167Start(t)
-	line := strings.Repeat("字", 210) + "TAIL-" + strings.Repeat("尾", 80)
-	runes := []rune(line)
+	runes := []rune(w167LongTailLine())
 	want := "…" + string(runes[len(runes)-199:])
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000008", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 long tail", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "header\n" + line,
-	})
+	// Report "header\n" + w167LongTailLine() (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000008")
 	row := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000008")
 	if got := w167String(t, row, "report_tail"); got != want {
 		t.Fatalf("report_tail = %q (%d runes), want %q (%d runes)",
@@ -402,21 +434,13 @@ func TestW167ReportTailLongLine(t *testing.T) {
 // truncation marker.
 func TestW167ReportTailEmptyAndNoFallback(t *testing.T) {
 	r := w167Start(t)
-	for _, tk := range []task.Task{
-		{ID: "task_1670000000000009", State: task.StateRunning,
-			Spec: task.Spec{Project: v1Project, Prompt: "w167 running", Candidates: []string{"pi:w167/m"},
-				MaxDuration: time.Minute, MaxTokens: 1000}, Report: "running body"},
-		{ID: "task_1670000000000010", State: task.StateCompleted,
-			Spec: task.Spec{Project: v1Project, Prompt: "w167 empty", Candidates: []string{"pi:w167/m"},
-				MaxDuration: time.Minute, MaxTokens: 1000}},
-		{ID: "task_1670000000000011", State: task.StateFailed, Error: "w167-boom",
-			Spec: task.Spec{Project: v1Project, Prompt: "w167 error", Candidates: []string{"pi:w167/m"},
-				MaxDuration: time.Minute, MaxTokens: 1000}},
-		{ID: "task_1670000000000012", State: task.StateCapped, Truncated: true,
-			Spec: task.Spec{Project: v1Project, Prompt: "w167 truncated", Candidates: []string{"pi:w167/m"},
-				MaxDuration: time.Minute, MaxTokens: 1000}},
+	// 09 running with a report body, 10 completed with no report, 11 failed
+	// with error w167-boom, 12 capped and truncated (corpus_test.go).
+	for _, id := range []string{
+		"task_1670000000000009", "task_1670000000000010",
+		"task_1670000000000011", "task_1670000000000012",
 	} {
-		w123SeedTask(t, r.d, tk)
+		seedCorpusTask(t, r.d, id)
 	}
 	raw := w167RowsRaw(t, r)
 	for _, id := range []string{
@@ -438,12 +462,8 @@ func TestW167ReportTailEmptyAndNoFallback(t *testing.T) {
 // S10: a markdown last line is returned as plain text, unchanged.
 func TestW167ReportTailMarkdownLine(t *testing.T) {
 	r := w167Start(t)
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000013", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 markdown", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "intro\n```json\n",
-	})
+	// Report "intro\n```json\n" (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000013")
 	row := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000013")
 	if got := w167String(t, row, "report_tail"); got != "```json" {
 		t.Fatalf("markdown report_tail = %q, want %q", got, "```json")
@@ -454,12 +474,7 @@ func TestW167ReportTailMarkdownLine(t *testing.T) {
 // S11: the text table is unchanged; the two new fields are JSON-only.
 func TestW167TextTableUnchangedFieldsJSONOnly(t *testing.T) {
 	r := w167Start(t)
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000014", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 table", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "table report line",
-	})
+	seedCorpusTask(t, r.d, "task_1670000000000014")
 	text := r.d.pf(t, "task", "list")
 	header := strings.Fields(strings.Split(strings.TrimSpace(text), "\n")[0])
 	if len(header) != 4 || header[0] != "ID" || header[1] != "PROJECT" || header[2] != "STATE" || header[3] != "AGE" {
@@ -478,19 +493,10 @@ func TestW167TextTableUnchangedFieldsJSONOnly(t *testing.T) {
 // most 800 bytes larger than a one-line report's row.
 func TestW167LargeReportRowBounded(t *testing.T) {
 	r := w167Start(t)
-	big := strings.Repeat("x", 2<<20)
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000015", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 big", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: big,
-	})
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000016", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 small", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "one line",
-	})
+	// 15 carries a 2 MiB one-line report, 16 the report "one line"
+	// (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000015")
+	seedCorpusTask(t, r.d, "task_1670000000000016")
 	var doc struct {
 		Tasks []json.RawMessage `json:"tasks"`
 	}
@@ -525,15 +531,10 @@ func TestW167LargeReportRowBounded(t *testing.T) {
 // masking), and list still keeps the full report and prompt off.
 func TestW167ReportTailSameTextAsShow(t *testing.T) {
 	r := w167Start(t)
-	const prompt = "w167 prompt\nPROMPT-SECRET body"
-	first := "token: w167-SECRET-TOKEN"
-	last := "last line AKIAW167SECRET"
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000017", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: prompt, Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: first + "\n" + last,
-	})
+	prompt, first, last := w167S13Prompt, w167S13First, w167S13Last
+	// Prompt w167S13Prompt, report w167S13First + "\n" + w167S13Last
+	// (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000017")
 	raw := w167RowsRaw(t, r)
 	row := w123TaskRow(t, raw, "task_1670000000000017")
 	tail := w167String(t, row, "report_tail")

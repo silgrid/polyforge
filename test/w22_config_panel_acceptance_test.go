@@ -18,6 +18,7 @@ package test
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -308,13 +309,18 @@ func TestW22KeySchemaComesFromTheValidator(t *testing.T) {
 	for k, s := range w22Schemas(w22JSON(t, "config list", listOut)) {
 		schemas[k] = s
 	}
-	wsOut, wsCode := w3PF(t, nil, w113Env{home: home, config: cfg, json: true}, "", "config", "workspace", "--cwd", ws)
-	if wsCode != 0 {
-		t.Fatalf("pf --json config workspace: exit %d (%q)", wsCode, wsOut)
-	}
-	for k, s := range w22Schemas(w22JSON(t, "config workspace", wsOut)) {
-		if _, seen := schemas[k]; !seen {
-			schemas[k] = s
+	// `pf config workspace` (the Go pf's only: cut TS-SPLIT K-2, allowed
+	// difference A-C4-5) adds its own schemas; every key below is a
+	// cli.toml key `config list` carries.
+	if pfUnderTestKind() == engineGo {
+		wsOut, wsCode := w3PF(t, nil, w113Env{home: home, config: cfg, json: true}, "", "config", "workspace", "--cwd", ws)
+		if wsCode != 0 {
+			t.Fatalf("pf --json config workspace: exit %d (%q)", wsCode, wsOut)
+		}
+		for k, s := range w22Schemas(w22JSON(t, "config workspace", wsOut)) {
+			if _, seen := schemas[k]; !seen {
+				schemas[k] = s
+			}
 		}
 	}
 	kind := func(key string) string {
@@ -407,6 +413,7 @@ func TestW22StaleHashRefusedWithKeyDiff(t *testing.T) {
 // difference": a refusal whose expected state covers api_key reports only
 // whether that key changed — never the caller's or the file's value.
 func TestW22APIKeyDiffIsChangedOnly(t *testing.T) {
+	skipCutUnderTS(t)
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w22WriteFile(t, filepath.Join(home, "cli.toml"),
@@ -510,6 +517,7 @@ func TestW22FirstWriterWinsInsideTheLock(t *testing.T) {
 // from the file or a default, `config workspace` carries no summarize, and an
 // unmapped directory answers mapped=false without an error.
 func TestW22WorkspaceSummarizeRead(t *testing.T) {
+	skipCutUnderTS(t)
 	wsMapped := t.TempDir()
 	home := t.TempDir()
 	base := "server = \"http://127.0.0.1:1\"\nuser_id = \"usr_root\"\n" +
@@ -657,6 +665,7 @@ func TestW22WorkspaceSummarizeWritePinned(t *testing.T) {
 // file does not declare carries no composed list, and the panel never gets a
 // bundle default filled in under a declared value.
 func TestW22DeclaredStepCandidates(t *testing.T) {
+	skipCutUnderTS(t)
 	ws := t.TempDir()
 	cfg := w22ConfigWithDaemon(t, t.TempDir(), "4", []w113WS{{key: ws, projects: []string{"e2e"}}})
 	w22WriteFile(t, filepath.Join(ws, ".polyforge.yaml"),
@@ -741,8 +750,9 @@ func TestW22DaemonMaxConfiguredFact(t *testing.T) {
 	raw := string(w22Read(t, cfg))
 	w22WriteFile(t, cfg, strings.Replace(raw, "max_concurrent_jobs = 6", "max_concurrent_jobs = 9", 1))
 	pid := d.cmd.Process.Pid
-	if out, code := w3PF(t, nil, env, "", "config", "reload"); code != 0 {
-		t.Fatalf("pf config reload after a hand edit: exit %d (%q)", code, out)
+	// the engine's reload route (dev.29 drops `pf config reload`, cut-list M5)
+	if code, out := engineReload(d.sock, ""); code != http.StatusOK {
+		t.Fatalf("POST /config/reload after a hand edit: HTTP %d (%q)", code, out)
 	}
 	if d.cmd.Process.Pid != pid {
 		t.Fatalf("a reload must not restart the daemon (%d -> %d)", pid, d.cmd.Process.Pid)

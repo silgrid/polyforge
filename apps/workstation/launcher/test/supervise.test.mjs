@@ -1,7 +1,8 @@
 // carries: apps/workstation/launcher/supervise.mjs
 // The resident stage 1 end to end, ported from the dev.25 runtime.test.mjs (the AIHub, tailscaled, upgrade, lease,
 // seed and stop cases): a temporary image whose bundle.mjs is the stage 0 stand-in (test/stage0.mjs), releases that
-// carry this launcher, the fake pf / station / tailscaled, a signed channel in the new format, all inside a private
+// carry this launcher, the fake pf / AIHub / station / tailscaled (the dev.29 shape: one station with its engine, CONTRACT
+// 附录 D), a signed channel in the new format, all inside a private
 // network and mount namespace (test/driver.mjs). Where dev.25 booted the candidate itself, stage 1 now records the
 // transition and exits 75; the stand-in runs the trial and starts the old release in rollback mode on failure.
 import assert from 'node:assert/strict';
@@ -9,7 +10,8 @@ import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { fixturePf, fixtureTree, releaseTree, skipHub } from './fixtures.mjs';
+import { fixturePf, releaseTree, skipHub } from './fixtures.mjs';
+import { fixturePf28, fixtureTree28 } from './fixtures-dev28.mjs';
 import { commands, hubRun } from './hub-run.mjs';
 
 const owner = { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'Alice Example' };
@@ -42,7 +44,7 @@ test('the built-in AIHub starts as the third component, binds its key, persists 
     assert.ok(back.status.state === 'running' && back.ms >= 3000, JSON.stringify(back));
     assert.deepEqual([busy.code, busy.stdout, busy.stderr.slice(-2)], [1, undefined, ['{"running":0,"pending":1}', 'aihub-busy']]);
     assert.equal(after.stdout.state, 'running');
-    // One identity, issued before the hub first served; the key went to the default Cell once the daemon ran. The
+    // One identity, issued before the hub first served; the key went to the default Cell once the station ran. The
     // stopped boot ran nothing; each later start checked the schema first.
     assert.deepEqual(commands(run), ['init', 'serve', 'config', 'config', 'rotate', 'check', 'serve', 'check', 'serve']
       .map(item => `${item}@v0.2.4`));
@@ -55,6 +57,9 @@ test('the built-in AIHub starts as the third component, binds its key, persists 
     assert.equal((await stat(join(run.hub, 'state.json'))).mode & 0o777, 0o600);
     await assert.rejects(stat(join(run.hub, '.issue')), { code: 'ENOENT' });
     assert.match(await readFile(join(run.state, 'polyforge-config/polyforge/cli.toml'), 'utf8'), /^api_key = /m);
+    // O-a: the release's pf library (station/hub-key.mjs) bound it in the launcher, the station verifying the key first.
+    assert.deepEqual(run.entries.filter(entry => entry.engine === '/profiles/default/verify-key').length, 1);
+    assert.match(await readFile(join(run.hub, 'aihub.log'), 'utf8'), /hub-key: bound usr_fixture1 \(api_key applied\)/);
     for (const text of [JSON.stringify(run.out), run.diagnostics, JSON.stringify(state), await readFile(join(run.hub, 'aihub.log'), 'utf8')]) {
       assert.equal(text.includes(issuedKey), false);
     }
@@ -172,7 +177,7 @@ test('an upgrade without room for the hub snapshot changes nothing', { skip: ski
   assert.deepEqual(run.out[0].stdout, { status: 'unchanged', version: '0.3.0-dev.2', reason: 'aihub-snapshot-space' }, run.diagnostics);
   assert.equal(run.out[1].stdout.state, 'running');
   assert.deepEqual(commands(run), ['init', 'serve', 'config', 'config', 'rotate'].map(item => `${item}@v0.2.4`));
-  assert.deepEqual(run.entries.filter(entry => entry.from === 'daemon'), []);
+  assert.deepEqual(run.entries.filter(entry => entry.engine === '/ops/drain'), []);
   assert.deepEqual([run.selection.current.version, run.selection.pending], ['0.3.0-dev.2', null]);
 });
 
@@ -230,7 +235,7 @@ test('an upgrade waits while an earlier switch still needs its restore, and keep
   assert.equal(JSON.parse(journal.value).phase, 'candidate-touched');
   assert.equal(kept.value, journal.value);
   assert.deepEqual(commands(run).filter(item => item.startsWith('snapshot')), ['snapshot@v0.2.4']);
-  assert.equal(run.entries.filter(entry => entry.from === 'daemon').length, 1);
+  assert.equal(run.entries.filter(entry => entry.engine === '/ops/drain').length, 1);
   assert.equal(run.selection.current.version, '0.3.0-dev.2');
 });
 
@@ -298,18 +303,57 @@ test('a failed candidate that created the hub store leaves none the current pf r
   await assert.rejects(stat(join(run.hub, 'upgrade.json')), { code: 'ENOENT' });
 });
 
-// SIGTERM while the first boot is still starting the pair (the daemon answers 2 s after its start and takes 3 s to
-// exit): the launcher waits for that boot, stops the station it started meanwhile and the hub, and exits, never 65 s
-// later with the station and the hub left running.
+// SIGTERM while the first boot is still starting the station (it answers 2 s after its start and takes 3 s to exit):
+// the launcher waits for that boot, stops the station it started meanwhile and the hub, and exits, never 65 s later
+// with the station and the hub left running. The station gets one SIGTERM however often a stop is asked for: a second
+// one would end its engine's shutdown at once.
 test('a stop during the first boot waits for it, then stops every component', { skip: skipHub }, async t => {
   const run = await hubRun(t, { env: owner, plan: [
-    { do: 'write', path: 'fixture.json', value: '{"daemonDelay":2000,"daemonTermDelay":3000}' },
-    { do: 'start', wait: 'daemon' }, { do: 'stop' },
+    { do: 'write', path: 'fixture.json', value: '{"stationDelay":2000,"stationTermDelay":3000}' },
+    { do: 'start', wait: 'station' }, { do: 'stop' },
   ] });
   const [stopped] = run.out;
   assert.deepEqual([stopped.exit, stopped.hubs, stopped.left], [0, 0, 0], run.diagnostics);
   assert.ok(stopped.ms < 20_000, String(stopped.ms));
   assert.deepEqual(commands(run), ['init@v0.2.4', 'serve@v0.2.4']);
+  assert.deepEqual(run.entries.filter(entry => entry.event === 'second-sigterm'), []);
+});
+
+// ---- The station's readiness verdict (F1: an engine that refuses its start leaves the pages up, no pf socket) ----
+
+// A committed release: after the 20 s readiness window the verdict is station-engine-down (pages answer, the pf socket
+// does not), launcher-status reports it with the retry delay, the station is started again after 1 s, 2 s, 4 s … (60 s
+// at most), and once the engine starts the release is ready and the status says running.
+test('an engine that refuses its start: station-engine-down after the readiness window, a growing retry, reported in launcher-status', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { plan: [
+    { do: 'write', path: 'fixture.json', value: '{"engineRefuse":["old"]}' },
+    { do: 'start', until: 'launcher station-engine-down' }, { do: 'sleep', ms: 300 }, { do: 'cli', args: ['launcher-status'] },
+    { do: 'wait-log', text: 'launcher station-engine-down', ms: 1 },
+    { do: 'write', path: 'fixture.json', value: '{}' }, { do: 'wait-log', text: 'launcher ready', ms: 40_000 },
+    { do: 'cli', args: ['launcher-status'] }, { do: 'probe' }, { do: 'stop' },
+  ] });
+  const [failed, , ready, running, probe, stopped] = run.out;
+  assert.deepEqual(failed.stdout.station, { state: 'failed', reason: 'station-engine-down', failures: 1, retryMs: 1000 }, run.diagnostics);
+  assert.equal(ready.found, true, run.diagnostics);
+  assert.deepEqual(running.stdout.station, { state: 'running' });
+  assert.deepEqual([probe.station, stopped.exit, stopped.left], ['old', 0, 0]);
+  const starts = run.entries.filter(entry => entry.event === 'start').map(entry => entry.engine);
+  assert.equal(starts[0], 'refused');
+  assert.equal(starts.at(-1), 'serving');
+  assert.match(run.diagnostics, /launcher station-engine-down[\s\S]*launcher ready/);
+});
+
+// A candidate: the same verdict fails its trial (the reason the client knows, component-health-failed; the specific
+// code in the diagnostics), the old release comes back.
+test('a candidate whose engine refuses its start fails its trial with the verdict in the log', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { plan: [
+    { do: 'start' }, { do: 'write', path: 'fixture.json', value: '{"engineRefuse":["new"]}' },
+    { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
+  ] });
+  const [upgrade, probe] = run.out;
+  assert.deepEqual(upgrade.stdout, { status: 'rolled-back', version: '0.3.0-dev.2', reason: 'component-health-failed' }, run.diagnostics);
+  assert.match(run.diagnostics, /launcher station-engine-down/);
+  assert.equal(probe.station, 'old');
 });
 
 // ---- Upgrade behind an HTTPS origin and the maintenance lease ----
@@ -323,15 +367,15 @@ test('upgrades behind an HTTPS origin with an authenticated, renewed maintenance
   assert.deepEqual([before.station, after.station, stopped.exit], ['old', 'new', 0]);
   assert.equal(run.selection.current.version, '0.3.0-dev.3');
   assert.equal(run.selection.previous.version, '0.3.0-dev.2');
-  assert.deepEqual(run.entries.filter(entry => entry.from !== 'pf'), [
+  assert.deepEqual(run.entries.filter(entry => entry.from !== 'pf' && entry.event !== 'start'), [
     { from: 'old', path: '/api/web-auth', ...httpsHeaders },
     { from: 'old', path: '/api/workstation/maintenance', action: 'enter', ...httpsHeaders, signedIn: true },
-    { from: 'daemon', path: '/ops/drain', body: { upgrade: true, force: false } },
+    { from: 'old', engine: '/ops/drain', body: { upgrade: true, force: false } },
     { from: 'old', path: '/api/workstation/maintenance', action: 'enter', ...httpsHeaders, signedIn: true },
   ]);
 });
 
-test('releases the HTTPS maintenance lease when the daemon refuses to drain', { skip: skipHub }, async t => {
+test('releases the HTTPS maintenance lease when the engine refuses to drain', { skip: skipHub }, async t => {
   const run = await hubRun(t, { env: { FIXTURE_DRAIN: 'busy' }, plan: [
     { do: 'start' }, { do: 'probe' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
   ] });
@@ -339,10 +383,10 @@ test('releases the HTTPS maintenance lease when the daemon refuses to drain', { 
   assert.deepEqual(upgrade.stdout, { status: 'recovery-required', version: '0.3.0-dev.2', reason: 'daemon-drained-busy' }, run.diagnostics);
   assert.deepEqual([before.station, after.station, stopped.exit], ['old', 'old', 0]);
   assert.equal(run.selection.current.version, '0.3.0-dev.2');
-  assert.deepEqual(run.entries.filter(entry => entry.from !== 'pf'), [
+  assert.deepEqual(run.entries.filter(entry => entry.from !== 'pf' && entry.event !== 'start'), [
     { from: 'old', path: '/api/web-auth', ...httpsHeaders },
     { from: 'old', path: '/api/workstation/maintenance', action: 'enter', ...httpsHeaders, signedIn: true },
-    { from: 'daemon', path: '/ops/drain', body: { upgrade: true, force: false } },
+    { from: 'old', engine: '/ops/drain', body: { upgrade: true, force: false } },
     { from: 'old', path: '/api/workstation/maintenance', action: 'leave', ...httpsHeaders, signedIn: true },
   ]);
 });
@@ -515,8 +559,10 @@ async function seedRun(t, { volume, seed, hub = false, env = {} }) {
   return run;
 }
 
-// A dev.13-era release: no station/launcher/, so stage 0 runs the seed's stage 1 for it (foster).
-const legacyTree = () => fixtureTree('old', fixturePf('v0.2.4'));
+// A dev.13-era release: no station/launcher/, so stage 0 runs the seed's stage 1 for it (foster). Its Go-era pf runs the
+// daemon (`pf supervise`) and its station is station/src.ts: the fostering launcher starts them as dev.28's did
+// (legacy.mjs, 附录 B3), and when the seed fails its trial the legacy release runs on under it.
+const legacyTree = () => fixtureTree28('old', fixturePf28('v0.2.4'));
 
 test('cold boot adopts a newer seed whose pf differs from the committed release', { skip: skipHub }, async t => {
   const seedPf = fixturePf('v0.3.0-dev.14');
@@ -527,7 +573,7 @@ test('cold boot adopts a newer seed whose pf differs from the committed release'
   assert.equal(run.selection.current.version, '0.3.0-dev.14');
   assert.deepEqual([run.selection.previous, run.selection.pending], [run.before, null]);
   assert.equal(await readFile(join(run.state, 'components/releases', run.selection.current.id, 'bin/pf'), 'utf8'), seedPf);
-  assert.equal(await readFile(join(run.state, 'components/releases', run.before.id, 'bin/pf'), 'utf8'), fixturePf('v0.2.4'));
+  assert.equal(await readFile(join(run.state, 'components/releases', run.before.id, 'bin/pf'), 'utf8'), fixturePf28('v0.2.4'));
   assert.equal(run.bootState.lastOutcome.kind, 'seed');
 });
 
@@ -538,7 +584,7 @@ test('cold boot restores the committed release when the seed pf fails health', {
   assert.doesNotMatch(run.diagnostics, /trial-commit/);
   assert.deepEqual([run.out[1].station, run.out[2].exit], ['old', 0], run.diagnostics);
   assert.deepEqual(run.selection, { current: run.before, previous: null, pending: null });
-  assert.equal(await readFile(join(run.state, 'components/releases', run.before.id, 'bin/pf'), 'utf8'), fixturePf('v0.2.4'));
+  assert.equal(await readFile(join(run.state, 'components/releases', run.before.id, 'bin/pf'), 'utf8'), fixturePf28('v0.2.4'));
   assert.deepEqual(run.bootState.seedRejected, ['0.3.0-dev.14']);
 });
 
@@ -622,7 +668,7 @@ test('the real tailscaled runs as the fourth component and starts again under th
   assert.match(await readFile(join(run.ts, 'tailscaled.log'), 'utf8'), /--no-logs-no-support/);
 });
 
-// ---- G3 (pf 50c1d190): a restore killed between its renames, and the daemon's environment ----
+// ---- G3 (pf 50c1d190): a restore killed between its renames, and the station's launch ----
 
 const restoreName = '20261202T000000Z-enable-0.3.0-dev.2';
 const snapshotFiles = [['aihub.db', 'snapshot store\n'], ['schema.json', JSON.stringify({ versions: ['v0.3.0'] })], ['manifest.json', '{}']]
@@ -666,16 +712,23 @@ test('a store missing beside a staged one without a journal holds the hub at aih
   await assert.rejects(stat(join(run.hub, 'data')), { code: 'ENOENT' });
 });
 
-test('the daemon gets mise\'s shims first on PATH, its four directories, the trusted workspace root, PF_STATION_LAUNCHER and no PF_BOOT_*', { skip: skipHub }, async t => {
-  const run = await hubRun(t, { env: { MISE_DATA_DIR: '/opt/mise-test/data', MISE_CONFIG_DIR: 'relative-ignored',
-    PF_STATION_WORKSPACE: '/srv/ws-test' }, plan: [
-    { do: 'start' }, { do: 'read', path: 'polyforge-data/daemon-env.json' }, { do: 'stop' },
+// CONTRACT 附录 D4: one station process with the engine inside, started with the launch flags `pf supervise` gave the
+// daemon, on the pf socket pfEnv names; no `pf supervise`. Its own PATH starts with the release's bin/ and carries no
+// mise shims (service/mise-shims.ts: the station keeps the image's PATH; the engine gives the step agents mise's
+// environment itself); PF_STATION_LAUNCHER passes, no PF_BOOT_* does.
+test('the station starts alone with the engine\'s launch flags, PF_STATION_LAUNCHER, the image\'s PATH and no PF_BOOT_*', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { env: { MISE_DATA_DIR: '/opt/mise-test/data' }, plan: [
+    { do: 'start' }, { do: 'read', path: 'polyforge-data/station-launch.json' }, { do: 'stop' },
   ] });
-  const env = JSON.parse(run.out[0].value);
-  const home = process.env.HOME;
-  assert.deepEqual(env, { path0: '/opt/mise-test/data/shims', mise: { MISE_DATA_DIR: '/opt/mise-test/data',
-    MISE_CONFIG_DIR: `${home}/.config/mise`, MISE_CACHE_DIR: `${home}/.cache/mise`, MISE_STATE_DIR: `${home}/.local/state/mise`,
-    MISE_TRUSTED_CONFIG_PATHS: '/srv/ws-test' }, launcher: 'm1', boot: [] }, run.diagnostics);
+  const launch = JSON.parse(run.out[0].value);
+  const release = join(run.state, 'components/releases', run.selection.current.id);
+  const { path, ...rest } = launch;
+  assert.deepEqual(rest, { argv: ['--config', join(run.state, 'polyforge-config/polyforge/cli.toml'), '--data-dir', join(run.state, 'polyforge-data'),
+    '--workflows-dir', join(release, 'workflows')], cwd: join(release, 'station'), launcher: 'm1', boot: [],
+  socket: join(run.state, 'polyforge-data/daemon.sock'), password: true }, run.diagnostics);
+  assert.equal(path.split(':')[0], join(release, 'bin'));
+  assert.equal(path.split(':').includes('/opt/mise-test/data/shims'), false, path);
+  assert.equal(run.pf.some(entry => entry.supervise), false);
 });
 
 // ---- Two-stage obligations (CONTRACT §I1.22) through the stage 0 stand-in ----
@@ -688,15 +741,16 @@ test('stage 1 talks on fd 3 at once and at least every 5 s, and keeps fd 3 and P
   const gaps = [...run.diagnostics.matchAll(/stage0 exit id=\S+ code=\S+ signal=\S+ gap=(\d+)/g)].map(match => Number(match[1]));
   assert.ok(gaps.length === 1 && gaps[0] > 0 && gaps[0] <= 5000, run.diagnostics);
   const { seen } = run.out[0];
-  assert.deepEqual(Object.keys(seen).sort(), ['daemon', 'hub', 'stage1', 'station'], JSON.stringify(seen));
+  // Three components: no daemon process beside the station (附录 D4).
+  assert.deepEqual(Object.keys(seen).sort(), ['hub', 'stage1', 'station'], JSON.stringify(seen));
   // Stage 1's fd 3 is stage 0's socketpair; no component holds that socket, nor any PF_BOOT_* variable.
   assert.match(seen.stage1.fd3, /^socket:\[\d+\]$/);
   assert.ok(seen.stage1.boot > 0);
-  for (const kind of ['station', 'daemon', 'hub']) {
+  for (const kind of ['station', 'hub']) {
     assert.notEqual(seen[kind].fd3, seen.stage1.fd3, kind);
     assert.equal(seen[kind].boot, 0, kind);
   }
-  assert.deepEqual([seen.station.launcher, seen.daemon.launcher], ['m1', 'm1']);
+  assert.equal(seen.station.launcher, 'm1');
 });
 
 test('check and upgrade refuse a Bundle that needs a newer base image (requires.base > level)', { skip: skipHub }, async t => {
@@ -790,8 +844,8 @@ test('an online revert without the upgrade snapshot of a store the previous pf r
   assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
   assert.deepEqual([refused.code, refused.stdout.status, refused.stdout.reason, refused.stdout.current.version, refused.stderr.at(-1)],
     [3, 'refused', 'revert-no-snapshot', '0.3.0-dev.3', 'revert-no-snapshot'], JSON.stringify(refused));
-  // Quiesced (the daemon drained) and stopped first; dev.2's pf refused the store; dev.3 started its components again.
-  assert.equal(run.entries.filter(entry => entry.from === 'daemon' && entry.path === '/ops/drain').length, 2);
+  // Quiesced (the engine drained) and stopped first; dev.2's pf refused the store; dev.3 started its components again.
+  assert.equal(run.entries.filter(entry => entry.engine === '/ops/drain').length, 2);
   assert.deepEqual(commands(run).slice(-3), ['check@v0.2.4', 'check@v0.2.5', 'serve@v0.2.5']);
   assert.deepEqual([status.stdout.state, probe.station], ['running', 'new']);
   assert.equal(await readFile(join(run.hub, 'data/aihub.db'), 'utf8'), 'store\nmigrated v0.3.1\ndata written under dev.3\n');

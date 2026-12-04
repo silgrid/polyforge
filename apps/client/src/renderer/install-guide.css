@@ -2,10 +2,10 @@
 .pf-install-guide { position: fixed; z-index: 60; inset-inline: max(12px, env(safe-area-inset-left, 0px));
   bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px)); display: grid; gap: 8px; max-width: 480px; margin-inline: auto;
   padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); line-height: 1.5; font-size: 14px; }
-.pf-install-guide h2 { margin: 0; font-size: 17px; }
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); line-height: 1.5; font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.pf-install-guide h2 { margin: 0; font-size: calc(17px * var(--pf-ui-scale, 1)); }
 .pf-install-guide p { margin: 0; }
 .pf-install-guide ol { display: grid; gap: 4px; margin: 0; padding-inline-start: 1.4em; }
-.pf-install-muted { color: var(--muted); font-size: 13px; }
+.pf-install-muted { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-install-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .pf-install-actions .desktop-button { min-height: 40px; padding-inline: 16px; }

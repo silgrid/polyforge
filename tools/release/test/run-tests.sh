@@ -240,11 +240,39 @@ eq 'latest_alias：test 频道没有别名路由（Caddy 只给 dev、stable）'
 no 'latest_alias：文件名不合规' latest_alias dl/channels/dev/installer/manifest.json '../x'
 ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）' grep -q 'latest_alias "$rel"' "$LIB/steps/publish-vm.sh"
 eq 'Bundle requires.base 仍是 1（level-1 主机照常收到）' 1 echo "$BUNDLE_REQUIRES_BASE"
-eq '镜像 level 2、stage0 2、8 道镜像门禁' '2 2 8' echo "$BASE_LEVEL $STAGE0 $IMAGE_GATES"
+eq '镜像 level 3（dev.29：curl、govulncheck）、stage0 2、8 道镜像门禁' '3 2 8' echo "$BASE_LEVEL $STAGE0 $IMAGE_GATES"
 ok 'package（dry-run）：--requires-base 1 --stage0 2 --security false，不再产出 release.json' bash -c '
   out=$(DRY=1 MODE=bundle DIST_CHANNEL=dev DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x PUBLISHED=2026-12-03T00:00:00Z \
-    bash "$1/steps/package.sh" 2>&1); [[ $out == *"--requires-base 1 --stage0 2 --security false"* ]]' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
+    bash "$1/steps/package.sh" 2>&1); [[ $out == *"--requires-base 1 --stage0 2 --security false"* && $out == *"--aihub-sha256 "*amd64/aihub* && $out != *pf-sha256* ]]' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
 ok 'bundle-check：拒绝 release.json，核对 stage0 与 security' bash -c 'grep -q "有 release.json" "$1" && grep -q ".stage0, .security" "$1"' _ "$LIB/steps/bundle-check.sh"
+# CONTRACT 附录 D: the station is the esbuild bundle package.mjs builds, the AIHub the pf artifact's; bundle-check builds
+# the station again from the snapshot with bin/pf's stamp and compares bytes.
+ok 'bundle-check：station.mjs/hub-key.mjs 与快照重建的比、aihub 与制品比、src.ts 是占位、station 里没有 service 的 .ts' bash -c '
+  grep -q "build-station.mjs\" --out" "$1" && grep -q "station/aihub/aihub\" \"\$W/pf-artifact/\$arch/aihub\"" "$1" &&
+  grep -q "bundle/station-src.ts\" || die" "$1" && grep -q "service 的 TypeScript 应在 station.mjs 里" "$1"' _ "$LIB/steps/bundle-check.sh"
+mkdir -p "$T/digest"
+printf '%s  arm64/pf\n%s  amd64/pf\n%s  arm64/aihub\n%s  amd64/aihub\n' "$(printf a%.0s {1..64})" "$(printf a%.0s {1..64})" \
+  "$(printf b%.0s {1..64})" "$(printf c%.0s {1..64})" > "$T/digest/SHA256SUMS"
+eq 'aihub_digest：SHA256SUMS 里 <arch>/aihub 的那一行' "$(printf c%.0s {1..64})" aihub_digest "$T/digest" amd64
+# 附录 D6: a dev.22–25 runtime runs the Bundle's station/src.ts and pf supervise itself — no TS-pf Bundle for dev2.
+mkdir -p "$T/apps-ts/workstation/bundle" "$T/apps-go/workstation/bundle"
+: > "$T/apps-ts/workstation/bundle/build-station.mjs"
+no 'dev2_takes_bundle：TS pf 的 Bundle 而 dev2 未冻结 → 拒绝' bash -c '. "$1"; DEV2_FROZEN=; dev2_takes_bundle "$2"' _ "$LIB/common.sh" "$T/apps-ts"
+ok 'dev2_takes_bundle：dev2 已冻结 → 放行' bash -c '. "$1"; DEV2_FROZEN=0.3.0-dev.28; dev2_takes_bundle "$2"' _ "$LIB/common.sh" "$T/apps-ts"
+ok 'dev2_takes_bundle：Go pf 的产品树 → 放行' bash -c '. "$1"; DEV2_FROZEN=; dev2_takes_bundle "$2"' _ "$LIB/common.sh" "$T/apps-go"
+ok 'preflight：计划里有 publish-legacy 时才判 dev2_takes_bundle' grep -q '! in_plan "$MODE" publish-legacy || verdict .* dev2_takes_bundle "$APPS"' "$LIB/steps/preflight.sh"
+# A session Pi Web 0.1.14 started carries NODE_ENV=production (npm ci then skips devDependencies): the two entry points
+# drop it before their first command — a readlink that records its environment comes first on PATH.
+mkdir -p "$T/envbin"
+printf '#!/bin/sh\nenv > "%s/entry-env"\nexec /usr/bin/readlink "$@"\n' "$T" > "$T/envbin/readlink"
+chmod +x "$T/envbin/readlink"
+entry_env_clean() {   # entry_env_clean SCRIPT ARGS...: the script's first command saw no NODE_ENV
+  rm -f "$T/entry-env"
+  NODE_ENV=production PATH=$T/envbin:$PATH bash "$@" > /dev/null 2>&1
+  [[ -s $T/entry-env ]] && ! grep -q '^NODE_ENV=' "$T/entry-env"
+}
+ok 'dev-release.sh：NODE_ENV=production 进不了它的第一个命令' entry_env_clean "$KIT/dev-release.sh"
+ok 'precheck.sh：NODE_ENV=production 进不了它的第一个命令' entry_env_clean "$KIT/precheck.sh" --help
 for m in bundle app image full; do
   SD=$(DRY=1 MODE=$m DIST_CHANNEL=dev DIST_KEY_NAME=dev DIST_PUBKEY=$T/test-public.pem DIST_KEY=$T/test-private.pem W=/w L=/l \
     VERSION=0.3.0-dev.27 TAG=dev27 PFX=x SECURITY=false bash "$LIB/steps/stage.sh" 2>&1)
@@ -406,9 +434,9 @@ ok 'package（dry-run）：新 CLI（--published、--requires-base 1、--key-nam
   [[ $1 == *"package.mjs --version 0.3.0-dev.26 --channel dev --arch amd64"*"--out /w/bundle --published 2026-12-02T00:00:00Z --requires-base 1 --stage0 2 --security false --key-name dev --expect-key-id dev-1a312310322d2bf5"*"< $2 >> /l/package.log"* &&
      $1 != *PRIVATE* && $1 == *"ln /w/bundle/amd64/legacy/manifest.sig /w/release/dev2/amd64/manifest.sig"* ]]' _ "$PK" "$KEY"
 IM=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l DIST_CHANNEL=dev DIST_KEY_NAME=dev bash "$LIB/steps/images.sh" 2>&1)
-ok 'images（dry-run）：FROM B（L2）的 OCI 布局（按 digest），无种子（无 bundle 上下文、PF_IMAGE_VERSION），自己的 builder，test-in-image --host 不带 --key-id、TMPDIR 在 W，amd64 导出 zstd' bash -c '
-  [[ $1 == *"--build-context base=oci-layout://"*"/base/L2/amd64/oci@"* && $1 == *"buildx build --builder pf286-dev26-builder"* &&
-     $1 != *"build-context bundle="* && $1 != *PF_ARTIFACT_* && $1 == *"--build-arg PF_IMAGE_VERSION=0.3.0-dev.26 --build-arg PF_BASE_LEVEL=2"* &&
+ok 'images（dry-run）：FROM B（L3）的 OCI 布局（按 digest），无种子（无 bundle 上下文、PF_IMAGE_VERSION），自己的 builder，test-in-image --host 不带 --key-id、TMPDIR 在 W，amd64 导出 zstd' bash -c '
+  [[ $1 == *"--build-context base=oci-layout://"*"/base/L3/amd64/oci@"* && $1 == *"buildx build --builder pf286-dev26-builder"* &&
+     $1 != *"build-context bundle="* && $1 != *PF_ARTIFACT_* && $1 == *"--build-arg PF_IMAGE_VERSION=0.3.0-dev.26 --build-arg PF_BASE_LEVEL=3"* &&
      $1 == *"env TMPDIR=/w/tmp bash /w/source/apps/workstation/kiri/base/test-in-image.sh polyforge-workstation-kiri:286-dev26-amd64 --host >"* && $1 != *"--key-id"* &&
      $1 != *PF_CHANNEL_KEY_ID* && $1 == *"polyforge-base-0.3.0-dev.26-amd64.tar.zst"* && $1 == *"docker buildx rm pf286-dev26-builder"* ]]' _ "$IM"
 IN=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/installer.sh" 2>&1)
@@ -1269,8 +1297,10 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
      $1 == *"ln -s ../../../node_modules/electron /w/source/apps/client/node_modules/electron"* &&
      $1 == *"(cd /w/source/apps/client && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
 PFD=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l bash "$LIB/steps/pf.sh" 2>&1)
-ok 'pf（dry-run）：从冻结的同一个 tar 解出源码，每架构 make dev-build，workflows 与两个 skill（polyforge、output-format）取自同一 tar' bash -c '
-  [[ $1 == *"tar -x -C /w/pf-src -f /w/source.tar"* && $1 == *"make -C /w/pf-src dev-build VERSION=v0.3.0-dev.29 COMMIT=$2 OUT=/w/pf-artifact/amd64/pf"* &&
+ok 'pf（dry-run）：TS pf 由快照的 build.mjs 打一份给两种架构；每架构 make dev-build 出 aihub；workflows 与两个 skill 取自同一 tar' bash -c '
+  [[ $1 == *"tar -x -C /w/pf-src -f /w/source.tar"* && $1 == *"node /w/source/packages/pf-cli/scripts/build.mjs --outfile /w/pf-artifact/pf.js --version v0.3.0-dev.29 --commit $2"* &&
+     $1 == *"cp /w/pf-artifact/pf.js /w/pf-artifact/arm64/pf"* && $1 == *"cp /w/pf-artifact/pf.js /w/pf-artifact/amd64/pf"* &&
+     $1 == *"make -C /w/pf-src dev-build VERSION=v0.3.0-dev.29 COMMIT=$2 OUT=/w/pf-artifact/amd64/aihub"* && $1 != *"OUT=/w/pf-artifact/amd64/pf"* &&
      $1 == *"tar -x -C /w/pf-artifact/arm64 -f /w/source.tar workflows skills/polyforge skills/output-format"* &&
      $1 == *"arm64/skills/output-format/SKILL.md 就位"* && $1 != *PF_KIND* && $1 != *"git -C"* ]]' _ "$PFD" "$(release_head)"
 ok 'verify（dry-run）：不再复制 pi-web 夹具（整仓快照里本来就有），service 在 apps/ 下，先说明复用门禁记录' bash -c '

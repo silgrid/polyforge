@@ -1,33 +1,33 @@
 package test
 
 // proc_hygiene_test.go: process-leak discipline for the acceptance
-// harness (polyforge#168). Every aihub / `pf daemon` the harness starts
-// leads its own process group (Setpgid) and carries Pdeathsig=SIGKILL,
-// its teardown ends the whole group and waits, and fakepi agents (which
-// the daemon detaches into their own groups by design: they must outlive
-// a daemon crash) watch the test binary's pid and exit once it is gone.
-// On top of that, two sweeps over the binaries this run built:
+// harness (polyforge#168). Every aihub / engine the harness starts leads
+// its own process group (Setpgid) and carries Pdeathsig=SIGKILL, its
+// teardown ends the whole group and waits, and fakepi agents (which the
+// engine detaches into their own groups by design: they must outlive an
+// engine crash) watch the test binary's pid and exit once it is gone. On
+// top of that, two sweeps over the processes this run started:
 //
 //   - per top-level test, after every other cleanup of the test ran: any
-//     process still executing from the bin dir is a leak of THAT test —
-//     reported (t.Errorf) and killed. The acceptance tests never run in
-//     parallel (no t.Parallel in this package), so a live process from
-//     the bin dir at that point belongs to the finishing test.
+//     process of this run still alive is a leak of THAT test — reported
+//     (t.Errorf) and killed. The acceptance tests never run in parallel
+//     (no t.Parallel in this package), so a live process of the run at
+//     that point belongs to the finishing test.
 //   - at package exit (TestMain): any survivor fails the run, is killed,
 //     and the bin dir is removed.
 //
-// The bin dir is a fresh os.MkdirTemp per test binary, so both sweeps
-// only ever touch processes this run started — never a concurrent run's,
-// never the operator's installed pf.
-//
-// A process "executes from the bin dir" when its exe is there (a native
-// binary) or — for an interpreted binary under test (PF_UNDER_TEST naming a
-// script or a node entry, symlinked into the bin dir; engine_host_test.go)
-// whose exe is the interpreter — when its argv[0] or argv[1] is there and
-// its environment carries this run's marker (sweepMarkerEnv, set by
-// TestMain and inherited by every process the run starts; ownGroup stamps
-// it into an explicit environment). Every engine and AIHub process leads
-// its own process group, which its teardown kills whole.
+// "A process of this run" is judged by its environment, never by its
+// executable (polyforge#286 dev.29 T0: the TS pf and the TS station run
+// under node, whose /proc/<pid>/exe is the interpreter, and AIHUB_UNDER_TEST
+// may name a binary outside the bin dir): it carries this run's marker
+// (sweepMarkerEnv: set by TestMain, inherited by every process the run
+// starts, stamped by ownGroup into an explicit environment), or — the one
+// entry an engine hands on to what it spawns, since it strips every PF_*
+// name from a step's environment — this test binary's pid as
+// fakepiTestPIDEnv. Both values are unique to this test binary, so a sweep
+// only ever touches processes this run started — never a concurrent
+// run's, never the operator's installed pf. The teardown itself stays by
+// process group (killGroup/stopGroup).
 
 import (
 	"fmt"
@@ -109,15 +109,15 @@ func stopGroup(cmd *exec.Cmd, exited <-chan struct{}, grace time.Duration) {
 	killGroup(cmd)
 }
 
-// binSweepOnce marks the top-level tests whose bin-dir sweep is
-// registered.
+// binSweepOnce marks the top-level tests whose run sweep is registered.
 var binSweepOnce sync.Map // test name -> struct{}
 
-// registerBinSweep registers the per-test bin-dir sweep for t's top-level
-// test. Subtests are skipped: their cleanups run while the parent's
+// registerBinSweep registers the per-test sweep of this run's processes
+// for t's top-level test (dir, the run's bin dir, names the run in the
+// report). Subtests are skipped: their cleanups run while the parent's
 // processes are legitimately still alive. Called from v1Bins, the first
 // harness call of every scenario, so the sweep is registered before (and
-// therefore runs after) every daemon/aihub/orphan teardown.
+// therefore runs after) every engine/aihub/orphan teardown.
 func registerBinSweep(t *testing.T, dir string) {
 	if strings.Contains(t.Name(), "/") {
 		return
@@ -127,33 +127,38 @@ func registerBinSweep(t *testing.T, dir string) {
 	}
 	t.Cleanup(func() {
 		binSweepOnce.Delete(t.Name()) // -count=N reruns register again
-		if leaks := sweepBinProcs(dir); len(leaks) > 0 {
-			t.Errorf("process leak: %d process(es) started from %s were still alive after the test's teardown (now killed):\n  %s",
+		if leaks := sweepRunProcs(); len(leaks) > 0 {
+			t.Errorf("process leak: %d process(es) of this run (bin dir %s) were still alive after the test's teardown (now killed):\n  %s",
 				len(leaks), dir, strings.Join(leaks, "\n  "))
 		}
 	})
 }
 
-// binProcs lists the live processes (pid -> cmdline) executing a binary
-// from dir.
-func binProcs(dir string) map[int]string {
+// runProcs lists the live processes (pid -> cmdline) of this run: every
+// process but this test binary whose environment carries this run's
+// marker or names this test binary as fakepiTestPIDEnv (the file comment).
+// Nothing is listed before TestMain set the marker.
+func runProcs() map[int]string {
 	out := map[int]string{}
+	marks := runMarks()
+	if len(marks) == 0 {
+		return out
+	}
 	ents, err := os.ReadDir("/proc")
 	if err != nil {
 		return out
 	}
-	prefix := filepath.Clean(dir) + string(filepath.Separator)
+	self := os.Getpid()
 	for _, e := range ents {
 		pid, perr := strconv.Atoi(e.Name())
-		if perr != nil || pid <= 1 {
+		if perr != nil || pid <= 1 || pid == self {
 			continue
 		}
-		exe, lerr := os.Readlink(filepath.Join("/proc", e.Name(), "exe"))
-		if lerr != nil { // gone, a zombie, or not ours to read
+		if !carriesMark(e.Name(), marks) {
 			continue
 		}
-		raw, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
-		if !strings.HasPrefix(strings.TrimSuffix(exe, " (deleted)"), prefix) && !interpretedFromDir(e.Name(), raw, prefix) {
+		raw, err := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+		if err != nil || len(raw) == 0 { // gone, or a zombie (an exited child its parent has not reaped)
 			continue
 		}
 		out[pid] = strings.Join(strings.Fields(strings.ReplaceAll(string(raw), "\x00", " ")), " ")
@@ -161,43 +166,36 @@ func binProcs(dir string) map[int]string {
 	return out
 }
 
-// interpretedFromDir reports whether process pid (cmdline raw) runs an
-// interpreted binary from the bin dir (prefix): its argv[0] or argv[1] lies
-// there and its environment carries this run's marker.
-func interpretedFromDir(pid string, raw []byte, prefix string) bool {
+// runMarks answers the environment entries that make a process this run's
+// (none before TestMain set the marker).
+func runMarks() []string {
 	m := sweepMarker()
 	if m == "" {
-		return false
+		return nil
 	}
-	argv := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
-	hit := false
-	for i := 0; i < len(argv) && i < 2; i++ {
-		if strings.HasPrefix(filepath.Clean(argv[i]), prefix) {
-			hit = true
-		}
-	}
-	if !hit {
-		return false
-	}
+	return []string{sweepMarkerEnv + "=" + m, fakepiTestPIDEnv + "=" + strconv.Itoa(os.Getpid())}
+}
+
+// carriesMark reports whether process pid's environment holds one of marks.
+func carriesMark(pid string, marks []string) bool {
 	env, err := os.ReadFile(filepath.Join("/proc", pid, "environ"))
-	if err != nil {
+	if err != nil { // gone, or not ours to read
 		return false
 	}
 	for _, kv := range strings.Split(string(env), "\x00") {
-		if kv == sweepMarkerEnv+"="+m {
-			return true
+		for _, m := range marks {
+			if kv == m {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// sweepBinProcs SIGKILLs every live process executing from dir, waits
-// (bounded) until none is left, and describes what it found.
-func sweepBinProcs(dir string) []string {
-	if dir == "" {
-		return nil
-	}
-	found := binProcs(dir)
+// sweepRunProcs SIGKILLs every live process of this run, waits (bounded)
+// until none is left, and describes what it found.
+func sweepRunProcs() []string {
+	found := runProcs()
 	if len(found) == 0 {
 		return nil
 	}
@@ -207,7 +205,7 @@ func sweepBinProcs(dir string) []string {
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		live := binProcs(dir)
+		live := runProcs()
 		if len(live) == 0 {
 			break
 		}
@@ -227,32 +225,28 @@ func sweepBinProcs(dir string) []string {
 	return desc
 }
 
-// binDirAtExit is the package-exit check (TestMain): no process started
-// from this run's bin dir may outlive the run. It kills any survivor,
-// removes the bin dir (kept when the instrumented-coverage round wrote
-// its data there) and reports the survivors as an error.
+// binDirAtExit is the package-exit check (TestMain): no process this run
+// started may outlive the run. It kills any survivor, removes the bin dir
+// (kept when the instrumented-coverage round wrote its data there) and
+// reports the survivors as an error.
 func binDirAtExit() error {
-	dir := v1BinDir
-	if dir == "" {
-		return nil
-	}
-	leaks := sweepBinProcs(dir)
-	if os.Getenv("PFV1_COVER_BINS") == "" {
+	leaks := sweepRunProcs()
+	if dir := v1BinDir; dir != "" && os.Getenv("PFV1_COVER_BINS") == "" {
 		_ = os.RemoveAll(dir)
 	}
 	if len(leaks) > 0 {
-		return fmt.Errorf("process leak: %d process(es) started from %s outlived the test run (now killed):\n  %s",
-			len(leaks), dir, strings.Join(leaks, "\n  "))
+		return fmt.Errorf("process leak: %d process(es) of this run (bin dir %s) outlived the test run (now killed):\n  %s",
+			len(leaks), v1BinDir, strings.Join(leaks, "\n  "))
 	}
 	return nil
 }
 
-// TestSweepMatchesInterpretedBinaryByArgvAndMarker pins the sweep's second
-// rule: a process whose exe lies outside the bin dir (an interpreter, or a
-// symlinked binary under test) is the bin dir's when its argv[0] is there
-// AND it carries this run's marker; the same argv without the marker is
-// another run's and is left alone.
-func TestSweepMatchesInterpretedBinaryByArgvAndMarker(t *testing.T) {
+// TestSweepMatchesRunProcessesByMarkerNotExecutable pins the sweep's rule
+// (polyforge#286 dev.29 T0): a process is this run's by its environment —
+// this run's marker, or this test binary's pid as fakepiTestPIDEnv (what
+// an engine hands its agents) — wherever its executable lies; the same
+// executable carrying another run's marks, or none, is left alone.
+func TestSweepMatchesRunProcessesByMarkerNotExecutable(t *testing.T) {
 	sleepBin, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("no sleep binary")
@@ -260,13 +254,14 @@ func TestSweepMatchesInterpretedBinaryByArgvAndMarker(t *testing.T) {
 	if sweepMarker() == "" {
 		t.Fatal("TestMain set no run marker")
 	}
-	dir := shortTmp(t, "pfsweep")
-	link := filepath.Join(dir, "under-test")
-	if err := os.Symlink(sleepBin, link); err != nil {
-		t.Fatal(err)
+	var bare []string // the environment without either mark
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, sweepMarkerEnv+"=") && !strings.HasPrefix(kv, fakepiTestPIDEnv+"=") {
+			bare = append(bare, kv)
+		}
 	}
 	start := func(env []string) *exec.Cmd {
-		c := exec.Command(link, "30")
+		c := exec.Command(sleepBin, "30") // an executable outside any bin dir
 		c.Env = env
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
@@ -274,31 +269,31 @@ func TestSweepMatchesInterpretedBinaryByArgvAndMarker(t *testing.T) {
 		t.Cleanup(func() { _ = c.Process.Kill(); _ = c.Wait() })
 		return c
 	}
-	var foreign []string
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, sweepMarkerEnv+"=") {
-			foreign = append(foreign, kv)
-		}
-	}
-	ours := start(os.Environ())
-	other := start(append(foreign, sweepMarkerEnv+"=another-run"))
+	marked := start(os.Environ())
+	agent := start(append(append([]string(nil), bare...), fakepiTestPIDEnv+"="+strconv.Itoa(os.Getpid())))
+	other := start(append(append([]string(nil), bare...), sweepMarkerEnv+"=another-run", fakepiTestPIDEnv+"=1"))
+	unmarked := start(bare)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		got := binProcs(dir)
-		_, mine := got[ours.Process.Pid]
-		_, theirs := got[other.Process.Pid]
-		if mine && !theirs {
+		got := runProcs()
+		_, m := got[marked.Process.Pid]
+		_, a := got[agent.Process.Pid]
+		_, o := got[other.Process.Pid]
+		_, u := got[unmarked.Process.Pid]
+		if m && a && !o && !u {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the sweep's match over %s: ours (pid %d) matched=%v, another run's (pid %d) matched=%v", dir, ours.Process.Pid, mine, other.Process.Pid, theirs)
+			t.Fatalf("the sweep's match: marked %v, agent %v (want both), another run's %v, unmarked %v (want neither)", m, a, o, u)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if leaks := sweepBinProcs(dir); len(leaks) != 1 {
-		t.Fatalf("the sweep killed %v, want exactly this run's process", leaks)
+	if leaks := sweepRunProcs(); len(leaks) != 2 {
+		t.Fatalf("the sweep killed %v, want exactly this run's two processes", leaks)
 	}
-	if err := other.Process.Signal(syscall.Signal(0)); err != nil {
-		t.Fatalf("another run's process must survive the sweep: %v", err)
+	for _, c := range []*exec.Cmd{other, unmarked} {
+		if err := c.Process.Signal(syscall.Signal(0)); err != nil {
+			t.Fatalf("a process not of this run (pid %d) must survive the sweep: %v", c.Process.Pid, err)
+		}
 	}
 }

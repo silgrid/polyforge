@@ -64,7 +64,7 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
   const card = markdown.locator('.session-code');
   await expect(card.locator('.session-code-language')).toHaveText('ts');
   expect(await card.locator('.session-code-head').evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(28);
-  expect(await card.locator('pre').evaluate(node => getComputedStyle(node).fontFamily)).toContain('IBM Plex Mono');
+  expect(await card.locator('pre').evaluate(node => getComputedStyle(node).fontFamily)).toMatch(/^"Noto Sans Mono", /);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const copy = card.getByRole('button', { name: '复制' });
   await copy.click();

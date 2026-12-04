@@ -70,7 +70,7 @@ assert.equal(mode === '--resume', existed);
 const history = existed ? readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
 const log = entry => appendFileSync(process.env.PF_STATION_CLAUDE_FIXTURE_LOG, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
 log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, execPath: process.execPath, path: process.env.PATH,
-  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS });
+  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS, compileCache: process.env.NODE_COMPILE_CACHE });
 
 const emit = event => process.stdout.write(`${JSON.stringify({ session_id: id, ...event })}\r\n`);
 const stream = event => emit({ type: 'stream_event', event, parent_tool_use_id: null });
@@ -246,6 +246,34 @@ function backgroundWake(holdMs = 0) {
   }, 50);
 }
 
+/** Resolves once the file `name` is in the working directory: a test releases a held fixture by writing it. */
+async function released(name) {
+  while (!existsSync(join(process.cwd(), name))) {
+    // Never released: the workstation closed the session.
+    if (process.stdin.readableEnded || process.stdin.destroyed) process.exit(0);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+// `stream held`: a reply (a thinking block, then its text at index 1) stops mid-stream until `.fixture-release` appears;
+// it ends, a Read call follows, and the turn holds again until `.fixture-release-2`. A test joins the session at each point.
+async function streamHeld() {
+  stream({ type: 'message_start', message: { model: activeModel } });
+  stream({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
+  stream({ type: 'content_block_stop', index: 0 });
+  stream({ type: 'content_block_start', index: 1, content_block: textFrame('') });
+  stream({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '前半段，' } });
+  await released('.fixture-release');
+  stream({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '后半段。' } });
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [textFrame('前半段，后半段。')] } });
+  stream({ type: 'content_block_stop', index: 1 });
+  const read = { type: 'tool_use', id: 'toolu_held', name: 'Read', input: { file_path: 'held.txt' } };
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [read] } });
+  await released('.fixture-release-2');
+  emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: read.id, content: 'held' }] }, parent_tool_use_id: null });
+  emit({ type: 'result', subtype: 'success' });
+}
+
 // Shapes follow pi-web/lib/__fixtures__/claude-2.1.312/subagent and claude-2.1.319 (usage, modelUsage).
 function subagentSequence() {
   const usage = (input, cached, output) => ({ input_tokens: input, cache_creation_input_tokens: 0, cache_read_input_tokens: cached, output_tokens: output });
@@ -408,6 +436,10 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'background shell') {
       backgroundShell();
+      continue;
+    }
+    if (prompt === 'stream held') {
+      void streamHeld();
       continue;
     }
     if (prompt === 'background wake' || prompt === 'background wake held') {
