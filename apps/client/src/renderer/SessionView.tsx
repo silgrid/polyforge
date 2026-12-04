@@ -695,7 +695,8 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     }
 
     async function send(text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) {
-      await watch();
+      // A watch that cannot connect has taken the session's link down (failed()): the message waits for the connection.
+      try { await watch(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }
       if (closed || !watcher) throw new Error('会话已切换或断开。');
       // A resend of an unknown outcome is not checked: if it ran, the session moved on.
       if (!request?.retry && (current.awaiting || current.running !== Boolean(delivery))) throw new Error('会话状态已变化，请核对后重试。');
