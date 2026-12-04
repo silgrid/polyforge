@@ -15,7 +15,7 @@ export {
   HandoffArgs, MaxBodyChars, checkBody, renderSection, handoffPath, appendHandoff,
 } from './handoff.ts';
 export type { RepoChange, Header } from './handoff.ts';
-export { LangEN, LangZhCN, DefaultLanguage, isLanguage, bodySectionsOf, reentrySectionOf, labelsOf } from './language.ts';
+export { LangEN, LangZhCN, DefaultLanguage, isLanguage, bodySectionsOf, reentrySectionOf, labelsOf, sprintf } from './language.ts';
 export type { Labels } from './language.ts';
 export {
   HubGet, HubList, HubFile, HubAttrs, HubWrapAttrs, HubBatch, HubVerbs, isHubWrite, KeyRefPrefix, Op, checkOp, keyRefs, resolveRefs,
