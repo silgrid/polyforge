@@ -4,3 +4,6 @@
 
 export * from './core.ts';
 export * from './state.ts';
+export * from './claiming.ts';
+export * from './manualmodels.ts';
+export * from './info.ts';
