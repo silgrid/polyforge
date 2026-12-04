@@ -23,7 +23,7 @@ import type { MigrationRelayResult, SshTarget } from '../src/shared/client-app-b
 import { KIT_LIMIT, Migrations, registerMigration } from '../src/main/migration.ts';
 import type { MigrationHost, MigrationRegistration } from '../src/main/migration.ts';
 import {
-  holdsManifest, LocalMigration, parseContainers, parsePackages, pumpJob, tarFile,
+  holdsManifest, LocalMigration, parseContainers, parsePackages, PS_FORMAT, pumpJob, tarFile,
 } from '../src/main/migration-pump.ts';
 import type { LocalMigrationDeps, PumpJobs } from '../src/main/migration-pump.ts';
 import { REFUSED } from '../src/main/remote-install.ts';
@@ -444,7 +444,9 @@ async function main() {
         const bytes = Number(fs.readFileSync(dropFile, 'utf8'));
         fs.rmSync(dropFile);
         await send(file, start, Math.min(size, start + bytes));
-        process.exit(1);
+        // Fails once its bytes are out (process.exit would drop what the pipe has not taken yet).
+        process.exitCode = 1;
+        return;
       }
       await send(file, start, size);
       return;
@@ -512,6 +514,7 @@ function pumpWorld(options: { running?: () => boolean } = {}) {
   const received = (job: FakeJob) => existsSync(part(job)) ? statSync(part(job)).size : 0;
   const view = (job: FakeJob) => ({ ...job, progress: { received: received(job), size: job.package.size } });
   const answer = (status: number, body: unknown): MigrationRelayResult => ({ ok: true, status, body });
+  let local: LocalMigration;
   const pumpJobs: PumpJobs = {
     async get(jobId) {
       const job = jobs.get(jobId);
@@ -526,7 +529,7 @@ function pumpWorld(options: { running?: () => boolean } = {}) {
       return answer(200, { job: view(job) });
     },
     async cancel(jobId) {
-      told.push(`cancel ${jobId}`);
+      told.push(`cancel ${jobId}${local.pumping(jobId) ? ' while pumping' : ''}`);
       const job = jobs.get(jobId)!;
       job.status = 'canceled';
       rmSync(part(job), { force: true });
@@ -537,7 +540,7 @@ function pumpWorld(options: { running?: () => boolean } = {}) {
     docker, env: { PATH: process.env.PATH, FAKE: fake }, sockets, kiri: ['--context', 'kiri'], kiriSocket: join(sock, 'kiri.sock'),
     kiriContainer: 'kiri-host', jobs: pumpJobs, localRunning: options.running ?? (() => true), delays: [20],
   };
-  const local = new LocalMigration(deps);
+  local = new LocalMigration(deps);
   const calls = () => existsSync(join(fake, 'calls.log'))
     ? readFileSync(join(fake, 'calls.log'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]) : [];
   const addJob = (jobId: string, source: Record<string, unknown>, pkg: Buffer, status = 'waiting-pump') => {
@@ -703,6 +706,7 @@ test('engines: each socket that answers once, never Kiri\'s own; containers and 
   writeFileSync(join(world.sock, 'desktop.sock'), '');
   // /var/run/docker.sock → Docker Desktop's socket: listed once.
   symlinkSync(join(world.sock, 'desktop.sock'), join(world.sock, 'var.sock'));
+  world.engine('var');
   writeFileSync(join(world.sock, 'orb.sock'), '');
   writeFileSync(join(world.sock, 'kiri.sock'), '');
   // Colima's socket is Kiri's: no source.
@@ -720,6 +724,8 @@ test('engines: each socket that answers once, never Kiri\'s own; containers and 
   assert.deepEqual(await world.local.containers('docker-desktop'), {
     ok: true, containers: [{ id: CID, name: 'ws', image: 'polyforge-workstation:v0.2.4', state: 'running', candidate: true }],
   });
+  // Only the fields read: '{{json .}}' would make the engine measure every container's size.
+  assert.deepEqual(world.calls().find(call => call[1] === 'ps'), ['desktop', 'ps', '-a', '--no-trunc', '--format', PS_FORMAT]);
   assert.equal((await world.local.containers('orbstack') as { code: string }).code, 'docker-failed');
   assert.deepEqual(await world.local.containers('colima'), { ok: false, code: 'engine-missing' });
   await assert.rejects(world.local.containers('kiri'), { message: REFUSED });

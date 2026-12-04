@@ -32,6 +32,7 @@ import type { LocalUpdatePhase, LocalUpdateResult } from '../shared/local-workst
 import { confirmLocalUpdate, TERMINALS_PATH } from './local-terminals.ts';
 import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
+import { registerMigration } from './migration.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { authFailure, failureStatus, netRequest, probe, signIn } from './remote-auth.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
@@ -1021,6 +1022,8 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost.
 const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), saved: () => remotes.list(), addHost, updateHost });
+// The data migration panel (migration.ts): B's /api/migrations through each host's own partition and login, the saved hosts' keys, the kit and the local pump.
+registerMigration({ ipc: ipcMain, app, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { id: host.id, shown: currentHost() === host }; }, net, partition: workstationSession, remote: id => remotes.get(id), readKey: id => remotes.readKey(id), signInRemote: (origin, name, key, reuse) => signInRemote(origin, name, key, reuse), local: bundledLocal ? { running: () => local.running, signIn: profile => signInLocal(local, profile, () => !quitting) } : undefined, userData, home: app.getPath('home'), dialog, window: () => stage?.window });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
   probeStale();
   return workstationRows(host.id);

@@ -38,6 +38,11 @@ const containerId = /^[0-9a-f]{64}$/;
 const jobId = /^[0-9a-f]{16}$/;
 const shaPattern = /^[0-9a-f]{64}$/;
 const HEAD_BYTES = 65_536;
+/**
+ * docker ps as one JSON object per line, only the fields read: '{{json .}}' includes .Size, which makes the engine
+ * measure every container's filesystem (71 s instead of 13 ms on a machine with large containers).
+ */
+export const PS_FORMAT = '{"ID":{{json .ID}},"Names":{{json .Names}},"Image":{{json .Image}},"State":{{json .State}},"Labels":{{json .Labels}}}';
 const FIND_LIMIT = 50;
 
 /** This process's requests to this Mac's host (migration.ts Migrations.localJobs). */
@@ -110,7 +115,7 @@ export function pumpJob(value: unknown, id: string): PumpJob | undefined {
   return { size: size as number, received: received as number, partPath: part };
 }
 
-/** `docker ps -a --no-trunc --format '{{json .}}'` → containers, each with whether it looks like the old environment. */
+/** `docker ps -a --no-trunc --format PS_FORMAT` → containers, each with whether it looks like the old environment. */
 export function parseContainers(stdout: string): LocalContainer[] {
   const containers: LocalContainer[] = [];
   for (const line of stdout.split('\n')) {
@@ -312,7 +317,7 @@ export class LocalMigration {
     if (!ENGINE_IDS.includes(engine as LocalEngineId)) return refuse();
     const socket = await this.socketOf(engine as LocalEngineId);
     if (!socket) return failure('engine-missing');
-    const answer = await this.run([...this.host(socket), 'ps', '-a', '--no-trunc', '--format', '{{json .}}']);
+    const answer = await this.run([...this.host(socket), 'ps', '-a', '--no-trunc', '--format', PS_FORMAT]);
     if (answer.code !== 0) return failure('docker-failed', this.detail(answer.stderr));
     return { ok: true, containers: parseContainers(answer.stdout.toString('utf8')) };
   }
