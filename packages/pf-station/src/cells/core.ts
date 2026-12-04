@@ -201,13 +201,33 @@ export class CellCore {
   readonly applyLock = new AsyncLock();
 
   constructor(opts: CellCoreOptions) {
-    void opts;
-    throw new Error('unimplemented: CellCore');
+    this.profile = opts.profile;
+    this.configPath = opts.configPath;
+    this.dataDir = opts.dataDir;
+    this.server = opts.server;
+    this.machineID = opts.machineID;
+    this.launcher = opts.launcher;
+    this.heartbeatEveryMs = opts.heartbeatEveryMs;
+    this.workflowsDir = opts.workflowsDir;
+    this.flagPinned = opts.flagPinned ?? new Set();
+    this.startupFile = opts.startupFile;
+    this.fileAPIKey = opts.fileAPIKey;
+    this.ports = opts.ports;
+    // Go daemon.go New :877-889
+    this.effectiveKey = opts.apiKey;
+    this.pendingKey = opts.pendingAPIKey;
+    this.face = opts.face;
+    this.execDisabled = opts.execDisabled;
+    this.cellMaxConcurrentJobs = opts.cellMaxConcurrentJobs;
+    this.maxConfigured = opts.maxConfigured;
+    this.commandPath = opts.commandPath;
+    this.lastAppliedFile = opts.startupFile;
+    this.reloadStatus = {};
   }
 }
 
 /** Go daemon.go:1059-1068: the Cell's machine key is loaded; its hub client signs with it. */
 export function setMachineKey(core: CellCore, mk: MachineKey): void {
-  void core, mk;
-  throw new Error('unimplemented: setMachineKey');
+  core.machineKey = mk;
+  core.ports.hub.setMachineIdentity(core.machineID, mk.key);
 }
