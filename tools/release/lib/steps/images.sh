@@ -48,7 +48,7 @@ for arch in "${ARCHES[@]}"; do
   digest=$(dryval '<B 的 manifest digest>' jq -r .manifestDigest "$bdir/base.json")
   check "B $arch 存档的 digest 与 OCI 布局一致" test "$digest" = "$(dryval '<B 的 manifest digest>' oci_digest "$bdir/oci")"
   run mkdir -p "$image"
-  run_in "$W/source" "$L/image-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
+  run_in "$P" "$L/image-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
     --platform "linux/$arch" --provenance=false --load --progress plain \
     --build-context "base=oci-layout://$bdir/oci@$digest" \
     --build-context "bundle-channel=$W/channel-config" --build-arg "PF_IMAGE_VERSION=$VERSION" \
@@ -61,7 +61,7 @@ for arch in "${ARCHES[@]}"; do
   # sid, timers, Landlock, the 15 s npm lookup): there the seven gates must pass and the test failures are recorded
   # (W/image-arm64/emulated-test-failures.txt) for the owner's real-Mac run; on the host's own arch everything must pass.
   run mkdir -p "$W/tmp"
-  if ! run_to "$L/image-gates-$arch.log" flock "$HEAVY_LOCK" env TMPDIR="$W/tmp" bash "$W/source/workstation/kiri/base/test-in-image.sh" "$tag" --host; then
+  if ! run_to "$L/image-gates-$arch.log" flock "$HEAVY_LOCK" env TMPDIR="$W/tmp" bash "$P/workstation/kiri/base/test-in-image.sh" "$tag" --host; then
     gates_ok=$(grep -c '^gate .*: ok$' "$L/image-gates-$arch.log")
     if [[ $arch == "$(dpkg --print-architecture 2> /dev/null || echo amd64)" || $gates_ok != "$IMAGE_GATES" ]] ||
        ! grep -qx 'test-in-image: FAILED: tests' "$L/image-gates-$arch.log"; then

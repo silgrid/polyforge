@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# handoff: W/BUILD-INFO and W/handoff.md (Chinese): fingerprint, artifact sha256s, addresses, every step's result, and
+# handoff: W/BUILD-INFO and W/handoff.md (Chinese): the commit, fingerprint, artifact sha256s, addresses, every step's
+# result (verify: whether its 14 checks came from the INTEG gate record), and
 # for a full release the items only a Mac can verify. When every earlier step ended 0 it also records this release as
 # the last one (and, full, the last full one) in the kit's state (STATE_DIR), which the next run starts from.
 # Usage: handoff.sh [--partial]   (--partial: dev-release.sh after a failed step; the state is left alone)
@@ -13,7 +14,7 @@ partial=0
 [[ ${1:-} != --partial ]] || partial=1
 
 note "W/BUILD-INFO、W/handoff.md：指纹、制品 sha、地址、各步结果$( builds_images "$MODE" && printf '、只能在 Mac 上验的项')"
-note "前面各步都是 0 时：$STATE_DIR/last-release.env$( builds_images "$MODE" && printf '、last-full.env') 记为 $VERSION，releases.tsv 追加一行"
+note "前面各步都是 0 时：$STATE_DIR/last-release.env$( builds_images "$MODE" && printf '、last-full.env') 记为 $VERSION（LAST_COMMIT = 冻结的提交），releases.tsv 追加一行（含 commit 列）"
 if dry; then exit 0; fi
 
 first() { [[ -f $1 ]] && head -n 1 "$1" || echo -; }
@@ -26,9 +27,21 @@ for s in "${plan[@]}"; do
 done
 (( partial == 0 )) || complete=0
 fingerprint=$(first "$W/source-fingerprint.txt")
+commit=$(first "$W/source-commit.txt")
+subject=$( [[ $commit != - ]] && git -C "$REPO" log -1 --format=%s "$commit" 2> /dev/null || echo -)
 files=$([[ -f $W/source-files.sha256 ]] && wc -l < "$W/source-files.sha256" || echo -)
-changed=$([[ -f $W/source-changed-vs-last.txt ]] && wc -l < "$W/source-changed-vs-last.txt" || echo -)
-addrm=$([[ -f $W/source-added-removed-vs-last.txt ]] && grep -c '^[<>]' "$W/source-added-removed-vs-last.txt" || echo -)
+changes() {   # the git diff --name-status against the last release's commit, counted by status letter
+  if [[ -f $W/source-changes-vs-last.txt ]]; then
+    printf '%s 个文件（%s；W/source-changes-vs-last.txt）' "$(wc -l < "$W/source-changes-vs-last.txt")" \
+      "$(cut -c1 "$W/source-changes-vs-last.txt" | LC_ALL=C sort | uniq -c | awk '{ printf "%s%s %s", sep, $2, $1; sep = "，" }')"
+  else echo '没有可比的提交'; fi
+}
+verify_from() {   # where the verify step's 14 checks came from
+  # shellcheck disable=SC2016  # literal backticks: Markdown code
+  if [[ -f $L/verify/reused-from.txt ]]; then printf '复用 INTEG 门禁记录 `%s`（记录于 %s，指纹一致、14 项全 0）' \
+    "$(cat "$L/verify/reused-from.txt")" "$(sed -n 's/^recorded\t//p' "$(cat "$L/verify/reused-from.txt")" 2> /dev/null)"
+  else echo '本次运行'; fi
+}
 pf_sha() { [[ -f $W/pf-artifact/SHA256SUMS ]] && grep " $1/pf\$" "$W/pf-artifact/SHA256SUMS" | cut -d ' ' -f1 || echo -; }
 pf_info() { [[ -f $W/pf-artifact/BUILD-INFO ]] && sed -n "s/^$1=//p" "$W/pf-artifact/BUILD-INFO" | head -n 1 || echo -; }
 installer=polyforge-host-installer-v$VERSION.tar.gz
@@ -38,8 +51,9 @@ host_file=polyforge-base-$VERSION-amd64.tar.zst
 
 {
   echo "bundle=$VERSION channel=$CHANNEL mode=$MODE"
+  echo "commit=$commit"
   echo "source=W/source fingerprint=$fingerprint ($files files, W/source-files.sha256)"
-  echo "pf=$PF_KIND ${PF_ARG:-${LAST_PF_DIR:-}} version=$(pf_info version) commit=$(pf_info commit)"
+  echo "pf=make dev-build version=$(pf_info version) commit=$(pf_info commit)"
   for arch in "${ARCHES[@]}"; do echo "pf.$arch=$(pf_sha "$arch")"; done
   for arch in "${ARCHES[@]}"; do
     echo "bundle.$arch.envelope=$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)"
@@ -90,8 +104,9 @@ done
   echo
   echo "- W = \`$W\`"
   echo "- L = \`$L\`（日志，scratch/raw 保留 3 天）"
-  echo "- 快照 \`W/source\`，指纹 \`$fingerprint\`，$files 个文件；相对上次发布 ${LAST_VERSION:-（无）}：改动 $changed 个，增删 $addrm 个"
-  echo "- pf：$PF_KIND ${PF_ARG:-${LAST_PF_DIR:-}}；version $(pf_info version)，commit $(pf_info commit)；arm64 \`$(pf_sha arm64)\`，amd64 \`$(pf_sha amd64)\`"
+  echo "- 提交 \`$commit\`（$subject）：发布 worktree 的 HEAD，整仓 git archive 成快照 \`W/source\`，指纹 \`$fingerprint\`，$files 个文件"
+  echo "- 相对上次发布 ${LAST_VERSION:-（无）}（提交 ${LAST_COMMIT:-未记录}）：$(changes)"
+  echo "- pf：从同一提交 make dev-build；version $(pf_info version)，commit $(pf_info commit)；arm64 \`$(pf_sha arm64)\`，amd64 \`$(pf_sha amd64)\`"
   echo "- 冒烟起点：上次 full ${FULL_VERSION:-?} 的镜像 ${FULL_IMAGE_amd64:-?}$( builds_images "$MODE" && printf '、%s' "${FULL_IMAGE_arm64:-?}")；频道 $DIST_CHANNEL，PUBLISHED $PUBLISHED"
   echo
   echo "## 制品与地址"
@@ -122,9 +137,10 @@ done
   echo "| 步骤 | 退出码 | 内容 | 时间（UTC） | 日志 |"
   echo "|---|---|---|---|---|"
   step_rows
-  if [[ -f $L/verify/exit-codes.tsv ]]; then
+  if [[ -f $L/verify/exit-codes.tsv ]]; then   # a name's last line counts (--resume verify --only appends)
     echo
-    echo "核心验证（L/verify/exit-codes.tsv）：$(awk -F '\t' '{ printf "%s %s；", $1, $2 }' "$L/verify/exit-codes.tsv")"
+    echo "核心验证（L/verify/exit-codes.tsv，14 项来自$(verify_from)）：$(awk -F '\t' '!($1 in rc) { order[++n] = $1 } { rc[$1] = $2 }
+      END { for (i = 1; i <= n; i++) printf "%s %s；", order[i], rc[order[i]] }' "$L/verify/exit-codes.tsv")"
   fi
   if [[ -f $W/gates/report.txt ]]; then   # the six security gates (gates step, RELFLOW A)
     echo
@@ -157,22 +173,15 @@ done
   echo "## 文件"
   echo
   echo "- 构建信息 \`W/BUILD-INFO\`；步骤表 \`W/steps.tsv\`；运行上下文 \`W/release.env\`"
-  echo "- 快照清单 \`W/source-files.sha256\`，相对上次 \`W/source-changed-vs-last.txt\`、\`W/source-added-removed-vs-last.txt\`"
+  echo "- 发布提交 \`W/source-commit.txt\`，快照 \`W/source.tar\`（git archive）与清单 \`W/source-files.sha256\`，相对上次 \`W/source-changes-vs-last.txt\`"
   echo "- Docker 基线 \`W/baseline-*.txt\`，收尾 \`W/final-*.txt\`"
 } > "$W/handoff.md"
 say "handoff：$W/handoff.md（$( (( complete )) && echo 完成 || echo 未完成)）"
 
 (( complete )) || exit 0
 mkdir -p "$STATE_DIR"
-# The pf the next release reuses by default: where it lives for good (--pf-artifact DIR, e.g. deps/), not this run's
-# 14-day copy; a pf built from git only exists in this run.
-# An app run has no pf step: the pf record of the release before it stays.
-if [[ -f $W/pf-artifact/SHA256SUMS ]]; then
-  case $PF_KIND in artifact) LAST_PF_DIR=$PF_ARG ;; last) ;; *) LAST_PF_DIR=$W/pf-artifact ;; esac
-  LAST_PF_SHA_arm64=$(pf_sha arm64) LAST_PF_SHA_amd64=$(pf_sha amd64)
-fi
-LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W
-env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_PF_DIR LAST_PF_SHA_arm64 LAST_PF_SHA_amd64
+LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W LAST_COMMIT=$commit
+env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT
 mv -T "$STATE_DIR/.last-release.env.tmp" "$STATE_DIR/last-release.env"
 if builds_images "$MODE"; then
   FULL_VERSION=$VERSION FULL_RUN=$W FULL_INSTALLER=$installer
@@ -184,5 +193,6 @@ if builds_images "$MODE"; then
     FULL_IMAGE_ID_amd64 FULL_INSTALLER
   mv -T "$STATE_DIR/.last-full.env.tmp" "$STATE_DIR/last-full.env"
 fi
-printf '%s\t%s\t%s\t%s\t%s\n' "$VERSION" "$MODE" "$(utc)" "$W" "$fingerprint" >> "$STATE_DIR/releases.tsv"
+# version, mode, time, W, fingerprint, commit (the sixth column from dev.29: earlier releases shipped no commit)
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$VERSION" "$MODE" "$(utc)" "$W" "$fingerprint" "$commit" >> "$STATE_DIR/releases.tsv"
 say "发布状态已更新：$STATE_DIR（下一次从 $VERSION 起）"

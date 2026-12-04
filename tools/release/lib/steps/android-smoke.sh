@@ -48,7 +48,7 @@ start=$(date +%s)
 run rm -rf "$out" "$src"
 run mkdir -p "$out"
 if [[ -f $src_tar ]] || dry; then
-  note "有 $src_tar 时用它（android-pin.sh 的源码存档），否则 ANDROID_SMOKE_SRC，否则 V/android 当前内容"
+  note "有 $src_tar 时用它（android-pin.sh 的源码存档），否则 ANDROID_SMOKE_SRC，否则冻结提交的 apps/android"
 fi
 if [[ -f $src_tar ]]; then
   check "$src_tar 是 android.json 记录的 sourceSha256" test "$(sha256sum "$src_tar" | cut -d ' ' -f1)" = \
@@ -57,7 +57,7 @@ if [[ -f $src_tar ]]; then
   run tar -xzf "$src_tar" -C "$src" --strip-components=1
   say "源码：$src_tar"
 else
-  tree=${ANDROID_SMOKE_SRC:-$V/android}
+  tree=${ANDROID_SMOKE_SRC:-$P/android}
   run android_snapshot "$tree" "$src"
   say "源码：$tree（当前内容的快照 → $src）"
 fi
@@ -71,7 +71,7 @@ dry || cat "$L/android-smoke-same-source.log"
 # no Bundle: the channel's live one (the mirror's verified pointer and blobs; common.sh bundle_component).
 for c in station web; do
   if [[ -f $W/bundle/amd64/components/$c.zip ]] || dry; then zip=$W/bundle/amd64/components/$c.zip
-  else zip=$(bundle_component "$MIRROR/root" "$DIST_CHANNEL" amd64 "$c") || die "取不到频道上线 Bundle 的 $c 组件"; fi
+  else zip=$(bundle_component "$MIRROR_ROOT" "$DIST_CHANNEL" amd64 "$c") || die "取不到频道上线 Bundle 的 $c 组件"; fi
   run unzip -q -o "$zip" -d "$out"
 done
 left=$(( BUDGET - ($(date +%s) - start) ))

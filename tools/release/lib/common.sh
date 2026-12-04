@@ -23,11 +23,12 @@ KEY=$PF_RELEASE_SIGNING_KEY                      # signing key: only ever stdin 
 PUBKEY=$PF_RELEASE_PUBLIC_KEY
 PUBLIC=$CH/public                                # served by pf286-dev-bundle-http as /srv
 CADDYFILE=$CH/Caddyfile                          # bind-mounted (single file) into pf286-dev-bundle-http
-REPO=$(cd -- "$KIT/../.." && pwd -P)              # the checkout this kit lives in (its tools/release/)
-APPS=$REPO/apps                                  # that checkout's product tree
-V=$APPS                                          # product root (read only): client/ + workstation/ + site/ + android/ + ios/
-# pf source for --pf-from-git and migrate-e2e (read only): this checkout unless PF_REPO names another.
-PF_REPO=${PF_REPO:-$REPO}
+# A release ships one commit: the HEAD of the checkout this kit lives in (its tools/release/; plan-repo §3 10, §4).
+# The source, pf (and the AIHub inside it) and the page all come from that commit; dev-release.sh runs in a dedicated,
+# clean, detached release worktree (README: 发布 worktree). The freeze archives the commit into W/source.
+REPO=$(cd -- "$KIT/../.." && pwd -P)              # the checkout: its HEAD is what a release ships (read only)
+APPS=$REPO/apps                                  # its product tree: the self-tests, preflight and precheck read it
+# P, the frozen snapshot's product tree ($W/source/apps), is set by need_context: every release step reads only that.
 STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last-full.env, releases.tsv, scan-cache/
 SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
@@ -69,7 +70,7 @@ DIND_IMAGE=pf286-sshd-dind:e2e
 # reaches, the DinD's inner ones too (their own pools are 172.17+/192.168), never the live channel.
 LOCAL_CHANNEL_SUBNET=10.213.57.0/24
 RUN_LOCK=${RELEASE_RUN_LOCK:-/tmp/pf286-dev-release.lock}   # one release at a time (tests use their own)
-HEAVY_LOCK=/tmp/pf286-release-heavy.lock         # heavy tasks (tests, builds, smokes) one at a time
+HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-/tmp/pf286-release-heavy.lock}   # heavy tasks (tests, builds, smokes) one at a time
 ARCHES=(arm64 amd64)
 # Base image B (kiri/base/Containerfile; plan-v2 §6, M-design §6 R row): built once per level and reused by ID.
 # ARTIFACTS/base/L<level>/<arch>/{oci/ (OCI layout: the build context the host image is built FROM), base.json}.
@@ -83,7 +84,8 @@ DEV_KEY_ID=dev-1a312310322d2bf5                  # the dev channel's key id (env
 # deps/SHA256SUMS + SYMLINKS.txt cover them, deps/SOURCES.tsv names where each came from. preflight checks the sums.
 DEPS=$CH/deps
 export PLAYWRIGHT_BROWSERS_PATH=$DEPS/playwright
-DESKTOP_LIBS=$DEPS/gtk/usr/lib/x86_64-linux-gnu:$DEPS/linux-libs/root/usr/lib/x86_64-linux-gnu
+LINUX_LIBS_SYSROOT=$DEPS/linux-libs/root              # Electron's runtime libraries, unpacked as a sysroot
+DESKTOP_LIBS=$DEPS/gtk/usr/lib/x86_64-linux-gnu:$LINUX_LIBS_SYSROOT/usr/lib/x86_64-linux-gnu
 RCODESIGN=$DEPS/rcodesign/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign
 # package:mac's DMG beside the zip (owner 2026-12-03; V/client/scripts/mac-dmg.mjs, PF_DMG_TOOLS): libdmg-hfsplus `dmg` and
 # `hfsplus` built from mozilla/libdmg-hfsplus e18579b3 (V/client/README.md has the build) and hfsprogs' mkfs.hfsplus
@@ -91,13 +93,23 @@ RCODESIGN=$DEPS/rcodesign/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodes
 DMG_TOOLS=$DEPS/dmg-tools/bin
 KIRI_RUNTIME_ARCHIVE=$DEPS/kiri/Kiri-0.3.0-arm64.tar.gz
 CERTUTIL=$DEPS/trust-tools/usr/bin/certutil
-DEPS_PF_DEV14=$DEPS/pf-artifact-v0.3.0-dev.14     # the pf every release since dev.14 shipped (seed-state's --pf-artifact)
 # 对外访问's Headscale e2e (lib/smoke/tailscale-e2e.py, smoke-local): a pkgs.tailscale.com mirror of 1.104.7 (its real
 # signatures, checked by the station against Tailscale's pinned roots) and Headscale 0.29.8 (sha256 pinned in the e2e).
 TS_E2E_MIRROR=$DEPS/tailscale-e2e/mirror
 TS_E2E_HEADSCALE=$DEPS/tailscale-e2e/headscale/headscale_0.29.8_linux_amd64
-PRUNE_NAMES=(node_modules out release .cache test-results .build .swiftpm)   # never part of the snapshot or its fingerprint
-FREEZE_DIRS=(client workstation site ios)   # V's top-level dirs a release freezes (ios: client's iPhone shell spec reads ios/ sources)
+# Build outputs and dependencies, never part of the snapshot's fingerprint: these names anywhere, and PRUNE_PATHS (the
+# client's electron-builder output; a tracked directory may be called release, tools/release and workflows/release are).
+PRUNE_NAMES=(node_modules out .cache test-results .build .swiftpm)
+PRUNE_PATHS=(apps/client/release)
+# The release integration gate (owner 12-04): precheck.sh --gates runs the verify step's checks (VERIFY_ITEMS,
+# lib/verify-items.sh) on an archive of HEAD and records the result here, GATE_RECORDS/<commit>.txt; the verify step
+# reuses a record whose fingerprint (commit, root lockfile, Node, npm, Go, Playwright) is its own and whose checks all
+# ended 0, else it runs them all.
+GATE_RECORDS=${RELEASE_GATE_RECORDS:-$CH/gate-records}
+VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test
+  kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test)
+# The built page's JavaScript must not carry these (bundle-check on the Bundle's web/, precheck on a fresh build:web).
+PAGE_FORBIDDEN=('工作站' '客户端' 'randomUUID')
 # Self-hosted distribution channel (plan-distribution v2 §4; kit and VM tooling in vm/, README: 分发频道).
 VM_KIT=$KIT/vm
 VM_IP=$PF_RELEASE_VM_HOST
@@ -106,6 +118,7 @@ SITE_ORIGIN=$PF_RELEASE_SITE_ORIGIN
 PUB_USER=$PF_RELEASE_VM_PUB_USER                 # the publishing account: forced command pf-channel-ssh, no shell
 PUB_SSH_KEY=${PUB_SSH_KEY:-$PF_RELEASE_VM_PUB_KEY}
 MIRROR=${MIRROR:-$PF_RELEASE_MIRROR}             # root/ (pf-channel root = VM /srv/polyforge), snapshots/
+MIRROR_ROOT=$MIRROR/root                         # the mirror's pf-channel root (the VM's /srv/polyforge)
 PF_CHANNEL=$VM_KIT/files/pf-channel             # the same program runs on the VM, the mirror and the rehearsal
 STAGE_MJS=$VM_KIT/lib/stage.mjs
 # The channel steps publish DIST_CHANNEL (no default: dev-release.sh --channel or the caller names it), signed with
@@ -176,7 +189,7 @@ mac_base_dir() { printf '%s/image/%s/arm64\n' "$ARTIFACTS" "$1"; }
 bundle_component() {
   local root=$1 ch=$2 arch=$3 name=$4 pointer sha blob
   pointer=$root/dl/channels/$ch/bundle/$arch/manifest.json
-  node "$V/workstation/channel/envelope.mjs" verify --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" --channel "$ch" "$pointer" > /dev/null ||
+  node "$P/workstation/channel/envelope.mjs" verify --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" --channel "$ch" "$pointer" > /dev/null ||
     { echo "$pointer 验签失败" >&2; return 1; }
   sha=$(jq -r .payload "$pointer" | base64 -d | jq -r --arg n "$name" '.components[] | select(.name == $n) | .sha256')
   [[ $sha =~ ^[0-9a-f]{64}$ ]] || { echo "$pointer 没有组件 $name" >&2; return 1; }
@@ -204,13 +217,13 @@ step_script() {   # step_script STEP [MODE]: the script (and its argument) under
 step_title() {   # step_title STEP [MODE]
   [[ ${2:-} != site || $1 != stage ]] || { echo '只发主页：用镜像目录里线上签好的 mac/android 信封 build 主页，与线上逐个比较，只上传变了的 site/ 文件（不签名、不读私钥）'; return 0; }
   case $1 in
-    preflight) echo '前置检查：工具、密钥权限与 key id、/bundle/dev 冻结、dev2 未冻结且版本更新、频道镜像目录与 VM、pf 输入、caddy 钉值、上次发布状态' ;;
+    preflight) echo '前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、/bundle/dev 冻结、dev2 未冻结且版本更新、频道镜像目录与 VM、caddy 钉值、上次发布状态' ;;
     baseline) echo '记录 Docker 基线（容器、卷、网络、镜像、在用容器启动时间）' ;;
-    freeze) echo '冻结快照 V（client、workstation、site）→ W/source，算指纹，对比上次发布' ;;
-    deps) echo '快照 client 依赖（npm ci，含 Electron）' ;;
-    verify) echo '核心全量：typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/site 测试、build:web' ;;
+    freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
+    deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
+    verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
-    pf) echo 'pf 制品：沿用（核对 sha）或从 git ref 用 make dev-build 编译' ;;
+    pf) echo 'pf 制品：从发布提交（W/source.tar）每架构 make dev-build，workflows 与 skills/polyforge 取自同一提交' ;;
     package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security）+ dev2 老格式（私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、老格式 ≡ 组件、禁用文案、导出脚本登记' ;;
     migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「⋯ → 导入」→ 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3' ;;
@@ -578,6 +591,7 @@ need_channel_context() {
   done
   dist_check "$DIST_CHANNEL" "$DIST_KEY_NAME" "$DIST_PUBKEY" || die '频道与密钥不匹配'
   CW=$W/channel   # this run's channel work dir: run, upload/, plan.json, rehearse/, vm-*.json
+  P=$W/source/apps   # the frozen product tree (freeze; a site run's stage)
 }
 channel_run_name() {   # channel_run_name CHANNEL VERSION: <UTC>-<channel>-<version with . and + as ->
   local v=${2//[.+]/-}
@@ -722,24 +736,27 @@ oci_blobs_ok() {
 # ---------------------------------------------------------------- run context (exported by dev-release.sh)
 # SECURITY (true|false; dev-release.sh --security): this release's envelopes mark a security update (IMGUPD).
 # FULL_*: the last release that built images (image or full; README 发布状态); app and bundle runs smoke and ship them.
-CONTEXT_VARS=(MODE VERSION TAG PFX W L PF_KIND PF_ARG CREATED PUBLISHED DIST_CHANNEL SECURITY
-  LAST_VERSION LAST_MODE LAST_RUN LAST_PF_DIR LAST_PF_SHA_arm64 LAST_PF_SHA_amd64
+# WANT_COMMIT: dev-release.sh --commit (full sha; empty: whatever HEAD is). LAST_COMMIT: the commit the last release
+# shipped (empty for dev.28 and earlier: they shipped a product-tree snapshot, not a commit).
+CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT
+  LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT
   FULL_VERSION FULL_RUN FULL_IMAGE_arm64 FULL_IMAGE_ID_arm64 FULL_IMAGE_amd64 FULL_IMAGE_ID_amd64 FULL_INSTALLER)
 need_context() {
   local name
   # From the environment (dev-release.sh exports them); unset means empty.
-  : "${MODE:=}" "${VERSION:=}" "${TAG:=}" "${PFX:=}" "${W:=}" "${L:=}" "${PF_KIND:=}" "${PF_ARG:=}" "${CREATED:=}"
-  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}"
-  : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_PF_DIR:=}" "${LAST_PF_SHA_arm64:=}" "${LAST_PF_SHA_amd64:=}"
+  : "${MODE:=}" "${VERSION:=}" "${TAG:=}" "${PFX:=}" "${W:=}" "${L:=}" "${CREATED:=}"
+  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}"
+  : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_COMMIT:=}"
   : "${FULL_VERSION:=}" "${FULL_RUN:=}" "${FULL_IMAGE_arm64:=}" "${FULL_IMAGE_ID_arm64:=}" "${FULL_IMAGE_amd64:=}"
   : "${FULL_IMAGE_ID_amd64:=}" "${FULL_INSTALLER:=}"
   for name in "${CONTEXT_VARS[@]}"; do [[ -v $name ]] || die "CONTEXT_VARS 与 need_context 不一致：$name"; done
   for name in MODE VERSION TAG PFX W L; do [[ -n ${!name:-} ]] || die "缺少运行上下文 $name（请用 dev-release.sh 运行）"; done
+  P=$W/source/apps   # the frozen commit's product tree (freeze.sh)
 }
 
 # ---------------------------------------------------------------- snapshot and Docker helpers
 pf_digest() { grep " $2/pf\$" "$1/SHA256SUMS" | cut -d ' ' -f1; }   # pf_digest ARTIFACT_DIR ARCH: <arch>/pf's sha256
-prune_find_args() {   # the find(1) arguments that skip PRUNE_NAMES
+prune_find_args() {   # the find(1) arguments (run from the snapshot's root) that skip PRUNE_NAMES and PRUNE_PATHS
   local first=1 name
   printf '%s\n' '('
   for name in "${PRUNE_NAMES[@]}"; do
@@ -747,6 +764,7 @@ prune_find_args() {   # the find(1) arguments that skip PRUNE_NAMES
     printf '%s\n' -name "$name"
     first=0
   done
+  for name in "${PRUNE_PATHS[@]}"; do printf '%s\n' -o -path "./$name"; done
   printf '%s\n' ')' -prune
 }
 # fingerprint_snapshot SRC OUT_DIR: OUT_DIR/source-files.sha256 (sorted, ./-relative), source-symlinks.txt,
@@ -773,6 +791,141 @@ assert_snapshot() {
   fi
   rm -rf "$tmp"
 }
+# ---------------------------------------------------------------- the release commit (plan-repo §3 10, §4)
+# release_head: the full sha of REPO's HEAD.
+release_head() {
+  git -C "$REPO" rev-parse --verify --quiet 'HEAD^{commit}' || { echo "$REPO 不是 git checkout（或还没有提交）" >&2; return 1; }
+}
+# checkout_clean: REPO has no change and no untracked file (ignored ones aside: node_modules, build outputs), so the
+# commit is what the operator sees and the kit that runs is the kit of that commit; prints what is in the way.
+checkout_clean() {
+  local dirty
+  dirty=$(git -C "$REPO" status --porcelain 2>&1) || { echo "git status 失败：$dirty"; return 1; }
+  [[ -z $dirty ]] && return 0
+  echo "工作树不干净：$(wc -l <<< "$dirty") 处改动或未跟踪文件（$(head -n 3 <<< "$dirty" | tr '\n' ' ')…）"
+  return 1
+}
+# checkout_detached: HEAD is detached: a release runs in its own release worktree, detached at the commit it ships
+# (README: 发布 worktree), never on a branch someone may commit to mid-release.
+checkout_detached() {
+  local branch
+  branch=$(git -C "$REPO" symbolic-ref -q --short HEAD) || return 0
+  echo "HEAD 在分支 $branch 上：发布只在专用的 detached 发布 worktree 里跑（README：发布 worktree）"
+  return 1
+}
+# head_is WANT: HEAD is WANT (a full sha, dev-release.sh --commit; empty: any HEAD).
+head_is() {
+  local head
+  [[ -n ${1:-} ]] || return 0
+  head=$(release_head) || return 1
+  [[ $head == "$1" ]] || { echo "HEAD 是 $head，不是 --commit 给的 $1"; return 1; }
+}
+# source_commit: the commit this run froze (W/source-commit.txt, written by freeze).
+source_commit() {
+  local c
+  c=$(head -n 1 "$W/source-commit.txt" 2> /dev/null)
+  [[ $c =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || { echo "没有冻结的提交（$W/source-commit.txt；先跑 freeze）" >&2; return 1; }
+  printf '%s\n' "$c"
+}
+# resume_source_ok FROZEN HEAD: a resume past the freeze may run on HEAD when it is the frozen commit, or when every
+# change since is the kit's own (tools/release/**: R fixed mid-release, committed, the release worktree moved to the fix;
+# plan-repo §3 10); otherwise the release starts over from the freeze. Prints why not.
+resume_source_ok() {
+  local frozen=$1 head=$2 outside
+  [[ $frozen == "$head" ]] && return 0
+  git -C "$REPO" cat-file -e "$frozen^{commit}" 2> /dev/null || { echo "本 checkout 里没有冻结的提交 $frozen"; return 1; }
+  outside=$(git -C "$REPO" diff --name-only "$frozen" "$head" -- . ':(exclude)tools/release') || { echo 'git diff 失败'; return 1; }
+  [[ -z $outside ]] && return 0
+  echo "HEAD $head 与冻结的 $frozen 之间改了 tools/release/ 以外的 $(wc -l <<< "$outside") 个文件（$(head -n 3 <<< "$outside" | tr '\n' ' ')…）"
+  return 1
+}
+# snapshot_deps SRC LOG_PREFIX: a snapshot's locked dependencies, installed as every lane installs them: npm ci at its
+# root (the workspaces' single lockfile) without install scripts (they would build ssh2's and cpu-features' Linux .node
+# files, which electron-vite then bundles into out/: test:desktop refuses any .node, a Mac package must not carry them;
+# dev.22 handoff §5.8); the client's node_modules/electron (client/test/desktop-smoke.mjs starts
+# ./node_modules/electron/dist/electron from client/, and the workspaces install hoists electron to SRC/node_modules:
+# a link to it); then the Electron binary (test:desktop, package:mac). Dry-run aware: the deps step, precheck --gates.
+snapshot_deps() {
+  local src=$1 log=$2 client=$1/apps/client
+  run_in "$src" "$log-npm-ci.log" flock "$HEAVY_LOCK" npm ci --include=dev --ignore-scripts --no-audit --no-fund || return 1
+  if dry || [[ ! -e $client/node_modules/electron ]]; then
+    run mkdir -p "$client/node_modules" || return 1
+    run ln -s ../../../node_modules/electron "$client/node_modules/electron" || return 1
+  fi
+  if dry || [[ ! -x $client/node_modules/electron/dist/electron ]]; then
+    run_in "$client" "$log-electron-install.log" node node_modules/electron/install.js || return 1
+  fi
+}
+# page_text_scan WEB: the built page WEB (build:web's output, a Bundle's web/) carries none of PAGE_FORBIDDEN in its
+# assets' JavaScript. Prints every hit (text and files) and fails; fails too when WEB/assets cannot be read.
+page_text_scan() {
+  local web=$1 text hits rc bad=0
+  [[ -d $web/assets ]] || { echo "没有 $web/assets（页面没构建？）"; return 1; }
+  for text in "${PAGE_FORBIDDEN[@]}"; do
+    # grep exits 1 for no match; 2 (a read error, a wrong option) fails the scan.
+    hits=$(grep -rlF --include='*.js' -- "$text" "$web/assets")
+    rc=$?
+    if (( rc == 0 )); then echo "页面 JS 含「$text」：$(tr '\n' ' ' <<< "$hits")"; bad=1
+    elif (( rc != 1 )); then echo "页面 JS 扫描失败（grep 退出码 $rc）"; return 1; fi
+  done
+  return "$bad"
+}
+# exporter_registered MIGRATE LAST_RUN: a kit users took from the last release still imports (MIG-IMP): the last
+# release's export-v02.mjs (as LAST_RUN's snapshot list recorded it) is MIGRATE/export-v02.mjs or one of
+# MIGRATE/import-v02.mjs's KNOWN_EXPORTER_SHAS. Nothing to compare without a last release.
+exporter_registered() {
+  local migrate=$1 last_run=$2 last now
+  [[ -n $last_run && -f $last_run/source-files.sha256 ]] || { echo '没有上次发布的快照清单可比'; return 0; }
+  last=$(awk '$2 ~ /(^|\/)workstation\/migrate-v02\/export-v02\.mjs$/ { print $1 }' "$last_run/source-files.sha256")
+  now=$(sha256sum "$migrate/export-v02.mjs" | cut -d ' ' -f1) || return 1
+  if [[ -n $last && $last != "$now" ]] && ! grep -qF "'$last'" "$migrate/import-v02.mjs"; then
+    echo "export-v02.mjs 改了：上次发布的 $last（$last_run）要追加进 import-v02.mjs 的 KNOWN_EXPORTER_SHAS"
+    return 1
+  fi
+  echo "export-v02.mjs：上次 ${last:-（没有）}，本次 $now（相同或已登记）"
+}
+# ---------------------------------------------------------------- the integration gate record (owner 12-04)
+# gate_fingerprint COMMIT SRC: what a gate result holds for, one "key<TAB>value" line each: the commit, the root
+# lockfile, Node, npm, Go, Playwright (the installed playwright-core and the browsers under PLAYWRIGHT_BROWSERS_PATH).
+# SRC is the installed snapshot's root. precheck.sh --gates records it; the verify step computes its own.
+gate_fingerprint() {
+  local commit=$1 src=$2 lock pw browsers
+  lock=$(sha256sum "$src/package-lock.json" 2> /dev/null | cut -d ' ' -f1)
+  pw=$(jq -r .version "$src/node_modules/playwright-core/package.json" 2> /dev/null)
+  browsers=$(find "$PLAYWRIGHT_BROWSERS_PATH" -mindepth 1 -maxdepth 1 -printf '%f\n' 2> /dev/null | LC_ALL=C sort | paste -sd, -)
+  printf 'commit\t%s\n' "$commit"
+  printf 'lock\t%s\n' "${lock:--}"
+  printf 'node\t%s\n' "$(node --version 2> /dev/null || echo -)"
+  printf 'npm\t%s\n' "$(npm --version 2> /dev/null || echo -)"
+  printf 'go\t%s\n' "$(go version 2> /dev/null || echo -)"
+  printf 'playwright\t%s %s\n' "${pw:--}" "${browsers:--}"
+}
+# gate_record_write RECORD FINGERPRINT_FILE CODES WORK: RECORD, written whole (tmp + rename): the fingerprint lines,
+# recorded <UTC>, work <WORK>, then "item<TAB>name<TAB>rc<TAB>log" per line of CODES (exit-codes.tsv).
+gate_record_write() {
+  local rec=$1 tmp
+  mkdir -p "$(dirname -- "$rec")" || return 1
+  tmp=$(dirname -- "$rec")/.$(basename -- "$rec").tmp
+  { cat "$2"; printf 'recorded\t%s\nwork\t%s\n' "$(utc)" "$4"
+    awk -F '\t' '{ printf "item\t%s\t%s\t%s\n", $1, $2, $5 }' "$3"; } > "$tmp" && mv -f "$tmp" "$rec"
+}
+# gate_record_reusable RECORD FINGERPRINT: RECORD holds exactly FINGERPRINT (gate_fingerprint's text) and every
+# VERIFY_ITEMS check once, each with exit code 0. Prints why not.
+gate_record_reusable() {
+  local rec=$1 fp=$2 name rc have
+  [[ -f $rec ]] || { echo "没有门禁记录 $rec"; return 1; }
+  have=$(grep -vE '^(#|item	|recorded	|work	)' "$rec")
+  if [[ $have != "$fp" ]]; then
+    echo "指纹不同：$(diff <(printf '%s\n' "$have") <(printf '%s\n' "$fp") | grep '^[<>]' | sed 's/^</记录/; s/^>/本次/' | tr '\t\n' ' ;')"
+    return 1
+  fi
+  [[ $(grep -c '^item	' "$rec") == "${#VERIFY_ITEMS[@]}" ]] || { echo "记录的子项数不是 ${#VERIFY_ITEMS[@]}"; return 1; }
+  for name in "${VERIFY_ITEMS[@]}"; do
+    rc=$(awk -F '\t' -v s="$name" '$1 == "item" && $2 == s { n++; rc = $3 } END { if (n == 1) print rc }' "$rec")
+    [[ $rc == 0 ]] || { echo "记录里 $name 的退出码是 ${rc:-缺或重复}"; return 1; }
+  done
+}
+
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,
 # pf286-devN-...). Nothing else: other names, and the channel server pf286-dev-bundle-http, are never touched.
 cleanup_prefix() {

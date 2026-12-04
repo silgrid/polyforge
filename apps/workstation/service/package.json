@@ -6,7 +6,8 @@
   "engines": { "node": ">=24 <25" },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src.ts",
-    "typecheck": "node ../../client/node_modules/typescript/bin/tsc -p tsconfig.json",
-    "test": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 test/*.test.ts adapters/*.test.ts pi-extensions/test/*.test.ts"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run test:unit",
+    "test:unit": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 test/*.test.ts adapters/*.test.ts pi-extensions/test/*.test.ts"
   }
 }

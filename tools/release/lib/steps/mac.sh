@@ -22,8 +22,8 @@ set -euo pipefail
 need_context
 
 if [[ $MODE == app ]]; then image=${FULL_IMAGE_arm64:-<last-full arm64>}; else image=$(host_tag arm64); fi
-client=$W/source/client
-client_version=$(jq -r .version "$client/package.json" 2> /dev/null || jq -r .version "$V/client/package.json")
+client=$P/client
+client_version=$(jq -r .version "$client/package.json" 2> /dev/null || jq -r .version "$APPS/client/package.json")
 built_zip=polyforge-client_${client_version}_mac_arm64-kiri-bundled-adhoc.zip
 delivered_zip=Polyforge-$VERSION-arm64.zip
 built_dmg=${built_zip%.zip}.dmg
@@ -39,7 +39,7 @@ if [[ $MODE == app ]]; then
   note "W/kiri-base/base.json ← $archive/base.json，version 改为 $VERSION（应用版本；镜像 ID、sha、大小不变）"
   dry || jq --arg v "$VERSION" '.version = $v' "$archive/base.json" > "$W/kiri-base/base.json"
 else
-  run_in "$W/source" "$L/mac-export-base.log" flock "$HEAVY_LOCK" node workstation/kiri/export-base.mjs "$image" "$VERSION" "$W/kiri-base"
+  run_in "$P" "$L/mac-export-base.log" flock "$HEAVY_LOCK" node workstation/kiri/export-base.mjs "$image" "$VERSION" "$W/kiri-base"
   check "base.json 的镜像是 $image" test "$(dryval x jq -r .imageId "$W/kiri-base/base.json")" = "$(dryval x docker image inspect --format '{{.Id}}' "$image")"
   note "存档 $archive ← W/kiri-base（base.json、base.tar.zst；已有则必须逐字节相同）"
   if ! dry; then
