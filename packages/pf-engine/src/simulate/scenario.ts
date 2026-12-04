@@ -1,40 +1,55 @@
-// scenario.ts — a lane's test scenario as `pf workflows check` reads it
-// (polyforge#286 dev.29 C7; Go: internal/polyforge/simulate/scenario.go
-// Scenario, Load, LoadDir, Validate). Only the reading and the static
-// judgement live here; running a scenario through the driver is the
-// simulate engine's (lane D2e, `pf workflows simulate`). When D2e lands
-// its own port of scenario.go, check imports it and this file goes.
+// Go: internal/polyforge/simulate/scenario.go — a lane's test scenario (polyforge#286 dev.29 D2e): the scenario file
+// (tests/<name>.yaml) as `pf workflows simulate` runs it and `pf workflows check` judges it — Load, LoadDir and
+// the static judgement against the lane (Validate). Moved here from the CLI's temporary port (C7
+// verbs/workflows/scenario.ts), which conformance/tables/c7-scenario-vectors.json pins against the Go reader.
 //
-// Go decodes a scenario with yaml.v3 (KnownFields) into a struct whose
-// `project` and each `script` outcome carry their own UnmarshalYAML. The
-// TS yaml port models no custom unmarshaler, so those slots decode as
-// yaml nodes and are read here the way the Go methods read them: an
-// error of theirs ends the decode (it wins over the type errors the rest
-// of the document collected), the first one in document order.
+// Go decodes a scenario with yaml.v3 (KnownFields) into a struct whose `project` and each `script` outcome carry
+// their own UnmarshalYAML. The TS yaml port models no custom unmarshaler, so those slots decode as yaml nodes and
+// are read here the way the Go methods read them: an error of theirs ends the decode (it wins over the type errors
+// the rest of the document collected), the first one in document order. Go walks two maps in random order (a step
+// of project.steps with two switches failing to decode; an outcome with several keys it does not allow): Go itself
+// names either one, TS the first in document order.
+//
+// The reads are synchronous: simulate is reached from the `pf workflows` CLI only (no station or engine path), and
+// `pf workflows check` judges the scenarios inside its synchronous op.
 
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Lane } from '@polyforge/pf-core/workflow';
+import { config } from '@polyforge/pf-core';
+import { GoPathError, type Lane } from '@polyforge/pf-core/workflow';
 import {
   AliasNode, Decoder, decodeNode, MappingNode, nodeShortTag, ScalarNode, y, YAMLError, YAMLTypeError, type Node,
 } from '@polyforge/pf-core/yaml';
-import { goQuote } from '../../kernel/index.ts';
-import { goTrimSpace } from '../../transport/index.ts';
-import { compareGo, goBase, goReadFile, pathError, sortedKeys } from './common.ts';
 
+const { compareGo, goQuote, trimSpace } = config.gotext;
+
+// The outcomes a scripted dispatch hands off.
 export const OutcomeDone = 'done';
 export const OutcomeFail = 'fail';
 export const OutcomeBlocked = 'blocked';
 export const OutcomeAsk = 'ask';
 
+// The owner's words a gate's fail on a spent rewind budget is carried out by (Outcome.owner).
 export const OwnerWaive = 'waive';
 export const OwnerRewind = 'rewind';
 export const OwnerCancel = 'cancel';
 
-/** The final states an expect may name. */
-export const expectFinals = ['completed', 'failed_gate', 'cancelled', 'blocked', 'awaiting_owner'];
+// The final states of a run (Result.final).
+export const FinalCompleted = 'completed';
+export const FinalFailedGate = 'failed_gate';
+export const FinalCancelled = 'cancelled';
+export const FinalBlocked = 'blocked';
+export const FinalAwaitingOwner = 'awaiting_owner';
+export const FinalLimit = 'limit';
 
-/** Outcome: one scripted dispatch. */
+/** expectFinals: the final states an expect may name. */
+export const expectFinals: readonly string[] = [FinalCompleted, FinalFailedGate, FinalCancelled, FinalBlocked, FinalAwaitingOwner];
+
+/**
+ * Outcome is one scripted dispatch: done (text = the hand-off summary), fail (text = the reason; owner = the owner's
+ * word once the rewind budget is spent), blocked (text = the reason) or ask (text = the question; answer = the
+ * owner's reply when hasAnswer).
+ */
 export interface Outcome {
   kind: string;
   text: string;
@@ -43,13 +58,26 @@ export interface Outcome {
   hasAnswer: boolean;
 }
 
-/** ProjectStep: one step's switches. */
+/** ProjectStep is one step's switches. */
 export interface ProjectStep {
   skip: boolean;
   by: string;
   params: Map<string, string> | null;
 }
 
+/** Project is the scenario's project switches: the workspace yaml's steps.<project>.<step> keys, under `project.steps`. */
+export interface Project {
+  steps: Map<string, ProjectStep> | null;
+}
+
+/** WorkItem is the scenario's sample work item. */
+export interface WorkItem {
+  goal: string;
+  body: string;
+  attrs: Map<string, unknown> | null;
+}
+
+/** Expect is what a run must come to; an unset field (null, '') is not judged. JSON keys as Go's tags. */
 export interface Expect {
   steps: string[] | null;
   final: string;
@@ -57,16 +85,18 @@ export interface Expect {
   rewinds: bigint | null;
 }
 
-/** Scenario: one test scenario of a lane. */
+/** Scenario is one test scenario of a lane. */
 export interface Scenario {
   name: string;
   description: string;
-  workItem: { goal: string; body: string; attrs: Map<string, unknown> | null };
-  project: { steps: Map<string, ProjectStep> | null };
+  workItem: WorkItem;
+  project: Project;
   script: Map<string, Outcome[] | null> | null;
   expect: Expect | null;
-  /** the scenario's file */
+  /** the scenario's file ("" for a generated one) */
   file: string;
+  /** the generator's kind ("" for a file's) */
+  auto: string;
 }
 
 /** The decode target: Go's Scenario with its custom-unmarshaled slots kept as nodes. */
@@ -88,6 +118,11 @@ interface Decoded {
   project: Node;
   script: Map<string, Node[] | null> | null;
   expect: { steps: string[] | null; final: string; asks: bigint | null; rewinds: bigint | null } | null;
+}
+
+/** sortedKeys: a map's keys in Go string order. */
+export function sortedKeys<V>(m: ReadonlyMap<string, V> | null | undefined): string[] {
+  return m ? [...m.keys()].sort(compareGo) : [];
 }
 
 /** The node an alias stands for (yaml.v3's d.alias), or n itself. */
@@ -118,7 +153,7 @@ function strictMapping(n: Node, where: string, ...allowed: string[]): Map<string
   return out;
 }
 
-/** Project.UnmarshalYAML: `project.steps` maps each step id to its switches (skip, by, params), strictly. */
+/** Go: (*Project).UnmarshalYAML — `project.steps` maps each step id to its switches (skip, by, params), strictly. */
 function unmarshalProject(n: Node): Map<string, ProjectStep> | null {
   const top = strictMapping(n, 'project', 'steps');
   const steps = top.get('steps');
@@ -144,7 +179,7 @@ function unmarshalProject(n: Node): Map<string, ProjectStep> | null {
   return out;
 }
 
-/** Outcome.UnmarshalYAML: `done`, or a one-outcome mapping ({done|fail|blocked|ask: <text>}, fail's owner, ask's answer). */
+/** Go: (*Outcome).UnmarshalYAML — `done`, or a one-outcome mapping ({done|fail|blocked|ask: <text>}, fail's owner, ask's answer). */
 function unmarshalOutcome(n: Node): Outcome {
   const o: Outcome = { kind: '', text: '', owner: '', answer: '', hasAnswer: false };
   if (n.kind === ScalarNode) {
@@ -180,9 +215,36 @@ function unmarshalOutcome(n: Node): Outcome {
   return o;
 }
 
-/** Load: one scenario file — strict YAML (every unknown key is an error); the name defaults to the file's stem. */
-export function loadScenario(path: string): Scenario {
-  const raw = goReadFile(path);
+/** A Node fs error as Go's *PathError (open, or the read/stat syscall that failed). */
+function pathError(op: string, path: string, e: unknown): Error {
+  const err = e as NodeJS.ErrnoException;
+  if (typeof err?.code !== 'string') return e as Error;
+  const sys = err.syscall === 'read' || err.syscall === 'lstat' || err.syscall === 'stat' ? err.syscall : op;
+  return new GoPathError(sys, path, err.code, err.errno);
+}
+
+/** filepath.Base of a non-empty path. */
+function goBase(p: string): string {
+  const t = p.replace(/\/+$/, '');
+  if (t === '') return p === '' ? '.' : '/';
+  return t.slice(t.lastIndexOf('/') + 1);
+}
+
+/** Go: scenarioName (cli) and Load's default — a scenario file's name: its stem (filepath.Ext trimmed). */
+export function scenarioName(path: string): string {
+  const base = goBase(path);
+  const dot = base.lastIndexOf('.');
+  return dot >= 0 ? base.slice(0, dot) : base;
+}
+
+/** Go: Load — one scenario file: strict YAML (every unknown key is an error); the name defaults to the file's stem. */
+export function load(path: string): Scenario {
+  let raw: Buffer;
+  try {
+    raw = readFileSync(path);
+  } catch (e) {
+    throw pathError('open', path, e);
+  }
   const dec = new Decoder(raw);
   dec.knownFields(true);
   let d: Decoded | null = null;
@@ -219,25 +281,23 @@ export function loadScenario(path: string): Scenario {
     throw new Error(`${path}: ${(e as Error).message}`);
   }
   if (typeErr !== null) throw new Error(`${path}: ${typeErr.message}`);
-  const stem = goBase(path);
-  const dot = stem.lastIndexOf('.');
   const sc: Scenario = {
     name: d?.name ?? '', description: d?.description ?? '',
     workItem: d?.work_item ?? { goal: '', body: '', attrs: null },
     project: { steps: projectSteps },
-    script: null, expect: d?.expect ?? null, file: path,
+    script: null, expect: d?.expect ?? null, file: path, auto: '',
   };
   if (d?.script) {
     sc.script = new Map();
     // yaml.v3 drops a sequence element that decodes to nothing: a null into the Outcome struct
     for (const [id, nodes] of d.script) sc.script.set(id, nodes === null ? null : nodes.filter((at) => unmarshals(deref(at))).map((at) => outcomes.get(at)!));
   }
-  if (sc.name === '') sc.name = dot > 0 ? stem.slice(0, dot) : dot === 0 ? '' : stem;
+  if (sc.name === '') sc.name = scenarioName(path);
   return sc;
 }
 
-/** LoadDir: the scenarios of a directory, its *.yaml files by name; a missing directory holds none. */
-export function loadScenarioDir(dir: string): string[] {
+/** Go: LoadDir — the scenarios of a directory, its *.yaml files by name; a missing directory holds none. */
+export function loadDir(dir: string): string[] {
   let ents;
   try {
     ents = readdirSync(dir, { withFileTypes: true });
@@ -248,8 +308,13 @@ export function loadScenarioDir(dir: string): string[] {
   return ents.filter((e) => !e.isDirectory() && e.name.endsWith('.yaml')).map((e) => join(dir, e.name)).sort(compareGo);
 }
 
-/** Validate: every problem of the scenario against the lane it runs on. */
-export function validateScenario(sc: Scenario, lane: Lane): string[] {
+/**
+ * Go: (*Scenario).Validate — judges the scenario against the lane it runs on: every step it names is a step of the
+ * lane, a fail is a gate's, an owner's word is one of waive, rewind and cancel on a gate with on_fail (waive on a
+ * waivable one), skip is a skippable step's, by is human on a human-mergeable step, a param is one the step
+ * declares, and expect names steps of the lane and a known final state. It answers every problem.
+ */
+export function validate(sc: Scenario, lane: Lane): string[] {
   const out: string[] = [];
   const bad = (s: string): void => {
     out.push(s);
@@ -277,7 +342,7 @@ export function validateScenario(sc: Scenario, lane: Lane): string[] {
             bad(`${where}: owner ${goQuote(o.owner)} is none of waive, rewind, cancel`);
         }
       } else if (o.kind === OutcomeAsk) {
-        if (goTrimSpace(o.text) === '') bad(`${where}: the ask has no question`);
+        if (trimSpace(o.text) === '') bad(`${where}: the ask has no question`);
       }
     });
   }

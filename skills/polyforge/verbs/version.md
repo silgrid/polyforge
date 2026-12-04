@@ -5,12 +5,12 @@ and stops — it dispatches no verb, performs no wi-lifecycle action and
 edits no file.
 
 Run `pf version` and relay the output: one line, the build-injected
-version string — the same `internal/version` value the global
-`pf --version` flag prints. The machine spelling is `pf --json version`
+version string — the same value the global `pf --version` flag prints
+(stamped into bin/pf by its build, `packages/pf-cli/scripts/build.mjs`). The machine spelling is `pf --json version`
 (the global `--json` goes before the verb — the usage line in
 `pf help version`): exactly one machine line, `{"version":"<v>"}` —
 script against that shape, not the prose. A development-channel build
-(`tools/install.sh --dev`, polyforge#136) adds one field to that machine
+(a dev-channel Bundle — `tools/release/dev-release.sh … --channel dev`, polyforge#136) adds one field to that machine
 line: `commit`, the source commit the build was cut from —
 `{"version":"v0.2.4-dev.3","commit":"05819e2…","capabilities":[…]}`.
 A release build's line omits the field entirely (the tag already names

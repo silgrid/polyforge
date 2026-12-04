@@ -774,7 +774,7 @@ describe('§I1.10 process groups and stop', concurrent, () => {
     const kid = (await waitFor(() => jsonl(img.file('children.jsonl'))[0])).pid;
     const leader = (await waitFor(() => img.runs()[0])).pid;
     await waitFor(() => !existsSync(`/proc/${leader}`), 'leader exit');
-    await delay(50);
+    await waitFor(() => jsonl(img.file('child-signals.jsonl')).some(s => s.pid === kid), 'SIGTERM at the grandchild');
     assert.equal(existsSync(`/proc/${kid}`), true, 'the grandchild ignores SIGTERM: P waits');
     h.warp(85000);
     assert.equal((await h.until('stop')).killed, '1');
