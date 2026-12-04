@@ -64,11 +64,11 @@ label() { docker image inspect --format "{{index .Config.Labels \"ai.silgrid.pol
 failed=()
 
 if ((base)); then
-  node_version=$(label .node) mise_version=$(label .mise)
+  node_version=$(label .node) mise_version=$(label .mise) govulncheck_version=$(label .govulncheck)
   for user in node 0; do
     step "selfcheck as $user"
     run --user "$user" -v "$here/selfcheck.sh:/run/selfcheck.sh:ro" --entrypoint bash "$image" \
-      /run/selfcheck.sh "$node_version" "$mise_version" "${platform#linux/}"
+      /run/selfcheck.sh "$node_version" "$mise_version" "$govulncheck_version" "${platform#linux/}"
   done
   # The Linux installer starts the image as root with PF_STATION_USER (kiri/enter-station.sh): B's passwd/group
   # layout must let it hand node's UID/GID over and drop to that user, as on node:24-bookworm-slim.
