@@ -20,7 +20,8 @@
 //
 // Package contract (frozen): lanes/D26-dist/MIG-EXP/interface.md and manifest.schema.json beside this file.
 // Credential files never enter the package: collection only walks allowlisted roots (the session stores, Pi Web's
-// Claude index, ~/.claude/projects, the workspace, the AIHub's aihub.db and git/<wi>.git), and every candidate
+// Claude index, ~/.claude/projects, the workspace, the AIHub's aihub.db and git/<wi>.git, the harness items: the
+// workspace's Claude memory, the rules files, the skills directories), and every candidate
 // path is checked against the credential names a second time. Secrets inside chats or scratch are not scanned
 // (owner ruling 4). stdout carries exactly one JSON object; progress goes to stderr; neither carries file contents.
 
@@ -86,12 +87,12 @@ const sortedNames = dir => readdirSync(dir).sort((a, b) => (a < b ? -1 : a > b ?
 const LOCATION_FLAGS = ['workspace', 'home', 'data-dir', 'aihub-dir', 'pi-agent-dir', 'claude-dir', 'state', 'project', 'system-root', 'pf'];
 const COMMAND_FLAGS = {
   probe: { values: LOCATION_FLAGS, bools: [] },
-  build: { values: [...LOCATION_FLAGS, 'expect-sha', 'categories', 'scratch', 'out'], bools: ['allow-running'] },
+  build: { values: [...LOCATION_FLAGS, 'expect-sha', 'categories', 'scratch', 'harness', 'out'], bools: ['allow-running'] },
 };
-const LIST_FLAGS = new Set(['categories', 'scratch']);
+const LIST_FLAGS = new Set(['categories', 'scratch', 'harness']);
 const USAGE = `usage:
   export-v02.mjs probe [location flags]
-  export-v02.mjs build --expect-sha <hex> --categories <name,…|none> --scratch <id,…|none> [--allow-running] [--out <dir>] [location flags]
+  export-v02.mjs build --expect-sha <hex> --categories <name,…|none> --scratch <id,…|none> --harness <id,…|none> [--allow-running] [--out <dir>] [location flags]
 location flags: --workspace --home --data-dir --aihub-dir --pi-agent-dir --claude-dir --state --project --system-root --pf
 categories: ${CATEGORIES.join(', ')}`;
 
@@ -99,7 +100,7 @@ export function parseArgs(argv) {
   const [command, ...rest] = argv;
   if (!Object.hasOwn(COMMAND_FLAGS, command ?? '')) throw new ExportError('usage', USAGE, 2);
   const allowed = COMMAND_FLAGS[command];
-  const opts = { scratch: [], categories: [] };
+  const opts = { scratch: [], categories: [], harness: [] };
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
     if (!arg.startsWith('--')) throw new ExportError('usage', `unexpected argument: ${arg}`, 2);
@@ -815,6 +816,80 @@ export function listScratch(ctx, excluded, outDir) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The harness's local memory, user-level rules and skills (owner 12-04)
+
+// The skills the station links from its Bundle (service/session-skills.ts bundledSkills): the new host brings its own,
+// and a copy in ~/.claude/skills or ~/.pi/agent/skills would be the operator's own entry there, which the station keeps
+// instead of linking its Bundle's (session-skills.ts SkillLink `kept`). The export kit installs as export-v02 too.
+export const BUNDLE_SKILLS = Object.freeze(['polyforge', 'import-v02', 'export-v02']);
+const RULE_FILES = [['claude/AGENTS.md', 'claudeDir', 'AGENTS.md'], ['claude/CLAUDE.md', 'claudeDir', 'CLAUDE.md'], ['pi/AGENTS.md', 'piAgentDir', 'AGENTS.md']];
+
+/** Claude Code's project directory name for a cwd, as the host's session import writes it (service/import-v02-sessions.ts). */
+export function claudeProjectDir(cwd) {
+  const name = cwd.replace(/[^a-zA-Z0-9]/g, '-');
+  if (name.length <= 200) return name;
+  let hash = 0;
+  for (let index = 0; index < cwd.length; index++) hash = (hash << 5) - hash + cwd.charCodeAt(index) | 0;
+  return `${name.slice(0, 200)}-${Math.abs(hash).toString(36)}`;
+}
+
+/**
+ * The harness items the user chooses from one by one, like scratch (no default set): the workspace's Claude auto-memory
+ * (`claude/memory`: <claude>/projects/<enc(workspace)>/memory/), the user-level rules (`claude/AGENTS.md`,
+ * `claude/CLAUDE.md`, `pi/AGENTS.md`) and the user's own skills (`claude/skills/<name>`, `pi/skills/<name>`). A link is
+ * followed only onto another rules file or into a skills root; a skill named like a Bundle skill, a link elsewhere (a
+ * Bundle's, the harness home's) and a loose file stay out. settings.json and the credential files are never items, and
+ * every file inside an item passes the credential names too. Sorted by id; `root` is the item's place on this machine.
+ */
+export function listHarness(ctx, excluded) {
+  const entries = [];
+  const add = (id, kind, root, items) => { if (items.length) entries.push({ id, kind, root, items, files: items.length, bytes: sumSizes(items) }); };
+  for (const ws of [...new Set([ctx.workspace, realOr(ctx.workspace)])]) {
+    const enc = claudeProjectDir(ws);
+    const dir = join(ctx.claudeDir, 'projects', enc, 'memory');
+    if (!lstatOrNull(dir)?.isDirectory()) continue;
+    add('claude/memory', 'memory', dir, walkFiles(dir, { excluded, label: rel => join(dir, rel), prefix: `.claude/projects/${enc}/memory/` }));
+    break;
+  }
+  const plainRules = new Set(RULE_FILES.map(([, home, name]) => join(realOr(ctx[home]), name)).filter(path => lstatOrNull(path)?.isFile()));
+  for (const [id, home, name] of RULE_FILES) {
+    const abs = join(ctx[home], name);
+    const st = lstatOrNull(abs);
+    if (!st) continue;
+    const src = st.isSymbolicLink() ? realOr(abs) : abs;
+    if (st.isSymbolicLink() && !plainRules.has(src)) { excluded.push({ path: abs, reason: 'symlink', count: null }); continue; }
+    const real = lstatOrNull(src);
+    if (!real?.isFile()) { excluded.push({ path: abs, reason: 'special-file', count: null }); continue; }
+    add(id, 'rules', abs, [{ abs: src, rel: name, size: real.size, mtimeMs: real.mtimeMs }]);
+  }
+  const stores = [['claude', join(ctx.claudeDir, 'skills'), '.claude/skills'], ['pi', join(ctx.piAgentDir, 'skills'), '.pi/agent/skills']];
+  const skillRoots = stores.map(([, root]) => realOr(root));
+  for (const [store, root, prefix] of stores) {
+    if (!statOrNull(root)?.isDirectory()) continue;
+    for (const name of sortedNames(root)) {
+      const abs = join(root, name);
+      const st = lstatOrNull(abs);
+      if (!st) continue;
+      if (BUNDLE_SKILLS.includes(name)) { excluded.push({ path: abs, reason: 'bundle-skill', count: null }); continue; }
+      if (!memberPathOk(name)) { excluded.push({ path: abs, reason: 'unsupported-name', count: null }); continue; }
+      let dir = abs;
+      if (st.isSymbolicLink()) {
+        dir = realOr(abs);
+        if (!skillRoots.some(skills => dir !== skills && isInside(skills, dir)) || !lstatOrNull(dir)?.isDirectory()) {
+          excluded.push({ path: abs, reason: 'skill-link', count: null });
+          continue;
+        }
+      } else if (!st.isDirectory()) { excluded.push({ path: abs, reason: 'not-a-skill', count: null }); continue; }
+      add(`${store}/skills/${name}`, 'skill', abs, walkFiles(dir, { excluded, label: rel => join(abs, rel), prefix: `${prefix}/${name}/` }));
+    }
+  }
+  return entries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** An item's package member for one of its files: harness/<id> for a rules file, harness/<id>/<rel> otherwise. */
+const harnessMember = (item, file) => (item.kind === 'rules' ? `harness/${item.id}` : `harness/${item.id}/${file.rel}`);
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The local AIHub
 
 function openReadOnly(path) {
@@ -1279,7 +1354,12 @@ function survey(ctx, source, outDir, want = null) {
   const files = wants('files') ? walked.files : [];
   const repos = wants('repos') ? walked.repos.map(r => inspectRepo(r.abs, r.rel, r.location)) : [];
   const scratch = listScratch(ctx, excluded, outDir);
-  return { source, excluded, sessions, stepTranscripts, files, repos, scratch };
+  const harness = listHarness(ctx, excluded);
+  // the offered memory directory is no longer "not a session" beside the transcripts: it is a harness item
+  const memory = harness.find(item => item.id === 'claude/memory');
+  const listed = memory ? excluded.findIndex(item => item.reason === 'not-a-session' && item.path === memory.root) : -1;
+  if (listed >= 0) excluded.splice(listed, 1);
+  return { source, excluded, sessions, stepTranscripts, files, repos, scratch, harness };
 }
 
 function sourceBlock(ctx, source) {
@@ -1339,6 +1419,7 @@ export async function probe(context) {
     files: { count: s.files.length, bytes: sumSizes(s.files) },
     repos,
     scratch: s.scratch.map(({ abs, ...entry }) => entry),
+    harness: s.harness.map(({ id, kind, files, bytes }) => ({ id, kind, files, bytes })),
     excluded: excludedSummary(s.excluded),
     estimate: { bytes: sessionBytes + sumSizes(s.files) + dbBytes + capsuleBytes + repos.reduce((n, r) => n + r.bytes, 0), dbBytes },
   };
@@ -1399,12 +1480,19 @@ export async function build(context, opts) {
   }
   if (!opts.scratch.length) throw new ExportError('scratch-unchosen', 'ask the user about every scratch entry, then pass --scratch <id,…> or --scratch none');
   if (opts.scratch.includes('none') && opts.scratch.length > 1) throw new ExportError('usage', '--scratch none cannot be combined with ids', 2);
+  if (!opts.harness.length) throw new ExportError('harness-unchosen', 'ask the user about every harness item (memory, rules, skills), then pass --harness <id,…> or --harness none');
+  if (opts.harness.includes('none') && opts.harness.length > 1) throw new ExportError('usage', '--harness none cannot be combined with ids', 2);
   const outDir = resolve(opts.out ?? defaultOutDir(ctx, source));
   const s = survey(ctx, source, outDir, want);
   const selectedIds = opts.scratch.includes('none') ? [] : [...new Set(opts.scratch)];
   const byId = new Map(s.scratch.map(entry => [entry.id, entry]));
   const unknown = selectedIds.filter(id => !byId.has(id));
   if (unknown.length) throw new ExportError('scratch-unknown', `not a scratch entry probe offers: ${unknown.join(', ')}`);
+  const harnessIds = opts.harness.includes('none') ? [] : [...new Set(opts.harness)];
+  const harnessById = new Map(s.harness.map(item => [item.id, item]));
+  const unknownHarness = harnessIds.filter(id => !harnessById.has(id));
+  if (unknownHarness.length) throw new ExportError('harness-unknown', `not a harness item probe offers: ${unknownHarness.join(', ')}`);
+  const harness = harnessIds.map(id => harnessById.get(id));
   const local = s.source.mode === 'local';
   const withRecords = local && RECORD_CATEGORIES.some(name => want.has(name));
   const dbPath = join(ctx.aihubDir, 'aihub.db');
@@ -1418,7 +1506,7 @@ export async function build(context, opts) {
     : local ? { reachable: false } : daemonStatus(ctx);
 
   const selected = selectedIds.map(id => byId.get(id));
-  const estimate = s.sessions.reduce((n, x) => n + x.size, 0) + sumSizes(s.files) + selected.reduce((n, e) => n + e.bytes, 0) +
+  const estimate = s.sessions.reduce((n, x) => n + x.size, 0) + sumSizes(s.files) + selected.reduce((n, e) => n + e.bytes, 0) + harness.reduce((n, h) => n + h.bytes, 0) +
     s.repos.reduce((n, r) => n + repoBytes(r), 0) + (withRecords ? lstatSync(dbPath).size : 0) +
     (local && want.has('capsules') ? liveCapsuleBytes(ctx, dbPath, s.source.project) : 0);
   const createdOut = !existsSync(outDir);
@@ -1563,6 +1651,8 @@ export async function build(context, opts) {
         addUser(`scratch/${entry.id}/${file.rel}`, file.abs, 'scratch');
       }
     }
+    for (const item of harness) for (const file of item.items) addUser(harnessMember(item, file), file.abs, `harness-${item.kind}`);
+    if (harness.length) log(`${harness.length} harness item(s) packed`);
     closeSync(bodyFd);
 
     const manifest = {
@@ -1579,6 +1669,7 @@ export async function build(context, opts) {
       repos,
       files: { count: fileCount, bytes: fileBytes },
       scratch: { offered: s.scratch.map(e => e.id), selected: selectedIds },
+      harness: { offered: s.harness.map(item => item.id), selected: harnessIds },
       selection: { categories: Object.fromEntries(CATEGORIES.map(name => [camel(name), local || !LOCAL_ONLY.has(name) ? want.has(name) : null])) },
       externalWorkItems: local ? null : externalWorkItems(ctx, daemon),
       excluded,
@@ -1599,7 +1690,7 @@ export async function build(context, opts) {
     return {
       ok: true, command: 'build', package: packagePath, sha256: packageSha, bytes: lstatSync(packagePath).size, verify: 'ok',
       counts: { sessions: sessions.length, files: fileCount, repos: repos.length, capsules: capsules.length,
-        scratch: selectedIds.length, entries: body.entries.length },
+        scratch: selectedIds.length, harness: harnessIds.length, entries: body.entries.length },
       selection: manifest.selection.categories,
       records: recordsBlock && recordsBlock.counts,
       excluded: excludedSummary(excluded),

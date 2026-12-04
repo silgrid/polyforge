@@ -62,6 +62,16 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
 
    然后对 `scratch[]` 的每一项，报 `id`、大小、文件数、`ageDays` 天前更新，问「带不带」。用户明确说「全部带」或「全部不带」时照办。记下选中的类别名和 scratch 的 `id`，原样使用。
 
+   再对 `harness[]`（本地记忆与用户级规则）的每一项，报 `id`、文件数 `files`、大小 `bytes`，问「带不带」，问法同 scratch（没有默认集合）：
+
+   | `id` | 怎么说 |
+   |---|---|
+   | `claude/memory` | 这个工作空间的 Claude 自动记忆（`~/.claude/projects/<编码>/memory/`），导入后放到新工作空间对应的位置 |
+   | `claude/AGENTS.md`、`claude/CLAUDE.md`、`pi/AGENTS.md` | 用户级规则，对这台机器上所有工作空间生效；导入时新主机已有的保留，导入的另存 `.v02` |
+   | `claude/skills/<名字>`、`pi/skills/<名字>` | 用户自己装的 skill |
+
+   `settings.json` 和凭据从来不在其中；主机自带的 skill（`polyforge`、`import-v02`、`export-v02`，`excluded` 里的 `bundle-skill`）、指到别处的链接（`skill-link`）也不带。记下选中的 `id`，原样使用。
+
    external 模式另外讲 `externalWorkItems.items`：本机做过、还没完成的团队工单（slug、状态、lane、当前步、是否已暂停）。问用户要不要交给新主机续跑。
 4. **停住工单**：只在两种情况下做——local 模式选了 `capsules`；或者 external 模式下用户同意交给新主机。
    1. `pf ops auto off`（裸机上这会停掉整台机器的自动领取，包括这个 daemon 服务的其他工作空间：先告诉用户）
@@ -70,7 +80,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    4. 暂停被拒（例如 DAEMON-409）时，照 pf 的提示处理，或者问用户。
 
    顺带说明怎么续跑：local 模式下，已暂停工单的进度会打进包；external 模式下，导入后由项目维护者在新主机上 `pf ops end-session` + `pf submit` 续跑。
-5. **打包**：`node <脚本> build --expect-sha <probe 的 exporter.sha256> --categories <类别1,类别2,…|none> --scratch <id1,id2,…|none>`，需要时加 `--project <名字>`。被拒时：
+5. **打包**：`node <脚本> build --expect-sha <probe 的 exporter.sha256> --categories <类别1,类别2,…|none> --scratch <id1,id2,…|none> --harness <id1,id2,…|none>`，需要时加 `--project <名字>`。被拒时：
 
    | `error.code` | 怎么办 |
    |---|---|
@@ -79,6 +89,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    | `project-unchosen` | 回到第 2 步问项目（裸机：这个工作空间绑了多个项目），加 `--project` |
    | `workspace-unchosen` | 裸机：回到第 1 步问导出哪个工作空间，加 `--workspace`；或请用户先 `pf daemon ensure` |
    | `scratch-unchosen` / `scratch-unknown` | 回到第 3 步（id 原样来自 probe） |
+   | `harness-unchosen` / `harness-unknown` | 回到第 3 步问本地记忆与规则（id 原样来自 probe 的 `harness[]`） |
    | `sha-mismatch` | 停止：脚本被改过，或者不是同一版本，请用户重新获取导出工具 |
    | `no-space` | 告诉用户需要多少空间，问一个空间够的目录，加 `--out <目录>` 重跑 |
    | `source-changed` | 导出过程中有文件变短了，直接重跑 build |

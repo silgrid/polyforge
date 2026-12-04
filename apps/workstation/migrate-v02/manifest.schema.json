@@ -5,7 +5,7 @@
   "description": "First member of the package's tar (inside one gzip member). Written by export-v02.mjs, read by import-v02.mjs. Frozen contract: lanes/D26-dist/MIG-EXP/interface.md. Every object is closed; nullable fields are present with null.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "exportId", "createdAt", "exporter", "source", "totals", "entries", "records", "capsules", "sessions", "repos", "files", "scratch", "selection", "externalWorkItems", "excluded"],
+  "required": ["format", "exportId", "createdAt", "exporter", "source", "totals", "entries", "records", "capsules", "sessions", "repos", "files", "scratch", "harness", "selection", "externalWorkItems", "excluded"],
   "properties": {
     "format": { "const": "pf-v02-export/1" },
     "exportId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
@@ -69,7 +69,7 @@
           "path": { "$ref": "#/$defs/memberPath" },
           "size": { "type": "integer", "minimum": 0 },
           "sha256": { "$ref": "#/$defs/sha256" },
-          "kind": { "enum": ["records", "capsule", "session", "session-sidecar", "file", "repo-bundle", "repo-diff", "repo-untracked", "scratch"] }
+          "kind": { "description": "Increment 6: harness-memory (harness/claude/memory/<rel>), harness-rules (harness/claude/AGENTS.md, harness/claude/CLAUDE.md, harness/pi/AGENTS.md), harness-skill (harness/<claude|pi>/skills/<name>/<rel>).", "enum": ["records", "capsule", "session", "session-sidecar", "file", "repo-bundle", "repo-diff", "repo-untracked", "scratch", "harness-memory", "harness-rules", "harness-skill"] }
         }
       }
     },
@@ -214,6 +214,16 @@
       }
     },
     "scratch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offered", "selected"],
+      "properties": {
+        "offered": { "type": "array", "items": { "type": "string" } },
+        "selected": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "harness": {
+      "description": "Increment 6 (owner 12-04): the harness's local memory, user-level rules and skills, chosen item by item like scratch. Ids: claude/memory (the workspace's Claude auto-memory), claude/AGENTS.md, claude/CLAUDE.md, pi/AGENTS.md, claude/skills/<name>, pi/skills/<name>; an item's files are the entries under harness/<id>.",
       "type": "object",
       "additionalProperties": false,
       "required": ["offered", "selected"],

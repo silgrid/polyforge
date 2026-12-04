@@ -7,19 +7,17 @@
 // Run inside a network namespace: unshare -n sh -c 'ip link set lo up && exec node --test …'.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import {
   BARE, OTHER_MARKER, PUBLIC_SERVER, SCHEMA, SENTINEL, STEP_MARKER, TEAM_SERVER, bareFlags, gitIn, makeBareMetal, pfCalls, readPackage,
-  runExport, schemaErrors, sha,
+  runExport, schemaErrors,
 } from './export-helpers.mjs';
-import { fakeHost, pfState } from './import-helpers.mjs';
+import { fakeHost } from './import-helpers.mjs';
+import { everyFile, importScene, kit, runImport } from './roundtrip-helpers.mjs';
 import { scriptSha256 } from '../export-v02.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
 const OWN_SHA = scriptSha256();
 const roots = [];
 function tempRoot(tag) {
@@ -44,7 +42,7 @@ describe('bare-metal pf (no workstation, no station; the AIHub is external)', ()
     ws = realpathSync(f.ws);
     // The export session runs somewhere inside the workspace (here a subdirectory): the registered workspace holding it.
     probe = runExport(f, ['probe', ...bareFlags(f)], { cwd: join(f.ws, 'notes') });
-    r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,files,repos', '--scratch', 'tasks/task-t1', ...bareFlags(f)],
+    r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,files,repos', '--harness', 'none', '--scratch', 'tasks/task-t1', ...bareFlags(f)],
       { cwd: join(f.ws, 'notes') });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     pkg = readPackage(r.json.package);
@@ -83,7 +81,9 @@ describe('bare-metal pf (no workstation, no station; the AIHub is external)', ()
     assert.ok(ex.some(e => e.reason === 'step-transcripts' && e.path === join(f.home, '.claude', 'projects') && e.count === 1));
     assert.ok(!ex.some(e => e.reason === 'step-transcripts' && e.path === join(f.home, '.pi', 'agent', 'sessions')), 'pi steps never write to ~/.pi');
     assert.ok(ex.some(e => e.reason === 'step-transcripts' && e.path === join(f.data, 'cells', 'default', 'step-agent-sessions') && e.count === 1));
-    assert.ok(ex.some(e => e.reason === 'not-a-session' && e.path === join(f.home, '.claude', 'projects', claudeProject(f.ws), 'memory')));
+    // the workspace's Claude memory is offered as a harness item (chosen item by item), not listed as "not a session"
+    assert.ok(!ex.some(e => e.reason === 'not-a-session' && e.path === join(f.home, '.claude', 'projects', claudeProject(f.ws), 'memory')));
+    assert.deepEqual(manifest.harness, { offered: ['claude/memory'], selected: [] });
     assert.ok(!ex.some(e => e.path.includes('other-ws') || e.path.includes(claudeProject(f.other))), 'no path of another workspace is listed');
   });
 
@@ -102,7 +102,7 @@ describe('bare-metal pf (no workstation, no station; the AIHub is external)', ()
     for (const call of calls) {
       assert.match(call, /^--json (version|ops status|cell list|--profile (default|public) config list|queue --status (running|paused|blocked) --limit 1000|watch wi_ext[12] --once)$/);
     }
-    const refused = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,work-items', '--scratch', 'none', '--out', join(f.root, 'x'), ...bareFlags(f)],
+    const refused = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,work-items', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'x'), ...bareFlags(f)],
       { cwd: f.ws });
     assert.equal(refused.status, 3);
     assert.equal(refused.json.error.code, 'category-unavailable');
@@ -171,7 +171,7 @@ describe('bare-metal pf: binding edge cases', () => {
     const probe = runExport(f, ['probe', ...bareFlags(f)], { cwd: f.ws });
     assert.equal(probe.status, 0, probe.stdout + probe.stderr);
     assert.deepEqual([probe.json.source.project, probe.json.source.server, probe.json.projects], [null, null, ['polyforge', 'team']]);
-    const build = (...extra) => runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--scratch', 'none', '--out', join(f.root, 'out'),
+    const build = (...extra) => runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'out'),
       ...bareFlags(f), ...extra], { cwd: f.ws });
     for (const extra of [[], ['--project', 'nope']]) {
       const refused = build(...extra);
@@ -197,70 +197,10 @@ describe('bare-metal pf: binding edge cases', () => {
 // ---------------------------------------------------------------------------------------------------------------------
 // round trip: the bare-metal package through import-v02.mjs
 
-/** A Bundle-like kit: import-v02.mjs beside this export-v02.mjs, so the importer accepts this exporter's sha256. */
-function kit() {
-  const dir = tempRoot('kit');
-  copyFileSync(join(here, '..', 'import-v02.mjs'), join(dir, 'import-v02.mjs'));
-  copyFileSync(join(here, '..', 'export-v02.mjs'), join(dir, 'export-v02.mjs'));
-  return join(dir, 'import-v02.mjs');
-}
-
-/** A v0.3 workspace bound (Cell team) to the export's AIHub project, the package uploaded as the host does (MIG-UP). */
-function importScene(packagePath) {
-  const root = tempRoot('rt');
-  const ws = join(root, 'host', 'team');
-  mkdirSync(ws, { recursive: true });
-  const bytes = readFileSync(packagePath);
-  const sha256 = sha(bytes);
-  const dir = `v02-import/${sha256.slice(0, 8)}`;
-  const name = basename(packagePath);
-  mkdirSync(join(ws, dir, 'package'), { recursive: true });
-  writeFileSync(join(ws, dir, 'package', name), bytes);
-  const tokenFile = join(root, 'state', 'imports', sha256, 'token');
-  mkdirSync(dirname(tokenFile), { recursive: true, mode: 0o700 });
-  const importJson = join(ws, dir, 'import.json');
-  writeFileSync(importJson, JSON.stringify({ format: 'pf-v02-import/1', importId: sha256, createdAt: new Date().toISOString(), workspace: { path: ws, name: 'team' },
-    bindings: [{ profile: 'team', project: 'team' }], dir, package: { path: `${dir}/package/${name}`, name, size: bytes.length, sha256 }, token: tokenFile }));
-  const pfStateFile = join(root, 'pf-state.json');
-  const pfLog = join(root, 'pf-log.jsonl');
-  writeFileSync(pfStateFile, JSON.stringify(pfState(ws, { cells: [{ profile: 'team', state: 'serving', server: TEAM_SERVER }], mappings: { team: { [ws]: 'team' } },
-    projects: { team: { repos: [] } } })));
-  writeFileSync(pfLog, '');
-  const wrapper = join(root, 'pf');
-  writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${join(here, 'import-fake-pf.mjs')}" "$@"\n`);
-  chmodSync(wrapper, 0o755);
-  return {
-    root, ws, pkg: { sha256 }, out: join(ws, dir), importJson,
-    env: { PATH: process.env.PATH, HOME: root, IMPORT_V02_PF: wrapper, FAKE_PF_STATE: pfStateFile, FAKE_PF_LOG: pfLog },
-    calls: () => readFileSync(pfLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)),
-    writeToken: (url, host = 'localhost:4615') => writeFileSync(tokenFile, JSON.stringify({ version: 1, importId: sha256, token: 'T'.repeat(43), url, host,
-      workspace: ws, expiresAt: Date.now() + 86400000 }), { mode: 0o600 }),
-  };
-}
-
-function runImport(script, s, command) {
-  return new Promise(resolve => {
-    const child = spawn(process.execPath, [script, command, s.importJson], { env: s.env });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', c => { stdout += c; });
-    child.stderr.on('data', c => { stderr += c; });
-    child.on('exit', code => {
-      let out;
-      try { out = JSON.parse(stdout); } catch { out = { raw: stdout, stderr }; }
-      resolve({ code, out });
-    });
-  });
-}
-
-function everyFile(dir) {
-  return readdirSync(dir, { recursive: true }).map(rel => join(dir, rel)).filter(path => statSync(path).isFile());
-}
-
 describe('round trip: a bare-metal package imported into a v0.3 workspace', () => {
   it('lands files, sessions, the repository and the chosen scratch, lists the held work items for end-session + submit, writes nothing to AIHub', async t => {
     const f = makeBareMetal(tempRoot('bare-rt'));
-    const built = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,files,repos', '--scratch', 'tasks/task-t1', '--out', join(f.root, 'out'),
+    const built = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,files,repos', '--harness', 'none', '--scratch', 'tasks/task-t1', '--out', join(f.root, 'out'),
       ...bareFlags(f)], { cwd: f.ws });
     assert.equal(built.status, 0, built.stdout + built.stderr);
     const script = kit();
