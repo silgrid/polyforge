@@ -180,8 +180,6 @@ function unmarshalOutcome(n: Node): Outcome {
   return o;
 }
 
-const zeroOutcome = (): Outcome => ({ kind: '', text: '', owner: '', answer: '', hasAnswer: false });
-
 /** Load: one scenario file — strict YAML (every unknown key is an error); the name defaults to the file's stem. */
 export function loadScenario(path: string): Scenario {
   const raw = goReadFile(path);
@@ -231,7 +229,8 @@ export function loadScenario(path: string): Scenario {
   };
   if (d?.script) {
     sc.script = new Map();
-    for (const [id, nodes] of d.script) sc.script.set(id, nodes === null ? null : nodes.map((at) => outcomes.get(at) ?? zeroOutcome()));
+    // yaml.v3 drops a sequence element that decodes to nothing: a null into the Outcome struct
+    for (const [id, nodes] of d.script) sc.script.set(id, nodes === null ? null : nodes.filter((at) => unmarshals(deref(at))).map((at) => outcomes.get(at)!));
   }
   if (sc.name === '') sc.name = dot > 0 ? stem.slice(0, dot) : dot === 0 ? '' : stem;
   return sc;
