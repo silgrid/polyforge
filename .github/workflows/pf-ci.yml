@@ -232,7 +232,7 @@ jobs:
       # asserts its doctor passes).
       - name: govulncheck, at the version pf doctor and docs/install.md pin
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Host tools the tests drive (tmux, a git identity) and the runner's size
         run: |
@@ -372,7 +372,7 @@ jobs:
         run: cd webui && npm ci && npm run build
       - name: govulncheck, at the version pf doctor and docs/install.md pin
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Dependency-audit gate (the engine's full-tier audit command)
         run: sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'apps/mobile' --npm 'pi-web' --npm 'pi-web/demo' --npm 'webui' --npm-prod-level moderate

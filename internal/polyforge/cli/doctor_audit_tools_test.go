@@ -25,7 +25,7 @@ func TestDoctorAuditToolsCheck(t *testing.T) {
 		t.Fatalf("both tools present: %+v", c)
 	}
 	c := auditToolsCheck(look("npm"))
-	if c.Status != "warn" || !strings.Contains(c.Detail, "govulncheck — go install golang.org/x/vuln/cmd/govulncheck@v1.9.0") || strings.Contains(c.Detail, "npm —") {
+	if c.Status != "warn" || !strings.Contains(c.Detail, "govulncheck — go install golang.org/x/vuln/cmd/govulncheck@v1.10.0") || strings.Contains(c.Detail, "npm —") {
 		t.Fatalf("govulncheck absent: %+v", c)
 	}
 	c = auditToolsCheck(look())
