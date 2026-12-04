@@ -40,7 +40,8 @@ if (PF === '') {
   });
 
   // The replay's own red-green against the pf under test: a recording this pf passes must fail once its
-  // expected stdout is broken or one of its recorded requests is deleted.
+  // expected stdout is broken or one of its recorded requests is deleted — and, for what the extended
+  // recording (CREC) carries, once a run's tree, its working directory or a raw fake's exchange is broken.
   describe('red-green on the pf under test', { timeout: 120_000 }, () => {
     const name = 'TestVerbFileShowWaitingAndDeps';
     const text = readFileSync(join(GOLDEN_DIR, `${name}.jsonl`), 'utf8');
@@ -66,6 +67,52 @@ if (PF === '') {
       assert.equal(r.status, 'fail');
       assert.match(r.runs.flatMap((x) => x.problems).join('\n'), /unrecorded request: GET \/aihub\/api\/v1\/work-items\/pf-42\/dependencies/);
     });
+
+    /** A recording with its lines mutated (null drops the line). */
+    const mutated = (text: string, fn: (ev: Record<string, unknown>) => Record<string, unknown> | null): string =>
+      text
+        .split('\n')
+        .filter((l) => l.trim() !== '')
+        .map((l) => fn(JSON.parse(l) as Record<string, unknown>))
+        .filter((ev) => ev !== null)
+        .map((ev) => JSON.stringify(ev))
+        .join('\n') + '\n';
+
+    const cases: { name: string; what: string; fn: (ev: Record<string, unknown>) => Record<string, unknown> | null; want: RegExp }[] = [
+      {
+        name: 'TestW286WorkflowsShowUserLane',
+        what: 'a lane file dropped from the recorded tree',
+        fn: (ev) => {
+          const tree = ev.tree as Record<string, unknown> | undefined;
+          if (ev.kind === 'run' && ev.run === 1 && tree) delete tree['<tmp>/001/ws/.polyforge/workflows/notes/scripts/lint.py'];
+          return ev;
+        },
+        want: /stdout/,
+      },
+      {
+        name: 'TestFileCreateInferenceSingleProject',
+        what: 'the recorded cwd put back to the package dir',
+        fn: (ev) => (ev.kind === 'run' && ev.run === 1 ? { ...ev, cwd: '<repo>/internal/polyforge/cli' } : ev),
+        want: /exit: want 0|never made/,
+      },
+      {
+        name: 'TestW291QueueListsEveryCellOfTheDirectory',
+        what: 'a raw fake\'s recorded request deleted',
+        fn: (ev) => (ev.kind !== 'run' && ev.run === 1 && ev.path === '/aihub/api/v1/projects/b1' ? null : ev),
+        want: /unrecorded request: GET \/aihub\/api\/v1\/projects\/b1/,
+      },
+    ];
+    for (const c of cases) {
+      const recorded = readFileSync(join(GOLDEN_DIR, `${c.name}.jsonl`), 'utf8');
+      const again = (body: string) => replayTest(parseGolden(c.name, 'mem', body), opt, factsFor(c.name, cut));
+      test(`${c.name} with ${c.what} fails`, TIMEOUT, async (t) => {
+        if ((await again(recorded)).status !== 'pass') return t.skip(`needs a pf that passes ${c.name}`);
+        const broken = mutated(recorded, c.fn);
+        assert.notEqual(broken, mutated(recorded, (ev) => ev));
+        const r = await again(broken);
+        assert.equal(r.status, 'fail');
+        assert.match(r.runs.flatMap((x) => x.problems).join('\n'), c.want);
+      });
+    }
   });
 }
-
