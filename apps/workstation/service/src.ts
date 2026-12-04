@@ -1,11 +1,51 @@
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '@polyforge/pf-station/engine';
+import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
+import { withMiseShims } from './mise-shims.ts';
+import { createDirectPf } from './pf-direct.ts';
+import { pfEnv } from './pf-run.ts';
 import { createStation } from './station.ts';
 import { stationPreflight } from './station-preflight.ts';
 
+/**
+ * The station's engine in this process (polyforge#286 dev.29 F1, plan-arch §1): the launcher's flags (--config,
+ * --data-dir, --workflows-dir, …: E6's launch vocabulary), its socket bound by start(). A start the engine refuses
+ * (EngineRefusal: a configuration only the operator can fix) leaves the station serving its pages — the settings that
+ * fix it among them — with every pf call answering why; an engine that stops on its own ends the station, which the
+ * launcher restarts (crash equals shutdown).
+ */
+async function startEngine(launch: EngineLaunch, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
+  // The engine's environment: the station's (its secrets already removed), mise's shims first on PATH so the steps it
+  // spawns find the toolchains Settings installed (the launcher's withMiseShims for the old daemon, plan-arch §5.1).
+  const env = withMiseShims({ ...process.env });
+  try {
+    const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`) });
+    await engine.start();
+    void engine.done.then(onStopped);
+    return { engine };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`${error instanceof EngineRefusal ? 'pf daemon: refusing to start: ' : 'pf daemon: '}${message}\n`);
+    return { down: message };
+  }
+}
+
 async function main(): Promise<void> {
   let config: ReturnType<typeof readConfig>;
+  let launch: EngineLaunch | undefined;
+  let launchIssue: string | undefined;
+  try { launch = parseEngineArgs(process.argv.slice(2)); }
+  catch (error) {
+    if (error instanceof EngineUsageError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exitCode = 2;
+      return;
+    }
+    launchIssue = error instanceof Error ? error.message : String(error);
+  }
   try {
     // In a Bundle the station runs from <release>/station, whose skills/polyforge is pf's routing skill (session-skills.ts);
     // run from source there is none and nothing is linked.
@@ -32,18 +72,42 @@ async function main(): Promise<void> {
     pi: createPiAdapter(() => harnesses.executable('pi')),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
   };
+  // pf in this process (pf-direct.ts): the engine's Router once it serves; until then, and when it is down, each call
+  // answers that the engine is not running.
+  let engine: EngineHost | undefined;
+  let down: string | undefined = launchIssue ?? 'starting';
+  config.pfCalls = createDirectPf({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
   let station: ReturnType<typeof createStation>;
   try { station = createStation(config, adapters, harnesses); }
   catch { throw new Error('Could not open workstation session state.'); }
   const { server, close } = station;
+  let stopping = false;
+  // One stop: the engine first refuses new work and drains in its W72 order, the pages close beside it.
+  const stop = async (cause: string) => {
+    if (stopping) return;
+    stopping = true;
+    await Promise.all([engine?.shutdown(cause), close()]);
+  };
   server.once('error', () => {
     process.stderr.write('Could not listen on the configured workstation address.\n');
     process.exitCode = 1;
-    void close();
+    void stop('the workstation address is taken');
   });
-  process.once('SIGINT', () => void close());
-  process.once('SIGTERM', () => void close());
+  process.once('SIGINT', () => void stop('SIGINT'));
+  process.once('SIGTERM', () => void stop('SIGTERM'));
   server.listen(config.port, config.host, () => process.stdout.write(`Workstation listening on ${config.host}:${config.port}\n`));
+  if (launch) {
+    const started = await startEngine(launch, code => {
+      engine = undefined;
+      down = `stopped with exit code ${code}`;
+      if (code !== 0) process.exitCode = code;
+      void stop('the engine stopped');
+    });
+    if ('engine' in started) {
+      engine = started.engine;
+      down = undefined;
+    } else down = started.down;
+  }
 }
 
 void main().catch(() => {

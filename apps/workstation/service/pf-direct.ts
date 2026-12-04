@@ -37,10 +37,12 @@ export interface PfEngine {
 
 /**
  * `engine`: the running engine's Router, or null while it is not running (each call then answers as `pf` does when no
- * station answers). `env`: the environment pf sees — its config, data dir and socket (pf-run.ts pfEnv); every config
- * path the library derives reads it (pf-core withEnv), never the process's.
+ * station answers; `down` says why). `env`: the environment pf sees — its config, data dir and socket (pf-run.ts pfEnv);
+ * every config path the library derives reads it (pf-core withEnv), never the process's.
  */
-export type DirectPfOptions = { engine: () => PfEngine | null; env: Readonly<Record<string, string | undefined>>; now?: () => Date };
+export type DirectPfOptions = {
+  engine: () => PfEngine | null; down?: () => string | undefined; env: Readonly<Record<string, string | undefined>>; now?: () => Date;
+};
 
 /** The context the station's own requests run in: outside any caller's env scope (the station reads its process env). */
 const stationScope = AsyncLocalStorage.snapshot();
@@ -130,6 +132,10 @@ function transcriptRange(selection: PfTranscriptSelection): void {
 export function createDirectPf(opts: DirectPfOptions): Pf {
   const { env } = opts;
   const now = opts.now ?? (() => new Date());
+  const notRunning = () => {
+    const why = opts.down?.();
+    return `the station engine is not running${why ? ` (${why})` : ''}`;
+  };
 
   return createPf((call, { cwd, deadline }) => withEnv(env, async (): Promise<PfResult> => {
     const stdout = new Capture();
@@ -145,7 +151,7 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
     return {
       request(req) {
         const engine = opts.engine();
-        if (!engine) return Promise.reject(new Error('the station engine is not running'));
+        if (!engine) return Promise.reject(new Error(notRunning()));
         const signal = req.signal ? AbortSignal.any([req.signal, deadline]) : deadline;
         return stationScope(() => engine.dispatch({ ...req, signal }, identity));
       },
@@ -159,7 +165,7 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
       async send(x) {
         if (refusal) throw refusal;
         const engine = opts.engine();
-        if (!engine) throw new PfError('DAEMON-410', 'the station engine is not running: AIHub business goes through the station\'s Cell connection and never dials a Hub directly');
+        if (!engine) throw new PfError('DAEMON-410', `${notRunning()}: AIHub business goes through the station's Cell connection and never dials a Hub directly`);
         const headers: Record<string, string> = {};
         for (let i = 0; i + 1 < x.headers.length; i += 2) headers[x.headers[i]!.toLowerCase()] = x.headers[i + 1]!;
         const signal = AbortSignal.any([x.signal, deadline]);
