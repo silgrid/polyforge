@@ -29,7 +29,7 @@ import {
 } from './render.ts';
 
 // the ops (F1 calls queue, recall and memoryShow directly)
-export { cancel, decodeMemoryMeta, memoryRedact, memoryShow, queue, queueItems, readMemory, recall, remember } from './ops.ts';
+export { cancel, decodeMemoryMeta, memoryRedact, memoryShow, queue, queueItems, readMemory, recall, recallTypeFilter, remember } from './ops.ts';
 export type { MemoryShown, QueueInput, RecallInput, RememberInput } from './ops.ts';
 // pieces other verbs port from the same Go code (the queue marks' lane facts, `pf step recall`/`pf step
 // memory show`'s rendering): one copy, importable once merged
