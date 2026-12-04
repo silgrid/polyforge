@@ -354,10 +354,14 @@ func (h *w348Host) boot(bound time.Duration) (served bool, output string, code i
 	h.cmd = cmd
 	h.wait = make(chan error, 1)
 	go func() { h.wait <- cmd.Wait() }()
-	answered, exited, werr := awaitAnsweredFace(h.sock, time.Now().Add(bound), h.wait)
+	answered, exited, degraded, werr := awaitStart(h.sock, h.logPath, time.Now().Add(bound), h.wait)
 	switch {
 	case answered:
 		return true, h.logTail(), 0
+	case degraded: // the release entry's refused start (A-F2-1): verified alive and serving its pages, then stopped
+		out := h.logTail()
+		h.stop()
+		return false, out, exitDegraded
 	case exited:
 		h.cmd = nil
 		c := -1
