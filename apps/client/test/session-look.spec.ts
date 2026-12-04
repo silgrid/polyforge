@@ -10,7 +10,8 @@ import { openLookSession, scrollThread } from './session-look-fixture.ts';
 const style = (locator: Locator, property: string) => locator.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 
-test.use({ viewport: { width: 1440, height: 900 } });
+// The design's own type, as a 高清屏 shows it (a 普通屏 adjusts it: the 界面字号 test in app-navigation).
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
 test('the prompt is a light teal block on the right, the reply runs the whole column under a small harness/model line', async ({ page, request }) => {
   await openLookSession(page, request);

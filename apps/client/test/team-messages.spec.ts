@@ -503,50 +503,54 @@ test('unavailable and empty responses show distinct states', async ({ page }) =>
 
 const groupList = (page: Page) => panel(page).getByRole('region', { name: '群聊', exact: true });
 
-test('groups: create with a name and members, write into it, and only the creator deletes it', async ({ page }, testInfo) => {
-  await signIn(page);
-  await toggle(page).click();
-  await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '建群' });
-  const create = dialog.getByRole('button', { name: '建群', exact: true });
-  // Mounted inside the 13px side panel, the dialog keeps ui/Dialog's look: 14px base, a 14px title and the 12px band
-  // padding, not the panel's 13px text or its --shell-tabs-height head.
-  await expect(dialog).toHaveCSS('font-size', '14px');
-  const head = dialog.locator('.desktop-dialog-head');
-  await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', '14px');
-  await expect(head).toHaveCSS('padding-left', '12px');
-  const panelHead = page.locator('.team-messages > header');
-  await expect(panelHead).toHaveCSS('height', '32px');
-  expect(await head.evaluate(element => getComputedStyle(element).height)).not.toBe('32px');
-  await expect(create).toBeDisabled();
-  await dialog.getByRole('textbox', { name: '群名' }).fill('发布小组');
-  await expect(create).toBeDisabled();
-  await dialog.getByRole('checkbox', { name: '周遥' }).check();
-  await dialog.getByRole('checkbox', { name: '何澄' }).check();
-  await expect(dialog.getByText('成员（2 人）')).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('client-team-group-create-1440x980.png') });
-  await create.click();
-  await expect(dialog).toBeHidden();
-  await expect(thread(page).getByRole('heading', { name: '发布小组', exact: true })).toBeVisible();
-  await expect(thread(page).locator('.team-messages-thread-head')).toContainText('3 人');
-  await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await reply(page, '发布小组').fill('hi team');
-  await thread(page).getByRole('button', { name: '发送', exact: true }).click();
-  await expect(thread(page).getByRole('listitem').filter({ hasText: 'hi team' })).toHaveCount(1);
-  expect(posts()).toEqual([{ conversation: 'group-3', text: 'hi team' }]);
+// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
+test.describe('on a 高清屏', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('groups: create with a name and members, write into it, and only the creator deletes it', async ({ page }, testInfo) => {
+    await signIn(page);
+    await toggle(page).click();
+    await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '建群' });
+    const create = dialog.getByRole('button', { name: '建群', exact: true });
+    // Mounted inside the 13px side panel, the dialog keeps ui/Dialog's look: 14px base, a 14px title and the 12px band
+    // padding, not the panel's 13px text or its --shell-tabs-height head.
+    await expect(dialog).toHaveCSS('font-size', '14px');
+    const head = dialog.locator('.desktop-dialog-head');
+    await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', '14px');
+    await expect(head).toHaveCSS('padding-left', '12px');
+    const panelHead = page.locator('.team-messages > header');
+    await expect(panelHead).toHaveCSS('height', '32px');
+    expect(await head.evaluate(element => getComputedStyle(element).height)).not.toBe('32px');
+    await expect(create).toBeDisabled();
+    await dialog.getByRole('textbox', { name: '群名' }).fill('发布小组');
+    await expect(create).toBeDisabled();
+    await dialog.getByRole('checkbox', { name: '周遥' }).check();
+    await dialog.getByRole('checkbox', { name: '何澄' }).check();
+    await expect(dialog.getByText('成员（2 人）')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('client-team-group-create-1440x980.png') });
+    await create.click();
+    await expect(dialog).toBeHidden();
+    await expect(thread(page).getByRole('heading', { name: '发布小组', exact: true })).toBeVisible();
+    await expect(thread(page).locator('.team-messages-thread-head')).toContainText('3 人');
+    await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await reply(page, '发布小组').fill('hi team');
+    await thread(page).getByRole('button', { name: '发送', exact: true }).click();
+    await expect(thread(page).getByRole('listitem').filter({ hasText: 'hi team' })).toHaveCount(1);
+    expect(posts()).toEqual([{ conversation: 'group-3', text: 'hi team' }]);
 
-  await thread(page).getByRole('button', { name: '删群', exact: true }).click();
-  const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
-  await expect(confirm).toHaveAccessibleDescription('群内全部消息将一并删除，所有成员都看不到。');
-  // A delete confirms in red, as every delete or remove confirmation does.
-  await expect(confirm.getByRole('button', { name: '确认删群', exact: true })).toHaveAttribute('data-kind', 'danger');
-  await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
-  await expect(confirm).toBeHidden();
-  await expect(thread(page).getByRole('status')).toHaveText('已删除群「发布小组」。');
-  await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toHaveCount(0);
-  expect(groupCalls()).toEqual([['POST', groupsEndpoint, { name: '发布小组', members: ['target-zhou', 'target-he'] }],
-    ['DELETE', `${groupsEndpoint}/group-3`, undefined]]);
-  expect(calls.filter(call => call.path.startsWith(groupsEndpoint)).every(call => call.search === scope())).toBe(true);
+    await thread(page).getByRole('button', { name: '删群', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
+    await expect(confirm).toHaveAccessibleDescription('群内全部消息将一并删除，所有成员都看不到。');
+    // A delete confirms in red, as every delete or remove confirmation does.
+    await expect(confirm.getByRole('button', { name: '确认删群', exact: true })).toHaveAttribute('data-kind', 'danger');
+    await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
+    await expect(confirm).toBeHidden();
+    await expect(thread(page).getByRole('status')).toHaveText('已删除群「发布小组」。');
+    await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toHaveCount(0);
+    expect(groupCalls()).toEqual([['POST', groupsEndpoint, { name: '发布小组', members: ['target-zhou', 'target-he'] }],
+      ['DELETE', `${groupsEndpoint}/group-3`, undefined]]);
+    expect(calls.filter(call => call.path.startsWith(groupsEndpoint)).every(call => call.search === scope())).toBe(true);
+  });
 });
 
 test('a failed group removal keeps the confirmation open with the reason, and confirming again retries', async ({ page }) => {
