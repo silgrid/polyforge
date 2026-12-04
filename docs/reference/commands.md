@@ -561,6 +561,22 @@ in the caller's set, deactivated ones included. No key is `AUTH-401`. Like
 every `pf projects` action it is refused inside a workflow step, and the
 daemon's proxy refuses a step or task agent, so no step agent reaches it.
 
+`pf projects patch <id-or-name> [--repos name=url[,name=url…] | --repos-json
+<json|@file|->]` (`PATCH /api/v1/projects/{id}`, a maintainer of the
+project or an admin) replaces the project's task-repo inventory
+(`projects.repos`, the repos a claim clones into `repos/<name>`) as a
+whole; without either flag nothing changes. `--repos` takes `name=url`
+pairs, comma-separated, each side trimmed (`--repos ""` clears); it has no
+spelling for a repo's description, so a write through it leaves every repo
+without one. `--repos-json` takes a JSON array of `{"name","url",
+"description"}` objects (`description` optional; `[]` clears): the value
+itself, `@path` for a file or `-` for stdin. Each name and url must be a
+non-blank string (trimmed like `--repos`), any other key is refused, and
+nothing is sent on a refusal; the two flags are exclusive. `pf --json
+projects get <p>` shows the list with its descriptions, the shape
+`--repos-json` takes back. Its `--json` is the whole project after the
+write.
+
 `pf projects create --name N [--description D]` (`POST /api/v1/projects`,
 polyforge#286) is open to an admin and to any human user's unscoped key;
 the creator becomes the project's maintainer in the same write (an admin's

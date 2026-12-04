@@ -4,8 +4,10 @@
 // step order the dispatch header (part 1 of the prompt) and the hand-off document's opening (D2d) share. The rest
 // of handoff.go (stepOrderLines, the hand-off routing, the opening) is D2d's.
 
+import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
 import type { driver } from '../../seams/index.ts';
-import type { Labels } from '../../stepcall/index.ts';
+import { handoffOf, read, sprintf, type Labels } from '../../stepcall/index.ts';
+import type { Outcome } from '../state/index.ts';
 
 /**
  * Go: ledgerHandoff — the dispatch (step, spawn)'s accepted hand-off on the capsule's call ledger as the result
@@ -14,8 +16,29 @@ import type { Labels } from '../../stepcall/index.ts';
  * cannot be read.
  */
 export async function ledgerHandoff(capsuleDir: string, wi: string, step: string, spawn: number): Promise<driver.StepResult | null> {
-  void capsuleDir, wi, step, spawn;
-  throw new Error('unimplemented: ledgerHandoff');
+  if (capsuleDir === '' || spawn <= 0) return null;
+  let lines;
+  try {
+    lines = await read(capsuleDir);
+  } catch {
+    return null;
+  }
+  const l = handoffOf(lines, step, spawn);
+  if (l === null) return null;
+  const at = parseRFC3339Nano(l.at);
+  return {
+    wiID: wi,
+    stepID: step,
+    spawnN: spawn,
+    // Go's zero Outcome: the routing (D2d's handoffShape) decides it
+    outcome: '' as Outcome,
+    output: null,
+    blocker: null,
+    intent: null,
+    submittedAt: at === null ? null : new Date(Number(at / 1_000_000n)),
+    handoff: l.handoff ?? null,
+    handoffCall: Number(l.call ?? 0),
+  };
 }
 
 /**
@@ -23,6 +46,20 @@ export async function ledgerHandoff(capsuleDir: string, wi: string, step: string
  * labels' language: "<n>. `<id>`" plus the notes (gate, its rewind target, waivable; skipped or the last step).
  */
 export function renderStepOrderLines(lines: readonly driver.StepOrderLine[] | null | undefined, l: Labels): string {
-  void lines, l;
-  throw new Error('unimplemented: renderStepOrderLines');
+  let b = '';
+  (lines ?? []).forEach((s, i) => {
+    b += `${i + 1}. \`${s.id}\``;
+    const notes: string[] = [];
+    if (s.gate) {
+      let note = 'gate';
+      if (s.onFail !== '') note += sprintf(l.gateRewindsTo, s.onFail);
+      if (s.waivable) note += l.waivable;
+      notes.push(note);
+    }
+    if (s.skipped) notes.push(l.skipped);
+    else if (s.last) notes.push(l.lastStep);
+    if (notes.length > 0) b += sprintf(l.noteList, notes.join(l.noteSep));
+    b += '\n';
+  });
+  return b;
 }
