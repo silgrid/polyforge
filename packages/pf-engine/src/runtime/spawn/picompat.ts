@@ -62,12 +62,28 @@ export class PiDispatchError extends PfError {
 }
 
 function piDispatchText(f: PiDispatchFacts): string {
-  void f;
-  throw new Error('unimplemented: piDispatchText');
+  let text = `pi compatibility rejected [${f.kind}]: ${f.detail}`;
+  const where: string[] = [];
+  if (f.target) where.push('target=' + f.target);
+  if (f.version) where.push('version=' + f.version);
+  if (f.stage) where.push('stage=' + f.stage);
+  if (where.length > 0) text += ' (' + where.join(', ') + ')';
+  return text;
 }
 
 /** The refusal of a failed self-check verdict ({ reason, kind }) for the pi binary bin. */
 export function piCheckRefusal(bin: string, verdict: { reason: string; kind: PiCheckFailure }): PiDispatchError {
-  void bin, verdict;
-  throw new Error('unimplemented: piCheckRefusal');
+  return new PiDispatchError({ kind: verdict.kind, detail: verdict.reason, target: bin, stage: checkStage[verdict.kind] });
 }
+
+/**
+ * The Go stage each self-check failure class stood for (picompat.go, picompat_probe.go): the V self-check reports no
+ * finer stage, so the class's own one is named.
+ */
+const checkStage: Readonly<Record<PiCheckFailure, string>> = {
+  pi_resources: 'resources',
+  pi_version: 'version',
+  pi_api: 'capability',
+  pi_tool_registration: 'tool-registration',
+  pi_timeout: 'capability',
+};
