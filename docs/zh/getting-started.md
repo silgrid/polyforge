@@ -2,18 +2,18 @@
 
 本页是 [docs/getting-started.md](../getting-started.md) 的中文版，两页内容一一对应；如有出入，以英文版为准。
 
-v0.3 的新手主线是：安装 Polyforge Mac 应用；本机主机随应用启动，内置 AIHub 默认开启；（可选）把一台 Linux 服务器添加为远程主机；把工作空间绑定到一个「AIHub · 项目」；了解工单是什么、在哪里创建。本页只做讲解，不带你把第一张工单实际跑完，那部分见 [用户指南](../user-guide.md)（英文）。只需要一台 Apple 芯片的 Mac。主机镜像、守护进程、内置 AIHub 和工作流都在应用里。每个机制都有自己的文档，本页只给链接，不重复叙述。
+v0.3 的新手主线是：安装 Polyforge Mac 应用；本机主机随应用启动，内置 AIHub 默认开启；（可选）把一台 Linux 服务器添加为远程主机；把工作空间绑定到一个「AIHub · 项目」；了解工单是什么、在哪里创建。本页只做讲解，不带你把第一张工单实际跑完，那部分见 [用户指南](../user-guide.md)（英文）。只需要一台 Apple 芯片的 Mac。主机镜像、station、内置 AIHub 和工作流都在应用里。每个机制都有自己的文档，本页只给链接，不重复叙述。
 
-命令在哪里运行，每处都写明了：安装命令**在 Mac 上**运行（「终端」App）；链接文档里讲到的所有 `pf` 命令都**在主机的终端里**运行，也就是主机页侧栏的「Shell」标签。这个终端运行在主机里面，使用主机账户的权限。走这条路线不需要在 Mac 本身安装 `pf`。
+命令在哪里运行，每处都写明了：安装命令**在 Mac 上**运行（「终端」App）；链接文档里讲到的所有 `pf` 命令都**在主机的终端里**运行，也就是主机页侧栏的「Shell」标签。这个终端运行在主机里面，使用主机账户的权限。不需要在 Mac 本身安装 `pf`。
 
-本页用到的名称：**主机**是替你运行 Polyforge 的一台机器，守护进程、Harness（Pi、Claude Code）、终端和工作空间都在主机上。**本机**是 Mac 应用在这台 Mac 上运行的主机；**远程主机**是应用添加的 Linux 服务器。每台主机都可以运行自己的**内置 AIHub**：这是一个私有 AIHub，其中的项目、工单和记忆只保存在这台主机上。工作空间绑定到一个 **「AIHub · 项目」**，即某个 AIHub 上的某个项目。完整术语表见 [concepts](../concepts.md)（英文）。
+本页用到的名称：**主机**是替你运行 Polyforge 的一台机器，station（主机上唯一的常驻进程，负责执行工单）、Harness（Pi、Claude Code）、终端和工作空间都在主机上。**本机**是 Mac 应用在这台 Mac 上运行的主机；**远程主机**是应用添加的 Linux 服务器。每台主机都可以运行自己的**内置 AIHub**：这是一个私有 AIHub，其中的项目、工单和记忆只保存在这台主机上。工作空间绑定到一个 **「AIHub · 项目」**，即某个 AIHub 上的某个项目。完整术语表见 [concepts](../concepts.md)（英文）。
 
 ## 平台支持
 
 - **Mac 应用只在 Apple 芯片（arm64）的 macOS 上验证过。** 应用自带容器引擎（Kiri），本机以 linux/arm64 容器运行。Intel Mac 没有 Mac 应用。
 - **远程主机须为 Linux amd64，并装有 Docker 与 Compose v2。** 「添加远程主机」向导会检查服务器，也可以替你安装 Docker。Linux arm64 服务器作为远程主机未经验证。
 - **Windows 未经验证**，本页也不承诺支持 Windows。
-- **不用应用、直接在主机上安装 `pf`** 的方式仍然支持，适用于从命令行加入团队 AIHub 的机器，或在 Mac 上原生运行 `pf`。见 [install](../install.md) 和 [macOS Quickstart](../quickstart-macos.md)（英文）。
+- **不再有在主机上直接安装的 `pf`**（dev.29）：没有一行安装命令，也不能在 Mac 上原生运行 `pf`。每台主机都是本机或应用添加的 Linux 远程主机，`pf` 在主机里面运行。[install](../install.md) 和 [macOS Quickstart](../quickstart-macos.md)（英文）是原先主机安装方式的文档。
 - **v0.2.x 单容器工作站镜像已退役。** v0.3.0 起的发布不再提供它，本页也不再讲它。仍在运行已发布 v0.2.x 镜像的机器可以继续使用，见 [running a published image](../workstation.md#running-a-published-image)（英文）。
 
 ## 1. 安装 Mac 应用
@@ -56,7 +56,7 @@ curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh
 
 **工单**是某个 AIHub 项目里的一张单子：有标题、目标；需要系统执行的工单还有一个执行方案，例如 `develop`。执行方案的各个步骤（build、review、verification、publish、merge）依次作为 Harness 会话在主机上运行，运行位置是项目绑定的那个工作空间。工单页面会显示它的状态、当前步骤，以及步骤向你提出的问题。
 
-工单在应用里创建：点顶栏的「工单」，再点「建工单」，选工作空间绑定的「AIHub · 项目」，填「标题」和「目标」。本页只讲到这里，不带你实际跑一张工单；怎样让工单跑起来，由其他文档完整讲解。简单地说：执行需要项目已经登记仓库（一键新建的项目还没有登记任何仓库）、有模型连接（第 2 步）、主机已登录 GitHub（「设置 → 常规 → GitHub」），并且工单要经过提交，主机的守护进程才会认领它。只建单不会执行任何东西。
+工单在应用里创建：点顶栏的「工单」，再点「建工单」，选工作空间绑定的「AIHub · 项目」，填「标题」和「目标」。本页只讲到这里，不带你实际跑一张工单；怎样让工单跑起来，由其他文档完整讲解。简单地说：执行需要项目已经登记仓库（一键新建的项目还没有登记任何仓库）、有模型连接（第 2 步）、主机已登录 GitHub（「设置 → 常规 → GitHub」），并且工单要经过提交，主机的 station 才会认领它。只建单不会执行任何东西。
 
 [用户指南](../user-guide.md#the-flow-of-a-work-item)（英文）完整讲解了整个流程：建单、执行方案要求的验收、提交、查看、答复，以及执行方案自己收尾，并附有 [develop 执行方案的完整示例](../user-guide.md#a-worked-example-on-the-develop-lane)（英文）。命令格式见 [commands](../reference/commands.md)（英文），执行方案及其步骤见 [concepts](../concepts.md)（英文）。
 
@@ -73,4 +73,3 @@ curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh
 - [术语表](../concepts.md)：所有术语，各定义一次。
 - [用户指南](../user-guide.md)：日常使用，包括建单、提交、查看、答复和收尾。
 - [命令](../reference/commands.md)：每个 `pf` 命令的格式。
-- [安装](../install.md)：不用应用、直接在主机上安装 `pf`，适用于加入已有团队的机器。
