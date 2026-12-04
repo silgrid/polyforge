@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/migration-samehost.ts apps/workstation/service/migration-scripts/samehost.sh apps/workstation/service/migrations.ts
+// carries: apps/workstation/service/migration-samehost.ts apps/workstation/service/migration-scripts.ts apps/workstation/service/migrations.ts
 // The same-machine direct write (lanes/D29/MIGX-DESIGN/design.md §4): the seven conditions, each one missing falling
 // back to the stream with its reason; the machine-side docker cp → mv → sha256 → chown; a run whose ssh dropped killed
 // through its pidfile and redone once from 0, a second drop failing; a restart that kills the old run and redoes it.

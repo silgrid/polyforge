@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/migrations.ts apps/workstation/service/migration-ssh.ts apps/workstation/service/migration-samehost.ts apps/workstation/service/migration-scripts/*
+// carries: apps/workstation/service/migrations.ts apps/workstation/service/migration-ssh.ts apps/workstation/service/migration-samehost.ts apps/workstation/service/migration-scripts.ts
 // 数据迁移 against real sshd in throwaway containers (lanes/D29/MIGX-DESIGN/design.md §4, §5): the one-time password
 // login, the stream resumed after a kill -9 of B and after the source dropped off the network for 15 s, cancel, the
 // one-line command and needs-auth; on a Docker-in-Docker machine, the same-machine direct write (owner, redo after a
@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { installKeyScript } from '../migration-scripts.ts';
 import { sha, writePackage } from './migrations-fixture.ts';
 
 type Body = Record<string, any>;
@@ -22,7 +23,6 @@ const SSHD = process.env.PF_MIGX_SSHD_IMAGE;
 const DIND = process.env.PF_MIGX_DIND_IMAGE;
 const skip = !P || !SSHD ? 'needs PF_MIGX_DOCKER_PREFIX and PF_MIGX_SSHD_IMAGE' : false;
 const service = join(import.meta.dirname, '..');
-const scripts = join(service, 'migration-scripts');
 const driverPath = join(import.meta.dirname, 'migrations-e2e-driver.ts');
 const docker = (args: string[], input?: string | Buffer) => execFileSync('docker', args, { input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
 const quiet = (args: string[]) => { try { docker(args); } catch { /* already gone */ } };
@@ -222,14 +222,13 @@ test('one machine (Docker in Docker): direct write with the owner fixed, redo af
   mx('docker', 'run', '-d', '--name', 'hostV', '--user', '0:0', '-e', 'PF_STATION_USER=1000:1000', '-e', 'HOME=/tmp/h',
     '-v', `${P}wsvol:/workspace`, '-v', '/srv/b:/srv/b:ro', SSHD!, 'sh', '-c', 'mkdir -p /tmp/h /workspace/w1 && exec sleep infinity');
   const gateway = mx('docker', 'network', 'inspect', 'bridge', '-f', '{{(index .IPAM.Config 0).Gateway}}');
-  const installKey = readFileSync(join(scripts, 'install-key.sh'), 'utf8');
   const boot = (container: string) => start('docker', ['exec', '-i', M, 'docker', 'exec', '-i', '-e', 'PF_MIGX_STATE=/tmp/h/state',
     '-e', 'PF_MIGX_WORKSPACE=/workspace/w1', '-e', 'PF_MIGX_PIDFILE=/tmp/h/driver.pid', '-e', 'PF_MIGX_HOSTNAME=newhost', container,
     '/srv/b/node', '--disable-warning=ExperimentalWarning', '/srv/b/service/test/migrations-e2e-driver.ts']);
   /** A job logged in to the machine as root, its key installed the way the Mac app does (an existing root channel). */
   const loggedIn = async (b: Driver) => {
     const { job } = await b.ok('POST', '/api/migrations', { workspace: '/workspace/w1', source: { kind: 'ssh', host: gateway, port: 22, user: 'root', label: 'machine' } });
-    docker(['exec', '-i', '-e', `PUB=${job.publicKey}`, M, 'sh', '-s'], installKey);
+    docker(['exec', '-i', '-e', `PUB=${job.publicKey}`, M, 'sh', '-s'], installKeyScript);
     return (await b.ok('POST', `/api/migrations/${job.id}/login`, { method: 'installed', confirmHostKey: true })).job;
   };
   const final = (sum: string, file = name) => `/srv/ws/w1/v02-import/${sum.slice(0, 8)}/package/${file}`;

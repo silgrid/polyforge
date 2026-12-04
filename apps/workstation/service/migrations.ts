@@ -11,8 +11,9 @@ import { checkSpace, enabledWorkspace, exportKit, importDir, importDirName, kitF
 import type { ImportV02Deps } from './import-v02-upload.ts';
 import { judge, runSamehost, selfContainerId, stopCommand } from './migration-samehost.ts';
 import type { SamehostPlan } from './migration-samehost.ts';
+import { installKeyScript as installScript, removeKeyScript as removeScript } from './migration-scripts.ts';
 import { defaultTools, inPlace, keyArgs, keygen, keyscan, lastLine, parsePeek, parseProbe, peekScript, probeCommand, q, readManifest,
-  runKey, runPassword, scriptsDir, shaScript, sidecarSha, sshFailure, streamTo, tarFirstFile } from './migration-ssh.ts';
+  runKey, runPassword, shaScript, sidecarSha, sshFailure, streamTo, tarFirstFile } from './migration-ssh.ts';
 import type { ManifestSummary, Outcome, Place, Probe, SshFailure, SshTools, Target } from './migration-ssh.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 import type { RouteHandler } from './workspace-index.ts';
@@ -150,8 +151,6 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     try { return selfContainerId(readFileSync('/proc/self/mountinfo', 'utf8')); } catch { return; }
   });
   const owner = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
-  const installScript = readFileSync(join(scriptsDir, 'install-key.sh'), 'utf8');
-  const removeScript = readFileSync(join(scriptsDir, 'remove-key.sh'), 'utf8');
   const root = join(options.state, 'migrations');
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const jobs = new Map<string, Job>();

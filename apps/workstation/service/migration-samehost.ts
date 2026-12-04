@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import { lastLine, q, runKey, scriptsDir, sshFailure } from './migration-ssh.ts';
+import { samehostScript as script } from './migration-scripts.ts';
+import { lastLine, q, runKey, sshFailure } from './migration-ssh.ts';
 import type { Outcome, SshFailure, SshTools, Target } from './migration-ssh.ts';
 
 // The same-machine direct write (lanes/D29/MIGX-DESIGN/design.md §4, owner 12-04): when the source and this host run on
@@ -11,8 +11,6 @@ import type { Outcome, SshFailure, SshTools, Target } from './migration-ssh.ts';
 // host's uid. Seven conditions decide it (`judge`); any one missing falls back to the stream transfer, with the reason
 // shown. The machine-side script keeps a pidfile: a run whose ssh dropped keeps copying, so every redo or cancel first
 // kills its process group and removes what it left (`stop`).
-
-const script = readFileSync(join(scriptsDir, 'samehost.sh'), 'utf8');
 
 /** How this job writes on the machine: the machine's path of <ws>/v02-import, the owner to hand the copy to, sudo or root. */
 export type SamehostPlan = { hostDir: string; owner: string; sudo: boolean };

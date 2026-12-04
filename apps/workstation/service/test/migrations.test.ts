@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/migrations.ts apps/workstation/service/migration-ssh.ts apps/workstation/service/migration-scripts/*
+// carries: apps/workstation/service/migrations.ts apps/workstation/service/migration-ssh.ts apps/workstation/service/migration-scripts.ts
 // 数据迁移 on the target host (lanes/D29/MIGX-SVC/interface.md): the one-time key and its login, probing, listing and
 // peeking on the source, the resumable ssh stream with its reconnects, watchdog, needs-auth, sha check and placement,
 // cancel and cleanup, the one-transfer slot, the space check, recovery after a restart, mac-local, the kit, 「导入」.
@@ -54,6 +54,8 @@ test('the password login: tried once, a wrong one leaves the job waiting; the ri
   assert.match(b.authorized(), /^restrict,expiry-time="\d{12}" ssh-ed25519 \S+ pf-migx:[0-9a-f]{16}:newhost\n$/);
   const stored = readFileSync(join(b.state, 'migrations', job.id, 'job.json'), 'utf8');
   assert.ok(!stored.includes('right horse') && !stored.includes('wrong'));
+  // The askpass script was there for the one ssh only.
+  assert.deepEqual(readdirSync(join(b.state, 'migrations', job.id)).sort(), ['id_ed25519', 'id_ed25519.pub', 'job.json', 'known_hosts']);
   assert.equal((await login({ method: 'installed', confirmHostKey: true })).body.code, 'state');
 });
 

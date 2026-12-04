@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync, constants as zlib } from 'node:zlib';
+import { askpassScript } from './migration-scripts.ts';
 
 // The data migration's ssh side (lanes/D29/MIGX-DESIGN/design.md §2, §3, §5): the job's one-time ed25519 key, the
 // source's host key, the one-time password login that installs the key, and the commands the target host runs on the
@@ -12,7 +13,6 @@ import { gunzipSync, constants as zlib } from 'node:zlib';
 export type SshTools = { ssh: string; sshKeygen: string; sshKeyscan: string };
 export const defaultTools: SshTools = { ssh: 'ssh', sshKeygen: 'ssh-keygen', sshKeyscan: 'ssh-keyscan' };
 export type Target = { host: string; port: number; user: string };
-export const scriptsDir = join(import.meta.dirname, 'migration-scripts');
 
 /** A POSIX shell single-quoted word. */
 export const q = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -92,13 +92,19 @@ export function runKey(tools: SshTools, dir: string, target: Target, command: st
 
 /**
  * The one-time password login (design §2): the password reaches ssh only through the askpass script's environment
- * (SSH_ASKPASS_REQUIRE=force), is tried once and never stored; `command` runs with `input` on stdin.
+ * (SSH_ASKPASS_REQUIRE=force), is tried once and never stored; `command` runs with `input` on stdin. The askpass script
+ * sits in the job's directory (0700) for this one ssh.
  */
-export function runPassword(tools: SshTools, dir: string, target: Target, password: string, command: string, input: string) {
-  const env: NodeJS.ProcessEnv = { ...process.env, SSH_ASKPASS: join(scriptsDir, 'askpass.sh'), SSH_ASKPASS_REQUIRE: 'force', PF_MIGX_PASSWORD: password };
+export async function runPassword(tools: SshTools, dir: string, target: Target, password: string, command: string, input: string): Promise<Outcome> {
+  const askpass = join(dir, 'askpass');
+  await rm(askpass, { force: true });
+  await writeFile(askpass, askpassScript, { mode: 0o700, flag: 'wx' });
+  const env: NodeJS.ProcessEnv = { ...process.env, SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force', PF_MIGX_PASSWORD: password };
   delete env.DISPLAY;
-  return exec(tools.ssh, [...common(dir), '-o', 'PubkeyAuthentication=no', '-o', 'PreferredAuthentications=password,keyboard-interactive',
-    '-o', 'NumberOfPasswordPrompts=1', '-p', String(target.port), '-l', target.user, '--', target.host, command], { input, env, timeoutMs: 60_000 });
+  try {
+    return await exec(tools.ssh, [...common(dir), '-o', 'PubkeyAuthentication=no', '-o', 'PreferredAuthentications=password,keyboard-interactive',
+      '-o', 'NumberOfPasswordPrompts=1', '-p', String(target.port), '-l', target.user, '--', target.host, command], { input, env, timeoutMs: 60_000 });
+  } finally { await rm(askpass, { force: true }); }
 }
 
 /** A fresh ed25519 key pair `id_ed25519`, `id_ed25519.pub` in `dir`, commented `comment`; answers the public line. */
