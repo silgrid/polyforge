@@ -260,7 +260,7 @@ export class CellEngine implements Cell {
     const spawner = defaultSpawner(rtCfg, { tokens: host.tokens, cell: cfg.profile });
     rtCfg.agentStarter = (signal, inp) => d.#startAgent(signal, inp);
     rtCfg.eventTap = (wi, kind, body) => void d.#append(wi, kind, body);
-    rtCfg.stepEnv = () => cellStepEnv(d.#envSource());
+    rtCfg.stepEnv = () => cellStepEnv(d.envSource());
     rtCfg.executionDisabled = () => d.executionDisabled();
     rtCfg.cancelRequested = (wi, intent) => void d.#cancelAnsweredWorkItem(wi, intent);
     rtCfg.releaseMonitor = async (wi) => {
@@ -376,7 +376,7 @@ export class CellEngine implements Cell {
   }
 
   /** The Cell's step-environment source (E1). */
-  #envSource(): CellEnvSource {
+  envSource(): CellEnvSource {
     return {
       commandPath: () => this.core.commandPath,
       pfDir: this.host.pfDir,
@@ -392,7 +392,7 @@ export class CellEngine implements Cell {
 
   /** Go d.commandEnv: the station's git/gh environment (as KEY=VALUE lines). */
   commandEnvLines(): string[] {
-    return Object.entries(commandEnv(this.#envSource(), this.host.env)).map(([k, v]) => `${k}=${v}`);
+    return Object.entries(commandEnv(this.envSource(), this.host.env)).map(([k, v]) => `${k}=${v}`);
   }
 
   /** The services E2's job routes, E3's watch face and E7 read (one object per Cell, as Go's one Daemon). */

@@ -112,6 +112,6 @@ export interface EngineHost {
  * gate, each Cell's config, engine and routes. Nothing listens and no Cell runs yet (start()). Throws EngineRefusal.
  */
 export async function createEngine(launch: EngineLaunch, opts: EngineOptions): Promise<EngineHost> {
-  void launch, opts;
-  throw new Error('unimplemented: createEngine');
+  const { assembleStation } = await import('./station.ts');
+  return assembleStation(launch, opts);
 }

@@ -46,6 +46,8 @@ export interface CellConfig {
   auto: boolean | null;
   heartbeatEveryMs: number;
   launcher: string;
+  /** the retired POLYFORGE_* variables set to a differing value (GET /status env_warnings) */
+  envWarnings: string[];
   supervision: SupervisionConfig;
   /** the Cell's file */
   configPath: string;
@@ -127,6 +129,7 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
   let operatorAgentDirExplicit = base.operatorAgentDirExplicit;
   let executionDisabled = '';
   let auto = base.auto;
+  let envWarnings = base.envWarnings;
   let server = c.server;
   let apiKey = c.apiKey;
   let claudeBin = c.claudeBin;
@@ -137,6 +140,7 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     supervision.stallWindowMs = Number(c.daemon.stallWindow / 1_000_000n);
     supervision.askWarmWindowMs = Number(c.daemon.askWarmWindow / 1_000_000n);
     auto = null;
+    envWarnings = [];
     if (c.modelSource === '') {
       executionDisabled = execDisabledNoModelSource;
       operatorAgentDir = join(dataDir, 'no-model-source');
@@ -198,6 +202,7 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     operatorAgentDirExplicit,
     executionDisabled,
     auto,
+    envWarnings,
     heartbeatEveryMs,
     maxConcurrent,
     cellMaxConcurrentJobs: c.daemon.cellMaxConcurrentJobs,
