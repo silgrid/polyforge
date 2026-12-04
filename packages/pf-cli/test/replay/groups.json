@@ -1,0 +1,587 @@
+{
+ "analysis_redo": [
+  "TestPF233FileAnalysisRedo",
+  "TestPF233FileAnalysisRedoRefusal",
+  "TestPF233HelpFileNamesRedo"
+ ],
+ "c5_exclusive_create": [
+  "TestC5FileCreateExclusiveRefusal",
+  "TestC5OpsIntegrateIsGone"
+ ],
+ "components_version": [
+  "TestComponentsVerbRejectsSeedVersionMismatch"
+ ],
+ "config_cas": [
+  "TestWorkspaceCreateUnderWireNullExpectation",
+  "TestWorkspaceUnsetOnAbsentYamlWritesNothing",
+  "TestWorkspaceWireNullExpectationRefusesExisting"
+ ],
+ "config_workflows": [
+  "TestWorkflowsReadDaemonUnreachable",
+  "TestWorkflowsReadDegradesOneBrokenBundle",
+  "TestWorkflowsReadListsBundlesAndSteps",
+  "TestWorkflowsReadListsLaneFacts",
+  "TestWorkflowsReadReportsWriteGate",
+  "TestWorkflowsUsageGlobalJSONBeforeVerb"
+ ],
+ "config_workspace": [
+  "TestConfigListReadsMemoryPolicy",
+  "TestConfigWorkspaceReadsDeclaredChainsMemoryPolicy",
+  "TestConfigWorkspaceRefusesLegacySections",
+  "TestConfigWorkspaceReportsDeclaredEmptyList",
+  "TestConfigWorkspaceReportsOnlyDeclaredValues",
+  "TestConfigWorkspaceUnreachableReportsIncomplete"
+ ],
+ "daemon": [
+  "TestAnswerRelaysTheWords",
+  "TestDaemonClientAnswerRoundtrip",
+  "TestDaemonClientPauseWrapResumeEndToEnd",
+  "TestDaemonClientStatusRoundtrip",
+  "TestDaemonClientSubmitFamilyRoundtrip",
+  "TestDaemonClientTypedErrorDecoding",
+  "TestDaemonRequestsCarryTheResolvedProfile",
+  "TestOpsAutoAndMaxVerbs",
+  "TestStatusSessionColumnsRawDecodeRender"
+ ],
+ "doctor_adopt_store": [
+  "TestDoctorPrunesTheAdoptStoreOfACanceledTicket"
+ ],
+ "doctor_audit_tools": [
+  "TestDoctorAuditToolsRow"
+ ],
+ "doctor_display": [
+  "TestDoctorDisplayGapKeepsExitCode",
+  "TestRetiredChatStateIsReportedAndPruned"
+ ],
+ "doctor_gitdirs": [
+  "TestDoctorCapsuleRetentionKeepsWrappedCapsuleWithUnmergedWork",
+  "TestDoctorCapsuleRetentionSlimsNothingWhileDaemonDown",
+  "TestDoctorCapsuleRetentionSlimsWrappedLiveCapsule",
+  "TestDoctorGitDirsAihubReadsAreBounded",
+  "TestDoctorGitDirsKeepsSceneWithUncommittedChange",
+  "TestDoctorGitDirsLocalRetentionReadsNothing",
+  "TestDoctorGitDirsPruneNothingWhileDaemonDown",
+  "TestDoctorGitDirsPruneRemovesOnlyTerminalPastRetention",
+  "TestDoctorGitDirsPrunesSceneWhoseWorkTheWorkspaceCarried",
+  "TestDoctorGitDirsReportOnlyByDefault",
+  "TestDoctorGitDirsWalksOnlyPruneCandidates"
+ ],
+ "doctor_harness": [
+  "TestDoctorCandidatePrefixAndClaudeTrigger"
+ ],
+ "doctor_harness_prompts": [
+  "TestDoctorFixHarnessPromptsFlag"
+ ],
+ "doctor_layout": [
+  "TestDoctorDaemonSupervision",
+  "TestDoctorFixInstallLayoutFlag"
+ ],
+ "doctor_rebuildables": [
+  "TestDoctorRebuildablesProtectsTheLive",
+  "TestDoctorRebuildablesPruneRemovesDeclaredDirs",
+  "TestDoctorRebuildablesReportOnlyByDefault"
+ ],
+ "doctor_repos": [
+  "TestRepoClonesCleanAndPlainSilent",
+  "TestRepoClonesCoveredInFlightSilent",
+  "TestRepoClonesDelivery404Warns",
+  "TestRepoClonesDirtyReleaseWarns",
+  "TestRepoClonesLinkedWorktreeScanned",
+  "TestRepoClonesPassNoUnits",
+  "TestRepoClonesTerminalAndDetachedWarn",
+  "TestRepoClonesUnpushedLocalCommitWarns",
+  "TestRepoClonesUnreachableSplit",
+  "TestRepoClonesUnregisteredWarns",
+  "TestRepoClonesWarnOnlyNotInHarness",
+  "TestRepoClonesWiReadFailSkip"
+ ],
+ "doctor_workspace": [
+  "TestDoctorMemoryPolicyWarnsUntilInit",
+  "TestDoctorNotesLayoutOutdatedWarns",
+  "TestDoctorScratchPrunesPerRetention",
+  "TestDoctorScratchSymlinkNeverPruned",
+  "TestDoctorScratchWarnsEveryPath",
+  "TestDoctorWorkspaceAgentsNotes",
+  "TestDoctorWorkspaceChecksSkipWithoutMapping",
+  "TestDoctorWorkspaceLayoutCleanPasses",
+  "TestDoctorWorkspaceLayoutWarnsWithDestination",
+  "TestDoctorWorkspaceNotesWithoutLayoutWarns",
+  "TestInitVerb"
+ ],
+ "errors": [
+  "TestAihubNoEnvelopeDegradesToHTTPCode",
+  "TestDaemonUnreachableExits1",
+  "TestErrorCodeExitMatrix",
+  "TestErrorJSONModeReemitsEnvelope",
+  "TestErrorNoEnvelopeDegradesToHTTPCode",
+  "TestUsageErrors"
+ ],
+ "exitcodes": [
+  "TestAihubFaceVerbExitCodeGoldens",
+  "TestAihubServerVerbHelpOnlyExitGoldens",
+  "TestAihubUnreachableExits1",
+  "TestDaemonFaceVerbExitCodeGoldens",
+  "TestDaemonVerbHelpOnlyExitGoldens"
+ ],
+ "file_create_acceptance_carrier": [
+  "TestFileCreateAcceptanceCarrierAdvisory",
+  "TestFileCreateAcceptanceCarrierDaemonUnreachable",
+  "TestFileCreateAcceptanceCarrierJSONOutputUnchanged",
+  "TestFileCreateAcceptanceCarrierStdin"
+ ],
+ "file_create_infer": [
+  "TestFileCreateInferenceExplicitProjectBypasses",
+  "TestFileCreateInferenceMultiProjectAsksForFlag",
+  "TestFileCreateInferenceNestedWorkspacesAskForFlag",
+  "TestFileCreateInferenceOutsideKeepsRequiredFlagError",
+  "TestFileCreateInferenceSingleProject"
+ ],
+ "file_edit_parent": [
+  "TestVerbFileEditDetachParent"
+ ],
+ "help_extensions": [
+  "TestDoctorConfigFailuresPointAtExtending",
+  "TestHelpExtensionsIndexesTheExtendingSubsections",
+  "TestHelpRegistryListsTheExtensionsTopic"
+ ],
+ "msg_contacts_e2e": [
+  "TestMsgContactsEmptyAndStepRefusal",
+  "TestMsgContactsUnionDedupUnreadableAndReload"
+ ],
+ "ops_drain": [
+  "TestUpgradeDrainVerb"
+ ],
+ "ops_models": [
+  "TestOpsModelsTableAndJSON",
+  "TestOpsStatusModelHealthSummary"
+ ],
+ "ops_role": [
+  "TestOpsRoleIsTheMachineRoleEntry"
+ ],
+ "override_tier": [
+  "TestOverrideTierCLI"
+ ],
+ "owner_commands": [
+  "TestOwnerCommandsAreResumeAndCancelOnly"
+ ],
+ "pf27_queue_analysis": [
+  "TestPF27QueueAnalysisMarkFollowsTheLaneAcceptance",
+  "TestPF27QueueMarksAnalysisMissing"
+ ],
+ "pf27_submit_analysis": [
+  "TestPF27SubmitAnalysisCheck"
+ ],
+ "projects_delete": [
+  "TestProjectsDeleteJSONPassthrough",
+  "TestProjectsDeleteNonTTYRefuses",
+  "TestProjectsDeleteTTYConfirm",
+  "TestProjectsDeleteTypedError",
+  "TestProjectsDeleteYes"
+ ],
+ "queue_child": [
+  "TestSubmitGuidanceByVia",
+  "TestVerbQueueChildWaitingFor",
+  "TestVerbQueueMarksChildFailed"
+ ],
+ "resume_accept_lost_work": [
+  "TestResumeAcceptLostWorkRefusedWhenNotBlocked",
+  "TestResumeAcceptLostWorkRidesTheDoor",
+  "TestResumeAcceptLostWorkSealSurvivesIsAnError",
+  "TestResumeWithoutAcceptLostWorkSendsThePlainDoor"
+ ],
+ "resume_paused_guidance": [
+  "TestResumePausedBlockedRefusalSurfaces",
+  "TestResumePausedDaemonUnreachableGuidance",
+  "TestResumePausedHolderElsewhereGuidance",
+  "TestResumePausedParkedOutcomeGuidance"
+ ],
+ "stepctx": [
+  "TestRemovedStepVerbsAreUnknownCommands",
+  "TestStepModeNeedsBothMarkersAndRefusesDoctor",
+  "TestStepRecallAndShowGoThroughTheDaemon",
+  "TestStepRecallCannotBrowse",
+  "TestStepRefusesOtherAihubVerbs",
+  "TestStepRememberGoesToTheDaemon",
+  "TestStepTaskRecallNoWriterFilter"
+ ],
+ "submit_acceptance": [
+  "TestW460SubmitAcceptanceCheck"
+ ],
+ "submit_adopt": [
+  "TestSubmitAdoptBindsTheLaneThenSubmits",
+  "TestSubmitAdoptLineForAChainWithoutARecord",
+  "TestSubmitAdoptRefusalStopsBeforeBinding",
+  "TestSubmitAdoptRefusedInAStep",
+  "TestSubmitAdoptRefusedInATask",
+  "TestSubmitAdoptSkipsThePrechecksAndAnExistingBinding"
+ ],
+ "submit_output": [
+  "TestSubmitHumanOutputStatesPlacement",
+  "TestSubmitHumanOutputUnknownSilent",
+  "TestSubmitHumanOutputWarnsMissingClones"
+ ],
+ "verbs": [
+  "TestAdminVerbsRequestShapes",
+  "TestConnectionOverridesAreRefused",
+  "TestDaemonHelpTeachesMapping",
+  "TestDaemonVerbJSONPassthrough",
+  "TestJSONPassthrough",
+  "TestMachinesHelpStatesAdminOnly",
+  "TestMachinesListForbidden",
+  "TestMachinesListJSONPassthrough",
+  "TestMachinesListRequestShapeAndHumanRender",
+  "TestVerbCancelRequestShape",
+  "TestVerbFileCommentShapeAndShow",
+  "TestVerbFileCreateProjectContract",
+  "TestVerbFileCreateRepoInventory",
+  "TestVerbFileCreateRequestShape",
+  "TestVerbFileShowAndEditRequestShape",
+  "TestVerbQueueLimit",
+  "TestVerbQueueLimitRenderGoldens",
+  "TestVerbQueueMergedAllMapped",
+  "TestVerbQueueReadyHumanOutput",
+  "TestVerbQueueRequestShape",
+  "TestVerbQueueSessionColumnDecodeRender",
+  "TestVerbRecallAnyMode",
+  "TestVerbRecallBrowseMode",
+  "TestVerbRecallLimitContract",
+  "TestVerbRecallRememberMappingValidated",
+  "TestVerbRecallRequestShape",
+  "TestVerbRecallTypeForms",
+  "TestVerbRememberRequestShape",
+  "TestVerbSubmitModels",
+  "TestVerbSubmitPrecheckRefusesTerminal",
+  "TestW107Compat",
+  "TestW107RecallWriterKindFilter"
+ ],
+ "verbs_cell": [
+  "TestCellRotateKeyRefusalsKeepTheOldKey",
+  "TestCellRotateKeyVerifiesThenWritesAndApplies"
+ ],
+ "verbs_components": [
+  "TestComponentsVerbCancelAndStatus",
+  "TestComponentsVerbCheckAnswersCurrentAndLatest",
+  "TestComponentsVerbRefusesOnAHost",
+  "TestComponentsVerbRollbackSwapsBackThroughTheFace",
+  "TestComponentsVerbUpgradeThroughTheFace"
+ ],
+ "verbs_config": [
+  "TestConfigSetWritesSummarizeAndPolicyTables",
+  "TestStepsCandidateRefusedByLoader",
+  "TestStepsChainUnsetFallsBack",
+  "TestStepsChainWriteRefusesStaleSha",
+  "TestStepsWriteRefusedWithoutWorkflowsDir",
+  "TestStepsWriteRefusesAStaleKey"
+ ],
+ "verbs_dep": [
+  "TestVerbFileCreateAfter",
+  "TestVerbFileCreateAfterRefused",
+  "TestVerbFileDep",
+  "TestVerbFileDepCycleSurfacesReason",
+  "TestVerbFileShowWaitingAndDeps",
+  "TestVerbQueueWaitingForColumn"
+ ],
+ "verbs_doctor": [
+  "TestDoctorConnectivityFailsDistinctly",
+  "TestDoctorHealthyMachineAllPassExit0",
+  "TestDoctorMappingChecksFailDistinctly",
+  "TestDoctorPrerequisitesRow",
+  "TestDoctorUnloadableConfigDoesNotFakeGreen",
+  "TestDoctorUsageErrorExit2",
+  "TestDoctorWorkspaceYamlReportsUnknownStepKeys"
+ ],
+ "verbs_memory": [
+  "TestVerbMemoryRedactFailures",
+  "TestVerbMemoryRedactLocalValidation",
+  "TestVerbMemoryRedactRequestShape",
+  "TestVerbMemoryRedactUnreachableByAgents",
+  "TestVerbMemoryShow404",
+  "TestVerbMemoryShowJSON",
+  "TestVerbMemoryShowLocalValidation",
+  "TestVerbMemoryShowRequestShape",
+  "TestVerbMemoryShowTruncation",
+  "TestVerbRememberIdempotencyFailures",
+  "TestVerbRememberIdempotencyKeyAndRelated",
+  "TestVerbRememberNewFlagsStayRefusedToAgents",
+  "TestVerbRememberRelatedLocalValidation",
+  "TestW107ShowWriterLines"
+ ],
+ "verbs_msg": [
+  "TestMsgAckUsesTheNewestSequenceAndForwardsExplicitSeq",
+  "TestMsgAnalyzeGoesToTheDaemon",
+  "TestMsgContactsBoundsInFlightReads",
+  "TestMsgContactsOrderFirstNameWinsAndHumanRender",
+  "TestMsgListShowShapes",
+  "TestMsgPromptGoesToTheDaemon",
+  "TestMsgSendShapesAndJSONPassthrough",
+  "TestMsgVerbsAreRefusedInsideAStep"
+ ],
+ "verbs_msg_group": [
+  "TestMsgGroupVerbs",
+  "TestMsgGroupVerbsAreRefusedInsideAStep",
+  "TestMsgSendToAConversation"
+ ],
+ "verbs_ops_status_origin": [
+  "TestOpsStatusRendersTheOriginKind"
+ ],
+ "verbs_override": [
+  "TestOverrideNextDispatchHelpAndView",
+  "TestPF25OverrideVerbViewAndActions",
+  "TestW79OverrideQueuedFace"
+ ],
+ "verbs_session": [
+  "TestOpsEndSessionForbidden",
+  "TestOpsEndSessionHappyPath",
+  "TestOpsEndSessionJSON",
+  "TestOpsEndSessionRefusals",
+  "TestPauseNeedsNoHub",
+  "TestPauseRefusalWritesNothing",
+  "TestResumeBlockedDoorWiring",
+  "TestResumeDispatchByWIState",
+  "TestResumeFlagClearSemantics",
+  "TestResumeWireErrorClasses",
+  "TestWrapFailOnBlockedPrintsResumeOrCancelHint"
+ ],
+ "verbs_step": [
+  "TestStepAskChecksTheQuestion",
+  "TestStepAskHelpAndFlagLikeBody",
+  "TestStepHandoffPostsTheCall",
+  "TestStepHubAndAskPostTheirCalls",
+  "TestStepSubactionHelpReachesNoDaemon",
+  "TestStepVerbRefusedOutsideAStep"
+ ],
+ "verbs_task": [
+  "TestTaskListAndShowRender",
+  "TestTaskModeRoutesMemoryToTheTaskFaceAndRefusesTheRest",
+  "TestTaskSpawnPrintsTheIDAndSendsNoChat",
+  "TestTaskSpawnRefusesUnsupportedArgsAndPaths",
+  "TestTaskSpawnSendsTheCallerID"
+ ],
+ "verbs_watch": [
+  "TestFollowUpResolvesLikeAnyCellCommand",
+  "TestHelpGroupsAreExplicitMetadata",
+  "TestRetiredWatchFacesAreGone",
+  "TestWatchDecisionsAndDismiss",
+  "TestWatchDemandWithoutOnceIsUsageError",
+  "TestWatchDismissJSONIsTheDaemonAnswer",
+  "TestWatchOnceDemandFlagMapsToQueryParam"
+ ],
+ "verbs_workflow": [
+  "TestDoctorWorkflowLanesRow",
+  "TestQueueListsWorkItemsOnMissingLanes",
+  "TestW433DoctorWorkflowLanesRowUserLanes",
+  "TestW433ValidateJudgesTheWorkspaceLaneSet",
+  "TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot",
+  "TestWorkflowValidateJudgesLanes"
+ ],
+ "w145_prune_unmerged_repro": [
+  "TestW145PruneKeepsSetAsideCapsuleWithUnmergedCommits"
+ ],
+ "w159_container_engine": [
+  "TestContainerEngineConfigFace"
+ ],
+ "w174_attr_paths": [
+  "TestW174FileCreateAttrPathConflicts",
+  "TestW174FileCreateAttrPathsNest"
+ ],
+ "w17_routed_placement": [
+  "TestW17AcceptanceCarrierAdvisoryOnTheNamedCell",
+  "TestW17DefaultOnlyProjectRefusedOnTheRoutedCell",
+  "TestW17FileCreatePlacesThroughTheRoutedCell",
+  "TestW17NamedCellRequiredFlagErrorNamesItsFile",
+  "TestW17RecallRememberPlaceThroughTheRoutedCell",
+  "TestW17UnknownNamedCellRefusedBeforeTheWire"
+ ],
+ "w18_routed_reads": [
+  "TestW18InitWritesTheRoutedCellsPolicyFile",
+  "TestW18MsgContactsReadTheRoutedCellsMapping",
+  "TestW18QueueEmptyMappingNamesTheRoutedFile",
+  "TestW18QueueMergesTheRoutedCellsMapping",
+  "TestW18SubmitAcceptanceCheckReadsTheRoutedMapping",
+  "TestW18ValidateJudgesTheRoutedCellsLaneSet",
+  "TestW18WorkflowsListsTheRoutedCellsMapping"
+ ],
+ "w20_doctor_cells": [
+  "TestW20DoctorCellSocketFromEnv",
+  "TestW20DoctorEveryCell"
+ ],
+ "w20_doctor_default_only": [
+  "TestW20DoctorDefaultOnly"
+ ],
+ "w20_doctor_mapping": [
+  "TestW20DoctorMappingVerdict"
+ ],
+ "w20_doctor_retention": [
+  "TestW20DoctorCellRetention",
+  "TestW20DoctorPruneScratchEveryCell"
+ ],
+ "w286_projects_members": [
+  "TestW286MembersList",
+  "TestW286MembersSetRole",
+  "TestW286ProjectsCreateWithDescription",
+  "TestW286UsersCreateEmail",
+  "TestW286UsersSearch",
+  "TestW286VerbsAreRefusedInsideAStep",
+  "TestW286Whoami"
+ ],
+ "w286_queue_summary": [
+  "TestW286QueueAfter",
+  "TestW286QueueSummaryMerged",
+  "TestW286QueueSummaryOldHub",
+  "TestW286QueueSummaryProject",
+  "TestW286QueueSummaryRefusesReady"
+ ],
+ "w286_review_fixes": [
+  "TestW286CheckModelsAndProtectedStops",
+  "TestW286ListingRefusalNamesTheSubcommands",
+  "TestW286ScenarioPathsAreAbsolute",
+  "TestW286ShowAnUnreadableLaneFile",
+  "TestW286ShowFileKindsAreOneLevel"
+ ],
+ "w286_unbound_cell": [
+  "TestW286BoundCellKeepsTheMappingRule",
+  "TestW286DoctorEveryCellUnbound",
+  "TestW286UnboundCellPlacesAnyNamedProject"
+ ],
+ "w286_validate_mirror": [
+  "TestW286ValidateJudgesADraftMirrorAsAUserLane"
+ ],
+ "w286_workflows_check": [
+  "TestW286WorkflowsCheckPassesTheNotesLane",
+  "TestW286WorkflowsCheckRules",
+  "TestW286WorkflowsCheckSymlinkAndRefusals"
+ ],
+ "w286_workflows_host_catalog": [
+  "TestW286CatalogRowNeverCallsDefaultUndeclared",
+  "TestW286WorkflowsEffectiveChainsReadTheHostCatalog"
+ ],
+ "w286_workflows_show": [
+  "TestW286WorkflowsShowBuiltinMirrorAndRefusals",
+  "TestW286WorkflowsShowShippedLanes",
+  "TestW286WorkflowsShowUserLane"
+ ],
+ "w286_workflows_simulate": [
+  "TestW286WorkflowsSimulateRefusals",
+  "TestW286WorkflowsSimulateRunsScenarios"
+ ],
+ "w287_watch_transcript": [
+  "TestWatchTranscriptFlagsReachTheRoute",
+  "TestWatchTranscriptTextForm",
+  "TestWatchTranscriptUsageErrors"
+ ],
+ "w290_projects_list": [
+  "TestW290ProjectsListMemberAnswer",
+  "TestW290ProjectsListUnauthorized"
+ ],
+ "w291_shared_workspace": [
+  "TestW291ConfigSetNotesAnUnmappedStepProject",
+  "TestW291ContactsAndTasksListEveryCell",
+  "TestW291CwdReadsAnswerTheUnion",
+  "TestW291InitWritesEveryCellsFile",
+  "TestW291QueueListsEveryCellOfTheDirectory"
+ ],
+ "w30_projects_verbs": [
+  "TestProjectsDeactivateRendersTypedRefusal",
+  "TestProjectsDeactivateRestoreVerbs",
+  "TestProjectsListViewSelectsDeactivated"
+ ],
+ "w30_queue_submit": [
+  "TestW30QueueSkipsDeactivated",
+  "TestW30SubmitNamesDeactivatedProject"
+ ],
+ "w350_migrate_lock": [
+  "TestW350MigrateHoldsTheHostLock"
+ ],
+ "w350_resolver": [
+  "TestW291ConfigScopeInSharedDirectory",
+  "TestW291DiskIndexAmbiguity",
+  "TestW291InferenceBindsTheOnlyProject",
+  "TestW291SessionRoleRequestReachesEveryCell",
+  "TestW291SharedCwdRoutesByProject",
+  "TestW291SharedCwdWithoutProjectIsRefused",
+  "TestW350UnreadableIndexFailsBusinessClosed"
+ ],
+ "w350_resume_refusal": [
+  "TestW350ResumeRefusedInADisabledCellChangesNothing"
+ ],
+ "w36_by_key": [
+  "TestW36ConfigWritesTheByLeaf"
+ ],
+ "w433_lane_set_wiring": [
+  "TestW433ConfigSetJudgesTheWorkspaceLaneSet",
+  "TestW433DoctorWorkspaceYamlJudgesTheWorkspaceLaneSet"
+ ],
+ "w454_queue_filters": [
+  "TestW454QueuePassesBundleAndAttrFilters"
+ ],
+ "w461_queue_acceptance": [
+  "TestW461QueueShowsNeedsInteractionWithoutAcceptance"
+ ],
+ "w47_submit_progress_analysis": [
+  "TestW47SubmitAnalysisCheckSparesProgressTicket"
+ ],
+ "w501_agent_language_key": [
+  "TestW501AgentLanguageKey"
+ ],
+ "w516_lane_acceptance": [
+  "TestW516FileCreateCarrierHintFollowsTheLaneAcceptance",
+  "TestW516QueueFollowsTheLaneAcceptance",
+  "TestW516ShippedLanesAcceptance",
+  "TestW516SubmitFollowsTheLaneAcceptance"
+ ],
+ "w51_error_patterns_config": [
+  "TestW51ConfigGetListKey"
+ ],
+ "w521_config_workspace_skip": [
+  "TestW521ConfigWorkspaceReportsSkip"
+ ],
+ "w521_skip_key": [
+  "TestW521ConfigSetSkip"
+ ],
+ "w521_workflows_skip": [
+  "TestW521WorkflowsReportSkippableAndSkip"
+ ],
+ "w72_analysis_write_cli": [
+  "TestW72AnalysisWriteAllowedOnlyInAnalysisTask"
+ ],
+ "w72_file_create_analysis": [
+  "TestW72FileCreateAnalysisNoticeJSON",
+  "TestW72FileCreateAnalysisNoticeOnDaemonDown",
+  "TestW72FileCreateEnqueuesAnalysis",
+  "TestW72FileCreateSkipsAnalysisWhenExempt"
+ ],
+ "w72_task_show_attempts": [
+  "TestW72TaskShowRendersStuckAttempts"
+ ],
+ "w72_unconfirmed_gate": [
+  "TestW72FileAnalysisConfirmRemovesMarker"
+ ],
+ "w78_doctor_params": [
+  "TestW78DoctorNamesAnUndeclaredParam"
+ ],
+ "w78_params": [
+  "TestW78ConfigSetStepParam",
+  "TestW78ConfigWorkflowsParams",
+  "TestW78ConfigWorkspaceParams",
+  "TestW78OverrideParamFlags"
+ ],
+ "w79_params_verb": [
+  "TestW79ParamsVerbView"
+ ],
+ "w85_doctor_harnesses": [
+  "TestW85DoctorHarnessesCells",
+  "TestW85DoctorHarnessesDaemonDown"
+ ],
+ "w85b_doctor_not_in_catalog": [
+  "TestW85bNotInCatalogSkipsWhenEmpty",
+  "TestW85bNotInCatalogWarns"
+ ],
+ "wrap_nobundle": [
+  "TestStepWrapNeverReachesAihub",
+  "TestWrapDaemonRefusalStands",
+  "TestWrapNoBundleClosesAtHub",
+  "TestWrapNoBundleNotOpen",
+  "TestWrapNoBundleOldHub",
+  "TestWrapRunningStaysOnTheDaemon"
+ ]
+}

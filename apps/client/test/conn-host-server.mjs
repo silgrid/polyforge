@@ -1,0 +1,176 @@
+// The page against a real host service, for test/connection-offline.spec.ts (CONN-MSG): the production web build
+// (vite.web.config.ts) served by the station itself (workstation/service/station.ts, PF_STATION_WEB) with a runtime the
+// test drives, behind a proxy that can take the network away. Prints `listening <port>` once ready.
+//
+// Control routes (never forwarded):
+//   POST /__conn/session {name}       a Pi session in the workspace, named; answers {id}
+//   POST /__conn/network {offline}    offline: every connection drops and every /api/ request is cut (the page shell still loads)
+//   POST /__conn/cut                  drops every connection once (the page's event stream with it)
+//   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
+//   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
+//   POST /__conn/settle {id}          the held turn ends with the reply it streamed
+//   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
+//   GET  /__conn/sent?id=             the user messages in the session's history
+// A prompt starting with `hold` is held until /__conn/settle; any other is answered at once with 「回复：<prompt>」.
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createServer, request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build } from 'vite';
+import { readConfig } from '../../workstation/service/config.ts';
+import { createStation } from '../../workstation/service/station.ts';
+
+const port = Number(process.env.CONN_PORT);
+const password = 'conn-fixture-secret';
+const root = await mkdtemp(join(tmpdir(), 'pf-conn-host-'));
+const web = join(root, 'web');
+const workspace = join(root, 'workspace');
+await mkdir(workspace);
+await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true } });
+
+const held = new Map();
+const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop', timestamp: Date.now() });
+const adapter = {
+  available: async () => true,
+  async start(input) {
+    return {
+      async prompt(text) {
+        input.onEvent({ type: 'agent_start' });
+        input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() } });
+        if (text.startsWith('hold')) {
+          held.set(input.id, { emit: event => input.onEvent(event), text: '' });
+          return;
+        }
+        input.onEvent({ type: 'message_end', message: assistant(`回复：${text}`) });
+        input.onEvent({ type: 'agent_settled' });
+      },
+      async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
+      async answer() { /* no dialogs */ },
+      close() { held.delete(input.id); },
+    };
+  },
+};
+
+const origin = `http://127.0.0.1:${port}`;
+const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
+  PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web });
+const station = createStation(config, { pi: adapter, claude: adapter });
+await new Promise(resolve => station.server.listen(0, '127.0.0.1', resolve));
+const upstream = station.server.address().port;
+
+// The test's own calls to the host, with a login of their own (Host as the page's, which the station checks).
+function direct(path, method, value, cookie) {
+  return new Promise((resolve, reject) => {
+    const payload = value === undefined ? undefined : JSON.stringify(value);
+    const req = request({ host: '127.0.0.1', port: upstream, method, path, headers: { host: `127.0.0.1:${port}`, origin,
+      ...(payload !== undefined && { 'content-type': 'application/json' }), ...(cookie && { cookie }) } }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve({ headers: res.headers, json: () => JSON.parse(Buffer.concat(chunks).toString()) }));
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+let cookie;
+async function host(path, method = 'GET', value) {
+  cookie ??= (await direct('/api/web-auth', 'POST', { password })).headers['set-cookie'][0].split(';', 1)[0];
+  return direct(path, method, value, cookie);
+}
+
+const sockets = new Set();
+const log = [];
+let offline = false;
+let lose;
+// The page's send reaches the runtime a moment after the page shows it.
+async function heldTurn(id) {
+  for (let i = 0; i < 200 && !held.has(id); i++) await new Promise(resolve => setTimeout(resolve, 25));
+  if (!held.has(id)) throw new Error(`no held turn for ${id}`);
+  return held.get(id);
+}
+const answer = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+async function body(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
+}
+
+async function control(req, res, url) {
+  const input = req.method === 'POST' ? await body(req) : {};
+  switch (url.pathname) {
+    case '/__conn/session': {
+      const made = (await host('/api/agent/new', 'POST', { type: 'ensure_session', harness: 'pi', cwd: workspace })).json();
+      await host(`/api/sessions/${made.sessionId}`, 'PATCH', { name: input.name });
+      return answer(res, 200, { id: made.sessionId });
+    }
+    case '/__conn/network':
+      offline = input.offline === true;
+      if (offline) for (const socket of sockets) if (socket !== req.socket) socket.destroy();
+      return answer(res, 200, { ok: true });
+    case '/__conn/cut':
+      for (const socket of sockets) if (socket !== req.socket) socket.destroy();
+      return answer(res, 200, { ok: true });
+    case '/__conn/lose':
+      lose = input.path;
+      return answer(res, 200, { ok: true });
+    case '/__conn/emit': {
+      const turn = await heldTurn(input.id);
+      turn.text += input.text;
+      turn.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: input.text } });
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/settle': {
+      const turn = await heldTurn(input.id);
+      held.delete(input.id);
+      turn.emit({ type: 'message_end', message: assistant(turn.text) });
+      turn.emit({ type: 'agent_settled' });
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/log': return answer(res, 200, log);
+    case '/__conn/sent': {
+      const { context } = (await host(`/api/sessions/${url.searchParams.get('id')}?tail=50`)).json();
+      return answer(res, 200, context.messages.filter(message => message.role === 'user')
+        .map(message => message.content.map(block => block.text ?? '').join('')));
+    }
+  }
+  answer(res, 404, { error: 'unknown control route' });
+}
+
+const server = createServer((req, res) => {
+  const url = new URL(req.url ?? '/', origin);
+  if (url.pathname.startsWith('/__conn/')) {
+    control(req, res, url).catch(error => answer(res, 500, { error: String(error?.message ?? error) }));
+    return;
+  }
+  const api = url.pathname.startsWith('/api/');
+  if (offline && api) { req.socket.destroy(); return; }
+  const dropAnswer = api && req.method === 'POST' && lose === url.pathname;
+  if (dropAnswer) lose = undefined;
+  const forward = request({ host: '127.0.0.1', port: upstream, method: req.method, path: req.url, headers: req.headers }, reply => {
+    if (api) log.push({ method: req.method, url: req.url, replayed: reply.headers['idempotent-replayed'] === 'true' });
+    if (dropAnswer) {
+      // The host answered in full; the page never hears it.
+      reply.resume();
+      reply.on('end', () => req.socket.destroy());
+      return;
+    }
+    res.writeHead(reply.statusCode, reply.headers);
+    reply.pipe(res);
+  });
+  forward.on('error', () => req.socket.destroy());
+  req.pipe(forward);
+});
+server.on('connection', socket => {
+  sockets.add(socket);
+  socket.on('close', () => sockets.delete(socket));
+});
+server.listen(port, '127.0.0.1', () => console.log(`listening ${port}`));
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, async () => {
+    server.closeAllConnections();
+    server.close();
+    await station.close();
+    await rm(root, { recursive: true, force: true });
+    process.exit(0);
+  });
+}
