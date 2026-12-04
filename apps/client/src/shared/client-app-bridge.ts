@@ -572,7 +572,7 @@ export type ClientMigration = {
   /**
    * A saved host as the source (shown page only): POST /api/migrations on `target` with the source's SSH target and the
    * app's known_hosts line, B's one-time public key appended on `source` over SSH with the app key, then
-   * POST …/login { method:'installed', confirmHostKey:true }. `job` is B's JobView after the login.
+   * POST …/login { method:'installed', confirmHostKey:true }. `job` is B's MigrationJob after the login.
    */
   connectSaved(input: { target: WorkstationId; source: WorkstationId; workspace: string }): Promise<MigrationResult<{ job: unknown }>>;
   /** Removes job `jobId`'s key line (tag 'pf-migx:<jobId>:') from `source`'s authorized_keys over SSH (shown page only). */

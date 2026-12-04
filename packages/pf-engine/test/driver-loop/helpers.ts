@@ -8,7 +8,8 @@ import { capsule } from '@polyforge/pf-core';
 import type { driver } from '../../src/seams/index.ts';
 import { Link } from '../../src/supervise/index.ts';
 import { StatusDone, StatusBlocked as HandoffBlocked, StatusFail, type Handoff } from '../../src/stepcall/index.ts';
-import { Workflow, type DriverCore, type StepSpec } from '../../src/driver/state/index.ts';
+import { FailExitHost, FailExitModel, Workflow, type DriverCore, type StepSpec } from '../../src/driver/state/index.ts';
+import { ExitedError } from '../../src/driver/prompt/index.ts';
 import { newDriver } from '../../src/driver/loop/driver.ts';
 
 /** One scripted dispatch (Go fakeEntry). */
@@ -133,6 +134,23 @@ export function handoffOf(status: string, reason = ''): Handoff {
 export const done = (): FakeEntry => ({ res: { handoff: handoffOf(StatusDone) } });
 export const gateFAIL = (): FakeEntry => ({ res: { handoff: handoffOf(StatusFail, 'tests red') } });
 export const incomplete = (): FakeEntry => ({ res: { handoff: handoffOf(HandoffBlocked, 'build dependency unavailable') } });
+
+/** Go supervision_test.go exitErr: a dispatch whose process exited without a hand-off. */
+export const exitEntry = (code: number, lastError: string, turnError = false): FakeEntry => ({
+  err: new ExitedError({ step: 's', spawnN: 1, exitCode: code, lastError, turnError }),
+});
+
+/** Go failEntryFor: an exit the classifier archives as cause (model / host class, else a crash: exit_other). */
+export function failEntryFor(cause: string): FakeEntry {
+  switch (cause) {
+    case FailExitModel:
+      return exitEntry(1, 'model not found');
+    case FailExitHost:
+      return exitEntry(1, 'no space left on device');
+    default:
+      return exitEntry(137, '');
+  }
+}
 
 export const spec = (id: string): StepSpec => ({ id });
 export const gateSpec = (id: string, target: string): StepSpec => ({ id, gate: true, onFail: { target } });

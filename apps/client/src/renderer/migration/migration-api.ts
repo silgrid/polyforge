@@ -20,8 +20,8 @@ export const exportPath = '/api/import-v02/export';
 export type JobStatus = 'login' | 'ready' | 'transferring' | 'reconnecting' | 'waiting-pump' | 'verifying' | 'importable' | 'imported'
   | 'canceled' | 'failed' | 'needs-auth';
 
-/** The service's `JobView` (MIGX-SVC/interface.md); times in epoch ms. */
-export type JobView = {
+/** The service's `MigrationJob` (MIGX-SVC/interface.md); times in epoch ms. */
+export type MigrationJob = {
   id: string;
   createdAt: number;
   updatedAt?: number;
@@ -57,7 +57,7 @@ export type MigrationPackage = { path: string; size: number; mtime: number | str
 export type SshSource = { kind: 'ssh'; host: string; port: number; user: string; label: string; knownHost?: string };
 /** This Mac's Docker (or, engine 'mac', its own files: no container); `sha256` from the package's `.sha256` file. */
 export type MacLocalSource = { kind: 'mac-local'; engine: LocalSourceKind; container?: string; path: string; size: number; sha256: string };
-export type ImportResult = { job: JobView; session: { id: string; title: string; harness: 'pi' | 'claude' } | { error: string } };
+export type ImportResult = { job: MigrationJob; session: { id: string; title: string; harness: 'pi' | 'claude' } | { error: string } };
 /** A session the host started: the page lists and opens it before the next list read. */
 export type StartedSession = { id: string; title: string; harness: 'pi' | 'claude'; cwd: string };
 
@@ -176,10 +176,10 @@ export function bridgeError(result: MigrationFailure, name: string): MigrationEr
   return new MigrationError(0, text, result.code);
 }
 
-const job = (body: Record<string, unknown>): JobView => {
+const job = (body: Record<string, unknown>): MigrationJob => {
   const value = object(body.job);
   if (typeof value?.id !== 'string' || typeof value.status !== 'string') throw new MigrationError(200, MIGRATION_COPY.failure.unreadable);
-  return value as JobView;
+  return value as MigrationJob;
 };
 const list = <T>(body: Record<string, unknown>, key: string): T[] => {
   const value = body[key];
@@ -195,9 +195,9 @@ export function migrationApi(request: HostRequest) {
      * The host's jobs, newest first, and its export kit; with `workspace`, that workspace's free bytes. `workspaces`: the
      * ones it can take a package into, when the host names them (the panel's ask of the service, see the handoff).
      */
-    async list(workspace?: string): Promise<{ jobs: JobView[]; kit: MigrationKit | null; free?: number; workspaces?: MigrationWorkspace[] }> {
+    async list(workspace?: string): Promise<{ jobs: MigrationJob[]; kit: MigrationKit | null; free?: number; workspaces?: MigrationWorkspace[] }> {
       const body = await request('GET', workspace ? `${migrationsPath}?${new URLSearchParams({ workspace })}` : migrationsPath);
-      return { jobs: list<JobView>(body, 'jobs'), kit: object(body.kit) ? body.kit as MigrationKit : null,
+      return { jobs: list<MigrationJob>(body, 'jobs'), kit: object(body.kit) ? body.kit as MigrationKit : null,
         ...(typeof body.free === 'number' ? { free: body.free } : {}),
         ...(Array.isArray(body.workspaces) ? { workspaces: body.workspaces as MigrationWorkspace[] } : {}) };
     },

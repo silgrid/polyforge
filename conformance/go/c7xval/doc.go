@@ -6,8 +6,9 @@
 //
 // conformance/tables/c7-scenario-vectors.json is written by
 // `PF_WRITE_C7_VECTORS=1 GOWORK=off go test ./conformance/go/c7xval` and
-// pinned by the same test without the switch; packages/pf-cli's
-// test/verbs-workflows/scenario.test.ts replays every vector through the
-// TS loader. The package imports the Go simulate and workflow packages:
+// pinned by the same test without the switch; packages/pf-engine's
+// test/simulate/scenario-vectors.test.ts replays every vector through the
+// TS reader (@polyforge/pf-engine/simulate, D2e; check and simulate share
+// it). The package imports the Go simulate and workflow packages:
 // it goes with them when the Go tree is deleted, the table stays.
 package c7xval

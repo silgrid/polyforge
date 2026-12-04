@@ -197,7 +197,7 @@ var argvs = map[string][][]string{
 		{"-limit"}, {"a", "-limit"}, {"-s", "v", "a", "-nope"},
 	},
 	"pf cancel": {{}, {"wi_x"}, {"--no-such-flag", "x"}, {"wi_x", "--no-such-flag"}, {"-h"}, {"--", "x"}, {"-", "x"}},
-	"pf": {{"--json", "version"}, {"-version"}, {"--bogus"}, {"-json=nope", "x"}, {"cancel", "--json"}, {"--config", "a", "--json", "x"}},
+	"pf":        {{"--json", "version"}, {"-version"}, {"--bogus"}, {"-json=nope", "x"}, {"cancel", "--json"}, {"--config", "a", "--json", "x"}},
 }
 
 var quotes = []string{"", "a", "a \"b\"\tc", `back\slash`, "\x00\x07\x7f", "é☃", " ", "\U0001F600", "\ufeff", "\u00ad", "line\nbreak"}
