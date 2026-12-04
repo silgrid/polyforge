@@ -102,7 +102,6 @@ import {
   workspaceSectionPath,
   type ConfigGroupId,
 } from "./polyforge-config-helpers";
-import { PolyforgeInstallCard } from "./PolyforgeInstallCard";
 import { PolyforgeNotificationSettings } from "./PolyforgeNotificationSettings";
 import { ComponentsUpdateCard } from "./ComponentsUpdateCard";
 
@@ -119,8 +118,7 @@ import { ComponentsUpdateCard } from "./ComponentsUpdateCard";
  * other settings panels. The list holds the Host, then every Cell with its
  * state, then Add Cell; the detail shows the selected entry only. The Host
  * pane is the one home of the Host-level settings (status, Host-only keys,
- * the package switch, the card preferences, the config history, the pf
- * install / update entry and the install command); a Cell
+ * the package switch, the card preferences and the config history); a Cell
  * pane holds that Cell's own settings. A pane mounts on its
  * first selection and stays mounted (hidden) while the section is, so a
  * draft survives a switch.
@@ -483,7 +481,6 @@ export function PolyforgeConfig({ cwd, active, onOpenPlugins }: Props) {
   // rendered under that entry; the footer keeps only page-level status
   // (detection, package switch, a Cell's Reload).
   const [rowFeedback, setRowFeedback] = useState<Record<string, RowFeedback>>({});
-  const [installMessage, setInstallMessage] = useState<string | null>(null);
   const [history, setHistory] = useState<PolyforgeConfigHistoryEntry[]>([]);
   const [writeBusy, setWriteBusy] = useState<string | null>(null);
   // bumped after a history rollback, so every mounted Cell
@@ -676,24 +673,6 @@ export function PolyforgeConfig({ cwd, active, onOpenPlugins }: Props) {
     if (message !== null) setActionMessage(message);
   }, []);
 
-  // 重新检测 also re-reads the install card's versions.
-  const [installRefresh, setInstallRefresh] = useState(0);
-  const onInstallFinished = useCallback(() => {
-    void runDetect(true);
-    void runCellsRead();
-  }, [runDetect, runCellsRead]);
-
-  const installCommand = t("polyforge.settings.installCommand");
-  const copyInstallCommand = useCallback(async () => {
-    setInstallMessage(null);
-    try {
-      await navigator.clipboard.writeText(installCommand);
-      setInstallMessage(t("polyforge.settings.installCopied"));
-    } catch {
-      // Clipboard unavailable: the command text stays copyable by hand.
-    }
-  }, [installCommand, t]);
-
   const lineLabel = detect?.line === "internal"
     ? t("polyforge.settings.line.internal")
     : detect?.line === "public"
@@ -722,9 +701,6 @@ export function PolyforgeConfig({ cwd, active, onOpenPlugins }: Props) {
         line: lineLabel,
         daemon: daemonState,
       })}${detect.pfVersionBelowMinimum ? ` · ${t("polyforge.settings.belowMinimum")}` : ""}`;
-  // Until detection proves pf present and new enough, the install remedy
-  // stays open whatever the stored state; the forced state is never stored.
-  const installForced = !detect || detect.pfPresent === false || detect.pfVersionBelowMinimum === true;
   const detectAbnormal = Boolean(detect && (
     detect.pfPresent === false || detect.pfVersionBelowMinimum || (detect.daemon !== null && !detect.daemon.reachable)
   ));
@@ -953,40 +929,7 @@ export function PolyforgeConfig({ cwd, active, onOpenPlugins }: Props) {
         </section>
       )}
 
-      {/* install or update pf from the release channel, the
-          output line by line; a finished run re-detects the machine. */}
-      {detect?.imageManaged ? <ComponentsUpdateCard active={active} /> : <PolyforgeInstallCard active={active} refreshKey={installRefresh} onFinished={onInstallFinished} />}
-
-      {/* The install remedy is forced open, with no extra disclosure, until
-          detection proves pf present and new enough. */}
-      <section className="polyforge-config-card polyforge-config-install" aria-label={t("polyforge.settings.installCommandTitle")}>
-        {/* The copy control sits on the title line, reachable without
-            expanding; opening the region reveals only the command text. */}
-        <div className="polyforge-config-install-head">
-          {installForced ? (
-            <p className="polyforge-config-card-title">{t("polyforge.settings.installCommandTitle")}</p>
-          ) : (
-            <p className="polyforge-config-card-title">
-              <DisclosureToggle
-                open={disclosure.install}
-                controls={`${regionId}-install`}
-                onToggle={() => setRegion("install", !disclosure.install)}
-              >
-                {t("polyforge.settings.installCommandTitle")}
-              </DisclosureToggle>
-            </p>
-          )}
-          <ConfigButton size="small" onClick={() => void copyInstallCommand()}>
-            {t("polyforge.settings.copyInstall")}
-          </ConfigButton>
-          {installMessage && <span className="config-scope-switch-reason">{installMessage}</span>}
-        </div>
-        <div id={`${regionId}-install`} className="polyforge-disclosure-body polyforge-config-fold" hidden={!installForced && !disclosure.install}>
-          <p className="polyforge-config-install-command">
-            <BreakableToken text={installCommand} />
-          </p>
-        </div>
-      </section>
+      {detect?.imageManaged && <ComponentsUpdateCard active={active} />}
     </>
   );
 
@@ -1098,9 +1041,8 @@ export function PolyforgeConfig({ cwd, active, onOpenPlugins }: Props) {
           />
         }
       >
-        {/* Re-detect refreshes the machine detection, the Cell list and the
-            install card's versions. */}
-        <ConfigButton size="small" disabled={!detect} onClick={() => { void runDetect(true); void runCellsRead(); setInstallRefresh((n) => n + 1); }}>
+        {/* Re-detect refreshes the machine detection and the Cell list. */}
+        <ConfigButton size="small" disabled={!detect} onClick={() => { void runDetect(true); void runCellsRead(); }}>
           {t("polyforge.settings.redetect")}
         </ConfigButton>
       </ConfigFooter>

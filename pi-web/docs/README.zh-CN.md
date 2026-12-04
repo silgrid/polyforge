@@ -25,7 +25,7 @@ Pi Web 是 [Polyforge](https://github.com/silgrid/polyforge) 的 Web 工作台�
 
 > **⚠️ 暴露警告。** `pi-web` 默认仅监听 `127.0.0.1`。`pi-web -H 0.0.0.0` / `npm run start:lan` 在未设置 `PI_WEB_PASSWORD` 时会让应用在**无认证**状态下对外暴露：任何能访问该端口的人都可以读写文件、打开终端并操控 agent。`deploy-piweb.sh` 默认绑定 `0.0.0.0`，但现在会拒绝缺少 `PIWEB_PORT` 或 `PI_WEB_PASSWORD` 的非回环部署，因此不会再启动无密码服务。对外暴露端口前，请先设置 `PI_WEB_PASSWORD`（或保持仅监听回环地址 / 使用可信的边缘代理）。
 
-Pi Web 要求 Node.js 22.19.0 或更高版本（用 `node --version` 检查版本）。Pi Web 只随 Polyforge 的 GitHub Release 发布——即与 `pf` 同列的 `silgrid-pi-web-<tag>.tgz` 资产及其 `SHA256SUMS` 行——由 Polyforge 安装脚本的 `--with-pi-web` 安装，不从 npm 安装：见[安装：web 工作台](https://github.com/silgrid/polyforge/blob/main/docs/install.md#optional-the-web-workbench-pi-web)。安装后运行：
+Pi Web 要求 Node.js 22.19.0 或更高版本（用 `node --version` 检查版本）。Pi Web 只随 Polyforge 的 GitHub Release 发布——即与 `pf` 同列的 `silgrid-pi-web-<tag>.tgz` 资产及其 `SHA256SUMS` 行——从该 Release 安装（`deploy-piweb.sh`），不从 npm 安装：见[安装：web 工作台](https://github.com/silgrid/polyforge/blob/main/docs/install.md#optional-the-web-workbench-pi-web)。安装后运行：
 
 ```bash
 pi-web
@@ -35,7 +35,7 @@ pi-web
 
 如果尚未配置模型 Provider，请打开**模型（Models）**面板登录或添加 API Key。
 
-安装脚本装好 tarball 后会运行包内自带的安装检查；如需手动再运行一次：
+`deploy-piweb.sh` 装好 tarball 后会运行包内自带的安装检查；如需手动再运行一次：
 
 ```bash
 node "$(npm root -g)/@silgrid/pi-web/bin/pi-web-install-check.js"

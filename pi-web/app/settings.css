@@ -3539,50 +3539,6 @@ select.mcp-add-input {
 }
 .polyforge-config-row-feedback.is-error { color: #ef4444; }
 .polyforge-config-history-row > .polyforge-config-row-feedback { flex-basis: 100%; }
-.polyforge-config-install-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.polyforge-config-install-head > .polyforge-config-card-title { flex: 1 1 auto; min-width: 0; }
-/* the install command keeps its monospace and wraps at spaces
-   first, then at the token separators its <wbr>s carry (a URL after / or .). */
-.polyforge-config-install-command {
-  margin: 0;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  word-break: normal;
-  overflow-wrap: break-word;
-}
-/* the pf install / update entry — version disagreements as
-   visible text, the credentials of a first install, the installer's output
-   (its own bounded scroll region) and the forced-update confirmation. */
-.polyforge-install-flag { margin: 0; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
-.polyforge-install-flag.is-warning { color: #d97706; }
-.polyforge-install-credentials { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 440px; }
-.polyforge-install-credentials > input { min-width: 0; box-sizing: border-box; }
-.polyforge-install-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.polyforge-install-run { display: grid; gap: 6px; min-width: 0; }
-.polyforge-install-conclusion { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
-.polyforge-install-conclusion.is-running { color: var(--accent); }
-.polyforge-install-conclusion.is-succeeded { color: #16a34a; }
-.polyforge-install-conclusion.is-failed { color: #ef4444; }
-.polyforge-install-conclusion.is-refused { color: #d97706; }
-.polyforge-install-conclusion.is-lost { color: #d97706; }
-.polyforge-install-refusal { display: grid; gap: 6px; min-width: 0; }
-.polyforge-install-jobs { margin: 0; padding-left: 18px; font-family: var(--font-mono); font-size: 12px; }
-.polyforge-install-force { display: grid; gap: 6px; padding: 8px; border: 1px solid #ef4444; border-radius: 6px; }
-.polyforge-install-force-title { margin: 0; font-size: 12px; font-weight: 600; }
-.polyforge-install-output {
-  margin: 0;
-  max-height: 320px;
-  overflow: auto;
-  padding: 8px;
-  border-radius: 6px;
-  background: var(--bg-subtle, rgba(127, 127, 127, 0.08));
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 
 /*
  * polyforge#257 (T2 止血): the #85 settings components' own classes. Every
@@ -3845,7 +3801,6 @@ select.mcp-add-input {
 
 /* ---- Polyforge 页 ---- */
 .polyforge-config-package,
-.polyforge-config-install,
 .polyforge-config-cli { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); }
 .polyforge-config-key-name { color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; overflow-wrap: anywhere; }
 .polyforge-config-zone.is-memory-policy { border-color: rgba(217, 119, 6, 0.35); }
@@ -3867,7 +3822,6 @@ select.mcp-add-input {
   font-family: inherit;
   font-size: 12px;
 }
-.polyforge-install-card { min-width: 0; }
 .polyforge-config-notifications { min-width: 0; }
 .polyforge-config-notification-permission { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* Host 区的值控件：全局 reset 去掉了原生边框，这里给回可编辑的样子

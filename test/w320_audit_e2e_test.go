@@ -20,6 +20,9 @@ package test
 // never a finding and never the other cause. Missing npm and missing
 // govulncheck are both exercised; both audit surfaces are covered.
 //
+// They need network access (the live registry and vuln.go.dev): a run in a
+// network namespace without it fails at the fixture build, named as such.
+//
 // Run (targeted): GOWORK=off go test ./test/ -run '^(TestW320E2EAC1|TestW320E2EAC6)$' -count=1 -v
 //
 // Every scenario prints one `PASS S<n>` marker line when it passes, so the
@@ -31,6 +34,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -161,10 +165,19 @@ func w320ENpmFixture(t *testing.T) string {
 	cmd.Dir = dir
 	cmd.Env = w320EEnv("npm_config_cache=" + filepath.Join(dir, ".npm-cache"))
 	if out, err := cmd.CombinedOutput(); err != nil {
+		if w320ENoNetwork.Match(out) {
+			// the scenarios read the live registry by design (the header):
+			// a run without network fails here, named as such — never a
+			// skip, never mistaken for the gate's own verdict
+			t.Fatalf("build the npm fixture lockfile: the npm registry is unreachable — these scenarios need network access (run them outside a network namespace) (%v):\n%s", err, out)
+		}
 		t.Fatalf("build the npm fixture lockfile with npm (%v):\n%s", err, out)
 	}
 	return dir
 }
+
+// w320ENoNetwork matches npm's failure to resolve or reach the registry.
+var w320ENoNetwork = regexp.MustCompile(`\b(EAI_AGAIN|ENOTFOUND|ENETUNREACH|ECONNREFUSED)\b`)
 
 // w320ENpmHighFindings asks the live registry (through the project's own npm
 // audit) which high/critical advisories the fixture tree carries. This is the
