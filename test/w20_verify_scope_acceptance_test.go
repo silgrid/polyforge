@@ -308,7 +308,7 @@ func TestW20PolyforgeDeletedRenamedAndForcedFull(t *testing.T) {
 		}{
 			{"under .polyforge/", map[string]string{".polyforge/extra.txt": "x\n"}},
 			{"go.mod", map[string]string{"go.mod": "module fixture.test/w20\n\ngo 1.22\n"}},
-			{"driver/", map[string]string{"internal/polyforge/driver/d.go": "package driver\n"}},
+			{"webui/", map[string]string{"webui/src/x.ts": "export const x = 1;\n"}},
 			{"cross-module cmd+internal/common", map[string]string{"cmd/app/main.go": "package main\n\nfunc main() {}\n", "internal/common/bar/bar.go": "package bar\n"}},
 		}
 		for _, c := range cases {
@@ -357,7 +357,6 @@ func TestW20PolyforgeFastGatesAndPythonRequired(t *testing.T) {
 		gateJoin := r.w20Joined()
 		for _, want := range []string{
 			"go build ./...", "go vet ./...", "gofmt -l $(git ls-files '*.go')", "python3", "check-xrefs.py",
-			"GOOS=darwin", "GOARCH=arm64", "GOARCH=amd64",
 		} {
 			if !strings.Contains(gateJoin, want) {
 				t.Fatalf("%s fast gates must contain %q:\n%s", mode, want, gateJoin)

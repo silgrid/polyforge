@@ -128,7 +128,7 @@ func TestW495NoSendBackImplementationInTheRepo(t *testing.T) {
 	if scanned < 500 {
 		t.Fatalf("scanned %d code files, want at least 500 (a vacuous scan)", scanned)
 	}
-	for _, must := range []string{"internal/aihub/server/server.go", "internal/polyforge/aihubclient/client.go"} {
+	for _, must := range []string{"internal/aihub/server/server.go", "packages/pf-core/src/aihub/client.ts"} {
 		if !seen[must] {
 			t.Fatalf("the scan did not read %s", must)
 		}
