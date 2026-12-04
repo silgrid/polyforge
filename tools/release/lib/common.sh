@@ -223,7 +223,7 @@ step_title() {   # step_title STEP [MODE]
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
     verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
-    pf) echo 'pf 制品：从发布提交（W/source.tar）每架构 make dev-build，workflows 与 skills/polyforge 取自同一提交' ;;
+    pf) echo 'pf 制品：从发布提交（W/source.tar）每架构 make dev-build，workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
     package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security）+ dev2 老格式（私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、老格式 ≡ 组件、禁用文案、导出脚本登记' ;;
     migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板五步的浏览器 e2e（真 station）' ;;
