@@ -43,6 +43,7 @@ function hub(method: string, path: string, query: string, body: string): EngineR
   const custom = hubAnswer(method, path, query, body);
   if (custom) return custom;
   const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(path)?.[1];
+  if (method !== 'GET' && path.includes('wi_parked')) return json({ code: 'CORE-403', detail: 'only the owner may resume a blocked work item' }, 403);
   if (method === 'GET' && path === '/api/v1/me') return json({ id: 'usr_owner', display_name: 'Owner', user_type: 'human', role: 'admin' });
   if (method === 'GET' && path === '/api/v1/projects') return json({ items: [{ id: 'prj_1', name: 'polyforge', status: 'active', members: [] }], total: 1 });
   if (method === 'GET' && project === 'missing') return json({ code: 'CORE-404', detail: 'project "missing" not found' }, 404);
@@ -120,7 +121,8 @@ function station(): Router {
   router.registerRoute('POST', '/jobs/{wi}/overrides', 'cell', served(req => req.params.wi === 'wi_done'
     ? answerError('DAEMON-409', 'override: the work item is wrapped')
     : json({ work_item: req.params.wi, changed: true, posture: 'override', published: false, step: { id: 'build' }, request: JSON.parse(text(req.body)) })));
-  router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', served(req => req.params.wi === 'wi_busy'
+  router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', served(req => req.params.wi === 'wi_parked'
+    ? json({ status: 'parked', park: 'blocked', kind: 'reply', at: '2026-12-01T00:00:00Z' }) : req.params.wi === 'wi_busy'
     ? answerJSON(409, JSON.stringify({ code: 'DAEMON-409', detail: 'the answer was recorded; the step agent could not start', extra: { reason: 'WAKE_CANNOT_START' } }))
     : json({ status: 'accepted', kind: 'reply', at: '2026-12-01T00:00:00Z' })));
   router.registerRoute('POST', '/analysis/enqueue', 'cell', served(() => json({ state: 'scheduled', task_id: 'tk_9' })));
@@ -343,6 +345,10 @@ test('work items and the engine: queue, file, watch, ops, tasks, override and an
   await same({ verb: 'answer', profile: 'default', wi: 'wi_1', text: '-yes, go on' }, 'json');
   const busy = await same({ verb: 'answer', profile: 'default', wi: 'wi_busy', text: 'ok' }, 'refused');
   assert.ok(busy.kind === 'refused' && busy.extra?.reason === 'WAKE_CANNOT_START', JSON.stringify(busy));
+  // a parked work item whose door the Hub will not open: pf's context line names it, nothing was recorded
+  const parked = await same({ verb: 'answer', profile: 'default', wi: 'wi_parked', text: 'ok' }, 'refused');
+  assert.ok(parked.kind === 'refused' && parked.code === 'CORE-403' &&
+    parked.context === 'answer: wi_parked is parked blocked; opening its door was refused, so nothing was recorded:', JSON.stringify(parked));
 });
 
 test('the Cell lifecycle (no `pf cell` verb, O-a): list, add, rotate-key and remove answer as Go\'s verbs printed', T, async () => {
