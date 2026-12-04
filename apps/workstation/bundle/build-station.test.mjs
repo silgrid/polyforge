@@ -40,7 +40,7 @@ for (const [name, files, expected] of [
     'svc/main.ts': "import { at } from '../pkg/at.mjs';\nconsole.log(at);\n", 'pkg/at.mjs': 'export const at = import.meta.url;\n',
   }, /import\.meta\.url in .*pkg\/at\.mjs: the station bundle keeps only service\/'s/],
   ['import.meta.dirname', { 'svc/main.ts': 'console.log(import.meta.dirname);\n' }, /import\.meta\.dirname in .*main\.ts/],
-  ['a computed dynamic import', { 'svc/main.ts': "const name = process.argv[2] ?? './x.mjs';\nawait import(name);\n" }, /keeps a dynamic import it cannot serve/],
+  ['a computed dynamic import', { 'svc/main.ts': "const name = process.argv[2] ?? './x.mjs';\nawait import(name);\n" }, /a dynamic import of a computed specifier, which the station bundle cannot serve/],
   ['a missing module', { 'svc/main.ts': "import './gone.ts';\n" }, /Could not resolve "\.\/gone\.ts"/],
 ]) {
   test(`the build refuses ${name}`, { timeout: 60_000 }, async t => {

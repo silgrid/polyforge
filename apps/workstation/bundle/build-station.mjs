@@ -14,13 +14,16 @@
 // import.meta.url gets the URL of station/<rel> in the Bundle (adapters/pi.ts → station/adapters/pi.ts, whose
 // ../pi-extensions/ is station/pi-extensions/), so package.mjs ships those files (adapters/*.mjs and *.py, the Pi
 // extensions, the skills) at the same paths. import.meta.main is true only in an entry. Any other import.meta use, an
-// import.meta.url outside service/ (its file is not in a Bundle) or an import esbuild cannot resolve fails the build.
+// import.meta.url outside service/ (its file is not in a Bundle), an import esbuild cannot resolve, or a dynamic
+// import of a computed specifier (it would resolve against station/ at run time) fails the build — but one: the pf
+// kernel's source-mode verb loading (pf-cli kernel/command.ts), which never runs here because kernel/verbs-index.ts is
+// replaced by the table of the verb modules present, as bin/pf's build replaces it (packages/pf-cli/scripts/build.mjs).
 //
 //   node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]
 //
 // Defaults: version $PF_BUILD_VERSION or "dev", commit $PF_BUILD_COMMIT or "" (as bin/pf's build). Needs the
 // repository's dependencies (npm ci at the root: esbuild). Prints each output path and its size.
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -32,23 +35,41 @@ export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts', 'hub-key
 
 const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
 const metaPattern = /\bimport\.meta(\.\w+)/g;
+// A dynamic import whose specifier is not a string literal (a comment's "import(" followed by a name counts too).
+const computedImport = /\bimport\(\s*[A-Za-z_$]/;
+const pfKernel = resolve(here, '..', '..', '..', 'packages', 'pf-cli', 'src', 'kernel');
+/** The modules allowed a computed dynamic import (see the header). */
+const computedAllowed = new Set([join(pfKernel, 'command.ts')]);
+
+/** kernel/verbs-index.ts as bin/pf's build writes it: one lazy import per src/verbs/<dir>/index.ts present. */
+function verbsIndex() {
+  const verbs = join(pfKernel, '..', 'verbs');
+  const dirs = existsSync(verbs) ? readdirSync(verbs, { withFileTypes: true })
+    .filter(d => d.isDirectory() && existsSync(join(verbs, d.name, 'index.ts'))).map(d => d.name).sort() : [];
+  return `export const verbModules = {${dirs.map(d => `${JSON.stringify(d)}: () => import(${JSON.stringify(`../verbs/${d}/index.ts`)})`).join(', ')}};\n`;
+}
 
 /**
- * The esbuild plugin that keeps import.meta meaning what it meant in the source tree (see the header): rewrites
- * import.meta.url of a service/ module to its station/ URL and import.meta.main of a non-entry module to false.
+ * The esbuild plugin that keeps the sources meaning what they meant in the source tree (see the header): rewrites
+ * import.meta.url of a service/ module to its station/ URL and import.meta.main of a non-entry module to false, writes
+ * the pf kernel's verb table, and refuses what the bundle could not serve.
  */
-export function importMetaPlugin(root, entries) {
+export function stationSourcesPlugin(root, entries) {
   const entryFiles = new Set(entries.map(entry => resolve(root, entry)));
   return {
-    name: 'station-import-meta',
+    name: 'station-sources',
     setup(b) {
       b.onLoad({ filter: /\.(?:[cm]?ts|[cm]?js)$/ }, args => {
+        if (args.path === join(pfKernel, 'verbs-index.ts')) return { contents: verbsIndex(), loader: 'ts', resolveDir: pfKernel };
         const text = readFileSync(args.path, 'utf8');
         const loader = loaders[extname(args.path)] ?? 'js';
-        if (!text.includes('import.meta.')) return { contents: text, loader };
+        const errors = [];
+        if (computedImport.test(text) && !computedAllowed.has(args.path)) {
+          errors.push({ text: `${args.path}: a dynamic import of a computed specifier, which the station bundle cannot serve` });
+        }
+        if (!text.includes('import.meta.')) return errors.length ? { errors } : { contents: text, loader };
         const rel = relative(root, args.path);
         const inService = !rel.startsWith('..') && !rel.split(sep).includes('node_modules');
-        const errors = [];
         const contents = text.replace(metaPattern, (match, property) => {
           if (property === '.url' && inService) return `new URL(${JSON.stringify(`./${rel.split(sep).join('/')}`)}, import.meta.url).href`;
           if (property === '.main') return entryFiles.has(args.path) ? match : 'false';
@@ -83,7 +104,7 @@ export async function buildStation({ out, version = 'dev', commit = '', metafile
     legalComments: 'none',
     metafile: true,
     logLevel: 'silent',
-    plugins: [importMetaPlugin(root, Object.values(entries))],
+    plugins: [stationSourcesPlugin(root, Object.values(entries))],
   });
   if (result.warnings.length) {
     // An unresolved or unanalysable dynamic import is a module missing at run time: refuse it.
@@ -91,12 +112,8 @@ export async function buildStation({ out, version = 'dev', commit = '', metafile
     if (unbundled.length) throw new Error(`station bundle: ${unbundled.map(warning => `${warning.location?.file ?? ''}: ${warning.text}`).join('; ')}`);
   }
   for (const file of Object.keys(entries)) {
-    const text = readFileSync(join(out, file), 'utf8');
     // esbuild's __require shim: a CommonJS require() that throws in an ESM file at run time.
-    if (text.includes('Dynamic require of')) throw new Error(`station bundle: ${file} carries a require() it cannot serve in ESM`);
-    // A dynamic import esbuild could not inline (a computed specifier) would resolve against station/ at run time.
-    const left = text.match(/\bimport\(\s*(?!["']node:)[^)]{0,80}/);
-    if (left) throw new Error(`station bundle: ${file} keeps a dynamic import it cannot serve: ${left[0]}`);
+    if (readFileSync(join(out, file), 'utf8').includes('Dynamic require of')) throw new Error(`station bundle: ${file} carries a require() it cannot serve in ESM`);
   }
   if (metafile) writeFileSync(metafile, JSON.stringify(result.metafile));
   return Object.fromEntries(Object.keys(entries).map(file => [file, statSync(join(out, file)).size]));
