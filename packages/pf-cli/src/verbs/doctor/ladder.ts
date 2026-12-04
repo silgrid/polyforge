@@ -311,7 +311,7 @@ export async function projectsCheck(r: DoctorRun): Promise<Row> {
  */
 export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]> {
   const name = r.profile === '' ? DefaultProfile : r.profile;
-  if (!r.sockOK) return [false, `the daemon does not answer — the Hub-dependent checks go through it (${startStation})`];
+  if (!r.sockOK) return [false, `the daemon does not answer — the Hub-dependent checks go through it (start the station: the workstation launcher runs it)`];
   try {
     await proxyClient(r, 5_000).listProjects(false);
     return [true, `the ${name} Cell's aihub answered through the daemon`];
