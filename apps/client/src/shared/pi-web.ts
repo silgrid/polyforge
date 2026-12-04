@@ -1,8 +1,10 @@
-import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from './contract.ts';
+import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, WriteRefused } from './contract.ts';
+import { connectionLink } from './connection-status.ts';
+import type { ConnectionLink } from './connection-status.ts';
 import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { harnessChange, parseHarnessOptions } from './harness-options.ts';
-import { backgroundOutput, backgroundTranscript, contextUsage, epochMs, historyNotice, historyTool, message, record, subagentWorktreeState } from './wire.ts';
+import { backgroundOutput, backgroundTranscript, contextUsage, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from './contract.ts';
 import {
@@ -53,6 +55,9 @@ const deliveryRefusals: Record<string, string> = {
   'claude-steer-not-ready': 'Claude 还没准备好接收插话，请稍后再发。',
 };
 
+/** The request's own time ran out: the host may not have answered because the network is gone. */
+export class TimedOut extends Error {}
+
 class HttpError extends Error {
   readonly status: number;
   readonly payload: Record<string, unknown>;
@@ -101,6 +106,8 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Relogin = () => Promise<void>;
 type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
+const errorDetail = (error: unknown) => error instanceof Error ? error.message : String(error);
+
 export class PiWeb {
   private readonly lifetime = new AbortController();
   private cookie = '';
@@ -108,6 +115,8 @@ export class PiWeb {
   private readonly mode: boolean | 'browser';
   private readonly fetchImpl: typeof fetch;
   private readonly relogin?: Relogin;
+  // The `request` link of the connection bar (connection-status.ts): down while requests get no answer.
+  private link?: ConnectionLink;
 
   constructor(origin: string, mode: boolean | 'browser' = false, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis), relogin?: Relogin) {
     this.origin = origin;
@@ -119,18 +128,33 @@ export class PiWeb {
   close() {
     this.lifetime.abort();
     this.cookie = '';
+    this.link?.dispose();
+    this.link = undefined;
+  }
+
+  /** No answer: the request link goes down; its retry asks the host something cheap, so an idle page notices the way back. */
+  private unanswered(detail: string) {
+    if (this.lifetime.signal.aborted) return;
+    this.link ??= connectionLink('request', () => {
+      void this.request('/api/web-auth', 'GET', undefined, () => AbortSignal.timeout(10_000))
+        .then(response => response.body?.cancel(), () => undefined);
+    });
+    this.link.down(detail);
   }
 
   /**
    * `deadline` gives each attempt its signal (a timeout starts with the attempt): a lost login renews once (`relogin`)
    * and the request goes again when the 401 says the host did nothing (`untouched`); the time spent signing in again
    * (a browser asks for the key) does not count. Never for /api/web-auth itself, whose 401 is a wrong key.
+   * A write carries its request ID (`key`, README「Request IDs」), the same on its repeat after a new login.
    */
-  private async request(path: string, method: Method, body: unknown, deadline: () => AbortSignal, stream = false, renewed = false): Promise<Response> {
+  private async request(path: string, method: Method, body: unknown, deadline: () => AbortSignal, stream = false, renewed = false,
+    key = method === 'GET' ? undefined : randomUuid()): Promise<Response> {
     const signal = deadline();
     const headers = new Headers({ accept: stream ? 'text/event-stream' : 'application/json' });
     if (this.cookie) headers.set('cookie', this.cookie);
     if (body !== undefined) headers.set('content-type', 'application/json');
+    if (key !== undefined) headers.set('idempotency-key', key);
     let response: Response;
     try {
       response = await this.fetchImpl(this.origin + path, {
@@ -140,10 +164,16 @@ export class PiWeb {
         signal: AbortSignal.any([signal, this.lifetime.signal]),
       });
     } catch (error) {
-      if (signal.aborted) throw new Error('主机请求超时或已取消。');
       if (this.lifetime.signal.aborted) throw new Error('主机已断开。');
+      // The caller's own abort is not the network; the request's own timeout may be.
+      if (signal.aborted && (signal.reason as Error | undefined)?.name !== 'TimeoutError') throw new Error('主机请求超时或已取消。');
+      this.unanswered(errorDetail(error));
+      if (signal.aborted) throw new TimedOut('主机请求超时或已取消。', { cause: error });
       throw new HostUnavailable('主机无响应，请检查地址、证书和代理；若已发送命令，先查看会话状态。', { cause: error });
     }
+    const unavailable = (response.status === 502 || response.status === 503 || response.status === 504) &&
+      !(response.headers.get('content-type') ?? '').startsWith('application/json');
+    if (!unavailable) this.link?.up();
     const contentType = response.headers.get('content-type') ?? '';
     if (response.ok && contentType.startsWith(stream ? 'text/event-stream' : 'application/json')) return response;
     const result = contentType.startsWith('application/json') ? record(await response.json().catch(() => null)) : {};
@@ -152,7 +182,7 @@ export class PiWeb {
       const lost = new HttpError('主机认证失败或已过期，请重新连接。', 401, result);
       if (renewed || !this.relogin || path === '/api/web-auth' || !untouched(method, result)) throw lost;
       await this.renew(lost);
-      return this.request(path, method, body, deadline, stream, true);
+      return this.request(path, method, body, deadline, stream, true, key);
     }
     // Only a login attempt is rate-limited; another 429 (a stream's watch or terminal limit) reads as the host's text.
     if (response.status === 429 && path === '/api/web-auth') {
@@ -163,7 +193,9 @@ export class PiWeb {
     // The host service answers every failure as JSON with its reason (station.ts); a 502/503/504 without one is a proxy
     // in front of it (Caddy, tailscale serve) that could not reach it: the host restarting, or the network.
     if ((response.status === 502 || response.status === 503 || response.status === 504) && !string(result.error).trim()) {
-      throw new HostUnavailable(`主机服务暂时连不上（HTTP ${response.status}，网络波动或主机正在重启），请稍后重试。`);
+      const text = `主机服务暂时连不上（HTTP ${response.status}，网络波动或主机正在重启），请稍后重试。`;
+      this.unanswered(text);
+      throw new HostUnavailable(text);
     }
     const detail = string(result.error).slice(0, 2000) || (response.status === 403 ? '请检查主机允许的 Host 与访问设置。' : '');
     throw new HttpError(`主机请求失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`, response.status, result);
@@ -182,10 +214,11 @@ export class PiWeb {
     } finally { this.lifetime.signal.removeEventListener('abort', onClose); }
   }
 
-  /** `signal` aborts it beside its timeout. */
-  private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000, signal?: AbortSignal) {
+  /** `signal` aborts it beside its timeout; `key`: a write's own request ID (else a new one). */
+  private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000, signal?: AbortSignal, key?: string) {
     const response = await this.request(path, method, body,
-      () => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs));
+      () => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs), false, false,
+      method === 'GET' ? undefined : key ?? randomUuid());
     return record(await response.json());
   }
 
@@ -671,9 +704,10 @@ export class PiWeb {
     }
   }
 
-  async command(id: string, command: Command) {
+  /** `requestId`: the command's request ID, the same when it goes again after its answer was lost (AnswerLost). */
+  async command(id: string, command: Command, requestId?: string) {
     try {
-      const response = await this.json(`/api/agent/${id}`, 'POST', command);
+      const response = await this.json(`/api/agent/${id}`, 'POST', command, 25_000, undefined, requestId);
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
@@ -683,6 +717,7 @@ export class PiWeb {
       }
       // A lost login that could not be renewed, refused at the host's login check: nothing ran, the command may go again.
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);
+      if (error instanceof HostUnavailable || error instanceof TimedOut) throw new AnswerLost('网络中断，命令结果未知。', { cause: error });
       throw new CommandOutcomeUnknown('命令结果未知，请查看会话状态。', { cause: error });
     }
   }
