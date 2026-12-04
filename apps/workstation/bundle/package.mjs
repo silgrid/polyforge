@@ -27,9 +27,11 @@ const machines = new Map([['amd64', 62], ['arm64', 183]]);
 const versionPattern = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const entryName = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const webAsset = /\.(?:avif|css|gif|ico|jpe?g|js|json|mjs|otf|png|svg|ttf|wasm|webp|woff2?)$/;
-// pf's routing skill ships inside the station tree (station/skills/polyforge), linked into the harnesses' skill
-// directories by the station (session-skills.ts). Images carry neither the skill nor the Pi extensions.
-const skillPrefix = 'station/skills/polyforge';
+// pf's routing skill and the output-format skill ship inside the station tree (station/skills/<name>), linked into the
+// harnesses' skill directories by the station (session-skills.ts). Both come from the pf artifact (skills/<name> of the
+// commit that built pf, like workflows/), and each must have its SKILL.md. Images carry neither the skills nor the Pi
+// extensions.
+const artifactSkills = Object.freeze(['polyforge', 'output-format']);
 
 /** Component name → release root (CONTRACT.md §I2.1, frozen). Payload order is this order. */
 export const COMPONENTS = Object.freeze([['pf', 'bin'], ['station', 'station'], ['web', 'web'], ['workflows', 'workflows']]);
@@ -443,15 +445,20 @@ async function main(args) {
   if (!workflowEntries.some(entry => /^workflows\/[^/]+\/workflow\.yaml$/.test(entry[1]))) {
     throw new Error('Expected at least one workflows/<lane>/workflow.yaml file.');
   }
-  // skills/polyforge comes from the commit that built pf, like workflows/.
-  let skillEntries;
-  try { skillEntries = await tree(await directory(join(artifact, 'skills', 'polyforge')), skillPrefix); }
-  catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    skillEntries = [];
-  }
-  if (!skillEntries.some(entry => entry[1] === `${skillPrefix}/SKILL.md`)) {
-    throw new Error('Expected skills/polyforge/SKILL.md in the pf artifact, from the commit that built pf.');
+  // skills/polyforge and skills/output-format come from the commit that built pf, like workflows/.
+  const skillEntries = [];
+  for (const name of artifactSkills) {
+    const prefix = `station/skills/${name}`;
+    let entries;
+    try { entries = await tree(await directory(join(artifact, 'skills', name)), prefix); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      entries = [];
+    }
+    if (!entries.some(entry => entry[1] === `${prefix}/SKILL.md`)) {
+      throw new Error(`Expected skills/${name}/SKILL.md in the pf artifact, from the commit that built pf.`);
+    }
+    skillEntries.push(...entries);
   }
   const entries = [pf, ...await stationEntries(), ...await launcherEntries(launcherInput), ...await migrateEntries(migrateInput), webIndex, ...webEntries, ...workflowEntries, ...skillEntries];
   entries.sort((a, b) => Buffer.compare(Buffer.from(a[1]), Buffer.from(b[1])));
