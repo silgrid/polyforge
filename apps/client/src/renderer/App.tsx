@@ -1635,12 +1635,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !localBridge() && !clientApp() ? signOut : undefined}
+      // A preference's ✓ in 设置 waits for the host to store it; one it did not store says why (clientStore.save).
       preferences={{ theme, ...preferences }} onChangePreferences={patch => {
         if (patch.theme) setTheme(patch.theme);
-        clientStore.update(mergePreferences(preferences, patch));
+        return clientStore.save(mergePreferences(preferences, patch));
       }}
       sessionFilter={{ hideRules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, recentDays: clientState.sessionRecentDays }}
-      onChangeSessionFilter={patch => clientStore.update({
+      onChangeSessionFilter={patch => clientStore.save({
         ...(patch.hideRules && { sessionHideRules: patch.hideRules }),
         ...(patch.showFiltered !== undefined && { showFilteredSessions: patch.showFiltered }),
         ...(patch.recentDays !== undefined && { sessionRecentDays: patch.recentDays }),

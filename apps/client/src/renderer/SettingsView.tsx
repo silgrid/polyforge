@@ -161,7 +161,7 @@ const daysProblem = (value: string) =>
   /^\d+$/.test(value) && recentDays(Number(value)) !== undefined ? undefined : `请填写 0–${maxRecentDays} 的整数天数。`;
 
 /** The sidebar's session filter, each value saved in place (see ../session-filter.ts). */
-function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: (patch: Partial<SettingsSessionFilter>) => void }) {
+function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: SettingsViewProps['onChangeSessionFilter'] }) {
   return <>
     <InlineField label="隐藏规则" multiline mono value={filter.hideRules.join('\n')} placeholder="例如 Execute the pinned skill entry"
       description="每行一个关键词（Shift+Enter 换行），名称或首条消息含该词的会话不在侧栏列出（不分大小写）。"

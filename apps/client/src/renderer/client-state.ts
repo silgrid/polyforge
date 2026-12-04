@@ -214,9 +214,34 @@ export class ClientStateStore {
 
   /** Sends the pending keys. `leaving` sends at once with `keepalive`, for a page that is being hidden or closed. */
   flush(leaving = false): Promise<void> {
+    return this.#send(leaving).then(() => undefined);
+  }
+
+  /**
+   * A change made in 设置: applied at once as `update` does, and sent at once. Resolves once the host has stored it;
+   * rejects with why it has not (the page still shows the change): not sent before the saved state is known, refused
+   * (400/413, never sent again), or not reached (sent again with the next save or load).
+   */
+  async save(patch: Partial<ClientState>): Promise<void> {
+    this.update(patch);
+    if (!this.#synced) throw new Error('未保存到主机：还没读到主机上的界面设置，改动只在此页面生效。');
+    const status = await this.#send(false);
+    if (status === undefined) {
+      // Nothing was pending: these values are stored, or on their way in an earlier write.
+      await this.#writes;
+      if (Object.keys(patch).some(key => this.#dirty.has(key as keyof ClientState))) throw new Error('未能保存到主机，下次改动时会再试。');
+      return;
+    }
+    if (status >= 200 && status < 300) return;
+    if (status === 400 || status === 413) throw new Error(`主机拒绝保存（HTTP ${status}），改动只在此页面生效。`);
+    throw new Error(status ? `未能保存到主机（HTTP ${status}），下次改动时会再试。` : '未能连到主机保存，下次改动时会再试。');
+  }
+
+  /** Sends the pending keys; resolves with the host's status (0: not reached), undefined when nothing was sent. */
+  #send(leaving: boolean): Promise<number | undefined> {
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    if (!this.#synced || !this.#dirty.size) return this.#writes;
+    if (!this.#synced || !this.#dirty.size) return this.#writes.then(() => undefined);
     const keys = [...this.#dirty];
     this.#dirty.clear();
     const body = JSON.stringify(Object.fromEntries(keys.map(key => [key, this.#values[key] ?? null])));
@@ -229,13 +254,13 @@ export class ClientStateStore {
         })).status;
       } catch { /* network failure */ }
       // A refused value (400/413) would fail again; any other failure is retried with the next save or load.
-      if ((status >= 200 && status < 300) || status === 400 || status === 413) return;
-      for (const key of keys) this.#dirty.add(key);
+      if (!((status >= 200 && status < 300) || status === 400 || status === 413)) for (const key of keys) this.#dirty.add(key);
+      return status;
     };
     // Writes go out in order, so a later value of a key cannot be overtaken by an earlier one.
     // A page being hidden cannot wait for an earlier write to finish.
     const sent = leaving ? send() : this.#writes.then(send);
-    this.#writes = this.#writes.then(() => sent);
+    this.#writes = this.#writes.then(() => sent).then(() => undefined);
     return sent;
   }
 }

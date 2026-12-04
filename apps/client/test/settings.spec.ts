@@ -2106,3 +2106,46 @@ test('each page\'s scope says where its changes are written', async ({ page }) =
   await polyTab(page, '工作空间').click();
   await expect(scope).toHaveText(/^主机 \/ /);
 });
+
+// SETFIX C3: a preference's ✓ means the host stored it. One the host did not store says why under it, with no ✓.
+test('a preference the host did not store says why under it and shows no check', async ({ page }) => {
+  let reply = 503;
+  await page.route(`${origin}/api/client-state`, async route => {
+    if (route.request().method() !== 'PATCH' || reply === 200) return route.continue();
+    await route.fulfill({ status: reply, json: { error: 'Refused by the fixture.' } });
+  });
+  await signIn(page);
+  await openSettings(page);
+  await generalSection(page, '使用偏好').click();
+  const dialog = settings(page);
+  const compact = dialog.getByRole('switch', { name: /^紧凑列表/ });
+  const saved = dialog.getByRole('status', { name: '已保存' });
+  const reason = dialog.getByRole('alert');
+  await compact.click();
+  await expect(reason).toHaveText('未能保存到主机（HTTP 503），下次改动时会再试。');
+  await expect(saved).toHaveCount(0);
+  reply = 413;
+  await compact.click();
+  await expect(reason).toHaveText('主机拒绝保存（HTTP 413），改动只在此页面生效。');
+  await expect(saved).toHaveCount(0);
+  reply = 200;
+  await compact.click();
+  await expect(saved).toBeVisible();
+  await expect(reason).toHaveCount(0);
+});
+
+test('a preference changed before the host\'s saved state was read says it was not stored', async ({ page }) => {
+  await page.route(`${origin}/api/client-state`, route => route.request().method() === 'GET'
+    ? route.fulfill({ status: 503, json: { error: 'Unavailable.' } }) : route.continue());
+  const patches: unknown[] = [];
+  page.on('request', sent => {
+    if (sent.method() === 'PATCH' && new URL(sent.url()).pathname === '/api/client-state') patches.push(sent.postDataJSON());
+  });
+  await signIn(page);
+  await openSettings(page);
+  const dialog = settings(page);
+  await dialog.getByRole('group', { name: /^主题/ }).getByText('深色', { exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('未保存到主机：还没读到主机上的界面设置，改动只在此页面生效。');
+  await expect(dialog.getByRole('status', { name: '已保存' })).toHaveCount(0);
+  expect(patches).toEqual([]);
+});
