@@ -90,11 +90,12 @@ if sys.argv[1:2] == ['--static']:
     sys.exit(1 if bad else 0)
 
 W, IMAGE, ZIP_NAME, VERSION = sys.argv[1:5]
-rel = f'{W}/source/client/release'
+APPS = f'{W}/source/apps'  # the frozen commit's product tree (W/source is the whole checkout, its install at the root)
+rel = f'{APPS}/client/release'
 zip_path = f'{rel}/{ZIP_NAME}'
 out = f'{W}/mac-verify'
 rcodesign = os.environ['RCODESIGN']  # mac.sh passes the kit's deps/ copy
-asar = f'{W}/source/client/node_modules/.bin/asar'
+asar = f'{W}/source/node_modules/.bin/asar'  # the workspaces install hoists @electron/asar to the root
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 assert not os.path.exists(out)
 subprocess.run(['unzip', '-q', zip_path, '-d', out], check=True)
@@ -115,7 +116,7 @@ base = json.load(open(f'{W}/kiri-base/base.json'))
 assert open(f'{kiri}/base/base.json', 'rb').read() == open(f'{W}/kiri-base/base.json', 'rb').read()
 assert sha(f'{kiri}/base/base.tar.zst') == sha(f'{W}/kiri-base/base.tar.zst') == base['sha256']
 assert os.path.getsize(f'{kiri}/base/base.tar.zst') == base['size']
-assert sha(f'{kiri}/start.mjs') == sha(f'{W}/source/workstation/kiri/start.mjs')
+assert sha(f'{kiri}/start.mjs') == sha(f'{APPS}/workstation/kiri/start.mjs')
 runtime = json.load(open(f'{kiri}/runtime.json'))
 assert runtime == {'version': '0.3.0', 'archive': 'Kiri-0.3.0-arm64.tar.gz',
                    'sha256': '932badac44bbfa879f0260ccabff5c28314916e2b87ff7d2fab304363ba5a8c1'}, runtime
@@ -131,7 +132,7 @@ print(f'PASS Resources/kiri = {names} + base/{{base.json, base.tar.zst}}; base.t
 unpacked = f'{out}-asar'
 subprocess.run([asar, 'extract', f'{app}/Contents/Resources/app.asar', unpacked], check=True)
 for part in ('main/index.js', 'preload/index.js', 'preload/local-workstation.js', 'renderer/index.html'):
-    assert sha(f'{unpacked}/out/{part}') == sha(f'{W}/source/client/out/{part}'), part
+    assert sha(f'{unpacked}/out/{part}') == sha(f'{APPS}/client/out/{part}'), part
 ok_lines, bad = client_build_checks(f'{unpacked}/out', f'{unpacked}/package.json')
 for line in bad:
     print(f'FAIL {line}')

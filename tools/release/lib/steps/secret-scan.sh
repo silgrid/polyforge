@@ -25,7 +25,7 @@ key_patterns() { key_body; echo 'PRIVATE KEY-----'; }
 exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-dir=node_modules --exclude-dir=bundle
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir='image-*' --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=installer-x
-  --exclude-dir=channel-before --exclude-dir=smoke-stage --exclude-dir=smoke-pkg --exclude-dir=pi-web --exclude-dir=host
+  --exclude-dir=channel-before --exclude-dir=smoke-stage --exclude-dir=smoke-pkg --exclude-dir=host
   --exclude-dir=kiri-base --exclude-dir=caddy --exclude-dir=launcher-broken --exclude-dir=pf-broken
   --exclude-dir=gsrc --exclude-dir=v024src --exclude='fakepi-*'
   --exclude='*.zip' --exclude='*.dmg' --exclude='*.tar' --exclude='*.tar.gz' --exclude='*.tar.zst' --exclude='*.png' --exclude='*.blockmap')

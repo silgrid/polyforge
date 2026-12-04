@@ -3,7 +3,6 @@ import type { KeyboardEvent } from 'react';
 import type { Harness } from '../shared/contract.ts';
 import type { CatalogModel, ModelRef } from '../shared/harness-options.ts';
 import { sameModel } from '../shared/harness-options.ts';
-import { SessionIcon } from './SessionIcon.tsx';
 import type { useSessionOptions } from './useSessionOptions.ts';
 import './session-model-controls.css';
 
@@ -132,7 +131,7 @@ export function SessionModelControls({ options, disabled, harness, harnessChoice
           setOpen(kind);
           // An empty catalog is read again (once the shared read expires), so models added via 管理连接 appear.
           if (kind !== 'harness' && !catalog?.models.length) void loadCatalog();
-        }}><span>{caption}</span><SessionIcon name="down" /></button>
+        }}><span>{caption}</span></button>
       {expanded && <div ref={menu} popover="manual" className="session-option-menu" onKeyDown={keyDown}>
         <div className="session-option-heading" id={`${menuId}-title`}>{heading}</div>
         <div id={menuId} role="listbox" aria-labelledby={`${menuId}-title`} tabIndex={-1}>

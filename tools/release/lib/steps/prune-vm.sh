@@ -13,17 +13,17 @@ need_channel_context
 ch=$DIST_CHANNEL
 if dry; then
   run pub_ssh prune "$ch" --dry-run
-  run pfc_at "$MIRROR/root" prune "$ch" --dry-run
-  run node "$STAGE_MJS" retain --root "$MIRROR/root" --channel "$ch"
+  run pfc_at "$MIRROR_ROOT" prune "$ch" --dry-run
+  run node "$STAGE_MJS" retain --root "$MIRROR_ROOT" --channel "$ch"
   note '两份删除清单相同、与保留集合不相交，才执行：'
   run pub_ssh prune "$ch" --confirm '<清单 sha256>'
-  run pfc_at "$MIRROR/root" prune "$ch" --confirm '<清单 sha256>'
+  run pfc_at "$MIRROR_ROOT" prune "$ch" --confirm '<清单 sha256>'
   exit 0
 fi
 mkdir -p "$CW"
 pub_ssh prune "$ch" --dry-run > "$CW/vm-prune-dry.json" || die 'VM prune --dry-run 失败'
-pfc_at "$MIRROR/root" prune "$ch" --dry-run > "$CW/mirror-prune-dry.json"
-node "$STAGE_MJS" retain --root "$MIRROR/root" --channel "$ch" > "$CW/retain.json"
+pfc_at "$MIRROR_ROOT" prune "$ch" --dry-run > "$CW/mirror-prune-dry.json"
+node "$STAGE_MJS" retain --root "$MIRROR_ROOT" --channel "$ch" > "$CW/retain.json"
 [[ $(jq -c '[.delete, .sha256]' "$CW/vm-prune-dry.json") == "$(jq -c '[.delete, .sha256]' "$CW/mirror-prune-dry.json")" ]] ||
   die 'VM 与镜像目录的删除清单不同'
 overlap=$(jq -n --slurpfile d "$CW/vm-prune-dry.json" --slurpfile k "$CW/retain.json" '[$d[0].delete[] | select(. as $x | $k[0].keep | index($x))]')
@@ -35,9 +35,9 @@ jq -r '.retained | to_entries[] | "保留 \(.key): \(.value | join(" "))"' "$CW/
 if (( count == 0 )); then say '没有要修剪的文件'; exit 0; fi
 jq -r '.delete[] | "删除 \(.)"' "$CW/vm-prune-dry.json"
 pub_ssh prune "$ch" --confirm "$sha" > "$CW/vm-prune.json" || die 'VM prune 失败（见 vm-prune.json；可从 prune-vm 续跑）'
-pfc_at "$MIRROR/root" prune "$ch" --confirm "$sha" > "$CW/mirror-prune.json" || die '镜像目录 prune 失败'
+pfc_at "$MIRROR_ROOT" prune "$ch" --confirm "$sha" > "$CW/mirror-prune.json" || die '镜像目录 prune 失败'
 pub_ssh status --json --verify > "$CW/vm-after-prune.json"
-pfc_at "$MIRROR/root" status --json --verify > "$CW/mirror-after-prune.json"
+pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-after-prune.json"
 [[ $(channel_view "$CW/vm-after-prune.json" "$ch") == "$(channel_view "$CW/mirror-after-prune.json" "$ch")" ]] || die '修剪后 VM 与镜像目录不一致'
 for rel in $(jq -r '.delete[]' "$CW/vm-prune-dry.json"); do
   code=$(curl --http1.1 -s -o /dev/null -w '%{http_code}' --max-time 30 "$DL_ORIGIN/${rel#dl/}")

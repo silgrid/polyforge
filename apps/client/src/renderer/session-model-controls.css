@@ -7,7 +7,8 @@
   white-space: nowrap;
 }
 
-/* As wide as the model name, its ▾ right after it (design index.html .composer-chip), up to the same cap as before. */
+/* As wide as the model name (design index.html .composer-chip; no chevron since owner 2026-12-04), up to the same cap
+   as before. */
 .session-option-anchor > .session-chip[data-picker='model'] {
   width: auto;
   max-width: clamp(90px, 30cqw, 155px);
@@ -18,8 +19,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-.session-option-anchor > .session-chip svg { flex: none; }
 
 .session-view .session-option-anchor > .session-chip:disabled {
   opacity: 1;
@@ -95,8 +94,14 @@
 
 .session-view .session-option-menu :is(button, summary):focus-visible { outline-offset: -2px; }
 
+/* A narrow composer caps the name lower; a short one keeps its own width (no chevron to line up, owner 2026-12-04). */
 @container (max-width: 390px) {
-  .session-option-anchor > .session-chip[data-picker='model'] { width: clamp(68px, 25cqw, 95px); }
+  .session-option-anchor > .session-chip[data-picker='model'] { max-width: clamp(68px, 25cqw, 95px); }
+}
+
+/* A phone keeps a short name's chip a finger wide, as the chevron made it before (owner 2026-12-04). */
+@media (max-width: 700px) and (pointer: coarse) {
+  .session-view .session-option-anchor > .session-chip { min-width: 44px; }
 }
 
 /* Touch and phone widths keep 44px rows (design desktop-surfaces.css, coarse pointer block). */

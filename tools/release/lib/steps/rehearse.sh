@@ -10,11 +10,11 @@ set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_channel_context
-ENVELOPE_MJS=${ENVELOPE_MJS:-$W/source/workstation/channel/envelope.mjs}
+ENVELOPE_MJS=${ENVELOPE_MJS:-$P/workstation/channel/envelope.mjs}
 RH=$CW/rehearse
 root=$RH/root
 run_name=$(dryval '<run>' cat "$CW/run")
-note "镜像目录 $MIRROR/root 的硬链接副本（ledger.tsv 单独复制：它会被追加）→ $root"
+note "镜像目录 $MIRROR_ROOT 的硬链接副本（ledger.tsv 单独复制：它会被追加）→ $root"
 if dry; then
   run pfc_at "$root" promote "$run_name" --confirm "$VERSION"
   run node "$STAGE_MJS" verify-tree --root "$root" --channel "$DIST_CHANNEL" --envelope "$ENVELOPE_MJS" --public-key "$DIST_PUBKEY"
@@ -23,10 +23,10 @@ if dry; then
 fi
 rm -rf "$RH"
 mkdir -p "$root"
-if [[ -d $MIRROR/root ]]; then
-  cp -al "$MIRROR/root/." "$root/"
+if [[ -d $MIRROR_ROOT ]]; then
+  cp -al "$MIRROR_ROOT/." "$root/"
   rm -rf "$root/incoming"
-  if [[ -f $MIRROR/root/ledger.tsv ]]; then rm -f "$root/ledger.tsv"; cp "$MIRROR/root/ledger.tsv" "$root/ledger.tsv"; fi
+  if [[ -f $MIRROR_ROOT/ledger.tsv ]]; then rm -f "$root/ledger.tsv"; cp "$MIRROR_ROOT/ledger.tsv" "$root/ledger.tsv"; fi
 fi
 mkdir -p "$root/incoming"
 cp -a "$CW/upload" "$root/incoming/$run_name"
