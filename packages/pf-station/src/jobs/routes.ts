@@ -13,10 +13,10 @@ import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@poly
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { AdoptNotQueued, adoptRefusal } from '@polyforge/pf-engine/runtime/scene';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
-import { answerError, answerErrorOf, answerJSON, type RouteHandler, type RouteRequest } from '../routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeBody } from './body.ts';
 import { StatusBlocked, StatusQueued, canonWI, errText, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
-import { engineFunctions, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
+import { ctxOf, shuttingDownText, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { placementFor, type SubmitPlacement } from './placement.ts';
 
@@ -72,15 +72,6 @@ const WrapBody: GoType<{ reason?: string }> = go.struct('', () => [go.field('rea
 /** Go cli.SubmitStateClaimed / SubmitStateQueued: the SubmitResponse states. */
 export const SubmitStateClaimed = 'claimed';
 export const SubmitStateQueued = 'queued';
-
-/** Go errShuttingDown's text (modes.go:32), answered DAEMON-410 by writeAdmissionErr. */
-export const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
-
-/** The request's view of the deps. */
-export function ctxOf(deps: JobsDeps, req: RouteRequest): JobsCtx {
-  if (req.cell === null) throw new Error('the job routes are Cell routes: no Cell was routed');
-  return { cell: deps.cell(req.cell), engine: deps.engine ?? engineFunctions, now: deps.now ?? (() => new Date()) };
-}
 
 /** Go writeJSON over a typed value. */
 function answerTyped<T>(status: number, t: GoType<T>, v: T): EngineResponse {
