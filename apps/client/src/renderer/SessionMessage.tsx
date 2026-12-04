@@ -1,12 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { errorText } from '../shared/contract.ts';
-import type { Message } from '../shared/contract.ts';
+import type { Message, ReplyStamp } from '../shared/contract.ts';
 import { copyText } from './clipboard.ts';
 import { HistoryImages } from './HistoryImages.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import { fileKind, previewSessionFile, sentAttachments } from './session-upload.ts';
+import { TokenEstimate, rateTier, streamRateKey, streamRateStart, streamTokensPerSecond } from './stream-token-rate.ts';
+import type { StreamRateStart } from './stream-token-rate.ts';
 import type { FilePreview, SentAttachment } from './session-upload.ts';
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -22,14 +24,25 @@ export type Blocks = Record<number, string>;
  * not the view and its history (review R1-15). The view keeps only whether there is streamed text.
  */
 export class StreamedReply {
-  private blocks: Blocks = {};
+  private current: Blocks = {};
   text = '';
+  /** The reply's stamp from its start (wire.ts), which keys its rate; none for a reply this view joined without one. */
+  stamp?: ReplyStamp;
+  /** Counts the replies: each whole new set of blocks — a reply's start, or the end of one — is another. */
+  generation = 0;
   private readonly listeners = new Set<(text: string) => void>();
 
-  /** Returns whether any text is streamed now. */
-  update(next: Blocks | ((blocks: Blocks) => Blocks)): boolean {
-    this.blocks = typeof next === 'function' ? next(this.blocks) : next;
-    this.text = Object.values(this.blocks).join('\n');
+  get blocks(): Readonly<Blocks> { return this.current; }
+
+  /** Returns whether any text is streamed now. Whole blocks (not a change of the current ones) start another reply. */
+  update(next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp): boolean {
+    if (typeof next === 'function') this.current = next(this.current);
+    else {
+      this.current = next;
+      this.stamp = stamp;
+      this.generation++;
+    }
+    this.text = Object.values(this.current).join('\n');
     for (const listener of this.listeners) listener(this.text);
     return this.text !== '';
   }
@@ -83,6 +96,51 @@ export function StreamingMessage({ reply, sessionId, onError, onGrow }: {
   useLayoutEffect(() => { onGrow(); }, [text, onGrow]);
   const value = useMemo<Message>(() => ({ role: 'assistant', text }), [text]);
   return <MessageRow value={value} sessionId={sessionId} streaming onError={onError} />;
+}
+
+/**
+ * The streaming reply's estimated output tokens and, once it has streamed for half a second, its tokens per second, beside
+ * the head's model while it streams (pi-web MessageView.tsx:740-825). The rate's start is kept per reply
+ * (stream-token-rate.ts), so a view that shows the reply again — with its text so far — goes on with the same measurement.
+ */
+export function StreamRate({ reply }: { reply: StreamedReply }) {
+  const [tokens, setTokens] = useState(0);
+  const [rate, setRate] = useState<number | null>(null);
+  useEffect(() => {
+    let generation = reply.generation;
+    let estimate = new TokenEstimate();
+    let start: StreamRateStart | null = null;
+    let count = 0;
+    const read = () => {
+      if (reply.generation !== generation) {
+        generation = reply.generation;
+        estimate = new TokenEstimate();
+        start = null;
+        setRate(null);
+      }
+      count = estimate.count(reply.blocks);
+      setTokens(count);
+    };
+    read();
+    const unsubscribe = reply.subscribe(read);
+    const tick = setInterval(() => {
+      if (count === 0) return;
+      const now = Date.now();
+      start ??= streamRateStart(streamRateKey(reply.stamp), count, now);
+      const value = streamTokensPerSecond(start, count, now);
+      if (value !== null) setRate(value);
+    }, 300);
+    return () => {
+      unsubscribe();
+      clearInterval(tick);
+    };
+  }, [reply]);
+  const shown = Math.round(tokens);
+  if (shown <= 0) return null;
+  return <span className="session-stream-rate" title="流式输出期间的估算 Token 数">
+    <span className="session-stream-tokens"><SessionIcon name="output" /><span className="session-sr-only">估算输出 Token </span>{shown}</span>
+    {rate !== null && <span className="session-stream-tps" data-tier={rateTier(rate)}>{rate.toFixed(1)} t/s</span>}
+  </span>;
 }
 
 /** A user message's 「从此处编辑」 and 「新会话」, the same functions for every row and render. */

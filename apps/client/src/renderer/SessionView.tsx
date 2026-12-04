@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, us
 import type { CSSProperties, FormEvent } from 'react';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
-import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, Session, Transport } from '../shared/contract.ts';
+import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport } from '../shared/contract.ts';
 import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
 import { randomUuid } from '../shared/wire.ts';
@@ -13,7 +13,7 @@ import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
-import { MessageRow, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
+import { MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
@@ -377,7 +377,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
-    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks)) => setStreaming(reply.update(next));
+    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp) => setStreaming(reply.update(next, stamp));
 
     async function readHistory(recovering = false) {
       const revision = ++historyRead;
@@ -629,7 +629,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
           // A turn that background work woke starts with its notice row (store.ts), which no live event carries.
           void readHistory();
           break;
-        case 'snapshot': setBlocks(event.blocks); break;
+        case 'snapshot': setBlocks(event.blocks, event.reply); break;
         case 'delta':
           setBlocks(parts => ({ ...parts, [event.index]: (parts[event.index] ?? '') + event.text }));
           break;
@@ -1107,11 +1107,15 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
         : undefined} />;
   }
 
-  /** A turn's head, pi-web's small line over a reply (no avatar, owner 2026-12-03): the harness and its model, 「pi/glm-5.3」. */
-  function renderHead(model?: ModelRef) {
+  /**
+   * A turn's head, pi-web's small line over a reply (no avatar, owner 2026-12-03): the harness and its model, 「pi/glm-5.3」;
+   * while the turn's reply streams, its estimated tokens and rate beside them.
+   */
+  function renderHead(model?: ModelRef, streaming = false) {
     const shown = model && modelDisplay(catalogModels, model);
     return <div className="session-turn-head">
       <h2>{harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
+      {streaming && <StreamRate reply={reply} />}
     </div>;
   }
 

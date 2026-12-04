@@ -1,0 +1,196 @@
+// carries: apps/client/src/renderer/stream-token-rate.ts, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/SessionIcon.tsx, apps/client/src/renderer/session-view.css, apps/client/src/shared/wire.ts
+// While a reply streams, its turn's head shows the reply's estimated output tokens and, after half a second, its tokens
+// per second, in one of four colours; both go when the reply ends (pi-web MessageView.tsx:740-825). The page's clock is
+// held, so each 300 ms tick runs when the test says and the rate is exact. TPS_SHOTS=<dir> also photographs the head in
+// each theme and rate colour.
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { openLookSession, scrollThread } from './session-look-fixture.ts';
+import { pickTheme, settingsDialog } from './theme-mist-fixture.ts';
+
+const shots = process.env.TPS_SHOTS;
+const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
+const streamingRow = (page: Page) => thread(page).locator('article[data-streaming]');
+const head = (page: Page) => thread(page).locator('.session-turn-head').last();
+const rate = (page: Page) => head(page).locator('.session-stream-rate');
+const tps = (page: Page) => rate(page).locator('.session-stream-tps');
+
+const emit = async (request: APIRequestContext, id: string, event: object) =>
+  expect((await request.post('/__fixture/emit', { data: { id, event } })).ok()).toBe(true);
+const delta = (request: APIRequestContext, id: string, text: string) =>
+  emit(request, id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } });
+const release = async (request: APIRequestContext, id: string) =>
+  expect((await request.post('/__fixture/release', { data: { id } })).ok()).toBe(true);
+
+/** Signs in with the page's clock installed, opens `session` and holds the clock: from here only `runFor` moves it. */
+async function open(page: Page, session: string) {
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '主机设置' });
+  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: session, exact: true }).click();
+  await expect(thread(page).locator('article.session-message').first()).toBeVisible();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+  return page.evaluate(() => Date.now());
+}
+
+async function send(page: Page, text: string) {
+  await page.getByLabel('消息', { exact: true }).fill(text);
+  await page.getByLabel('消息', { exact: true }).press('Enter');
+  await expect(streamingRow(page)).toContainText('流式');
+}
+
+/** pi-web's rate as the badge shows it. */
+const shown = (tokens: number, seconds: number) => `${(tokens / seconds).toFixed(1)} t/s`;
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+});
+
+test('a streaming reply shows its tokens and rate beside the model, keeps its rate across a switch and drops both at its end', { timeout: 60_000 }, async ({ page, request }) => {
+  const at = await open(page, 'Pi 历史 Pi');
+  await send(page, '数一数');
+  // 「流式」: two CJK characters, two tokens. No rate before the first tick, nor in the first half second.
+  await expect(rate(page)).toHaveText('估算输出 Token 2');
+  await expect(rate(page)).toHaveAttribute('title', '流式输出期间的估算 Token 数');
+  await expect(head(page).locator('h2')).toHaveText(/^pi/);
+  await page.clock.runFor(300);
+  // 400 more characters, a hundred tokens: the measurement started at the first tick, with two.
+  await delta(page.request, 'seed-pi', 'x'.repeat(400));
+  await expect(rate(page)).toContainText('102');
+  await page.clock.runFor(300);
+  await expect(tps(page)).toHaveCount(0);
+  await page.clock.runFor(600);
+  expect(await page.evaluate(() => Date.now())).toBe(at + 1_200);
+  await expect(tps(page)).toHaveText(shown(100, 0.9));
+  await expect(tps(page)).toHaveAttribute('data-tier', 'fast');
+  // Nothing more streams: the rate falls through pi-web's four colours.
+  await page.clock.runFor(1_200);
+  await expect(tps(page)).toHaveText(shown(100, 2.1));
+  await expect(tps(page)).toHaveAttribute('data-tier', 'good');
+  await page.clock.runFor(2_100);
+  await expect(tps(page)).toHaveText(shown(100, 4.2));
+  await expect(tps(page)).toHaveAttribute('data-tier', 'fair');
+  await page.clock.runFor(3_000);
+  await expect(tps(page)).toHaveText(shown(100, 7.2));
+  await expect(tps(page)).toHaveAttribute('data-tier', 'slow');
+
+  // To another session and back: the view is new, the reply is not. The host's live snapshot brings its text so far, and
+  // the rate goes on from the reply's first tick rather than starting over.
+  await page.getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
+  await expect(rate(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await expect(streamingRow(page)).toContainText('x'.repeat(400));
+  await expect(rate(page)).toContainText('102');
+  const back = await page.evaluate(() => Date.now());
+  await page.clock.runFor(300);
+  await expect(tps(page)).toHaveText(shown(100, (back + 300 - (at + 300)) / 1000));
+
+  // The reply ends: its answer takes the streaming row's place, and the head keeps only the harness.
+  await release(page.request, 'seed-pi');
+  await expect(streamingRow(page)).toHaveCount(0);
+  await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
+  await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
+});
+
+test('a reply joined without its stamp times only what streams after; the next reply of the turn starts its own', { timeout: 60_000 }, async ({ page, request }) => {
+  await open(page, 'Pi 历史 Pi');
+  await send(page, '数一数');
+  await page.clock.runFor(300);
+  await delta(page.request, 'seed-pi', 'x'.repeat(400));
+  await expect(rate(page)).toContainText('102');
+  // The reply ends and the next one starts with no time of its own: a new measurement, from its own first tokens.
+  await emit(request, 'seed-pi', { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '流式' + 'x'.repeat(400) }] } });
+  await emit(request, 'seed-pi', { type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '第二段' }] } });
+  await expect(streamingRow(page)).toHaveText('第二段');
+  await expect(rate(page)).toHaveText('估算输出 Token 3');
+  await page.clock.runFor(300);
+  await delta(page.request, 'seed-pi', 'y'.repeat(80));
+  await expect(rate(page)).toContainText('23');
+  await page.clock.runFor(600);
+  await expect(tps(page)).toHaveText(shown(20, 0.6));
+  // Back from another session: without the reply's stamp there is nothing to go on from; the text already there took an
+  // unknown time, so only what streams after it counts.
+  await page.getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
+  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await expect(rate(page)).toContainText('23');
+  await page.clock.runFor(300);
+  await expect(tps(page)).toHaveCount(0);
+  await delta(page.request, 'seed-pi', 'z'.repeat(40));
+  await expect(rate(page)).toContainText('33');
+  await page.clock.runFor(600);
+  await expect(tps(page)).toHaveText(shown(10, 0.6));
+  await release(page.request, 'seed-pi');
+  await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
+});
+
+test('a Claude reply shows the same', { timeout: 60_000 }, async ({ page }) => {
+  await open(page, 'Claude 历史 Claude Code');
+  await send(page, '你好');
+  await expect(head(page).locator('h2')).toHaveText(/^Claude Code/);
+  await expect(rate(page)).toHaveText('估算输出 Token 2');
+  await page.clock.runFor(300);
+  await delta(page.request, 'seed-claude', '中文的回答'.repeat(4));
+  await page.clock.runFor(900);
+  await expect(tps(page)).toHaveText(shown(20, 0.9));
+  await release(page.request, 'seed-claude');
+  await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
+});
+
+test.describe('stream rate shots', () => {
+  test.skip(!shots, 'TPS_SHOTS names the screenshot directory');
+
+  test('three themes, four rate colours', { timeout: 120_000 }, async ({ page, request }) => {
+    await page.setViewportSize({ width: 1100, height: 740 });
+    await page.clock.install();
+    await openLookSession(page, request);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+    await page.getByLabel('消息', { exact: true }).fill('再核对一下 R/vm 有没有被改动。');
+    await page.getByLabel('消息', { exact: true }).press('Enter');
+    await expect(streamingRow(page)).toContainText('流式');
+    await page.clock.runFor(300);
+    // About 109 tokens over the first 0.9 s: fast, then good, fair and slow as the steps below wait.
+    await delta(request, 'seed-pi', '，已读完 Caddyfile 模板，正在核对 R/vm 的改动：vm/ 下没有未提交的修改，'.repeat(4));
+    await page.clock.runFor(900);
+    await expect(tps(page)).toBeVisible();
+    mkdirSync(shots!, { recursive: true });
+    const shoot = async (name: string) => {
+      await scrollThread(page, 'bottom');
+      await page.mouse.move(1, 1);
+      await page.screenshot({ path: resolve(shots!, `${name}.png`), animations: 'disabled', caret: 'hide' });
+    };
+    const crop = (name: string) => head(page).screenshot({ path: resolve(shots!, `${name}.png`), animations: 'disabled' });
+    const themes = [['light', () => page.emulateMedia({ colorScheme: 'light' })], ['dark', () => page.emulateMedia({ colorScheme: 'dark' })],
+      ['mist', async () => {
+        await page.emulateMedia({ colorScheme: 'light' });
+        await pickTheme(page, '雾青');
+        await settingsDialog(page).press('Escape');
+        await expect(settingsDialog(page)).toHaveCount(0);
+      }]] as const;
+    // The rate falls as nothing more streams; each theme photographs the same four steps.
+    const tiers = [['fast', 0], ['good', 1_500], ['fair', 3_000], ['slow', 6_000]] as const;
+    for (const [theme, apply] of themes) {
+      await apply();
+      await shoot(`tps-${theme}`);
+      for (const [tier, wait] of tiers) {
+        await page.clock.runFor(wait);
+        await expect(tps(page)).toHaveAttribute('data-tier', tier);
+        await crop(`tps-${theme}-${tier}`);
+      }
+      // The next reply of the turn, about 99 tokens: its rate starts fast again.
+      const text = (await streamingRow(page).textContent()) ?? '';
+      await emit(request, 'seed-pi', { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+      await emit(request, 'seed-pi', { type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '好的，' }],
+        timestamp: Date.now() } });
+      await expect(streamingRow(page)).toHaveText('好的，');
+      await page.clock.runFor(300);
+      await delta(request, 'seed-pi', '正在核对 R/vm 的改动，vm/ 下没有未提交的修改。'.repeat(5));
+      await page.clock.runFor(900);
+    }
+    await release(request, 'seed-pi');
+  });
+});
