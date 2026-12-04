@@ -12,7 +12,7 @@ import {
   claudeIsolationEnv, claudeStepEnv, claudeToolArgs, defaultSpawner, readClaudeSettingsEnv, withEnv,
 } from '../../src/runtime/spawn/index.ts';
 import type { Config } from '../../src/runtime/state/index.ts';
-import { claudeHome, setEnv, standIn, tempDir, testSession, tokenOpts, until, waitFile, waitGone } from './helpers.ts';
+import { claudeHome, cleanup, setEnv, standIn, tempDir, testSession, tokenOpts, until, waitFile, waitGone } from './helpers.ts';
 
 const T = { timeout: 30_000 };
 
@@ -268,7 +268,7 @@ test('TestClaudeSpawnStreamJSONPromptKeepsStdinOpen: prompt first as pf-init-<n>
     capsuleDir: dir, spawnN: 3, initialPrompt: 'do the step\nline two', harness: 'claude', harnessSession: testSession,
     journal: async () => { journaled = true; }, onRecord: (l) => void lines.push(l),
   });
-  t.after(() => h.terminate(1_000).catch(() => {}));
+  cleanup(t, () => h.terminate(1_000).catch(() => {}));
   assert.ok(journaled, 'spawn journal not written');
   assert.deepEqual(userLine(await waitFile(join(dir, 'first.txt'))), { type: 'user', uuid: 'pf-init-3', role: 'user', content: 'do the step\nline two' });
   await until("the stand-in's result record reached the taps", () => lines.length >= 1 && lines[0]!.includes('"result"'));
@@ -295,7 +295,7 @@ test('TestClaudeSendMessageMidTurnIsQueued: queued at once while a turn runs', T
   const h = await defaultSpawner({ claudeBin: await claudeStandIn(dir, 'running') }, tokenOpts()).spawn(new AbortController().signal, {
     capsuleDir: dir, spawnN: 1, initialPrompt: 'p', harness: 'claude', harnessSession: testSession, onRecord: () => {},
   });
-  t.after(() => h.terminate(1_000).catch(() => {}));
+  cleanup(t, () => h.terminate(1_000).catch(() => {}));
   await until("the stand-in's system/init opened a turn", () => h.turnRunning());
   const began = Date.now();
   const d = await h.sendMessage(signal(), { key: 'k1', text: 'while you work' });
@@ -310,7 +310,7 @@ test('TestClaudeSendMessageUnacknowledgedIsBoundedByCtx: no acknowledgement with
   const h = await defaultSpawner({ claudeBin: await claudeStandIn(dir, 'mute') }, tokenOpts()).spawn(new AbortController().signal, {
     capsuleDir: dir, spawnN: 1, initialPrompt: 'p', harness: 'claude', harnessSession: testSession,
   });
-  t.after(() => h.terminate(1_000).catch(() => {}));
+  cleanup(t, () => h.terminate(1_000).catch(() => {}));
   await waitFile(join(dir, 'first.txt'));
   await assert.rejects(h.sendMessage(signal(300), { text: 'anyone?' }), /unacknowledged/);
 });
@@ -323,7 +323,7 @@ test('TestClaudeMessageIDsAreSpawnScoped: the first message of spawn 1 and of it
     const h = await defaultSpawner({ claudeBin: await claudeStandIn(dir, 'idle') }, tokenOpts()).spawn(new AbortController().signal, {
       capsuleDir: dir, spawnN, initialPrompt: 'p', harness: 'claude', harnessSession: testSession, onRecord: () => {},
     });
-    t.after(() => h.terminate(1_000).catch(() => {}));
+    cleanup(t, () => h.terminate(1_000).catch(() => {}));
     await waitFile(join(dir, 'first.txt'));
     const d = await h.sendMessage(signal(), { key: 'k', text: 'after the resume' });
     assert.equal(d.commandID, `pf-msg-${spawnN}-1`);
@@ -339,7 +339,7 @@ test('TestClaudeLoneCompletedIsNotDelivered: a lone `completed` is the dropped-m
   const h = await defaultSpawner({ claudeBin: await claudeStandIn(dir, 'dedup') }, tokenOpts()).spawn(new AbortController().signal, {
     capsuleDir: dir, spawnN: 2, initialPrompt: 'p', harness: 'claude', harnessSession: testSession, onRecord: () => {},
   });
-  t.after(() => h.terminate(1_000).catch(() => {}));
+  cleanup(t, () => h.terminate(1_000).catch(() => {}));
   await waitFile(join(dir, 'first.txt'));
   await assert.rejects(h.sendMessage(signal(), { key: 'k', text: 'did you get this?' }), (err: Error) =>
     err.message.includes('dropped') && err.message.includes('pf-msg-2-1'));
@@ -354,7 +354,7 @@ test('claudespawn_dupenv TestSpawnClaudeInheritedAdapterVarNotDuplicated: the ad
   const h = await defaultSpawner({ claudeBin: bin, machineID: 'm-238', harnessRoot: await tempDir(t) }, tokenOpts()).spawn(new AbortController().signal, {
     workItemID: 'wi-238', capsuleDir: dir, initialPrompt: 'p', harness: 'claude', harnessSession: testSession,
   });
-  t.after(() => h.terminate(1_000).catch(() => {}));
+  cleanup(t, () => h.terminate(1_000).catch(() => {}));
   const raw = await readFile(`/proc/${h.pid()}/environ`, 'utf8');
   assert.deepEqual(raw.split('\0').filter((kv) => kv.startsWith('DISABLE_AUTOUPDATER=')), ['DISABLE_AUTOUPDATER=1']);
 });

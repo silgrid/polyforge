@@ -19,7 +19,7 @@ import {
 import type { Config } from '../../src/runtime/state/index.ts';
 import type { StepEnv } from '../../src/runtime/proc/index.ts';
 import {
-  alive, mkdirp, nodeStandIn, procEnviron, setEnv, standIn, tempDir, tokenOpts, until, waitFile, waitGone,
+  alive, cleanup, mkdirp, nodeStandIn, procEnviron, setEnv, standIn, tempDir, tokenOpts, until, waitFile, waitGone,
 } from './helpers.ts';
 
 const T = { timeout: 30_000 };
@@ -243,7 +243,7 @@ test('TestPiRPCInitialPrompt: the prompt is a `pf-init` prompt command on stdin'
     workItemID: 'wi_rpc', capsuleDir: capDir, sessionHandle: 'ab12cd34', spawnN: 1, initialPrompt: 'begin the work item',
     journal: async () => {},
   });
-  t.after(() => h.terminate(3_000).catch(() => {}));
+  cleanup(t, () => h.terminate(3_000).catch(() => {}));
   const line = (await waitFile(join(capDir, 'stdin-capture.jsonl'))).trim();
   const cmd = JSON.parse(line) as { id: string; type: string; message: string };
   assert.deepEqual({ id: cmd.id, type: cmd.type, message: cmd.message }, { id: 'pf-init', type: 'prompt', message: 'begin the work item' });
@@ -257,7 +257,7 @@ test('TestSpawnSessionIdentityEnvReachesChild: markers, the socket and the token
     workItemID: 'wi_inst', capsuleDir: capDir, sessionHandle: 'fp-public', spawnN: 2, stepID: 'build', round: 1,
     initialPrompt: 'begin', journal: async () => {},
   });
-  t.after(() => h.terminate(3_000).catch(() => {}));
+  cleanup(t, () => h.terminate(3_000).catch(() => {}));
   const env = JSON.parse(await waitFile(join(capDir, 'child-env.json'))) as Record<string, string>;
   assert.equal(env.PF_WI_ID, 'wi_inst');
   assert.equal(env.PF_DAEMON_ID, 'm-1');
@@ -279,7 +279,7 @@ test('TestSpawnOnRecordFeedsEveryStdoutRecord: the startup record reaches onReco
     workItemID: 'wi_tap', capsuleDir: capDir, sessionHandle: 'ab12cd34', spawnN: 1, initialPrompt: 'begin',
     journal: async () => {}, onRecord: (line) => void seen.push(line),
   });
-  t.after(() => h.terminate(3_000).catch(() => {}));
+  cleanup(t, () => h.terminate(3_000).catch(() => {}));
   await until('onRecord saw the startup record', () => seen.length >= 1);
   assert.ok(seen[0]!.includes('"type":"agent_start"'), seen[0]);
 });
@@ -342,7 +342,7 @@ test('spawn_equiv TestStepTMPDIRProductionSpawn (pi half): TMPDIR is the capsule
   const report = join(capsule, 'tmp-report');
   const bin = await standIn(capsule, `printf '%s|%s|%s\\n' "$TMPDIR" "$(test -d "$TMPDIR" && echo true || echo false)" "$(test -w "$TMPDIR" && echo true || echo false)" > '${report}'\ncat >/dev/null\n`);
   const h = await pi({ piBin: bin }).spawn(new AbortController().signal, { workItemID: 'wi-tmp', capsuleDir: capsule, initialPrompt: 'p' });
-  t.after(() => h.terminate(3_000).catch(() => {}));
+  cleanup(t, () => h.terminate(3_000).catch(() => {}));
   assert.equal(await waitFile(report), join(capsule, 'artifacts', 'downloads', 'tmp') + '|true|true\n');
 });
 
@@ -377,7 +377,7 @@ test('startHarness: setsid — the child leads its own session and group; journa
   const d = await startHarness({ bin, args: [], cwd: dir, env: { PATH: process.env.PATH ?? '' } }, {
     capsuleDir: dir, journal: async (pid, startedAt) => { journaled = [pid, startedAt]; },
   }, stub);
-  t.after(() => d.terminate(3_000).catch(() => {}));
+  cleanup(t, () => d.terminate(3_000).catch(() => {}));
   assert.deepEqual(journaled, [d.pid, d.startedAt]);
   const stat = await readFile(`/proc/${d.pid}/stat`, 'utf8');
   const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');

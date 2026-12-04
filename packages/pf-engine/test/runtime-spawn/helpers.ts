@@ -2,7 +2,7 @@
 // each case, /bin/sh and node stand-ins for the harness binary (Go's standIn and TestHelperProcess), the Go test
 // double test/fakepi built once per test process with GOWORK=off, and process probes. Every process a test starts
 // leads its own group (the spawners start them detached) and is killed with it when the test ends; nothing else is
-// ever signalled.
+// ever signalled. Teardowns run through cleanup(), last in first out like Go's t.Cleanup.
 import { spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,10 +16,40 @@ export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 /** A canonical session uuid (Go claudespawn_test testSession). */
 export const testSession = '0b9f6a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b';
 
-/** A temp dir removed when the test ends. */
+const cleanups = new WeakMap<TestContext, Array<() => unknown>>();
+
+/**
+ * Go's t.Cleanup: fn runs when the test ends, after every cleanup registered later (last in, first out), and each one
+ * runs even when another fails (the first failure is rethrown). Register a process's teardown here, not with t.after:
+ * node:test runs t.after hooks first in, first out and stops at a failing one, so a temp dir made before the process
+ * was removed while the process still wrote into it (ENOTEMPTY), and its teardown never ran (its pipes then held the
+ * test file open).
+ */
+export function cleanup(t: TestContext, fn: () => unknown): void {
+  let fns = cleanups.get(t);
+  if (fns === undefined) {
+    const stack: Array<() => unknown> = [];
+    cleanups.set(t, stack);
+    t.after(async () => {
+      let failure: { err: unknown } | undefined;
+      while (stack.length > 0) {
+        try {
+          await stack.pop()!();
+        } catch (err) {
+          failure ??= { err };
+        }
+      }
+      if (failure !== undefined) throw failure.err;
+    });
+    fns = stack;
+  }
+  fns.push(fn);
+}
+
+/** A temp dir removed when the test ends (after the cleanups registered later, e.g. a process writing into it). */
 export async function tempDir(t: TestContext, prefix = 'D1c-sp-'): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  cleanup(t, () => rm(dir, { recursive: true, force: true }));
   return dir;
 }
 
@@ -31,7 +61,7 @@ export function setEnv(t: TestContext, vars: Record<string, string | undefined>)
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
-  t.after(() => {
+  cleanup(t, () => {
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -92,17 +122,24 @@ export async function fakepiWrapper(dir: string, plans: string, name = 'pi'): Pr
   return standIn(dir, `FAKEPI_PLANS='${plans}' FAKEPI_TEST_PID='${process.pid}' exec '${fakepiBin()}' "$@"\n`, name);
 }
 
-/** Kills the process group pgid (SIGKILL) when the test ends. */
+/** Kills the process group pgid (SIGKILL) when the test ends and waits until it is gone (a cleanup). */
 export function killGroupAfter(t: TestContext, pgid: () => number): void {
-  t.after(() => {
+  cleanup(t, async () => {
     const g = pgid();
-    if (g > 1) {
-      try {
-        process.kill(-g, 'SIGKILL');
-      } catch {
-        // already gone
-      }
+    if (g <= 1) return;
+    try {
+      process.kill(-g, 'SIGKILL');
+    } catch {
+      return; // already gone
     }
+    await until(`process group ${g} gone after SIGKILL`, () => {
+      try {
+        process.kill(-g, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    });
   });
 }
 

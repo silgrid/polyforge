@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { daemonEnvAllowed, isStepEnvPfName } from '../../src/runtime/proc/index.ts';
 import { PiSpawner } from '../../src/runtime/spawn/index.ts';
-import { fakepiWrapper, procEnviron, setEnv, tempDir, tokenOpts, until, waitGone } from './helpers.ts';
+import { cleanup, fakepiWrapper, procEnviron, setEnv, tempDir, tokenOpts, until, waitGone } from './helpers.ts';
 import { filesContaining, gateCapsule, journalTo } from './gates.ts';
 
 const T = { timeout: 120_000 };
@@ -39,7 +39,7 @@ test('G6: the agent environ carries its token and no station password or key; th
     workItemID: wi, capsuleDir: c.dir, sessionHandle: 'fp', spawnN: 1, stepID: 'build', round: 1,
     initialPrompt: 'begin the step', journal: journalTo(c, 'build', 1, 'pi'),
   });
-  t.after(() => h.terminate(3_000).catch(() => {}));
+  cleanup(t, () => h.terminate(3_000).catch(() => {}));
 
   const environ = await procEnviron(h.pid());
   const token = environ.PF_STEP_TOKEN!;
