@@ -21,6 +21,18 @@ package test
 // it drives only the real pf binary, a real daemon UDS face and the
 // existing e2e harness (w3PF/w113Env, w3NewDaemon). No implementation
 // internal is read, so the fix is free to place the guard where it belongs.
+//
+// polyforge#286 dev.29 (T0): the engine under test may be the TS station,
+// which knows an agent by the per-dispatch token it carries (PF_STEP_TOKEN /
+// PF_TASK_TOKEN, sent as Authorization: Bearer), never by its process tree
+// or its environment markers. The face probes therefore present an agent
+// identity both engines read: the probe process carries the markers (the
+// Go engine's peer classification) AND sends the token it was handed
+// (w53ProbeTokenEnv). TestW53StepProcessRefusedAtDaemonFace runs the probe
+// inside a real dispatched step, so on either engine it is a live step
+// agent; TestW53TaskProcessRefusedAtDaemonFace's task process is not a
+// live dispatch, so its token names none — the TS station refuses it
+// before any route, the Go engine by the markers.
 
 import (
 	"context"
@@ -30,6 +42,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +54,13 @@ const (
 	w53TaskID = "task_0123456789abcdef"
 	// w53ProbeSockEnv hands the daemon socket to the re-exec'd probe.
 	w53ProbeSockEnv = "W53_TASK_PROBE_SOCK"
+	// w53ProbeTokenEnv hands the probe the per-dispatch token it presents
+	// (Authorization: Bearer); empty = none (the Go engine's agents carry
+	// none: it classifies the peer by its process tree and markers).
+	w53ProbeTokenEnv = "W53_PROBE_TOKEN"
+	// w53StaleTaskToken is a task token in the station's shape (pftk_ +
+	// 43 base64url characters) that no dispatch was ever issued.
+	w53StaleTaskToken = "pftk_" + "w53w53w53w53w53w53w53w53w53w53w53w53w53w53w" // 43 base64url characters
 )
 
 // w53TaskEnv builds the environment of one fake task process: the ambient
@@ -53,7 +73,7 @@ func w53TaskEnv(sock, daemonID string) []string {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
-		case "PF_WI_ID", "PF_TASK_ID", "PF_DAEMON_ID", "PF_DAEMON_SOCKET", w53ProbeSockEnv:
+		case "PF_WI_ID", "PF_TASK_ID", "PF_DAEMON_ID", "PF_DAEMON_SOCKET", "PF_STEP_TOKEN", "PF_TASK_TOKEN", w53ProbeSockEnv, w53ProbeTokenEnv:
 			continue
 		}
 		out = append(out, kv)
@@ -62,6 +82,7 @@ func w53TaskEnv(sock, daemonID string) []string {
 		w53ProbeSockEnv+"="+sock,
 		"PF_TASK_ID="+w53TaskID,
 		"PF_DAEMON_ID="+daemonID,
+		w53ProbeTokenEnv+"="+w53StaleTaskToken,
 	)
 }
 
@@ -107,7 +128,7 @@ func w53DaemonProbes() []w53DaemonProbe {
 // w53Do issues one raw request over the daemon socket and answers
 // (status, body). A transport failure answers status 0 with the error text
 // as the body, so the probe still prints a line per request.
-func w53Do(sock, method, path, body string) (int, string) {
+func w53Do(sock, method, path, body, token string) (int, string) {
 	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "unix", sock)
@@ -118,6 +139,9 @@ func w53Do(sock, method, path, body string) (int, string) {
 		return 0, err.Error()
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	resp, err := c.Do(req)
 	if err != nil {
 		return 0, err.Error()
@@ -127,17 +151,56 @@ func w53Do(sock, method, path, body string) (int, string) {
 	return resp.StatusCode, strings.TrimSpace(string(raw))
 }
 
-// TestW53TaskPeerProbeHelper is not a test: re-executed by
-// TestW53TaskProcessRefusedAtDaemonFace as the marker-carrying task
-// process, it issues the probes and prints one machine-readable line each.
+// TestW53TaskPeerProbeHelper is not a test: re-executed as the agent
+// process — by TestW53TaskProcessRefusedAtDaemonFace with the task markers,
+// by a dispatched step of TestW53StepProcessRefusedAtDaemonFace — it
+// issues the probes, each carrying the token it was handed
+// (w53ProbeTokenEnv), and prints one machine-readable line each.
 func TestW53TaskPeerProbeHelper(t *testing.T) {
 	sock := os.Getenv(w53ProbeSockEnv)
 	if sock == "" {
-		t.Skip("helper process only: re-executed with the task markers by TestW53TaskProcessRefusedAtDaemonFace")
+		t.Skip("helper process only: re-executed as an agent by the W53 face tests")
 	}
+	token := os.Getenv(w53ProbeTokenEnv)
 	for _, p := range w53DaemonProbes() {
-		code, body := w53Do(sock, p.method, p.path, p.body)
+		code, body := w53Do(sock, p.method, p.path, p.body, token)
 		fmt.Printf("W53 %s %s -> %d %s\n", p.method, p.path, code, body)
+	}
+}
+
+// w53ProbeLines parses the helper's output into probe key -> answer
+// ("W53 <method> <path>" -> "<status> <body>").
+func w53ProbeLines(out string) map[string]string {
+	lines := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "W53 ") {
+			continue
+		}
+		if i := strings.Index(line, " -> "); i >= 0 {
+			lines[line[:i]] = line[i+4:]
+		}
+	}
+	return lines
+}
+
+// w53AssertAllRefused fails for every probe whose answer is not a 403
+// carrying DAEMON-403.
+func w53AssertAllRefused(t *testing.T, who string, lines map[string]string) {
+	t.Helper()
+	for _, p := range w53DaemonProbes() {
+		key := "W53 " + p.method + " " + p.path
+		got, ok := lines[key]
+		if !ok {
+			t.Errorf("%s: the %s got no answer (missing probe line)", key, who)
+			continue
+		}
+		if !strings.HasPrefix(got, "403 ") {
+			t.Errorf("%s from a %s must be refused 403; got %q", key, who, got)
+			continue
+		}
+		if !strings.Contains(got, "DAEMON-403") {
+			t.Errorf("%s refused with the wrong envelope; want DAEMON-403, got %q", key, got)
+		}
 	}
 }
 
@@ -156,31 +219,54 @@ func TestW53TaskProcessRefusedAtDaemonFace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the marker-carrying probe process failed: %v\n%s", err, out)
 	}
-	lines := map[string]string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		if !strings.HasPrefix(line, "W53 ") {
-			continue
-		}
-		if i := strings.Index(line, " -> "); i >= 0 {
-			lines[line[:i]] = line[i+4:]
-		}
-	}
+	w53AssertAllRefused(t, "task process", w53ProbeLines(string(out)))
+}
 
-	for _, p := range w53DaemonProbes() {
-		key := "W53 " + p.method + " " + p.path
-		got, ok := lines[key]
-		if !ok {
-			t.Errorf("%s: the task process got no answer (missing probe line)", key)
-			continue
-		}
-		if !strings.HasPrefix(got, "403 ") {
-			t.Errorf("%s from a task process must be refused 403; got %q", key, got)
-			continue
-		}
-		if !strings.Contains(got, "DAEMON-403") {
-			t.Errorf("%s refused with the wrong envelope; want DAEMON-403, got %q", key, got)
-		}
+// TestW53StepProcessRefusedAtDaemonFace is the step half of the face gate
+// (polyforge#286 dev.29 T0, plan-test §1.1: the step-identity assertion is
+// kept, only how a process becomes a step changes): the probe runs INSIDE a
+// real dispatched step — a fakepi `run` command re-executes this test
+// binary as the probe helper and hands it the step's own token
+// (PF_STEP_TOKEN, empty on the Go engine, whose guard knows the step by its
+// process tree). Every mutating request it sends straight to the engine's
+// socket must answer 403 with the DAEMON-403 envelope — on the Go engine by
+// the peer's process tree, on the TS station by the live dispatch's token.
+func TestW53StepProcessRefusedAtDaemonFace(t *testing.T) {
+	self, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
 	}
+	inst := newV1Install(t)
+	d := newV1Daemon(t, inst)
+	// the step's shell injects the token it was handed; the journal keeps
+	// this command line (unexpanded) and the probe's output, never a token
+	probe := "env " + w53ProbeSockEnv + "=" + shellQuote(d.sock) +
+		` ` + w53ProbeTokenEnv + `="${PF_STEP_TOKEN-}" ` +
+		shellQuote(self) + " -test.run='^TestW53TaskPeerProbeHelper$' -test.count=1"
+	wi := inst.newWI(t, "w53: a dispatched step probes the engine's face", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{probe}},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}, nil)
+	d.start()
+	d.pf(t, "submit", wi)
+	capDir := d.capsuleDir(wi)
+	var run map[string]any
+	waitUntil(t, 120*time.Second, "the step's probe command never ran", func() bool {
+		for _, rec := range fakeJournal(t, capDir) {
+			if rec["type"] == "run" && rec["cmd"] == probe {
+				run = rec
+				return true
+			}
+		}
+		return false
+	})
+	out, _ := run["output"].(string)
+	if code, _ := run["exit_code"].(float64); code != 0 {
+		t.Fatalf("the probe inside the step exited %v:\n%s", run["exit_code"], out)
+	}
+	w53AssertAllRefused(t, "step process", w53ProbeLines(out))
+	// the step itself is undisturbed: the work item runs to its end
+	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
 }
 
 // TestW53TaskProcessWriteVerbsRefusedByCLI is the CLI half: the real pf
