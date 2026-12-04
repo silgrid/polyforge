@@ -1,0 +1,46 @@
+package daemon
+
+// zz_e4xval_export.go — exists only inside `go build -overlay` (polyforge#286
+// dev.29 E4, gate G4): conformance/go/e4xval maps this file into package
+// daemon so the cross-implementation tool drives the daemon's own unexported
+// queue and state-file code (jobQueue, persistQueue, loadPersistedQueue,
+// replaySubmitQueue, loadDaemonState, persistDaemonState) without a byte of
+// it changing. It is never part of a normal build.
+
+import (
+	"github.com/silgrid/polyforge/internal/common/protocol"
+	"github.com/silgrid/polyforge/internal/polyforge/runtime"
+	"github.com/silgrid/polyforge/internal/polyforge/supervise"
+)
+
+// E4XEntry is the persisted submit-queue entry (qEntry).
+type E4XEntry = qEntry
+
+// E4XDaemon is the minimum Daemon the modes.go functions read: the data dir,
+// the switch, the queue (persisting to the data dir) and an empty runtime
+// (Info answers no job; no observe lane).
+func E4XDaemon(dataDir string, maxConc int) *Daemon {
+	d := &Daemon{cfg: Config{DataDir: dataDir, MaxConcurrent: maxConc}, modes: NewModeCtl(),
+		q: NewJobQueue(maxConc, func() map[string]bool { return nil })}
+	d.q.persist = d.persistQueue
+	d.rt = runtime.New(runtime.Config{MachineID: "m-e4xval", DataDir: dataDir}, nil, nil,
+		supervise.NewQueue[protocol.RTMsg](), supervise.NewQueue[protocol.OBMsg]())
+	return d
+}
+
+func E4XSetAuto(d *Daemon, on bool) error      { return d.modes.SetAuto(on) }
+func E4XAuto(d *Daemon) bool                   { return d.modes.Auto() }
+func E4XEnqueue(d *Daemon, e qEntry) error     { return d.q.Enqueue(e) }
+func E4XTake(d *Daemon) *qEntry                { return d.q.Take() }
+func E4XSettle(d *Daemon, wi string) error     { return d.q.Settle(wi) }
+func E4XPurgeAuto(d *Daemon) ([]qEntry, error) { return d.q.PurgeOrigin(runtime.OriginAuto) }
+func E4XReplay(d *Daemon)                      { d.replaySubmitQueue() }
+func E4XLoadQueue(d *Daemon) []qEntry          { return d.loadPersistedQueue() }
+func E4XPersistState(d *Daemon) error          { return d.persistDaemonState() }
+func E4XLoadState(d *Daemon) error             { return d.loadDaemonState() }
+func E4XOriginIdentity(raw string) string      { return originIdentity(raw) }
+func E4XPending(d *Daemon) []qEntry {
+	d.q.mu.Lock()
+	defer d.q.mu.Unlock()
+	return append([]qEntry(nil), d.q.pending...)
+}

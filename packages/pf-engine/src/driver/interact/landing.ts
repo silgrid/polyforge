@@ -11,7 +11,8 @@ import type { driver } from '../../seams/index.ts';
 import { currentSpawnN, fact, snapshot } from '../loop/index.ts';
 import { TransLeaseMark, TransLeaseReentry, emit, leaseInterval, now, transition, type DriverCore } from '../state/index.ts';
 import { parkedAsk } from './ask.ts';
-import { errText, sleepFor } from './internal.ts';
+import { WrappedError } from '@polyforge/pf-core/errors';
+import { sleepFor } from './internal.ts';
 
 /** Go's `hold.(leaseCycleInfo)`: the optional face a station lease group implements. */
 function cycleInfoOf(hold: driver.IntervalLease): driver.LeaseCycleInfo | null {
@@ -204,7 +205,7 @@ export async function ensureLease(d: DriverCore, signal: AbortSignal, stepID: st
           spawnN: currentSpawnN(d),
         });
       } catch (err) {
-        throw new Error(`driver: landing-lock re-entry failed: ${errText(err)}`, { cause: err });
+        throw new WrappedError(`driver: landing-lock re-entry failed: `, err);
       }
       return true;
     }
@@ -251,7 +252,7 @@ export async function ensureLease(d: DriverCore, signal: AbortSignal, stepID: st
     hold = await leases.hold(signal, d.wi.id, d.wi.capsuleDir, repos, queued);
   } catch (err) {
     await emits;
-    throw new Error(`taking the landing lock: ${errText(err)}`, { cause: err });
+    throw new WrappedError(`taking the landing lock: `, err);
   }
   await emits;
   d.leaseHolds = next;
