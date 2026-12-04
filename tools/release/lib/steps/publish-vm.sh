@@ -17,7 +17,7 @@ set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_channel_context
-ENVELOPE_MJS=${ENVELOPE_MJS:-$W/source/workstation/channel/envelope.mjs}
+ENVELOPE_MJS=${ENVELOPE_MJS:-$P/workstation/channel/envelope.mjs}
 run_name=$(dryval '<run>' cat "$CW/run")
 ch=$DIST_CHANNEL
 
@@ -28,7 +28,7 @@ if dry; then
   run pub_ssh promote "$run_name" --dry-run
   run pub_ssh promote "$run_name" --confirm "$VERSION"
   note "公网 HTTPS 后检查：$DL_ORIGIN 上每个新指针与 stage 逐字节相同并验签、mac/android/installer/base 的 …/latest 302 到该指针的文件、每个新文件 sha256 相符；失败即 revert --snapshot，exit 10"
-  run pfc_at "$MIRROR/root" promote "$run_name" --confirm "$VERSION"
+  run pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION"
   exit 0
 fi
 
@@ -41,25 +41,25 @@ revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 
   [[ $(channel_view "$CW/vm-reverted.json" "$ch" | jq -S .pointers) == "$(channel_view "$CW/vm-before.json" "$ch" | jq -S .pointers)" ]] ||
     die '回退后指针仍与发布前不同：需要人工处理（vm-revert.json、vm-reverted.json）'
   # The mirror records the same history: the run's immutable files stay (as on the VM), the pointers go back.
-  mkdir -p "$MIRROR/root/incoming"
-  rm -rf "$MIRROR/root/incoming/$run_name"
-  cp -a "$CW/upload" "$MIRROR/root/incoming/$run_name"
-  if pfc_at "$MIRROR/root" promote "$run_name" --confirm "$VERSION" > "$CW/mirror-promote.json" &&
-     pfc_at "$MIRROR/root" revert "$ch" --snapshot - --confirm "$snap_sha" < "$CW/vm-before.json" > "$CW/mirror-revert.json"; then
-    pfc_at "$MIRROR/root" status --json --verify > "$CW/mirror-reverted.json"
+  mkdir -p "$MIRROR_ROOT/incoming"
+  rm -rf "$MIRROR_ROOT/incoming/$run_name"
+  cp -a "$CW/upload" "$MIRROR_ROOT/incoming/$run_name"
+  if pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION" > "$CW/mirror-promote.json" &&
+     pfc_at "$MIRROR_ROOT" revert "$ch" --snapshot - --confirm "$snap_sha" < "$CW/vm-before.json" > "$CW/mirror-revert.json"; then
+    pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-reverted.json"
     [[ $(channel_view "$CW/vm-reverted.json" "$ch") == "$(channel_view "$CW/mirror-reverted.json" "$ch")" ]] ||
       say '注意：VM 只放了本次的一部分文件（promote 中途失败）；从 publish-vm 续跑本次即可补齐'
   else
     say '注意：镜像目录没能同步本次的回退，从 publish-vm 续跑本次即可'
   fi
-  pfc_at "$MIRROR/root" drop-incoming "$run_name" > /dev/null || true
+  pfc_at "$MIRROR_ROOT" drop-incoming "$run_name" > /dev/null || true
   say '已回退：VM 的指针回到发布前（新上传的不可变文件留在原处，续跑时字节相同即跳过）'
   exit 10
 }
 
 # 1. before
 pub_ssh status --json --verify > "$CW/vm-before.json" || die '取不到 VM 状态'
-pfc_at "$MIRROR/root" status --json --verify > "$CW/mirror-before.json"
+pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-before.json"
 for h in pf-channel pf-channel-ssh; do
   [[ $(jq -r --arg h "$h" '.helpers[$h]' "$CW/vm-before.json") == "$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)" ]] ||
     die "VM 上的 $h 与 kit 不同：先跑 vm/provision.sh"
@@ -135,15 +135,15 @@ post_check > "$CW/post-check.txt" 2>&1 || { cat "$CW/post-check.txt"; revert_vm 
 cat "$CW/post-check.txt"
 
 # 5. mirror
-rm -rf "$MIRROR/root/incoming/$run_name"
-mkdir -p "$MIRROR/root/incoming" "$MIRROR/snapshots"
-cp -a "$CW/upload" "$MIRROR/root/incoming/$run_name"
-pfc_at "$MIRROR/root" promote "$run_name" --confirm "$VERSION" > "$CW/mirror-promote.json" ||
+rm -rf "$MIRROR_ROOT/incoming/$run_name"
+mkdir -p "$MIRROR_ROOT/incoming" "$MIRROR/snapshots"
+cp -a "$CW/upload" "$MIRROR_ROOT/incoming/$run_name"
+pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION" > "$CW/mirror-promote.json" ||
   die '镜像目录 promote 失败：VM 已发布；修好后从 publish-vm 续跑（VM 侧字节相同会跳过）'
 cp "$CW/vm-before.json" "$MIRROR/snapshots/$run_name.json"
 pub_ssh status --json --verify > "$CW/vm-after.json"
-pfc_at "$MIRROR/root" status --json --verify > "$CW/mirror-after.json"
+pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-after.json"
 [[ $(channel_view "$CW/vm-after.json" "$ch") == "$(channel_view "$CW/mirror-after.json" "$ch")" ]] || die '发布后 VM 与镜像目录不一致'
 pub_ssh drop-incoming "$run_name" > /dev/null
-pfc_at "$MIRROR/root" drop-incoming "$run_name" > /dev/null
+pfc_at "$MIRROR_ROOT" drop-incoming "$run_name" > /dev/null
 say "已发布 $ch $VERSION（run $run_name）；VM 与镜像目录一致；快照 $MIRROR/snapshots/$run_name.json"

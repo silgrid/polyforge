@@ -15,7 +15,7 @@ set -euo pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
-src=$W/source/workstation/kiri/base
+src=$P/workstation/kiri/base
 builder=$(builder_name)
 source_sum() { (cd "$src" && sha256sum Containerfile selfcheck.sh Containerfile.dockerignore) | sha256sum | cut -d ' ' -f1; }
 # record_of DIR ARCH: base.json for the OCI layout DIR (stdout).
@@ -43,7 +43,7 @@ note "每架构：$(base_dir '<arch>') 已有 → 核对 blobs、记录、快照
 if dry; then
   run docker buildx create --name "$builder" --driver docker-container --bootstrap
   for arch in "${ARCHES[@]}"; do
-    run_in "$W/source" "$L/base-build-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
+    run_in "$P" "$L/base-build-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
       --platform "linux/$arch" --provenance=false --output "type=oci,dest=$(base_dir "$arch").new/oci,tar=false" \
       -f workstation/kiri/base/Containerfile .
   done
@@ -68,7 +68,7 @@ for arch in "${ARCHES[@]}"; do
   new=$dir.new
   rm -rf "$new"
   mkdir -p "$new"
-  run_in "$W/source" "$L/base-build-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
+  run_in "$P" "$L/base-build-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
     --platform "linux/$arch" --provenance=false --output "type=oci,dest=$new/oci,tar=false" \
     -f workstation/kiri/base/Containerfile . || die "B $arch 构建失败（见 $L/base-build-$arch.log）"
   oci_blobs_ok "$new/oci" || die "B $arch 的 OCI 布局有坏 blob"

@@ -33,6 +33,9 @@ const name = `${prefix}-dind`;
 const volume = `${prefix}-dind-docker`;
 const sh = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
 const inside = (script: string) => sh('exec', name, 'bash', '-c', script);
+// root's home inside the test container (the container's path, not this machine's) and its ssh directory
+const ROOT_HOME = '/root';
+const ROOT_SSH = `${ROOT_HOME}/.ssh`;
 const step = (text: string) => console.log(`--- ${new Date().toISOString().slice(11, 19)} ${text}`);
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 for (const remove of [() => sh('rm', '-f', name), () => sh('volume', 'rm', '-f', volume)]) { try { remove(); } catch { /* none */ } }
@@ -116,7 +119,7 @@ try {
   assert.equal(!unknown.ok && unknown.hostKey?.fingerprint, fingerprint);
   const first = await core.connect(1, { ...target, auth: { method: 'password', password: 'e2e-pass' }, trust: fingerprint });
   assert.equal(first.ok && first.keyAdded, true, JSON.stringify(first));
-  assert.equal(inside('stat -c %a /root/.ssh /root/.ssh/authorized_keys'), '700\n600');
+  assert.equal(inside(`stat -c %a ${ROOT_SSH} ${ROOT_SSH}/authorized_keys`), '700\n600');
   const login = await core.connect(1, { ...target, auth: { method: 'key' } });
   assert.equal(login.ok, true, JSON.stringify(login));
   const session = (login as { session: string }).session;
@@ -166,7 +169,7 @@ try {
   assert.equal(inside("grep -E '^    (cpus|mem_limit|memswap_limit):' /srv/pf/data/.pf-station/install.override.yaml | sed 's/^ *//'"),
     'cpus: 2\nmem_limit: 2048m\nmemswap_limit: 2048m');
   console.log(`resources: cpus 2, memory 2048m, swap cap 2048m written (engine swap limit support: ${swapCap === '-1' ? 'no' : 'yes'})`);
-  assert.equal(inside('ls -A /root/.cache/polyforge | wc -l'), '0');
+  assert.equal(inside(`ls -A ${ROOT_HOME}/.cache/polyforge | wc -l`), '0');
   // The root login installs, so the host runs as root: started as 0:0 with PF_STATION_USER 0:0 and IS_SANDBOX=1, the
   // bootstrap a child of tini; the workspace directory the installer made (0750) and station/ are root's.
   assert.equal(inside('stat -c "%u:%g %a" /srv/pf/workspace /srv/pf/data/station'), '0:0 750\n0:0 700');
@@ -202,7 +205,7 @@ try {
   console.log(`cancel took ${Date.now() - cancelled} ms; the log ended with: ${logOf(hangRun).slice(-2).join(' | ')}`);
   await sleep(1000);
   assert.equal(inside("ps -eo args | grep -c '[i]nstall-workstation' || true"), '0');
-  assert.equal(inside('ls -A /root/.cache/polyforge | wc -l'), '0');
+  assert.equal(inside(`ls -A ${ROOT_HOME}/.cache/polyforge | wc -l`), '0');
   console.log(`after the cancel: ${inside("docker ps -a --format '{{.Names}} {{.Status}}' --filter label=com.docker.compose.service=station")}`);
   // dev.24 (D24-N4): nothing of the cancelled install's own Compose project stays in Docker (it had none before); the
   // first host is untouched.

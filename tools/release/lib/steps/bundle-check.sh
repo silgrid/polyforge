@@ -14,8 +14,10 @@
 #                    station file = the snapshot's service file; station/pi-extensions = the snapshot's without tests
 #                    (workflow-author/index.ts among them) and workflows/_authoring/SKILL.md present (WFS);
 #  exporter          export-v02.mjs of the last release (LAST_RUN's snapshot) is this one's or listed in import-v02.mjs's
-#                    KNOWN_EXPORTER_SHAS, so a kit users took from the last release still imports (MIG-IMP);
-#                    web = W/web; no 工作站 / 客户端 / randomUUID in the page's JS;
+#                    KNOWN_EXPORTER_SHAS, so a kit users took from the last release still imports (MIG-IMP; common.sh
+#                    exporter_registered, which precheck.sh runs before the freeze too);
+#                    web = W/web; none of PAGE_FORBIDDEN (工作站 / 客户端 / randomUUID) in the page's JS (common.sh
+#                    page_text_scan; precheck.sh scans a fresh build:web of the checkout the same way before the freeze);
 #  old format        legacy/manifest.json (5 keys, version, platform, archive, sha256, size) signed (manifest.sig, 64
 #                    bytes); its ZIP unpacked is the four components unpacked, file for file (bytes and exec bit).
 set -euo pipefail
@@ -24,10 +26,10 @@ set -euo pipefail
 need_context
 need_channel_context
 
-service=$W/source/workstation/service
-launcher=$W/source/workstation/launcher
-migrate=$W/source/workstation/migrate-v02
-envelope=$W/source/workstation/channel/envelope.mjs
+service=$P/workstation/service
+launcher=$P/workstation/launcher
+migrate=$P/workstation/migrate-v02
+envelope=$P/workstation/channel/envelope.mjs
 note "每架构：信封验签与 payload 核对 → 组件分别解包到 W/bundle-check/<arch>/x、树摘要用 launcher/tree.mjs 重算 → 与输入逐字节比 → 老格式 ZIP 解包与组件逐文件相同"
 note "快照的 Pi 扩展清单（不含测试）→ W/pi-extensions-source.txt；launcher 发货清单 → W/launcher-source.txt"
 if dry; then exit 0; fi
@@ -47,13 +49,7 @@ for f in migrate-v02/export-v02.mjs migrate-v02/import-v02.mjs migrate-v02/manif
   grep -qx "$f" "$W/migrate-source.txt" || die "快照的迁移工具缺 $f"
 done
 # A kit users took from the last release must still import: its exporter is this one or registered as released.
-if [[ -n ${LAST_RUN:-} && -f $LAST_RUN/source-files.sha256 ]]; then
-  last=$(awk '$2 ~ /(^|\/)workstation\/migrate-v02\/export-v02\.mjs$/ { print $1 }' "$LAST_RUN/source-files.sha256")
-  now=$(sha256sum "$migrate/export-v02.mjs" | cut -d ' ' -f1)
-  if [[ -n $last && $last != "$now" ]] && ! grep -qF "'$last'" "$migrate/import-v02.mjs"; then
-    die "export-v02.mjs 改了：上次发布（$LAST_VERSION）的 $last 要追加进 import-v02.mjs 的 KNOWN_EXPORTER_SHAS"
-  fi
-fi
+why=$(exporter_registered "$migrate" "${LAST_RUN:-}") || die "$why"
 same_tree() {   # same_tree EXTRACTED REFERENCE: every file under EXTRACTED equals REFERENCE's file of that path
   local file count=0
   while IFS= read -r -d '' file; do
@@ -123,11 +119,7 @@ for arch in "${ARCHES[@]}"; do
   cmp "$W/pi-extensions-source.txt" "$W/bundle-check/pi-extensions-$arch.txt" || die "$arch 的 Pi 扩展清单与快照不同"
   test -s "$x/web/index.html" || die "$arch 缺 web/index.html"
   n_web=$(same_tree "$x/web" "$W/web")
-  for text in '工作站' '客户端' 'randomUUID'; do
-    # grep exits 1 for no match; 2 (a read error, a wrong option) fails the step.
-    hits=$(grep -rlF --include='*.js' -- "$text" "$x/web/assets") || { (( $? == 1 )) || die "$arch 页面 JS 扫描失败"; hits=''; }
-    [[ -z $hits ]] || die "$arch 页面 JS 含「$text」：$hits"
-  done
+  why=$(page_text_scan "$x/web") || die "$arch：$why"
   # The old format (/bundle/dev2): signed 5-key manifest, its ZIP = the components, file for file.
   old=$out/legacy
   manifest_verified "$PUBKEY" "$old" || die "$arch 老格式签名无效"

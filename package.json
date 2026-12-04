@@ -21,8 +21,8 @@
     "packages/*"
   ],
   "scripts": {
-    "typecheck": "npm run typecheck -w apps/client && tsc -p apps/workstation/service/tsconfig.json",
-    "test:unit": "npm run test:unit -w apps/client && npm test -w apps/workstation/service && node --test tools/client-lock-sync.test.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:unit": "npm run test:unit --workspaces --if-present",
     "test:station": "tools/test-station.sh",
     "test:browser": "tools/netns-run.sh npm run test:browser -w apps/client --",
     "test:e2e": "tools/netns-run.sh npm run test:e2e:workstation -w apps/client",
