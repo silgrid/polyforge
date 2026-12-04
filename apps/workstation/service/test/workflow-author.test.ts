@@ -73,13 +73,15 @@ process.stdin.on('end', () => process.exit(0));
 
 async function hostedFixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'pf-author-pi-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
   const binary = join(dir, 'pi.mjs');
   await writeFile(binary, fakePi, { mode: 0o700 });
   const log = join(dir, 'launches.jsonl');
-  const saved = new Map(['FAKE_PI_LOG', 'FAKE_PI_MODE', 'PF_STATION_PASSWORD'].map(key => [key, process.env[key]]));
+  const saved = new Map(['FAKE_PI_LOG', 'FAKE_PI_MODE', 'PF_STATION_PASSWORD', 'POLYFORGE_DATA_DIR'].map(key => [key, process.env[key]]));
   process.env.FAKE_PI_LOG = log;
   process.env.PF_STATION_PASSWORD = 'station-fixture-secret';
+  // pf's data dir is the fixture's: the session's NODE_COMPILE_CACHE lies under it.
+  process.env.POLYFORGE_DATA_DIR = join(dir, 'pf data');
   t.after(() => {
     for (const [key, value] of saved) {
       if (value === undefined) delete process.env[key];

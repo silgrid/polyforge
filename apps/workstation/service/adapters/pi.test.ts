@@ -17,10 +17,12 @@ async function fixture(t: TestContext) {
   const binary = join(dir, 'pi');
   await copyFile(new URL('./fixtures/pi.mjs', import.meta.url), `${binary}.mjs`);
   await chmod(`${binary}.mjs`, 0o700);
-  // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches.
+  // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches. pf's data dir is the fixture's: the sessions'
+  // NODE_COMPILE_CACHE lies under it.
   const old = new Map<string, string | undefined>([['PF_STATION_PI_FIXTURE_ARGS', process.env.PF_STATION_PI_FIXTURE_ARGS]]);
   for (const [key, value] of Object.entries({
     PF_STATION_PI: `${binary}.mjs`, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret',
+    POLYFORGE_DATA_DIR: join(dir, 'pf data'),
   })) {
     old.set(key, process.env[key]);
     process.env[key] = value;
@@ -30,7 +32,8 @@ async function fixture(t: TestContext) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await rm(dir, { recursive: true, force: true });
+    // A Node process still ending may write its compile cache meanwhile (rm retries ENOTEMPTY).
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   });
   const cwd = join(dir, 'work');
   const stateDir = join(dir, 'state');
@@ -72,7 +75,7 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
   await writeFile(join(shimmed, 'node'), '#!/bin/sh\necho not the station node >&2\nexit 3\n', { mode: 0o700 });
   const data = join(dir, 'mise data');
   const env = { PATH: `${shimmed}:${process.env.PATH}`, MISE_DATA_DIR: data, MISE_CONFIG_DIR: join(dir, 'mise config'),
-    XDG_CONFIG_HOME: join(dir, 'pf config'), PF_STATION_WORKSPACE: join(dir, 'work space'), POLYFORGE_DATA_DIR: join(dir, 'pf data') };
+    XDG_CONFIG_HOME: join(dir, 'pf config'), PF_STATION_WORKSPACE: join(dir, 'work space') };
   // An image sets all four MISE_*_DIR (kiri/base/Containerfile); this test names two and leaves the others to HOME.
   const unset = ['MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'];
   const old = [...Object.keys(env), ...unset].map(key => [key, process.env[key]] as const);

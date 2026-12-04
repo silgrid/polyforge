@@ -134,11 +134,12 @@ async function claudeEnvironment(t: TestContext, permission = '') {
     PF_STATION_CLAUDE_FIXTURE_USAGE: undefined,
     PF_STATION_CLAUDE_FIXTURE_IMAGE: undefined,
     HOME: home,
+    POLYFORGE_DATA_DIR: join(root, 'pf data'), // the sessions' NODE_COMPILE_CACHE lies under it
     CLAUDE_CONFIG_DIR: undefined,
     CLAUDECODE: undefined,
     PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
   });
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const { claude } = await import('./fixtures/claude-adapter.ts') as { claude: Adapter };
   return { root, cwd, stateDir, claude };
 }
@@ -245,7 +246,7 @@ test('parity (Claude): the confirm profile\'s mode echo, a refused mode, and an 
 
 async function piSession(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-parity-pi-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const executable = join(root, 'pi.mjs');
   await copyFile(new URL('./fixtures/pi.mjs', import.meta.url), executable);
   await chmod(executable, 0o700);
@@ -254,7 +255,8 @@ async function piSession(t: TestContext) {
   await mkdir(cwd);
   await mkdir(stateDir);
   withEnv(t, { PF_STATION_PI: executable, PF_STATION_PASSWORD: undefined, PI_WEB_PASSWORD: undefined, PF_STATION_PI_FIXTURE_ARGS: undefined,
-    PF_STATION_PI_FIXTURE_TRANSCRIPT: undefined, PF_STATION_PI_FIXTURE_COMPACTION: undefined });
+    PF_STATION_PI_FIXTURE_TRANSCRIPT: undefined, PF_STATION_PI_FIXTURE_COMPACTION: undefined,
+    POLYFORGE_DATA_DIR: join(root, 'pf data') }); // the session's NODE_COMPILE_CACHE lies under it
   const { pi } = await import('./pi.ts') as { pi: Adapter };
   const id = randomUUID();
   const events: Frame[] = [];
