@@ -38,7 +38,7 @@
 # previous release (public v0.1.x when there is no retired internal tag). This is rollback-safe transition code: delete the
 # CUTOVER_* constants and their branches once no v2.20.x release is the
 # current line anywhere (every deployed aihub and installed pf runs v0.2.x),
-# together with the matching exceptions in tools/install.sh, deploy.sh's
+# together with the matching exceptions in deploy.sh's
 # VLINE_AWK, internal/aihub/core/admin.go's belowSigningRelease and
 # pi-web/lib/polyforge-detect.ts's versionLineRank.
 # Suffixed versions: a repository that carries the optional
@@ -98,16 +98,14 @@
 #      own full-gate run - the run that made the batch green, on exactly
 #      the pinned commits this script releases - is the test evidence, and
 #      the release notes name the batch (see "The green batch's pins"
-#      below). The dependency audit follows the binaries build - step 3b
+#      below). The dependency audit follows the binary build - step 3b
 #      below, the same gate the verification bar runs;
-#   3. build the binaries (GOWORK=off make release VERSION=<tag>) -> the
-#      one pf binary for linux-amd64, darwin-arm64, darwin-amd64
-#      (the server runs as `pf aihub`); build the image from
-#      the LINUX pf (the image stays linux/amd64-only, entrypoint
-#      `pf aihub`) tagged ghcr.io/silgrid/polyforge-aihub:<tag>; then pack the pi-web
+#   3. build the binary (GOWORK=off make release VERSION=<tag>) -> the
+#      AIHub server's one binary, cmd/aihub for linux-amd64; build the image
+#      from it (the image stays linux/amd64-only, entrypoint `/aihub`)
+#      tagged ghcr.io/silgrid/polyforge-aihub:<tag>; then pack the pi-web
 #      package (one release entry for every artifact) through the ONE shared
-#      packaging path, tools/package-pi-web.sh <commit> <tag> <dir> (the same
-#      script the installer's dev channel calls, polyforge#136; its own
+#      packaging path, tools/package-pi-web.sh <commit> <tag> <dir> (its own
 #      header carries the recipe): the released commit's pi-web/ tree is
 #      exported to a staging directory (the worktree is never touched; a
 #      release is the documented exception to pi-web's "never next build"
@@ -119,12 +117,12 @@
 #      version. If the tag exists on origin the run stops, nothing published;
 #   5. docker push; write aihub-image.digest (the bare image digest
 #      sha256:<64 hex>, known only after the push; the canonical format that
-#      deploy.sh consumes); SHA256SUMS over the three pf binaries, the
-#      digest file and the pi-web tarball (5 lines); release-manifest.json
+#      deploy.sh consumes); SHA256SUMS over the digest file and the
+#      pi-web tarball (2 lines); release-manifest.json
 #      (the tag, the commit, every payload with its sha256 and the
 #      aihub-first ordering statement - see manifest_of);
-#   6. gh release create <tag> with the 5 payload assets (3 pf binaries +
-#      the aihub image digest + pi-web tarball) + SHA256SUMS + release-manifest.json,
+#   6. gh release create <tag> with the 2 payload assets (the aihub image
+#      digest + the pi-web tarball) + SHA256SUMS + release-manifest.json,
 #      notes from docs/release-notes/<tag>.md (generated from git log when
 #      absent), followed by an "## Integration batch" section naming the
 #      green integrate batch the release object came from, and the red
@@ -136,11 +134,11 @@
 #      a byte budget and ends with a 「还有 N 个提交」 notice and a compare
 #      link on the previous release's commit id (never its tag name), and a
 #      committed notes file over the limit refuses the release (never
-#      truncated). The aihub image
-#      and the pf binaries are published with the
-#      same tag before tools/install.sh can consume the release (aihub
-#      first); the pi-web tarball rides the same release, so there is no
-#      second version line.
+#      truncated). The aihub image is published with the same tag (its
+#      binary ships inside it, never as an asset); the pi-web tarball rides
+#      the same release, so there is no second version line. A host's
+#      built-in AIHub never comes from here: it ships inside the host
+#      Bundle (tools/release).
 # Last lines on stdout: version=<tag>, commit=<sha>, notes=<release url>.
 #
 # The green batch's pins: the release object and the test evidence
@@ -148,7 +146,7 @@
 # integrate batch (workflows/_shared/scripts/release.py: its record's main
 # is every judged repo's green head) and hands the whole group to this
 # script. This repo's own pin is released - the tag, the image, the
-# binaries, the notes; the other repos' pins are the group this release
+# notes; the other repos' pins are the group this release
 # belongs to and ride the lane's release record, not this script's
 # publish. The batch's own full-gate run is the test evidence: gate.py ran
 # the verification's full plan on exactly these pinned commits inside the
@@ -156,7 +154,7 @@
 # the batch record names - that is what a green batch IS - so this script
 # runs no test gate of its own (no green-tag check, no gate.py, no
 # `make test`): a green tag is never read here (tools/green-tag stays, for
-# the integrate workflow and tools/install.sh's dev channel) and a green
+# the integrate workflow) and a green
 # tag is never written here. The release notes say the same, in an
 # "## Integration batch" section naming the batch (and the red batches that
 # closed after it, for the owner's information) - that section replaces
@@ -164,14 +162,14 @@
 # What the release still checks itself, before the claim: the pins
 # (step 1), the design-doc cross-reference gate (step 2), the PR-only
 # check, the workflow-contract check, the machine preflight and - after
-# the binaries build - the dependency audit (step 3b). A red there is
+# the binary build - the dependency audit (step 3b). A red there is
 # this script's own refusal, never a test verdict.
 #
 # --verify <tag> (no mutation, no tests, no build): tag format; strict
 # monotonicity (the tag must be strictly greater than EVERY other release tag on
 # origin); the PR-only check over previous-tag..tag, owner-direct allowlist
 # included (needs the commits locally: git fetch origin first); release exists
-# with EXACTLY the 5 payload assets + SHA256SUMS + release-manifest.json;
+# with EXACTLY the 2 payload assets + SHA256SUMS + release-manifest.json;
 # sha256sum -c SHA256SUMS on the downloaded assets; release-manifest.json is
 # exactly what manifest_of derives from the tag, its commit and SHA256SUMS;
 # the pi-web tarball's packed package.json carries the tag's version;
@@ -253,16 +251,16 @@
 # an earlier run that died after the claim (the tag pushed, then docker push
 # or gh release create failed), or a later lane that carries a finished
 # release on to its deploy. It reads what of V is published - the GitHub
-# release (absent, draft, or which of the 7 assets it has) and the registry
+# release (absent, draft, or which of the 4 assets it has) and the registry
 # image (present with its digest, or answered not-found) - and:
-#   - V complete (published, all 7 assets): nothing runs; it prints the
+#   - V complete (published, all 4 assets): nothing runs; it prints the
 #     version/commit/notes lines (notes = the release page) and exits 0;
 #   - otherwise the preflight, the PR-only check (against V's previous tag)
 #     and the gates run (a tag proves a claim, not that the gates passed),
 #     then ONLY the missing parts are built and published: a published
-#     binary, tarball or digest file is downloaded and kept byte for byte
-#     (the image is built from the published linux pf when there is one), an
-#     image already in the registry is kept, not rebuilt or pushed; a missing
+#     tarball or digest file is downloaded and kept byte for byte, an
+#     image already in the registry is kept, not rebuilt or pushed (the
+#     aihub binary is built only for an image still to build); a missing
 #     release is created, an existing one gets only its missing assets
 #     (gh release upload, never --clobber) and a draft is published.
 #     A resume holds no exclusive claim (another run may be publishing V), so
@@ -285,12 +283,11 @@
 #                       engine's own `audit` command - the one named `audit`
 #                       of workflows/_shared/scripts/verify-scope --json
 #                       --full, run verbatim, declared level included); runs
-#                       AFTER the test gate and the binaries build, before
+#                       AFTER the test gate and the binary build, before
 #                       anything is published, never skipped by a reused
 #                       green tag
 #   RELEASE_BUILD_CMD   build command; sees TAG; must leave
-#                       artifacts/release-$TAG/pf and the two darwin
-#                       binaries .../pf-darwin-arm64, .../pf-darwin-amd64
+#                       artifacts/release-$TAG/aihub
 #                                                 (default: GOWORK=off make release VERSION=$TAG)
 #   RELEASE_IMAGE       image repository          (default: ghcr.io/silgrid/polyforge-aihub)
 #   RELEASE_GH_REPO     gh -R repo                (default: silgrid/polyforge,
@@ -497,7 +494,7 @@ pr_only_why_of() { printf '%s\n' "$1" | grep -Ev '^(owner-direct|allowed): ' | g
 # the downloaded SHA256SUMS and compares bytes, so no JSON parser is needed.
 manifest_of() {
   printf '{\n  "tag": "%s",\n  "commit": "%s",\n' "$1" "$2"
-  printf '  "order": "aihub first: the aihub image and the pf binaries are published with this tag before tools/install.sh can consume the release; the pi-web package rides the same release",\n'
+  printf '  "order": "the aihub image is published with this tag; the pi-web package rides the same release",\n'
   printf '  "artifacts": [\n'
   awk 'NF == 2 { sub(/^\*/, "", $2); printf "%s    {\"name\": \"%s\", \"sha256\": \"%s\"}", (n++ ? ",\n" : ""), $2, $1 } END { print "" }' "$3"
   printf '  ]\n}\n'
@@ -701,15 +698,15 @@ if [ "${1:-}" = "--verify" ]; then
   VWORK=$(mktemp -d "${TMPDIR:-/tmp}/release-verify.XXXXXX")
   trap 'rm -rf "$VWORK"' EXIT INT TERM
 
-  # 2. release exists with exactly the 5 payload assets + SHA256SUMS +
+  # 2. release exists with exactly the 2 payload assets + SHA256SUMS +
   # release-manifest.json.
-  WANT=$(printf '%s\n' SHA256SUMS aihub-image.digest pf-darwin-amd64 pf-darwin-arm64 pf-linux-amd64 \
+  WANT=$(printf '%s\n' SHA256SUMS aihub-image.digest \
     release-manifest.json "silgrid-pi-web-$VTAG.tgz" | LC_ALL=C sort)
   if gh_ release view "$VTAG" --json assets,body -q '.assets[].name' >"$VWORK/assets.raw" 2>"$VWORK/view.err"; then
     pass "release $VTAG exists"
     LC_ALL=C sort "$VWORK/assets.raw" >"$VWORK/assets.txt"
     if [ "$(cat "$VWORK/assets.txt")" = "$WANT" ]; then
-      pass "exactly the 5 payload assets + SHA256SUMS + release-manifest.json: $(tr '\n' ' ' <"$VWORK/assets.txt")"
+      pass "exactly the 2 payload assets + SHA256SUMS + release-manifest.json: $(tr '\n' ' ' <"$VWORK/assets.txt")"
     else
       fail "asset set differs; want [$(echo "$WANT" | tr '\n' ' ')] got [$(tr '\n' ' ' <"$VWORK/assets.txt")]"
     fi
@@ -905,12 +902,12 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/release.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT INT TERM
 OUT="$WORK/out"; mkdir "$OUT"
 PIWEB_TGZ="silgrid-pi-web-$TAG.tgz"
-PAYLOADS="pf-linux-amd64 pf-darwin-arm64 pf-darwin-amd64 aihub-image.digest $PIWEB_TGZ"
+PAYLOADS="aihub-image.digest $PIWEB_TGZ"
 ASSETS="$PAYLOADS SHA256SUMS release-manifest.json"
 printf '%s\n' $ASSETS >"$WORK/assets.want"
 REL_EXISTS=""; REL_DRAFT=""; REL_ASSETS=""
 has_asset() { printf '%s\n' "$REL_ASSETS" | grep -qx "$1"; }
-NEED_BIN=1; NEED_IMAGE=1; NEED_PIWEB=1; DIGEST=""
+NEED_IMAGE=1; NEED_PIWEB=1; DIGEST=""
 # A resume publishes into a version another run may be publishing too (a
 # second lane, a hand run, an orphaned earlier run): unlike a fresh release it
 # holds no exclusive claim. So it snapshots what is published when it reads
@@ -1108,8 +1105,6 @@ if [ -n "$RESUME" ]; then
     absent)
       [ -z "$DIGEST_PUB" ] || die "release $TAG publishes image digest $DIGEST_PUB but the registry has no $IMAGE:$TAG - a human decides; nothing published" ;;
   esac
-  NEED_BIN=""
-  for _a in pf-linux-amd64 pf-darwin-arm64 pf-darwin-amd64; do [ -f "$OUT/$_a" ] || NEED_BIN=1; done
   NEED_PIWEB=""; [ -f "$OUT/$PIWEB_TGZ" ] || NEED_PIWEB=1
 fi
 
@@ -1220,7 +1215,7 @@ else
 fi
 
 # 2. the xrefs gate - the release's one check before the build (the
-# dependency audit follows it, after the binaries). A resume runs it too:
+# dependency audit follows it, after the binary). A resume runs it too:
 # a tag proves a claim, not that the checks passed (a hand-made tag carries
 # none), and the missing parts are built from this tree now. A failure
 # publishes nothing and claims no version (a resumed one stays claimed,
@@ -1235,23 +1230,14 @@ else
   python3 -I "$XREFS" || die "design-doc cross-reference check failed ($XREFS); fix the references (make xrefs) and release again; nothing built or published, $NOCLAIM"
 fi
 
-# build binaries: the full matrix (linux-amd64 pf consumed by the image
-# build and the deploy path, the darwin pf binaries shipped as assets). A
-# resume builds them only when one is not published yet, and publishes only
-# the missing ones (a published binary is never replaced).
+# build the binary: cmd/aihub for linux-amd64, the one file the image
+# copies - only when the image is still to build (a resume whose image is
+# in the registry keeps that image and builds nothing).
 export TAG
 ART="artifacts/release-$TAG"
-if [ -n "$NEED_BIN" ]; then
+if [ -n "$NEED_IMAGE" ]; then
   if [ -n "${RELEASE_BUILD_CMD:-}" ]; then sh -c "$RELEASE_BUILD_CMD"; else GOWORK=off make release VERSION="$TAG"; fi
-  MISSING=""
-  for n in pf pf-darwin-arm64 pf-darwin-amd64; do
-    [ -f "$ART/$n" ] || MISSING="$MISSING $ART/$n"
-  done
-  [ -z "$MISSING" ] || die "build did not produce the 3-binary pf matrix, missing:$MISSING"
-  [ -f "$OUT/pf-linux-amd64" ] || cp "$ART/pf" "$OUT/pf-linux-amd64"
-  for a in darwin-arm64 darwin-amd64; do
-    [ -f "$OUT/pf-$a" ] || cp "$ART/pf-$a" "$OUT/pf-$a"
-  done
+  [ -f "$ART/aihub" ] || die "build did not produce the aihub binary, missing: $ART/aihub"
 fi
 
 # 3b. dependency-audit gate: one audit, one command - the release runs the
@@ -1260,7 +1246,7 @@ fi
 # --json --full reports it; a declared audit_prod_level rides in it), over
 # the same trees: the Go module and every shipped npm tree, pi-web and its
 # demo included - never the one hardcoded tree of the old gate. It runs
-# AFTER the binaries build (govulncheck loads every Go package, so the
+# AFTER the binary build (govulncheck loads every Go package, so the
 # console SPA's go:embed tree must exist; a resume that built no binary
 # builds it here) and unconditionally: the release runs no test gate (the
 # green integrate batch's own full-gate run is the test evidence), so
@@ -1297,17 +1283,16 @@ for c in r.get("commands", []):
   sh -c "$AUDIT_CMD" || die "dependency-audit gate failed - its finding:, tool-missing:, db-unreachable: or ledger-invalid: lines above name why; nothing published, $NOCLAIM - after a fix, or for an owner-ruled exemption row, run the release again"
 fi
 
-# build image (context: temp dir with the linux binary as `pf` - the
-# published one when a resume found it; the entrypoint runs `pf aihub`).
+# build image (context: temp dir with the linux binary as `aihub`; the
+# entrypoint runs `/aihub`).
 if [ -n "$NEED_IMAGE" ]; then
   mkdir "$WORK/ctx"
-  cp "$OUT/pf-linux-amd64" "$WORK/ctx/pf"
+  cp "$ART/aihub" "$WORK/ctx/aihub"
   docker build -f deploy/Dockerfile -t "$IMAGE:$TAG" "$WORK/ctx"
 fi
 
 # pack the pi-web package (see step 3 above) from the released commit's tree,
-# through the one shared packaging script (the same path the installer's
-# dev channel calls, polyforge#136).
+# through the one shared packaging script.
 if [ -n "$NEED_PIWEB" ]; then
   sh tools/package-pi-web.sh "$COMMIT" "$TAG" "$OUT" \
     || die "building or packing the pi-web package failed; nothing published"
@@ -1391,9 +1376,8 @@ burned - resume it:
   - if $BRANCH moves past $COMMIT before that, this script can no longer
     resume $TAG (it releases the new head as the next version and $TAG stays
     incomplete): finish $TAG by hand and audit it with release.sh --verify $TAG;
-  - local files that survive: artifacts/release-$TAG/pf and the two darwin
-    binaries artifacts/release-$TAG/pf-darwin-{arm64,amd64} (the built
-    binaries) and the local docker image
+  - local files that survive: artifacts/release-$TAG/aihub (the built
+    binary) and the local docker image
     $IMAGE:$TAG. The staging directory (checksums, aihub-image.digest,
     the pi-web tarball, release-manifest.json, notes) is removed when this
     script exits.
@@ -1402,8 +1386,7 @@ MSG
   exit 1
 }
 
-# 5. docker push, digest after push, checksums - the aihub image first
-# (install.sh consumes it).
+# 5. docker push, digest after push, checksums - the aihub image first.
 if [ -n "$NEED_IMAGE" ]; then
   resume_recheck "docker push"
   docker push "$IMAGE:$TAG" || POSTFAIL "docker push"
@@ -1416,22 +1399,20 @@ fi
 if has_asset SHA256SUMS; then
   cp "$WORK/dl/SHA256SUMS" "$OUT/SHA256SUMS"
 else
-  ( cd "$OUT" && sha256sum pf-linux-amd64 pf-darwin-arm64 pf-darwin-amd64 \
-    aihub-image.digest "$PIWEB_TGZ" >SHA256SUMS ) || POSTFAIL "SHA256SUMS"
+  ( cd "$OUT" && sha256sum aihub-image.digest "$PIWEB_TGZ" >SHA256SUMS ) || POSTFAIL "SHA256SUMS"
 fi
 manifest_of "$TAG" "$COMMIT" "$OUT/SHA256SUMS" >"$OUT/release-manifest.json" || POSTFAIL "release-manifest.json"
 if has_asset release-manifest.json && ! cmp -s "$WORK/dl/release-manifest.json" "$OUT/release-manifest.json"; then
   POSTFAIL "the published release-manifest.json of $TAG is not the one its tag, commit and SHA256SUMS derive (a human decides)"
 fi
 
-# 6. GitHub release: the 5 payload assets (3 pf binaries + the aihub image
-# digest + pi-web tarball) + SHA256SUMS + release-manifest.json. A resume
+# 6. GitHub release: the 2 payload assets (the aihub image digest + the
+# pi-web tarball) + SHA256SUMS + release-manifest.json. A resume
 # whose release exists uploads only the missing assets (never --clobber)
 # and publishes a draft.
 resume_recheck "the GitHub release update"
 if [ -z "$REL_EXISTS" ]; then
   URL=$(gh_ release create "$TAG" --verify-tag --title "$TAG" --notes-file "$NOTES" \
-    "$OUT/pf-linux-amd64" "$OUT/pf-darwin-arm64" "$OUT/pf-darwin-amd64" \
     "$OUT/aihub-image.digest" "$OUT/$PIWEB_TGZ" "$OUT/SHA256SUMS" \
     "$OUT/release-manifest.json") || POSTFAIL "gh release create"
 else

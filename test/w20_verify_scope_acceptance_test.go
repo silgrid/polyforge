@@ -567,7 +567,7 @@ func TestW20PolyforgeTierDocsAndProjection(t *testing.T) {
 	for _, want := range []string{
 		"verification tiers", "workflows/_shared/scripts/verify-scope", "verify-scope.conf", "--base",
 		"go build ./...", "go vet ./...", "gofmt -l $(git ls-files '*.go')", "check-xrefs.py",
-		"go.mod", "Makefile", "internal/polyforge/driver", "internal/polyforge/daemon",
+		"go.mod", "Makefile", "go_harness=test/e2e-parallel.sh",
 	} {
 		if !strings.Contains(strings.ToLower(text), strings.ToLower(want)) {
 			t.Fatalf("docs/contributing.md must document %q in its Verification tiers section", want)

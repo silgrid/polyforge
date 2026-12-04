@@ -3,9 +3,9 @@
 //
 // Authored pre-code against artifacts/spec.md (the capsule's
 // artifacts/e2e-scenarios.md mirrors its GIVEN/WHEN/THEN scenarios). The suite
-// drives the new surface through the real `pf` binary built from this
-// repository's own ./cmd/pf (pi-web/ lives inside the Polyforge repository)
-// with GOWORK=off, placed first on PATH, and through the
+// drives the new surface through the real `pf` bundled from this
+// repository's own TS pf (packages/pf-cli/scripts/build.mjs; pi-web/ lives
+// inside the Polyforge repository), placed first on PATH, and through the
 // app's real HTTP face. A tiny unix-socket daemon supplies the machine facts
 // `pf` asks the daemon for (workflows_dir) so the fixture is
 // deterministic and no host daemon is required.
@@ -16,8 +16,8 @@
 // card) — never a build or fixture error.
 //
 // No sibling checkout and no SKIP: the repository root is
-// derived from this file's own path, and a missing `go`, a failed build or a
-// missing cmd/pf FAILS the suite.
+// derived from this file's own path, and a failed build or a missing
+// packages/pf-cli FAILS the suite.
 //
 //   node e2e/polyforge-workflow-216.mjs
 // summarize and memory_policy moved into cli.toml — the
@@ -40,7 +40,7 @@ import { createCheck, eventually, joinedLines, launchBrowser, writeHostSession }
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 // The Polyforge repository root: pi-web/e2e/ -> pi-web/ -> the root, whose
-// ./cmd/pf is the pf this suite drives.
+// TS pf (packages/pf-cli) is the pf this suite drives.
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 assert.ok(!existsSync(join(root, process.env.PI_WEB_DIST_DIR || ".next", "dev/lock")), "Run in a checkout without an active dev server");
 
@@ -190,19 +190,19 @@ await new Promise((resolve, reject) => {
 
 const setDaemon = (patch = {}) => Object.assign(daemon, patch);
 
-// ---- real pf: this repository's ./cmd/pf, GOWORK=off, version at the card's floor ----
-// pf embeds the repository's gitignored webui/dist; a fresh clone has none
-// until its frontend build runs, so build it here first (the repository's own
-// `make webui-build`) instead of depending on which part of the bar ran first.
-if (!existsSync(join(repoRoot, "webui", "dist"))) {
-  const web = spawnSync("make", ["webui-build"], { cwd: repoRoot, encoding: "utf8", timeout: 600_000 });
-  assert.equal(web.status, 0, `webui build failed: ${web.stderr || web.stdout}`);
+// ---- real pf: this repository's TS pf, version at the card's floor ----
+// The bundle needs the root workspaces' locked dependencies (esbuild); a
+// fresh clone has none until the root install runs, so install them here
+// first (the root `npm ci`) instead of depending on which part of the bar
+// ran first. The bundle's first line names this node.
+if (!existsSync(join(repoRoot, "node_modules", "esbuild"))) {
+  const deps = spawnSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: repoRoot, encoding: "utf8", timeout: 600_000 });
+  assert.equal(deps.status, 0, `root npm ci failed: ${deps.stderr || deps.stdout}`);
 }
-const built = spawnSync("go", [
-  "build", "-o", join(binDir, "pf"),
-  "-ldflags", "-X github.com/silgrid/polyforge/internal/version.Version=v2.20.21",
-  "./cmd/pf",
-], { cwd: repoRoot, env: { ...process.env, GOWORK: "off" }, encoding: "utf8", timeout: 300_000 });
+const built = spawnSync(process.execPath, [
+  join(repoRoot, "packages", "pf-cli", "scripts", "build.mjs"),
+  "--outfile", join(binDir, "pf"), "--version", "v2.20.21", "--shebang", process.execPath,
+], { cwd: repoRoot, encoding: "utf8", timeout: 300_000 });
 assert.equal(built.status, 0, `real pf build failed: ${built.stderr || built.stdout}`);
 const pfPath = join(binDir, "pf");
 const pfEnv = (overrides = {}) => {
