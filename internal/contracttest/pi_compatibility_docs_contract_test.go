@@ -5,8 +5,12 @@ package test
 // full check, the refusal at that dispatch, the five classes, the one
 // 10-second budget, the in-memory cache, the absent version floor and
 // --no-approve; config.md states WHEN the switch refuses; the workflow
-// contract and the design note state the same gate. A released section's
-// bytes are never asserted here — the append-only pin owns those.
+// contract and the design note state the same gate. dev.29 (polyforge#286,
+// cut-list M3) replaced the capability probe with the Pi extension
+// self-check: config.md, the workflow contract and the design note state
+// the self-check and no longer name the probe's pi_flag class; the
+// released polyforge#227 upgrade section keeps its bytes. A released
+// section's bytes are never asserted here — the append-only pin owns those.
 
 import (
 	"os"
@@ -61,11 +65,16 @@ func TestPiCompatibilityDocs(t *testing.T) {
 	for _, want := range []string{
 		"refused at that dispatch",
 		"pi_version",
-		"probe",
+		"extension self-check",
+		"handshake",
+		"tree digest",
 	} {
 		if !strings.Contains(config, want) {
-			t.Errorf("config.md lacks %q — it must state that an invalid value or a failing on check is refused at dispatch, not when the value is written", want)
+			t.Errorf("config.md lacks %q — it must state that an invalid value or a failing on check (the Pi extension self-check) is refused at dispatch, not when the value is written", want)
 		}
+	}
+	if strings.Contains(config, "pi_flag") {
+		t.Error("config.md still names pi_flag — the dev.29 self-check never produces it (cut-list M3)")
 	}
 
 	contract := piCompatDoc(t, "docs/reference/workflow-contract.md")
@@ -73,7 +82,7 @@ func TestPiCompatibilityDocs(t *testing.T) {
 		"pi_subagents: on",
 		"startup checks pass",
 		"guard",
-		"capability probe",
+		"extension self-check",
 	} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("the workflow contract's prompt facts lack %q", want)
@@ -85,9 +94,13 @@ func TestPiCompatibilityDocs(t *testing.T) {
 		"10-second budget",
 		"pi_tool_registration",
 		"cached in memory",
+		"extension self-check",
 	} {
 		if !strings.Contains(design, want) {
 			t.Errorf("the design note's isolation section lacks the startup gate fact %q", want)
 		}
+	}
+	if strings.Contains(design, "pi_flag") {
+		t.Error("the design note still names pi_flag as a refusal class — the dev.29 self-check never produces it (cut-list M3)")
 	}
 }
