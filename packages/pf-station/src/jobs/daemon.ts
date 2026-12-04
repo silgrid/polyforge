@@ -2,9 +2,10 @@
 // internal/polyforge/daemon/daemon.go (resolveWI, canonWI, terminalStatus, mapCloseErr, laneOf, tapRuntimeEvent)
 // and the api work-item statuses (internal/common/api/types.go), which the generated contract does not carry yet.
 
-import type { api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
 import type { workflow } from '@polyforge/pf-core';
-import type { PfError } from '@polyforge/pf-core/errors';
+import { LaneSet } from '@polyforge/pf-core/workflow';
+import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import type { JobsCell } from './deps.ts';
 
 /** Go api.Status* (reference.md §2.1). */
@@ -21,21 +22,28 @@ export const StatusCanceled = 'canceled';
  * id-or-slug read. item is aihub's record when aihub answered (null when the alias table did); "" only when both
  * failed (callers degrade to the input spelling).
  */
-export async function resolveWI(cell: JobsCell, wi: string): Promise<[id: string, item: api.WorkItem | null]> {
-  void cell, wi;
-  throw new Error('unimplemented: resolveWI');
+export async function resolveWI(cell: Pick<JobsCell, 'rt' | 'hub'>, wi: string): Promise<[id: string, item: api.WorkItem | null]> {
+  const c = cell.rt.resolve(wi);
+  if (c !== '') return [c, null];
+  let item: api.WorkItem | null;
+  try {
+    item = await cell.hub.getWorkItem(wi);
+  } catch {
+    return ['', null];
+  }
+  if (!item || item.id === '') return ['', null];
+  return [item.id, item];
 }
 
 /** Go canonWI: resolveWI with the pass-through fallback (an unresolvable spelling keeps its input form). */
-export async function canonWI(cell: JobsCell, wi: string): Promise<string> {
-  void cell, wi;
-  throw new Error('unimplemented: canonWI');
+export async function canonWI(cell: Pick<JobsCell, 'rt' | 'hub'>, wi: string): Promise<string> {
+  const [c] = await resolveWI(cell, wi);
+  return c !== '' ? c : wi;
 }
 
 /** Go terminalStatus: a status the wrap/pause arbitration answers already_terminal for. */
 export function terminalStatus(s: string): boolean {
-  void s;
-  throw new Error('unimplemented: terminalStatus');
+  return s === StatusWrapped || s === StatusFailed || s === StatusCanceled;
 }
 
 /**
@@ -43,27 +51,50 @@ export function terminalStatus(s: string): boolean {
  * passes through, anything else is DAEMON-500.
  */
 export function mapCloseErr(err: unknown): { graceful: boolean; ae: PfError | null } {
-  void err;
-  throw new Error('unimplemented: mapCloseErr');
+  if (errText(err).includes('no active job')) return { graceful: true, ae: null };
+  const ae = asPfError(err);
+  if (ae !== null) return { graceful: false, ae };
+  return { graceful: false, ae: new PfError(ERROR_CODES.ErrDaemonInternal, errText(err)) };
 }
 
 /**
  * Go laneOf: the lane bundle of project's lane set (the built-in lanes and the user lanes of the workspace the
  * project maps to); null when there is no workflows dir or the lane does not load.
  */
-export function laneOf(cell: JobsCell, project: string, bundle: string): workflow.Lane | null {
-  void cell, project, bundle;
-  throw new Error('unimplemented: laneOf');
+export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: string, bundle: string): workflow.Lane | null {
+  if (cell.workflowsDir === '') return null;
+  let ws = '';
+  try {
+    ws = cell.plan()?.workspaceFor(project) ?? '';
+  } catch {
+    ws = '';
+  }
+  const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws).load(bundle);
+  if (error !== null) return null;
+  return lane;
 }
 
 /** Go tapRuntimeEvent: one event into the observe lane's durable log (a failed append is dropped, as Go's `_ =`). */
-export async function tapRuntimeEvent(cell: JobsCell, wi: string, kind: string, body: Record<string, unknown>): Promise<void> {
-  void cell, wi, kind, body;
-  throw new Error('unimplemented: tapRuntimeEvent');
+export async function tapRuntimeEvent(cell: Pick<JobsCell, 'obs'>, wi: string, kind: string, body: Record<string, unknown>): Promise<void> {
+  if (cell.obs === null) return;
+  try {
+    await cell.obs.events().append(wi, kind, body);
+  } catch {
+    // Go: `_ =` — an append failure is a reported degradation of the log, never the route's
+  }
 }
 
 /** errors.Is: whether sentinel is err or on its cause chain (a cycle ends the walk). */
 export function isError(err: unknown, sentinel: Error): boolean {
-  void err, sentinel;
-  throw new Error('unimplemented: isError');
+  const seen = new Set<unknown>();
+  for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
+    if (e === sentinel) return true;
+    seen.add(e);
+  }
+  return false;
+}
+
+/** Go err.Error(): the text a refusal quotes (a PfError's message is Go's "CODE: detail"). */
+export function errText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }

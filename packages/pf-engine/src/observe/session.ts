@@ -8,15 +8,21 @@
 //   - verify error (transport) → LOG ONLY, never act; retried after a bounded backoff.
 //
 // A boundary push the git face refuses for its credential re-runs the check at once (monitor.ts onPushResult).
-// The verifier seam is observe.SessionVerifier (K0 F3); null disables the whole mechanism.
+// The verifier seam is observe.SessionVerifier (K0 F3); null disables the whole mechanism. The monitor-side
+// functions (checkRevalidate, onVerifyResult, sessionFingerprint) are Monitor methods in monitor.ts.
+
+import { createHash } from 'node:crypto';
 
 /** Go: DefaultRevalidateEvery — the M4 cadence (per RUNNING job), ms. */
 export const DefaultRevalidateEvery = 30_000;
 
-/** Go: verifyErrorBackoff — the retry cadence after a TRANSPORT-class verify failure, ms. */
+/**
+ * Go: verifyErrorBackoff — the retry cadence after a TRANSPORT-class verify failure (never the raw poll tick:
+ * a dead hub is probed at 30s, not 500ms), ms.
+ */
 export const verifyErrorBackoff = 30_000;
 
-/** Go: verifyCallBound — one verify call's wait bound from the monitor's side, ms. */
+/** Go: verifyCallBound — one verify call's wait bound from the monitor's side (a hung transport), ms. */
 export const verifyCallBound = 70_000;
 
 /** Go: verifyResult — the settle of one revalidation attempt. */
@@ -29,6 +35,5 @@ export interface VerifyResult {
 
 /** Go: api.SessionFingerprint — the PUBLIC handle of a session secret: hex(sha256(secret))[:16]. */
 export function sessionFingerprint(sessionID: string): string {
-  void sessionID;
-  throw new Error('unimplemented: sessionFingerprint');
+  return createHash('sha256').update(sessionID, 'utf8').digest('hex').slice(0, 16);
 }
