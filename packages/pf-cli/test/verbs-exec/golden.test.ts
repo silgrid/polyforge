@@ -79,7 +79,8 @@ export function onlyA1(problems: readonly string[]): boolean {
     /got "…[^"]*(start or repair the station|start the station) \(the workstation launcher runs it\)/.test(p));
 }
 
-export interface Counts { runs: number; pass: number; allowedA1: number; skipped: number; otherLane: number; fail: number }
+/** otherLane: runs of another lane's verb (otherLanePass of them pass already: kernel-answered, or the verb landed). */
+export interface Counts { runs: number; pass: number; allowedA1: number; skipped: number; otherLane: number; otherLanePass: number; fail: number }
 
 const dir = mkdtempSync(join(tmpdir(), 'c5-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -90,11 +91,11 @@ test('G1: every replayed C5 run passes, or differs only by A1', { timeout: 600_0
   assert.equal(b.status, 0, b.stderr);
   const narrowed = (process.env.PF_C5_GROUPS ?? '').split(',').map((g) => g.trim()).filter(Boolean);
   const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, groups: narrowed.length > 0 ? narrowed : GROUPS, facts, runTimeoutMs: 30_000, jobs: 4 });
-  const counts: Counts = { runs: 0, pass: 0, allowedA1: 0, skipped: 0, otherLane: 0, fail: 0 };
+  const counts: Counts = { runs: 0, pass: 0, allowedA1: 0, skipped: 0, otherLane: 0, otherLanePass: 0, fail: 0 };
   const perTest: Record<string, Counts> = {};
   const fails: string[] = [];
   for (const t of rep.tests) {
-    const c: Counts = (perTest[t.name] = { runs: 0, pass: 0, allowedA1: 0, skipped: 0, otherLane: 0, fail: 0 });
+    const c: Counts = (perTest[t.name] = { runs: 0, pass: 0, allowedA1: 0, skipped: 0, otherLane: 0, otherLanePass: 0, fail: 0 });
     for (const r of t.runs) {
       const bump = (k: keyof Counts): void => {
         counts[k]++;
@@ -102,7 +103,10 @@ test('G1: every replayed C5 run passes, or differs only by A1', { timeout: 600_0
       };
       bump('runs');
       if (r.status === 'skipped') bump('skipped');
-      else if (!isC5(r.argv)) bump('otherLane');
+      else if (!isC5(r.argv)) {
+        bump('otherLane');
+        if (r.status === 'pass') bump('otherLanePass');
+      }
       else if (r.status === 'pass') bump('pass');
       else if (onlyA1(r.problems)) bump('allowedA1');
       else {
