@@ -7,12 +7,16 @@
 #                    sha256 and size;
 #  components        each unpacked alone into W/bundle-check/<arch>/x (members only under its own root); every tree
 #                    recomputed with stage 1's own pf-tree-v1 (launcher/tree.mjs) equals the payload's; bin/pf,
-#                    station/skills/polyforge, station/skills/output-format, workflows = W/pf-artifact/<arch>;
+#                    station/aihub/aihub (its aihub), station/skills/polyforge, station/skills/output-format,
+#                    workflows = W/pf-artifact/<arch>; station/station.mjs and station/hub-key.mjs = the snapshot's
+#                    bundle/build-station.mjs built again, stamped with bin/pf's own --json version (CONTRACT 附录 D);
+#                    station/src.ts = the snapshot's bundle/station-src.ts (the transition placeholder);
 #                    station/skills holds exactly polyforge, output-format and import-v02; station/launcher = the snapshot's
 #                    launcher's shipped files (*.mjs, *.md; no test/, fixtures/, *.test.mjs) and nothing else;
 #                    station/migrate-v02 + station/skills/import-v02 = the snapshot's migrate-v02 shipped files (*.mjs,
 #                    *.md, *.json; no test/, e2e/, *.test.mjs; skills/import-v02 moved up) and nothing else; every other
-#                    station file = the snapshot's service file; station/pi-extensions = the snapshot's without tests
+#                    station file (package.json, adapters/*.mjs|py, the Pi extensions) = the snapshot's service file
+#                    and no service/*.ts beside them; station/pi-extensions = the snapshot's without tests
 #                    (workflow-author/index.ts among them) and workflows/_authoring/SKILL.md present (WFS);
 #  exporter          export-v02.mjs of the last release (LAST_RUN's snapshot) is this one's or listed in import-v02.mjs's
 #                    KNOWN_EXPORTER_SHAS, so a kit users took from the last release still imports (MIG-IMP; common.sh
@@ -28,6 +32,7 @@ need_context
 need_channel_context
 
 service=$P/workstation/service
+bundle=$P/workstation/bundle
 launcher=$P/workstation/launcher
 migrate=$P/workstation/migrate-v02
 envelope=$P/workstation/channel/envelope.mjs
@@ -93,6 +98,14 @@ for arch in "${ARCHES[@]}"; do
   top=$(cd "$x" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')
   [[ $top == 'bin station web workflows ' ]] || die "$arch 顶层目录是 '$top'"
   cmp "$x/bin/pf" "$W/pf-artifact/$arch/pf" || die "$arch bin/pf 不是 pf 制品"
+  cmp "$x/station/aihub/aihub" "$W/pf-artifact/$arch/aihub" || die "$arch station/aihub/aihub 不是 pf 制品的 aihub"
+  [[ $(stat -c %a "$x/station/aihub/aihub") == *[1357]* ]] || die "$arch station/aihub/aihub 没有执行位"
+  # The station bundle again from the snapshot, with the stamp package.mjs took from bin/pf (附录 D1): the same bytes.
+  stamp=$(node "$x/bin/pf" --json version) || die "$arch bin/pf --json version 失败"
+  node "$bundle/build-station.mjs" --out "$W/bundle-check/$arch/station-build" --version "$(jq -r .version <<< "$stamp")" \
+    --commit "$(jq -r '.commit // ""' <<< "$stamp")" > /dev/null || die "$arch 重建 station 失败"
+  for f in station.mjs hub-key.mjs; do cmp -s "$x/station/$f" "$W/bundle-check/$arch/station-build/$f" || die "$arch station/$f 与快照重建的不同"; done
+  cmp -s "$x/station/src.ts" "$bundle/station-src.ts" || die "$arch station/src.ts 不是 bundle/station-src.ts 占位"
   test -s "$x/station/skills/polyforge/SKILL.md" || die "$arch 缺 station/skills/polyforge/SKILL.md"
   test -s "$x/station/skills/output-format/SKILL.md" || die "$arch 缺 station/skills/output-format/SKILL.md"
   [[ $(cd "$x/station/skills" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ') == 'import-v02 output-format polyforge ' ]] ||
@@ -112,11 +125,13 @@ for arch in "${ARCHES[@]}"; do
   done < "$W/migrate-source.txt"
   test -s "$x/station/pi-extensions/workflow-author/index.ts" || die "$arch 缺 station/pi-extensions/workflow-author/index.ts"
   test -s "$x/workflows/_authoring/SKILL.md" || die "$arch 缺 workflows/_authoring/SKILL.md"
-  # Station = the snapshot's service (skills, launcher and the migration tools aside).
+  # Station = the snapshot's service (skills, launcher, the migration tools and the built files checked above aside).
   n_station=0
   while IFS= read -r -d '' file; do
     file=${file#./}
-    [[ $file == skills/* || $file == launcher/* || $file == migrate-v02/* ]] && continue
+    [[ $file == skills/* || $file == launcher/* || $file == migrate-v02/* || $file == aihub/aihub || $file == station.mjs ||
+       $file == hub-key.mjs || $file == src.ts ]] && continue
+    [[ $file == pi-extensions/* || $file != *.ts ]] || die "$arch station/$file：service 的 TypeScript 应在 station.mjs 里"
     cmp -s "$x/station/$file" "$service/$file" || die "$arch station/$file 与快照不同"
     n_station=$((n_station + 1))
   done < <(cd "$x/station" && find . -type f -print0)
@@ -137,5 +152,5 @@ for arch in "${ARCHES[@]}"; do
   unzip -q "$old/bundle-$VERSION-$arch.zip" -d "$legacy"
   cmp <(listing "$x") <(listing "$legacy") > /dev/null || die "$arch 老格式 ZIP 的文件清单或模式与组件不同"
   n_legacy=$(same_tree "$legacy" "$x")
-  say "$arch ok：信封 $(sha256sum "$out/manifest-$VERSION.json" | cut -c1-12)…，树摘要 4/4 = payload；station $n_station + launcher $n_launcher + 迁移工具 $n_migrate 个文件 = 快照，skills $n_skill + output-format $n_format，workflows $n_flow，web $n_web，Pi 扩展 $(wc -l < "$W/pi-extensions-source.txt")；老格式 $n_legacy 个文件 = 组件"
+  say "$arch ok：信封 $(sha256sum "$out/manifest-$VERSION.json" | cut -c1-12)…，树摘要 4/4 = payload；station.mjs、hub-key.mjs = 快照重建，aihub = 制品，station $n_station + launcher $n_launcher + 迁移工具 $n_migrate 个文件 = 快照，skills $n_skill + output-format $n_format，workflows $n_flow，web $n_web，Pi 扩展 $(wc -l < "$W/pi-extensions-source.txt")；老格式 $n_legacy 个文件 = 组件"
 done
