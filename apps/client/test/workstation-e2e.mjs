@@ -310,6 +310,24 @@ async function verifyExchange(page, { prompt, reply }) {
 }
 
 /**
+ * An image-only prompt as the history shows it (history-images.ts): the picture the workstation kept, read from its image
+ * route, which zooms on a click and closes on Esc; then the reply.
+ */
+async function verifyImageExchange(page, reply) {
+  const picture = page.getByRole('region', { name: '会话历史' }).getByRole('list', { name: '消息图片', exact: true })
+    .getByRole('button', { name: '放大查看：消息图片 1', exact: true });
+  await check(picture).toBeVisible();
+  await expect.poll(() => picture.locator('img').evaluate(image => image.naturalWidth), { timeout }).toBe(1);
+  await picture.click();
+  const zoom = page.getByRole('dialog', { name: '图片预览：消息图片 1', exact: true });
+  await check(zoom).toBeVisible();
+  await page.keyboard.press('Escape');
+  await check(zoom).toBeHidden();
+  await transcript(page, 'assistant', reply);
+  await check(page.getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
+}
+
+/**
  * A new session opens as a tab from its workspace's sidebar 「+」 (Pi first); another Harness is chosen in the composer's
  * Harness chip before the first message, which moves the tab to a session of that Harness and deletes the left one.
  */
@@ -654,9 +672,9 @@ async function run() {
     const sent = await postResponse(page, `/api/agent/${claudeId}`, 'prompt', () => page.getByRole('button', { name: '发送', exact: true }).click());
     assert.equal(sent.status(), 200);
     assert.deepEqual(sent.request().postDataJSON(), { type: 'prompt', message: '', images: [{ type: 'image', mimeType: 'image/png', data: png }] });
-    await verifyExchange(page, { prompt: '[图片]', reply: '你好，received 1 image(s)' });
+    await verifyImageExchange(page, '你好，received 1 image(s)');
     await check(pendingAttachments).toHaveCount(0);
-    console.log('PASS browser sends an image-only prompt through the workstation to Claude');
+    console.log('PASS browser sends an image-only prompt through the workstation to Claude; the history shows the picture and zooms it');
 
     const uploaded = page.waitForResponse(response => /^\/api\/sessions\/[^/]+\/uploads$/.test(new URL(response.url()).pathname) &&
       response.request().method() === 'POST');
@@ -968,8 +986,8 @@ async function run() {
     await check(restoredTools.getByText('已完成', { exact: true }).first()).toBeVisible();
     await check(restoredTools.getByText('失败', { exact: true }).first()).toBeVisible();
     await check(restoredTools.getByText('结果未知', { exact: true }).first()).toBeVisible();
-    await verifyExchange(page, { prompt: '[图片]', reply: '你好，received 1 image(s)' });
-    console.log('PASS tool history and the image placeholder survive workstation restart');
+    await verifyImageExchange(page, '你好，received 1 image(s)');
+    console.log('PASS tool history and the sent picture survive workstation restart');
 
     await sendOpeningStream(page, claudeId, 'recall');
     await verifyExchange(page, { prompt: 'recall', reply: `你好，remembered ${exchanges[1].prompt}` });
