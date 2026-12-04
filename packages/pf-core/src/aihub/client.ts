@@ -27,9 +27,7 @@
 // holds no AIHub key (AGENTS.md "No aihub credentials in step agents") and
 // reaches AIHub only through the station.
 
-import { request as httpRequest, type IncomingMessage } from 'node:http';
-import { request as httpsRequest } from 'node:https';
-import { createGunzip } from 'node:zlib';
+import type { IncomingMessage } from 'node:http';
 import { randomBytes, type KeyObject } from 'node:crypto';
 import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
 import { goDecodeUTF8 } from '../capsule/gotext.ts';
@@ -138,6 +136,109 @@ export interface HubTransport {
   send(x: HubExchange): Promise<HubAnswer>;
 }
 
+/**
+ * The default carrier: TCP or TLS by node:http/node:https, the answer read
+ * as net/http's Transport reads it (transparent gzip when the client asked
+ * for it, cut at MAX_ANSWER_BYTES). The modules are imported on the first
+ * exchange, so a process that plugs its own transport never loads them.
+ */
+export const httpTransport: HubTransport = {
+  async send(x: HubExchange): Promise<HubAnswer> {
+    const { request } = x.scheme === 'https' ? await import('node:https') : await import('node:http');
+    const createGunzip = x.gzip ? (await import('node:zlib')).createGunzip : null;
+    const req = request({
+      protocol: x.scheme + ':',
+      hostname: x.hostname,
+      port: x.port || undefined,
+      method: x.method,
+      path: x.requestURI,
+      headers: x.headers as unknown as Record<string, string>,
+      signal: x.signal,
+    });
+    return new Promise<HubAnswer>((resolve, reject) => {
+      req.on('error', reject);
+      req.on('response', (res: IncomingMessage) => {
+        const headers = res.headersDistinct as Record<string, string[]>;
+        let stream: NodeJS.ReadableStream = res;
+        let gz: NodeJS.ReadWriteStream & { destroy(): void } | null = null;
+        if (createGunzip && (headers['content-encoding']?.[0] ?? '').toLowerCase() === 'gzip') {
+          gz = createGunzip();
+          res.pipe(gz);
+          stream = gz;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        let rawSeen = 0;
+        let done = false;
+        const finish = (err?: Error) => {
+          if (done) return;
+          done = true;
+          if (err) {
+            // an empty gzip body reads as no body (Go's gzipReader answers io.EOF)
+            if (gz && rawSeen === 0) return resolve({ status: res.statusCode ?? 0, headers, body: Buffer.alloc(0) });
+            res.destroy();
+            return reject(err);
+          }
+          resolve({ status: res.statusCode ?? 0, headers, body: Buffer.concat(chunks, size) });
+        };
+        res.on('data', (c: Buffer) => (rawSeen += c.length));
+        res.on('error', finish);
+        stream.on('error', (e: Error) => finish(e));
+        stream.on('data', (c: Buffer) => {
+          if (done) return;
+          const room = MAX_ANSWER_BYTES - size;
+          if (c.length >= room) {
+            chunks.push(c.subarray(0, room));
+            size += room;
+            finish();
+            res.destroy();
+            gz?.destroy();
+            return;
+          }
+          chunks.push(c);
+          size += c.length;
+        });
+        stream.on('end', () => finish());
+      });
+      req.end(x.body ?? undefined);
+    });
+  },
+};
+
+/**
+ * An answer read whole by a carrier of its own (the CLI's station socket):
+ * the body content-decoded as net/http does — gunzipped when the client
+ * asked for gzip and the answer says gzip (an empty gzip body is no body),
+ * node:zlib imported only then — and cut at MAX_ANSWER_BYTES.
+ */
+export async function decodeAnswer(status: number, headers: Record<string, string[]>, raw: Buffer, gzip: boolean): Promise<HubAnswer> {
+  let body = raw;
+  if (gzip && (headers['content-encoding']?.[0] ?? '').toLowerCase() === 'gzip') {
+    if (raw.length === 0) return { status, headers, body: Buffer.alloc(0) };
+    const { createGunzip } = await import('node:zlib');
+    body = await new Promise<Buffer>((resolve, reject) => {
+      const gz = createGunzip();
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let done = false;
+      gz.on('data', (c: Buffer) => {
+        if (done) return;
+        chunks.push(c);
+        size += c.length;
+        if (size >= MAX_ANSWER_BYTES) {
+          done = true;
+          gz.destroy();
+          resolve(Buffer.concat(chunks, size));
+        }
+      });
+      gz.on('error', (e) => !done && ((done = true), reject(e)));
+      gz.on('end', () => !done && ((done = true), resolve(Buffer.concat(chunks, size))));
+      gz.end(raw);
+    });
+  }
+  return { status, headers, body: body.length > MAX_ANSWER_BYTES ? body.subarray(0, MAX_ANSWER_BYTES) : body };
+}
+
 export interface CallOptions {
   /** bounds this call below the client timeout (Go: DoContext's ctx) */
   signal?: AbortSignal;
@@ -150,11 +251,7 @@ export interface Forwarded {
   body: Buffer;
 }
 
-interface Answer {
-  status: number;
-  headers: Record<string, string[]>;
-  body: Buffer;
-}
+type Answer = HubAnswer;
 
 /** Go's http.Header: canonical key → values. */
 type Header = Map<string, string[]>;
@@ -281,6 +378,7 @@ export class AihubClient {
   machineKey: KeyObject | null = null;
   #apiKey: string;
   readonly #timeoutMs: number;
+  readonly #transport: HubTransport;
   readonly #now: () => number;
   readonly #nonce: () => string;
 
@@ -289,6 +387,7 @@ export class AihubClient {
     this.#apiKey = apiKey;
     for (const [k, v] of Object.entries(opts.header ?? {})) for (const x of Array.isArray(v) ? v : [v]) hadd(this.header, k, x);
     this.#timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.#transport = opts.transport ?? httpTransport;
     this.#now = opts.now ?? Date.now;
     this.#nonce = opts.nonce ?? (() => randomBytes(16).toString('hex'));
   }
@@ -383,7 +482,7 @@ export class AihubClient {
     }
   }
 
-  /** One HTTP exchange: the request as net/http's Transport writes it, the answer read as it reads it. */
+  /** One HTTP exchange: the request as net/http's Transport writes it, handed to the transport. */
   #send(method: string, url: GoURL, body: Buffer | null, header: Header, signal: AbortSignal): Promise<Answer> {
     // Node adds no Host to an array of headers: the URL's host, as net/http writes it (an empty port dropped)
     const flat: string[] = ['Host', binary(url.host.endsWith(':') ? url.host.slice(0, -1) : url.host)];
@@ -398,61 +497,16 @@ export class AihubClient {
     else if (method === 'POST' || method === 'PUT' || method === 'PATCH') flat.push('Content-Length', '0');
     const gzip = !ae && !range && method !== 'HEAD';
     if (gzip) flat.push('Accept-Encoding', 'gzip');
-    const req = (url.scheme === 'https' ? httpsRequest : httpRequest)({
-      protocol: url.scheme + ':',
-      hostname: url.hostname,
-      port: url.port || undefined,
+    return this.#transport.send({
       method,
-      path: binary(requestURI(url)),
-      headers: flat as unknown as Record<string, string>,
+      scheme: url.scheme,
+      hostname: url.hostname,
+      port: url.port,
+      requestURI: binary(requestURI(url)),
+      headers: flat,
+      body: body && body.length > 0 ? body : null,
+      gzip,
       signal,
-    });
-    return new Promise<Answer>((resolve, reject) => {
-      req.on('error', reject);
-      req.on('response', (res: IncomingMessage) => {
-        const headers = res.headersDistinct as Record<string, string[]>;
-        let stream: NodeJS.ReadableStream = res;
-        let gz: ReturnType<typeof createGunzip> | null = null;
-        if (gzip && (headers['content-encoding']?.[0] ?? '').toLowerCase() === 'gzip') {
-          gz = createGunzip();
-          res.pipe(gz);
-          stream = gz;
-        }
-        const chunks: Buffer[] = [];
-        let size = 0;
-        let rawSeen = 0;
-        let done = false;
-        const finish = (err?: Error) => {
-          if (done) return;
-          done = true;
-          if (err) {
-            // an empty gzip body reads as no body (Go's gzipReader answers io.EOF)
-            if (gz && rawSeen === 0) return resolve({ status: res.statusCode ?? 0, headers, body: Buffer.alloc(0) });
-            res.destroy();
-            return reject(err);
-          }
-          resolve({ status: res.statusCode ?? 0, headers, body: Buffer.concat(chunks, size) });
-        };
-        res.on('data', (c: Buffer) => (rawSeen += c.length));
-        res.on('error', finish);
-        stream.on('error', (e: Error) => finish(e));
-        stream.on('data', (c: Buffer) => {
-          if (done) return;
-          const room = MAX_ANSWER_BYTES - size;
-          if (c.length >= room) {
-            chunks.push(c.subarray(0, room));
-            size += room;
-            finish();
-            res.destroy();
-            gz?.destroy();
-            return;
-          }
-          chunks.push(c);
-          size += c.length;
-        });
-        stream.on('end', () => finish());
-      });
-      req.end(body && body.length > 0 ? body : undefined);
     });
   }
 
