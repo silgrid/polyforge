@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { Failure, internalHost, stationPort } from './common.mjs';
 import { pfEnv } from './hub.mjs';
+import { legacyDaemonArgs, pairTask, withMiseShims } from './legacy.mjs';
 
 const run = promisify(execFile);
 
@@ -141,12 +142,22 @@ export async function startStation(st, location, selected, origin) {
   st.web = await mkdtemp(join(tmpdir(), 'polyforge-web-'));
   await cp(join(source, 'web'), st.web, { recursive: true });
   const deadline = performance.now() + 20_000;
-  st.phase = 'station-readiness';
-  st.task = child(process.execPath, ['--disable-warning=ExperimentalWarning', join(source, stationEntry),
-    '--config', location.config, '--data-dir', location.data, '--workflows-dir', join(source, 'workflows')], {
-    cwd: join(source, 'station'), env: { ...env, PF_STATION_PASSWORD: process.env.PF_STATION_PASSWORD,
-      PF_STATION_HOST: internalHost, PF_STATION_PORT: String(stationPort), PF_STATION_WEB: st.web, PF_STATION_PF: pf },
-  });
+  const station = { cwd: join(source, 'station'), env: { ...env, PF_STATION_PASSWORD: process.env.PF_STATION_PASSWORD,
+    PF_STATION_HOST: internalHost, PF_STATION_PORT: String(stationPort), PF_STATION_WEB: st.web, PF_STATION_PF: pf } };
+  if (selected.foster) {
+    // Transition (附录 B3, legacy.mjs): a fostered dev.22–25 release, its daemon first, then station/src.ts.
+    st.phase = 'daemon-readiness';
+    const daemon = child(pf, legacyDaemonArgs(location, source), { env: withMiseShims(env) });
+    st.task = pairTask(daemon);
+    await untilReady(async () => statusReady(await engineRequest((await engineIdentity(location, st.task)).socket, '/status'), st.pfVersion),
+      () => !st.task.exited, deadline);
+    st.phase = 'station-readiness';
+    st.task = pairTask(daemon, child(process.execPath, ['--disable-warning=ExperimentalWarning', join(source, 'station/src.ts')], station));
+  } else {
+    st.phase = 'station-readiness';
+    st.task = child(process.execPath, ['--disable-warning=ExperimentalWarning', join(source, stationEntry),
+      '--config', location.config, '--data-dir', location.data, '--workflows-dir', join(source, 'workflows')], station);
+  }
   await untilReady(async () => {
     const auth = await stationRequest(origin, '/api/web-auth');
     const web = await stationRequest(origin, '/app/', undefined, undefined, 'HEAD');
@@ -166,8 +177,11 @@ export async function stopStation(st, location) {
   if (!st) return;
   terminate(st.task);
   const deadline = performance.now() + 65_000;
+  // A fostered legacy release's pair is gone once both its processes are (legacy.mjs).
+  let gone = !st.task;
+  void (st.task?.stopped ?? st.task?.done)?.then(() => { gone = true; });
   await untilReady(async () => {
-    if (st.task && !st.task.exited) return false;
+    if (!gone) return false;
     try { await engineRequest(engineSocket(location), '/status'); return false; }
     catch (error) { return ['ENOENT', 'ECONNREFUSED'].includes(error.code); }
   }, () => true, deadline);

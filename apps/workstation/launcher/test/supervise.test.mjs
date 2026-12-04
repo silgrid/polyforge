@@ -10,7 +10,8 @@ import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { fixturePf, fixtureTree, releaseTree, skipHub } from './fixtures.mjs';
+import { fixturePf, releaseTree, skipHub } from './fixtures.mjs';
+import { fixturePf28, fixtureTree28 } from './fixtures-dev28.mjs';
 import { commands, hubRun } from './hub-run.mjs';
 
 const owner = { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'Alice Example' };
@@ -521,8 +522,10 @@ async function seedRun(t, { volume, seed, hub = false, env = {} }) {
   return run;
 }
 
-// A dev.13-era release: no station/launcher/, so stage 0 runs the seed's stage 1 for it (foster).
-const legacyTree = () => fixtureTree('old', fixturePf('v0.2.4'));
+// A dev.13-era release: no station/launcher/, so stage 0 runs the seed's stage 1 for it (foster). Its Go-era pf runs the
+// daemon (`pf supervise`) and its station is station/src.ts: the fostering launcher starts them as dev.28's did
+// (legacy.mjs, 附录 B3), and when the seed fails its trial the legacy release runs on under it.
+const legacyTree = () => fixtureTree28('old', fixturePf28('v0.2.4'));
 
 test('cold boot adopts a newer seed whose pf differs from the committed release', { skip: skipHub }, async t => {
   const seedPf = fixturePf('v0.3.0-dev.14');
@@ -533,7 +536,7 @@ test('cold boot adopts a newer seed whose pf differs from the committed release'
   assert.equal(run.selection.current.version, '0.3.0-dev.14');
   assert.deepEqual([run.selection.previous, run.selection.pending], [run.before, null]);
   assert.equal(await readFile(join(run.state, 'components/releases', run.selection.current.id, 'bin/pf'), 'utf8'), seedPf);
-  assert.equal(await readFile(join(run.state, 'components/releases', run.before.id, 'bin/pf'), 'utf8'), fixturePf('v0.2.4'));
+  assert.equal(await readFile(join(run.state, 'components/releases', run.before.id, 'bin/pf'), 'utf8'), fixturePf28('v0.2.4'));
   assert.equal(run.bootState.lastOutcome.kind, 'seed');
 });
 
@@ -544,7 +547,7 @@ test('cold boot restores the committed release when the seed pf fails health', {
   assert.doesNotMatch(run.diagnostics, /trial-commit/);
   assert.deepEqual([run.out[1].station, run.out[2].exit], ['old', 0], run.diagnostics);
   assert.deepEqual(run.selection, { current: run.before, previous: null, pending: null });
-  assert.equal(await readFile(join(run.state, 'components/releases', run.before.id, 'bin/pf'), 'utf8'), fixturePf('v0.2.4'));
+  assert.equal(await readFile(join(run.state, 'components/releases', run.before.id, 'bin/pf'), 'utf8'), fixturePf28('v0.2.4'));
   assert.deepEqual(run.bootState.seedRejected, ['0.3.0-dev.14']);
 });
 

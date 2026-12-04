@@ -5,7 +5,7 @@
 // harness-configuration move from the former boot-station.sh.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -564,4 +564,14 @@ test('a symbolic link is never moved or followed into another tree, only logged'
     await gone(join(home, '.claude'));
     assert.equal(await readFile(join(elsewhere, '.claude.json'), 'utf8'), 'outside state');
   }
+});
+
+// The dev.28 stage 1 the G5 cases run (fixtures-dev28.mjs) is v0.3.0-dev.28's station/launcher/ byte for byte: a frozen
+// release, never edited here.
+test('the vendored dev.28 stage 1 is the frozen one (SHA256SUMS)', async () => {
+  const dir = join(here, 'fixtures', 'dev28-launcher');
+  const sums = (await readFile(join(dir, 'SHA256SUMS'), 'utf8')).trim().split('\n').map(line => line.split(/\s+/));
+  const names = (await readdir(dir)).filter(name => name !== 'SHA256SUMS').sort();
+  assert.deepEqual(sums.map(([, name]) => name).sort(), names);
+  for (const [sum, name] of sums) assert.equal(createHash('sha256').update(await readFile(join(dir, name))).digest('hex'), sum, name);
 });

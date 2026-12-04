@@ -9,7 +9,6 @@ import { closeSync, existsSync, openSync } from 'node:fs';
 import { appendFile, chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { dirname, join, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { diagnostic, Failure, internalHost, productEnv, readJson, release, syncPath, utcStamp, writeJson } from './common.mjs';
 import { child, localRequest, untilReady } from './components.mjs';
 
@@ -429,12 +428,16 @@ export async function startHub(location, selected, attach) {
   catch { throw new Failure(task.exited ? 'aihub-start-failed' : 'aihub-not-ready'); }
 }
 
-/** The release's pf library module bindHubKey calls (bundle/build-station.mjs builds it from service/hub-key.ts). */
-export const hubKeyModule = 'station/hub-key.mjs';
+/**
+ * The pf library bindHubKey calls: station/hub-key.mjs of this launcher's own release, beside station/launcher/
+ * (bundle/build-station.mjs builds it from service/hub-key.ts; package.mjs requires it). For a fostered dev.22–25
+ * release (附录 B3) that is the candidate's, the only one there is.
+ */
+export const hubKeyModule = new URL('../hub-key.mjs', import.meta.url);
 
-// Once the station runs: the issued key goes into the default Cell, then the only other copy is deleted. The release's
-// own pf library does it in this process (O-a: `pf cell rotate-key` has no CLI verb any more): server and user_id set
-// as `pf config set` sets them, then the key verified by the station against the hub and written as `cell rotate-key
+// Once the station runs: the issued key goes into the default Cell, then the only other copy is deleted. The pf
+// library does it in this process (O-a: `pf cell rotate-key` has no CLI verb any more): server and user_id set as
+// `pf config set` sets them, then the key verified by the station against the hub and written as `cell rotate-key
 // default` wrote it. The key never reaches an argv, a log or an error; aihub.log gets one line of the outcome.
 export async function bindHubKey(location, selected, identity) {
   const paths = hubPaths(location);
@@ -444,7 +447,7 @@ export async function bindHubKey(location, selected, identity) {
   const key = (await readFile(paths.key, 'utf8')).trim();
   let line;
   try {
-    const { bindHubKey: bind } = await import(pathToFileURL(join(location.releases, selected.id, hubKeyModule)).href);
+    const { bindHubKey: bind } = await import(hubKeyModule.href);
     const bound = await bind({ config: location.config, socket: env.PF_DAEMON_SOCKET, env, server: hubServer, userId: identity.userId,
       apiKey: key, signal: AbortSignal.timeout(60_000) });
     line = `hub-key: bound ${identity.userId} (api_key ${bound?.status})`;
