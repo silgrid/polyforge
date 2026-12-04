@@ -78,13 +78,13 @@ test.describe('desktop 1440', () => {
     await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText(copy.title);
     await shoot(page, 'web-1440-01-open');
 
-    // ① The export tool of the target host, downloaded with its sha256.
+    // ① The export tool of the target host with the sha256 it names, downloaded.
     await expect(exportStep(page)).toContainText(copy.export.from('127.0.0.1'));
+    await expect(exportStep(page).locator('code')).toHaveText('3e43dcb3'.repeat(8));
     const [download] = await Promise.all([page.waitForEvent('download'),
       exportStep(page).getByRole('button', { name: copy.export.download, exact: true }).click()]);
-    expect(download.suggestedFilename()).toBe('pf-v02-export-kit-3e43dcb3.tar.gz');
-    await expect(exportStep(page)).toContainText(copy.export.downloaded('pf-v02-export-kit-3e43dcb3.tar.gz'));
-    await expect(exportStep(page).locator('code')).toHaveText('3e43dcb3'.repeat(8));
+    expect(download.suggestedFilename()).toBe('export-v02-kit.tar.gz');
+    await expect(exportStep(page)).toContainText(copy.export.downloaded('export-v02-kit.tar.gz'));
     await exportStep(page).getByRole('button', { name: copy.export.done, exact: true }).click();
     await expect(exportStep(page).getByRole('button', { name: copy.export.done })).toHaveCount(0);
 
@@ -168,6 +168,15 @@ test.describe('desktop 1440', () => {
     await expect(targetStep(page).getByLabel(copy.target.workspace)).toHaveValue('/fixture/work');
   });
 
+  test('「⋯ → 导出」 opens the export conversation in that workspace (kept from dev.28)', async ({ page }) => {
+    await start(page);
+    await rail(page).locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }).hover();
+    await rail(page).locator('summary[aria-label="work 工作空间菜单"]').click();
+    await rail(page).getByRole('menu', { name: 'work 工作空间菜单' }).getByRole('menuitem', { name: '导出', exact: true }).click();
+    await expect(rail(page).getByRole('button', { name: /导出 v0\.2 数据 · work/ })).toBeVisible();
+    await expect(page.locator('.session-view').getByText('用 export-v02 skill 导出这个工作空间')).toBeVisible();
+  });
+
   test('a reload finds the transfer still moving on the host and follows it; the history lists it and deletes ended ones only', async ({ page }) => {
     await start(page, { advance: 0 });
     await openPanel(page);
@@ -203,12 +212,13 @@ test.describe('desktop 1280', () => {
   test('the error sentences of the kit, the space, the login, docker, the containers and the packages', async ({ page }) => {
     await start(page, {
       hosts: { self: { name: 'fixture-host', kit: null } },
-      refuse: { create: { status: 507, code: 'no-space', error: 'No space.', need: 2_576_980_378, free: 1_181_116_006 },
+      refuse: { create: { status: 507, code: 'no-space', error: 'No space.', needed: 2_576_980_378, free: 1_181_116_006 },
         login: { status: 502, code: 'unreachable', error: 'ssh: connect to host 10.0.0.9 port 2222: No route to host' } },
     });
     await openPanel(page);
-    await exportStep(page).getByRole('button', { name: copy.export.download, exact: true }).click();
+    // A host without the kit says so before anything is clicked.
     await expect(exportStep(page).getByRole('alert')).toHaveText(copy.export.missing);
+    await expect(exportStep(page).getByRole('button', { name: copy.export.download, exact: true })).toBeDisabled();
 
     await sourceStep(page).getByLabel(copy.source.label).selectOption({ label: copy.source.other });
     await sourceStep(page).getByLabel(copy.source.address).fill('10.0.0.9');

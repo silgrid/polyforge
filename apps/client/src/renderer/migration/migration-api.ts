@@ -50,7 +50,8 @@ export type MigrationKit = { file: string; size: number; sha256: string };
 export type MigrationContainer = { id: string; name: string; image: string; state: string; candidate: boolean };
 export type MigrationPackage = { path: string; size: number; mtime: number | string; sha256?: string; manifest?: Record<string, unknown> };
 export type SshSource = { kind: 'ssh'; host: string; port: number; user: string; label: string; knownHost?: string };
-export type MacLocalSource = { kind: 'mac-local'; engine: string; container: string; path: string; size: number; sha256: string };
+/** This Mac's Docker (or, engine 'mac', its own files: no container); `sha256` from the package's `.sha256` file. */
+export type MacLocalSource = { kind: 'mac-local'; engine: LocalSourceKind; container?: string; path: string; size: number; sha256: string };
 export type ImportResult = { job: JobView; session: { id: string; title: string; harness: 'pi' | 'claude' } | { error: string } };
 /** A session the host started: the page lists and opens it before the next list read. */
 export type StartedSession = { id: string; title: string; harness: 'pi' | 'claude'; cwd: string };

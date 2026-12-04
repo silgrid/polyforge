@@ -3,7 +3,7 @@
 // history merged across hosts.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MigrationError } from '../src/renderer/migration/migration-api.ts';
+import { bridgeError, MigrationError, relayAnswer, settleBridge } from '../src/renderer/migration/migration-api.ts';
 import type { JobView } from '../src/renderer/migration/migration-api.ts';
 import {
   bytes, duration, failureText, mergeHistory, moving, removable, stage, transferLine,
@@ -101,4 +101,23 @@ test('the history merges every host\'s jobs newest first and names the hosts it 
   assert.deepEqual(merged.rows.map(row => [row.host.key, row.job.id]),
     [['self', 'aaaaaaaaaaaaaaaa'], ['r-1', 'cccccccccccccccc'], ['self', 'bbbbbbbbbbbbbbbb']]);
   assert.deepEqual(merged.unreachable, ['mac-mini']);
+});
+
+test('the Mac app\'s answers read as the host\'s refusals or in the page\'s words (MIGX-MAC/interface.md §1)', async () => {
+  // A relayed host refusal keeps its status, code and body.
+  assert.throws(() => relayAnswer({ ok: true, status: 507, body: { ok: false, error: 'No space.', code: 'no-space', needed: 3, free: 1 } }, 'gpu-01'),
+    (error: MigrationError) => error.status === 507 && error.code === 'no-space' && error.body.needed === 3);
+  assert.deepEqual(relayAnswer({ ok: true, status: 200, body: { jobs: [] } }, 'gpu-01'), { jobs: [] });
+  // The main process's own sentence wins; without one the page names the failure.
+  assert.equal(bridgeError({ ok: false, code: 'unreachable', message: 'gpu-01 当前离线。' }, 'gpu-01').message, 'gpu-01 当前离线。');
+  assert.equal(bridgeError({ ok: false, code: 'unreachable' }, 'gpu-01').message, copy.failure.unreachable('gpu-01'));
+  assert.equal(bridgeError({ ok: false, code: 'kit-corrupt' }, 'gpu-01').message, copy.failure.kitCorrupt);
+  assert.equal(bridgeError({ ok: false, code: 'container-stopped' }, 'gpu-01').message, copy.source.containerStopped);
+  assert.equal(bridgeError({ ok: false, code: 'docker-failed', detail: 'Cannot connect to the Docker daemon' }, 'gpu-01').message,
+    copy.failure.docker('Cannot connect to the Docker daemon'));
+  const hostError = bridgeError({ ok: false, code: 'host-error', status: 404, body: { ok: false, error: 'no kit', code: 'kit-missing' } }, 'gpu-01');
+  assert.equal(failureText(hostError, { name: 'gpu-01' }), copy.export.missing);
+  // A write from a page that is not the shown one is refused by rejecting: it reads as that.
+  assert.deepEqual(await settleBridge(() => Promise.reject(new Error('REFUSED'))), { ok: false, code: 'refused' });
+  assert.equal(bridgeError({ ok: false, code: 'refused' }, 'gpu-01').message, copy.failure.refused);
 });

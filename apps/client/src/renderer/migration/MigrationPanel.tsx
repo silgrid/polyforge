@@ -10,33 +10,40 @@ import { clientApp } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
 import { Button, Field, toast } from '../ui/index.ts';
-import { bridgeError, downloadKit, migrationApi, migrationBridge, MigrationError, relayRequest, sameOriginRequest } from './migration-api.ts';
-import type { ImportResult, JobView, MigrationApi, MigrationContainer, MigrationPackage, MigrationWorkspace, StartedSession } from './migration-api.ts';
+import {
+  bridgeError, downloadKit, migrationApi, migrationBridge, MigrationError, relayAnswer, relayRequest, sameOriginRequest, settleBridge,
+} from './migration-api.ts';
+import type {
+  ImportResult, JobView, LocalEngine, LocalSourceKind, MigrationApi, MigrationContainer, MigrationKit, MigrationPackage, MigrationWorkspace,
+  StartedSession,
+} from './migration-api.ts';
 import { bytes, duration, failureText, mergeHistory, moving, removable, stage, transferLine } from './migration-model.ts';
 import type { HistoryRead } from './migration-model.ts';
 import './migration.css';
 
 /** A host the page can move a package to: its own (same origin), or in the Mac app another one through the relay. */
 type Target = { key: string; id?: string; name: string; label: string; current: boolean; local: boolean; online: boolean; api: MigrationApi };
-type HostRead = { jobs?: JobView[]; workspaces?: MigrationWorkspace[]; error?: string; loading: boolean };
+type HostRead = { jobs?: JobView[]; kit?: MigrationKit | null; workspaces?: MigrationWorkspace[]; error?: string; loading: boolean };
 type Active = { key: string; job: JobView };
 type Step = 'export' | 'target' | 'source' | 'transfer' | 'import';
 type Failure = { step: Step; text: string };
 type SourceChoice = '' | 'this-machine' | 'other' | 'mac-local' | `saved:${string}`;
 type Listing<T> = { rows?: T[]; error?: string; loading?: boolean };
-type LocalEngine = { id: string; label: string };
+/** A mac-local job this page started: what pumpLocal needs to go on (the job's own source has no engine). */
+type Pump = { jobId: string; engine: LocalSourceKind; container?: string; path: string };
 
 const pollMs = 1_000;
 /** A job the page picks up again by itself when it opens: one that moves, waits for the Mac app, for a login or for the import. */
 const resumable = (job: JobView) => moving(job.status) || job.status === 'importable' || job.status === 'needs-auth';
 const fileName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
-const timeText = (mtime: number | string) => {
-  const at = typeof mtime === 'number' ? new Date(mtime < 1e12 ? mtime * 1000 : mtime) : new Date(mtime);
-  if (Number.isNaN(at.getTime())) return '';
+const timeText = (at: number) => {
+  const date = new Date(at < 1e12 ? at * 1000 : at);
+  if (Number.isNaN(date.getTime())) return '';
   const two = (n: number) => String(n).padStart(2, '0');
-  return `${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+  return `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
 };
 const percent = (done: number, total: number) => total > 0 ? Math.min(100, Math.floor(done / total * 100)) : 0;
+const ended = (status: JobView['status']) => status === 'importable' || status === 'imported' || status === 'canceled';
 
 export type MigrationPanelProps = {
   /** The Mac app's hosts; undefined in a browser, where the target is this host only. */
@@ -47,8 +54,8 @@ export type MigrationPanelProps = {
   localStation: boolean;
   /** This host's address: 「本主机所在的机器」 logs in to its hostname. */
   origin: string;
-  /** This host's workspaces (the sidebar's), until its own answer names them with their free space. */
-  workspaces: readonly { path: string; name: string }[];
+  /** This host's workspaces (the sidebar's, the disabled ones left out). */
+  workspaces: readonly MigrationWorkspace[];
   /** Where this host's workspaces live on its machine; set on a Linux install only (「本主机所在的机器」). */
   hostRoot: string | null;
   /** 「⋯ → 导入」 of a workspace: this host and that workspace; `serial` makes each choice count. */
@@ -64,23 +71,25 @@ export type MigrationPanelProps = {
 export function MigrationPanel({ hosts, station, localStation, origin, workspaces: ownWorkspaces, hostRoot, preset, visible, blocked, onOpenSession }: MigrationPanelProps) {
   const [bridge] = useState(migrationBridge);
   const rows = bridge ? hosts?.rows : undefined;
+  const ownId = hosts?.current?.id;
   const targets = useMemo<Target[]>(() => {
-    const own: Target = { key: 'self', id: hosts?.current?.id, name: station, label: copy.target.current, current: true, local: localStation,
+    const own: Target = { key: 'self', id: ownId, name: station, label: copy.target.current, current: true, local: localStation,
       online: true, api: migrationApi(sameOriginRequest) };
     if (!bridge || !rows) return [own];
     return [own, ...rows.filter(row => !row.current).map(row => ({
       key: row.id, id: row.id, name: row.name, label: copy.target.option(row.name, row.status === 'online'), current: false, local: row.local,
       online: row.status === 'online', api: migrationApi(relayRequest(bridge, row.id, row.name)),
     }))];
-  }, [bridge, rows, hosts?.current?.id, station, localStation]);
+  }, [bridge, rows, ownId, station, localStation]);
   const byKey = (key: string | undefined) => targets.find(target => target.key === key);
 
   const [targetKey, setTargetKey] = useState('self');
   const target = byKey(targetKey) ?? targets[0];
   const [workspace, setWorkspace] = useState<string>();
   const [reads, setReads] = useState<Record<string, HostRead>>({});
+  const [free, setFree] = useState<{ key: string; path: string; bytes: number }>();
   const [exported, setExported] = useState(false);
-  const [kit, setKit] = useState<{ busy?: boolean; file?: string; sha256?: string; saved?: boolean }>({});
+  const [kit, setKit] = useState<{ busy?: boolean; file?: string; saved?: boolean }>({});
   const [active, setActive] = useState<Active>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [failure, setFailure] = useState<Failure>();
@@ -94,13 +103,15 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   const [password, setPassword] = useState('');
   const [hostConfirmed, setHostConfirmed] = useState(false);
   const [containers, setContainers] = useState<Listing<MigrationContainer>>({});
+  /** The chosen container's id; '' the machine's own directories (this Mac's, for 本机 Docker). */
   const [container, setContainer] = useState<string>();
   const [packages, setPackages] = useState<Listing<MigrationPackage>>({});
   const [chosenPackage, setChosenPackage] = useState<string>();
   const [manual, setManual] = useState<{ open: boolean; path: string; error?: string }>({ open: false, path: '' });
-  // 本机 Docker 里的旧容器 (Mac app): the engine its containers run on.
+  // 本机 Docker 里的旧容器 (Mac app): the engine its containers run on, and the pump this page started.
   const [engines, setEngines] = useState<Listing<LocalEngine>>({});
-  const [engine, setEngine] = useState<string>();
+  const [engine, setEngine] = useState<LocalEngine['id']>();
+  const [pump, setPump] = useState<Pump>();
   const [session, setSession] = useState<ImportResult['session']>();
   const [pollError, setPollError] = useState<string>();
   const resumed = useRef(false);
@@ -110,10 +121,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   const activeTarget = active ? byKey(active.key) : undefined;
   const job = active?.job;
   const jobStage = job ? stage(job) : undefined;
-  const fail = (step: Step, error: unknown, at = activeTarget ?? target) => {
-    const source = job?.source ?? (sourceChoice === 'other' || sourceChoice === 'this-machine' ? { host: ssh.host, port: Number(ssh.port) } : {});
-    setFailure({ step, text: failureText(error, { name: at.name, address: source.host, port: source.port }) });
-  };
+  const take = (key: string, next: JobView) => { if (live.current) setActive({ key, job: next }); };
 
   const readHost = useCallback(async (one: Target) => {
     setReads(current => ({ ...current, [one.key]: { ...current[one.key], loading: true } }));
@@ -134,7 +142,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     if (resumed.current || !live.current) return;
     resumed.current = true;
     const candidates = found.flatMap(({ one, jobs }) => (jobs ?? []).filter(resumable).map(row => ({ key: one.key, job: row })))
-      .sort((a, b) => Date.parse(b.job.createdAt) - Date.parse(a.job.createdAt));
+      .sort((a, b) => b.job.createdAt - a.job.createdAt);
     if (candidates[0]) setActive(current => current ?? candidates[0]);
   }, [targets, targetKey, readHost]);
 
@@ -164,14 +172,26 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
 
   const targetRead = reads[target.key];
   const workspaceRows: readonly MigrationWorkspace[] = targetRead?.workspaces ?? (target.current ? ownWorkspaces : []);
+  const workspaceSignature = workspaceRows.map(row => row.path).join('\n');
   useEffect(() => {
     if (workspaceRows.length) setWorkspace(current => workspaceRows.some(row => row.path === current) ? current : workspaceRows[0].path);
-  }, [workspaceRows]);
+  }, [workspaceSignature]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosenWorkspace = workspaceRows.find(row => row.path === workspace);
+
+  // ② The chosen workspace's free bytes, as its host says (GET /api/migrations?workspace=).
+  useEffect(() => {
+    if (!visible || blocked || !chosenWorkspace || job) return;
+    let current = true;
+    const { key, api } = target;
+    const path = chosenWorkspace.path;
+    api.list(path).then(read => { if (current && typeof read.free === 'number') setFree({ key, path, bytes: read.free }); }, () => undefined);
+    return () => { current = false; };
+  }, [visible, blocked, target.key, chosenWorkspace?.path, Boolean(job)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const freeBytes = free && free.key === target.key && free.path === chosenWorkspace?.path ? free.bytes : undefined;
 
   // The sources this target can take.
   const savedSources = (rows ?? []).filter(row => !row.local && saved[row.id]);
-  const ownSaved = Boolean(hosts?.current && saved[hosts.current.id]);
+  const ownSaved = Boolean(ownId && saved[ownId]);
   const thisMachine = target.current && !localStation && Boolean(hostRoot) && !ownSaved;
   const sourceOptions: { value: SourceChoice; label: string; disabled?: boolean }[] = [
     ...savedSources.map(row => ({ value: `saved:${row.id}` as const, label: copy.source.saved(row.name, `${saved[row.id].user}@${saved[row.id].host}`) })),
@@ -186,6 +206,11 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   function chooseSource(value: SourceChoice) {
     setSourceChoice(value);
     setFailure(undefined);
+    setContainers({});
+    setContainer(undefined);
+    setPackages({});
+    setChosenPackage(undefined);
+    setManual({ open: false, path: '' });
     if (value === 'this-machine') {
       let host = '';
       try { host = new URL(origin).hostname; } catch { /* the field stays empty */ }
@@ -208,46 +233,45 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     setManual({ open: false, path: '' });
     setSession(undefined);
     setPollError(undefined);
+    setSourceChoice('');
   }
 
-  async function run(name: string, step: Step, action: () => Promise<void>, at?: Target) {
+  /** One action at a time; a refusal shows at its step (one about the workspace — no space, gone, disabled — at ②). */
+  async function run(name: string, step: Step, action: () => Promise<void>, at: Target = activeTarget ?? target) {
     if (busy) return;
     setBusy(name);
     setFailure(undefined);
     try { await action(); }
     catch (error) {
-      // A refusal about the workspace (no space, gone, disabled) belongs to ②.
+      if (!live.current) return;
       const about = error instanceof MigrationError && (error.code === 'no-space' || error.code?.startsWith('workspace-')) ? 'target' : step;
-      if (live.current) fail(about, error, at);
-    }
-    finally { if (live.current) setBusy(undefined); }
+      const source = job?.source ?? (sourceChoice === 'other' || sourceChoice === 'this-machine' ? { host: ssh.host.trim(), port: Number(ssh.port) } : {});
+      setFailure({ step: about, text: failureText(error, { name: at.name, address: source.host, port: source.port }) });
+    } finally { if (live.current) setBusy(undefined); }
   }
 
-  const take = (key: string, next: JobView) => { if (live.current) setActive({ key, job: next }); };
-
-  // ① The export tool of the target host.
+  // ① The export tool of the target host: the Mac app saves it itself, a browser downloads this host's.
+  const targetKit = targetRead?.kit;
   function saveKit() {
+    const at = target;
     void run('kit', 'export', async () => {
       setKit({ busy: true });
       try {
         if (bridge) {
-          const id = target.current ? hosts?.current?.id : target.id;
-          if (!id) throw new Error(copy.failure.network);
-          const result = await bridge.saveKit(id);
+          const id = at.current ? ownId : at.id;
+          if (!id) throw new MigrationError(0, copy.failure.network);
+          const result = await settleBridge(() => bridge.saveKit(id));
           if (!result.ok) {
             if (result.code === 'cancelled') return setKit({});
-            throw bridgeError(result, target.name);
+            throw bridgeError(result, at.name);
           }
-          setKit({ file: result.file, sha256: result.sha256, saved: true });
-        } else {
-          const result = await downloadKit();
-          setKit({ ...result, saved: false });
-        }
+          setKit({ file: result.file, saved: true });
+        } else setKit({ file: (await downloadKit()).file, saved: false });
       } catch (error) {
         setKit({});
         throw error;
       }
-    });
+    }, at);
   }
 
   // ③ Connecting: an SSH source gets a job waiting for its login; a saved host logs in through the Mac app.
@@ -256,12 +280,14 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     const at = target;
     if (sourceChoice.startsWith('saved:')) {
       const source = sourceChoice.slice('saved:'.length);
-      const id = at.current ? hosts?.current?.id : at.id;
+      const id = at.current ? ownId : at.id;
       void run('connect', 'source', async () => {
-        if (!bridge || !id) throw new Error(copy.failure.network);
-        const result = await bridge.connectSaved({ target: id, source, workspace });
-        if (!result.ok) throw bridgeError(result, at.name);
-        take(at.key, result.job);
+        if (!bridge || !id) throw new MigrationError(0, copy.failure.network);
+        const result = await settleBridge(() => bridge.connectSaved({ target: id, source, workspace }));
+        if (result.ok) return take(at.key, result.job as JobView);
+        // A job made before a later step failed: shown, to cancel or retry.
+        if (result.jobId) await at.api.get(result.jobId).then(made => take(at.key, made), () => undefined);
+        throw bridgeError(result, at.name);
       }, at);
       return;
     }
@@ -279,13 +305,12 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
 
   function login(method: 'password' | 'installed') {
     if (!job || !activeTarget) return;
-    const { api } = activeTarget;
+    const { api, key } = activeTarget;
     const id = job.id;
     const secret = password;
     void run('login', 'source', async () => {
       try {
-        take(activeTarget.key, await api.login(id, method === 'password'
-          ? { method, password: secret, confirmHostKey: true } : { method: 'installed', confirmHostKey: true }));
+        take(key, await api.login(id, method === 'password' ? { method, password: secret, confirmHostKey: true } : { method, confirmHostKey: true }));
       } finally {
         // The password is used once and kept nowhere.
         if (live.current) setPassword('');
@@ -293,18 +318,22 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     });
   }
 
-  // ③ After the login: the containers, then the packages of the chosen one.
+  // ③ After the login: the containers, then the packages of the chosen one. A job logged in again after a lost key
+  // keeps its container and package (the transfer goes on from the bytes it has).
   const readyId = job?.status === 'ready' && job.source.kind === 'ssh' ? job.id : undefined;
   useEffect(() => {
-    if (!readyId || !activeTarget) return;
+    if (!readyId || !activeTarget || !job) return;
     let current = true;
+    const kept = job.source;
     setContainers({ loading: true });
     setFailure(undefined);
+    setManual({ open: false, path: '' });
     activeTarget.api.containers(readyId).then(rows => {
       if (!current) return;
       setContainers({ rows });
       const running = rows.filter(row => row.state === 'running');
-      setContainer((running.find(row => row.candidate) ?? running[0] ?? rows[0])?.id ?? '');
+      const keptRow = kept.path ? rows.find(row => row.id === kept.container) : undefined;
+      setContainer(kept.path && !kept.container ? '' : (keptRow ?? running.find(row => row.candidate) ?? running[0] ?? rows[0])?.id ?? '');
     }, error => {
       if (!current) return;
       setContainers({ rows: [], error: failureText(error, { name: activeTarget.name }) });
@@ -313,38 +342,59 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     return () => { current = false; };
   }, [readyId, activeTarget?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const localMode = !job && sourceChoice === 'mac-local';
+  /** The packages of the chosen container (or a typed path): the target host's search, or the Mac app's for 本机 Docker. */
+  const findPackages = (path?: string): Promise<MigrationPackage[]> => {
+    if (localMode) {
+      if (!bridge || !engine) return Promise.resolve([]);
+      const input = container ? { engine, container, ...(path ? { path } : {}) } : { engine: 'mac' as const, path };
+      return settleBridge(() => bridge.localPackages(input)).then(result => {
+        if (!result.ok) throw bridgeError(result, station);
+        return result.packages;
+      });
+    }
+    if (!job || !activeTarget) return Promise.resolve([]);
+    return activeTarget.api.packages(job.id, container || undefined, path);
+  };
+  const searchKey = readyId ?? (localMode && engine ? `local:${engine}` : undefined);
   useEffect(() => {
-    if (!readyId || !activeTarget || container === undefined) return;
+    if (!searchKey || container === undefined) return;
     let current = true;
-    setPackages({ loading: true });
     setChosenPackage(undefined);
     setManual(value => ({ ...value, error: undefined }));
-    activeTarget.api.packages(readyId, container || undefined).then(rows => {
+    // This Mac's own files are a typed path only (no search of its home: that asks for the system's file permission).
+    if (localMode && container === '') {
+      setPackages({ rows: [] });
+      setManual(value => ({ ...value, open: true }));
+      return;
+    }
+    setPackages({ loading: true });
+    const kept = job?.source.path;
+    findPackages().then(rows => {
       if (!current) return;
       setPackages(rows.length ? { rows } : { rows, error: copy.source.notFound });
-      setChosenPackage(rows[0]?.path);
+      setChosenPackage((rows.find(row => row.path === kept) ?? rows[0])?.path);
       if (!rows.length) setManual(value => ({ ...value, open: true }));
     }, error => {
       if (!current) return;
-      setPackages({ rows: [], error: failureText(error, { name: activeTarget.name }) });
+      setPackages({ rows: [], error: failureText(error, { name: activeTarget?.name ?? station }) });
       setManual(value => ({ ...value, open: true }));
     });
     return () => { current = false; };
-  }, [readyId, container, activeTarget?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchKey, container]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function checkManual() {
     const path = manual.path.trim();
-    if (!job || !activeTarget || !path) return;
-    const { api } = activeTarget;
+    if (!path) return;
     void run('manual', 'source', async () => {
       try {
-        const [found] = await api.packages(job.id, container || undefined, path);
-        if (!found) throw new Error(copy.source.notPackage);
+        const [found] = await findPackages(path);
+        if (!found) throw new MigrationError(422, copy.source.notPackage, 'not-package');
         setPackages(current => ({ rows: [...(current.rows ?? []).filter(row => row.path !== found.path), found] }));
         setChosenPackage(found.path);
         setManual(value => ({ ...value, error: undefined }));
       } catch (error) {
-        setManual(value => ({ ...value, error: failureText(error, { name: activeTarget.name }) }));
+        setManual(value => ({ ...value, error: failureText(error, { name: activeTarget?.name ?? station }) }));
       }
     });
   }
@@ -359,57 +409,52 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   async function loadEngines() {
     if (!bridge) return;
     setEngines({ loading: true });
-    try {
-      const rows = await bridge.localEngines();
-      if (!live.current) return;
-      setEngines(rows.length ? { rows } : { rows, error: copy.source.noEngine });
-      setEngine(rows[0]?.id);
-    } catch (error) { if (live.current) setEngines({ rows: [], error: failureText(error, { name: station }) }); }
+    const result = await settleBridge(() => bridge.localEngines());
+    if (!live.current) return;
+    if (!result.ok) return setEngines({ rows: [], error: failureText(bridgeError(result, station), { name: station }) });
+    setEngines(result.engines.length ? { rows: result.engines } : { rows: [], error: copy.source.noEngine });
+    setEngine(result.engines[0]?.id);
   }
-  const localMode = !job && sourceChoice === 'mac-local';
   useEffect(() => {
     if (!localMode || !bridge || !engine) return;
     let current = true;
     setContainers({ loading: true });
-    bridge.localContainers(engine).then(rows => {
+    setContainer(undefined);
+    void settleBridge(() => bridge.localContainers(engine)).then(result => {
       if (!current) return;
-      if (!Array.isArray(rows)) throw bridgeError(rows, station);
+      if (!result.ok) {
+        setContainers({ rows: [], error: failureText(bridgeError(result, station), { name: station }) });
+        setContainer('');
+        return;
+      }
+      const rows = result.containers;
       setContainers({ rows });
-      setContainer((rows.find(row => row.state === 'running' && row.candidate) ?? rows.find(row => row.state === 'running'))?.id);
-    }).catch(error => { if (current) setContainers({ rows: [], error: failureText(error, { name: station }) }); });
+      setContainer((rows.find(row => row.state === 'running' && row.candidate) ?? rows.find(row => row.state === 'running') ?? rows[0])?.id ?? '');
+    });
     return () => { current = false; };
   }, [localMode, engine]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!localMode || !bridge || !engine || !container) return;
-    let current = true;
-    setPackages({ loading: true });
-    bridge.localPackages(engine, container).then(rows => {
-      if (!current) return;
-      if (!Array.isArray(rows)) throw bridgeError(rows, station);
-      setPackages(rows.length ? { rows } : { rows, error: copy.source.notFound });
-      setChosenPackage(rows[0]?.path);
-    }).catch(error => { if (current) setPackages({ rows: [], error: failureText(error, { name: station }) }); });
-    return () => { current = false; };
-  }, [localMode, engine, container]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function startLocal() {
     const found = packages.rows?.find(row => row.path === chosenPackage);
-    if (!bridge || !engine || !container || !found || !workspace) return;
+    if (!bridge || !engine || container === undefined || !found || !workspace) return;
     const at = target;
+    const source: LocalSourceKind = container ? engine : 'mac';
     void run('start', 'source', async () => {
-      const created = await at.api.create({ workspace, source: { kind: 'mac-local', engine, container, path: found.path, size: found.size,
-        sha256: found.sha256 ?? '' } });
+      const created = await at.api.create({ workspace, source: { kind: 'mac-local', engine: source, ...(container ? { container } : {}),
+        path: found.path, size: found.size, sha256: found.sha256 ?? '' } });
       take(at.key, created);
-      const pumped = await bridge.pumpLocal({ jobId: created.id, engine, container, path: found.path });
+      const started: Pump = { jobId: created.id, engine: source, ...(container ? { container } : {}), path: found.path };
+      setPump(started);
+      const pumped = await settleBridge(() => bridge.pumpLocal(started));
       if (!pumped.ok) throw bridgeError(pumped, at.name);
     }, at);
   }
 
   function resumePump() {
-    if (!bridge || !job || !activeTarget) return;
-    const source = job.source as JobView['source'] & { engine?: string };
+    if (!bridge || !job || !activeTarget || pump?.jobId !== job.id) return;
+    const started = pump;
     void run('resume', 'transfer', async () => {
-      const pumped = await bridge.pumpLocal({ jobId: job.id, engine: source.engine ?? '', container: source.container ?? '', path: source.path ?? '' });
+      const pumped = await settleBridge(() => bridge.pumpLocal(started));
       if (!pumped.ok) throw bridgeError(pumped, activeTarget.name);
     });
   }
@@ -420,7 +465,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     if (!pollKey || !activeTarget || !job) return;
     let current = true;
     let reading = false;
-    const { api, key } = activeTarget;
+    const { api, key, name } = activeTarget;
     const id = job.id;
     const tick = async () => {
       if (reading || document.visibilityState !== 'visible') return;
@@ -429,7 +474,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
         const next = await api.get(id);
         if (current) { setPollError(undefined); take(key, next); }
       } catch (error) {
-        if (current) setPollError(copy.transfer.pollFailed(failureText(error, { name: activeTarget.name })));
+        if (current) setPollError(copy.transfer.pollFailed(failureText(error, { name })));
       } finally { reading = false; }
     };
     const timer = window.setInterval(() => void tick(), pollMs);
@@ -440,10 +485,14 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
 
   function cancel() {
     if (!job || !activeTarget) return;
-    const { api, key } = activeTarget;
+    const { api, key, name } = activeTarget;
+    const id = job.id;
     void run('cancel', 'transfer', async () => {
-      if (job.source.kind === 'mac-local' && bridge) await bridge.cancelLocal(job.id).catch(() => undefined);
-      take(key, await api.cancel(job.id));
+      // The Mac app stops its pump before this Mac's host drops the part file, and forwards the cancel itself.
+      if (job.source.kind === 'mac-local' && bridge && activeTarget.local) {
+        const body = relayAnswer(await settleBridge(() => bridge.cancelLocal(id)), name);
+        take(key, body.job as JobView);
+      } else take(key, await api.cancel(id));
     });
   }
 
@@ -452,7 +501,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     const { api, key } = activeTarget;
     void run('retry', 'transfer', async () => {
       const next = await api.retry(job.id);
-      if (next.status === 'login') { setHostConfirmed(false); setPassword(''); }
+      if (next.status === 'login') { setHostConfirmed(false); setPassword(''); setLoginMethod('password'); }
       take(key, next);
     });
   }
@@ -473,7 +522,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     if (!job || !imported?.sessionId || !activeTarget) return;
     if (activeTarget.current) {
       const harness = session && 'id' in session && session.id === imported.sessionId ? session.harness : 'pi';
-      onOpenSession({ id: imported.sessionId, title: imported.title, harness, cwd: job.workspace.path });
+      onOpenSession({ id: imported.sessionId, title: imported.title ?? job.package?.name ?? '', harness, cwd: job.workspace.path });
       return;
     }
     // Another host's conversation is in that host's list: the window switches to it.
@@ -498,6 +547,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   }));
   const failureAt = (step: Step) => failure?.step === step ? <p className="migration-error" role="alert">{failure.text}</p> : null;
   const sshReady = ssh.host.trim() && ssh.user.trim() && /^\d{1,5}$/.test(ssh.port);
+  const noHarness = Boolean(job?.import && !job.import.sessionId) || Boolean(session && 'error' in session);
 
   if (blocked) {
     return <main className="migration-page" aria-label={copy.title}>
@@ -522,7 +572,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       {history.rows.length ? <ul>{history.rows.map(({ host, job: row }) => <li key={`${host.key}:${row.id}`}
         data-current={active?.job.id === row.id || undefined}>
         <span className="migration-history-main"><strong>{row.package?.name ?? row.source.label}</strong>
-          <small>{copy.history.row(row.host || host.name, row.workspace.name)} · {timeText(row.createdAt)} · {row.source.label}</small></span>
+          <small>{copy.history.row(host.current ? row.host || host.name : host.name, row.workspace.name)} · {timeText(row.createdAt)} · {row.source.label}</small></span>
         <span className="migration-status" data-status={row.status}>{copy.status[row.status] ?? row.status}</span>
         <Button size="small" onClick={() => { startOver(); setActive({ key: host.key, job: row }); setHistoryOpen(false); }}>{copy.history.view}</Button>
         {removable(row.status) && <Button size="small" kind="plain" onClick={() => void removeJob(host.key, row.id)}>{copy.history.remove}</Button>}
@@ -532,11 +582,11 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     <section className="migration-card" aria-labelledby="migration-step-export" data-done={exported || undefined}>
       <h2 id="migration-step-export">{copy.steps.export}</h2>
       <div className="migration-row">
-        <Button onClick={saveKit} disabled={kit.busy || Boolean(busy)}>{kit.busy ? copy.export.downloading : copy.export.download}</Button>
-        <small className="migration-muted">{copy.export.from(target.name)}</small>
+        <Button onClick={saveKit} disabled={kit.busy || Boolean(busy) || targetKit === null}>{kit.busy ? copy.export.downloading : copy.export.download}</Button>
+        <small className="migration-muted">{copy.export.from(target.name)}{targetKit && <> · {copy.export.sha} <code>{targetKit.sha256}</code></>}</small>
       </div>
-      {kit.file && <p className="migration-kit" role="status">{kit.saved ? copy.export.saved(kit.file) : copy.export.downloaded(kit.file)}
-        {kit.sha256 && <> · {copy.export.sha} <code>{kit.sha256}</code></>}</p>}
+      {targetKit === null && <p className="migration-error" role="alert">{copy.export.missing}</p>}
+      {kit.file && <p className="migration-kit" role="status">{kit.saved ? copy.export.saved(kit.file) : copy.export.downloaded(kit.file)}</p>}
       {failureAt('export')}
       <p>{copy.export.guide}</p>
       {!exported && <Button kind="primary" onClick={() => {
@@ -547,14 +597,14 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
 
     <section className="migration-card" aria-labelledby="migration-step-target">
       <h2 id="migration-step-target">{copy.steps.target}</h2>
-      {job ? <p>{copy.target.chosen(activeTarget?.current ? copy.target.current : job.host || activeTarget?.name || '', job.workspace.name)}</p> : <>
+      {job ? <p>{copy.target.chosen(activeTarget?.current ? copy.target.current : activeTarget?.name ?? job.host, job.workspace.name)}</p> : <>
         <div className="migration-grid">
           <Field label={copy.target.host}>
             <select aria-label={copy.target.host} value={target.key} onChange={event => { setTargetKey(event.target.value); setFailure(undefined); }}>
               {targets.map(one => <option key={one.key} value={one.key}>{one.label}</option>)}
             </select>
           </Field>
-          <Field label={copy.target.workspace} hint={chosenWorkspace?.free !== undefined ? copy.target.free(bytes(chosenWorkspace.free)) : undefined}>
+          <Field label={copy.target.workspace} hint={freeBytes !== undefined ? copy.target.free(bytes(freeBytes)) : undefined}>
             <select aria-label={copy.target.workspace} value={workspace ?? ''} disabled={!workspaceRows.length} onChange={event => setWorkspace(event.target.value)}>
               {workspaceRows.map(row => <option key={row.path} value={row.path}>{row.name}</option>)}
             </select>
@@ -591,14 +641,16 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
           <Button kind="primary" disabled={!workspace || Boolean(busy)} onClick={connect}>{busy === 'connect' ? copy.source.connecting : copy.source.connect}</Button>
         </div>}
         {localMode && <>
+          {engines.loading && <p className="migration-muted" role="status">{copy.source.searching}</p>}
           {engines.rows && engines.rows.length > 1 && <Field label={copy.source.engine}>
-            <select aria-label={copy.source.engine} value={engine ?? ''} onChange={event => setEngine(event.target.value)}>
-              {engines.rows.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+            <select aria-label={copy.source.engine} value={engine ?? ''} onChange={event => setEngine(event.target.value as LocalEngine['id'])}>
+              {engines.rows.map(row => <option key={row.id} value={row.id}>{copy.source.engines[row.id] ?? row.id}</option>)}
             </select>
           </Field>}
           {engines.error && <p className="migration-error" role="alert">{engines.error}</p>}
-          {engine && <ContainerChoice listing={containers} value={container} onChange={setContainer} machine={false} />}
-          {container && <PackageChoice listing={packages} value={chosenPackage} onChange={setChosenPackage} />}
+          {engine && <ContainerChoice listing={containers} value={container} onChange={setContainer} machine={copy.source.macDir} />}
+          {container !== undefined && <PackageChoice listing={packages} value={chosenPackage} onChange={setChosenPackage} />}
+          {container !== undefined && !packages.loading && <ManualPath manual={manual} busy={Boolean(busy)} onChange={setManual} onCheck={checkManual} />}
           <div className="migration-row"><Button kind="primary" disabled={!chosenPackage || Boolean(busy)} onClick={startLocal}>
             {busy === 'start' ? copy.source.starting : copy.source.start}</Button></div>
         </>}
@@ -628,16 +680,9 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       </div>}
       {job?.status === 'ready' && job.source.kind === 'ssh' && <>
         <p role="status">{copy.source.signedIn(job.source.label)}</p>
-        <ContainerChoice listing={containers} value={container} onChange={value => { setContainer(value); setFailure(undefined); }} machine />
+        <ContainerChoice listing={containers} value={container} onChange={value => { setContainer(value); setFailure(undefined); }} machine={copy.source.machineDir} />
         {container !== undefined && <PackageChoice listing={packages} value={chosenPackage} onChange={setChosenPackage} />}
-        {container !== undefined && !packages.loading && <div className="migration-manual">
-          {!manual.open ? <Button size="small" kind="plain" onClick={() => setManual({ ...manual, open: true })}>{copy.source.manual}</Button>
-            : <form className="migration-row" onSubmit={event => { event.preventDefault(); checkManual(); }}>
-              <Field label={copy.source.path} error={manual.error}><input value={manual.path} spellCheck={false} autoComplete="off"
-                placeholder="/workspace/pf-v02-export-….tar.gz" onChange={event => setManual({ ...manual, path: event.target.value, error: undefined })} /></Field>
-              <Button type="submit" disabled={!manual.path.trim() || Boolean(busy)}>{copy.source.check}</Button>
-            </form>}
-        </div>}
+        {container !== undefined && !packages.loading && <ManualPath manual={manual} busy={Boolean(busy)} onChange={setManual} onCheck={checkManual} />}
         <div className="migration-row"><Button kind="primary" disabled={!chosenPackage || Boolean(busy)} onClick={startTransfer}>
           {busy === 'start' ? copy.source.starting : copy.source.start}</Button></div>
       </>}
@@ -649,11 +694,11 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       {job && (jobStage === 'transfer' || jobStage === 'import') ? <TransferView job={job} /> : <p className="migration-muted">{copy.transfer.idle}</p>}
       {pollError && job && moving(job.status) && <p className="migration-error" role="alert">{pollError}</p>}
       {job && <div className="migration-row">
-        {!['importable', 'imported', 'canceled', 'failed'].includes(job.status) &&
-          <Button disabled={Boolean(busy)} onClick={cancel}>{busy === 'cancel' ? copy.transfer.canceling : copy.transfer.cancel}</Button>}
+        {!ended(job.status) && <Button disabled={Boolean(busy)} onClick={cancel}>{busy === 'cancel' ? copy.transfer.canceling : copy.transfer.cancel}</Button>}
         {job.status === 'failed' && <Button kind="primary" disabled={Boolean(busy)} onClick={retry}>{copy.transfer.retry}</Button>}
         {job.status === 'needs-auth' && <Button kind="primary" disabled={Boolean(busy)} onClick={retry}>{copy.transfer.relogin}</Button>}
-        {job.status === 'waiting-pump' && bridge && <Button kind="primary" disabled={Boolean(busy)} onClick={resumePump}>{copy.transfer.resume}</Button>}
+        {job.status === 'waiting-pump' && bridge && pump?.jobId === job.id &&
+          <Button kind="primary" disabled={Boolean(busy)} onClick={resumePump}>{copy.transfer.resume}</Button>}
       </div>}
       {failureAt('transfer')}
     </section>
@@ -664,11 +709,12 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
         <div className="migration-row">
           <Button kind="primary" disabled={Boolean(busy)} onClick={runImport}>{busy === 'import' ? copy.import.running : copy.import.run}</Button>
           {job.import?.sessionId && <>
-            <span role="status">{copy.import.opened(activeTarget?.current ? job.host || station : activeTarget?.name ?? job.host, job.import.title)}</span>
+            <span role="status">{copy.import.opened(activeTarget?.current ? job.host || station : activeTarget?.name ?? job.host,
+              job.import.title ?? '')}</span>
             <Button onClick={openConversation}>{copy.import.open}</Button>
           </>}
         </div>
-        {session && 'error' in session && <p className="migration-error" role="alert">{copy.import.noHarness}</p>}
+        {noHarness && <p className="migration-error" role="alert">{copy.import.noHarness}</p>}
       </> : <p className="migration-muted">{copy.import.waiting}</p>}
       {failureAt('import')}
     </section>
@@ -680,24 +726,25 @@ function TransferView({ job }: { job: JobView }) {
   const size = progress?.size || job.package?.size || 0;
   const received = job.status === 'importable' || job.status === 'imported' ? size : progress?.received ?? 0;
   const showBar = size > 0 && job.status !== 'canceled';
-  const line = transferLine(job);
   const tone = job.status === 'failed' || job.status === 'needs-auth' ? 'error' : undefined;
+  const flowing = job.status === 'transferring' && progress && progress.rate > 0;
   return <div className="migration-transfer">
-    <p className={tone ? 'migration-error' : undefined} role={tone ? 'alert' : 'status'}>{line}</p>
+    <p className={tone ? 'migration-error' : undefined} role={tone ? 'alert' : 'status'}>{transferLine(job)}</p>
     {showBar && <>
       <progress max={size} value={received} aria-label={copy.transfer.progress} />
       <p className="migration-progress-text">
         <span>{percent(received, size)}%</span>
         <span>{bytes(received)} / {bytes(size)}</span>
-        {job.status === 'transferring' && progress && progress.rate > 0 && <span>{copy.transfer.rate(bytes(progress.rate))}</span>}
-        {job.status === 'transferring' && progress && progress.rate > 0 && progress.eta > 0 && <span>{copy.transfer.eta(duration(progress.eta))}</span>}
+        {flowing && <span>{copy.transfer.rate(bytes(progress.rate))}</span>}
+        {flowing && progress.eta ? <span>{copy.transfer.eta(duration(progress.eta))}</span> : null}
       </p>
     </>}
   </div>;
 }
 
+/** The containers to look in, and the machine's own directories (`machine`, its label). */
 function ContainerChoice({ listing, value, onChange, machine }: {
-  listing: Listing<MigrationContainer>; value?: string; onChange: (value: string) => void; machine: boolean;
+  listing: Listing<MigrationContainer>; value?: string; onChange: (value: string) => void; machine: string;
 }) {
   if (listing.loading) return <p className="migration-muted" role="status">{copy.source.searching}</p>;
   return <fieldset className="migration-options">
@@ -705,17 +752,31 @@ function ContainerChoice({ listing, value, onChange, machine }: {
     {listing.error && <p className="migration-error" role="alert">{listing.error}</p>}
     {(listing.rows ?? []).map(row => <label key={row.id}><input type="radio" name="migration-container" checked={value === row.id}
       onChange={() => onChange(row.id)} />{copy.source.containerOption(row.name, row.state === 'running', row.candidate)}</label>)}
-    {machine && <label><input type="radio" name="migration-container" checked={value === ''} onChange={() => onChange('')} />{copy.source.machineDir}</label>}
+    <label><input type="radio" name="migration-container" checked={value === ''} onChange={() => onChange('')} />{machine}</label>
   </fieldset>;
 }
 
 function PackageChoice({ listing, value, onChange }: { listing: Listing<MigrationPackage>; value?: string; onChange: (value: string) => void }) {
   if (listing.loading) return <p className="migration-muted" role="status">{copy.source.searching}</p>;
+  if (!listing.rows?.length && !listing.error) return null;
   return <fieldset className="migration-options migration-packages">
     <legend>{copy.source.packages}</legend>
     {listing.error && <p className="migration-error" role="alert">{listing.error}</p>}
     {(listing.rows ?? []).map(row => <label key={row.path} title={row.path}><input type="radio" name="migration-package" checked={value === row.path}
       onChange={() => onChange(row.path)} /><span className="migration-package-name">{fileName(row.path)}</span>
-      <small>{bytes(row.size)} · {timeText(row.mtime)}</small></label>)}
+      <small>{bytes(row.size)} · {timeText(typeof row.mtime === 'number' ? row.mtime : Date.parse(row.mtime))}</small></label>)}
   </fieldset>;
+}
+
+type Manual = { open: boolean; path: string; error?: string };
+/** 「手动输入路径…」: the path the export gave, checked by the same search. */
+function ManualPath({ manual, busy, onChange, onCheck }: { manual: Manual; busy: boolean; onChange: (value: Manual) => void; onCheck: () => void }) {
+  return <div className="migration-manual">
+    {!manual.open ? <Button size="small" kind="plain" onClick={() => onChange({ ...manual, open: true })}>{copy.source.manual}</Button>
+      : <form className="migration-row" onSubmit={event => { event.preventDefault(); onCheck(); }}>
+        <Field label={copy.source.path} error={manual.error}><input value={manual.path} spellCheck={false} autoComplete="off"
+          placeholder="/workspace/pf-v02-export-….tar.gz" onChange={event => onChange({ ...manual, path: event.target.value, error: undefined })} /></Field>
+        <Button type="submit" disabled={!manual.path.trim() || busy}>{copy.source.check}</Button>
+      </form>}
+  </div>;
 }

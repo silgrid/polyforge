@@ -323,10 +323,11 @@ function createProjectsHub(options = {}, aihub, created) {
   return { route, mutate };
 }
 
-// 数据迁移 (workstation/service/migrations.ts, design lanes/D29/MIGX-DESIGN/design.md appendix A.1): each host's jobs.
+// 数据迁移 (workstation/service/migrations.ts, lanes/D29/MIGX-SVC/interface.md): each host's jobs.
 // 'self' is the page's own host (GET/POST/DELETE /api/migrations…, behind the login); any other key is a host the faked
 // Mac bridge relays to (/__fixture/relay/<key>/api/migrations…: the main process signed in there itself). `reset({
-// migrations })` takes `{ hosts?: { <key>: { name, workspaces?, kit? } }, source?, refuse?, advance?, noHarness? }`:
+// migrations })` takes `{ hosts?: { <key>: { name, workspaces? ({ path, name, free }), kit? } }, source?, refuse?, advance?,
+// noHarness? }`:
 // `source` the old machine (its password, host key, docker access, containers, packages, the transport a start picks);
 // `refuse` `{ <action>: { status, code, error?, ...fields } }` each answered once (create, login, containers, packages,
 // start, import, cancel, retry); `advance` the bytes a transfer gains per read of its job (default a third of the
@@ -361,7 +362,7 @@ function createMigrations(options = {}, startSession) {
   const hosts = new Map(Object.entries({ self: { name: 'fixture-host' }, ...(options.hosts ?? {}) }).map(([key, host]) => [key, {
     name: host.name ?? key,
     workspaces: structuredClone(host.workspaces ?? [{ path: '/fixture/work', name: 'work', free: 871_878_361_088 }]),
-    kit: host.kit === null ? null : { file: 'pf-v02-export-kit-3e43dcb3.tar.gz', sha256: '3e43dcb3'.repeat(8), ...(host.kit ?? {}) },
+    kit: host.kit === null ? null : { file: 'export-v02-kit.tar.gz', size: 20, sha256: '3e43dcb3'.repeat(8), ...(host.kit ?? {}) },
     jobs: new Map(),
   }]));
   const source = migrationSource(options.source);
@@ -369,7 +370,9 @@ function createMigrations(options = {}, startSession) {
   let advance = options.advance;
   const requests = [];
   let serial = 0;
-  const terminal = new Set(['imported', 'canceled', 'failed']);
+  // The service's rules: what DELETE and cancel take.
+  const deletable = new Set(['importable', 'imported', 'canceled', 'failed', 'needs-auth']);
+  const cancelable = new Set(['login', 'ready', 'transferring', 'reconnecting', 'waiting-pump', 'verifying', 'failed', 'needs-auth']);
   const view = (host, job) => structuredClone({ ...job, host: host.name });
   const send = (response, value, status = 200) => {
     response.writeHead(status, { 'content-type': 'application/json' });
@@ -413,20 +416,25 @@ function createMigrations(options = {}, startSession) {
       return true;
     }
     if (!parts.length && method === 'GET') {
-      return send(response, { jobs: [...host.jobs.values()].reverse().map(job => view(host, job)), workspaces: host.workspaces });
+      const asked = searchParams.get('workspace');
+      const workspace = asked !== null && host.workspaces.find(item => item.path === asked);
+      if (asked !== null && !workspace) return send(response, { ok: false, error: 'Workspace not found.', code: 'workspace-missing' }, 404);
+      return send(response, { jobs: [...host.jobs.values()].reverse().map(job => view(host, job)),
+        kit: host.kit && { file: host.kit.file, size: host.kit.size, sha256: host.kit.sha256 },
+        workspaces: host.workspaces.map(({ path, name }) => ({ path, name })), ...(workspace ? { free: workspace.free } : {}) });
     }
     if (!parts.length && method === 'POST') {
       if (refusal(response, 'create')) return true;
       const workspace = host.workspaces.find(item => item.path === input?.workspace);
       if (!workspace) return send(response, { ok: false, error: 'Workspace not found.', code: 'workspace-missing' }, 404);
       const id = (++serial).toString(16).padStart(16, '0').replace(/^0/, 'a');
-      const base = { id, createdAt: new Date(Date.now() + serial).toISOString(), workspace: { path: workspace.path, name: workspace.name },
+      const base = { id, createdAt: Date.now() + serial, workspace: { path: workspace.path, name: workspace.name },
         keyRemoved: false };
       let job;
       if (input?.source?.kind === 'mac-local') {
-        const { engine, container, path, size, sha256 } = input.source;
-        job = { ...base, source: { kind: 'mac-local', label: '本机 Docker', container, path, engine }, status: 'transferring',
-          package: { name: path.split('/').at(-1), size, sha256 }, partPath: `${workspace.path}/v02-import/.part-${id}`, received: 0 };
+        const { container, path, size, sha256 } = input.source;
+        job = { ...base, source: { kind: 'mac-local', label: container ?? path, ...(container ? { container } : {}), path }, status: 'transferring',
+          transport: 'mac-local', package: { name: path.split('/').at(-1), size, sha256 }, partPath: `${workspace.path}/v02-import/.part-${id}`, received: 0 };
         progress(job, 0);
       } else {
         const { host: address, port, user, label, knownHost } = input?.source ?? {};
@@ -446,7 +454,7 @@ function createMigrations(options = {}, startSession) {
       return send(response, { job: view(host, job) });
     }
     if (!action && method === 'DELETE') {
-      if (!terminal.has(job.status)) return send(response, { ok: false, error: 'Only an ended migration can be deleted.', code: 'state' }, 409);
+      if (!deletable.has(job.status)) return send(response, { ok: false, error: 'Only an ended migration can be deleted.', code: 'state' }, 409);
       host.jobs.delete(job.id);
       return send(response, { ok: true });
     }
@@ -493,7 +501,7 @@ function createMigrations(options = {}, startSession) {
     }
     if (action === 'cancel' && method === 'POST') {
       if (refusal(response, 'cancel')) return true;
-      if (terminal.has(job.status) || job.status === 'importable') return send(response, { ok: false, error: 'Already ended.', code: 'state' }, 409);
+      if (!cancelable.has(job.status)) return send(response, { ok: false, error: 'Already ended.', code: 'state' }, 409);
       Object.assign(job, { status: 'canceled', keyRemoved: source.keyRemoved });
       return send(response, { job: view(host, job) });
     }
@@ -524,8 +532,9 @@ function createMigrations(options = {}, startSession) {
       const importId = `imp-${job.id}`;
       const dir = `${job.workspace.path}/v02-import/${job.package.sha256.slice(0, 8)}`;
       if (options.noHarness) {
-        Object.assign(job, { status: 'imported', import: { importId, dir, sessionId: '', title } });
-        return send(response, { job: view(host, job), session: { error: '主机上没有可用的 Harness（Pi 或 Claude Code）。' } });
+        const sessionError = '主机上没有可用的 Harness（Pi 或 Claude Code）。';
+        Object.assign(job, { status: 'imported', import: { importId, dir, sessionError } });
+        return send(response, { job: view(host, job), session: { error: sessionError } });
       }
       const sessionId = key === 'self' ? startSession(job.workspace.path, title) : `remote-session-${job.id}`;
       Object.assign(job, { status: 'imported', import: { importId, dir, sessionId, title } });
@@ -1113,6 +1122,17 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (pathname === '/api/migrations' || pathname.startsWith('/api/migrations/')) {
           return migrations.route('self', request, response, method, pathname, searchParams, input);
+        }
+        // 「⋯ → 导出」 (workstation/service/import-v02-upload.ts): the host opens the export conversation in the workspace.
+        if (pathname === '/api/import-v02/export' && method === 'POST') {
+          const workspace = spaces.list.find(item => item.path === input?.workspace);
+          if (!workspace) return json(response, { ok: false, error: 'Workspace not found.' }, 404);
+          const id = `fixture-${++next}`;
+          const now = Date.now();
+          const title = `导出 v0.2 数据 · ${workspace.name}`;
+          rows.set(id, { id, harness: 'pi', name: title, cwd: workspace.path, context: [user('用 export-v02 skill 导出这个工作空间')], running: false,
+            lastMessageAt: now, counted: 1, seenAt: now, archived: false });
+          return json(response, { session: { id, title, harness: 'pi' } });
         }
         if (pathname === '/api/host/aihub') return aihub.route(request, response, method, input);
         if (pathname === '/api/host/remote') return remote.route(request, response, method, input);

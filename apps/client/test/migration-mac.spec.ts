@@ -19,6 +19,7 @@ const office: Row = { id: 'r-0123456789abcdef', local: false, name: '办公室 L
 const lab: Row = { id: 'r-fedcba9876543210', local: false, name: '实验室', origin: 'http://lab.example.com:30141', current: false, status: 'online' };
 const officeTarget = { host: '10.0.0.5', port: 22, user: 'root' };
 const packageName = 'pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz';
+const localContainer = 'd0c4e7'.padEnd(64, '0');
 
 const panel = (page: Page) => page.getByRole('main', { name: '数据迁移' });
 const step = (page: Page, name: string) => panel(page).getByRole('region', { name });
@@ -42,7 +43,7 @@ async function shoot(page: Page, name: string) {
  * and one package; every call is recorded in window.__fakeCalls.
  */
 async function fakeApp(page: Page, rows: Row[], unreachable: string[] = []) {
-  await page.addInitScript(({ rows, targets, unreachable, packageName }) => {
+  await page.addInitScript(({ rows, targets, unreachable, packageName, localContainer }) => {
     const win = window as unknown as Record<string, unknown>;
     const calls: unknown[][] = [];
     win.__fakeCalls = calls;
@@ -75,9 +76,10 @@ async function fakeApp(page: Page, rows: Row[], unreachable: string[] = []) {
           const send = (method: string, path: string, body?: unknown) =>
             input.target === current.id ? ownRequest(method, path, body) : relay(input.target, { method, path, body });
           const target = (targets as Record<string, { host: string; port: number; user: string }>)[input.source];
+          const name = rows.find(row => row.id === input.source)!.name;
           const created = await send('POST', '/api/migrations', { workspace: input.workspace, source: { kind: 'ssh', ...target,
-            label: `${target.user}@${target.host}`, knownHost: `${target.host} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKey` } });
-          if (!created.ok || created.status !== 200) return { ok: false, code: 'refused', status: created.status, body: created.body };
+            label: name, knownHost: `${target.host} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKey` } });
+          if (!created.ok || created.status !== 200) return { ok: false, code: 'host-error', status: created.status, body: created.body };
           const id = (created.body as { job: { id: string } }).job.id;
           const signed = await send('POST', `/api/migrations/${id}/login`, { method: 'installed', confirmHostKey: true });
           return { ok: true, job: (signed.body as { job: unknown }).job };
@@ -87,20 +89,25 @@ async function fakeApp(page: Page, rows: Row[], unreachable: string[] = []) {
           record('saveKit', hostId);
           return { ok: true, file: '/Users/me/Downloads/pf-v02-export-kit-3e43dcb3.tar.gz', sha256: '3e43dcb3'.repeat(8) };
         },
-        localEngines: async () => { record('localEngines'); return [{ id: 'desktop', label: 'Docker Desktop' }]; },
+        localEngines: async () => {
+          record('localEngines');
+          return { ok: true, engines: [{ id: 'docker-desktop', socket: '/Users/me/.docker/run/docker.sock', version: '27.3.1' }] };
+        },
         localContainers: async (engine: string) => {
           record('localContainers', engine);
-          return [{ id: 'd0cker0000000001', name: 'polyforge-workstation', image: 'ghcr.io/silgrid/polyforge-workstation:v0.2.4', state: 'running', candidate: true }];
+          return { ok: true, containers: [{ id: localContainer, name: 'polyforge-workstation', image: 'ghcr.io/silgrid/polyforge-workstation:v0.2.4',
+            state: 'running', candidate: true }] };
         },
-        localPackages: async (engine: string, container: string) => {
-          record('localPackages', engine, container);
-          return [{ path: `/workspace/${packageName}`, size: 1_288_490_188, mtime: 1_764_810_123, sha256: '1a2b3c4d'.repeat(8) }];
+        localPackages: async (input: unknown) => {
+          record('localPackages', input);
+          return { ok: true, packages: [{ path: `/workspace/${packageName}`, size: 1_288_490_188, mtime: 1_764_810_123_000, sha256: '1a2b3c4d'.repeat(8) }] };
         },
         pumpLocal: async (input: unknown) => { record('pumpLocal', input); return { ok: true }; },
-        cancelLocal: async (jobId: string) => { record('cancelLocal', jobId); },
+        // As the main process: stop the pump, then the cancel on this Mac's host, its answer as relay's.
+        cancelLocal: async (jobId: string) => { record('cancelLocal', jobId); return ownRequest('POST', `/api/migrations/${jobId}/cancel`); },
       },
     };
-  }, { rows, targets: { [office.id]: officeTarget }, unreachable, packageName });
+  }, { rows, targets: { [office.id]: officeTarget }, unreachable, packageName, localContainer });
 }
 
 async function openSignedIn(page: Page, rows: Row[], migrations: Record<string, unknown>, unreachable: string[] = []) {
@@ -141,7 +148,7 @@ test('the Mac app moves a package to another host through the relay only: the sa
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.saved('办公室 Linux', 'root@10.0.0.5') });
   await expect(source).toContainText(`${copy.source.login}：${copy.source.auto}`);
   await source.getByRole('button', { name: copy.source.connect, exact: true }).click();
-  await expect(source).toContainText(copy.source.signedIn('root@10.0.0.5'));
+  await expect(source).toContainText(copy.source.signedIn('办公室 Linux'));
   expect(await named(page, 'connectSaved')).toEqual([[{ target: office.id, source: office.id, workspace: '/workspace/proj' }]]);
   await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
   await shoot(page, 'mac-1440-01-relay-source');
@@ -209,12 +216,15 @@ test('this Mac\'s own Docker: the app lists the old container and its package, t
   const transfer = step(page, copy.steps.transfer);
   await expect(transfer).toContainText(copy.transfer.macLocal);
   const created = (await requests(page)).find(row => row.method === 'POST' && row.path === '/api/migrations');
-  expect(created).toMatchObject({ host: 'self', body: { workspace: '/fixture/work', source: { kind: 'mac-local', engine: 'desktop',
-    container: 'd0cker0000000001', path: `/workspace/${packageName}`, size: 1_288_490_188, sha256: '1a2b3c4d'.repeat(8) } } });
+  expect(created).toMatchObject({ host: 'self', body: { workspace: '/fixture/work', source: { kind: 'mac-local', engine: 'docker-desktop',
+    container: localContainer, path: `/workspace/${packageName}`, size: 1_288_490_188, sha256: '1a2b3c4d'.repeat(8) } } });
+  expect(await named(page, 'localPackages')).toEqual([[{ engine: 'docker-desktop', container: localContainer }]]);
   const [pump] = await named(page, 'pumpLocal');
-  expect(pump).toEqual([{ jobId: expect.stringMatching(/^[0-9a-f]{16}$/), engine: 'desktop', container: 'd0cker0000000001', path: `/workspace/${packageName}` }]);
+  expect(pump).toEqual([{ jobId: expect.stringMatching(/^[0-9a-f]{16}$/), engine: 'docker-desktop', container: localContainer, path: `/workspace/${packageName}` }]);
   await shoot(page, 'mac-1440-04-local-pump');
   await transfer.getByRole('button', { name: copy.transfer.cancel, exact: true }).click();
   await expect(transfer).toContainText(copy.transfer.canceled);
   expect(await named(page, 'cancelLocal')).toEqual([[(pump[0] as { jobId: string }).jobId]]);
+  // The cancel went once, from the main process (its own request here), not a second time from the page.
+  expect((await requests(page)).filter(row => row.path.endsWith('/cancel'))).toHaveLength(1);
 });
