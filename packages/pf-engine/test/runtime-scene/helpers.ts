@@ -246,3 +246,31 @@ export function testHost(r: RuntimeCore, ws = ''): TestHost {
 export function unseal(dir: string): void {
   spawnSync('chmod', ['-R', 'u+rwX', dir]);
 }
+
+// --- the claim scene and the hub ---
+
+/** makeHubRepo creates the EMPTY bare capsule repo aihub creates at claim (shallow carrier pushes taken, HEAD → main). */
+export function makeHubRepo(bare: string): string {
+  fs.mkdirSync(path.dirname(bare), { recursive: true });
+  git(path.dirname(bare), 'init', '--bare', '-q', bare);
+  git(bare, '--git-dir=' + bare, 'config', 'receive.shallowUpdate', 'true');
+  git(bare, '--git-dir=' + bare, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  return bare;
+}
+
+/** hubRef answers a ref of a bare repo ("" when it has none). */
+export function hubRef(bare: string, ref: string): string {
+  const r = spawnSync('git', ['--git-dir=' + bare, 'rev-parse', '--verify', '-q', ref], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : '';
+}
+
+/**
+ * claimScene is runtime.go:1086's claimScene without the sealed-head guard (D1d's): the fresh clone, the graft of a
+ * staged chain, the materialize.
+ */
+export async function claimScene(r: RuntimeCore, host: SceneHost, j: JobCore): Promise<void> {
+  const { prepareCapsule, adoptStaged, materialize } = await import('../../src/runtime/scene/index.ts');
+  await prepareCapsule(r, null, j);
+  await adoptStaged(r, host, null, j);
+  await materialize(r, host, null, j);
+}

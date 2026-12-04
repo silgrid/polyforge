@@ -38,6 +38,7 @@ import (
 
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/capsule"
+	"github.com/silgrid/polyforge/internal/common/protocol"
 	"github.com/silgrid/polyforge/internal/common/workflow/workflowtest"
 	"github.com/silgrid/polyforge/internal/polyforge/gitops"
 )
@@ -584,4 +585,99 @@ func d1fSyntheticCases(t *testing.T) []d1fCase {
 			"empty":          {Dir: true, Mode: "0777"},
 		}},
 	}
+}
+
+// TestD1FExportChain writes, into PF_D1F_EXPORT_OUT, an exported v0.2
+// capsule chain made by Go's own pause path (the shape adopt consumes) and
+// Go's answers to adopting it, for the TS adopt tests
+// (packages/pf-engine/test/runtime-scene/adopt.test.ts): the installed lane
+// set (lanes/), the task repo's origin (origin/), chain.bundle, and
+// meta.json — the chain head, the carried task head and WIP commit, the
+// StageAdopt answer, and the tree of the commit the claim's graft published
+// over the staged head.
+func TestD1FExportChain(t *testing.T) {
+	out := os.Getenv("PF_D1F_EXPORT_OUT")
+	if out == "" {
+		t.Skip("PF_D1F_EXPORT_OUT names the directory the TS adopt tests read")
+	}
+	setGitIdentity(t)
+	lanes := filepath.Join(out, "lanes")
+	workflowtest.WriteLane(t, lanes, adoptLane, "steps:\n  - { id: build }\n  - { id: review }\n")
+	origin := filepath.Join(out, "origin")
+	gitOut(t, "init", "-q", "-b", "main", origin)
+	if err := os.WriteFile(filepath.Join(origin, "hello.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitOut(t, "-C", origin, "add", ".")
+	gitOut(t, "-C", origin, "commit", "-q", "-m", "init")
+	repos := []api.ProjectRepo{{Name: adoptRepo, URL: "file://" + origin}}
+
+	hub := newFakeHub()
+	r, _, _ := newTestRuntime(t, hub, &scriptedSpawner{})
+	r.cfg.WorkflowsDir = lanes
+	hub.mu.Lock()
+	hub.reposFor = map[string][]api.ProjectRepo{adoptOld: repos, adoptNew: repos}
+	hub.status[adoptNew] = api.StatusQueued
+	hub.mu.Unlock()
+	startRunning(t, r, adoptOld)
+	j := r.jobOf(adoptOld)
+	if j == nil {
+		t.Fatal("no job of the exported work item")
+	}
+	repo := filepath.Join(j.capsuleDir, capsule.DirRepos, adoptRepo)
+	if err := os.WriteFile(filepath.Join(repo, "work.txt"), []byte("the build step's commit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitOut(t, "-C", repo, "add", "work.txt")
+	gitOut(t, "-C", repo, "commit", "-q", "-m", "build work")
+	taskHead := gitOut(t, "-C", repo, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(repo, "wip.txt"), []byte("left uncommitted\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ex := map[string]any{
+		"capsule_id": "cap_" + adoptOld, "work_item_id": adoptOld,
+		"current_step": "review", "workflow_status": "running", "version": 7,
+		"steps": map[string]any{"build": map[string]any{"status": "done"}, "review": map[string]any{"status": "in_progress"}},
+	}
+	blob, _ := json.MarshalIndent(ex, "", "  ")
+	if err := os.WriteFile(filepath.Join(j.capsuleDir, filepath.FromSlash(capsule.ExecutionJSON)), blob, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Stop(context.Background(), adoptOld, protocol.FinishPaused); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	bare := filepath.Join(hub.capsuleRepoBase, adoptOld+".git")
+	bundle := filepath.Join(out, "chain.bundle")
+	head := hubMain(t, bare)
+	wip := gitOut(t, "--git-dir="+bare, "rev-parse", "refs/pf-wip/"+adoptRepo)
+	gitOut(t, "--git-dir="+bare, "bundle", "create", bundle, "--all")
+
+	// Go's own adoption: the staging answer and the graft the claim publishes
+	r2, _, _ := newTestRuntime(t, hub, &scriptedSpawner{})
+	r2.cfg.WorkflowsDir = lanes
+	info, err := r2.StageAdopt(context.Background(), newItem(""), bundle)
+	if err != nil {
+		t.Fatalf("StageAdopt: %v", err)
+	}
+	startRunning(t, r2, adoptNew)
+	bare2 := filepath.Join(hub.capsuleRepoBase, adoptNew+".git")
+	graft := ""
+	for _, line := range strings.Split(gitOut(t, "--git-dir="+bare2, "rev-list", "--first-parent", "--parents", "refs/heads/main"), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[1] == head {
+			graft = f[0]
+		}
+	}
+	if graft == "" {
+		t.Fatalf("no commit over the staged head %s on the adopting hub repo", head)
+	}
+	infoJSON, _ := json.Marshal(info)
+	meta := map[string]any{
+		"bundle": bundle, "head": head, "task_head": taskHead, "wip": wip,
+		"origin": "file://" + origin, "lanes": lanes, "lane": adoptLane, "repo": adoptRepo,
+		"old": adoptOld, "new": adoptNew,
+		"stage_info":      json.RawMessage(infoJSON),
+		"graft_tree":      gitOut(t, "--git-dir="+bare2, "rev-parse", graft+"^{tree}"),
+		"graft_execution": gitOut(t, "--git-dir="+bare2, "show", graft+":"+capsule.ExecutionJSON),
+	}
+	writeD1FJSON(t, filepath.Join(out, "meta.json"), meta)
 }
