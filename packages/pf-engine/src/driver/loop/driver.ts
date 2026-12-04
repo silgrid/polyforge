@@ -90,7 +90,7 @@ import {
   watchLease,
   writeCompletionEvent,
   writeHandoffOpening,
-} from './interact-pending.ts';
+} from '../interact/index.ts';
 import {
   addUnbookedUntil,
   announceEnd,
@@ -330,7 +330,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       }
       // the owner messages no dispatch delivered ride this one's first message
       spawn.ownerMessages = await undeliveredMessages(d, stepID);
-      spawn.messageResume = takeMessageResume(d, stepID) && (spawn.ownerMessages?.length ?? 0) > 0;
+      spawn.messageResume = (await takeMessageResume(d, stepID)) && (spawn.ownerMessages?.length ?? 0) > 0;
 
       // the task repos' HEADs, read outside the lock: the round's start commits when this dispatch opens a round
       const startHeads = await repoHeads(d);

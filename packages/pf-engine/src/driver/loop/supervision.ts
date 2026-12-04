@@ -59,7 +59,7 @@ import {
   relayTake,
   setLive,
   stepDeclaresResources,
-} from './interact-pending.ts';
+} from '../interact/index.ts';
 
 /**
  * Go: ErrDriverStalled — run()'s rejection when the supervisor's driver_stalled verdict reached the loop: the

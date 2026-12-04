@@ -13,7 +13,7 @@ import type { Defaults, Link } from '../../supervise/index.ts';
 import { blockOnContract, newStepSpawnAdapter, snapshotContractMismatch, type StepSpawnAdapter } from '../prompt/index.ts';
 import { StatusBlocked, type DriverCore } from '../state/index.ts';
 import { newDriver, resumeCurrent, run } from './driver.ts';
-import { ownerMessage } from './interact-pending.ts';
+import { ownerMessage } from '../interact/index.ts';
 
 /** Go: errNoDriver — a handle's answer when no driver runs behind it (a capsule parked on its contract version). */
 const errNoDriver = new Error(
