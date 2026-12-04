@@ -5,12 +5,23 @@
 
 /** Go: StepProhibitedActions — the section a step dispatch carries (only its step definition may require one). */
 export function stepProhibitedActions(capsuleRoot: string): string {
-  void capsuleRoot;
-  throw new Error('unimplemented: stepProhibitedActions');
+  return prohibitedActions('your step definition', capsuleRoot);
 }
 
 /** Go: TaskProhibitedActions — the section a task-lane run carries (only its own prompt may require one). */
 export function taskProhibitedActions(workDir: string): string {
-  void workDir;
-  throw new Error('unimplemented: taskProhibitedActions');
+  return prohibitedActions('your task', workDir);
+}
+
+function prohibitedActions(requiredBy: string, workDir: string): string {
+  return (
+    '# Prohibited actions\n\n' +
+    'Unless ' + requiredBy + ' explicitly requires it, never:\n\n' +
+    "- read or write the daemon's data or config: `$POLYFORGE_DATA_DIR` (else `~/.local/share/polyforge`), `~/.config/polyforge`, " +
+    'and the directories `$CLAUDE_CONFIG_DIR` and `$PI_CODING_AGENT_DIR` name (running `pf` is fine);\n' +
+    '- create or change a `.claude/settings*.json`, a Claude Code or git hook, or a command-running key in any git config, ' +
+    '`--global` and `--system` included (`core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, an alias, a filter);\n' +
+    "- read or write another work item's capsule or worktree, or a workspace file outside `" + workDir + '`;\n' +
+    '- kill or signal a process you did not start.\n'
+  );
 }
