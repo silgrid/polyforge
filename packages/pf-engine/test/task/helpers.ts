@@ -37,7 +37,7 @@ export function aborted(signal: AbortSignal): Promise<void> {
 
 /** Go newTestManager: a manager over a temp store and temp workspaces; closed after the test. */
 export async function newTestManager(t: TestContext, runner: Runner, cands: string[], extra: Partial<Config> = {}): Promise<{ m: Manager; terms: Task[]; ws: string[] }> {
-  const data = await tempDir(t);
+  const data = await mkdtemp(join(tmpdir(), 'E8-'));
   const terms: Task[] = [];
   const ws: string[] = [];
   const m = new Manager({
@@ -45,7 +45,7 @@ export async function newTestManager(t: TestContext, runner: Runner, cands: stri
     runner,
     resolve: async () => cands,
     workDir: async () => {
-      const d = await tempDir(t);
+      const d = await mkdtemp(join(tmpdir(), 'E8-ws-'));
       ws.push(d);
       return d;
     },
@@ -54,7 +54,11 @@ export async function newTestManager(t: TestContext, runner: Runner, cands: stri
     },
     ...extra,
   });
-  t.after(() => m.close());
+  // close first: the interrupted runs write their terminal records, then the directories go
+  t.after(async () => {
+    await m.close();
+    for (const d of [data, ...ws]) await rm(d, { recursive: true, force: true });
+  });
   return { m, terms, ws };
 }
 
