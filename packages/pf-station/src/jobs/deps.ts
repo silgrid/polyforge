@@ -25,7 +25,7 @@ import {
 } from '@polyforge/pf-engine/driver/interact';
 import { contractBlocked } from '@polyforge/pf-engine/driver/prompt';
 import { isClaimDeferred, pathName } from '@polyforge/pf-engine/runtime/core';
-import type { Cell } from '../routes/index.ts';
+import type { Cell, RouteRequest } from '../routes/index.ts';
 
 /** The AIHub calls the job routes make on the Cell's machine key (pf-core AihubClient satisfies it). */
 export type JobsHub = Pick<AihubClient, 'getWorkItem' | 'writeAttrs' | 'doRaw'>;
@@ -168,4 +168,13 @@ export interface JobsCtx {
   cell: JobsCell;
   engine: JobsEngine;
   now: () => Date;
+}
+
+/** Go errShuttingDown's text (modes.go:32), answered DAEMON-410 by writeAdmissionErr. */
+export const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
+
+/** The request's view of the deps. */
+export function ctxOf(deps: JobsDeps, req: RouteRequest): JobsCtx {
+  if (req.cell === null) throw new Error('the job routes are Cell routes: no Cell was routed');
+  return { cell: deps.cell(req.cell), engine: deps.engine ?? engineFunctions, now: deps.now ?? (() => new Date()) };
 }
