@@ -1,0 +1,47 @@
+[
+  {
+    "path": "/jobs/wi_e3g1/watch?after=0",
+    "status": 200,
+    "body": "{\"work_item\":\"wi_e3g1\",\"slug\":\"proj#7\",\"known\":true,\"execution\":{\"workflow_status\":\"blocked\",\"current_step\":\"review\",\"updated_at\":\"2026-11-30T10:06:00Z\",\"steps\":{\"build\":{\"status\":\"done\",\"started_at\":\"2026-11-30T10:00:00Z\"},\"merge\":{\"status\":\"pending\"},\"review\":{\"status\":\"in_progress\",\"started_at\":\"2026-11-30T10:05:00Z\"}},\"blocked\":{\"kind\":\"incomplete\",\"step\":\"review\",\"reason\":\"needs the owner's call\",\"required_action\":\"read the step's section of artifacts/handoff.md and act on what it needs: a message to the work item wakes the step\",\"evidence\":\"artifacts/handoff.md, the section of step review's call 2\"},\"declared_steps\":[{\"id\":\"build\",\"on_fail\":null,\"skippable\":false},{\"id\":\"review\",\"on_fail\":\"build\",\"skippable\":false},{\"id\":\"merge\",\"on_fail\":null,\"skippable\":true}],\"overrides\":{\"merge\":{\"models\":[\"pi:prov/m1\"],\"skip\":true}},\"rewinds\":{\"agent\":1,\"max_rewinds\":3,\"owner\":0,\"uncounted\":0,\"max_uncounted_rewinds\":0}},\"hub_status\":\"blocked\",\"landing_lock\":{\"state\":\"waiting\",\"observed_at\":\"2026-11-30T10:06:00Z\",\"as_of\":\"2026-11-30T10:06:00.5Z\",\"keys\":[{\"repo\":\"github.com/o/app\",\"branch\":\"main\",\"position\":2,\"since\":\"2026-11-30T10:00:00Z\"}]},\"events\":[],\"last_seq\":0}\n"
+  },
+  {
+    "path": "/jobs/wi_e3g1/watch?after=-1",
+    "status": 400,
+    "body": "{\"code\":\"DAEMON-400\",\"detail\":\"after must be a non-negative integer cursor\"}\n"
+  },
+  {
+    "path": "/jobs/wi_e3nope/watch",
+    "status": 404,
+    "body": "{\"code\":\"CORE-404\",\"detail\":\"work item wi_e3nope is unknown or unreadable at aihub\"}\n"
+  },
+  {
+    "path": "/jobs/wi_e3g1/params",
+    "status": 200,
+    "body": "{\"work_item\":\"wi_e3g1\",\"posture\":\"blocked\",\"steps\":[{\"id\":\"build\",\"status\":\"done\",\"params\":[{\"name\":\"image\",\"value\":\"custom-img\",\"source\":\"step override\"},{\"name\":\"level\",\"value\":\"2\",\"source\":\"bundle e3lane step build params.level\"}]},{\"id\":\"review\",\"status\":\"in_progress\",\"params\":[{\"name\":\"flag\",\"value\":\"\",\"source\":\"bundle e3lane step review params.flag\"}]},{\"id\":\"merge\",\"status\":\"pending\",\"params\":[]}]}\n"
+  },
+  {
+    "path": "/jobs/wi_e3g1/transcript",
+    "status": 200,
+    "body": "{\"work_item\":\"wi_e3g1\",\"slug\":\"proj#7\",\"dispatches\":[{\"spawn\":1,\"step\":\"build\",\"round\":1,\"harness\":\"pi\",\"started_at\":\"2026-11-30T10:00:00Z\"},{\"spawn\":2,\"step\":\"review\",\"round\":2,\"harness\":\"pi\",\"started_at\":\"2026-11-30T10:05:00Z\"}],\"selection\":{\"step\":\"review\",\"round\":2,\"spawns\":[2]},\"entries\":[{\"seq\":1,\"spawn\":2,\"at\":\"2026-11-30T10:05:01Z\",\"role\":\"user\",\"kind\":\"text\",\"text\":\"# Review\\nreview the build\"},{\"seq\":2,\"spawn\":2,\"at\":\"2026-11-30T10:05:02Z\",\"role\":\"assistant\",\"kind\":\"text\",\"text\":\"looking\"},{\"seq\":3,\"spawn\":2,\"at\":\"2026-11-30T10:05:03Z\",\"role\":\"assistant\",\"kind\":\"text\",\"text\":\"blocked: I need the owner's call\"}],\"total\":3,\"after\":0,\"next_after\":3,\"more\":false}\n"
+  },
+  {
+    "path": "/jobs/wi_e3g1/transcript?step=build\u0026max_chars=5",
+    "status": 200,
+    "body": "{\"work_item\":\"wi_e3g1\",\"slug\":\"proj#7\",\"dispatches\":[{\"spawn\":1,\"step\":\"build\",\"round\":1,\"harness\":\"pi\",\"started_at\":\"2026-11-30T10:00:00Z\"},{\"spawn\":2,\"step\":\"review\",\"round\":2,\"harness\":\"pi\",\"started_at\":\"2026-11-30T10:05:00Z\"}],\"selection\":{\"step\":\"build\",\"round\":1,\"spawns\":[1]},\"entries\":[{\"seq\":1,\"spawn\":1,\"at\":\"2026-11-30T10:00:01Z\",\"role\":\"user\",\"kind\":\"text\",\"text\":\"# Bui\",\"truncated\":true,\"full_chars\":23},{\"seq\":2,\"spawn\":1,\"at\":\"2026-11-30T10:00:02Z\",\"role\":\"assistant\",\"kind\":\"text\",\"text\":\"build\",\"truncated\":true,\"full_chars\":15}],\"total\":2,\"after\":0,\"next_after\":2,\"more\":false}\n"
+  },
+  {
+    "path": "/jobs/wi_e3g1/transcript?spawn=1\u0026step=build",
+    "status": 400,
+    "body": "{\"code\":\"DAEMON-400\",\"detail\":\"transcript: spawn selects one dispatch; step and round select a step's round — not both\"}\n"
+  },
+  {
+    "path": "/jobs/wi_e3g1/transcript?limit=1\u0026after=1\u0026spawn=2",
+    "status": 200,
+    "body": "{\"work_item\":\"wi_e3g1\",\"slug\":\"proj#7\",\"dispatches\":[{\"spawn\":1,\"step\":\"build\",\"round\":1,\"harness\":\"pi\",\"started_at\":\"2026-11-30T10:00:00Z\"},{\"spawn\":2,\"step\":\"review\",\"round\":2,\"harness\":\"pi\",\"started_at\":\"2026-11-30T10:05:00Z\"}],\"selection\":{\"step\":\"review\",\"round\":2,\"spawn\":2,\"spawns\":[2]},\"entries\":[{\"seq\":2,\"spawn\":2,\"at\":\"2026-11-30T10:05:02Z\",\"role\":\"assistant\",\"kind\":\"text\",\"text\":\"looking\"}],\"total\":3,\"after\":1,\"next_after\":2,\"more\":true}\n"
+  },
+  {
+    "path": "/jobs/wi_e3g1/artifact?path=handoff.md",
+    "status": 501,
+    "body": "{\"code\":\"CORE-501\",\"detail\":\"this machine cannot relay a cross-machine artifact query\"}\n"
+  }
+]

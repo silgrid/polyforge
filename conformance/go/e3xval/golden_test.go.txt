@@ -1,0 +1,233 @@
+package daemon
+
+// e3_golden_test.go (polyforge#286 dev.29 E3): the Go oracle of the TS watch face's goldens. NOT part of the Go
+// tree: conformance/go/e3xval/run.sh overlays this file into internal/polyforge/daemon (go test -overlay), so the
+// real dev.28 daemon serves the four watch rows over its UDS face.
+//
+// The fixture is conformance/tables/e3-golden/: item.json (the aihub record), capsule/ (a sealed blocked capsule
+// under the mapped workspace: lane snapshot, execution.json, step overrides, spawn journal and session copies) and
+// goldens.json (each request's status and raw body). E3_GOLDEN_WRITE=1 regenerates the fixture and the goldens from
+// Go; without it the test checks Go's answers against the committed goldens (the TS test checks its own the same
+// way: packages/pf-station/test/watch/golden.test.ts).
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/common/capsule"
+	"github.com/silgrid/polyforge/internal/common/workflow/workflowtest"
+	"github.com/silgrid/polyforge/internal/polyforge/driver"
+)
+
+const (
+	e3WI      = "wi_e3g1"
+	e3Slug    = "proj#7"
+	e3Bundle  = "e3lane"
+	e3Unknown = "wi_e3nope"
+)
+
+const e3Lane = `max_rewinds: 3
+steps:
+  - id: build
+    params:
+      image: base-img
+      level: "2"
+  - id: review
+    gate: true
+    on_fail: { target: build }
+    params:
+      flag: ""
+  - id: merge
+    skippable: true
+`
+
+// e3Requests are the golden requests, in order.
+var e3Requests = []string{
+	"/jobs/" + e3WI + "/watch?after=0",
+	"/jobs/" + e3WI + "/watch?after=-1",
+	"/jobs/" + e3Unknown + "/watch",
+	"/jobs/" + e3WI + "/params",
+	"/jobs/" + e3WI + "/transcript",
+	"/jobs/" + e3WI + "/transcript?step=build&max_chars=5",
+	"/jobs/" + e3WI + "/transcript?spawn=1&step=build",
+	"/jobs/" + e3WI + "/transcript?limit=1&after=1&spawn=2",
+	"/jobs/" + e3WI + "/artifact?path=handoff.md",
+}
+
+type e3Golden struct {
+	Path   string `json:"path"`
+	Status int    `json:"status"`
+	Body   string `json:"body"`
+}
+
+func e3Write(t *testing.T, path string, raw []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func e3JSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// e3Generate writes the fixture (Go-authored) under dir.
+func e3Generate(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	capDir := filepath.Join(dir, "capsule")
+	bundle := "e3lane"
+	lane := e3Lane
+	workflowtest.WriteLane(t, filepath.Join(capDir, capsule.DirWorkflows), bundle, lane)
+	e3Write(t, filepath.Join(capDir, capsule.CapsuleJSON), e3JSON(t, capsule.Identity{WorkItemID: e3WI, Project: "proj", BundleName: e3Bundle}))
+	reason := driver.StepBlockedReason("review", map[string]any{"reason": "needs the owner's call",
+		"evidence": "artifacts/handoff.md, the section of step review's call 2"})
+	ex := capsule.Execution{WorkItemID: e3WI, WorkflowStatus: driver.StatusBlocked, CurrentStep: "review",
+		UpdatedAt: "2026-11-30T10:06:00Z", BlockedReason: reason,
+		Steps: map[string]*capsule.Step{
+			"build":  {Status: capsule.StepDone, StepStartedAt: "2026-11-30T10:00:00Z", Round: 1},
+			"review": {Status: capsule.StepInProgress, StepStartedAt: "2026-11-30T10:05:00Z", Round: 2},
+			"merge":  {Status: capsule.StepPending},
+		},
+		RewindStats: capsule.RewindStats{Rewinds: []capsule.RewindRecord{{Gate: "review", ToStep: "build", Class: capsule.RewindCharged}}},
+	}
+	e3Write(t, filepath.Join(capDir, capsule.ExecutionJSON), e3JSON(t, ex))
+	yes := true
+	ov := capsule.StepOverrides{Steps: map[string]*capsule.StepOverride{
+		"build": {Params: map[string]*capsule.ParamOverride{"image": {Value: "custom-img", By: "usr_1", At: "2026-11-30T09:00:00Z"}}},
+		"merge": {Models: []string{"pi:prov/m1"}, ModelsBy: "usr_2", ModelsAt: "2026-11-30T09:01:00Z", Skip: &yes, SkipBy: "usr_2", SkipAt: "2026-11-30T09:02:00Z"},
+	}}
+	e3Write(t, filepath.Join(capDir, capsule.StepOverridesJSON), e3JSON(t, ov))
+	var journal strings.Builder
+	for i, d := range []struct {
+		step    string
+		round   int64
+		started string
+	}{{"build", 1, "2026-11-30T10:00:00Z"}, {"review", 2, "2026-11-30T10:05:00Z"}} {
+		n := i + 1
+		journal.Write(e3JSON(t, capsule.SpawnJournalEntry{At: d.started, WorkItem: e3WI, StepID: d.step,
+			SpawnToken: fmt.Sprintf("hdl#%d", n), StartedAt: d.started, SpawnN: n, Round: d.round, Harness: "pi",
+			Transcript: "/elsewhere/session/" + fmt.Sprintf("session-hdl#%d.jsonl", n)}))
+		journal.WriteByte('\n')
+	}
+	e3Write(t, filepath.Join(capDir, capsule.DirRuntimeState, capsule.SpawnJournalFile), []byte(journal.String()))
+	e3Write(t, filepath.Join(capDir, capsule.DirSession, "session-hdl#1.jsonl"), []byte(strings.Join([]string{
+		piUser("2026-11-30T10:00:01Z", "# Build\nbuild the thing"),
+		piSay("2026-11-30T10:00:02Z", "building — done"),
+	}, "\n")+"\n"))
+	e3Write(t, filepath.Join(capDir, capsule.DirSession, "session-hdl#2.jsonl"), []byte(strings.Join([]string{
+		piUser("2026-11-30T10:05:01Z", "# Review\nreview the build"),
+		piSay("2026-11-30T10:05:02Z", "looking"),
+		piSay("2026-11-30T10:05:03Z", "blocked: I need the owner's call"),
+	}, "\n")+"\n"))
+	e3Write(t, filepath.Join(capDir, "artifacts", "handoff.md"), []byte("## review\nneeds the owner's call\n"))
+	bn := e3Bundle
+	e3Write(t, filepath.Join(dir, "item.json"), e3JSON(t, api.WorkItem{ID: e3WI, Slug: e3Slug, Seq: 7, ProjectID: "prj_1",
+		ProjectName: "proj", Goal: "the golden ticket", Status: api.StatusBlocked, Priority: "P2", BundleName: &bn,
+		CreatedAt: "2026-11-30T09:00:00Z", UpdatedAt: "2026-11-30T10:06:01Z",
+		LeaseProjection: &api.LeaseProjection{State: api.LeaseWaiting, ObservedAt: "2026-11-30T10:06:00Z", AsOf: "2026-11-30T10:06:00.5Z",
+			Keys: []api.LeaseProjectionKey{{Repo: "github.com/o/app", Branch: "main", Position: 2, Since: "2026-11-30T10:00:00Z"}}}}))
+}
+
+// e3CopyTree copies the fixture capsule into the daemon's mapped workspace.
+func e3CopyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.Walk(src, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, raw, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestE3Golden(t *testing.T) {
+	dir := os.Getenv("E3_GOLDEN_DIR")
+	if dir == "" {
+		t.Skip("E3_GOLDEN_DIR is not set (run conformance/go/e3xval/run.sh)")
+	}
+	write := os.Getenv("E3_GOLDEN_WRITE") == "1"
+	if write {
+		e3Generate(t, dir)
+	}
+	td := newTestDaemon(t, nil)
+	ws, err := td.cfg.Mapping.WorkspaceFor("proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e3CopyTree(t, filepath.Join(dir, "capsule"), filepath.Join(ws, "capsules", api.PathName(e3Slug, e3WI)))
+	var item api.WorkItem
+	raw, err := os.ReadFile(filepath.Join(dir, "item.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &item); err != nil {
+		t.Fatal(err)
+	}
+	td.hub.mu.Lock()
+	if td.hub.items == nil {
+		td.hub.items = map[string]*api.WorkItem{}
+	}
+	if td.hub.unknown == nil {
+		td.hub.unknown = map[string]bool{}
+	}
+	td.hub.items[e3WI] = &item
+	td.hub.unknown[e3Unknown] = true
+	td.hub.mu.Unlock()
+	var got []e3Golden
+	for _, p := range e3Requests {
+		code, body := w14Raw(t, td.sock, "GET", p)
+		got = append(got, e3Golden{Path: p, Status: code, Body: body})
+	}
+	goldens := filepath.Join(dir, "goldens.json")
+	if write {
+		out, err := json.MarshalIndent(got, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e3Write(t, goldens, append(out, '\n'))
+		return
+	}
+	var want []e3Golden
+	raw, err = os.ReadFile(goldens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != len(got) {
+		t.Fatalf("goldens: %d requests, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%s:\n got %d %s\nwant %d %s", want[i].Path, got[i].Status, got[i].Body, want[i].Status, want[i].Body)
+		}
+	}
+}
