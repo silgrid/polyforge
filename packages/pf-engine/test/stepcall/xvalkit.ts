@@ -1,47 +1,21 @@
-// xvalkit.ts — the D3a cross-implementation kit (polyforge#286 dev.29): it
-// builds conformance/go/d3axval with GOWORK=off (once per test process),
-// runs a request through it, and generates the seeded fixtures both sides
-// read and write. Byte answers come back base64 (lossless), int64s as
-// decimal strings, Go strings that may carry invalid UTF-8 strconv.Quote'd.
+// xvalkit.ts — the D3a cross-implementation kit (polyforge#286 dev.29): Go's
+// answers (conformance/go/d3axval, frozen per test file under
+// conformance/tables/d3a-*-vectors.json before the Go pf was deleted;
+// frozengo.ts) and the seeded fixtures both sides read and write. Byte
+// answers come back base64 (lossless), int64s as decimal strings, Go strings
+// that may carry invalid UTF-8 strconv.Quote'd.
 
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { frozenGo } from '../frozengo.ts';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-export const goOnPath = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
-export const skipNoGo = goOnPath ? false : 'go is not on PATH — the Go↔TS cross-check did NOT run';
-
-let bin: string | undefined;
-let binDir: string | undefined;
-
-/** Builds d3axval (GOWORK=off) into a temp dir, once per process. */
-export function goTool(): string {
-  if (bin) return bin;
-  binDir = mkdtempSync(join(tmpdir(), 'd3a-xval-bin-'));
-  const out = join(binDir, 'd3axval');
-  const r = spawnSync('go', ['build', '-o', out, './conformance/go/d3axval'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    env: { ...process.env, GOWORK: 'off' },
-  });
-  if (r.status !== 0) throw new Error(`go build d3axval failed:\n${r.stderr}`);
-  bin = out;
-  process.on('exit', () => {
-    if (binDir) rmSync(binDir, { recursive: true, force: true });
-  });
-  return bin;
-}
 
 export type Answer = Record<string, any>;
 
-/** Runs ops through the Go tool; answers in order. */
-export function runGo(ops: readonly Record<string, unknown>[]): Answer[] {
-  const r = spawnSync(goTool(), [], { input: JSON.stringify({ ops }), encoding: 'utf8', maxBuffer: 1 << 30 });
-  if (r.status !== 0) throw new Error(`d3axval failed (${r.status}):\n${r.stderr}`);
-  return JSON.parse(r.stdout).answers;
+/** The frozen d3axval of one table: runs ops through it, answers in order. */
+export function goTable(table: string): (ops: readonly Record<string, unknown>[]) => Answer[] {
+  const go = frozenGo(table);
+  return (ops) => go({ ops }) as Answer[];
 }
 
 /** Base64 → bytes. */

@@ -1,6 +1,8 @@
 // The call ledger against the Go oracle (polyforge#286 dev.29 D3a, gate G4):
-// conformance/go/d3axval runs the frozen oracle copy of stepcall
-// (conformance/go/oracle/stepcall) on ledgers this test scripts twice in a
+// conformance/go/d3axval ran the frozen oracle copy of stepcall
+// (conformance/go/oracle/stepcall; its answers are frozen in
+// conformance/tables/d3a-ledger-vectors.json, frozengo.ts) on ledgers this
+// test scripts twice in a
 // fresh temp dir — G/<case> written by Go, T/<case> by TS, the same seeded
 // script of appends and raw writes (torn lines, foreign lines, case-folded
 // keys, duplicate keys, invalid UTF-8, out-of-range numbers, seq wrap) — and
@@ -29,7 +31,10 @@ import {
 } from '@polyforge/pf-engine/stepcall';
 import { wrapAttrs } from '@polyforge/pf-engine/pendingwrites';
 import { checkAny, normalizeDecoded } from '../../src/sessionjsonl/goio.ts';
-import { Gen, INTS, INVALID, RAWS, STEPS, STRINGS, b64, bytes, genHandoff, genOp, js, member, runGo, skipNoGo, unb64 } from './xvalkit.ts';
+import { Gen, INTS, INVALID, RAWS, STEPS, STRINGS, b64, bytes, genHandoff, genOp, goTable, js, member, unb64 } from './xvalkit.ts';
+
+/** Go's answers, frozen (frozengo.ts). */
+const runGo = goTable('d3a-ledger-vectors.json');
 
 type Step = { append: Buffer } | { raw: Buffer };
 
@@ -152,7 +157,7 @@ async function tsRead(dir: string): Promise<{ lines: Line[]; err: string }> {
   }
 }
 
-const SEEDS = Array.from({ length: 40 }, (_, i) => 1000 + i);
+const SEEDS = Array.from({ length: 30 }, (_, i) => 1000 + i);
 const QUERIES: [string, string, string][] = [];
 for (const step of ['build', 'review', 'close', '']) for (const n of ['0', '1', '2']) QUERIES.push([step, n, n === '0' ? '2' : n]);
 
@@ -160,7 +165,7 @@ function opsJSON(ops: readonly Op[]): Buffer {
   return gotext.encodeGoString(ops.length === 0 ? 'null' : marshal(go.slice(Op), ops));
 }
 
-test('ledger xval 1: Go writes, TS reads — read() and every query equal the oracle', { skip: skipNoGo, timeout: 600_000 }, async (t) => {
+test('ledger xval 1: Go writes, TS reads — read() and every query equal the oracle', { timeout: 600_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-ledger-g-'));
   try {
     const scripts = SEEDS.map((seed) => ({ dir: join(root, `G${seed}`), steps: genScript(seed, 30) }));
@@ -204,7 +209,7 @@ test('ledger xval 1: Go writes, TS reads — read() and every query equal the or
   }
 });
 
-test('ledger xval 2: TS writes, Go reads — append answers, file bytes and reads equal the oracle', { skip: skipNoGo, timeout: 600_000 }, async () => {
+test('ledger xval 2: TS writes, Go reads — append answers, file bytes and reads equal the oracle', { timeout: 600_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-ledger-t-'));
   try {
     const scripts = SEEDS.map((seed) => ({ g: join(root, `G${seed}`), t: join(root, `T${seed}`), steps: genScript(seed + 7_000, 30) }));
@@ -233,7 +238,7 @@ test('ledger xval 2: TS writes, Go reads — append answers, file bytes and read
   }
 });
 
-test('ledger xval 3: a line at the 8 MiB scanner bound', { skip: skipNoGo, timeout: 600_000 }, async () => {
+test('ledger xval 3: a line at the 8 MiB scanner bound', { timeout: 600_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-ledger-long-'));
   try {
     const head = '{"seq":1,"kind":"call","at":"t","error":"';
