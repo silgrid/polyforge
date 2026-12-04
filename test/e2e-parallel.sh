@@ -17,6 +17,9 @@
 #              graybox tests that link the Go engine in process; set it
 #              empty to run only the black-box suite, as against an
 #              engine under test, test/engine_host_test.go)
+#   E2E_LOGS   a directory that keeps every test's -v log and the verdict
+#              table (times: name, seconds, PASS|FAIL|SKIP) after the run
+#              (default: none — the work dir and its logs are removed)
 #   E2E_SKIP   an EXTENDED regexp (grep -E, not RE2) over top-level test
 #              names not to run (default: none), e.g. '^(TestA|TestB)$' — how
 #              a verification run excludes the failures it proved
@@ -104,6 +107,10 @@ ran=$(wc -l <"$work/rc" | tr -d ' ')
 
 if [ -z "${E2E_RUN:-}" ] && [ -z "${E2E_SKIP:-}" ] && [ "$ran" -eq "$total" ]; then
 	{ mkdir -p "$(dirname "$cache")" && cut -d' ' -f1,2 "$work/times" >"$cache.$$" && mv "$cache.$$" "$cache"; } || true
+fi
+
+if [ -n "${E2E_LOGS:-}" ]; then
+	mkdir -p "$E2E_LOGS" && cp "$work"/logs/*.log "$work/times" "$E2E_LOGS"/ 2>/dev/null || true
 fi
 
 echo "slowest:"
