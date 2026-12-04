@@ -24,6 +24,8 @@ export type Config = {
    * Without one (an embedding that runs no engine) every call answers that the engine is not running.
    */
   pfCalls?: Pf;
+  /** While the engine does not run, the sentence the pages show (engine-state.ts engineDownText); src.ts sets it. */
+  engineDown?: () => string | undefined;
   /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
   skill?: string;
   /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */

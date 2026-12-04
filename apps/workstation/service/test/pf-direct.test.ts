@@ -388,13 +388,18 @@ test('the Cell lifecycle (no `pf cell` verb, O-a): list, add, rotate-key and rem
   assert.match(readFileOr(join(config, 'cli-busy.toml')), /fixture-key-busy/, 'a refused removal leaves the file in place');
 });
 
-test('no engine: every call answers as pf does when no station answers, and reads no real home', T, async () => {
+test('no engine: the Cell registry from the files, every call that needs the engine says why, and no real home is read', T, async () => {
   reset();
-  const down = createDirectPf({ engine: () => null, env });
+  const down = createDirectPf({ engine: () => null, down: () => 'default Cell (cli.toml): workspace /gone: stat /gone: no such file or directory', env });
+  // The registry as the Host and Cell files say it (engine-state.ts localRegistry): Settings can read and fix them.
   const listed = await down.call({ verb: 'cell list' }, { cwd: run });
-  assert.ok(listed.kind === 'refused' && listed.exit === 1 && /the station engine is not running/.test(listed.detail), JSON.stringify(listed));
+  const sentence = 'pf 执行引擎未运行：default AIHub (cli.toml): workspace /gone: stat /gone: no such file or directory。在设置里修正配置后，它会自动重新启动。';
+  assert.ok(listed.kind === 'json', JSON.stringify(listed));
+  const profiles = (listed.value as { profiles: { profile: string; state: string; execution_disabled?: string }[] }).profiles;
+  assert.deepEqual(profiles.map(row => [row.profile, row.state, row.execution_disabled]),
+    [['default', 'degraded', sentence], ['busy', 'degraded', sentence], ['lab', 'degraded', sentence]]);
   const who = await down.call({ verb: 'whoami', profile: 'default' }, { cwd: run });
-  assert.ok(who.kind === 'refused' && who.code === 'DAEMON-410', JSON.stringify(who));
+  assert.ok(who.kind === 'refused' && who.code === 'DAEMON-410' && who.detail === sentence, JSON.stringify(who));
   // Local reads need no engine.
   assert.equal((await down.call({ verb: 'config list', host: true }, { cwd: run })).kind, 'json');
   assert.deepEqual(seen, []);

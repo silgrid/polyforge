@@ -96,7 +96,7 @@ owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运�
 | `revert --expect-current <uuid> --to <uuid>` | §I1.18.3：`{status:'reverted'\|'refused'\|'failed', mode:'online', reason, current}` | 0 / 3 / 5；参数错误 2 |
 | `aihub status\|start\|stop`、`aihub restore <快照>` | 与 dev.25 相同（见下文） | 0 / 1 |
 | `tailscale status\|start [hostname]\|stop\|restart` | 与 dev.25 相同（见下文） | 0 / 1 |
-| `launcher-status` | `{abi:1, release:{version,id}, mode, foster, transition:{id,kind,phase}\|null, switching?, station}`；`station` 为 `{state: starting\|running}` 或 `{state: failed, reason, failures, retryMs}`（见「运行时：工作站服务」） | 0 / 1 |
+| `launcher-status` | `{abi:1, release:{version,id}, mode, foster, transition:{id,kind,phase}\|null, switching?, station}`；`station` 为 `{state: starting\|running}`、`{state: degraded, reason: 'station-engine-down'}` 或 `{state: failed, reason, failures, retryMs}`（见「运行时：工作站服务」） | 0 / 1 |
 
 upgrade 的 reason 比 dev.25 多出的固定码（客户端文案表应补上，不在本路范围）：
 
@@ -123,7 +123,15 @@ upgrade 的 reason 比 dev.25 多出的固定码（客户端文案表应补上�
 - **进程**：`node --disable-warning=ExperimentalWarning <release>/station/station.mjs --config <cli.toml> --data-dir <data> --workflows-dir <release>/workflows`，cwd 为 `<release>/station`。三个旗标就是 dev.28 的 `pf supervise` 传给 daemon 的那三个，引擎在同一进程里解析（E6 `parseEngineArgs`）。不再启动 `pf supervise`。环境：容器环境去掉 `PF_BOOT_*`，PATH 前加本 release 的 `bin/`，加 `XDG_CONFIG_HOME`、`POLYFORGE_DATA_DIR`、`PF_DAEMON_SOCKET=<data>/daemon.sock`，再加 `PF_STATION_PASSWORD`、`PF_STATION_HOST/PORT/WEB/PF`。
 - **就绪**（每次启动以 20 s 为限，`stationReadyMs`）：页面 `/app/`、登录 `/api/web-auth`，以及 pf 套接字的 `GET /status`（`version` 等于 `bin/pf --json version` 的版本，`shutting_down: false`，`jobs`、`cells` 是数组）。套接字由 station 进程自己监听，身份 = station 的 pid 加套接字的 inode；不再读 `daemon.lock`。
 - **判定**：到时还没就绪即失败，判定码写进日志（`launcher <码>`）和 `launcher-status` 的 `station.reason`：`station-exited`（进程在就绪前退出）、`station-engine-down`（页面答、pf 套接字不答：引擎拒绝启动，station 带着页面照常运行，F1）、`station-not-ready`（其余），以及启动前的 `pf-version-failed`、`web-stage-failed`。候选（试运行）照旧以 `FAIL component-health-failed` 失败并回滚（客户端认这个码）。
-- **重试**：已提交的 release 失败后先停掉这个 station，再按 1 s、2 s、4 s … 最多 60 s 的间隔重启（`stationRetryMs`，连续失败次数计在 `station.failures`）；就绪并运行满 60 s 后重新计数。期间 `launcher-status` 的 `station` 为 `{state: 'failed', reason, failures, retryMs}`，就绪后为 `{state: 'running'}`。一直起不来时，stage 0 在 READY 上限（§I1.10）后按崩溃处理。
+- **降级（引擎起不来，页面照常）**：已提交的 release 遇到 `station-engine-down` 时不算失败，保留 dev.28 的可恢复性（那时页面与 daemon 分开，daemon 挂了页面仍在、可进设置修配置）。具体做法：
+  - 照常开放入口，并发 `READY`（日志 `launcher ready-degraded`）；
+  - 不重启 station，由 station 自己按 30 s 起翻倍、最多 5 min 的间隔重试引擎（改了配置后 1 s 内重试一次，见 service/src.ts）；
+  - `launcher-status` 报 `{state: 'degraded', reason: 'station-engine-down'}`；
+  - 期间 upgrade、在线 revert 回答 `components-not-ready`，hub 的 stop/restore 不等引擎（没有引擎就没有作业）；
+  - launcher 每 5 s（`engineWatchMs`）看一次 pf 套接字，引擎起来后转为 `running`（日志 `launcher engine-up`），再补做内置 AIHub 的 key 绑定。
+
+  候选（试运行）不降级，仍以 `component-health-failed` 回滚。
+- **重试**：其余失败（页面也不答，或进程退出）先停掉这个 station，再按 1 s、2 s、4 s … 最多 60 s 的间隔重启（`stationRetryMs`，连续失败次数计在 `station.failures`）；就绪并运行满 60 s 后重新计数。期间 `launcher-status` 的 `station` 为 `{state: 'failed', reason, failures, retryMs}`，就绪后为 `{state: 'running'}`。一直起不来时，stage 0 在 READY 上限（§I1.10）后按崩溃处理。
 - **停止**：SIGTERM（引擎按 W72 顺序关停后退出），最多等 65 s，再确认套接字没人应答。每个进程只发一次 SIGTERM：引擎的处理是一次性的，第二个 SIGTERM 会立刻结束它的关停；stage 0 停止时 SIGTERM 发给整个进程组，station 已经收到，stage 1 不再补发。
 - **重启**：运行中的 station 退出（`station-exited`）同样按上面的间隔重启。
 - **代管 legacy release**（`PF_BOOT_FOSTER=1`，附录 B3）：dev.22–25 的 release 没有 `station.mjs`，由 `legacy.mjs` 按 dev.28 的方式起 daemon 和 `station/src.ts`（就绪、空闲、drain 照旧读同一个 pf 套接字）；种子试运行失败后它在本 launcher 下继续运行。
@@ -277,7 +285,7 @@ node --test workstation/launcher/test/two-stage.test.mjs   # 真 bootloader
 | `cli.test.mjs` | `upgrade` 连不上监管进程时回答 unchanged；CLI 时限；切换后等 `lastOutcome`（upgraded / rolled-back / hub 停住）；dev.25 的 status 原样透传；revert 输出与退出码 0/3/5/2；`settle.mjs`（pf 不接受时恢复、接受时保留）；没有 stage 0 时不运行 |
 | `release.test.mjs` | 信封、签名与 payload 绑定；`check` 的 base 门与有效源；组件安装：越界、符号链接、重名、反斜杠、跨根成员、多余 `bin/` 文件、树摘要不符、过大、摘要不符、404 立即失败、同一 release 复用 |
 | `segfetch.test.mjs` | 原 D 路 21 例，加 4xx 不重试（408/429 重试；404、403、410 只请求一次，单流和分段两条路径都测） |
-| `supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加 dev.29 形态的假件（`bin/pf` 把 `aihub` execve 给假 `station/aihub/aihub`；假 `station/station.mjs` 带引擎的 pf 套接字；假 `station/hub-key.mjs`）和假 tailscaled。包括：dev.25 的 AIHub、升级、租约、种子、停止、tailscaled 各例；fd 3 时序与子进程环境；base 门；候选 stage 1 无法加载；在线 revert（恢复快照并在 status 列出隔离区；没有快照时停组件后用目标 pf 预检：接受则保留数据、不接受则重启组件并拒绝 `revert-no-snapshot`）；恢复被打断后续完与没有日志时停住；station 的启动参数与环境；station 只收到一次 SIGTERM；引擎拒绝启动时的判定（`station-engine-down`）、重试间隔与 `launcher-status`，以及候选因此试运行失败 |
+| `supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加 dev.29 形态的假件（`bin/pf` 把 `aihub` execve 给假 `station/aihub/aihub`；假 `station/station.mjs` 带引擎的 pf 套接字；假 `station/hub-key.mjs`）和假 tailscaled。包括：dev.25 的 AIHub、升级、租约、种子、停止、tailscaled 各例；fd 3 时序与子进程环境；base 门；候选 stage 1 无法加载；在线 revert（恢复快照并在 status 列出隔离区；没有快照时停组件后用目标 pf 预检：接受则保留数据、不接受则重启组件并拒绝 `revert-no-snapshot`）；恢复被打断后续完与没有日志时停住；station 的启动参数与环境；station 只收到一次 SIGTERM；引擎拒绝启动时已提交的 release 降级（页面照开、READY、不重启、`launcher-status` 写明、引擎起来后转 running），候选因此试运行失败，以及重试间隔 |
 | `two-stage.test.mjs` | 真 `boot/bootloader.mjs` 加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、dev.25 卷上 foster 采用种子、root 下 run-pf 切换用户；G5（dev.28 → dev.29）：`fixtures-dev28.mjs` 的 dev.28 release（Go 时代的假 pf 与 daemon、`station/src.ts`、逐字节冻结的 dev.28 stage 1，`test/fixtures/dev28-launcher/`）升级到本 launcher 的 release——落定的暂停放行、TS station 接手同一数据目录并续跑；试运行失败回滚到 dev.28；在线与离线 revert 到 dev.28 保留或恢复 hub 数据 |
 
 需要 `unshare --map-root-user --net --mount` 和 `ip`，否则相关用例跳过。真 tailscaled 用例要设 `PF_TEST_TAILSCALE_DIR`。
