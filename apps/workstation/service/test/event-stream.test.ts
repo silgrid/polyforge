@@ -313,7 +313,7 @@ test(`a gap beyond the kept ${journalEvents} events (${journalBytes / 1024 / 102
   assert.equal((await second.next())?.event?.resumed, true);
 });
 
-test('a new watch of a reply under way gets it so far right after `connected`; a watch that catches up gets only what it missed', async t => {
+test('a new watch of a reply under way gets it so far right after `connected`; a watch that catches up gets only what it missed', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   const cookie = await f.login();
   const id = await f.session(cookie);
