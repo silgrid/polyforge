@@ -19,6 +19,7 @@
 
 import { readFileSync } from 'node:fs';
 import { writeHooked, readMode } from '../atomicfile/index.ts';
+import * as crashpoint from '../crashpoint/index.ts';
 import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny } from './go/text.ts';
 import { isNotExist, readFileError } from './go/oserr.ts';
 import { parseSectionHeader, parseTableHeader, stripTOMLComment, arrayClosed, isBareName, StepTiersSection } from './toml.ts';
@@ -597,13 +598,6 @@ export function appendDefaultPolicyBlock(text: string, workspace: string): strin
 // ---------------------------------------------------------------------------
 // The writer.
 
-const crashAt = process.env.PF_CRASH_AT ?? '';
-
-/** crashpoint.At: SIGKILL self when PF_CRASH_AT names this point (read once at start, as Go does). */
-function crashpoint(point: string): void {
-  if (crashAt !== '' && crashAt === point) process.kill(process.pid, 'SIGKILL');
-}
-
 /**
  * writeConfigAtomic: lands text through the one atomic-file primitive with
  * the config crashpoints (config.before-rename / config.after-rename); an
@@ -611,7 +605,7 @@ function crashpoint(point: string): void {
  */
 export function writeConfigAtomic(path: string, text: string): void {
   const mode = readMode(path);
-  writeHooked(path, encodeGoString(text), mode ?? 0o600, () => crashpoint('config.before-rename'), () => crashpoint('config.after-rename'));
+  writeHooked(path, encodeGoString(text), mode ?? 0o600, () => crashpoint.at('config.before-rename'), () => crashpoint.at('config.after-rename'));
 }
 
 /** The current text of a config file and whether it exists (a missing file reads as ""). */
