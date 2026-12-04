@@ -38,7 +38,7 @@ func cellTargetsVar(rows ...[3]string) string {
 // secondTarget lays a second fake deploy target (the host fakehost2) with
 // its own world (data tree, compose file, deploy lock, backup root) beside
 // the world's own fakehost, reached through the ssh stub's per-host
-// dispatch (FAKE_W2): its container runs old (the consolidated layout),
+// dispatch (FAKE_W2): its container runs old (the v0.2.x layout, /pf),
 // its compose service image lives under IMAGE_REPO=polyforge/aihub2 (so
 // the two targets' images and backups never collide), and its deploy
 // configuration lands in the Cell public's file deploy-public.env.

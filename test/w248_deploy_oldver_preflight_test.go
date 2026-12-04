@@ -35,7 +35,6 @@ func TestW248DeployLegacyRollbackNeedsTheRunningTag(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			d := newDeployWorld(t, "v2.2.0")
-			d.legacy["v2.2.0"] = true
 			d.release("v2.2.0", false, "", "") // no GHCR image: the legacy rollback path
 			d.release("v2.3.0", true, digNew, digNew)
 			// the running image is unavailable for reuse (its probed version
