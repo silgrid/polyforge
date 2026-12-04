@@ -269,7 +269,7 @@ export class UpgradeDrain {
   /** the DAEMON-409 every admission of new work gets while the drain is set (null when it is not) */
   refusal(): Error | null {
     if (!this.#set) return null;
-    return new PfError(ERROR_CODES.ErrDaemonConflict, 'this Host is draining for an upgrade (`pf ops drain --upgrade`): new submits, automatic claims and task spawns are refused and nothing is queued — running work goes on; the refusal ends with the daemon restart (an upgrade called off: `pf ops shutdown` then `pf daemon ensure`, or the container supervisor restarting it)');
+    return new PfError(ERROR_CODES.ErrDaemonConflict, 'this Host is draining for an upgrade (`pf ops drain --upgrade`): new submits, automatic claims and task spawns are refused and nothing is queued — running work goes on; the refusal ends with the station restart (an upgrade called off: run the update again from Settings → 主机 → 「检查更新」, or restart the host container)');
   }
 }
 
@@ -296,7 +296,7 @@ export function drainHost(h: Pick<HostView, 'registry' | 'cellOf' | 'drain'>, up
   h.drain.setUpgrade();
   const busy = busyCells(h);
   if (busy.length > 0 && !force) {
-    throw new PfError(ERROR_CODES.ErrDaemonConflict, `the upgrade drain is set, but Cell(s) ${busy.join(', ')} still hold work (a job other than a settled pause, queued submits or in-flight admissions) — new work is refused from now on; wait for them to end and re-run \`pf ops drain --upgrade\`, or re-run with --force to upgrade anyway (their sessions are interrupted and resume after the restart). A pause that reported its session-end(paused) failed never settles in this daemon: restart it (\`pf ops shutdown\`, then \`pf daemon ensure\`) and drain again, or use --force`);
+    throw new PfError(ERROR_CODES.ErrDaemonConflict, `the upgrade drain is set, but Cell(s) ${busy.join(', ')} still hold work (a job other than a settled pause, queued submits or in-flight admissions) — new work is refused from now on; wait for them to end and re-run \`pf ops drain --upgrade\`, or re-run with --force to upgrade anyway (their sessions are interrupted and resume after the restart). A pause that reported its session-end(paused) failed never settles in this station: restart the host container and drain again, or use --force`);
   }
   let detail = 'the upgrade drain is set and the Host is idle: no Cell holds work (a settled pause stays paused and is reconciled at the next start), new work is refused from now on — the refusal ends with the daemon restart; upgrade now';
   if (busy.length > 0) detail = `the upgrade drain is set and --force accepts the in-flight work of Cell(s) ${busy.join(', ')} (their sessions are interrupted by the shutdown and resume after the restart); new work is refused from now on`;

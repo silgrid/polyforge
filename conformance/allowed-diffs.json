@@ -735,6 +735,18 @@
    "ts": "no Content-Type is added",
    "why": "the Hub always sets one; relaying unchanged is the proxy's contract",
    "affects": []
+  },
+  {
+   "id": "E6-1",
+   "lane": "E6",
+   "source": "lanes/D29/E6/handoff.md §7 (main-session ruling 12-04)",
+   "go": "the upgrade drain's refusal (upgradedrain.go:59): `… the refusal ends with the daemon restart (an upgrade called off: `pf ops shutdown` then `pf daemon ensure`, or the container supervisor restarting it)`; the busy refusal (upgradedrain.go:136): `… A pause that reported its session-end(paused) failed never settles in this daemon: restart it (`pf ops shutdown`, then `pf daemon ensure`) and drain again, or use --force`",
+   "ts": "`… the refusal ends with the station restart (an upgrade called off: run the update again from Settings → 主机 → 「检查更新」, or restart the host container)`; `… never settles in this station: restart the host container and drain again, or use --force`",
+   "why": "cut-list: `pf ops shutdown` (R2) and `pf daemon ensure` are deleted; the station restarts with the host container (the launcher), and the workstation's update is re-run from Settings → 主机 → 「检查更新」 (apps/client SettingsVersionPopover, host-update.ts's own recovery text)",
+   "affects": [
+    "test: packages/pf-station/test/engine/host.test.ts (the upgrade drain)",
+    "Go test: none asserts the text (grep test/, internal/polyforge/daemon)"
+   ]
   }
  ]
 }
