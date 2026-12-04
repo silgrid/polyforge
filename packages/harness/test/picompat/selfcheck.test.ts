@@ -14,7 +14,7 @@ const T = { timeout: 60_000 };
 const degradedReason = (status: PiExtensionStatus | undefined) => status?.state === 'degraded' ? status.reason : '';
 const sessionSet = (root: string) => ({ root, extensions: bundled, label: 'Bundle 的 pi-extensions' });
 
-test('checks once per Pi installation in a private HOME, then launches both extensions with their tools', T, async t => {
+test('checks once per Pi installation in a private HOME, then launches both extensions with their tools (Go TestPiCompatibilityCache)', T, async t => {
   const { binary, root, runs } = await setup(t);
   const extensions = createPiSelfCheck({ set: sessionSet(root) });
   const real = await realpath(root);
@@ -118,7 +118,7 @@ test('a Pi that cannot start is pi_version', T, async t => {
   assert.match(verdict.reason, /^无法启动 Pi：spawn .*no-such-pi ENOENT$/);
 });
 
-test('a timed-out check degrades that start only; the next start checks again', T, async t => {
+test('a timed-out check degrades that start only; the next start checks again (Go TestPiCompatibilityTotalBudgetAndReap, TestPiCompatibilityDeadlineSuccessNotCached)', T, async t => {
   const { binary, root, runs } = await setup(t, { subagents: '// HELLO subagents 2 Agent,steer_subagent,get_subagent_result HANG' });
   const extensions = createPiSelfCheck({ set: sessionSet(root), timeoutMs: 500 });
   assert.deepEqual(await extensions.check(binary), { reason: 'Pi 未在 1 秒内完成自检。', kind: 'pi_timeout' });
@@ -181,7 +181,7 @@ test('a set without handshakes (the step agent\'s subagent and guard) is proven 
     { reason: 'Failed to load extension "step-agent/extensions/guard/index.ts": ParseError: Missing semicolon.', kind: 'pi_api' });
 });
 
-test('the caller\'s signal ends only its own wait; the check completes and is kept', T, async t => {
+test('the caller\'s signal ends only its own wait; the check completes and is kept (Go TestPiCompatibilityCancellation, TestPiCompatibilityOneWaiterCancelKeepsTheFlightForTheOthers, TestPiCompatibilityAbandonedFlightIsReapedBeforeTheNextProbe)', T, async t => {
   const { binary, root, runs } = await setup(t, { subagents: '// HELLO subagents 2 Agent,steer_subagent,get_subagent_result HANG' });
   const extensions = createPiSelfCheck({ set: sessionSet(root), timeoutMs: 1500 });
   const controller = new AbortController();

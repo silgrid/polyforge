@@ -20,7 +20,7 @@ function recorder() {
 
 const types = (records: readonly PiRecord[]) => records.map(r => r.type);
 
-test('a prompt to fakepi answers with its first frame', T, async t => {
+test('a prompt to fakepi answers with its first frame (Go TestPiRPCInitialPrompt)', T, async t => {
   const c = await capsule(t);
   const child = await startFake(t, c, 'pi');
   const seen = recorder();
@@ -38,15 +38,17 @@ test('a prompt to fakepi answers with its first frame', T, async t => {
   assert.equal(prompts[0]!.prompt_bytes, 'begin the step'.length);
 });
 
-test('fakepi round trip: prompt → turn → settle; an idle message starts a turn; the process stays resident', T, async t => {
+test('fakepi round trip: prompt → turn → settle; an idle message starts a turn; the process stays resident (Go TestPiSendMessageIdleStartsTurn, TestPiTurnRunningFollowsRunBoundary, TestPiHandleFaces)', T, async t => {
   const c = await capsule(t);
   const child = await startFake(t, c, 'pi');
   const seen = recorder();
+  // the run state as each record arrives: the sink runs before the frames read the record, so it shows the state the
+  // records before it left
   const running: boolean[] = [];
   let pi: PiFrames | undefined;
   pi = attachPi(child, record => {
+    running.push(pi!.turnRunning());
     seen.sink(record, '');
-    if (record.type === 'agent_start' || record.type === 'agent_settled') queueMicrotask(() => running.push(pi!.turnRunning()));
   });
   await until('fakepi announced its idle session', () => types(seen.records).includes('agent_settled'));
   assert.equal(pi.turnRunning(), false);
@@ -55,7 +57,9 @@ test('fakepi round trip: prompt → turn → settle; an idle message starts a tu
   assert.deepEqual(types(seen.records), ['agent_settled', 'response', 'message_start', 'agent_start', 'turn_start', 'message_start',
     'message_update', 'message_update', 'message_update', 'message_update', 'message_end', 'turn_end', 'agent_end',
     'agent_settled']);
-  assert.deepEqual(running, [false, true, false]);
+  // agent_start (index 3) sets it for every record after it, agent_settled (index 13) included; agent_settled clears it
+  assert.deepEqual(running, [false, false, false, false, ...Array<boolean>(10).fill(true)]);
+  assert.equal(pi.turnRunning(), false);
   // the step's first owner message (Go pf-msg-<spawn_n>-<n>, the marker on its own line)
   const text = messageText({ key: '2026-11-10T12:00:00.000Z', text: 'owner: carry on\n' });
   const d = await pi.steer(AbortSignal.timeout(5000), 'pf-msg-1-1', text);
@@ -80,7 +84,7 @@ test('fakepi round trip: prompt → turn → settle; an idle message starts a tu
   await assert.rejects(pi.steer(AbortSignal.timeout(1000), 'pf-msg-1-4', 'gone'), { message: `runtime: harness process ${child.pid} is gone` });
 });
 
-test('mid-run a message is queued, never refused; a bare prompt mid-run is refused with pi\'s words', T, async t => {
+test('mid-run a message is queued, never refused; a bare prompt mid-run is refused with pi\'s words (Go TestPiSendMessageMidRunQueued)', T, async t => {
   const c = await capsule(t, { actions: [{ do: 'envelope', id: 'build', park: true }] });
   const child = await startFake(t, c, 'pi');
   const seen = recorder();
@@ -120,7 +124,7 @@ test('a message an input handler consumed is handled', T, async t => {
   assert.deepEqual(await pi.steer(AbortSignal.timeout(5000), 'pf-msg-1-1', '/compact'), { commandID: 'pf-msg-1-1', disposition: DispositionHandled });
 });
 
-test('a refused message is an error carrying pi\'s text, and leaves nothing pending', T, async t => {
+test('a refused message is an error carrying pi\'s text, and leaves nothing pending (Go TestPiSendMessageRefusedIsError)', T, async t => {
   const child = piStandIn(t, `c => JSON.stringify({ id: c.id, type: 'response', command: c.type, success: false, error: 'Agent is already processing.' }) + '\\n'`);
   const pi = attachPi(child, () => {});
   await assert.rejects(pi.steer(AbortSignal.timeout(5000), 'pf-msg-1-1', 'hello'),
@@ -129,7 +133,7 @@ test('a refused message is an error carrying pi\'s text, and leaves nothing pend
   await assert.rejects(pi.steer(AbortSignal.timeout(5000), 'pf-msg-1-2', 'again'), /refused message pf-msg-1-2/);
 });
 
-test('no response within the signal: the wait ends unanswered; an exit ends it too', T, async t => {
+test('no response within the signal: the wait ends unanswered; an exit ends it too (Go TestPiSendMessageUnansweredIsBoundedByCtx)', T, async t => {
   const silent = attachPi(piStandIn(t, 'c => null'), () => {});
   const started = Date.now();
   await assert.rejects(silent.steer(AbortSignal.timeout(300), 'pf-msg-1-1', 'anyone there'),

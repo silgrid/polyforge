@@ -75,7 +75,7 @@ function hx2xval(args: string[]): string {
   return r.stdout.trim();
 }
 
-test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm, and the Go pf\'s embedded step resources', T, async t => {
+test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm, and the Go pf\'s embedded step resources (Go TestEmbeddedResourceDigest)', T, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'hx2-digest-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   // nested directories, names that sort differently by byte and by locale, an empty file, binary bytes

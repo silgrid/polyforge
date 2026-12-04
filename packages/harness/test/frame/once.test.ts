@@ -17,7 +17,7 @@ function oneShotEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-test('the Go one-shot persona reads the whole prompt from stdin and answers one line', T, async t => {
+test('the Go one-shot persona reads the whole prompt from stdin and answers one line (Go TestExecRunnerCompletes, framing half)', T, async t => {
   const prompt = 'x'.repeat(200_000) + '\nanalyze this';
   const child = start(t, fakepiBin(), ['-p', '--model', 'pi-test/model'], tmpdir(), oneShotEnv());
   const lines: string[] = [];
@@ -29,7 +29,7 @@ test('the Go one-shot persona reads the whole prompt from stdin and answers one 
   assert.match(lines[0]!, new RegExp(`^w224 fake summary: model=pi-test/model, ${Buffer.byteLength(prompt)} prompt bytes on stdin, ctx=none, argv=no-prompt, pid=${child.pid}$`));
 });
 
-test('a failing run: its exit code and the first bytes of its stderr', T, async t => {
+test('a failing run: its exit code and the first bytes of its stderr (Go TestExecRunnerNoUsageAndFailure, framing half)', T, async t => {
   const child = start(t, fakepiBin(), ['-p', '--model', 'will-fail'], tmpdir(), oneShotEnv());
   const exit = await attachOnce(child, 'p', () => {}).exited;
   assert.equal(exit.code, 1);

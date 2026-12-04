@@ -27,7 +27,7 @@ test('the transport flags and the user message line (Go claudeUserMessage, V use
     '{"type":"user","uuid":"u","message":{"role":"user","content":[{"type":"text","text":"see"}]}}');
 });
 
-test('fakeclaude round trip: the prompt opens a turn, stdin stays open, an idle message starts its own turn, EOF ends it', T, async t => {
+test('fakeclaude round trip: the prompt opens a turn, stdin stays open, an idle message starts its own turn, EOF ends it (Go TestClaudeSpawnStreamJSONPromptKeepsStdinOpen)', T, async t => {
   const c = await capsule(t);
   const child = await startFake(t, c, 'claude');
   const records: ClaudeRecord[] = [];
@@ -55,7 +55,7 @@ test('fakeclaude round trip: the prompt opens a turn, stdin stays open, an idle 
   assert.equal(exits[0]!.reason, 'stdin_eof');
 });
 
-test('a message while a turn runs is queued at once (the running turn takes it after its tool call)', T, async t => {
+test('a message while a turn runs is queued at once (the running turn takes it after its tool call) (Go TestClaudeSendMessageMidTurnIsQueued)', T, async t => {
   const c = await capsule(t, { actions: [{ do: 'envelope', id: 'build', tool_hang: true }] });
   const child = await startFake(t, c, 'claude');
   const records: ClaudeRecord[] = [];
@@ -101,7 +101,7 @@ test('the disposition follows the stream, not the wake-up (Go TestClaudeDisposit
   assert.equal(midTurn.turnRunning(), false);
 });
 
-test('a lone completed (a uuid the session already holds) is not delivered', T, async t => {
+test('a lone completed (a uuid the session already holds) is not delivered (Go TestClaudeLoneCompletedIsNotDelivered)', T, async t => {
   const claude = attachClaude(claudeStandIn(t, `m => [lc(m.uuid, 'completed')]`), () => {});
   await assert.rejects(claude.steer(AbortSignal.timeout(5000), 'pf-msg-2-1', 'did you get this?'), {
     message: 'runtime: harness dropped message pf-msg-2-1: claude completed it without queuing or starting it (a uuid its session already holds?)',
@@ -111,7 +111,7 @@ test('a lone completed (a uuid the session already holds) is not delivered', T, 
   assert.equal((await taken.steer(AbortSignal.timeout(5000), 'pf-msg-1-1', 'x')).disposition, DispositionStarted);
 });
 
-test('unacknowledged within the signal: an error; queued while idle and then the signal ends: queued; an exit ends the wait', T, async t => {
+test('unacknowledged within the signal: an error; queued while idle and then the signal ends: queued; an exit ends the wait (Go TestClaudeSendMessageUnacknowledgedIsBoundedByCtx)', T, async t => {
   const mute = attachClaude(claudeStandIn(t, `m => []`), () => {});
   await assert.rejects(mute.steer(AbortSignal.timeout(300), 'pf-msg-1-1', 'anyone?'),
     { message: 'runtime: harness message pf-msg-1-1 unacknowledged: context deadline exceeded' });

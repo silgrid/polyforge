@@ -12,7 +12,7 @@ import { logLines, node, start, until } from './helpers.ts';
 
 const T = { timeout: 30_000 };
 
-test('every non-blank stdout line reaches onLine in order, the last ones before the exit report', T, async t => {
+test('every non-blank stdout line reaches onLine in order, the last ones before the exit report (Go TestSpawnOnRecordFeedsEveryStdoutRecord, TestSpawnExitInfoCarriesCodeStderrAndTailRecords)', T, async t => {
   // the records written right before the exit (an error turn's agent_end) decide the exit's class
   const child = node(t, `
     for (let i = 0; i < 2000; i++) process.stdout.write('{"type":"r","n":' + i + '}\\n');
@@ -75,7 +75,7 @@ test('the stderr copy keeps its last bytes (or the first, head mode) and mirrors
   assert.equal(head.stderrTail, 'A'.repeat(10));
 });
 
-test('the exit is reported while a grandchild still holds the pipes (Go #92)', T, async t => {
+test('the exit is reported while a grandchild still holds the pipes (Go #92, TestExitWatcherReportsExitWhileGrandchildHoldsPipes)', T, async t => {
   // the harness leaves a descendant holding stdout and stderr open, then exits
   const child = node(t, `
     require('node:child_process').spawn('sleep', ['30'], { stdio: ['ignore', 'inherit', 'inherit'] });
@@ -105,7 +105,7 @@ test('a descendant that keeps writing holds the report up to the bound, then the
   assert.match(lines.join('\n'), /stdout reader had not caught up 300ms later/);
 });
 
-test('stdin: lines go out in order; closeInput is the orderly shutdown request; later writes fail', T, async t => {
+test('stdin: lines go out in order; closeInput is the orderly shutdown request; later writes fail (Go TestPiCloseStdinIsOrderlyShutdown, TestPiTerminateClosesCommandChannel)', T, async t => {
   const child = node(t, `
     let text = '';
     process.stdin.on('data', d => { text += d; });
