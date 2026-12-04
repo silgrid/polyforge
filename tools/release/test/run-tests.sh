@@ -456,8 +456,8 @@ ok 'mac（dry-run）：export-base 以本版本为 VERSION，PF_KIRI_BASE_DIR，
      $1 != *PF_KIRI_UPDATE_CONFIG* && $1 != *PF_CLIENT_UPDATE_FEED_URL* && $1 != *export-seed* && $1 != *PF_KIRI_SEED_DIR* &&
      $1 != *rollback-to-previous* && $1 == *"Polyforge-0.3.0-dev.26-arm64.zip"* && $1 == *"存档 "*"/image/0.3.0-dev.26/arm64"* ]]' _ "$MC"
 MA=$(DRY=1 MODE=app VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W=/w L=/l FULL_VERSION=0.3.0-dev.27 FULL_IMAGE_arm64=img:27 bash "$LIB/steps/mac.sh" 2>&1)
-ok 'mac（dry-run，app）：不 export，用上次镜像发布的存档（硬链接），base.json 改为本版本，PF_KIRI_BASE_DIR' bash -c '
-  [[ $1 != *export-base.mjs* && $1 == *"ln $2/image/0.3.0-dev.27/arm64/base.tar.zst /w/kiri-base/base.tar.zst"* &&
+ok 'mac（dry-run，app）：不 export，用上次镜像发布的存档（硬链接，跨文件系统则复制），base.json 改为本版本，PF_KIRI_BASE_DIR' bash -c '
+  [[ $1 != *export-base.mjs* && $1 == *"link_into $2/image/0.3.0-dev.27/arm64/base.tar.zst /w/kiri-base/base.tar.zst"* &&
      $1 == *"version 改为 0.3.0-dev.29"* && $1 == *"PF_KIRI_BASE_DIR=/w/kiri-base"* && $1 == *"verify-mac.py /w img:27 "* ]]' _ "$MA" "$ARTIFACTS"
 PK=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l DIST_CHANNEL=dev DIST_KEY_NAME=dev PUBLISHED=2026-12-02T00:00:00Z \
   bash "$LIB/steps/package.sh" 2>&1)

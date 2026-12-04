@@ -4,7 +4,8 @@
 #   ARTIFACTS/caddy/caddy-<tag>-<imageId 12>-amd64.tar.zst + caddy.json {file, size, sha256, rawSize, imageId, source}
 # made once from the local CADDY_IMAGE (ID = CADDY_IMAGE_ID, repo digest = CADDY_SOURCE's), then reused byte for byte
 # by every release (a new `docker save` would not be the same bytes). Each run checks the archive: sha256 and size =
-# the record, its config blob = CADDY_IMAGE_ID, one image in index.json, linux/amd64; W/caddy/ hard-links it.
+# the record, its config blob = CADDY_IMAGE_ID, one image in index.json, linux/amd64; W/caddy/ hard-links it (a
+# byte-checked copy across filesystems: lib/common.sh link_into).
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -14,7 +15,7 @@ dir=$ARTIFACTS/caddy
 tag=${CADDY_IMAGE#*:}
 file=caddy-$tag-${CADDY_IMAGE_ID:7:12}-amd64.tar.zst
 note "$dir/$file 已有 → 核对；没有 → docker save $CADDY_IMAGE_ID | zstd -19（$CADDY_IMAGE 的 ID 与 RepoDigests 先核对）"
-note "W/caddy/$file ← 硬链接；caddy.json {file, size, sha256, rawSize, imageId: $CADDY_IMAGE_ID, source: $CADDY_SOURCE}"
+note "W/caddy/$file ← 硬链接（跨文件系统则复制并逐字节核对）；caddy.json {file, size, sha256, rawSize, imageId: $CADDY_IMAGE_ID, source: $CADDY_SOURCE}"
 if dry; then exit 0; fi
 archive_ok() {   # the archive is the recorded bytes and holds CADDY_IMAGE_ID for linux/amd64
   local tmp
@@ -47,6 +48,6 @@ fi
 archive_ok || die "Caddy 存档不可用"
 rm -rf "$W/caddy"
 mkdir -p "$W/caddy"
-ln "$dir/$file" "$W/caddy/$file"
+link_into "$dir/$file" "$W/caddy/$file" || die "W/caddy/$file 没能链接或复制成存档的字节"
 cp "$dir/caddy.json" "$W/caddy/caddy.json"
 jq -c . "$W/caddy/caddy.json"

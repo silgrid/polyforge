@@ -440,6 +440,11 @@ run_to() {   # run_to LOG CMD...: CMD's stdout and stderr into LOG (never a pipe
   shift
   if dry; then printf '    $ %s > %s 2>&1\n' "$(shq "$@")" "$log"; else "$@" > "$log" 2>&1; fi
 }
+link_into() {   # link_into SRC DEST: DEST holds SRC's bytes — a hard link, or, when they lie on different filesystems
+  # (ARTIFACTS under the home, the run directory on another mount), a copy compared byte for byte
+  ln "$1" "$2" 2> /dev/null && return 0
+  cp --preserve=mode,timestamps "$1" "$2" && cmp -s "$1" "$2"
+}
 run_in() {   # run_in DIR LOG CMD...: as run_to, in DIR
   local dir=$1 log=$2
   shift 2

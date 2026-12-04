@@ -35,7 +35,7 @@ archive=$(mac_base_dir "$( [[ $MODE == app ]] && echo "${FULL_VERSION:-<last-ful
 if [[ $MODE == app ]]; then
   check "上次镜像发布的 Mac 存档 $archive 在" test -f "$(dryval "$archive/base.json" echo "$archive/base.json")"
   run mkdir -p "$W/kiri-base"
-  run ln "$archive/base.tar.zst" "$W/kiri-base/base.tar.zst"
+  run link_into "$archive/base.tar.zst" "$W/kiri-base/base.tar.zst"
   note "W/kiri-base/base.json ← $archive/base.json，version 改为 $VERSION（应用版本；镜像 ID、sha、大小不变）"
   dry || jq --arg v "$VERSION" '.version = $v' "$archive/base.json" > "$W/kiri-base/base.json"
 else
