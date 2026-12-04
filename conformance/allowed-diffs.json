@@ -482,11 +482,12 @@
    "id": "C8-3",
    "lane": "C8",
    "source": "lanes/D29/C8/handoff.md §5",
-   "go": "an old root-level .polyforge.yaml fails with a `pf config migrate` hint",
-   "ts": "the same fail without the hint",
-   "why": "B2/D6 delete legacy.go",
+   "go": "an old root-level .polyforge.yaml section (summarize:, memory_policy:) is refused as `line N: `<key>:`[, …] moved to cli.toml and is no longer read from the workspace yaml — run `pf config migrate` (it moves the values into cli.toml and deletes the section)` (workspace/legacy.go LegacyReason); the doctor's workspace yaml row and every loader carry it",
+   "ts": "the same refusal, each section's key and line kept, without the ` — run `pf config migrate` …` hint (pf-core src/config/wsyaml.ts legacyReason)",
+   "why": "B2/D6 delete legacy.go's migration and `pf config migrate`; the refusal text stays (T0FIX item 1)",
    "affects": [
-    "Go e2e: TestW286LegacyYamlRefused (hint part)"
+    "Go e2e: TestW286LegacyYamlRefused (hint part)",
+    "xval: packages/pf-core/test/config-xval.test.ts (the `.polyforge.yaml` corpus: Go's reason minus the hint)"
    ]
   },
   {
@@ -778,6 +779,39 @@
    "affects": [
     "test: packages/pf-cli/test/verbs-config/go-repro.test.ts (cellList and cellRemove)",
     "station: apps/workstation/service settings-service removeCell reads the outcome"
+   ]
+  },
+  {
+   "id": "T0FIX-1",
+   "lane": "T0FIX",
+   "source": "lanes/D29/T0/handoff.md §4 (Y1 engine side), lanes/D29/T0FIX/handoff.md",
+   "go": "GET /status carries the additive model_health summary (internal/polyforge/cli/daemon.go:345); `pf ops status` names each firing warning and points at `pf ops models`, or says `model health: no model-health warnings`",
+   "ts": "the station's GET /status has no model_health; `pf ops status` prints `model health: no model-health summary from this daemon` (pf-cli src/verbs/exec/render.ts renderModelHealthSummary)",
+   "why": "cut-list Y1 (model health deferred)",
+   "affects": [
+    "Go e2e: TestW14OpsStatusModelHealthSummary"
+   ]
+  },
+  {
+   "id": "T0FIX-2",
+   "lane": "T0FIX",
+   "source": "lanes/D29/T0/handoff.md §4 (Y1 engine side), lanes/D29/T0FIX/handoff.md",
+   "go": "the daemon appends one station-scope model_unhealthy event per rule edge (its 24-hour and 7-day rules), seeded from the earlier ones so a restart does not repeat it (internal/polyforge/modelhealth/build.go:26, :233)",
+   "ts": "no model_unhealthy event is ever appended",
+   "why": "cut-list Y1 (model health deferred)",
+   "affects": [
+    "Go e2e: TestW14ModelUnhealthyEdgeTriggered"
+   ]
+  },
+  {
+   "id": "T0FIX-3",
+   "lane": "T0FIX",
+   "source": "lanes/D29/T0/handoff.md §4 (Y1 engine side), lanes/D29/T0FIX/handoff.md",
+   "go": "cells/<p>/model-health.json is written atomically and rebuilt from events/ at every start (internal/polyforge/modelhealth/tracker.go:5, :33)",
+   "ts": "the station neither writes nor reads model-health.json (it stays a Cell member for the layout: pf-core src/layout/datadir.ts CellMembers)",
+   "why": "cut-list Y1 (model health deferred; the file is rebuilt from events/ when the feature returns)",
+   "affects": [
+    "Go e2e: TestW14ModelHealthFileRebuild"
    ]
   }
  ]

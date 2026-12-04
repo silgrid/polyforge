@@ -127,17 +127,18 @@ export const msgMembers: Op<{ conversation: string }, Raw> = (ctx, i) => ctx.hub
 export const msgShow: Op<{ id: string }, Raw> = (ctx, i) => ctx.hub.getMessage(i.id);
 
 /** Go ListMessages's path: after/before/limit ≤ 0 are left off (int64 cursors kept exact). */
-function messagesPath(conv: string, after: number | bigint, before: number | bigint, limit: number): string {
+function messagesPath(conv: string, after: number | bigint, before: number | bigint, limit: number | bigint): string {
   const v = new GoValues();
   if (BigInt(after) > 0n) v.set('after', BigInt(after).toString());
   if (BigInt(before) > 0n) v.set('before', BigInt(before).toString());
-  if (limit > 0) v.set('limit', String(Math.trunc(limit)));
+  const lim = typeof limit === 'bigint' ? limit : BigInt(Math.trunc(limit));
+  if (lim > 0n) v.set('limit', lim.toString());
   const enc = v.encode();
   return '/api/v1/conversations/' + pathEscape(conv) + '/messages' + (enc ? '?' + enc : '');
 }
 
 /** One conversation's history page. */
-export const msgMessages: Op<{ conversation: string; after?: number | bigint; before?: number | bigint; limit?: number }, Raw> = (ctx, i) =>
+export const msgMessages: Op<{ conversation: string; after?: number | bigint; before?: number | bigint; limit?: number | bigint }, Raw> = (ctx, i) =>
   ctx.hub.doRaw('GET', messagesPath(i.conversation, i.after ?? 0, i.before ?? 0, i.limit ?? 0), undefined, { signal: ctx.signal });
 
 const MaxInt64 = (1n << 63n) - 1n;
@@ -156,7 +157,7 @@ export const msgAck: Op<{ conversation: string; seq?: number | bigint }, { paylo
     if (BigInt(last) <= 0n) throw new Error(`msg ack: conversation ${i.conversation} has no messages to acknowledge`);
     seq = last;
   }
-  return { payload: await ctx.hub.acknowledge(i.conversation, seq as number), seq };
+  return { payload: await ctx.hub.acknowledge(i.conversation, seq), seq };
 };
 
 export const msgGroupCreate: Op<{ name: string; members: readonly string[] }, Raw> = (ctx, i) => ctx.hub.createGroup({ name: i.name, members: [...i.members] });

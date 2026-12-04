@@ -764,6 +764,26 @@
      {
       "name": "./conformance/go/schemagen",
       "via": "polyforge#286 GO-REC R7: conformance/go/schemagen's registry reflects internal/polyforge/cli, task and modelhealth types to export their JSON Schemas, so a change to those packages selects it; the corpus's old set predates the package"
+     },
+     {
+      "name": "./conformance/go/b2configxval",
+      "via": "polyforge#286 dev.29 B2: conformance/go/b2configxval (Go side of pf-core's and pf-cli's config cross-checks) imports internal/polyforge/cli and internal/polyforge/cellcfg, so a change to either selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
+     },
+     {
+      "name": "./conformance/go/d1astatexval",
+      "via": "polyforge#286 dev.29 D1A: conformance/go/d1astatexval (Go side of pf-engine's runtime-state cross-checks) imports internal/polyforge/runtime, so a runtime/runtime.go change selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
+     },
+     {
+      "name": "./conformance/go/e8xval",
+      "via": "polyforge#286 dev.29 E8: conformance/go/e8xval (Go side of pf-engine's task-reports cross-read) imports internal/polyforge/task, which imports internal/polyforge/runtime, so a change to either selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
+     },
+     {
+      "name": "./conformance/go/hx1xval",
+      "via": "polyforge#286 dev.29 HX1: conformance/go/hx1xval (Go side of harness's parse cross-check) imports internal/polyforge/task, which imports internal/polyforge/runtime, so a change to either selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
+     },
+     {
+      "name": "./conformance/go/hx2xval",
+      "via": "polyforge#286 dev.29 HX2: conformance/go/hx2xval (Go side of harness's frame and pi-compat cross-checks) imports internal/polyforge/runtime, so a runtime/runtime.go change selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
      }
     ]
    },
@@ -974,6 +994,22 @@
      {
       "name": "./conformance/go/schemagen",
       "via": "polyforge#286 GO-REC R7: conformance/go/schemagen's registry reflects internal/polyforge/cli, task and modelhealth types to export their JSON Schemas, so a change to those packages selects it; the corpus's old set predates the package"
+     },
+     {
+      "name": "./conformance/go/b2configxval",
+      "via": "polyforge#286 dev.29 B2: conformance/go/b2configxval (Go side of pf-core's and pf-cli's config cross-checks) imports internal/polyforge/cli and internal/polyforge/cellcfg, so a change to either selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
+     },
+     {
+      "name": "./conformance/go/b2layoutxval",
+      "via": "polyforge#286 dev.29 B2: conformance/go/b2layoutxval (Go side of pf-core's layout cross-check) imports internal/polyforge/cellcfg, so a cellcfg/schema.go change selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
+     },
+     {
+      "name": "./conformance/go/e8xval",
+      "via": "polyforge#286 dev.29 E8: conformance/go/e8xval (Go side of pf-engine's task-reports cross-read) imports internal/polyforge/task, which imports internal/polyforge/runtime, so a change to either selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
+     },
+     {
+      "name": "./conformance/go/hx1xval",
+      "via": "polyforge#286 dev.29 HX1: conformance/go/hx1xval (Go side of harness's parse cross-check) imports internal/polyforge/task, which imports internal/polyforge/runtime, so a change to either selects it; the corpus's old set predates the package — a cross-implementation tool the TS tests build at test time (GOWORK=off), package main without test files, so its selection compiles it, as go build/vet ./... and the full gate's go test already do"
      }
     ],
     "e2e_run_names": [

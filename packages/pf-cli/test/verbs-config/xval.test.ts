@@ -12,8 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, sy
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gotext } from '@polyforge/pf-core/config';
-import { run } from '../../src/kernel/index.ts';
-import { Sink, repoRoot } from './helpers.ts';
+import { repoRoot, runPf } from './helpers.ts';
 import { xvalText } from '../replay/allowed.ts';
 
 const goBin = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
@@ -92,21 +91,9 @@ function unquoteGo(q: string): string {
   return gotext.decodeGoString(Buffer.from(bytes));
 }
 
-/** The TS pf: the kernel's run, in process (process.env swapped for the run: pf-core's config reads it). */
-async function tsPf(args: string[], stdin: string, cwd: string): Promise<Ran> {
-  const saved = { ...process.env };
-  for (const k of Object.keys(process.env)) delete process.env[k];
-  Object.assign(process.env, env);
-  const out = new Sink();
-  const err = new Sink();
-  const input = Buffer.from(stdin);
-  try {
-    const code = await run(args, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: { ...env }, cwd });
-    return { code, stdout: gotext.decodeGoString(Buffer.concat(out.chunks)), stderr: gotext.decodeGoString(Buffer.concat(err.chunks)) };
-  } finally {
-    for (const k of Object.keys(process.env)) delete process.env[k];
-    Object.assign(process.env, saved);
-  }
+/** The TS pf: the kernel's run, in process (the config helpers' runner: process.env swapped, isolation asserted; Sink.text decodes as Go). */
+function tsPf(args: string[], stdin: string, cwd: string): Promise<Ran> {
+  return runPf(args, env, { stdin, cwd });
 }
 
 /** The registered allowed differences (conformance/allowed-diffs.json xval: A-C4-4, A-C4-5), applied to the Go side's text. */

@@ -10,8 +10,8 @@ package test
 // report counts the two lists apart.
 //
 // Each entry names its cut, the conformance/allowed-diffs.json ids that
-// register the difference (TestCutObsoleteRegistryHolds checks every id
-// exists there; an entry with none waits for one to be registered), and
+// register the difference (TestCutObsoleteRegistryHolds checks every entry
+// names at least one and every id exists there), and
 // where the behaviors it asserted on the side — the kept ones — are
 // still covered ("kept").
 //
@@ -87,9 +87,9 @@ var cutObsoleteUnderTS = map[string]cutObsolete{
 	"TestW14WarningDoesNotReorderDispatch": {"cut-list Y1", []string{"C5-1"}, "the first dispatch takes the owner's list head: TestW33ConfigEditGovernsNextDispatch"},
 	"TestW14DoctorModelHealthRow": {"cut-list Y1", []string{"C8-2"},
 		"the --json doctor document, a warn row keeps ok and the exit: TestW113DoctorHealthyMachine; --harness subset and the down-daemon skip: pf-cli test/verbs-doctor/cells.test.ts:97,136 (TS unit)"},
-	"TestW14OpsStatusModelHealthSummary": {"cut-list Y1", nil, "— (no allowed difference registered yet for the ops status model-health line)"},
-	"TestW14ModelUnhealthyEdgeTriggered": {"cut-list Y1", nil, "— (no allowed difference registered yet for the model_unhealthy event)"},
-	"TestW14ModelHealthFileRebuild":      {"cut-list Y1", nil, "— (no allowed difference registered yet for cells/<p>/model-health.json)"},
+	"TestW14OpsStatusModelHealthSummary": {"cut-list Y1", []string{"T0FIX-1"}, "— (the summary line itself is the cut: no model_health on /status)"},
+	"TestW14ModelUnhealthyEdgeTriggered": {"cut-list Y1", []string{"T0FIX-2"}, "— (the model_unhealthy event is the cut)"},
+	"TestW14ModelHealthFileRebuild":      {"cut-list Y1", []string{"T0FIX-3"}, "— (cells/<p>/model-health.json is the cut)"},
 
 	// D4: the summarize lane, `pf watch --demand`
 	"TestW224FailedCallWalksToTheNextCandidate":   {"cut-list D4", []string{"C6-W1"}, "a running item's full snapshot: TestW11RemoteProgressQueryRelaysSnapshot"},
@@ -178,7 +178,7 @@ func TestCutObsoleteRegistryHolds(t *testing.T) {
 			}
 		}
 	}
-	var bad, pending []string
+	var bad []string
 	for name, c := range cutObsoleteUnderTS {
 		switch {
 		case !declared[name]:
@@ -198,7 +198,7 @@ func TestCutObsoleteRegistryHolds(t *testing.T) {
 			}
 		}
 		if len(c.diffs) == 0 {
-			pending = append(pending, name)
+			bad = append(bad, name+": registers no allowed difference (conformance/allowed-diffs.json)")
 		}
 	}
 	for name := range callers {
@@ -209,9 +209,5 @@ func TestCutObsoleteRegistryHolds(t *testing.T) {
 	sort.Strings(bad)
 	if len(bad) > 0 {
 		t.Fatalf("the cut registry and the tests disagree:\n  %s", strings.Join(bad, "\n  "))
-	}
-	sort.Strings(pending)
-	if len(pending) > 0 {
-		t.Logf("entries waiting for a registered allowed difference: %s", strings.Join(pending, ", "))
 	}
 }

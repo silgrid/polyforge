@@ -428,6 +428,13 @@ func TestW33ChainEndModelDeathBlocksAndResumeKeepsEndModel(t *testing.T) {
 	if causes := w33Causes(t, capDir, "fix"); strings.Join(causes, ",") != "exit_model_class,exit_model_class" {
 		t.Fatalf("fix's attempt causes %v, want the switch then the chain-end death", causes)
 	}
+	// Events are news: a transition persists execution.json first and
+	// emits its events after the rename (Go driver/transition.go:258,269;
+	// TS pf-engine driver/state/transition.ts), so the blocked state can be
+	// read before this very transition's candidates_exhausted lands. Wait
+	// for it, then count. (A later transition's state is no such window:
+	// it is taken only after the earlier emit, under the same lock.)
+	w33WaitEvent(t, d.dataDir, wi, "candidates_exhausted", 30*time.Second)
 	if n := len(w33EventsOf(t, d.dataDir, wi, "candidates_exhausted")); n != 1 {
 		t.Fatalf("candidates_exhausted fired %d times, want exactly 1 (the chain-end death)", n)
 	}

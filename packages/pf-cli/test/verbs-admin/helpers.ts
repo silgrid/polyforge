@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../src/kernel/index.ts';
+import { assertIsolated } from '../isolation.ts';
 
 /** A string sink (a Writer). */
 export class Sink {
@@ -109,6 +110,7 @@ export async function runPf(argv: string[], env: Record<string, string>, opts: R
   const err = new Sink();
   const input = Buffer.from(opts.stdin ?? '');
   try {
+    assertIsolated(full, 'verbs-admin/helpers.ts runPf');
     const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? home });
     return { code, stdout: out.text(), stderr: err.text() };
   } finally {
