@@ -11,6 +11,8 @@ import { FakeHub, newTestRuntime } from '../helpers.ts';
 
 const [dir, scenario] = process.argv.slice(2) as [string, string];
 mkdirSync(dir, { recursive: true });
+// the rig's own temp dir goes under the parent's: the SIGKILL skips every cleanup, the parent removes dir
+process.env['TMPDIR'] = dir;
 const logPath = join(dir, 'calls.log');
 const log = (line: string): void => appendFileSync(logPath, line + '\n');
 
