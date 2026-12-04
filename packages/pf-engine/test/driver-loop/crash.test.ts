@@ -18,8 +18,8 @@ const child = fileURLToPath(new URL('./crash-child.ts', import.meta.url));
 
 function runChild(dir: string): Promise<{ code: number | null; signal: NodeJS.Signals | null; out: string }> {
   return new Promise((resolve, reject) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, PF_CRASH_AT: 'driver.collected:s' };
-    delete env.NODE_ENV;
+    // a closed environment (the E3 rule): nothing of the machine's own config is inherited, HOME is the temp capsule
+    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, XDG_CONFIG_HOME: join(dir, '.config'), PF_CRASH_AT: 'driver.collected:s' };
     const p = spawn(process.execPath, ['--conditions=source', child, dir], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     p.stdout.on('data', (b: Buffer) => (out += b.toString()));

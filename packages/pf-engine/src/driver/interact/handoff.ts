@@ -69,9 +69,9 @@ import { errText } from './internal.ts';
 import { markLeaseReentry } from './landing.ts';
 import { ownerMessageAt } from './ownermsg.ts';
 
-/** The hand-off a routed result carries as D3a's stepcall.Handoff (the seam's StepResult.handoff is K0's `object`). */
+/** The hand-off a routed result carries (D3a's stepcall.Handoff; Go's zero Handoff when none). */
 function handoffOf(res: driver.StepResult): Handoff {
-  return (res.handoff ?? { status: '' }) as Handoff;
+  return res.handoff ?? { status: '' };
 }
 
 /**
