@@ -115,6 +115,22 @@ test('every px font size in the renderer styles follows --pf-ui-scale, except th
   assert.deepEqual(fixed, []);
 });
 
+// Fonts as pi-web's (owner 12-04): the system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
+test('the styles take their fonts from style.css: the system font first, code from --pf-font-mono led by Noto Sans Mono', () => {
+  const root = new URL('../src/', import.meta.url);
+  const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css'));
+  const text = (name: string) => readFileSync(new URL(name, root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const ui = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
+  const mono = `'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace`;
+  assert.ok(text('renderer/style.css').includes(`--font: ${ui};`));
+  assert.ok(text('renderer/style.css').includes(`--pf-font-mono: ${mono};`));
+  assert.ok(text('launcher/style.css').includes(`--font: ${ui};`));
+  // Anywhere else a font stack of its own is a stray: Inter, Geist, IBM Plex Mono or a monospace list.
+  const strays = sheets.filter(name => !name.endsWith('style.css')).flatMap(name => text(name).split('\n')
+    .flatMap((line, index) => /\b(Inter|Geist|IBM Plex|SFMono|Menlo|Consolas|monospace)\b/.test(line) ? [`${name}:${index + 1}`] : []));
+  assert.deepEqual(strays, []);
+});
+
 test('terminal preferences: 10 000 lines, a blinking block and 13 px by default; only values in range are kept', () => {
   assert.deepEqual([defaultPreferences.terminalScrollback, defaultPreferences.terminalCursorStyle, defaultPreferences.terminalCursorBlink,
     defaultPreferences.terminalFont, defaultPreferences.terminalFontSize], [10_000, 'block', true, 'system', 13]);

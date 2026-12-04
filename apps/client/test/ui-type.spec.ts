@@ -1,11 +1,12 @@
-// carries: apps/client/src/renderer/style.css, apps/client/src/renderer/screen-density.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/**/*.css
+// carries: apps/client/src/renderer/style.css, apps/client/src/renderer/screen-density.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/**/*.css, apps/client/src/renderer/fonts/**
 // The interface type on a 普通屏 (owner 12-04: small medium-weight text blurred on a 2K screen at 1x). Every visible text
 // outside the conversation's, in the shell, its side panels, its pages and every 设置 page, is read twice on one page:
 // at device scale 2 (a 高清屏: the design) and 1 (a 普通屏), with 界面字号 at the design's 12 on both. On the 普通屏 a
 // text of 13px or less drawn at 500–650 takes 400, one at 700 or more takes 600, larger text keeps its weight, and no
 // text is under 11px. The pull-to-refresh note (pull-refresh.css) only shows under a finger, so on a phone's 高清屏.
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { openLookSession, scrollThread } from './session-look-fixture.ts';
 
 type Text = { key: string; size: number; weight: number; text: string };
 
@@ -98,4 +99,23 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
   }
   expect(views).toHaveLength(20);
   expect(problems).toEqual([]);
+});
+
+// Fonts as pi-web's (owner 12-04): the system's UI font first for the interface and the conversation, and code in the
+// bundled Noto Sans Mono, which the page loads from its own assets (it works offline, in the app and in a browser).
+test('the interface and the conversation use the system font first, code the bundled Noto Sans Mono from the page', async ({ page, request }) => {
+  const fonts: string[] = [];
+  page.on('requestfinished', done => { if (/\.woff2(\?|$)/.test(done.url())) fonts.push(new URL(done.url()).pathname); });
+  await openLookSession(page, request);
+  await scrollThread(page, 'top');
+  const family = (locator: Locator) => locator.evaluate(element => getComputedStyle(element).fontFamily);
+  const system = /^-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif$/;
+  expect(await family(page.locator('.session-message[data-role="assistant"] .session-message-body').first())).toMatch(system);
+  expect(await family(page.getByRole('complementary', { name: '会话导航' }).locator('.shell-session-title').first())).toMatch(system);
+  const code = page.locator('.session-message[data-role="assistant"] .session-message-body :not(pre) > code').first();
+  await expect(code).toHaveText('V/');
+  expect(await family(code)).toMatch(/^"Noto Sans Mono", "JetBrains Mono", "Fira Code", Consolas, ui-monospace, /);
+  await expect.poll(() => page.evaluate(() => document.fonts.check('12px "Noto Sans Mono"', 'smoke-local.sh'))).toBe(true);
+  expect(fonts.length).toBeGreaterThan(0);
+  for (const path of fonts) expect(path).toMatch(/^\/assets\/noto-sans-mono-latin[\w-]*\.woff2$/);
 });
