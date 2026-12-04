@@ -35,6 +35,9 @@
   .file-editor .file-code-line-mark { top: calc(6px + var(--line) * 22px); height: 22px; }
 }
 
+/* A file tab with unsaved edits (FileExplorer.tsx). */
+.file-tab-dirty { flex: none; margin-inline-start: 4px; color: var(--blue); font-size: 9px; line-height: 1; }
+
 /* The file view's edit controls (FileView.tsx): the unsaved mark, 保存 and its outcome, the conflict's choices. */
 .file-view-dirty { flex: none; color: var(--blue); font-size: 10px; line-height: 1; }
 .file-view-saved { flex: none; color: var(--muted); }

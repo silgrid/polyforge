@@ -1,8 +1,10 @@
-// carries: apps/client/src/renderer/FileEditor.tsx, apps/client/src/renderer/file-edit.ts, apps/client/src/renderer/file-edit.css, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/code-highlight.ts
+// carries: apps/client/src/renderer/FileEditor.tsx, apps/client/src/renderer/file-edit.ts, apps/client/src/renderer/file-edit.css, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/code-highlight.ts
 // The files panel edits a text file in place (owner 12-04, 「像 VS Code 那样」「能编辑」): highlighted, numbered, Tab
 // indents, the browser's undo; Ctrl/⌘+S or 「保存」 saves against the version read, a file changed elsewhere offers
-// 重新载入 or 仍然覆盖, an unsaved edit survives the tab going away and leaving the page asks; other files say why
-// they stay read-only. Desktop widths 1280 and 1440 (mobile-file-edit.spec.ts: phones).
+// 重新载入 or 仍然覆盖; an unsaved edit is marked on its tab, survives the tab or the session going away, asks before
+// its tab closes, and leaving the page asks; other files say why they stay read-only. Desktop widths 1280 and 1440, each
+// with the panel at its default width (one column: the tree a tab) and dragged to its widest (the tree beside the file,
+// FILEIDE); mobile-file-edit.spec.ts: phones.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { editableHost, version } from './file-edit-fixture.ts';
@@ -15,10 +17,25 @@ const layer = (page: Page) => view(page).locator('.file-editor-layer');
 const unsaved = (page: Page) => view(page).getByRole('img', { name: '未保存' });
 const saveButton = (page: Page) => view(page).getByRole('button', { name: /^(保存|正在保存…)$/ });
 
+/** A file's tab; one with unsaved edits is named with its mark (「a.txt 未保存」). */
+const literal = (text: string) => text.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
+const tab = (page: Page, name: string) => explorer(page).getByRole('tab', { name: new RegExp(`^${literal(name)}( 未保存)?$`) });
+
+/** Opens a file from the tree: the tree's own tab first in one column, the tree beside the file in two. */
 async function open(page: Page, name: string) {
-  await explorer(page).getByRole('tab', { name: 'work', exact: true }).click();
-  await explorer(page).getByRole('button', { name, exact: true }).click();
-  await expect(explorer(page).getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  const treeTab = explorer(page).getByRole('tab', { name: 'work', exact: true });
+  if (await treeTab.count()) await treeTab.click();
+  await explorer(page).getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name, exact: true }).click();
+  await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
+}
+
+/** Drags the right panel's handle all the way left: the panel at its widest shows the tree beside the file. */
+async function widestPanel(page: Page) {
+  const box = (await page.getByRole('separator', { name: '调整右栏宽度', exact: true }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(0, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
 }
 
 function hostFiles(): Record<string, HostFile> {
@@ -36,7 +53,7 @@ function hostFiles(): Record<string, HostFile> {
   };
 }
 
-for (const width of [1280, 1440]) test.describe(`${width}px`, () => {
+for (const width of [1280, 1440]) for (const split of [false, true]) test.describe(`${width}px ${split ? 'two columns' : 'one column'}`, () => {
   let files: Record<string, HostFile>;
   let saves: Awaited<ReturnType<typeof editableHost>>;
   test.use({ viewport: { width, height: 900 } });
@@ -51,6 +68,9 @@ for (const width of [1280, 1440]) test.describe(`${width}px`, () => {
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
     await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
+    if (split) await widestPanel(page);
+    if (split) await expect(explorer(page)).toHaveAttribute('data-layout', 'split');
+    else await expect(explorer(page)).not.toHaveAttribute('data-layout');
   });
 
   test('a code file opens as a highlighted editor; Ctrl+S saves against the version read; reopened it has the new text', async ({ page }, info) => {
@@ -81,7 +101,7 @@ for (const width of [1280, 1440]) test.describe(`${width}px`, () => {
     // The highlighted layer follows each keystroke.
     expect(await layer(page).textContent()).toBe(`${after}\n`);
     await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
-    await page.screenshot({ path: info.outputPath(`fileedit-${width}-unsaved.png`), animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath(`fileedit-${width}-${split ? 'split' : 'single'}-unsaved.png`), animations: 'disabled' });
     await page.keyboard.press('Control+s');
     await expect(unsaved(page)).toHaveCount(0);
     await expect(view(page).getByText('已保存', { exact: true })).toBeVisible();
@@ -93,7 +113,7 @@ for (const width of [1280, 1440]) test.describe(`${width}px`, () => {
     await explorer(page).getByRole('button', { name: '关闭 app.ts', exact: true }).click();
     await open(page, 'app.ts');
     await expect(editor(page, 'app.ts')).toHaveValue(after);
-    await page.screenshot({ path: info.outputPath(`fileedit-${width}-saved.png`), animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath(`fileedit-${width}-${split ? 'split' : 'single'}-saved.png`), animations: 'disabled' });
   });
 
   test('Tab and Shift+Tab indent, Enter keeps the indentation, undo is the browser\'s, Esc then Tab leaves', async ({ page }) => {
@@ -179,7 +199,7 @@ for (const width of [1280, 1440]) test.describe(`${width}px`, () => {
     await expect(unsaved(page)).toBeVisible();
     expect(saves.at(-1)?.status).toBe(412);
     expect(files['notes.md'].text).toBe('# 发布清单\n\n- 别处的改动\n');
-    await page.screenshot({ path: info.outputPath(`fileedit-${width}-conflict.png`), animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath(`fileedit-${width}-${split ? 'split' : 'single'}-conflict.png`), animations: 'disabled' });
     await conflict.getByRole('button', { name: '仍然覆盖', exact: true }).click();
     await expect(conflict).toHaveCount(0);
     await expect(unsaved(page)).toHaveCount(0);
@@ -210,7 +230,7 @@ for (const width of [1280, 1440]) test.describe(`${width}px`, () => {
     await page.keyboard.type('未保存的一行');
     await open(page, 'b.txt');
     await expect(editor(page, 'b.txt')).toHaveValue('beta\n');
-    await explorer(page).getByRole('tab', { name: 'a.txt', exact: true }).click();
+    await tab(page, 'a.txt').click();
     await expect(editor(page, 'a.txt')).toHaveValue('alpha\n未保存的一行');
     await expect(unsaved(page)).toBeVisible();
     expect(saves).toEqual([]);
@@ -246,5 +266,63 @@ for (const width of [1280, 1440]) test.describe(`${width}px`, () => {
     await expect(view(page).getByText('二进制文件（2 KB），不预览。')).toBeVisible();
     await expect(view(page).getByRole('textbox')).toHaveCount(0);
     await expect(saveButton(page)).toHaveCount(0);
+  });
+
+  test('a tab with unsaved edits is marked and asks before it closes: 取消 keeps it, 不保存 drops the edit, 保存 saves', async ({ page }, info) => {
+    await open(page, 'a.txt');
+    await editor(page, 'a.txt').focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('x');
+    await expect(tab(page, 'a.txt').getByRole('img', { name: '未保存' })).toBeVisible();
+    const close = explorer(page).getByRole('button', { name: '关闭 a.txt', exact: true });
+    const ask = page.getByRole('dialog', { name: '关闭 a.txt？' });
+    await close.click();
+    await expect(ask).toContainText('a.txt 有未保存的改动');
+    await page.screenshot({ path: info.outputPath(`fileedit-${width}-${split ? 'split' : 'single'}-close-ask.png`), animations: 'disabled' });
+    await ask.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(editor(page, 'a.txt')).toHaveValue('alpha\nx');
+    // 不保存: the tab goes with its edit; the file opens again as the host has it.
+    await close.click();
+    await ask.getByRole('button', { name: '不保存', exact: true }).click();
+    await expect(tab(page, 'a.txt')).toHaveCount(0);
+    await open(page, 'a.txt');
+    await expect(editor(page, 'a.txt')).toHaveValue('alpha\n');
+    await expect(tab(page, 'a.txt').getByRole('img', { name: '未保存' })).toHaveCount(0);
+    expect(saves).toEqual([]);
+    // 保存: saved, then closed.
+    await editor(page, 'a.txt').focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('y');
+    await close.click();
+    await ask.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(tab(page, 'a.txt')).toHaveCount(0);
+    expect(files['a.txt'].text).toBe('alpha\ny');
+    expect(saves.map(save => save.status)).toEqual([200]);
+  });
+
+  test('Ctrl+S on the tabs saves the shown file; another session keeps the edit and says so', async ({ page }) => {
+    await open(page, 'b.txt');
+    await editor(page, 'b.txt').focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('1');
+    await tab(page, 'b.txt').focus();
+    await page.keyboard.press('Control+s');
+    await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toHaveCount(0);
+    expect(files['b.txt'].text).toBe('beta\n1');
+
+    await editor(page, 'b.txt').focus();
+    await page.keyboard.type('2');
+    await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
+    const sessions = page.getByRole('complementary', { name: '会话导航' });
+    await sessions.getByRole('button', { name: 'Claude 历史' }).click();
+    await expect(page.getByText('「work」里有 1 个文件的改动未保存：已保留，回到该会话的文件栏即可保存。')).toBeVisible();
+    await expect(tab(page, 'b.txt')).toHaveCount(0);
+    await sessions.getByRole('button', { name: 'Pi 历史' }).click();
+    await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
+    await tab(page, 'b.txt').click();
+    await expect(editor(page, 'b.txt')).toHaveValue('beta\n12');
+    expect(files['b.txt'].text).toBe('beta\n1');
   });
 });
