@@ -152,14 +152,21 @@ export class Cmd {
         const stdout = Buffer.concat(out).toString('utf8');
         const stderr = Buffer.concat(errOut).toString('utf8');
         let err: Error | null = null;
-        if (spawnErr) err = startError(file, spawnErr);
+        if (spawnErr) err = spawnErr;
         else if (sig) err = new ExitError(-1, sig, stderr);
         else if (code !== 0) err = new ExitError(code ?? -1, null, stderr);
         resolve({ stdout, stderr, err });
       };
       child.on('error', (err) => {
-        spawnErr = err;
-        if (child.pid === undefined) finish(null, null);
+        if (child.pid !== undefined) {
+          spawnErr ??= err;
+          return;
+        }
+        // the process never started: Go's Start error
+        void startFailure(file, this.dir, err).then((e) => {
+          spawnErr = e;
+          finish(null, null);
+        });
       });
       child.on('close', (code, sig) => finish(code, sig));
       if (this.stdin !== null) {
@@ -199,6 +206,20 @@ export class Cmd {
     if (r.err) throw r.err;
     return r.stdout;
   }
+}
+
+/** startFailure is Go's Start error for a spawn that failed: a missing working directory reads as Go's chdir error. */
+async function startFailure(file: string, dir: string, err: unknown): Promise<Error> {
+  if ((err as NodeJS.ErrnoException)?.code === 'ENOENT' && dir !== '') {
+    try {
+      await fsp.stat(dir);
+    } catch (serr) {
+      const code = (serr as NodeJS.ErrnoException).code;
+      const why = code === 'ENOTDIR' ? 'not a directory' : code === 'EACCES' ? 'permission denied' : 'no such file or directory';
+      return new Error(`chdir ${dir}: ${why}`, { cause: err });
+    }
+  }
+  return startError(file, err);
 }
 
 /** startError is Go's Start failure text for the executable file. */
