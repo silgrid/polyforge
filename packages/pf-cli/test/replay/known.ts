@@ -87,6 +87,9 @@ export function cutFor(run: RunRec): Skip | undefined {
   if (verb === 'help' && Object.hasOwn(CUT_VERBS, sub)) return cut(CUT_VERBS[sub] as string);
   if ((verb === 'help' && sub === '') || verb === '') return cut('§1.5 (the verb list loses the deleted verbs)');
   if (verb === 'config' && (sub === 'migrate' || sub === 'reload')) return cut('D6/M5 (config migrate, config reload)');
+  // TS-SPLIT plan.md §9.1, adopted by the main session 12-04 (C4): only pi-web read or sent these
+  if (verb === 'config' && sub === 'workspace') return cut('§9.1 K-2 (config workspace --cwd)');
+  if (verb === 'config' && run.argv.includes('--expect-state')) return cut('§9.1 K-3 (config set/unset --expect-state)');
   if (verb === 'watch' && (sub === 'decisions' || sub === 'dismiss')) return cut('D1 (decision stream)');
   if (verb === 'watch' && run.argv.some((a) => a.startsWith('--demand'))) return cut('D4 (summarize, --demand)');
   if (verb === 'ops' && (sub === 'role' || sub === 'shutdown')) return cut('D3/R2 (ops role, ops shutdown)');

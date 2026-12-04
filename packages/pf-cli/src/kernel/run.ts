@@ -204,7 +204,6 @@ function refuseConnectionOverride(cmd: Command, server: string, apiKey: string, 
   if (server !== '') named.push('--server');
   if (apiKey !== '') named.push('--api-key');
   for (const a of verbArgs) {
-    if (cmd.name === 'cell') break;
     const trimmed = a.replace(/^-+/, '');
     const eq = trimmed.indexOf('=');
     const name = eq >= 0 ? trimmed.slice(0, eq) : trimmed;
