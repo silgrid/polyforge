@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ERROR_CODE_TABLE, GoJSONError, GoRawJSON, GoTyped, OrderedObject, api, compact, decode, encodeLine, envelopeLine,
-  exitCodeOf, formatFloat, formatTime, go, httpStatusOf, indent, marshal, marshalIndent, parseOrdered, quote,
+  exitCodeOf, formatFloat, formatTime, go, httpStatusOf, indent, marshal, marshalIndent, parseOrdered, quote, type GoType,
 } from '../src/contract/index.ts';
 import { repoRoot } from '../scripts/gen-contract.ts';
 
@@ -260,4 +260,88 @@ test('rule: map keys — sorted by UTF-8 bytes (code points), not UTF-16 units',
 test('rule: floats — ES6 shortest form, Go cutoffs, -0 kept', () => {
   for (const v of vectors.numbers.filter((x: any) => x.type.startsWith('float')))
     assert.equal(marshal(v.type === 'float32' ? go.float32 : go.float64, Number(v.in)), v.out, `${v.type} ${v.in}`);
+});
+
+// ---- the review's cases (conformance/go/gojsonvec: caseVec, bitsVec) --------
+
+const decXY = go.struct('gojsonvec.decXY', () => [go.field('x', go.int), go.field('y', go.int)]);
+const caseTypes: Record<string, GoType<any>> = {
+  vecStrOpt: go.struct('gojsonvec.vecStrOpt', () => [
+    go.field('i', go.int, 'string'),
+    go.field('p', go.ptr(go.int), 'string'),
+    go.field('pp', go.ptr(go.ptr(go.int)), 'string'),
+    go.field('b', go.bool, 'string'),
+    go.field('f', go.float64, 'string'),
+    go.field('s', go.string, 'string'),
+    go.field('d', go.duration, 'string'),
+    go.field('u', go.uint, 'string'),
+  ]),
+  decInt: go.struct('gojsonvec.decInt', () => [go.field('n', go.int)]),
+  decUint: go.struct('gojsonvec.decUint', () => [go.field('n', go.uint)]),
+  decF64: go.struct('gojsonvec.decF64', () => [go.field('f', go.float64)]),
+  decF32: go.struct('gojsonvec.decF32', () => [go.field('f', go.float32)]),
+  decMerge: go.struct('gojsonvec.decMerge', () => [
+    go.field('a', decXY),
+    go.field('p', go.ptr(decXY)),
+    go.field('m', go.map(go.int)),
+    go.field('l', go.slice(go.int)),
+    go.field('s', go.slice(decXY)),
+    go.field('ms', go.map(decXY)),
+  ]),
+  mapInt: go.map(go.int),
+  decStr: go.struct('gojsonvec.decStr', () => [go.field('n', go.int, 'string'), go.field('s', go.string, 'string')]),
+  decTime: go.struct('gojsonvec.decTime', () => [go.field('t', go.time)]),
+  decFold: go.struct('gojsonvec.decFold', () => [go.field('s', go.int), go.field('k', go.int), go.field('i', go.int)]),
+  decBytes: go.struct('gojsonvec.decBytes', () => [go.field('b', go.bytes)]),
+  decZT: go.struct('gojsonvec.decZT', () => [
+    go.field('w', go.struct('gojsonvec.decZT.W', () => [go.field('t', go.time)]), 'omitzero'),
+    go.field('tt', go.time, 'omitzero'),
+    go.field('a', go.array(go.time, 1), 'omitzero'),
+  ]),
+};
+
+function outcome(fn: () => string): string {
+  try {
+    return fn();
+  } catch (e) {
+    if (!(e instanceof GoJSONError)) throw e;
+    return 'ERROR';
+  }
+}
+
+test('Go vectors: decode strictness, duplicate keys, null map values, `,string` per kind, case folding, dates, omitzero on nested times, indent validation', () => {
+  assert.ok(vectors.cases.length >= 45);
+  const bad: string[] = [];
+  for (const c of vectors.cases) {
+    let got: string;
+    if (c.type === 'indent') got = outcome(() => indent(c.in, '', '\t'));
+    else if (c.type === 'float32-encode') got = outcome(() => marshal(go.float32, Number(c.in)));
+    else {
+      const t = caseTypes[c.type];
+      assert.ok(t, c.type);
+      got = outcome(() => marshal(t, decode(t, c.in)));
+    }
+    const want = c.error ? 'ERROR' : c.out;
+    if (got !== want) bad.push(`${c.type} ${c.in}: Go ${c.error ? 'error (' + c.out + ')' : want}, TS ${got}`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('Go vectors: floats by bits (float32 powers of two, 1500 random float32 and float64)', () => {
+  const dv = new DataView(new ArrayBuffer(8));
+  const bad: string[] = [];
+  for (const v of vectors.floats) {
+    let n: number;
+    if (v.type === 'float32') {
+      dv.setUint32(0, parseInt(v.bits, 16));
+      n = dv.getFloat32(0);
+    } else {
+      dv.setBigUint64(0, BigInt('0x' + v.bits));
+      n = dv.getFloat64(0);
+    }
+    const got = marshal(v.type === 'float32' ? go.float32 : go.float64, n);
+    if (got !== v.out) bad.push(`${v.type} ${v.bits}: Go ${v.out}, TS ${got}`);
+  }
+  assert.ok(vectors.floats.length > 3000);
+  assert.deepEqual(bad, []);
 });

@@ -89,7 +89,7 @@ export interface ArtifactAnswer {
   status?: string; // Status string
   pointer?: boolean; // Pointer bool
   path?: string; // Path string
-  content?: string | null; // Content []uint8
+  content?: Uint8Array | string | null; // Content []uint8
   too_large?: boolean; // TooLarge bool
 }
 export const ArtifactAnswer: GoType<ArtifactAnswer> = go.struct("api.ArtifactAnswer", () => [

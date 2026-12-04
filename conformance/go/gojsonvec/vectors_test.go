@@ -3,7 +3,10 @@ package gojsonvec
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -108,6 +111,93 @@ type structVec struct {
 	EncoderNoHTML string `json:"encoder_nohtml"`
 }
 
+// caseVec is one input of a named Go type (the TS test declares the same
+// type): Out is json.Marshal of what json.Unmarshal made of In, or, with
+// Error, the error Go answered.
+type caseVec struct {
+	Type  string `json:"type"`
+	In    string `json:"in"`
+	Out   string `json:"out"`
+	Error bool   `json:"error,omitempty"`
+}
+
+// bitsVec is a float by its IEEE bits (hex) and its encoding.
+type bitsVec struct {
+	Type string `json:"type"`
+	Bits string `json:"bits"`
+	Out  string `json:"out"`
+}
+
+// The review cases' types (polyforge#286 A0 review): `,string` per kind,
+// decode strictness, duplicate keys, folding, omitzero on nested times.
+type vecStrOpt struct {
+	I  int           `json:"i,string"`
+	P  *int          `json:"p,string"`
+	PP **int         `json:"pp,string"`
+	B  bool          `json:"b,string"`
+	F  float64       `json:"f,string"`
+	S  string        `json:"s,string"`
+	D  time.Duration `json:"d,string"`
+	U  uint8         `json:"u,string"`
+}
+
+type decInt struct {
+	N int64 `json:"n"`
+}
+
+type decUint struct {
+	N uint64 `json:"n"`
+}
+
+type decF64 struct {
+	F float64 `json:"f"`
+}
+
+type decF32 struct {
+	F float32 `json:"f"`
+}
+
+type decXY struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+type decMerge struct {
+	A  decXY            `json:"a"`
+	P  *decXY           `json:"p"`
+	M  map[string]int   `json:"m"`
+	L  []int            `json:"l"`
+	S  []decXY          `json:"s"`
+	MS map[string]decXY `json:"ms"`
+}
+
+type decStr struct {
+	N int    `json:"n,string"`
+	S string `json:"s,string"`
+}
+
+type decTime struct {
+	T time.Time `json:"t"`
+}
+
+type decFold struct {
+	S int `json:"s"`
+	K int `json:"k"`
+	I int `json:"i"`
+}
+
+type decBytes struct {
+	B []byte `json:"b"`
+}
+
+type decZT struct {
+	W struct {
+		T time.Time `json:"t"`
+	} `json:"w,omitzero"`
+	TT time.Time    `json:"tt,omitzero"`
+	A  [1]time.Time `json:"a,omitzero"`
+}
+
 type vectors struct {
 	Comment string      `json:"comment"`
 	Go      string      `json:"go"`
@@ -117,6 +207,76 @@ type vectors struct {
 	Maps    []textVec   `json:"maps"`
 	Compact []textVec   `json:"compact"`
 	Structs []structVec `json:"structs"`
+	Cases   []caseVec   `json:"cases"`
+	Floats  []bitsVec   `json:"floats"`
+}
+
+// decodeCase runs In through json.Unmarshal into a new T, then json.Marshal.
+func decodeCase[T any](typ, in string) caseVec {
+	var x T
+	if err := json.Unmarshal([]byte(in), &x); err != nil {
+		return caseVec{Type: typ, In: in, Out: err.Error(), Error: true}
+	}
+	b, err := json.Marshal(x)
+	if err != nil {
+		return caseVec{Type: typ, In: in, Out: err.Error(), Error: true}
+	}
+	return caseVec{Type: typ, In: in, Out: string(b)}
+}
+
+func indentCase(in string) caseVec {
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, []byte(in), "", "\t"); err != nil {
+		return caseVec{Type: "indent", In: in, Out: err.Error(), Error: true}
+	}
+	return caseVec{Type: "indent", In: in, Out: buf.String()}
+}
+
+// xorshift is a fixed pseudo-random sequence (the vectors must not change
+// between runs).
+type xorshift uint64
+
+func (x *xorshift) next() uint64 {
+	*x ^= *x << 13
+	*x ^= *x >> 7
+	*x ^= *x << 17
+	return uint64(*x)
+}
+
+func floatVectors() []bitsVec {
+	var out []bitsVec
+	f32 := func(f float32) {
+		var b [4]byte
+		binary.BigEndian.PutUint32(b[:], math.Float32bits(f))
+		out = append(out, bitsVec{"float32", fmt.Sprintf("%x", b), string(must(json.Marshal(f)))})
+	}
+	f64 := func(f float64) {
+		out = append(out, bitsVec{"float64", fmt.Sprintf("%016x", math.Float64bits(f)), string(must(json.Marshal(f)))})
+	}
+	for e := -149; e <= 127; e++ {
+		f32(float32(math.Ldexp(1, e)))
+	}
+	for e := -1074; e <= 1023; e += 7 {
+		f64(math.Ldexp(1, e))
+	}
+	rng := xorshift(0x9e3779b97f4a7c15)
+	for n := 0; n < 1500; {
+		bits := uint32(rng.next())
+		if bits>>23&0xff == 0xff {
+			continue // Inf/NaN: encoding/json refuses them
+		}
+		f32(math.Float32frombits(bits))
+		n++
+	}
+	for n := 0; n < 1500; {
+		bits := rng.next()
+		if bits>>52&0x7ff == 0x7ff {
+			continue
+		}
+		f64(math.Float64frombits(bits))
+		n++
+	}
+	return out
 }
 
 func must[T any](v T, err error) T {
@@ -218,6 +378,60 @@ func build() vectors {
 			Indent: string(must(json.MarshalIndent(x, "", "  "))), IndentPrefix: string(must(json.MarshalIndent(x, ">", "\t"))),
 			EncoderNoHTML: marshalNoHTML(x, "", "  ")})
 	}
+	v.Cases = append(v.Cases,
+		decodeCase[vecStrOpt]("vecStrOpt", `{"i":"5","p":"6","pp":7,"b":"true","f":"1.5","s":"\"<x>\"","d":"5","u":"200"}`),
+		decodeCase[vecStrOpt]("vecStrOpt", `{"p":null,"pp":null}`),
+		decodeCase[decInt]("decInt", `{"n":1e2}`),
+		decodeCase[decInt]("decInt", `{"n":1.0}`),
+		decodeCase[decInt]("decInt", `{"n":-0}`),
+		decodeCase[decInt]("decInt", `{"n":9223372036854775808}`),
+		decodeCase[decInt]("decInt", `{"n":-9223372036854775808}`),
+		decodeCase[decUint]("decUint", `{"n":-1}`),
+		decodeCase[decUint]("decUint", `{"n":18446744073709551616}`),
+		decodeCase[decUint]("decUint", `{"n":18446744073709551615}`),
+		decodeCase[decF64]("decF64", `{"f":1e400}`),
+		decodeCase[decF64]("decF64", `{"f":-0}`),
+		decodeCase[decF64]("decF64", `{"f":1E2}`),
+		decodeCase[decF32]("decF32", `{"f":1e39}`),
+		decodeCase[decF32]("decF32", `{"f":3.4028235e38}`),
+		decodeCase[decF32]("decF32", `{"f":0.1}`),
+		decodeCase[decMerge]("decMerge", `{"a":{"x":1},"a":{"y":2},"p":{"x":1},"p":{"y":2},"m":{"a":1},"m":{"b":2},"l":[1,2],"l":[3]}`),
+		decodeCase[decMerge]("decMerge", `{"p":{"x":1},"p":null,"m":{"a":null}}`),
+		decodeCase[decMerge]("decMerge", `{"s":[{"x":1},{"x":2}],"s":[{"y":3}],"ms":{"k":{"x":1}},"ms":{"k":{"y":2},"j":null}}`),
+		decodeCase[map[string]int]("mapInt", `{"a":null,"b":1}`),
+		decodeCase[decStr]("decStr", `{"n":5}`),
+		decodeCase[decStr]("decStr", `{"n":" 1"}`),
+		decodeCase[decStr]("decStr", `{"n":"1 "}`),
+		decodeCase[decStr]("decStr", `{"n":null}`),
+		decodeCase[decStr]("decStr", `{"n":"12","s":"\"x\""}`),
+		decodeCase[decStr]("decStr", `{"s":"x"}`),
+		decodeCase[decTime]("decTime", `{"t":"2023-02-30T00:00:00Z"}`),
+		decodeCase[decTime]("decTime", `{"t":"2024-02-29T00:00:00Z"}`),
+		decodeCase[decTime]("decTime", `{"t":"2026-12-04T24:00:00Z"}`),
+		decodeCase[decTime]("decTime", `{"t":"2026-12-04T23:59:60Z"}`),
+		decodeCase[decTime]("decTime", `{"t":"2026-12-04T01:02:03+24:00"}`),
+		decodeCase[decTime]("decTime", `{"t":"2026-13-01T00:00:00Z"}`),
+		decodeCase[decTime]("decTime", `{"t":"2026-12-04T01:02:03.1234567891Z"}`),
+		decodeCase[decFold]("decFold", `{"\u017f":7}`),
+		decodeCase[decFold]("decFold", `{"\u212a":8}`),
+		decodeCase[decFold]("decFold", `{"\u0130":9}`),
+		decodeCase[decFold]("decFold", `{"S":1,"s":2}`),
+		decodeCase[decFold]("decFold", `{"s":2,"S":1}`),
+		decodeCase[decBytes]("decBytes", `{"b":"AAEC\n/w=="}`),
+		decodeCase[decBytes]("decBytes", `{"b":"AAEC/w"}`),
+		decodeCase[decZT]("decZT", `{}`),
+		decodeCase[decZT]("decZT", `{"w":{"t":"0001-01-01T00:00:00Z"},"tt":"0001-01-01T00:00:00Z","a":["0001-01-01T00:00:00Z"]}`),
+		decodeCase[decZT]("decZT", `{"w":{"t":"0001-01-01T01:00:00+01:00"},"tt":"0001-01-01T01:00:00+01:00","a":["0001-01-01T01:00:00+01:00"]}`),
+		decodeCase[decZT]("decZT", `{"w":{"t":"0001-01-01T00:00:00+00:00"},"tt":"0001-01-01T00:00:00+00:00","a":["0001-01-01T00:00:00+00:00"]}`),
+		indentCase(`[1 2]`),
+		indentCase(``),
+		indentCase(" {\"a\":[1,{}]} \n"),
+	)
+	over := 3.5e38
+	if _, err := json.Marshal(float32(over)); err != nil {
+		v.Cases = append(v.Cases, caseVec{Type: "float32-encode", In: "3.5e38", Out: err.Error(), Error: true})
+	}
+	v.Floats = floatVectors()
 	return v
 }
 

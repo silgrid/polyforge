@@ -118,7 +118,7 @@ function convert(s: Json, goType: string, inline: LayoutField[] | undefined, ctx
     case 'string':
       if (s.contentEncoding === 'base64') {
         if (!nullable) throw new Error(`${path}: non-nullable base64`);
-        return ['string | null', 'go.bytes'];
+        return ['Uint8Array | string | null', 'go.bytes'];
       }
       if (s.format === 'date-time') return ptr(['string', 'go.time']);
       if (s.format !== undefined) throw new Error(`${path}: unknown string format ${s.format}`);
