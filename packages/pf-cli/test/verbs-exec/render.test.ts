@@ -140,3 +140,21 @@ test('formatRFC3339, goV, sortStrings: Go time.Format(RFC3339), fmt %v, sort.Str
   assert.deepEqual([goV('m-a'), goV(undefined), goV(null), goV(3), goV(1e21), goV(true)], ['m-a', '<nil>', '<nil>', '3', '1e+21', 'true']);
   assert.deepEqual(sortStrings(['b', 'é', 'a', '\u{1F600}', 'ｚ']), ['a', 'b', 'é', 'ｚ', '\u{1F600}']);
 });
+
+test('task analysis-write: an unreadable @file is Go\'s *PathError (open/read), refused before any request', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'c5-aw-'));
+  const st = await station(dir, {});
+  try {
+    const env = { PATH: process.env.PATH ?? '', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: st.sock };
+    const empty = await pf(['task', 'analysis-write', '--content', '@'], env, new Date());
+    assert.deepEqual([empty.code, empty.stderr], [1, 'pf: task analysis-write: open : no such file or directory\n']);
+    const asDir = await pf(['task', 'analysis-write', '--content', '@' + dir], env, new Date());
+    assert.deepEqual([asDir.code, asDir.stderr], [1, `pf: task analysis-write: read ${dir}: is a directory\n`]);
+    const missing = await pf(['task', 'analysis-write', '--content', '@' + join(dir, 'nope.md')], env, new Date());
+    assert.deepEqual([missing.code, missing.stderr], [1, `pf: task analysis-write: open ${join(dir, 'nope.md')}: no such file or directory\n`]);
+    assert.deepEqual(st.seen, []);
+  } finally {
+    st.server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

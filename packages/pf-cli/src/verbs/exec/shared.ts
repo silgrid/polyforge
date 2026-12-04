@@ -9,10 +9,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { api, decode, type GoType } from '@polyforge/pf-core/contract';
-import { LaneSet, type Lane } from '@polyforge/pf-core/workflow';
+import { GoPathError, LaneSet, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
 import type { RawJSON } from '../../kernel/op.ts';
-import { callEngine, errnoText } from '../../transport/index.ts';
+import { callEngine } from '../../transport/index.ts';
 
 /** api.DisplayName: the slug, else the id. */
 export function displayName(slug: string | null | undefined, id: string): string {
@@ -64,11 +64,14 @@ export function readValueOrStdin(cli: Pick<CliContext, 'stdin' | 'cwd'>, v: stri
   if (v === '-') return cli.stdin.readAll().toString('utf8');
   if (v.startsWith('@')) {
     const path = v.slice(1);
+    // Go's *PathError: "<op> <path>: <strerror>" (os.ReadFile("") fails to open; a directory opens, then fails to read)
+    if (path === '') throw new GoPathError('open', path, 'ENOENT');
     try {
       return readFileSync(resolve(cli.cwd, path), 'utf8');
     } catch (e) {
-      // Go's *PathError: "open <path>: <strerror>"
-      throw new Error(`open ${path}: ${errnoText((e as NodeJS.ErrnoException).code)}`, { cause: e });
+      const err = e as NodeJS.ErrnoException;
+      if (typeof err?.code !== 'string') throw e;
+      throw new GoPathError(err.syscall === 'read' ? 'read' : 'open', path, err.code, err.errno);
     }
   }
   return v;
