@@ -1,6 +1,6 @@
 // contract-protocol-consts.test.ts — the hand-carried common/protocol constants and api.SessionFingerprint of
 // @polyforge/pf-core/contract equal the Go values pinned in conformance/tables/cdedup-protocol-consts.json
-// (polyforge#286 dev.29 CDEDUP; conformance/go/cdedupxval writes the table).
+// (polyforge#286 dev.29 CDEDUP; a frozen table: its Go writer, conformance/go/cdedupxval, went with the Go pf, GS).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
