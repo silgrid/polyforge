@@ -210,6 +210,7 @@ func w14WaitFile(t *testing.T, path string, bound time.Duration) []byte {
 // explicit window statement. The forged stream also carries a failure
 // with no preceding start and one beyond retention.
 func TestW14ProfileTableAndAttribution(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := w14Daemon(t, inst)
 	out := d.pf(t, "ops", "models")
@@ -249,6 +250,7 @@ func TestW14ProfileTableAndAttribution(t *testing.T) {
 // no secrets/paths/work-item content, and the read still works with aihub
 // gone (daemon-local only).
 func TestW14ModelsRouteReadOnly(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := w14Daemon(t, inst)
 
@@ -292,6 +294,7 @@ func TestW14ModelsRouteReadOnly(t *testing.T) {
 // writes <DataDir>/model-health.json, and deleting it while stopped loses
 // nothing because the next start rebuilds the same profile from events/.
 func TestW14ModelHealthFileRebuild(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w14Seed(t, d.dataDir)
@@ -320,6 +323,7 @@ func TestW14ModelHealthFileRebuild(t *testing.T) {
 // current warnings are listed with the pointer to `pf ops models`, and no
 // warnings (including no data yet) is stated explicitly.
 func TestW14OpsStatusModelHealthSummary(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	warn := w14Daemon(t, inst)
 	out := warn.pf(t, "ops", "status")
@@ -346,6 +350,7 @@ func TestW14OpsStatusModelHealthSummary(t *testing.T) {
 // daemon-scope model_unhealthy, 1-of-4 (25%) does not warn, and a restart
 // over the same events does not duplicate the event.
 func TestW14ModelUnhealthyEdgeTriggered(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w14Seed(t, d.dataDir)
@@ -418,6 +423,7 @@ func TestW14ModelUnhealthyEdgeTriggered(t *testing.T) {
 // not move the verdict/exit code, a down daemon is skip with the existing
 // remediation, never fail, and --harness does not run the row.
 func TestW14DoctorModelHealthRow(t *testing.T) {
+	skipCutUnderTS(t)
 	type report struct {
 		OK     bool `json:"ok"`
 		Checks []struct {
@@ -531,6 +537,7 @@ func TestW14EventCandidateIdentity(t *testing.T) {
 // an active warning for the list head, the dispatched model is still the
 // owner's list head — no reordering, pinning or skipping.
 func TestW14WarningDoesNotReorderDispatch(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w14Seed(t, d.dataDir)

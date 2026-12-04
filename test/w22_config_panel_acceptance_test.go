@@ -413,6 +413,7 @@ func TestW22StaleHashRefusedWithKeyDiff(t *testing.T) {
 // difference": a refusal whose expected state covers api_key reports only
 // whether that key changed — never the caller's or the file's value.
 func TestW22APIKeyDiffIsChangedOnly(t *testing.T) {
+	skipCutUnderTS(t)
 	ws := t.TempDir()
 	home := t.TempDir()
 	cfg := w22WriteFile(t, filepath.Join(home, "cli.toml"),
@@ -516,6 +517,7 @@ func TestW22FirstWriterWinsInsideTheLock(t *testing.T) {
 // from the file or a default, `config workspace` carries no summarize, and an
 // unmapped directory answers mapped=false without an error.
 func TestW22WorkspaceSummarizeRead(t *testing.T) {
+	skipCutUnderTS(t)
 	wsMapped := t.TempDir()
 	home := t.TempDir()
 	base := "server = \"http://127.0.0.1:1\"\nuser_id = \"usr_root\"\n" +
@@ -663,6 +665,7 @@ func TestW22WorkspaceSummarizeWritePinned(t *testing.T) {
 // file does not declare carries no composed list, and the panel never gets a
 // bundle default filled in under a declared value.
 func TestW22DeclaredStepCandidates(t *testing.T) {
+	skipCutUnderTS(t)
 	ws := t.TempDir()
 	cfg := w22ConfigWithDaemon(t, t.TempDir(), "4", []w113WS{{key: ws, projects: []string{"e2e"}}})
 	w22WriteFile(t, filepath.Join(ws, ".polyforge.yaml"),

@@ -516,6 +516,7 @@ func TestW33ManualModelsFrozenWithModelRotation(t *testing.T) {
 // the call dispatches w33-s2 — the lane config is the daemon's live
 // cli.toml snapshot, never a claim-time copy.
 func TestW33SummarizeLaneReadsLive(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w224Summarize(t, d, "pi:w33-s1")

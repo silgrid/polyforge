@@ -195,6 +195,7 @@ func w167CreateUser(t *testing.T, inst *v1Install, name, typ string) string {
 // S1: the spawn request takes the caller id from PF_USER_ID first and falls
 // back to cli.toml's user_id.
 func TestW167CallerIDSource(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	bob, _ := w11MintKey(t, inst, "w167-bob")
@@ -220,6 +221,7 @@ func TestW167CallerIDSource(t *testing.T) {
 // S2: a task spawned with a human member of the task's project reports that
 // member's display name.
 func TestW167HumanMemberReporter(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	carol, _ := w11MintKey(t, inst, "w167-carol")
@@ -238,6 +240,7 @@ func TestW167HumanMemberReporter(t *testing.T) {
 // project reads `machine`: no id, an unresolved id, another project's
 // member, a machine member, and a pre-field (legacy) record.
 func TestW167ReporterMachineFallbacks(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	machineID := w167CreateUser(t, inst, "w167-machine", "machine")
@@ -317,6 +320,7 @@ func TestW167CallerIDEnvWinsOverTheFile(t *testing.T) {
 // S4: reporter is a spawn-time snapshot. Renaming the member and taking
 // aihub down leave the existing row unchanged, and list still answers.
 func TestW167ReporterSnapshotSurvivesRenameAndOutage(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	w167SetMembers(t, inst, v1Project, alice)
@@ -346,6 +350,7 @@ func TestW167ReporterSnapshotSurvivesRenameAndOutage(t *testing.T) {
 
 // S5: an aihub outage at spawn does not fail the spawn; reporter = machine.
 func TestW167SpawnSucceedsWithAihubDown(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	w167SetMembers(t, inst, v1Project, alice)
@@ -363,6 +368,7 @@ func TestW167SpawnSucceedsWithAihubDown(t *testing.T) {
 // S6: the include-caller request resolves the daemon-key owner to their own
 // display name, while the member face's default still excludes the caller.
 func TestW167IncludeCallerResolvesDaemonOwner(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
 	bob, _ := w11MintKey(t, inst, "w167-bob")

@@ -410,6 +410,7 @@ func w224GrepTree(t *testing.T, root, needle string) string {
 // request on a still-ungrown transcript STILL starts nothing — until the
 // transcript grows.
 func TestW224MarkedPollArmsTheLane(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w224Summarize(t, d, "pi:e2e-w224-good")
@@ -497,6 +498,7 @@ func TestW224MarkedPollArmsTheLane(t *testing.T) {
 // and its success clears the error. No credential value appears in the
 // dispatch argv, the daemon log or any artifact.
 func TestW224FailedCallWalksToTheNextCandidate(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	home := w224ClaudeHome(t)
 	d := newV1Daemon(t, inst, w224OptArgs("--claude-bin", inst.fakepiPath), optEnv("HOME="+home))
@@ -679,6 +681,7 @@ func TestW224SummarizeKeyValidates(t *testing.T) {
 // restart reset the delta position and the interval clock). No state
 // file and no watchers directory exists anywhere under the workspace.
 func TestW224RestartReArmsFresh(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w224Summarize(t, d, "pi:e2e-w224-good")
@@ -757,6 +760,7 @@ func w224GlobState(t *testing.T, root string) string {
 // with the pre-call state, never waiting on the model call; the call
 // lands afterwards (the landing is the flight's proof).
 func TestW224InFlightCallDoesNotStallTheSnapshot(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w224Summarize(t, d, "pi:e2e-w224-slow")

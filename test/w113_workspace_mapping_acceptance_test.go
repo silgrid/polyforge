@@ -2368,6 +2368,7 @@ func TestW113SkillsTeachMappingContract(t *testing.T) {
 // (mentions workspace) and no longer lists the retired workspace flag,
 // project flag, or either retired env variable.
 func TestW113HelpDaemonTeachesNewContract(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	out, code := w113Pf(t, inst, w113Env{}, "help", "daemon")
 	if code != 0 {

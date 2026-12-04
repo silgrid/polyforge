@@ -151,6 +151,7 @@ func w350WriteDefaultTaskPlan(t *testing.T, plans string, ms int) {
 // ---------------------------------------------------------------------------
 
 func TestW350D1ReapplyKeepsPostMigrationWrites(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
@@ -178,6 +179,7 @@ func TestW350D1ReapplyKeepsPostMigrationWrites(t *testing.T) {
 }
 
 func TestW350D1RollbackKeepsPostMigrationWrites(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
@@ -210,6 +212,7 @@ func TestW350D1RollbackKeepsPostMigrationWrites(t *testing.T) {
 // migration runs: the lock must be held for the whole run, so a concurrent
 // Host start cannot interleave (and write Cell state) with it.
 func TestW350D1MigrationHoldsHostLock(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	// Enough members that the migration lasts well past the probe's settle
@@ -434,6 +437,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestW350D4PendingRefusesNewTaskSpawn(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -471,6 +475,7 @@ func TestW350D4PendingRefusesNewTaskSpawn(t *testing.T) {
 }
 
 func TestW350D4RunningTaskBlocksPendingSwitch(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -532,6 +537,7 @@ func TestW350D4RunningTaskBlocksPendingSwitch(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestW350D5DisabledCellRefusesTaskSpawn(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	wsAlpha := t.TempDir()

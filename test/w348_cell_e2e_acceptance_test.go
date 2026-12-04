@@ -1122,6 +1122,7 @@ func TestW348OldLayoutIsRefusedAtStartup(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestW348MigrationPlanAndApplyPreserveIdentity(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	before := w348TreeHashes(t, h.dataDir)
@@ -1175,6 +1176,7 @@ func TestW348MigrationPlanAndApplyPreserveIdentity(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestW348MigrationRollbackInsideWindow(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
@@ -1507,6 +1509,7 @@ func TestW348UserChangeIsRefusedRequiringANewProfile(t *testing.T) {
 // file untouched; a same-user key lands in the file, the idle Cell takes
 // it by itself and keeps serving; no answer ever carries a key.
 func TestW348RotateKeyVerifiesBeforeWriting(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	if _, err := alpha.client.CreateProject(aihubclient.ProjectCreateRequest{Name: "alpha-only"}); err != nil {
@@ -1589,6 +1592,7 @@ func TestW348RotateKeyVerifiesBeforeWriting(t *testing.T) {
 // confirmed) deletes the removed Cell's state and every Host reference; no
 // stale route survives.
 func TestW348CleanupLeavesNothingRoutable(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	h := w348NewHost(t)
@@ -1629,6 +1633,7 @@ func TestW348CleanupLeavesNothingRoutable(t *testing.T) {
 // TestW348MigrationKill9DuringApplyConverges — AC9: kill -9 in the middle of
 // --apply leaves no layout-version; a re-run converges on the same identity.
 func TestW348MigrationKill9DuringApplyConverges(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	crashEnv := h.envWith("PF_CRASH_AT=migrate-published-events")
@@ -1655,6 +1660,7 @@ func TestW348MigrationKill9DuringApplyConverges(t *testing.T) {
 // served the migrated layout, the pre-migration copy is not a rollback
 // shortcut; the refusal offers forward repair.
 func TestW348RollbackRefusedAfterTheHostServedMigratedLayout(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	h.writeHost("http://127.0.0.1:1", "w348-default-key", 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	w348OldLayout(t, h.dataDir)
@@ -1679,6 +1685,7 @@ func TestW348RollbackRefusedAfterTheHostServedMigratedLayout(t *testing.T) {
 // the data-loss scope and changes nothing without --confirm; with it the
 // backup is restored and the replaced state is kept aside.
 func TestW348RestoreBackupNeedsConfirmation(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	backup := filepath.Join(t.TempDir(), "pre-migration-backup")
@@ -2454,6 +2461,7 @@ func w348WorkspaceYAML(t *testing.T, path, project string) {
 // pinned the pre-#74 bind that merge a508347 removed (the full gate's red,
 // polyforge#95).
 func TestW348TasksDoNotTakeJobSlots(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -2594,6 +2602,7 @@ type w348Sub struct {
 // is a Host decision feed entry naming its Cell (profile) and its work
 // item, and `pf watch decisions` shows the profile-qualified name.
 func TestW348DecisionFeedCarriesTheWorkRef(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()

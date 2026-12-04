@@ -506,6 +506,7 @@ models = ["pi:model-a"]
 // S7 — migrate moves values, clears the yaml sections, keeps other bytes, backs up.
 // ---------------------------------------------------------------------------
 func TestW286MigrateMovesValues(t *testing.T) {
+	skipCutUnderTS(t)
 	dir, home := t.TempDir(), w286Home(t)
 	wsA, wsB, wsC := filepath.Join(dir, "ws-alpha"), filepath.Join(dir, "ws-beta"), filepath.Join(dir, "ws-gamma")
 	for _, ws := range []string{wsA, wsB, wsC} {
@@ -555,6 +556,7 @@ func TestW286MigrateMovesValues(t *testing.T) {
 // S8 — an interrupted (cli.toml already written) run converges; rerun is a no-op.
 // ---------------------------------------------------------------------------
 func TestW286MigrateConvergesAndNoOp(t *testing.T) {
+	skipCutUnderTS(t)
 	dir, home := t.TempDir(), w286Home(t)
 	ws := filepath.Join(dir, "ws-alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
@@ -611,6 +613,7 @@ skip = []
 // S9 — disagreeing values refuse itemized, with zero writes.
 // ---------------------------------------------------------------------------
 func TestW286MigrateRefusesDisagreement(t *testing.T) {
+	skipCutUnderTS(t)
 	dir, home := t.TempDir(), w286Home(t)
 	wsA, wsB := filepath.Join(dir, "ws-alpha"), filepath.Join(dir, "ws-beta")
 	for _, ws := range []string{wsA, wsB} {

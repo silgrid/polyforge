@@ -66,6 +66,7 @@ func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 }
 
 func TestW286TaskLaneFallsToTheHostCatalogDefault(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	rig := w33RigAt(t, inst, ws)
