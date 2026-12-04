@@ -2,8 +2,9 @@
 // `.polyforge.yaml` (workspace_test.go, w36_by_key_test.go,
 // w433_lane_set_test.go, w479_integrate_removed_test.go). The cases of the
 // retired root `summarize:` / `memory_policy:` sections follow dev.29's cut
-// (cut-list D6: legacy.go is deleted, the generic unknown-top-level-key
-// refusal takes them).
+// (cut-list D6: `pf config migrate` is deleted, so Go's LegacyReason refusal
+// keeps each section's key and line but loses the migrate pointer; allowed
+// difference C8-3).
 
 import { tempDir } from './config-helpers.ts';
 import { test } from 'node:test';
@@ -68,12 +69,12 @@ test('TestLoadRefusals', () => {
     ['old shape: step_kinds', 'workflow_defaults:\n  step_kinds:\n    code: [a]\n', ['workflow_defaults']],
     ['retired release section', 'release:\n  cadence: weekly\n', ['release']],
     ['unknown top-level key beside steps', 'steps:\n  e2e:\n    code: { models: [pi:a] }\nmodel: x\n', ['model']],
-    // dev.29 cut D6: the retired root sections take the generic refusal
-    ['retired summarize section', 'summarize: { models: [pi:a] }\n', ['unknown top-level key "summarize" (only `steps` and `tiers`)']],
-    ['retired memory_policy section', 'steps:\n  e2e:\n    fix: { models: [pi:a] }\nmemory_policy:\n  default: { record: [a] }\n', ['unknown top-level key "memory_policy"']],
-    ['both retired sections', 'summarize: { models: [pi:a] }\nmemory_policy:\n  e2e: { record: [a] }\n', ['unknown top-level key "summarize"']],
+    // dev.29 cut D6: the retired root sections are named by key and line, without the deleted migrate pointer
+    ['retired summarize section', 'summarize: { models: [pi:a] }\n', ['line 1: `summarize:` moved to cli.toml and is no longer read from the workspace yaml']],
+    ['retired memory_policy section', 'steps:\n  e2e:\n    fix: { models: [pi:a] }\nmemory_policy:\n  default: { record: [a] }\n', ['line 4: `memory_policy:` moved to cli.toml']],
+    ['both retired sections', 'summarize: { models: [pi:a] }\nmemory_policy:\n  e2e: { record: [a] }\n', ['line 1: `summarize:`, line 2: `memory_policy:` moved to cli.toml']],
     ['retired section even malformed', 'summarize: [\n', []],
-    ['retired section null', 'memory_policy:\n', ['unknown top-level key "memory_policy"']],
+    ['retired section null', 'memory_policy:\n', ['line 1: `memory_policy:` moved to cli.toml']],
     ['empty model id in default', 'steps:\n  e2e:\n    default: { models: [""] }\n', ['e2e', 'default']],
     ['blank model id in step list', 'steps:\n  e2e:\n    code: { models: [pi:a, "  "] }\n', ['e2e', 'code']],
     ['null project entry', 'steps:\n  e2e:\n', ['e2e']],
@@ -118,6 +119,13 @@ test('TestLoadRefusals', () => {
     for (const n of [FileName, ...needles]) assert.ok(err.message.includes(n), `${name}: ${err.message} does not name ${n}`);
   }
   assert.equal(refusal('steps:\n  e2e:\n    code: [\n').reason, 'yaml: line 3: did not find expected node content');
+});
+
+test('a retired root section is refused by key and line, Go\'s LegacyReason without the deleted `pf config migrate` pointer (C8-3)', () => {
+  assert.equal(
+    refusal('# notes\nsummarize:\n  models: [pi:a]\n\nsteps:\n  e2e:\n    fix: { models: [pi:a] }\nmemory_policy:\n  e2e: { record: [a] }\n').reason,
+    'line 2: `summarize:`, line 8: `memory_policy:` moved to cli.toml and is no longer read from the workspace yaml',
+  );
 });
 
 test('TestParseTrailingContentReason (memorypolicy_test.go)', () => {

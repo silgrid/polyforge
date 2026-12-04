@@ -546,6 +546,8 @@ function yamlCorpus(): Buffer[] {
     '', '\n\n   \n', '# c\n', '---\n', 'steps:\n', '~\n', 'null\n', '[]\n', '42\n', '"x"\n', '{}\n', 'steps: {}\n', 'tiers: {}\n', 'tiers:\n',
     'steps:\n  e2e:\n    default: { models: [pi:a, pi:b] }\n    code: { models: [pi:c] }\n    review: { models: [] }\n  other:\n    spec: { models: [pi:d] }\n',
     'steps:\n  e2e:\n    code: [\n', 'projects:\n  e2e:\n    repos: []\n', 'summarize: { models: [pi:a] }\n', 'memory_policy:\n', 'summarize: [\n',
+    'steps:\n  e2e:\n    fix: { models: [pi:a] }\nmemory_policy:\n  default: { record: [a] }\n', '# notes\nsummarize:\n  models: [pi:a]\n\nmemory_policy:\n  e2e: { record: [a] }\n',
+    '"summarize": x\nsteps: {}\nmemory_policy: ~\n', 'tiers: {}\n\n\nsummarize: &s { a: 1 }\n',
     'steps:\n  e2e:\n    default: { models: [""] }\n', 'steps:\n  e2e:\n    code: { models: [pi:a, "  "] }\n', 'steps:\n  e2e:\n', 'steps:\n  e2e:\n    code:\n',
     'steps: 42\n', 'steps: [a]\n', 'steps:\n  e2e: [a]\n', 'steps:\n  e2e:\n    code: a\n', 'steps:\n  e2e:\n    code: { models: [[pi:a]] }\n',
     'steps:\n  e2e:\n    code: { models: [pi:a, ~] }\n', 'steps:\n  e2e:\n    code: { models: [pi:a, 42] }\n', 'steps:\n  e2e:\n    code: { models: [pi:a, " pi:a "] }\n',
@@ -574,6 +576,9 @@ function yamlCorpus(): Buffer[] {
   return [...texts.map((t) => Buffer.from(t)), Buffer.from([0x73, 0x74, 0x65, 0x70, 0x73, 0x3a, 0x20, 0xff, 0x0a]), Buffer.from('﻿steps:\n')];
 }
 
+/** Go workspace.MigrateHint as the legacy refusal appends it (legacy.go:29, :107); TS drops it (C8-3). */
+const MigrateHintSuffix = ' — run `pf config migrate` (it moves the values into cli.toml and deletes the section)';
+
 test('`.polyforge.yaml`: Go\'s workspace loader and the TS loader read one corpus alike', { skip: !goBin && 'go is not on PATH' }, () => {
   const items = yamlCorpus();
   const path = '/w/.polyforge.yaml';
@@ -593,12 +598,13 @@ test('`.polyforge.yaml`: Go\'s workspace loader and the TS loader read one corpu
         }
       }
     }
-    const legacyRoot = /^(summarize|memory_policy):/m.test(b.toString('latin1')) && String(goAns[i]!.reason ?? '').includes('pf config migrate');
-    if (legacyRoot) {
-      // dev.29 cut D6 (legacy.go deleted): both refuse; Go names the deleted `pf config migrate`, TS the generic rule
+    const goReason = String(goAns[i]!.reason ?? '');
+    if (goReason.endsWith(MigrateHintSuffix + '"')) {
+      // dev.29 cut D6 (`pf config migrate` deleted; allowed difference C8-3): the same refusal — each retired
+      // section's key and line — without Go's pointer to the deleted verb
       cut++;
-      assert.equal(ts.ok, false);
-      assert.match(JSON.parse(String(ts.reason)) as string, /^unknown top-level key "(summarize|memory_policy)" \(only `steps` and `tiers`\)$/);
+      const cutHint = (v: unknown) => String(v).replace(MigrateHintSuffix + '"', '"');
+      assert.deepEqual(ts, { ...goAns[i], error: cutHint(goAns[i]!.error), reason: cutHint(goReason) });
       return;
     }
     try {

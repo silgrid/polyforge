@@ -11,6 +11,7 @@ import { after } from 'node:test';
 import { gotext } from '@polyforge/pf-core/config';
 import { ContractVersion, load } from '@polyforge/pf-core/workflow';
 import { run } from '../../src/kernel/index.ts';
+import { assertIsolated } from '../isolation.ts';
 
 /** The repository root (this file is packages/pf-cli/test/verbs-config/helpers.ts). */
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -65,6 +66,7 @@ export async function runPf(argv: string[], env: Record<string, string>, opts: {
   const err = new Sink();
   const input = Buffer.from(opts.stdin ?? '');
   try {
+    assertIsolated(env, 'verbs-config/helpers.ts runPf');
     const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: { ...env }, cwd: opts.cwd ?? process.cwd() });
     return { code, stdout: out.text(), stderr: err.text() };
   } finally {

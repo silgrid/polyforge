@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../src/kernel/index.ts';
+import { assertIsolated } from '../isolation.ts';
 
 /** A string sink (a Writer). */
 export class Sink {
@@ -44,20 +45,26 @@ export class Temps {
   }
 }
 
-/** One in-process pf run (Go runPf): env is the whole environment (process.env is swapped for the run). */
+/**
+ * One in-process pf run (Go runPf): env over a fresh temp HOME, XDG_CONFIG_HOME and data dir (a caller's env
+ * that names none still never derives a path from the machine's home); process.env is swapped for the run.
+ */
 export async function runPf(argv: string[], env: Record<string, string>, opts: { cwd?: string } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
-  const full: Record<string, string> = { PATH: process.env.PATH ?? '', ...env };
+  const root = mkdtempSync(join(tmpdir(), 'c8-run-'));
+  const full: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: join(root, 'home'), XDG_CONFIG_HOME: join(root, 'xdg'), POLYFORGE_DATA_DIR: join(root, 'data'), ...env };
   const saved = { ...process.env };
   for (const k of Object.keys(process.env)) delete process.env[k];
   Object.assign(process.env, full);
   const out = new Sink();
   const err = new Sink();
   try {
+    assertIsolated(full, 'verbs-doctor/helpers.ts runPf');
     const code = await run(argv, { stdin: { readAll: () => Buffer.alloc(0) }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? '/' });
     return { code, stdout: out.text(), stderr: err.text() };
   } finally {
     for (const k of Object.keys(process.env)) delete process.env[k];
     Object.assign(process.env, saved);
+    rmSync(root, { recursive: true, force: true });
   }
 }
 

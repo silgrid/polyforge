@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { run } from '../../src/kernel/index.ts';
+import { runPf } from '../kernel/helpers.ts';
 import { renderStatus } from '../../src/verbs/exec/index.ts';
 import { fixed1, formatRFC3339, goV, sortStrings } from '../../src/verbs/exec/shared.ts';
 
@@ -40,20 +40,9 @@ async function station(dir: string, table: Record<string, string>): Promise<{ so
   return { sock, server, seen };
 }
 
-/** One in-process pf run with process.env swapped for the run (pf-core's config reads it). */
-async function pf(argv: string[], env: Record<string, string>, now: Date): Promise<{ code: number; stdout: string; stderr: string }> {
-  const saved = { ...process.env };
-  for (const k of Object.keys(process.env)) delete process.env[k];
-  Object.assign(process.env, env);
-  const out = new Sink();
-  const err = new Sink();
-  try {
-    const code = await run(argv, { stdin: { readAll: () => Buffer.alloc(0) }, stdout: out, stderr: err, env, cwd: env.HOME!, now: () => now });
-    return { code, stdout: out.text(), stderr: err.text() };
-  } finally {
-    for (const k of Object.keys(process.env)) delete process.env[k];
-    Object.assign(process.env, saved);
-  }
+/** One in-process pf run at a fixed clock (the kernel's shared runner: process.env swapped, isolation asserted). */
+function pf(argv: string[], env: Record<string, string>, now: Date): Promise<{ code: number; stdout: string; stderr: string }> {
+  return runPf(argv, env, { cwd: env.HOME!, now: () => now });
 }
 
 test('task list: AGE is now − created_at truncated to the second, 0s for a zero or future created_at (TestTaskListAndShowRender run 1)', { timeout: 20_000 }, async () => {
