@@ -52,8 +52,9 @@ import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, t
 import './pull-refresh.css';
 import './app-shell.css';
 // The app icon at 25 px: the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
-// inlined by Vite as a data: URL (index.html's img-src allows it).
-import brandMark from '../../../brand/icon-small.svg';
+// through the tab icon, its byte copy apps/brand/generate.mjs writes inside the client (the release's desktop smoke
+// builds a copy of apps/client alone); inlined by Vite as a data: URL (index.html's img-src allows it).
+import brandMark from './pwa/favicon.svg';
 
 // When the page last asked the Mac app to sign it in again by itself; a login that fails at once stops the loop.
 const autoSignInKey = 'polyforge.signInAgain';

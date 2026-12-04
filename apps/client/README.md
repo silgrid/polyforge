@@ -21,7 +21,7 @@ xvfb-run -a npm run test:desktop
 
 `npm test` 包含类型检查、协议单元测试和 Playwright 同源测试。`test/mac-dmg.test.ts` 在 Linux 上设了 `PF_DMG_TOOLS`（见下文「macOS Apple Silicon」）才真正生成并读回 DMG，没设时跳过这两项。`npm run build:web` 生成工作站发布目录 `out/web/`。`npm run package:linux` 在 `release/` 生成 `polyforge-client_0.3.0_amd64.deb`。桌面冒烟测试需要 OpenSSL、GTK 及 Electron 运行库，使用本地 HTTPS 测试服务验证桌面加载和刷新。`out/web/` 由 Bundle 打包器放进工作站 Bundle 的 `web/`（见 [Bundle 说明](../workstation/bundle/README.md)），工作站安装见 [安装说明](../workstation/README.md)。真机（Mac、Android、iPhone）怎么收包、安装、逐项检查和回传诊断，见 [真机测试](../TESTING-real-devices.md)。
 
-应用图标的唯一来源是 `../brand/` 的两张母版（owner 2026-12-04：`icon-master.svg`，32 px 及以下用只有竖线和圆环的 `icon-small.svg`）。Mac 的 `assets/icon.icns`、Linux 的 `assets/linux/`、主机页面的 `src/renderer/pwa/`（清单图标、apple-touch、标签页图标）、Mac 启动页的内联图标，以及 Android、iPhone 和主页的图标，都由 `../brand/generate.mjs` 生成（仓库根运行 `env -u NODE_ENV node apps/brand/generate.mjs`，只用已装的 Playwright Chromium），生成物随提交；改图标只改母版、重跑脚本。侧栏品牌处的 25 px 图标由 Vite 直接引用 `icon-small.svg`。`test/brand-icon.test.ts` 核对文本类生成物与母版一致。
+应用图标的唯一来源是 `../brand/` 的两张母版（owner 2026-12-04：`icon-master.svg`，32 px 及以下用只有竖线和圆环的 `icon-small.svg`）。Mac 的 `assets/icon.icns`、Linux 的 `assets/linux/`、主机页面的 `src/renderer/pwa/`（清单图标、apple-touch、标签页图标）、Mac 启动页的内联图标，以及 Android、iPhone 和主页的图标，都由 `../brand/generate.mjs` 生成（仓库根运行 `env -u NODE_ENV node apps/brand/generate.mjs`，只用已装的 Playwright Chromium），生成物随提交；改图标只改母版、重跑脚本。侧栏品牌处的 25 px 图标引用 `apps/client` 内的生成副本 `src/renderer/pwa/favicon.svg`（与 `icon-small.svg` 逐字节相同；不跨目录引用 `../brand/`，发布的桌面冒烟只复制 `apps/client` 构建）。`test/brand-icon.test.ts` 核对文本类生成物与母版一致。
 
 ### 失败证据
 
