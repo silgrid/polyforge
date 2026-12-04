@@ -10,13 +10,12 @@ import type { Skip, TestFacts } from './replay.ts';
 
 /** Why a run cannot be replayed, by kind. */
 export const WHY = {
-  host: 'host-dependent: a full `pf doctor` report carries the host disk usage, the setup tools on PATH and other machine facts',
+  host: 'host-dependent: a full `pf doctor` report carries the host disk usage, the setup tools on PATH and other machine facts (and the doctor tests read test-built capsules, git trees and data dirs the recording lacks)',
   dispatch: 'cmd/pf/main.go intercepts argv[0] daemon/aihub/supervise before cli.Run; the recording drove cli.Run in-process',
   utf8: 'argv is not valid UTF-8; the recording keeps U+FFFD in its place',
   atFile: 'an @file operand: its content is not in the recording (files keeps only operands that name a file by plain path)',
   lanes: 'test-built lane tree (workflow.yaml dirs, scenarios) and workspace .polyforge.yaml under a t.TempDir: not in the recording',
   workspace: 'test-built workspace tree (CLAUDE.md/AGENTS.md, scratch/, .polyforge/ entries) under a t.TempDir: not in the recording',
-  diskState: 'test-built capsules, git repositories, clones and data dirs (doctor reads them): not in the recording',
   rawFake: 'a raw net.Listen fake (not newFakeDaemon/cellFront) answered the run: its exchanges are not in the recording',
   cwd: 'the run depends on its working directory (t.Chdir / the osGetwd seam): not in the recording',
   clock: 'the output is relative to the wall clock (an age or duration)',
