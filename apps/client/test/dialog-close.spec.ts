@@ -73,3 +73,34 @@ test('主机设置 closes on × or Esc while it signs in: the sign-in is aborted
   await expect(signInDialog(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 });
+
+test('a sign-in dropped after the host accepted it, settling late, leaves the password typed into a new 主机设置 alone', async ({ page }) => {
+  await page.goto('/');
+  // The login goes through; the page's UI state read after it is held until the test lets it go.
+  const gate = Promise.withResolvers<void>();
+  const seen = Promise.withResolvers<void>();
+  let held = false;
+  await page.route(url => url.pathname === '/api/client-state', async route => {
+    if (held || route.request().method() !== 'GET') return route.fallback();
+    held = true;
+    seen.resolve();
+    await gate.promise;
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await signInDialog(page).getByLabel('主机密码').fill('fixture-secret');
+  await signInDialog(page).getByRole('button', { name: '连接', exact: true }).click();
+  await seen.promise;
+  await page.keyboard.press('Escape');
+  await expect(signInDialog(page)).toHaveCount(0);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await signInDialog(page).getByLabel('主机密码').fill('typed-meanwhile');
+  const settled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/client-state');
+  gate.resolve();
+  await settled;
+  // The dropped attempt settles right after its read: then the field still holds what was typed.
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('heading', { name: '选择会话' })).toHaveCount(0);
+  await expect(signInDialog(page).getByLabel('主机密码')).toHaveValue('typed-meanwhile');
+  await expect(signInDialog(page).getByRole('button', { name: '连接', exact: true })).toBeEnabled();
+});

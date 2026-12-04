@@ -852,10 +852,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   async function configure() {
     if (busy) return;
     setModalError('');
+    // A sign-in dropped by closeConnect leaves the field alone: it may hold what was typed into 主机设置 since.
+    let kept = true;
     try {
-      if (await connectWorkstation(password)) setDialog(undefined);
+      kept = await connectWorkstation(password);
+      if (kept) setDialog(undefined);
     } catch (error) { setModalError(errorText(error)); }
-    finally { setPassword(''); }
+    finally { if (kept) setPassword(''); }
   }
 
   /**
@@ -1001,7 +1004,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       if (currentConnectionKey.current === key) toast(`会话删除失败：${errorText(error)}`, { tone: 'error' });
     } finally {
       setErasing(false);
-      setErasingSession(undefined);
+      // Its confirmation may have closed meanwhile (owner 12-03): another session's, opened since, stays.
+      setErasingSession(current => current?.id === row.id ? undefined : current);
     }
   }
 
@@ -1553,7 +1557,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
       } : undefined}
-      onWorkspaceDeletePlan={connection ? path => call(transport, 'workspaceDeletePlan', { key: connection.key, path }) : undefined}
+      onWorkspaceDeletePlan={connection ? (path, signal) => transport.workspaceDeletePlan(connection.key, signal, path) : undefined}
       onDeleteWorkspace={connection ? async input => {
         const result = await call(transport, 'deleteWorkspace', { key: connection.key, ...input });
         // The sessions now read as the deleted workspace's history.
@@ -1603,11 +1607,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       }} />}
     {dialog === 'workspace-disable' && connection && workspaceTarget && <WorkspaceDisable key="workspace-disable" transport={transport}
       connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
-      onDisabled={index => {
+      onDisabled={(index, closed) => {
         ++workspaceRequest.current;
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
-        setDialog(undefined);
+        // Finished after its confirmation closed: a dialog opened since stays.
+        if (!closed) setDialog(undefined);
       }} />}
     {erasingSession && connection && <ConfirmDialog title="删除会话" danger confirmLabel="删除" busy={erasing}
       onCancel={() => setErasingSession(undefined)} onConfirm={() => void eraseSession(erasingSession)}

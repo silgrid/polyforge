@@ -170,6 +170,34 @@ test('delete asks first, naming the session and the harness file it removes; its
   await expect(confirm).toContainText('Claude Code 自己的会话文件（~/.claude/projects 下的会话 JSONL，之后不能再用 claude --resume 打开）');
 });
 
+test('a delete that finishes after its confirmation closed (Esc, owner 12-03) removes the session and leaves a confirmation opened since alone', async ({ page, request }) => {
+  await start(page, request);
+  const gate = Promise.withResolvers<void>();
+  let held = false;
+  await page.route(url => url.pathname === '/api/sessions/seed-pi/delete', async route => {
+    if (held) return route.fallback();
+    held = true;
+    await gate.promise;
+    await route.fallback();
+  });
+  await menu(page, 'Pi 历史', '删除');
+  const confirm = page.getByRole('dialog', { name: '删除会话' });
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  // Another session's confirmation, opened while the first delete still runs, is not closed by it.
+  await menu(page, 'Claude 历史', '删除');
+  await expect(confirm).toContainText('删除会话「Claude 历史」？');
+  gate.resolve();
+  await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
+  await expect(confirm).toContainText('删除会话「Claude 历史」？');
+  await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeEnabled();
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(row(page, 'Claude 历史 Claude Code')).toBeVisible();
+});
+
 test('a running session shows a spinner before its title and cannot be archived, only renamed or deleted; its new messages show a green dot until viewed', async ({ page, request }) => {
   await start(page, request);
   const patches = sessionPatches(page);

@@ -192,7 +192,12 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
           : !workspace ? <p className="wf-muted" role="status">正在读取工作空间…</p>
             : editing ? <WorkflowEditor key={selection.id} draftId={selection.id} readOnly={narrow} renderChat={renderChat}
               onBack={() => { setSelection(undefined); refresh(); }}
-              onGone={() => { setSelection(undefined); refresh(); }}
+              onGone={() => {
+                // The draft may be gone after the owner left it (a discard that ended late): only its own selection goes.
+                const id = selection.id;
+                setSelection(current => current?.kind === 'draft' && current.id === id ? undefined : current);
+                refresh();
+              }}
               onPublished={name => { setSelection({ kind: 'lane', source: 'workspace', name }); refresh(); }} />
               : <>
                 <header className="work-page-head">

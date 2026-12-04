@@ -375,15 +375,21 @@ function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
   const [typed, setTyped] = useState('');
   const action = useSettingsAction();
   const closed = useClosed();
-  const read = useRef(0);
+  // The plan read under way: a read, so 重新检查 and closing the dialog abort it (owner 12-03).
+  const read = useRef<AbortController>(undefined);
   function check() {
     if (!onWorkspaceDeletePlan) return;
-    const id = ++read.current;
+    read.current?.abort();
+    const controller = new AbortController();
+    read.current = controller;
     setPlan(undefined);
-    onWorkspaceDeletePlan(workspace.path).then(value => { if (id === read.current) setPlan(value); },
-      failure => { if (id === read.current) setPlan({ error: errorText(failure) }); });
+    onWorkspaceDeletePlan(workspace.path, controller.signal).then(value => { if (!controller.signal.aborted) setPlan(value); },
+      failure => { if (!controller.signal.aborted) setPlan({ error: errorText(failure) }); });
   }
-  useEffect(check, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per opened dialog
+  useEffect(() => {
+    check();
+    return () => read.current?.abort();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per opened dialog
   const ready = plan && 'blockers' in plan && !plan.blockers.length;
   const canDelete = Boolean(ready && typed === workspace.name && !action.pending && onDeleteWorkspace);
   const unbinding = plan && 'bindings' in plan ? mappedProjects(index.cells, plan.bindings) : [];
@@ -397,8 +403,9 @@ function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
         toast(`删除工作空间 ${workspace.name} 出错：${errorText(failure)}`, { tone: 'error' });
         return;
       }
+      // Closed meanwhile: a toast only; the page stays on what the owner picked since.
       if (closed.current) toast(`已删除工作空间 ${workspace.name}`);
-      onDeleted();
+      else onDeleted();
     });
   }} footer={<>
     <Button onClick={onClose}>取消</Button>

@@ -231,8 +231,8 @@ export type SettingsViewProps = {
   onRenameWorkspace?: (path: string, name: string) => Promise<void>;
   /** 停用 (true) or 启用 (false): the registry only; pf's mappings and the folder stay. */
   onSetWorkspaceDisabled?: (path: string, disabled: boolean) => Promise<void>;
-  /** What deleting a workspace would do, and why it cannot now. */
-  onWorkspaceDeletePlan?: (path: string) => Promise<WorkspaceDeletePlan>;
+  /** What deleting a workspace would do, and why it cannot now; `signal` aborts the read (its dialog closed). */
+  onWorkspaceDeletePlan?: (path: string, signal: AbortSignal) => Promise<WorkspaceDeletePlan>;
   /** Deletes a workspace for good (its name typed to confirm); its sessions stay as read-only history. */
   onDeleteWorkspace?: (input: { path: string; confirmName: string; expect: Record<string, string> }) => Promise<WorkspaceDeleted>;
   /** Writes a tier's whole list against the one read (`expected`, null for no row); an empty list removes the row. */

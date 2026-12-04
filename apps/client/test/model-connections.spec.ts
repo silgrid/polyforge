@@ -485,6 +485,38 @@ test('a saved connection is deleted after a confirmation, and leaves Pi\'s model
   });
 });
 
+test('a connection delete closed while it runs and refused after its card left says why in a toast (owner 12-03)', async ({ page }) => {
+  await withFixture(async ({ origin, piDir }) => {
+    const provider = 'polyforge-33333333-3333-4333-8333-333333333333';
+    const address = 'https://gateway.example.invalid/v1';
+    await mkdir(piDir, { recursive: true, mode: 0o700 });
+    await writeFile(join(piDir, 'models.json'), JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions',
+      apiKey: 'fixture-pi-browser-secret', models: [{ id: 'team-chat' }],
+      polyforgeConnection: { name: '在用网关', address, modelIds: ['team-chat'] } } } }), { mode: 0o600 });
+    // The host refuses the delete (a model in use), after the test lets it answer.
+    const gate = Promise.withResolvers<void>();
+    await page.route(url => url.pathname === route, async request => {
+      if (request.request().method() !== 'POST' || request.request().postDataJSON()?.action !== 'remove') return request.fallback();
+      await gate.promise;
+      await request.fulfill({ status: 409, json: { error: '新会话默认值仍在用 team-chat，请先改掉。' } });
+    });
+    const card = page.getByRole('region', { name: '连接 在用网关', exact: true });
+    await page.goto(origin);
+    await card.getByRole('button', { name: '删除连接 在用网关', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: '删除连接 在用网关？' });
+    await confirm.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeDisabled();
+    await confirm.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    // The owner moves to Claude Code: Pi's card leaves the page before the refusal comes.
+    await page.getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    gate.resolve();
+    await expect(page.getByRole('alert').filter({ hasText: '删除连接 在用网关 出错' }))
+      .toHaveText('删除连接 在用网关 出错：新会话默认值仍在用 team-chat，请先改掉。');
+  });
+});
+
 test('the Harness page in light and dark', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   for (const theme of ['light', 'dark'] as const) await withFixture(async ({ origin, gateway }) => {

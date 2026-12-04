@@ -745,6 +745,29 @@ test('发布审阅 and 放弃草稿 close at any time: the preview read is abort
   await expect(editor(page).getByRole('heading', { name: /^quick/ })).toBeVisible();
 });
 
+test('a discard that finishes after the owner left the editor leaves the page where the owner went', async ({ page }) => {
+  const discard = Promise.withResolvers<void>();
+  await fakeHost(page, { hold: { discard: discard.promise } });
+  await page.goto(url);
+  await page.getByRole('button', { name: '新建自定义工作流' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建自定义工作流' });
+  await dialog.getByRole('textbox', { name: '名称' }).fill('quick');
+  await dialog.getByRole('button', { name: '新建草稿' }).click();
+  await expect(editor(page).locator('.wf-editor-status')).toHaveText('✓ rev 1 已校验');
+  await editor(page).getByRole('button', { name: '放弃草稿' }).click();
+  const confirm = page.getByRole('dialog', { name: '放弃草稿' });
+  await confirm.getByRole('button', { name: '放弃', exact: true }).click();
+  await confirm.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+  await expect(title(page)).toHaveText('notes');
+  discard.resolve();
+  await expect(toastText(page)).toHaveText('已放弃草稿');
+  await expect(group(page, '草稿')).toContainText('没有草稿');
+  await expect(title(page)).toHaveText('notes');
+});
+
 test('on a phone the list and details are read-only, one column at a time, and a draft opens without editing', async ({ page }, info) => {
   await fakeHost(page, { existingDraft: true });
   await page.setViewportSize({ width: 390, height: 844 });

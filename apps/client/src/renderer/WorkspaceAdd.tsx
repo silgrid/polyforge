@@ -333,7 +333,8 @@ export function WorkspaceRename({ transport, connectionKey, place, workspace, on
 export function WorkspaceDisable({ transport, connectionKey, place, workspace, onDisabled, onClose }: Connected & {
   place?: Place;
   workspace: Pick<Workspace, 'path' | 'name' | 'bindings'>;
-  onDisabled: (index: WorkspaceIndex) => void;
+  /** `closed`: the confirmation closed before the write finished. */
+  onDisabled: (index: WorkspaceIndex, closed: boolean) => void;
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
@@ -345,7 +346,7 @@ export function WorkspaceDisable({ transport, connectionKey, place, workspace, o
     setError('');
     call(transport, 'setWorkspaceDisabled', { key: connectionKey, path: workspace.path, disabled: true }).then(index => {
       if (closed.current) toast(`已停用工作空间 ${workspace.name}`);
-      onDisabled(index);
+      onDisabled(index, closed.current);
     }, failure => {
       if (closed.current) toast(`停用工作空间 ${workspace.name} 出错：${errorText(failure)}`, { tone: 'error' });
       else setError(errorText(failure));

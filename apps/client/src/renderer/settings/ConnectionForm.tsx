@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { errorText } from '../../shared/contract.ts';
-import { ConfirmDialog } from '../ui/index.ts';
+import { ConfirmDialog, toast, useClosed } from '../ui/index.ts';
 import { piKeyProviders, protocolLabels, protocols, providerLabel } from './connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
   ModelProbeResult, SetModelsInput } from './connection-types.ts';
@@ -46,7 +46,8 @@ type ConnectionTest = { pending: boolean; error?: string; run?: () => void };
 /**
  * A saved third-party connection edited in place: its name, protocol (Pi), address and key save as one group. A new
  * address needs the key again. 「核验配置」 asks the gateway with the saved key; 「删除」 asks first, and the host refuses
- * while a model of it is in use (onRemove rejects with its reason).
+ * while a model of it is in use (onRemove rejects with its reason). Its confirmation closes at any time (owner 12-03):
+ * the delete goes on; its refusal shows on the card, or in a toast once the card is gone.
  */
 export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge }: {
   connection: EditableConnection;
@@ -61,11 +62,16 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState('');
+  const closed = useClosed();
   function remove() {
     if (!onRemove || removing) return;
     setRemoving(true);
     setRemoveError('');
-    onRemove().catch(failure => setRemoveError(errorText(failure))).finally(() => {
+    // A success removes the card itself (and says so in the settings footer); only a refusal needs saying here.
+    onRemove().catch(failure => {
+      if (closed.current) toast(`删除连接 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
+      else setRemoveError(errorText(failure));
+    }).finally(() => {
       setRemoving(false);
       setConfirming(false);
     });
@@ -96,7 +102,6 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
     {confirming && <ConfirmDialog title={`删除连接 ${name}？`} danger busy={removing} confirmLabel="删除"
       message={harness === 'pi' ? '从 Pi 的 models.json 删除此连接和它的模型。新会话默认值、能力档或工作流步骤仍用到其中的模型时，主机会拒绝删除。'
         : '从 Claude Code 的 settings.json 删除此网关；之后 Claude Code 用本机登录。'}
-      // Closing never waits for the delete (owner 12-03): its outcome shows on this card either way.
       onConfirm={remove} onCancel={() => setConfirming(false)} />}
   </section>;
 }

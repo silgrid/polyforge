@@ -118,6 +118,14 @@ export class Workstation {
     return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
   }
 
+  /** The delete's plan on connection `key`: a read that `signal` aborts (its dialog closed). */
+  async workspaceDeletePlan(key: string, signal: AbortSignal, path: string) {
+    const state = this.active;
+    if (!state || state.key !== key) throw new Error('主机连接已切换。');
+    if (!validWorkspacePath(path)) throw new Error('工作空间路径无效。');
+    return state.api.workspaceDeletePlan(path, signal);
+  }
+
   /** A harness request on the connection `key`; its snapshot becomes the connection's. */
   private async harnessRead(key: string, signal: AbortSignal, send: (api: PiWeb) => Promise<HarnessInstallations>) {
     const state = this.active;
@@ -432,7 +440,6 @@ export class Workstation {
         if (typeof input.disabled !== 'boolean') throw new Error('停用状态无效。');
         return api.setWorkspaceDisabled(path(), input.disabled);
       }
-      case 'workspaceDeletePlan': return api.workspaceDeletePlan(path());
       case 'deleteWorkspace': {
         const { confirmName, expect } = input;
         const hashes = record(expect);

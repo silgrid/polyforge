@@ -230,9 +230,13 @@ test('删除工作空间 and 停用 close on ×, 取消 or Esc while they write:
   await page.screenshot({ path: info.outputPath('workspace-delete-pending.png') });
   await remove.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(remove).toHaveCount(0);
+  // The owner moves on to another workspace meanwhile: the finished delete does not pull the selection away.
+  await workspaceList(page).getByRole('button', { name: /^beta/ }).click();
+  await expect(detail(page).getByRole('heading', { name: 'beta', exact: true })).toBeVisible();
   deleting.release();
   await expect(toast).toHaveText('已删除工作空间 work');
   await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { name: 'beta', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('workspace-delete-closed.png') });
 
   // A delete the host refuses, closed with 取消 meanwhile: the reason comes as a toast.
@@ -263,6 +267,51 @@ test('删除工作空间 and 停用 close on ×, 取消 or Esc while they write:
   disabling.release();
   await expect(page.getByRole('alert').filter({ hasText: '停用工作空间 beta 出错' })).toContainText('工作空间 beta 正在初始化。');
   await expect(group(page, '/fixture/beta')).toBeVisible();
+});
+
+test('closing 删除工作空间 while its plan is read aborts the read; a 停用 that finishes after its confirmation closed leaves a dialog opened since alone', async ({ page }) => {
+  await start(page, { list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
+    { path: '/fixture/beta', name: 'beta', bindings: [] },
+  ] });
+  // The plan (a read the host may take up to 65 s over) is held at the browser: Esc closes the dialog and drops it.
+  const planUrl = (url: URL) => url.pathname === '/api/workspaces/delete';
+  await page.route(planUrl, route => route.request().method() === 'GET' ? new Promise<void>(() => {}) : route.fallback());
+  await openWorkspaceSettings(page);
+  await workspaceList(page).getByRole('button', { name: /^work/ }).click();
+  const planDropped = page.waitForEvent('requestfailed', request => request.method() === 'GET'
+    && new URL(request.url()).pathname === '/api/workspaces/delete' && request.failure()?.errorText === 'net::ERR_ABORTED');
+  await detail(page).getByRole('button', { name: '删除…', exact: true }).click();
+  const remove = page.getByRole('dialog', { name: '删除工作空间' });
+  await expect(remove.getByRole('status')).toHaveText('正在检查能否删除…');
+  await page.keyboard.press('Escape');
+  await expect(remove).toHaveCount(0);
+  await planDropped;
+  await page.unroute(planUrl);
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+
+  // 停用 goes on after Esc; the rename dialog opened meanwhile stays open when it finishes.
+  const gate = Promise.withResolvers<void>();
+  let held = false;
+  await page.route(url => url.pathname === '/api/workspaces', async route => {
+    if (held || route.request().method() !== 'PATCH') return route.fallback();
+    held = true;
+    await gate.promise;
+    await route.fallback();
+  });
+  await workspaceMenu(page, 'beta', '停用');
+  const confirm = page.getByRole('dialog', { name: '停用工作空间' });
+  await confirm.getByRole('button', { name: '停用', exact: true }).click();
+  await expect(confirm.getByRole('button', { name: '正在停用…' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await workspaceMenu(page, 'work', '重命名');
+  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
+  await expect(rename).toBeVisible();
+  gate.resolve();
+  await expect(page.locator('.desktop-toast')).toHaveText('已停用工作空间 beta');
+  await expect(group(page, '/fixture/beta')).toHaveCount(0);
+  await expect(rename).toBeVisible();
 });
 
 test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, so it can be retried', async ({ page }) => {
