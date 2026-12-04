@@ -11,8 +11,8 @@ import { promisify } from 'node:util';
 import { readChannel, effectiveOrigins, manifest } from './channel.mjs';
 import { bootRelease, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
   writeAtomic } from './common.mjs';
-import { engineIdentity, engineRequest, idleStatus, ingress, listen, startStation, stationRequest, stationRetryMs, statusReady,
-  stopStation, terminate, untilReady } from './components.mjs';
+import { engineIdentity, engineRequest, engineWatchMs, idleStatus, ingress, listen, startStation, stationRequest, stationRetryMs,
+  statusReady, stopStation, terminate, untilReady } from './components.mjs';
 import { controlServer } from './control.mjs';
 import { openHealth } from './health.mjs';
 import { commitHub, hubAddress, hubPaths, hubRetryable, hubSnapshotFits, hubStartAnswerMs, hubStopMs, listQuarantine,
@@ -57,9 +57,14 @@ async function supervise() {
   let mine = role.mine;
   // The station process and what startStation found: {phase, pfVersion, web, task, identity, reason}.
   let station;
-  // What launcher-status reports of it: state starting|running|failed; when failed, the verdict (reason), the failed
-  // starts in a row and the delay before the next one (stationRetryMs); readyAt for the reset after 60 s of running.
+  // What launcher-status reports of it: state starting|running|degraded|failed; when degraded, the verdict
+  // station-engine-down; when failed, the verdict (reason), the failed starts in a row and the delay before the next one
+  // (stationRetryMs); readyAt for the reset after 60 s of running.
   let stationRun = { state: 'starting', failures: 0, readyAt: 0 };
+  // A trial (this release a candidate whose switch has not committed): its station must serve its engine too.
+  const inTrial = () => role.candidate && !!mine && mine.phase === 'trial' && mine.to.id === self.id;
+  // The station serves its pf socket: not degraded (an engine that refused its start, the pages up without it).
+  const engineServing = () => stationReady() && !station.degraded;
   let stopping = false;
   // A switch was recorded: everything is stopped and the process exits 75 once the request is answered.
   let switching;
@@ -150,7 +155,7 @@ async function supervise() {
       if (operation) return scheduleHubRestart();
       operation = (async () => {
         await ensureHub('restart');
-        if (stationReady()) await bindKey('restart');
+        if (engineServing()) await bindKey('restart');
       })().catch(() => {}).finally(finishOperation);
     }, wait);
   }
@@ -208,18 +213,48 @@ async function supervise() {
       if (halted()) throw new Failure('supervisor-stopping');
       station.reason ??= `${station.phase}-failed`;
       diagnostic(station.reason);
-      throw new Failure('component-health-failed');
+      // An engine that refused its start leaves a committed release's pages up, the settings that fix it among them
+      // (dev.28's pages ran beside a daemon that was down): degraded, never hidden. The station retries its engine
+      // itself; watchEngine sees it come up. A trial still fails.
+      if (station.reason !== 'station-engine-down' || inTrial()) throw new Failure('component-health-failed');
+      station.degraded = true;
+      return;
     }
     if (halted()) throw new Failure('supervisor-stopping');
     await bindKey('boot');
   }
 
+  // A degraded station: its pf socket looked at every engineWatchMs; once its engine serves, the release is running.
+  function watchEngine(st) {
+    const timer = setInterval(() => {
+      if (station !== st || halted() || st.task.exited) return clearInterval(timer);
+      if (operation) return;
+      void (async () => {
+        let engine;
+        try {
+          engine = await engineIdentity(location, st.task);
+          if (!statusReady(await engineRequest(engine.socket, '/status'), st.pfVersion)) return;
+        } catch { return; /* Still down. */ }
+        if (station !== st || !st.degraded || operation) return;
+        clearInterval(timer);
+        st.identity = engine.identity;
+        st.degraded = false;
+        stationRun = { state: 'running', failures: 0, readyAt: performance.now() };
+        diagnostic('engine-up');
+        operation = bindKey('restart').catch(() => {}).finally(finishOperation);
+      })();
+    }, engineWatchMs);
+  }
+
   function publish() {
     frontend.expose();
-    diagnostic('ready');
-    void health.ready();
-    stationRun = { state: 'running', failures: stationRun.failures, readyAt: performance.now() };
     const running = station;
+    // Degraded: the pages serve (READY), the engine does not yet.
+    diagnostic(running.degraded ? 'ready-degraded' : 'ready');
+    void health.ready();
+    stationRun = running.degraded ? { state: 'degraded', reason: 'station-engine-down', failures: stationRun.failures, readyAt: performance.now() }
+      : { state: 'running', failures: stationRun.failures, readyAt: performance.now() };
+    if (running.degraded) watchEngine(running);
     // The hub is not in this race: its failure never restarts the station.
     void running.task.done.then(() => {
       if (station !== running || halted() || operation) return;
@@ -232,7 +267,7 @@ async function supervise() {
   // failures in a row (stationRetryMs), counted afresh after 60 s of running.
   function scheduleRestart(reason) {
     if (halted() || recovering || retry) return;
-    if (stationRun.state === 'running' && performance.now() - stationRun.readyAt >= 60_000) stationRun.failures = 0;
+    if (['running', 'degraded'].includes(stationRun.state) && performance.now() - stationRun.readyAt >= 60_000) stationRun.failures = 0;
     const failures = stationRun.failures + 1;
     const wait = stationRetryMs(failures);
     stationRun = { state: 'failed', reason, failures, retryMs: wait, readyAt: stationRun.readyAt };
@@ -356,7 +391,7 @@ async function supervise() {
 
   async function upgrade(requested) {
     if (recovering) return result('recovery-required', 'restart-required');
-    if (!stationReady()) return result('unchanged', 'components-not-ready');
+    if (!engineServing()) return result('unchanged', 'components-not-ready');
     if (!newer(requested, self.version)) return result('unchanged', 'version-not-newer');
     if (mine) return result('unchanged', 'transition-pending');
     const q = {};
@@ -417,7 +452,7 @@ async function supervise() {
     try { selection = readSelection(location); } catch { return refused('selection-invalid'); }
     if (!selection.previous) return refused('revert-no-previous');
     if (selection.current.id !== self.id || selection.previous.id !== to) return refused('revert-target-invalid');
-    if (!stationReady()) return refused('components-not-ready');
+    if (!engineServing()) return refused('components-not-ready');
     const hubStore = readHubState(location).enabled && existsSync(hubFiles.db);
     const snapshot = hubStore ? await upgradeSnapshot(location, selection.previous, self) : null;
     const q = {};
@@ -481,7 +516,8 @@ async function supervise() {
 
   // The default Cell's work: a stop under its pending or running jobs is refused. No station, no work.
   async function defaultCellWork() {
-    if (!stationReady()) return { running: 0, pending: 0 };
+    // No engine serving (no station, or one degraded), no work.
+    if (!engineServing()) return { running: 0, pending: 0 };
     let cell;
     try {
       const answer = await engineRequest((await engineIdentity(location, station.task)).socket, '/status');
@@ -495,7 +531,7 @@ async function supervise() {
     if (recovering) throw new Failure('restart-required');
     if (!readHubState(location).enabled) await saveEnabled(true);
     await ensureHub('start');
-    if (stationReady()) await bindKey('start');
+    if (engineServing()) await bindKey('start');
     if (hub.reason) throw new Failure(hub.reason);
     return hubStatus();
   }
@@ -703,7 +739,7 @@ async function supervise() {
     return { abi: 1, release: ref(self), mode: self.mode, foster: self.foster,
       transition: mine ? { id: mine.id, kind: mine.kind, phase: mine.phase } : null,
       ...(switching && { switching: switching.id }),
-      station: state === 'failed' ? { state, reason, failures, retryMs } : { state } };
+      station: state === 'failed' ? { state, reason, failures, retryMs } : state === 'degraded' ? { state, reason } : { state } };
   }
 
   async function dispatch(input) {

@@ -298,13 +298,21 @@ process.on('SIGTERM', () => {
   setTimeout(() => { rmSync(socket, { force: true }); process.exit(0); }, stationTermDelay);
 });
 if (stationDelay) writeFileSync(join(dataDir, 'station.waiting'), '');
-// engineRefuse names the labels whose engine refuses its start (F1: the pages serve on, no pf socket).
-const refused = (mode().engineRefuse ?? []).includes('${label}');
+// engineRefuse names the labels whose engine refuses its start (F1: the pages serve on, no pf socket); the station
+// tries its engine again (here every 300 ms) and serves it once the label is gone from the list.
+const refusing = () => (mode().engineRefuse ?? []).includes('${label}');
+const refused = refusing();
 log({ event: 'start', engine: refused ? 'refused' : 'serving' });
 setTimeout(() => {
   rmSync(socket, { force: true });
-  if (!refused) engine.listen(socket);
   web.listen(Number(process.env.PF_STATION_PORT), process.env.PF_STATION_HOST);
+  if (!refused) return engine.listen(socket);
+  const retry = setInterval(() => {
+    if (refusing()) return;
+    clearInterval(retry);
+    log({ event: 'engine-up' });
+    engine.listen(socket);
+  }, 300);
 }, stationDelay);
 `;
 

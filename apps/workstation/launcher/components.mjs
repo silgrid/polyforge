@@ -123,6 +123,8 @@ export async function untilReady(test, alive, deadline) {
 export const stationEntry = 'station/station.mjs';
 /** How long one start of the station may take to serve its pages and its pf socket. */
 export const stationReadyMs = 20_000;
+/** How often the launcher looks at a degraded station's pf socket (its engine retries on its own, F1). */
+export const engineWatchMs = 5000;
 /** The delay before a committed release starts its station again after FAILURES failed starts in a row: 1 s, doubling, 60 s at most. */
 export const stationRetryMs = failures => Math.min(1000 * 2 ** Math.max(0, failures - 1), 60_000);
 

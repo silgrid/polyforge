@@ -321,26 +321,29 @@ test('a stop during the first boot waits for it, then stops every component', { 
 
 // ---- The station's readiness verdict (F1: an engine that refuses its start leaves the pages up, no pf socket) ----
 
-// A committed release: after the 20 s readiness window the verdict is station-engine-down (pages answer, the pf socket
-// does not), launcher-status reports it with the retry delay, the station is started again after 1 s, 2 s, 4 s … (60 s
-// at most), and once the engine starts the release is ready and the status says running.
-test('an engine that refuses its start: station-engine-down after the readiness window, a growing retry, reported in launcher-status', { skip: skipHub }, async t => {
+// A committed release keeps dev.28's recoverability: an engine that refuses its start leaves the pages up (dev.28's
+// pages ran beside a daemon that was down), so after the 20 s readiness window the verdict station-engine-down puts the
+// release in degraded mode — the ingress open, READY sent, the station never restarted (it retries its engine itself),
+// launcher-status `{state: 'degraded', reason: 'station-engine-down'}`, an upgrade refused (components-not-ready) — and
+// once the engine serves (the launcher looks every 5 s) the release is running.
+test('an engine that refuses its start: the pages stay up (degraded, READY), launcher-status says why, the release runs once the engine does', { skip: skipHub }, async t => {
   const run = await hubRun(t, { plan: [
     { do: 'write', path: 'fixture.json', value: '{"engineRefuse":["old"]}' },
-    { do: 'start', until: 'launcher station-engine-down' }, { do: 'sleep', ms: 300 }, { do: 'cli', args: ['launcher-status'] },
-    { do: 'wait-log', text: 'launcher station-engine-down', ms: 1 },
-    { do: 'write', path: 'fixture.json', value: '{}' }, { do: 'wait-log', text: 'launcher ready', ms: 40_000 },
-    { do: 'cli', args: ['launcher-status'] }, { do: 'probe' }, { do: 'stop' },
+    { do: 'start', until: 'launcher ready-degraded' }, { do: 'cli', args: ['launcher-status'] }, { do: 'probe' },
+    { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+    { do: 'write', path: 'fixture.json', value: '{}' }, { do: 'wait-log', text: 'launcher engine-up', ms: 20_000 },
+    { do: 'cli', args: ['launcher-status'] }, { do: 'stop' },
   ] });
-  const [failed, , ready, running, probe, stopped] = run.out;
-  assert.deepEqual(failed.stdout.station, { state: 'failed', reason: 'station-engine-down', failures: 1, retryMs: 1000 }, run.diagnostics);
-  assert.equal(ready.found, true, run.diagnostics);
+  const [degraded, probe, upgrade, up, running, stopped] = run.out;
+  assert.deepEqual(degraded.stdout.station, { state: 'degraded', reason: 'station-engine-down' }, run.diagnostics);
+  assert.equal(probe.station, 'old');
+  assert.deepEqual(upgrade.stdout, { status: 'unchanged', version: '0.3.0-dev.2', reason: 'components-not-ready' });
+  assert.equal(up.found, true, run.diagnostics);
   assert.deepEqual(running.stdout.station, { state: 'running' });
-  assert.deepEqual([probe.station, stopped.exit, stopped.left], ['old', 0, 0]);
-  const starts = run.entries.filter(entry => entry.event === 'start').map(entry => entry.engine);
-  assert.equal(starts[0], 'refused');
-  assert.equal(starts.at(-1), 'serving');
-  assert.match(run.diagnostics, /launcher station-engine-down[\s\S]*launcher ready/);
+  assert.deepEqual([stopped.exit, stopped.left], [0, 0]);
+  assert.deepEqual(run.entries.filter(entry => entry.event === 'start').map(entry => entry.engine), ['refused']);
+  // READY went to stage 0 while degraded; the station ran on from that start until the stop.
+  assert.match(run.diagnostics, /launcher station-engine-down\nlauncher ready-degraded\nstage0 ready id=\S+\nlauncher engine-up\nstage0 exit /);
 });
 
 // A candidate: the same verdict fails its trial (the reason the client knows, component-health-failed; the specific

@@ -17,6 +17,7 @@ import { memoryShowWith, queue, readMemory, recall } from '@polyforge/pf-cli/ver
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
 import { verbs as workflowsVerbs } from '@polyforge/pf-cli/verbs/workflows';
 import type { Identity } from '@polyforge/pf-station/routes';
+import { engineDownText, localRegistry } from './engine-state.ts';
 import { createPf, pfArgv, pfOutcome, pfStdin } from './pf-run.ts';
 import type { Pf, PfCall, PfResult, PfTranscriptSelection } from './pf-run.ts';
 
@@ -132,10 +133,8 @@ function transcriptRange(selection: PfTranscriptSelection): void {
 export function createDirectPf(opts: DirectPfOptions): Pf {
   const { env } = opts;
   const now = opts.now ?? (() => new Date());
-  const notRunning = () => {
-    const why = opts.down?.();
-    return `the station engine is not running${why ? ` (${why})` : ''}`;
-  };
+  // While the engine does not run: one sentence for every call that needs it (engine-state.ts), the reason in it.
+  const notRunning = () => engineDownText(opts.down?.());
 
   return createPf((call, { cwd, deadline }) => withEnv(env, async (): Promise<PfResult> => {
     const stdout = new Capture();
@@ -165,7 +164,7 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
       async send(x) {
         if (refusal) throw refusal;
         const engine = opts.engine();
-        if (!engine) throw new PfError('DAEMON-410', `${notRunning()}: AIHub business goes through the station's Cell connection and never dials a Hub directly`);
+        if (!engine) throw new PfError('DAEMON-410', notRunning());
         const headers: Record<string, string> = {};
         for (let i = 0; i + 1 < x.headers.length; i += 2) headers[x.headers[i]!.toLowerCase()] = x.headers[i + 1]!;
         const signal = AbortSignal.any([x.signal, deadline]);
@@ -210,7 +209,9 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
           stdout.write(`${versionJSON()}\n`);
           return 0;
         case 'cell list':
-          emit(await cellList(hostContext(), {}));
+          // No engine: the registry as the Host and Cell files say it, so Settings can read and fix them (engine-state.ts).
+          if (!opts.engine()) stdout.write(localRegistry(notRunning()));
+          else emit(await cellList(hostContext(), {}));
           return 0;
         case 'cell add': {
           const { applied } = await cellAdd(hostContext(), { profile: call.profile, server: call.server, apiKey: call.apiKey.trim(), modelSource: call.modelSource });
