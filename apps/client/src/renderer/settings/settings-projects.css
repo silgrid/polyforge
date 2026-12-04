@@ -1,4 +1,4 @@
-/* 设置 → Polyforge → 项目 (SettingsProjects.tsx): the AIHub groups in a 240px list, the members on the right. */
+/* 设置 → Polyforge → 项目 (SettingsProjects.tsx): the AIHub groups in a 240px list, the members and repos on the right. */
 @media (min-width: 851px) {
   .pf-settings-split.pf-projects-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); }
 }
@@ -24,3 +24,11 @@
 .pf-projects-results label[data-member] { color: var(--muted); }
 .pf-projects-results label > span { min-width: 0; overflow-wrap: anywhere; }
 .pf-projects-results input { accent-color: var(--blue); }
+/* 仓库: the name, then the address taking the rest of the line; a narrow page puts the address under the name. */
+.pf-projects-repos { margin: 0; padding: 0; list-style: none; }
+.pf-projects-repo + .pf-projects-repo { border-top: 1px solid var(--line); }
+.pf-projects-repo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding-block: 5px; }
+.pf-projects-repo-name { flex: 0 1 150px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
+.pf-projects-repo-url { flex: 1 1 200px; min-width: 0; }
+code.pf-projects-repo-url { padding-block: 5px; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
+.pf-projects-repo-note { margin: -2px 0 0; padding-bottom: 6px; overflow-wrap: anywhere; }
